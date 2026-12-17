@@ -1,0 +1,52 @@
+# Prismo
+
+A free, deep synthesizer, and the tools around it: a plugin, a DAW and a
+music scripting language, built on one engine, one parameter model and one
+patch format.
+
+| | | Status |
+|---|---|---|
+| [**engine/**](engine) | **Prismo Engine**: the synthesizer itself, in portable C, with a C API and Python bindings | 1.0.0 |
+| [**plugin/**](plugin) | **Prismo** as a CLAP / VST3 / AU plugin | planned |
+| [**daw/**](daw) | **Prismo**, the DAW | planned |
+| [**wish/**](wish) | **Wish**, a language for building patches, live-coding music and automating the DAW | designed ([design](wish/docs/design.md)) |
+
+```
+                 wish  ──── patches, sequences, automation ────┐
+                  │                                             │
+   plugin ────────┼──── prismo_engine.h ────► engine ◄──────── daw
+```
+
+The engine never depends on the others; the plugin, the DAW and Wish all go
+through its public API (`engine/include/prismo_engine.h`). Patches are plain
+JSON ([docs/patch-format.md](docs/patch-format.md)) and work everywhere.
+
+## Building
+
+Each part builds on its own from its folder; the top-level Makefile calls into them.
+
+```sh
+make            # everything that exists so far (today: the engine)
+make test       # every part's tests
+make engine     # one part
+```
+
+The engine needs only a C11 compiler (see [engine/README.md](engine/README.md)).
+
+## How the repo works
+
+- **One folder per part**, each with its own README, build, tests, changelog
+  and version. Releases are tagged per part: `engine-v1.0.0`, `wish-v0.1.0`.
+- **The engine is the contract.** A change to parameters or the patch format
+  lands in the engine first, with its tests, and the other parts follow in
+  the same commit or the next.
+- **Pocketry** builds the engine from a copy of `engine/`, brought across by
+  a sync script (see [docs/pocketry.md](docs/pocketry.md)).
+- **No CI service** for now: `make test` before you push.
+
+## License
+
+Prismo is free software: GNU General Public License, version 3 or (at your
+option) any later version. See [LICENSE](LICENSE). Each part says so in its
+own folder too; the few files that come from elsewhere under other licenses
+(the engine's `src/pocketry/` headers, MIT) carry their own notice.
