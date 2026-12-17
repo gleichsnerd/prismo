@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prismo-engine"
+version = "1.0.0"
+description = "Python bindings for Prismo Engine, a deep polyphonic synthesizer written in C"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: C",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio :: Sound Synthesis",
+]
+
+[project.optional-dependencies]
+numpy = ["numpy"]
+
+[tool.setuptools]
+packages = ["prismo_engine"]
+
+[tool.setuptools.package-data]
+prismo_engine = ["*.so", "*.dylib", "*.dll", "factory/presets/*.json", "factory/wavetables/*.wav"]

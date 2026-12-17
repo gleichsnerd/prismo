@@ -1,0 +1,7 @@
+build/
+python/prismo_engine/factory/
+python/prismo_engine/libprismo_engine.*
+python/*.egg-info/
+__pycache__/
+*.wav
+!wavetables/*.wav

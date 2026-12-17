@@ -1,0 +1,103 @@
+"""The Python bindings, end to end (needs libprismo_engine: `make` first, or PRISMO_LIB)."""
+import math
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
+from prismo_engine import Synth, Zone, factory_patches, factory_wavetables, library_path, wav  # noqa: E402
+
+try:
+    library_path()
+    HAVE_LIB = True
+except OSError:
+    HAVE_LIB = False
+
+
+def rms(a, start=0, end=None):
+    s = a[start:end]
+    return math.sqrt(sum(x * x for x in s) / max(1, len(s)))
+
+
+@unittest.skipUnless(HAVE_LIB, "libprismo_engine isn't built (make)")
+class SynthTest(unittest.TestCase):
+    def setUp(self):
+        self.s = Synth(48000)
+
+    def tearDown(self):
+        self.s.close()
+
+    def test_params(self):
+        s = self.s
+        self.assertGreater(len(s.params), 800)
+        self.assertEqual(s["f1_cutoff"], s.param("f1_cutoff").default)
+        s["f1_cutoff"] = 1e9
+        self.assertEqual(s["f1_cutoff"], s.param("f1_cutoff").max)
+        s.choose("f1_type", "ladder")
+        self.assertEqual(s.choice("f1_type"), "LADDER")
+        with self.assertRaises(ValueError):
+            s.choose("f1_type", "nope")
+        with self.assertRaises(KeyError):
+            s["nope"] = 1
+        self.assertIn("HALL", s.param("fx1_type").choices)
+
+    def test_play(self):
+        s = self.s
+        quiet = s.render(4800)
+        self.assertEqual(len(quiet), 9600)
+        self.assertEqual(rms(quiet), 0.0)
+        out = s.play([60, 64, 67], seconds=0.5, release=2.0)
+        self.assertEqual(len(out), 2 * 48000 * 5 // 2)
+        self.assertGreater(rms(out, 24000, 48000), 0.01)
+        self.assertLess(rms(out, -9600), 1e-3)
+
+    def test_factory_patches_all_sound(self):
+        names = factory_patches()
+        self.assertTrue(names)
+        for name in names:
+            s = Synth(48000)
+            s.load_patch(name)
+            out = s.play(57, seconds=0.5, release=0.2)
+            self.assertTrue(all(math.isfinite(x) for x in out), name)
+            self.assertGreater(rms(out), 1e-3, name)
+            s.close()
+
+    def test_patch_round_trip(self):
+        s = self.s
+        s.choose("fx1_type", "DELAY")
+        s.set("a_unison", 5, glide=False)
+        with tempfile.TemporaryDirectory() as d:
+            doc = s.save_patch(Path(d) / "mine.json")
+            self.assertEqual(doc["values"]["a_unison"], 5)
+            t = Synth(48000)
+            t.load_patch(Path(d) / "mine.json")
+            self.assertEqual(t.values(), s.values())
+            t.close()
+
+    def test_wavetables_and_samples(self):
+        s = self.s
+        for name in factory_wavetables():
+            s.load_wavetable_file("a", name)
+            self.assertGreater(s.readout(2), 1)
+        sine = [math.sin(2 * math.pi * 220 * i / 48000) * 0.5 for i in range(48000)]
+        s.load_sample("b", [Zone(root=57, start=0, length=48000, sample_rate=48000)], sine)
+        with self.assertRaises(ValueError):
+            s.load_sample("b", [Zone(root=57, start=0, length=48001)], sine)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.wav"
+            wav.write(p, [x for v in sine for x in (v, -v)], 48000, 2)
+            a = wav.read(p)
+            self.assertEqual((a.channels, a.frames, a.sample_rate), (2, 48000, 48000))
+            s.load_sample_file("b", p, root=57)
+            s.load_noise_file(p)
+            s.load_impulse_file(3, p)
+        s.draw_lfo(4, [0, 1, 0.2, -1])
+        s.choose("b_type", "SAMPLE")
+        s["a_level"], s["b_level"] = 0, 0.8
+        out = s.play(57, seconds=0.3, release=0.05)
+        self.assertGreater(rms(out), 0.01)
+
+
+if __name__ == "__main__":
+    unittest.main()
