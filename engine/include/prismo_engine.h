@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* prismo_engine.h -- Prismo Engine, a deep polyphonic synthesizer in portable C.
  *
  * Three wavetable / sample / granular / spectral oscillators with unison,

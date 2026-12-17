@@ -11,5 +11,6 @@ First release as Prismo Engine: the Prism synth, split out of
   impulse responses; device limits.
 - Python bindings (`prismo_engine`) over the C library, with patch loading and
   saving and WAV reading and writing.
+- Licensed GPL-3.0-or-later (it was MIT inside Pocketry).
 - Six factory patches and three factory wavetables.
 - CMake and Make builds, C and Python tests, generated parameter reference.

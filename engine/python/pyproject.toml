@@ -7,10 +7,10 @@ name = "prismo-engine"
 version = "1.0.0"
 description = "Python bindings for Prismo Engine, a deep polyphonic synthesizer written in C"
 readme = "README.md"
-license = {text = "MIT"}
+license = {text = "GPL-3.0-or-later"}
 requires-python = ">=3.9"
 classifiers = [
-  "License :: OSI Approved :: MIT License",
+  "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
   "Programming Language :: C",
   "Programming Language :: Python :: 3",
   "Topic :: Multimedia :: Sound/Audio :: Sound Synthesis",

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* engine.c -- the Prismo synth engine (public API: include/prismo_engine.h, src/prismo_engine.c)
  *
  * Three oscillators (A, B, C), each a wavetable or a sample (one sample,

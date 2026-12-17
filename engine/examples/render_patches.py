@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 River Gleichsner and the Prismo contributors
 """Render every factory patch to a WAV, playing a short phrase.
 
     make && PYTHONPATH=python python3 examples/render_patches.py out/

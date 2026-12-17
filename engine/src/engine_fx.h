@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* engine_fx.h -- Prism's effects rack: twelve slots after the voices, in order,
  * each any of fifteen effects with a MIX and up to eight knobs (A-H, 0..1),
  * whose meaning depends on the effect:

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 River Gleichsner and the Prismo contributors
 """The Python bindings, end to end (needs libprismo_engine: `make` first, or PRISMO_LIB)."""
 import math
 import sys

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* engine_protocol.h -- the messages the engine takes through load_sample.
  *
  * Sound data reaches the engine as one float buffer whose first value names

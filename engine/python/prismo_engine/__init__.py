@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 River Gleichsner and the Prismo contributors
 """Python bindings for Prismo Engine, a deep polyphonic synthesizer.
 
     from prismo_engine import Synth

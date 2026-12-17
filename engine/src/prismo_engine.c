@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* prismo_engine.c -- Prismo Engine's public API (include/prismo_engine.h) over the engine.
  *
  * The engine (engine.c) is a module in the small plugin ABI it was

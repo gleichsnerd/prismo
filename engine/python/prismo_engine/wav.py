@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 River Gleichsner and the Prismo contributors
 """Small WAV reading and writing, with no dependencies.
 
 Reads PCM (8, 16, 24, 32-bit) and IEEE float (32, 64-bit) files, mono or

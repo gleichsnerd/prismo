@@ -3,7 +3,7 @@
 **A deep polyphonic synthesizer in portable C.** Wavetables, samples, grains
 and spectra; a modulation matrix with sixty-four routes; a twelve-slot effects
 rack. No dependencies beyond the C standard library and threads, real-time
-safe, and small enough for a handheld.
+safe, small enough for a handheld, and free software (GPLv3+).
 
 ```c
 #include "prismo_engine.h"
@@ -162,4 +162,9 @@ It is the sound engine of Prismo, a DAW and plugin to come.
 
 ## License
 
-MIT; see [LICENSE](LICENSE).
+GNU General Public License, version 3 or (at your option) any later version;
+see [LICENSE](LICENSE). The small module-ABI headers in `src/pocketry/` come
+from Pocketry under the MIT license ([src/pocketry/LICENSE](src/pocketry/LICENSE)).
+
+Copies of this code released earlier inside Pocketry, under the MIT license,
+stay available under MIT.

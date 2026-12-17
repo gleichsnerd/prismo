@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* test_prism.c -- the public API, end to end. Run by `make test` or ctest. */
 #include "prismo_engine.h"
 

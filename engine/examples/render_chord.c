@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* render_chord.c -- play a chord through Prismo Engine and write it to a WAV file.
  *
  *     make examples && build/render_chord chord.wav
