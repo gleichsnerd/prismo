@@ -1,0 +1,188 @@
+/* prismo_engine.h -- Prismo Engine, a deep polyphonic synthesizer in portable C.
+ *
+ * Three wavetable / sample / granular / spectral oscillators with unison,
+ * a sub and a noise source, two multimode filters, four envelopes, ten LFOs,
+ * eight macros, a 64-route modulation matrix and a twelve-slot effects rack.
+ *
+ *     prismo *p = prismo_new(48000.f, 512);
+ *     prismo_set_by_id(p, "a_unison", 7);
+ *     prismo_note_on(p, 60, 0.8f);
+ *     prismo_render(p, buffer, 512);     // stereo, interleaved, float
+ *     prismo_free(p);
+ *
+ * Threading: everything here is meant to be called from one thread (the
+ * audio thread, or a render loop). The loaders allocate; call them between
+ * renders, not inside a real-time callback. The engine may start worker threads
+ * of its own to play voices on (prismo_set_limits).
+ *
+ * Audio is 32-bit float, stereo, interleaved (L R L R ...).
+ */
+#ifndef PRISMO_ENGINE_H
+#define PRISMO_ENGINE_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PRISMO_VERSION_MAJOR 1
+#define PRISMO_VERSION_MINOR 0
+#define PRISMO_VERSION_PATCH 0
+
+#if defined(_WIN32) && defined(PRISMO_SHARED)
+#define PRISMO_API __declspec(dllexport)
+#elif defined(__GNUC__)
+#define PRISMO_API __attribute__((visibility("default")))
+#else
+#define PRISMO_API
+#endif
+
+typedef struct prismo prismo;
+
+/* ---- lifetime -------------------------------------------------------------- */
+
+/* A new synth at `sample_rate`, rendering at most `max_block` frames per call
+ * to the engine (prismo_render splits longer requests). NULL on failure. */
+PRISMO_API prismo *prismo_new(float sample_rate, int max_block);
+PRISMO_API void prismo_free(prismo *p);
+/* Silence every voice and clear the effects' tails; parameters are kept. */
+PRISMO_API void prismo_reset(prismo *p);
+PRISMO_API const char *prismo_version(void);
+
+/* ---- parameters ------------------------------------------------------------ */
+
+enum {
+    PRISMO_PARAM_LOG = 1,     /* best moved through logarithmically */
+    PRISMO_PARAM_STEPPED = 2, /* whole steps (a choice); never smoothed */
+    PRISMO_PARAM_TOGGLE = 4   /* 0 or 1 */
+};
+
+typedef struct prismo_param {
+    const char *id;    /* stable machine name, e.g. "f1_cutoff" */
+    const char *label; /* short display label, e.g. "F1 CUTOFF" */
+    const char *unit;  /* "Hz", "ms", "st" ...; a stepped parameter lists its
+                        * choices instead: "SINE|TRIANGLE|SAW|SQUARE" */
+    float min, max, def;
+    int flags;         /* PRISMO_PARAM_* */
+} prismo_param;
+
+PRISMO_API int prismo_param_count(void);
+/* The parameter at `index` (0 .. count-1), or NULL. */
+PRISMO_API const prismo_param *prismo_param_info(int index);
+/* The index of the parameter called `id`, or -1. */
+PRISMO_API int prismo_param_find(const char *id);
+
+/* For a stepped parameter, the value of the choice called `name` (as listed
+ * in its unit, case-insensitive), or -1. prismo_param_choice(i, "LADDER"). */
+PRISMO_API int prismo_param_choice(int index, const char *name);
+/* Set a stepped parameter by the name of its choice; 0, or -1 if either
+ * name is unknown. prismo_set_choice(p, "f1_type", "LADDER"). */
+PRISMO_API int prismo_set_choice(prismo *p, const char *id, const char *choice);
+
+/* Set a parameter (clamped to its range). Continuous parameters glide to the
+ * new value over about 20 ms so changes don't click; stepped ones jump. */
+PRISMO_API void prismo_set(prismo *p, int index, float value);
+/* The same by id; returns 0, or -1 if there is no such parameter. */
+PRISMO_API int prismo_set_by_id(prismo *p, const char *id, float value);
+/* Jump straight to a value, with no glide (for loading a patch). */
+PRISMO_API void prismo_set_now(prismo *p, int index, float value);
+/* The value last set (the target, not where a glide has got to). */
+PRISMO_API float prismo_get(const prismo *p, int index);
+/* Every parameter back to its default. */
+PRISMO_API void prismo_defaults(prismo *p);
+
+/* ---- playing --------------------------------------------------------------- */
+
+/* Notes are MIDI numbers (60 = middle C); velocities 0..1. Events take effect
+ * at the start of the next prismo_render call. */
+PRISMO_API void prismo_note_on(prismo *p, int note, float velocity);
+PRISMO_API void prismo_note_off(prismo *p, int note);
+PRISMO_API void prismo_all_notes_off(prismo *p);
+/* Pitch bend for every voice, in semitones. */
+PRISMO_API void prismo_pitch_bend(prismo *p, float semitones);
+/* Per-note expression (MPE): bend in semitones, pressure and slide 0..1.
+ * A note < 0 sends pressure or slide to every voice. */
+PRISMO_API void prismo_note_bend(prismo *p, int note, float semitones);
+PRISMO_API void prismo_pressure(prismo *p, int note, float amount);
+PRISMO_API void prismo_slide(prismo *p, int note, float amount);
+/* Microtuning: how far `note` sits from equal temperament, in semitones
+ * (note < 0 puts every key back). */
+PRISMO_API void prismo_tune(prismo *p, int note, float semitones);
+/* How many voices may play (0: all of them). */
+PRISMO_API void prismo_set_polyphony(prismo *p, int voices);
+/* The tempo synced LFOs and delays follow (default 120). */
+PRISMO_API void prismo_set_tempo(prismo *p, float bpm);
+
+/* Render `frames` frames into `out` (2 x frames floats), replacing what was there. */
+PRISMO_API void prismo_render(prismo *p, float *out, int frames);
+/* The same, but adding into `out` (for mixing several synths into one buffer). */
+PRISMO_API void prismo_render_add(prismo *p, float *out, int frames);
+
+/* ---- sound data -------------------------------------------------------------
+ * Each loader copies what it is given and returns 0, or -1 if it was refused
+ * (a bad size, out of memory). They allocate: call them between renders. */
+
+enum { PRISMO_OSC_A = 0, PRISMO_OSC_B = 1, PRISMO_OSC_C = 2 };
+
+/* A wavetable for an oscillator: `frame_count` single cycles of `frame_len`
+ * samples each, one after another. `frame_len` is a power of two from 64 to
+ * 4096; at most 256 frames are used. POSITION scans through them. */
+PRISMO_API int prismo_load_wavetable(prismo *p, int osc, const float *frames, int frame_len, int frame_count);
+
+/* One zone of a sample map: which keys and velocities play which stretch of
+ * the audio, and at what pitch. */
+typedef struct prismo_zone {
+    float root;        /* the MIDI note the audio sounds at its own speed */
+    float key_lo, key_hi; /* the keys it plays (inclusive) */
+    float vel_lo, vel_hi; /* the velocities it plays, 0..1 */
+    int start, length; /* where its audio sits in the buffer, in frames */
+    float sample_rate; /* the audio's own rate (0: the synth's) */
+} prismo_zone;
+
+/* A sample for an oscillator to play when its TYPE is SAMPLE, GRANULAR or
+ * SPECTRAL: mono `audio` holding every zone's stretch. One zone spanning all
+ * the keys plays a single sample across the keyboard. */
+PRISMO_API int prismo_load_sample(prismo *p, int osc, const prismo_zone *zones, int zone_count,
+                                const float *audio, int frames);
+/* For a sample recorded in stereo: its side, (left - right) / 2, over the same
+ * frames as the audio passed to prismo_load_sample (which should be the mid). */
+PRISMO_API int prismo_load_sample_side(prismo *p, int osc, const float *side, int frames);
+/* Convenience: a single sample, mono or stereo interleaved (channels 1 or 2),
+ * played across every key with `root` as its pitch. */
+PRISMO_API int prismo_load_sample_simple(prismo *p, int osc, const float *audio, int frames, int channels,
+                                       float sample_rate, float root);
+
+/* A sample for the noise source to play when NOISE TYPE is SAMPLE. */
+PRISMO_API int prismo_load_noise(prismo *p, const float *audio, int frames, float sample_rate);
+PRISMO_API int prismo_load_noise_side(prismo *p, const float *side, int frames);
+
+/* A drawn shape for an LFO (0-9) whose SHAPE is DRAWN: `count` points from
+ * -1 to 1, spread evenly across one cycle. */
+PRISMO_API int prismo_draw_lfo(prismo *p, int lfo, const float *points, int count);
+
+/* An impulse response for a CONVOLVE effect in `slot` (0-11): `frames` frames
+ * of `channels` (1 or 2) interleaved channels at `sample_rate`. NULL clears it. */
+PRISMO_API int prismo_load_impulse(prismo *p, int slot, const float *audio, int frames, int channels,
+                                 float sample_rate);
+
+/* Limits for small devices: the most unison copies an oscillator may play
+ * (1-16), the longest impulse response kept (seconds), and how many worker
+ * threads may play voices beside the rendering thread (0: none). */
+PRISMO_API int prismo_set_limits(prismo *p, int max_unison, float max_impulse_seconds, int worker_threads);
+
+/* ---- looking in ------------------------------------------------------------ */
+
+enum {
+    PRISMO_READ_LEVEL = 1,       /* the loudest voice's level */
+    PRISMO_READ_A_POSITION = 0,  /* A's POSITION as heard (B: 4, C: 6) */
+    PRISMO_READ_A_FRAMES = 2,    /* A's wavetable frame count (B: 3, C: 5) */
+    PRISMO_READ_LFO = 10,        /* + n: LFO n+1's value */
+    PRISMO_READ_ENV = 20,        /* + n: ENV n's level (n = 1..4) */
+    PRISMO_READ_FX = 30          /* + s: effect slot s's peak */
+};
+/* A cheap read-only value for a display (see PRISMO_READ_*). */
+PRISMO_API float prismo_readout(const prismo *p, int what);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* PRISMO_ENGINE_H */

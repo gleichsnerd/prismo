@@ -1,0 +1,391 @@
+"""Python bindings for Prismo Engine, a deep polyphonic synthesizer.
+
+    from prismo_engine import Synth
+
+    synth = Synth(48000)
+    synth.load_patch("Glass pad")          # a factory patch, by name
+    synth["f1_cutoff"] = 1200              # any parameter, by id
+    synth.choose("fx2_type", "DELAY")      # a choice, by name
+    synth.note_on(60, 0.8)
+    audio = synth.render(48000)            # one second: interleaved stereo floats
+    synth.note_off(60)
+    synth.save_wav("out.wav", audio)
+
+The C library (libprismo_engine) is found through PRISMO_LIB, next to this package,
+in the source tree's build/ folder, or on the system's library path.
+"""
+from __future__ import annotations
+
+import ctypes as C
+import ctypes.util
+import json
+import os
+import sys
+from array import array
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import wav
+
+__all__ = ["Synth", "Param", "Zone", "factory_patches", "factory_wavetables", "library_path"]
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent   # the source tree (prismo-engine/), when run from it
+
+
+# ---- finding the library and the factory content -------------------------------------------
+
+def library_path() -> str:
+    """Where libprismo_engine is: PRISMO_LIB, beside this package, build/, or the system's."""
+    names = {"darwin": "libprismo_engine.dylib", "win32": "prismo_engine.dll"}
+    name = names.get(sys.platform, "libprismo_engine.so")
+    for p in (os.environ.get("PRISMO_LIB"), HERE / name, ROOT / "build" / name):
+        if p and Path(p).is_file():
+            return str(p)
+    found = ctypes.util.find_library("prismo_engine")
+    if found:
+        return found
+    raise OSError("libprismo_engine not found: build it with `make` in the prismo-engine folder, or set PRISMO_LIB")
+
+
+def _data_dir(kind: str) -> Path:
+    for d in (os.environ.get("PRISMO_DATA"), HERE / "factory", ROOT):
+        if d and (Path(d) / kind).is_dir():
+            return Path(d) / kind
+    return ROOT / kind
+
+
+def factory_patches() -> list[str]:
+    """The names of the factory patches."""
+    return sorted(p.stem for p in _data_dir("presets").glob("*.json"))
+
+
+def factory_wavetables() -> list[str]:
+    """The names of the factory wavetables."""
+    return sorted(p.stem for p in _data_dir("wavetables").glob("*.wav"))
+
+
+# ---- the C API -------------------------------------------------------------------------------
+
+class _Param(C.Structure):
+    _fields_ = [("id", C.c_char_p), ("label", C.c_char_p), ("unit", C.c_char_p),
+                ("min", C.c_float), ("max", C.c_float), ("default", C.c_float), ("flags", C.c_int)]
+
+
+class _Zone(C.Structure):
+    _fields_ = [("root", C.c_float), ("key_lo", C.c_float), ("key_hi", C.c_float),
+                ("vel_lo", C.c_float), ("vel_hi", C.c_float), ("start", C.c_int), ("length", C.c_int),
+                ("sample_rate", C.c_float)]
+
+
+_lib = None
+
+
+def _api():
+    global _lib
+    if _lib is not None:
+        return _lib
+    lib = C.CDLL(library_path())
+    P, F, I, FP = C.c_void_p, C.c_float, C.c_int, C.POINTER(C.c_float)
+    sig = {
+        "prismo_new": (P, [F, I]), "prismo_free": (None, [P]), "prismo_reset": (None, [P]),
+        "prismo_version": (C.c_char_p, []), "prismo_param_count": (I, []),
+        "prismo_param_info": (C.POINTER(_Param), [I]), "prismo_param_find": (I, [C.c_char_p]),
+        "prismo_param_choice": (I, [I, C.c_char_p]),
+        "prismo_set": (None, [P, I, F]), "prismo_set_now": (None, [P, I, F]), "prismo_get": (F, [P, I]),
+        "prismo_defaults": (None, [P]),
+        "prismo_note_on": (None, [P, I, F]), "prismo_note_off": (None, [P, I]), "prismo_all_notes_off": (None, [P]),
+        "prismo_pitch_bend": (None, [P, F]), "prismo_note_bend": (None, [P, I, F]),
+        "prismo_pressure": (None, [P, I, F]), "prismo_slide": (None, [P, I, F]), "prismo_tune": (None, [P, I, F]),
+        "prismo_set_polyphony": (None, [P, I]), "prismo_set_tempo": (None, [P, F]),
+        "prismo_render": (None, [P, FP, I]), "prismo_render_add": (None, [P, FP, I]),
+        "prismo_load_wavetable": (I, [P, I, FP, I, I]),
+        "prismo_load_sample": (I, [P, I, C.POINTER(_Zone), I, FP, I]),
+        "prismo_load_sample_side": (I, [P, I, FP, I]),
+        "prismo_load_sample_simple": (I, [P, I, FP, I, I, F, F]),
+        "prismo_load_noise": (I, [P, FP, I, F]), "prismo_load_noise_side": (I, [P, FP, I]),
+        "prismo_draw_lfo": (I, [P, I, FP, I]), "prismo_load_impulse": (I, [P, I, FP, I, I, F]),
+        "prismo_set_limits": (I, [P, I, F, I]), "prismo_readout": (F, [P, I]),
+    }
+    for name, (res, args) in sig.items():
+        fn = getattr(lib, name)
+        fn.restype, fn.argtypes = res, args
+    _lib = lib
+    return lib
+
+
+def _floats(data) -> tuple:
+    """(a ctypes float pointer, how many, the buffer keeping it alive) for any sequence of numbers."""
+    buf = data if isinstance(data, array) and data.typecode == "f" else array("f", data)
+    ptr = (C.c_float * len(buf)).from_buffer(buf) if len(buf) else (C.c_float * 1)()
+    return C.cast(ptr, C.POINTER(C.c_float)), len(buf), buf
+
+
+# ---- the public Python API -------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Param:
+    index: int
+    id: str
+    label: str
+    unit: str
+    min: float
+    max: float
+    default: float
+    flags: int
+
+    @property
+    def stepped(self) -> bool:
+        return bool(self.flags & 2)
+
+    @property
+    def choices(self) -> list[str]:
+        """A stepped parameter's choices, in order ([] if it has none)."""
+        return self.unit.split("|") if self.stepped and "|" in self.unit else []
+
+
+@dataclass
+class Zone:
+    """One zone of a sample map (see prismo_zone in prismo_engine.h)."""
+    root: float
+    start: int
+    length: int
+    key_lo: float = 0
+    key_hi: float = 127
+    vel_lo: float = 0.0
+    vel_hi: float = 1.0
+    sample_rate: float = 0.0
+
+
+OSCS = {"a": 0, "b": 1, "c": 2}
+
+
+def _osc(o) -> int:
+    return OSCS[o.lower()] if isinstance(o, str) else int(o)
+
+
+class Synth:
+    """One Prismo Engine instance."""
+
+    def __init__(self, sample_rate: int = 48000, max_block: int = 512):
+        self._lib = _api()
+        self.sample_rate = int(sample_rate)
+        self._p = self._lib.prismo_new(float(sample_rate), int(max_block))
+        if not self._p:
+            raise MemoryError("prismo_new failed")
+        self.params = [self._param(i) for i in range(self._lib.prismo_param_count())]
+        self._by_id = {p.id: p for p in self.params}
+
+    def _param(self, i: int) -> Param:
+        q = self._lib.prismo_param_info(i).contents
+        return Param(i, q.id.decode(), q.label.decode(), q.unit.decode(), q.min, q.max, q.default, q.flags)
+
+    def close(self) -> None:
+        if self._p:
+            self._lib.prismo_free(self._p)
+            self._p = None
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    @property
+    def version(self) -> str:
+        return self._lib.prismo_version().decode()
+
+    # parameters
+    def param(self, pid: str) -> Param:
+        try:
+            return self._by_id[pid]
+        except KeyError:
+            raise KeyError(f"Prismo Engine has no parameter called {pid!r}") from None
+
+    def __getitem__(self, pid: str) -> float:
+        return self._lib.prismo_get(self._p, self.param(pid).index)
+
+    def __setitem__(self, pid: str, value: float) -> None:
+        self._lib.prismo_set(self._p, self.param(pid).index, float(value))
+
+    def set(self, pid: str, value: float, glide: bool = True) -> None:
+        fn = self._lib.prismo_set if glide else self._lib.prismo_set_now
+        fn(self._p, self.param(pid).index, float(value))
+
+    def choose(self, pid: str, choice: str) -> None:
+        """Set a stepped parameter by the name of its choice: choose("f1_type", "LADDER")."""
+        p = self.param(pid)
+        v = self._lib.prismo_param_choice(p.index, choice.encode())
+        if v < 0:
+            raise ValueError(f"{pid} has no choice {choice!r}; it has {p.choices}")
+        self._lib.prismo_set(self._p, p.index, float(v))
+
+    def choice(self, pid: str) -> str | None:
+        """The name of a stepped parameter's current choice."""
+        p = self.param(pid)
+        c = p.choices
+        return c[int(round(self[pid] - p.min))] if c else None
+
+    def defaults(self) -> None:
+        self._lib.prismo_defaults(self._p)
+
+    def values(self) -> dict:
+        """Every parameter's value, by id."""
+        return {p.id: self._lib.prismo_get(self._p, p.index) for p in self.params}
+
+    # playing
+    def note_on(self, note: int, velocity: float = 0.8) -> None:
+        self._lib.prismo_note_on(self._p, int(note), float(velocity))
+
+    def note_off(self, note: int) -> None:
+        self._lib.prismo_note_off(self._p, int(note))
+
+    def all_notes_off(self) -> None:
+        self._lib.prismo_all_notes_off(self._p)
+
+    def pitch_bend(self, semitones: float) -> None:
+        self._lib.prismo_pitch_bend(self._p, float(semitones))
+
+    def note_bend(self, note: int, semitones: float) -> None:
+        self._lib.prismo_note_bend(self._p, int(note), float(semitones))
+
+    def pressure(self, note: int, amount: float) -> None:
+        self._lib.prismo_pressure(self._p, int(note), float(amount))
+
+    def slide(self, note: int, amount: float) -> None:
+        self._lib.prismo_slide(self._p, int(note), float(amount))
+
+    def tune(self, note: int, semitones: float) -> None:
+        self._lib.prismo_tune(self._p, int(note), float(semitones))
+
+    def set_polyphony(self, voices: int) -> None:
+        self._lib.prismo_set_polyphony(self._p, int(voices))
+
+    def set_tempo(self, bpm: float) -> None:
+        self._lib.prismo_set_tempo(self._p, float(bpm))
+
+    def reset(self) -> None:
+        self._lib.prismo_reset(self._p)
+
+    def render(self, frames: int) -> array:
+        """The next `frames` frames: interleaved stereo float32 (an array('f') of 2 x frames)."""
+        out = array("f", bytes(8 * int(frames)))
+        if frames > 0:
+            ptr = C.cast((C.c_float * len(out)).from_buffer(out), C.POINTER(C.c_float))
+            self._lib.prismo_render(self._p, ptr, int(frames))
+        return out
+
+    def render_numpy(self, frames: int):
+        """The same as a (frames, 2) numpy array."""
+        import numpy as np
+        return np.frombuffer(self.render(frames), dtype=np.float32).reshape(-1, 2)
+
+    def play(self, notes, seconds: float, release: float = 1.0, velocity: float = 0.8) -> array:
+        """Hold `notes` for `seconds`, then let them ring for `release` seconds; the whole render."""
+        notes = [notes] if isinstance(notes, int) else list(notes)
+        for n in notes:
+            self.note_on(n, velocity)
+        held = self.render(int(seconds * self.sample_rate))
+        for n in notes:
+            self.note_off(n)
+        return held + self.render(int(release * self.sample_rate))
+
+    def save_wav(self, path, audio) -> None:
+        wav.write(path, audio, self.sample_rate, 2)
+
+    # sound data
+    def load_wavetable(self, osc, frames, frame_len: int = 2048) -> None:
+        """A wavetable for oscillator 'a', 'b' or 'c': single cycles of `frame_len` samples, back to back."""
+        ptr, n, _keep = _floats(frames)
+        if self._lib.prismo_load_wavetable(self._p, _osc(osc), ptr, int(frame_len), n // int(frame_len)) != 0:
+            raise ValueError("wavetable refused: frame_len must be a power of two from 64 to 4096")
+
+    def load_wavetable_file(self, osc, path_or_name, frame_len: int | None = None) -> None:
+        """A wavetable WAV (or a factory table, by name); the cycle comes from its clm chunk, else 2048."""
+        path = Path(path_or_name)
+        if not path.is_file():
+            path = _data_dir("wavetables") / f"{path_or_name}.wav"
+        a = wav.read(path)
+        n = frame_len or a.cycle or 2048
+        if a.frames < n and a.frames & (a.frames - 1) == 0:
+            n = a.frames
+        self.load_wavetable(osc, a.mono(), n)
+
+    def load_sample(self, osc, zones, audio, side=None) -> None:
+        """A sample map: a list of Zone over one mono buffer (and its stereo side, if any)."""
+        zs = (_Zone * max(1, len(zones)))(*[_Zone(z.root, z.key_lo, z.key_hi, z.vel_lo, z.vel_hi, z.start, z.length,
+                                                  z.sample_rate) for z in zones])
+        ptr, n, _keep = _floats(audio)
+        if self._lib.prismo_load_sample(self._p, _osc(osc), zs, len(zones), ptr, n) != 0:
+            raise ValueError("sample refused: a zone runs past the audio, or too many zones")
+        if side is not None:
+            sp, sn, _keep2 = _floats(side)
+            if self._lib.prismo_load_sample_side(self._p, _osc(osc), sp, sn) != 0:
+                raise ValueError("side refused: it must be as long as the audio")
+
+    def load_sample_file(self, osc, path, root: float = 60) -> None:
+        """One WAV played across every key, sounding at its own pitch on `root`."""
+        a = wav.read(path)
+        if a.channels > 2:
+            raise ValueError("a sample may be mono or stereo")
+        ptr, _n, _keep = _floats(a.samples)
+        if self._lib.prismo_load_sample_simple(self._p, _osc(osc), ptr, a.frames, a.channels,
+                                              float(a.sample_rate), float(root)) != 0:
+            raise ValueError(f"{path}: sample refused")
+
+    def load_noise_file(self, path) -> None:
+        a = wav.read(path)
+        ptr, n, _keep = _floats(a.mono())
+        if self._lib.prismo_load_noise(self._p, ptr, n, float(a.sample_rate)) != 0:
+            raise ValueError(f"{path}: noise sample refused")
+
+    def draw_lfo(self, lfo: int, points) -> None:
+        """LFO `lfo` (1-10)'s DRAWN shape: points from -1 to 1 across a cycle."""
+        ptr, n, _keep = _floats(points)
+        if self._lib.prismo_draw_lfo(self._p, int(lfo) - 1, ptr, n) != 0:
+            raise ValueError("LFO shape refused")
+
+    def load_impulse_file(self, slot: int, path) -> None:
+        """An impulse response for the CONVOLVE effect in FX slot `slot` (1-12)."""
+        a = wav.read(path)
+        ptr, _n, _keep = _floats(a.samples)
+        if self._lib.prismo_load_impulse(self._p, int(slot) - 1, ptr, a.frames, min(a.channels, 2), float(a.sample_rate)) != 0:
+            raise ValueError(f"{path}: impulse response refused")
+
+    def set_limits(self, max_unison: int = 16, max_impulse_seconds: float = 12.0, worker_threads: int = 0) -> None:
+        self._lib.prismo_set_limits(self._p, int(max_unison), float(max_impulse_seconds), int(worker_threads))
+
+    def readout(self, what: int) -> float:
+        return self._lib.prismo_readout(self._p, int(what))
+
+    # patches
+    def load_patch(self, patch) -> dict:
+        """A patch: a dict, a JSON file, or a factory patch by name. Parameters it leaves out go back to
+        their defaults; wavetables it names ("wavetables": {"a": "Formant"}) are loaded. Returns the dict."""
+        if isinstance(patch, dict):
+            doc = patch
+        else:
+            path = Path(patch)
+            if not path.is_file():
+                path = _data_dir("presets") / f"{patch}.json"
+            doc = json.loads(path.read_text())
+        self.defaults()
+        for pid, v in (doc.get("values") or {}).items():
+            if pid in self._by_id:
+                self._lib.prismo_set_now(self._p, self._by_id[pid].index, float(v))
+        for osc, table in (doc.get("wavetables") or {}).items():
+            self.load_wavetable_file(osc, table)
+        return doc
+
+    def save_patch(self, path, name: str | None = None, only_changed: bool = True) -> dict:
+        """This synth's parameters as a patch file (wavetables and samples aren't kept)."""
+        vals = {p.id: round(self[p.id], 6) for p in self.params if not only_changed or self[p.id] != p.default}
+        doc = {"version": 1, "module": "prism", "name": name or Path(path).stem, "values": vals}
+        Path(path).write_text(json.dumps(doc, indent=1) + "\n")
+        return doc
