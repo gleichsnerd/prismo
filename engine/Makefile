@@ -3,6 +3,8 @@
 #   make            libprismo_engine.a and libprismo_engine.so (or .dylib) in build/
 #   make test       build and run the C tests, then the Python ones
 #   make examples   build/render_chord, which writes chord.wav
+#   make bench      time a heavy patch on one thread (tools/bench.c)
+#   make golden     GOLDEN=file: hash renders of many scenarios (save once, then check)
 #   make docs       regenerate docs/parameters.md from the engine
 #   make python     copy the library and factory content into python/prismo_engine
 #                   (then: pip install ./python)
@@ -23,7 +25,7 @@ LDLIBS  := -lm -lpthread
 OBJS := $(BUILD)/engine.o $(BUILD)/prismo_engine.o
 HDRS := include/prismo_engine.h src/engine_protocol.h src/engine_fx.h $(wildcard src/pocketry/*.h)
 
-.PHONY: all lib test examples docs python install clean
+.PHONY: all lib test examples bench golden docs python install clean
 
 all: lib
 
@@ -51,6 +53,17 @@ $(BUILD)/test_prismo_engine: tests/test_prismo_engine.c $(BUILD)/libprismo_engin
 	$(CC) -O2 -std=c11 -Wall -Iinclude $< $(BUILD)/libprismo_engine.a -o $@ $(LDLIBS)
 
 examples: $(BUILD)/render_chord
+
+$(BUILD)/bench: tools/bench.c $(BUILD)/libprismo_engine.a
+	$(CC) -O2 -std=c11 -Wall -Iinclude $< $(BUILD)/libprismo_engine.a -o $@ $(LDLIBS)
+
+bench: $(BUILD)/bench
+	$(BUILD)/bench
+
+GOLDEN ?= $(BUILD)/golden.txt
+golden: lib
+	PRISMO_LIB=$(abspath $(BUILD)/libprismo_engine.$(SOEXT)) PYTHONPATH=python python3 tools/golden.py \
+	    $(if $(wildcard $(GOLDEN)),check,save) $(GOLDEN)
 
 test: $(BUILD)/test_prismo_engine lib
 	$(BUILD)/test_prismo_engine

@@ -279,8 +279,9 @@ class Synth:
         """The next `frames` frames: interleaved stereo float32 (an array('f') of 2 x frames)."""
         out = array("f", bytes(8 * int(frames)))
         if frames > 0:
-            ptr = C.cast((C.c_float * len(out)).from_buffer(out), C.POINTER(C.c_float))
-            self._lib.prismo_render(self._p, ptr, int(frames))
+            view = (C.c_float * len(out)).from_buffer(out)
+            self._lib.prismo_render(self._p, view, int(frames))
+            del view   # let go of the buffer, so the array can grow
         return out
 
     def render_numpy(self, frames: int):
@@ -308,11 +309,16 @@ class Synth:
         if self._lib.prismo_load_wavetable(self._p, _osc(osc), ptr, int(frame_len), n // int(frame_len)) != 0:
             raise ValueError("wavetable refused: frame_len must be a power of two from 64 to 4096")
 
-    def load_wavetable_file(self, osc, path_or_name, frame_len: int | None = None) -> None:
-        """A wavetable WAV (or a factory table, by name); the cycle comes from its clm chunk, else 2048."""
+    def load_wavetable_file(self, osc, path_or_name, frame_len: int | None = None, base=None) -> None:
+        """A wavetable WAV (or a factory table, by name); the cycle comes from its clm chunk, else 2048.
+        A relative path is looked for beside `base` (a patch's folder) first."""
         path = Path(path_or_name)
+        if base is not None and not path.is_absolute() and (Path(base) / path).is_file():
+            path = Path(base) / path
         if not path.is_file():
-            path = _data_dir("wavetables") / f"{path_or_name}.wav"
+            path = _data_dir("wavetables") / (path.name if path.suffix.lower() == ".wav" else f"{path_or_name}.wav")
+        if not path.is_file():
+            raise FileNotFoundError(f"no wavetable {path_or_name!r}")
         a = wav.read(path)
         n = frame_len or a.cycle or 2048
         if a.frames < n and a.frames & (a.frames - 1) == 0:
@@ -370,6 +376,7 @@ class Synth:
     def load_patch(self, patch) -> dict:
         """A patch: a dict, a JSON file, or a factory patch by name. Parameters it leaves out go back to
         their defaults; wavetables it names ("wavetables": {"a": "Formant"}) are loaded. Returns the dict."""
+        base = None
         if isinstance(patch, dict):
             doc = patch
         else:
@@ -377,12 +384,13 @@ class Synth:
             if not path.is_file():
                 path = _data_dir("presets") / f"{patch}.json"
             doc = json.loads(path.read_text())
+            base = path.parent
         self.defaults()
         for pid, v in (doc.get("values") or {}).items():
             if pid in self._by_id:
                 self._lib.prismo_set_now(self._p, self._by_id[pid].index, float(v))
         for osc, table in (doc.get("wavetables") or {}).items():
-            self.load_wavetable_file(osc, table)
+            self.load_wavetable_file(osc, table, base=base)
         return doc
 
     def save_patch(self, path, name: str | None = None, only_changed: bool = True) -> dict:
