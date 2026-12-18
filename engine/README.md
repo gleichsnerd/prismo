@@ -57,8 +57,7 @@ or with CMake:
 cmake -B build -DBUILD_SHARED_LIBS=ON && cmake --build build && ctest --test-dir build
 ```
 
-or drop `src/` and `include/` into your own project and compile `src/prismo_engine.c`
-and `src/engine.c` with
+or drop `src/` and `include/` into your own project and compile every `.c` under `src/` with
 `-Iinclude -Isrc -Isrc/pocketry -Dpk_module_entry=prismo__module_entry -DPK_EXPORT=`
 (and link `-lm -lpthread`).
 
@@ -142,8 +141,17 @@ wavetable editors write it), else 2048.
 ```
 include/prismo_engine.h   the public API
 src/prismo_engine.c       the API, hosting the engine
-src/engine.c              the engine: voices, modulation, the rack's routing
-src/engine_fx.h           the effects
+src/engine.c              the engine's lifetime, events and readouts
+src/internal.h            its state, sizes and the functions its files share
+src/params.[ch]           every control: ids, ranges, layout
+src/modulation.[ch]       envelopes, LFOs, the matrix's routes
+src/voice.c               a note: oscillators, sub, noise, filters, amp
+src/osc/                  oscillators: setup, wavetable and sample rendering, warps, granular, spectral
+src/filter.[ch]           the voice filters
+src/process.c             a block: modulation, voices, buses, the rack
+src/workers.c             voices on worker threads
+src/data/                 wavetables, sample zones, the data messages
+src/fx/                   the effects rack: one file per effect
 src/engine_protocol.h     the engine's data messages
 src/pocketry/             the small module ABI and DSP helpers the engine is written against
 python/prismo_engine/     Python bindings

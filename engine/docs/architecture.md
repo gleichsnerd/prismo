@@ -68,7 +68,7 @@ per voice and smoothed. Routes into the effects follow the newest note.
 
 After the voices are summed, **twelve effect slots** run in order. Each slot
 has a TYPE, a MIX, up to eight knobs (A-H, whose meaning depends on the
-effect: see the top of `src/engine_fx.h`), an output level, a low and high cut
+effect: see the top of `src/fx/fx.h`), an output level, a low and high cut
 on its input and on its wet signal alone, and a PLACE:
 
 - **MAIN**: in the main chain.
@@ -97,7 +97,7 @@ thread.
 
 ## The engine and its host
 
-`src/engine.c` is written as a module in a small plugin ABI
+The engine (`src/engine.c` and the files beside it) is written as a module in a small plugin ABI
 (`src/pocketry/pocketry.h`, from the Pocketry framework it was born in): a
 parameter table, `create`, `set_param`, `process`, `event`, `load_sample`
 and `readout`. `src/prismo_engine.c` is a minimal host for that one module: it keeps

@@ -10,7 +10,39 @@ set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 find_package(Threads REQUIRED)
 
-add_library(prismo_engine src/engine.c src/prismo_engine.c)
+set(PRISMO_ENGINE_SOURCES
+  src/data/load.c
+  src/data/tables.c
+  src/data/zones.c
+  src/engine.c
+  src/filter.c
+  src/fx/chorus.c
+  src/fx/compressor.c
+  src/fx/convolve.c
+  src/fx/delay.c
+  src/fx/dimension.c
+  src/fx/distortion.c
+  src/fx/eq.c
+  src/fx/filter.c
+  src/fx/freq_shift.c
+  src/fx/fx.c
+  src/fx/hall.c
+  src/fx/multiband.c
+  src/fx/phaser.c
+  src/fx/reverb.c
+  src/fx/utility.c
+  src/modulation.c
+  src/osc/granular.c
+  src/osc/render.c
+  src/osc/setup.c
+  src/osc/spectral.c
+  src/params.c
+  src/prismo_engine.c
+  src/process.c
+  src/voice.c
+  src/workers.c
+)
+add_library(prismo_engine ${PRISMO_ENGINE_SOURCES})
 target_include_directories(prismo_engine
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>
   PRIVATE src src/pocketry)

@@ -22,8 +22,9 @@ CFLAGS  += -std=c11 -fPIC -fvisibility=hidden -fno-math-errno -fno-trapping-math
 ENGINE_FLAGS := -Dpk_module_entry=prismo__module_entry -DPK_EXPORT=
 LDLIBS  := -lm -lpthread
 
-OBJS := $(BUILD)/engine.o $(BUILD)/prismo_engine.o
-HDRS := include/prismo_engine.h src/engine_protocol.h src/engine_fx.h $(wildcard src/pocketry/*.h)
+ENGINE_SRCS := $(filter-out src/prismo_engine.c,$(wildcard src/*.c src/*/*.c))
+OBJS := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(ENGINE_SRCS)) $(BUILD)/obj/prismo_engine.o
+HDRS := include/prismo_engine.h $(wildcard src/*.h src/*/*.h)
 
 .PHONY: all lib test examples bench golden docs python install clean
 
@@ -34,11 +35,13 @@ lib: $(BUILD)/libprismo_engine.a $(BUILD)/libprismo_engine.$(SOEXT)
 $(BUILD):
 	mkdir -p $@
 
-$(BUILD)/engine.o: src/engine.c $(HDRS) | $(BUILD)
-	$(CC) $(CFLAGS) $(ENGINE_FLAGS) -c $< -o $@
-
-$(BUILD)/prismo_engine.o: src/prismo_engine.c $(HDRS) | $(BUILD)
+$(BUILD)/obj/prismo_engine.o: src/prismo_engine.c $(HDRS)
+	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DPRISMO_SHARED -c $< -o $@
+
+$(BUILD)/obj/%.o: src/%.c $(HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(ENGINE_FLAGS) -c $< -o $@
 
 $(BUILD)/libprismo_engine.a: $(OBJS)
 	$(AR) rcs $@ $^

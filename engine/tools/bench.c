@@ -3,6 +3,7 @@
 // rendered on one thread, and prints the best of several runs as a multiple of real time.
 //
 //   cc -O2 tools/bench.c -Iinclude build/libprismo_engine.a -lm -lpthread -o build/bench
+#define _POSIX_C_SOURCE 199309L
 #include "prismo_engine.h"
 #include <stdio.h>
 #include <stdlib.h>
