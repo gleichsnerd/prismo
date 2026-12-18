@@ -3,27 +3,27 @@
 /* params.c -- the parameter table: every control's id, name, range and default */
 #include "internal.h"
 
-const pk_param_info pe_params[prism_COUNT] = {
+const prismo_param pe_params[P_COUNT] = {
     OSC_PARAMS("a", "A", 0.8f, 1.f),
     OSC_PARAMS("b", "B", 0.f, 0.f), /* B and C start silent */
     OSC_PARAMS("c", "C", 0.f, 0.f),
     {"sub_level", "SUB LEVEL", "", 0.f, 1.f, 0.f, 0},
-    {"sub_octave", "SUB OCTAVE", "-2|-1|0|+1|+2", 0.f, 4.f, 1.f, PK_PARAM_STEPPED},
-    {"sub_shape", "SUB SHAPE", "SINE|TRIANGLE|SAW|SQUARE", 0.f, 3.f, 0.f, PK_PARAM_STEPPED},
-    {"sub_route", "SUB ROUTE", ROUTES, 0.f, 4.f, R_BOTH, PK_PARAM_STEPPED},
+    {"sub_octave", "SUB OCTAVE", "-2|-1|0|+1|+2", 0.f, 4.f, 1.f, PRISMO_PARAM_STEPPED},
+    {"sub_shape", "SUB SHAPE", "SINE|TRIANGLE|SAW|SQUARE", 0.f, 3.f, 0.f, PRISMO_PARAM_STEPPED},
+    {"sub_route", "SUB ROUTE", ROUTES, 0.f, 4.f, R_BOTH, PRISMO_PARAM_STEPPED},
     {"sub_balance", "SUB BALANCE", "", 0.f, 1.f, 0.5f, 0},
-    {"sub_follow", "SUB FOLLOW", "OSC A|KEY", 0.f, 1.f, 0.f, PK_PARAM_STEPPED},
+    {"sub_follow", "SUB FOLLOW", "OSC A|KEY", 0.f, 1.f, 0.f, PRISMO_PARAM_STEPPED},
     {"noise_level", "NOISE LEVEL", "", 0.f, 1.f, 0.f, 0},
     {"noise_color", "NOISE COLOR", "", -1.f, 1.f, 0.f, 0},
-    {"noise_type", "NOISE TYPE", "WHITE|SAMPLE", 0.f, 1.f, 0.f, PK_PARAM_STEPPED},
-    {"noise_pitch", "NOISE PITCH", "OFF|ON", 0.f, 1.f, 0.f, PK_PARAM_STEPPED},
-    {"noise_route", "NOISE ROUTE", ROUTES, 0.f, 4.f, R_BOTH, PK_PARAM_STEPPED},
+    {"noise_type", "NOISE TYPE", "WHITE|SAMPLE", 0.f, 1.f, 0.f, PRISMO_PARAM_STEPPED},
+    {"noise_pitch", "NOISE PITCH", "OFF|ON", 0.f, 1.f, 0.f, PRISMO_PARAM_STEPPED},
+    {"noise_route", "NOISE ROUTE", ROUTES, 0.f, 4.f, R_BOTH, PRISMO_PARAM_STEPPED},
     {"noise_phase", "NOISE PHASE", "", 0.f, 1.f, 0.f, 0},
     {"noise_random", "NOISE RANDOM", "", 0.f, 1.f, 1.f, 0},
     {"noise_balance", "NOISE BALANCE", "", 0.f, 1.f, 0.5f, 0},
     FILTER_PARAMS("f1", "F1", 2.f),
     FILTER_PARAMS("f2", "F2", 0.f),
-    {"route", "ROUTE", "SERIAL|PARALLEL", 0.f, 1.f, 0.f, PK_PARAM_STEPPED},
+    {"route", "ROUTE", "SERIAL|PARALLEL", 0.f, 1.f, 0.f, PRISMO_PARAM_STEPPED},
     ENV_PARAMS("env2", "ENV 2", 5.f, 600.f, 0.3f, 400.f),
     ENV_PARAMS("env3", "ENV 3", 5.f, 1500.f, 0.f, 400.f),
     ENV_PARAMS("env4", "ENV 4", 5.f, 800.f, 0.f, 400.f),
@@ -49,12 +49,12 @@ const pk_param_info pe_params[prism_COUNT] = {
     FX_PARAMS(9), FX_PARAMS(10), FX_PARAMS(11), FX_PARAMS(12),
     {"bus1_send", "BUS 1 SEND", "", 0.f, 1.f, 0.f, 0},
     {"bus2_send", "BUS 2 SEND", "", 0.f, 1.f, 0.f, 0},
-    {"split_low", "SPLIT LOW", "Hz", 40.f, 2000.f, 200.f, PK_PARAM_LOG},
-    {"split_high", "SPLIT HIGH", "Hz", 500.f, 16000.f, 3000.f, PK_PARAM_LOG},
+    {"split_low", "SPLIT LOW", "Hz", 40.f, 2000.f, 200.f, PRISMO_PARAM_LOG},
+    {"split_high", "SPLIT HIGH", "Hz", 500.f, 16000.f, 3000.f, PRISMO_PARAM_LOG},
     {"rack_drive", "RACK DRIVE", "dB", 0.f, 36.f, 0.f, 0},
-    {"bus_return", "BUS RETURN", "AFTER|INTO", 0.f, 1.f, 0.f, PK_PARAM_STEPPED},
+    {"bus_return", "BUS RETURN", "AFTER|INTO", 0.f, 1.f, 0.f, PRISMO_PARAM_STEPPED},
     {"mod_wheel", "MOD WHEEL", "", 0.f, 1.f, 0.f, 0}, /* where the wheel sits: the MOD WHEEL source */
-    {"split_slope", "SPLIT SLOPE", "12 dB|24 dB", 0.f, 1.f, 0.f, PK_PARAM_STEPPED},
+    {"split_slope", "SPLIT SLOPE", "12 dB|24 dB", 0.f, 1.f, 0.f, PRISMO_PARAM_STEPPED},
     {"out_gain", "OUTPUT", "dB", -12.f, 24.f, 0.f, 0}, /* after the rack: makeup past LEVEL at full */
     {"main_send", "MAIN", "", 0.f, 1.f, 1.f, 0}, /* how much of the voices goes straight to the main rack */
     {"drift", "DRIFT", "ct", 0.f, 30.f, 0.f, 0}, /* how far each unison copy wanders in pitch on its own */
@@ -80,8 +80,8 @@ const pk_param_info pe_params[prism_COUNT] = {
     {"amp_curve_a", "CURVE A", "", -1.f, 1.f, 0.f, 0},
     {"amp_curve_d", "CURVE D", "", -1.f, 1.f, 0.f, 0},
     {"amp_curve_r", "CURVE R", "", -1.f, 1.f, 0.f, 0},
-    {"rise_time", "RISE TIME", "ms", 10.f, 120000.f, 4000.f, PK_PARAM_LOG},
-    {"rise_sync", "RISE SYNC", "OFF|1 BEAT|2 BEATS|1 BAR|2 BARS|4 BARS|8 BARS|16 BARS|32 BARS", 0.f, 8.f, 0.f, PK_PARAM_STEPPED},
-    {"fall_time", "FALL TIME", "ms", 10.f, 30000.f, 500.f, PK_PARAM_LOG},
-    PK_POLY_PARAMS(2.f, 400.f, 0.8f, 300.f),
+    {"rise_time", "RISE TIME", "ms", 10.f, 120000.f, 4000.f, PRISMO_PARAM_LOG},
+    {"rise_sync", "RISE SYNC", "OFF|1 BEAT|2 BEATS|1 BAR|2 BARS|4 BARS|8 BARS|16 BARS|32 BARS", 0.f, 8.f, 0.f, PRISMO_PARAM_STEPPED},
+    {"fall_time", "FALL TIME", "ms", 10.f, 30000.f, 500.f, PRISMO_PARAM_LOG},
+    POLY_PARAMS(2.f, 400.f, 0.8f, 300.f),
 };

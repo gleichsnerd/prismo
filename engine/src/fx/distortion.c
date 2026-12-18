@@ -6,7 +6,7 @@
 static inline float fx_shape(int mode, float v, float bias) {
     v += bias;
     switch (mode) {
-    case 0: return pk_soft(v) - pk_soft(bias);                            /* tube */
+    case 0: return dsp_soft(v) - dsp_soft(bias);                            /* tube */
     case 1: return v / (1.f + fabsf(v)) - bias / (1.f + fabsf(bias));    /* soft */
     case 2: return fmaxf(-1.f, fminf(1.f, v)) - fmaxf(-1.f, fminf(1.f, bias)); /* hard */
     case 3: return (v > 0.f ? 1.f - expf(-v) : -0.4f * (1.f - expf(v))); /* diode */
@@ -15,7 +15,7 @@ static inline float fx_shape(int mode, float v, float bias) {
         return (t < 2.f ? t - 1.f : 3.f - t);
     }
     case 5: return sinf(v * 1.5707963f);                                 /* sine fold */
-    case 6: return v > 0.f ? pk_soft(v) : 0.5f * pk_soft(2.f * v);      /* asym: the low side clips at half */
+    case 6: return v > 0.f ? dsp_soft(v) : 0.5f * dsp_soft(2.f * v);      /* asym: the low side clips at half */
     case 7: return v;                                                    /* crush: by rate, below */
     default: return v;                                                   /* bits: below */
     }
@@ -32,7 +32,7 @@ void pe_fx_dist(pfx *f, float *x, int n, const float *k) {
     /* G, H: a tone filter, a low-pass of 12 dB an octave with a small lift (4 dB) at its
      * corner, before the shaper or after it */
     const int lp = k[6] > 0.f, post = k[7] >= 0.5f;
-    const float lg = lp ? pk_svf_g(fx_log(k[6], 20.f, 20000.f), sr) : 0.f;
+    const float lg = lp ? dsp_svf_g(fx_log(k[6], 20.f, 20000.f), sr) : 0.f;
     float steps = powf(2.f, 2.f + (1.f - k[0]) * 12.f);
     for (int s = 0; s < n; s++)
         for (int c = 0; c < 2; c++) {
@@ -41,7 +41,7 @@ void pe_fx_dist(pfx *f, float *x, int n, const float *k) {
                 f->st[c] += (v - f->st[c]) * lc;
                 v -= f->st[c];
             }
-            if (lp && !post) v = pk_svf_run(&f->svf[c], v, lg, DIST_LP_K, &band, &high);
+            if (lp && !post) v = dsp_svf_run(&f->svf[c], v, lg, DIST_LP_K, &band, &high);
             float y;
             if (mode == 7) { /* crush: hold every `hold` samples */
                 if (((int)f->st[10]) % hold == 0) f->st[4 + c] = v;
@@ -53,7 +53,7 @@ void pe_fx_dist(pfx *f, float *x, int n, const float *k) {
             }
             f->st[2 + c] += (y - f->st[2 + c]) * tone;
             y = f->st[2 + c];
-            if (lp && post) y = pk_svf_run(&f->svf[c], y, lg, DIST_LP_K, &band, &high);
+            if (lp && post) y = dsp_svf_run(&f->svf[c], y, lg, DIST_LP_K, &band, &high);
             x[2 * s + c] = y * outg;
             if (c == 1) f->st[10] += 1.f;
         }

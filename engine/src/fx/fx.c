@@ -104,14 +104,14 @@ void pe_fx_run(pfx *f, int type, float *io, float *wet, int n, const float *k, f
     /* WET LO and HI CUT: the wet alone, 24 dB an octave (a delay takes them inside its loop instead,
      * a multiband as where its bands join) */
     if (type != FX_DELAY && type != FX_MULTIBAND && (wlo > 20.5f || whi < 19900.f)) {
-        float glo = pk_svf_g(wlo, f->sr), ghi = pk_svf_g(whi, f->sr), kq = 1.41421356f, band, high;
+        float glo = dsp_svf_g(wlo, f->sr), ghi = dsp_svf_g(whi, f->sr), kq = 1.41421356f, band, high;
         for (int i = 0; i < n; i++)
             for (int c = 0; c < 2; c++) {
                 float x = wet[2 * i + c];
                 if (wlo > 20.5f)
-                    for (int st = 0; st < 2; st++) pk_svf_run(&f->wcut[c][st], x, glo, kq, &band, &high), x = high;
+                    for (int st = 0; st < 2; st++) dsp_svf_run(&f->wcut[c][st], x, glo, kq, &band, &high), x = high;
                 if (whi < 19900.f)
-                    for (int st = 2; st < 4; st++) x = pk_svf_run(&f->wcut[c][st], x, ghi, kq, &band, &high);
+                    for (int st = 2; st < 4; st++) x = dsp_svf_run(&f->wcut[c][st], x, ghi, kq, &band, &high);
                 wet[2 * i + c] = x;
             }
     }

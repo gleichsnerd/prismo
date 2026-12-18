@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
-/* engine.c -- the Prismo synth engine (public API: include/prismo_engine.h, src/prismo_engine.c)
+/* engine.c -- the Prismo synth engine: making one, its events, its settings, its readouts.
+ * The public API is include/prismo_engine.h, over this in src/prismo_engine.c.
  *
  * Three oscillators (A, B, C), each a wavetable or a sample (one sample,
  * or a multisample: zones across the keys, played from memory or streamed
@@ -11,7 +12,7 @@
  * sixty-four routes, each scaled by an AUX source and bent by a curve; and,
  * after the voices, a rack of twelve effects (fx/fx.h). The kind of patch
  * a big software synth makes: on a desktop as it is, on a handheld within
- * the limits its device profile sets (load_sample 7195, below).
+ * the limits its device sets (pe_set_limits).
  *
  *   A, B, C: LEVEL (0 = off), OCTAVE, SEMI, FINE, POSITION, WARP (-1..1) with
  *     WARP MODE, WARP 2 with WARP 2 MODE (OFF, BEND, SYNC, PWM, ASYM,
@@ -50,21 +51,10 @@
  *   FX 1-12: TYPE, MIX, A-F (fx/fx.h says what each does).
  *   then LEVEL, the amp envelope, GLIDE and PLAY MODE.
  *
- * load_sample: a table for A ([0] = 7178), B (7179) or C (7190), as the
- * wavetable engine takes them (each starts with the built-in one);
- * 7191: a sample for an oscillator [7191, osc, zones, zones x (root, lo,
- * hi, vlo, vhi, start, frames, rate), then the audio, or PK_STREAM_MARK
- * and a stream]; 7200: that sample's side, (left - right) / 2 over the same
- * frames, for one recorded in stereo [7200, osc, audio | MARK, stream] (the
- * sample itself is the middle; a new 7191 drops it); 7192: the noise's sample [7192, rate, audio | MARK,
- * stream]; 7193: a drawn LFO [7193, lfo (0-9), points...]; 7194: an impulse
- * response for an effect slot [7194, slot, channels, rate, samples...];
- * 7195: this device's limits [7195, most unison voices, longest impulse
- * response in seconds, worker threads to play voices on beside the audio
- * thread (0: none)]; 7197, 7198, 7199: a table for A, B or C made ready
- * off to the side: the oscillator plays its old one until 7196 [7196]
- * swaps in every table that is ready (readout 25: how many are still being
- * made). Without threads (the web) it's made at once, as 7178.
+ * Sound data (data/): a wavetable for each oscillator (the built-in one to begin with), loaded
+ * at once or built on a thread of its own and swapped in at a commit; a sample map for each, in
+ * memory or streamed (prismo_streams), with its side for one recorded in stereo; the noise's
+ * sample; drawn LFO shapes (modulation.c); impulse responses for CONVOLVE (below).
  *
  * TYPE: WAVETABLE; SAMPLE; GRANULAR (grains of the sample: POSITION where, WARP the size,
  * WARP 2 the density, BLEND the spray, DETUNE and WIDTH the spread, PHASE how far under way the
@@ -80,16 +70,11 @@
  */
 #include "internal.h"
 
-static float prism_readout(void *self, int what) {
-    prism *m = (prism *)self;
+float pe_readout(engine *m, int what) {
     if (what == 0 || what == 1 || what == 4 || what == 6) return SEEN(m->show[what]);
     if (what == 2 || what == 3) return (float)m->frames[what - 2];
     if (what >= 26 && what <= 28) return (float)m->spec_frames[what - 26];
-    if (what == 25) {
-        int k = 0;
-        for (int w = 0; w < NOSC; w++) k += atomic_load_explicit(&m->bld[w].state, memory_order_acquire) == 1;
-        return (float)k;
-    }
+    if (what == 25) return (float)pe_tables_pending(m);
     if (what == 5) return (float)m->frames[2];
     if (what >= 7 && what <= 9) return (float)m->smp[what - 7].nz;
     if (what >= 10 && what < 10 + NLFO) return SEEN(m->show_lfo[what - 10]);
@@ -101,33 +86,33 @@ static float prism_readout(void *self, int what) {
     }
     return 0.f;
 }
-static void prism_destroy(void *self) {
-    prism *m = (prism *)self;
+void pe_destroy(engine *m) {
     if (!m) return;
     pe_workers_stop(m);
     for (int w = 0; w < NOSC; w++) pe_table_drop(&m->bld[w]), pe_free_table(m->spec[w]);
-    pk_cond_free(&m->go);
-    pk_mutex_free(&m->mu);
+    pe_cond_free(&m->go);
+    pe_mutex_free(&m->mu);
     for (int w = 0; w < NOSC; w++) pe_free_table(m->mip[w]), free(m->smp[w].audio), free(m->smp[w].side);
     free(m->nz_audio), free(m->nz_side);
     free(m->combs);
     for (int s = 0; s < FX_SLOTS; s++) pe_fx_free(&m->fx[s]);
     free(m);
 }
-static void *prism_create(const pk_ctx *ctx) {
-    prism *m = (prism *)calloc(1, sizeof(prism));
+engine *pe_create(float sample_rate, int max_block) {
+    engine *m = (engine *)calloc(1, sizeof(engine));
     if (!m) return NULL;
-    m->ctx = ctx;
-    m->sr = ctx->sample_rate;
-    pk_mutex_init(&m->mu);
-    pk_cond_init(&m->go);
-    for (int i = 0; i < prism_COUNT; i++) m->p[i] = pe_params[i].def;
+    m->sr = sample_rate;
+    m->bpm = 120.f;
+    m->max_block = max_block;
+    pe_mutex_init(&m->mu);
+    pe_cond_init(&m->go);
+    for (int i = 0; i < P_COUNT; i++) m->p[i] = pe_params[i].def;
     m->rng = 0x9e3779b9u;
     m->lfo_rng = 0x6a09e667u;
     m->max_uni = UNI;
     m->max_ir = 12.f; /* (long ones are taken in two stages: see CV_T) */
     m->nz_stream = -1, m->nz_side_stream = -1;
-    m->combs = (float *)calloc((size_t)PK_POLY_VOICES * 2 * 2 * COMB_MAX, sizeof(float));
+    m->combs = (float *)calloc((size_t)POLY_VOICES * 2 * 2 * COMB_MAX, sizeof(float));
     int ok = m->combs != NULL;
     int bf = -1;
     const float *bt = pe_builtin_table(&bf);
@@ -139,7 +124,7 @@ static void *prism_create(const pk_ctx *ctx) {
     }
     for (int s = 0; s < FX_SLOTS; s++) ok &= pe_fx_init(&m->fx[s], m->sr) == 0;
     if (!ok) {
-        prism_destroy(m);
+        pe_destroy(m);
         return NULL;
     }
     for (int l = 0; l < NLFO; l++) /* a drawn LFO starts as a triangle */
@@ -147,20 +132,19 @@ static void *prism_create(const pk_ctx *ctx) {
             float ph = (float)i / (LFO_TAB - 1);
             m->lfo_tab[l][i] = ph < 0.5f ? 4.f * ph - 1.f : 3.f - 4.f * ph;
         }
-    for (int i = 0; i < PK_POLY_VOICES; i++) {
+    for (int i = 0; i < POLY_VOICES; i++) {
         for (int w = 0; w < 2; w++) m->v[i].comb[w] = m->combs + ((size_t)i * 2 + w) * 2 * COMB_MAX;
         for (int w = 0; w < NOSC; w++) m->v[i].zone[w] = -1;
         for (int e = 0; e < NENV; e++) m->v[i].e[e].stage = E_IDLE;
         m->v[i].rng = 0x2545F491u * (uint32_t)(i + 1);
         for (int w = 0; w < NOSC; w++) m->v[i].lut_mode[w][0] = m->v[i].lut_mode[w][1] = -1;
     }
-    pk_poly_init(&m->poly, m->sr);
+    poly_init(&m->poly, m->sr);
     return m;
 }
-static void prism_reset(void *self) {
-    prism *m = (prism *)self;
-    pk_poly_reset(&m->poly);
-    for (int i = 0; i < PK_POLY_VOICES; i++) {
+void pe_reset(engine *m) {
+    poly_reset(&m->poly);
+    for (int i = 0; i < POLY_VOICES; i++) {
         pvoice *v = &m->v[i];
         memset(v->sv, 0, sizeof(v->sv));
         memset(v->st, 0, sizeof(v->st));
@@ -172,19 +156,15 @@ static void prism_reset(void *self) {
     m->hush = 0;
     memset(m->show, 0, sizeof(m->show));
 }
-static void prism_set_param(void *self, int i, float v) {
-    if (i >= 0 && i < prism_COUNT) ((prism *)self)->p[i] = v;
-}
-static void prism_event(void *self, const pk_event *ev) {
-    prism *m = (prism *)self;
-    if (ev->type == PK_EV_PRESSURE || ev->type == PK_EV_SLIDE) {
-        int press = ev->type == PK_EV_PRESSURE;
+void pe_apply_event(engine *m, const pe_event *ev) {
+    if (ev->type == EV_PRESSURE || ev->type == EV_SLIDE) {
+        int press = ev->type == EV_PRESSURE;
         if (ev->note < 0) {
             if (press) m->press = ev->value;
             else m->slide = ev->value;
             return;
         }
-        for (int i = 0; i < PK_POLY_VOICES; i++)
+        for (int i = 0; i < POLY_VOICES; i++)
             if (m->poly.v[i].note == ev->note && m->poly.v[i].gate) {
                 if (press) m->v[i].press = ev->value;
                 else m->v[i].slide = ev->value;
@@ -192,14 +172,38 @@ static void prism_event(void *self, const pk_event *ev) {
         return;
     }
     int fresh = 0;
-    int i = pk_poly_event_mode(&m->poly, ev, PK_POLY_GLIDE(prism, m), (int)(m->p[prism_COUNT - 1] + 0.5f), &fresh);
+    int i = poly_event(&m->poly, ev, POLY_GLIDE(m), POLY_MODE(m), &fresh);
     if (i >= 0) {
         m->v[i].press = m->v[i].slide = 0.f;
         pe_voice_start(m, i, fresh);
     }
-    if (ev->type == PK_EV_NOTE_ON) m->hush = 0;
+    if (ev->type == EV_NOTE_ON) m->hush = 0;
 }
-static const pk_module_desc prism_desc = {PK_ABI_VERSION, "prism", "Prism", PK_SOURCE, prism_COUNT, pe_params,
-                                          prism_create, prism_destroy, prism_reset, prism_set_param, pe_process,
-                                          pe_load, prism_readout, prism_event};
-const pk_module_desc *pk_module_entry(int index) { return index == 0 ? &prism_desc : NULL; }
+
+/* ---- settings ---------------------------------------------------------------------------------- */
+void pe_set_limits(engine *m, int max_unison, float max_ir, int workers) {
+    m->max_uni = max_unison < 1 ? 1 : (max_unison > UNI ? UNI : max_unison);
+    if (max_ir > 0.f) m->max_ir = max_ir;
+    if (workers != m->nworkers) pe_workers_start(m, workers < 0 ? 0 : workers);
+}
+
+int pe_set_streams(engine *m, const prismo_streams *s) {
+    if (s && (!s->block || !s->frames || s->block_frames < 1)) return -1;
+    if (s) m->streams = *s;
+    else memset(&m->streams, 0, sizeof(m->streams));
+    return 0;
+}
+
+/* CONVOLVE's impulse response for an effect slot (channels 0: none) */
+int pe_load_impulse(engine *m, int slot, const float *audio, int frames, int channels, float rate) {
+    if (slot < 0 || slot >= FX_SLOTS) return -1;
+    fx_conv *c = NULL;
+    if (channels > 0) {
+        c = pe_fx_conv_make(audio, frames, channels, rate > 0.f ? rate : m->sr, m->sr, m->max_ir);
+        if (!c) return -1;
+    }
+    pe_fx_conv_free(m->fx[slot].cv);
+    m->fx[slot].cv = c;
+    m->fx[slot].type = -1; /* starts clean */
+    return 0;
+}

@@ -5,25 +5,25 @@
 #include "filter.h"
 
 /* ---- notes ------------------------------------------------------------------------------------ */
-void pe_voice_start(prism *m, int i, int fresh) {
+void pe_voice_start(engine *m, int i, int fresh) {
     pvoice *v = &m->v[i];
     m->newest = i;
     v->rnd = urand(&m->rng);
     v->rnd2 = urand(&m->rng);
-    if (fresh || m->poly.v[i].stage == PK_ENV_ATTACK) v->alt = (float)(m->alt ^= 1); /* 1 on the first note, 0 on the next */
+    if (fresh || m->poly.v[i].stage == ENV_ATTACK) v->alt = (float)(m->alt ^= 1); /* 1 on the first note, 0 on the next */
     for (int e = 0; e < NENV; e++) v->e[e].stage = E_ATTACK, v->e[e].x = 0.f, v->e[e].from = fresh ? 0.f : v->e[e].level;
-    pk_voice *pv = &m->poly.v[i];
+    poly_voice *pv = &m->poly.v[i];
     v->key = pv->note;
-    if (pv->stage == PK_ENV_ATTACK) /* a fresh attack, not a legato move */
+    if (pv->stage == ENV_ATTACK) /* a fresh attack, not a legato move */
         v->amp.stage = E_ATTACK, v->amp.x = 0.f, v->amp.from = fresh ? 0.f : v->amp.level, v->amp_out = v->amp.from;
     for (int w = 0; w < NOSC; w++) {
-        const float *q = m->p + prism_A + w * OSC_N;
+        const float *q = m->p + P_A + w * OSC_N;
         /* a multisample is read by the key the oscillator sounds, OCTAVE and SEMI moved: an octave
          * down is the lower strings, not these slowed to half speed */
         const int at = pv->note + (int)lroundf(12.f * q[OSC_OCTAVE] + q[OSC_SEMI]);
         v->zone[w] = m->smp[w].nz > 0 ? pe_pick_zone(&m->smp[w], m->smp[w].nz > 1 ? at : pv->note, pv->vel) : -1;
         const int type = (int)(q[OSC_TYPE] + 0.5f);
-        if (type == T_GRAIN && pv->stage == PK_ENV_ATTACK) { /* grains start afresh, the first at once */
+        if (type == T_GRAIN && pv->stage == ENV_ATTACK) { /* grains start afresh, the first at once */
             for (int g = 0; g < GR_MAX; g++) v->gr[w][g].len = 0.f;
             v->gr_due[w] = -1e9f; /* (pe_grain_block fills in the grains already under way) */
         }
@@ -45,13 +45,13 @@ void pe_voice_start(prism *m, int i, int fresh) {
             }
         }
     }
-    float nr = m->p[prism_NOISE + NZ_RANDOM] * urand(&m->rng);
-    v->nz_pos = m->nz_frames > 0 ? fmodf(m->p[prism_NOISE + NZ_PHASE] + nr, 1.f) * (m->nz_frames - 1) : 0.0;
+    float nr = m->p[P_NOISE + NZ_RANDOM] * urand(&m->rng);
+    v->nz_pos = m->nz_frames > 0 ? fmodf(m->p[P_NOISE + NZ_PHASE] + nr, 1.f) * (m->nz_frames - 1) : 0.0;
     v->age = 0.f;
     v->rise = v->fall = 0.f;
     for (int w = 0; w < NOSC; w++) v->scan[w] = 0.0;
     for (int l = 0; l < NLFO; l++) {
-        const float *lq = m->p + prism_LFO + LP_N * l;
+        const float *lq = m->p + P_LFO + LP_N * l;
         if (fresh || (int)(lq[LP_MODE] + 0.5f) == 2) v->lfo_ph[l] = lq[LP_PHASE];
         v->lfo_prev[l] = v->lfo_held[l];
         v->lfo_held[l] = urand(&m->rng) * 2.f - 1.f;
@@ -69,12 +69,12 @@ void pe_voice_start(prism *m, int i, int fresh) {
     for (int w = 0; w < 2; w++) memset(v->comb[w], 0, sizeof(float) * 2 * COMB_MAX);
 }
 /* One voice's next `frames` into io (added to). Touches only that voice's own state, the
- * module's controls (read) and the readouts if it is the newest: voices can run side by side. */
-void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const route_t *routes, int nr,
+ * engine's controls (read) and the readouts if it is the newest: voices can run side by side. */
+void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const route_t *routes, int nr,
                          const float *free_now, float *loud) {
-    PK_POLY_ENV(prism, m, ampenv);
-    const float level = PK_POLY_LEVEL(prism, m) * 0.35f;
-    const int serial = m->p[prism_ROUTE] < 0.5f;
+    POLY_ENV(m, ampenv);
+    const float level = POLY_LEVEL(m) * 0.35f;
+    const int serial = m->p[P_ROUTE] < 0.5f;
     const float bend = m->poly.bend / 12.f;
     /* the sources some route reads: an envelope or LFO no route reads isn't worked out (the
      * newest voice works all of them out, for the views) */
@@ -82,9 +82,9 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
     for (int r = 0; r < nr; r++) used |= 1ull << routes[r].src | 1ull << routes[r].aux;
     if (vi == m->newest) used = ~0ull;
     {
-        pk_voice *pv = &m->poly.v[vi];
+        poly_voice *pv = &m->poly.v[vi];
         pvoice *v = &m->v[vi];
-        const float note = pk_poly_note(&m->poly, vi, PK_POLY_GLIDE(prism, m), frames);
+        const float note = poly_note(&m->poly, vi, POLY_GLIDE(m), frames);
         for (int at = 0; at < frames; at += CR) {
             const int n = frames - at < CR ? frames - at : CR;
             float *src = v->src;
@@ -92,19 +92,19 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
             src[S_ENV1] = pv->env;
             src[S_VEL] = pv->vel;
             src[S_KEY] = ((float)pv->note - 60.f) / 60.f;
-            for (int k = 0; k < NMAC; k++) src[macro_src(k)] = m->p[prism_MACRO + k];
+            for (int k = 0; k < NMAC; k++) src[macro_src(k)] = m->p[P_MACRO + k];
             src[S_RANDOM] = v->rnd * 2.f - 1.f;
             src[S_RANDOM2] = v->rnd2 * 2.f - 1.f;
             src[S_PRESSURE] = fmaxf(m->press, v->press);
             src[S_SLIDE] = fmaxf(m->slide, v->slide);
-            src[S_WHEEL] = m->p[prism_BUS + BS_WHEEL];
+            src[S_WHEEL] = m->p[P_BUS + BS_WHEEL];
             src[S_ALT] = v->alt;
             src[S_ONE] = 1.f;
             { /* RISE over RISE TIME (or bars of the song's tempo), FALL over FALL TIME once let go */
-                const float *aq = m->p + prism_AMPENV;
+                const float *aq = m->p + P_AMPENV;
                 static const float beats[9] = {0.f, 1.f, 2.f, 4.f, 8.f, 16.f, 32.f, 64.f, 128.f};
                 int sync = (int)(aq[AE_RSYNC] + 0.5f);
-                float bpm = m->ctx && m->ctx->bpm > 0.f ? m->ctx->bpm : 120.f;
+                float bpm = m->bpm > 0.f ? m->bpm : 120.f;
                 float secs = sync > 0 && sync < 9 ? beats[sync] * 60.f / bpm : aq[AE_RISE] / 1000.f;
                 v->rise = fminf(1.f, v->rise + (float)n / (m->sr * fmaxf(secs, 0.001f)));
                 if (!pv->gate) v->fall = fminf(1.f, v->fall + (float)n / (m->sr * fmaxf(aq[AE_FALL] / 1000.f, 0.001f)));
@@ -119,7 +119,7 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
                     for (int e = 0; e < NENV; e++) {
                         if (!(used >> (e == 0 ? S_ENV2 : e == 1 ? S_ENV3 : S_ENV4) & 1u)) continue;
                         float q[EP_N];
-                        const int b = prism_ENV + EP_N * e;
+                        const int b = P_ENV + EP_N * e;
                         for (int k = 0; k < EP_N; k++) q[k] = m->p[b + k];
                         q[EP_A] = modded(m, b + EP_A, mod[D_ENV + 4 * e]);
                         q[EP_D] = modded(m, b + EP_D, mod[D_ENV + 4 * e + 1]);
@@ -133,7 +133,7 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
                 if (pass == 2) { /* LFOs, with what moves their rates */
                     for (int l = 0; l < NLFO; l++) {
                         if (!(used >> lfo_src(l) & 1u)) continue;
-                        const float *lq = m->p + prism_LFO + LP_N * l;
+                        const float *lq = m->p + P_LFO + LP_N * l;
                         int mode = (int)(lq[LP_MODE] + 0.5f);
                         float val;
                         if (mode == 0) {
@@ -148,7 +148,7 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
                                         hz * (float)n / m->sr, mode == 2);
                         }
                         if (lq[LP_RISE] > 0.f) val *= clampf(v->age * 1000.f / lq[LP_RISE], 0.f, 1.f);
-                        const float smooth = modded(m, prism_LFO + LP_N * l + LP_SMOOTH, mod[D_LFO_SMOOTH0 + l]);
+                        const float smooth = modded(m, P_LFO + LP_N * l + LP_SMOOTH, mod[D_LFO_SMOOTH0 + l]);
                         if (smooth > 0.f) {
                             float a = 1.f - expf(-(float)n / (m->sr * 0.25f * smooth * smooth + 1e-6f));
                             v->lfo_sm[l] += (val - v->lfo_sm[l]) * a;
@@ -177,13 +177,13 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
             filt_now f1, f2;
             pe_filt_setup(m, 0, note, mod, &f1);
             pe_filt_setup(m, 1, note, mod, &f2);
-            const float *sq = m->p + prism_SUB, *nq = m->p + prism_NOISE;
-            const float sub = modded(m, prism_SUB + SB_LEVEL, mod[D_SUB]);
+            const float *sq = m->p + P_SUB, *nq = m->p + P_NOISE;
+            const float sub = modded(m, P_SUB + SB_LEVEL, mod[D_SUB]);
             const int sub_shape = (int)(sq[SB_SHAPE] + 0.5f), sub_route = (int)(sq[SB_ROUTE] + 0.5f);
-            const float sub_inc = pk_note_hz(note + 48.f * (mod[D_PITCH] + mod[D_SUB_PITCH]) + 12.f * (roundf(sq[SB_OCTAVE]) - 2.f) +
-                                             (sq[SB_FOLLOW] < 0.5f ? 12.f * roundf(m->p[prism_A + OSC_OCTAVE]) + roundf(m->p[prism_A + OSC_SEMI]) : 0.f)) / m->sr;
-            const float noise = modded(m, prism_NOISE + NZ_LEVEL, mod[D_NOISE]);
-            const float color = modded(m, prism_NOISE + NZ_COLOR, mod[D_NZ_COLOR]);
+            const float sub_inc = dsp_note_hz(note + 48.f * (mod[D_PITCH] + mod[D_SUB_PITCH]) + 12.f * (roundf(sq[SB_OCTAVE]) - 2.f) +
+                                             (sq[SB_FOLLOW] < 0.5f ? 12.f * roundf(m->p[P_A + OSC_OCTAVE]) + roundf(m->p[P_A + OSC_SEMI]) : 0.f)) / m->sr;
+            const float noise = modded(m, P_NOISE + NZ_LEVEL, mod[D_NOISE]);
+            const float color = modded(m, P_NOISE + NZ_COLOR, mod[D_NZ_COLOR]);
             /* the sub and noise sit in the middle; routes may pan them (a balance: the far side dips) */
             const float sp = clampf(mod[D_SUB_PAN], -1.f, 1.f), np = clampf(mod[D_NZ_PAN], -1.f, 1.f);
             const float sub_g[2] = {sub * fminf(1.f, 1.f - sp), sub * fminf(1.f, 1.f + sp)};
@@ -195,15 +195,15 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
             const double nz_inc = nz_smp ? (double)m->nz_rate / m->sr * (nq[NZ_PITCH] >= 0.5f ? pow(2.0, (note - 60.f) / 12.0) : 1.0) : 0.0;
             /* each source's share of FILTERS between F1 and F2 when they run side by side (0.5: even) */
             float bal[NOSC + 2];
-            for (int w = 0; w < NOSC; w++) bal[w] = modded(m, prism_A + w * OSC_N + OSC_BALANCE, mod[D_BALANCE0 + w]);
-            bal[NOSC] = modded(m, prism_SUB + SB_BALANCE, mod[D_BALANCE0 + 3]);
-            bal[NOSC + 1] = modded(m, prism_NOISE + NZ_BALANCE, mod[D_BALANCE0 + 4]);
+            for (int w = 0; w < NOSC; w++) bal[w] = modded(m, P_A + w * OSC_N + OSC_BALANCE, mod[D_BALANCE0 + w]);
+            bal[NOSC] = modded(m, P_SUB + SB_BALANCE, mod[D_BALANCE0 + 3]);
+            bal[NOSC + 1] = modded(m, P_NOISE + NZ_BALANCE, mod[D_BALANCE0 + 4]);
             int oroute[NOSC];
-            for (int w = 0; w < NOSC; w++) oroute[w] = (int)(m->p[prism_A + w * OSC_N + OSC_ROUTE] + 0.5f);
+            for (int w = 0; w < NOSC; w++) oroute[w] = (int)(m->p[P_A + w * OSC_N + OSC_ROUTE] + 0.5f);
             const float amp_mod = clampf(1.f + mod[D_AMP], 0.f, 2.f);
             /* the amp envelope with a hold or curves: worked out per block, like the others, and
              * ramped across it; it keeps the voice's stage, which says when the voice is free */
-            const float *aq = m->p + prism_AMPENV;
+            const float *aq = m->p + P_AMPENV;
             /* routes to its times or sustain: it's worked out per block too, so they can move it */
             int amp_moved = 0;
             for (int k = 0; k < 4; k++) amp_moved |= mod[D_AMPENV + k] != 0.f;
@@ -211,18 +211,18 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
             const int curved = amp_moved || aq[AE_HOLD] > 0.f || aq[AE_CA] != 0.f || aq[AE_CD] != 0.f || aq[AE_CR] != 0.f;
             float amp0 = v->amp_out, amp1 = 0.f;
             if (curved) {
-                float q[EP_N] = {modded(m, prism_COUNT - 6, mod[D_AMPENV]), modded(m, prism_COUNT - 5, mod[D_AMPENV + 1]),
-                                 modded(m, prism_COUNT - 4, mod[D_AMPENV + 2]), modded(m, prism_COUNT - 3, mod[D_AMPENV + 3]),
-                                 aq[AE_HOLD], modded(m, prism_AMPENV + AE_CA, mod[D_AMP_CURVE]),
-                                 modded(m, prism_AMPENV + AE_CD, mod[D_AMP_CURVE + 1]),
-                                 modded(m, prism_AMPENV + AE_CR, mod[D_AMP_CURVE + 2])};
-                if (pv->stage == PK_ENV_IDLE) v->amp.stage = E_IDLE;
+                float q[EP_N] = {modded(m, P_COUNT - 6, mod[D_AMPENV]), modded(m, P_COUNT - 5, mod[D_AMPENV + 1]),
+                                 modded(m, P_COUNT - 4, mod[D_AMPENV + 2]), modded(m, P_COUNT - 3, mod[D_AMPENV + 3]),
+                                 aq[AE_HOLD], modded(m, P_AMPENV + AE_CA, mod[D_AMP_CURVE]),
+                                 modded(m, P_AMPENV + AE_CD, mod[D_AMP_CURVE + 1]),
+                                 modded(m, P_AMPENV + AE_CR, mod[D_AMP_CURVE + 2])};
+                if (pv->stage == ENV_IDLE) v->amp.stage = E_IDLE;
                 amp1 = pe_env_step(&v->amp, pv->gate, q, m->sr, n);
                 v->amp_out = amp1;
                 pv->env = amp1;
-                pv->stage = v->amp.stage == E_IDLE ? PK_ENV_IDLE
-                            : v->amp.stage == E_RELEASE ? PK_ENV_RELEASE
-                            : v->amp.stage == E_ATTACK ? PK_ENV_ATTACK : PK_ENV_DECAY;
+                pv->stage = v->amp.stage == E_IDLE ? ENV_IDLE
+                            : v->amp.stage == E_RELEASE ? ENV_RELEASE
+                            : v->amp.stage == E_ATTACK ? ENV_ATTACK : ENV_DECAY;
             }
             /* the block: sub and noise first (anything may take them), then the oscillators, each
              * after the one it takes FM, AM or RING from where they don't take from each other */
@@ -236,8 +236,8 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
                     float ph = v->sub_ph, sv;
                     switch (sub_shape) {
                     case 1: sv = ph < 0.5f ? 4.f * ph - 1.f : 3.f - 4.f * ph; break;
-                    case 2: sv = pk_saw(ph, sub_inc); break;
-                    case 3: sv = pk_pulse(ph, sub_inc, 0.5f); break;
+                    case 2: sv = dsp_saw(ph, sub_inc); break;
+                    case 3: sv = dsp_pulse(ph, sub_inc, 0.5f); break;
                     default: sv = sinf(2.f * (float)M_PI * ph); break;
                     }
                     om[3][i] = sv;
@@ -255,8 +255,8 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
                         a = m->nz_audio[k], b = m->nz_audio[k + 1 < m->nz_frames ? k + 1 : 0];
                     } else {
                         v->nz_rd.stream = m->nz_stream;
-                        a = pk_reader_at(&v->nz_rd, m->ctx, k);
-                        b = pk_reader_at(&v->nz_rd, m->ctx, k + 1 < m->nz_frames ? k + 1 : 0);
+                        a = pe_reader_at(&v->nz_rd, &m->streams, k);
+                        b = pe_reader_at(&v->nz_rd, &m->streams, k + 1 < m->nz_frames ? k + 1 : 0);
                     }
                     float x = a + (b - a) * t, d = 0.f;
                     long k1 = k + 1 < m->nz_frames ? k + 1 : 0;
@@ -264,8 +264,8 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
                         d = m->nz_side[k] + (m->nz_side[k1] - m->nz_side[k]) * t;
                     } else if (m->nz_side_stream >= 0) {
                         v->nz_srd.stream = m->nz_side_stream;
-                        float sa = pk_reader_at(&v->nz_srd, m->ctx, k);
-                        d = sa + (pk_reader_at(&v->nz_srd, m->ctx, k1) - sa) * t;
+                        float sa = pe_reader_at(&v->nz_srd, &m->streams, k);
+                        d = sa + (pe_reader_at(&v->nz_srd, &m->streams, k1) - sa) * t;
                     }
                     v->nz_pos += nz_inc;
                     if (v->nz_pos >= m->nz_frames - 1) v->nz_pos -= m->nz_frames - 1;
@@ -274,7 +274,7 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
             } else if (noise > 0.f || src_nz) {
                 for (int i = 0; i < n; i++) {
                     for (int c = 0; c < 2; c++) {
-                        float wn = pk_noise(&v->rng);
+                        float wn = dsp_noise(&v->rng);
                         v->noise_lp[c] += (wn - v->noise_lp[c]) * nlp;
                         nz[c][i] = (color > 0.f ? wn + (wn - v->noise_lp[c]) * color : v->noise_lp[c]) * 0.5f;
                     }
@@ -310,7 +310,7 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
                 const int i = at + j;
                 float bus[5][2] = {{0}}; /* F1, F2, FILTERS, DIRECT, and NONE (which goes nowhere) */
                 float side[2][2] = {{0}}; /* FILTERS side by side: what each filter takes, by BALANCE */
-#define PK_FEED(r, b, l, rr)                                                                    \
+#define FEED(r, b, l, rr)                                                                    \
     do {                                                                                        \
         bus[r][0] += (l), bus[r][1] += (rr);                                                    \
         if ((r) == R_BOTH) {                                                                    \
@@ -320,12 +320,12 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
         }                                                                                       \
     } while (0)
                 for (int w = 0; w < NOSC; w++)
-                    if (o[w].n) PK_FEED(oroute[w], bal[w], ol[w][j], orr[w][j]);
-                if (sub > 0.f) PK_FEED(sub_route, bal[NOSC], om[3][j] * sub_g[0], om[3][j] * sub_g[1]);
-                if (noise > 0.f) PK_FEED(nz_route, bal[NOSC + 1], nz[0][j] * nz_g[0], nz[1][j] * nz_g[1]);
-#undef PK_FEED
+                    if (o[w].n) FEED(oroute[w], bal[w], ol[w][j], orr[w][j]);
+                if (sub > 0.f) FEED(sub_route, bal[NOSC], om[3][j] * sub_g[0], om[3][j] * sub_g[1]);
+                if (noise > 0.f) FEED(nz_route, bal[NOSC + 1], nz[0][j] * nz_g[0], nz[1][j] * nz_g[1]);
+#undef FEED
                 float y[2], fy[2][2];
-                const float fmain[2] = {m->p[prism_BUS + BS_FOUT], m->p[prism_BUS + BS_FOUT + 1]};
+                const float fmain[2] = {m->p[P_BUS + BS_FOUT], m->p[P_BUS + BS_FOUT + 1]};
                 for (int c = 0; c < 2; c++) {
                     float both = bus[R_BOTH][c], x;
                     float y1, y2;
@@ -348,12 +348,12 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
                     int t = w ? f2.type : f1.type;
                     if (t == FT_COMB || t == FT_COMBN || t == FT_DIFFUSE) v->comb_at[w] = (v->comb_at[w] + 1) % COMB_MAX;
                 }
-                float e = (curved ? amp0 + (amp1 - amp0) * (float)(j + 1) / (float)n : pk_voice_adsr(pv, &ampenv)) *
+                float e = (curved ? amp0 + (amp1 - amp0) * (float)(j + 1) / (float)n : poly_voice_adsr(pv, &ampenv)) *
                           pv->vel * level * amp_mod;
                 io[2 * i] += y[0] * e;
                 io[2 * i + 1] += y[1] * e;
                 if (m->src_sends) { /* the sources' own sends: each as the voice plays it, at the voice's level */
-                    const float *sq = m->p + prism_BUS + BS_SRC;
+                    const float *sq = m->p + P_BUS + BS_SRC;
                     for (int b = 0; b < 2; b++) {
                         float l = 0.f, r = 0.f;
                         for (int w = 0; w < NOSC; w++)
@@ -371,7 +371,7 @@ void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const r
                 static const int SHOW_POS[NOSC] = {0, 4, 6};
                 for (int w = 0; w < NOSC; w++)
                     SHOW(m->show[SHOW_POS[w]], o[w].kind == 1 && m->frames[w] > 1
-                                                   ? clampf(modded(m, prism_A + w * OSC_N + OSC_POS, mod[D_POS[w]]), 0.f, 1.f)
+                                                   ? clampf(modded(m, P_A + w * OSC_N + OSC_POS, mod[D_POS[w]]), 0.f, 1.f)
                                                    : 0.f);
             }
         }

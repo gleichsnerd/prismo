@@ -5,7 +5,7 @@
 
 /* One oscillator's next n samples, every copy summed into L and R (added to), and its own mono
  * sum (for others' FM, AM and RING) into mono. src: the block of what FM, AM and RING take. */
-void pe_osc_block(prism *m, pvoice *v, int w, const osc_now *o, int n, const float *src, float *L, float *R,
+void pe_osc_block(engine *m, pvoice *v, int w, const osc_now *o, int n, const float *src, float *L, float *R,
                       float *mono) {
     const float scale = 1.f / 16777216.f; /* 2^-24: the top 24 bits of a phase as 0..1 */
     for (int i = 0; i < n; i++) mono[i] = 0.f;
@@ -19,22 +19,22 @@ void pe_osc_block(prism *m, pvoice *v, int w, const osc_now *o, int n, const flo
             uint32_t ph = v->ph32[w][u];
             if (o->plain) { /* the common case: straight reads */
                 int i = 0;
-#if PK_SIMD
+#if PE_SIMD
                 { /* four samples at once: four phases a step apart, the reads lane by lane */
-                    const pk_v4u step = pk_v4u_splat(inc * 4u), m4 = pk_v4u_splat(msk), one = pk_v4u_splat(1u);
-                    const pk_v4f vff = pk_v4f_splat(ff), vla = pk_v4f_splat(la), vra = pk_v4f_splat(ra),
-                                 vma = pk_v4f_splat(ma), vsc = pk_v4f_splat(scale);
-                    pk_v4u p4 = pk_v4u_splat(ph) + (pk_v4u){0u, inc, 2u * inc, 3u * inc};
+                    const v4u step = v4u_splat(inc * 4u), m4 = v4u_splat(msk), one = v4u_splat(1u);
+                    const v4f vff = v4f_splat(ff), vla = v4f_splat(la), vra = v4f_splat(ra),
+                                 vma = v4f_splat(ma), vsc = v4f_splat(scale);
+                    v4u p4 = v4u_splat(ph) + (v4u){0u, inc, 2u * inc, 3u * inc};
                     for (; i + 4 <= n; i += 4) {
-                        pk_v4u i0 = p4 >> sh, i1 = (i0 + one) & m4;
-                        pk_v4f fr = pk_v4u_to_f((p4 << lg) >> 8) * vsc;
-                        pk_v4f a0 = pk_v4f_gather(ta, i0), a1 = pk_v4f_gather(ta, i1);
-                        pk_v4f b0 = pk_v4f_gather(tb, i0), b1 = pk_v4f_gather(tb, i1);
-                        pk_v4f a = a0 + (a1 - a0) * fr, b = b0 + (b1 - b0) * fr;
-                        pk_v4f s = a + (b - a) * vff;
-                        pk_v4f_add_to(L + i, s * vla);
-                        pk_v4f_add_to(R + i, s * vra);
-                        pk_v4f_add_to(mono + i, s * vma);
+                        v4u i0 = p4 >> sh, i1 = (i0 + one) & m4;
+                        v4f fr = v4u_to_f((p4 << lg) >> 8) * vsc;
+                        v4f a0 = v4f_gather(ta, i0), a1 = v4f_gather(ta, i1);
+                        v4f b0 = v4f_gather(tb, i0), b1 = v4f_gather(tb, i1);
+                        v4f a = a0 + (a1 - a0) * fr, b = b0 + (b1 - b0) * fr;
+                        v4f s = a + (b - a) * vff;
+                        v4f_add_to(L + i, s * vla);
+                        v4f_add_to(R + i, s * vra);
+                        v4f_add_to(mono + i, s * vma);
                         p4 += step;
                     }
                     ph += inc * (uint32_t)i;
@@ -51,63 +51,63 @@ void pe_osc_block(prism *m, pvoice *v, int w, const osc_now *o, int n, const flo
             } else {
                 const float len = (float)(1 << lg);
                 int i = 0;
-#if PK_SIMD
+#if PE_SIMD
                 /* four at once unless a sample needs the one before it: SELF FM, or a LOW/HIGH-PASS out */
                 const int stateful = o->self_fm != 0.f || o->eo != 0.f || (o->outwarp && (o->wm[0] == W_LP || o->wm[0] == W_HP ||
                                                                           o->wm[1] == W_LP || o->wm[1] == W_HP));
                 if (!stateful) {
-                    const pk_v4u step = pk_v4u_splat(inc * 4u), m4 = pk_v4u_splat(msk), one = pk_v4u_splat(1u);
-                    const pk_v4f vff = pk_v4f_splat(ff), vla = pk_v4f_splat(la), vra = pk_v4f_splat(ra),
-                                 vma = pk_v4f_splat(ma), vsc = pk_v4f_splat(scale), vlen = pk_v4f_splat(len),
-                                 zero = pk_v4f_splat(0.f), vone = pk_v4f_splat(1.f);
-                    const pk_v4u lut_top = pk_v4u_splat(LUT_N - 1);
-                    pk_v4u p4 = pk_v4u_splat(ph) + (pk_v4u){0u, inc, 2u * inc, 3u * inc};
+                    const v4u step = v4u_splat(inc * 4u), m4 = v4u_splat(msk), one = v4u_splat(1u);
+                    const v4f vff = v4f_splat(ff), vla = v4f_splat(la), vra = v4f_splat(ra),
+                                 vma = v4f_splat(ma), vsc = v4f_splat(scale), vlen = v4f_splat(len),
+                                 zero = v4f_splat(0.f), vone = v4f_splat(1.f);
+                    const v4u lut_top = v4u_splat(LUT_N - 1);
+                    v4u p4 = v4u_splat(ph) + (v4u){0u, inc, 2u * inc, 3u * inc};
                     for (; i + 4 <= n; i += 4) {
-                        pk_v4u qq = p4;
+                        v4u qq = p4;
                         if (o->fm != 0.f) { /* the phase moved by src, as a share of a cycle wrapped to 0..1 */
-                            pk_v4f f = pk_v4f_splat(o->fm) * pk_v4f_load(src + i) + pk_v4f_splat(64.f);
-                            f -= pk_v4u_to_f(pk_v4f_to_u(f));
-                            qq += pk_v4f_to_u(f * pk_v4f_splat(4294967040.f));
+                            v4f f = v4f_splat(o->fm) * v4f_load(src + i) + v4f_splat(64.f);
+                            f -= v4u_to_f(v4f_to_u(f));
+                            qq += v4f_to_u(f * v4f_splat(4294967040.f));
                         }
-                        pk_v4f q = pk_v4u_to_f(qq >> 8) * vsc, mask = vone;
+                        v4f q = v4u_to_f(qq >> 8) * vsc, mask = vone;
                         for (int k = 0; k < 2; k++) {
                             if (o->lut[k]) {
-                                pk_v4f x = q * pk_v4f_splat((float)LUT_N);
-                                pk_v4u j = pk_v4f_to_u(x);
-                                j = (pk_v4u)pk_v4f_select((pk_v4i)(j > lut_top), (pk_v4f)lut_top, (pk_v4f)j);
-                                pk_v4f l0 = pk_v4f_gather(o->lut[k], j), l1 = pk_v4f_gather(o->lut[k], j + one);
-                                q = l0 + (l1 - l0) * (x - pk_v4u_to_f(j));
+                                v4f x = q * v4f_splat((float)LUT_N);
+                                v4u j = v4f_to_u(x);
+                                j = (v4u)v4f_select((v4i)(j > lut_top), (v4f)lut_top, (v4f)j);
+                                v4f l0 = v4f_gather(o->lut[k], j), l1 = v4f_gather(o->lut[k], j + one);
+                                q = l0 + (l1 - l0) * (x - v4u_to_f(j));
                             } else if (o->sync[k] != 0.f) {
-                                q *= pk_v4f_splat(o->sync[k]);
-                                q -= pk_v4u_to_f(pk_v4f_to_u(q));
+                                q *= v4f_splat(o->sync[k]);
+                                q -= v4u_to_f(v4f_to_u(q));
                             } else if (o->pwm[k] != 0.f) {
-                                pk_v4i in = q < pk_v4f_splat(o->pwm[k]);
-                                q = pk_v4f_select(in, q / pk_v4f_splat(o->pwm[k]), zero);
-                                mask = pk_v4f_select(in, mask, zero);
+                                v4i in = q < v4f_splat(o->pwm[k]);
+                                q = v4f_select(in, q / v4f_splat(o->pwm[k]), zero);
+                                mask = v4f_select(in, mask, zero);
                             } else if (o->flip[k] != 0.f) {
-                                mask = pk_v4f_select(q > pk_v4f_splat(o->flip[k]), -mask, mask);
+                                mask = v4f_select(q > v4f_splat(o->flip[k]), -mask, mask);
                             }
                         }
-                        pk_v4f x = q * vlen;
-                        pk_v4u ix = pk_v4f_to_u(x), i0 = ix & m4, i1 = (i0 + one) & m4;
-                        pk_v4f fr = x - pk_v4u_to_f(ix);
-                        pk_v4f a0 = pk_v4f_gather(ta, i0), a1 = pk_v4f_gather(ta, i1);
-                        pk_v4f b0 = pk_v4f_gather(tb, i0), b1 = pk_v4f_gather(tb, i1);
-                        pk_v4f a = a0 + (a1 - a0) * fr, b = b0 + (b1 - b0) * fr;
-                        pk_v4f s = (a + (b - a) * vff) * mask;
+                        v4f x = q * vlen;
+                        v4u ix = v4f_to_u(x), i0 = ix & m4, i1 = (i0 + one) & m4;
+                        v4f fr = x - v4u_to_f(ix);
+                        v4f a0 = v4f_gather(ta, i0), a1 = v4f_gather(ta, i1);
+                        v4f b0 = v4f_gather(tb, i0), b1 = v4f_gather(tb, i1);
+                        v4f a = a0 + (a1 - a0) * fr, b = b0 + (b1 - b0) * fr;
+                        v4f s = (a + (b - a) * vff) * mask;
                         if (o->outwarp) {
                             float t[4];
-                            pk_v4f_store(t, s);
+                            v4f_store(t, s);
                             for (int k = 0; k < 4; k++) {
                                 t[k] = warp_out(o->wm[0], o->wa[0], t[k], src[i + k], &ws[0], o->lp_a);
                                 t[k] = warp_out(o->wm[1], o->wa[1], t[k], src[i + k], &ws[0], o->lp_a);
                             }
-                            s = pk_v4f_load(t);
+                            s = v4f_load(t);
                         }
                         ws[1] = s[3];
-                        pk_v4f_add_to(L + i, s * vla);
-                        pk_v4f_add_to(R + i, s * vra);
-                        pk_v4f_add_to(mono + i, s * vma);
+                        v4f_add_to(L + i, s * vla);
+                        v4f_add_to(R + i, s * vra);
+                        v4f_add_to(mono + i, s * vma);
                         p4 += step;
                     }
                     ph += inc * (uint32_t)i;

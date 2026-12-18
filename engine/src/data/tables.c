@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
-/* data/tables.c -- wavetables: the built-in one, and tables built off the audio thread */
+/* data/tables.c -- an oscillator's wavetable: the built-in one, one loaded now, or one built on a
+ * thread of its own while the old one plays and swapped in at a commit */
 #include "internal.h"
 
-/* The built-in table, made once and shared by every oscillator of every Prism until one is
+/* The built-in table, made once and shared by every oscillator of every engine until one is
  * given its own: a megabyte and an FFT pass saved each time (a fifth of a second on a handheld). */
 static float *g_builtin;
 static int g_builtin_frames = -1;
@@ -13,7 +14,7 @@ const float *pe_builtin_table(int *frames) {
     }
     if (!g_builtin) {
         float *t = (float *)calloc((size_t)64 * 2 * WT_N, sizeof(float));
-        if (t && (g_builtin_frames = wt_builtin(t)) >= 0) g_builtin = t;
+        if (t && (g_builtin_frames = pe_wt_builtin(t)) >= 0) g_builtin = t;
         else free(t);
     }
     atomic_flag_clear_explicit(&g_builtin_lock, memory_order_release);
@@ -23,22 +24,79 @@ const float *pe_builtin_table(int *frames) {
 void pe_free_table(float *t) {
     if (t != g_builtin) free(t);
 }
-void *pe_table_builder(void *arg) {
+/* a table built off to the side: one thread per oscillator, started by pe_load_table_later */
+static void *table_builder(void *arg) {
     struct tbuild *b = (struct tbuild *)arg;
     int count = 0;
-    b->result = wt_load_table(b->data, b->frames, &count);
+    b->result = pe_wt_load(b->data, b->flen, b->n, &count);
     b->count = count;
     free(b->data);
     b->data = NULL;
     atomic_store_explicit(&b->state, b->result ? 2 : 3, memory_order_release);
     return NULL;
 }
-void pe_table_settle(struct tbuild *b) { /* the thread done with; what it made still kept */
-    if (b->started) pk_thread_join(b->th), b->started = 0;
+static void table_settle(struct tbuild *b) { /* the thread done with; what it made still kept */
+    if (b->started) pe_thread_join(b->th), b->started = 0;
 }
 void pe_table_drop(struct tbuild *b) {
-    pe_table_settle(b);
+    table_settle(b);
     free(b->data), b->data = NULL;
     pe_free_table(b->result), b->result = NULL;
     atomic_store(&b->state, 0);
+}
+static void table_take(engine *m, int w, float *mip, int count) {
+    pe_free_table(m->mip[w]);
+    m->mip[w] = mip;
+    m->frames[w] = count;
+}
+
+int pe_load_table(engine *m, int w, const float *frames, int flen, int count) {
+    if (w < 0 || w >= NOSC) return -1;
+    int made = 0;
+    float *mip = pe_wt_load(frames, flen, count, &made);
+    if (!mip) return -1;
+    table_take(m, w, mip, made);
+    return 0;
+}
+
+int pe_load_table_later(engine *m, int w, const float *frames, int flen, int count) {
+    if (w < 0 || w >= NOSC || count < 1) return -1;
+    struct tbuild *b = &m->bld[w];
+    pe_table_drop(b); /* one still being made for this oscillator: superseded */
+    b->data = (float *)malloc(sizeof(float) * (size_t)flen * (size_t)count);
+    if (!b->data) return -1;
+    memcpy(b->data, frames, sizeof(float) * (size_t)flen * (size_t)count);
+    b->flen = flen, b->n = count;
+    atomic_store(&b->state, 1);
+    if (pe_thread_start(&b->th, table_builder, b) == 0) {
+        b->started = 1;
+        return 0;
+    }
+    table_builder(b); /* no threads: made now, swapped in now */
+    if (atomic_load(&b->state) != 2) return pe_table_drop(b), -1;
+    table_take(m, w, b->result, b->count), b->result = NULL;
+    atomic_store(&b->state, 0);
+    return 0;
+}
+
+int pe_commit_tables(engine *m) {
+    int bad = 0;
+    for (int w = 0; w < NOSC; w++) {
+        struct tbuild *b = &m->bld[w];
+        int st = atomic_load_explicit(&b->state, memory_order_acquire);
+        if (st == 2) {
+            table_settle(b);
+            table_take(m, w, b->result, b->count), b->result = NULL;
+            atomic_store(&b->state, 0);
+        } else if (st == 3) {
+            pe_table_drop(b), bad = 1;
+        }
+    }
+    return bad ? -1 : 0;
+}
+
+int pe_tables_pending(engine *m) {
+    int k = 0;
+    for (int w = 0; w < NOSC; w++) k += atomic_load_explicit(&m->bld[w].state, memory_order_acquire) == 1;
+    return k;
 }

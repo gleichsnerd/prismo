@@ -2,10 +2,7 @@
  * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* fx/convolve.c -- CONVOLVE: partitioned convolution with a loaded impulse response */
 #include "fx/fx.h"
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#include "pk_table.h" /* wt_fft */
-#pragma GCC diagnostic pop
+#include "dsp/wavetable.h" /* pe_fft */
 
 /* An impulse response, made ready for CONVOLVE: at most max_s seconds of it. */
 fx_conv *pe_fx_conv_make(const float *ir, int frames, int ch, float rate, float sr, float max_s) {
@@ -52,7 +49,7 @@ fx_conv *pe_fx_conv_make(const float *ir, int frames, int ch, float rate, float 
                 float fr = x - (float)i0, a = ir[(size_t)i0 * ch + k], b = i0 + 1 < frames ? ir[(size_t)(i0 + 1) * ch + k] : 0.f;
                 re[i] = (a + (b - a) * fr) * norm;
             }
-            wt_fft(re, im, CV_N, 0);
+            pe_fft(re, im, CV_N, 0);
         }
     if (c->tparts) { /* the tail's partitions, each CV_T of the impulse in a frame twice as long */
         float *re = c->twork + 2 * CV_TN + 4 * CV_TH + 2 * CV_T, *im = re + CV_TN;
@@ -67,7 +64,7 @@ fx_conv *pe_fx_conv_make(const float *ir, int frames, int ch, float rate, float 
                     float fr = x - (float)i0, a = ir[(size_t)i0 * ch + k], b = i0 + 1 < frames ? ir[(size_t)(i0 + 1) * ch + k] : 0.f;
                     re[i] = (a + (b - a) * fr) * norm;
                 }
-                wt_fft(re, im, CV_TN, 0);
+                pe_fft(re, im, CV_TN, 0);
                 float *hr = c->th + ((size_t)k * c->tparts + p) * 2 * CV_TH;
                 memcpy(hr, re, sizeof(float) * CV_TH);
                 memcpy(hr + CV_TH, im, sizeof(float) * CV_TH);
@@ -109,7 +106,7 @@ static void fx_conv_tail(fx_conv *c, const float *inl, const float *inr, float *
         if (c->tjob) {
             for (int i = 0; i < CV_TH; i++) sre[i] = ar[i], sim[i] = ai[i];
             for (int i = 1; i < CV_T; i++) sre[CV_TN - i] = ar[i], sim[CV_TN - i] = -ai[i]; /* a real signal's other half */
-            wt_fft(sre, sim, CV_TN, 1);
+            pe_fft(sre, sim, CV_TN, 1);
             for (int i = 0; i < CV_T; i++) out[i] = sre[CV_T + i] / (float)CV_TN;
         } else {
             memset(out, 0, sizeof(float) * CV_T);
@@ -121,7 +118,7 @@ static void fx_conv_tail(fx_conv *c, const float *inl, const float *inr, float *
         float *buf = tin + (size_t)ch * CV_TN;
         memcpy(sre, buf, sizeof(float) * CV_TN);
         memset(sim, 0, sizeof(float) * CV_TN);
-        wt_fft(sre, sim, CV_TN, 0);
+        pe_fft(sre, sim, CV_TN, 0);
         float *xr = c->tfdl + ((size_t)ch * c->tparts + c->thead) * 2 * CV_TH;
         memcpy(xr, sre, sizeof(float) * CV_TH);
         memcpy(xr + CV_TH, sim, sizeof(float) * CV_TH);
@@ -144,7 +141,7 @@ static void fx_conv_block(fx_conv *c, const float *inl, const float *inr, float 
         float *re = c->fdl + ((size_t)ch * c->parts + c->head) * 2 * CV_N, *im = re + CV_N;
         memcpy(re, buf, sizeof(float) * CV_N);
         memset(im, 0, sizeof(float) * CV_N);
-        wt_fft(re, im, CV_N, 0);
+        pe_fft(re, im, CV_N, 0);
     }
     for (int ch = 0; ch < 2; ch++) {
         memset(c->accr, 0, sizeof(c->accr));
@@ -158,7 +155,7 @@ static void fx_conv_block(fx_conv *c, const float *inl, const float *inr, float 
                 c->acci[i] += xr[i] * hi[i] + xi[i] * hr[i];
             }
         }
-        wt_fft(c->accr, c->acci, CV_N, 1);
+        pe_fft(c->accr, c->acci, CV_N, 1);
         float *out = ch ? outr : outl;
         for (int i = 0; i < CV_B; i++) out[i] = c->accr[CV_B + i] / (float)CV_N; /* overlap-save: the second half */
     }

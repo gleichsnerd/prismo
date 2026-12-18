@@ -1,29 +1,16 @@
-/* pk_table.h -- wavetables kept at every octave: a frame of WT_N samples and
- * shorter copies holding only the harmonics each octave can carry, so high
- * notes don't alias. Shared by the wavetable and prism engines.
- *
- * A table in memory: frame f's block at mip + f*2*WT_N, level L at
- * wt_offset(L) inside it. wt_load_table makes one from the load_sample
- * layout: [0] magic, [1] frame length (a power of two, 64..4096), then
- * the frames one after another (at most WT_MAX_FRAMES). */
-#ifndef PK_TABLE_H
-#define PK_TABLE_H
-#include "pk_dsp.h"
-#include <stdlib.h>
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
+/* dsp/wavetable.c -- making wavetables: the FFT, the octave levels, the built-in table, loading */
+#include "dsp/wavetable.h"
+
 #include <math.h>
+#include <stdlib.h>
 
-#define WT_N 2048        /* samples a frame at the top level */
-#define WT_LEVELS 10     /* 2048, 1024 ... 4 */
-#define WT_MAX_FRAMES 256
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
-static int wt_offset(int level) { /* where a level starts inside a frame's block: 0, 2048, 3072 ... */
-    int off = 0;
-    for (int l = 0; l < level; l++) off += WT_N >> l;
-    return off;
-}
-
-/* ---- a small FFT, for making the octave levels of a loaded table ----------- */
-static void wt_fft(float *re, float *im, int n, int inverse) {
+void pe_fft(float *re, float *im, int n, int inverse) {
     for (int i = 1, j = 0; i < n; i++) {
         int bit = n >> 1;
         for (; j & bit; bit >>= 1) j ^= bit;
@@ -51,9 +38,9 @@ static void wt_fft(float *re, float *im, int n, int inverse) {
     }
 }
 /* one frame (WT_N samples) into every level of its block, each keeping only the harmonics it can hold */
-static void wt_levels(float *block, const float *frame, float *re, float *im) {
+void pe_wt_levels(float *block, const float *frame, float *re, float *im) {
     for (int i = 0; i < WT_N; i++) re[i] = frame[i], im[i] = 0.f;
-    wt_fft(re, im, WT_N, 0);
+    pe_fft(re, im, WT_N, 0);
     re[0] = im[0] = 0.f; /* no offset */
     float *tr = re + WT_N, *ti = im + WT_N;
     for (int l = 0; l < WT_LEVELS; l++) {
@@ -64,14 +51,14 @@ static void wt_levels(float *block, const float *frame, float *re, float *im) {
             tr[h] = re[h] * g; ti[h] = im[h] * g;
             tr[n - h] = re[WT_N - h] * g; ti[n - h] = im[WT_N - h] * g;
         }
-        wt_fft(tr, ti, n, 1);
+        pe_fft(tr, ti, n, 1);
         float *dst = block + wt_offset(l);
         for (int i = 0; i < n; i++) dst[i] = tr[i] / (float)n;
     }
 }
 /* the built-in table: harmonics made by hand, sine to triangle to saw to square to a narrowing pulse,
  * each frame made by an inverse FFT and then given its octave levels */
-static int wt_builtin(float *mip) { /* fills 64 frames; returns how many, or -1 */
+int pe_wt_builtin(float *mip) { /* fills 64 frames; returns how many, or -1 */
     float *frame = (float *)malloc(sizeof(float) * WT_N);
     float *re = (float *)malloc(sizeof(float) * 2 * WT_N), *im = (float *)malloc(sizeof(float) * 2 * WT_N);
     if (!frame || !re || !im) {
@@ -96,32 +83,16 @@ static int wt_builtin(float *mip) { /* fills 64 frames; returns how many, or -1 
             im[h] = -sine * WT_N / 2.f;
             im[WT_N - h] = sine * WT_N / 2.f;
         }
-        wt_fft(re, im, WT_N, 1);
+        pe_fft(re, im, WT_N, 1);
         for (int i = 0; i < WT_N; i++) frame[i] = re[i] / (float)WT_N;
-        wt_levels(mip + (size_t)f * 2 * WT_N, frame, re, im);
+        pe_wt_levels(mip + (size_t)f * 2 * WT_N, frame, re, im);
     }
     free(frame); free(re); free(im);
     return frames;
 }
-static inline float wt_read(const float *t, int n, double ph) {
-    double x = ph * n;
-    int i0 = (int)x;
-    float fr = (float)(x - i0);
-    float a = t[i0 & (n - 1)], b = t[(i0 + 1) & (n - 1)];
-    return a + (b - a) * fr;
-}
-/* The level to read for a pitch: the longest whose harmonics all sit below Nyquist. */
-static inline int wt_level(float hz, float sr) {
-    int level = 0;
-    while (level < WT_LEVELS - 1 && (float)(WT_N >> level) * hz > sr) level++;
-    return level;
-}
-/* A table from the load_sample layout; NULL if it isn't one. `*count` gets its frames. */
-static float *wt_load_table(const float *data, int frames, int *count) {
-    if (frames < 2) return NULL;
-    int flen = (int)data[1];
+float *pe_wt_load(const float *data, int flen, int count, int *made) {
     if (flen < 64 || flen > 4096 || (flen & (flen - 1))) return NULL;
-    int n = (frames - 2) / flen;
+    int n = count;
     if (n < 1) return NULL;
     if (n > WT_MAX_FRAMES) n = WT_MAX_FRAMES;
     float *mip = (float *)calloc((size_t)n * 2 * WT_N, sizeof(float));
@@ -132,17 +103,16 @@ static float *wt_load_table(const float *data, int frames, int *count) {
         return NULL;
     }
     for (int f = 0; f < n; f++) {
-        const float *src = data + 2 + (size_t)f * flen;
+        const float *src = data + (size_t)f * flen;
         for (int i = 0; i < WT_N; i++) { /* to WT_N samples, by linear steps (a power-of-two ratio) */
             double x = (double)i * flen / WT_N;
             int i0 = (int)x;
             float fr = (float)(x - i0);
             frame[i] = src[i0] + (src[(i0 + 1) % flen] - src[i0]) * fr;
         }
-        wt_levels(mip + (size_t)f * 2 * WT_N, frame, re, im);
+        pe_wt_levels(mip + (size_t)f * 2 * WT_N, frame, re, im);
     }
     free(frame); free(re); free(im);
-    *count = n;
+    *made = n;
     return mip;
 }
-#endif

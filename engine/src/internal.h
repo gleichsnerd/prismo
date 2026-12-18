@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
-/* internal.h -- the engine's own: its sizes, its state (struct prism, a voice, a sample),
+/* internal.h -- the engine's own: its sizes, its state (struct engine, a voice, a sample),
  * and the functions its files share. Nothing here is public: see include/prismo_engine.h. */
 #ifndef PRISMO_INTERNAL_H
 #define PRISMO_INTERNAL_H
@@ -10,18 +10,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "pocketry.h"
-#include "pk_dsp.h"
-#include "pk_poly.h"
-#pragma GCC diagnostic push /* its helpers are static: not every file uses them all */
-#pragma GCC diagnostic ignored "-Wunused-function"
-#include "pk_table.h"
-#pragma GCC diagnostic pop
-#include "engine_protocol.h"
-#include "fx/fx.h"
-#include "pk_threads.h"
-#include "pk_simd.h"
 #include <stdatomic.h>
+
+#include "prismo_engine.h"
+#include "dsp/dsp.h"
+#include "dsp/simd.h"
+#include "dsp/wavetable.h"
+#include "util/threads.h"
+#include "data/stream.h"
+#include "poly.h"
+#include "fx/fx.h"
 
 #define NOSC PRISMO_OSCS
 #define UNI 16
@@ -67,14 +65,14 @@ typedef struct {
     uint32_t rng;
     signed char dir[NOSC][UNI];
     unsigned char done[NOSC][UNI];
-    pk_reader rd[NOSC][UNI], rs[NOSC][UNI]; /* rs: the side's */
+    pe_reader rd[NOSC][UNI], rs[NOSC][UNI]; /* rs: the side's */
     int zone[NOSC];
     float wst[NOSC][UNI][5];  /* per copy: the warp filter's state [0, 2..4], its last sample [1] (SELF FM) */
     float sub_ph;
     double nz_pos;
-    pk_reader nz_rd, nz_srd;
+    pe_reader nz_rd, nz_srd;
     float noise_lp[2];
-    pk_svf sv[2][2][4];       /* filter, channel, stage */
+    dsp_svf sv[2][2][4];       /* filter, channel, stage */
     float st[2][2][8];
     float *comb[2];
     int comb_at[2], key;
@@ -82,7 +80,7 @@ typedef struct {
     float lfo_ph[NLFO], lfo_held[NLFO], lfo_prev[NLFO], lfo_sm[NLFO], lfo_x[NLFO][3];
     float age;                /* seconds since the note began: the LFOs' RISE */
     float rnd, rnd2, press, slide, alt;
-    env amp;        /* the amp envelope, when it has a hold or curves (else pk_voice_adsr runs it) */
+    env amp;        /* the amp envelope, when it has a hold or curves (else poly_voice_adsr runs it) */
     float amp_out;  /* its level at the end of the last block, ramped from */
     float src[S_COUNT];       /* its sources as last worked out: the rack follows the newest's */
     struct grain {            /* GRANULAR: a grain plays a stretch of the sample through a window */
@@ -97,19 +95,20 @@ typedef struct {
     int src, dst, aux, bip;
     float amt, curve;
 } route_t;
-struct prism;
+struct engine;
 typedef struct { /* a thread that takes voices when there are some to take */
-    struct prism *m;
+    struct engine *m;
     int id;
-    pk_thread th;
+    pe_thread th;
     float buf[2 * CHUNK], loud;
     float sbuf[4 * CHUNK]; /* what its voices' sources send the buses themselves: bus 1 L R, then bus 2 */
     unsigned buf_gen; /* the round its buffer holds */
 } pworker;
-typedef struct prism {
-    const pk_ctx *ctx;
-    float sr, p[prism_COUNT];
-    pk_poly poly;
+typedef struct engine {
+    float sr, bpm, p[P_COUNT];
+    int max_block;
+    prismo_streams streams; /* where streamed sounds are read from (block NULL: none) */
+    pe_poly poly;
     float *mip[NOSC];
     int frames[NOSC];
     float *spec[NOSC];        /* SPECTRAL: the sample's spectrum along it, as a table of its own */
@@ -120,7 +119,7 @@ typedef struct prism {
     int nz_stream, nz_frames, nz_side_stream;
     float nz_rate;
     float lfo_tab[NLFO][LFO_TAB];
-    pvoice v[PK_POLY_VOICES];
+    pvoice v[POLY_VOICES];
     float *combs;
     float lfo_ph[NLFO], lfo_held[NLFO], lfo_prev[NLFO], lfo_x[NLFO][3]; /* the FREE ones */
     float press, slide;
@@ -128,37 +127,37 @@ typedef struct prism {
     int newest, max_uni, alt; /* ALTERNATE: flips with each note */
     float max_ir;
     pfx fx[FX_SLOTS];
-    pk_svf cut[FX_SLOTS][2][2]; /* each slot's LO CUT and HI CUT, per channel */
+    dsp_svf cut[FX_SLOTS][2][2]; /* each slot's LO CUT and HI CUT, per channel */
     float mixbuf[2 * CHUNK], wet[2 * CHUNK];
     float sendbuf[4 * CHUNK]; /* the sources' own sends this block (bus 1 L R, bus 2 L R), when src_sends */
     int src_sends;
     float busbuf[2][2 * CHUNK], band[3][2 * CHUNK]; /* the send buses; the main rack split low, mid, high */
     float split_st[2][4];                             /* per channel: the two crossovers' states */
-    pk_svf split_sv[2][12];                           /* the same at 24 dB: Linkwitz-Riley, four filters each */
+    dsp_svf split_sv[2][12];                           /* the same at 24 dB: Linkwitz-Riley, four filters each */
     int bus_used;                                     /* a slot sits on a bus: its tail rings on */
     int hush;
     _Atomic float show[7], show_lfo[NLFO], show_env[4]; /* for the views: written here, read on theirs */
-    /* voices over cores (load_sample 7195's fourth number): each round the audio thread posts
+    /* voices over cores (pe_set_limits' worker threads): each round the audio thread posts
      * the voices to play; whoever is free takes the next by ticket (round << 8 | index), the
      * audio thread too, so it only ever waits for a voice already being played */
     int nworkers, quit;
     pworker wk[MAX_WORKERS];
-    pk_mutex mu;
-    pk_cond go;
+    pe_mutex mu;
+    pe_cond go;
     unsigned gen;
     atomic_uint ticket, finished;
-    int job_list[PK_POLY_VOICES], job_n, job_frames, job_nr;
+    int job_list[POLY_VOICES], job_n, job_frames, job_nr;
     const route_t *job_routes;
     const float *job_free;
     struct tbuild { /* a table made ready on its own thread, while the old one plays */
-        pk_thread th;
+        pe_thread th;
         int started;
-        float *data, *result;
-        int frames, count;
+        float *data, *result; /* the frames given; the table made from them */
+        int flen, n, count;   /* frame length and frames given; frames made */
         atomic_int state; /* 0 nothing, 1 being made, 2 ready, 3 failed */
     } bld[NOSC];
-} prism;
-extern const pk_param_info pe_params[prism_COUNT];
+} engine;
+extern const prismo_param pe_params[P_COUNT];
 
 static inline float urand(uint32_t *s) {
     *s = *s * 1664525u + 1013904223u;
@@ -166,37 +165,49 @@ static inline float urand(uint32_t *s) {
 }
 
 /* A control's value moved by `mod` (a sum of amounts times sources), kept in its range. */
-static inline float modded(const prism *m, int param, float mod) {
-    const pk_param_info *in = &pe_params[param];
+static inline float modded(const engine *m, int param, float mod) {
+    const prismo_param *in = &pe_params[param];
     float v = m->p[param];
     if (mod == 0.f) return v;
-    if (in->flags & PK_PARAM_LOG) v *= powf(in->max / in->min, mod);
+    if (in->flags & PRISMO_PARAM_LOG) v *= powf(in->max / in->min, mod);
     else v += mod * (in->max - in->min);
     return clampf(v, in->min, in->max);
 }
 
 #include "modulation.h"
 
-/* data/load.c */
-int pe_load(void *self, const float *data, int frames, float sr);
-/* data/tables.c */
-const float *pe_builtin_table(int *frames);
-void pe_free_table(float *t);
-void *pe_table_builder(void *arg);
-void pe_table_settle(struct tbuild *b);
-void pe_table_drop(struct tbuild *b);
-/* data/zones.c */
-int pe_load_zones(prism *m, const float *data, int frames);
-/* process.c */
-void pe_process(void *self, float *io, int frames);
+/* engine.c: the engine itself */
+engine *pe_create(float sample_rate, int max_block);
+void pe_destroy(engine *m);
+void pe_reset(engine *m); /* silence: voices and tails; the controls kept */
+static inline void pe_set_param(engine *m, int i, float v) { m->p[i] = v; }
+void pe_apply_event(engine *m, const pe_event *ev);
+float pe_readout(engine *m, int what);
+void pe_set_limits(engine *m, int max_unison, float max_ir, int workers);
+int pe_set_streams(engine *m, const prismo_streams *s);
+int pe_load_impulse(engine *m, int slot, const float *audio, int frames, int channels, float rate);
+/* process.c: the next `frames` (at most max_block) added into io, stereo interleaved */
+void pe_process(engine *m, float *io, int frames);
 /* voice.c */
-void pe_voice_start(prism *m, int i, int fresh);
-void pe_voice_render(prism *m, int vi, float *io, float *sx, int frames, const route_t *routes, int nr,
+void pe_voice_start(engine *m, int i, int fresh);
+void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const route_t *routes, int nr,
                      const float *free_now, float *loud);
 /* workers.c */
-void pe_workers_stop(prism *m);
-void pe_workers_start(prism *m, int n);
-void pe_play_voices(prism *m, float *io, int frames, const route_t *routes, int nr, const float *free_now,
-                    float *loud);
+void pe_workers_stop(engine *m);
+void pe_workers_start(engine *m, int n);
+void pe_play_voices(engine *m, float *io, int frames, const route_t *routes, int nr, const float *free_now, float *loud);
+/* data/tables.c: wavetables */
+const float *pe_builtin_table(int *frames);
+void pe_free_table(float *t);
+void pe_table_drop(struct tbuild *b);
+int pe_load_table(engine *m, int osc, const float *frames, int frame_len, int count);
+int pe_load_table_later(engine *m, int osc, const float *frames, int frame_len, int count);
+int pe_commit_tables(engine *m);
+int pe_tables_pending(engine *m);
+/* data/samples.c: stream < 0 for audio in memory */
+int pe_load_sample(engine *m, int osc, const prismo_zone *zones, int n, const float *audio, int frames, int stream);
+int pe_load_side(engine *m, int osc, const float *side, int frames, int stream);
+int pe_load_noise(engine *m, const float *audio, int frames, float rate, int stream);
+int pe_load_noise_side(engine *m, const float *side, int frames, int stream);
 
 #endif

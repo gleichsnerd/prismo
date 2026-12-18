@@ -5,7 +5,7 @@
 
 /* GRANULAR: grains of the zone, each through a raised-cosine window, started every g_every
  * samples near g_pos (wandering up to g_spray), pitched by the note and spread in pitch and pan */
-void pe_grain_block(prism *m, pvoice *v, int w, const osc_now *o, int n, float *L, float *R, float *mono) {
+void pe_grain_block(engine *m, pvoice *v, int w, const osc_now *o, int n, float *L, float *R, float *mono) {
     const psample *sm = &m->smp[w];
     const float la = o->l_amp[0], ra = o->r_amp[0];
     const int wide = sm->side || sm->side_stream >= 0; /* a stereo recording: each grain keeps its side */

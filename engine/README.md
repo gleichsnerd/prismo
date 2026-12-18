@@ -58,7 +58,7 @@ cmake -B build -DBUILD_SHARED_LIBS=ON && cmake --build build && ctest --test-dir
 ```
 
 or drop `src/` and `include/` into your own project and compile every `.c` under `src/` with
-`-Iinclude -Isrc -Isrc/pocketry -Dpk_module_entry=prismo__module_entry -DPK_EXPORT=`
+`-Iinclude -Isrc`
 (and link `-lm -lpthread`).
 
 ## Using it from C
@@ -76,7 +76,10 @@ The whole API is in [`include/prismo_engine.h`](include/prismo_engine.h). In sho
 - **Sound data**: `prismo_load_wavetable`, `prismo_load_sample` (a zone map) or
   `prismo_load_sample_simple`, `prismo_load_noise`, `prismo_draw_lfo`,
   `prismo_load_impulse`. These copy what they're given and allocate, so call
-  them between renders.
+  them between renders. Wavetables can be built in the background
+  (`prismo_load_wavetable_later`, then `prismo_commit_wavetables`) and long
+  samples streamed from disk (`prismo_set_streams`,
+  `prismo_load_sample_stream`): see [docs/sound-data.md](docs/sound-data.md).
 - **Small devices**: `prismo_set_limits` caps unison, impulse-response length
   and worker threads.
 
@@ -150,10 +153,10 @@ src/osc/                  oscillators: setup, wavetable and sample rendering, wa
 src/filter.[ch]           the voice filters
 src/process.c             a block: modulation, voices, buses, the rack
 src/workers.c             voices on worker threads
-src/data/                 wavetables, sample zones, the data messages
+src/poly.h                notes onto voices, the amp envelope, glide, play modes
+src/data/                 wavetables, sample maps, streaming
 src/fx/                   the effects rack: one file per effect
-src/engine_protocol.h     the engine's data messages
-src/pocketry/             the small module ABI and DSP helpers the engine is written against
+src/dsp/, src/util/       DSP helpers, SIMD, wavetable making, threads
 python/prismo_engine/     Python bindings
 presets/, wavetables/     factory content
 examples/, tests/, tools/, docs/
@@ -163,16 +166,14 @@ examples/, tests/, tools/, docs/
 
 Prismo Engine began as Prism, the flagship synth of
 [Pocketry](https://github.com/gleichsnerd/pocketry), a synth framework for
-handheld game consoles, and is still built there from this folder. The engine
-is a module in Pocketry's small plugin ABI (`src/pocketry/pocketry.h`); the
-public API in `prismo_engine.h` hosts that one module so you don't need the rest.
+handheld game consoles, which still plays it, now through this API.
 It is the sound engine of Prismo, a DAW and plugin to come.
 
 ## License
 
 GNU General Public License, version 3 or (at your option) any later version;
-see [LICENSE](LICENSE). The small module-ABI headers in `src/pocketry/` come
-from Pocketry under the MIT license ([src/pocketry/LICENSE](src/pocketry/LICENSE)).
+see [LICENSE](LICENSE). The helpers in `src/dsp/`, `src/util/` and `src/poly.h`
+grew out of Pocketry's MIT-licensed headers, by the same author.
 
 Copies of this code released earlier inside Pocketry, under the MIT license,
 stay available under MIT.

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
-/* params.h -- the controls: their names, their layout in prism.p[], the matrix's sources and
+/* params.h -- the controls: their names, their layout in engine.p[], the matrix's sources and
  * destinations. Part of internal.h. */
 #ifndef PRISMO_PARAMS_H
 #define PRISMO_PARAMS_H
@@ -24,42 +24,42 @@ enum { R_F1, R_F2, R_BOTH, R_DIRECT, R_NONE };
 
 #define OSC_PARAMS(p, P, on, src)                                                            \
     {p "_level", P " LEVEL", "", 0.f, 1.f, on, 0},                                             \
-    {p "_octave", P " OCTAVE", "", -4.f, 4.f, 0.f, PK_PARAM_STEPPED},                         \
-    {p "_semi", P " SEMI", "st", -12.f, 12.f, 0.f, PK_PARAM_STEPPED},                         \
+    {p "_octave", P " OCTAVE", "", -4.f, 4.f, 0.f, PRISMO_PARAM_STEPPED},                         \
+    {p "_semi", P " SEMI", "st", -12.f, 12.f, 0.f, PRISMO_PARAM_STEPPED},                         \
     {p "_fine", P " FINE", "ct", -100.f, 100.f, 0.f, 0},                                       \
     {p "_position", P " POSITION", "", 0.f, 1.f, 0.f, 0},                                      \
     {p "_warp", P " WARP", "", -1.f, 1.f, 0.f, 0},                                             \
-    {p "_unison", P " UNISON", "", 1.f, 16.f, 1.f, PK_PARAM_STEPPED},                          \
+    {p "_unison", P " UNISON", "", 1.f, 16.f, 1.f, PRISMO_PARAM_STEPPED},                          \
     {p "_detune", P " DETUNE", "ct", 0.f, 200.f, 15.f, 0},                                     \
     {p "_width", P " WIDTH", "", 0.f, 2.f, 0.8f, 0},                                           \
     {p "_pan", P " PAN", "", -1.f, 1.f, 0.f, 0},                                               \
     {p "_phase", P " PHASE", "", 0.f, 1.f, 0.f, 0},                                            \
     {p "_random", P " RANDOM", "", 0.f, 1.f, 1.f, 0},                                          \
-    {p "_warp_mode", P " WARP MODE", WARPS, 0.f, W_COUNT - 1.f, W_BEND, PK_PARAM_STEPPED},     \
+    {p "_warp_mode", P " WARP MODE", WARPS, 0.f, W_COUNT - 1.f, W_BEND, PRISMO_PARAM_STEPPED},     \
     {p "_warp2", P " WARP 2", "", -1.f, 1.f, 0.f, 0},                                          \
-    {p "_warp2_mode", P " WARP 2 MODE", WARPS, 0.f, W_COUNT - 1.f, W_OFF, PK_PARAM_STEPPED},   \
-    {p "_warp_src", P " WARP SOURCE", "A|B|C|SUB|NOISE|F1|F2", 0.f, 6.f, src, PK_PARAM_STEPPED},     \
+    {p "_warp2_mode", P " WARP 2 MODE", WARPS, 0.f, W_COUNT - 1.f, W_OFF, PRISMO_PARAM_STEPPED},   \
+    {p "_warp_src", P " WARP SOURCE", "A|B|C|SUB|NOISE|F1|F2", 0.f, 6.f, src, PRISMO_PARAM_STEPPED},     \
     {p "_blend", P " BLEND", "", 0.f, 1.f, 0.5f, 0},                                           \
-    {p "_type", P " TYPE", "WAVETABLE|SAMPLE|GRANULAR|SPECTRAL", 0.f, 3.f, 0.f, PK_PARAM_STEPPED}, \
-    {p "_route", P " ROUTE", ROUTES, 0.f, 4.f, R_BOTH, PK_PARAM_STEPPED},                     \
+    {p "_type", P " TYPE", "WAVETABLE|SAMPLE|GRANULAR|SPECTRAL", 0.f, 3.f, 0.f, PRISMO_PARAM_STEPPED}, \
+    {p "_route", P " ROUTE", ROUTES, 0.f, 4.f, R_BOTH, PRISMO_PARAM_STEPPED},                     \
     {p "_start", P " START", "", 0.f, 1.f, 0.f, 0},                                            \
-    {p "_loop", P " LOOP", "OFF|ON|BOUNCE", 0.f, 2.f, 0.f, PK_PARAM_STEPPED},                 \
+    {p "_loop", P " LOOP", "OFF|ON|BOUNCE", 0.f, 2.f, 0.f, PRISMO_PARAM_STEPPED},                 \
     {p "_loop_start", P " LOOP START", "", 0.f, 1.f, 0.f, 0},                                  \
     {p "_loop_end", P " LOOP END", "", 0.f, 1.f, 1.f, 0},                                      \
-    {p "_keytrack", P " KEYTRACK", "OFF|ON", 0.f, 1.f, 1.f, PK_PARAM_STEPPED},                \
-    {p "_key_lo", P " KEY LOW", "note", 0.f, 127.f, 0.f, PK_PARAM_STEPPED},                   \
-    {p "_key_hi", P " KEY HIGH", "note", 0.f, 127.f, 127.f, PK_PARAM_STEPPED},                \
+    {p "_keytrack", P " KEYTRACK", "OFF|ON", 0.f, 1.f, 1.f, PRISMO_PARAM_STEPPED},                \
+    {p "_key_lo", P " KEY LOW", "note", 0.f, 127.f, 0.f, PRISMO_PARAM_STEPPED},                   \
+    {p "_key_hi", P " KEY HIGH", "note", 0.f, 127.f, 127.f, PRISMO_PARAM_STEPPED},                \
     {p "_smp_random", P " START RANDOM", "", 0.f, 1.f, 0.f, 0},                               \
     {p "_scan", P " SCAN", "x", -2.f, 2.f, 0.f, 0},                                           \
     {p "_balance", P " BALANCE", "", 0.f, 1.f, 0.5f, 0},                                       \
-    {p "_stack", P " STACK", STACKS, 0.f, STACK_COUNT - 1.f, 0.f, PK_PARAM_STEPPED},          \
+    {p "_stack", P " STACK", STACKS, 0.f, STACK_COUNT - 1.f, 0.f, PRISMO_PARAM_STEPPED},          \
     {p "_spread", P " SPREAD", "x", 0.5f, 3.f, 1.f, 0} /* how UNISON's copies sit across DETUNE: 1 evenly, up from 1 crowding the middle */
 #define FILTER_TYPES "OFF|LOW 12|LOW 24|HIGH 12|HIGH 24|BAND|NOTCH|COMB|LOW 6|LOW 18|BAND 24|PEAK|ALLPASS|FORMANT|LADDER|COMB-|DIFFUSE|RING"
 enum { FT_OFF, FT_LP12, FT_LP24, FT_HP12, FT_HP24, FT_BAND, FT_NOTCH, FT_COMB, FT_LP6, FT_LP18, FT_BAND24, FT_PEAK,
        FT_ALLPASS, FT_FORMANT, FT_LADDER, FT_COMBN, FT_DIFFUSE, FT_RING, FT_COUNT };
 #define FILTER_PARAMS(p, P, on)                                                            \
-    {p "_type", P " TYPE", FILTER_TYPES, 0.f, FT_COUNT - 1.f, on, PK_PARAM_STEPPED},        \
-    {p "_cutoff", P " CUTOFF", "Hz", 20.f, 20000.f, 2000.f, PK_PARAM_LOG},                  \
+    {p "_type", P " TYPE", FILTER_TYPES, 0.f, FT_COUNT - 1.f, on, PRISMO_PARAM_STEPPED},        \
+    {p "_cutoff", P " CUTOFF", "Hz", 20.f, 20000.f, 2000.f, PRISMO_PARAM_LOG},                  \
     {p "_reso", P " RESO", "", 0.f, 1.f, 0.2f, 0},                                          \
     {p "_drive", P " DRIVE", "", 0.f, 1.f, 0.f, 0},                                         \
     {p "_key", P " KEY", "", 0.f, 1.f, 0.f, 0},                                             \
@@ -67,10 +67,10 @@ enum { FT_OFF, FT_LP12, FT_LP24, FT_HP12, FT_HP24, FT_BAND, FT_NOTCH, FT_COMB, F
     {p "_var", P " VAR", "", 0.f, 1.f, 0.5f, 0},                                            \
     {p "_spread", P " SPREAD", "", 0.f, 1.f, 0.f, 0}
 #define ENV_PARAMS(p, P, a, d, s, r)                                                       \
-    {p "_attack", P " ATTACK", "ms", 0.5f, 10000.f, a, PK_PARAM_LOG},                      \
-    {p "_decay", P " DECAY", "ms", 5.f, 20000.f, d, PK_PARAM_LOG},                         \
+    {p "_attack", P " ATTACK", "ms", 0.5f, 10000.f, a, PRISMO_PARAM_LOG},                      \
+    {p "_decay", P " DECAY", "ms", 5.f, 20000.f, d, PRISMO_PARAM_LOG},                         \
     {p "_sustain", P " SUSTAIN", "", 0.f, 1.f, s, 0},                                      \
-    {p "_release", P " RELEASE", "ms", 5.f, 20000.f, r, PK_PARAM_LOG},                     \
+    {p "_release", P " RELEASE", "ms", 5.f, 20000.f, r, PRISMO_PARAM_LOG},                     \
     {p "_hold", P " HOLD", "ms", 0.f, 5000.f, 0.f, 0},                                     \
     {p "_curve_a", P " ATTACK CURVE", "", -1.f, 1.f, 0.f, 0},                              \
     {p "_curve_d", P " DECAY CURVE", "", -1.f, 1.f, 0.f, 0},                               \
@@ -78,10 +78,10 @@ enum { FT_OFF, FT_LP12, FT_LP24, FT_HP12, FT_HP24, FT_BAND, FT_NOTCH, FT_COMB, F
 #define LFO_SHAPES "SINE|TRIANGLE|SAW UP|SAW DOWN|SQUARE|RANDOM|SMOOTH|DRAWN|LORENZ|ROSSLER"
 enum { LS_SINE, LS_TRI, LS_UP, LS_DOWN, LS_SQUARE, LS_RANDOM, LS_SMOOTH, LS_DRAWN, LS_LORENZ, LS_ROSSLER };
 #define LFO_PARAMS(p, P, rate)                                                             \
-    {p "_rate", P " RATE", "Hz", 0.02f, 40.f, rate, PK_PARAM_LOG},                         \
-    {p "_sync", P " SYNC", PK_DIVISIONS, 0.f, 15.f, 0.f, PK_PARAM_STEPPED},                \
-    {p "_shape", P " SHAPE", LFO_SHAPES, 0.f, 9.f, 0.f, PK_PARAM_STEPPED},                 \
-    {p "_mode", P " MODE", "FREE|NOTE|ONCE", 0.f, 2.f, 1.f, PK_PARAM_STEPPED},             \
+    {p "_rate", P " RATE", "Hz", 0.02f, 40.f, rate, PRISMO_PARAM_LOG},                         \
+    {p "_sync", P " SYNC", DIVISIONS, 0.f, 15.f, 0.f, PRISMO_PARAM_STEPPED},                \
+    {p "_shape", P " SHAPE", LFO_SHAPES, 0.f, 9.f, 0.f, PRISMO_PARAM_STEPPED},                 \
+    {p "_mode", P " MODE", "FREE|NOTE|ONCE", 0.f, 2.f, 1.f, PRISMO_PARAM_STEPPED},             \
     {p "_phase", P " PHASE", "", 0.f, 1.f, 0.f, 0},                                        \
     {p "_rise", P " RISE", "ms", 0.f, 10000.f, 0.f, 0},                                    \
     {p "_smooth", P " SMOOTH", "", 0.f, 1.f, 0.f, 0}
@@ -126,14 +126,14 @@ static const int D_LEVEL[NOSC] = {1, 8, 32}, D_OPITCH[NOSC] = {2, 9, 33}, D_FINE
                  D_OPAN[NOSC] = {7, 14, 38}, D_WARP2[NOSC] = {39, 40, 41}, D_START[NOSC] = {62, 63, 64};
 static inline int d_lfo(int l) { return l < 4 ? 25 + l : 44 + (l - 4); }
 #define MOD_PARAMS(n)                                                                         \
-    {"mod" #n "_source", "MOD " #n " SOURCE", SOURCES, 0.f, S_COUNT - 1.f, 0.f, PK_PARAM_STEPPED}, \
-    {"mod" #n "_dest", "MOD " #n " DEST", DESTS, 0.f, D_COUNT - 1.f, 0.f, PK_PARAM_STEPPED},       \
+    {"mod" #n "_source", "MOD " #n " SOURCE", SOURCES, 0.f, S_COUNT - 1.f, 0.f, PRISMO_PARAM_STEPPED}, \
+    {"mod" #n "_dest", "MOD " #n " DEST", DESTS, 0.f, D_COUNT - 1.f, 0.f, PRISMO_PARAM_STEPPED},       \
     {"mod" #n "_amount", "MOD " #n " AMOUNT", "", -1.f, 1.f, 0.f, 0},                             \
-    {"mod" #n "_aux", "MOD " #n " AUX", SOURCES, 0.f, S_COUNT - 1.f, 0.f, PK_PARAM_STEPPED},       \
+    {"mod" #n "_aux", "MOD " #n " AUX", SOURCES, 0.f, S_COUNT - 1.f, 0.f, PRISMO_PARAM_STEPPED},       \
     {"mod" #n "_curve", "MOD " #n " CURVE", "", -2.f, 2.f, 0.f, 0},                              \
-    {"mod" #n "_bipolar", "MOD " #n " BIPOLAR", "OFF|ON|UNI", 0.f, 2.f, 0.f, PK_PARAM_STEPPED}
+    {"mod" #n "_bipolar", "MOD " #n " BIPOLAR", "OFF|ON|UNI", 0.f, 2.f, 0.f, PRISMO_PARAM_STEPPED}
 #define FX_PARAMS(n)                                                                          \
-    {"fx" #n "_type", "FX " #n " TYPE", FX_NAMES, 0.f, FX_TYPES - 1.f, 0.f, PK_PARAM_STEPPED},    \
+    {"fx" #n "_type", "FX " #n " TYPE", FX_NAMES, 0.f, FX_TYPES - 1.f, 0.f, PRISMO_PARAM_STEPPED},    \
     {"fx" #n "_mix", "FX " #n " MIX", "", 0.f, 1.f, 0.3f, 0},                                     \
     {"fx" #n "_a", "FX " #n " A", "", 0.f, 1.f, 0.5f, 0},                                         \
     {"fx" #n "_b", "FX " #n " B", "", 0.f, 1.f, 0.5f, 0},                                         \
@@ -143,12 +143,12 @@ static inline int d_lfo(int l) { return l < 4 ? 25 + l : 44 + (l - 4); }
     {"fx" #n "_f", "FX " #n " F", "", 0.f, 1.f, 0.5f, 0},                                         \
     {"fx" #n "_g", "FX " #n " G", "", 0.f, 1.f, 0.f, 0},                                          \
     {"fx" #n "_h", "FX " #n " H", "", 0.f, 1.f, 0.f, 0},                                          \
-    {"fx" #n "_place", "FX " #n " PLACE", PLACES, 0.f, 7.f, 0.f, PK_PARAM_STEPPED},              \
+    {"fx" #n "_place", "FX " #n " PLACE", PLACES, 0.f, 7.f, 0.f, PRISMO_PARAM_STEPPED},              \
     {"fx" #n "_out", "FX " #n " LEVEL", "dB", -24.f, 24.f, 0.f, 0},                                \
-    {"fx" #n "_lo", "FX " #n " LO CUT", "Hz", 20.f, 20000.f, 20.f, PK_PARAM_LOG},                  \
-    {"fx" #n "_hi", "FX " #n " HI CUT", "Hz", 20.f, 20000.f, 20000.f, PK_PARAM_LOG},                \
-    {"fx" #n "_wlo", "FX " #n " WET LO CUT", "Hz", 20.f, 20000.f, 20.f, PK_PARAM_LOG},             \
-    {"fx" #n "_whi", "FX " #n " WET HI CUT", "Hz", 20.f, 20000.f, 20000.f, PK_PARAM_LOG}
+    {"fx" #n "_lo", "FX " #n " LO CUT", "Hz", 20.f, 20000.f, 20.f, PRISMO_PARAM_LOG},                  \
+    {"fx" #n "_hi", "FX " #n " HI CUT", "Hz", 20.f, 20000.f, 20000.f, PRISMO_PARAM_LOG},                \
+    {"fx" #n "_wlo", "FX " #n " WET LO CUT", "Hz", 20.f, 20000.f, 20.f, PRISMO_PARAM_LOG},             \
+    {"fx" #n "_whi", "FX " #n " WET HI CUT", "Hz", 20.f, 20000.f, 20000.f, PRISMO_PARAM_LOG}
 /* where an effect slot runs: the main rack, a send bus, or one band of the main rack split in three */
 #define PLACES "MAIN|BUS 1|BUS 2|LOW|MID|HIGH|M|S"
 enum { PL_MAIN, PL_BUS1, PL_BUS2, PL_LOW, PL_MID, PL_HIGH, PL_M, PL_S }; /* M, S: the main rack as mid and side */
@@ -169,12 +169,12 @@ enum { BS_SEND1, BS_SEND2, BS_SPLIT_LO, BS_SPLIT_HI, BS_DRIVE, BS_RETURN, BS_WHE
        BS_FOUT = BS_SRC + 14, /* how much of each filter goes on to the main */
        BS_N = BS_FOUT + 2 };
 enum { AE_HOLD, AE_CA, AE_CD, AE_CR, AE_RISE, AE_RSYNC, AE_FALL, AE_N };
-enum { prism_A = 0, prism_SUB = NOSC * OSC_N, prism_NOISE = prism_SUB + 6, prism_F1 = prism_NOISE + 8,
-       prism_F2 = prism_F1 + FL_N, prism_ROUTE = prism_F2 + FL_N, prism_ENV = prism_ROUTE + 1,
-       prism_LFO = prism_ENV + NENV * EP_N, prism_MACRO = prism_LFO + NLFO * LP_N, prism_MOD = prism_MACRO + NMAC,
-       prism_FX = prism_MOD + NMOD * MP_N, prism_BUS = prism_FX + FX_SLOTS * FP_N, prism_AMPENV = prism_BUS + BS_N,
-       prism_LEVEL = prism_AMPENV + AE_N,
-       prism_COUNT = prism_LEVEL + PK_POLY_COUNT };
+enum { P_A = 0, P_SUB = NOSC * OSC_N, P_NOISE = P_SUB + 6, P_F1 = P_NOISE + 8,
+       P_F2 = P_F1 + FL_N, P_ROUTE = P_F2 + FL_N, P_ENV = P_ROUTE + 1,
+       P_LFO = P_ENV + NENV * EP_N, P_MACRO = P_LFO + NLFO * LP_N, P_MOD = P_MACRO + NMAC,
+       P_FX = P_MOD + NMOD * MP_N, P_BUS = P_FX + FX_SLOTS * FP_N, P_AMPENV = P_BUS + BS_N,
+       P_LEVEL = P_AMPENV + AE_N,
+       P_COUNT = P_LEVEL + POLY_COUNT };
 enum { SB_LEVEL, SB_OCTAVE, SB_SHAPE, SB_ROUTE, SB_BALANCE, SB_FOLLOW };
 enum { NZ_LEVEL, NZ_COLOR, NZ_TYPE, NZ_PITCH, NZ_ROUTE, NZ_PHASE, NZ_RANDOM, NZ_BALANCE };
 

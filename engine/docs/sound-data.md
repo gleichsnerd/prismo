@@ -15,6 +15,13 @@ from 64 to 4096 (each cycle is resampled to 2048 internally); up to 256
 cycles are used. The engine keeps every cycle at ten octave levels, each band-
 limited to what it can carry, so a table needs no preparation. DC is removed.
 
+Building the octave levels takes a while on a small device (a fifth of a
+second for 64 frames on a handheld). `prismo_load_wavetable_later` builds the
+table on a thread of its own while the oscillator keeps playing its old one;
+`prismo_commit_wavetables` swaps in every table that is ready (call it every
+block if you like), and `prismo_wavetables_pending` says how many are still
+being built.
+
 In Python, `load_wavetable_file(osc, path)` reads a WAV and takes the cycle
 length from its `clm ` chunk (the `<!>2048` marker most wavetable editors
 write), else 2048.
@@ -49,32 +56,23 @@ The noise source takes a sample of its own (`prismo_load_noise`, and
 
 ```c
 float shape[] = {0.f, 1.f, 0.2f, -1.f};
-prismo_draw_lfo(p, 3, shape, 4);                  /* LFO 4, when its SHAPE is DRAWN */
-prismo_load_impulse(p, 0, ir, frames, 2, 48000.f); /* FX 1, when its TYPE is CONVOLVE */
+prismo_draw_lfo(p, 3, shape, 4);                  /* LFO 4, when its SHAPE i## Streaming
+
+Long samples can stay on disk. The host keeps a few blocks of each sound in
+memory and lends them to the engine through a `prismo_streams`:
+
+```c
+static const float *my_block(void *user, int stream, int block);  /* NULL: not in yet */
+static int my_frames(void *user, int stream);
+prismo_streams s = {4096, my_state, my_block, my_frames};
+prismo_set_streams(p, &s);
+prismo_load_sample_stream(p, PRISMO_OSC_B, zones, 2, stream_id);
 ```
 
-A drawn shape is any number of points from -1 to 1, spread evenly across a
-cycle and joined with straight lines. An impulse response is mono or stereo;
-it's resampled to the synth's rate and cut to the longest the limits allow
-(`prismo_set_limits`). Without one, CONVOLVE plays as REVERB.
-
-## The engine's messages
-
-Underneath, every loader sends the engine one float buffer whose first value
-says what it is (`src/engine_protocol.h`):
-
-| message | layout |
-|---|---|
-| wavetable A / B / C | `[7178 / 7179 / 7190, cycle length, samples…]` |
-| wavetable, built on a background thread | `[7197 + osc, cycle length, samples…]`, then `[7196]` swaps in every finished one |
-| sample map | `[7191, osc, zones, zones × (root, key lo, key hi, vel lo, vel hi, start, length, rate), audio…]` |
-| a sample's side | `[7200, osc, side…]` |
-| noise sample / its side | `[7192, rate, audio…]` / `[7201, 0, side…]` |
-| drawn LFO | `[7193, lfo, points…]` |
-| impulse response | `[7194, slot, channels, rate, samples…]` |
-| device limits | `[7195, max unison, max IR seconds, worker threads]` |
-
-A host that streams long samples from disk (Pocketry does) passes
-`[-7301, stream]` in place of the audio and serves the stream's blocks
-through the ABI's `pk_host` (see `src/pocketry/pocketry.h`). The public API
-here keeps everything in memory.
+`block` is called on the audio thread, so it must never wait: return NULL for
+a block that isn't in yet (it plays as silence) and fetch it, and the blocks
+after it, for next time. A pointer it returns must stay good until the render
+call it was asked in returns. `prismo_load_sample_side_stream`,
+`prismo_load_noise_stream` and `prismo_load_noise_side_stream` do the same
+for the other loaders. SPECTRAL needs the sample in memory: a streamed one
+plays nothing in that mode.

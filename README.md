@@ -48,5 +48,4 @@ The engine needs only a C11 compiler (see [engine/README.md](engine/README.md)).
 
 Prismo is free software: GNU General Public License, version 3 or (at your
 option) any later version. See [LICENSE](LICENSE). Each part says so in its
-own folder too; the few files that come from elsewhere under other licenses
-(the engine's `src/pocketry/` headers, MIT) carry their own notice.
+own folder too.

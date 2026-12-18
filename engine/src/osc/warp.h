@@ -53,7 +53,7 @@ static inline float warp_out(int mode, float a, float s, float src, float *lp, f
         u -= (float)(int)u;
         return 1.f - 4.f * fabsf(u - 0.5f);
     }
-    case W_DRIVE: return pk_soft(s * (1.f + 15.f * aa)) / (1.f + aa);
+    case W_DRIVE: return dsp_soft(s * (1.f + 15.f * aa)) / (1.f + aa);
     case W_LP: /* four poles, 24 dB an octave */
         lp[0] += (s - lp[0]) * lpa, lp[2] += (lp[0] - lp[2]) * lpa, lp[3] += (lp[2] - lp[3]) * lpa;
         return lp[4] += (lp[3] - lp[4]) * lpa;

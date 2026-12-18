@@ -5,8 +5,8 @@
 
 static const float VOWELS[5][3] = {{800, 1150, 2900}, {400, 1600, 2700}, {350, 2300, 3000}, {450, 800, 2830},
                                    {325, 700, 2530}}; /* A E I O U */
-void pe_filt_setup(prism *m, int which, float note, const float *mod, filt_now *f) {
-    const int base = which ? prism_F2 : prism_F1;
+void pe_filt_setup(engine *m, int which, float note, const float *mod, filt_now *f) {
+    const int base = which ? P_F2 : P_F1;
     const int dc = which ? D_F2_CUT : D_F1_CUT;
     f->type = (int)(m->p[base + FL_TYPE] + 0.5f);
     if (!f->type) return;
@@ -21,7 +21,7 @@ void pe_filt_setup(prism *m, int which, float note, const float *mod, filt_now *
     float spread = m->p[base + FL_SPREAD];
     for (int c = 0; c < 2; c++) {
         float cc = clampf(cut * powf(2.f, (c ? 1.f : -1.f) * spread), 20.f, m->sr * 0.45f);
-        f->g[c] = pk_svf_g(cc, m->sr);
+        f->g[c] = dsp_svf_g(cc, m->sr);
         f->a1[c] = 1.f - expf(-6.2831853f * cc / m->sr);
         f->inc[c] = cc / m->sr;
         int d = (int)(m->sr / cc + 0.5f);
@@ -29,7 +29,7 @@ void pe_filt_setup(prism *m, int which, float note, const float *mod, filt_now *
     }
     f->fb = 0.97f * res * (f->type == FT_COMBN ? -1.f : 1.f);
     f->damp = 1.f - 0.9f * f->var;
-    f->k = pk_svf_k(f->type == FT_LP24 || f->type == FT_HP24 || f->type == FT_BAND24 ? res * 0.92f : res);
+    f->k = dsp_svf_k(f->type == FT_LP24 || f->type == FT_HP24 || f->type == FT_BAND24 ? res * 0.92f : res);
     if (f->type == FT_FORMANT) {
         float vx = f->var * 4.f;
         int v0 = (int)vx;
@@ -37,8 +37,8 @@ void pe_filt_setup(prism *m, int which, float note, const float *mod, filt_now *
         float t = vx - (float)v0, shift = clampf(cut / 1000.f, 0.25f, 4.f);
         for (int b = 0; b < 3; b++) {
             float hz = (VOWELS[v0][b] + (VOWELS[v0 + 1][b] - VOWELS[v0][b]) * t) * shift;
-            f->fg[b] = pk_svf_g(clampf(hz, 20.f, m->sr * 0.45f), m->sr);
+            f->fg[b] = dsp_svf_g(clampf(hz, 20.f, m->sr * 0.45f), m->sr);
         }
-        f->fk = pk_svf_k(0.6f + 0.38f * res);
+        f->fk = dsp_svf_k(0.6f + 0.38f * res);
     }
 }

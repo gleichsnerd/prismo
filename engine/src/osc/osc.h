@@ -48,11 +48,11 @@ static inline int phase_warp(int w) {
 
 /* osc/setup.c */
 int pe_pick_zone(const psample *s, int note, float vel);
-void pe_osc_setup(prism *m, pvoice *v, int w, float note, const float *mod, int n, osc_now *o);
+void pe_osc_setup(engine *m, pvoice *v, int w, float note, const float *mod, int n, osc_now *o);
 /* osc/granular.c */
-void pe_grain_block(prism *m, pvoice *v, int w, const osc_now *o, int n, float *L, float *R, float *mono);
+void pe_grain_block(engine *m, pvoice *v, int w, const osc_now *o, int n, float *L, float *R, float *mono);
 /* osc/render.c */
-void pe_osc_block(prism *m, pvoice *v, int w, const osc_now *o, int n, const float *src, float *L,
+void pe_osc_block(engine *m, pvoice *v, int w, const osc_now *o, int n, const float *src, float *L,
                   float *R, float *mono);
 /* osc/spectral.c */
 float *pe_spectral_table(const float *x, int len, float rate, float root, int *count);

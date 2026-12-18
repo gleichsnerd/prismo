@@ -18,12 +18,11 @@ SOEXT   := $(if $(filter Darwin,$(UNAME)),dylib,so)
 
 CFLAGS  ?= -O2
 CFLAGS  += -std=c11 -fPIC -fvisibility=hidden -fno-math-errno -fno-trapping-math \
-           -Wall -Wextra -Wno-unused-parameter -Iinclude -Isrc -Isrc/pocketry
-ENGINE_FLAGS := -Dpk_module_entry=prismo__module_entry -DPK_EXPORT=
+           -Wall -Wextra -Wno-unused-parameter -Iinclude -Isrc -DPRISMO_SHARED
 LDLIBS  := -lm -lpthread
 
-ENGINE_SRCS := $(filter-out src/prismo_engine.c,$(wildcard src/*.c src/*/*.c))
-OBJS := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(ENGINE_SRCS)) $(BUILD)/obj/prismo_engine.o
+SRCS := $(wildcard src/*.c src/*/*.c)
+OBJS := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRCS))
 HDRS := include/prismo_engine.h $(wildcard src/*.h src/*/*.h)
 
 .PHONY: all lib test examples bench golden docs python install clean
@@ -35,13 +34,9 @@ lib: $(BUILD)/libprismo_engine.a $(BUILD)/libprismo_engine.$(SOEXT)
 $(BUILD):
 	mkdir -p $@
 
-$(BUILD)/obj/prismo_engine.o: src/prismo_engine.c $(HDRS)
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DPRISMO_SHARED -c $< -o $@
-
 $(BUILD)/obj/%.o: src/%.c $(HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(ENGINE_FLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/libprismo_engine.a: $(OBJS)
 	$(AR) rcs $@ $^

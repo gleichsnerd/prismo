@@ -82,6 +82,14 @@ class SynthTest(unittest.TestCase):
         for name in factory_wavetables():
             s.load_wavetable_file("a", name)
             self.assertGreater(s.readout(2), 1)
+        saw = [(i % 1024) / 512 - 1 for i in range(4096)]
+        s.load_wavetable_later("c", saw, 1024)
+        for _ in range(2000):
+            if not s.wavetables_pending:
+                break
+            s.render(64)
+        s.commit_wavetables()
+        self.assertEqual(s.readout(5), 4)
         sine = [math.sin(2 * math.pi * 220 * i / 48000) * 0.5 for i in range(48000)]
         s.load_sample("b", [Zone(root=57, start=0, length=48000, sample_rate=48000)], sine)
         with self.assertRaises(ValueError):

@@ -8,18 +8,18 @@
  * above SPLIT HIGH (each a 12 dB state-variable filter), mid what's left between. */
 /* 24 dB an octave: Linkwitz-Riley (two Butterworths in a row each side), whose low and high add up flat
  * (an allpass). The low band goes through the upper crossover's allpass too, so all three line up. */
-static inline void lr4(pk_svf *s, float x, float g, float *lo, float *hi) {
+static inline void lr4(dsp_svf *s, float x, float g, float *lo, float *hi) {
     const float k = 1.41421356f;
     float h1, h2;
-    *lo = pk_svf_run(&s[1], pk_svf_run(&s[0], x, g, k, NULL, NULL), g, k, NULL, NULL);
-    pk_svf_run(&s[2], x, g, k, NULL, &h1);
-    pk_svf_run(&s[3], h1, g, k, NULL, &h2);
+    *lo = dsp_svf_run(&s[1], dsp_svf_run(&s[0], x, g, k, NULL, NULL), g, k, NULL, NULL);
+    dsp_svf_run(&s[2], x, g, k, NULL, &h1);
+    dsp_svf_run(&s[3], h1, g, k, NULL, &h2);
     *hi = h2;
 }
-static void split_bands24(prism *m, int n, float lo_hz, float hi_hz) {
-    float g1 = pk_svf_g(fminf(lo_hz, m->sr * 0.45f), m->sr), g2 = pk_svf_g(fminf(hi_hz, m->sr * 0.45f), m->sr);
+static void split_bands24(engine *m, int n, float lo_hz, float hi_hz) {
+    float g1 = dsp_svf_g(fminf(lo_hz, m->sr * 0.45f), m->sr), g2 = dsp_svf_g(fminf(hi_hz, m->sr * 0.45f), m->sr);
     for (int c = 0; c < 2; c++) {
-        pk_svf *sv = m->split_sv[c];
+        dsp_svf *sv = m->split_sv[c];
         for (int i = 0; i < n; i++) {
             float x = m->mixbuf[2 * i + c], lo, rest, mid, hi, a, b;
             lr4(sv, x, g1, &lo, &rest);
@@ -31,8 +31,8 @@ static void split_bands24(prism *m, int n, float lo_hz, float hi_hz) {
         }
     }
 }
-static void split_bands(prism *m, int n) {
-    const float *bq = m->p + prism_BUS;
+static void split_bands(engine *m, int n) {
+    const float *bq = m->p + P_BUS;
     float lo_hz = bq[BS_SPLIT_LO], hi_hz = fmaxf(bq[BS_SPLIT_HI], lo_hz * 1.25f);
     if (bq[BS_SLOPE] >= 0.5f) {
         split_bands24(m, n, lo_hz, hi_hz);
@@ -60,37 +60,36 @@ static void split_bands(prism *m, int n) {
         }
     }
 }
-static void merge_bands(prism *m, int n) {
+static void merge_bands(engine *m, int n) {
     for (int i = 0; i < 2 * n; i++) m->mixbuf[i] = m->band[0][i] + m->band[1][i] + m->band[2][i];
 }
 /* mid and side, each on both channels (so stereo effects see them whole), and back */
-static void split_ms(prism *m, int n) {
+static void split_ms(engine *m, int n) {
     for (int i = 0; i < n; i++) {
         float l = m->mixbuf[2 * i], r = m->mixbuf[2 * i + 1], mid = 0.5f * (l + r), side = 0.5f * (l - r);
         m->band[0][2 * i] = m->band[0][2 * i + 1] = mid;
         m->band[1][2 * i] = m->band[1][2 * i + 1] = side;
     }
 }
-static void merge_ms(prism *m, int n) {
+static void merge_ms(engine *m, int n) {
     for (int i = 0; i < n; i++) {
         float mid = 0.5f * (m->band[0][2 * i] + m->band[0][2 * i + 1]);
         float side = 0.5f * (m->band[1][2 * i] + m->band[1][2 * i + 1]);
         m->mixbuf[2 * i] = mid + side, m->mixbuf[2 * i + 1] = mid - side;
     }
 }
-void pe_process(void *self, float *io, int frames) {
-    prism *m = (prism *)self;
-    for (int vi = 0; vi < PK_POLY_VOICES; vi++) { /* a streamed block is good for one call only */
+void pe_process(engine *m, float *io, int frames) {
+    for (int vi = 0; vi < POLY_VOICES; vi++) { /* a streamed block is good for one call only */
         pvoice *v = &m->v[vi];
         for (int w = 0; w < NOSC; w++)
-            for (int u = 0; u < UNI; u++) pk_reader_begin(&v->rd[w][u]), pk_reader_begin(&v->rs[w][u]);
-        pk_reader_begin(&v->nz_rd);
-        pk_reader_begin(&v->nz_srd);
+            for (int u = 0; u < UNI; u++) pe_reader_begin(&v->rd[w][u]), pe_reader_begin(&v->rs[w][u]);
+        pe_reader_begin(&v->nz_rd);
+        pe_reader_begin(&v->nz_srd);
     }
     route_t routes[NMOD];
     int nr = 0;
     for (int r = 0; r < NMOD; r++) {
-        const float *q = m->p + prism_MOD + MP_N * r;
+        const float *q = m->p + P_MOD + MP_N * r;
         int s = (int)(q[MP_SRC] + 0.5f), d = (int)(q[MP_DST] + 0.5f), a = (int)(q[MP_AUX] + 0.5f);
         if (s > S_OFF && s < S_COUNT && d > D_OFF && d < D_COUNT && q[MP_AMT] != 0.f)
             routes[nr++] = (route_t){s, d, a > S_OFF && a < S_COUNT ? a : S_OFF, (int)(q[MP_BIP] + 0.5f), q[MP_AMT], q[MP_CURVE]};
@@ -98,7 +97,7 @@ void pe_process(void *self, float *io, int frames) {
     /* the FREE LFOs move once for everyone */
     float free_now[NLFO];
     for (int l = 0; l < NLFO; l++) {
-        const float *lq = m->p + prism_LFO + LP_N * l;
+        const float *lq = m->p + P_LFO + LP_N * l;
         float ph = m->lfo_ph[l] + lq[LP_PHASE];
         free_now[l] = pe_lfo_value(m, l, ph - floorf(ph), m->lfo_held[l], m->lfo_prev[l], m->lfo_x[l]);
         pe_lfo_advance(m, &m->lfo_rng, l, &m->lfo_ph[l], &m->lfo_held[l], &m->lfo_prev[l], m->lfo_x[l], pe_lfo_hz(m, l, 0.f) * (float)frames / m->sr, 0);
@@ -106,11 +105,11 @@ void pe_process(void *self, float *io, int frames) {
     int busy = 0, any_fx = 0;
     m->bus_used = 0;
     for (int s = 0; s < FX_SLOTS; s++) {
-        int pl = (int)(m->p[prism_FX + FP_N * s + FP_PLACE] + 0.5f);
-        m->bus_used |= (pl == PL_BUS1 || pl == PL_BUS2) && m->p[prism_FX + FP_N * s + FP_TYPE] >= 0.5f;
+        int pl = (int)(m->p[P_FX + FP_N * s + FP_PLACE] + 0.5f);
+        m->bus_used |= (pl == PL_BUS1 || pl == PL_BUS2) && m->p[P_FX + FP_N * s + FP_TYPE] >= 0.5f;
     }
-    for (int vi = 0; vi < PK_POLY_VOICES && !busy; vi++) busy = !pk_voice_idle(&m->poly.v[vi]);
-    for (int s = 0; s < FX_SLOTS; s++) any_fx |= m->p[prism_FX + FP_N * s + FP_TYPE] >= 0.5f;
+    for (int vi = 0; vi < POLY_VOICES && !busy; vi++) busy = !poly_voice_idle(&m->poly.v[vi]);
+    for (int s = 0; s < FX_SLOTS; s++) any_fx |= m->p[P_FX + FP_N * s + FP_TYPE] >= 0.5f;
     if (!busy && (!any_fx || m->hush >= (int)m->sr)) { /* nothing sounding, the tails rung out */
         SHOW(m->show[1], 0.f);
         return;
@@ -118,28 +117,28 @@ void pe_process(void *self, float *io, int frames) {
     /* the rack follows the newest note's sources (and the shared ones when nothing plays) */
     float fsrc[S_COUNT] = {0};
     if (busy) memcpy(fsrc, m->v[m->newest].src, sizeof(fsrc));
-    for (int k = 0; k < NMAC; k++) fsrc[macro_src(k)] = m->p[prism_MACRO + k];
+    for (int k = 0; k < NMAC; k++) fsrc[macro_src(k)] = m->p[P_MACRO + k];
     for (int l = 0; l < NLFO; l++)
-        if ((int)(m->p[prism_LFO + LP_N * l + LP_MODE] + 0.5f) == 0) fsrc[lfo_src(l)] = free_now[l];
+        if ((int)(m->p[P_LFO + LP_N * l + LP_MODE] + 0.5f) == 0) fsrc[lfo_src(l)] = free_now[l];
     fsrc[S_PRESSURE] = fmaxf(fsrc[S_PRESSURE], m->press);
     fsrc[S_BEND] = clampf(m->poly.bend / 12.f, -1.f, 1.f);
-    fsrc[S_WHEEL] = m->p[prism_BUS + BS_WHEEL];
+    fsrc[S_WHEEL] = m->p[P_BUS + BS_WHEEL];
     fsrc[S_ONE] = 1.f;
     float fxmod[D_COUNT] = {0};
     for (int r = 0; r < nr; r++)
         if (dest_is_fx(routes[r].dst)) fxmod[routes[r].dst] += route_value(&routes[r], fsrc);
     float loud = 0.f, fxpk = 0.f;
-    const float bpm = m->ctx && m->ctx->bpm > 0.f ? m->ctx->bpm : 120.f;
+    const float bpm = m->bpm > 0.f ? m->bpm : 120.f;
     for (int at = 0; at < frames; at += CHUNK) {
         int n = frames - at < CHUNK ? frames - at : CHUNK;
         memset(m->mixbuf, 0, sizeof(float) * 2 * (size_t)n);
         m->src_sends = 0;
-        for (int i = 0; i < 14; i++) m->src_sends |= m->p[prism_BUS + BS_SRC + i] > 0.f;
+        for (int i = 0; i < 14; i++) m->src_sends |= m->p[P_BUS + BS_SRC + i] > 0.f;
         if (m->src_sends) memset(m->sendbuf, 0, sizeof(m->sendbuf));
         if (busy) pe_play_voices(m, m->mixbuf, n, routes, nr, free_now, &loud);
         /* RACK DRIVE: the rack hears the voices louder and gives back as much less, so its
          * compressors, drives and thresholds meet a hotter signal at the same loudness */
-        const float *bq = m->p + prism_BUS;
+        const float *bq = m->p + P_BUS;
         const float drive = bq[BS_DRIVE] > 0.f ? powf(10.f, bq[BS_DRIVE] / 20.f) : 1.f;
         if (drive != 1.f)
             for (int i = 0; i < 2 * n; i++) m->mixbuf[i] *= drive;
@@ -168,7 +167,7 @@ void pe_process(void *self, float *io, int frames) {
                 if (send[b] > 0.f || m->bus_used || m->src_sends)
                     for (int i = 0; i < 2 * n; i++) m->mixbuf[i] += m->busbuf[b][i];
         for (int s = 0; s < FX_SLOTS; s++) {
-            const float *q = m->p + prism_FX + FP_N * s;
+            const float *q = m->p + P_FX + FP_N * s;
             int type = (int)(q[FP_TYPE] + 0.5f), place = (int)(q[FP_PLACE] + 0.5f);
             if (type == FX_OFF && m->fx[s].type == FX_OFF) continue;
             if ((place == PL_BUS1 || place == PL_BUS2) != (pass == 0)) continue;
@@ -191,21 +190,21 @@ void pe_process(void *self, float *io, int frames) {
             for (int i = 0; i < FX_KNOBS; i++) k[i] = q[FP_K + i];
             for (int i = 0; i < FX_KNOBS && i < 6; i++) k[i] = clampf(k[i] + fxmod[d_fx_knob(s, i)], 0.f, 1.f);
             float mix = clampf(q[FP_MIX] + fxmod[d_fx_mix(s)], 0.f, 1.f);
-            pe_fx_run(&m->fx[s], type, buf, m->wet, n, k, mix, bpm, modded(m, prism_FX + FP_N * s + FP_WLO, fxmod[D_FX_WLO + s]),
-                   modded(m, prism_FX + FP_N * s + FP_WHI, fxmod[D_FX_WHI + s]));
+            pe_fx_run(&m->fx[s], type, buf, m->wet, n, k, mix, bpm, modded(m, P_FX + FP_N * s + FP_WLO, fxmod[D_FX_WLO + s]),
+                   modded(m, P_FX + FP_N * s + FP_WHI, fxmod[D_FX_WHI + s]));
             if (type != FX_OFF) { /* the slot's own output: LEVEL, then LO and HI CUT (12 dB) */
-                const int b = prism_FX + FP_N * s;
+                const int b = P_FX + FP_N * s;
                 const float lvl = modded(m, b + FP_OUT, fxmod[D_FX_OUT + s]);
                 float gain = lvl <= -23.99f ? 0.f : powf(10.f, lvl / 20.f); /* all the way down: silent */
                 float lo = modded(m, b + FP_LO, fxmod[D_FX_LO + s]), hi = modded(m, b + FP_HI, fxmod[D_FX_HI + s]);
                 int do_lo = lo > 20.5f, do_hi = hi < 19900.f;
                 if (gain != 1.f || do_lo || do_hi) {
-                    float glo = pk_svf_g(lo, m->sr), ghi = pk_svf_g(hi, m->sr), kq = 1.41421356f, band, high;
+                    float glo = dsp_svf_g(lo, m->sr), ghi = dsp_svf_g(hi, m->sr), kq = 1.41421356f, band, high;
                     for (int i = 0; i < n; i++)
                         for (int c = 0; c < 2; c++) {
                             float x = buf[2 * i + c] * gain;
-                            if (do_lo) pk_svf_run(&m->cut[s][c][0], x, glo, kq, &band, &high), x = high;
-                            if (do_hi) x = pk_svf_run(&m->cut[s][c][1], x, ghi, kq, &band, &high);
+                            if (do_lo) dsp_svf_run(&m->cut[s][c][0], x, glo, kq, &band, &high), x = high;
+                            if (do_hi) x = dsp_svf_run(&m->cut[s][c][1], x, ghi, kq, &band, &high);
                             buf[2 * i + c] = x;
                         }
                 }

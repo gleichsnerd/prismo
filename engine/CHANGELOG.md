@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0
+
+- The engine is its own code now: split from two large files into one file per
+  subsystem (parameters, modulation, voices, oscillators, filters, the rack, one
+  file per effect), with Pocketry's module ABI and data messages gone and its
+  helpers made Prismo's own (`src/dsp/`, `src/util/`, `src/poly.h`). Renders
+  are bit-identical to 1.0.0.
+- Streaming: `prismo_set_streams` and `prismo_load_sample_stream`,
+  `prismo_load_sample_side_stream`, `prismo_load_noise_stream`,
+  `prismo_load_noise_side_stream`, for long sounds kept on disk.
+- Wavetables built in the background: `prismo_load_wavetable_later`,
+  `prismo_commit_wavetables`, `prismo_wavetables_pending`.
+- `PRISMO_OSCS`, `PRISMO_LFOS`, `PRISMO_FX_SLOTS`, `PRISMO_MAX_ZONES` and more
+  `PRISMO_READ_*` values in the public header.
+- Python: `render()` no longer holds on to the output buffer; `load_patch`
+  finds wavetables beside the patch.
+
 ## 1.0.0
 
 First release as Prismo Engine: the Prism synth, split out of

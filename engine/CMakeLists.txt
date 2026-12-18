@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(prismo-engine VERSION 1.0.0 LANGUAGES C)
+project(prismo-engine VERSION 1.1.0 LANGUAGES C)
 
 option(PRISMO_BUILD_EXAMPLES "Build the examples" ON)
 option(PRISMO_BUILD_TESTS "Build the tests" ON)
@@ -11,9 +11,9 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 find_package(Threads REQUIRED)
 
 set(PRISMO_ENGINE_SOURCES
-  src/data/load.c
+  src/data/samples.c
   src/data/tables.c
-  src/data/zones.c
+  src/dsp/wavetable.c
   src/engine.c
   src/filter.c
   src/fx/chorus.c
@@ -45,8 +45,7 @@ set(PRISMO_ENGINE_SOURCES
 add_library(prismo_engine ${PRISMO_ENGINE_SOURCES})
 target_include_directories(prismo_engine
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>
-  PRIVATE src src/pocketry)
-target_compile_definitions(prismo_engine PRIVATE pk_module_entry=prismo__module_entry PK_EXPORT=)
+  PRIVATE src)
 if(BUILD_SHARED_LIBS)
   target_compile_definitions(prismo_engine PRIVATE PRISMO_SHARED)
 endif()

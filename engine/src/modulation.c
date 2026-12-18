@@ -39,27 +39,27 @@ float pe_env_step(env *e, int gate, const float *q, float sr, int n) {
     case E_RELEASE:
         e->x += ms / fmaxf(q[EP_R], 1.f);
         if (e->x >= 1.f) e->level = 0.f, e->stage = E_IDLE;
-        else e->level = pk_fade(e->from * (1.f - curve_down(e->x, q[EP_CR])), 1.f);
+        else e->level = dsp_fade(e->from * (1.f - curve_down(e->x, q[EP_CR])), 1.f);
         break;
     default: e->level = 0.f; break;
     }
     return e->level;
 }
-float pe_lfo_hz(prism *m, int l, float mod) {
-    const float *q = m->p + prism_LFO + LP_N * l;
+float pe_lfo_hz(engine *m, int l, float mod) {
+    const float *q = m->p + P_LFO + LP_N * l;
     int sync = (int)(q[LP_SYNC] + 0.5f);
     float hz;
-    if (sync > 0 && sync < PK_DIVISION_COUNT) {
-        float bpm = m->ctx && m->ctx->bpm > 0.f ? m->ctx->bpm : 120.f;
-        hz = bpm / 60.f / pk_division_beats[sync];
+    if (sync > 0 && sync < DIVISION_COUNT) {
+        float bpm = m->bpm > 0.f ? m->bpm : 120.f;
+        hz = bpm / 60.f / division_beats[sync];
     } else {
         hz = q[LP_RATE];
     }
     return hz * powf(2000.f, mod); /* the whole range, 0.02..40 Hz, is about 2000x */
 }
 /* An LFO's value at phase ph; held/prev are its random steps, x its chaos. */
-float pe_lfo_value(const prism *m, int l, float ph, float held, float prev, const float *x) {
-    int shape = (int)(m->p[prism_LFO + LP_N * l + LP_SHAPE] + 0.5f);
+float pe_lfo_value(const engine *m, int l, float ph, float held, float prev, const float *x) {
+    int shape = (int)(m->p[P_LFO + LP_N * l + LP_SHAPE] + 0.5f);
     switch (shape) {
     case LS_TRI: return ph < 0.5f ? 4.f * ph - 1.f : 3.f - 4.f * ph;
     case LS_UP: return 2.f * ph - 1.f;
@@ -82,8 +82,8 @@ float pe_lfo_value(const prism *m, int l, float ph, float held, float prev, cons
     }
 }
 /* Move an LFO on by `cycles` of its own: phase, random steps and chaos (ONCE: stop at the end). */
-void pe_lfo_advance(prism *m, uint32_t *rng, int l, float *ph, float *held, float *prev, float *x, float cycles, int once) {
-    int shape = (int)(m->p[prism_LFO + LP_N * l + LP_SHAPE] + 0.5f);
+void pe_lfo_advance(engine *m, uint32_t *rng, int l, float *ph, float *held, float *prev, float *x, float cycles, int once) {
+    int shape = (int)(m->p[P_LFO + LP_N * l + LP_SHAPE] + 0.5f);
     if (shape == LS_LORENZ || shape == LS_ROSSLER) {
         if (x[0] == 0.f && x[1] == 0.f && x[2] == 0.f) x[0] = 0.1f + urand(rng), x[1] = 0.f, x[2] = 0.f;
         float t = cycles * (shape == LS_LORENZ ? 1.5f : 6.f);
@@ -110,4 +110,15 @@ void pe_lfo_advance(prism *m, uint32_t *rng, int l, float *ph, float *held, floa
         *prev = *held;
         *held = urand(rng) * 2.f - 1.f;
     }
+}
+
+/* DRAWN: n points across one cycle, -1..1, made into the LFO's table */
+int pe_draw_lfo(engine *m, int l, const float *pts, int n) {
+    if (l < 0 || l >= NLFO || n < 1) return -1;
+    for (int i = 0; i < LFO_TAB; i++) {
+        float x = n > 1 ? (float)i / (LFO_TAB - 1) * (float)(n - 1) : 0.f;
+        int i0 = (int)x, i1 = i0 + 1 < n ? i0 + 1 : i0;
+        m->lfo_tab[l][i] = clampf(pts[i0] + (pts[i1] - pts[i0]) * (x - (float)i0), -1.f, 1.f);
+    }
+    return 0;
 }

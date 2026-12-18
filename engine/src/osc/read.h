@@ -5,24 +5,24 @@
 #ifndef PRISMO_OSC_READ_H
 #define PRISMO_OSC_READ_H
 
-static inline float smp_at(const prism *m, const psample *s, pk_reader *r, long i) {
+static inline float smp_at(const engine *m, const psample *s, pe_reader *r, long i) {
     if (i < 0 || i >= s->frames) return 0.f;
     if (s->audio) return s->audio[i];
     r->stream = s->stream;
-    return pk_reader_at(r, m->ctx, i);
+    return pe_reader_at(r, &m->streams, i);
 }
 /* the side at f, between two frames (it carries no pitch of its own to keep clean) */
-static inline float side_read(const prism *m, const psample *s, pk_reader *r, const pzone *z, double f) {
+static inline float side_read(const engine *m, const psample *s, pe_reader *r, const pzone *z, double f) {
     long i = (long)floor(f);
     float t = (float)(f - (double)i);
     long a = z->start + i, b = i + 1 < z->len ? a + 1 : a;
     if (a < 0 || b >= s->frames) return 0.f;
     if (s->side) return s->side[a] + (s->side[b] - s->side[a]) * t;
     r->stream = s->side_stream;
-    float x0 = pk_reader_at(r, m->ctx, a);
-    return x0 + (pk_reader_at(r, m->ctx, b) - x0) * t;
+    float x0 = pe_reader_at(r, &m->streams, a);
+    return x0 + (pe_reader_at(r, &m->streams, b) - x0) * t;
 }
-static inline float smp_read(const prism *m, const psample *s, pk_reader *r, const pzone *z, double f) {
+static inline float smp_read(const engine *m, const psample *s, pe_reader *r, const pzone *z, double f) {
     long i = (long)floor(f);
     float t = (float)(f - (double)i);
     long b = z->start;

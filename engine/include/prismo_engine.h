@@ -27,7 +27,7 @@ extern "C" {
 #endif
 
 #define PRISMO_VERSION_MAJOR 1
-#define PRISMO_VERSION_MINOR 0
+#define PRISMO_VERSION_MINOR 1
 #define PRISMO_VERSION_PATCH 0
 
 #if defined(_WIN32) && defined(PRISMO_SHARED)
@@ -39,6 +39,11 @@ extern "C" {
 #endif
 
 typedef struct prismo prismo;
+
+#define PRISMO_OSCS 3        /* A, B, C */
+#define PRISMO_LFOS 10
+#define PRISMO_FX_SLOTS 12
+#define PRISMO_MAX_ZONES 128 /* zones in one oscillator's sample map */
 
 /* ---- lifetime -------------------------------------------------------------- */
 
@@ -129,6 +134,16 @@ enum { PRISMO_OSC_A = 0, PRISMO_OSC_B = 1, PRISMO_OSC_C = 2 };
  * samples each, one after another. `frame_len` is a power of two from 64 to
  * 4096; at most 256 frames are used. POSITION scans through them. */
 PRISMO_API int prismo_load_wavetable(prismo *p, int osc, const float *frames, int frame_len, int frame_count);
+/* The same, but built on a thread of its own while the oscillator keeps playing
+ * its old table (making one takes a while on a small device). It is swapped in
+ * by prismo_commit_wavetables, which takes every table that is ready; one not
+ * ready yet waits for the next commit. Without threads it is built at once. */
+PRISMO_API int prismo_load_wavetable_later(prismo *p, int osc, const float *frames, int frame_len, int frame_count);
+/* Swap in every table that is ready: 0, or -1 if one of them failed. Cheap: a
+ * render loop may call it every block. */
+PRISMO_API int prismo_commit_wavetables(prismo *p);
+/* How many tables are still being built. */
+PRISMO_API int prismo_wavetables_pending(const prismo *p);
 
 /* One zone of a sample map: which keys and velocities play which stretch of
  * the audio, and at what pitch. */
@@ -157,6 +172,28 @@ PRISMO_API int prismo_load_sample_simple(prismo *p, int osc, const float *audio,
 PRISMO_API int prismo_load_noise(prismo *p, const float *audio, int frames, float sample_rate);
 PRISMO_API int prismo_load_noise_side(prismo *p, const float *side, int frames);
 
+/* ---- streaming --------------------------------------------------------------
+ * Long sounds can stay on disk: the host keeps a few blocks of each in memory
+ * and hands them to the engine as it reads (on the audio thread, so `block`
+ * must never wait: return NULL for a block not in yet, which plays as silence,
+ * and fetch it, and the ones after it, for next time). A pointer `block`
+ * returns must stay good until the render call it was asked in returns. */
+typedef struct prismo_streams {
+    int block_frames; /* frames in each block */
+    void *user;       /* passed back to the functions below */
+    const float *(*block)(void *user, int stream, int block);
+    int (*frames)(void *user, int stream); /* a stream's length in frames; 0 if it is gone */
+} prismo_streams;
+/* Where streams are read from (copied); NULL for none. Set it before loading
+ * any stream, and never while rendering. */
+PRISMO_API int prismo_set_streams(prismo *p, const prismo_streams *streams);
+/* The stream-backed versions of the loaders above: the audio is `stream`, a
+ * mono stream (the sample's mid, for one recorded in stereo). */
+PRISMO_API int prismo_load_sample_stream(prismo *p, int osc, const prismo_zone *zones, int zone_count, int stream);
+PRISMO_API int prismo_load_sample_side_stream(prismo *p, int osc, int stream);
+PRISMO_API int prismo_load_noise_stream(prismo *p, int stream, float sample_rate);
+PRISMO_API int prismo_load_noise_side_stream(prismo *p, int stream);
+
 /* A drawn shape for an LFO (0-9) whose SHAPE is DRAWN: `count` points from
  * -1 to 1, spread evenly across one cycle. */
 PRISMO_API int prismo_draw_lfo(prismo *p, int lfo, const float *points, int count);
@@ -177,9 +214,13 @@ enum {
     PRISMO_READ_LEVEL = 1,       /* the loudest voice's level */
     PRISMO_READ_A_POSITION = 0,  /* A's POSITION as heard (B: 4, C: 6) */
     PRISMO_READ_A_FRAMES = 2,    /* A's wavetable frame count (B: 3, C: 5) */
+    PRISMO_READ_A_ZONES = 7,     /* A's sample zones (B: 8, C: 9) */
     PRISMO_READ_LFO = 10,        /* + n: LFO n+1's value */
     PRISMO_READ_ENV = 20,        /* + n: ENV n's level (n = 1..4) */
-    PRISMO_READ_FX = 30          /* + s: effect slot s's peak */
+    PRISMO_READ_PENDING = 25,    /* wavetables still being built */
+    PRISMO_READ_A_SPECTRAL = 26, /* A's SPECTRAL table frames (B: 27, C: 28) */
+    PRISMO_READ_FX = 30,         /* + s: effect slot s's peak */
+    PRISMO_READ_A_SHAPE = 100    /* + 64 f + i: point i of 64 along A's frame f (B: 20100, C: 40100) */
 };
 /* A cheap read-only value for a display (see PRISMO_READ_*). */
 PRISMO_API float prismo_readout(const prismo *p, int what);

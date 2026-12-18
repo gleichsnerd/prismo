@@ -17,13 +17,13 @@ typedef struct {
 } filt_now;
 
 /* filter.c */
-void pe_filt_setup(prism *m, int which, float note, const float *mod, filt_now *f);
+void pe_filt_setup(engine *m, int which, float note, const float *mod, filt_now *f);
 
 static inline float filt_run(const filt_now *f, pvoice *v, int which, int ch, float x) {
     if (!f->type) return x;
-    float in = f->drive > 0.f && f->type != FT_LADDER ? pk_soft(x * f->gain) * f->ig : x;
+    float in = f->drive > 0.f && f->type != FT_LADDER ? dsp_soft(x * f->gain) * f->ig : x;
     float y, band, high;
-    pk_svf *s = v->sv[which][ch];
+    dsp_svf *s = v->sv[which][ch];
     float *st = v->st[which][ch];
     switch (f->type) {
     case FT_COMB:
@@ -33,7 +33,7 @@ static inline float filt_run(const filt_now *f, pvoice *v, int which, int ch, fl
         if (r < 0) r += COMB_MAX;
         st[0] += (buf[r] - st[0]) * f->damp; /* damping in the loop: VAR */
         y = in + f->fb * st[0];
-        buf[v->comb_at[which]] = pk_soft(y);
+        buf[v->comb_at[which]] = dsp_soft(y);
         break;
     }
     case FT_DIFFUSE: { /* four allpasses in a row, lengths from the cutoff, gains from RESO */
@@ -55,10 +55,10 @@ static inline float filt_run(const filt_now *f, pvoice *v, int which, int ch, fl
         break;
     }
     case FT_LP6: y = st[0] += (in - st[0]) * f->a1[ch]; break;
-    case FT_LP18: y = pk_svf_run(s, in, f->g[ch], f->k, NULL, NULL); y = st[0] += (y - st[0]) * f->a1[ch]; break;
-    case FT_BAND24: pk_svf_run(s, in, f->g[ch], f->k, &band, NULL); pk_svf_run(s + 1, band, f->g[ch], f->k, &y, NULL); break;
+    case FT_LP18: y = dsp_svf_run(s, in, f->g[ch], f->k, NULL, NULL); y = st[0] += (y - st[0]) * f->a1[ch]; break;
+    case FT_BAND24: dsp_svf_run(s, in, f->g[ch], f->k, &band, NULL); dsp_svf_run(s + 1, band, f->g[ch], f->k, &y, NULL); break;
     case FT_PEAK: {
-        pk_svf_run(s, in, f->g[ch], f->k, &band, NULL);
+        dsp_svf_run(s, in, f->g[ch], f->k, &band, NULL);
         y = in + band * (powf(4.f, (f->var - 0.5f) * 2.f) - 1.f) * 2.f;
         break;
     }
@@ -77,7 +77,7 @@ static inline float filt_run(const filt_now *f, pvoice *v, int which, int ch, fl
     case FT_FORMANT: {
         y = 0.f;
         for (int b = 0; b < 3; b++) {
-            pk_svf_run(s + b, in, f->fg[b], f->fk, &band, NULL);
+            dsp_svf_run(s + b, in, f->fg[b], f->fk, &band, NULL);
             y += band * (b == 0 ? 1.f : b == 1 ? 0.7f : 0.4f);
         }
         y *= 1.5f;
@@ -91,23 +91,23 @@ static inline float filt_run(const filt_now *f, pvoice *v, int which, int ch, fl
     }
     case FT_LADDER: { /* four one-poles with the output fed back, each saturating */
         float k4 = 4.f * (f->fb > 0.f ? f->fb : -f->fb) / 0.97f, a = f->a1[ch];
-        float u = pk_soft((in * f->gain - k4 * st[3]) / (1.f + 0.6f * f->drive)) * (1.f + f->var * k4 * 0.5f);
+        float u = dsp_soft((in * f->gain - k4 * st[3]) / (1.f + 0.6f * f->drive)) * (1.f + f->var * k4 * 0.5f);
         for (int i = 0; i < 4; i++) {
             st[i] += (u - st[i]) * a;
-            u = pk_soft(st[i]);
+            u = dsp_soft(st[i]);
         }
         y = st[3] * (1.f + k4 * 0.25f) * f->ig;
         break;
     }
     default: {
-        float low = pk_svf_run(s, in, f->g[ch], f->k, &band, &high);
+        float low = dsp_svf_run(s, in, f->g[ch], f->k, &band, &high);
         switch (f->type) {
         case FT_LP12: y = low; break;
-        case FT_LP24: y = pk_svf_run(s + 1, low, f->g[ch], f->k, NULL, NULL); break;
+        case FT_LP24: y = dsp_svf_run(s + 1, low, f->g[ch], f->k, NULL, NULL); break;
         case FT_HP12: y = high; break;
         case FT_HP24: {
             float b2, h2;
-            pk_svf_run(s + 1, high, f->g[ch], f->k, &b2, &h2);
+            dsp_svf_run(s + 1, high, f->g[ch], f->k, &b2, &h2);
             y = h2;
             break;
         }

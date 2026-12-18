@@ -11,9 +11,9 @@ void pe_fx_delay(pfx *f, float *x, int n, const float *k, float bpm, float wlo, 
     const int max = (int)(2.05f * sr);
     float *buf = f->mem; /* 2 x max */
     float tl = fx_log(k[0], 1.f, 2000.f), tr = fx_log(k[1], 1.f, 2000.f);
-    int sync = (int)(k[5] * (PK_DIVISION_COUNT - 1) + 0.5f);
+    int sync = (int)(k[5] * (DIVISION_COUNT - 1) + 0.5f);
     if (sync > 0) {
-        tl = fminf(2000.f, 60000.f / (bpm > 0.f ? bpm : 120.f) * pk_division_beats[sync]);
+        tl = fminf(2000.f, 60000.f / (bpm > 0.f ? bpm : 120.f) * division_beats[sync]);
         tr = tl * (0.5f + k[1]);
     }
     /* TONE right up is open: the one-pole at 20 kHz still took 4 dB off 10 kHz every repeat */
@@ -28,7 +28,7 @@ void pe_fx_delay(pfx *f, float *x, int n, const float *k, float bpm, float wlo, 
     float fbs[2] = {powf(fb, want[0] / least), powf(fb, want[1] / least)};
     wlo = fmaxf(20.f, fminf(wlo, 20000.f)), whi = fmaxf(wlo, fminf(whi, 20000.f));
     const int banded = wlo > 20.5f || whi < 19900.f;
-    const float bg = pk_svf_g(sqrtf(wlo * whi), sr), bk = sqrtf(whi / wlo); /* centre, and 1 / Q */
+    const float bg = dsp_svf_g(sqrtf(wlo * whi), sr), bk = sqrtf(whi / wlo); /* centre, and 1 / Q */
     for (int s = 0; s < n; s++) {
         f->dsm[0] += (want[0] - f->dsm[0]) * 0.0005f;
         f->dsm[1] += (want[1] - f->dsm[1]) * 0.0005f;
@@ -44,7 +44,7 @@ void pe_fx_delay(pfx *f, float *x, int n, const float *k, float bpm, float wlo, 
             d[c] = f->st[c] - f->st[2 + c];
             if (banded) {
                 float band, high;
-                pk_svf_run(&f->wcut[c][0], d[c], bg, bk, &band, &high);
+                dsp_svf_run(&f->wcut[c][0], d[c], bg, bk, &band, &high);
                 d[c] = band * bk;
             }
         }

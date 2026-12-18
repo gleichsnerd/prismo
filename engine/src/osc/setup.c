@@ -29,8 +29,8 @@ static inline float uni_spread(int u, int n, float shape) {
     if (shape == 1.f || shape <= 0.f) return s;
     return (s < 0.f ? -1.f : 1.f) * powf(fabsf(s), shape);
 }
-void pe_osc_setup(prism *m, pvoice *v, int w, float note, const float *mod, int n, osc_now *o) {
-    const int base = prism_A + w * OSC_N;
+void pe_osc_setup(engine *m, pvoice *v, int w, float note, const float *mod, int n, osc_now *o) {
+    const int base = P_A + w * OSC_N;
     const float *q = m->p + base;
     o->amp = modded(m, base + OSC_LEVEL, mod[D_LEVEL[w]]);
     o->n = 0, o->kind = 0;
@@ -70,7 +70,7 @@ void pe_osc_setup(prism *m, pvoice *v, int w, float note, const float *mod, int 
         sum += wt[u] * wt[u];
     }
     float norm = sum > 0.f ? 1.f / sqrtf(sum) : 0.f;
-    float hz = pk_note_hz(pitch);
+    float hz = dsp_note_hz(pitch);
     if (sample) {
         const psample *s = &m->smp[w];
         if (s->nz <= 0 || v->zone[w] < 0 || v->zone[w] >= s->nz) return;
@@ -137,7 +137,7 @@ void pe_osc_setup(prism *m, pvoice *v, int w, float note, const float *mod, int 
         o->len = WT_N >> level;
         o->ta = mipw + (size_t)f0 * 2 * WT_N + wt_offset(level);
         o->tb = mipw + (size_t)f1 * 2 * WT_N + wt_offset(level);
-        const float drift = m->p[prism_BUS + BS_DRIFT];
+        const float drift = m->p[P_BUS + BS_DRIFT];
         for (int u = 0; u < uni; u++) {
             float spread = uni_spread(u, uni, q[OSC_SPREAD]), wander = 0.f;
             if (drift > 0.f) { /* each copy glides toward a point of its own choosing, then picks another */

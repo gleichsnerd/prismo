@@ -17,7 +17,7 @@ void pe_fx_multiband(pfx *f, float *x, int n, const float *k, float wlo, float w
     /* the slot's WET LO and HI CUT move the joins (left at their ends: 120 Hz and 2.5 kHz) */
     float f1 = wlo > 20.5f ? fminf(wlo, 8000.f) : MB_F1, f2 = whi < 19900.f ? fmaxf(whi, 40.f) : MB_F2;
     if (f2 < f1 * 1.5f) f2 = f1 * 1.5f;
-    float g1 = pk_svf_g(f1, sr), g2 = pk_svf_g(fminf(f2, 0.45f * sr), sr), kk = 1.41421356f;
+    float g1 = dsp_svf_g(f1, sr), g2 = dsp_svf_g(fminf(f2, 0.45f * sr), sr), kk = 1.41421356f;
     /* BELOW band by band: F the middle's (and all three's, G and H left at 0), G the low's, H the high's */
     const float depth = k[0], thr = -48.f * k[1], time = 1.f, up = k[5];
     const float ups[3] = {k[6] > 0.f ? k[6] - 1.f / 256.f : up, up, k[7] > 0.f ? k[7] - 1.f / 256.f : up};
@@ -28,12 +28,12 @@ void pe_fx_multiband(pfx *f, float *x, int n, const float *k, float wlo, float w
         float band[3][2];
         for (int c = 0; c < 2; c++) {
             float in = x[2 * s + c], bp, hp, h1, h2;
-            float under = pk_svf_run(&f->svf[2 + c], pk_svf_run(&f->svf[c], in, g2, kk, NULL, &h1), g2, kk, NULL, NULL);
-            pk_svf_run(&f->svf[4 + c], h1, g2, kk, NULL, &h2);                     /* above the top join */
-            float lo = pk_svf_run(&f->svf[8 + c], pk_svf_run(&f->svf[6 + c], under, g1, kk, NULL, &h1), g1, kk, NULL, NULL);
-            pk_svf_run(&f->svf[10 + c], h1, g1, kk, NULL, &hp);                    /* between the joins */
+            float under = dsp_svf_run(&f->svf[2 + c], dsp_svf_run(&f->svf[c], in, g2, kk, NULL, &h1), g2, kk, NULL, NULL);
+            dsp_svf_run(&f->svf[4 + c], h1, g2, kk, NULL, &h2);                     /* above the top join */
+            float lo = dsp_svf_run(&f->svf[8 + c], dsp_svf_run(&f->svf[6 + c], under, g1, kk, NULL, &h1), g1, kk, NULL, NULL);
+            dsp_svf_run(&f->svf[10 + c], h1, g1, kk, NULL, &hp);                    /* between the joins */
             float mid = hp;
-            float lp = pk_svf_run(&f->mbap[c], h2, g1, kk, &bp, &hp);              /* the low join's turn */
+            float lp = dsp_svf_run(&f->mbap[c], h2, g1, kk, &bp, &hp);              /* the low join's turn */
             band[0][c] = lo, band[1][c] = mid, band[2][c] = lp - kk * bp + hp;
         }
         float out[2] = {0.f, 0.f};

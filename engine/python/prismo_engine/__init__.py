@@ -101,7 +101,8 @@ def _api():
         "prismo_pressure": (None, [P, I, F]), "prismo_slide": (None, [P, I, F]), "prismo_tune": (None, [P, I, F]),
         "prismo_set_polyphony": (None, [P, I]), "prismo_set_tempo": (None, [P, F]),
         "prismo_render": (None, [P, FP, I]), "prismo_render_add": (None, [P, FP, I]),
-        "prismo_load_wavetable": (I, [P, I, FP, I, I]),
+        "prismo_load_wavetable": (I, [P, I, FP, I, I]), "prismo_load_wavetable_later": (I, [P, I, FP, I, I]),
+        "prismo_commit_wavetables": (I, [P]), "prismo_wavetables_pending": (I, [P]),
         "prismo_load_sample": (I, [P, I, C.POINTER(_Zone), I, FP, I]),
         "prismo_load_sample_side": (I, [P, I, FP, I]),
         "prismo_load_sample_simple": (I, [P, I, FP, I, I, F, F]),
@@ -308,6 +309,22 @@ class Synth:
         ptr, n, _keep = _floats(frames)
         if self._lib.prismo_load_wavetable(self._p, _osc(osc), ptr, int(frame_len), n // int(frame_len)) != 0:
             raise ValueError("wavetable refused: frame_len must be a power of two from 64 to 4096")
+
+    def load_wavetable_later(self, osc, frames, frame_len: int = 2048) -> None:
+        """The same, built on a thread of its own while the old table plays; swapped in by commit_wavetables()."""
+        ptr, n, _keep = _floats(frames)
+        if self._lib.prismo_load_wavetable_later(self._p, _osc(osc), ptr, int(frame_len), n // int(frame_len)) != 0:
+            raise ValueError("wavetable refused: frame_len must be a power of two from 64 to 4096")
+
+    def commit_wavetables(self) -> None:
+        """Swap in every wavetable that has finished building."""
+        if self._lib.prismo_commit_wavetables(self._p) != 0:
+            raise RuntimeError("a wavetable failed to build")
+
+    @property
+    def wavetables_pending(self) -> int:
+        """How many wavetables are still being built."""
+        return self._lib.prismo_wavetables_pending(self._p)
 
     def load_wavetable_file(self, osc, path_or_name, frame_len: int | None = None, base=None) -> None:
         """A wavetable WAV (or a factory table, by name); the cycle comes from its clm chunk, else 2048.

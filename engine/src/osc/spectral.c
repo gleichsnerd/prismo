@@ -11,12 +11,11 @@
 float *pe_spectral_table(const float *x, int len, float rate, float root, int *count) {
     enum { FN = 4096 };
     if (!x || len < 64) return NULL;
-    float *raw = (float *)malloc(sizeof(float) * (2 + (size_t)SP_FRAMES * WT_N));
+    float *raw = (float *)malloc(sizeof(float) * (size_t)SP_FRAMES * WT_N);
     float *re = (float *)malloc(sizeof(float) * FN), *im = (float *)malloc(sizeof(float) * FN);
     float *cr = (float *)malloc(sizeof(float) * WT_N), *ci = (float *)malloc(sizeof(float) * WT_N);
     float *mip = NULL;
     if (raw && re && im && cr && ci) {
-        raw[0] = MAGIC_A, raw[1] = (float)WT_N;
         const float f0 = 440.f * powf(2.f, (root - 69.f) / 12.f);
         uint32_t seed = 0x2545f491u;
         float phase[WT_N / 2];
@@ -28,7 +27,7 @@ float *pe_spectral_table(const float *x, int len, float rate, float root, int *c
                 float wv = 0.5f - 0.5f * cosf(6.2831853f * (float)i / (float)FN);
                 re[i] = (at + i < len ? x[at + i] : 0.f) * wv, im[i] = 0.f;
             }
-            wt_fft(re, im, FN, 0);
+            pe_fft(re, im, FN, 0);
             for (int i = 0; i < WT_N; i++) cr[i] = ci[i] = 0.f;
             for (int h = 1; h < WT_N / 2; h++) {
                 float hz = f0 * (float)h;
@@ -42,15 +41,15 @@ float *pe_spectral_table(const float *x, int len, float rate, float root, int *c
                 cr[h] = a * cosf(phase[h]), ci[h] = a * sinf(phase[h]);
                 cr[WT_N - h] = cr[h], ci[WT_N - h] = -ci[h];
             }
-            wt_fft(cr, ci, WT_N, 1);
-            float *fr = raw + 2 + (size_t)f * WT_N;
+            pe_fft(cr, ci, WT_N, 1);
+            float *fr = raw + (size_t)f * WT_N;
             for (int i = 0; i < WT_N; i++) {
                 fr[i] = cr[i];
                 if (fabsf(cr[i]) > peak) peak = fabsf(cr[i]);
             }
         }
-        for (int i = 0; i < SP_FRAMES * WT_N; i++) raw[2 + i] /= peak;
-        mip = wt_load_table(raw, 2 + SP_FRAMES * WT_N, count);
+        for (int i = 0; i < SP_FRAMES * WT_N; i++) raw[i] /= peak;
+        mip = pe_wt_load(raw, WT_N, SP_FRAMES, count);
     }
     free(raw), free(re), free(im), free(cr), free(ci);
     return mip;

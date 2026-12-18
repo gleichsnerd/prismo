@@ -95,13 +95,28 @@ thread.
   many worker threads beside the rendering thread; the rack always runs on
   the rendering thread.
 
-## The engine and its host
+## The source
 
-The engine (`src/engine.c` and the files beside it) is written as a module in a small plugin ABI
-(`src/pocketry/pocketry.h`, from the Pocketry framework it was born in): a
-parameter table, `create`, `set_param`, `process`, `event`, `load_sample`
-and `readout`. `src/prismo_engine.c` is a minimal host for that one module: it keeps
-parameter targets and glides them every 64 frames as a full host would,
-queues note events for the next render, and packs sound data into the
-engine's messages. Hosts that already speak the ABI (Pocketry does) load the
-engine directly.
+`include/prismo_engine.h` is the whole public API, and `src/prismo_engine.c`
+implements it over the engine: it keeps each parameter's target and glides
+continuous ones every 64 frames, queues note events for the next render, and
+checks what it is handed before calling the engine (`src/internal.h`, every
+function there prefixed `pe_`).
+
+| where | what |
+|---|---|
+| `engine.c` | making an engine, events, settings, readouts |
+| `params.[ch]` | every control, and their layout in the engine's `p[]` |
+| `process.c` | one block: modulation, the voices, the buses, the rack |
+| `voice.c`, `poly.h` | a note: which voice it gets, then oscillators, sub, noise, filters, amp |
+| `osc/` | an oscillator's setup each block, wavetable and sample rendering, warps, granular, spectral |
+| `filter.[ch]` | the voice filters |
+| `modulation.[ch]` | envelopes, LFOs, the matrix's routes |
+| `workers.c` | voices on worker threads |
+| `data/` | wavetables (built now or in the background), sample maps, streaming |
+| `fx/` | the rack: a slot (`fx.c`) and one file per effect |
+| `dsp/`, `util/` | small DSP helpers, SIMD, wavetable making, threads |
+
+The engine began inside [Pocketry](https://github.com/gleichsnerd/pocketry),
+a synth framework for handheld game consoles, as a module in its plugin ABI;
+it no longer depends on it. Pocketry now plays it through this API.

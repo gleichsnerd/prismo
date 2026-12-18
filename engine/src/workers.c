@@ -4,7 +4,7 @@
 #include "internal.h"
 
 /* Take voices of round `gen` while there are any; each into buf (cleared first if it held an older round). */
-static int take_voices(prism *m, unsigned gen, float *buf, float *sbuf, unsigned *buf_gen, float *loud) {
+static int take_voices(engine *m, unsigned gen, float *buf, float *sbuf, unsigned *buf_gen, float *loud) {
     int took = 0;
     for (;;) {
         unsigned t = atomic_load_explicit(&m->ticket, memory_order_acquire);
@@ -25,51 +25,51 @@ static int take_voices(prism *m, unsigned gen, float *buf, float *sbuf, unsigned
 }
 static void *worker_main(void *arg) {
     pworker *w = (pworker *)arg;
-    prism *m = w->m;
-    pk_thread_rt();
+    engine *m = w->m;
+    pe_thread_rt();
     unsigned seen = 0;
     for (;;) {
-        pk_lock(&m->mu);
-        while (!m->quit && m->gen == seen) pk_cond_wait(&m->go, &m->mu);
+        pe_lock(&m->mu);
+        while (!m->quit && m->gen == seen) pe_cond_wait(&m->go, &m->mu);
         if (m->quit) {
-            pk_unlock(&m->mu);
+            pe_unlock(&m->mu);
             return NULL;
         }
         seen = m->gen;
-        pk_unlock(&m->mu);
+        pe_unlock(&m->mu);
         take_voices(m, seen, w->buf, w->sbuf, &w->buf_gen, &w->loud);
     }
 }
-void pe_workers_stop(prism *m) {
+void pe_workers_stop(engine *m) {
     if (!m->nworkers) return;
-    pk_lock(&m->mu);
+    pe_lock(&m->mu);
     m->quit = 1;
-    pk_cond_wake_all(&m->go);
-    pk_unlock(&m->mu);
-    for (int i = 0; i < m->nworkers; i++) pk_thread_join(m->wk[i].th);
+    pe_cond_wake_all(&m->go);
+    pe_unlock(&m->mu);
+    for (int i = 0; i < m->nworkers; i++) pe_thread_join(m->wk[i].th);
     m->nworkers = 0;
     m->quit = 0;
 }
-void pe_workers_start(prism *m, int n) {
+void pe_workers_start(engine *m, int n) {
     pe_workers_stop(m);
     if (n > MAX_WORKERS) n = MAX_WORKERS;
     for (int i = 0; i < n; i++) {
         pworker *w = &m->wk[i];
         w->m = m, w->id = i, w->buf_gen = 0;
-        if (pk_thread_start(&w->th, worker_main, w) != 0) break;
+        if (pe_thread_start(&w->th, worker_main, w) != 0) break;
         m->nworkers = i + 1;
     }
 }
 /* Every playing voice into io: on the workers too when there are some and more than one voice. */
-void pe_play_voices(prism *m, float *io, int frames, const route_t *routes, int nr, const float *free_now, float *loud) {
-    int list[PK_POLY_VOICES], nv = 0;
-    for (int vi = 0; vi < PK_POLY_VOICES; vi++)
-        if (!pk_voice_idle(&m->poly.v[vi])) list[nv++] = vi;
+void pe_play_voices(engine *m, float *io, int frames, const route_t *routes, int nr, const float *free_now, float *loud) {
+    int list[POLY_VOICES], nv = 0;
+    for (int vi = 0; vi < POLY_VOICES; vi++)
+        if (!poly_voice_idle(&m->poly.v[vi])) list[nv++] = vi;
     /* waking a worker costs more than a light voice: share only when there's work worth it
      * (the copies the voices play, a sample's read counting double) */
     int copies = 0;
     for (int w = 0; w < NOSC; w++) {
-        const float *q = m->p + prism_A + w * OSC_N;
+        const float *q = m->p + P_A + w * OSC_N;
         if (q[OSC_LEVEL] > 0.f) copies += ((int)(q[OSC_UNISON] + 0.5f) < m->max_uni ? (int)(q[OSC_UNISON] + 0.5f) : m->max_uni) *
                                          ((int)(q[OSC_TYPE] + 0.5f) == T_SAMPLE ? 2 : 1) +
                                          ((int)(q[OSC_TYPE] + 0.5f) == T_GRAIN ? 8 : 0);
@@ -80,14 +80,14 @@ void pe_play_voices(prism *m, float *io, int frames, const route_t *routes, int 
     }
     memcpy(m->job_list, list, sizeof(list));
     m->job_n = nv, m->job_frames = frames, m->job_routes = routes, m->job_nr = nr, m->job_free = free_now;
-    pk_lock(&m->mu);
+    pe_lock(&m->mu);
     unsigned gen = (m->gen + 1u) & 0xffffu;
     if (gen == 0) gen = 1;
     atomic_store_explicit(&m->finished, 0u, memory_order_relaxed);
     atomic_store_explicit(&m->ticket, gen << 16 | (unsigned)nv << 8, memory_order_release);
     m->gen = gen;
-    pk_cond_wake_all(&m->go);
-    pk_unlock(&m->mu);
+    pe_cond_wake_all(&m->go);
+    pe_unlock(&m->mu);
     unsigned mine = gen; /* io is the audio thread's own, already cleared: it's this round's */
     take_voices(m, gen, io, m->sendbuf, &mine, loud);
     while ((int)atomic_load_explicit(&m->finished, memory_order_acquire) < nv) { /* only voices under way */

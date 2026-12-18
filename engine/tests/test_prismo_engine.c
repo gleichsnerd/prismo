@@ -40,7 +40,7 @@ static void test_lifetime_and_params(void) {
     CHECK(prismo_new(RATE, 0) == NULL);
     prismo *p = prismo_new(RATE, 512);
     CHECK(p != NULL);
-    CHECK(strcmp(prismo_version(), "1.0.0") == 0);
+    CHECK(strcmp(prismo_version(), "1.1.0") == 0);
 
     int n = prismo_param_count();
     CHECK(n > 800);
@@ -167,6 +167,90 @@ static void test_data(void) {
     prismo_free(p);
 }
 
+/* streams: a sound held by the "host" in blocks, one block missing at first */
+#define SBLOCK 1024
+typedef struct {
+    const float *audio;
+    int frames, asked, hide;
+} host_t;
+static const float *host_block(void *user, int stream, int block) {
+    host_t *h = (host_t *)user;
+    h->asked++;
+    if (stream != 7 || block == h->hide || (long)block * SBLOCK >= h->frames) return NULL;
+    return h->audio + (size_t)block * SBLOCK;
+}
+static int host_frames(void *user, int stream) { return stream == 7 ? ((host_t *)user)->frames : 0; }
+
+static float *sample_note(prismo *p, int frames) {
+    prismo_set_choice(p, "b_type", "SAMPLE");
+    prismo_set_by_id(p, "b_level", 0.8f);
+    prismo_set_by_id(p, "a_level", 0.f);
+    prismo_note_on(p, 57, 1.f);
+    return play(p, frames);
+}
+
+static void test_streams(void) {
+    int n = 48000 + SBLOCK; /* whole blocks, so the stream's last block is all there */
+    float *smp = (float *)malloc(sizeof(float) * (size_t)n);
+    for (int i = 0; i < n; i++) smp[i] = 0.5f * sinf(6.2831853f * 220.f * (float)i / RATE);
+    prismo_zone z = {57.f, 0.f, 127.f, 0.f, 1.f, 0, n, RATE};
+
+    prismo *mem = prismo_new(RATE, 512), *str = prismo_new(RATE, 512);
+    host_t h = {smp, n, 0, -1};
+    prismo_streams s = {SBLOCK, &h, host_block, host_frames};
+    CHECK(prismo_load_sample_stream(str, PRISMO_OSC_B, &z, 1, 7) == -1); /* no streams yet */
+    prismo_streams bad = {0, &h, host_block, host_frames};
+    CHECK(prismo_set_streams(str, &bad) == -1);
+    CHECK(prismo_set_streams(str, &s) == 0);
+    CHECK(prismo_load_sample_stream(str, PRISMO_OSC_B, &z, 1, 8) == -1); /* no such stream */
+    CHECK(prismo_load_sample_stream(str, PRISMO_OSC_B, &z, 1, 7) == 0);
+    CHECK(prismo_load_sample(mem, PRISMO_OSC_B, &z, 1, smp, n) == 0);
+    CHECK(prismo_readout(str, PRISMO_READ_A_ZONES + 1) == 1.f);
+    float *a = sample_note(mem, 9600), *b = sample_note(str, 9600);
+    CHECK(h.asked > 0);
+    CHECK(memcmp(a, b, sizeof(float) * 2 * 9600) == 0); /* the same sound, from memory or the stream */
+    free(a), free(b);
+
+    /* a side the same length is taken, another refused; a missing block plays silence, not garbage */
+    CHECK(prismo_load_sample_side_stream(str, PRISMO_OSC_B, 7) == 0);
+    CHECK(prismo_load_noise_stream(str, 7, RATE) == 0);
+    CHECK(prismo_load_noise_side_stream(str, 7) == 0);
+    CHECK(prismo_load_noise_side_stream(str, 8) == -1);
+    h.hide = 3;
+    prismo_note_on(str, 60, 1.f);
+    float *c = play(str, 9600);
+    CHECK(finite_all(c, 9600));
+    free(c);
+    CHECK(prismo_set_streams(str, NULL) == 0);
+    prismo_free(mem), prismo_free(str);
+    free(smp);
+}
+
+/* a table built off to the side plays the same as one loaded at once, once committed */
+static void test_tables_later(void) {
+    float table[4 * 1024];
+    for (int i = 0; i < 4 * 1024; i++) table[i] = sinf(6.2831853f * (float)(i % 1024) / 1024.f * (float)(1 + i / 1024));
+    prismo *now = prismo_new(RATE, 512), *later = prismo_new(RATE, 512);
+    CHECK(prismo_load_wavetable(now, PRISMO_OSC_A, table, 1024, 4) == 0);
+    CHECK(prismo_load_wavetable_later(later, PRISMO_OSC_A, table, 1000, 4) == -1);
+    CHECK(prismo_load_wavetable_later(later, PRISMO_OSC_A, table, 1024, 4) == 0);
+    for (int tries = 0; prismo_wavetables_pending(later) > 0 && tries < 2000; tries++) {
+        float idle[2 * 64];
+        prismo_render(later, idle, 64); /* the old table plays meanwhile */
+    }
+    CHECK(prismo_wavetables_pending(later) == 0);
+    CHECK(prismo_commit_wavetables(later) == 0);
+    CHECK(prismo_readout(later, PRISMO_READ_A_FRAMES) == 4.f);
+    prismo_reset(later);
+    CHECK(prismo_set_by_id(now, "a_position", 0.6f) == 0);
+    prismo_set_by_id(later, "a_position", 0.6f);
+    prismo_note_on(now, 48, 1.f), prismo_note_on(later, 48, 1.f);
+    float *a = play(now, 4800), *b = play(later, 4800);
+    CHECK(memcmp(a, b, sizeof(float) * 2 * 4800) == 0);
+    free(a), free(b);
+    prismo_free(now), prismo_free(later);
+}
+
 static void test_every_effect(void) {
     /* each effect in slot 1, fully wet, on a held note: no NaN, no runaway */
     int ty = prismo_param_find("fx1_type");
@@ -191,6 +275,8 @@ int main(void) {
     test_playing();
     test_glide();
     test_data();
+    test_streams();
+    test_tables_later();
     test_every_effect();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

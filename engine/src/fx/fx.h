@@ -26,7 +26,7 @@
  *              other: A size, B rate, C depth, E width
  *   FREQ SHIFT A shift (+-2 kHz about the middle), B feedback, C stereo (R shifts the other way)
  *   UTILITY    A gain (+-24 dB), B width (0-2), C pan, D low end mono (off-500 Hz), E flip
- *   CONVOLVE   an impulse response (load_sample [7194, slot, channels, rate, samples...]):
+ *   CONVOLVE   an impulse response (prismo_load_impulse):
  *              A length, C low cut, D high cut, E width; with none loaded it is REVERB
  *   HALL       A size, B decay (0.3-20 s), C damping, D pre-delay (0-250 ms), E width, F low
  *              damping, G bloom (0-0.7 s): a diffuse, drifting hall (see pe_fx_hall)
@@ -47,16 +47,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "engine_protocol.h"
-#include "pocketry.h"
-#include "pk_dsp.h"
+#include "prismo_engine.h"
+#include "dsp/dsp.h"
 
 /* what the views read while the audio thread writes it: whole floats, no ordering wanted */
 #define SHOW(x, v) atomic_store_explicit(&(x), (v), memory_order_relaxed)
 #define SEEN(x) atomic_load_explicit(&(x), memory_order_relaxed)
 
 #define FX_SLOTS 12
-_Static_assert(FX_SLOTS == PRISMO_FX_SLOTS, "engine_protocol.h names the rack's size");
+_Static_assert(FX_SLOTS == PRISMO_FX_SLOTS, "prismo_engine.h names the rack's size");
 #define FX_KNOBS 8
 #define FX_NAMES "OFF|REVERB|DELAY|CHORUS|FLANGER|PHASER|COMP|MULTIBAND|EQ|DISTORTION|FILTER|DIMENSION|FREQ SHIFT|UTILITY|CONVOLVE|HALL"
 enum { FX_OFF, FX_REVERB, FX_DELAY, FX_CHORUS, FX_FLANGER, FX_PHASER, FX_COMP, FX_MULTIBAND, FX_EQ, FX_DIST,
@@ -99,11 +98,11 @@ typedef struct {
     float ph[4];
     float st[80];          /* small states: one-poles, allpasses, followers */
     float dsm[2];          /* smoothed delay times, samples */
-    pk_svf svf[12];
-    pk_svf mbap[2];        /* MULTIBAND: the top band's phase turn at the low join */
-    pk_svf wcut[2][4];     /* WET LO and HI CUT, two stages each, per channel */
+    dsp_svf svf[12];
+    dsp_svf mbap[2];        /* MULTIBAND: the top band's phase turn at the low join */
+    dsp_svf wcut[2][4];     /* WET LO and HI CUT, two stages each, per channel */
     fx_bq bq[4];
-    fx_conv *cv;           /* CONVOLVE's impulse response, from load_sample */
+    fx_conv *cv;           /* CONVOLVE's impulse response, from prismo_load_impulse */
     _Atomic float pk;      /* the loudest wet sample of the last call (read by the views) */
 } pfx;
 

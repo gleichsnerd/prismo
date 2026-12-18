@@ -30,9 +30,10 @@ static inline int dest_is_fx(int d) { /* the rack's, sends included */
 
 /* modulation.c */
 float pe_env_step(env *e, int gate, const float *q, float sr, int n);
-float pe_lfo_hz(prism *m, int l, float mod);
-float pe_lfo_value(const prism *m, int l, float ph, float held, float prev, const float *x);
-void pe_lfo_advance(prism *m, uint32_t *rng, int l, float *ph, float *held, float *prev, float *x,
+float pe_lfo_hz(engine *m, int l, float mod);
+float pe_lfo_value(const engine *m, int l, float ph, float held, float prev, const float *x);
+void pe_lfo_advance(engine *m, uint32_t *rng, int l, float *ph, float *held, float *prev, float *x,
                     float cycles, int once);
+int pe_draw_lfo(engine *m, int lfo, const float *points, int n);
 
 #endif
