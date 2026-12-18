@@ -39,6 +39,7 @@ $(BUILD)/obj/%.o: src/%.c $(HDRS)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD)/libprismo_engine.a: $(OBJS)
+	rm -f $@
 	$(AR) rcs $@ $^
 
 $(BUILD)/libprismo_engine.$(SOEXT): $(OBJS)
