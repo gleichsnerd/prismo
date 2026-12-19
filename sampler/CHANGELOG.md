@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.1.0
+
+First release: Prismo Sampler, the multisampling instrument beside Prismo Engine.
+
+- Samples in memory (mono or stereo, any rate), with band-limited copies at
+  1/2 to 1/16 of their rate so pitching up doesn't alias, or read block by
+  block from the host's streams.
+- Zones by key and velocity, with equal-power crossfades at their edges; any
+  number of layers per note.
+- Round robin groups (cycle, random, random never twice), choke groups,
+  one-shots, release triggers that get quieter the longer the key was held.
+- Loops: forward, ping-pong, and sustain (loop while held, then play to the
+  end), with a crossfade into the loop.
+- Amp and filter envelopes, a filter (low pass 12 and 24, high pass, band
+  pass, notch), glide, start offset by velocity, sustain pedal, pitch bend.
+- Polyphony up to 256 with voice stealing that fades rather than clicks.

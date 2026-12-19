@@ -1,0 +1,207 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
+/* voice.c -- one voice playing one zone: pitch (with glide), reading the sample at that speed
+ * from the right band-limited copy, looping (with a crossfade), the amp and filter envelopes,
+ * and the filter. */
+#include "internal.h"
+
+#include <string.h>
+
+/* ---- envelopes --------------------------------------------------------------------------
+ * Linear attack, then decay and release that fall exponentially: -60 dB over the time set. */
+#define ENV_FLOOR 1e-5f /* -100 dB: where a release counts as finished */
+
+void env_set(env *e, float rate, float a, float h, float d, float su, float r) {
+    e->step = a > 0.f ? 1.f / (a * rate) : 1.f;
+    e->hold_left = (int)(h * rate);
+    e->decay_k = expf(-6.9078f / (fmaxf(d, 1e-4f) * rate));
+    e->release_k = expf(-6.9078f / (fmaxf(r, 1e-4f) * rate));
+    e->sustain = su;
+    e->stage = ENV_ATTACK;
+    e->level = 0.f;
+}
+
+static inline float env_next(env *e) {
+    switch (e->stage) {
+    case ENV_ATTACK:
+        e->level += e->step;
+        if (e->level >= 1.f) {
+            e->level = 1.f;
+            e->stage = e->hold_left > 0 ? ENV_HOLD : ENV_DECAY;
+        }
+        break;
+    case ENV_HOLD:
+        if (--e->hold_left <= 0) e->stage = ENV_DECAY;
+        break;
+    case ENV_DECAY:
+        e->level = e->sustain + (e->level - e->sustain) * e->decay_k;
+        if (e->level - e->sustain < ENV_FLOOR) {
+            e->level = e->sustain;
+            e->stage = e->sustain > 0.f ? ENV_SUSTAIN : ENV_IDLE;
+        }
+        break;
+    case ENV_SUSTAIN:
+        break;
+    case ENV_RELEASE:
+        e->level *= e->release_k;
+        if (e->level < ENV_FLOOR) {
+            e->level = 0.f;
+            e->stage = ENV_IDLE;
+        }
+        break;
+    default:
+        e->level = 0.f;
+    }
+    return e->level;
+}
+
+static void env_release(env *e) {
+    if (e->stage != ENV_IDLE) e->stage = ENV_RELEASE;
+}
+
+/* ---- starting and stopping ---------------------------------------------------------------- */
+
+void voice_start(prismo_sampler *s, voice *v, int zi, int note, float velocity, float gain) {
+    const zone *z = &s->zones[zi];
+    const sample *sm = &s->samples[z->z.sample];
+    const float *P = s->values;
+    memset(v, 0, sizeof *v);
+    v->active = 1;
+    v->zone = zi;
+    v->smp = z->z.sample;
+    v->note = note;
+    v->key = (float)note;
+    v->velocity = velocity;
+    v->born = s->births++;
+    v->choke_group = z->z.choke_group;
+    float va = P[P_VEL_AMP];
+    v->gain = gain * (1.f - va + va * velocity * velocity);
+    v->kill = 1.f;
+
+    double offset = (double)(P[P_START] + P[P_VEL_START] * velocity) * sm->rate;
+    v->pos = z->start + offset;
+    if (v->pos > z->end - 1) v->pos = z->end - 1;
+    v->dir = 1;
+    v->looping = z->z.loop_mode != PRISMO_SAMPLER_LOOP_OFF;
+    v->in_loop = v->looping && v->pos >= z->loop_start && v->pos < z->loop_end;
+
+    if (P[P_GLIDE] > 0.f && s->last_key >= 0.f) {
+        v->glide = s->last_key - (float)note;
+        v->glide_step = fabsf(v->glide) / (P[P_GLIDE] * s->rate);
+    }
+    env_set(&v->amp, s->rate, P[P_AMP_A], P[P_AMP_H], P[P_AMP_D], P[P_AMP_S], P[P_AMP_R]);
+    env_set(&v->fenv, s->rate, P[P_FENV_A], 0.f, P[P_FENV_D], P[P_FENV_S], P[P_FENV_R]);
+    reader_drop(&v->rd);
+}
+
+void voice_release(prismo_sampler *s, voice *v) {
+    if (!v->active || v->released) return;
+    v->released = 1;
+    if (s->zones[v->zone].z.loop_mode == PRISMO_SAMPLER_LOOP_SUSTAIN) v->looping = 0;
+    env_release(&v->amp);
+    env_release(&v->fenv);
+}
+
+void voice_kill(prismo_sampler *s, voice *v) {
+    if (v->active && v->kill_step == 0.f) v->kill_step = 1.f / (KILL_SECONDS * s->rate);
+}
+
+/* ---- rendering ---------------------------------------------------------------------------- */
+
+/* one frame at `pos`, crossfading into the loop start over the last loop_fade frames */
+static inline void read_frame(prismo_sampler *s, voice *v, const zone *z, const sample *sm, int lv, int hq,
+                              float *l, float *r) {
+    sample_read(s, sm, &v->rd, v->pos, lv, hq, l, r);
+    int fade = z->loop_fade;
+    if (fade > 0 && v->looping && v->dir > 0 && z->z.loop_mode != PRISMO_SAMPLER_LOOP_PINGPONG) {
+        double from = (double)(z->loop_end - fade);
+        if (v->pos >= from && v->pos < z->loop_end) {
+            float t = (float)((v->pos - from) / fade), bl, br;
+            sample_read(s, sm, &v->rd, v->pos - (z->loop_end - z->loop_start), lv, hq, &bl, &br);
+            *l += (bl - *l) * t;
+            *r += (br - *r) * t;
+        }
+    }
+}
+
+/* move on by `step` frames, looping, and stop at the end */
+static inline void advance(voice *v, const zone *z, double step) {
+    v->pos += step * v->dir;
+    int mode = z->z.loop_mode;
+    if (v->looping) {
+        if (!v->in_loop && v->pos >= z->loop_start && v->pos < z->loop_end) v->in_loop = 1;
+        if (v->in_loop) {
+            double ls = z->loop_start, le = z->loop_end;
+            if (mode == PRISMO_SAMPLER_LOOP_PINGPONG) {
+                if (v->dir > 0 && v->pos >= le) v->pos = 2.0 * (le - 1.0) - v->pos, v->dir = -1; /* about the last frame */
+                if (v->dir < 0 && v->pos < ls) v->pos = 2.0 * ls - v->pos, v->dir = 1; /* about the first */
+                if (v->pos < ls || v->pos >= le) v->pos = ls; /* a step longer than the loop */
+            } else if (v->pos >= le) {
+                v->pos = ls + fmod(v->pos - le, le - ls);
+            }
+        }
+    }
+    if (v->pos >= z->end || v->pos < 0.0) v->active = 0;
+}
+
+void voice_render(prismo_sampler *s, voice *v, float *L, float *R, int frames) {
+    const zone *z = &s->zones[v->zone];
+    const sample *sm = &s->samples[v->smp];
+    const float *P = s->values;
+    const int hq = (int)P[P_QUALITY] == QUALITY_HIGH;
+    const int ftype = (int)P[P_FILTER];
+    const double conv = (double)sm->rate / s->rate;
+    const float note_pitch = z->z.key_track * ((float)v->note - z->z.root) + z->z.tune;
+    const float gain = v->gain * z->gain;
+    const float pl = z->pan_l, pr = z->pan_r;
+
+    for (int off = 0, j = 0; off < frames && v->active; off += SUB, j++) {
+        int n = frames - off < SUB ? frames - off : SUB;
+        /* pitch for this step */
+        if (v->glide != 0.f) {
+            float d = v->glide_step * n;
+            v->glide = fabsf(v->glide) <= d ? 0.f : v->glide - (v->glide > 0.f ? d : -d);
+        }
+        double ratio = conv * exp2((double)(note_pitch + s->sub_tune[j] + v->glide) / 12.0);
+        int lv = hq ? sample_level_for(sm, ratio) : 0;
+        /* the filter for this step */
+        svf_coef fc;
+        if (ftype != FILTER_OFF) {
+            float oct = P[P_KEY_TRACK] * ((float)v->note - 60.f) / 12.f + P[P_VEL_CUTOFF] * (v->velocity - 1.f) +
+                        P[P_FENV_AMOUNT] * v->fenv.level;
+            fc = svf_make(s->sub_cut[j] * exp2f(clampf(oct, -12.f, 12.f)), s->rate, s->smooth[P_RESONANCE]);
+        }
+        for (int i = off; i < off + n; i++) {
+            float l, r;
+            read_frame(s, v, z, sm, lv, hq, &l, &r);
+            if (ftype != FILTER_OFF) {
+                float bl, hl, br, hr;
+                float lo_l = svf_run(&fc, &v->z1[0][0], &v->z2[0][0], l, &bl, &hl);
+                float lo_r = svf_run(&fc, &v->z1[0][1], &v->z2[0][1], r, &br, &hr);
+                switch (ftype) {
+                case FILTER_LP12: l = lo_l, r = lo_r; break;
+                case FILTER_LP24: {
+                    float b2, h2;
+                    l = svf_run(&fc, &v->z1[1][0], &v->z2[1][0], lo_l, &b2, &h2);
+                    r = svf_run(&fc, &v->z1[1][1], &v->z2[1][1], lo_r, &b2, &h2);
+                } break;
+                case FILTER_HP12: l = hl, r = hr; break;
+                case FILTER_BP12: l = bl, r = br; break;
+                default: l = lo_l + hl, r = lo_r + hr; break; /* notch */
+                }
+            }
+            float a = env_next(&v->amp) * gain;
+            env_next(&v->fenv);
+            if (v->kill_step > 0.f) {
+                v->kill -= v->kill_step;
+                if (v->kill <= 0.f) v->active = 0, v->kill = 0.f;
+                a *= v->kill;
+            }
+            L[i] += l * a * pl;
+            R[i] += r * a * pr;
+            advance(v, z, ratio);
+            if (v->amp.stage == ENV_IDLE) v->active = 0;
+            if (!v->active) break;
+        }
+    }
+}
