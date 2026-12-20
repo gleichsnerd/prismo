@@ -58,6 +58,9 @@
 - Plugins are scanned each in a process of their own: one that crashes or
   hangs goes on a blocked list and Prismo carries on. Presets: keep a
   plugin's state as a preset, and load it back on any track.
+- Score, a view of the song as a Wish document: the set, then each section's
+  clips as code, the playing section lit, live levels beside it. Opened in
+  the Wish tab or saved as .wish, it builds the song again.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

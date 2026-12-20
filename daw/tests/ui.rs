@@ -340,6 +340,8 @@ fn devices_and_the_mixer() {
     let _ = app.update(Message::XyMove(0.25, 0.75));
     let _ = app.update(Message::Released);
     shot(&app, "stage");
+    let _ = app.update(Message::SetView(View::Score));
+    shot(&app, "score");
     let _ = app.update(Message::SetView(View::Mixer));
     let _ = app.update(Message::SetTab(Tab::Song));
     let _ = app.update(Message::AddTempo);

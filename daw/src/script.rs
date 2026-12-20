@@ -217,6 +217,107 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
     Script { tx, rx }
 }
 
+/// A note's name as Wish writes it (c3 is 60).
+pub fn note_name(k: u8) -> String {
+    const N: [&str; 12] = ["c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b"];
+    format!("{}{}", N[k as usize % 12], k as i32 / 12 - 2)
+}
+
+/// The song as a Wish script that builds it again: its tracks, devices, markers, and each
+/// section's clips. Sections are the stretches between markers. Audio clips can't be
+/// written as Wish, so they're named in comments.
+pub fn describe(set: &Set) -> Vec<(String, String)> {
+    let mut parts: Vec<(String, String)> = Vec::new();
+    let q = |s: &str| format!("{s:?}");
+    let num = |x: f64| {
+        let s = format!("{x:.4}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    };
+    // the set
+    let mut head = format!("-- {} · {:.0} BPM · {}/4\nseq.tempo({})\n", set.name, set.tempo, set.beats_per_bar, num(set.tempo));
+    for t in &set.tracks {
+        let what = match t.kind {
+            Kind::Instrument => t.instrument.label(),
+            Kind::Audio => "Audio".into(),
+            Kind::Group => "Group".into(),
+            Kind::Return => "Return".into(),
+            Kind::Master => continue,
+        };
+        head.push_str(&format!("local {} = host.add({}, {})", ident(&t.name), q(&t.name), q(&what)));
+        head.push_str(&format!("\n{}.volume = {}", ident(&t.name), num(t.volume as f64)));
+        if t.pan != 0.0 {
+            head.push_str(&format!("\n{}.pan = {}", ident(&t.name), num(t.pan as f64)));
+        }
+        head.push('\n');
+        if t.kind == Kind::Instrument && !matches!(t.instrument, Instrument::Plugin { .. }) {
+            for (id, v) in t.instrument.values() {
+                head.push_str(&format!("{}:set({}, {})\n", ident(&t.name), q(id), num(*v as f64)));
+            }
+        }
+        for d in &t.devices {
+            head.push_str(&format!("{}:device({})\n", ident(&t.name), q(&d.kind)));
+        }
+    }
+    for m in &set.markers {
+        head.push_str(&format!("host.marker({}, {})\n", q(&m.name), num(m.beat)));
+    }
+    parts.push(("The set".into(), head));
+    // sections: from the start, and from each marker
+    let mut cuts: Vec<(f64, String)> = vec![(0.0, "Start".into())];
+    for m in &set.markers {
+        if m.beat <= 0.0 {
+            cuts[0].1 = m.name.clone();
+        } else {
+            cuts.push((m.beat, m.name.clone()));
+        }
+    }
+    cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (i, (from, name)) in cuts.iter().enumerate() {
+        let to = cuts.get(i + 1).map(|c| c.0).unwrap_or(f64::MAX);
+        let mut body = String::new();
+        for t in &set.tracks {
+            for c in t.clips.iter().filter(|c| c.start >= *from && c.start < to) {
+                if c.audio.is_some() {
+                    body.push_str(&format!("-- {}: audio clip {} at {} ({} beats)\n", t.name, q(&c.name), num(c.start), num(c.length)));
+                    continue;
+                }
+                let notes: Vec<String> = c
+                    .notes
+                    .iter()
+                    .map(|n| format!("{{{}, {}, {}, {}}}", q(&note_name(n.key)), num(n.start), num(n.length), num(n.velocity as f64)))
+                    .collect();
+                let rows: Vec<String> = notes.chunks(6).map(|r| format!("  {},", r.join(", "))).collect();
+                body.push_str(&format!(
+                    "{}:clip({}, {}, {{\n{}\n}}, {})\n",
+                    ident(&t.name),
+                    num(c.start),
+                    num(c.length),
+                    rows.join("\n"),
+                    q(&c.name)
+                ));
+            }
+        }
+        if !body.is_empty() {
+            let (bar, _, _) = crate::time::position(set, *from);
+            parts.push((format!("{name} · bar {bar}"), body));
+        }
+    }
+    parts
+}
+
+/// A track's name as a Lua variable.
+fn ident(name: &str) -> String {
+    let mut s: String = name.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    const KEYWORDS: &[&str] = &[
+        "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in", "local", "nil",
+        "not", "or", "repeat", "return", "then", "true", "until", "while", "seq", "host", "patch", "pattern", "midi",
+    ];
+    if s.is_empty() || s.starts_with(|c: char| c.is_ascii_digit()) || KEYWORDS.contains(&s.as_str()) {
+        s.insert(0, '_');
+    }
+    s
+}
+
 /// Make a script's calls into changes to the set. Returns what it couldn't do.
 pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
     let mut problems = Vec::new();
@@ -411,5 +512,29 @@ mod tests {
         }
         assert!(heard > 0.01, "the loop's kick plays: {heard}");
         let _ = t;
+    }
+
+    #[test]
+    fn a_song_written_as_wish_builds_itself_again() {
+        let mut s = Set::demo();
+        s.markers.push(Marker { beat: 8.0, name: "Drop".into() });
+        let parts = describe(&s);
+        assert!(parts.len() >= 2, "{parts:?}");
+        let src: String = parts.iter().map(|(_, b)| b.as_str()).collect::<Vec<_>>().join("\n");
+        let mut back = Set { name: s.name.clone(), ..Set::default() };
+        bake(&mut back, &src, 0.0, 0.0).unwrap();
+        assert_eq!(back.tempo, s.tempo);
+        assert_eq!(back.markers.len(), 1);
+        for (a, b) in s.tracks.iter().zip(&back.tracks) {
+            assert_eq!((&a.name, a.kind, a.instrument.label()), (&b.name, b.kind, b.instrument.label()));
+            assert!((a.volume - b.volume).abs() < 1e-3);
+            assert_eq!(a.clips.len(), b.clips.len(), "{}", a.name);
+            for (x, y) in a.clips.iter().zip(&b.clips) {
+                assert_eq!((x.start, x.length, x.notes.len()), (y.start, y.length, y.notes.len()));
+                for (n, m) in x.notes.iter().zip(&y.notes) {
+                    assert_eq!((n.key, n.start, n.length), (m.key, m.start, m.length));
+                }
+            }
+        }
     }
 }

@@ -133,11 +133,10 @@ impl App {
             b("Arrange", Message::SetView(View::Arrange), self.view == View::Arrange, BLUE()),
             b("Mixer", Message::SetView(View::Mixer), self.view == View::Mixer, BLUE()),
             b("Stage", Message::SetView(View::Stage), self.view == View::Stage, BLUE()),
+            b("Score", Message::SetView(View::Score), self.view == View::Score, BLUE()),
         ]
         .spacing(4);
-        let undo = button(text("Undo").size(12).font(SANS)).padding([5, 10]).style(chip(false, VIOLET()));
         let files = row![
-            undo.on_press_maybe(self.can_undo().then_some(Message::Undo)),
             b("Save", Message::Save, false, VIOLET()),
             b("Export", Message::Bounce, false, MINT()),
             b("Commands", Message::OpenPalette, false, VIOLET()),

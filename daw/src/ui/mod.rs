@@ -11,6 +11,7 @@ pub mod mixer;
 pub mod palette;
 pub mod panel;
 pub mod roll;
+pub mod score;
 pub mod stage;
 pub mod style;
 pub mod timeline;
@@ -41,6 +42,7 @@ pub enum View {
     Arrange,
     Mixer,
     Stage,
+    Score,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +82,8 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// write a Wish script to a file
+    SaveWish(String),
     /// a plugin's state kept as a preset (its owner: a track or a device), or one loaded
     PresetSave(u64),
     PresetLoad(u64, String),
@@ -1383,6 +1387,17 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::SaveWish(src) => {
+                let name = format!("{}.wish", self.set.name);
+                return Task::perform(
+                    async move {
+                        let f = rfd::AsyncFileDialog::new().set_file_name(name).add_filter("Wish", &["wish"]).save_file().await;
+                        let Some(f) = f else { return Err(String::new()) };
+                        std::fs::write(f.path(), src).map(|_| f.path().to_path_buf()).map_err(|e| e.to_string())
+                    },
+                    Message::ExportedProject,
+                );
+            }
             Message::PresetSave(owner) => {
                 let Some(p) = self.plugins.get(&owner) else { return Task::none() };
                 let Some(state) = p.save() else {
@@ -4038,6 +4053,7 @@ impl App {
             View::Arrange => self.arrange_view(),
             View::Mixer => self.mixer_view(),
             View::Stage => self.stage_view(),
+            View::Score => self.score_view(),
         };
         let mut page = column![self.transport(), main];
         if self.panel {
