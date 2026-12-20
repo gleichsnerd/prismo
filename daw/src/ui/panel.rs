@@ -1167,6 +1167,7 @@ impl App {
             tile("Beat", "Drums, bass, keys, a reverb", Message::Template("beat".into())),
             tile("Band", "Four audio tracks to record", Message::Template("band".into())),
             tile("Live coding", "Wish loops ready to run", Message::Template("live".into())),
+            tile("The tour", "Prismo in six pages, and Wish lessons", Message::Help(Some(0))),
         ]
         .spacing(10)
         .wrap();

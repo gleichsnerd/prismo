@@ -347,6 +347,11 @@ fn devices_and_the_mixer() {
     shot(&app, "stage");
     let _ = app.update(Message::SetView(View::Score));
     shot(&app, "score");
+    let _ = app.update(Message::Help(Some(1)));
+    shot(&app, "help-tour");
+    let _ = app.update(Message::Help(Some(prismo_daw::ui::help::TOUR.len())));
+    shot(&app, "help-wish");
+    let _ = app.update(Message::Help(None));
     let _ = app.update(Message::SetView(View::Mixer));
     let _ = app.update(Message::SetTab(Tab::Song));
     let _ = app.update(Message::AddTempo);

@@ -537,4 +537,15 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn the_help_lessons_run() {
+        for (name, _, code) in crate::ui::help::LESSONS {
+            let mut s = Set::demo();
+            let before: usize = s.tracks.iter().map(|t| t.clips.len()).sum();
+            let log = bake(&mut s, code, 0.0, 8.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(!log.iter().any(|l| l.contains("error") || l.contains("attempt")), "{name}: {log:?}");
+            let _ = before;
+        }
+    }
 }

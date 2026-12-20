@@ -76,6 +76,7 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         all.push((format!("Add {} ({}) to the track", p.name, p.vendor), "".into(), Message::AddPlugin(i, false)));
     }
     all.push(("Take a mix snapshot".into(), "".into(), Message::SnapshotTake));
+    all.push(("Help: the tour, Wish lessons, keys".into(), "F1".into(), Message::Help(Some(0))));
     all.push(("Start screen (new, recent, templates)".into(), "".into(), Message::ShowHome));
     all.push(("History: undo steps and saved versions".into(), "".into(), Message::SetTab(super::Tab::History)));
     all.push(("Export audio…".into(), "".into(), Message::ExportOpen));

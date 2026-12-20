@@ -7,6 +7,7 @@
 
 pub mod arrange;
 pub mod grid;
+pub mod help;
 pub mod mixer;
 pub mod palette;
 pub mod panel;
@@ -82,6 +83,10 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// open the help at a page (None closes it)
+    Help(Option<usize>),
+    /// a Wish lesson, into the Wish tab and running
+    Lesson(usize),
     /// draw a shape (arrange::SHAPES) into a lane over the loop
     LaneShape(u64, Target, usize),
     /// write a Wish script to a file
@@ -444,6 +449,8 @@ pub struct App {
     learn: Option<(u64, Target)>,
     /// MIDI input read as MPE
     pub mpe: bool,
+    /// the help, and its page
+    pub help: Option<usize>,
     /// the output, rate and buffer asked for
     pub audio_setup: audio::AudioSetup,
     pub outputs: Vec<String>,
@@ -708,6 +715,11 @@ pub fn scan_safely() -> Vec<crate::clap_host::Info> {
     out
 }
 
+/// Whether the tour has been seen.
+pub fn toured() -> bool {
+    data_dir().join("toured").exists()
+}
+
 /// Where a plugin's presets are kept.
 fn presets_dir(id: &str) -> PathBuf {
     data_dir().join("presets").join(sanitize(id))
@@ -857,6 +869,7 @@ impl App {
             learn_armed: false,
             learn: None,
             mpe: false,
+            help: None,
             audio_setup,
             outputs: Vec::new(),
             browse_query: String::new(),
@@ -1389,6 +1402,23 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::Help(p) => {
+                self.help = p;
+                if let Some(v) = p.and_then(|i| help::TOUR.get(i)).and_then(|t| t.2) {
+                    self.view = v;
+                }
+                let _ = std::fs::create_dir_all(data_dir());
+                let _ = std::fs::write(data_dir().join("toured"), "");
+            }
+            Message::Lesson(i) => {
+                if let Some((_, _, code)) = help::LESSONS.get(i) {
+                    let src = format!("{}\n{}", self.set.script.trim_end(), code);
+                    self.help = None;
+                    let _ = self.update(Message::UseScript(src));
+                    self.panel = true;
+                    return self.update(Message::ScriptRun);
+                }
+            }
             Message::LaneShape(track, target, i) => {
                 let Some(&(_, wave, beats)) = arrange::SHAPES.get(i) else { return Task::none() };
                 let Some((_, range, base)) = self.set.track(track).and_then(|t| plan::range_of(t, &target)) else {
@@ -4112,6 +4142,13 @@ impl App {
             page = page.push(self.panel_view());
         }
         let page: Element<_> = page.push(self.footer()).into();
+        if let Some(p) = self.help {
+            return stack![
+                page,
+                opaque(container(self.help_view(p)).width(Fill).height(Fill).padding([70, 0]).center_x(Fill))
+            ]
+            .into();
+        }
         if self.home {
             return stack![page, opaque(self.home_view())].into();
         }
@@ -4210,6 +4247,7 @@ fn shortcut(event: keyboard::Event) -> Option<Message> {
         keyboard::Key::Named(Named::Space) => Some(Message::TogglePlay),
         keyboard::Key::Named(Named::Delete | Named::Backspace) => Some(Message::DeleteSelected),
         keyboard::Key::Named(Named::Home) => Some(Message::ToStart),
+        keyboard::Key::Named(Named::F1) => Some(Message::Help(Some(0))),
         keyboard::Key::Named(Named::Escape) => Some(Message::ClosePalette),
         keyboard::Key::Named(Named::Tab) => Some(Message::TogglePanel),
         keyboard::Key::Character("k") if cmd => Some(Message::OpenPalette),
@@ -4234,6 +4272,8 @@ fn shortcut(event: keyboard::Event) -> Option<Message> {
         keyboard::Key::Character("m") if !cmd => Some(Message::ClipMute),
         keyboard::Key::Character("1") if cmd => Some(Message::SetView(View::Arrange)),
         keyboard::Key::Character("2") if cmd => Some(Message::SetView(View::Mixer)),
+        keyboard::Key::Character("3") if cmd => Some(Message::SetView(View::Stage)),
+        keyboard::Key::Character("4") if cmd => Some(Message::SetView(View::Score)),
         keyboard::Key::Named(Named::ArrowUp) if modifiers.shift() => Some(Message::Transpose(12)),
         keyboard::Key::Named(Named::ArrowDown) if modifiers.shift() => Some(Message::Transpose(-12)),
         keyboard::Key::Named(Named::ArrowUp) if modifiers.alt() => Some(Message::Transpose(1)),

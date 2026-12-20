@@ -63,6 +63,7 @@
   the Wish tab or saved as .wish, it builds the song again.
 - Shapes drawn into automation lanes over the loop: sines, triangles, saws,
   squares, random steps, a rise.
+- Help (F1): a six-page tour, Wish in five lessons that run, and the keys.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 
