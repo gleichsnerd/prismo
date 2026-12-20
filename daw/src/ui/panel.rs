@@ -898,6 +898,70 @@ impl App {
         list.into()
     }
 
+    /// Export: the song or the loop, a format, a loudness, then where.
+    pub fn export_view(&self) -> Element<'_, Message> {
+        use crate::export::{Format, Range};
+        let o = self.export.unwrap_or_default();
+        let formats: Vec<&'static str> = Format::ALL.iter().map(|f| f.name()).collect();
+        let lufs = vec!["Off".to_string(), "-14 LUFS (streaming)".into(), "-16 LUFS (podcasts)".into(), "-23 LUFS (broadcast)".into(), "-9 LUFS (loud)".into()];
+        let cur_lufs = Some(match o.lufs {
+            None => "Off".to_string(),
+            Some(v) => lufs.iter().find(|l| l.starts_with(&format!("{v:.0} "))).cloned().unwrap_or(format!("{v:.0} LUFS")),
+        });
+        let rates = vec![44100u32, 48000, 88200, 96000];
+        let label = |t: &str| text(t.to_string()).size(10).font(SANS).color(DIM()).width(90);
+        container(
+            column![
+                text("EXPORT").size(11).font(SANS).color(VIOLET()),
+                row![
+                    label("What"),
+                    small("The song", o.range == Range::Song, VIOLET(), Message::ExportRange(false)),
+                    small(
+                        format!("The loop ({:.1}–{:.1})", self.set.loop_start, self.set.loop_end),
+                        o.range == Range::Loop,
+                        VIOLET(),
+                        Message::ExportRange(true)
+                    ),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+                row![
+                    label("Format"),
+                    pick_list(formats, Some(o.format.name()), |n: &str| Message::ExportFormat(n.into()))
+                        .text_size(12)
+                        .padding([2, 6])
+                        .style(picker),
+                    pick_list(rates, Some(o.rate), Message::ExportRate).text_size(12).padding([2, 6]).style(picker),
+                    small("Dither", o.dither, MINT(), Message::ExportDither),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+                row![
+                    label("Loudness"),
+                    pick_list(lufs, cur_lufs, Message::ExportLufs).text_size(12).padding([2, 6]).style(picker),
+                    text("brought there, a -1 dB peak allowing").size(11).font(SANS).color(DIM()),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+                row![
+                    Space::new().width(Fill),
+                    small("Cancel", false, VIOLET(), Message::ExportClose),
+                    small("Export…", true, MINT(), Message::ExportGo),
+                ]
+                .spacing(6),
+            ]
+            .spacing(12),
+        )
+        .padding(16)
+        .width(560)
+        .style(|_| iced::widget::container::Style {
+            background: Some(iced::Background::Color(color(0x10131a))),
+            border: iced::Border { color: VIOLET(), width: 1.0, radius: 10.0.into() },
+            ..Default::default()
+        })
+        .into()
+    }
+
     pub fn palette_view(&self) -> Element<'_, Message> {
         let (q, _) = self.palette.clone().unwrap_or_default();
         let list = super::palette::matches(self, &q);

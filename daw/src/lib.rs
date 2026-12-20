@@ -9,6 +9,7 @@ pub mod clap_host;
 pub mod dawproject;
 pub mod devices;
 pub mod edit;
+pub mod export;
 pub mod ffi;
 pub mod instrument;
 pub mod midi;

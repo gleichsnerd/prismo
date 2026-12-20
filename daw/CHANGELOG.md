@@ -35,6 +35,10 @@
 - Controllers: MIDI learn (move a control, then a knob), MPE input (each
   note's bend, pressure and slide reach Prism), and controller scripts in Wish
   (`midi.cc(21, function(v) ... end)`, `midi.note`, `midi.on`).
+- Export: the song or the loop, as WAV (16/24-bit with dither, or float),
+  FLAC, MP3 or Ogg Vorbis, at 44.1-96 kHz, brought to a loudness target
+  (-14, -16, -23 LUFS…) as far as a -1 dB peak allows. `--bounce` writes any
+  of them by extension, with `--lufs`.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

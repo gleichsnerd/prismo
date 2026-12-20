@@ -16,7 +16,7 @@ fn main() -> iced::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--bounce") {
         let (Some(input), Some(output)) = (args.get(1), args.get(2)) else {
-            eprintln!("usage: prismo --bounce SET.json OUT.wav");
+            eprintln!("usage: prismo --bounce SET.json OUT.wav|.flac|.mp3|.ogg [--lufs N]");
             std::process::exit(2);
         };
         let set = std::fs::read_to_string(input).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t));
@@ -34,8 +34,18 @@ fn main() -> iced::Result {
                         Err(e) => eprintln!("prismo: {}: {e}", p.display()),
                     }
                 }
-                let a = audio::bounce(&set, &pool, 48000.0, 2.0);
-                if let Err(e) = std::fs::write(output, audio::wav(&a, 48000)) {
+                // the format by the file's extension (.wav is 32-bit float); --lufs N to bring it there
+                use prismo_daw::export::{Format, Options};
+                let format = match std::path::Path::new(output).extension().and_then(|e| e.to_str()) {
+                    Some("flac") => Format::Flac24,
+                    Some("mp3") => Format::Mp3(320),
+                    Some("ogg") => Format::Ogg(8),
+                    _ => Format::WavFloat,
+                };
+                let lufs = args.iter().position(|a| a == "--lufs").and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok());
+                let o = Options { format, lufs, ..Options::default() };
+                let (a, _) = prismo_daw::export::render(&set, &pool, &o);
+                if let Err(e) = prismo_daw::export::encode(&a, &o).and_then(|b| std::fs::write(output, b).map_err(|e| e.to_string())) {
                     eprintln!("prismo: {output}: {e}");
                     std::process::exit(1);
                 }
@@ -141,7 +151,7 @@ fn main() -> iced::Result {
         return Ok(());
     }
     if args.first().map(String::as_str).is_some_and(|a| a == "-h" || a == "--help") {
-        println!("prismo [SET.json]\nprismo --bounce SET.json OUT.wav\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]");
+        println!("prismo [SET.json]\nprismo --bounce SET.json OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]");
         return Ok(());
     }
     let (set, path) = match args.first() {

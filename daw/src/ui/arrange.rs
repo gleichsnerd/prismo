@@ -45,7 +45,12 @@ pub fn lane_targets(set: &Set, t: &Track) -> Vec<(String, Target)> {
     v
 }
 
-pub fn small(label: &str, on: bool, accent: iced::Color, m: Message) -> iced::widget::Button<'_, Message> {
+pub fn small<'a>(
+    label: impl iced::widget::text::IntoFragment<'a>,
+    on: bool,
+    accent: iced::Color,
+    m: Message,
+) -> iced::widget::Button<'a, Message> {
     button(text(label).size(11).font(SANS).align_x(Alignment::Center))
         .padding([2, 6])
         .style(chip(on, accent))

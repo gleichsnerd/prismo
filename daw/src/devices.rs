@@ -678,6 +678,10 @@ impl Loudness {
     pub fn reset(&mut self) {
         *self = Loudness::new(self.rate);
     }
+    /// Integrated loudness so far (LUFS).
+    pub fn integrated(&self) -> f32 {
+        self.integrated
+    }
     fn lufs(ms: f64) -> f32 {
         (-0.691 + 10.0 * ms.max(1e-12).log10()) as f32
     }

@@ -75,6 +75,15 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// the export dialog: open, its settings, go
+    ExportOpen,
+    ExportClose,
+    ExportFormat(String),
+    ExportRange(bool),
+    ExportLufs(String),
+    ExportRate(u32),
+    ExportDither,
+    ExportGo,
     /// MIDI learn on or off
     Learn,
     RemoveMapping(usize),
@@ -227,6 +236,8 @@ pub enum Message {
     Saved(Option<PathBuf>),
     Bounce,
     Bounced(Result<(PathBuf, f64), String>),
+    /// straight to a 32-bit WAV of the whole song
+    BounceWav,
     ExportStems,
     StemsDone(Result<(PathBuf, usize), String>),
     ExportMidi,
@@ -333,6 +344,8 @@ pub struct App {
     learn: Option<(u64, Target)>,
     /// MIDI input read as MPE
     pub mpe: bool,
+    /// the export dialog's settings, while it's open
+    pub export: Option<crate::export::Options>,
     tap: Vec<f32>,
     pub spectrum: Vec<f32>,
     pub tuner: Option<(f32, String, f32)>,
@@ -475,6 +488,7 @@ impl App {
             learn_armed: false,
             learn: None,
             mpe: false,
+            export: None,
             tap: Vec::new(),
             spectrum: Vec::new(),
             tuner: None,
@@ -947,6 +961,63 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::ExportOpen => self.export = Some(self.export.unwrap_or_default()),
+            Message::ExportClose => self.export = None,
+            Message::ExportFormat(n) => {
+                if let Some(o) = &mut self.export
+                    && let Some(f) = crate::export::Format::ALL.into_iter().find(|f| f.name() == n)
+                {
+                    o.format = f;
+                }
+            }
+            Message::ExportRange(looped) => {
+                if let Some(o) = &mut self.export {
+                    o.range = if looped { crate::export::Range::Loop } else { crate::export::Range::Song };
+                }
+            }
+            Message::ExportLufs(n) => {
+                if let Some(o) = &mut self.export {
+                    o.lufs = n.split_whitespace().next().and_then(|x| x.parse().ok());
+                }
+            }
+            Message::ExportRate(r) => {
+                if let Some(o) = &mut self.export {
+                    o.rate = r;
+                }
+            }
+            Message::ExportDither => {
+                if let Some(o) = &mut self.export {
+                    o.dither = !o.dither;
+                }
+            }
+            Message::ExportGo => {
+                let Some(o) = self.export.take() else { return Task::none() };
+                self.capture_states();
+                let set = self.set.clone();
+                let pool = self.pool.clone();
+                let name = format!("{}.{}", self.set.name, o.format.extension());
+                self.status = "Exporting…".into();
+                return Task::perform(
+                    async move {
+                        let f = rfd::AsyncFileDialog::new()
+                            .set_file_name(name)
+                            .add_filter(o.format.name(), &[o.format.extension()])
+                            .save_file()
+                            .await;
+                        let Some(f) = f else { return Err(String::new()) };
+                        let path = f.path().to_path_buf();
+                        tokio::task::spawn_blocking(move || {
+                            let (a, _) = crate::export::render(&set, &pool, &o);
+                            let bytes = crate::export::encode(&a, &o)?;
+                            std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+                            Ok((path, a.len() as f64 / 2.0 / o.rate as f64))
+                        })
+                        .await
+                        .map_err(|e| e.to_string())?
+                    },
+                    Message::Bounced,
+                );
+            }
             Message::Learn => {
                 self.learn_armed = !self.learn_armed;
                 self.learn = None;
@@ -2096,6 +2167,9 @@ impl App {
             Message::Saved(Some(p)) => self.write(p),
             Message::Saved(None) => {}
             Message::Bounce => {
+                return self.update(Message::ExportOpen);
+            }
+            Message::BounceWav => {
                 self.capture_states();
                 let set = self.set.clone();
                 let pool = self.pool.clone();
@@ -3278,6 +3352,13 @@ impl App {
             page = page.push(self.panel_view());
         }
         let page: Element<_> = page.push(self.footer()).into();
+        if self.export.is_some() {
+            return stack![
+                page,
+                opaque(container(self.export_view()).width(Fill).height(Fill).padding([90, 0]).center_x(Fill))
+            ]
+            .into();
+        }
         match &self.palette {
             Some(_) => stack![
                 page,

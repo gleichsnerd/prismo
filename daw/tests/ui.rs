@@ -283,6 +283,13 @@ fn devices_and_the_mixer() {
     assert!((app.set.track(pad).unwrap().volume - 6.0).abs() < 1e-4);
     let _ = app.update(Message::SetTab(Tab::Setup));
     shot(&app, "setup");
+    let _ = app.update(Message::Bounce);
+    let _ = app.update(Message::ExportFormat("FLAC 24-bit".into()));
+    let _ = app.update(Message::ExportLufs("-14 LUFS (streaming)".into()));
+    let o = app.export.unwrap();
+    assert_eq!((o.format, o.lufs), (prismo_daw::export::Format::Flac24, Some(-14.0)));
+    shot(&app, "export");
+    let _ = app.update(Message::ExportClose);
     let _ = app.update(Message::Paper(true));
     shot(&app, "paper");
     let _ = app.update(Message::Paper(false));
