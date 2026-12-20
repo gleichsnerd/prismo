@@ -11,6 +11,7 @@ pub mod mixer;
 pub mod palette;
 pub mod panel;
 pub mod roll;
+pub mod stage;
 pub mod style;
 pub mod timeline;
 pub mod widgets;
@@ -39,6 +40,7 @@ use crate::time;
 pub enum View {
     Arrange,
     Mixer,
+    Stage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +79,9 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// the X/Y pad: what an axis moves (false: X), and the pad moved (0 .. 1 each)
+    XyTarget(bool, String),
+    XyMove(f32, f32),
     /// the drum grid: a step set or cleared (key, start, length), accented, flammed, its chance
     GridToggle(u8, f64, f64),
     GridAccent(u8, f64),
@@ -409,6 +414,8 @@ pub struct App {
     learn: Option<(u64, Target)>,
     /// MIDI input read as MPE
     pub mpe: bool,
+    /// the Stage's X/Y pad: what X and Y move
+    pub xy: (Option<(u64, Target)>, Option<(u64, Target)>),
     /// a Kit clip opens as the drum grid (else the piano roll)
     pub drum_grid: bool,
     /// what the message being handled does, for the history
@@ -699,6 +706,7 @@ impl App {
             learn_armed: false,
             learn: None,
             mpe: false,
+            xy: (None, None),
             doing: String::new(),
             gesture_name: String::new(),
             home: false,
@@ -1187,6 +1195,35 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::XyTarget(y, name) => {
+                if let Some(id) = self.track
+                    && let Some(t) = self.set.track(id)
+                    && let Some((_, g)) = arrange::lane_targets(&self.set, t).into_iter().find(|(n, _)| *n == name)
+                {
+                    if y {
+                        self.xy.1 = Some((id, g));
+                    } else {
+                        self.xy.0 = Some((id, g));
+                    }
+                }
+            }
+            Message::XyMove(x, y) => {
+                if self.gesture.is_none() {
+                    self.gesture = Some(self.set.clone());
+                    self.gesture_name = "X/Y pad".into();
+                }
+                for (axis, v) in [(self.xy.0.clone(), x), (self.xy.1.clone(), y)] {
+                    let Some((track, target)) = axis else { continue };
+                    let Some((_, range, _)) = self.set.track(track).and_then(|t| plan::range_of(t, &target)) else {
+                        continue;
+                    };
+                    let value = range.moved(range.min, v);
+                    self.set_control(track, &target, value);
+                    self.write_auto(track, target, value);
+                }
+                self.dirty = true;
+                self.sync();
+            }
             Message::DrumView => self.drum_grid = !self.drum_grid,
             Message::GridToggle(key, start, len) => {
                 let Some(c) = self.open else { return Task::none() };
@@ -3673,6 +3710,7 @@ impl App {
         let main = match self.view {
             View::Arrange => self.arrange_view(),
             View::Mixer => self.mixer_view(),
+            View::Stage => self.stage_view(),
         };
         let mut page = column![self.transport(), main];
         if self.panel {

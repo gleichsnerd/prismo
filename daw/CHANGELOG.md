@@ -46,6 +46,9 @@
 - The drum grid: a Kit clip as steps, a row per pad, with accents, flams and
   a chance per hit (rolled anew each time round). Notes carry chance and flam
   everywhere.
+- Stage, a view for playing live: scenes (markers and mix snapshots) that
+  launch on the bar, an X/Y pad moving any two of a track's controls, a level
+  ring per track with mute, solo and arm, and a Wish prompt.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

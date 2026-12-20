@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! Stage: playing a set live. Scenes (the markers' sections and the mix snapshots) launch on the
+//! bar; an X/Y pad moves two controls at once; a ring per track shows its level, with mute,
+//! solo and arm; and a Wish prompt sits underneath.
+
+use iced::mouse::{self, Button, Cursor};
+use iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke};
+use iced::widget::{button, column, container, pick_list, row, scrollable, text, text_input};
+use iced::{Alignment, Color, Element, Fill, Point, Rectangle, Renderer, Size, Theme};
+
+use super::arrange::small;
+use super::style::*;
+use super::widgets::meter_norm;
+use super::{App, Message};
+use crate::model::{Kind, Target};
+
+impl App {
+    pub fn stage_view(&self) -> Element<'_, Message> {
+        // scenes
+        let mut scenes = column![text("SCENES · on the next bar").size(9).font(SANS).color(DIM())].spacing(8);
+        if self.set.markers.is_empty() {
+            scenes = scenes.push(
+                text("Add markers in the Song tab: each one starts a scene.").size(12).font(SANS).color(DIM()),
+            );
+        }
+        for (i, m) in self.set.markers.iter().enumerate() {
+            let on = self.current_scene() == Some(i);
+            scenes = scenes.push(
+                button(text(m.name.clone()).size(16).font(SANS))
+                    .padding([14, 16])
+                    .width(Fill)
+                    .style(chip(on, AMBER()))
+                    .on_press(Message::Launch(i)),
+            );
+        }
+        if !self.set.snapshots.is_empty() {
+            scenes = scenes.push(text("MIXES").size(9).font(SANS).color(DIM()));
+            for (i, m) in self.set.snapshots.iter().enumerate() {
+                scenes = scenes.push(
+                    button(text(m.name.clone()).size(14).font(SANS))
+                        .padding([10, 16])
+                        .width(Fill)
+                        .style(chip(false, VIOLET()))
+                        .on_press(Message::SnapshotLaunch(i)),
+                );
+            }
+        }
+
+        // the X/Y pad, on the selected track's controls
+        let targets: Vec<String> = self
+            .track
+            .and_then(|id| self.set.track(id))
+            .map(|t| super::arrange::lane_targets(&self.set, t).into_iter().map(|(n, _)| n).collect())
+            .unwrap_or_default();
+        let name_of = |x: &Option<(u64, Target)>| {
+            x.as_ref().map(|(t, g)| super::timeline::target_name(&self.set, *t, g))
+        };
+        let (xv, yv) = self.xy_values();
+        let pad = column![
+            row![
+                text("X/Y").size(9).font(SANS).color(DIM()),
+                pick_list(targets.clone(), name_of(&self.xy.0), |n| Message::XyTarget(false, n))
+                    .placeholder("X moves…")
+                    .text_size(11)
+                    .padding([1, 6])
+                    .style(picker),
+                pick_list(targets, name_of(&self.xy.1), |n| Message::XyTarget(true, n))
+                    .placeholder("Y moves…")
+                    .text_size(11)
+                    .padding([1, 6])
+                    .style(picker),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            iced::widget::canvas(Pad { x: xv, y: yv, color: VIOLET() }).width(Fill).height(Fill),
+        ]
+        .spacing(6);
+
+        // a ring per track
+        let mut rings = row![].spacing(10);
+        for (si, t) in self.set.tracks.iter().enumerate() {
+            if t.kind == Kind::Return || self.set.hidden(t.id) {
+                continue;
+            }
+            let (l, r) = self.meters.get(si).copied().unwrap_or((0.0, 0.0));
+            let id = t.id;
+            let mut buttons = row![
+                small("M", t.mute, AMBER(), Message::Mute(id)),
+                small("S", t.solo, MINT(), Message::Solo(id)),
+            ]
+            .spacing(3);
+            if matches!(t.kind, Kind::Instrument | Kind::Audio) {
+                buttons = buttons.push(small("R", t.arm, ROSE(), Message::Arm(id)));
+            }
+            rings = rings.push(
+                column![
+                    iced::widget::canvas(Ring {
+                        level: meter_norm(l.max(r)),
+                        color: track_color(t.color),
+                        muted: t.mute,
+                    })
+                    .width(84)
+                    .height(84),
+                    text(t.name.clone()).size(12).font(SANS),
+                    buttons,
+                ]
+                .spacing(4)
+                .align_x(Alignment::Center),
+            );
+        }
+
+        // the Wish prompt
+        let last: Vec<String> = self.script_log.iter().rev().take(3).rev().cloned().collect();
+        let prompt = column![
+            text(last.join("\n")).size(11).font(MONO).color(DIM()),
+            text_input("Wish: seq.stop(\"hats\")  host.track(\"Bass\").volume = -12", &self.repl)
+                .on_input(Message::ReplInput)
+                .on_submit(Message::ReplRun)
+                .font(MONO)
+                .size(13)
+                .padding([6, 8])
+                .style(field),
+        ]
+        .spacing(4);
+
+        let top = row![
+            container(scrollable(scenes)).width(280).height(Fill).padding(12),
+            container(pad).width(Fill).height(Fill).padding(12),
+        ]
+        .spacing(8)
+        .height(Fill);
+        container(
+            column![top, scrollable(rings).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new())), prompt]
+                .spacing(10),
+        )
+        .padding(10)
+        .width(Fill)
+        .height(Fill)
+        .into()
+    }
+
+    /// The scene the playhead is in (the last marker at or before it).
+    fn current_scene(&self) -> Option<usize> {
+        if !self.playing {
+            return None;
+        }
+        let mut best: Option<(usize, f64)> = None;
+        for (i, m) in self.set.markers.iter().enumerate() {
+            if m.beat <= self.playhead + 1e-6 && best.is_none_or(|(_, b)| m.beat >= b) {
+                best = Some((i, m.beat));
+            }
+        }
+        best.map(|(i, _)| i)
+    }
+
+    /// Where the pad's two controls are, 0 .. 1.
+    pub fn xy_values(&self) -> (f32, f32) {
+        let at = |x: &Option<(u64, Target)>| -> f32 {
+            let Some((t, g)) = x else { return 0.5 };
+            let Some(track) = self.set.track(*t) else { return 0.5 };
+            match crate::plan::range_of(track, g) {
+                Some((_, r, v)) if r.max > r.min => {
+                    if r.log && r.min > 0.0 {
+                        (v.max(r.min) / r.min).ln() / (r.max / r.min).ln()
+                    } else {
+                        (v - r.min) / (r.max - r.min)
+                    }
+                }
+                _ => 0.5,
+            }
+        };
+        (at(&self.xy.0), at(&self.xy.1))
+    }
+}
+
+/// The X/Y pad: drag to move both controls.
+struct Pad {
+    x: f32,
+    y: f32,
+    color: Color,
+}
+
+#[derive(Default)]
+struct PadState {
+    down: bool,
+}
+
+impl canvas::Program<Message> for Pad {
+    type State = PadState;
+    fn update(&self, st: &mut PadState, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<canvas::Action<Message>> {
+        let at = |p: Point| {
+            Message::XyMove((p.x / bounds.width).clamp(0.0, 1.0), (1.0 - p.y / bounds.height).clamp(0.0, 1.0))
+        };
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
+                let p = cursor.position_in(bounds)?;
+                st.down = true;
+                Some(canvas::Action::publish(at(p)).and_capture())
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if st.down => {
+                let p = cursor.position_from(bounds.position())?;
+                Some(canvas::Action::publish(at(p)).and_capture())
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) if st.down => {
+                st.down = false;
+                Some(canvas::Action::publish(Message::Released))
+            }
+            _ => None,
+        }
+    }
+    fn draw(&self, _: &PadState, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        f.fill_rectangle(Point::ORIGIN, bounds.size(), LANE_BG());
+        for k in 1..8 {
+            let x = w * k as f32 / 8.0;
+            let y = h * k as f32 / 8.0;
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE());
+            f.fill_rectangle(Point::new(0.0, y), Size::new(w, 1.0), LINE());
+        }
+        let p = Point::new(self.x * w, (1.0 - self.y) * h);
+        f.stroke(&Path::line(Point::new(p.x, 0.0), Point::new(p.x, h)), Stroke::default().with_color(alpha(self.color, 0.4)));
+        f.stroke(&Path::line(Point::new(0.0, p.y), Point::new(w, p.y)), Stroke::default().with_color(alpha(self.color, 0.4)));
+        f.fill(&Path::circle(p, 14.0), alpha(self.color, 0.35));
+        f.fill(&Path::circle(p, 6.0), self.color);
+        vec![f.into_geometry()]
+    }
+}
+
+/// A track's level as a ring.
+struct Ring {
+    level: f32,
+    color: Color,
+    muted: bool,
+}
+
+impl canvas::Program<Message> for Ring {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let c = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+        let r = bounds.width.min(bounds.height) / 2.0 - 6.0;
+        f.stroke(&Path::circle(c, r), Stroke::default().with_color(LINE()).with_width(6.0));
+        let col = if self.muted { DIM() } else { self.color };
+        let start = -std::f32::consts::FRAC_PI_2;
+        let end = start + self.level.clamp(0.0, 1.0) * std::f32::consts::TAU;
+        if self.level > 0.001 {
+            let arc = Path::new(|p| {
+                p.arc(canvas::path::Arc { center: c, radius: r, start_angle: start.into(), end_angle: end.into() });
+            });
+            f.stroke(&arc, Stroke::default().with_color(col).with_width(6.0));
+        }
+        f.fill(&Path::circle(c, r - 12.0), alpha(col, 0.12 + 0.3 * self.level));
+        vec![f.into_geometry()]
+    }
+}

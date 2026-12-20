@@ -320,6 +320,20 @@ fn devices_and_the_mixer() {
     assert_eq!(app.set.track(pad).unwrap().sends.len(), 1);
     let _ = app.update(Message::SetView(View::Mixer));
     shot(&app, "mixer");
+    // the stage: X/Y on the pad's volume and pan
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::AddMarker(0.0));
+    let _ = app.update(Message::SetView(View::Stage));
+    let _ = app.update(Message::XyTarget(false, "Pan".into()));
+    let _ = app.update(Message::XyTarget(true, "Volume".into()));
+    let _ = app.update(Message::XyMove(1.0, 0.0));
+    let _ = app.update(Message::Released);
+    let t = app.set.track(pad).unwrap();
+    assert_eq!((t.pan, t.volume), (1.0, -60.0));
+    let _ = app.update(Message::XyMove(0.25, 0.75));
+    let _ = app.update(Message::Released);
+    shot(&app, "stage");
+    let _ = app.update(Message::SetView(View::Mixer));
     let _ = app.update(Message::SetTab(Tab::Song));
     let _ = app.update(Message::AddTempo);
     let _ = app.update(Message::AddMarker(16.0));
