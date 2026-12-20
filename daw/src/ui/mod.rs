@@ -80,6 +80,9 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// the open audio clip cut where its sounds start, or every so many beats
+    SliceTransients,
+    SliceEvery(f64),
     BrowseQuery(String),
     BrowseShelf(String),
     BrowseScan,
@@ -1258,6 +1261,41 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::SliceEvery(step) => {
+                let Some((_, c)) = self.open_clip() else { return Task::none() };
+                let (id, start, end) = (c.id, c.start, c.start + c.length);
+                let cuts: Vec<f64> = (1..).map(|k| start + k as f64 * step).take_while(|b| *b < end - 1e-6).collect();
+                let mut n = 0;
+                self.edit(|s| n = edit::slice(s, id, &cuts).len());
+                self.status = format!("Cut into {n} clips");
+            }
+            Message::SliceTransients => {
+                let Some((_, c)) = self.open_clip() else { return Task::none() };
+                let Some(part) = c.audio.clone() else { return Task::none() };
+                let Some(sound) = self.pool.sounds.get(&part.sound).cloned() else { return Task::none() };
+                let (id, start, length) = (c.id, c.start, c.length);
+                // the stretch of the sound the clip plays
+                let speed = 2f64.powf(part.transpose as f64 / 12.0);
+                let to_beat = |t: f64| -> f64 {
+                    match part.warp {
+                        Some(w) if w > 0.0 => start + (t - part.offset) * w / 60.0,
+                        _ => time::beat_at(&self.set, time::seconds(&self.set, start) + (t - part.offset) / speed),
+                    }
+                };
+                let a = (part.offset * self.rate) as usize;
+                let secs_long = time::seconds(&self.set, start + length) - time::seconds(&self.set, start);
+                let b = ((part.offset + secs_long * speed.max(1.0) * 4.0) * self.rate) as usize;
+                let lo = (a * 2).min(sound.data.len());
+                let hi = (b * 2).min(sound.data.len());
+                let cuts: Vec<f64> = edit::onsets(&sound.data[lo..hi], self.rate)
+                    .into_iter()
+                    .map(|t| to_beat(part.offset + t))
+                    .filter(|b| *b > start + 1e-3 && *b < start + length - 1e-3)
+                    .collect();
+                let mut n = 0;
+                self.edit(|s| n = edit::slice(s, id, &cuts).len());
+                self.status = format!("Cut into {n} clips where its sounds start");
+            }
             Message::BrowseQuery(q) => self.browse_query = q,
             Message::BrowseShelf(s) => {
                 let scan = s == "Samples" && self.samples.is_empty();

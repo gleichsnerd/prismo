@@ -1344,6 +1344,20 @@ fn play_audio(
         };
         let g = db(part.gain);
         let end = clip.start + clip.length;
+        // where clips on the track overlap, they crossfade (equal power) over the overlap
+        let (mut xin, mut xout) = (0.0f64, 0.0f64);
+        for o in &track.clips {
+            if o.id == clip.id || o.mute || o.audio.is_none() {
+                continue;
+            }
+            let o_end = o.start + o.length;
+            if o.start < clip.start && o_end > clip.start {
+                xin = xin.max(o_end.min(end) - clip.start);
+            }
+            if o.start > clip.start && o.start < end {
+                xout = xout.max(end - o.start);
+            }
+        }
         for i in 0..n {
             let b = b0 + i as f64 * per_frame;
             if b < clip.start || b >= end {
@@ -1355,6 +1369,12 @@ fn play_audio(
             }
             if part.fade_out > 0.0 && end - b < part.fade_out {
                 fade *= ((end - b) / part.fade_out) as f32;
+            }
+            if xin > 0.0 && b - clip.start < xin {
+                fade *= (((b - clip.start) / xin) as f32 * std::f32::consts::FRAC_PI_2).sin();
+            }
+            if xout > 0.0 && end - b < xout {
+                fade *= (((end - b) / xout) as f32 * std::f32::consts::FRAC_PI_2).sin();
             }
             let pos = pos0 + i as f64 * step;
             let (l, r) = if part.reverse { audio.at(audio.frames as f64 - 1.0 - pos) } else { audio.at(pos) };
@@ -1815,6 +1835,26 @@ mod tests {
         s.track_mut(pad).unwrap().devices[0].sidechain = Some(kick);
         let ducked = rms(&bounce(&s, &none(), 48000.0, 0.0));
         assert!(ducked < plain * 0.8, "{ducked} vs {plain}");
+    }
+
+    #[test]
+    fn overlapping_clips_crossfade() {
+        let mut pool = none();
+        pool.sounds.insert(1, Arc::new(crate::pool::Audio::new(vec![0.0; 2 * 96000])));
+        pool.sounds.insert(2, Arc::new(crate::pool::Audio::new(vec![0.5; 2 * 96000])));
+        let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+        let t = s.add_track_of("Audio", Kind::Audio, Instrument::kit());
+        let part = |sound| AudioPart { sound, offset: 0.0, gain: 0.0, fade_in: 0.0, fade_out: 0.0, reverse: false, warp: None, transpose: 0.0 };
+        let a = s.add_clip(t, 0.0, 4.0).unwrap();
+        s.clip_mut(a).unwrap().audio = Some(part(1));
+        let b = s.add_clip(t, 2.0, 4.0).unwrap();
+        s.clip_mut(b).unwrap().audio = Some(part(2));
+        let out = bounce(&s, &pool, 48000.0, 0.0);
+        // B comes in from nothing at beat 2 and is all there by beat 4, where A ends
+        let at = |beat: f64| out[2 * (beat * 24000.0) as usize];
+        assert!(at(2.0) < 0.01, "{}", at(2.0));
+        assert!(at(3.0) > 0.3 && at(3.0) < 0.4, "{}", at(3.0));
+        assert!((at(4.5) - 0.5).abs() < 0.01, "{}", at(4.5));
     }
 
     #[test]

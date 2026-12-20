@@ -279,6 +279,44 @@ pub fn pair_notes(events: &[crate::audio::RecNote], end: f64) -> Vec<(f64, Note)
     out
 }
 
+/// Cut a clip at each of these beats (in the song). Returns the pieces' ids, in order.
+pub fn slice(set: &mut Set, clip: u64, at: &[f64]) -> Vec<u64> {
+    let mut cuts: Vec<f64> = at.to_vec();
+    cuts.sort_by(|a, b| b.total_cmp(a));
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    let mut ids = vec![];
+    for b in cuts {
+        if let Some(r) = split(set, clip, b) {
+            ids.push(r);
+        }
+    }
+    ids.push(clip);
+    ids.reverse();
+    ids
+}
+
+/// Where sounds start in stereo audio (seconds): a rise in loudness well above what came
+/// just before.
+pub fn onsets(audio: &[f32], rate: f64) -> Vec<f64> {
+    let hop = 512;
+    let frames = audio.len() / 2;
+    let energy: Vec<f32> = (0..frames / hop)
+        .map(|h| audio[h * hop * 2..(h + 1) * hop * 2].iter().map(|x| x * x).sum::<f32>() / hop as f32)
+        .collect();
+    let peak = energy.iter().copied().fold(0.0, f32::max);
+    let mut out = vec![];
+    let mut last = -1.0f64;
+    for h in 1..energy.len() {
+        let before = energy[h.saturating_sub(8)..h].iter().sum::<f32>() / (h - h.saturating_sub(8)) as f32;
+        let t = (h * hop) as f64 / rate;
+        if energy[h] > before * 3.0 + peak * 0.01 && t - last > 0.1 {
+            out.push(t);
+            last = t;
+        }
+    }
+    out
+}
+
 /// Play a clip's take `i` (the whole clip).
 pub fn use_take(set: &mut Set, clip: u64, i: usize) {
     if let Some(c) = set.clip_mut(clip)
@@ -509,5 +547,31 @@ mod tests {
         // 120 bpm: beat 2 is a second in
         let a = s.clip(p).unwrap().1.audio.clone().unwrap();
         assert!((a.offset - 1.0).abs() < 1e-9, "{}", a.offset);
+    }
+
+    #[test]
+    fn slicing() {
+        // hits at 0.5, 1.0 and 1.5 s, quiet between
+        let rate = 48000.0;
+        let mut a = vec![0.0f32; 2 * 96000];
+        for t in [0.5, 1.0, 1.5] {
+            let at = (t * rate) as usize;
+            for i in 0..4800 {
+                let v = 0.8 * (-(i as f32) / 800.0).exp() * if i % 40 < 20 { 1.0 } else { -1.0 };
+                a[2 * (at + i)] = v;
+                a[2 * (at + i) + 1] = v;
+            }
+        }
+        let on = onsets(&a, rate);
+        assert_eq!(on.len(), 3, "{on:?}");
+        for (x, want) in on.iter().zip([0.5, 1.0, 1.5]) {
+            assert!((x - want).abs() < 0.015, "{x} vs {want}");
+        }
+        let (mut s, _, c) = set_with_clip();
+        let pieces = slice(&mut s, c, &[6.0, 8.0, 10.0]);
+        assert_eq!(pieces.len(), 4);
+        assert_eq!(pieces[0], c);
+        let starts: Vec<f64> = pieces.iter().map(|p| s.clip(*p).unwrap().1.start).collect();
+        assert_eq!(starts, vec![4.0, 6.0, 8.0, 10.0]);
     }
 }

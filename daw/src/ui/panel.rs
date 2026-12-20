@@ -392,6 +392,8 @@ impl App {
                         .width(200),
                     text(format!("{:+.1} dB", p.gain)).size(11).font(MONO),
                     small("Normalize", false, MINT(), Message::Normalize),
+                    small("Slice at hits", false, AMBER(), Message::SliceTransients),
+                    small("Slice by beat", false, AMBER(), Message::SliceEvery(1.0)),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
