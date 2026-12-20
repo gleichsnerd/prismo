@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- `prismo_sampler_cut`: fade every voice out over 5 ms, for chokes from
+  outside (Prismo Kit's pads) and stops without a click.
+- `prismo_sampler_voice_zones`: which zones are sounding, for zone maps that
+  light up.
+- Loading is about twice as fast: building the band-limited copies shares
+  one multiply between each pair of symmetric filter taps.
+- A playable web demo in `web/`.
+
 ## 0.1.0
 
 First release: Prismo Sampler, the multisampling instrument beside Prismo Engine.

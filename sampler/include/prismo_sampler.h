@@ -32,7 +32,7 @@ extern "C" {
 #endif
 
 #define PRISMO_SAMPLER_VERSION_MAJOR 0
-#define PRISMO_SAMPLER_VERSION_MINOR 1
+#define PRISMO_SAMPLER_VERSION_MINOR 2
 #define PRISMO_SAMPLER_VERSION_PATCH 0
 
 #if defined(_WIN32) && defined(PRISMO_SAMPLER_SHARED)
@@ -169,6 +169,8 @@ PRISMO_SAMPLER_API void prismo_sampler_note_off(prismo_sampler *s, int note);
 /* Release every voice (with its release), or cut them all at once. */
 PRISMO_SAMPLER_API void prismo_sampler_all_notes_off(prismo_sampler *s);
 PRISMO_SAMPLER_API void prismo_sampler_all_sound_off(prismo_sampler *s);
+/* Fade every voice out over 5 ms: a choke from outside, or a stop without a click. */
+PRISMO_SAMPLER_API void prismo_sampler_cut(prismo_sampler *s);
 /* The sustain pedal: while down, released keys keep sounding. */
 PRISMO_SAMPLER_API void prismo_sampler_sustain(prismo_sampler *s, int down);
 /* Pitch bend in semitones (the host scales its bend range). */

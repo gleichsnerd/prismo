@@ -3,7 +3,7 @@
 #   make           build every part that exists
 #   make test      run every part's tests
 #   make clean
-#   make <part>    engine (plugin, daw and wish once they exist)
+#   make <part>    engine, sampler, kit (plugin, daw and wish once they exist)
 
 PARTS := $(patsubst %/Makefile,%,$(wildcard */Makefile))
 

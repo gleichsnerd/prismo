@@ -90,7 +90,7 @@ static void test_lifetime_and_params(void) {
     CHECK(prismo_sampler_new(RATE, 0) == NULL);
     prismo_sampler *s = prismo_sampler_new(RATE, 256);
     CHECK(s != NULL);
-    CHECK(strcmp(prismo_sampler_version(), "0.1.0") == 0);
+    CHECK(strcmp(prismo_sampler_version(), "0.2.0") == 0);
     int n = prismo_sampler_param_count();
     CHECK(n >= 25);
     CHECK(prismo_sampler_param_info(-1) == NULL && prismo_sampler_param_info(n) == NULL);
@@ -477,6 +477,15 @@ static void test_one_shot_and_choke(void) {
     free(out);
     out = play(s, 9600);
     CHECK(voices(s) == 0); /* both played to their end */
+    free(out);
+    /* a cut from outside fades everything in 5 ms */
+    prismo_sampler_note_on(s, 46, 1.f);
+    out = play(s, 100);
+    free(out);
+    prismo_sampler_cut(s);
+    out = play(s, 480);
+    NEAR(out[2 * 100], 0.2f * (1.f - 101.f / (0.005f * RATE)), 2e-3);
+    CHECK(voices(s) == 0 && out[2 * 479] == 0.f);
     free(out);
     free(a);
     prismo_sampler_free(s);

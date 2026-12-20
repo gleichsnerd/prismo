@@ -249,6 +249,12 @@ void prismo_sampler_all_sound_off(prismo_sampler *s) {
     memset(s->key_velocity, 0, sizeof s->key_velocity);
 }
 
+void prismo_sampler_cut(prismo_sampler *s) {
+    if (!s) return;
+    for (int i = 0; i < PRISMO_SAMPLER_MAX_VOICES; i++) voice_kill(s, &s->voices[i]);
+    s->pedal = 0;
+}
+
 void prismo_sampler_sustain(prismo_sampler *s, int down) {
     if (!s) return;
     s->pedal = down != 0;
