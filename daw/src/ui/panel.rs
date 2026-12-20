@@ -854,6 +854,7 @@ impl App {
                 .spacing(6),
                 text("AUDIO").size(9).font(SANS).color(DIM()),
                 text(self.audio_name()).size(13).font(SANS),
+                self.audio_choices(),
                 text("MIDI INPUT").size(9).font(SANS).color(DIM()),
                 row![
                     pick_list(ports, cur, Message::MidiPort).text_size(12).padding([3, 8]).width(260).style(picker),
@@ -1038,6 +1039,31 @@ impl App {
             }
         }
         row![section(steps).width(Fill), section(vers).width(320),].spacing(4).into()
+    }
+
+    /// The output, rate and buffer.
+    fn audio_choices(&self) -> Element<'_, Message> {
+        let mut outs = vec!["The system's".to_string()];
+        outs.extend(self.outputs.iter().cloned());
+        let cur_out = Some(self.audio_setup.device.clone().unwrap_or("The system's".into()));
+        let rates: Vec<String> =
+            ["Its own", "44100 Hz", "48000 Hz", "88200 Hz", "96000 Hz"].iter().map(|s| s.to_string()).collect();
+        let cur_rate = Some(self.audio_setup.rate.map(|r| format!("{r} Hz")).unwrap_or("Its own".into()));
+        let bufs: Vec<String> = ["Its own", "64 frames", "128 frames", "256 frames", "512 frames", "1024 frames", "2048 frames"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let cur_buf = Some(self.audio_setup.buffer.map(|b| format!("{b} frames")).unwrap_or("Its own".into()));
+        row![
+            pick_list(outs, cur_out, Message::AudioDevice).text_size(12).padding([2, 6]).width(260).style(picker),
+            pick_list(rates, cur_rate, Message::AudioRate).text_size(12).padding([2, 6]).style(picker),
+            pick_list(bufs, cur_buf, Message::AudioBuffer).text_size(12).padding([2, 6]).style(picker),
+            small("Look again", false, VIOLET(), Message::AudioLook),
+            text("Smaller buffers answer sooner; larger ones are steadier").size(11).font(SANS).color(DIM()),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
     }
 
     /// MIDI learn, MPE, and the controller knobs mapped onto controls.

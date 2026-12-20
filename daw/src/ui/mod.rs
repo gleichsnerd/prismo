@@ -80,6 +80,10 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    AudioDevice(String),
+    AudioRate(String),
+    AudioBuffer(String),
+    AudioLook,
     /// the open audio clip cut where its sounds start, or every so many beats
     SliceTransients,
     SliceEvery(f64),
@@ -431,6 +435,9 @@ pub struct App {
     learn: Option<(u64, Target)>,
     /// MIDI input read as MPE
     pub mpe: bool,
+    /// the output, rate and buffer asked for
+    pub audio_setup: audio::AudioSetup,
+    pub outputs: Vec<String>,
     /// the browser: what's searched for, which shelf, the sound files found
     pub browse_query: String,
     pub browse_shelf: String,
@@ -698,8 +705,12 @@ fn data_dir() -> PathBuf {
 impl App {
     /// The window, with audio if there's an output (the tests make one without).
     pub fn new(set: Set, path: Option<PathBuf>, with_audio: bool) -> App {
+        let audio_setup: audio::AudioSetup = std::fs::read_to_string(data_dir().join("audio.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
         let (output, player) = if with_audio {
-            match audio::open() {
+            match audio::open_with(&audio_setup) {
                 Ok((o, h)) => (Some(o), Some(h)),
                 Err(e) => {
                     eprintln!("prismo: no audio: {e}");
@@ -769,6 +780,8 @@ impl App {
             learn_armed: false,
             learn: None,
             mpe: false,
+            audio_setup,
+            outputs: Vec::new(),
             browse_query: String::new(),
             browse_shelf: "All".into(),
             samples: Vec::new(),
@@ -795,18 +808,7 @@ impl App {
             script_log: Vec::new(),
             loops: Vec::new(),
         };
-        // Wish's thread, feeding the player what its loops play
-        let (shared, ring) = match &mut app.player {
-            Some(p) => {
-                let (tx, rx) = rtrb::RingBuffer::new(8192);
-                p.send(Command::Script(rx));
-                (Some(p.shared.clone()), Some(tx))
-            }
-            None => (None, None),
-        };
-        if shared.is_some() {
-            app.script = Some(crate::script::spawn(shared, ring, rate));
-        }
+        app.start_script();
         app.editor = iced::widget::text_editor::Content::with_text(if app.set.script.is_empty() {
             EXAMPLE
         } else {
@@ -817,9 +819,58 @@ impl App {
         app
     }
 
+    /// Wish's thread, feeding the player what its loops play.
+    fn start_script(&mut self) {
+        let (shared, ring) = match &mut self.player {
+            Some(p) => {
+                let (tx, rx) = rtrb::RingBuffer::new(8192);
+                p.send(Command::Script(rx));
+                (Some(p.shared.clone()), Some(tx))
+            }
+            None => (None, None),
+        };
+        if shared.is_some() {
+            self.script = Some(crate::script::spawn(shared, ring, self.rate));
+        }
+    }
+
+    /// Open the audio again, as `audio_setup` says: everything is made afresh at its rate.
+    fn reopen_audio(&mut self) -> Task<Message> {
+        let _ = std::fs::create_dir_all(data_dir());
+        let _ = std::fs::write(data_dir().join("audio.json"), serde_json::to_string(&self.audio_setup).unwrap_or_default());
+        self.capture_states();
+        self.script = None;
+        self.player = None;
+        self.output = None;
+        match audio::open_with(&self.audio_setup) {
+            Ok((o, h)) => {
+                self.rate = h.rate;
+                self.output = Some(o);
+                self.player = Some(h);
+                self.status = format!("Audio: {}", self.audio_name());
+            }
+            Err(e) => self.status = format!("No audio: {e}"),
+        }
+        self.sent.clear();
+        self.pool.sounds.clear();
+        self.pool.variants.clear();
+        self.pool.rate = self.rate;
+        self.start_script();
+        if let Some(p) = &mut self.player
+            && self.mpe
+        {
+            p.send(Command::Mpe(true));
+        }
+        self.sync();
+        self.load_sounds()
+    }
+
     /// Start-up work: read the set's sounds, find MIDI inputs.
     pub fn boot(&mut self) -> Task<Message> {
         let mut tasks = vec![self.load_sounds()];
+        if self.player.is_some() {
+            self.outputs = audio::outputs();
+        }
         // PRISMO_PLUGIN=path#id: start with that plugin on a track, its window open (for trying
         // a plugin out, and for checking hosting by hand)
         if let Some((path, id)) = std::env::var("PRISMO_PLUGIN")
@@ -1261,6 +1312,19 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::AudioLook => self.outputs = audio::outputs(),
+            Message::AudioDevice(d) => {
+                self.audio_setup.device = (d != "The system's").then_some(d);
+                return self.reopen_audio();
+            }
+            Message::AudioRate(r) => {
+                self.audio_setup.rate = r.split_whitespace().next().and_then(|x| x.parse().ok());
+                return self.reopen_audio();
+            }
+            Message::AudioBuffer(b) => {
+                self.audio_setup.buffer = b.split_whitespace().next().and_then(|x| x.parse().ok());
+                return self.reopen_audio();
+            }
             Message::SliceEvery(step) => {
                 let Some((_, c)) = self.open_clip() else { return Task::none() };
                 let (id, start, end) = (c.id, c.start, c.start + c.length);

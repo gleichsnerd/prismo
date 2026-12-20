@@ -53,6 +53,8 @@
   add them at the playhead), Wish scripts and recent sets in one place.
 - Audio clips that overlap crossfade (equal power) over the overlap; slice a
   clip where its hits start, or every beat.
+- Audio setup: choose the output, the sample rate and the buffer size in
+  Setup (remembered); everything reopens at the new rate.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

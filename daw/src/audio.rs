@@ -1530,13 +1530,55 @@ pub struct Output {
 }
 
 /// Open the default output (and input, if there is one at the same rate) and play through it.
+/// Which output, at what rate, with what buffer (None: the system's choice).
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AudioSetup {
+    pub device: Option<String>,
+    pub rate: Option<u32>,
+    pub buffer: Option<u32>,
+}
+
+/// The outputs there are, by name.
+pub fn outputs() -> Vec<String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    cpal::default_host()
+        .output_devices()
+        .map(|ds| ds.filter_map(|d| d.description().ok().map(|x| x.to_string())).collect())
+        .unwrap_or_default()
+}
+
 pub fn open() -> Result<(Output, Handle), String> {
+    open_with(&AudioSetup::default())
+}
+
+pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
-    let device = host.default_output_device().ok_or("no audio output device")?;
-    let config = device.default_output_config().map_err(|e| e.to_string())?;
-    let channels = config.channels() as usize;
-    let rate = config.sample_rate() as f64;
+    let device = match &setup.device {
+        Some(name) => host
+            .output_devices()
+            .map_err(|e| e.to_string())?
+            .find(|d| d.description().ok().map(|x| x.to_string()).as_deref() == Some(name.as_str()))
+            .or_else(|| host.default_output_device()),
+        None => host.default_output_device(),
+    }
+    .ok_or("no audio output device")?;
+    let default = device.default_output_config().map_err(|e| e.to_string())?;
+    let mut config: cpal::StreamConfig = default.clone().into();
+    if let Some(r) = setup.rate {
+        let ok = device
+            .supported_output_configs()
+            .map(|mut cs| cs.any(|c| (c.min_sample_rate() as u32) <= r && (c.max_sample_rate() as u32) >= r))
+            .unwrap_or(false);
+        if ok {
+            config.sample_rate = r as _;
+        }
+    }
+    if let Some(b) = setup.buffer {
+        config.buffer_size = cpal::BufferSize::Fixed(b);
+    }
+    let channels = config.channels as usize;
+    let rate = config.sample_rate as f64;
     let output_name = device.description().map(|d| d.to_string()).unwrap_or_else(|_| "Output".into());
     // the input, as stereo into a ring the player reads
     let (mut in_p, in_c) = RingBuffer::<f32>::new((rate as usize) * 2);
@@ -1547,6 +1589,8 @@ pub fn open() -> Result<(Output, Handle), String> {
         if cfg.sample_rate() as f64 != rate {
             return None;
         }
+        let mut cfg: cpal::StreamConfig = cfg.into();
+        cfg.buffer_size = config.buffer_size;
         input_name = d.description().ok().map(|x| x.to_string());
         let s = d
             .build_input_stream(
