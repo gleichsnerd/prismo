@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/prismo-lockup-dark.svg">
+    <img src="brand/prismo-lockup-light.svg" alt="Prismo" width="390">
+  </picture>
+</p>
+
 # Prismo
 
 A free, deep synthesizer, and the tools around it: a plugin, a DAW and a
