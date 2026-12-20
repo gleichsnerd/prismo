@@ -1193,3 +1193,35 @@ mod tests {
         drop((fi, fp, inst, proc));
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    use super::*;
+
+    /// Apple's own units: the DLS synth and the delay, played through the host.
+    #[test]
+    fn hosts_apples_audio_units() {
+        let l = list();
+        eprintln!("{} Audio Units", l.len());
+        let synth = l.iter().find(|i| i.id == "aumu:dls :appl").expect("Apple's DLS synth is listed");
+        let (inst, mut proc) = load(&synth.id, 48000.0, 512).unwrap();
+        eprintln!("DLS: {} parameters, view: {:?}", inst.params.len(), inst.gui());
+        proc.note_on(60, 1.0);
+        let mut out = vec![0f32; 2 * 24000];
+        proc.process(None, &mut out, 24000, false);
+        let rms = (out.iter().map(|x| x * x).sum::<f32>() / out.len() as f32).sqrt();
+        eprintln!("DLS rms {rms}");
+        assert!(rms > 1e-4, "it plays: {rms}");
+        let state = inst.save().expect("a state");
+        assert!(inst.load_state(&state), "its state goes back");
+
+        let fx = l.iter().find(|i| i.id == "aufx:dely:appl").expect("Apple's delay is listed");
+        let (fi, mut fp) = load(&fx.id, 48000.0, 512).unwrap();
+        eprintln!("delay: {} parameters, view: {:?}", fi.params.len(), fi.gui());
+        let mut io: Vec<f32> = (0..2 * 4800).map(|i| if i < 200 { 0.8 } else { 0.0 }).collect();
+        fp.process_in_place(&mut io, 4800);
+        let energy: f32 = io.iter().map(|x| x * x).sum();
+        eprintln!("delay energy {energy}");
+        assert!(energy > 0.0, "the delay passes sound");
+    }
+}

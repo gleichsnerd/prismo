@@ -1,0 +1,20 @@
+#!/bin/bash
+# Check Prismo's Audio Unit hosting on a Mac: build, play Apple's own units, open one's window.
+# Writes what happened to au-check.log beside this script's checkout.
+set -u
+here="$(cd "$(dirname "$0")/.." && pwd)"
+log="$here/au-check.log"
+cd "$here"
+{
+  echo "== $(date) $(uname -m) $(sw_vers -productVersion 2>/dev/null)"
+  git log --oneline -1
+  echo "== the Audio Unit test"
+  cargo test --lib au_host -- --nocapture 2>&1 | tail -40
+  echo "== build"
+  cargo build --release 2>&1 | tail -5
+  echo "== the Audio Units it finds"
+  ./target/release/prismo --plugins AudioUnit 2>&1 | head -40
+} > "$log" 2>&1
+echo "done: $log"
+# the DLS synth on a track, its window open (close Prismo when you've seen it)
+PRISMO_PLUGIN="AudioUnit#aumu:dls :appl" ./target/release/prismo >> "$log" 2>&1
