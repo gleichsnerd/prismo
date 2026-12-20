@@ -1,0 +1,610 @@
+{
+  "version": 1,
+  "name": "First light",
+  "tempo": 112.0,
+  "beats_per_bar": 4,
+  "loop_start": 0.0,
+  "loop_end": 16.0,
+  "looping": true,
+  "metronome": false,
+  "tracks": [
+    {
+      "id": 1,
+      "name": "Pad",
+      "color": 0,
+      "instrument": {
+        "kind": "prism",
+        "patch": "Glass pad",
+        "values": []
+      },
+      "volume": -9.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "clips": [
+        {
+          "id": 5,
+          "name": "Chords",
+          "start": 0.0,
+          "length": 16.0,
+          "notes": [
+            {
+              "key": 57,
+              "start": 0.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 60,
+              "start": 0.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 64,
+              "start": 0.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 53,
+              "start": 4.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 57,
+              "start": 4.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 60,
+              "start": 4.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 55,
+              "start": 8.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 59,
+              "start": 8.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 62,
+              "start": 8.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 52,
+              "start": 12.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 55,
+              "start": 12.0,
+              "length": 3.75,
+              "velocity": 0.7
+            },
+            {
+              "key": 59,
+              "start": 12.0,
+              "length": 3.75,
+              "velocity": 0.7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Bass",
+      "color": 1,
+      "instrument": {
+        "kind": "prism",
+        "patch": "Reese",
+        "values": []
+      },
+      "volume": -7.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "clips": [
+        {
+          "id": 6,
+          "name": "Line",
+          "start": 0.0,
+          "length": 16.0,
+          "notes": [
+            {
+              "key": 45,
+              "start": 0.0,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 45,
+              "start": 1.5,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 57,
+              "start": 2.5,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 45,
+              "start": 3.0,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 41,
+              "start": 4.0,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 41,
+              "start": 5.5,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 53,
+              "start": 6.5,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 41,
+              "start": 7.0,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 43,
+              "start": 8.0,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 43,
+              "start": 9.5,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 55,
+              "start": 10.5,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 43,
+              "start": 11.0,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 40,
+              "start": 12.0,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 40,
+              "start": 13.5,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 52,
+              "start": 14.5,
+              "length": 0.45,
+              "velocity": 0.8
+            },
+            {
+              "key": 40,
+              "start": 15.0,
+              "length": 0.45,
+              "velocity": 0.8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Drums",
+      "color": 2,
+      "instrument": {
+        "kind": "kit"
+      },
+      "volume": -5.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "clips": [
+        {
+          "id": 7,
+          "name": "Beat",
+          "start": 0.0,
+          "length": 16.0,
+          "notes": [
+            {
+              "key": 36,
+              "start": 0.0,
+              "length": 0.25,
+              "velocity": 1.0
+            },
+            {
+              "key": 36,
+              "start": 2.5,
+              "length": 0.25,
+              "velocity": 1.0
+            },
+            {
+              "key": 38,
+              "start": 1.0,
+              "length": 0.25,
+              "velocity": 0.9
+            },
+            {
+              "key": 38,
+              "start": 3.0,
+              "length": 0.25,
+              "velocity": 0.9
+            },
+            {
+              "key": 40,
+              "start": 0.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 0.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 1.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 1.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 2.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 2.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 3.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 3.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 36,
+              "start": 4.0,
+              "length": 0.25,
+              "velocity": 1.0
+            },
+            {
+              "key": 36,
+              "start": 6.5,
+              "length": 0.25,
+              "velocity": 1.0
+            },
+            {
+              "key": 38,
+              "start": 5.0,
+              "length": 0.25,
+              "velocity": 0.9
+            },
+            {
+              "key": 38,
+              "start": 7.0,
+              "length": 0.25,
+              "velocity": 0.9
+            },
+            {
+              "key": 40,
+              "start": 4.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 4.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 5.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 5.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 6.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 6.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 7.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 7.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 36,
+              "start": 8.0,
+              "length": 0.25,
+              "velocity": 1.0
+            },
+            {
+              "key": 36,
+              "start": 10.5,
+              "length": 0.25,
+              "velocity": 1.0
+            },
+            {
+              "key": 38,
+              "start": 9.0,
+              "length": 0.25,
+              "velocity": 0.9
+            },
+            {
+              "key": 38,
+              "start": 11.0,
+              "length": 0.25,
+              "velocity": 0.9
+            },
+            {
+              "key": 40,
+              "start": 8.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 8.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 9.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 9.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 10.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 10.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 11.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 11.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 36,
+              "start": 12.0,
+              "length": 0.25,
+              "velocity": 1.0
+            },
+            {
+              "key": 36,
+              "start": 14.5,
+              "length": 0.25,
+              "velocity": 1.0
+            },
+            {
+              "key": 38,
+              "start": 13.0,
+              "length": 0.25,
+              "velocity": 0.9
+            },
+            {
+              "key": 38,
+              "start": 15.0,
+              "length": 0.25,
+              "velocity": 0.9
+            },
+            {
+              "key": 40,
+              "start": 12.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 12.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 13.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 13.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 14.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 14.5,
+              "length": 0.2,
+              "velocity": 0.4
+            },
+            {
+              "key": 40,
+              "start": 15.0,
+              "length": 0.2,
+              "velocity": 0.6
+            },
+            {
+              "key": 40,
+              "start": 15.5,
+              "length": 0.2,
+              "velocity": 0.4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Keys",
+      "color": 3,
+      "instrument": {
+        "kind": "sampler",
+        "instrument": "Keys"
+      },
+      "volume": -6.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "clips": [
+        {
+          "id": 8,
+          "name": "Melody",
+          "start": 8.0,
+          "length": 8.0,
+          "notes": [
+            {
+              "key": 69,
+              "start": 0.0,
+              "length": 0.9,
+              "velocity": 0.75
+            },
+            {
+              "key": 72,
+              "start": 1.0,
+              "length": 0.9,
+              "velocity": 0.75
+            },
+            {
+              "key": 76,
+              "start": 2.0,
+              "length": 0.9,
+              "velocity": 0.75
+            },
+            {
+              "key": 74,
+              "start": 3.0,
+              "length": 0.9,
+              "velocity": 0.75
+            },
+            {
+              "key": 72,
+              "start": 4.0,
+              "length": 0.9,
+              "velocity": 0.75
+            },
+            {
+              "key": 71,
+              "start": 5.0,
+              "length": 0.9,
+              "velocity": 0.75
+            },
+            {
+              "key": 69,
+              "start": 6.0,
+              "length": 0.9,
+              "velocity": 0.75
+            },
+            {
+              "key": 67,
+              "start": 7.0,
+              "length": 0.9,
+              "velocity": 0.75
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "next_id": 9
+}

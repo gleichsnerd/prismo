@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! `prismo`            open the demo set
+//! `prismo SET.json`   open a set
+//! `prismo --bounce SET.json OUT.wav`   render a set to a WAV file, no window
+//! `prismo --write-demo OUT.json`       write the demo set
+
+use std::path::PathBuf;
+
+use prismo_daw::audio;
+use prismo_daw::model::Set;
+use prismo_daw::ui::{App, style};
+
+fn main() -> iced::Result {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--bounce") {
+        let (Some(input), Some(output)) = (args.get(1), args.get(2)) else {
+            eprintln!("usage: prismo --bounce SET.json OUT.wav");
+            std::process::exit(2);
+        };
+        let set = std::fs::read_to_string(input).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t));
+        match set {
+            Ok(set) => {
+                let a = audio::bounce(&set, 48000.0, 2.0);
+                if let Err(e) = std::fs::write(output, audio::wav(&a, 48000)) {
+                    eprintln!("prismo: {output}: {e}");
+                    std::process::exit(1);
+                }
+                println!("{output}: {:.2} s", a.len() as f64 / 96000.0);
+                std::process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("prismo: {input}: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    if args.first().map(String::as_str) == Some("--write-demo") {
+        let out = args.get(1).map(String::as_str).unwrap_or("first-light.json");
+        std::fs::write(out, Set::demo().to_json()).expect("writing the demo set");
+        return Ok(());
+    }
+    if args.first().map(String::as_str).is_some_and(|a| a == "-h" || a == "--help") {
+        println!("prismo [SET.json]\nprismo --bounce SET.json OUT.wav\nprismo --write-demo OUT.json");
+        return Ok(());
+    }
+    let (set, path) = match args.first() {
+        Some(p) => match std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t)) {
+            Ok(s) => (s, Some(PathBuf::from(p))),
+            Err(e) => {
+                eprintln!("prismo: {p}: {e}");
+                std::process::exit(1);
+            }
+        },
+        None => (Set::demo(), None),
+    };
+    let mut app = iced::application(move || App::new(set.clone(), path.clone(), true), App::update, App::view)
+        .title(App::title)
+        .subscription(App::subscription)
+        .theme(App::theme)
+        .default_font(style::SANS)
+        .window_size((1440.0, 900.0))
+        .antialiasing(true);
+    for f in style::FONTS {
+        app = app.font(f);
+    }
+    app.run()
+}

@@ -17,7 +17,7 @@ patch format.
 | [**sampler/**](sampler) | **Prismo Sampler**: a multisampling instrument in portable C (zones, round robin, loops, streaming) | 0.2.0 |
 | [**kit/**](kit) | **Prismo Kit**: a drum machine engine in portable C (synthesized and sampled pads, a step sequencer) | 0.1.0 |
 | [**plugin/**](plugin) | **Prismo**, **Prismo Kit** and **Prismo Sampler** as plugins with editors: CLAP, VST3 and AU | 0.3.0 |
-| [**daw/**](daw) | **Prismo**, the DAW | planned |
+| [**daw/**](daw) | **Prismo**, the DAW: its first piece, the Timeline (tracks, clips, piano roll, mixer strips), in Rust and iced | 0.1.0 |
 | [**wish/**](wish) | **Wish**, a language for building patches, live-coding music and automating the DAW | designed ([design](wish/docs/design.md)) |
 
 ```
@@ -35,13 +35,14 @@ JSON ([docs/patch-format.md](docs/patch-format.md)) and work everywhere.
 Each part builds on its own from its folder; the top-level Makefile calls into them.
 
 ```sh
-make            # everything that exists so far (today: the engine, the sampler, the kit and the plugin)
+make            # everything that exists so far (the engine, the sampler, the kit, the plugin and the DAW)
 make test       # every part's tests
 make engine     # one part
 ```
 
-Every part needs only a C11 compiler (see [engine/README.md](engine/README.md),
-[sampler/README.md](sampler/README.md), [kit/README.md](kit/README.md) and [plugin/README.md](plugin/README.md)).
+The C parts need only a C11 compiler; the DAW needs Rust too (see [engine/README.md](engine/README.md),
+[sampler/README.md](sampler/README.md), [kit/README.md](kit/README.md), [plugin/README.md](plugin/README.md)
+and [daw/README.md](daw/README.md)).
 
 ## How the repo works
 

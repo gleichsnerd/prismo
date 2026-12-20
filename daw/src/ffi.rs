@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! The C engines' public APIs, as much of them as the DAW uses: Prismo Engine
+//! (`engine/include/prismo_engine.h`), Prismo Sampler and Prismo Kit.
+#![allow(non_camel_case_types)]
+
+use std::ffi::{c_char, c_float, c_int};
+
+#[repr(C)]
+pub struct prismo {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct prismo_sampler {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct prismo_kit {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+pub struct prismo_param {
+    pub id: *const c_char,
+    pub label: *const c_char,
+    pub unit: *const c_char,
+    pub min: c_float,
+    pub max: c_float,
+    pub def: c_float,
+    pub flags: c_int,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct prismo_sampler_zone {
+    pub sample: c_int,
+    pub root: c_float,
+    pub tune: c_float,
+    pub key_track: c_float,
+    pub key_lo: c_float,
+    pub key_hi: c_float,
+    pub vel_lo: c_float,
+    pub vel_hi: c_float,
+    pub key_fade_lo: c_float,
+    pub key_fade_hi: c_float,
+    pub vel_fade_lo: c_float,
+    pub vel_fade_hi: c_float,
+    pub gain_db: c_float,
+    pub pan: c_float,
+    pub start: c_int,
+    pub end: c_int,
+    pub loop_mode: c_int,
+    pub loop_start: c_int,
+    pub loop_end: c_int,
+    pub loop_fade: c_int,
+    pub trigger: c_int,
+    pub release_decay_db: c_float,
+    pub one_shot: c_int,
+    pub rr_group: c_int,
+    pub rr_slot: c_int,
+    pub choke_group: c_int,
+}
+
+unsafe extern "C" {
+    // Prismo Engine
+    pub fn prismo_new(sample_rate: c_float, max_block: c_int) -> *mut prismo;
+    pub fn prismo_free(p: *mut prismo);
+    pub fn prismo_param_count() -> c_int;
+    pub fn prismo_param_info(index: c_int) -> *const prismo_param;
+    pub fn prismo_param_find(id: *const c_char) -> c_int;
+    pub fn prismo_set(p: *mut prismo, index: c_int, value: c_float);
+    pub fn prismo_set_now(p: *mut prismo, index: c_int, value: c_float);
+    pub fn prismo_get(p: *const prismo, index: c_int) -> c_float;
+    pub fn prismo_defaults(p: *mut prismo);
+    pub fn prismo_note_on(p: *mut prismo, note: c_int, velocity: c_float);
+    pub fn prismo_note_off(p: *mut prismo, note: c_int);
+    pub fn prismo_all_notes_off(p: *mut prismo);
+    pub fn prismo_set_tempo(p: *mut prismo, bpm: c_float);
+    pub fn prismo_render_add(p: *mut prismo, out: *mut c_float, frames: c_int);
+    pub fn prismo_load_wavetable(
+        p: *mut prismo,
+        osc: c_int,
+        frames: *const c_float,
+        frame_len: c_int,
+        count: c_int,
+    ) -> c_int;
+
+    // Prismo Sampler
+    pub fn prismo_sampler_new(sample_rate: c_float, max_block: c_int) -> *mut prismo_sampler;
+    pub fn prismo_sampler_free(s: *mut prismo_sampler);
+    pub fn prismo_sampler_add_sample(
+        s: *mut prismo_sampler,
+        audio: *const c_float,
+        frames: c_int,
+        channels: c_int,
+        sample_rate: c_float,
+    ) -> c_int;
+    pub fn prismo_sampler_zone_init(z: *mut prismo_sampler_zone, sample: c_int);
+    pub fn prismo_sampler_add_zone(s: *mut prismo_sampler, z: *const prismo_sampler_zone) -> c_int;
+    pub fn prismo_sampler_set_by_id(s: *mut prismo_sampler, id: *const c_char, value: c_float) -> c_int;
+    pub fn prismo_sampler_note_on(s: *mut prismo_sampler, note: c_int, velocity: c_float);
+    pub fn prismo_sampler_note_off(s: *mut prismo_sampler, note: c_int);
+    pub fn prismo_sampler_all_notes_off(s: *mut prismo_sampler);
+    pub fn prismo_sampler_render_add(s: *mut prismo_sampler, out: *mut c_float, frames: c_int);
+
+    // Prismo Kit
+    pub fn prismo_kit_new(sample_rate: c_float, max_block: c_int) -> *mut prismo_kit;
+    pub fn prismo_kit_free(k: *mut prismo_kit);
+    pub fn prismo_kit_note_on(k: *mut prismo_kit, note: c_int, velocity: c_float);
+    pub fn prismo_kit_note_off(k: *mut prismo_kit, note: c_int);
+    pub fn prismo_kit_cut(k: *mut prismo_kit);
+    pub fn prismo_kit_set_by_id(k: *mut prismo_kit, id: *const c_char, value: c_float) -> c_int;
+    pub fn prismo_kit_pad_name(k: *const prismo_kit, pad: c_int) -> *const c_char;
+    pub fn prismo_kit_pad_note(k: *const prismo_kit, pad: c_int) -> c_int;
+    pub fn prismo_kit_render_add(k: *mut prismo_kit, out: *mut c_float, frames: c_int);
+}

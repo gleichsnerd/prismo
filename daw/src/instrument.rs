@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! A track's instrument, running: one of the three C engines, made from a track's
+//! [`model::Instrument`]. Made and freed on the UI thread; played on the audio thread, which
+//! only calls note and render functions (none of them allocate).
+
+use std::ffi::CString;
+use std::sync::OnceLock;
+
+use crate::ffi;
+use crate::model;
+
+/// The factory patches Prism ships (engine/presets), by name.
+pub const PRISM_PATCHES: &[(&str, &str)] = &[
+    ("Glass pad", include_str!("../../engine/presets/Glass pad.json")),
+    ("Reese", include_str!("../../engine/presets/Reese.json")),
+    ("Pluck", include_str!("../../engine/presets/Pluck.json")),
+    ("Wide saws", include_str!("../../engine/presets/Wide saws.json")),
+    ("Wobble", include_str!("../../engine/presets/Wobble.json")),
+    ("Comb bell", include_str!("../../engine/presets/Comb bell.json")),
+];
+
+/// The sampler's built-in instruments, made in code (as the plugin's are).
+pub const SAMPLER_INSTRUMENTS: &[&str] = &["Keys", "Choir"];
+
+/// The largest block the engines are asked to render at once.
+pub const MAX_BLOCK: usize = 256;
+
+pub enum Engine {
+    Prism(*mut ffi::prismo),
+    Kit(*mut ffi::prismo_kit),
+    Sampler(*mut ffi::prismo_sampler),
+}
+
+/// An engine, owned. The C engines are single-threaded objects: one thread at a time uses
+/// each, which is what moving it between threads (over the ring) gives.
+pub struct Running {
+    pub engine: Engine,
+}
+
+unsafe impl Send for Running {}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        unsafe {
+            match self.engine {
+                Engine::Prism(p) => ffi::prismo_free(p),
+                Engine::Kit(k) => ffi::prismo_kit_free(k),
+                Engine::Sampler(s) => ffi::prismo_sampler_free(s),
+            }
+        }
+    }
+}
+
+impl Running {
+    /// The engine for an instrument, at `rate`. None if the engine can't be made.
+    pub fn new(inst: &model::Instrument, rate: f32) -> Option<Running> {
+        let block = MAX_BLOCK as i32;
+        unsafe {
+            match inst {
+                model::Instrument::Prism { patch, values } => {
+                    let p = ffi::prismo_new(rate, block);
+                    if p.is_null() {
+                        return None;
+                    }
+                    if let Some(name) = patch
+                        && let Some((_, json)) = PRISM_PATCHES.iter().find(|(n, _)| n == name)
+                    {
+                        apply_prism_json(p, json);
+                    }
+                    for (id, v) in values {
+                        set_prism(p, id, *v);
+                    }
+                    Some(Running { engine: Engine::Prism(p) })
+                }
+                model::Instrument::Kit => {
+                    let k = ffi::prismo_kit_new(rate, block);
+                    (!k.is_null()).then_some(Running { engine: Engine::Kit(k) })
+                }
+                model::Instrument::Sampler { instrument } => {
+                    let s = ffi::prismo_sampler_new(rate, block);
+                    if s.is_null() {
+                        return None;
+                    }
+                    load_factory(s, instrument);
+                    Some(Running { engine: Engine::Sampler(s) })
+                }
+            }
+        }
+    }
+
+    pub fn note_on(&mut self, key: u8, velocity: f32) {
+        unsafe {
+            match self.engine {
+                Engine::Prism(p) => ffi::prismo_note_on(p, key as i32, velocity),
+                Engine::Kit(k) => ffi::prismo_kit_note_on(k, key as i32, velocity),
+                Engine::Sampler(s) => ffi::prismo_sampler_note_on(s, key as i32, velocity),
+            }
+        }
+    }
+
+    pub fn note_off(&mut self, key: u8) {
+        unsafe {
+            match self.engine {
+                Engine::Prism(p) => ffi::prismo_note_off(p, key as i32),
+                Engine::Kit(k) => ffi::prismo_kit_note_off(k, key as i32),
+                Engine::Sampler(s) => ffi::prismo_sampler_note_off(s, key as i32),
+            }
+        }
+    }
+
+    pub fn all_notes_off(&mut self) {
+        unsafe {
+            match self.engine {
+                Engine::Prism(p) => ffi::prismo_all_notes_off(p),
+                Engine::Kit(_) => {}
+                Engine::Sampler(s) => ffi::prismo_sampler_all_notes_off(s),
+            }
+        }
+    }
+
+    pub fn set_tempo(&mut self, bpm: f32) {
+        if let Engine::Prism(p) = self.engine {
+            unsafe { ffi::prismo_set_tempo(p, bpm) }
+        }
+    }
+
+    /// Add `frames` frames (stereo interleaved) into `out`.
+    pub fn render_add(&mut self, out: &mut [f32], frames: usize) {
+        debug_assert!(out.len() >= frames * 2);
+        let (o, n) = (out.as_mut_ptr(), frames as i32);
+        unsafe {
+            match self.engine {
+                Engine::Prism(p) => ffi::prismo_render_add(p, o, n),
+                Engine::Kit(k) => ffi::prismo_kit_render_add(k, o, n),
+                Engine::Sampler(s) => ffi::prismo_sampler_render_add(s, o, n),
+            }
+        }
+    }
+}
+
+/// The names of the kit's pads, by note: what the piano roll labels its rows with.
+pub fn kit_pads() -> &'static [(u8, String)] {
+    static PADS: OnceLock<Vec<(u8, String)>> = OnceLock::new();
+    PADS.get_or_init(|| unsafe {
+        let k = ffi::prismo_kit_new(48000.0, 64);
+        if k.is_null() {
+            return Vec::new();
+        }
+        let pads = (0..16)
+            .map(|i| {
+                let note = ffi::prismo_kit_pad_note(k, i) as u8;
+                let name = ffi::prismo_kit_pad_name(k, i);
+                let name = if name.is_null() {
+                    format!("Pad {}", i + 1)
+                } else {
+                    std::ffi::CStr::from_ptr(name).to_string_lossy().into_owned()
+                };
+                (note, name)
+            })
+            .collect();
+        ffi::prismo_kit_free(k);
+        pads
+    })
+}
+
+unsafe fn set_prism(p: *mut ffi::prismo, id: &str, v: f32) {
+    let Ok(c) = CString::new(id) else { return };
+    unsafe {
+        let i = ffi::prismo_param_find(c.as_ptr());
+        if i >= 0 {
+            ffi::prismo_set_now(p, i, v);
+        }
+    }
+}
+
+unsafe fn apply_prism_json(p: *mut ffi::prismo, json: &str) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return };
+    if let Some(values) = v.get("values").and_then(|v| v.as_object()) {
+        for (id, x) in values {
+            if let Some(x) = x.as_f64() {
+                unsafe { set_prism(p, id, x as f32) };
+            }
+        }
+    }
+}
+
+// ---- the sampler's built-in instruments ---------------------------------------------------
+// Keys (a struck tone: five roots, two velocity layers, two takes each, and a key-up thunk)
+// and Choir (a breathing pad at three roots, looped while held), made at 48 kHz the first
+// time one is asked for and shared after. The same recipes as the plugin's factory.c.
+
+const RATE: f64 = 48000.0;
+
+struct Made {
+    samples: Vec<Vec<f32>>,
+    zones: Vec<ffi::prismo_sampler_zone>,
+    values: Vec<(&'static str, f32)>,
+}
+
+struct Noise(u32);
+impl Noise {
+    fn next(&mut self) -> f32 {
+        let s = &mut self.0;
+        *s ^= *s << 13;
+        *s ^= *s >> 17;
+        *s ^= *s << 5;
+        *s as i32 as f32 / 2147483648.0
+    }
+}
+
+fn struck(note: f64, bright: f64, take: i32, frames: usize) -> Vec<f32> {
+    let mut x = vec![0f32; frames * 2];
+    let hz = 440.0 * 2f64.powf((note - 69.0) / 12.0);
+    for h in 1..=10 {
+        let hf = h as f64;
+        let f = hz * hf * (1.0 + 0.0004 * hf * hf);
+        if f > RATE * 0.45 {
+            break;
+        }
+        let amp = bright.powi(h - 1) / hf;
+        let decay = (-1.0 / ((1.2 + 3.0 / hf + 0.3 * take as f64) * RATE)).exp();
+        for c in 0..2 {
+            let spread = if c == 1 { 1.0 + 0.0007 * if take != 0 { 1.0 } else { -1.0 } } else { 1.0 };
+            let w = 2.0 * std::f64::consts::PI * f * spread / RATE;
+            let ph = 0.3 * hf * (c + 1) as f64 + take as f64;
+            let (cw, sw) = (w.cos(), w.sin());
+            let (mut oc, mut os) = (ph.cos(), ph.sin());
+            let mut e = 0.25 * amp;
+            for i in 0..frames {
+                let (nc, ns) = (oc * cw - os * sw, os * cw + oc * sw);
+                oc = nc;
+                os = ns;
+                x[2 * i + c] += (e * os) as f32;
+                e *= decay;
+            }
+        }
+    }
+    for i in 0..64 {
+        x[2 * i] *= i as f32 / 64.0;
+        x[2 * i + 1] *= i as f32 / 64.0;
+    }
+    x
+}
+
+fn choir(note: f64, frames: usize) -> Vec<f32> {
+    let mut x = vec![0f32; frames * 2];
+    let hz = 440.0 * 2f64.powf((note - 69.0) / 12.0);
+    const FORMANT: [f32; 12] = [1.0, 0.6, 0.9, 0.5, 0.35, 0.5, 0.25, 0.15, 0.2, 0.1, 0.08, 0.05];
+    for h in 1..=12 {
+        let hf = h as f64;
+        if hz * hf > RATE * 0.45 {
+            break;
+        }
+        for c in 0..2 {
+            for voice in 0..3 {
+                let det = 1.0 + (voice as f64 - 1.0) * 0.0035 + c as f64 * 0.0011;
+                let w = 2.0 * std::f64::consts::PI * hz * hf * det / RATE;
+                let (cw, sw) = (w.cos(), w.sin());
+                let ph = hf * 1.7 + voice as f64 * 2.1 + c as f64;
+                let (mut oc, mut os) = (ph.cos(), ph.sin());
+                let a = 0.06 * FORMANT[h - 1];
+                let lw = 2.0 * std::f64::consts::PI * (0.23 + 0.07 * voice as f64 + 0.05 * hf) / RATE;
+                let mut level = 0f32;
+                for i in 0..frames {
+                    if i & 63 == 0 {
+                        level = a * (0.75 + 0.25 * ((lw * i as f64) as f32).sin());
+                    }
+                    let (nc, ns) = (oc * cw - os * sw, os * cw + oc * sw);
+                    oc = nc;
+                    os = ns;
+                    x[2 * i + c] += level * os as f32;
+                }
+            }
+        }
+    }
+    for i in 0..2400 {
+        x[2 * i] *= i as f32 / 2400.0;
+        x[2 * i + 1] *= i as f32 / 2400.0;
+    }
+    x
+}
+
+fn zone(sample: usize) -> ffi::prismo_sampler_zone {
+    let mut z = ffi::prismo_sampler_zone::default();
+    unsafe { ffi::prismo_sampler_zone_init(&mut z, sample as i32) };
+    z
+}
+
+fn make_keys() -> Made {
+    let mut m = Made { samples: vec![], zones: vec![], values: vec![] };
+    let len = (2.5 * RATE) as usize;
+    for r in 0..5 {
+        let root = 36.0 + 12.0 * r as f32;
+        for layer in 0..2 {
+            for take in 0..2 {
+                m.samples.push(struck(root as f64, if layer == 1 { 0.75 } else { 0.4 }, take, len));
+                let mut z = zone(m.samples.len() - 1);
+                z.root = root;
+                z.key_lo = if r > 0 { root - 6.0 } else { 0.0 };
+                z.key_hi = if r < 4 { root + 7.0 } else { 127.0 };
+                z.key_fade_lo = if r > 0 { 2.0 } else { 0.0 };
+                z.key_fade_hi = if r < 4 { 2.0 } else { 0.0 };
+                if layer == 1 {
+                    z.vel_lo = 0.45;
+                    z.vel_fade_lo = 0.2;
+                } else {
+                    z.vel_hi = 0.65;
+                    z.vel_fade_hi = 0.2;
+                }
+                z.rr_group = 1 + r * 2 + layer;
+                z.rr_slot = take + 1;
+                m.zones.push(z);
+            }
+        }
+    }
+    let tl = (RATE / 4.0) as usize;
+    let mut t = vec![0f32; tl * 2];
+    let (mut noise, mut lp) = (Noise(0x12345678), 0f32);
+    for i in 0..tl {
+        lp += 0.05 * (noise.next() - lp);
+        let v = 0.6 * lp * (-(i as f32) / (0.02 * RATE as f32)).exp();
+        t[2 * i] = v;
+        t[2 * i + 1] = v;
+    }
+    m.samples.push(t);
+    let mut z = zone(m.samples.len() - 1);
+    z.trigger = 1;
+    z.key_track = 0.0;
+    z.gain_db = -12.0;
+    z.release_decay_db = 6.0;
+    m.zones.push(z);
+    m.values = vec![("amp_release", 0.4), ("vel_amp", 0.5), ("volume", -4.0)];
+    m
+}
+
+fn make_choir() -> Made {
+    let mut m = Made { samples: vec![], zones: vec![], values: vec![] };
+    let len = (5.0 * RATE) as usize;
+    for r in 0..3 {
+        let root = 48.0 + 12.0 * r as f32;
+        m.samples.push(choir(root as f64, len));
+        let mut z = zone(m.samples.len() - 1);
+        z.root = root;
+        z.key_lo = if r > 0 { root - 6.0 } else { 0.0 };
+        z.key_hi = if r < 2 { root + 5.0 } else { 127.0 };
+        z.loop_mode = 1;
+        z.loop_start = (1.2 * RATE) as i32;
+        z.loop_end = (4.6 * RATE) as i32;
+        z.loop_fade = RATE as i32;
+        m.zones.push(z);
+    }
+    m.values = vec![
+        ("amp_attack", 0.35),
+        ("amp_release", 1.6),
+        ("filter", 2.0),
+        ("cutoff", 1800.0),
+        ("resonance", 0.2),
+        ("fenv_amount", 1.5),
+        ("fenv_attack", 0.6),
+        ("fenv_decay", 2.0),
+        ("fenv_sustain", 0.4),
+        ("vel_amp", 0.3),
+    ];
+    m
+}
+
+fn factory(name: &str) -> Option<&'static Made> {
+    static KEYS: OnceLock<Made> = OnceLock::new();
+    static CHOIR: OnceLock<Made> = OnceLock::new();
+    match name {
+        "Keys" => Some(KEYS.get_or_init(make_keys)),
+        "Choir" => Some(CHOIR.get_or_init(make_choir)),
+        _ => None,
+    }
+}
+
+unsafe fn load_factory(s: *mut ffi::prismo_sampler, name: &str) {
+    let Some(m) = factory(name) else { return };
+    unsafe {
+        for audio in &m.samples {
+            ffi::prismo_sampler_add_sample(s, audio.as_ptr(), (audio.len() / 2) as i32, 2, RATE as f32);
+        }
+        for z in &m.zones {
+            ffi::prismo_sampler_add_zone(s, z);
+        }
+        for (id, v) in &m.values {
+            let c = CString::new(*id).unwrap();
+            ffi::prismo_sampler_set_by_id(s, c.as_ptr(), *v);
+        }
+    }
+}

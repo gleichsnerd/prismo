@@ -1,0 +1,37 @@
+[package]
+name = "prismo-daw"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Prismo, the DAW: a timeline for Prism, the Kit and the Sampler"
+authors = ["River Gleichsner <gleichsnerd@gmail.com>"]
+rust-version = "1.88"
+
+[[bin]]
+name = "prismo"
+path = "src/main.rs"
+
+[lib]
+name = "prismo_daw"
+path = "src/lib.rs"
+
+[dependencies]
+iced = { version = "0.14", features = ["canvas", "advanced", "tokio"] }
+cpal = "0.18"
+rtrb = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = "0.16"
+tokio = { version = "1", features = ["rt"] }
+
+[dev-dependencies]
+iced_test = "0.14"
+
+[build-dependencies]
+cc = "1"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
