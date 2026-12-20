@@ -109,5 +109,38 @@ class SynthTest(unittest.TestCase):
         self.assertGreater(rms(out), 0.01)
 
 
+    def test_patch_with_carried_sound(self):
+        """A patch carrying its own table and sample (as the plugin saves them) plays like loading them by hand."""
+        import base64
+        from array import array
+        table = array("f", [math.sin(2 * math.pi * i / 256) * (1 - f / 4) + (i / 128 - 1) * f / 4
+                            for f in range(4) for i in range(256)])
+        sine = array("f", [0.5 * math.sin(2 * math.pi * 220 * i / 48000) for i in range(24000)])
+        b64 = lambda a: base64.b64encode(a.tobytes()).decode()  # noqa: E731 (little-endian hosts)
+        patch = {"version": 1, "module": "prism", "values": {"b_type": 1, "b_level": 0.8},
+                 "wavetables": {"a": {"frame_len": 256, "channels": 1, "rate": 44100, "frames": 1024,
+                                      "f32": b64(table)}, "c": "Bell"},
+                 "samples": {"b": {"root": 57, "channels": 1, "rate": 48000, "frames": 24000, "f32": b64(sine)}}}
+        s = self.s
+        s.load_patch(patch)
+        self.assertEqual(s.readout(2), 4)                       # A's frames
+        out = s.play(57, seconds=0.3, release=0.05)
+        t = Synth(48000)
+        t.choose("b_type", "SAMPLE")
+        t["b_level"] = 0.8
+        t.load_wavetable("a", table, 256)
+        t.load_wavetable_file("c", "Bell")
+        t.load_sample("b", [Zone(root=57, start=0, length=24000, sample_rate=48000)], sine)
+        t.set("b_level", 0.8, glide=False)
+        ref = t.play(57, seconds=0.3, release=0.05)
+        t.close()
+        self.assertGreater(rms(out), 0.01)
+        self.assertLess(max(abs(x - y) for x, y in zip(out, ref)), 1e-6)
+        with self.assertRaises(ValueError):
+            s.load_patch({"module": "kit", "values": {}})
+        s.load_patch({"values": {}})                           # no tables: the built-in ones again
+        self.assertEqual(s.readout(2), Synth(48000).readout(2))
+
+
 if __name__ == "__main__":
     unittest.main()

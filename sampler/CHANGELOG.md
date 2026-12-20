@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Sample rates up to 4 MHz (was 1 MHz): plugin hosts and validators ask for odd ones.
+- The public symbols are exported only from shared builds (`PRISMO_SAMPLER_SHARED`).
+
 ## 0.2.0
 
 - `prismo_sampler_cut`: fade every voice out over 5 ms, for chokes from

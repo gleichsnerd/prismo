@@ -8,8 +8,8 @@
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>Prismo</string>
 	<key>CFBundlePackageType</key><string>BNDL</string>
-	<key>CFBundleShortVersionString</key><string>0.1.0</string>
-	<key>CFBundleVersion</key><string>0.1.0</string>
+	<key>CFBundleShortVersionString</key><string>0.2.0</string>
+	<key>CFBundleVersion</key><string>0.2.0</string>
 	<key>CFBundleSignature</key><string>????</string>
 	<key>NSHumanReadableCopyright</key><string>Copyright (C) 2026 River Gleichsner and the Prismo contributors. GPL-3.0-or-later.</string>
 </dict>

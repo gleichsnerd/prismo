@@ -13,10 +13,10 @@ patch format.
 
 | | | Status |
 |---|---|---|
-| [**engine/**](engine) | **Prismo Engine**: the synthesizer itself, in portable C, with a C API and Python bindings | 1.1.0 |
+| [**engine/**](engine) | **Prismo Engine**: the synthesizer itself, in portable C, with a C API and Python bindings | 1.2.0 |
 | [**sampler/**](sampler) | **Prismo Sampler**: a multisampling instrument in portable C (zones, round robin, loops, streaming) | 0.2.0 |
 | [**kit/**](kit) | **Prismo Kit**: a drum machine engine in portable C (synthesized and sampled pads, a step sequencer) | 0.1.0 |
-| [**plugin/**](plugin) | **Prismo** as an instrument plugin: CLAP now, VST3 and AU next | 0.1.0 (CLAP) |
+| [**plugin/**](plugin) | **Prismo** and **Prismo Kit** as plugins: CLAP, VST3 and AU | 0.2.0 |
 | [**daw/**](daw) | **Prismo**, the DAW | planned |
 | [**wish/**](wish) | **Wish**, a language for building patches, live-coding music and automating the DAW | designed ([design](wish/docs/design.md)) |
 

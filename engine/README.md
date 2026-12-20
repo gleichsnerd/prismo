@@ -77,7 +77,8 @@ The whole API is in [`include/prismo_engine.h`](include/prismo_engine.h). In sho
   `prismo_load_sample_simple`, `prismo_load_noise`, `prismo_draw_lfo`,
   `prismo_load_impulse`. These copy what they're given and allocate, so call
   them between renders. Wavetables can be built in the background
-  (`prismo_load_wavetable_later`, then `prismo_commit_wavetables`) and long
+  (`prismo_load_wavetable_later`, then `prismo_commit_wavetables`), the
+  built-in table put back at any time (`prismo_builtin_wavetable`), and long
   samples streamed from disk (`prismo_set_streams`,
   `prismo_load_sample_stream`): see [docs/sound-data.md](docs/sound-data.md).
 - **Small devices**: `prismo_set_limits` caps unison, impulse-response length

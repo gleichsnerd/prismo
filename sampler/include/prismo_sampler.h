@@ -37,7 +37,7 @@ extern "C" {
 
 #if defined(_WIN32) && defined(PRISMO_SAMPLER_SHARED)
 #define PRISMO_SAMPLER_API __declspec(dllexport)
-#elif defined(__GNUC__)
+#elif defined(__GNUC__) && defined(PRISMO_SAMPLER_SHARED)
 #define PRISMO_SAMPLER_API __attribute__((visibility("default")))
 #else
 #define PRISMO_SAMPLER_API

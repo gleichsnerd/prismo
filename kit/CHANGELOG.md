@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Sample rates up to 4 MHz (was 1 MHz): plugin hosts and validators ask for odd ones.
+- The public symbols are exported only from shared builds (`PRISMO_KIT_SHARED`).
+
 ## 0.1.0
 
 First release: Prismo Kit, the drum machine engine beside Prismo Engine and

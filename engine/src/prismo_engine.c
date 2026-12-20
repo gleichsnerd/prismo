@@ -229,6 +229,8 @@ int prismo_load_wavetable_later(prismo *p, int osc, const float *frames, int fra
     return pe_load_table_later(p->eng, osc, frames, frame_len, frame_count) < 0 ? -1 : 0;
 }
 
+int prismo_builtin_wavetable(prismo *p, int osc) { return p && pe_builtin_back(p->eng, osc) == 0 ? 0 : -1; }
+
 int prismo_commit_wavetables(prismo *p) { return p && pe_commit_tables(p->eng) == 0 ? 0 : -1; }
 
 int prismo_wavetables_pending(const prismo *p) { return p ? pe_tables_pending(p->eng) : 0; }

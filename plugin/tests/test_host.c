@@ -9,9 +9,12 @@
 #include <clap/clap.h>
 #include <dlfcn.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static int checks, failures;
 #define CHECK(c, ...)                                                   \
@@ -33,8 +36,17 @@ static void hp_clear(const clap_host_t *h, clap_id id, clap_param_clear_flags f)
 static void hp_flush(const clap_host_t *h) {}
 static const clap_host_params_t host_params = {hp_rescan, hp_clear, hp_flush};
 
+static int preset_loaded, preset_errors;
+static void hpl_error(const clap_host_t *h, uint32_t kind, const char *loc, const char *key, int32_t e, const char *msg) {
+    preset_errors++;
+}
+static void hpl_loaded(const clap_host_t *h, uint32_t kind, const char *loc, const char *key) { preset_loaded++; }
+static const clap_host_preset_load_t host_preset = {hpl_error, hpl_loaded};
+
 static const void *host_ext(const clap_host_t *h, const char *id) {
-    return strcmp(id, CLAP_EXT_PARAMS) ? NULL : &host_params;
+    if (!strcmp(id, CLAP_EXT_PARAMS)) return &host_params;
+    if (!strcmp(id, CLAP_EXT_PRESET_LOAD)) return &host_preset;
+    return NULL;
 }
 static void host_noop(const clap_host_t *h) {}
 static const clap_host_t host = {
@@ -48,6 +60,7 @@ typedef struct evlist {
         clap_event_note_t note;
         clap_event_note_expression_t expr;
         clap_event_param_value_t param;
+        clap_event_param_mod_t mod;
         clap_event_midi_t midi;
     } ev[64];
     uint32_t n;
@@ -192,6 +205,8 @@ static const clap_plugin_t *make(const clap_plugin_factory_t *f) {
     return p;
 }
 
+#include "more_tests.inc"
+
 int main(int argc, char **argv) {
     const char *path = argc > 1 ? argv[1] : "build/prismo.clap";
     void *lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -205,7 +220,7 @@ int main(int argc, char **argv) {
     CHECK(dlsym(lib, "prismo_new") == NULL, "the engine's symbols leak out of the plugin");
     CHECK(entry->init(path), "entry init");
     const clap_plugin_factory_t *f = entry->get_factory(CLAP_PLUGIN_FACTORY_ID);
-    CHECK(f && f->get_plugin_count(f) == 1, "one plugin");
+    CHECK(f && f->get_plugin_count(f) == 2, "two plugins");
     const clap_plugin_descriptor_t *d = f->get_plugin_descriptor(f, 0);
     CHECK(d && !strcmp(d->id, "tech.normalvector.prismo") && !strcmp(d->name, "Prismo"), "descriptor");
     CHECK(d->features && !strcmp(d->features[0], CLAP_PLUGIN_FEATURE_INSTRUMENT), "an instrument");
@@ -436,6 +451,11 @@ int main(int argc, char **argv) {
 
     free(ids);
     free(m.s);
+    test_tables_and_samples(f);
+    test_modulation(f);
+    test_presets(entry, f);
+    test_kit(f);
+    test_threads(f);
     entry->deinit();
     dlclose(lib);
     printf("%d checks, %d failed\n", checks, failures);

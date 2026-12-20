@@ -203,6 +203,7 @@ void pe_table_drop(struct tbuild *b);
 int pe_load_table(engine *m, int osc, const float *frames, int frame_len, int count);
 int pe_load_table_later(engine *m, int osc, const float *frames, int frame_len, int count);
 int pe_commit_tables(engine *m);
+int pe_builtin_back(engine *m, int osc);
 int pe_tables_pending(engine *m);
 /* data/samples.c: stream < 0 for audio in memory */
 int pe_load_sample(engine *m, int osc, const prismo_zone *zones, int n, const float *audio, int frames, int stream);

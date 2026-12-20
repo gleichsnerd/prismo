@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
+- `prismo_builtin_wavetable`: put an oscillator's built-in table back (and drop one still being
+  built). Python: `Synth.builtin_wavetable`.
+- Python `load_patch` reads the whole patch format: wavetables by name, by file (`"file"`,
+  `"frame_len"`) or carried in the patch, and samples by file or carried. Oscillators a patch
+  gives no table play the built-in one. Patches for another module are refused.
+- The public symbols are exported only from shared builds (`PRISMO_SHARED`), so a plugin or
+  app that compiles the engine in doesn't re-export it.
 - The shared built-in wavetable is freed when the library is unloaded (a plugin
   host closing the plugin) instead of left behind.
 - The background-wavetable test waits on the clock, so it no longer fails on a busy machine.

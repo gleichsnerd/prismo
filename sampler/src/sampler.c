@@ -16,7 +16,7 @@ const char *prismo_sampler_version(void) {
 /* ---- lifetime ------------------------------------------------------------------------------ */
 
 prismo_sampler *prismo_sampler_new(float sample_rate, int max_block) {
-    if (!(sample_rate > 0.f) || sample_rate > 1e6f || max_block <= 0) return NULL;
+    if (!(sample_rate > 0.f) || sample_rate > 4e6f || max_block <= 0) return NULL;
     prismo_sampler *s = (prismo_sampler *)calloc(1, sizeof *s);
     if (!s) return NULL;
     s->rate = sample_rate;

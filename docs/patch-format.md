@@ -1,7 +1,10 @@
 # The patch format
 
-A Prismo patch is a JSON file. The engine, the plugin, the DAW, Wish and
-Pocketry all read and write it.
+A Prismo patch is a JSON file. The engine, the plugins, the DAW, Wish and
+Pocketry all read and write it. There are two kinds, told apart by `module`:
+a synth patch (`"prism"`) and a kit (`"kit"`).
+
+## Synth patches
 
 ```json
 {
@@ -15,27 +18,91 @@ Pocketry all read and write it.
     "f1_cutoff": 2400,
     "fx1_type": 15
   },
-  "wavetables": {"a": "Formant", "b": "tables/my-table.wav"}
+  "wavetables": {"a": "Formant", "b": "tables/my-table.wav"},
+  "samples": {"c": {"file": "piano-c4.wav", "root": 60}}
 }
 ```
 
 | key | |
 |---|---|
 | `version` | The format's version: 1. |
-| `module` | `"prism"`: the engine's module id (the name it had in Pocketry, kept so patches move between them). |
+| `module` | `"prism"`: the engine's module id (the name it had in Pocketry, kept so patches move between them). A patch without one is read as a synth patch. |
 | `name` | A display name. |
 | `values` | Parameters by id, as listed in [engine/docs/parameters.md](../engine/docs/parameters.md). Anything left out is at its default. Stepped parameters are stored as their number, so a patch doesn't change meaning if a label is renamed. |
-| `wavetables` | Optional: for oscillator `a`, `b` or `c`, a factory table by name or a WAV path relative to the patch. |
+| `wavetables` | Optional: a table for oscillator `a`, `b` or `c` (see below). An oscillator not named plays the built-in table. |
+| `samples` | Optional: a sample for oscillator `a`, `b` or `c`, played across every key when that oscillator's type is SAMPLE, GRANULAR or SPECTRAL (see below). |
+
+A **wavetable** is one of:
+
+- a factory table by name: `"Formant"` (Bell, Formant, Harmonics);
+- a WAV file, by a path relative to the patch: `"tables/my-table.wav"`, or
+  `{"file": "tables/my-table.wav", "frame_len": 1024}`. The single-cycle length
+  comes from `frame_len`, else the file's `clm` chunk, else 2048;
+- audio carried in the patch: `{"frame_len": 2048, ...}` plus the
+  [carried audio](#carried-audio) keys, mono, `frame_len` samples per frame.
+
+A **sample** is one of:
+
+- a WAV file: `"piano-c4.wav"` or `{"file": "piano-c4.wav", "root": 60}`;
+- audio carried in the patch: `{"root": 60, ...}` plus the carried audio keys,
+  mono or stereo.
+
+`root` is the MIDI note the sample sounds at its own speed (default 60).
+
+## Kits
+
+A kit is everything Prismo Kit needs: the kit's values, its sixteen pads and
+its sixteen patterns.
+
+```json
+{
+  "version": 1,
+  "module": "kit",
+  "name": "Starter",
+  "values": {"volume": -9, "swing": 0.5, "steps_per_beat": 2, "sequencer": 1, "pattern": 1},
+  "pads": [
+    {"name": "Kick", "note": 36, "values": {"model": 1, "decay": 0.6, "level": 0}},
+    {"name": "Tone", "note": 37, "values": {"model": 0},
+     "layers": [{"file": "tone.wav", "vel_lo": 0, "vel_hi": 1, "take": 0}]}
+  ],
+  "patterns": [
+    {"length": 16, "steps": [[0, 0, 1, 1, 0, 1, 0], [0, 8, 0.9, 1, 0, 1, 0]]}
+  ]
+}
+```
+
+| key | |
+|---|---|
+| `module` | `"kit"`. |
+| `values` | The kit's parameters ([kit/docs/parameters.md](../kit/docs/parameters.md), less `tempo`, which the host sets), plus the plugin's `sequencer` (0 off, 1 follow the host, 2 free run) and `pattern` (1-16). |
+| `pads` | Up to sixteen pads, in order. Each has a `name`, the MIDI `note` that plays it, its `values` (the pad parameters, plus `model`: 0 Sample, 1 Kick, 2 Snare, 3 Clap, 4 Hat, 5 Tom, 6 Rim, 7 Cymbal, 8 Cowbell, 9 Shaker) and optional sample `layers`. A pad left out keeps the starter kit's sound. |
+| `layers` | A pad's samples: each a WAV `file` beside the kit or carried audio, with the velocities it answers (`vel_lo`, `vel_hi`, 0-1) and its `take` (layers sharing a range with takes 1, 2, 3 ... take turns; take 0 always plays). Set the pad's `model` to 0 to play them. |
+| `patterns` | Up to sixteen patterns, in order: `length` in steps (1-64) and the steps that play, each `[pad, step, velocity, chance, flam, ratchet, nudge]` (velocity and chance 0-1, flam 0 or 1, ratchet 1-8, nudge -0.5 to 0.5 of a step). |
+
+## Carried audio
+
+Sound kept inside a patch, so it never depends on a file staying where it was
+(the plugins save projects this way):
+
+```json
+{"channels": 2, "rate": 48000, "frames": 24000, "f32": "AAAAAPa2Iz0..."}
+```
+
+`f32` is the samples as 32-bit little-endian floats, interleaved, in base64.
+`frames` (optional) must agree with it. `rate` 0 means the player's own rate.
 
 ## Rules
 
 - **Readers ignore keys they don't know**, at the top level and in `values`,
   so newer patches still load in older builds (unknown parameters are
   skipped).
+- **A file that isn't there is skipped**, not fatal: the oscillator plays its
+  built-in table, the layer is left out, and the rest of the patch loads.
 - **Ids never change meaning.** A parameter that has to work differently gets
   a new id; the old one keeps being read (and mapped) for as long as patches
   using it exist.
-- **New keys are additive.** Samples, drawn LFO shapes and impulse responses
-  will join as optional keys like `wavetables`, by path, when the first tool
-  needs them.
-- Writers should store only values that differ from the default.
+- **New keys are additive.** Drawn LFO shapes and impulse responses will join
+  as optional keys like `wavetables`, when the first tool needs them.
+- Writers may store only the values that differ from the default. The plugins
+  store every value, so a saved project keeps its sound even if a later
+  release changes a default.

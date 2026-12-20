@@ -70,6 +70,18 @@ static const prismo_kit_step HIT = {1.f, 1.f, 0, 1, 0.f};
 static void test_lifetime_and_params(void) {
     CHECK(prismo_kit_new(0.f, 256) == NULL);
     CHECK(prismo_kit_new(RATE, 0) == NULL);
+    { /* any rate a host might ask for, up to 4 MHz (plugin validators try 1.23 MHz) */
+        prismo_kit *hi = prismo_kit_new(1234567.8f, 256);
+        CHECK(hi != NULL);
+        float buf[512];
+        prismo_kit_trigger(hi, 0, 1.f);
+        prismo_kit_render(hi, buf, 256);
+        int finite = 1;
+        for (int i = 0; i < 512; i++) finite &= buf[i] == buf[i] && buf[i] < 100.f && buf[i] > -100.f;
+        CHECK(finite);
+        prismo_kit_free(hi);
+        CHECK(prismo_kit_new(5e6f, 256) == NULL);
+    }
     prismo_kit *k = prismo_kit_new(RATE, BLOCK);
     CHECK(k != NULL);
     CHECK(strcmp(prismo_kit_version(), "0.1.0") == 0);

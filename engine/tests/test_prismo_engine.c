@@ -42,7 +42,7 @@ static void test_lifetime_and_params(void) {
     CHECK(prismo_new(RATE, 0) == NULL);
     prismo *p = prismo_new(RATE, 512);
     CHECK(p != NULL);
-    CHECK(strcmp(prismo_version(), "1.1.0") == 0);
+    CHECK(strcmp(prismo_version(), "1.2.0") == 0);
 
     int n = prismo_param_count();
     CHECK(n > 800);
@@ -254,6 +254,22 @@ static void test_tables_later(void) {
     CHECK(memcmp(a, b, sizeof(float) * 2 * 4800) == 0);
     free(a), free(b);
     prismo_free(now), prismo_free(later);
+
+    /* the built-in table back: plays exactly as a synth that never had another */
+    prismo *fresh = prismo_new(48000.f, 512), *back = prismo_new(48000.f, 512);
+    float builtin = prismo_readout(fresh, PRISMO_READ_A_FRAMES);
+    CHECK(prismo_load_wavetable(back, PRISMO_OSC_A, table, 1024, 4) == 0);
+    CHECK(prismo_readout(back, PRISMO_READ_A_FRAMES) == 4.f);
+    CHECK(prismo_load_wavetable_later(back, PRISMO_OSC_A, table, 1024, 4) == 0); /* superseded */
+    CHECK(prismo_builtin_wavetable(back, PRISMO_OSC_A) == 0);
+    CHECK(prismo_wavetables_pending(back) == 0);
+    CHECK(prismo_readout(back, PRISMO_READ_A_FRAMES) == builtin);
+    CHECK(prismo_builtin_wavetable(back, 3) == -1 && prismo_builtin_wavetable(NULL, 0) == -1);
+    prismo_note_on(fresh, 48, 1.f), prismo_note_on(back, 48, 1.f);
+    a = play(fresh, 4800), b = play(back, 4800);
+    CHECK(memcmp(a, b, sizeof(float) * 2 * 4800) == 0);
+    free(a), free(b);
+    prismo_free(fresh), prismo_free(back);
 }
 
 static void test_every_effect(void) {

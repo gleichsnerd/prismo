@@ -88,6 +88,12 @@ static int add_zone(prismo_sampler *s, int smp, float root) {
 static void test_lifetime_and_params(void) {
     CHECK(prismo_sampler_new(0.f, 256) == NULL);
     CHECK(prismo_sampler_new(RATE, 0) == NULL);
+    { /* up to 4 MHz */
+        prismo_sampler *hi = prismo_sampler_new(1234567.8f, 256);
+        CHECK(hi != NULL);
+        prismo_sampler_free(hi);
+        CHECK(prismo_sampler_new(5e6f, 256) == NULL);
+    }
     prismo_sampler *s = prismo_sampler_new(RATE, 256);
     CHECK(s != NULL);
     CHECK(strcmp(prismo_sampler_version(), "0.2.0") == 0);

@@ -18,6 +18,7 @@ in the source tree's build/ folder, or on the system's library path.
 """
 from __future__ import annotations
 
+import base64
 import ctypes as C
 import ctypes.util
 import json
@@ -67,6 +68,30 @@ def factory_wavetables() -> list[str]:
     return sorted(p.stem for p in _data_dir("wavetables").glob("*.wav"))
 
 
+class _Carried(array):
+    """Audio carried inside a patch: float32 samples with channels, rate and frames."""
+
+
+def _carried(obj) -> "_Carried":
+    """{"channels": 2, "rate": 48000, "frames": N, "f32": "<base64 float32 LE>"} as interleaved floats."""
+    raw = base64.b64decode(obj["f32"])
+    a = _Carried("f")
+    a.frombytes(raw)
+    if sys.byteorder != "little":
+        a.byteswap()
+    a.channels = int(obj.get("channels", 1))
+    a.rate = float(obj.get("rate", 0))
+    a.frames = len(a) // a.channels
+    if a.channels < 1 or len(a) % a.channels or ("frames" in obj and int(obj["frames"]) != a.frames):
+        raise ValueError("carried audio doesn't add up")
+    return a
+
+
+def _mono(a) -> list:
+    c = a.channels
+    return [sum(a[i * c:(i + 1) * c]) / c for i in range(a.frames)]
+
+
 # ---- the C API -------------------------------------------------------------------------------
 
 class _Param(C.Structure):
@@ -102,7 +127,7 @@ def _api():
         "prismo_set_polyphony": (None, [P, I]), "prismo_set_tempo": (None, [P, F]),
         "prismo_render": (None, [P, FP, I]), "prismo_render_add": (None, [P, FP, I]),
         "prismo_load_wavetable": (I, [P, I, FP, I, I]), "prismo_load_wavetable_later": (I, [P, I, FP, I, I]),
-        "prismo_commit_wavetables": (I, [P]), "prismo_wavetables_pending": (I, [P]),
+        "prismo_commit_wavetables": (I, [P]), "prismo_builtin_wavetable": (I, [P, I]), "prismo_wavetables_pending": (I, [P]),
         "prismo_load_sample": (I, [P, I, C.POINTER(_Zone), I, FP, I]),
         "prismo_load_sample_side": (I, [P, I, FP, I]),
         "prismo_load_sample_simple": (I, [P, I, FP, I, I, F, F]),
@@ -310,6 +335,11 @@ class Synth:
         if self._lib.prismo_load_wavetable(self._p, _osc(osc), ptr, int(frame_len), n // int(frame_len)) != 0:
             raise ValueError("wavetable refused: frame_len must be a power of two from 64 to 4096")
 
+    def builtin_wavetable(self, osc) -> None:
+        """Put an oscillator's built-in table back."""
+        if self._lib.prismo_builtin_wavetable(self._p, _osc(osc)) != 0:
+            raise ValueError(f"no oscillator {osc!r}")
+
     def load_wavetable_later(self, osc, frames, frame_len: int = 2048) -> None:
         """The same, built on a thread of its own while the old table plays; swapped in by commit_wavetables()."""
         ptr, n, _keep = _floats(frames)
@@ -392,7 +422,9 @@ class Synth:
     # patches
     def load_patch(self, patch) -> dict:
         """A patch: a dict, a JSON file, or a factory patch by name. Parameters it leaves out go back to
-        their defaults; wavetables it names ("wavetables": {"a": "Formant"}) are loaded. Returns the dict."""
+        their defaults. Its wavetables (a factory table by name, a WAV beside the patch, or audio carried
+        in the patch) and samples (a WAV, or carried audio) are loaded; an oscillator it gives no table
+        plays the built-in one. Returns the dict."""
         base = None
         if isinstance(patch, dict):
             doc = patch
@@ -402,12 +434,39 @@ class Synth:
                 path = _data_dir("presets") / f"{patch}.json"
             doc = json.loads(path.read_text())
             base = path.parent
+        if doc.get("module", "prism") != "prism":
+            raise ValueError(f"not a synth patch (module {doc.get('module')!r})")
         self.defaults()
         for pid, v in (doc.get("values") or {}).items():
-            if pid in self._by_id:
+            if pid in self._by_id and isinstance(v, (int, float)):
                 self._lib.prismo_set_now(self._p, self._by_id[pid].index, float(v))
-        for osc, table in (doc.get("wavetables") or {}).items():
-            self.load_wavetable_file(osc, table, base=base)
+        tables = doc.get("wavetables") or {}
+        for osc in OSCS:
+            table = tables.get(osc)
+            if table is None:
+                self.builtin_wavetable(osc)
+            elif isinstance(table, str):
+                self.load_wavetable_file(osc, table, base=base)
+            elif "file" in table:
+                self.load_wavetable_file(osc, table["file"], table.get("frame_len"), base=base)
+            else:
+                a = _carried(table)
+                self.load_wavetable(osc, a if a.channels == 1 else _mono(a), table.get("frame_len", 2048))
+        for osc, sample in (doc.get("samples") or {}).items():
+            if isinstance(sample, str):
+                sample = {"file": sample}
+            root = float(sample.get("root", 60))
+            if "file" in sample:
+                p = Path(sample["file"])
+                if base is not None and not p.is_absolute():
+                    p = Path(base) / p
+                self.load_sample_file(osc, p, root)
+            else:
+                a = _carried(sample)
+                ptr, _n, _keep = _floats(a)
+                if self._lib.prismo_load_sample_simple(self._p, _osc(osc), ptr, a.frames, a.channels,
+                                                      float(a.rate), root) != 0:
+                    raise ValueError(f"sample for {osc!r} refused")
         return doc
 
     def save_patch(self, path, name: str | None = None, only_changed: bool = True) -> dict:

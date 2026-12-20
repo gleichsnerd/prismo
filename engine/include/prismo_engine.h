@@ -27,12 +27,12 @@ extern "C" {
 #endif
 
 #define PRISMO_VERSION_MAJOR 1
-#define PRISMO_VERSION_MINOR 1
+#define PRISMO_VERSION_MINOR 2
 #define PRISMO_VERSION_PATCH 0
 
 #if defined(_WIN32) && defined(PRISMO_SHARED)
 #define PRISMO_API __declspec(dllexport)
-#elif defined(__GNUC__)
+#elif defined(__GNUC__) && defined(PRISMO_SHARED)
 #define PRISMO_API __attribute__((visibility("default")))
 #else
 #define PRISMO_API
@@ -142,6 +142,9 @@ PRISMO_API int prismo_load_wavetable_later(prismo *p, int osc, const float *fram
 /* Swap in every table that is ready: 0, or -1 if one of them failed. Cheap: a
  * render loop may call it every block. */
 PRISMO_API int prismo_commit_wavetables(prismo *p);
+/* Put an oscillator's built-in table back (and drop one still being built for
+ * it). Cheap: nothing is made, so it may be called between any two renders. */
+PRISMO_API int prismo_builtin_wavetable(prismo *p, int osc);
 /* How many tables are still being built. */
 PRISMO_API int prismo_wavetables_pending(const prismo *p);
 

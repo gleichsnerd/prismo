@@ -16,7 +16,7 @@ const char *prismo_kit_version(void) {
 }
 
 prismo_kit *prismo_kit_new(float sample_rate, int max_block) {
-    if (!(sample_rate > 0.f) || sample_rate > 1e6f || max_block <= 0) return NULL;
+    if (!(sample_rate > 0.f) || sample_rate > 4e6f || max_block <= 0) return NULL;
     prismo_kit *k = (prismo_kit *)calloc(1, sizeof *k);
     if (!k) return NULL;
     k->rate = sample_rate;
