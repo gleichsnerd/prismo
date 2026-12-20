@@ -375,6 +375,7 @@ impl App {
             small("Wish", self.panel && self.tab == Tab::Script, VIOLET(), Message::SetTab(Tab::Script)),
             small("Setup", self.panel && self.tab == Tab::Setup, VIOLET(), Message::SetTab(Tab::Setup)),
             small("History", self.panel && self.tab == Tab::History, VIOLET(), Message::SetTab(Tab::History)),
+            small("Browse", self.panel && self.tab == Tab::Browse, VIOLET(), Message::SetTab(Tab::Browse)),
             small(if self.panel { "Hide" } else { "Show" }, false, VIOLET(), Message::TogglePanel),
         ]
         .spacing(4);

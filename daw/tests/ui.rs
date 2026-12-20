@@ -312,6 +312,13 @@ fn devices_and_the_mixer() {
     let _ = app.update(Message::ExportClose);
     let _ = app.update(Message::SetTab(Tab::History));
     shot(&app, "history");
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let _ = app.update(Message::BrowseQuery("glass".into()));
+    shot(&app, "browse");
+    let n = app.set.tracks.len();
+    let _ = app.update(Message::UseInstrument("Prism · Glass pad".into(), true));
+    assert_eq!(app.set.tracks.len(), n + 1);
+    let _ = app.update(Message::Undo);
     let _ = app.update(Message::Paper(true));
     shot(&app, "paper");
     let _ = app.update(Message::Paper(false));

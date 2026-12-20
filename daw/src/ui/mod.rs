@@ -51,6 +51,7 @@ pub enum Tab {
     Script,
     Setup,
     History,
+    Browse,
 }
 
 #[derive(Debug, Clone)]
@@ -79,6 +80,19 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    BrowseQuery(String),
+    BrowseShelf(String),
+    BrowseScan,
+    BrowseFound(Vec<PathBuf>),
+    /// hear a sound file (None: stop)
+    Preview(Option<PathBuf>),
+    PreviewLoaded(Option<Arc<Audio>>),
+    /// a sound file onto an audio track at the playhead
+    AddSample(PathBuf),
+    /// an instrument (by its label) on the selected track, or a new one
+    UseInstrument(String, bool),
+    /// a script into the Wish tab
+    UseScript(String),
     /// the X/Y pad: what an axis moves (false: X), and the pad moved (0 .. 1 each)
     XyTarget(bool, String),
     XyMove(f32, f32),
@@ -414,6 +428,10 @@ pub struct App {
     learn: Option<(u64, Target)>,
     /// MIDI input read as MPE
     pub mpe: bool,
+    /// the browser: what's searched for, which shelf, the sound files found
+    pub browse_query: String,
+    pub browse_shelf: String,
+    pub samples: Vec<PathBuf>,
     /// the Stage's X/Y pad: what X and Y move
     pub xy: (Option<(u64, Target)>, Option<(u64, Target)>),
     /// a Kit clip opens as the drum grid (else the piano roll)
@@ -624,6 +642,48 @@ pub fn template(name: &str) -> Set {
     }
 }
 
+/// Sound files under some folders (three deep, the first 2000).
+fn find_sounds(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    fn walk(d: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        if depth > 3 || out.len() >= 2000 {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(d) else { return };
+        let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for p in entries {
+            if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+                continue;
+            }
+            if p.is_dir() {
+                walk(&p, depth + 1, out);
+            } else if p
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| ["wav", "flac", "mp3", "ogg", "aif", "aiff"].contains(&e.to_ascii_lowercase().as_str()))
+            {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for d in dirs {
+        walk(d, 0, &mut out);
+    }
+    out.dedup();
+    out
+}
+
+/// Scripts to start from.
+pub const SCRIPTS: &[(&str, &str)] = &[
+    ("Loops to start with", EXAMPLE),
+    ("Night drive (a whole song)", include_str!("../../../wish/examples/night-drive.wish")),
+    (
+        "A controller",
+        "-- knobs 1 to 4 on a controller: the selected tracks' volumes\nlocal names = {\"Pad\", \"Bass\", \"Drums\", \"Keys\"}\nfor i, n in ipairs(names) do\n  midi.cc(20 + i, function(v) host.track(n).volume = -40 + v * 46 end)\nend\n",
+    ),
+];
+
 fn data_dir() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -706,6 +766,9 @@ impl App {
             learn_armed: false,
             learn: None,
             mpe: false,
+            browse_query: String::new(),
+            browse_shelf: "All".into(),
+            samples: Vec::new(),
             xy: (None, None),
             doing: String::new(),
             gesture_name: String::new(),
@@ -1195,6 +1258,70 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::BrowseQuery(q) => self.browse_query = q,
+            Message::BrowseShelf(s) => {
+                let scan = s == "Samples" && self.samples.is_empty();
+                self.browse_shelf = s;
+                if scan {
+                    return self.update(Message::BrowseScan);
+                }
+            }
+            Message::BrowseScan => {
+                let mut dirs = vec![data_dir().join("samples")];
+                if let Some(p) = self.path.as_ref().and_then(|p| p.parent()) {
+                    dirs.push(p.to_path_buf());
+                }
+                if let Some(h) = std::env::var_os("HOME").map(PathBuf::from) {
+                    dirs.push(h.join("Music"));
+                    dirs.push(h.join("Samples"));
+                }
+                return Task::perform(
+                    async move { tokio::task::spawn_blocking(move || find_sounds(&dirs)).await.unwrap_or_default() },
+                    Message::BrowseFound,
+                );
+            }
+            Message::BrowseFound(list) => {
+                self.status = format!("{} sounds found", list.len());
+                self.samples = list;
+            }
+            Message::Preview(None) => self.send(Command::Preview(None)),
+            Message::Preview(Some(p)) => {
+                let rate = self.rate;
+                return Task::perform(
+                    async move { tokio::task::spawn_blocking(move || pool::load(&p, rate).ok().map(Arc::new)).await.ok().flatten() },
+                    Message::PreviewLoaded,
+                );
+            }
+            Message::PreviewLoaded(a) => self.send(Command::Preview(a)),
+            Message::AddSample(p) => {
+                let rate = self.rate;
+                return Task::perform(
+                    async move {
+                        let a = tokio::task::spawn_blocking({
+                            let p = p.clone();
+                            move || pool::load(&p, rate).map(Arc::new)
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()));
+                        vec![(p, a)]
+                    },
+                    Message::AudioLoaded,
+                );
+            }
+            Message::UseInstrument(label, new) => {
+                if new || self.track.and_then(|t| self.set.track(t)).is_none_or(|t| t.kind != Kind::Instrument) {
+                    if let Some(i) = instrument_from(&label) {
+                        return self.update(Message::AddTrack(Kind::Instrument, i));
+                    }
+                } else if let Some(t) = self.track {
+                    return self.update(Message::SetInstrument(t, label));
+                }
+            }
+            Message::UseScript(src) => {
+                self.edit(|s| s.script = src.clone());
+                self.editor = iced::widget::text_editor::Content::with_text(&src);
+                self.tab = Tab::Script;
+            }
             Message::XyTarget(y, name) => {
                 if let Some(id) = self.track
                     && let Some(t) = self.set.track(id)

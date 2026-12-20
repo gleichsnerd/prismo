@@ -111,6 +111,8 @@ pub enum Command {
     Launch(f64),
     /// MIDI input as MPE: each note on its own channel, with its own bend, pressure, slide
     Mpe(bool),
+    /// hear a sound (the browser's preview) over everything; None stops it
+    Preview(Option<Arc<crate::pool::Audio>>),
     /// one note's expression, for the armed tracks
     Expression(u8, crate::instrument::Expression, f32),
     /// play from `from - count_in` and record from `from`
@@ -302,6 +304,7 @@ pub enum Garbage {
     Plan(Arc<Plan>),
     Pool(Arc<Pool>),
     Devices(Vec<(u64, devices::Running)>),
+    Sound(Arc<crate::pool::Audio>),
 }
 
 pub struct Player {
@@ -330,6 +333,8 @@ pub struct Player {
     pass: u32,
     /// times round the loop (for notes' chance)
     rounds: u32,
+    /// a sound being previewed, and how far in (frames)
+    preview: Option<(Arc<crate::pool::Audio>, usize)>,
     /// MPE input, and the note each channel is playing
     mpe: bool,
     mpe_key: [Option<u8>; 16],
@@ -409,6 +414,7 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         launch: None,
         pass: 0,
         rounds: 0,
+        preview: None,
         mpe: false,
         mpe_key: [None; 16],
         latency: 0,
@@ -643,6 +649,12 @@ impl Player {
                 if self.recording_now() {
                     let _ = self.notes_out.push(RecNote { beat: self.beat(), pass: self.pass, key, velocity, on });
                 }
+            }
+            Command::Preview(a) => {
+                if let Some((old, _)) = self.preview.take() {
+                    self.throw(Garbage::Sound(old));
+                }
+                self.preview = a.map(|a| (a, 0));
             }
             Command::Mpe(on) => {
                 self.mpe = on;
@@ -1217,6 +1229,20 @@ impl Player {
             }
         }
         self.loudness.feed(&out[..n * 2]);
+        // the browser's preview, over the top (not metered)
+        let mut done = false;
+        if let Some((a, at)) = &mut self.preview {
+            let k = n.min(a.frames.saturating_sub(*at));
+            for i in 0..k {
+                out[2 * i] += a.data[2 * (*at + i)] * 0.7;
+                out[2 * i + 1] += a.data[2 * (*at + i) + 1] * 0.7;
+            }
+            *at += k;
+            done = *at >= a.frames;
+        }
+        if done && let Some((a, _)) = self.preview.take() {
+            self.throw(Garbage::Sound(a));
+        }
 
         // the click (always during a count-in)
         let counting = self.record.is_some_and(|r| b0 < r);

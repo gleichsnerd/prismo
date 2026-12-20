@@ -28,6 +28,7 @@ impl App {
             Tab::Script => self.script_tab(),
             Tab::Setup => self.setup_tab(),
             Tab::History => self.history_tab(),
+            Tab::Browse => self.browse_tab(),
         };
         container(body).height(PANEL_H).width(Fill).style(panel).into()
     }
@@ -877,6 +878,116 @@ impl App {
         )
         .padding(14);
         scrollable(body).height(Fill).into()
+    }
+
+    /// Everything to bring in: instruments and patches, plugins, sounds, scripts, sets.
+    fn browse_tab(&self) -> Element<'_, Message> {
+        let q = self.browse_query.to_lowercase();
+        let hit = |s: &str| q.is_empty() || s.to_lowercase().contains(&q);
+        let shelf = self.browse_shelf.as_str();
+        let on = |s: &str| shelf == "All" || shelf == s;
+        let mut shelves = row![].spacing(4);
+        for s in ["All", "Instruments", "Plugins", "Samples", "Scripts", "Sets"] {
+            shelves = shelves.push(small(s, shelf == s, VIOLET(), Message::BrowseShelf(s.into())));
+        }
+        let head = row![
+            text_input("Search", &self.browse_query)
+                .on_input(Message::BrowseQuery)
+                .size(12)
+                .padding([3, 8])
+                .width(240)
+                .style(field),
+            shelves,
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        let item = |name: String, kind: &'static str, actions: iced::widget::Row<'static, Message>| {
+            row![
+                text(kind).size(9).font(SANS).color(DIM()).width(80),
+                text(name).size(12).font(SANS).width(Fill),
+                actions.spacing(4),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+        };
+        let mut list = column![].spacing(3);
+        let mut n = 0;
+        if on("Instruments") {
+            for c in self.choices.iter().filter(|c| hit(c)) {
+                list = list.push(item(
+                    c.clone(),
+                    "INSTRUMENT",
+                    row![
+                        small("On the track", false, VIOLET(), Message::UseInstrument(c.clone(), false)),
+                        small("New track", false, MINT(), Message::UseInstrument(c.clone(), true)),
+                    ],
+                ));
+                n += 1;
+            }
+        }
+        if on("Plugins") {
+            for (i, p) in self.found.iter().enumerate().filter(|(_, p)| hit(&p.name) || hit(&p.vendor)) {
+                let mut r = row![];
+                if p.instrument {
+                    r = r.push(small("New track", false, MINT(), Message::AddPlugin(i, true)));
+                }
+                r = r.push(small("On the track", false, VIOLET(), Message::AddPlugin(i, false)));
+                list = list.push(item(format!("{} · {}", p.name, p.vendor), "PLUGIN", r));
+                n += 1;
+            }
+            if self.found.is_empty() && shelf == "Plugins" {
+                list = list.push(small("Look for plugins", false, VIOLET(), Message::ScanPlugins));
+            }
+        }
+        if on("Samples") {
+            for p in self.samples.iter().filter(|p| hit(&p.to_string_lossy())).take(300) {
+                let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                list = list.push(item(
+                    name,
+                    "SOUND",
+                    row![
+                        small("Hear", false, AMBER(), Message::Preview(Some(p.clone()))),
+                        small("Add", false, MINT(), Message::AddSample(p.clone())),
+                    ],
+                ));
+                n += 1;
+            }
+            if shelf == "Samples" {
+                list = list.push(
+                    row![
+                        small("Stop hearing", false, DIM(), Message::Preview(None)),
+                        small("Look again", false, VIOLET(), Message::BrowseScan),
+                        text("in your data folder's samples, the set's folder, ~/Music and ~/Samples")
+                            .size(11)
+                            .font(SANS)
+                            .color(DIM()),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                );
+            }
+        }
+        if on("Scripts") {
+            for (name, src) in super::SCRIPTS.iter().filter(|(n, _)| hit(n)) {
+                list = list.push(item(
+                    name.to_string(),
+                    "WISH",
+                    row![small("Open in Wish", false, VIOLET(), Message::UseScript(src.to_string()))],
+                ));
+                n += 1;
+            }
+        }
+        if on("Sets") {
+            for p in super::recent().into_iter().filter(|p| hit(&p.to_string_lossy())) {
+                let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                list = list.push(item(name, "SET", row![small("Open", false, VIOLET(), Message::OpenPath(p))]));
+                n += 1;
+            }
+        }
+        if n == 0 && shelf == "All" {
+            list = list.push(text("Nothing matches.").size(12).font(SANS).color(DIM()));
+        }
+        container(column![head, scrollable(list.width(Fill)).height(Fill)].spacing(10)).padding(12).into()
     }
 
     /// Undo steps (go back to any), and saved versions of the set.

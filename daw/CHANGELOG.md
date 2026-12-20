@@ -49,6 +49,8 @@
 - Stage, a view for playing live: scenes (markers and mix snapshots) that
   launch on the bar, an X/Y pad moving any two of a track's controls, a level
   ring per track with mute, solo and arm, and a Wish prompt.
+- Browse: search instruments and patches, plugins, sound files (hear them,
+  add them at the playhead), Wish scripts and recent sets in one place.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 
