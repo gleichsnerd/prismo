@@ -258,6 +258,15 @@ fn devices_and_the_mixer() {
     let _ = app.update(Message::AddTempo);
     let _ = app.update(Message::AddMarker(16.0));
     shot(&app, "song");
+    let _ = app.update(Message::SetTab(Tab::Script));
+    let _ = app.update(Message::ScriptRun);
+    let _ = app.update(Message::ReplInput("host.tracks()".into()));
+    let _ = app.update(Message::ReplRun);
+    assert!(app.script_log.iter().any(|l| l.contains("Pad")), "{:?}", app.script_log);
+    let before = app.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
+    let _ = app.update(Message::ScriptBake);
+    assert!(app.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>() > before, "{:?}", app.script_log);
+    shot(&app, "wish");
     let _ = app.update(Message::OpenPalette);
     let _ = app.update(Message::PaletteQuery("add re".into()));
     shot(&app, "palette");

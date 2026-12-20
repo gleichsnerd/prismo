@@ -41,6 +41,10 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Clip editor".into(), "".into(), Message::SetTab(Tab::Editor)),
         ("Tempo, time signatures and markers".into(), "".into(), Message::SetTab(Tab::Song)),
         ("Setup: audio and MIDI input".into(), "".into(), Message::SetTab(Tab::Setup)),
+        ("Wish: the set's script".into(), "".into(), Message::SetTab(Tab::Script)),
+        ("Run the script".into(), "Cmd+Enter".into(), Message::ScriptRun),
+        ("Stop the script's loops".into(), "".into(), Message::ScriptStop),
+        ("Bake the script into clips".into(), "".into(), Message::ScriptBake),
         ("Show or hide the panel".into(), "Tab".into(), Message::TogglePanel),
         ("Add a marker at the playhead".into(), "".into(), Message::AddMarker(app.playhead)),
         ("Add a tempo change at the playhead".into(), "".into(), Message::AddTempo),
@@ -69,7 +73,11 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         }
         all.push((format!("Add {} ({}) to the track", p.name, p.vendor), "".into(), Message::AddPlugin(i, false)));
     }
+    for (i, m) in app.set.markers.iter().enumerate() {
+        all.push((format!("Launch {} on the next bar", m.name), "".into(), Message::Launch(i)));
+    }
     if let Some(t) = app.track {
+        all.push(("Freeze the selected track to audio".into(), "".into(), Message::Freeze(t)));
         for d in crate::devices::all() {
             all.push((
                 format!("Add {} ({})", d.name, d.family.to_lowercase()),

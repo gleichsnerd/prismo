@@ -44,6 +44,7 @@ pub enum Tab {
     Devices,
     Editor,
     Song,
+    Script,
     Setup,
 }
 
@@ -69,6 +70,9 @@ pub enum Message {
     Swing(f32),
     // song
     AddMarker(f64),
+    Launch(usize),
+    Freeze(u64),
+    FreezeDone(u64, String),
     RemoveMarker(usize),
     RenameMarker(usize, String),
     AddTempo,
@@ -212,6 +216,13 @@ pub enum Message {
     PluginWindowOpened(u64, iced::window::Id),
     PluginParent(u64, iced::window::Id, Option<usize>),
     WindowClosed(iced::window::Id),
+    // Wish
+    ScriptEdit(iced::widget::text_editor::Action),
+    ScriptRun,
+    ScriptStop,
+    ScriptBake,
+    ReplInput(String),
+    ReplRun,
 }
 
 pub struct App {
@@ -277,6 +288,11 @@ pub struct App {
     pub found: Vec<crate::clap_host::Info>,
     windows: HashMap<iced::window::Id, u64>,
     pub main: Option<iced::window::Id>,
+    script: Option<crate::script::Script>,
+    pub editor: iced::widget::text_editor::Content,
+    pub repl: String,
+    pub script_log: Vec<String>,
+    pub loops: Vec<String>,
 }
 
 /// The instrument choices a track's picker lists.
@@ -386,7 +402,25 @@ impl App {
             found: Vec::new(),
             windows: HashMap::new(),
             main: None,
+            script: None,
+            editor: iced::widget::text_editor::Content::new(),
+            repl: String::new(),
+            script_log: Vec::new(),
+            loops: Vec::new(),
         };
+        // Wish's thread, feeding the player what its loops play
+        let (shared, ring) = match &mut app.player {
+            Some(p) => {
+                let (tx, rx) = rtrb::RingBuffer::new(8192);
+                p.send(Command::Script(rx));
+                (Some(p.shared.clone()), Some(tx))
+            }
+            None => (None, None),
+        };
+        if shared.is_some() {
+            app.script = Some(crate::script::spawn(shared, ring, rate));
+        }
+        app.editor = iced::widget::text_editor::Content::with_text(if app.set.script.is_empty() { EXAMPLE } else { &app.set.script });
         app.track = app.set.tracks.first().map(|t| t.id);
         app.sync();
         app
@@ -558,6 +592,9 @@ impl App {
             }
         }
         self.sent.retain(|id, _| self.set.track(*id).is_some_and(|t| t.kind == Kind::Instrument));
+        if let Some(s) = &self.script {
+            let _ = s.tx.send(crate::script::ToScript::Set(Arc::new(self.set.clone())));
+        }
         let song = Command::Song {
             set: Arc::new(self.set.clone()),
             plan: Arc::new(self.plan.clone()),
@@ -624,6 +661,9 @@ impl App {
             self.track = self.set.tracks.first().map(|t| t.id);
         }
         self.tempo = format!("{:.1}", self.set.tempo);
+        if !self.set.script.is_empty() && self.editor.text().trim_end() != self.set.script.trim_end() {
+            self.editor = iced::widget::text_editor::Content::with_text(&self.set.script);
+        }
         self.sync();
     }
 
@@ -743,6 +783,56 @@ impl App {
                 self.edit(|s| {
                     s.markers.push(Marker { beat: b, name: format!("Marker {n}") });
                     s.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+                });
+            }
+            Message::Launch(i) => {
+                if let Some(m) = self.set.markers.get(i).cloned() {
+                    let b = m.beat;
+                    if !self.playing {
+                        self.playing = true;
+                        self.playhead = b;
+                    }
+                    self.send(Command::Launch(b));
+                    self.status = format!("{} on the next bar", m.name);
+                }
+            }
+            Message::Freeze(id) => {
+                // the track's sound (through its chain and fader) as an audio clip on a new track;
+                // the original muted
+                let Some(t) = self.set.track(id).filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio)) else { return Task::none() };
+                let name = format!("{} (frozen)", t.name);
+                let mut solo = self.set.clone();
+                for x in &mut solo.tracks {
+                    x.solo = x.id == id;
+                    x.sends.clear();
+                }
+                solo.master.devices.clear();
+                solo.master.volume = 0.0;
+                let audio = audio::bounce(&solo, &self.pool, self.rate, 2.0);
+                let dir = match &self.path {
+                    Some(p) => p.parent().map(|d| d.join("Frozen")).unwrap_or_else(|| data_dir().join("frozen")),
+                    None => data_dir().join("frozen"),
+                };
+                let _ = std::fs::create_dir_all(&dir);
+                let file = dir.join(format!("{}-{}.wav", sanitize(&name), self.set.next_id));
+                if let Err(e) = pool::write_wav(&file, &audio, self.rate as u32) {
+                    self.status = format!("Couldn't freeze it: {e}");
+                    return Task::none();
+                }
+                return self.update(Message::AudioLoaded(vec![(file, Ok(Arc::new(Audio::new(audio))))])).chain(Task::done(Message::FreezeDone(id, name)));
+            }
+            Message::FreezeDone(id, name) => {
+                let new = self.track;
+                self.edit(|s| {
+                    if let Some(n) = new.and_then(|n| s.track_mut(n)) {
+                        n.name = name;
+                        if let Some(c) = n.clips.first_mut() {
+                            c.start = 0.0;
+                        }
+                    }
+                    if let Some(t) = s.track_mut(id) {
+                        t.mute = true;
+                    }
                 });
             }
             Message::RemoveMarker(i) => self.edit(|s| {
@@ -1925,6 +2015,82 @@ impl App {
                     }
                 }
             }
+            Message::ScriptEdit(action) => {
+                let edit = action.is_edit();
+                self.editor.perform(action);
+                if edit {
+                    self.set.script = self.editor.text();
+                    self.dirty = true;
+                }
+            }
+            Message::ScriptRun => {
+                self.set.script = self.editor.text();
+                let src = self.set.script.clone();
+                match &self.script {
+                    Some(s) => {
+                        let _ = s.tx.send(crate::script::ToScript::Set(Arc::new(self.set.clone())));
+                        let _ = s.tx.send(crate::script::ToScript::Run(src));
+                    }
+                    None => {
+                        // no audio: run it here for what it does to the set
+                        let mut w = crate::script::runtime();
+                        w.set_tracks(crate::script::tracks(&self.set));
+                        match w.run(&src, "script") {
+                            Ok(()) => {
+                                let calls = w.take_calls();
+                                self.apply_calls(calls);
+                                self.script_log.extend(w.take_log());
+                                self.loops = w.loops();
+                            }
+                            Err(e) => self.script_log.push(e),
+                        }
+                    }
+                }
+            }
+            Message::ScriptStop => {
+                if let Some(s) = &self.script {
+                    let _ = s.tx.send(crate::script::ToScript::Stop);
+                }
+                self.loops.clear();
+            }
+            Message::ScriptBake => {
+                let src = self.editor.text();
+                let (from, to) = if self.set.looping { (self.set.loop_start, self.set.loop_end) } else { (self.playhead, self.playhead + 16.0) };
+                let mut log = vec![];
+                let mut failed = None;
+                self.edit(|s| match crate::script::bake(s, &src, from, to) {
+                    Ok(l) => log = l,
+                    Err(e) => failed = Some(e),
+                });
+                match failed {
+                    Some(e) => self.script_log.push(e),
+                    None => {
+                        self.script_log.extend(log);
+                        self.script_log.push(format!("baked beats {from}–{to} into clips"));
+                    }
+                }
+            }
+            Message::ReplInput(s) => self.repl = s,
+            Message::ReplRun => {
+                let line = std::mem::take(&mut self.repl);
+                if line.trim().is_empty() {
+                    return Task::none();
+                }
+                match &self.script {
+                    Some(s) => {
+                        let _ = s.tx.send(crate::script::ToScript::Eval(line));
+                    }
+                    None => {
+                        let mut w = crate::script::runtime();
+                        w.set_tracks(crate::script::tracks(&self.set));
+                        let r = w.eval(&line).unwrap_or_else(|e| e);
+                        self.script_log.push(format!("> {line}"));
+                        self.script_log.push(r);
+                        let calls = w.take_calls();
+                        self.apply_calls(calls);
+                    }
+                }
+            }
             Message::WindowClosed(id) => {
                 if Some(id) == self.main {
                     return iced::exit();
@@ -1967,6 +2133,37 @@ impl App {
                 }
             }
         });
+    }
+
+    /// What a script asked of the set, as one edit.
+    fn apply_calls(&mut self, calls: Vec<wish::Call>) {
+        if calls.is_empty() {
+            return;
+        }
+        let mut problems = vec![];
+        for c in &calls {
+            match c {
+                wish::Call::Play if !self.playing => {
+                    let _ = self.update(Message::TogglePlay);
+                }
+                wish::Call::Stop if self.playing => {
+                    let _ = self.update(Message::Stop);
+                }
+                wish::Call::Command(name) => {
+                    let list = palette::matches(self, name);
+                    match list.into_iter().find(|(n, ..)| n.eq_ignore_ascii_case(name)) {
+                        Some((_, _, m)) => {
+                            let _ = self.update(m);
+                        }
+                        None => problems.push(format!("no command {name}")),
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.edit(|s| problems.extend(crate::script::apply(s, &calls)));
+        self.script_log.extend(problems);
+        self.after_history();
     }
 
     /// Every plugin's state into the set (as saved, not as an edit).
@@ -2208,6 +2405,24 @@ impl App {
         while let Ok(x) = p.audio.pop() {
             self.rec_audio.push(x);
         }
+        // what the script thread says
+        let mut calls = vec![];
+        if let Some(s) = &self.script {
+            while let Ok(m) = s.rx.try_recv() {
+                match m {
+                    crate::script::FromScript::Calls(c) => calls.extend(c),
+                    crate::script::FromScript::Log(l) => self.script_log.extend(l),
+                    crate::script::FromScript::Loops(l) => self.loops = l,
+                }
+            }
+        }
+        if self.script_log.len() > 400 {
+            self.script_log.drain(..self.script_log.len() - 400);
+        }
+        if !calls.is_empty() {
+            self.apply_calls(calls);
+        }
+        let Some(p) = &mut self.player else { return };
         // follow the playhead
         let visible = 1100.0 / self.zoom as f64;
         if self.playing && (self.playhead < self.scroll || self.playhead > self.scroll + visible) {
@@ -2442,6 +2657,19 @@ impl App {
     }
 }
 
+/// What a new set's script starts as.
+pub const EXAMPLE: &str = r#"-- Wish: run with Ctrl+Enter (or Run). Loops play while the set plays,
+-- and running again changes them on their next turn.
+
+seq.loop("hats", {every = 1}, function(t)
+  t:steps("Drums", "c#1 c#1 c#1 [c#1 c#1]", {vel = 0.5})
+end)
+
+seq.loop("bass", {every = 4}, function(t)
+  if t:every(2) then t:steps("Bass", "a1 ~ a1 c2 ~ e2 ~ g1") end
+end)
+"#;
+
 /// A window's native handle, for a plugin's window to live in.
 fn raw_handle(w: &dyn iced::window::Window) -> Option<usize> {
     use iced::window::raw_window_handle::RawWindowHandle;
@@ -2509,6 +2737,7 @@ fn shortcut(event: keyboard::Event) -> Option<Message> {
         keyboard::Key::Named(Named::Escape) => Some(Message::ClosePalette),
         keyboard::Key::Named(Named::Tab) => Some(Message::TogglePanel),
         keyboard::Key::Character("k") if cmd => Some(Message::OpenPalette),
+        keyboard::Key::Named(Named::Enter) if cmd => Some(Message::ScriptRun),
         keyboard::Key::Character("z") if cmd && modifiers.shift() => Some(Message::Redo),
         keyboard::Key::Character("z") if cmd => Some(Message::Undo),
         keyboard::Key::Character("y") if cmd => Some(Message::Redo),

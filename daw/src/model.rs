@@ -406,6 +406,9 @@ pub struct Set {
     /// the grid edits snap to, in beats (0: off)
     #[serde(default = "one")]
     pub snap: f64,
+    /// the set's Wish script
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub script: String,
 }
 
 impl Default for Set {
@@ -430,6 +433,7 @@ impl Default for Set {
             sounds: Vec::new(),
             next_id: 1,
             snap: 1.0,
+            script: String::new(),
         }
     }
 }

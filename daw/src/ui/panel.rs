@@ -25,6 +25,7 @@ impl App {
             Tab::Devices => self.devices_tab(),
             Tab::Editor => self.editor_tab(),
             Tab::Song => self.song_tab(),
+            Tab::Script => self.script_tab(),
             Tab::Setup => self.setup_tab(),
         };
         container(body).height(PANEL_H).width(Fill).style(panel).into()
@@ -580,7 +581,8 @@ impl App {
             let (bar, beat, _) = crate::time::position(&self.set, m.beat);
             markers = markers.push(
                 row![
-                    small(&"Go", false, MINT, Message::Seek(m.beat)),
+                    small("Go", false, MINT, Message::Seek(m.beat)),
+                    small("Launch", false, AMBER, Message::Launch(i)),
                     text(format!("{bar}.{beat}")).size(11).font(MONO).color(DIM).width(40),
                     text_input("", &m.name)
                         .on_input(move |v| Message::RenameMarker(i, v))
@@ -639,6 +641,61 @@ impl App {
         ]
         .spacing(8);
         row![section(tempos), section(meters), section(markers), section(feel)].spacing(4).into()
+    }
+
+    fn script_tab(&self) -> Element<'_, Message> {
+        let tools = row![
+            text("WISH").size(10).font(SANS).color(VIOLET),
+            small("Run", false, MINT, Message::ScriptRun),
+            small("Stop loops", false, ROSE, Message::ScriptStop),
+            small("Bake into clips", false, AMBER, Message::ScriptBake),
+            text(if self.loops.is_empty() { "no loops running".to_string() } else { format!("loops: {}", self.loops.join(", ")) })
+                .size(11)
+                .font(MONO)
+                .color(DIM),
+            Space::new().width(Fill),
+            text("Cmd+Enter runs · Bake writes the loop region into clips").size(10).font(SANS).color(DIM),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        let editor = iced::widget::text_editor(&self.editor)
+            .on_action(Message::ScriptEdit)
+            .font(MONO)
+            .size(13)
+            .height(Fill)
+            .padding(10)
+            .style(|_, _| iced::widget::text_editor::Style {
+                background: iced::Background::Color(color(0x090b10)),
+                border: iced::Border { color: LINE, width: 1.0, radius: 6.0.into() },
+                placeholder: DIM,
+                value: TEXT,
+                selection: alpha(VIOLET, 0.35),
+            });
+        let mut log = column![].spacing(2);
+        for l in self.script_log.iter().rev().take(60).collect::<Vec<_>>().into_iter().rev() {
+            let c = if l.starts_with('>') {
+                VIOLET
+            } else if l.contains("error") || l.contains(':') && l.contains("script") {
+                ROSE
+            } else {
+                TEXT
+            };
+            log = log.push(text(l.clone()).size(12).font(MONO).color(c));
+        }
+        let console = column![
+            text("CONSOLE").size(9).font(SANS).color(DIM),
+            container(scrollable(log).anchor_bottom().height(Fill)).padding(8).height(Fill).width(Fill).style(fill(color(0x090b10))),
+            text_input("Wish: try  host.tracks()  or  seq.stop()", &self.repl)
+                .on_input(Message::ReplInput)
+                .on_submit(Message::ReplRun)
+                .font(MONO)
+                .size(13)
+                .padding([5, 8])
+                .style(field),
+        ]
+        .spacing(6)
+        .width(Length::FillPortion(2));
+        container(row![column![tools, editor].spacing(8).width(Length::FillPortion(3)), console].spacing(10)).padding(10).into()
     }
 
     fn setup_tab(&self) -> Element<'_, Message> {

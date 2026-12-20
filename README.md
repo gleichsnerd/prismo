@@ -17,8 +17,8 @@ patch format.
 | [**sampler/**](sampler) | **Prismo Sampler**: a multisampling instrument in portable C (zones, round robin, loops, streaming) | 0.2.0 |
 | [**kit/**](kit) | **Prismo Kit**: a drum machine engine in portable C (synthesized and sampled pads, a step sequencer) | 0.1.0 |
 | [**plugin/**](plugin) | **Prismo**, **Prismo Kit** and **Prismo Sampler** as plugins with editors: CLAP, VST3 and AU | 0.3.0 |
-| [**daw/**](daw) | **Prismo**, the DAW: its first piece, the Timeline (tracks, clips, piano roll, mixer strips), in Rust and iced | 0.1.0 |
-| [**wish/**](wish) | **Wish**, a language for building patches, live-coding music and automating the DAW | designed ([design](wish/docs/design.md)) |
+| [**daw/**](daw) | **Prismo**, the DAW: arrangement, piano roll, mixer, devices, automation, audio, recording, CLAP plugins and Wish, in Rust and iced | 0.3.0 |
+| [**wish/**](wish) | **Wish**, a language for building patches, live-coding music and automating the DAW | 0.1.0 |
 
 ```
                  wish  ──── patches, sequences, automation ────┐

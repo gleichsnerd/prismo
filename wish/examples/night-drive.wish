@@ -1,0 +1,44 @@
+-- Night drive: a whole song from a script. Render it with
+--   prismo --wish night-drive.wish night-drive.wav --beats 64
+
+seq.tempo(96)
+
+-- the sounds: patches made in code
+local bass = patch.load("Reese")
+bass.f1_cutoff = 380
+local pad = patch.load("Glass pad"):mutate(0.04, "f1")
+
+host.add("Drums", "Kit").volume = -10
+host.track("Master"):device("limiter")
+host.add("Bass", bass).volume = -8
+host.add("Pad", pad).volume = -12
+host.add("Keys", "Sampler · Keys").volume = -9
+
+-- four chords, one a bar
+local chords = {{"a2", "c3", "e3"}, {"f2", "a2", "c3"}, {"c3", "e3", "g3"}, {"g2", "b2", "d3"}}
+
+seq.loop("drums", {every = 4}, function(t)
+  t:euclid("Drums", "c1", 5, 16, {vel = 0.95})
+  t:steps("Drums", "~ d1 ~ d1", {vel = 0.8})
+  t:steps("Drums", "f#1 f#1 f#1 f#1 f#1 f#1 f#1 [f#1 f#1]", {vel = 0.4})
+end)
+
+seq.loop("pad", {every = 16}, function(t)
+  for i, c in ipairs(chords) do
+    t:at((i - 1) * 4):play("Pad", c, {len = 3.9, vel = 0.6})
+  end
+end)
+
+seq.loop("bass", {every = 4}, function(t)
+  local root = ({"a1", "f1", "c2", "g1"})[t.n % 4 + 1]
+  t:steps("Bass", root .. " ~ " .. root .. " " .. root .. " ~ " .. root .. " ~ ~")
+end)
+
+seq.loop("keys", {every = 2, offset = 32}, function(t)
+  if t:chance(0.7) then
+    t:play("Keys", t:pick({"e4", "g4", "a4", "c5", "d5"}), {len = 0.5, vel = t:rand(0.5, 0.8)})
+    t:wait(1.5):play("Keys", t:pick({"e4", "a4"}), {len = 0.25, vel = 0.5})
+  end
+end)
+
+host.marker("Keys in", 32)

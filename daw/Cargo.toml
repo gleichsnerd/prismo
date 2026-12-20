@@ -1,6 +1,6 @@
 [package]
 name = "prismo-daw"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Prismo, the DAW: a timeline for Prism, the Kit and the Sampler"
@@ -31,6 +31,7 @@ clap-sys = "0.5"
 libloading = "0.8"
 base64 = "0.22"
 libc = "0.2"
+wish = { path = "../wish" }
 
 [dev-dependencies]
 iced_test = "0.14"

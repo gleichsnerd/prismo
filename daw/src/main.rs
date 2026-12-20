@@ -4,6 +4,7 @@
 //! `prismo SET.json`   open a set
 //! `prismo --bounce SET.json OUT.wav`   render a set to a WAV file, no window
 //! `prismo --write-demo OUT.json`       write the demo set
+//! `prismo --wish SONG.wish OUT.wav`     run a Wish script into a set and bounce it
 
 use std::path::PathBuf;
 
@@ -47,13 +48,53 @@ fn main() -> iced::Result {
             }
         }
     }
+    if args.first().map(String::as_str) == Some("--wish") {
+        // run a Wish script into a new set: its calls build it, its loops are baked over
+        // --beats (32); then bounce it (out.wav) or save the set (out.json)
+        let Some(input) = args.get(1) else {
+            eprintln!("usage: prismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]");
+            std::process::exit(2);
+        };
+        let beats = args.iter().position(|a| a == "--beats").and_then(|i| args.get(i + 1)).and_then(|b| b.parse().ok()).unwrap_or(32.0);
+        let src = std::fs::read_to_string(input).unwrap_or_else(|e| {
+            eprintln!("prismo: {input}: {e}");
+            std::process::exit(1)
+        });
+        let mut set = Set { name: std::path::Path::new(input).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), ..Set::default() };
+        match prismo_daw::script::bake(&mut set, &src, 0.0, beats) {
+            Ok(log) => {
+                for l in log {
+                    println!("{l}");
+                }
+            }
+            Err(e) => {
+                eprintln!("prismo: {input}: {e}");
+                std::process::exit(1);
+            }
+        }
+        set.script = src;
+        match args.get(2).filter(|a| !a.starts_with("--")) {
+            Some(out) if out.ends_with(".json") => {
+                std::fs::write(out, set.to_json()).expect("writing the set");
+                println!("{out}: {} tracks", set.tracks.len());
+            }
+            Some(out) => {
+                let pool = prismo_daw::pool::Pool { rate: 48000.0, ..Default::default() };
+                let a = audio::bounce(&set, &pool, 48000.0, 2.0);
+                std::fs::write(out, audio::wav(&a, 48000)).expect("writing the file");
+                println!("{out}: {:.2} s", a.len() as f64 / 96000.0);
+            }
+            None => println!("{}", set.to_json()),
+        }
+        return Ok(());
+    }
     if args.first().map(String::as_str) == Some("--write-demo") {
         let out = args.get(1).map(String::as_str).unwrap_or("first-light.json");
         std::fs::write(out, Set::demo().to_json()).expect("writing the demo set");
         return Ok(());
     }
     if args.first().map(String::as_str).is_some_and(|a| a == "-h" || a == "--help") {
-        println!("prismo [SET.json]\nprismo --bounce SET.json OUT.wav\nprismo --write-demo OUT.json");
+        println!("prismo [SET.json]\nprismo --bounce SET.json OUT.wav\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json");
         return Ok(());
     }
     let (set, path) = match args.first() {

@@ -1,0 +1,15 @@
+[package]
+name = "wish"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+authors = ["River Gleichsner <gleichsnerd@gmail.com>"]
+description = "Wish: a language for building Prismo sounds, live-coding music with them and driving the Prismo DAW"
+rust-version = "1.88"
+
+[lib]
+name = "wish"
+path = "src/lib.rs"
+
+[dependencies]
+mlua = { version = "0.11", features = ["lua54", "vendored"] }

@@ -50,6 +50,8 @@ pub enum Command {
     Stop,
     /// move the playhead (beats)
     Seek(f64),
+    /// jump to a beat when the playhead reaches the next bar (launching a section)
+    Launch(f64),
     /// play from `from - count_in` and record from `from`
     Record {
         from: f64,
@@ -77,6 +79,8 @@ pub enum Command {
     Watch(u64),
     /// a MIDI input's raw messages, straight from its port (None: disconnect)
     Midi(Option<Consumer<[u8; 3]>>),
+    /// what Wish's loops play, from the script thread
+    Script(Consumer<crate::script::Played>),
 }
 
 /// A note recorded from the MIDI input.
@@ -244,6 +248,8 @@ pub struct Player {
     playing: bool,
     /// recording from this beat (count-in before it)
     record: Option<f64>,
+    /// where to jump at the next bar line
+    launch: Option<f64>,
     rec_started: bool,
     click_left: u32,
     click_phase: f32,
@@ -257,6 +263,9 @@ pub struct Player {
     tap: Producer<f32>,
     input_in: Option<Consumer<f32>>,
     midi_in: Option<Consumer<[u8; 3]>>,
+    script_in: Option<Consumer<crate::script::Played>>,
+    /// script events waiting for their beat
+    pending: Vec<crate::script::Played>,
     shared: Arc<Shared>,
 }
 
@@ -312,6 +321,7 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         since: 0,
         playing: false,
         record: None,
+        launch: None,
         rec_started: false,
         click_left: 0,
         click_phase: 0.0,
@@ -325,6 +335,8 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         tap: wp,
         input_in: input,
         midi_in: None,
+        script_in: None,
+        pending: Vec::with_capacity(8192),
         shared: shared.clone(),
     };
     (p, Handle { commands: cp, trash: tc, notes: nc, audio: ac, tap: wc, shared, rate })
@@ -450,6 +462,15 @@ impl Player {
             Command::Seek(b) => {
                 self.rebase(b.max(0.0));
                 self.release_all();
+                self.launch = None;
+            }
+            Command::Launch(b) => {
+                if self.playing {
+                    self.launch = Some(b.max(0.0));
+                } else {
+                    self.rebase(b.max(0.0));
+                    self.playing = true;
+                }
             }
             Command::Record { from, count_in } => {
                 self.rebase(from - count_in.max(0.0));
@@ -497,6 +518,7 @@ impl Player {
                 }
             }
             Command::Watch(id) => self.watch = id,
+            Command::Script(c) => self.script_in = Some(c),
             Command::Midi(c) => {
                 if let Some(old) = std::mem::replace(&mut self.midi_in, c) {
                     drop(old);
@@ -596,6 +618,10 @@ impl Player {
             {
                 cut(r, &mut n, &mut boundary);
             }
+            if self.launch.is_some() {
+                let (_, start, len) = time::bar_of(&set, b0.max(0.0));
+                cut(start + len, &mut n, &mut boundary);
+            }
         }
         let wrap = looping && boundary == Some(set.loop_end);
         let b1 = b0 + n as f64 * per_frame;
@@ -681,6 +707,68 @@ impl Player {
                 let after_start = h.start < b0 || frame_of(h.end) > frame_of(h.start);
                 if abs(h.end) < f1 && after_start && strip.events.len() < strip.events.capacity() {
                     strip.events.push(Event { frame: frame_of(h.end), on: false, key: h.key, velocity: 0.0 });
+                    strip.held.swap_remove(i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+
+        // what scripts play: due ones in, late ones (more than a sixteenth) dropped
+        if let Some(rx) = &mut self.script_in {
+            while self.pending.len() < self.pending.capacity() {
+                match rx.pop() {
+                    Ok(e) => self.pending.push(e),
+                    Err(_) => break,
+                }
+            }
+        }
+        if !self.playing {
+            self.pending.clear();
+        }
+        let mut k = 0;
+        while k < self.pending.len() {
+            let e = self.pending[k];
+            let b = e.beat();
+            if abs(b) >= f1 {
+                k += 1;
+                continue;
+            }
+            self.pending.swap_remove(k);
+            if b < b0 - 0.25 {
+                continue;
+            }
+            match e {
+                crate::script::Played::Note { track, key, velocity, length, .. } => {
+                    if let Some(strip) = self.strips.iter_mut().find(|s| s.id == track) {
+                        let at = b.max(b0);
+                        if strip.events.len() < strip.events.capacity() {
+                            strip.events.push(Event { frame: frame_of(at), on: true, key, velocity });
+                        }
+                        if strip.held.len() < strip.held.capacity() {
+                            strip.held.push(Held { key, start: at, end: at + length.max(1e-3) });
+                        }
+                    }
+                }
+                crate::script::Played::Param { track, index, value, .. } => {
+                    if let Some(strip) = self.strips.iter_mut().find(|s| s.id == track)
+                        && let Some(i) = &mut strip.inst
+                    {
+                        i.set_param(index, value, false);
+                    }
+                }
+            }
+        }
+        for strip in &mut self.strips {
+            // a script note that ends inside this block too
+            let mut i = 0;
+            while i < strip.held.len() {
+                let h = strip.held[i];
+                if abs(h.end) < f1 && frame_of(h.end) > frame_of(h.start) && h.start >= b0 && strip.events.len() < strip.events.capacity() {
+                    let already = strip.events.iter().any(|e| !e.on && e.key == h.key && e.frame == frame_of(h.end));
+                    if !already {
+                        strip.events.push(Event { frame: frame_of(h.end), on: false, key: h.key, velocity: 0.0 });
+                    }
                     strip.held.swap_remove(i);
                 } else {
                     i += 1;
@@ -894,8 +982,18 @@ impl Player {
         }
 
         if self.playing {
-            if wrap {
+            let (_, bar_start, bar_len) = time::bar_of(&set, b0.max(0.0));
+            if let Some(to) = self.launch
+                && boundary.is_some_and(|b| (b - (bar_start + bar_len)).abs() < 1e-9)
+            {
+                // a launched section starts on the bar
+                self.launch = None;
                 self.release_all();
+                self.pending.clear();
+                self.rebase(to);
+            } else if wrap {
+                self.release_all();
+                self.pending.retain(|e| e.beat() < set.loop_end);
                 self.rebase(set.loop_start);
             } else if let Some(b) = boundary {
                 // a tempo change or the record point: count from it exactly
@@ -1492,6 +1590,22 @@ mod tests {
         assert!(s.add_device(t, &kind).is_some());
         let out = bounce(&s, &none(), 48000.0, 0.2);
         assert!(out.iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn sections_launch_on_the_bar() {
+        let s = Set { looping: false, ..kick_at(0.0) };
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Play);
+        let mut out = vec![0f32; 2 * 12000]; // a quarter second: half a beat
+        p.process(&mut out);
+        h.send(Command::Launch(16.0));
+        p.process(&mut out);
+        assert!(h.shared.beat() < 4.0, "not yet: {}", h.shared.beat());
+        let mut more = vec![0f32; 2 * 96000]; // two seconds: past the bar line at beat 4
+        p.process(&mut more);
+        let b = h.shared.beat();
+        assert!(b >= 16.0 && b < 20.0, "jumped on the bar: {b}");
     }
 
     #[test]

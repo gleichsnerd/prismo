@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- CLAP plugins: scan, load as instruments or effects, parameters, state saved
+  in the set, plugin windows embedded (floating as a fallback).
+- Wish: a script per set, live loops, a REPL, bake loops into clips, and
+  `prismo --wish SONG.wish OUT.wav` to render a whole song from a script.
+- Sections launch on the next bar (marker "Launch", or the command palette).
+- Freeze a track: its sound through its chain and fader becomes an audio clip
+  on a new track, and the original mutes.
+
 ## 0.1.0
 
 The first piece of the DAW: the Timeline.

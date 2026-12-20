@@ -358,6 +358,7 @@ impl App {
             small("Devices", self.panel && self.tab == Tab::Devices, VIOLET, Message::SetTab(Tab::Devices)),
             small("Editor", self.panel && self.tab == Tab::Editor, VIOLET, Message::SetTab(Tab::Editor)),
             small("Song", self.panel && self.tab == Tab::Song, VIOLET, Message::SetTab(Tab::Song)),
+            small("Wish", self.panel && self.tab == Tab::Script, VIOLET, Message::SetTab(Tab::Script)),
             small("Setup", self.panel && self.tab == Tab::Setup, VIOLET, Message::SetTab(Tab::Setup)),
             small(if self.panel { "Hide" } else { "Show" }, false, VIOLET, Message::TogglePanel),
         ]
