@@ -760,7 +760,7 @@ impl App {
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
-                text("PLUGINS (CLAP)").size(9).font(SANS).color(DIM()),
+                text("PLUGINS (CLAP, VST3)").size(9).font(SANS).color(DIM()),
                 self.plugin_list(),
                 text("FILES").size(9).font(SANS).color(DIM()),
                 files,
@@ -784,7 +784,7 @@ impl App {
                 small("Look for plugins", false, VIOLET(), Message::ScanPlugins),
                 text(format!(
                     "in {}",
-                    crate::clap_host::folders().iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+                    crate::clap_host::folders().iter().chain(crate::vst3_host::folders().iter()).map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
                 ))
                 .size(10)
                 .font(SANS)

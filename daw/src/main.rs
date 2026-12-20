@@ -93,10 +93,24 @@ fn main() -> iced::Result {
         std::fs::write(out, Set::demo().to_json()).expect("writing the demo set");
         return Ok(());
     }
+    if args.first().map(String::as_str) == Some("--plugins") {
+        // what a plugin file offers, or every plugin in the usual folders
+        let list = match args.get(1) {
+            Some(f) => prismo_daw::clap_host::list(std::path::Path::new(f)).unwrap_or_else(|e| {
+                eprintln!("prismo: {f}: {e}");
+                std::process::exit(1);
+            }),
+            None => prismo_daw::clap_host::scan(),
+        };
+        for i in list {
+            println!("{}#{}\t{}\t{}{}", i.path.display(), i.id, i.name, i.vendor, if i.instrument { "\tinstrument" } else { "" });
+        }
+        return Ok(());
+    }
     if args.first().map(String::as_str) == Some("--convert") {
         // a set to or from DAWproject, by the files' extensions
         let (Some(input), Some(output)) = (args.get(1), args.get(2)) else {
-            eprintln!("prismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json");
+            eprintln!("prismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]");
             std::process::exit(2);
         };
         let inp = PathBuf::from(input);
@@ -127,7 +141,7 @@ fn main() -> iced::Result {
         return Ok(());
     }
     if args.first().map(String::as_str).is_some_and(|a| a == "-h" || a == "--help") {
-        println!("prismo [SET.json]\nprismo --bounce SET.json OUT.wav\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json");
+        println!("prismo [SET.json]\nprismo --bounce SET.json OUT.wav\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]");
         return Ok(());
     }
     let (set, path) = match args.first() {

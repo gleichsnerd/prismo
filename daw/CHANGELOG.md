@@ -4,6 +4,10 @@
 
 - CLAP plugins: scan, load as instruments or effects, parameters, state saved
   in the set, plugin windows embedded (floating as a fallback).
+- VST3 plugins beside CLAP: scanned from the usual folders, loaded as
+  instruments or effects, parameters both ways (the plugin's window and the
+  DAW's knobs and automation), state saved in the set, windows embedded (with
+  the Linux run loop). `prismo --plugins` lists what a file or the system offers.
 - Wish: a script per set, live loops, a REPL, bake loops into clips, and
   `prismo --wish SONG.wish OUT.wav` to render a whole song from a script.
 - Sections launch on the next bar (marker "Launch", or the command palette).

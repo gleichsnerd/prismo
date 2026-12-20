@@ -3,9 +3,9 @@
 //! Hosting CLAP plugins: finding them, loading one, and running it as a track's instrument or a
 //! device in its chain.
 //!
-//! A loaded plugin has two ends. [`Instance`] stays on the UI thread for what CLAP calls
+//! A loaded plugin has two ends. [`ClapInstance`] stays on the UI thread for what CLAP calls
 //! main-thread work: its parameters' names and values, saving and loading its state, its window,
-//! its timers. [`Processor`] goes to the audio thread and runs it: notes and parameter changes in
+//! its timers. [`ClapProcessor`] goes to the audio thread and runs it: notes and parameter changes in
 //! as events, audio in and out. Both hold the plugin; it's destroyed when the last of them goes,
 //! which the player arranges to be on the UI thread.
 
@@ -139,7 +139,7 @@ pub struct Info {
 }
 
 /// What a file offers.
-pub fn list(path: &Path) -> Result<Vec<Info>, String> {
+pub fn list_clap(path: &Path) -> Result<Vec<Info>, String> {
     let lib = library(path)?;
     let f = lib.factory().ok_or("it has no plugins")?;
     let n = unsafe { f.get_plugin_count.map(|c| c(f)).unwrap_or(0) };
@@ -200,11 +200,11 @@ pub fn folders() -> Vec<PathBuf> {
 /// Every plugin in the usual folders (a file that won't load is skipped).
 pub fn scan() -> Vec<Info> {
     let mut out = Vec::new();
-    for dir in folders() {
+    for dir in folders().into_iter().chain(crate::vst3_host::folders()) {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         for e in rd.flatten() {
             let p = e.path();
-            if p.extension().is_some_and(|x| x == "clap")
+            if p.extension().is_some_and(|x| x == "clap" || x == "vst3")
                 && let Ok(list) = list(&p)
             {
                 out.extend(list);
@@ -416,14 +416,14 @@ pub struct Param {
 }
 
 /// The UI thread's end.
-pub struct Instance {
+pub struct ClapInstance {
     shared: Arc<Shared>,
     pub info: Info,
     pub params: Vec<Param>,
 }
 
 /// The audio thread's end.
-pub struct Processor {
+pub struct ClapProcessor {
     shared: Arc<Shared>,
     started: bool,
     events: Vec<EventSlot>,
@@ -440,7 +440,7 @@ pub struct Processor {
     inputs: u32,
 }
 
-unsafe impl Send for Processor {}
+unsafe impl Send for ClapProcessor {}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -453,10 +453,10 @@ union EventSlot {
 const MAX_EVENTS: usize = 512;
 
 /// Load a plugin: made, initialised and activated at `rate` for blocks up to `max_block`.
-pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processor), String> {
+pub fn load_clap(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(ClapInstance, ClapProcessor), String> {
     set_main_thread();
     let lib = library(path)?;
-    let infos = list(path)?;
+    let infos = list_clap(path)?;
     let info =
         infos.into_iter().find(|i| i.id == id).ok_or_else(|| format!("{} has no plugin {id}", path.display()))?;
     let f = lib.factory().ok_or("it has no plugins")?;
@@ -496,11 +496,11 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
             (p.count.map(|c| c(plugin, true)).unwrap_or(0), p.count.map(|c| c(plugin, false)).unwrap_or(0))
         })
         .unwrap_or((0, 1));
-    let inst = Instance { shared: shared.clone(), info, params: Vec::new() };
+    let inst = ClapInstance { shared: shared.clone(), info, params: Vec::new() };
     let params = inst.read_params();
     let ids = params.iter().map(|p| p.id).collect::<Vec<_>>();
     let last = params.iter().map(|p| inst.value(p.id).unwrap_or(p.spec.def)).collect();
-    let proc = Processor {
+    let proc = ClapProcessor {
         shared,
         started: false,
         events: Vec::with_capacity(MAX_EVENTS),
@@ -514,10 +514,10 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         outputs,
         inputs,
     };
-    Ok((Instance { params, ..inst }, proc))
+    Ok((ClapInstance { params, ..inst }, proc))
 }
 
-impl Instance {
+impl ClapInstance {
     fn read_params(&self) -> Vec<Param> {
         let Some(p) = self.shared.ext::<clap_plugin_params>(CLAP_EXT_PARAMS) else { return vec![] };
         let plugin = self.shared.plugin;
@@ -767,7 +767,7 @@ unsafe extern "C" fn out_push(_: *const clap_output_events, _: *const clap_event
     true
 }
 
-impl Processor {
+impl ClapProcessor {
     fn push(&mut self, e: EventSlot) {
         if self.events.len() < self.events.capacity() {
             self.events.push(e);
@@ -954,6 +954,124 @@ impl Processor {
 
     pub fn ids(&self) -> &[clap_id] {
         &self.ids
+    }
+}
+
+// ---- every format: CLAP and VST3, behind one face ----------------------------------------------
+
+fn is_vst3(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vst3"))
+}
+
+/// What a plugin file offers (a .clap or a .vst3).
+pub fn list(path: &Path) -> Result<Vec<Info>, String> {
+    if is_vst3(path) { crate::vst3_host::list(path) } else { list_clap(path) }
+}
+
+/// A plugin, either kind: the UI thread's end.
+pub struct Instance {
+    pub info: Info,
+    pub params: Vec<Param>,
+    kind: InstanceKind,
+}
+
+enum InstanceKind {
+    Clap(ClapInstance),
+    Vst3(crate::vst3_host::Instance),
+}
+
+/// A plugin, either kind: the audio thread's end.
+pub enum Processor {
+    Clap(ClapProcessor),
+    Vst3(crate::vst3_host::Processor),
+}
+
+/// Load a plugin of either kind, by its file.
+pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processor), String> {
+    if is_vst3(path) {
+        set_main_thread();
+        let (i, p) = crate::vst3_host::load(path, id, rate, max_block)?;
+        Ok((Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Vst3(i) }, Processor::Vst3(p)))
+    } else {
+        let (i, p) = load_clap(path, id, rate, max_block)?;
+        Ok((Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Clap(i) }, Processor::Clap(p)))
+    }
+}
+
+macro_rules! both {
+    ($self:expr, $x:ident => $e:expr) => {
+        match $self {
+            InstanceKind::Clap($x) => $e,
+            InstanceKind::Vst3($x) => $e,
+        }
+    };
+}
+macro_rules! each {
+    ($self:expr, $x:ident => $e:expr) => {
+        match $self {
+            Processor::Clap($x) => $e,
+            Processor::Vst3($x) => $e,
+        }
+    };
+}
+
+impl Instance {
+    pub fn value(&self, id: u32) -> Option<f32> {
+        both!(&self.kind, i => i.value(id))
+    }
+    pub fn text(&self, id: u32, v: f64) -> Option<String> {
+        both!(&self.kind, i => i.text(id, v))
+    }
+    pub fn save(&self) -> Option<Vec<u8>> {
+        both!(&self.kind, i => i.save())
+    }
+    pub fn load_state(&self, data: &[u8]) -> bool {
+        both!(&self.kind, i => i.load_state(data))
+    }
+    pub fn take_dirty(&self) -> bool {
+        both!(&self.kind, i => i.take_dirty())
+    }
+    pub fn idle(&self) {
+        both!(&self.kind, i => i.idle())
+    }
+    pub fn gui(&self) -> Option<(&'static CStr, bool)> {
+        both!(&self.kind, i => i.gui())
+    }
+    pub fn open_gui(&self, parent: Option<usize>) -> Result<(u32, u32), String> {
+        both!(&self.kind, i => i.open_gui(parent))
+    }
+    pub fn close_gui(&self) {
+        both!(&self.kind, i => i.close_gui())
+    }
+    pub fn gui_requests(&self) -> (Option<(u32, u32)>, bool) {
+        both!(&self.kind, i => i.gui_requests())
+    }
+}
+
+impl Processor {
+    pub fn note_on(&mut self, key: u8, velocity: f32) {
+        each!(self, p => p.note_on(key, velocity))
+    }
+    pub fn note_off(&mut self, key: u8) {
+        each!(self, p => p.note_off(key))
+    }
+    pub fn all_notes_off(&mut self) {
+        each!(self, p => p.all_notes_off())
+    }
+    pub fn set_param(&mut self, index: usize, value: f32) {
+        each!(self, p => p.set_param(index, value))
+    }
+    pub fn set_params(&mut self, values: &[f32]) {
+        each!(self, p => p.set_params(values))
+    }
+    pub fn process(&mut self, input: Option<&[f32]>, out: &mut [f32], frames: usize, add: bool) {
+        each!(self, p => p.process(input, out, frames, add))
+    }
+    pub fn process_in_place(&mut self, io: &mut [f32], frames: usize) {
+        each!(self, p => p.process_in_place(io, frames))
+    }
+    pub fn ids(&self) -> &[u32] {
+        each!(self, p => p.ids())
     }
 }
 

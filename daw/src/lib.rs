@@ -19,3 +19,4 @@ pub mod pool;
 pub mod script;
 pub mod time;
 pub mod ui;
+pub mod vst3_host;
