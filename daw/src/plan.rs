@@ -20,6 +20,55 @@ pub enum Moves {
     Instrument(usize),
 }
 
+/// A control's range, for moving it by a fraction of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Range {
+    pub min: f32,
+    pub max: f32,
+    pub log: bool,
+    pub stepped: bool,
+}
+
+impl Range {
+    pub fn lin(min: f32, max: f32) -> Range {
+        Range { min, max, log: false, stepped: false }
+    }
+    fn of(p: &crate::params::ParamSpec) -> Range {
+        Range { min: p.min, max: p.max, log: p.log, stepped: p.stepped() }
+    }
+    /// `v` moved by `by` (a fraction of the range), along the way the control moves
+    pub fn moved(&self, v: f32, by: f32) -> f32 {
+        if self.max <= self.min {
+            return v;
+        }
+        let v = v.clamp(self.min, self.max);
+        let x = if self.log && self.min > 0.0 {
+            (v / self.min).ln() / (self.max / self.min).ln()
+        } else {
+            (v - self.min) / (self.max - self.min)
+        };
+        let x = (x + by).clamp(0.0, 1.0);
+        let out = if self.log && self.min > 0.0 {
+            self.min * (self.max / self.min).powf(x)
+        } else {
+            self.min + (self.max - self.min) * x
+        };
+        if self.stepped { out.round() } else { out }
+    }
+}
+
+/// One thing a modulator moves.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModRoute {
+    /// the modulator's index in the track's list
+    pub m: usize,
+    pub moves: Moves,
+    pub depth: f32,
+    pub range: Range,
+    /// the control's value when nothing else moves it
+    pub base: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Slot {
     pub id: u64,
@@ -32,6 +81,8 @@ pub struct Slot {
     pub keys: Vec<Option<usize>>,
     /// automation: lane index and what it moves
     pub lanes: Vec<(usize, Moves)>,
+    /// modulation routes
+    pub mods: Vec<ModRoute>,
     /// heard (mute and solo worked out)
     pub audible: bool,
 }
@@ -120,11 +171,40 @@ pub fn plan(set: &Set) -> Plan {
                     Some((i, m))
                 })
                 .collect();
+            let mods = t
+                .mods
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.on)
+                .flat_map(|(mi, m)| m.routes.iter().map(move |r| (mi, r)))
+                .filter_map(|(mi, r)| {
+                    let (moves, range, base) = match &r.target {
+                        Target::Volume => (Moves::Volume, Range::lin(-60.0, 6.0), t.volume),
+                        Target::Pan => (Moves::Pan, Range::lin(-1.0, 1.0), t.pan),
+                        Target::Send { to } => {
+                            let k = t.sends.iter().position(|s| s.to == *to)?;
+                            (Moves::Send(k), Range::lin(-60.0, 6.0), t.sends[k].level)
+                        }
+                        Target::Device { device, param } => {
+                            let di = t.devices.iter().position(|d| d.id == *device)?;
+                            let d = &t.devices[di];
+                            let spec = crate::devices::spec(&d.kind)?.params.get(*param)?;
+                            (Moves::Device(di, *param), Range::of(spec), d.params.get(*param).copied().unwrap_or(spec.def))
+                        }
+                        Target::Instrument { id } => {
+                            let i = crate::params::index_of(&t.instrument, id)?;
+                            let spec = crate::params::instrument(&t.instrument).get(i)?;
+                            (Moves::Instrument(i), Range::of(spec), t.instrument.value(id).unwrap_or(spec.def))
+                        }
+                    };
+                    Some(ModRoute { m: mi, moves, depth: r.depth, range, base })
+                })
+                .collect();
             let audible = match t.kind {
                 Kind::Master | Kind::Return => !t.mute,
                 _ => !t.mute && (!any_solo || soloed(t.id)),
             };
-            Slot { id: t.id, kind: t.kind, out, sends, keys, lanes, audible }
+            Slot { id: t.id, kind: t.kind, out, sends, keys, lanes, mods, audible }
         })
         .collect();
     // a group routed into itself or round in a circle plays into the master instead

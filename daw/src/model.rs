@@ -211,6 +211,119 @@ pub struct Send {
     pub pre: bool,
 }
 
+/// An LFO's shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Wave {
+    #[default]
+    Sine,
+    Triangle,
+    Saw,
+    Square,
+    /// a new random value each cycle
+    Random,
+}
+
+impl Wave {
+    pub const ALL: [Wave; 5] = [Wave::Sine, Wave::Triangle, Wave::Saw, Wave::Square, Wave::Random];
+    pub fn name(self) -> &'static str {
+        match self {
+            Wave::Sine => "Sine",
+            Wave::Triangle => "Triangle",
+            Wave::Saw => "Saw",
+            Wave::Square => "Square",
+            Wave::Random => "Random",
+        }
+    }
+    /// -1 .. 1 at `phase` (cycles); `cycle` numbers the cycle, for Random
+    pub fn at(self, phase: f64) -> f32 {
+        let x = phase.rem_euclid(1.0) as f32;
+        match self {
+            Wave::Sine => (x * std::f32::consts::TAU).sin(),
+            Wave::Triangle => 1.0 - tri(x),
+            Wave::Saw => 2.0 * x - 1.0,
+            Wave::Square => {
+                if x < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            Wave::Random => {
+                // a hash of the cycle number
+                let mut h = (phase.floor() as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                h ^= h >> 29;
+                h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                h ^= h >> 32;
+                (h >> 40) as f32 / (1u64 << 23) as f32 - 1.0
+            }
+        }
+    }
+}
+
+/// a triangle's distance from its peak: 0 at x = 0.25, so 1 - tri is the wave
+fn tri(x: f32) -> f32 {
+    let d = (x - 0.25).rem_euclid(1.0);
+    if d < 0.5 { 4.0 * d } else { 4.0 * (1.0 - d) }
+}
+
+/// Where a modulator's movement comes from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "lowercase")]
+pub enum Source {
+    /// a wave locked to the song's position: one cycle every `beats`
+    Lfo { wave: Wave, beats: f32, phase: f32 },
+    /// rises with each note the track plays (seconds; sustain 0 .. 1)
+    Envelope { attack: f32, decay: f32, sustain: f32, release: f32 },
+}
+
+/// A modulator: something that moves controls on its own, each by a depth.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Modulator {
+    pub id: u64,
+    pub name: String,
+    pub source: Source,
+    /// what it moves, and how far: a fraction of the control's range (-1 .. 1)
+    #[serde(default)]
+    pub routes: Vec<Route>,
+    #[serde(default = "yes")]
+    pub on: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Route {
+    pub target: Target,
+    pub depth: f32,
+}
+
+impl Modulator {
+    pub fn lfo(id: u64) -> Modulator {
+        Modulator {
+            id,
+            name: "LFO".into(),
+            source: Source::Lfo { wave: Wave::Sine, beats: 4.0, phase: 0.0 },
+            routes: Vec::new(),
+            on: true,
+        }
+    }
+    pub fn envelope(id: u64) -> Modulator {
+        Modulator {
+            id,
+            name: "Envelope".into(),
+            source: Source::Envelope { attack: 0.01, decay: 0.3, sustain: 0.0, release: 0.2 },
+            routes: Vec::new(),
+            on: true,
+        }
+    }
+    /// its value at a beat, for an LFO (-1 .. 1)
+    pub fn lfo_at(&self, beat: f64) -> Option<f32> {
+        match self.source {
+            Source::Lfo { wave, beats, phase } => Some(wave.at(beat / beats.max(1e-3) as f64 + phase as f64)),
+            _ => None,
+        }
+    }
+}
+
 /// What an automation lane moves.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "lowercase")]
@@ -301,6 +414,9 @@ pub struct Track {
     /// a group folded shut in the arrangement
     #[serde(default)]
     pub folded: bool,
+    /// LFOs and envelopes moving its controls
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mods: Vec<Modulator>,
 }
 
 impl Track {
@@ -321,6 +437,7 @@ impl Track {
             output: None,
             clips: Vec::new(),
             automation: Vec::new(),
+            mods: Vec::new(),
             folded: false,
         }
     }

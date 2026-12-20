@@ -249,6 +249,18 @@ fn devices_and_the_mixer() {
     let _ = app.update(Message::DeviceParam(eq, 7, 9.0));
     let _ = app.update(Message::Released);
     shot(&app, "devices");
+    // an LFO on the delay's mix and the bass's volume
+    let delay = app.set.track(bass).unwrap().devices[2].id;
+    let _ = app.update(Message::ModRoute(bass, Target::Device { device: delay, param: 0 }));
+    let _ = app.update(Message::ModRoute(bass, Target::Volume));
+    let m = &app.set.track(bass).unwrap().mods;
+    assert_eq!((m.len(), m[0].routes.len()), (1, 2));
+    let _ = app.update(Message::AddMod(bass, true));
+    assert_eq!(app.set.track(bass).unwrap().mods.len(), 2);
+    let lfo = app.set.track(bass).unwrap().mods[0].id;
+    let _ = app.update(Message::ModSelect(lfo));
+    let _ = app.update(Message::ModWave(bass, lfo, prismo_daw::model::Wave::Triangle));
+    shot(&app, "modulators");
     let _ = app.update(Message::AddTrack(Kind::Return, Instrument::kit()));
     let _ = app.update(Message::AddSend(pad, "Return".into()));
     assert_eq!(app.set.track(pad).unwrap().sends.len(), 1);

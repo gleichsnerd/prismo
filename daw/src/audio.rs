@@ -18,7 +18,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::devices;
 use crate::instrument::{MAX_BLOCK, Running};
-use crate::model::{Kind, Set};
+use crate::model::{Kind, Set, Source};
 use crate::plan::{Moves, Plan};
 use crate::pool::{Pool, Variant};
 use crate::time;
@@ -26,6 +26,61 @@ use crate::time;
 /// The most tracks a set can have (the player's meters and buffers are made this big up front).
 pub const MAX_SLOTS: usize = 256;
 const MAX_DEVICES: usize = 32;
+/// modulators a track can have running
+pub const MAX_MODS: usize = 16;
+
+/// An envelope modulator's state.
+#[derive(Clone, Copy, Default)]
+struct Env {
+    level: f32,
+    /// 0 resting, 1 rising, 2 falling to sustain, 3 released
+    stage: u8,
+    held: i32,
+}
+
+impl Env {
+    fn note(&mut self, on: bool) {
+        if on {
+            self.held += 1;
+            self.stage = 1;
+        } else {
+            self.held = (self.held - 1).max(0);
+            if self.held == 0 && self.stage != 0 {
+                self.stage = 3;
+            }
+        }
+    }
+    fn step(&mut self, (a, d, s, r): (f32, f32, f32, f32), dt: f32) -> f32 {
+        let s = s.clamp(0.0, 1.0);
+        match self.stage {
+            1 => {
+                self.level += dt / a.max(1e-4);
+                if self.level >= 1.0 {
+                    self.level = 1.0;
+                    self.stage = 2;
+                }
+            }
+            2 => {
+                self.level -= dt / d.max(1e-4) * (1.0 - s);
+                if self.level <= s {
+                    self.level = s;
+                    if s <= 0.0 {
+                        self.stage = 0;
+                    }
+                }
+            }
+            3 => {
+                self.level -= dt / r.max(1e-4);
+                if self.level <= 0.0 {
+                    self.level = 0.0;
+                    self.stage = 0;
+                }
+            }
+            _ => {}
+        }
+        self.level
+    }
+}
 
 /// What the UI asks of the player.
 pub enum Command {
@@ -201,6 +256,10 @@ struct Strip {
     sends: [f32; 16],
     /// instrument values automation last set, so it sets only changes
     auto: Vec<(usize, f32)>,
+    /// envelope modulators, by the modulator's index
+    envs: [Env; MAX_MODS],
+    /// each modulator's value this block
+    modv: [f32; MAX_MODS],
 }
 
 impl Strip {
@@ -214,6 +273,8 @@ impl Strip {
             gain: [0.0; 2],
             sends: [0.0; 16],
             auto: Vec::with_capacity(64),
+            envs: [Env::default(); MAX_MODS],
+            modv: [0.0; MAX_MODS],
         }
     }
 }
@@ -830,6 +891,20 @@ impl Player {
             for (k, s) in track.sends.iter().take(16).enumerate() {
                 send_levels[k] = s.level;
             }
+            // modulators at the block's start
+            let dt = n as f32 / self.rate as f32;
+            for (mi, m) in track.mods.iter().enumerate().take(MAX_MODS) {
+                strip.modv[mi] = match m.source {
+                    Source::Lfo { .. } => m.lfo_at(b0).unwrap_or(0.0),
+                    Source::Envelope { attack, decay, sustain, release } => {
+                        let env = &mut strip.envs[mi];
+                        for e in &strip.events {
+                            env.note(e.on);
+                        }
+                        env.step((attack, decay, sustain, release), dt)
+                    }
+                };
+            }
             for (li, moves) in &slot.lanes {
                 let Some(v) = track.automation.get(*li).and_then(|l| l.at(b0)) else { continue };
                 match moves {
@@ -851,6 +926,21 @@ impl Player {
                                     inst.set_param(*index, v, false);
                                 }
                             }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            for r in &slot.mods {
+                let by = r.depth * strip.modv.get(r.m).copied().unwrap_or(0.0);
+                match r.moves {
+                    Moves::Volume => volume = r.range.moved(volume, by),
+                    Moves::Pan => pan = r.range.moved(pan, by),
+                    Moves::Send(k) if k < 16 => send_levels[k] = r.range.moved(send_levels[k], by),
+                    Moves::Instrument(index) => {
+                        let base = strip.auto.iter().find(|(i, _)| *i == index).map(|(_, v)| *v).unwrap_or(r.base);
+                        if let Some(inst) = &mut strip.inst {
+                            inst.set_param(index, r.range.moved(base, by), false);
                         }
                     }
                     _ => {}
@@ -878,6 +968,14 @@ impl Player {
                         && let Some(v) = track.automation.get(*li).and_then(|l| l.at(b0))
                     {
                         params[*p] = v;
+                    }
+                }
+                for r in &slot.mods {
+                    if let Moves::Device(k, p) = r.moves
+                        && k == di
+                        && p < np
+                    {
+                        params[p] = r.range.moved(params[p], r.depth * strip.modv.get(r.m).copied().unwrap_or(0.0));
                     }
                 }
                 let key = match slot.keys.get(di).copied().flatten() {
@@ -1439,6 +1537,38 @@ mod tests {
         // a lane switched off leaves it alone
         s.track_mut(t).unwrap().lane_mut(&Target::Volume).on = false;
         assert!(rms(&bounce(&s, &none(), 48000.0, 0.5)) > 0.0);
+    }
+
+    #[test]
+    fn modulators_move_controls() {
+        use crate::model::{Modulator, Route, Source, Wave};
+        let mut s = Set { looping: false, ..Set::default() };
+        let pad = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
+        let c = s.add_clip(pad, 0.0, 8.0).unwrap();
+        s.clip_mut(c).unwrap().notes.push(Note { key: 57, start: 0.0, length: 8.0, velocity: 1.0 });
+        // a square LFO a beat long on the volume: loud the first half of each beat, silent the second
+        let mut m = Modulator::lfo(900);
+        m.source = Source::Lfo { wave: Wave::Square, beats: 1.0, phase: 0.0 };
+        m.routes.push(Route { target: Target::Volume, depth: 1.0 });
+        s.track_mut(pad).unwrap().mods.push(m);
+        let out = bounce(&s, &none(), 48000.0, 0.0);
+        // 120 bpm: a beat is 24000 frames; look at beat 2
+        let half = |from: usize| rms(&out[(48000 + from) * 2..(48000 + from + 9000) * 2]);
+        let (up, down) = (half(1500), half(13500));
+        assert!(down < up * 0.05, "{up} then {down}");
+
+        // an envelope on a utility's gain opens it only while notes sound
+        let mut s = kick_at(0.0);
+        let t = s.tracks[0].id;
+        let u = s.add_device(t, "utility").unwrap();
+        s.track_mut(t).unwrap().devices[0].params[1] = 0.0;
+        let quiet = rms(&bounce(&s, &none(), 48000.0, 0.5));
+        let mut e = Modulator::envelope(901);
+        e.source = Source::Envelope { attack: 0.001, decay: 1.0, sustain: 1.0, release: 0.1 };
+        e.routes.push(Route { target: Target::Device { device: u, param: 1 }, depth: 0.5 });
+        s.track_mut(t).unwrap().mods.push(e);
+        let open = rms(&bounce(&s, &none(), 48000.0, 0.5));
+        assert!(open > quiet * 4.0, "{open} vs {quiet}");
     }
 
     #[test]

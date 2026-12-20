@@ -78,6 +78,8 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     }
     if let Some(t) = app.track {
         all.push(("Freeze the selected track to audio".into(), "".into(), Message::Freeze(t)));
+        all.push(("Add an LFO to the selected track".into(), "".into(), Message::AddMod(t, false)));
+        all.push(("Add an envelope to the selected track".into(), "".into(), Message::AddMod(t, true)));
         for d in crate::devices::all() {
             all.push((
                 format!("Add {} ({})", d.name, d.family.to_lowercase()),

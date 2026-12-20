@@ -7,6 +7,9 @@
 - Wish: a script per set, live loops, a REPL, bake loops into clips, and
   `prismo --wish SONG.wish OUT.wav` to render a whole song from a script.
 - Sections launch on the next bar (marker "Launch", or the command palette).
+- Modulators: LFOs (sine, triangle, saw, square, random; locked to the song)
+  and envelopes (opened by the track's notes) on any control — volume, pan,
+  sends, device and instrument parameters — each route with its own depth.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

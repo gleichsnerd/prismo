@@ -27,7 +27,8 @@ use crate::devices::Loudness;
 use crate::edit;
 use crate::instrument::{PRISM_PATCHES, Running, SAMPLER_INSTRUMENTS};
 use crate::model::{
-    AudioPart, Clip, History, Instrument, Kind, Marker, MeterChange, Note, Point, Send, Set, Sound, Target, TempoChange,
+    AudioPart, Clip, History, Instrument, Kind, Marker, MeterChange, Modulator, Note, Point, Route, Send, Set, Sound,
+    Source, Target, TempoChange,
 };
 use crate::plan::{self, Plan};
 use crate::pool::{self, Audio, Pool, Variant};
@@ -72,6 +73,18 @@ pub enum Message {
     AddMarker(f64),
     Launch(usize),
     Freeze(u64),
+    /// a track gets a modulator: an LFO (false) or an envelope (true)
+    AddMod(u64, bool),
+    ModSelect(u64),
+    /// track, modulator, which setting (rate, phase, attack, decay, sustain, release), value
+    ModSet(u64, u64, usize, f32),
+    ModWave(u64, u64, crate::model::Wave),
+    /// route the selected modulator (or a new LFO) to a control
+    ModRoute(u64, Target),
+    ModDepth(u64, u64, usize, f32),
+    ModUnroute(u64, u64, usize),
+    ModOn(u64, u64),
+    ModRemove(u64, u64),
     FreezeDone(u64, String),
     RemoveMarker(usize),
     RenameMarker(usize, String),
@@ -266,6 +279,8 @@ pub struct App {
     pub status: String,
     pub choices: Vec<String>,
     pub inst_group: String,
+    /// the modulator shown in the Devices tab
+    pub mod_sel: Option<u64>,
     pub filter: String,
     pub auto_write: bool,
     pub grid: f64,
@@ -381,6 +396,7 @@ impl App {
             status,
             choices: choices(),
             inst_group: String::new(),
+            mod_sel: None,
             filter: String::new(),
             auto_write: false,
             grid: 0.25,
@@ -607,6 +623,33 @@ impl App {
         }
     }
 
+    /// Put a track's instrument controls a modulator moved back where they rest (after it stops
+    /// moving them).
+    fn settle(&mut self, track: u64, ids: Vec<String>) {
+        let Some(t) = self.set.track(track) else { return };
+        let mut out = Vec::new();
+        for id in ids {
+            if let Some(i) = crate::params::index_of(&t.instrument, &id) {
+                let def = crate::params::instrument(&t.instrument)[i].def;
+                out.push(Command::Value { track, index: i, value: t.instrument.value(&id).unwrap_or(def) });
+            }
+        }
+        for c in out {
+            self.send(c);
+        }
+    }
+
+    /// The instrument controls a modulator moves.
+    fn mod_inst_ids(&self, track: u64, m: u64, only: Option<usize>) -> Vec<String> {
+        let Some(x) = self.set.track(track).and_then(|t| t.mods.iter().find(|x| x.id == m)) else { return vec![] };
+        x.routes
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| only.is_none_or(|o| o == *i))
+            .filter_map(|(_, r)| if let Target::Instrument { id } = &r.target { Some(id.clone()) } else { None })
+            .collect()
+    }
+
     fn send(&mut self, c: Command) {
         if let Some(p) = &mut self.player {
             p.send(c);
@@ -784,6 +827,111 @@ impl App {
                     s.markers.push(Marker { beat: b, name: format!("Marker {n}") });
                     s.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
                 });
+            }
+            Message::AddMod(track, env) => {
+                let mut made = 0;
+                self.edit(|s| {
+                    let id = s.new_id();
+                    if let Some(t) = s.track_mut(track) {
+                        let mut m = if env { Modulator::envelope(id) } else { Modulator::lfo(id) };
+                        let n = t.mods.iter().filter(|x| matches!(x.source, Source::Envelope { .. }) == env).count();
+                        m.name = format!("{} {}", m.name, n + 1);
+                        if t.mods.len() < crate::audio::MAX_MODS {
+                            t.mods.push(m);
+                            made = id;
+                        }
+                    }
+                });
+                if made != 0 {
+                    self.mod_sel = Some(made);
+                }
+            }
+            Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::ModSet(track, m, field, v) => self.gesture(|s| {
+                if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
+                    match (&mut x.source, field) {
+                        (Source::Lfo { beats, .. }, 0) => *beats = v,
+                        (Source::Lfo { phase, .. }, 1) => *phase = v,
+                        (Source::Envelope { attack, .. }, 2) => *attack = v,
+                        (Source::Envelope { decay, .. }, 3) => *decay = v,
+                        (Source::Envelope { sustain, .. }, 4) => *sustain = v,
+                        (Source::Envelope { release, .. }, 5) => *release = v,
+                        _ => {}
+                    }
+                }
+            }),
+            Message::ModWave(track, m, w) => self.edit(|s| {
+                if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m))
+                    && let Source::Lfo { wave, .. } = &mut x.source
+                {
+                    *wave = w;
+                }
+            }),
+            Message::ModRoute(track, target) => {
+                let sel = self.mod_sel;
+                let mut chosen = 0;
+                self.edit(|s| {
+                    let fresh = s.next_id;
+                    let Some(t) = s.track_mut(track) else { return };
+                    let i = match sel.and_then(|m| t.mods.iter().position(|x| x.id == m)) {
+                        Some(i) => i,
+                        None if !t.mods.is_empty() => 0,
+                        None => {
+                            let mut m = Modulator::lfo(fresh);
+                            m.name = "LFO 1".into();
+                            t.mods.push(m);
+                            0
+                        }
+                    };
+                    let m = &mut t.mods[i];
+                    chosen = m.id;
+                    if !m.routes.iter().any(|r| r.target == target) {
+                        m.routes.push(Route { target, depth: 0.25 });
+                    }
+                    if m.id == fresh {
+                        s.next_id += 1;
+                    }
+                });
+                if chosen != 0 {
+                    self.mod_sel = Some(chosen);
+                    self.tab = Tab::Devices;
+                }
+            }
+            Message::ModDepth(track, m, i, v) => self.gesture(|s| {
+                if let Some(r) =
+                    s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)).and_then(|x| x.routes.get_mut(i))
+                {
+                    r.depth = v;
+                }
+            }),
+            Message::ModUnroute(track, m, i) => {
+                let ids = self.mod_inst_ids(track, m, Some(i));
+                self.edit(|s| {
+                    if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m))
+                        && i < x.routes.len()
+                    {
+                        x.routes.remove(i);
+                    }
+                });
+                self.settle(track, ids);
+            }
+            Message::ModOn(track, m) => {
+                let ids = self.mod_inst_ids(track, m, None);
+                self.edit(|s| {
+                    if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
+                        x.on = !x.on;
+                    }
+                });
+                self.settle(track, ids);
+            }
+            Message::ModRemove(track, m) => {
+                let ids = self.mod_inst_ids(track, m, None);
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(track) {
+                        t.mods.retain(|x| x.id != m);
+                    }
+                });
+                self.settle(track, ids);
             }
             Message::Launch(i) => {
                 if let Some(m) = self.set.markers.get(i).cloned() {

@@ -14,7 +14,7 @@ use super::roll;
 use super::style::*;
 use super::widgets::{KNOB_H, Knob};
 use super::{App, Message, Tab};
-use crate::model::{Device, Kind, Target, Track};
+use crate::model::{Device, Kind, Source, Target, Track, Wave};
 use crate::params::ParamSpec;
 
 pub const PANEL_H: f32 = 330.0;
@@ -41,9 +41,11 @@ impl App {
         if t.kind == Kind::Instrument {
             chain = chain.push(self.instrument_card(t));
         }
+        chain = chain.push(self.mod_card(t));
         for (i, d) in t.devices.iter().enumerate() {
             chain = chain.push(self.device_card(t, d, i));
         }
+
         let mut names: Vec<String> = Vec::new();
         let mut family = "";
         for d in crate::devices::all() {
@@ -146,11 +148,22 @@ impl App {
                 .padding([3, 6])
                 .width(150)
                 .style(field),
-            pick_list(auto_list, None::<String>, move |label| {
-                let pid = shown_ids.iter().find(|(l, _)| *l == label).map(|(_, i)| i.clone()).unwrap_or_default();
-                Message::Automate(id, Target::Instrument { id: pid })
+            pick_list(auto_list.clone(), None::<String>, {
+                let shown_ids = shown_ids.clone();
+                move |label| {
+                    let pid = shown_ids.iter().find(|(l, _)| *l == label).map(|(_, i)| i.clone()).unwrap_or_default();
+                    Message::Automate(id, Target::Instrument { id: pid })
+                }
             })
             .placeholder("Automate…")
+            .text_size(11)
+            .padding([2, 6])
+            .style(picker),
+            pick_list(auto_list, None::<String>, move |label| {
+                let pid = shown_ids.iter().find(|(l, _)| *l == label).map(|(_, i)| i.clone()).unwrap_or_default();
+                Message::ModRoute(id, Target::Instrument { id: pid })
+            })
+            .placeholder("Modulate…")
             .text_size(11)
             .padding([2, 6])
             .style(picker),
@@ -290,15 +303,27 @@ impl App {
         let lookup: Vec<(String, usize)> = visible.iter().map(|(i, p)| (p.label.clone(), *i)).collect();
         if !names.is_empty() {
             body = body.push(scrollable(grid).height(Length::Fixed((KNOB_H + 2.0) * 3.0)));
+            let lookup2 = lookup.clone();
             body = body.push(
-                pick_list(names, None::<String>, move |label| {
-                    let param = lookup.iter().find(|(l, _)| *l == label).map(|(_, i)| *i).unwrap_or(0);
-                    Message::Automate(tid, Target::Device { device: id, param })
-                })
-                .placeholder("Automate…")
-                .text_size(10)
-                .padding([1, 6])
-                .style(picker),
+                row![
+                    pick_list(names.clone(), None::<String>, move |label| {
+                        let param = lookup.iter().find(|(l, _)| *l == label).map(|(_, i)| *i).unwrap_or(0);
+                        Message::Automate(tid, Target::Device { device: id, param })
+                    })
+                    .placeholder("Automate…")
+                    .text_size(10)
+                    .padding([1, 6])
+                    .style(picker),
+                    pick_list(names, None::<String>, move |label| {
+                        let param = lookup2.iter().find(|(l, _)| *l == label).map(|(_, i)| *i).unwrap_or(0);
+                        Message::ModRoute(tid, Target::Device { device: id, param })
+                    })
+                    .placeholder("Modulate…")
+                    .text_size(10)
+                    .padding([1, 6])
+                    .style(picker),
+                ]
+                .spacing(4),
             );
         }
         let w = if visible.len() > 8 { 5.0 * 66.0 + 20.0 } else { 4.0 * 66.0 + 20.0 };
@@ -815,6 +840,168 @@ impl App {
             ..Default::default()
         })
         .into()
+    }
+}
+
+/// The knobs a modulator has: rate and phase (an LFO), attack, decay, sustain, release.
+fn mod_specs() -> &'static [ParamSpec] {
+    static S: std::sync::OnceLock<Vec<ParamSpec>> = std::sync::OnceLock::new();
+    S.get_or_init(|| {
+        vec![
+            ParamSpec::new("rate", "Beats", "beats", 0.0625, 64.0, 4.0).log(),
+            ParamSpec::new("phase", "Phase", "", 0.0, 1.0, 0.0),
+            ParamSpec::new("attack", "Attack", "s", 0.001, 10.0, 0.01).log(),
+            ParamSpec::new("decay", "Decay", "s", 0.001, 10.0, 0.3).log(),
+            ParamSpec::new("sustain", "Sustain", "", 0.0, 1.0, 0.0),
+            ParamSpec::new("release", "Release", "s", 0.001, 10.0, 0.2).log(),
+        ]
+    })
+}
+
+impl App {
+    /// The track's LFOs and envelopes: pick one to see its shape, its knobs and what it moves.
+    fn mod_card<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
+        let tid = t.id;
+        let col = track_color(t.color);
+        let mut head = row![text("MODULATORS").size(9).font(SANS).color(DIM).width(Fill)].spacing(4);
+        head = head
+            .push(small("+ LFO", false, VIOLET, Message::AddMod(tid, false)))
+            .push(small("+ Envelope", false, VIOLET, Message::AddMod(tid, true)));
+        let mut body = column![head].spacing(6);
+        if t.mods.is_empty() {
+            body = body.push(
+                text("LFOs and envelopes move any control. Add one, or choose Modulate… on a device.")
+                    .size(11)
+                    .font(SANS)
+                    .color(DIM),
+            );
+            return card(body, 300.0);
+        }
+        let sel = self.mod_sel.and_then(|m| t.mods.iter().find(|x| x.id == m)).unwrap_or(&t.mods[0]);
+        let mut chips = row![].spacing(4);
+        for m in &t.mods {
+            chips = chips.push(small(&m.name, m.id == sel.id, col, Message::ModSelect(m.id)));
+        }
+        body = body.push(scrollable(chips).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(2).scroller_width(2))));
+        let mid = sel.id;
+        let mut controls = row![
+            small(if sel.on { "On" } else { "Off" }, sel.on, MINT, Message::ModOn(tid, mid)),
+            small("x", false, ROSE, Message::ModRemove(tid, mid)),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        let specs = mod_specs();
+        let mut knobs = row![].spacing(2);
+        match sel.source {
+            Source::Lfo { wave, beats, phase } => {
+                controls = controls.push(
+                    pick_list(Wave::ALL.map(|w| w.name()).to_vec(), Some(wave.name()), move |n| {
+                        Message::ModWave(tid, mid, Wave::ALL.into_iter().find(|w| w.name() == n).unwrap_or_default())
+                    })
+                    .text_size(11)
+                    .padding([1, 6])
+                    .style(picker),
+                );
+                knobs = knobs
+                    .push(self.knob(&specs[0], beats, col, false, move |v| Message::ModSet(tid, mid, 0, v)))
+                    .push(self.knob(&specs[1], phase, col, false, move |v| Message::ModSet(tid, mid, 1, v)));
+            }
+            Source::Envelope { attack, decay, sustain, release } => {
+                for (k, v) in [(2, attack), (3, decay), (4, sustain), (5, release)] {
+                    knobs = knobs.push(self.knob(&specs[k], v, col, false, move |x| Message::ModSet(tid, mid, k, x)));
+                }
+            }
+        }
+        body = body.push(controls);
+        body = body.push(row![knobs, iced::widget::canvas(ModShape { m: sel, beat: self.playhead, color: col }).width(Fill).height(KNOB_H)].spacing(6));
+        let mut routes = column![].spacing(3);
+        for (i, r) in sel.routes.iter().enumerate() {
+            routes = routes.push(
+                row![
+                    text(super::timeline::target_name(&self.set, tid, &r.target)).size(11).font(SANS).color(TEXT).width(Fill),
+                    slider(-1.0..=1.0, r.depth, move |v| Message::ModDepth(tid, mid, i, v))
+                        .step(0.01_f32)
+                        .on_release(Message::Released)
+                        .width(90),
+                    text(format!("{:+.0}%", r.depth * 100.0)).size(10).font(MONO).color(DIM).width(40),
+                    small("x", false, ROSE, Message::ModUnroute(tid, mid, i)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        body = body.push(scrollable(routes).height(Fill));
+        let mut targets = super::arrange::lane_targets(&self.set, t);
+        if t.kind == Kind::Instrument {
+            for p in crate::params::instrument(&t.instrument) {
+                let tg = Target::Instrument { id: p.id.clone() };
+                if !p.hidden && !targets.iter().any(|(_, x)| *x == tg) {
+                    targets.push((super::timeline::target_name(&self.set, tid, &tg), tg));
+                }
+            }
+        }
+        let names: Vec<String> = targets.iter().map(|(n, _)| n.clone()).collect();
+        body = body.push(
+            pick_list(names, None::<String>, move |n| {
+                let tg = targets.iter().find(|(x, _)| *x == n).map(|(_, t)| t.clone()).unwrap_or(Target::Volume);
+                Message::ModRoute(tid, tg)
+            })
+            .placeholder("Move…")
+            .text_size(11)
+            .padding([1, 6])
+            .style(picker),
+        );
+        card(body, 330.0)
+    }
+}
+
+/// A modulator's shape over a few cycles (an LFO) or its rise and fall (an envelope), with where
+/// it is now.
+struct ModShape<'a> {
+    m: &'a crate::model::Modulator,
+    beat: f64,
+    color: iced::Color,
+}
+
+impl canvas::Program<Message> for ModShape<'_> {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        f.fill_rectangle(Point::ORIGIN, bounds.size(), iced::Color { a: 0.25, ..iced::Color::BLACK });
+        f.stroke(&Path::line(Point::new(0.0, h / 2.0), Point::new(w, h / 2.0)), Stroke::default().with_color(LINE).with_width(1.0));
+        let n = 120;
+        let path = Path::new(|p| match self.m.source {
+            Source::Lfo { beats, .. } => {
+                // two cycles, ending at the playhead
+                let span = 2.0 * beats.max(1e-3) as f64;
+                for i in 0..=n {
+                    let b = self.beat - span + span * i as f64 / n as f64;
+                    let v = self.m.lfo_at(b).unwrap_or(0.0);
+                    let pt = Point::new(w * i as f32 / n as f32, h / 2.0 - v * (h / 2.0 - 3.0));
+                    if i == 0 { p.move_to(pt) } else { p.line_to(pt) }
+                }
+            }
+            Source::Envelope { attack, decay, sustain, release } => {
+                let total = (attack + decay + release) * 1.5 + 0.001;
+                let x = |s: f32| w * s / total;
+                let y = |v: f32| h - 3.0 - v * (h - 6.0);
+                let hold = (attack + decay + release) * 0.5;
+                p.move_to(Point::new(0.0, y(0.0)));
+                p.line_to(Point::new(x(attack), y(1.0)));
+                p.line_to(Point::new(x(attack + decay), y(sustain)));
+                p.line_to(Point::new(x(attack + decay + hold), y(sustain)));
+                p.line_to(Point::new(x(attack + decay + hold + release), y(0.0)));
+                p.line_to(Point::new(w, y(0.0)));
+            }
+        });
+        let c = if self.m.on { self.color } else { DIM };
+        f.stroke(&path, Stroke::default().with_color(c).with_width(1.5));
+        if let Source::Lfo { .. } = self.m.source {
+            let v = self.m.lfo_at(self.beat).unwrap_or(0.0);
+            f.fill(&Path::circle(Point::new(w - 3.0, h / 2.0 - v * (h / 2.0 - 3.0)), 3.0), c);
+        }
+        vec![f.into_geometry()]
     }
 }
 
