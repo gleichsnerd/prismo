@@ -539,6 +539,28 @@ pub struct Set {
     /// the set's Wish script
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub script: String,
+    /// mixes kept to go back to, or launch on the bar
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snapshots: Vec<Snapshot>,
+}
+
+/// A mix, kept: every track's fader, pan, mute, sends and devices.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub name: String,
+    pub tracks: Vec<SnapTrack>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SnapTrack {
+    pub id: u64,
+    pub volume: f32,
+    pub pan: f32,
+    pub mute: bool,
+    /// each send's return and level
+    pub sends: Vec<(u64, f32)>,
+    /// each device: on, and its values
+    pub devices: Vec<(u64, bool, Vec<f32>)>,
 }
 
 impl Default for Set {
@@ -564,6 +586,7 @@ impl Default for Set {
             next_id: 1,
             snap: 1.0,
             script: String::new(),
+            snapshots: Vec::new(),
         }
     }
 }
@@ -663,6 +686,48 @@ impl Set {
 
     pub fn clip_mut(&mut self, id: u64) -> Option<&mut Clip> {
         self.tracks.iter_mut().find_map(|t| t.clips.iter_mut().find(|c| c.id == id))
+    }
+
+    /// The mix as it is now.
+    pub fn snapshot(&self, name: &str) -> Snapshot {
+        Snapshot {
+            name: name.into(),
+            tracks: self
+                .all_tracks()
+                .map(|t| SnapTrack {
+                    id: t.id,
+                    volume: t.volume,
+                    pan: t.pan,
+                    mute: t.mute,
+                    sends: t.sends.iter().map(|s| (s.to, s.level)).collect(),
+                    devices: t.devices.iter().map(|d| (d.id, d.on, d.params.clone())).collect(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Back to a kept mix (tracks and devices made since are left as they are).
+    pub fn recall(&mut self, snap: &Snapshot) {
+        for st in &snap.tracks {
+            let t = if st.id == MASTER { Some(&mut self.master) } else { self.track_mut(st.id) };
+            let Some(t) = t else { continue };
+            t.volume = st.volume;
+            t.pan = st.pan;
+            t.mute = st.mute;
+            for (to, level) in &st.sends {
+                if let Some(s) = t.sends.iter_mut().find(|s| s.to == *to) {
+                    s.level = *level;
+                }
+            }
+            for (id, on, params) in &st.devices {
+                if let Some(d) = t.devices.iter_mut().find(|d| d.id == *id) {
+                    d.on = *on;
+                    if d.params.len() == params.len() {
+                        d.params.clone_from(params);
+                    }
+                }
+            }
+        }
     }
 
     pub fn add_track(&mut self, name: &str, instrument: Instrument) -> u64 {
@@ -880,5 +945,25 @@ mod tests {
         assert_eq!(s.clip(c).unwrap().0.id, t);
         assert_eq!(s.length(), 8.0);
         assert_eq!(s.seconds(4.0), 2.0);
+    }
+
+    #[test]
+    fn snapshots_bring_a_mix_back() {
+        let mut s = Set::demo();
+        let bass = s.tracks[1].id;
+        let d = s.add_device(bass, "delay").unwrap();
+        let snap = s.snapshot("Verse");
+        let t = s.track_mut(bass).unwrap();
+        t.volume = -30.0;
+        t.mute = true;
+        t.devices[0].on = false;
+        t.devices[0].params[0] = 0.9;
+        s.master.volume = -6.0;
+        s.recall(&snap);
+        let t = s.track(bass).unwrap();
+        assert_eq!((t.volume, t.mute, t.devices[0].on), (snap.tracks[1].volume, false, true));
+        assert_eq!(t.devices[0].id, d);
+        assert_eq!(t.devices[0].params, snap.tracks[1].devices[0].2);
+        assert_eq!(s.master.volume, 0.0);
     }
 }

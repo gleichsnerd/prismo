@@ -75,6 +75,11 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         }
         all.push((format!("Add {} ({}) to the track", p.name, p.vendor), "".into(), Message::AddPlugin(i, false)));
     }
+    all.push(("Take a mix snapshot".into(), "".into(), Message::SnapshotTake));
+    for (i, m) in app.set.snapshots.iter().enumerate() {
+        all.push((format!("Recall {}", m.name), "".into(), Message::SnapshotRecall(i)));
+        all.push((format!("Launch {} on the next bar", m.name), "".into(), Message::SnapshotLaunch(i)));
+    }
     for (i, m) in app.set.markers.iter().enumerate() {
         all.push((format!("Launch {} on the next bar", m.name), "".into(), Message::Launch(i)));
     }

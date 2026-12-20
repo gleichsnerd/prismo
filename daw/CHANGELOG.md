@@ -26,6 +26,10 @@
 - Delay compensation: plugins' latency (CLAP and VST3) and the limiter's
   lookahead are made up, so every track reaches the master together; bounces
   trim it off the front.
+- Automation modes: read, touch, latch and write (the Auto button steps
+  through them).
+- Mix snapshots: keep a mix (faders, pans, mutes, sends, devices), recall it,
+  or launch it on the next bar like a section.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

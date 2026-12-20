@@ -89,7 +89,17 @@ impl App {
             b("Loop", Message::ToggleLoop, self.set.looping, VIOLET()),
             b("Punch", Message::TogglePunch, self.set.punch, ROSE()),
             b("Click", Message::ToggleMetronome, self.set.metronome, AMBER()),
-            b("Auto", Message::AutoWrite, self.auto_write, AMBER()),
+            b(
+                match self.auto_mode {
+                    super::AutoMode::Read => "Auto",
+                    super::AutoMode::Touch => "Touch",
+                    super::AutoMode::Latch => "Latch",
+                    super::AutoMode::Write => "Write",
+                },
+                Message::AutoWrite,
+                self.auto_mode != super::AutoMode::Read,
+                AMBER(),
+            ),
         ]
         .spacing(5);
         let tempo = row![

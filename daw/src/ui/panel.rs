@@ -652,6 +652,31 @@ impl App {
                 .align_y(Alignment::Center),
             );
         }
+        markers = markers.push(
+            row![
+                text("MIX SNAPSHOTS").size(9).font(SANS).color(DIM()).width(Fill),
+                small("+ the mix now", false, VIOLET(), Message::SnapshotTake)
+            ]
+            .align_y(Alignment::Center),
+        );
+        for (i, m) in self.set.snapshots.iter().enumerate() {
+            markers = markers.push(
+                row![
+                    small("Recall", false, VIOLET(), Message::SnapshotRecall(i)),
+                    small("On the bar", false, AMBER(), Message::SnapshotLaunch(i)),
+                    text_input("", &m.name)
+                        .on_input(move |v| Message::SnapshotRename(i, v))
+                        .on_submit(Message::Released)
+                        .size(12)
+                        .width(120)
+                        .padding([2, 4])
+                        .style(field),
+                    small("x", false, ROSE(), Message::SnapshotRemove(i)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
         let counts: Vec<String> = ["Off", "1 bar", "2 bars", "4 bars"].iter().map(|s| s.to_string()).collect();
         let cur = Some(match self.set.count_in {
             0 => "Off".to_string(),

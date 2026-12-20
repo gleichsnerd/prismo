@@ -75,6 +75,12 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    SnapshotTake,
+    SnapshotRecall(usize),
+    /// recall it when the playhead reaches the next bar
+    SnapshotLaunch(usize),
+    SnapshotRemove(usize),
+    SnapshotRename(usize, String),
     /// the open clip plays take n
     UseTake(usize),
     /// the open clip plays take n between the loop points
@@ -294,7 +300,12 @@ pub struct App {
     /// the modulator shown in the Devices tab
     pub mod_sel: Option<u64>,
     pub filter: String,
-    pub auto_write: bool,
+    /// how moving a control while playing writes automation
+    pub auto_mode: AutoMode,
+    /// latch: controls let go of but still writing, with their value
+    latched: Vec<(u64, Target, f32)>,
+    /// a snapshot waiting for a bar line: which, and the beat
+    snap_at: Option<(usize, f64, f64)>,
     pub grid: f64,
     pub scale: Option<(u8, usize)>,
     pub step: Option<f64>,
@@ -348,6 +359,19 @@ pub fn load_look() {
     if let Ok(s) = std::fs::read_to_string(data_dir().join("look")) {
         style::set_paper(s.trim() == "paper");
     }
+}
+
+/// How moving a control while the set plays writes automation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoMode {
+    /// nothing is written; lanes play
+    Read,
+    /// written while a control is held
+    Touch,
+    /// written from a touch until the set stops
+    Latch,
+    /// the selected track's lanes all take its controls' values
+    Write,
 }
 
 fn data_dir() -> PathBuf {
@@ -417,7 +441,9 @@ impl App {
             inst_group: String::new(),
             mod_sel: None,
             filter: String::new(),
-            auto_write: false,
+            auto_mode: AutoMode::Read,
+            latched: Vec::new(),
+            snap_at: None,
             grid: 0.25,
             scale: None,
             step: None,
@@ -735,9 +761,19 @@ impl App {
 
     /// Write an automation point where the playhead is, if writing automation while playing.
     fn write_auto(&mut self, track: u64, target: Target, value: f32) {
-        if !(self.auto_write && self.playing) {
+        if !(self.auto_mode != AutoMode::Read && self.playing) {
             return;
         }
+        if self.auto_mode == AutoMode::Latch {
+            match self.latched.iter_mut().find(|(t, g, _)| *t == track && *g == target) {
+                Some(l) => l.2 = value,
+                None => self.latched.push((track, target.clone(), value)),
+            }
+        }
+        self.put_point(track, target, value);
+    }
+
+    fn put_point(&mut self, track: u64, target: Target, value: f32) {
         let at = self.playhead;
         if let Some(t) = self.set.track_mut(track) {
             let lane = t.lane_mut(&target);
@@ -764,6 +800,7 @@ impl App {
                 self.send(if self.playing { Command::Play } else { Command::Stop });
             }
             Message::Stop => {
+                self.latched.clear();
                 if self.recording {
                     self.finish_recording();
                 }
@@ -866,6 +903,39 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::SnapshotTake => {
+                let n = self.set.snapshots.len() + 1;
+                self.edit(|s| {
+                    let snap = s.snapshot(&format!("Mix {n}"));
+                    s.snapshots.push(snap);
+                });
+            }
+            Message::SnapshotRecall(i) => {
+                if let Some(snap) = self.set.snapshots.get(i).cloned() {
+                    self.edit(|s| s.recall(&snap));
+                    self.status = format!("{} recalled", snap.name);
+                }
+            }
+            Message::SnapshotLaunch(i) => {
+                if !self.playing {
+                    return self.update(Message::SnapshotRecall(i));
+                }
+                let (_, start, len) = time::bar_of(&self.set, self.playhead.max(0.0));
+                self.snap_at = Some((i, start + len, self.playhead));
+                if let Some(s) = self.set.snapshots.get(i) {
+                    self.status = format!("{} on the next bar", s.name);
+                }
+            }
+            Message::SnapshotRemove(i) => self.edit(|s| {
+                if i < s.snapshots.len() {
+                    s.snapshots.remove(i);
+                }
+            }),
+            Message::SnapshotRename(i, name) => self.gesture(|s| {
+                if let Some(x) = s.snapshots.get_mut(i) {
+                    x.name = name;
+                }
+            }),
             Message::UseTake(i) => {
                 if let Some(c) = self.open {
                     self.edit(|s| edit::use_take(s, c, i));
@@ -1289,7 +1359,22 @@ impl App {
                     t.automation.retain(|l| l.target != target);
                 }
             }),
-            Message::AutoWrite => self.auto_write = !self.auto_write,
+            Message::AutoWrite => {
+                self.auto_mode = match self.auto_mode {
+                    AutoMode::Read => AutoMode::Touch,
+                    AutoMode::Touch => AutoMode::Latch,
+                    AutoMode::Latch => AutoMode::Write,
+                    AutoMode::Write => AutoMode::Read,
+                };
+                self.latched.clear();
+                self.status = match self.auto_mode {
+                    AutoMode::Read => "Automation: read (it plays what's written)",
+                    AutoMode::Touch => "Automation: touch (writes while you hold a control)",
+                    AutoMode::Latch => "Automation: latch (writes from a touch until you stop)",
+                    AutoMode::Write => "Automation: write (the selected track's lanes take its controls as they are)",
+                }
+                .into();
+            }
             Message::AddPoint { track, target, beat, value } => self.edit(|s| {
                 if let Some(t) = s.track_mut(track) {
                     let l = t.lane_mut(&target);
@@ -2601,7 +2686,69 @@ impl App {
     }
 
     /// The playhead, meters, recordings and analyzers, every frame.
+    /// A control's value as set (not as automation plays it).
+    fn static_value(&self, track: u64, target: &Target) -> Option<f32> {
+        let t = self.set.track(track)?;
+        match target {
+            Target::Volume => Some(t.volume),
+            Target::Pan => Some(t.pan),
+            Target::Send { to } => t.sends.iter().find(|s| s.to == *to).map(|s| s.level),
+            Target::Device { device, param } => t.devices.iter().find(|d| d.id == *device)?.params.get(*param).copied(),
+            Target::Instrument { id } => {
+                let i = crate::params::index_of(&t.instrument, id)?;
+                Some(t.instrument.value(id).unwrap_or(crate::params::instrument(&t.instrument)[i].def))
+            }
+        }
+    }
+
+    /// Latch and write: keep writing while it plays.
+    fn keep_writing(&mut self) {
+        if !self.playing {
+            return;
+        }
+        match self.auto_mode {
+            AutoMode::Latch => {
+                if self.latched.is_empty() {
+                    return;
+                }
+                for (t, g, v) in self.latched.clone() {
+                    self.put_point(t, g, v);
+                }
+                self.dirty = true;
+                self.sync();
+            }
+            AutoMode::Write => {
+                let Some(id) = self.track else { return };
+                let targets: Vec<Target> = self
+                    .set
+                    .track(id)
+                    .map(|t| t.automation.iter().filter(|l| l.on).map(|l| l.target.clone()).collect())
+                    .unwrap_or_default();
+                if targets.is_empty() {
+                    return;
+                }
+                for g in targets {
+                    if let Some(v) = self.static_value(id, &g) {
+                        self.put_point(id, g, v);
+                    }
+                }
+                self.dirty = true;
+                self.sync();
+            }
+            _ => {}
+        }
+    }
+
     fn tick(&mut self) -> Task<Message> {
+        self.keep_writing();
+        if let Some((i, at, last)) = self.snap_at {
+            // reached the bar, or went round the loop (which ends on one)
+            if self.playhead >= at - 1e-3 || self.playhead < last - 1e-3 {
+                self.snap_at = None;
+                return self.update(Message::SnapshotRecall(i));
+            }
+            self.snap_at = Some((i, at, self.playhead));
+        }
         // plugins' main-thread chores, and what their windows ask
         let mut tasks = Vec::new();
         for (owner, p) in &self.plugins {
