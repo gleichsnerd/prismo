@@ -10,6 +10,8 @@
 - Modulators: LFOs (sine, triangle, saw, square, random; locked to the song)
   and envelopes (opened by the track's notes) on any control — volume, pan,
   sends, device and instrument parameters — each route with its own depth.
+- A paper (light) theme beside the dark one, in Setup or the command palette;
+  the choice is remembered.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

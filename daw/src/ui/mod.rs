@@ -75,6 +75,8 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// the paper (light) theme on or off
+    Paper(bool),
     ModSelect(u64),
     /// track, modulator, which setting (rate, phase, attack, decay, sustain, release), value
     ModSet(u64, u64, usize, f32),
@@ -331,6 +333,13 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
 }
 
 /// Where a set's sounds and recordings live: beside the set, or in the data folder.
+/// The theme last chosen (paper or dark), read at start.
+pub fn load_look() {
+    if let Ok(s) = std::fs::read_to_string(data_dir().join("look")) {
+        style::set_paper(s.trim() == "paper");
+    }
+}
+
 fn data_dir() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -847,6 +856,11 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::Paper(on) => {
+                style::set_paper(on);
+                let _ = std::fs::create_dir_all(data_dir());
+                let _ = std::fs::write(data_dir().join("look"), if on { "paper" } else { "dark" });
+            }
             Message::ModSet(track, m, field, v) => self.gesture(|s| {
                 if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
                     match (&mut x.source, field) {

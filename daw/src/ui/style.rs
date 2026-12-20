@@ -5,21 +5,107 @@
 use iced::widget::{button, container, pick_list, slider, text_input};
 use iced::{Background, Border, Color, Font, Theme, color};
 
-pub const BG: Color = color!(0x06070a);
-pub const PANEL: Color = color!(0x0c0e14);
-pub const LANE: Color = color!(0x0a0c11);
-pub const LANE_ALT: Color = color!(0x0d1016);
-pub const LINE: Color = color!(0x1b1f2a);
-pub const TEXT: Color = color!(0xe8e6f0);
-pub const DIM: Color = color!(0x7d7f8c);
-pub const VIOLET: Color = color!(0xb69cff);
-pub const BLUE: Color = color!(0x7aa2ff);
-pub const AMBER: Color = color!(0xffc06b);
-pub const ROSE: Color = color!(0xff7a8a);
-pub const MINT: Color = color!(0x6fe0b8);
+const BG_: Color = color!(0x06070a);
+const PANEL_: Color = color!(0x0c0e14);
+const LANE_BG_: Color = color!(0x0a0c11);
+const LANE_ALT_: Color = color!(0x0d1016);
+const LINE_: Color = color!(0x1b1f2a);
+const TEXT_: Color = color!(0xe8e6f0);
+const DIM_: Color = color!(0x7d7f8c);
+const VIOLET_: Color = color!(0xb69cff);
+const BLUE_: Color = color!(0x7aa2ff);
+const AMBER_: Color = color!(0xffc06b);
+const ROSE_: Color = color!(0xff7a8a);
+const MINT_: Color = color!(0x6fe0b8);
+
+#[allow(non_snake_case)]
+pub fn BG() -> Color {
+    ink(BG_)
+}
+#[allow(non_snake_case)]
+pub fn PANEL() -> Color {
+    ink(PANEL_)
+}
+#[allow(non_snake_case)]
+pub fn LANE_ALT() -> Color {
+    ink(LANE_ALT_)
+}
+#[allow(non_snake_case)]
+pub fn LINE() -> Color {
+    ink(LINE_)
+}
+#[allow(non_snake_case)]
+pub fn TEXT() -> Color {
+    ink(TEXT_)
+}
+#[allow(non_snake_case)]
+pub fn DIM() -> Color {
+    ink(DIM_)
+}
+#[allow(non_snake_case)]
+pub fn VIOLET() -> Color {
+    ink(VIOLET_)
+}
+#[allow(non_snake_case)]
+pub fn BLUE() -> Color {
+    ink(BLUE_)
+}
+#[allow(non_snake_case)]
+pub fn AMBER() -> Color {
+    ink(AMBER_)
+}
+#[allow(non_snake_case)]
+pub fn ROSE() -> Color {
+    ink(ROSE_)
+}
+#[allow(non_snake_case)]
+pub fn MINT() -> Color {
+    ink(MINT_)
+}
+#[allow(non_snake_case)]
+pub fn LANE_BG() -> Color {
+    ink(LANE_BG_)
+}
+
+static PAPER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Switch between the dark theme and paper (light).
+pub fn set_paper(on: bool) {
+    PAPER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn paper() -> bool {
+    PAPER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// A colour of the dark design as the theme in use shows it. Paper turns the near-greys over
+/// (dark grounds become warm paper, light text becomes ink) and deepens the accents so they read
+/// on white.
+pub fn ink(c: Color) -> Color {
+    if !paper() {
+        return c;
+    }
+    let (r, g, b) = (c.r, c.g, c.b);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) / 2.0;
+    let sat = if max == min { 0.0 } else { (max - min) / (1.0 - (2.0 * l - 1.0).abs()).max(1e-4) };
+    if sat < 0.3 || max - min < 0.12 {
+        // a grey: turn it over, onto a warm paper
+        let t = 0.965 - l * 0.93;
+        let paper = [1.0, 0.985, 0.955];
+        Color { r: t * paper[0], g: t * paper[1], b: t * paper[2], a: c.a }
+    } else {
+        // an accent: deeper
+        Color { r: r * 0.62, g: g * 0.62, b: b * 0.62, a: c.a }
+    }
+}
 
 /// Track colours, by the index a track keeps.
-pub const TRACK: [Color; 6] = [VIOLET, BLUE, AMBER, ROSE, MINT, color!(0x8fd3ff)];
+#[allow(non_snake_case)]
+pub fn TRACK() -> [Color; 6] {
+    TRACK_.map(ink)
+}
+const TRACK_: [Color; 6] = [VIOLET_, BLUE_, AMBER_, ROSE_, MINT_, color!(0x8fd3ff)];
 
 pub const SANS: Font = Font::with_name("Space Grotesk");
 pub const MONO: Font = Font::with_name("JetBrains Mono");
@@ -30,7 +116,7 @@ pub const FONTS: [&[u8]; 2] = [
 ];
 
 pub fn track_color(i: u8) -> Color {
-    TRACK[i as usize % TRACK.len()]
+    TRACK()[i as usize % 6]
 }
 
 pub fn alpha(c: Color, a: f32) -> Color {
@@ -41,21 +127,21 @@ pub fn theme() -> Theme {
     Theme::custom(
         "Prismo",
         iced::theme::Palette {
-            background: BG,
-            text: TEXT,
-            primary: VIOLET,
-            success: MINT,
-            warning: AMBER,
-            danger: ROSE,
+            background: BG(),
+            text: TEXT(),
+            primary: VIOLET(),
+            success: MINT(),
+            warning: AMBER(),
+            danger: ROSE(),
         },
     )
 }
 
 pub fn panel(_: &Theme) -> container::Style {
     container::Style {
-        background: Some(Background::Color(PANEL)),
-        border: Border { color: LINE, width: 1.0, radius: 0.0.into() },
-        text_color: Some(TEXT),
+        background: Some(Background::Color(PANEL())),
+        border: Border { color: LINE(), width: 1.0, radius: 0.0.into() },
+        text_color: Some(TEXT()),
         ..container::Style::default()
     }
 }
@@ -73,9 +159,9 @@ pub fn chip(on: bool, accent: Color) -> impl Fn(&Theme, button::Status) -> butto
             (alpha(accent, if hover { 0.32 } else { 0.22 }), accent, alpha(accent, 0.7))
         } else {
             (
-                if hover { color!(0x171a23) } else { color!(0x10131a) },
-                if disabled { alpha(DIM, 0.5) } else { TEXT },
-                LINE,
+                if hover { ink(color!(0x171a23)) } else { ink(color!(0x10131a)) },
+                if disabled { alpha(DIM(), 0.5) } else { TEXT() },
+                LINE(),
             )
         };
         button::Style {
@@ -90,23 +176,23 @@ pub fn chip(on: bool, accent: Color) -> impl Fn(&Theme, button::Status) -> butto
 pub fn picker(_: &Theme, status: pick_list::Status) -> pick_list::Style {
     let hover = matches!(status, pick_list::Status::Hovered | pick_list::Status::Opened { .. });
     pick_list::Style {
-        text_color: TEXT,
-        placeholder_color: DIM,
-        handle_color: DIM,
-        background: Background::Color(if hover { color!(0x171a23) } else { color!(0x10131a) }),
-        border: Border { color: LINE, width: 1.0, radius: 6.0.into() },
+        text_color: TEXT(),
+        placeholder_color: DIM(),
+        handle_color: DIM(),
+        background: Background::Color(if hover { ink(color!(0x171a23)) } else { ink(color!(0x10131a)) }),
+        border: Border { color: LINE(), width: 1.0, radius: 6.0.into() },
     }
 }
 
 pub fn field(_: &Theme, status: text_input::Status) -> text_input::Style {
     let focus = matches!(status, text_input::Status::Focused { .. });
     text_input::Style {
-        background: Background::Color(color!(0x10131a)),
-        border: Border { color: if focus { VIOLET } else { LINE }, width: 1.0, radius: 6.0.into() },
-        icon: DIM,
-        placeholder: DIM,
-        value: TEXT,
-        selection: alpha(VIOLET, 0.35),
+        background: Background::Color(ink(color!(0x10131a))),
+        border: Border { color: if focus { VIOLET() } else { LINE() }, width: 1.0, radius: 6.0.into() },
+        icon: DIM(),
+        placeholder: DIM(),
+        value: TEXT(),
+        selection: alpha(VIOLET(), 0.35),
     }
 }
 
@@ -115,13 +201,13 @@ pub fn fader(accent: Color) -> impl Fn(&Theme, slider::Status) -> slider::Style 
         let hover = matches!(status, slider::Status::Hovered | slider::Status::Dragged);
         slider::Style {
             rail: slider::Rail {
-                backgrounds: (Background::Color(alpha(accent, 0.8)), Background::Color(color!(0x1d2130))),
+                backgrounds: (Background::Color(alpha(accent, 0.8)), Background::Color(ink(color!(0x1d2130)))),
                 width: 3.0,
                 border: Border { radius: 2.0.into(), ..Border::default() },
             },
             handle: slider::Handle {
                 shape: slider::HandleShape::Circle { radius: if hover { 6.0 } else { 5.0 } },
-                background: Background::Color(TEXT),
+                background: Background::Color(TEXT()),
                 border_width: 0.0,
                 border_color: Color::TRANSPARENT,
             },

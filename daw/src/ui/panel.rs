@@ -33,7 +33,7 @@ impl App {
 
     fn devices_tab(&self) -> Element<'_, Message> {
         let Some(t) = self.track.and_then(|id| self.set.track(id)) else {
-            return container(text("Select a track to see its devices.").size(13).font(SANS).color(DIM))
+            return container(text("Select a track to see its devices.").size(13).font(SANS).color(DIM()))
                 .padding(20)
                 .into();
         };
@@ -58,7 +58,7 @@ impl App {
         chain = chain.push(
             container(
                 column![
-                    text("ADD A DEVICE").size(9).font(SANS).color(DIM),
+                    text("ADD A DEVICE").size(9).font(SANS).color(DIM()),
                     pick_list(names, None::<String>, move |n| Message::AddDevice(id, n))
                         .placeholder("Choose…")
                         .text_size(12)
@@ -171,7 +171,7 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center);
         let head = if self.plugins.contains_key(&id) {
-            head.push(small("Window", false, MINT, Message::PluginWindow(id)))
+            head.push(small("Window", false, MINT(), Message::PluginWindow(id)))
         } else {
             head
         };
@@ -180,26 +180,26 @@ impl App {
 
     fn device_card<'a>(&'a self, t: &'a Track, d: &'a Device, index: usize) -> Element<'a, Message> {
         let Some(spec) = crate::devices::spec(&d.kind) else { return Space::new().into() };
-        let col = if d.on { track_color(t.color) } else { DIM };
+        let col = if d.on { track_color(t.color) } else { DIM() };
         let id = d.id;
         let tid = t.id;
         let mut head = row![
-            text(spec.name).size(13).font(SANS).color(if d.on { TEXT } else { DIM }).width(Fill),
-            small(if d.on { "On" } else { "Off" }, d.on, MINT, Message::DeviceOn(id)),
+            text(spec.name).size(13).font(SANS).color(if d.on { TEXT() } else { DIM() }).width(Fill),
+            small(if d.on { "On" } else { "Off" }, d.on, MINT(), Message::DeviceOn(id)),
         ]
         .spacing(4)
         .align_y(Alignment::Center);
         if index > 0 {
-            head = head.push(small("<", false, VIOLET, Message::MoveDevice(id, -1)));
+            head = head.push(small("<", false, VIOLET(), Message::MoveDevice(id, -1)));
         }
-        head = head.push(small(">", false, VIOLET, Message::MoveDevice(id, 1))).push(small(
+        head = head.push(small(">", false, VIOLET(), Message::MoveDevice(id, 1))).push(small(
             "x",
             false,
-            ROSE,
+            ROSE(),
             Message::RemoveDevice(id),
         ));
         if self.plugins.contains_key(&id) {
-            head = head.push(small("Window", false, MINT, Message::PluginWindow(id)));
+            head = head.push(small("Window", false, MINT(), Message::PluginWindow(id)));
         }
         let automated: Vec<usize> = t
             .automation
@@ -244,8 +244,8 @@ impl App {
                 };
                 body = body.push(
                     column![
-                        text(note).size(40).font(SANS).color(if cents.abs() < 5.0 { MINT } else { AMBER }),
-                        text(format!("{cents:+.0} cents  ·  {hz:.1} Hz")).size(12).font(MONO).color(DIM),
+                        text(note).size(40).font(SANS).color(if cents.abs() < 5.0 { MINT() } else { AMBER() }),
+                        text(format!("{cents:+.0} cents  ·  {hz:.1} Hz")).size(12).font(MONO).color(DIM()),
                     ]
                     .align_x(Alignment::Center)
                     .width(Fill),
@@ -254,8 +254,8 @@ impl App {
             "loudness" => {
                 body = body.push(
                     column![
-                        text(format!("{:.1}", self.tap_lufs)).size(34).font(MONO).color(MINT),
-                        text("LUFS short-term").size(11).font(SANS).color(DIM)
+                        text(format!("{:.1}", self.tap_lufs)).size(34).font(MONO).color(MINT()),
+                        text("LUFS short-term").size(11).font(SANS).color(DIM())
                     ]
                     .align_x(Alignment::Center)
                     .width(Fill),
@@ -269,7 +269,7 @@ impl App {
             let cur = d.sidechain.and_then(|s| self.set.track(s)).map(|x| x.name.clone()).or(Some("Itself".into()));
             body = body.push(
                 row![
-                    text("Listens to").size(10).font(SANS).color(DIM),
+                    text("Listens to").size(10).font(SANS).color(DIM()),
                     pick_list(srcs, cur, move |n| Message::Sidechain(id, n))
                         .text_size(11)
                         .padding([1, 6])
@@ -332,7 +332,7 @@ impl App {
 
     fn editor_tab(&self) -> Element<'_, Message> {
         let Some((t, c)) = self.open_clip() else {
-            return container(text("Double-click a clip to edit it here.").size(13).font(SANS).color(DIM))
+            return container(text("Double-click a clip to edit it here.").size(13).font(SANS).color(DIM()))
                 .padding(20)
                 .into();
         };
@@ -347,14 +347,14 @@ impl App {
             .style(field);
         let (_, _, bar) = crate::time::bar_of(&self.set, c.start);
         let length = row![
-            text("LENGTH").size(9).font(SANS).color(DIM),
-            small("-", false, VIOLET, Message::ClipBars(-1)),
+            text("LENGTH").size(9).font(SANS).color(DIM()),
+            small("-", false, VIOLET(), Message::ClipBars(-1)),
             text(format!("{:.0} bars", c.length / bar)).size(12).font(MONO),
-            small("+", false, VIOLET, Message::ClipBars(1)),
+            small("+", false, VIOLET(), Message::ClipBars(1)),
         ]
         .spacing(4)
         .align_y(Alignment::Center);
-        let colors = row(super::style::TRACK.iter().enumerate().map(|(i, k)| {
+        let colors = row(super::style::TRACK().iter().enumerate().map(|(i, k)| {
             let k = *k;
             button(Space::new().width(12).height(12))
                 .padding(0)
@@ -374,7 +374,7 @@ impl App {
                 length,
                 colors,
                 Space::new().width(Fill),
-                small("Close", false, VIOLET, Message::CloseEditor),
+                small("Close", false, VIOLET(), Message::CloseEditor),
             ]
             .spacing(10)
             .align_y(Alignment::Center);
@@ -382,19 +382,19 @@ impl App {
             let frames = self.pool.sounds.get(&p.sound).map(|a| a.frames).unwrap_or(0);
             let controls = column![
                 row![
-                    text("GAIN").size(9).font(SANS).color(DIM).width(70),
+                    text("GAIN").size(9).font(SANS).color(DIM()).width(70),
                     slider(-36.0..=12.0, p.gain, Message::ClipGain)
                         .step(0.1_f32)
                         .on_release(Message::Released)
                         .style(fader(col))
                         .width(200),
                     text(format!("{:+.1} dB", p.gain)).size(11).font(MONO),
-                    small("Normalize", false, MINT, Message::Normalize),
+                    small("Normalize", false, MINT(), Message::Normalize),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
                 row![
-                    text("FADES").size(9).font(SANS).color(DIM).width(70),
+                    text("FADES").size(9).font(SANS).color(DIM()).width(70),
                     slider(0.0..=8.0, p.fade_in, Message::ClipFadeIn)
                         .step(0.0625)
                         .on_release(Message::Released)
@@ -410,34 +410,34 @@ impl App {
                 .spacing(8)
                 .align_y(Alignment::Center),
                 row![
-                    text("PITCH").size(9).font(SANS).color(DIM).width(70),
+                    text("PITCH").size(9).font(SANS).color(DIM()).width(70),
                     slider(-24.0..=24.0, p.transpose, Message::ClipTranspose)
                         .step(1.0_f32)
                         .on_release(Message::Released)
                         .style(fader(col))
                         .width(200),
                     text(format!("{:+.0} st", p.transpose)).size(11).font(MONO),
-                    small("Reverse", p.reverse, AMBER, Message::ClipReverse),
+                    small("Reverse", p.reverse, AMBER(), Message::ClipReverse),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
                 row![
-                    text("WARP").size(9).font(SANS).color(DIM).width(70),
-                    small(if warp_on { "On" } else { "Off" }, warp_on, MINT, Message::ClipWarp),
+                    text("WARP").size(9).font(SANS).color(DIM()).width(70),
+                    small(if warp_on { "On" } else { "Off" }, warp_on, MINT(), Message::ClipWarp),
                     text_input("its tempo", &self.warp_text)
                         .on_input(Message::WarpBpm)
                         .size(12)
                         .width(80)
                         .padding([2, 6])
                         .style(field),
-                    text("BPM: it follows the set's tempo, pitch kept").size(11).font(SANS).color(DIM),
+                    text("BPM: it follows the set's tempo, pitch kept").size(11).font(SANS).color(DIM()),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
                 text(format!("{sound} · {:.2} s · starts {:.2} s in", frames as f64 / self.rate, p.offset))
                     .size(11)
                     .font(SANS)
-                    .color(DIM),
+                    .color(DIM()),
             ]
             .spacing(10);
             return container(column![tools, controls].spacing(14)).padding(12).into();
@@ -463,26 +463,26 @@ impl App {
             .text_size(11)
             .padding([2, 6])
             .style(picker),
-            small("Quantize", false, VIOLET, Message::Quantize),
-            small("Legato", false, VIOLET, Message::Legato),
-            small("-12", false, VIOLET, Message::Transpose(-12)),
-            small("-1", false, VIOLET, Message::Transpose(-1)),
-            small("+1", false, VIOLET, Message::Transpose(1)),
-            small("+12", false, VIOLET, Message::Transpose(12)),
+            small("Quantize", false, VIOLET(), Message::Quantize),
+            small("Legato", false, VIOLET(), Message::Legato),
+            small("-12", false, VIOLET(), Message::Transpose(-12)),
+            small("-1", false, VIOLET(), Message::Transpose(-1)),
+            small("+1", false, VIOLET(), Message::Transpose(1)),
+            small("+12", false, VIOLET(), Message::Transpose(12)),
             pick_list(roots, root, Message::ScaleRoot).placeholder("Key").text_size(11).padding([2, 6]).style(picker),
             pick_list(kinds, kind, Message::ScaleKind).text_size(11).padding([2, 6]).style(picker),
-            small("To scale", false, VIOLET, Message::FitScale),
+            small("To scale", false, VIOLET(), Message::FitScale),
             pick_list(chords, None::<String>, Message::Chord)
                 .placeholder("Chord")
                 .text_size(11)
                 .padding([2, 6])
                 .style(picker),
-            small("Humanize", false, VIOLET, Message::Humanize),
-            small("Step", self.step.is_some(), MINT, Message::StepInput),
+            small("Humanize", false, VIOLET(), Message::Humanize),
+            small("Step", self.step.is_some(), MINT(), Message::StepInput),
             colors,
-            text(format!("{} notes", c.notes.len())).size(11).font(MONO).color(DIM),
+            text(format!("{} notes", c.notes.len())).size(11).font(MONO).color(DIM()),
             Space::new().width(Fill),
-            small("Close", false, VIOLET, Message::CloseEditor),
+            small("Close", false, VIOLET(), Message::CloseEditor),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
@@ -509,8 +509,8 @@ impl App {
     fn song_tab(&self) -> Element<'_, Message> {
         let mut tempos = column![
             row![
-                text("TEMPO MAP").size(9).font(SANS).color(DIM).width(Fill),
-                small("+ at the playhead", false, AMBER, Message::AddTempo)
+                text("TEMPO MAP").size(9).font(SANS).color(DIM()).width(Fill),
+                small("+ at the playhead", false, AMBER(), Message::AddTempo)
             ]
             .align_y(Alignment::Center),
             text(format!("From the start: {:.1} BPM", self.set.tempo)).size(12).font(SANS),
@@ -522,7 +522,7 @@ impl App {
             let (b2, t2) = (beat.clone(), bpm.clone());
             tempos = tempos.push(
                 row![
-                    text("beat").size(10).font(SANS).color(DIM),
+                    text("beat").size(10).font(SANS).color(DIM()),
                     text_input("", &beat)
                         .on_input(move |v| Message::TempoAt(i, v, t2.clone()))
                         .size(12)
@@ -535,8 +535,8 @@ impl App {
                         .width(60)
                         .padding([2, 4])
                         .style(field),
-                    text("BPM").size(10).font(SANS).color(DIM),
-                    small("x", false, ROSE, Message::RemoveTempo(i)),
+                    text("BPM").size(10).font(SANS).color(DIM()),
+                    small("x", false, ROSE(), Message::RemoveTempo(i)),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -545,8 +545,8 @@ impl App {
         let bpb: Vec<String> = (1..=12).map(|n| format!("{n}/4")).collect();
         let mut meters = column![
             row![
-                text("TIME SIGNATURES").size(9).font(SANS).color(DIM).width(Fill),
-                small("+ at the playhead", false, BLUE, Message::AddMeter)
+                text("TIME SIGNATURES").size(9).font(SANS).color(DIM()).width(Fill),
+                small("+ at the playhead", false, BLUE(), Message::AddMeter)
             ]
             .align_y(Alignment::Center),
             row![
@@ -568,7 +568,7 @@ impl App {
             let (b2, n2, d2) = (bar.clone(), num.clone(), den.clone());
             meters = meters.push(
                 row![
-                    text("bar").size(10).font(SANS).color(DIM),
+                    text("bar").size(10).font(SANS).color(DIM()),
                     text_input("", &bar)
                         .on_input(move |v| Message::MeterAt(i, v, n1.clone(), d1.clone()))
                         .size(12)
@@ -588,7 +588,7 @@ impl App {
                         .width(36)
                         .padding([2, 4])
                         .style(field),
-                    small("x", false, ROSE, Message::RemoveMeter(i)),
+                    small("x", false, ROSE(), Message::RemoveMeter(i)),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -596,8 +596,8 @@ impl App {
         }
         let mut markers = column![
             row![
-                text("MARKERS").size(9).font(SANS).color(DIM).width(Fill),
-                small("+ at the playhead", false, MINT, Message::AddMarker(self.playhead))
+                text("MARKERS").size(9).font(SANS).color(DIM()).width(Fill),
+                small("+ at the playhead", false, MINT(), Message::AddMarker(self.playhead))
             ]
             .align_y(Alignment::Center)
         ]
@@ -606,9 +606,9 @@ impl App {
             let (bar, beat, _) = crate::time::position(&self.set, m.beat);
             markers = markers.push(
                 row![
-                    small("Go", false, MINT, Message::Seek(m.beat)),
-                    small("Launch", false, AMBER, Message::Launch(i)),
-                    text(format!("{bar}.{beat}")).size(11).font(MONO).color(DIM).width(40),
+                    small("Go", false, MINT(), Message::Seek(m.beat)),
+                    small("Launch", false, AMBER(), Message::Launch(i)),
+                    text(format!("{bar}.{beat}")).size(11).font(MONO).color(DIM()).width(40),
                     text_input("", &m.name)
                         .on_input(move |v| Message::RenameMarker(i, v))
                         .on_submit(Message::Released)
@@ -616,7 +616,7 @@ impl App {
                         .width(150)
                         .padding([2, 4])
                         .style(field),
-                    small("x", false, ROSE, Message::RemoveMarker(i)),
+                    small("x", false, ROSE(), Message::RemoveMarker(i)),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -629,13 +629,13 @@ impl App {
             n => format!("{n} bars"),
         });
         let feel = column![
-            text("FEEL AND RECORDING").size(9).font(SANS).color(DIM),
+            text("FEEL AND RECORDING").size(9).font(SANS).color(DIM()),
             row![
                 text("Swing").size(12).font(SANS).width(70),
                 slider(0.0..=1.0, self.set.swing, Message::Swing)
                     .step(0.01_f32)
                     .on_release(Message::Released)
-                    .style(fader(AMBER))
+                    .style(fader(AMBER()))
                     .width(160),
                 text(format!("{:.0}%", self.set.swing * 100.0)).size(11).font(MONO),
             ]
@@ -657,7 +657,7 @@ impl App {
                 small(
                     if self.set.punch { "On: records between the loop points" } else { "Off" },
                     self.set.punch,
-                    ROSE,
+                    ROSE(),
                     Message::TogglePunch
                 ),
             ]
@@ -670,16 +670,16 @@ impl App {
 
     fn script_tab(&self) -> Element<'_, Message> {
         let tools = row![
-            text("WISH").size(10).font(SANS).color(VIOLET),
-            small("Run", false, MINT, Message::ScriptRun),
-            small("Stop loops", false, ROSE, Message::ScriptStop),
-            small("Bake into clips", false, AMBER, Message::ScriptBake),
+            text("WISH").size(10).font(SANS).color(VIOLET()),
+            small("Run", false, MINT(), Message::ScriptRun),
+            small("Stop loops", false, ROSE(), Message::ScriptStop),
+            small("Bake into clips", false, AMBER(), Message::ScriptBake),
             text(if self.loops.is_empty() { "no loops running".to_string() } else { format!("loops: {}", self.loops.join(", ")) })
                 .size(11)
                 .font(MONO)
-                .color(DIM),
+                .color(DIM()),
             Space::new().width(Fill),
-            text("Cmd+Enter runs · Bake writes the loop region into clips").size(10).font(SANS).color(DIM),
+            text("Cmd+Enter runs · Bake writes the loop region into clips").size(10).font(SANS).color(DIM()),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -691,24 +691,24 @@ impl App {
             .padding(10)
             .style(|_, _| iced::widget::text_editor::Style {
                 background: iced::Background::Color(color(0x090b10)),
-                border: iced::Border { color: LINE, width: 1.0, radius: 6.0.into() },
-                placeholder: DIM,
-                value: TEXT,
-                selection: alpha(VIOLET, 0.35),
+                border: iced::Border { color: LINE(), width: 1.0, radius: 6.0.into() },
+                placeholder: DIM(),
+                value: TEXT(),
+                selection: alpha(VIOLET(), 0.35),
             });
         let mut log = column![].spacing(2);
         for l in self.script_log.iter().rev().take(60).collect::<Vec<_>>().into_iter().rev() {
             let c = if l.starts_with('>') {
-                VIOLET
+                VIOLET()
             } else if l.contains("error") || l.contains(':') && l.contains("script") {
-                ROSE
+                ROSE()
             } else {
-                TEXT
+                TEXT()
             };
             log = log.push(text(l.clone()).size(12).font(MONO).color(c));
         }
         let console = column![
-            text("CONSOLE").size(9).font(SANS).color(DIM),
+            text("CONSOLE").size(9).font(SANS).color(DIM()),
             container(scrollable(log).anchor_bottom().height(Fill)).padding(8).height(Fill).width(Fill).style(fill(color(0x090b10))),
             text_input("Wish: try  host.tracks()  or  seq.stop()", &self.repl)
                 .on_input(Message::ReplInput)
@@ -728,32 +728,38 @@ impl App {
         ports.extend(self.midi_ports.iter().cloned());
         let cur = Some(self.midi_port.clone().unwrap_or("None".into()));
         let files = row![
-            small("New", false, VIOLET, Message::New),
-            small("Open…", false, VIOLET, Message::Open),
-            small("Save as…", false, VIOLET, Message::SaveAs),
-            small("Collect and save", false, VIOLET, Message::Collect),
-            small("Import audio…", false, MINT, Message::ImportAudio),
-            small("Import MIDI…", false, MINT, Message::ImportMidi),
-            small("Export MIDI…", false, MINT, Message::ExportMidi),
-            small("Bounce…", false, MINT, Message::Bounce),
-            small("Stems…", false, MINT, Message::ExportStems),
+            small("New", false, VIOLET(), Message::New),
+            small("Open…", false, VIOLET(), Message::Open),
+            small("Save as…", false, VIOLET(), Message::SaveAs),
+            small("Collect and save", false, VIOLET(), Message::Collect),
+            small("Import audio…", false, MINT(), Message::ImportAudio),
+            small("Import MIDI…", false, MINT(), Message::ImportMidi),
+            small("Export MIDI…", false, MINT(), Message::ExportMidi),
+            small("Bounce…", false, MINT(), Message::Bounce),
+            small("Stems…", false, MINT(), Message::ExportStems),
         ]
         .spacing(6);
         container(
             column![
-                text("AUDIO").size(9).font(SANS).color(DIM),
+                text("LOOK").size(9).font(SANS).color(DIM()),
+                row![
+                    small("Dark", !super::style::paper(), VIOLET(), Message::Paper(false)),
+                    small("Paper", super::style::paper(), VIOLET(), Message::Paper(true)),
+                ]
+                .spacing(6),
+                text("AUDIO").size(9).font(SANS).color(DIM()),
                 text(self.audio_name()).size(13).font(SANS),
-                text("MIDI INPUT").size(9).font(SANS).color(DIM),
+                text("MIDI INPUT").size(9).font(SANS).color(DIM()),
                 row![
                     pick_list(ports, cur, Message::MidiPort).text_size(12).padding([3, 8]).width(260).style(picker),
-                    small("Look again", false, VIOLET, Message::MidiRefresh),
-                    text("Armed instrument tracks play it and record it").size(11).font(SANS).color(DIM),
+                    small("Look again", false, VIOLET(), Message::MidiRefresh),
+                    text("Armed instrument tracks play it and record it").size(11).font(SANS).color(DIM()),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
-                text("PLUGINS (CLAP)").size(9).font(SANS).color(DIM),
+                text("PLUGINS (CLAP)").size(9).font(SANS).color(DIM()),
                 self.plugin_list(),
-                text("FILES").size(9).font(SANS).color(DIM),
+                text("FILES").size(9).font(SANS).color(DIM()),
                 files,
                 text(match &self.path {
                     Some(p) => format!("{} · autosaved every minute beside it", p.display()),
@@ -761,7 +767,7 @@ impl App {
                 })
                 .size(11)
                 .font(SANS)
-                .color(DIM),
+                .color(DIM()),
             ]
             .spacing(10),
         )
@@ -772,14 +778,14 @@ impl App {
     fn plugin_list(&self) -> Element<'_, Message> {
         let mut list = column![
             row![
-                small("Look for plugins", false, VIOLET, Message::ScanPlugins),
+                small("Look for plugins", false, VIOLET(), Message::ScanPlugins),
                 text(format!(
                     "in {}",
                     crate::clap_host::folders().iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
                 ))
                 .size(10)
                 .font(SANS)
-                .color(DIM),
+                .color(DIM()),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
@@ -789,14 +795,14 @@ impl App {
         for (i, p) in self.found.iter().enumerate().take(40) {
             let mut r = row![
                 text(p.name.clone()).size(12).font(SANS).width(200),
-                text(p.vendor.clone()).size(11).font(SANS).color(DIM).width(140),
+                text(p.vendor.clone()).size(11).font(SANS).color(DIM()).width(140),
             ]
             .spacing(8)
             .align_y(Alignment::Center);
             if p.instrument {
-                r = r.push(small("New track", false, MINT, Message::AddPlugin(i, true)));
+                r = r.push(small("New track", false, MINT(), Message::AddPlugin(i, true)));
             }
-            r = r.push(small("On the selected track", false, VIOLET, Message::AddPlugin(i, false)));
+            r = r.push(small("On the selected track", false, VIOLET(), Message::AddPlugin(i, false)));
             grid = grid.push(r);
         }
         list = list.push(scrollable(grid).height(Length::Fixed(if self.found.is_empty() { 0.0 } else { 90.0 })));
@@ -811,11 +817,11 @@ impl App {
             items = items.push(
                 button(row![
                     text(name.clone()).size(13).font(SANS).width(Fill),
-                    text(keys.clone()).size(11).font(MONO).color(DIM)
+                    text(keys.clone()).size(11).font(MONO).color(DIM())
                 ])
                 .padding([6, 10])
                 .width(Fill)
-                .style(chip(i == 0, VIOLET))
+                .style(chip(i == 0, VIOLET()))
                 .on_press(Message::PaletteRun(i)),
             );
         }
@@ -836,7 +842,7 @@ impl App {
         .width(560)
         .style(|_| iced::widget::container::Style {
             background: Some(iced::Background::Color(color(0x10131a))),
-            border: iced::Border { color: VIOLET, width: 1.0, radius: 10.0.into() },
+            border: iced::Border { color: VIOLET(), width: 1.0, radius: 10.0.into() },
             ..Default::default()
         })
         .into()
@@ -863,17 +869,17 @@ impl App {
     fn mod_card<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
         let tid = t.id;
         let col = track_color(t.color);
-        let mut head = row![text("MODULATORS").size(9).font(SANS).color(DIM).width(Fill)].spacing(4);
+        let mut head = row![text("MODULATORS").size(9).font(SANS).color(DIM()).width(Fill)].spacing(4);
         head = head
-            .push(small("+ LFO", false, VIOLET, Message::AddMod(tid, false)))
-            .push(small("+ Envelope", false, VIOLET, Message::AddMod(tid, true)));
+            .push(small("+ LFO", false, VIOLET(), Message::AddMod(tid, false)))
+            .push(small("+ Envelope", false, VIOLET(), Message::AddMod(tid, true)));
         let mut body = column![head].spacing(6);
         if t.mods.is_empty() {
             body = body.push(
                 text("LFOs and envelopes move any control. Add one, or choose Modulate… on a device.")
                     .size(11)
                     .font(SANS)
-                    .color(DIM),
+                    .color(DIM()),
             );
             return card(body, 300.0);
         }
@@ -885,8 +891,8 @@ impl App {
         body = body.push(scrollable(chips).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(2).scroller_width(2))));
         let mid = sel.id;
         let mut controls = row![
-            small(if sel.on { "On" } else { "Off" }, sel.on, MINT, Message::ModOn(tid, mid)),
-            small("x", false, ROSE, Message::ModRemove(tid, mid)),
+            small(if sel.on { "On" } else { "Off" }, sel.on, MINT(), Message::ModOn(tid, mid)),
+            small("x", false, ROSE(), Message::ModRemove(tid, mid)),
         ]
         .spacing(4)
         .align_y(Alignment::Center);
@@ -918,13 +924,13 @@ impl App {
         for (i, r) in sel.routes.iter().enumerate() {
             routes = routes.push(
                 row![
-                    text(super::timeline::target_name(&self.set, tid, &r.target)).size(11).font(SANS).color(TEXT).width(Fill),
+                    text(super::timeline::target_name(&self.set, tid, &r.target)).size(11).font(SANS).color(TEXT()).width(Fill),
                     slider(-1.0..=1.0, r.depth, move |v| Message::ModDepth(tid, mid, i, v))
                         .step(0.01_f32)
                         .on_release(Message::Released)
                         .width(90),
-                    text(format!("{:+.0}%", r.depth * 100.0)).size(10).font(MONO).color(DIM).width(40),
-                    small("x", false, ROSE, Message::ModUnroute(tid, mid, i)),
+                    text(format!("{:+.0}%", r.depth * 100.0)).size(10).font(MONO).color(DIM()).width(40),
+                    small("x", false, ROSE(), Message::ModUnroute(tid, mid, i)),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -969,7 +975,7 @@ impl canvas::Program<Message> for ModShape<'_> {
         let mut f = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
         f.fill_rectangle(Point::ORIGIN, bounds.size(), iced::Color { a: 0.25, ..iced::Color::BLACK });
-        f.stroke(&Path::line(Point::new(0.0, h / 2.0), Point::new(w, h / 2.0)), Stroke::default().with_color(LINE).with_width(1.0));
+        f.stroke(&Path::line(Point::new(0.0, h / 2.0), Point::new(w, h / 2.0)), Stroke::default().with_color(LINE()).with_width(1.0));
         let n = 120;
         let path = Path::new(|p| match self.m.source {
             Source::Lfo { beats, .. } => {
@@ -995,7 +1001,7 @@ impl canvas::Program<Message> for ModShape<'_> {
                 p.line_to(Point::new(w, y(0.0)));
             }
         });
-        let c = if self.m.on { self.color } else { DIM };
+        let c = if self.m.on { self.color } else { DIM() };
         f.stroke(&path, Stroke::default().with_color(c).with_width(1.5));
         if let Source::Lfo { .. } = self.m.source {
             let v = self.m.lfo_at(self.beat).unwrap_or(0.0);
@@ -1016,7 +1022,7 @@ fn card<'a>(body: impl Into<Element<'a, Message>>, width: f32) -> Element<'a, Me
         .height(Fill)
         .style(|_| iced::widget::container::Style {
             background: Some(iced::Background::Color(color(0x0e1118))),
-            border: iced::Border { color: LINE, width: 1.0, radius: 8.0.into() },
+            border: iced::Border { color: LINE(), width: 1.0, radius: 8.0.into() },
             ..Default::default()
         })
         .into()
@@ -1039,11 +1045,11 @@ impl canvas::Program<Message> for EqCurve<'_> {
         f.fill_rectangle(Point::ORIGIN, bounds.size(), color(0x080a0f));
         for hz in [100.0f32, 1000.0, 10000.0] {
             let x = w * (hz / 20.0).log10() / 3.0;
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE);
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE());
             f.fill_text(Text {
                 content: if hz >= 1000.0 { format!("{}k", hz / 1000.0) } else { format!("{hz}") },
                 position: Point::new(x + 2.0, h - 12.0),
-                color: DIM,
+                color: DIM(),
                 size: 9.0.into(),
                 font: MONO,
                 ..Text::default()
@@ -1064,7 +1070,7 @@ impl canvas::Program<Message> for EqCurve<'_> {
             f.fill(&path, alpha(self.color, 0.35));
             return vec![f.into_geometry()];
         }
-        f.fill_rectangle(Point::new(0.0, h / 2.0), Size::new(w, 1.0), alpha(DIM, 0.5));
+        f.fill_rectangle(Point::new(0.0, h / 2.0), Size::new(w, 1.0), alpha(DIM(), 0.5));
         let path = Path::new(|b| {
             for i in 0..=(w as usize) {
                 let hz = 20.0 * 1000f32.powf(i as f32 / w);

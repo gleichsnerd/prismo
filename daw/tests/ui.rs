@@ -261,6 +261,9 @@ fn devices_and_the_mixer() {
     let _ = app.update(Message::ModSelect(lfo));
     let _ = app.update(Message::ModWave(bass, lfo, prismo_daw::model::Wave::Triangle));
     shot(&app, "modulators");
+    let _ = app.update(Message::Paper(true));
+    shot(&app, "paper");
+    let _ = app.update(Message::Paper(false));
     let _ = app.update(Message::AddTrack(Kind::Return, Instrument::kit()));
     let _ = app.update(Message::AddSend(pad, "Return".into()));
     assert_eq!(app.set.track(pad).unwrap().sends.len(), 1);

@@ -130,17 +130,17 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
         }
         if self.automated {
             let ring = Path::circle(c, r + 4.0);
-            f.stroke(&ring, Stroke::default().with_width(1.0).with_color(alpha(AMBER, 0.6)));
+            f.stroke(&ring, Stroke::default().with_width(1.0).with_color(alpha(AMBER(), 0.6)));
         }
         let ang = a0 + (a1 - a0) * norm;
         let dot = Point::new(c.x + (r - 7.0) * ang.cos(), c.y + (r - 7.0) * ang.sin());
         f.fill(&Path::circle(c, r - 4.0), if hover { color_hex(0x1a1d27) } else { color_hex(0x13161e) });
-        f.fill(&Path::circle(dot, 2.2), TEXT);
+        f.fill(&Path::circle(dot, 2.2), TEXT());
         let label: String = self.spec.label.chars().take(10).collect();
         f.fill_text(Text {
             content: if state.drag.is_some() || hover { self.spec.show(self.value) } else { label },
             position: Point::new(bounds.width / 2.0, 52.0),
-            color: if state.drag.is_some() { self.color } else { DIM },
+            color: if state.drag.is_some() { self.color } else { DIM() },
             size: 10.0.into(),
             font: SANS,
             align_x: alignment::Horizontal::Center.into(),
@@ -150,7 +150,7 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
             f.fill_text(Text {
                 content: self.spec.show(self.value),
                 position: Point::new(bounds.width / 2.0, 64.0),
-                color: alpha(TEXT, 0.8),
+                color: alpha(TEXT(), 0.8),
                 size: 10.0.into(),
                 font: MONO,
                 align_x: alignment::Horizontal::Center.into(),
@@ -196,19 +196,19 @@ impl<M> canvas::Program<M> for Meter {
             f.fill_rectangle(Point::new(x, 0.0), Size::new(w, bounds.height), color_hex(0x10131a));
             let h = bounds.height * meter_norm(v);
             let c = if v >= 1.0 {
-                ROSE
+                ROSE()
             } else if v > 0.5 {
-                AMBER
+                AMBER()
             } else {
-                MINT
+                MINT()
             };
             f.fill_rectangle(Point::new(x, bounds.height - h), Size::new(w, h), alpha(c, 0.85));
         }
-        f.fill_rectangle(Point::new(0.0, zero), Size::new(bounds.width, 1.0), alpha(TEXT, 0.4));
+        f.fill_rectangle(Point::new(0.0, zero), Size::new(bounds.width, 1.0), alpha(TEXT(), 0.4));
         vec![f.into_geometry()]
     }
 }
 
 pub fn color_hex(hex: u32) -> Color {
-    Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+    super::style::ink(Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
 }

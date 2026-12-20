@@ -267,7 +267,7 @@ impl canvas::Program<Message> for Roll<'_> {
         let mut f = Frame::new(renderer, bounds.size());
         let w = bounds.width;
         let notes_h = self.notes_h(bounds);
-        f.fill_rectangle(Point::ORIGIN, bounds.size(), LANE);
+        f.fill_rectangle(Point::ORIGIN, bounds.size(), LANE_BG());
         let rows = (notes_h / NOTE_ROW).ceil() as i32 + 1;
 
         for r in 0..rows {
@@ -284,21 +284,21 @@ impl canvas::Program<Message> for Roll<'_> {
             let in_scale =
                 self.scale.is_some_and(|(root, mask)| mask[((k as i32 - root as i32).rem_euclid(12)) as usize]);
             let shade = if self.pads.is_some() {
-                if pad.is_some() { LANE_ALT } else { BG }
+                if pad.is_some() { LANE_ALT() } else { BG() }
             } else if self.scale.is_some() {
-                if in_scale { color_hex(0x141824) } else { BG }
+                if in_scale { color_hex(0x141824) } else { BG() }
             } else if black(k) {
-                BG
+                BG()
             } else {
-                LANE_ALT
+                LANE_ALT()
             };
             f.fill_rectangle(Point::new(KEYS, y), Size::new(w - KEYS, NOTE_ROW), shade);
             if k % 12 == 0 || k % 12 == 5 {
-                f.fill_rectangle(Point::new(KEYS, y + NOTE_ROW - 1.0), Size::new(w - KEYS, 1.0), LINE);
+                f.fill_rectangle(Point::new(KEYS, y + NOTE_ROW - 1.0), Size::new(w - KEYS, 1.0), LINE());
             }
             let (keycol, label) = match pad {
-                Some((_, name)) => (LANE_ALT, Some(name.clone())),
-                None if self.pads.is_some() => (BG, None),
+                Some((_, name)) => (LANE_ALT(), Some(name.clone())),
+                None if self.pads.is_some() => (BG(), None),
                 None => (
                     if black(k) { color_hex(0x14161d) } else { color_hex(0xc9c7d4) },
                     (k % 12 == 0).then(|| key_name(k)),
@@ -316,7 +316,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 f.fill_text(Text {
                     content: label,
                     position: Point::new(KEYS - 8.0, y + NOTE_ROW / 2.0),
-                    color: if pad.is_some() { TEXT } else { BG },
+                    color: if pad.is_some() { TEXT() } else { BG() },
                     size: 10.0.into(),
                     font: MONO,
                     align_x: alignment::Horizontal::Right.into(),
@@ -334,17 +334,17 @@ impl canvas::Program<Message> for Roll<'_> {
             let b = s as f64 * g;
             let x = self.x(bounds, b).round();
             let c = if (b % self.beats_per_bar as f64).abs() < 1e-9 {
-                alpha(DIM, 0.55)
+                alpha(DIM(), 0.55)
             } else if b.fract().abs() < 1e-9 {
-                LINE
+                LINE()
             } else if ppb * g >= 8.0 {
-                alpha(LINE, 0.4)
+                alpha(LINE(), 0.4)
             } else {
                 continue;
             };
             f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, notes_h), c);
         }
-        f.fill_rectangle(Point::new(KEYS - 1.0, 0.0), Size::new(1.0, bounds.height), LINE);
+        f.fill_rectangle(Point::new(KEYS - 1.0, 0.0), Size::new(1.0, bounds.height), LINE());
 
         // the notes
         let (dk, db, copying) = match state.drag {
@@ -368,7 +368,7 @@ impl canvas::Program<Message> for Roll<'_> {
             let p = Path::rounded_rectangle(r.position(), r.size(), 3.0.into());
             f.fill(&p, alpha(self.color, (0.45 + 0.55 * velocity) * opacity));
             if selected {
-                f.stroke(&p, Stroke::default().with_width(1.5).with_color(TEXT));
+                f.stroke(&p, Stroke::default().with_width(1.5).with_color(TEXT()));
             }
         };
         let resize = match state.drag {
@@ -404,17 +404,17 @@ impl canvas::Program<Message> for Roll<'_> {
         if let Some(Drag::Box { from, to }) = state.drag {
             let pos = Point::new(from.x.min(to.x), from.y.min(to.y));
             let size = Size::new((from.x - to.x).abs(), (from.y - to.y).abs());
-            f.fill_rectangle(pos, size, alpha(VIOLET, 0.08));
-            f.stroke(&Path::rectangle(pos, size), Stroke::default().with_width(1.0).with_color(alpha(VIOLET, 0.6)));
+            f.fill_rectangle(pos, size, alpha(VIOLET(), 0.08));
+            f.stroke(&Path::rectangle(pos, size), Stroke::default().with_width(1.0).with_color(alpha(VIOLET(), 0.6)));
         }
 
         // velocities
-        f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, VEL), BG);
-        f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, 1.0), LINE);
+        f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, VEL), BG());
+        f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, 1.0), LINE());
         f.fill_text(Text {
             content: "VELOCITY".into(),
             position: Point::new(8.0, notes_h + 8.0),
-            color: DIM,
+            color: DIM(),
             size: 9.0.into(),
             font: SANS,
             ..Text::default()
@@ -435,18 +435,18 @@ impl canvas::Program<Message> for Roll<'_> {
             };
             let x = self.x(bounds, n.start);
             let y = self.vel_y(bounds, v);
-            let c = if self.selected.contains(&i) { TEXT } else { self.color };
+            let c = if self.selected.contains(&i) { TEXT() } else { self.color };
             f.fill_rectangle(Point::new(x, y), Size::new(2.0, notes_h + VEL - 4.0 - y), alpha(c, 0.8));
             f.fill(&Path::circle(Point::new(x + 1.0, y), 3.0), c);
         }
 
         if let Some(b) = self.step {
             let x = self.x(bounds, b).round();
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(2.0, notes_h), alpha(MINT, 0.8));
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(2.0, notes_h), alpha(MINT(), 0.8));
         }
         if let Some(b) = self.playhead {
             let x = self.x(bounds, b).round();
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, bounds.height), AMBER);
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, bounds.height), AMBER());
         }
         vec![f.into_geometry()]
     }
@@ -474,7 +474,7 @@ impl canvas::Program<Message> for Roll<'_> {
 }
 
 fn color_hex(hex: u32) -> Color {
-    Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+    super::style::ink(Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
 }
 
 /// The scales the roll can show and quantize to.

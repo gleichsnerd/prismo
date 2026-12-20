@@ -64,7 +64,7 @@ impl App {
         let (bar0, ..) = time::bar_of(&self.set, self.playhead.max(0.0));
         let (num, den) = time::meter_at_bar(&self.set, bar0);
         let logo = row![
-            text("prismo").size(18).font(SANS).color(VIOLET),
+            text("prismo").size(18).font(SANS).color(VIOLET()),
             text_input("Set name", &self.set.name)
                 .on_input(Message::SetName)
                 .on_submit(Message::Released)
@@ -77,23 +77,23 @@ impl App {
         .spacing(10)
         .align_y(Alignment::Center);
         let transport = row![
-            b("|<", Message::ToStart, false, VIOLET),
+            b("|<", Message::ToStart, false, VIOLET()),
             b(
                 if self.playing && !self.recording { "Pause" } else { "Play" },
                 Message::TogglePlay,
                 self.playing && !self.recording,
-                MINT
+                MINT()
             ),
-            b("Stop", Message::Stop, false, VIOLET),
-            b("Rec", Message::Record, self.recording, ROSE),
-            b("Loop", Message::ToggleLoop, self.set.looping, VIOLET),
-            b("Punch", Message::TogglePunch, self.set.punch, ROSE),
-            b("Click", Message::ToggleMetronome, self.set.metronome, AMBER),
-            b("Auto", Message::AutoWrite, self.auto_write, AMBER),
+            b("Stop", Message::Stop, false, VIOLET()),
+            b("Rec", Message::Record, self.recording, ROSE()),
+            b("Loop", Message::ToggleLoop, self.set.looping, VIOLET()),
+            b("Punch", Message::TogglePunch, self.set.punch, ROSE()),
+            b("Click", Message::ToggleMetronome, self.set.metronome, AMBER()),
+            b("Auto", Message::AutoWrite, self.auto_write, AMBER()),
         ]
         .spacing(5);
         let tempo = row![
-            b("-", Message::Nudge(-1.0), false, VIOLET),
+            b("-", Message::Nudge(-1.0), false, VIOLET()),
             text_input("", self.tempo_text())
                 .on_input(Message::TempoInput)
                 .on_submit(Message::TempoSubmit)
@@ -102,31 +102,31 @@ impl App {
                 .width(62)
                 .padding([4, 6])
                 .style(field),
-            b("+", Message::Nudge(1.0), false, VIOLET),
-            text(format!("{num}/{den}")).font(MONO).size(13).color(BLUE),
+            b("+", Message::Nudge(1.0), false, VIOLET()),
+            text(format!("{num}/{den}")).font(MONO).size(13).color(BLUE()),
         ]
         .spacing(5)
         .align_y(Alignment::Center);
         let position = container(
-            row![text(pos).font(MONO).size(15).color(AMBER), text(clock).font(MONO).size(12).color(DIM)]
+            row![text(pos).font(MONO).size(15).color(AMBER()), text(clock).font(MONO).size(12).color(DIM())]
                 .spacing(10)
                 .align_y(Alignment::Center),
         )
         .padding([4, 12])
         .style(fill(color(0x10131a)));
         let views = row![
-            b("Arrange", Message::SetView(View::Arrange), self.view == View::Arrange, BLUE),
-            b("Mixer", Message::SetView(View::Mixer), self.view == View::Mixer, BLUE),
+            b("Arrange", Message::SetView(View::Arrange), self.view == View::Arrange, BLUE()),
+            b("Mixer", Message::SetView(View::Mixer), self.view == View::Mixer, BLUE()),
         ]
         .spacing(4);
-        let undo = button(text("Undo").size(12).font(SANS)).padding([5, 10]).style(chip(false, VIOLET));
-        let redo = button(text("Redo").size(12).font(SANS)).padding([5, 10]).style(chip(false, VIOLET));
+        let undo = button(text("Undo").size(12).font(SANS)).padding([5, 10]).style(chip(false, VIOLET()));
+        let redo = button(text("Redo").size(12).font(SANS)).padding([5, 10]).style(chip(false, VIOLET()));
         let files = row![
             undo.on_press_maybe(self.can_undo().then_some(Message::Undo)),
             redo.on_press_maybe(self.can_redo().then_some(Message::Redo)),
-            b("Save", Message::Save, false, VIOLET),
-            b("Bounce", Message::Bounce, false, MINT),
-            b("Commands", Message::OpenPalette, false, VIOLET),
+            b("Save", Message::Save, false, VIOLET()),
+            b("Bounce", Message::Bounce, false, MINT()),
+            b("Commands", Message::OpenPalette, false, VIOLET()),
         ]
         .spacing(5);
         container(
@@ -155,11 +155,11 @@ impl App {
         .style(picker);
         let tools = container(
             row![
-                text("SNAP").size(9).font(SANS).color(DIM),
+                text("SNAP").size(9).font(SANS).color(DIM()),
                 snap,
                 Space::new().width(Fill),
-                super::arrange::small("-", false, VIOLET, Message::Zoom { factor: 0.8, anchor: self.scroll }),
-                super::arrange::small("+", false, VIOLET, Message::Zoom { factor: 1.25, anchor: self.scroll }),
+                super::arrange::small("-", false, VIOLET(), Message::Zoom { factor: 0.8, anchor: self.scroll }),
+                super::arrange::small("+", false, VIOLET(), Message::Zoom { factor: 1.25, anchor: self.scroll }),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
@@ -200,10 +200,10 @@ impl App {
 
     fn add_bar(&self) -> Element<'_, Message> {
         let add =
-            |label: &'static str, k: Kind, inst: Instrument| small(label, false, VIOLET, Message::AddTrack(k, inst));
+            |label: &'static str, k: Kind, inst: Instrument| small(label, false, VIOLET(), Message::AddTrack(k, inst));
         container(
             column![
-                text("ADD A TRACK").size(9).font(SANS).color(DIM),
+                text("ADD A TRACK").size(9).font(SANS).color(DIM()),
                 row![
                     add("Prism", Kind::Instrument, Instrument::prism(Some("Pluck"))),
                     add("Kit", Kind::Instrument, Instrument::kit()),
@@ -214,7 +214,7 @@ impl App {
                     add("Audio", Kind::Audio, Instrument::kit()),
                     add("Group", Kind::Group, Instrument::kit()),
                     add("Return", Kind::Return, Instrument::kit()),
-                    small("Import…", false, MINT, Message::ImportAudio),
+                    small("Import…", false, MINT(), Message::ImportAudio),
                 ]
                 .spacing(5),
             ]
@@ -233,7 +233,7 @@ impl App {
         let h = if t.kind == Kind::Master { ROW * 0.6 } else { ROW };
         let mut top = row![];
         if t.kind == Kind::Group {
-            top = top.push(small(if t.folded { ">" } else { "v" }, false, VIOLET, Message::Fold(id)));
+            top = top.push(small(if t.folded { ">" } else { "v" }, false, VIOLET(), Message::Fold(id)));
         }
         top = top.push(
             text_input("", &t.name)
@@ -245,12 +245,12 @@ impl App {
                 .style(field)
                 .width(Fill),
         );
-        top = top.push(small("M", t.mute, AMBER, Message::Mute(id)));
+        top = top.push(small("M", t.mute, AMBER(), Message::Mute(id)));
         if t.kind != Kind::Master {
-            top = top.push(small("S", t.solo, MINT, Message::Solo(id)));
+            top = top.push(small("S", t.solo, MINT(), Message::Solo(id)));
         }
         if matches!(t.kind, Kind::Instrument | Kind::Audio) {
-            top = top.push(small("R", t.arm, ROSE, Message::Arm(id)));
+            top = top.push(small("R", t.arm, ROSE(), Message::Arm(id)));
         }
         let top = top.spacing(3).align_y(Alignment::Center);
         let second: Element<_> = match t.kind {
@@ -272,7 +272,7 @@ impl App {
             })
             .size(11)
             .font(SANS)
-            .color(DIM)
+            .color(DIM())
             .into(),
         };
         let lanes: Vec<String> = lane_targets(&self.set, t).into_iter().map(|(n, _)| n).collect();
@@ -284,7 +284,7 @@ impl App {
             .style(picker);
         let mut second_row = row![second, auto].spacing(4).align_y(Alignment::Center);
         if t.kind != Kind::Master {
-            second_row = second_row.push(small("x", false, ROSE, Message::RemoveTrack(id)));
+            second_row = second_row.push(small("x", false, ROSE(), Message::RemoveTrack(id)));
         }
         let faders = row![
             slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
@@ -294,7 +294,7 @@ impl App {
             text(if t.volume <= -60.0 { "-inf".into() } else { format!("{:+.1}", t.volume) })
                 .size(10)
                 .font(MONO)
-                .color(DIM)
+                .color(DIM())
                 .width(34),
             slider(-1.0..=1.0, t.pan, move |v| Message::Pan(id, v))
                 .step(0.01_f32)
@@ -310,11 +310,11 @@ impl App {
             container(Space::new()).width(4).height(Fill).style(fill(tc)),
             body.spacing(5).padding([6, 8]).width(Fill),
         ];
-        let bg = if selected { color(0x151924) } else { PANEL };
+        let bg = if selected { color(0x151924) } else { PANEL() };
         iced::widget::mouse_area(container(strip).height(h).width(Fill).style(move |_| {
             iced::widget::container::Style {
                 background: Some(iced::Background::Color(bg)),
-                border: iced::Border { color: LINE, width: 1.0, radius: 0.0.into() },
+                border: iced::Border { color: LINE(), width: 1.0, radius: 0.0.into() },
                 ..Default::default()
             }
         }))
@@ -327,10 +327,10 @@ impl App {
         let on = self.set.track(id).and_then(|t| t.lane(target)).is_none_or(|l| l.on);
         container(
             row![
-                text(name).size(11).font(SANS).color(DIM).width(Fill),
-                small("On", on, AMBER, Message::LaneOn(id, target.clone())),
-                small("Clear", false, ROSE, Message::ClearLane(id, target.clone())),
-                small("Hide", false, VIOLET, Message::HideLane(id, target.clone())),
+                text(name).size(11).font(SANS).color(DIM()).width(Fill),
+                small("On", on, AMBER(), Message::LaneOn(id, target.clone())),
+                small("Clear", false, ROSE(), Message::ClearLane(id, target.clone())),
+                small("Hide", false, VIOLET(), Message::HideLane(id, target.clone())),
             ]
             .spacing(4)
             .align_y(Alignment::Center),
@@ -355,12 +355,12 @@ impl App {
         };
         let (m, s, i) = self.lufs;
         let tabs = row![
-            small("Devices", self.panel && self.tab == Tab::Devices, VIOLET, Message::SetTab(Tab::Devices)),
-            small("Editor", self.panel && self.tab == Tab::Editor, VIOLET, Message::SetTab(Tab::Editor)),
-            small("Song", self.panel && self.tab == Tab::Song, VIOLET, Message::SetTab(Tab::Song)),
-            small("Wish", self.panel && self.tab == Tab::Script, VIOLET, Message::SetTab(Tab::Script)),
-            small("Setup", self.panel && self.tab == Tab::Setup, VIOLET, Message::SetTab(Tab::Setup)),
-            small(if self.panel { "Hide" } else { "Show" }, false, VIOLET, Message::TogglePanel),
+            small("Devices", self.panel && self.tab == Tab::Devices, VIOLET(), Message::SetTab(Tab::Devices)),
+            small("Editor", self.panel && self.tab == Tab::Editor, VIOLET(), Message::SetTab(Tab::Editor)),
+            small("Song", self.panel && self.tab == Tab::Song, VIOLET(), Message::SetTab(Tab::Song)),
+            small("Wish", self.panel && self.tab == Tab::Script, VIOLET(), Message::SetTab(Tab::Script)),
+            small("Setup", self.panel && self.tab == Tab::Setup, VIOLET(), Message::SetTab(Tab::Setup)),
+            small(if self.panel { "Hide" } else { "Show" }, false, VIOLET(), Message::TogglePanel),
         ]
         .spacing(4);
         let master = self.plan.slots.len().saturating_sub(1);
@@ -368,14 +368,14 @@ impl App {
         container(
             row![
                 tabs,
-                text(hint).size(11).font(SANS).color(DIM).width(Fill),
-                text(self.status.clone()).size(11).font(SANS).color(MINT),
+                text(hint).size(11).font(SANS).color(DIM()).width(Fill),
+                text(self.status.clone()).size(11).font(SANS).color(MINT()),
                 text(format!("{m:.0} M  {s:.0} S  {i:.1} LUFS")).size(11).font(MONO).color(if s > -9.0 {
-                    AMBER
+                    AMBER()
                 } else {
-                    DIM
+                    DIM()
                 }),
-                text(format!("CPU {:.0}%", self.load * 100.0)).size(11).font(MONO).color(DIM),
+                text(format!("CPU {:.0}%", self.load * 100.0)).size(11).font(MONO).color(DIM()),
                 column![
                     progress_bar(0.0..=1.0, super::widgets::meter_norm(ml)).girth(3).length(110),
                     progress_bar(0.0..=1.0, super::widgets::meter_norm(mr)).girth(3).length(110),
@@ -393,5 +393,5 @@ impl App {
 }
 
 pub fn color(hex: u32) -> iced::Color {
-    iced::Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+    super::style::ink(iced::Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
 }

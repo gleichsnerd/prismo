@@ -76,6 +76,8 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     for (i, m) in app.set.markers.iter().enumerate() {
         all.push((format!("Launch {} on the next bar", m.name), "".into(), Message::Launch(i)));
     }
+    all.push(("Paper theme".into(), "".into(), Message::Paper(true)));
+    all.push(("Dark theme".into(), "".into(), Message::Paper(false)));
     if let Some(t) = app.track {
         all.push(("Freeze the selected track to audio".into(), "".into(), Message::Freeze(t)));
         all.push(("Add an LFO to the selected track".into(), "".into(), Message::AddMod(t, false)));

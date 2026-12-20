@@ -36,7 +36,7 @@ impl App {
         .padding(8)
         .width(Fill)
         .height(Fill)
-        .style(fill(BG))
+        .style(fill(BG()))
         .into()
     }
 
@@ -58,7 +58,7 @@ impl App {
         })
         .size(9)
         .font(SANS)
-        .color(DIM);
+        .color(DIM());
         let mut out_col = column![name, kind].spacing(3).align_x(Alignment::Center);
         if t.kind != Kind::Master {
             let mut outs: Vec<String> = vec!["Master".into()];
@@ -100,12 +100,12 @@ impl App {
                 let to = self.set.track(s.to).map(|r| r.name.clone()).unwrap_or_default();
                 sends = sends.push(
                     row![
-                        text(to.chars().take(5).collect::<String>()).size(9).font(SANS).color(DIM).width(30),
+                        text(to.chars().take(5).collect::<String>()).size(9).font(SANS).color(DIM()).width(30),
                         slider(-60.0..=6.0, s.level, move |v| Message::SendLevel(id, k, v))
                             .step(0.5_f32)
                             .on_release(Message::Released)
-                            .style(fader(BLUE)),
-                        small(if s.pre { "pre" } else { "post" }, s.pre, BLUE, Message::SendPre(id, k)),
+                            .style(fader(BLUE())),
+                        small(if s.pre { "pre" } else { "post" }, s.pre, BLUE(), Message::SendPre(id, k)),
                     ]
                     .spacing(2)
                     .align_y(Alignment::Center),
@@ -146,51 +146,51 @@ impl App {
             text(if peak < -59.0 { "-".into() } else { format!("{peak:.1}") })
                 .size(9)
                 .font(MONO)
-                .color(if peak > 0.0 { ROSE } else { DIM }),
+                .color(if peak > 0.0 { ROSE() } else { DIM() }),
         ]
         .align_x(Alignment::Center);
-        let mut buttons = row![small("M", t.mute, AMBER, Message::Mute(id))].spacing(3);
+        let mut buttons = row![small("M", t.mute, AMBER(), Message::Mute(id))].spacing(3);
         if t.kind != Kind::Master {
-            buttons = buttons.push(small("S", t.solo, MINT, Message::Solo(id)));
+            buttons = buttons.push(small("S", t.solo, MINT(), Message::Solo(id)));
         }
         if matches!(t.kind, Kind::Instrument | Kind::Audio) {
-            buttons = buttons.push(small("R", t.arm, ROSE, Message::Arm(id)));
+            buttons = buttons.push(small("R", t.arm, ROSE(), Message::Arm(id)));
         }
         let mut body = column![
             container(Space::new()).height(3).width(Fill).style(fill(col)),
             out_col,
-            text("DEVICES").size(8).font(SANS).color(DIM),
+            text("DEVICES").size(8).font(SANS).color(DIM()),
             devs,
         ]
         .spacing(5);
         if !matches!(t.kind, Kind::Return | Kind::Master) {
-            body = body.push(text("SENDS").size(8).font(SANS).color(DIM)).push(sends);
+            body = body.push(text("SENDS").size(8).font(SANS).color(DIM())).push(sends);
         }
         if t.kind == Kind::Master {
             let (m, s, i) = self.lufs;
             body = body.push(
                 column![
-                    text("LOUDNESS").size(8).font(SANS).color(DIM),
+                    text("LOUDNESS").size(8).font(SANS).color(DIM()),
                     text(format!("{m:.1} M")).size(11).font(MONO),
                     text(format!("{s:.1} S")).size(11).font(MONO),
-                    text(format!("{i:.1} I")).size(12).font(MONO).color(MINT),
+                    text(format!("{i:.1} I")).size(12).font(MONO).color(MINT()),
                 ]
                 .spacing(2),
             );
         }
         body = body
-            .push(row![text("PAN").size(8).font(SANS).color(DIM), pan].spacing(4).align_y(Alignment::Center))
+            .push(row![text("PAN").size(8).font(SANS).color(DIM()), pan].spacing(4).align_y(Alignment::Center))
             .push(row![meter, fader_w].spacing(6).height(Fill))
             .push(level)
             .push(buttons)
-            .push(small("Devices", false, VIOLET, Message::SetTab(Tab::Devices)));
+            .push(small("Devices", false, VIOLET(), Message::SetTab(Tab::Devices)));
         container(body.align_x(Alignment::Center))
             .padding(6)
             .width(STRIP)
             .height(Fill)
             .style(move |_| iced::widget::container::Style {
-                background: Some(iced::Background::Color(if sel { color(0x141822) } else { PANEL })),
-                border: iced::Border { color: if sel { col } else { LINE }, width: 1.0, radius: 6.0.into() },
+                background: Some(iced::Background::Color(if sel { color(0x141822) } else { PANEL() })),
+                border: iced::Border { color: if sel { col } else { LINE() }, width: 1.0, radius: 6.0.into() },
                 ..Default::default()
             })
             .into()

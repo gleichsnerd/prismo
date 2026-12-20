@@ -107,6 +107,7 @@ fn main() -> iced::Result {
         },
         None => (Set::demo(), None),
     };
+    prismo_daw::ui::load_look();
     prismo_daw::clap_host::set_main_thread();
     let boot = move || {
         let mut app = App::new(set.clone(), path.clone(), true);

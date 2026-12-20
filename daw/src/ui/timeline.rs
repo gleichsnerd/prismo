@@ -197,12 +197,12 @@ impl canvas::Program<Message> for Ruler<'_> {
             }
             let (num, _) = time::meter_at_bar(self.set, bar);
             let (_, _, len) = time::bar_of(self.set, b);
-            f.fill_rectangle(Point::new(x, h - 12.0), Size::new(1.0, 12.0), DIM);
+            f.fill_rectangle(Point::new(x, h - 12.0), Size::new(1.0, 12.0), DIM());
             if x - last_label >= 44.0 {
                 f.fill_text(Text {
                     content: format!("{}", bar + 1),
                     position: Point::new(x + 4.0, h - 24.0),
-                    color: DIM,
+                    color: DIM(),
                     size: 11.0.into(),
                     font: MONO,
                     ..Text::default()
@@ -213,7 +213,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                 let step = len / num as f64;
                 for k in 1..num {
                     let xb = self.x(b + k as f64 * step).round();
-                    f.fill_rectangle(Point::new(xb, h - 5.0), Size::new(1.0, 5.0), alpha(DIM, 0.5));
+                    f.fill_rectangle(Point::new(xb, h - 5.0), Size::new(1.0, 5.0), alpha(DIM(), 0.5));
                 }
             }
             bar += 1;
@@ -224,11 +224,11 @@ impl canvas::Program<Message> for Ruler<'_> {
         // the loop
         let (la, lb) = (self.x(self.set.loop_start), self.x(self.set.loop_end));
         let lc = if self.set.punch {
-            ROSE
+            ROSE()
         } else if self.set.looping {
-            VIOLET
+            VIOLET()
         } else {
-            DIM
+            DIM()
         };
         let a = if self.set.looping || self.set.punch { 0.9 } else { 0.4 };
         f.fill_rectangle(Point::new(la, h - 30.0), Size::new(lb - la, 4.0), alpha(lc, a));
@@ -246,12 +246,12 @@ impl canvas::Program<Message> for Ruler<'_> {
                     p.line_to(Point::new(x, 14.0));
                     p.close();
                 }),
-                MINT,
+                MINT(),
             );
             f.fill_text(Text {
                 content: m.name.clone(),
                 position: Point::new(x + 11.0, 2.0),
-                color: MINT,
+                color: MINT(),
                 size: 10.0.into(),
                 font: SANS,
                 ..Text::default()
@@ -263,7 +263,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                 f.fill_text(Text {
                     content: format!("{:.0} bpm", c.bpm),
                     position: Point::new(x + 2.0, 2.0),
-                    color: AMBER,
+                    color: AMBER(),
                     size: 10.0.into(),
                     font: MONO,
                     ..Text::default()
@@ -276,7 +276,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                 f.fill_text(Text {
                     content: format!("{}/{}", m.num, m.den),
                     position: Point::new(x + 2.0, 14.0),
-                    color: BLUE,
+                    color: BLUE(),
                     size: 10.0.into(),
                     font: MONO,
                     ..Text::default()
@@ -285,9 +285,9 @@ impl canvas::Program<Message> for Ruler<'_> {
         }
         if let Some((a, b)) = state.drag {
             let (x0, x1) = (self.x(a.min(b)), self.x(a.max(b)));
-            f.fill_rectangle(Point::new(x0, 0.0), Size::new(x1 - x0, h), alpha(VIOLET, 0.15));
+            f.fill_rectangle(Point::new(x0, 0.0), Size::new(x1 - x0, h), alpha(VIOLET(), 0.15));
         }
-        f.fill_rectangle(Point::new(0.0, h - 1.0), Size::new(w, 1.0), LINE);
+        f.fill_rectangle(Point::new(0.0, h - 1.0), Size::new(w, 1.0), LINE());
         let px = self.x(self.playhead).round();
         if px >= -8.0 && px <= w {
             f.fill(
@@ -297,7 +297,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                     b.line_to(Point::new(px + 0.75, h - 2.0));
                     b.close();
                 }),
-                AMBER,
+                AMBER(),
             );
         }
         vec![f.into_geometry()]
@@ -598,26 +598,26 @@ impl canvas::Program<Message> for Lanes<'_> {
     fn draw(&self, state: &LaneState, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
         let mut f = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
-        f.fill_rectangle(Point::ORIGIN, bounds.size(), BG);
+        f.fill_rectangle(Point::ORIGIN, bounds.size(), BG());
         for (i, row) in self.rows.iter().enumerate() {
             let shade = if row.lane.is_some() {
                 color_of(0x080a0f)
             } else if Some(row.track) == self.track {
                 color_of(0x11141c)
             } else if i % 2 == 0 {
-                super::style::LANE
+                super::style::LANE_BG()
             } else {
-                LANE_ALT
+                LANE_ALT()
             };
             f.fill_rectangle(Point::new(0.0, row.y), Size::new(w, row.h), shade);
-            f.fill_rectangle(Point::new(0.0, row.y + row.h - 1.0), Size::new(w, 1.0), LINE);
+            f.fill_rectangle(Point::new(0.0, row.y + row.h - 1.0), Size::new(w, 1.0), LINE());
         }
         let (la, lb) = (self.x(self.set.loop_start), self.x(self.set.loop_end));
         if self.set.looping || self.set.punch {
             f.fill_rectangle(
                 Point::new(la, 0.0),
                 Size::new(lb - la, h),
-                alpha(if self.set.punch { ROSE } else { VIOLET }, 0.035),
+                alpha(if self.set.punch { ROSE() } else { VIOLET() }, 0.035),
             );
         }
         // the grid: bars strong, beats faint
@@ -629,13 +629,13 @@ impl canvas::Program<Message> for Lanes<'_> {
             if x > w {
                 break;
             }
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE);
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE());
             if self.zoom >= 12.0 {
                 let (num, _) = time::meter_at_bar(self.set, bar);
                 let (_, _, len) = time::bar_of(self.set, b);
                 for k in 1..num {
                     let xb = self.x(b + k as f64 * len / num as f64).round();
-                    f.fill_rectangle(Point::new(xb, 0.0), Size::new(1.0, h), alpha(LINE, 0.45));
+                    f.fill_rectangle(Point::new(xb, 0.0), Size::new(1.0, h), alpha(LINE(), 0.45));
                 }
             }
             bar += 1;
@@ -644,7 +644,7 @@ impl canvas::Program<Message> for Lanes<'_> {
             }
         }
         for m in &self.set.markers {
-            f.fill_rectangle(Point::new(self.x(m.beat), 0.0), Size::new(1.0, h), alpha(MINT, 0.25));
+            f.fill_rectangle(Point::new(self.x(m.beat), 0.0), Size::new(1.0, h), alpha(MINT(), 0.25));
         }
 
         let moving = match state.drag {
@@ -668,7 +668,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 f.fill_text(Text {
                     content: word.into(),
                     position: Point::new(8.0, row.y + row.h - 18.0),
-                    color: alpha(DIM, 0.5),
+                    color: alpha(DIM(), 0.5),
                     size: 10.0.into(),
                     font: SANS,
                     ..Text::default()
@@ -701,8 +701,8 @@ impl canvas::Program<Message> for Lanes<'_> {
         if let Some(Drag::Box { from, to }) = state.drag {
             let pos = Point::new(from.x.min(to.x), from.y.min(to.y));
             let size = Size::new((from.x - to.x).abs(), (from.y - to.y).abs());
-            f.fill_rectangle(pos, size, alpha(VIOLET, 0.08));
-            f.stroke(&Path::rectangle(pos, size), Stroke::default().with_width(1.0).with_color(alpha(VIOLET, 0.6)));
+            f.fill_rectangle(pos, size, alpha(VIOLET(), 0.08));
+            f.stroke(&Path::rectangle(pos, size), Stroke::default().with_width(1.0).with_color(alpha(VIOLET(), 0.6)));
         }
         if let Some((from, to)) = self.recording {
             let (x0, x1) = (self.x(from), self.x(to));
@@ -711,14 +711,14 @@ impl canvas::Program<Message> for Lanes<'_> {
                     f.fill_rectangle(
                         Point::new(x0, row.y + 3.0),
                         Size::new((x1 - x0).max(1.0), row.h - 6.0),
-                        alpha(ROSE, 0.25),
+                        alpha(ROSE(), 0.25),
                     );
                 }
             }
         }
         let px = self.x(self.playhead).round();
         if px >= -1.0 && px <= w {
-            f.fill_rectangle(Point::new(px, 0.0), Size::new(1.5, h), AMBER);
+            f.fill_rectangle(Point::new(px, 0.0), Size::new(1.5, h), AMBER());
         }
         vec![f.into_geometry()]
     }
@@ -750,12 +750,12 @@ fn draw_clip(
     opacity: f32,
     muted: bool,
 ) {
-    let color = if muted || c.mute { DIM } else { c.color.map(track_color).unwrap_or(color) };
+    let color = if muted || c.mute { DIM() } else { c.color.map(track_color).unwrap_or(color) };
     let body = Path::rounded_rectangle(r.position(), r.size(), 4.0.into());
     f.fill(&body, alpha(color, 0.16 * opacity));
     let head = 15.0f32.min(r.height / 3.0);
     f.fill(&Path::rounded_rectangle(r.position(), Size::new(r.width, head), 4.0.into()), alpha(color, 0.55 * opacity));
-    let edge = if selected { alpha(TEXT, opacity) } else { alpha(color, 0.8 * opacity) };
+    let edge = if selected { alpha(TEXT(), opacity) } else { alpha(color, 0.8 * opacity) };
     f.stroke(&body, Stroke::default().with_width(if selected { 1.5 } else { 1.0 }).with_color(edge));
     let fits = ((r.width - 12.0) / 6.0).max(0.0) as usize;
     let name: String = if c.name.chars().count() > fits {
@@ -766,7 +766,7 @@ fn draw_clip(
     f.fill_text(Text {
         content: name,
         position: Point::new(r.x + 5.0, r.y + 1.5),
-        color: alpha(BG, opacity),
+        color: alpha(BG(), opacity),
         size: 10.0.into(),
         font: SANS,
         ..Text::default()
@@ -778,7 +778,7 @@ fn draw_clip(
             f.fill_text(Text {
                 content: "missing".into(),
                 position: Point::new(r.x + 5.0, top),
-                color: ROSE,
+                color: ROSE(),
                 size: 10.0.into(),
                 font: SANS,
                 ..Text::default()
@@ -810,7 +810,7 @@ fn draw_clip(
             x += 1.0;
         }
         let fx = |beats: f64| (beats * l.zoom as f64) as f32;
-        let line = Stroke::default().with_width(1.0).with_color(TEXT);
+        let line = Stroke::default().with_width(1.0).with_color(TEXT());
         if part.fade_in > 0.0 {
             f.stroke(&Path::line(Point::new(r.x, r.y + r.height), Point::new(r.x + fx(part.fade_in), top)), line);
         }
@@ -860,7 +860,7 @@ fn draw_lane(f: &mut Frame, l: &Lanes, row: &Row, ri: usize, target: &Target, co
         pts[index] = crate::model::Point { beat, value };
         pts.sort_by(|a, b| a.beat.total_cmp(&b.beat));
     }
-    let c = if on { color } else { DIM };
+    let c = if on { color } else { DIM() };
     f.fill_text(Text {
         content: target_name(l.set, row.track, target),
         position: Point::new(6.0, row.y + 2.0),
@@ -893,7 +893,7 @@ fn draw_lane(f: &mut Frame, l: &Lanes, row: &Row, ri: usize, target: &Target, co
 }
 
 fn color_of(hex: u32) -> Color {
-    Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+    super::style::ink(Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
 }
 
 #[allow(unused)]
