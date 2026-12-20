@@ -45,6 +45,18 @@ pub fn lane_targets(set: &Set, t: &Track) -> Vec<(String, Target)> {
     v
 }
 
+/// Shapes to draw into an automation lane over the loop: a wave and how many beats a cycle
+/// (0: once over the loop).
+pub const SHAPES: &[(&str, crate::model::Wave, f64)] = &[
+    ("Sine · a bar", crate::model::Wave::Sine, 4.0),
+    ("Sine · 2 bars", crate::model::Wave::Sine, 8.0),
+    ("Triangle · a bar", crate::model::Wave::Triangle, 4.0),
+    ("Saw · a beat", crate::model::Wave::Saw, 1.0),
+    ("Square · half a beat", crate::model::Wave::Square, 0.5),
+    ("Random · a quarter", crate::model::Wave::Random, 0.25),
+    ("Rise over the loop", crate::model::Wave::Saw, 0.0),
+];
+
 pub fn small<'a>(
     label: impl iced::widget::text::IntoFragment<'a>,
     on: bool,
@@ -342,6 +354,18 @@ impl App {
             row![
                 text(name).size(11).font(SANS).color(DIM()).width(Fill),
                 small("On", on, AMBER(), Message::LaneOn(id, target.clone())),
+                pick_list(SHAPES.iter().map(|s| s.0).collect::<Vec<_>>(), None::<&str>, {
+                    let t = target.clone();
+                    move |n: &str| match SHAPES.iter().position(|s| s.0 == n) {
+                        Some(i) => Message::LaneShape(id, t.clone(), i),
+                        None => Message::Noop,
+                    }
+                })
+                .placeholder("Shape")
+                .text_size(10)
+                .width(64)
+                .padding([1, 4])
+                .style(picker),
                 small("Clear", false, ROSE(), Message::ClearLane(id, target.clone())),
                 small("Hide", false, VIOLET(), Message::HideLane(id, target.clone())),
             ]

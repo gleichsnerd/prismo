@@ -82,6 +82,8 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// draw a shape (arrange::SHAPES) into a lane over the loop
+    LaneShape(u64, Target, usize),
     /// write a Wish script to a file
     SaveWish(String),
     /// a plugin's state kept as a preset (its owner: a track or a device), or one loaded
@@ -1387,6 +1389,56 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::LaneShape(track, target, i) => {
+                let Some(&(_, wave, beats)) = arrange::SHAPES.get(i) else { return Task::none() };
+                let Some((_, range, base)) = self.set.track(track).and_then(|t| plan::range_of(t, &target)) else {
+                    return Task::none();
+                };
+                let (a, b) = if self.set.loop_end > self.set.loop_start {
+                    (self.set.loop_start, self.set.loop_end)
+                } else {
+                    (0.0, self.set.length().max(4.0))
+                };
+                let cycle = if beats > 0.0 { beats } else { b - a };
+                let per = match wave {
+                    crate::model::Wave::Square => 2,
+                    crate::model::Wave::Random => 1,
+                    crate::model::Wave::Saw => 8,
+                    _ => 16,
+                };
+                let mut pts = Vec::new();
+                let n = ((b - a) / cycle * per as f64).ceil() as usize;
+                for k in 0..=n {
+                    let at = (a + k as f64 * cycle / per as f64).min(b);
+                    let phase = (at - a) / cycle;
+                    // a saw rises; just after its wrap it starts low again
+                    let v = match wave {
+                        crate::model::Wave::Square => {
+                            if (phase.fract() * 2.0).floor() == 0.0 { 1.0 } else { -1.0 }
+                        }
+                        crate::model::Wave::Saw if beats == 0.0 => (phase * 2.0 - 1.0) as f32,
+                        w => w.at(phase),
+                    };
+                    let value = range.moved(base, v * 0.25);
+                    // steps hold: a point at the end of each step too
+                    if matches!(wave, crate::model::Wave::Square | crate::model::Wave::Random)
+                        && let Some(last) = pts.last().copied()
+                    {
+                        let last: Point = last;
+                        pts.push(Point { beat: (at - 1e-4).max(last.beat), value: last.value });
+                    }
+                    pts.push(Point { beat: at, value });
+                }
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(track) {
+                        let lane = t.lane_mut(&target);
+                        lane.points.retain(|p| p.beat < a || p.beat > b);
+                        lane.points.extend(pts);
+                        lane.sort();
+                        lane.on = true;
+                    }
+                });
+            }
             Message::SaveWish(src) => {
                 let name = format!("{}.wish", self.set.name);
                 return Task::perform(

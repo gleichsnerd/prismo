@@ -61,6 +61,8 @@
 - Score, a view of the song as a Wish document: the set, then each section's
   clips as code, the playing section lit, live levels beside it. Opened in
   the Wish tab or saved as .wish, it builds the song again.
+- Shapes drawn into automation lanes over the loop: sines, triangles, saws,
+  squares, random steps, a rise.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

@@ -195,6 +195,13 @@ fn automation_lanes() {
     assert_eq!(lane.points[0].beat, 8.0);
     let _ = app.update(Message::AddPoint { track: pad, target: Target::Volume, beat: 0.0, value: -30.0 });
     shot(&app, "automation");
+    let _ = app.update(Message::ShowLane(pad, "Pan".into()));
+    let _ = app.update(Message::LaneShape(pad, Target::Pan, 0));
+    let lane = app.set.tracks[0].lane(&Target::Pan).expect("a pan lane");
+    assert!(lane.points.len() > 30, "{}", lane.points.len());
+    let max = lane.points.iter().map(|p| p.value).fold(f32::MIN, f32::max);
+    assert!(max > 0.0 && max <= 1.0);
+    shot(&app, "automation-shape");
 }
 
 #[test]
