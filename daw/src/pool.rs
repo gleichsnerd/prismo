@@ -8,9 +8,36 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-/// Audio in memory: stereo, interleaved, at the pool's rate.
+/// Samples in memory, or in a file on disk the system reads in as they're played (long
+/// sounds: they stream from disk rather than sit in memory).
+pub enum Samples {
+    Memory(Vec<f32>),
+    Disk { map: memmap2::Mmap, len: usize },
+}
+
+impl std::ops::Deref for Samples {
+    type Target = [f32];
+    fn deref(&self) -> &[f32] {
+        match self {
+            Samples::Memory(v) => v,
+            // a map starts on a page, so it's aligned for f32
+            Samples::Disk { map, len } => unsafe { std::slice::from_raw_parts(map.as_ptr() as *const f32, *len) },
+        }
+    }
+}
+
+impl Samples {
+    pub fn on_disk(&self) -> bool {
+        matches!(self, Samples::Disk { .. })
+    }
+}
+
+/// Sounds longer than this (seconds) stream from disk.
+pub const STREAM_SECONDS: f64 = 30.0;
+
+/// Audio: stereo, interleaved, at the pool's rate.
 pub struct Audio {
-    pub data: Vec<f32>,
+    pub data: Samples,
     pub frames: usize,
     /// min and max of each channel-summed stretch of PEAK frames, for drawing
     pub peaks: Vec<(f32, f32)>,
@@ -26,8 +53,46 @@ impl std::fmt::Debug for Audio {
 
 impl Audio {
     pub fn new(data: Vec<f32>) -> Audio {
-        let frames = data.len() / 2;
-        let peaks = data
+        let peaks = peaks_of(&data);
+        Audio { frames: data.len() / 2, data: Samples::Memory(data), peaks }
+    }
+
+    /// Audio kept in a file of raw f32 frames, mapped (read in from disk as it's played).
+    pub fn mapped(file: &Path) -> Result<Audio, String> {
+        let f = std::fs::File::open(file).map_err(|e| e.to_string())?;
+        let map = unsafe { memmap2::Mmap::map(&f) }.map_err(|e| e.to_string())?;
+        let len = map.len() / 4 / 2 * 2;
+        let data = Samples::Disk { map, len };
+        let peaks = peaks_of(&data);
+        Ok(Audio { frames: len / 2, data, peaks })
+    }
+
+    /// The same audio, streaming from a file in `cache` if it's long (else as it is).
+    pub fn to_disk_if_long(self, rate: f64, cache: &Path) -> Audio {
+        if self.data.on_disk() || (self.frames as f64) < STREAM_SECONDS * rate {
+            return self;
+        }
+        let write = || -> std::io::Result<()> {
+            if let Some(d) = cache.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            use std::io::Write;
+            let mut w = std::io::BufWriter::new(std::fs::File::create(cache)?);
+            for x in self.data.iter() {
+                w.write_all(&x.to_le_bytes())?;
+            }
+            w.flush()
+        };
+        if write().is_err() {
+            return self;
+        }
+        Audio::mapped(cache).unwrap_or(self)
+    }
+}
+
+fn peaks_of(data: &[f32]) -> Vec<(f32, f32)> {
+    {
+        data
             .chunks(PEAK * 2)
             .map(|c| {
                 c.chunks(2).fold((0f32, 0f32), |(lo, hi), f| {
@@ -35,9 +100,11 @@ impl Audio {
                     (lo.min(v), hi.max(v))
                 })
             })
-            .collect();
-        Audio { data, frames, peaks }
+            .collect()
     }
+}
+
+impl Audio {
     /// The frame at a fractional position, linearly between neighbours (zero outside).
     #[inline]
     pub fn at(&self, pos: f64) -> (f32, f32) {
@@ -134,7 +201,33 @@ pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
     if out.is_empty() {
         return Err("it's empty".into());
     }
-    Ok(Audio::new(resample(&out, src_rate, rate)))
+    let a = Audio::new(resample(&out, src_rate, rate));
+    drop(out);
+    // a long sound streams from disk: its decoded frames kept in the cache, mapped
+    Ok(match cache_file(path, rate) {
+        Some(c) if c.exists() && std::fs::metadata(&c).map(|m| m.len() as usize == a.data.len() * 4).unwrap_or(false) => {
+            Audio::mapped(&c).unwrap_or(a)
+        }
+        Some(c) => a.to_disk_if_long(rate, &c),
+        None => a,
+    })
+}
+
+/// Where a long sound's decoded frames are kept: the user's cache folder, named by the file,
+/// its size, when it changed, and the rate.
+pub fn cache_file(path: &Path, rate: f64) -> Option<std::path::PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let m = std::fs::metadata(path).ok()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf()).hash(&mut h);
+    m.len().hash(&mut h);
+    m.modified().ok()?.hash(&mut h);
+    (rate as u64).hash(&mut h);
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    Some(base.join("prismo").join("sounds").join(format!("{:016x}.f32", h.finish())))
 }
 
 /// Stereo interleaved audio from one rate to another, through a windowed-sinc (Lanczos, 16 taps
@@ -247,7 +340,17 @@ pub fn stretch(x: &[f32], length: f64, rate: f64) -> Vec<f32> {
 pub fn make_variant(src: &Audio, v: Variant, rate: f64) -> Audio {
     let speed = 2f64.powf(v.cents as f64 / 1200.0);
     let stretched = stretch(&src.data, v.length() * speed, rate);
-    Audio::new(if v.cents != 0 { resample(&stretched, rate * speed, rate) } else { stretched })
+    let a = Audio::new(if v.cents != 0 { resample(&stretched, rate * speed, rate) } else { stretched });
+    // a long one streams from disk too, kept apart from others by what it is
+    if (a.frames as f64) < STREAM_SECONDS * rate {
+        return a;
+    }
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    let name = format!("variant-{}-{}-{}-{}-{}.f32", std::process::id(), v.sound, v.length_milli, v.cents, rate as u64);
+    a.to_disk_if_long(rate, &base.join("prismo").join("sounds").join(name))
 }
 
 /// Write stereo interleaved audio as a 32-bit float WAV.
@@ -326,5 +429,30 @@ mod tests {
         let b = load(&p, 44100.0).unwrap();
         assert_eq!(b.frames, 11025);
         let _ = std::fs::remove_file(p);
+    }
+
+    #[test]
+    fn long_sounds_stream_from_disk() {
+        let dir = std::env::temp_dir().join(format!("prismo-stream-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("long.wav");
+        // 40 s at 8 kHz, a ramp, so every frame is told apart
+        let n = 8000 * 40;
+        let v: Vec<f32> = (0..n).flat_map(|i| { let x = (i % 1000) as f32 / 1000.0; [x, -x] }).collect();
+        write_wav(&file, &v, 8000).unwrap();
+        let a = load(&file, 8000.0).unwrap();
+        assert!(a.data.on_disk(), "a long sound is mapped");
+        assert_eq!(a.frames, n);
+        assert_eq!((a.data[2 * 1234], a.data[2 * 1234 + 1]), (0.234, -0.234));
+        assert!(!a.peaks.is_empty());
+        // opened again: the cache is used as it is
+        let b = load(&file, 8000.0).unwrap();
+        assert!(b.data.on_disk() && b.data[2 * 999] == v[2 * 999]);
+        // a short one stays in memory
+        write_wav(&dir.join("short.wav"), &v[..2 * 8000], 8000).unwrap();
+        assert!(!load(&dir.join("short.wav"), 8000.0).unwrap().data.on_disk());
+        let cache = cache_file(&file, 8000.0).unwrap();
+        let _ = std::fs::remove_file(cache);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -66,6 +66,12 @@
 - Help (F1): a six-page tour, Wish in five lessons that run, and the keys.
 - A clip can be written as Wish: its code writes the notes (`here` is its
   track), and Again rolls its chances once more.
+- Long takes stream from disk: recording writes straight to its file, and
+  sounds (and their stretched copies) longer than 30 seconds are mapped from a
+  cache rather than held in memory.
+- Audio Units on macOS beside CLAP and VST3 (instruments and effects,
+  parameters, state, Cocoa windows); tested here against a stand-in
+  AudioToolbox.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

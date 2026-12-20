@@ -35,6 +35,7 @@ wish = { path = "../wish" }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 quick-xml = "0.37"
 vst3 = "0.3"
+memmap2 = "0.9"
 flacenc = "0.5"
 mp3lame-encoder = "0.3"
 vorbis_rs = "0.5"

@@ -407,7 +407,10 @@ pub struct App {
     pub playing: bool,
     pub recording: bool,
     rec_notes: Vec<RecNote>,
-    rec_audio: Vec<f32>,
+    /// the take being recorded, written to its file as it comes (long takes never sit in
+    /// memory): the file, its writer, the frames so far
+    rec_file: Option<(PathBuf, hound::WavWriter<std::io::BufWriter<std::fs::File>>)>,
+    rec_frames: usize,
     rec_from: Option<f64>,
     rec_audio_from: f64,
     pub meters: Vec<(f32, f32)>,
@@ -838,7 +841,8 @@ impl App {
             playing: false,
             recording: false,
             rec_notes: Vec::new(),
-            rec_audio: Vec::new(),
+            rec_file: None,
+            rec_frames: 0,
             rec_from: None,
             rec_audio_from: 0.0,
             meters: vec![(0.0, 0.0); audio::MAX_SLOTS + 1],
@@ -918,6 +922,14 @@ impl App {
         app.track = app.set.tracks.first().map(|t| t.id);
         app.sync();
         app
+    }
+
+    /// Where recordings go: beside the set, or in the data folder.
+    fn recordings_dir(&self) -> PathBuf {
+        match &self.path {
+            Some(p) => p.parent().map(|d| d.join("Recordings")).unwrap_or_else(|| data_dir().join("recordings")),
+            None => data_dir().join("recordings"),
+        }
     }
 
     /// Wish's thread, feeding the player what its loops play.
@@ -1331,7 +1343,27 @@ impl App {
                     0.0
                 };
                 self.rec_notes.clear();
-                self.rec_audio.clear();
+                self.rec_file = None;
+                self.rec_frames = 0;
+                if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio) {
+                    let dir = self.recordings_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let stamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    let file = dir.join(format!("{}-{stamp}.wav", sanitize(&self.set.name)));
+                    let spec = hound::WavSpec {
+                        channels: 2,
+                        sample_rate: self.rate as u32,
+                        bits_per_sample: 32,
+                        sample_format: hound::SampleFormat::Float,
+                    };
+                    match hound::WavWriter::create(&file, spec) {
+                        Ok(w) => self.rec_file = Some((file, w)),
+                        Err(e) => self.status = format!("Can't record to disk: {e}"),
+                    }
+                }
                 self.rec_from = Some(from);
                 self.recording = true;
                 self.playing = true;
@@ -3880,7 +3912,10 @@ impl App {
             self.rec_audio_from = p.shared.rec_from();
         }
         while let Ok(x) = p.audio.pop() {
-            self.rec_audio.push(x);
+            if let Some((_, w)) = &mut self.rec_file {
+                let _ = w.write_sample(x);
+                self.rec_frames += 1;
+            }
         }
         // what the script thread says
         let mut calls = vec![];
@@ -4017,24 +4052,24 @@ impl App {
                 })
                 .collect()
         });
-        let audio = std::mem::take(&mut self.rec_audio);
+        let taken = self.rec_file.take();
+        let frames = std::mem::take(&mut self.rec_frames) / 2;
         let from = self.rec_audio_from;
         let armed_inst: Vec<u64> =
             self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Instrument).map(|t| t.id).collect();
         let armed_audio: Vec<u64> =
             self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Audio).map(|t| t.id).collect();
         let mut sound = None;
-        if !audio.is_empty() && !armed_audio.is_empty() {
-            let dir = match &self.path {
-                Some(p) => p.parent().map(|d| d.join("Recordings")).unwrap_or_else(|| data_dir().join("recordings")),
-                None => data_dir().join("recordings"),
-            };
-            let _ = std::fs::create_dir_all(&dir);
-            let file = dir.join(format!("{}-{}.wav", sanitize(&self.set.name), self.set.next_id));
-            if pool::write_wav(&file, &audio, self.rate as u32).is_ok() {
-                sound = Some((file, Arc::new(Audio::new(audio))));
+        if let Some((file, w)) = taken {
+            let done = w.finalize();
+            if frames > 0 && !armed_audio.is_empty() && done.is_ok() {
+                // read back: a long take streams from disk
+                match pool::load(&file, self.rate) {
+                    Ok(a) => sound = Some((file, Arc::new(a))),
+                    Err(e) => self.status = format!("Couldn't read the recording back: {e}"),
+                }
             } else {
-                self.status = "Couldn't write the recording".into();
+                let _ = std::fs::remove_file(&file);
             }
         }
         let rate = self.rate;
