@@ -2,7 +2,7 @@
 //   node smoke.mjs   (after ./build.sh)
 import fs from 'fs';
 const html = fs.readFileSync(new URL('./build/prismo-sampler-demo.html', import.meta.url), 'utf8');
-const core = html.match(/const CORE = `([\s\S]*?)`;/)[1];
+const core = html.match(/\n(class Core \{[\s\S]*?\n\})\nconst CORE/)[1];
 const b64 = html.match(/const WASM_B64 = "([^"]+)"/)[1];
 const bytes = Buffer.from(b64, 'base64');
 const page = html.match(/<script>\n\{([\s\S]*)\n\}\n<\/script>/)[1];

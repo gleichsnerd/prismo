@@ -103,7 +103,6 @@ select { font: inherit; font-size: 13px; padding: 7px 8px; border-radius: 9px; b
 <script>
 {
 const WASM_B64 = "%%WASM%%";
-const CORE = `
 class Core {
   constructor(bytes, sr) {
     this.x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {wasi_snapshot_preview1: new Proxy({}, {get: () => () => 0})}).exports;
@@ -160,7 +159,9 @@ class Core {
     if (this.done) m.done = true, this.done = false;
     return m;
   }
-}`;
+}
+const CORE = Core.toString(); // the same class, sent to the audio thread as source
+
 const WORKLET = CORE + `
 class P extends AudioWorkletProcessor {
   constructor(o) { super(); this.c = new Core(o.processorOptions.bytes, sampleRate); this.port.onmessage = e => { const r = this.c.on(e.data); if (r) this.port.postMessage(r); }; this.port.postMessage({t: 'ready'}); }
@@ -406,8 +407,7 @@ async function startWorklet() {
   return n.port;
 }
 function startMain() {
-  const C = new Function(CORE + '; return Core;')();
-  const c = new C(bytes, ctx.sampleRate);
+  const c = new Core(bytes, ctx.sampleRate);
   const sp = ctx.createScriptProcessor(1024, 0, 2);
   sp.onaudioprocess = e => { const m = c.render(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1)); if (m) onMsg(m); };
   sp.connect(ctx.destination);
