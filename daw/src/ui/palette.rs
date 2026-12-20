@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! The command palette (Cmd/Ctrl+K): every command by name, with its keys, filtered as you
+//! type. Adding a device or a track, opening a view, any edit.
+
+use super::{App, Message, Tab, View};
+use crate::model::{Instrument, Kind};
+
+/// The commands matching a query: name, keys, and what it does.
+pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
+    let mut all: Vec<(String, String, Message)> = vec![
+        ("Play or pause".into(), "Space".into(), Message::TogglePlay),
+        ("Stop".into(), "".into(), Message::Stop),
+        ("Record".into(), "R".into(), Message::Record),
+        ("Go to the start".into(), "Home".into(), Message::ToStart),
+        ("Loop on or off".into(), "L".into(), Message::ToggleLoop),
+        ("Punch in on or off".into(), "".into(), Message::TogglePunch),
+        ("Metronome on or off".into(), "".into(), Message::ToggleMetronome),
+        ("Write automation while playing".into(), "".into(), Message::AutoWrite),
+        ("Undo".into(), "Cmd+Z".into(), Message::Undo),
+        ("Redo".into(), "Shift+Cmd+Z".into(), Message::Redo),
+        ("Split clips at the playhead".into(), "Cmd+E".into(), Message::Split),
+        ("Join clips".into(), "Cmd+J".into(), Message::Join),
+        ("Duplicate".into(), "Cmd+D".into(), Message::Duplicate),
+        ("Copy".into(), "Cmd+C".into(), Message::Copy),
+        ("Cut".into(), "Cmd+X".into(), Message::Cut),
+        ("Paste at the playhead".into(), "Cmd+V".into(), Message::Paste),
+        ("Delete".into(), "Delete".into(), Message::DeleteSelected),
+        ("Mute clips".into(), "M".into(), Message::ClipMute),
+        ("Quantize notes".into(), "Q".into(), Message::Quantize),
+        ("Legato notes".into(), "".into(), Message::Legato),
+        ("Humanize notes".into(), "".into(), Message::Humanize),
+        ("Notes into the scale".into(), "".into(), Message::FitScale),
+        ("Select all notes".into(), "Cmd+A".into(), Message::SelectAllNotes),
+        ("Transpose up an octave".into(), "Shift+Up".into(), Message::Transpose(12)),
+        ("Transpose down an octave".into(), "Shift+Down".into(), Message::Transpose(-12)),
+        ("Step input".into(), "".into(), Message::StepInput),
+        ("Arrangement".into(), "Cmd+1".into(), Message::SetView(View::Arrange)),
+        ("Mixer".into(), "Cmd+2".into(), Message::SetView(View::Mixer)),
+        ("Devices panel".into(), "".into(), Message::SetTab(Tab::Devices)),
+        ("Clip editor".into(), "".into(), Message::SetTab(Tab::Editor)),
+        ("Tempo, time signatures and markers".into(), "".into(), Message::SetTab(Tab::Song)),
+        ("Setup: audio and MIDI input".into(), "".into(), Message::SetTab(Tab::Setup)),
+        ("Show or hide the panel".into(), "Tab".into(), Message::TogglePanel),
+        ("Add a marker at the playhead".into(), "".into(), Message::AddMarker(app.playhead)),
+        ("Add a tempo change at the playhead".into(), "".into(), Message::AddTempo),
+        ("Add a time signature change".into(), "".into(), Message::AddMeter),
+        ("New set".into(), "".into(), Message::New),
+        ("Open a set".into(), "Cmd+O".into(), Message::Open),
+        ("Save".into(), "Cmd+S".into(), Message::Save),
+        ("Save as".into(), "Shift+Cmd+S".into(), Message::SaveAs),
+        ("Collect and save".into(), "".into(), Message::Collect),
+        ("Import audio".into(), "Cmd+I".into(), Message::ImportAudio),
+        ("Import a MIDI file".into(), "".into(), Message::ImportMidi),
+        ("Export a MIDI file".into(), "".into(), Message::ExportMidi),
+        ("Bounce to WAV".into(), "".into(), Message::Bounce),
+        ("Export stems".into(), "".into(), Message::ExportStems),
+        ("Add a Prism track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))),
+        ("Add a Kit track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::kit())),
+        ("Add a Sampler track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::sampler("Keys"))),
+        ("Add an audio track".into(), "".into(), Message::AddTrack(Kind::Audio, Instrument::kit())),
+        ("Add a group (takes the selected track)".into(), "".into(), Message::AddTrack(Kind::Group, Instrument::kit())),
+        ("Add a return track".into(), "".into(), Message::AddTrack(Kind::Return, Instrument::kit())),
+    ];
+    if let Some(t) = app.track {
+        for d in crate::devices::all() {
+            all.push((
+                format!("Add {} ({})", d.name, d.family.to_lowercase()),
+                "".into(),
+                Message::AddDevice(t, d.kind.to_string()),
+            ));
+        }
+    }
+    let q = query.to_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
+    // every word must appear; those that start a word in the name rank first
+    let mut scored: Vec<(usize, (String, String, Message))> = all
+        .into_iter()
+        .filter_map(|c| {
+            let n = c.0.to_lowercase();
+            if !words.iter().all(|w| n.contains(w)) {
+                return None;
+            }
+            let starts =
+                words.iter().filter(|w| n.split(|ch: char| !ch.is_alphanumeric()).any(|x| x.starts_with(*w))).count();
+            Some((words.len() - starts, c))
+        })
+        .collect();
+    scored.sort_by_key(|(miss, _)| *miss);
+    scored.into_iter().map(|(_, c)| c).collect()
+}

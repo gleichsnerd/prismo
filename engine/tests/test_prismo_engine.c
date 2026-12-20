@@ -42,7 +42,7 @@ static void test_lifetime_and_params(void) {
     CHECK(prismo_new(RATE, 0) == NULL);
     prismo *p = prismo_new(RATE, 512);
     CHECK(p != NULL);
-    CHECK(strcmp(prismo_version(), "1.2.0") == 0);
+    CHECK(strcmp(prismo_version(), "1.3.0") == 0);
 
     int n = prismo_param_count();
     CHECK(n > 800);
@@ -291,6 +291,49 @@ static void test_every_effect(void) {
     }
 }
 
+/* the rack's effects on their own: every type stays finite and bounded on a loud
+ * signal; OFF and MIX 0 leave it alone; a delay echoes; changing type starts clean */
+static void test_standalone_effects(void) {
+    const int n = 48000;
+    float *src = malloc(sizeof(float) * 2 * n), *io = malloc(sizeof(float) * 2 * n);
+    for (int i = 0; i < n; i++) src[2 * i] = src[2 * i + 1] = i < 4800 ? 0.8f * sinf(0.05f * (float)i) : 0.f;
+    float knobs[PRISMO_FX_KNOBS] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
+    CHECK(prismo_fx_new(0.f, 64) == NULL);
+    prismo_fx *f = prismo_fx_new(RATE, 333);
+    CHECK(f != NULL);
+    for (int t = 0; t < PRISMO_FX_TYPES; t++) {
+        CHECK(prismo_fx_type_name(t) != NULL);
+        memcpy(io, src, sizeof(float) * 2 * n);
+        prismo_fx_process(f, t, io, n, knobs, 1.f, 120.f, 20.f, 20000.f);
+        CHECK(finite_all(io, n));
+        float peak = 0.f;
+        for (int i = 0; i < 2 * n; i++) peak = fmaxf(peak, fabsf(io[i]));
+        CHECK(peak < 8.f);
+        if (t == PRISMO_FX_OFF) CHECK(memcmp(io, src, sizeof(float) * 2 * n) == 0);
+        if (t == PRISMO_FX_DELAY) {
+            float tail = 0.f; /* the echo comes after the sound has stopped */
+            for (int i = 2 * 9600; i < 2 * n; i++) tail = fmaxf(tail, fabsf(io[i]));
+            CHECK(tail > 0.05f);
+            CHECK(prismo_fx_peak(f) > 0.f);
+        }
+    }
+    CHECK(prismo_fx_type_name(PRISMO_FX_TYPES) == NULL);
+    memcpy(io, src, sizeof(float) * 2 * n);
+    prismo_fx_process(f, PRISMO_FX_REVERB, io, n, knobs, 0.f, 120.f, 20.f, 20000.f);
+    CHECK(memcmp(io, src, sizeof(float) * 2 * n) == 0);
+    float ir[2 * 4800];
+    for (int i = 0; i < 4800; i++) ir[2 * i] = ir[2 * i + 1] = expf(-(float)i / 600.f) * ((i * 7919) % 13 - 6) / 6.f;
+    CHECK(prismo_fx_load_impulse(f, ir, 4800, 2, RATE, 2.f) == 0);
+    memcpy(io, src, sizeof(float) * 2 * n);
+    prismo_fx_process(f, PRISMO_FX_CONVOLVE, io, n, knobs, 1.f, 120.f, 20.f, 20000.f);
+    CHECK(finite_all(io, n));
+    CHECK(prismo_fx_load_impulse(f, NULL, 0, 0, 0.f, 0.f) == 0);
+    prismo_fx_free(f);
+    prismo_fx_free(NULL);
+    free(src);
+    free(io);
+}
+
 /* the host's per-note modulation lands as a matrix route of the same size would */
 static float max_diff(const float *a, const float *b, int n) {
     float d = 0.f;
@@ -366,6 +409,7 @@ int main(void) {
     test_tables_later();
     test_every_effect();
     test_note_mod();
+    test_standalone_effects();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(prismo-engine VERSION 1.2.0 LANGUAGES C)
+project(prismo-engine VERSION 1.3.0 LANGUAGES C)
 
 option(PRISMO_BUILD_EXAMPLES "Build the examples" ON)
 option(PRISMO_BUILD_TESTS "Build the tests" ON)

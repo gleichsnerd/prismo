@@ -31,6 +31,35 @@ pub struct prismo_param {
 }
 
 #[repr(C)]
+pub struct prismo_fx {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
+pub struct prismo_kit_param {
+    pub id: *const c_char,
+    pub label: *const c_char,
+    pub unit: *const c_char,
+    pub min: c_float,
+    pub max: c_float,
+    pub def: c_float,
+    pub choices: c_int,
+    pub choice_names: *const *const c_char,
+}
+
+#[repr(C)]
+pub struct prismo_sampler_param {
+    pub id: *const c_char,
+    pub label: *const c_char,
+    pub unit: *const c_char,
+    pub min: c_float,
+    pub max: c_float,
+    pub def: c_float,
+    pub choices: c_int,
+    pub choice_names: *const *const c_char,
+}
+
+#[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct prismo_sampler_zone {
     pub sample: c_int,
@@ -85,7 +114,40 @@ unsafe extern "C" {
         count: c_int,
     ) -> c_int;
 
+    pub fn prismo_pitch_bend(p: *mut prismo, semitones: c_float);
+    pub fn prismo_note_mod(p: *mut prismo, note: c_int, index: c_int, amount: c_float);
+
+    // standalone effects
+    pub fn prismo_fx_new(sample_rate: c_float, max_block: c_int) -> *mut prismo_fx;
+    pub fn prismo_fx_free(f: *mut prismo_fx);
+    pub fn prismo_fx_reset(f: *mut prismo_fx);
+    pub fn prismo_fx_process(
+        f: *mut prismo_fx,
+        kind: c_int,
+        io: *mut c_float,
+        frames: c_int,
+        knobs: *const c_float,
+        mix: c_float,
+        bpm: c_float,
+        wet_lo: c_float,
+        wet_hi: c_float,
+    );
+    pub fn prismo_fx_peak(f: *const prismo_fx) -> c_float;
+    pub fn prismo_fx_load_impulse(
+        f: *mut prismo_fx,
+        audio: *const c_float,
+        frames: c_int,
+        channels: c_int,
+        sample_rate: c_float,
+        max_seconds: c_float,
+    ) -> c_int;
+
     // Prismo Sampler
+    pub fn prismo_sampler_param_count() -> c_int;
+    pub fn prismo_sampler_param_info(index: c_int) -> *const prismo_sampler_param;
+    pub fn prismo_sampler_param_find(id: *const c_char) -> c_int;
+    pub fn prismo_sampler_set(s: *mut prismo_sampler, index: c_int, value: c_float);
+    pub fn prismo_sampler_pitch_bend(s: *mut prismo_sampler, semitones: c_float);
     pub fn prismo_sampler_new(sample_rate: c_float, max_block: c_int) -> *mut prismo_sampler;
     pub fn prismo_sampler_free(s: *mut prismo_sampler);
     pub fn prismo_sampler_add_sample(
@@ -112,5 +174,13 @@ unsafe extern "C" {
     pub fn prismo_kit_set_by_id(k: *mut prismo_kit, id: *const c_char, value: c_float) -> c_int;
     pub fn prismo_kit_pad_name(k: *const prismo_kit, pad: c_int) -> *const c_char;
     pub fn prismo_kit_pad_note(k: *const prismo_kit, pad: c_int) -> c_int;
+    pub fn prismo_kit_param_count() -> c_int;
+    pub fn prismo_kit_param_info(index: c_int) -> *const prismo_kit_param;
+    pub fn prismo_kit_param_find(id: *const c_char) -> c_int;
+    pub fn prismo_kit_set(k: *mut prismo_kit, index: c_int, value: c_float);
+    pub fn prismo_kit_pad_param_count() -> c_int;
+    pub fn prismo_kit_pad_param_info(index: c_int) -> *const prismo_kit_param;
+    pub fn prismo_kit_pad_param_find(id: *const c_char) -> c_int;
+    pub fn prismo_kit_pad_set(k: *mut prismo_kit, pad: c_int, index: c_int, value: c_float);
     pub fn prismo_kit_render_add(k: *mut prismo_kit, out: *mut c_float, frames: c_int);
 }

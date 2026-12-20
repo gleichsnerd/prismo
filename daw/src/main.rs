@@ -21,7 +21,19 @@ fn main() -> iced::Result {
         let set = std::fs::read_to_string(input).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t));
         match set {
             Ok(set) => {
-                let a = audio::bounce(&set, 48000.0, 2.0);
+                let mut pool = prismo_daw::pool::Pool { rate: 48000.0, ..Default::default() };
+                let base = std::path::Path::new(input).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                for s in &set.sounds {
+                    let p = std::path::PathBuf::from(&s.path);
+                    let p = if p.is_absolute() { p } else { base.join(p) };
+                    match prismo_daw::pool::load(&p, 48000.0) {
+                        Ok(a) => {
+                            pool.sounds.insert(s.id, std::sync::Arc::new(a));
+                        }
+                        Err(e) => eprintln!("prismo: {}: {e}", p.display()),
+                    }
+                }
+                let a = audio::bounce(&set, &pool, 48000.0, 2.0);
                 if let Err(e) = std::fs::write(output, audio::wav(&a, 48000)) {
                     eprintln!("prismo: {output}: {e}");
                     std::process::exit(1);
@@ -54,12 +66,17 @@ fn main() -> iced::Result {
         },
         None => (Set::demo(), None),
     };
-    let mut app = iced::application(move || App::new(set.clone(), path.clone(), true), App::update, App::view)
+    let boot = move || {
+        let mut app = App::new(set.clone(), path.clone(), true);
+        let task = app.boot();
+        (app, task)
+    };
+    let mut app = iced::application(boot, App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)
         .theme(App::theme)
         .default_font(style::SANS)
-        .window_size((1440.0, 900.0))
+        .window_size((1480.0, 940.0))
         .antialiasing(true);
     for f in style::FONTS {
         app = app.font(f);

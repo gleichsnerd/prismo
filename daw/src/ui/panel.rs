@@ -1,0 +1,791 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! The bottom panel. Devices: the selected track's instrument (every parameter, by section, as
+//! knobs) and its chain of effects. Editor: the open clip (the piano roll, or the audio clip's
+//! gain, fades, warp and pitch). Song: the tempo map, time signatures, markers, swing and the
+//! count-in. Setup: the audio device and the MIDI input.
+
+use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke, Text};
+use iced::widget::{Space, button, column, container, pick_list, row, scrollable, slider, text, text_input};
+use iced::{Alignment, Element, Fill, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
+
+use super::arrange::{color, small};
+use super::roll;
+use super::style::*;
+use super::widgets::{KNOB_H, Knob};
+use super::{App, Message, Tab};
+use crate::model::{Device, Kind, Target, Track};
+use crate::params::ParamSpec;
+
+pub const PANEL_H: f32 = 330.0;
+
+impl App {
+    pub fn panel_view(&self) -> Element<'_, Message> {
+        let body = match self.tab {
+            Tab::Devices => self.devices_tab(),
+            Tab::Editor => self.editor_tab(),
+            Tab::Song => self.song_tab(),
+            Tab::Setup => self.setup_tab(),
+        };
+        container(body).height(PANEL_H).width(Fill).style(panel).into()
+    }
+
+    fn devices_tab(&self) -> Element<'_, Message> {
+        let Some(t) = self.track.and_then(|id| self.set.track(id)) else {
+            return container(text("Select a track to see its devices.").size(13).font(SANS).color(DIM))
+                .padding(20)
+                .into();
+        };
+        let mut chain = row![].spacing(8);
+        if t.kind == Kind::Instrument {
+            chain = chain.push(self.instrument_card(t));
+        }
+        for (i, d) in t.devices.iter().enumerate() {
+            chain = chain.push(self.device_card(t, d, i));
+        }
+        let mut names: Vec<String> = Vec::new();
+        let mut family = "";
+        for d in crate::devices::all() {
+            if d.family != family {
+                family = d.family;
+            }
+            names.push(d.name.to_string());
+        }
+        let id = t.id;
+        chain = chain.push(
+            container(
+                column![
+                    text("ADD A DEVICE").size(9).font(SANS).color(DIM),
+                    pick_list(names, None::<String>, move |n| Message::AddDevice(id, n))
+                        .placeholder("Choose…")
+                        .text_size(12)
+                        .width(170)
+                        .style(picker),
+                ]
+                .spacing(6),
+            )
+            .padding(10),
+        );
+        scrollable(container(chain).padding(10))
+            .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
+            .width(Fill)
+            .height(Fill)
+            .into()
+    }
+
+    fn knob<'a>(
+        &'a self,
+        spec: &'a ParamSpec,
+        value: f32,
+        col: iced::Color,
+        automated: bool,
+        on: impl Fn(f32) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        Knob::new(spec, value, col, on).on_release(Message::Released).automated(automated).view()
+    }
+
+    fn instrument_card<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
+        let specs = crate::params::instrument(&t.instrument);
+        let col = track_color(t.color);
+        let mut groups: Vec<String> = Vec::new();
+        for p in specs {
+            if !groups.contains(&p.group) {
+                groups.push(p.group.clone());
+            }
+        }
+        let group = if groups.contains(&self.inst_group) {
+            self.inst_group.clone()
+        } else {
+            groups.first().cloned().unwrap_or_default()
+        };
+        let filter = self.filter.to_lowercase();
+        let id = t.id;
+        let shown: Vec<&ParamSpec> = specs
+            .iter()
+            .filter(|p| {
+                if filter.is_empty() {
+                    p.group == group
+                } else {
+                    p.label.to_lowercase().contains(&filter) || p.id.contains(&filter)
+                }
+            })
+            .take(60)
+            .collect();
+        let automated: Vec<String> = t
+            .automation
+            .iter()
+            .filter(|l| !l.points.is_empty())
+            .filter_map(|l| if let Target::Instrument { id } = &l.target { Some(id.clone()) } else { None })
+            .collect();
+        let mut grid = column![].spacing(2);
+        for chunk in shown.chunks(10) {
+            let mut r = row![].spacing(2);
+            for p in chunk {
+                let pid = p.id.clone();
+                let v = t.instrument.value(&p.id).unwrap_or(p.def);
+                r = r.push(
+                    self.knob(p, v, col, automated.contains(&p.id), move |x| Message::InstParam(id, pid.clone(), x)),
+                );
+            }
+            grid = grid.push(r);
+        }
+        let selected = self.choices.iter().find(|c| **c == t.instrument.label()).cloned();
+        let auto_list: Vec<String> = shown.iter().map(|p| p.label.clone()).collect();
+        let shown_ids: Vec<(String, String)> = shown.iter().map(|p| (p.label.clone(), p.id.clone())).collect();
+        let head = row![
+            container(Space::new()).width(10).height(10).style(fill(col)),
+            pick_list(self.choices.as_slice(), selected, move |c| Message::SetInstrument(id, c))
+                .text_size(12)
+                .padding([2, 6])
+                .style(picker),
+            pick_list(groups, Some(group), Message::InstGroup).text_size(12).padding([2, 6]).style(picker),
+            text_input("Find a parameter", &self.filter)
+                .on_input(Message::ParamFilter)
+                .size(12)
+                .padding([3, 6])
+                .width(150)
+                .style(field),
+            pick_list(auto_list, None::<String>, move |label| {
+                let pid = shown_ids.iter().find(|(l, _)| *l == label).map(|(_, i)| i.clone()).unwrap_or_default();
+                Message::Automate(id, Target::Instrument { id: pid })
+            })
+            .placeholder("Automate…")
+            .text_size(11)
+            .padding([2, 6])
+            .style(picker),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        card(column![head, scrollable(grid).height(Fill)].spacing(8), 680.0)
+    }
+
+    fn device_card<'a>(&'a self, t: &'a Track, d: &'a Device, index: usize) -> Element<'a, Message> {
+        let Some(spec) = crate::devices::spec(&d.kind) else { return Space::new().into() };
+        let col = if d.on { track_color(t.color) } else { DIM };
+        let id = d.id;
+        let tid = t.id;
+        let mut head = row![
+            text(spec.name).size(13).font(SANS).color(if d.on { TEXT } else { DIM }).width(Fill),
+            small(if d.on { "On" } else { "Off" }, d.on, MINT, Message::DeviceOn(id)),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        if index > 0 {
+            head = head.push(small("<", false, VIOLET, Message::MoveDevice(id, -1)));
+        }
+        head = head.push(small(">", false, VIOLET, Message::MoveDevice(id, 1))).push(small(
+            "x",
+            false,
+            ROSE,
+            Message::RemoveDevice(id),
+        ));
+        let automated: Vec<usize> = t
+            .automation
+            .iter()
+            .filter(|l| !l.points.is_empty())
+            .filter_map(|l| {
+                if let Target::Device { device, param } = l.target { (device == id).then_some(param) } else { None }
+            })
+            .collect();
+        let visible: Vec<(usize, &ParamSpec)> = spec.params.iter().enumerate().filter(|(_, p)| !p.hidden).collect();
+        let mut body = column![head].spacing(6);
+        // what the device shows: a curve, a spectrum, a pitch, a meter
+        match d.kind.as_str() {
+            "eq4" => {
+                body = body.push(
+                    iced::widget::canvas(EqCurve {
+                        params: &d.params,
+                        rate: self.rate as f32,
+                        spectrum: &[],
+                        color: col,
+                    })
+                    .width(Fill)
+                    .height(90),
+                )
+            }
+            "spectrum" => {
+                body = body.push(
+                    iced::widget::canvas(EqCurve {
+                        params: &[],
+                        rate: self.rate as f32,
+                        spectrum: &self.spectrum,
+                        color: col,
+                    })
+                    .width(Fill)
+                    .height(150),
+                )
+            }
+            "tuner" => {
+                let (note, cents, hz) = match &self.tuner {
+                    Some((hz, n, c)) => (n.clone(), *c, *hz),
+                    None => ("-".into(), 0.0, 0.0),
+                };
+                body = body.push(
+                    column![
+                        text(note).size(40).font(SANS).color(if cents.abs() < 5.0 { MINT } else { AMBER }),
+                        text(format!("{cents:+.0} cents  ·  {hz:.1} Hz")).size(12).font(MONO).color(DIM),
+                    ]
+                    .align_x(Alignment::Center)
+                    .width(Fill),
+                );
+            }
+            "loudness" => {
+                body = body.push(
+                    column![
+                        text(format!("{:.1}", self.tap_lufs)).size(34).font(MONO).color(MINT),
+                        text("LUFS short-term").size(11).font(SANS).color(DIM)
+                    ]
+                    .align_x(Alignment::Center)
+                    .width(Fill),
+                );
+            }
+            _ => {}
+        }
+        if spec.sidechain {
+            let mut srcs: Vec<String> = vec!["Itself".into()];
+            srcs.extend(self.set.tracks.iter().filter(|x| x.id != tid).map(|x| x.name.clone()));
+            let cur = d.sidechain.and_then(|s| self.set.track(s)).map(|x| x.name.clone()).or(Some("Itself".into()));
+            body = body.push(
+                row![
+                    text("Listens to").size(10).font(SANS).color(DIM),
+                    pick_list(srcs, cur, move |n| Message::Sidechain(id, n))
+                        .text_size(11)
+                        .padding([1, 6])
+                        .style(picker),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        if spec.sidechain || d.kind == "limiter" {
+            let watched = self.track == Some(tid);
+            let _ = watched;
+        }
+        let mut grid = column![].spacing(2);
+        let per = if visible.len() > 8 { 5 } else { 4 };
+        for chunk in visible.chunks(per) {
+            let mut r = row![].spacing(2);
+            for (i, p) in chunk {
+                let i = *i;
+                r = r.push(self.knob(
+                    p,
+                    d.params.get(i).copied().unwrap_or(p.def),
+                    col,
+                    automated.contains(&i),
+                    move |x| Message::DeviceParam(id, i, x),
+                ));
+            }
+            grid = grid.push(r);
+        }
+        let names: Vec<String> = visible.iter().map(|(_, p)| p.label.clone()).collect();
+        let lookup: Vec<(String, usize)> = visible.iter().map(|(i, p)| (p.label.clone(), *i)).collect();
+        if !names.is_empty() {
+            body = body.push(scrollable(grid).height(Length::Fixed((KNOB_H + 2.0) * 3.0)));
+            body = body.push(
+                pick_list(names, None::<String>, move |label| {
+                    let param = lookup.iter().find(|(l, _)| *l == label).map(|(_, i)| *i).unwrap_or(0);
+                    Message::Automate(tid, Target::Device { device: id, param })
+                })
+                .placeholder("Automate…")
+                .text_size(10)
+                .padding([1, 6])
+                .style(picker),
+            );
+        }
+        let w = if visible.len() > 8 { 5.0 * 66.0 + 20.0 } else { 4.0 * 66.0 + 20.0 };
+        card(body, if matches!(d.kind.as_str(), "spectrum") { 380.0 } else { w })
+    }
+
+    fn editor_tab(&self) -> Element<'_, Message> {
+        let Some((t, c)) = self.open_clip() else {
+            return container(text("Double-click a clip to edit it here.").size(13).font(SANS).color(DIM))
+                .padding(20)
+                .into();
+        };
+        let col = c.color.map(track_color).unwrap_or(track_color(t.color));
+        let name = text_input("", &c.name)
+            .on_input(Message::RenameClip)
+            .on_submit(Message::Released)
+            .size(13)
+            .font(SANS)
+            .padding([2, 6])
+            .width(160)
+            .style(field);
+        let (_, _, bar) = crate::time::bar_of(&self.set, c.start);
+        let length = row![
+            text("LENGTH").size(9).font(SANS).color(DIM),
+            small("-", false, VIOLET, Message::ClipBars(-1)),
+            text(format!("{:.0} bars", c.length / bar)).size(12).font(MONO),
+            small("+", false, VIOLET, Message::ClipBars(1)),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        let colors = row(super::style::TRACK.iter().enumerate().map(|(i, k)| {
+            let k = *k;
+            button(Space::new().width(12).height(12))
+                .padding(0)
+                .style(move |_, _| iced::widget::button::Style {
+                    background: Some(iced::Background::Color(k)),
+                    ..Default::default()
+                })
+                .on_press(Message::ClipColor(i as u8))
+                .into()
+        }))
+        .spacing(3);
+        if let Some(p) = &c.audio {
+            let warp_on = p.warp.is_some();
+            let tools = row![
+                container(Space::new()).width(10).height(10).style(fill(col)),
+                name,
+                length,
+                colors,
+                Space::new().width(Fill),
+                small("Close", false, VIOLET, Message::CloseEditor),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center);
+            let sound = self.set.sound(p.sound).map(|s| s.name.clone()).unwrap_or_default();
+            let frames = self.pool.sounds.get(&p.sound).map(|a| a.frames).unwrap_or(0);
+            let controls = column![
+                row![
+                    text("GAIN").size(9).font(SANS).color(DIM).width(70),
+                    slider(-36.0..=12.0, p.gain, Message::ClipGain)
+                        .step(0.1_f32)
+                        .on_release(Message::Released)
+                        .style(fader(col))
+                        .width(200),
+                    text(format!("{:+.1} dB", p.gain)).size(11).font(MONO),
+                    small("Normalize", false, MINT, Message::Normalize),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                row![
+                    text("FADES").size(9).font(SANS).color(DIM).width(70),
+                    slider(0.0..=8.0, p.fade_in, Message::ClipFadeIn)
+                        .step(0.0625)
+                        .on_release(Message::Released)
+                        .style(fader(col))
+                        .width(140),
+                    slider(0.0..=8.0, p.fade_out, Message::ClipFadeOut)
+                        .step(0.0625)
+                        .on_release(Message::Released)
+                        .style(fader(col))
+                        .width(140),
+                    text(format!("{:.2} / {:.2} beats", p.fade_in, p.fade_out)).size(11).font(MONO),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                row![
+                    text("PITCH").size(9).font(SANS).color(DIM).width(70),
+                    slider(-24.0..=24.0, p.transpose, Message::ClipTranspose)
+                        .step(1.0_f32)
+                        .on_release(Message::Released)
+                        .style(fader(col))
+                        .width(200),
+                    text(format!("{:+.0} st", p.transpose)).size(11).font(MONO),
+                    small("Reverse", p.reverse, AMBER, Message::ClipReverse),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                row![
+                    text("WARP").size(9).font(SANS).color(DIM).width(70),
+                    small(if warp_on { "On" } else { "Off" }, warp_on, MINT, Message::ClipWarp),
+                    text_input("its tempo", &self.warp_text)
+                        .on_input(Message::WarpBpm)
+                        .size(12)
+                        .width(80)
+                        .padding([2, 6])
+                        .style(field),
+                    text("BPM: it follows the set's tempo, pitch kept").size(11).font(SANS).color(DIM),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                text(format!("{sound} · {:.2} s · starts {:.2} s in", frames as f64 / self.rate, p.offset))
+                    .size(11)
+                    .font(SANS)
+                    .color(DIM),
+            ]
+            .spacing(10);
+            return container(column![tools, controls].spacing(14)).padding(12).into();
+        }
+        let grids: &[(&str, f64)] =
+            &[("1/4", 1.0), ("1/8", 0.5), ("1/8T", 1.0 / 3.0), ("1/16", 0.25), ("1/16T", 1.0 / 6.0), ("1/32", 0.125)];
+        let gnames: Vec<String> = grids.iter().map(|g| g.0.to_string()).collect();
+        let gcur = grids.iter().find(|g| (g.1 - self.grid).abs() < 1e-9).map(|g| g.0.to_string());
+        let roots: Vec<String> =
+            ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].iter().map(|s| s.to_string()).collect();
+        let mut kinds: Vec<String> = vec!["No scale".into()];
+        kinds.extend(roll::SCALES.iter().map(|s| s.0.to_string()));
+        let root = self.scale.map(|s| roots[s.0 as usize].clone());
+        let kind = Some(self.scale.map(|s| roll::SCALES[s.1].0.to_string()).unwrap_or("No scale".into()));
+        let chords: Vec<String> = roll::CHORDS.iter().map(|c| c.0.to_string()).collect();
+        let tools = row![
+            container(Space::new()).width(10).height(10).style(fill(col)),
+            name,
+            length,
+            pick_list(gnames, gcur, move |n| Message::Grid(
+                grids.iter().find(|g| g.0 == n).map(|g| g.1).unwrap_or(0.25)
+            ))
+            .text_size(11)
+            .padding([2, 6])
+            .style(picker),
+            small("Quantize", false, VIOLET, Message::Quantize),
+            small("Legato", false, VIOLET, Message::Legato),
+            small("-12", false, VIOLET, Message::Transpose(-12)),
+            small("-1", false, VIOLET, Message::Transpose(-1)),
+            small("+1", false, VIOLET, Message::Transpose(1)),
+            small("+12", false, VIOLET, Message::Transpose(12)),
+            pick_list(roots, root, Message::ScaleRoot).placeholder("Key").text_size(11).padding([2, 6]).style(picker),
+            pick_list(kinds, kind, Message::ScaleKind).text_size(11).padding([2, 6]).style(picker),
+            small("To scale", false, VIOLET, Message::FitScale),
+            pick_list(chords, None::<String>, Message::Chord)
+                .placeholder("Chord")
+                .text_size(11)
+                .padding([2, 6])
+                .style(picker),
+            small("Humanize", false, VIOLET, Message::Humanize),
+            small("Step", self.step.is_some(), MINT, Message::StepInput),
+            colors,
+            text(format!("{} notes", c.notes.len())).size(11).font(MONO).color(DIM),
+            Space::new().width(Fill),
+            small("Close", false, VIOLET, Message::CloseEditor),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+        let pads = matches!(t.instrument, crate::model::Instrument::Kit { .. }).then(crate::instrument::kit_pads);
+        let playhead =
+            (self.playhead >= c.start && self.playhead < c.start + c.length).then(|| self.playhead - c.start);
+        let roll = iced::widget::canvas(roll::Roll {
+            clip: c,
+            color: col,
+            top: self.top,
+            selected: &self.notes,
+            pads,
+            beats_per_bar: self.set.beats_per_bar,
+            playhead,
+            grid: self.grid,
+            scale: self.scale.map(|(r, i)| (r, roll::SCALES[i].1)),
+            step: self.step,
+        })
+        .width(Fill)
+        .height(Fill);
+        column![container(tools).padding([6, 10]), roll].into()
+    }
+
+    fn song_tab(&self) -> Element<'_, Message> {
+        let mut tempos = column![
+            row![
+                text("TEMPO MAP").size(9).font(SANS).color(DIM).width(Fill),
+                small("+ at the playhead", false, AMBER, Message::AddTempo)
+            ]
+            .align_y(Alignment::Center),
+            text(format!("From the start: {:.1} BPM", self.set.tempo)).size(12).font(SANS),
+        ]
+        .spacing(6);
+        for (i, c) in self.set.tempo_changes.iter().enumerate() {
+            let bpm = format!("{:.1}", c.bpm);
+            let beat = format!("{}", c.beat);
+            let (b2, t2) = (beat.clone(), bpm.clone());
+            tempos = tempos.push(
+                row![
+                    text("beat").size(10).font(SANS).color(DIM),
+                    text_input("", &beat)
+                        .on_input(move |v| Message::TempoAt(i, v, t2.clone()))
+                        .size(12)
+                        .width(60)
+                        .padding([2, 4])
+                        .style(field),
+                    text_input("", &bpm)
+                        .on_input(move |v| Message::TempoAt(i, b2.clone(), v))
+                        .size(12)
+                        .width(60)
+                        .padding([2, 4])
+                        .style(field),
+                    text("BPM").size(10).font(SANS).color(DIM),
+                    small("x", false, ROSE, Message::RemoveTempo(i)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        let bpb: Vec<String> = (1..=12).map(|n| format!("{n}/4")).collect();
+        let mut meters = column![
+            row![
+                text("TIME SIGNATURES").size(9).font(SANS).color(DIM).width(Fill),
+                small("+ at the playhead", false, BLUE, Message::AddMeter)
+            ]
+            .align_y(Alignment::Center),
+            row![
+                text("From the start").size(12).font(SANS),
+                pick_list(bpb, Some(format!("{}/4", self.set.beats_per_bar)), |s: String| Message::BeatsPerBar(
+                    s.split('/').next().and_then(|n| n.parse().ok()).unwrap_or(4)
+                ))
+                .text_size(12)
+                .padding([2, 6])
+                .style(picker),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(6);
+        for (i, m) in self.set.meters.iter().enumerate() {
+            let (bar, num, den) = (format!("{}", m.bar + 1), format!("{}", m.num), format!("{}", m.den));
+            let (b1, n1, d1) = (bar.clone(), num.clone(), den.clone());
+            let (b2, n2, d2) = (bar.clone(), num.clone(), den.clone());
+            meters = meters.push(
+                row![
+                    text("bar").size(10).font(SANS).color(DIM),
+                    text_input("", &bar)
+                        .on_input(move |v| Message::MeterAt(i, v, n1.clone(), d1.clone()))
+                        .size(12)
+                        .width(44)
+                        .padding([2, 4])
+                        .style(field),
+                    text_input("", &num)
+                        .on_input(move |v| Message::MeterAt(i, b1.clone(), v, d2.clone()))
+                        .size(12)
+                        .width(36)
+                        .padding([2, 4])
+                        .style(field),
+                    text("/").size(12),
+                    text_input("", &den)
+                        .on_input(move |v| Message::MeterAt(i, b2.clone(), n2.clone(), v))
+                        .size(12)
+                        .width(36)
+                        .padding([2, 4])
+                        .style(field),
+                    small("x", false, ROSE, Message::RemoveMeter(i)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        let mut markers = column![
+            row![
+                text("MARKERS").size(9).font(SANS).color(DIM).width(Fill),
+                small("+ at the playhead", false, MINT, Message::AddMarker(self.playhead))
+            ]
+            .align_y(Alignment::Center)
+        ]
+        .spacing(6);
+        for (i, m) in self.set.markers.iter().enumerate() {
+            let (bar, beat, _) = crate::time::position(&self.set, m.beat);
+            markers = markers.push(
+                row![
+                    small(&"Go", false, MINT, Message::Seek(m.beat)),
+                    text(format!("{bar}.{beat}")).size(11).font(MONO).color(DIM).width(40),
+                    text_input("", &m.name)
+                        .on_input(move |v| Message::RenameMarker(i, v))
+                        .on_submit(Message::Released)
+                        .size(12)
+                        .width(150)
+                        .padding([2, 4])
+                        .style(field),
+                    small("x", false, ROSE, Message::RemoveMarker(i)),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        let counts: Vec<String> = ["Off", "1 bar", "2 bars", "4 bars"].iter().map(|s| s.to_string()).collect();
+        let cur = Some(match self.set.count_in {
+            0 => "Off".to_string(),
+            1 => "1 bar".to_string(),
+            n => format!("{n} bars"),
+        });
+        let feel = column![
+            text("FEEL AND RECORDING").size(9).font(SANS).color(DIM),
+            row![
+                text("Swing").size(12).font(SANS).width(70),
+                slider(0.0..=1.0, self.set.swing, Message::Swing)
+                    .step(0.01_f32)
+                    .on_release(Message::Released)
+                    .style(fader(AMBER))
+                    .width(160),
+                text(format!("{:.0}%", self.set.swing * 100.0)).size(11).font(MONO),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text("Count-in").size(12).font(SANS).width(70),
+                pick_list(counts, cur, |s: String| Message::CountIn(
+                    s.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0)
+                ))
+                .text_size(12)
+                .padding([2, 6])
+                .style(picker),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text("Punch").size(12).font(SANS).width(70),
+                small(
+                    if self.set.punch { "On: records between the loop points" } else { "Off" },
+                    self.set.punch,
+                    ROSE,
+                    Message::TogglePunch
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8);
+        row![section(tempos), section(meters), section(markers), section(feel)].spacing(4).into()
+    }
+
+    fn setup_tab(&self) -> Element<'_, Message> {
+        let mut ports: Vec<String> = vec!["None".into()];
+        ports.extend(self.midi_ports.iter().cloned());
+        let cur = Some(self.midi_port.clone().unwrap_or("None".into()));
+        let files = row![
+            small("New", false, VIOLET, Message::New),
+            small("Open…", false, VIOLET, Message::Open),
+            small("Save as…", false, VIOLET, Message::SaveAs),
+            small("Collect and save", false, VIOLET, Message::Collect),
+            small("Import audio…", false, MINT, Message::ImportAudio),
+            small("Import MIDI…", false, MINT, Message::ImportMidi),
+            small("Export MIDI…", false, MINT, Message::ExportMidi),
+            small("Bounce…", false, MINT, Message::Bounce),
+            small("Stems…", false, MINT, Message::ExportStems),
+        ]
+        .spacing(6);
+        container(
+            column![
+                text("AUDIO").size(9).font(SANS).color(DIM),
+                text(self.audio_name()).size(13).font(SANS),
+                text("MIDI INPUT").size(9).font(SANS).color(DIM),
+                row![
+                    pick_list(ports, cur, Message::MidiPort).text_size(12).padding([3, 8]).width(260).style(picker),
+                    small("Look again", false, VIOLET, Message::MidiRefresh),
+                    text("Armed instrument tracks play it and record it").size(11).font(SANS).color(DIM),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                text("FILES").size(9).font(SANS).color(DIM),
+                files,
+                text(match &self.path {
+                    Some(p) => format!("{} · autosaved every minute beside it", p.display()),
+                    None => "Not saved yet · autosaved every minute to your data folder".into(),
+                })
+                .size(11)
+                .font(SANS)
+                .color(DIM),
+            ]
+            .spacing(10),
+        )
+        .padding(14)
+        .into()
+    }
+
+    pub fn palette_view(&self) -> Element<'_, Message> {
+        let (q, _) = self.palette.clone().unwrap_or_default();
+        let list = super::palette::matches(self, &q);
+        let mut items = column![].spacing(2);
+        for (i, (name, keys, _)) in list.iter().enumerate().take(14) {
+            items = items.push(
+                button(row![
+                    text(name.clone()).size(13).font(SANS).width(Fill),
+                    text(keys.clone()).size(11).font(MONO).color(DIM)
+                ])
+                .padding([6, 10])
+                .width(Fill)
+                .style(chip(i == 0, VIOLET))
+                .on_press(Message::PaletteRun(i)),
+            );
+        }
+        container(
+            column![
+                text_input("Type a command…", &q)
+                    .id("palette")
+                    .on_input(Message::PaletteQuery)
+                    .on_submit(Message::PaletteRun(0))
+                    .size(15)
+                    .padding([8, 10])
+                    .style(field),
+                items,
+            ]
+            .spacing(8),
+        )
+        .padding(12)
+        .width(560)
+        .style(|_| iced::widget::container::Style {
+            background: Some(iced::Background::Color(color(0x10131a))),
+            border: iced::Border { color: VIOLET, width: 1.0, radius: 10.0.into() },
+            ..Default::default()
+        })
+        .into()
+    }
+}
+
+fn section(c: iced::widget::Column<'_, Message>) -> iced::widget::Container<'_, Message> {
+    container(scrollable(c)).padding(12).width(Fill).height(Fill)
+}
+
+fn card<'a>(body: impl Into<Element<'a, Message>>, width: f32) -> Element<'a, Message> {
+    container(body)
+        .padding(10)
+        .width(width)
+        .height(Fill)
+        .style(|_| iced::widget::container::Style {
+            background: Some(iced::Background::Color(color(0x0e1118))),
+            border: iced::Border { color: LINE, width: 1.0, radius: 8.0.into() },
+            ..Default::default()
+        })
+        .into()
+}
+
+/// The parametric EQ's curve, or a spectrum: 20 Hz to 20 kHz across, ±24 dB (curve) or
+/// -90..0 dB (spectrum) up.
+struct EqCurve<'a> {
+    params: &'a [f32],
+    rate: f32,
+    spectrum: &'a [f32],
+    color: iced::Color,
+}
+
+impl canvas::Program<Message> for EqCurve<'_> {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        f.fill_rectangle(Point::ORIGIN, bounds.size(), color(0x080a0f));
+        for hz in [100.0f32, 1000.0, 10000.0] {
+            let x = w * (hz / 20.0).log10() / 3.0;
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE);
+            f.fill_text(Text {
+                content: if hz >= 1000.0 { format!("{}k", hz / 1000.0) } else { format!("{hz}") },
+                position: Point::new(x + 2.0, h - 12.0),
+                color: DIM,
+                size: 9.0.into(),
+                font: MONO,
+                ..Text::default()
+            });
+        }
+        if !self.spectrum.is_empty() {
+            let n = self.spectrum.len();
+            let path = Path::new(|b| {
+                b.move_to(Point::new(0.0, h));
+                for (i, db) in self.spectrum.iter().enumerate() {
+                    let x = w * (i as f32 + 0.5) / n as f32;
+                    let y = h * (1.0 - ((db + 90.0) / 90.0).clamp(0.0, 1.0));
+                    b.line_to(Point::new(x, y));
+                }
+                b.line_to(Point::new(w, h));
+                b.close();
+            });
+            f.fill(&path, alpha(self.color, 0.35));
+            return vec![f.into_geometry()];
+        }
+        f.fill_rectangle(Point::new(0.0, h / 2.0), Size::new(w, 1.0), alpha(DIM, 0.5));
+        let path = Path::new(|b| {
+            for i in 0..=(w as usize) {
+                let hz = 20.0 * 1000f32.powf(i as f32 / w);
+                let db = crate::devices::eq_curve(self.params, hz, self.rate);
+                let y = h / 2.0 - db / 24.0 * (h / 2.0 - 4.0);
+                if i == 0 { b.move_to(Point::new(0.0, y)) } else { b.line_to(Point::new(i as f32, y)) }
+            }
+        });
+        f.stroke(&path, Stroke::default().with_width(2.0).with_color(self.color));
+        vec![f.into_geometry()]
+    }
+}

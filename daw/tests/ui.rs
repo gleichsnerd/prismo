@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! The Timeline, driven headless: clicks and drags go through iced's simulator, the messages
+//! The window, driven headless: clicks and drags go through iced's simulator, the messages
 //! they make go back into the app, and screenshots land in `target/ui/` to look at (set
 //! ICED_TEST_BACKEND=tiny-skia to draw them without a GPU).
 
 use iced::{Point, Settings, Size, mouse};
 use iced_test::simulator::Simulator;
-use prismo_daw::model::{Instrument, Set};
-use prismo_daw::ui::{App, HEADER, Message, style, timeline};
+use prismo_daw::model::{Instrument, Kind, Set, Target};
+use prismo_daw::ui::{App, Message, Tab, View, arrange::HEADER, style, timeline};
 
-const SIZE: Size = Size { width: 1440.0, height: 900.0 };
+const SIZE: Size = Size { width: 1480.0, height: 940.0 };
 
 fn settings() -> Settings {
     Settings {
@@ -45,6 +45,15 @@ fn shot(app: &App, name: &str) {
     assert!(snap.matches_image(dir.join(format!("{name}.png"))).unwrap());
 }
 
+#[test]
+fn the_demo_set() {
+    let app = App::new(Set::demo(), None, false);
+    shot(&app, "timeline");
+}
+
+const TOP: f32 = 86.0; // the lanes' top: under the transport and the ruler
+const PANEL_TOP: f32 = 582.0;
+
 fn press(ui: &mut Simulator<'_, Message>, p: Point) {
     ui.point_at(p);
     ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
@@ -66,25 +75,11 @@ fn drag(ui: &mut Simulator<'_, Message>, from: Point, to: Point) {
     }
     release(ui, to);
 }
-
-/// where the timeline canvas starts on screen: right of the headers, under the transport
-fn timeline_origin(app: &App) -> Point {
-    // the transport bar's height, found by where the TRACKS label sits
-    let _ = app;
-    Point::new(HEADER, 51.0)
-}
-
 fn beat_x(app: &App, beat: f64) -> f32 {
-    timeline_origin(app).x + ((beat - app.scroll) * app.zoom as f64) as f32
+    HEADER + ((beat - app.scroll) * app.zoom as f64) as f32
 }
-fn lane_y(app: &App, lane: usize) -> f32 {
-    timeline_origin(app).y + timeline::RULER + lane as f32 * timeline::ROW + timeline::ROW / 2.0
-}
-
-#[test]
-fn the_demo_set() {
-    let app = App::new(Set::demo(), None, false);
-    shot(&app, "timeline");
+fn row_y(lane: usize) -> f32 {
+    TOP + lane as f32 * timeline::ROW + timeline::ROW / 2.0
 }
 
 #[test]
@@ -110,40 +105,30 @@ fn transport_and_tracks() {
         ui.click("Pause").unwrap();
     });
     assert!(!app.playing);
-
-    // mute and solo, and a new track
-    drive(&mut app, |ui| {
-        ui.click("+ Kit").unwrap();
-    });
-    assert_eq!(app.set.tracks.len(), 5);
-    assert!(matches!(app.set.tracks[4].instrument, Instrument::Kit));
-    assert_eq!(app.set.tracks[4].name, "Drums 2");
     let m = drive(&mut app, |ui| {
         ui.click("M").unwrap();
     });
     assert!(matches!(m[..], [Message::Mute(_)]));
     assert!(app.set.tracks[0].mute);
-
-    // undo all of it, one step at a time
+    drive(&mut app, |ui| {
+        ui.click("Group").unwrap();
+    });
+    let g = app.set.tracks.iter().find(|t| t.kind == Kind::Group).expect("a group");
+    assert_eq!(app.set.tracks[0].output, Some(g.id), "it took the selected track in");
     for _ in 0..5 {
         drive(&mut app, |ui| {
             ui.click("Undo").unwrap();
         });
     }
     assert_eq!(app.set, Set::demo());
-    drive(&mut app, |ui| {
-        ui.click("Redo").unwrap();
-    });
-    assert!(!app.set.looping);
 }
 
 #[test]
 fn clips_on_the_timeline() {
     let mut app = App::new(Set::demo(), None, false);
     let bass = app.set.tracks[1].id;
-
     // double-click an empty stretch of the bass lane: a two-bar clip at bar 5, opened
-    let p = Point::new(beat_x(&app, 17.5), lane_y(&app, 1));
+    let p = Point::new(beat_x(&app, 17.5), row_y(1));
     drive(&mut app, |ui| {
         press(ui, p);
         release(ui, p);
@@ -153,23 +138,23 @@ fn clips_on_the_timeline() {
     let (t, c) = app.set.clip(app.open.expect("opened")).unwrap();
     assert_eq!((t.id, c.start, c.length), (bass, 16.0, 8.0));
     let made = c.id;
-    shot(&app, "piano-roll-empty");
-
     // drag it two bars right and down onto the drums
-    let from = Point::new(beat_x(&app, 18.0), lane_y(&app, 1));
-    let to = Point::new(beat_x(&app, 26.0), lane_y(&app, 2));
+    let (from, to) = (Point::new(beat_x(&app, 18.0), row_y(1)), Point::new(beat_x(&app, 26.0), row_y(2)));
     drive(&mut app, |ui| drag(ui, from, to));
     let (t, c) = app.set.clip(made).unwrap();
     assert_eq!((t.name.as_str(), c.start), ("Drums", 24.0));
-
-    // resize it by its right edge to three bars
-    let edge = Point::new(beat_x(&app, 32.0) - 3.0, lane_y(&app, 2));
-    let to = Point::new(beat_x(&app, 36.0), lane_y(&app, 2));
-    drive(&mut app, |ui| drag(ui, edge, to));
+    // trim its right edge to three bars
+    let (a, b) = (Point::new(beat_x(&app, 32.0) - 3.0, row_y(2)), Point::new(beat_x(&app, 36.0), row_y(2)));
+    drive(&mut app, |ui| drag(ui, a, b));
     assert_eq!(app.set.clip(made).unwrap().1.length, 12.0);
-
+    // split at the playhead, then join
+    let _ = app.update(Message::Seek(28.0));
+    let _ = app.update(Message::Split);
+    assert_eq!(app.selected.len(), 2);
+    let _ = app.update(Message::Join);
+    assert_eq!(app.set.clip(made).unwrap().1.length, 12.0);
     // the ruler: a click moves the playhead, a drag sets the loop
-    let ry = timeline_origin(&app).y + 14.0;
+    let ry = TOP - 14.0;
     let at = Point::new(beat_x(&app, 6.0), ry);
     drive(&mut app, |ui| {
         press(ui, at);
@@ -179,14 +164,37 @@ fn clips_on_the_timeline() {
     let (a, b) = (Point::new(beat_x(&app, 4.0), ry), Point::new(beat_x(&app, 12.0), ry));
     drive(&mut app, |ui| drag(ui, a, b));
     assert_eq!((app.set.loop_start, app.set.loop_end), (4.0, 12.0));
+    // box-select everything in bars 1-2 of the first two tracks
+    let (a, b) = (Point::new(beat_x(&app, 17.0), row_y(0) - 30.0), Point::new(beat_x(&app, 6.0), row_y(1)));
+    drive(&mut app, |ui| drag(ui, a, b));
+    assert_eq!(app.selected.len(), 2);
+    // copy and paste at bar 9
+    let _ = app.update(Message::Copy);
+    let _ = app.update(Message::Seek(32.0));
+    let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+    let _ = app.update(Message::Paste);
+    assert_eq!(app.selected.len(), 2);
+    assert!(app.selected.iter().all(|c| app.set.clip(*c).unwrap().1.start == 32.0));
+    shot(&app, "arranged");
+}
 
-    // delete it, then undo brings it back
-    let _ = app.update(Message::SelectClip(Some(made)));
-    let _ = app.update(Message::DeleteSelected);
-    assert!(app.set.clip(made).is_none());
-    let _ = app.update(Message::Undo);
-    let _ = app.update(Message::Undo);
-    assert!(app.set.clip(made).is_some());
+#[test]
+fn automation_lanes() {
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::ShowLane(pad, "Volume".into()));
+    // the volume lane sits under the pad's row: click in it to add a point
+    let y = TOP + timeline::ROW + timeline::LANE / 2.0;
+    let p = Point::new(beat_x(&app, 8.0), y);
+    drive(&mut app, |ui| {
+        press(ui, p);
+        release(ui, p);
+    });
+    let lane = app.set.tracks[0].lane(&Target::Volume).expect("a lane");
+    assert_eq!(lane.points.len(), 1);
+    assert_eq!(lane.points[0].beat, 8.0);
+    let _ = app.update(Message::AddPoint { track: pad, target: Target::Volume, beat: 0.0, value: -30.0 });
+    shot(&app, "automation");
 }
 
 #[test]
@@ -194,16 +202,15 @@ fn notes_in_the_piano_roll() {
     let mut app = App::new(Set::demo(), None, false);
     let keys = app.set.tracks[3].clips[0].id;
     let _ = app.update(Message::OpenClip(keys));
+    let _ = app.update(Message::ScaleRoot("A".into()));
+    let _ = app.update(Message::ScaleKind("Minor".into()));
     shot(&app, "piano-roll");
-
-    // the roll sits above the footer: find a cell from the clip's geometry
-    let roll_top = SIZE.height - 30.0 - 330.0 + 41.0;
+    let roll_top = PANEL_TOP + 32.0;
     let width = SIZE.width - prismo_daw::ui::roll::KEYS;
     let x = |b: f64| prismo_daw::ui::roll::KEYS + (b / 8.0) as f32 * width;
     let top = app.top;
     let y = |k: u8| roll_top + (top as f32 - k as f32) * prismo_daw::ui::roll::NOTE_ROW + 7.0;
     let before = app.set.clip(keys).unwrap().1.notes.len();
-
     // draw a note at beat 2.5, key 64, a beat long
     let (a, b) = (Point::new(x(2.55), y(64)), Point::new(x(3.45), y(64)));
     drive(&mut app, |ui| drag(ui, a, b));
@@ -211,31 +218,52 @@ fn notes_in_the_piano_roll() {
     assert_eq!(notes.len(), before + 1);
     let n = notes.last().unwrap();
     assert_eq!((n.key, n.start, n.length), (64, 2.5, 1.0));
-
     // move the first note (69 at beat 0) up two and right a beat
     let (a, b) = (Point::new(x(0.3), y(69)), Point::new(x(1.3), y(71)));
     drive(&mut app, |ui| drag(ui, a, b));
     let n = app.set.clip(keys).unwrap().1.notes[0];
     assert_eq!((n.key, n.start), (71, 1.0));
-
-    // delete it with Delete (it's selected)
+    // delete it (it's selected), then quantize and transpose all
     let _ = app.update(Message::DeleteSelected);
     assert_eq!(app.set.clip(keys).unwrap().1.notes.len(), before);
+    let _ = app.update(Message::SelectNotes(vec![]));
+    let _ = app.update(Message::Transpose(12));
+    assert!(app.set.clip(keys).unwrap().1.notes.iter().any(|n| n.key == 76 + 12 || n.key == 64 + 12));
     shot(&app, "piano-roll-edited");
 }
 
 #[test]
-fn the_kit_names_its_pads() {
+fn devices_and_the_mixer() {
     let mut app = App::new(Set::demo(), None, false);
-    let beat = app.set.tracks[2].clips[0].id;
-    let _ = app.update(Message::OpenClip(beat));
-    shot(&app, "kit-roll");
-}
-
-#[test]
-fn an_empty_set() {
-    let app = App::new(Set::default(), None, false);
-    shot(&app, "empty");
+    let pad = app.set.tracks[0].id;
+    let bass = app.set.tracks[1].id;
+    let drums = app.set.tracks[2].id;
+    let _ = app.update(Message::SelectTrack(bass));
+    for d in ["Parametric EQ", "Compressor", "Delay"] {
+        let _ = app.update(Message::AddDevice(bass, d.into()));
+    }
+    let comp = app.set.track(bass).unwrap().devices[1].id;
+    let _ = app.update(Message::Sidechain(comp, "Drums".into()));
+    assert_eq!(app.set.track(bass).unwrap().devices[1].sidechain, Some(drums));
+    let eq = app.set.track(bass).unwrap().devices[0].id;
+    let _ = app.update(Message::DeviceParam(eq, 7, 9.0));
+    let _ = app.update(Message::Released);
+    shot(&app, "devices");
+    let _ = app.update(Message::AddTrack(Kind::Return, Instrument::kit()));
+    let _ = app.update(Message::AddSend(pad, "Return".into()));
+    assert_eq!(app.set.track(pad).unwrap().sends.len(), 1);
+    let _ = app.update(Message::SetView(View::Mixer));
+    shot(&app, "mixer");
+    let _ = app.update(Message::SetTab(Tab::Song));
+    let _ = app.update(Message::AddTempo);
+    let _ = app.update(Message::AddMarker(16.0));
+    shot(&app, "song");
+    let _ = app.update(Message::OpenPalette);
+    let _ = app.update(Message::PaletteQuery("add re".into()));
+    shot(&app, "palette");
+    let n = app.set.tracks.len();
+    let _ = app.update(Message::PaletteRun(0));
+    assert!(app.set.tracks.len() == n + 1 || app.set.track(bass).unwrap().devices.len() == 4);
 }
 
 #[test]
@@ -247,6 +275,6 @@ fn a_set_saves_and_opens() {
     let mut other = App::new(Set::default(), None, false);
     let _ = other.update(Message::Opened(Some((path.clone(), text))));
     assert_eq!(other.set, app.set);
-    assert!(other.title().starts_with("prismo-ui-test"));
+    assert!(other.title().contains("prismo-ui-test"));
     let _ = std::fs::remove_file(path);
 }

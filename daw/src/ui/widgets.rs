@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! Small drawn controls: a knob for any parameter, and a level meter.
+
+use iced::advanced::mouse::Click;
+use iced::mouse::{self, Button, Cursor, Interaction};
+use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text, path::Arc};
+use iced::{Color, Element, Point, Radians, Rectangle, Renderer, Size, Theme, alignment, keyboard};
+
+use super::style::*;
+use crate::params::ParamSpec;
+
+pub const KNOB_W: f32 = 64.0;
+pub const KNOB_H: f32 = 76.0;
+
+/// A knob for a parameter: drag up and down (shift for fine), double-click for its default,
+/// scroll to nudge.
+pub struct Knob<'a, M> {
+    pub spec: &'a ParamSpec,
+    pub value: f32,
+    pub color: Color,
+    /// automated: drawn with a ring
+    pub automated: bool,
+    pub on_change: Box<dyn Fn(f32) -> M + 'a>,
+    pub on_release: Option<M>,
+}
+
+#[derive(Default)]
+pub struct KnobState {
+    drag: Option<(f32, f32)>,
+    last: Option<Click>,
+    fine: bool,
+}
+
+impl<'a, M: Clone + 'a> Knob<'a, M> {
+    pub fn new(spec: &'a ParamSpec, value: f32, color: Color, on_change: impl Fn(f32) -> M + 'a) -> Self {
+        Knob { spec, value, color, automated: false, on_change: Box::new(on_change), on_release: None }
+    }
+    pub fn on_release(mut self, m: M) -> Self {
+        self.on_release = Some(m);
+        self
+    }
+    pub fn automated(mut self, a: bool) -> Self {
+        self.automated = a;
+        self
+    }
+    pub fn view(self) -> Element<'a, M> {
+        iced::widget::Canvas::new(self).width(KNOB_W).height(KNOB_H).into()
+    }
+}
+
+impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
+    type State = KnobState;
+
+    fn update(&self, state: &mut KnobState, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<M>> {
+        match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => {
+                state.fine = m.shift();
+                None
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
+                let p = cursor.position_in(bounds)?;
+                let click = Click::new(p, Button::Left, state.last);
+                state.last = Some(click);
+                if matches!(click.kind(), iced::advanced::mouse::click::Kind::Double) {
+                    // back to its default; the release that follows ends the edit
+                    state.drag = Some((p.y, self.spec.to_norm(self.spec.def)));
+                    return Some(Action::publish((self.on_change)(self.spec.def)).and_capture());
+                }
+                state.drag = Some((p.y, self.spec.to_norm(self.value)));
+                Some(Action::request_redraw().and_capture())
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                let (y0, n0) = state.drag?;
+                let dy = (y0 - (position.y - bounds.y)) / if state.fine { 600.0 } else { 150.0 };
+                let v = self.spec.from_norm(n0 + dy);
+                (v != self.value).then(|| Action::publish((self.on_change)(v)).and_capture())
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                state.drag.take()?;
+                Some(match &self.on_release {
+                    Some(m) => Action::publish(m.clone()),
+                    None => Action::request_redraw(),
+                })
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+                cursor.position_in(bounds)?;
+                let d = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } => *y * 0.02,
+                    mouse::ScrollDelta::Pixels { y, .. } => *y * 0.002,
+                };
+                let step = if self.spec.stepped() { d.signum() / (self.spec.max - self.spec.min).max(1.0) } else { d };
+                let v = self.spec.from_norm(self.spec.to_norm(self.value) + step);
+                (v != self.value).then(|| Action::publish((self.on_change)(v)).and_capture())
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        state: &KnobState,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let c = Point::new(bounds.width / 2.0, 26.0);
+        let r = 17.0;
+        let (a0, a1) = (0.75 * std::f32::consts::PI, 2.25 * std::f32::consts::PI);
+        let norm = self.spec.to_norm(self.value);
+        let hover = cursor.is_over(bounds) || state.drag.is_some();
+        let track =
+            Path::new(|b| b.arc(Arc { center: c, radius: r, start_angle: Radians(a0), end_angle: Radians(a1) }));
+        f.stroke(&track, Stroke::default().with_width(3.5).with_color(color_hex(0x1d2130)));
+        // from the middle for a range that crosses zero, else from the start
+        let from = if self.spec.min < 0.0 && self.spec.max > 0.0 { self.spec.to_norm(0.0) } else { 0.0 };
+        let (s, e) = if norm >= from { (from, norm) } else { (norm, from) };
+        if e > s {
+            let arc = Path::new(|b| {
+                b.arc(Arc {
+                    center: c,
+                    radius: r,
+                    start_angle: Radians(a0 + (a1 - a0) * s),
+                    end_angle: Radians(a0 + (a1 - a0) * e),
+                })
+            });
+            f.stroke(&arc, Stroke::default().with_width(3.5).with_color(self.color));
+        }
+        if self.automated {
+            let ring = Path::circle(c, r + 4.0);
+            f.stroke(&ring, Stroke::default().with_width(1.0).with_color(alpha(AMBER, 0.6)));
+        }
+        let ang = a0 + (a1 - a0) * norm;
+        let dot = Point::new(c.x + (r - 7.0) * ang.cos(), c.y + (r - 7.0) * ang.sin());
+        f.fill(&Path::circle(c, r - 4.0), if hover { color_hex(0x1a1d27) } else { color_hex(0x13161e) });
+        f.fill(&Path::circle(dot, 2.2), TEXT);
+        let label: String = self.spec.label.chars().take(10).collect();
+        f.fill_text(Text {
+            content: if state.drag.is_some() || hover { self.spec.show(self.value) } else { label },
+            position: Point::new(bounds.width / 2.0, 52.0),
+            color: if state.drag.is_some() { self.color } else { DIM },
+            size: 10.0.into(),
+            font: SANS,
+            align_x: alignment::Horizontal::Center.into(),
+            ..Text::default()
+        });
+        if !(state.drag.is_some() || hover) {
+            f.fill_text(Text {
+                content: self.spec.show(self.value),
+                position: Point::new(bounds.width / 2.0, 64.0),
+                color: alpha(TEXT, 0.8),
+                size: 10.0.into(),
+                font: MONO,
+                align_x: alignment::Horizontal::Center.into(),
+                ..Text::default()
+            });
+        }
+        vec![f.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, state: &KnobState, bounds: Rectangle, cursor: Cursor) -> Interaction {
+        if state.drag.is_some() {
+            Interaction::ResizingVertically
+        } else if cursor.is_over(bounds) {
+            Interaction::Pointer
+        } else {
+            Interaction::default()
+        }
+    }
+}
+
+/// A stereo peak meter, bottom to top, -60 dB to +6.
+pub struct Meter {
+    pub left: f32,
+    pub right: f32,
+}
+
+pub fn meter_norm(x: f32) -> f32 {
+    if x <= 1e-6 {
+        return 0.0;
+    }
+    let db = 20.0 * x.log10();
+    ((db + 60.0) / 66.0).clamp(0.0, 1.0)
+}
+
+impl<M> canvas::Program<M> for Meter {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let w = (bounds.width - 1.0) / 2.0;
+        let zero = bounds.height * (1.0 - meter_norm(1.0));
+        for (i, v) in [self.left, self.right].into_iter().enumerate() {
+            let x = i as f32 * (w + 1.0);
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(w, bounds.height), color_hex(0x10131a));
+            let h = bounds.height * meter_norm(v);
+            let c = if v >= 1.0 {
+                ROSE
+            } else if v > 0.5 {
+                AMBER
+            } else {
+                MINT
+            };
+            f.fill_rectangle(Point::new(x, bounds.height - h), Size::new(w, h), alpha(c, 0.85));
+        }
+        f.fill_rectangle(Point::new(0.0, zero), Size::new(bounds.width, 1.0), alpha(TEXT, 0.4));
+        vec![f.into_geometry()]
+    }
+}
+
+pub fn color_hex(hex: u32) -> Color {
+    Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Standalone effects: `prismo_fx_new`, `prismo_fx_process` and friends run any of the
+  rack's fifteen effects on a host's own signal (a DAW's track), with the same knobs,
+  MIX and wet cuts as a rack slot, allocation-free while processing, and a convolution
+  impulse of its own (`prismo_fx_load_impulse`).
+
 ## 1.2.0
 
 - Per-note modulation from a host: `prismo_note_mod` offsets a parameter for one note's voice,

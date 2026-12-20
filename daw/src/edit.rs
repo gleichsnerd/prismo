@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! Edits on a set, as plain functions: what the arrangement and the piano roll do to clips and
+//! notes, kept apart from the window so they can be tested on their own.
+
+use crate::model::{Clip, Kind, Note, Set};
+use crate::time;
+
+/// How far into a clip's sound a beat inside it is, in seconds of the sound.
+fn sound_seconds(set: &Set, clip: &Clip, beat: f64) -> f64 {
+    let Some(p) = &clip.audio else { return 0.0 };
+    let secs = time::seconds(set, beat) - time::seconds(set, clip.start);
+    match p.warp {
+        Some(bpm) if bpm > 0.0 => secs * time::tempo_at(set, clip.start) / bpm,
+        _ => secs * 2f64.powf(p.transpose as f64 / 12.0),
+    }
+}
+
+/// Split a clip at a beat inside it: the clip keeps what's before, a new clip after. Returns the
+/// new clip's id.
+pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
+    let (track, c) = set.clip(clip).map(|(t, c)| (t.id, c.clone()))?;
+    if at <= c.start + 1e-6 || at >= c.start + c.length - 1e-6 {
+        return None;
+    }
+    let cut = at - c.start;
+    let id = set.new_id();
+    let mut right = c.clone();
+    right.id = id;
+    right.start = at;
+    right.length = c.length - cut;
+    right.notes = c
+        .notes
+        .iter()
+        .filter(|n| n.start >= cut && n.start < c.length)
+        .map(|n| Note { start: n.start - cut, ..*n })
+        .collect();
+    if let (Some(rp), Some(_)) = (right.audio.as_mut(), c.audio.as_ref()) {
+        let offset = if rp.reverse { 0.0 } else { sound_seconds(set, &c, at) };
+        rp.offset += offset;
+        rp.fade_in = 0.0;
+    }
+    let t = set.track_mut(track)?;
+    let left = t.clips.iter_mut().find(|x| x.id == clip)?;
+    left.length = cut;
+    left.notes.retain(|n| n.start < cut);
+    for n in &mut left.notes {
+        n.length = n.length.min(cut - n.start);
+    }
+    if let Some(p) = left.audio.as_mut() {
+        p.fade_out = 0.0;
+    }
+    t.clips.push(right);
+    Some(id)
+}
+
+/// Join clips on one track into the first of them: notes merged in place (MIDI clips only).
+pub fn join(set: &mut Set, clips: &[u64]) -> Option<u64> {
+    let first = *clips.first()?;
+    let track = set.clip(first)?.0.id;
+    let mut parts: Vec<Clip> =
+        set.track(track)?.clips.iter().filter(|c| clips.contains(&c.id) && c.audio.is_none()).cloned().collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    parts.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let start = parts[0].start;
+    let end = parts.iter().map(|c| c.start + c.length).fold(start, f64::max);
+    let mut notes = Vec::new();
+    for c in &parts {
+        for n in &c.notes {
+            if n.start < c.length {
+                notes.push(Note { start: n.start + c.start - start, length: n.length.min(c.length - n.start), ..*n });
+            }
+        }
+    }
+    notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.key.cmp(&b.key)));
+    let keep = parts[0].id;
+    let t = set.track_mut(track)?;
+    t.clips.retain(|c| c.id == keep || !parts.iter().any(|p| p.id == c.id));
+    let c = t.clips.iter_mut().find(|c| c.id == keep)?;
+    c.start = start;
+    c.length = end - start;
+    c.notes = notes;
+    Some(keep)
+}
+
+/// Trim a clip to a new start and length (its contents stay where they are in time).
+pub fn trim(set: &mut Set, clip: u64, start: f64, length: f64) {
+    let Some((_, c)) = set.clip(clip) else { return };
+    let c = c.clone();
+    let delta = start - c.start;
+    // moving the start left reveals earlier sound (offset back), right skips some
+    let audio_shift = if delta >= 0.0 {
+        sound_seconds(set, &c, start)
+    } else {
+        -sound_seconds(set, &Clip { start, ..c.clone() }, c.start)
+    };
+    let Some(x) = set.clip_mut(clip) else { return };
+    x.start = start;
+    x.length = length.max(1.0 / 64.0);
+    if delta != 0.0 {
+        for n in &mut x.notes {
+            n.start -= delta;
+        }
+        x.notes.retain(|n| n.start >= -1e-9);
+        if let Some(p) = &mut x.audio
+            && !p.reverse
+        {
+            p.offset = (p.offset + audio_shift).max(0.0);
+        }
+    }
+}
+
+/// Move clips by a number of beats and track rows (among `order`, the tracks as shown). A clip
+/// only lands on a track that plays its kind; others stay on their track. With `copy` the
+/// originals stay and moved copies are made. Returns the moved (or new) clips' ids.
+pub fn move_clips(set: &mut Set, clips: &[u64], by: f64, rows: i32, order: &[u64], copy: bool) -> Vec<u64> {
+    let mut moved = Vec::new();
+    let mut taken: Vec<(u64, Clip)> = Vec::new();
+    for &id in clips {
+        let Some((t, c)) = set.clip(id) else { continue };
+        let (tid, mut c) = (t.id, c.clone());
+        let from = order.iter().position(|x| *x == tid);
+        let target = from
+            .map(|i| (i as i32 + rows).clamp(0, order.len() as i32 - 1) as usize)
+            .map(|i| order[i])
+            .filter(|to| {
+                set.track(*to).is_some_and(|tt| {
+                    if c.audio.is_some() { tt.kind == Kind::Audio } else { tt.kind == Kind::Instrument }
+                })
+            })
+            .unwrap_or(tid);
+        c.start = (c.start + by).max(0.0);
+        if copy {
+            c.id = set.new_id();
+        } else if let Some(t) = set.track_mut(tid) {
+            t.clips.retain(|x| x.id != id);
+        }
+        taken.push((target, c));
+    }
+    for (to, c) in taken {
+        moved.push(c.id);
+        if let Some(t) = set.track_mut(to) {
+            t.clips.push(c);
+        }
+    }
+    moved
+}
+
+/// Copies of clips, laid after the last of them (ids of the copies).
+pub fn duplicate(set: &mut Set, clips: &[u64]) -> Vec<u64> {
+    let (lo, hi) = clips
+        .iter()
+        .filter_map(|id| set.clip(*id).map(|(_, c)| (c.start, c.start + c.length)))
+        .fold((f64::MAX, f64::MIN), |(a, b), (s, e)| (a.min(s), b.max(e)));
+    if lo > hi {
+        return vec![];
+    }
+    let order: Vec<u64> = set.tracks.iter().map(|t| t.id).collect();
+    move_clips(set, clips, hi - lo, 0, &order, true)
+}
+
+/// Snap note starts to a grid by a strength (1: all the way), and their ends too if asked.
+pub fn quantize(notes: &mut [Note], grid: f64, strength: f64, ends: bool) {
+    if grid <= 0.0 {
+        return;
+    }
+    for n in notes {
+        let end = n.start + n.length;
+        let s = (n.start / grid).round() * grid;
+        n.start += (s - n.start) * strength;
+        if ends {
+            let e = ((end / grid).round() * grid).max(n.start + grid * 0.5);
+            n.length = (end + (e - end) * strength) - n.start;
+        } else {
+            n.length = end - n.start;
+        }
+        n.length = n.length.max(1.0 / 128.0);
+    }
+}
+
+/// Move notes into a scale (each up to the nearest key in it, ties downward).
+pub fn fit_scale(notes: &mut [Note], root: u8, mask: &[bool; 12]) {
+    for n in notes {
+        for d in 0..12i32 {
+            for k in [n.key as i32 - d, n.key as i32 + d] {
+                if (0..=127).contains(&k) && mask[((k - root as i32).rem_euclid(12)) as usize] {
+                    n.key = k as u8;
+                    break;
+                }
+            }
+            if mask[((n.key as i32 - root as i32).rem_euclid(12)) as usize] {
+                break;
+            }
+        }
+    }
+}
+
+/// Each note made into a chord (the original is the root).
+pub fn chordify(notes: &[Note], intervals: &[u8]) -> Vec<Note> {
+    let mut out = Vec::new();
+    for n in notes {
+        for i in intervals {
+            let k = n.key as i32 + *i as i32;
+            if k <= 127 {
+                out.push(Note { key: k as u8, ..*n });
+            }
+        }
+    }
+    out
+}
+
+/// Every note runs to the next one's start (chords count as one).
+pub fn legato(notes: &mut [Note], clip_length: f64) {
+    let mut starts: Vec<f64> = notes.iter().map(|n| n.start).collect();
+    starts.sort_by(|a, b| a.total_cmp(b));
+    starts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    for n in notes {
+        let next = starts.iter().find(|s| **s > n.start + 1e-6).copied().unwrap_or(clip_length);
+        n.length = (next - n.start).max(1.0 / 128.0);
+    }
+}
+
+/// Nudge timing and velocity a little, the same every time for the same notes.
+pub fn humanize(notes: &mut [Note], time_amount: f64, vel_amount: f32) {
+    let mut seed = 0x9e3779b9u32;
+    let mut rnd = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        (seed as f64 / u32::MAX as f64) * 2.0 - 1.0
+    };
+    for n in notes {
+        n.start = (n.start + rnd() * time_amount).max(0.0);
+        n.velocity = (n.velocity + rnd() as f32 * vel_amount).clamp(0.05, 1.0);
+    }
+}
+
+/// Recorded notes (from the player's ring) paired into notes: on and off by key.
+pub fn pair_notes(events: &[crate::audio::RecNote], end: f64) -> Vec<(f64, Note)> {
+    let mut open: Vec<(u8, f64, f32)> = Vec::new();
+    let mut out = Vec::new();
+    for e in events {
+        if e.on && e.velocity > 0.0 {
+            open.push((e.key, e.beat, e.velocity));
+        } else if let Some(i) = open.iter().position(|(k, ..)| *k == e.key) {
+            let (k, s, v) = open.remove(i);
+            out.push((s, Note { key: k, start: 0.0, length: (e.beat - s).max(1.0 / 64.0), velocity: v }));
+        }
+    }
+    for (k, s, v) in open {
+        out.push((s, Note { key: k, start: 0.0, length: (end - s).max(1.0 / 64.0), velocity: v }));
+    }
+    out
+}
+
+/// Put recorded notes on a track as a clip spanning whole bars round them. Returns its id.
+pub fn add_recorded(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Option<u64> {
+    if notes.is_empty() {
+        return None;
+    }
+    let lo = notes.iter().map(|(s, _)| *s).fold(f64::MAX, f64::min).max(0.0);
+    let hi = notes.iter().map(|(s, n)| s + n.length).fold(f64::MIN, f64::max);
+    let (_, start, _) = time::bar_of(set, lo);
+    let (_, end_bar, len) = time::bar_of(set, hi);
+    let end = if (hi - end_bar).abs() < 1e-9 { end_bar } else { end_bar + len };
+    let id = set.add_clip(track, start, (end - start).max(len))?;
+    let c = set.clip_mut(id)?;
+    c.name = "Recorded".into();
+    c.notes = notes.iter().map(|(s, n)| Note { start: (s - start).max(0.0), ..*n }).collect();
+    Some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{AudioPart, Instrument};
+
+    fn set_with_clip() -> (Set, u64, u64) {
+        let mut s = Set::default();
+        let t = s.add_track("A", Instrument::kit());
+        let c = s.add_clip(t, 4.0, 8.0).unwrap();
+        s.clip_mut(c).unwrap().notes = vec![
+            Note { key: 60, start: 0.0, length: 1.0, velocity: 0.8 },
+            Note { key: 62, start: 3.0, length: 2.0, velocity: 0.8 },
+            Note { key: 64, start: 6.0, length: 1.0, velocity: 0.8 },
+        ];
+        (s, t, c)
+    }
+
+    #[test]
+    fn split_and_join() {
+        let (mut s, _, c) = set_with_clip();
+        let right = split(&mut s, c, 8.0).unwrap();
+        let (_, l) = s.clip(c).unwrap();
+        assert_eq!((l.start, l.length, l.notes.len()), (4.0, 4.0, 2));
+        assert_eq!(l.notes[1].length, 1.0, "cut at the split");
+        let (_, r) = s.clip(right).unwrap();
+        assert_eq!((r.start, r.length, r.notes.len(), r.notes[0].start), (8.0, 4.0, 1, 2.0));
+        assert!(split(&mut s, c, 4.0).is_none(), "not at an edge");
+        let j = join(&mut s, &[c, right]).unwrap();
+        let (_, x) = s.clip(j).unwrap();
+        assert_eq!((x.start, x.length, x.notes.len()), (4.0, 8.0, 3));
+        assert_eq!(x.notes[2].start, 6.0);
+    }
+
+    #[test]
+    fn split_audio_moves_the_offset() {
+        let mut s = Set { tempo: 120.0, ..Set::default() };
+        let t = s.add_track_of("Audio", Kind::Audio, Instrument::kit());
+        let c = s.add_clip(t, 0.0, 8.0).unwrap();
+        s.clip_mut(c).unwrap().audio = Some(AudioPart {
+            sound: 1,
+            offset: 0.5,
+            gain: 0.0,
+            fade_in: 1.0,
+            fade_out: 1.0,
+            reverse: false,
+            warp: None,
+            transpose: 0.0,
+        });
+        let r = split(&mut s, c, 2.0).unwrap();
+        let p = s.clip(r).unwrap().1.audio.clone().unwrap();
+        assert!((p.offset - 1.5).abs() < 1e-9, "a second in: {}", p.offset);
+        assert_eq!(p.fade_in, 0.0);
+        assert_eq!(s.clip(c).unwrap().1.audio.as_ref().unwrap().fade_out, 0.0);
+    }
+
+    #[test]
+    fn trimming_keeps_notes_in_place() {
+        let (mut s, _, c) = set_with_clip();
+        trim(&mut s, c, 6.0, 6.0);
+        let (_, x) = s.clip(c).unwrap();
+        assert_eq!(x.notes.len(), 2);
+        assert_eq!(x.notes[0].start, 1.0, "62 still at beat 7");
+    }
+
+    #[test]
+    fn moves_across_tracks_of_the_right_kind() {
+        let (mut s, a, c) = set_with_clip();
+        let au = s.add_track_of("Audio", Kind::Audio, Instrument::kit());
+        let b = s.add_track("B", Instrument::kit());
+        let order = vec![a, au, b];
+        let ids = move_clips(&mut s, &[c], 2.0, 1, &order, false);
+        assert_eq!(s.clip(ids[0]).unwrap().0.id, a, "an audio track doesn't take notes");
+        let ids = move_clips(&mut s, &ids, 0.0, 2, &order, false);
+        assert_eq!(s.clip(ids[0]).unwrap().0.id, b);
+        assert_eq!(s.clip(ids[0]).unwrap().1.start, 6.0);
+        let copies = duplicate(&mut s, &ids);
+        assert_eq!(s.clip(copies[0]).unwrap().1.start, 14.0);
+        assert_eq!(s.track(b).unwrap().clips.len(), 2);
+    }
+
+    #[test]
+    fn note_tools() {
+        let mut n = vec![
+            Note { key: 61, start: 0.3, length: 0.4, velocity: 0.5 },
+            Note { key: 66, start: 1.1, length: 1.0, velocity: 0.5 },
+        ];
+        quantize(&mut n, 0.5, 1.0, false);
+        assert_eq!((n[0].start, n[1].start), (0.5, 1.0));
+        assert!((n[0].length - 0.2).abs() < 1e-9, "the end stays");
+        let major = crate::ui::roll::SCALES[0].1;
+        fit_scale(&mut n, 0, &major);
+        assert_eq!((n[0].key, n[1].key), (60, 65));
+        let c = chordify(&n[..1], &[0, 4, 7]);
+        assert_eq!(c.iter().map(|x| x.key).collect::<Vec<_>>(), [60, 64, 67]);
+        legato(&mut n, 4.0);
+        assert_eq!(n[0].length, 0.5);
+        assert_eq!(n[1].length, 3.0);
+    }
+
+    #[test]
+    fn recorded_notes_become_a_clip() {
+        use crate::audio::RecNote;
+        let ev = [
+            RecNote { beat: 4.5, key: 60, velocity: 0.7, on: true },
+            RecNote { beat: 5.0, key: 60, velocity: 0.0, on: false },
+            RecNote { beat: 6.0, key: 64, velocity: 0.9, on: true },
+        ];
+        let notes = pair_notes(&ev, 7.0);
+        assert_eq!(notes.len(), 2);
+        let mut s = Set::default();
+        let t = s.add_track("K", Instrument::kit());
+        let c = add_recorded(&mut s, t, &notes).unwrap();
+        let (_, x) = s.clip(c).unwrap();
+        assert_eq!((x.start, x.length), (4.0, 4.0));
+        assert_eq!(x.notes[0].start, 0.5);
+        assert_eq!(x.notes[1].length, 1.0);
+    }
+}

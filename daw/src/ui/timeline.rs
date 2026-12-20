@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! The arrangement: a ruler with the loop and playhead, and a lane per track holding its
-//! clips. Double-click a lane to make a clip, drag a clip to move it (across tracks too),
-//! drag its right edge to resize it, double-click it to open it in the piano roll. Click the
-//! ruler to move the playhead; drag along it to set the loop. Scroll to pan, ctrl or cmd
-//! scroll to zoom. A drag is drawn as a ghost and becomes one edit (one undo) when let go.
+//! The arrangement, in two canvases. The ruler: bars, the loop, markers, tempo and meter
+//! changes and the playhead; click to move the playhead, drag to set the loop, double-click to
+//! drop a marker. The lanes: a row per track holding its clips (notes drawn small, audio as a
+//! waveform) and, under a track, the automation lanes it shows.
+//!
+//! In a track row: click a clip to select it (shift adds), drag to move the selection (alt
+//! copies), drag an edge to trim, double-click to open it; drag on empty space to select with
+//! a box; double-click empty space on an instrument track for a new clip. In an automation lane:
+//! click to add a point, drag one to move it, double-click it to remove it. Shift+scroll pans,
+//! ctrl or cmd+scroll zooms; plain scroll scrolls the tracks. Moves snap to the set's grid
+//! (hold alt to place freely). A drag is drawn as a ghost and becomes one edit when let go.
 
 use iced::advanced::mouse::Click;
 use iced::mouse::{self, Button, Cursor, Interaction};
@@ -13,379 +19,882 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
 
 use super::Message;
 use super::style::*;
-use crate::model::{Clip, Set};
+use crate::model::{Clip, Kind, Set, Target};
+use crate::pool::Pool;
+use crate::time;
 
-pub const RULER: f32 = 28.0;
-pub const ROW: f32 = 96.0;
+pub const RULER: f32 = 40.0;
+pub const ROW: f32 = 84.0;
+pub const LANE: f32 = 52.0;
 const EDGE: f32 = 7.0;
 
-pub struct Timeline<'a> {
+/// A row of the arrangement: a track, or one of its automation lanes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub track: u64,
+    pub lane: Option<Target>,
+    pub y: f32,
+    pub h: f32,
+}
+
+/// Where the rows go, top to bottom: every track not folded away, each followed by the lanes it
+/// shows.
+pub fn rows(set: &Set, shown: &std::collections::HashMap<u64, Vec<Target>>) -> Vec<Row> {
+    let mut out = Vec::new();
+    let mut y = 0.0;
+    for t in set.tracks.iter().chain(std::iter::once(&set.master)) {
+        if set.hidden(t.id) {
+            continue;
+        }
+        let h = if t.kind == Kind::Master { ROW * 0.6 } else { ROW };
+        out.push(Row { track: t.id, lane: None, y, h });
+        y += h;
+        for target in shown.get(&t.id).into_iter().flatten() {
+            out.push(Row { track: t.id, lane: Some(target.clone()), y, h: LANE });
+            y += LANE;
+        }
+    }
+    out
+}
+
+pub fn height(rows: &[Row]) -> f32 {
+    rows.last().map(|r| r.y + r.h).unwrap_or(0.0) + 80.0
+}
+
+/// A target's range and default, for drawing and adding points.
+pub fn range(set: &Set, track: u64, t: &Target) -> (f32, f32, f32) {
+    match t {
+        Target::Volume => (-60.0, 6.0, 0.0),
+        Target::Pan => (-1.0, 1.0, 0.0),
+        Target::Send { .. } => (-60.0, 6.0, -12.0),
+        Target::Device { device, param } => set
+            .device(*device)
+            .and_then(|(_, d)| crate::devices::spec(&d.kind))
+            .and_then(|s| s.params.get(*param))
+            .map(|p| (p.min, p.max, p.def))
+            .unwrap_or((0.0, 1.0, 0.5)),
+        Target::Instrument { id } => set
+            .track(track)
+            .and_then(|tr| {
+                crate::params::index_of(&tr.instrument, id).map(|i| &crate::params::instrument(&tr.instrument)[i])
+            })
+            .map(|p| (p.min, p.max, p.def))
+            .unwrap_or((0.0, 1.0, 0.5)),
+    }
+}
+
+pub fn target_name(set: &Set, track: u64, t: &Target) -> String {
+    match t {
+        Target::Volume => "Volume".into(),
+        Target::Pan => "Pan".into(),
+        Target::Send { to } => format!("Send to {}", set.track(*to).map(|x| x.name.as_str()).unwrap_or("?")),
+        Target::Device { device, param } => set
+            .device(*device)
+            .and_then(|(_, d)| crate::devices::spec(&d.kind))
+            .map(|s| format!("{} · {}", s.name, s.params.get(*param).map(|p| p.label.as_str()).unwrap_or("?")))
+            .unwrap_or_else(|| "?".into()),
+        Target::Instrument { id } => set
+            .track(track)
+            .and_then(|tr| {
+                crate::params::index_of(&tr.instrument, id)
+                    .map(|i| crate::params::instrument(&tr.instrument)[i].label.clone())
+            })
+            .unwrap_or_else(|| id.clone()),
+    }
+}
+
+fn snap(b: f64, grid: f64, free: bool) -> f64 {
+    if free || grid <= 0.0 { b } else { (b / grid).round() * grid }
+}
+
+// ---- the ruler -----------------------------------------------------------------------------
+
+pub struct Ruler<'a> {
     pub set: &'a Set,
-    /// pixels per beat, and the beat at the left edge
     pub zoom: f32,
     pub scroll: f64,
     pub playhead: f64,
-    pub selected: Option<u64>,
-}
-
-#[derive(Clone, Copy)]
-enum Drag {
-    Move { clip: u64, grab: f64, start: f64, lane: usize, moved: bool },
-    Resize { clip: u64, length: f64 },
-    Ruler { from: f64, to: f64 },
 }
 
 #[derive(Default)]
-pub struct State {
+pub struct RulerState {
+    drag: Option<(f64, f64)>,
+    last: Option<Click>,
+}
+
+impl Ruler<'_> {
+    fn beat(&self, x: f32) -> f64 {
+        self.scroll + (x / self.zoom) as f64
+    }
+    fn x(&self, b: f64) -> f32 {
+        ((b - self.scroll) * self.zoom as f64) as f32
+    }
+}
+
+impl canvas::Program<Message> for Ruler<'_> {
+    type State = RulerState;
+
+    fn update(
+        &self,
+        state: &mut RulerState,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> Option<Action<Message>> {
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
+                let p = cursor.position_in(bounds)?;
+                let click = Click::new(p, Button::Left, state.last);
+                state.last = Some(click);
+                let b = self.beat(p.x).max(0.0);
+                if matches!(click.kind(), iced::advanced::mouse::click::Kind::Double) {
+                    state.drag = None;
+                    return Some(
+                        Action::publish(Message::AddMarker(snap(b, self.set.snap.max(0.25), false))).and_capture(),
+                    );
+                }
+                // a marker under the pointer: go there
+                if p.y < 16.0
+                    && let Some(m) = self.set.markers.iter().find(|m| (self.x(m.beat) - p.x).abs() < 6.0)
+                {
+                    return Some(Action::publish(Message::Seek(m.beat)).and_capture());
+                }
+                state.drag = Some((b, b));
+                Some(Action::request_redraw().and_capture())
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                let d = state.drag.as_mut()?;
+                d.1 = self.beat(position.x - bounds.x).max(0.0);
+                Some(Action::request_redraw())
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                let (from, to) = state.drag.take()?;
+                let grid = self.set.snap.max(0.25);
+                Some(Action::publish(if (to - from).abs() * (self.zoom as f64) < 4.0 {
+                    Message::Seek(snap(from, 0.25, false))
+                } else {
+                    let (a, b) = (snap(from.min(to), grid, false), snap(from.max(to), grid, false));
+                    if b > a { Message::SetLoop(a, b) } else { Message::Seek(snap(from, 0.25, false)) }
+                }))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(&self, state: &RulerState, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        f.fill_rectangle(Point::ORIGIN, bounds.size(), color_of(0x080a0e));
+        // bars
+        let (first, ..) = time::bar_of(self.set, self.scroll.max(0.0));
+        let mut bar = first;
+        let mut last_label = -1000.0;
+        loop {
+            let b = time::bar_start(self.set, bar);
+            let x = self.x(b).round();
+            if x > w {
+                break;
+            }
+            let (num, _) = time::meter_at_bar(self.set, bar);
+            let (_, _, len) = time::bar_of(self.set, b);
+            f.fill_rectangle(Point::new(x, h - 12.0), Size::new(1.0, 12.0), DIM);
+            if x - last_label >= 44.0 {
+                f.fill_text(Text {
+                    content: format!("{}", bar + 1),
+                    position: Point::new(x + 4.0, h - 24.0),
+                    color: DIM,
+                    size: 11.0.into(),
+                    font: MONO,
+                    ..Text::default()
+                });
+                last_label = x;
+            }
+            if self.zoom >= 10.0 {
+                let step = len / num as f64;
+                for k in 1..num {
+                    let xb = self.x(b + k as f64 * step).round();
+                    f.fill_rectangle(Point::new(xb, h - 5.0), Size::new(1.0, 5.0), alpha(DIM, 0.5));
+                }
+            }
+            bar += 1;
+            if bar > first + 4000 {
+                break;
+            }
+        }
+        // the loop
+        let (la, lb) = (self.x(self.set.loop_start), self.x(self.set.loop_end));
+        let lc = if self.set.punch {
+            ROSE
+        } else if self.set.looping {
+            VIOLET
+        } else {
+            DIM
+        };
+        let a = if self.set.looping || self.set.punch { 0.9 } else { 0.4 };
+        f.fill_rectangle(Point::new(la, h - 30.0), Size::new(lb - la, 4.0), alpha(lc, a));
+        // markers, tempo and meter changes
+        for m in &self.set.markers {
+            let x = self.x(m.beat);
+            if x < -100.0 || x > w {
+                continue;
+            }
+            f.fill(
+                &Path::new(|p| {
+                    p.move_to(Point::new(x, 2.0));
+                    p.line_to(Point::new(x + 8.0, 2.0));
+                    p.line_to(Point::new(x + 8.0, 10.0));
+                    p.line_to(Point::new(x, 14.0));
+                    p.close();
+                }),
+                MINT,
+            );
+            f.fill_text(Text {
+                content: m.name.clone(),
+                position: Point::new(x + 11.0, 2.0),
+                color: MINT,
+                size: 10.0.into(),
+                font: SANS,
+                ..Text::default()
+            });
+        }
+        for c in &self.set.tempo_changes {
+            let x = self.x(c.beat);
+            if x >= -60.0 && x <= w {
+                f.fill_text(Text {
+                    content: format!("{:.0} bpm", c.bpm),
+                    position: Point::new(x + 2.0, 2.0),
+                    color: AMBER,
+                    size: 10.0.into(),
+                    font: MONO,
+                    ..Text::default()
+                });
+            }
+        }
+        for m in &self.set.meters {
+            let x = self.x(time::bar_start(self.set, m.bar));
+            if x >= -60.0 && x <= w {
+                f.fill_text(Text {
+                    content: format!("{}/{}", m.num, m.den),
+                    position: Point::new(x + 2.0, 14.0),
+                    color: BLUE,
+                    size: 10.0.into(),
+                    font: MONO,
+                    ..Text::default()
+                });
+            }
+        }
+        if let Some((a, b)) = state.drag {
+            let (x0, x1) = (self.x(a.min(b)), self.x(a.max(b)));
+            f.fill_rectangle(Point::new(x0, 0.0), Size::new(x1 - x0, h), alpha(VIOLET, 0.15));
+        }
+        f.fill_rectangle(Point::new(0.0, h - 1.0), Size::new(w, 1.0), LINE);
+        let px = self.x(self.playhead).round();
+        if px >= -8.0 && px <= w {
+            f.fill(
+                &Path::new(|b| {
+                    b.move_to(Point::new(px - 6.0, h - 12.0));
+                    b.line_to(Point::new(px + 7.5, h - 12.0));
+                    b.line_to(Point::new(px + 0.75, h - 2.0));
+                    b.close();
+                }),
+                AMBER,
+            );
+        }
+        vec![f.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, _: &RulerState, bounds: Rectangle, cursor: Cursor) -> Interaction {
+        if cursor.is_over(bounds) { Interaction::Pointer } else { Interaction::default() }
+    }
+}
+
+// ---- the lanes -----------------------------------------------------------------------------
+
+pub struct Lanes<'a> {
+    pub set: &'a Set,
+    pub pool: &'a Pool,
+    pub rows: Vec<Row>,
+    pub zoom: f32,
+    pub scroll: f64,
+    pub playhead: f64,
+    pub selected: &'a [u64],
+    pub track: Option<u64>,
+    pub recording: Option<(f64, f64)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Drag {
+    /// moving the selection: where the grabbed clip started, the pointer's offset into it, the
+    /// row it started on, and the move so far (beats, track rows)
+    Move {
+        grab: f64,
+        start: f64,
+        row: usize,
+        by: f64,
+        rows: i32,
+        copy: bool,
+    },
+    Trim {
+        clip: u64,
+        left: bool,
+        start: f64,
+        length: f64,
+    },
+    Box {
+        from: Point,
+        to: Point,
+    },
+    Point {
+        row: usize,
+        index: usize,
+        beat: f64,
+        value: f32,
+    },
+}
+
+#[derive(Default)]
+pub struct LaneState {
     drag: Option<Drag>,
     last: Option<Click>,
     modifiers: keyboard::Modifiers,
 }
 
-impl Timeline<'_> {
+impl Lanes<'_> {
     fn beat(&self, x: f32) -> f64 {
         self.scroll + (x / self.zoom) as f64
     }
     fn x(&self, beat: f64) -> f32 {
         ((beat - self.scroll) * self.zoom as f64) as f32
     }
-    fn lane(&self, y: f32) -> Option<usize> {
-        let i = ((y - RULER) / ROW).floor();
-        (i >= 0.0 && (i as usize) < self.set.tracks.len()).then_some(i as usize)
+    fn row_at(&self, y: f32) -> Option<usize> {
+        self.rows.iter().position(|r| y >= r.y && y < r.y + r.h)
     }
-    fn clip_rect(&self, lane: usize, start: f64, length: f64) -> Rectangle {
-        let x = self.x(start);
+    fn clip_rect(&self, row: &Row, start: f64, length: f64) -> Rectangle {
         Rectangle::new(
-            Point::new(x, RULER + lane as f32 * ROW + 4.0),
-            Size::new((length * self.zoom as f64) as f32, ROW - 8.0),
+            Point::new(self.x(start), row.y + 3.0),
+            Size::new((length * self.zoom as f64) as f32, row.h - 6.0),
         )
     }
-    /// the clip under a point: its lane, the clip, and whether it's on the clip's right edge
-    fn hit(&self, p: Point) -> Option<(usize, &Clip, bool)> {
-        let lane = self.lane(p.y)?;
-        self.set.tracks[lane].clips.iter().rev().find_map(|c| {
-            let r = self.clip_rect(lane, c.start, c.length);
-            r.contains(p).then_some((lane, c, p.x > r.x + r.width - EDGE))
+    /// the clip under a point: its row, the clip, and which edge (-1 left, 1 right, 0 body)
+    fn hit(&self, p: Point) -> Option<(usize, &Clip, i8)> {
+        let ri = self.row_at(p.y)?;
+        let row = &self.rows[ri];
+        if row.lane.is_some() {
+            return None;
+        }
+        let t = self.set.track(row.track)?;
+        t.clips.iter().rev().find_map(|c| {
+            let r = self.clip_rect(row, c.start, c.length);
+            r.contains(p).then(|| {
+                let edge = if p.x > r.x + r.width - EDGE {
+                    1
+                } else if p.x < r.x + EDGE.min(r.width / 3.0) {
+                    -1
+                } else {
+                    0
+                };
+                (ri, c, edge)
+            })
         })
     }
-    fn bar(&self) -> f64 {
-        self.set.beats_per_bar as f64
+    fn lane_y(&self, row: &Row, v: f32) -> f32 {
+        let (lo, hi, _) = range(self.set, row.track, row.lane.as_ref().unwrap());
+        let n = if hi > lo { (v - lo) / (hi - lo) } else { 0.5 };
+        row.y + 14.0 + (1.0 - n.clamp(0.0, 1.0)) * (row.h - 20.0)
+    }
+    fn lane_value(&self, row: &Row, y: f32) -> f32 {
+        let (lo, hi, _) = range(self.set, row.track, row.lane.as_ref().unwrap());
+        let n = 1.0 - ((y - row.y - 14.0) / (row.h - 20.0)).clamp(0.0, 1.0);
+        lo + (hi - lo) * n
+    }
+    fn lane_points(&self, row: &Row) -> &[crate::model::Point] {
+        self.set
+            .track(row.track)
+            .and_then(|t| t.lane(row.lane.as_ref().unwrap()))
+            .map(|l| l.points.as_slice())
+            .unwrap_or(&[])
     }
 }
 
-fn snap(b: f64, grid: f64) -> f64 {
-    (b / grid).round() * grid
-}
+impl canvas::Program<Message> for Lanes<'_> {
+    type State = LaneState;
 
-impl canvas::Program<Message> for Timeline<'_> {
-    type State = State;
-
-    fn update(&self, state: &mut State, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
+    fn update(
+        &self,
+        state: &mut LaneState,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> Option<Action<Message>> {
         if let Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
             state.modifiers = *m;
             return None;
         }
-        let p = cursor.position_in(bounds);
+        let free = state.modifiers.alt();
+        let grid = self.set.snap;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
-                let p = p?;
+                let p = cursor.position_in(bounds)?;
                 let click = Click::new(p, Button::Left, state.last);
                 state.last = Some(click);
                 let double = matches!(click.kind(), iced::advanced::mouse::click::Kind::Double);
-                if p.y < RULER {
-                    let b = self.beat(p.x).max(0.0);
-                    state.drag = Some(Drag::Ruler { from: b, to: b });
-                    return Some(Action::request_redraw().and_capture());
+                let ri = self.row_at(p.y);
+                // automation lanes
+                if let Some(ri) = ri
+                    && let Some(target) = &self.rows[ri].lane
+                {
+                    let row = &self.rows[ri];
+                    let pts = self.lane_points(row);
+                    let near = pts.iter().position(|q| {
+                        (self.x(q.beat) - p.x).abs() < 6.0 && (self.lane_y(row, q.value) - p.y).abs() < 6.0
+                    });
+                    if let Some(i) = near {
+                        if double {
+                            state.drag = None;
+                            let m = Message::RemovePoint { track: row.track, target: target.clone(), index: i };
+                            return Some(Action::publish(m).and_capture());
+                        }
+                        state.drag = Some(Drag::Point { row: ri, index: i, beat: pts[i].beat, value: pts[i].value });
+                        return Some(Action::request_redraw().and_capture());
+                    }
+                    let beat = snap(self.beat(p.x), grid, free).max(0.0);
+                    let m = Message::AddPoint {
+                        track: row.track,
+                        target: target.clone(),
+                        beat,
+                        value: self.lane_value(row, p.y),
+                    };
+                    return Some(Action::publish(m).and_capture());
                 }
-                if let Some((lane, clip, edge)) = self.hit(p) {
+                if let Some((ri, clip, edge)) = self.hit(p) {
                     if double {
+                        state.drag = None;
                         return Some(Action::publish(Message::OpenClip(clip.id)).and_capture());
                     }
-                    state.drag = Some(if edge {
-                        Drag::Resize { clip: clip.id, length: clip.length }
+                    let pick = if state.modifiers.shift() {
+                        Message::ToggleClip(clip.id)
+                    } else if self.selected.contains(&clip.id) {
+                        Message::SelectTrack(self.rows[ri].track)
+                    } else {
+                        Message::SelectClip(Some(clip.id))
+                    };
+                    state.drag = Some(if edge != 0 {
+                        Drag::Trim { clip: clip.id, left: edge < 0, start: clip.start, length: clip.length }
                     } else {
                         Drag::Move {
-                            clip: clip.id,
                             grab: self.beat(p.x) - clip.start,
                             start: clip.start,
-                            lane,
-                            moved: false,
+                            row: ri,
+                            by: 0.0,
+                            rows: 0,
+                            copy: state.modifiers.alt(),
                         }
                     });
-                    return Some(Action::publish(Message::SelectClip(Some(clip.id))).and_capture());
+                    return Some(Action::publish(pick).and_capture());
                 }
-                if let Some(lane) = self.lane(p.y)
-                    && double
-                {
-                    let start = (self.beat(p.x) / self.bar()).floor().max(0.0) * self.bar();
-                    return Some(
-                        Action::publish(Message::CreateClip { track: self.set.tracks[lane].id, start }).and_capture(),
-                    );
+                if let Some(ri) = ri {
+                    let row = &self.rows[ri];
+                    if double {
+                        let t = self.set.track(row.track)?;
+                        if t.kind == Kind::Instrument {
+                            let (_, start, _) = time::bar_of(self.set, self.beat(p.x).max(0.0));
+                            return Some(
+                                Action::publish(Message::CreateClip { track: row.track, start }).and_capture(),
+                            );
+                        }
+                        return None;
+                    }
+                    state.drag = Some(Drag::Box { from: p, to: p });
+                    return Some(Action::publish(Message::SelectTrack(row.track)).and_capture());
                 }
+                state.drag = Some(Drag::Box { from: p, to: p });
                 Some(Action::publish(Message::SelectClip(None)).and_capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let drag = state.drag.as_mut()?;
                 let p = cursor.position_from(bounds.position())?;
                 match drag {
-                    Drag::Move { grab, start, lane, moved, .. } => {
-                        let s = snap(self.beat(p.x) - *grab, 1.0).max(0.0);
-                        let l = (((p.y - RULER) / ROW).floor().max(0.0) as usize)
-                            .min(self.set.tracks.len().saturating_sub(1));
-                        if s != *start || l != *lane {
-                            *moved = true;
-                        }
-                        *start = s;
-                        *lane = l;
+                    Drag::Move { grab, start, row, by, rows, .. } => {
+                        let s = snap(self.beat(p.x) - *grab, grid, free).max(0.0);
+                        *by = s - *start;
+                        let now =
+                            self.row_at(p.y).unwrap_or(if p.y < 0.0 { 0 } else { self.rows.len().saturating_sub(1) });
+                        // count only track rows
+                        let tracks = |i: usize| self.rows[..i].iter().filter(|r| r.lane.is_none()).count() as i32;
+                        *rows = tracks(now) - tracks(*row);
                     }
-                    Drag::Resize { clip, length } => {
-                        if let Some((_, c)) = self.set.clip(*clip) {
-                            *length = (snap(self.beat(p.x), 1.0) - c.start).max(1.0);
+                    Drag::Trim { clip, left, start, length } => {
+                        let (_, c) = self.set.clip(*clip)?;
+                        let b = snap(self.beat(p.x), grid, free);
+                        if *left {
+                            let s = b.clamp(0.0, c.start + c.length - 0.25);
+                            *start = s;
+                            *length = c.start + c.length - s;
+                        } else {
+                            *length = (b - c.start).max(0.25);
                         }
                     }
-                    Drag::Ruler { to, .. } => *to = self.beat(p.x).max(0.0),
+                    Drag::Box { to, .. } => *to = p,
+                    Drag::Point { row, beat, value, .. } => {
+                        let r = &self.rows[*row];
+                        *beat = snap(self.beat(p.x), grid, free).max(0.0);
+                        *value = self.lane_value(r, p.y);
+                    }
                 }
                 Some(Action::request_redraw())
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                 let drag = state.drag.take()?;
                 let message = match drag {
-                    Drag::Move { clip, start, lane, moved: true, .. } => {
-                        Message::MoveClip { clip, start, track: self.set.tracks[lane].id }
+                    Drag::Move { by, rows, copy, .. } if by != 0.0 || rows != 0 => {
+                        Message::MoveClips { by, rows, copy }
                     }
                     Drag::Move { .. } => return Some(Action::request_redraw()),
-                    Drag::Resize { clip, length } => Message::ResizeClip { clip, length },
-                    Drag::Ruler { from, to } => {
-                        if (to - from).abs() * (self.zoom as f64) < 4.0 {
-                            Message::Seek(snap(from, 0.25))
-                        } else {
-                            let (a, b) = (snap(from.min(to), 1.0), snap(from.max(to), 1.0));
-                            if b > a { Message::SetLoop(a, b) } else { Message::Seek(snap(from, 0.25)) }
+                    Drag::Trim { clip, left, start, length } => Message::TrimClip { clip, left, start, length },
+                    Drag::Box { from, to } => {
+                        if (from.x - to.x).abs() < 3.0 && (from.y - to.y).abs() < 3.0 {
+                            return Some(Action::publish(Message::Seek(snap(self.beat(from.x), 0.25, free).max(0.0))));
                         }
+                        let (b0, b1) = (self.beat(from.x.min(to.x)), self.beat(from.x.max(to.x)));
+                        let (y0, y1) = (from.y.min(to.y), from.y.max(to.y));
+                        let ids = self
+                            .rows
+                            .iter()
+                            .filter(|r| r.lane.is_none() && r.y + r.h > y0 && r.y < y1)
+                            .filter_map(|r| self.set.track(r.track))
+                            .flat_map(|t| {
+                                t.clips.iter().filter(|c| c.start < b1 && c.start + c.length > b0).map(|c| c.id)
+                            })
+                            .collect();
+                        Message::SelectClips(ids)
+                    }
+                    Drag::Point { row, index, beat, value } => {
+                        let r = &self.rows[row];
+                        Message::MovePoint { track: r.track, target: r.lane.clone().unwrap(), index, beat, value }
                     }
                 };
                 Some(Action::publish(message))
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
-                cursor.position_in(bounds)?;
+                let p = cursor.position_in(bounds)?;
                 let (dx, dy) = match delta {
                     mouse::ScrollDelta::Lines { x, y } => (x * 40.0, y * 40.0),
                     mouse::ScrollDelta::Pixels { x, y } => (*x, *y),
                 };
                 if state.modifiers.command() || state.modifiers.control() {
-                    let anchor = self.beat(p?.x);
+                    let anchor = self.beat(p.x);
                     Some(Action::publish(Message::Zoom { factor: (dy / 200.0).exp(), anchor }).and_capture())
-                } else {
+                } else if state.modifiers.shift() || dx.abs() > dy.abs() {
                     let d = if dx.abs() > dy.abs() { -dx } else { -dy };
                     Some(Action::publish(Message::Scroll((d / self.zoom) as f64)).and_capture())
+                } else {
+                    None
                 }
             }
             _ => None,
         }
     }
 
-    fn draw(&self, state: &State, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+    fn draw(&self, state: &LaneState, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
         let mut f = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
         f.fill_rectangle(Point::ORIGIN, bounds.size(), BG);
-
-        // lanes
-        for (i, _) in self.set.tracks.iter().enumerate() {
-            let y = RULER + i as f32 * ROW;
-            f.fill_rectangle(Point::new(0.0, y), Size::new(w, ROW), if i % 2 == 0 { LANE } else { LANE_ALT });
-            f.fill_rectangle(Point::new(0.0, y + ROW - 1.0), Size::new(w, 1.0), LINE);
+        for (i, row) in self.rows.iter().enumerate() {
+            let shade = if row.lane.is_some() {
+                color_of(0x080a0f)
+            } else if Some(row.track) == self.track {
+                color_of(0x11141c)
+            } else if i % 2 == 0 {
+                super::style::LANE
+            } else {
+                LANE_ALT
+            };
+            f.fill_rectangle(Point::new(0.0, row.y), Size::new(w, row.h), shade);
+            f.fill_rectangle(Point::new(0.0, row.y + row.h - 1.0), Size::new(w, 1.0), LINE);
         }
-
-        // the loop, behind everything
         let (la, lb) = (self.x(self.set.loop_start), self.x(self.set.loop_end));
-        let loop_color = if self.set.looping { VIOLET } else { DIM };
-        f.fill_rectangle(Point::new(la, RULER), Size::new(lb - la, h - RULER), alpha(loop_color, 0.04));
-
-        // grid: beats faint, bars strong, labels every bar (or every few when zoomed out)
-        let bar = self.bar();
-        let first = self.scroll.floor() as i64;
-        let last = (self.beat(w)).ceil() as i64;
-        let label_every = ((48.0 / (self.zoom as f64 * bar)).ceil() as i64).max(1);
-        for b in first..=last {
-            let x = self.x(b as f64).round();
-            let is_bar = (b as f64 % bar) == 0.0;
-            if is_bar || self.zoom >= 12.0 {
-                f.fill_rectangle(
-                    Point::new(x, RULER),
-                    Size::new(1.0, h - RULER),
-                    if is_bar { LINE } else { alpha(LINE, 0.45) },
-                );
+        if self.set.looping || self.set.punch {
+            f.fill_rectangle(
+                Point::new(la, 0.0),
+                Size::new(lb - la, h),
+                alpha(if self.set.punch { ROSE } else { VIOLET }, 0.035),
+            );
+        }
+        // the grid: bars strong, beats faint
+        let (first, ..) = time::bar_of(self.set, self.scroll.max(0.0));
+        let mut bar = first;
+        loop {
+            let b = time::bar_start(self.set, bar);
+            let x = self.x(b).round();
+            if x > w {
+                break;
             }
-            if is_bar {
-                let n = (b as f64 / bar) as i64;
-                if n % label_every == 0 {
-                    f.fill_text(Text {
-                        content: format!("{}", n + 1),
-                        position: Point::new(x + 4.0, 8.0),
-                        color: DIM,
-                        size: 11.0.into(),
-                        font: MONO,
-                        ..Text::default()
-                    });
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE);
+            if self.zoom >= 12.0 {
+                let (num, _) = time::meter_at_bar(self.set, bar);
+                let (_, _, len) = time::bar_of(self.set, b);
+                for k in 1..num {
+                    let xb = self.x(b + k as f64 * len / num as f64).round();
+                    f.fill_rectangle(Point::new(xb, 0.0), Size::new(1.0, h), alpha(LINE, 0.45));
                 }
-                f.fill_rectangle(Point::new(x, RULER - 8.0), Size::new(1.0, 8.0), DIM);
-            } else if self.zoom >= 12.0 {
-                f.fill_rectangle(Point::new(x, RULER - 4.0), Size::new(1.0, 4.0), alpha(DIM, 0.5));
+            }
+            bar += 1;
+            if bar > first + 4000 {
+                break;
             }
         }
-
-        // the ruler
-        f.fill_rectangle(Point::new(0.0, RULER - 1.0), Size::new(w, 1.0), LINE);
-        f.fill_rectangle(
-            Point::new(la, 0.0),
-            Size::new(lb - la, 5.0),
-            alpha(loop_color, if self.set.looping { 0.9 } else { 0.4 }),
-        );
-        if let Some(Drag::Ruler { from, to }) = state.drag {
-            let (a, b) = (self.x(from.min(to)), self.x(from.max(to)));
-            f.fill_rectangle(Point::new(a, 0.0), Size::new(b - a, RULER), alpha(VIOLET, 0.15));
+        for m in &self.set.markers {
+            f.fill_rectangle(Point::new(self.x(m.beat), 0.0), Size::new(1.0, h), alpha(MINT, 0.25));
         }
 
-        // clips
-        let dragging = match state.drag {
-            Some(Drag::Move { clip, moved: true, .. }) | Some(Drag::Resize { clip, .. }) => Some(clip),
+        let moving = match state.drag {
+            Some(Drag::Move { by, rows, copy, .. }) if by != 0.0 || rows != 0 => Some((by, rows, copy)),
             _ => None,
         };
-        for (lane, t) in self.set.tracks.iter().enumerate() {
+        let track_rows: Vec<&Row> = self.rows.iter().filter(|r| r.lane.is_none()).collect();
+        for (ri, row) in self.rows.iter().enumerate() {
+            let Some(t) = self.set.track(row.track) else { continue };
             let color = track_color(t.color);
+            if let Some(target) = &row.lane {
+                draw_lane(&mut f, self, row, ri, target, color, state);
+                continue;
+            }
+            if matches!(t.kind, Kind::Group | Kind::Master | Kind::Return) {
+                let word = match t.kind {
+                    Kind::Group => "group",
+                    Kind::Return => "return",
+                    _ => "master",
+                };
+                f.fill_text(Text {
+                    content: word.into(),
+                    position: Point::new(8.0, row.y + row.h - 18.0),
+                    color: alpha(DIM, 0.5),
+                    size: 10.0.into(),
+                    font: SANS,
+                    ..Text::default()
+                });
+            }
             for c in &t.clips {
-                let ghosted = dragging == Some(c.id);
-                draw_clip(
-                    &mut f,
-                    self.clip_rect(lane, c.start, c.length),
-                    c,
-                    color,
-                    self.selected == Some(c.id),
-                    if ghosted { 0.35 } else { 1.0 },
-                    t.mute,
-                );
+                let sel = self.selected.contains(&c.id);
+                let (mut start, mut length) = (c.start, c.length);
+                if let Some(Drag::Trim { clip, start: s, length: l, .. }) = state.drag
+                    && clip == c.id
+                {
+                    start = s;
+                    length = l;
+                }
+                let ghost = sel && moving.is_some_and(|(_, _, copy)| !copy);
+                let r = self.clip_rect(row, start, length);
+                draw_clip(&mut f, self, r, c, t.kind, color, sel, if ghost { 0.3 } else { 1.0 }, t.mute);
             }
         }
-        match state.drag {
-            Some(Drag::Move { clip, start, lane, moved: true, .. }) => {
-                if let Some((t, c)) = self.set.clip(clip) {
-                    draw_clip(&mut f, self.clip_rect(lane, start, c.length), c, track_color(t.color), true, 1.0, false);
+        if let Some((by, rows, _)) = moving {
+            for t in &self.set.tracks {
+                let Some(from) = track_rows.iter().position(|r| r.track == t.id) else { continue };
+                let to = (from as i32 + rows).clamp(0, track_rows.len() as i32 - 1) as usize;
+                for c in t.clips.iter().filter(|c| self.selected.contains(&c.id)) {
+                    let r = self.clip_rect(track_rows[to], c.start + by, c.length);
+                    draw_clip(&mut f, self, r, c, t.kind, track_color(t.color), true, 0.9, false);
                 }
             }
-            Some(Drag::Resize { clip, length }) => {
-                if let Some((t, c)) = self.set.clip(clip) {
-                    let lane = self.set.tracks.iter().position(|x| x.id == t.id).unwrap_or(0);
-                    draw_clip(&mut f, self.clip_rect(lane, c.start, length), c, track_color(t.color), true, 1.0, false);
+        }
+        if let Some(Drag::Box { from, to }) = state.drag {
+            let pos = Point::new(from.x.min(to.x), from.y.min(to.y));
+            let size = Size::new((from.x - to.x).abs(), (from.y - to.y).abs());
+            f.fill_rectangle(pos, size, alpha(VIOLET, 0.08));
+            f.stroke(&Path::rectangle(pos, size), Stroke::default().with_width(1.0).with_color(alpha(VIOLET, 0.6)));
+        }
+        if let Some((from, to)) = self.recording {
+            let (x0, x1) = (self.x(from), self.x(to));
+            for row in self.rows.iter().filter(|r| r.lane.is_none()) {
+                if self.set.track(row.track).is_some_and(|t| t.arm) {
+                    f.fill_rectangle(
+                        Point::new(x0, row.y + 3.0),
+                        Size::new((x1 - x0).max(1.0), row.h - 6.0),
+                        alpha(ROSE, 0.25),
+                    );
                 }
             }
-            _ => {}
         }
-
-        if self.set.tracks.is_empty() {
-            f.fill_text(Text {
-                content: "Add a track to start: Prism, Kit or Sampler, on the left.".into(),
-                position: Point::new(w / 2.0, RULER + 60.0),
-                color: DIM,
-                size: 14.0.into(),
-                font: SANS,
-                align_x: alignment::Horizontal::Center.into(),
-                ..Text::default()
-            });
-        } else {
-            f.fill_text(Text {
-                content: "double-click a lane for a clip".into(),
-                position: Point::new(w - 12.0, h - 20.0),
-                color: alpha(DIM, 0.6),
-                size: 11.0.into(),
-                font: SANS,
-                align_x: alignment::Horizontal::Right.into(),
-                ..Text::default()
-            });
-        }
-
-        // the playhead
         let px = self.x(self.playhead).round();
         if px >= -1.0 && px <= w {
             f.fill_rectangle(Point::new(px, 0.0), Size::new(1.5, h), AMBER);
-            let head = Path::new(|b| {
-                b.move_to(Point::new(px - 6.0, RULER - 12.0));
-                b.line_to(Point::new(px + 7.5, RULER - 12.0));
-                b.line_to(Point::new(px + 0.75, RULER - 3.0));
-                b.close();
-            });
-            f.fill(&head, AMBER);
         }
         vec![f.into_geometry()]
     }
 
-    fn mouse_interaction(&self, state: &State, bounds: Rectangle, cursor: Cursor) -> Interaction {
+    fn mouse_interaction(&self, state: &LaneState, bounds: Rectangle, cursor: Cursor) -> Interaction {
         match state.drag {
-            Some(Drag::Move { .. }) => return Interaction::Grabbing,
-            Some(Drag::Resize { .. }) => return Interaction::ResizingHorizontally,
+            Some(Drag::Move { .. }) | Some(Drag::Point { .. }) => return Interaction::Grabbing,
+            Some(Drag::Trim { .. }) => return Interaction::ResizingHorizontally,
             _ => {}
         }
         let Some(p) = cursor.position_in(bounds) else { return Interaction::default() };
         match self.hit(p) {
-            Some((_, _, true)) => Interaction::ResizingHorizontally,
+            Some((_, _, e)) if e != 0 => Interaction::ResizingHorizontally,
             Some(_) => Interaction::Grab,
-            None if p.y < RULER => Interaction::Pointer,
             None => Interaction::Crosshair,
         }
     }
 }
 
-fn draw_clip(f: &mut Frame, r: Rectangle, c: &Clip, color: Color, selected: bool, opacity: f32, muted: bool) {
-    let color = if muted { DIM } else { color };
-    let body = Path::rounded_rectangle(r.position(), r.size(), 5.0.into());
+#[allow(clippy::too_many_arguments)]
+fn draw_clip(
+    f: &mut Frame,
+    l: &Lanes,
+    r: Rectangle,
+    c: &Clip,
+    kind: Kind,
+    color: Color,
+    selected: bool,
+    opacity: f32,
+    muted: bool,
+) {
+    let color = if muted || c.mute { DIM } else { c.color.map(track_color).unwrap_or(color) };
+    let body = Path::rounded_rectangle(r.position(), r.size(), 4.0.into());
     f.fill(&body, alpha(color, 0.16 * opacity));
-    f.fill(&Path::rounded_rectangle(r.position(), Size::new(r.width, 18.0), 5.0.into()), alpha(color, 0.55 * opacity));
-    f.stroke(
-        &body,
-        Stroke::default().with_width(if selected { 1.5 } else { 1.0 }).with_color(if selected {
-            alpha(TEXT, opacity)
-        } else {
-            alpha(color, 0.8 * opacity)
-        }),
-    );
-    // (drawn in place rather than in a clip region: renderers disagree on whether one moves
-    // the origin)
-    {
-        let fits = ((r.width - 12.0) / 6.5).max(0.0) as usize;
-        let name: String = if c.name.chars().count() > fits {
-            c.name.chars().take(fits.saturating_sub(1)).chain(std::iter::once('…')).collect()
-        } else {
-            c.name.clone()
-        };
-        f.fill_text(Text {
-            content: name,
-            position: Point::new(r.x + 6.0, r.y + 3.0),
-            color: alpha(BG, opacity),
-            size: 11.0.into(),
-            font: SANS,
-            ..Text::default()
-        });
-        // the notes, scaled into the body
-        if c.notes.is_empty() {
+    let head = 15.0f32.min(r.height / 3.0);
+    f.fill(&Path::rounded_rectangle(r.position(), Size::new(r.width, head), 4.0.into()), alpha(color, 0.55 * opacity));
+    let edge = if selected { alpha(TEXT, opacity) } else { alpha(color, 0.8 * opacity) };
+    f.stroke(&body, Stroke::default().with_width(if selected { 1.5 } else { 1.0 }).with_color(edge));
+    let fits = ((r.width - 12.0) / 6.0).max(0.0) as usize;
+    let name: String = if c.name.chars().count() > fits {
+        c.name.chars().take(fits.saturating_sub(1)).chain(std::iter::once('…')).collect()
+    } else {
+        c.name.clone()
+    };
+    f.fill_text(Text {
+        content: name,
+        position: Point::new(r.x + 5.0, r.y + 1.5),
+        color: alpha(BG, opacity),
+        size: 10.0.into(),
+        font: SANS,
+        ..Text::default()
+    });
+    let (top, height) = (r.y + head + 3.0, r.height - head - 6.0);
+    if let Some(part) = &c.audio {
+        // the waveform, from the pool's overview
+        let Some(sound) = l.pool.sounds.get(&part.sound) else {
+            f.fill_text(Text {
+                content: "missing".into(),
+                position: Point::new(r.x + 5.0, top),
+                color: ROSE,
+                size: 10.0.into(),
+                font: SANS,
+                ..Text::default()
+            });
             return;
-        }
-        let lo = c.notes.iter().map(|n| n.key).min().unwrap_or(60) as f32;
-        let hi = c.notes.iter().map(|n| n.key).max().unwrap_or(60) as f32;
-        let (top, height) = (r.y + 24.0, r.height - 30.0);
-        let span = (hi - lo).max(11.0);
-        let row = (height / (span + 1.0)).clamp(2.0, 6.0);
-        let ppb = r.width as f64 / c.length;
-        for n in &c.notes {
-            if n.start >= c.length {
-                continue;
+        };
+        let rate = l.pool.rate.max(1.0);
+        let mid = top + height / 2.0;
+        let speed = 2f64.powf(part.transpose as f64 / 12.0);
+        let g = 10f32.powf(part.gain / 20.0);
+        let c0 = time::seconds(l.set, c.start);
+        let mut x = r.x.max(0.0);
+        let end = (r.x + r.width).min(f.width());
+        while x < end {
+            let secs = time::seconds(l.set, l.beat(x)) - c0;
+            let src = match part.warp {
+                Some(bpm) if bpm > 0.0 => part.offset + secs * time::tempo_at(l.set, c.start) / bpm,
+                _ => part.offset + secs * speed,
+            };
+            let mut frame = (src * rate) as i64;
+            if part.reverse {
+                frame = sound.frames as i64 - 1 - frame;
             }
-            let x = r.x + (n.start * ppb) as f32;
-            let len = ((n.length.min(c.length - n.start)) * ppb) as f32;
-            let y = top + (hi + (span - (hi - lo)) / 2.0 - n.key as f32) / span * (height - row);
-            f.fill_rectangle(
-                Point::new(x, y),
-                Size::new((len - 1.0).max(1.5), row),
-                alpha(color, (0.55 + 0.45 * n.velocity) * opacity),
+            if let Some((lo, hi)) = sound.peaks.get((frame.max(0) as usize) / crate::pool::PEAK) {
+                let y0 = mid - (hi * g).clamp(-1.0, 1.0) * height / 2.0;
+                let y1 = mid - (lo * g).clamp(-1.0, 1.0) * height / 2.0;
+                f.fill_rectangle(Point::new(x, y0), Size::new(1.0, (y1 - y0).max(1.0)), alpha(color, 0.9 * opacity));
+            }
+            x += 1.0;
+        }
+        let fx = |beats: f64| (beats * l.zoom as f64) as f32;
+        let line = Stroke::default().with_width(1.0).with_color(TEXT);
+        if part.fade_in > 0.0 {
+            f.stroke(&Path::line(Point::new(r.x, r.y + r.height), Point::new(r.x + fx(part.fade_in), top)), line);
+        }
+        if part.fade_out > 0.0 {
+            f.stroke(
+                &Path::line(
+                    Point::new(r.x + r.width - fx(part.fade_out), top),
+                    Point::new(r.x + r.width, r.y + r.height),
+                ),
+                line,
             );
         }
+        return;
+    }
+    if kind != Kind::Instrument || c.notes.is_empty() {
+        return;
+    }
+    let lo = c.notes.iter().map(|n| n.key).min().unwrap_or(60) as f32;
+    let hi = c.notes.iter().map(|n| n.key).max().unwrap_or(60) as f32;
+    let span = (hi - lo).max(11.0);
+    let row = (height / (span + 1.0)).clamp(2.0, 5.0);
+    let ppb = r.width as f64 / c.length;
+    for n in &c.notes {
+        if n.start >= c.length {
+            continue;
+        }
+        let x = r.x + (n.start * ppb) as f32;
+        let len = ((n.length.min(c.length - n.start)) * ppb) as f32;
+        let y = top + (hi + (span - (hi - lo)) / 2.0 - n.key as f32) / span * (height - row);
+        f.fill_rectangle(
+            Point::new(x, y),
+            Size::new((len - 1.0).max(1.5), row),
+            alpha(color, (0.55 + 0.45 * n.velocity) * opacity),
+        );
     }
 }
+
+fn draw_lane(f: &mut Frame, l: &Lanes, row: &Row, ri: usize, target: &Target, color: Color, state: &LaneState) {
+    let Some(t) = l.set.track(row.track) else { return };
+    let lane = t.lane(target);
+    let on = lane.is_none_or(|x| x.on);
+    let mut pts: Vec<crate::model::Point> = lane.map(|x| x.points.clone()).unwrap_or_default();
+    if let Some(Drag::Point { row: r, index, beat, value }) = state.drag
+        && r == ri
+        && index < pts.len()
+    {
+        pts[index] = crate::model::Point { beat, value };
+        pts.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    }
+    let c = if on { color } else { DIM };
+    f.fill_text(Text {
+        content: target_name(l.set, row.track, target),
+        position: Point::new(6.0, row.y + 2.0),
+        color: alpha(c, 0.7),
+        size: 10.0.into(),
+        font: SANS,
+        ..Text::default()
+    });
+    let w = f.width();
+    if pts.is_empty() {
+        let (_, _, def) = range(l.set, row.track, target);
+        let y = l.lane_y(row, def);
+        f.stroke(
+            &Path::line(Point::new(0.0, y), Point::new(w, y)),
+            Stroke::default().with_width(1.0).with_color(alpha(c, 0.3)),
+        );
+        return;
+    }
+    let path = Path::new(|b| {
+        b.move_to(Point::new(0.0, l.lane_y(row, pts[0].value)));
+        for p in &pts {
+            b.line_to(Point::new(l.x(p.beat), l.lane_y(row, p.value)));
+        }
+        b.line_to(Point::new(w, l.lane_y(row, pts[pts.len() - 1].value)));
+    });
+    f.stroke(&path, Stroke::default().with_width(1.5).with_color(c));
+    for p in &pts {
+        f.fill(&Path::circle(Point::new(l.x(p.beat), l.lane_y(row, p.value)), 3.5), c);
+    }
+}
+
+fn color_of(hex: u32) -> Color {
+    Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+#[allow(unused)]
+const _ALIGN: alignment::Horizontal = alignment::Horizontal::Left;

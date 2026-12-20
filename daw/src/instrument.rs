@@ -68,23 +68,76 @@ impl Running {
                     {
                         apply_prism_json(p, json);
                     }
-                    for (id, v) in values {
-                        set_prism(p, id, *v);
-                    }
-                    Some(Running { engine: Engine::Prism(p) })
+                    let mut r = Running { engine: Engine::Prism(p) };
+                    r.apply(inst, values);
+                    Some(r)
                 }
-                model::Instrument::Kit => {
+                model::Instrument::Kit { values } => {
                     let k = ffi::prismo_kit_new(rate, block);
-                    (!k.is_null()).then_some(Running { engine: Engine::Kit(k) })
+                    if k.is_null() {
+                        return None;
+                    }
+                    let mut r = Running { engine: Engine::Kit(k) };
+                    r.apply(inst, values);
+                    Some(r)
                 }
-                model::Instrument::Sampler { instrument } => {
+                model::Instrument::Sampler { instrument, values } => {
                     let s = ffi::prismo_sampler_new(rate, block);
                     if s.is_null() {
                         return None;
                     }
                     load_factory(s, instrument);
-                    Some(Running { engine: Engine::Sampler(s) })
+                    let mut r = Running { engine: Engine::Sampler(s) };
+                    r.apply(inst, values);
+                    Some(r)
                 }
+            }
+        }
+    }
+
+    fn apply(&mut self, inst: &model::Instrument, values: &[(String, f32)]) {
+        for (id, v) in values {
+            if let Some(i) = crate::params::index_of(inst, id) {
+                self.set_param(i, *v, true);
+            }
+        }
+    }
+
+    /// Set parameter `i` of the instrument's list (params::instrument): Prism's by engine index,
+    /// the kit's own then each pad's, the sampler's. `now` skips Prism's smoothing.
+    pub fn set_param(&mut self, i: usize, v: f32, now: bool) {
+        unsafe {
+            match self.engine {
+                Engine::Prism(p) => {
+                    if now {
+                        ffi::prismo_set_now(p, i as i32, v)
+                    } else {
+                        ffi::prismo_set(p, i as i32, v)
+                    }
+                }
+                Engine::Kit(k) => {
+                    let own = ffi::prismo_kit_param_count() as usize;
+                    if i < own {
+                        ffi::prismo_kit_set(k, i as i32, v);
+                    } else {
+                        let per = ffi::prismo_kit_pad_param_count() as usize;
+                        let (pad, j) = ((i - own) / per, (i - own) % per);
+                        if pad < 16 {
+                            ffi::prismo_kit_pad_set(k, pad as i32, j as i32, v);
+                        }
+                    }
+                }
+                Engine::Sampler(s) => ffi::prismo_sampler_set(s, i as i32, v),
+            }
+        }
+    }
+
+    pub fn pitch_bend(&mut self, semitones: f32) {
+        unsafe {
+            match self.engine {
+                Engine::Prism(p) => ffi::prismo_pitch_bend(p, semitones),
+                Engine::Sampler(s) => ffi::prismo_sampler_pitch_bend(s, semitones),
+                Engine::Kit(_) => {}
             }
         }
     }
@@ -164,7 +217,7 @@ pub fn kit_pads() -> &'static [(u8, String)] {
     })
 }
 
-unsafe fn set_prism(p: *mut ffi::prismo, id: &str, v: f32) {
+pub(crate) unsafe fn set_prism(p: *mut ffi::prismo, id: &str, v: f32) {
     let Ok(c) = CString::new(id) else { return };
     unsafe {
         let i = ffi::prismo_param_find(c.as_ptr());

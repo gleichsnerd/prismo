@@ -1,26 +1,36 @@
 {
-  "version": 1,
+  "version": 2,
   "name": "First light",
   "tempo": 112.0,
   "beats_per_bar": 4,
+  "tempo_changes": [],
+  "meters": [],
+  "markers": [],
+  "swing": 0.0,
   "loop_start": 0.0,
   "loop_end": 16.0,
   "looping": true,
   "metronome": false,
+  "count_in": 0,
+  "punch": false,
   "tracks": [
     {
       "id": 1,
       "name": "Pad",
       "color": 0,
+      "kind": "instrument",
       "instrument": {
         "kind": "prism",
         "patch": "Glass pad",
         "values": []
       },
+      "devices": [],
       "volume": -9.0,
       "pan": 0.0,
       "mute": false,
       "solo": false,
+      "arm": false,
+      "sends": [],
       "clips": [
         {
           "id": 5,
@@ -100,23 +110,30 @@
               "length": 3.75,
               "velocity": 0.7
             }
-          ]
+          ],
+          "mute": false
         }
-      ]
+      ],
+      "automation": [],
+      "folded": false
     },
     {
       "id": 2,
       "name": "Bass",
       "color": 1,
+      "kind": "instrument",
       "instrument": {
         "kind": "prism",
         "patch": "Reese",
         "values": []
       },
+      "devices": [],
       "volume": -7.0,
       "pan": 0.0,
       "mute": false,
       "solo": false,
+      "arm": false,
+      "sends": [],
       "clips": [
         {
           "id": 6,
@@ -220,21 +237,29 @@
               "length": 0.45,
               "velocity": 0.8
             }
-          ]
+          ],
+          "mute": false
         }
-      ]
+      ],
+      "automation": [],
+      "folded": false
     },
     {
       "id": 3,
       "name": "Drums",
       "color": 2,
+      "kind": "instrument",
       "instrument": {
-        "kind": "kit"
+        "kind": "kit",
+        "values": []
       },
+      "devices": [],
       "volume": -5.0,
       "pan": 0.0,
       "mute": false,
       "solo": false,
+      "arm": false,
+      "sends": [],
       "clips": [
         {
           "id": 7,
@@ -530,22 +555,30 @@
               "length": 0.2,
               "velocity": 0.4
             }
-          ]
+          ],
+          "mute": false
         }
-      ]
+      ],
+      "automation": [],
+      "folded": false
     },
     {
       "id": 4,
       "name": "Keys",
       "color": 3,
+      "kind": "instrument",
       "instrument": {
         "kind": "sampler",
-        "instrument": "Keys"
+        "instrument": "Keys",
+        "values": []
       },
+      "devices": [],
       "volume": -6.0,
       "pan": 0.0,
       "mute": false,
       "solo": false,
+      "arm": false,
+      "sends": [],
       "clips": [
         {
           "id": 8,
@@ -601,10 +634,35 @@
               "length": 0.9,
               "velocity": 0.75
             }
-          ]
+          ],
+          "mute": false
         }
-      ]
+      ],
+      "automation": [],
+      "folded": false
     }
   ],
-  "next_id": 9
+  "master": {
+    "id": 0,
+    "name": "Master",
+    "color": 0,
+    "kind": "master",
+    "instrument": {
+      "kind": "kit",
+      "values": []
+    },
+    "devices": [],
+    "volume": 0.0,
+    "pan": 0.0,
+    "mute": false,
+    "solo": false,
+    "arm": false,
+    "sends": [],
+    "clips": [],
+    "automation": [],
+    "folded": false
+  },
+  "sounds": [],
+  "next_id": 9,
+  "snap": 1.0
 }

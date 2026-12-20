@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! Prismo, the DAW: its first piece, the Timeline. A set of tracks, each playing Prism, Prismo
-//! Kit or Prismo Sampler from MIDI clips laid out on a timeline, through a strip of volume,
-//! pan, mute and solo. The UI is iced; the engines are the monorepo's C engines, built in.
+//! Prismo, the DAW. A set of tracks (instrument, audio, group and return tracks, and the
+//! master), each with clips on a timeline, a chain of devices and a mixer strip; the engines
+//! are the monorepo's C engines, built in; the UI is iced.
 
 pub mod audio;
+pub mod devices;
+pub mod edit;
 pub mod ffi;
 pub mod instrument;
+pub mod midi;
 pub mod model;
+pub mod params;
+pub mod plan;
+pub mod pool;
+pub mod time;
 pub mod ui;

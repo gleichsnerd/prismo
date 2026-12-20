@@ -1,0 +1,738 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! Effects for a track's chain. Fifteen are Prismo Engine's rack effects, run standalone
+//! (`prismo_fx_*`); the rest are here in Rust: a parametric EQ, a compressor that can listen to
+//! another track, a limiter, a gate, and three that only look (a tuner, a spectrum and a
+//! loudness meter: they pass the sound through and send it to the window).
+
+use std::collections::HashMap;
+use std::f32::consts::PI;
+use std::sync::OnceLock;
+
+use crate::ffi;
+use crate::params::ParamSpec;
+
+pub struct DeviceSpec {
+    pub kind: &'static str,
+    pub name: &'static str,
+    /// what shelf of the browser it's on
+    pub family: &'static str,
+    pub params: Vec<ParamSpec>,
+    /// the engine effect it runs, if it's one
+    pub engine: Option<i32>,
+    /// it only looks: the sound passes through
+    pub analyzer: bool,
+    /// it can listen to another track
+    pub sidechain: bool,
+}
+
+impl DeviceSpec {
+    pub fn defaults(&self) -> Vec<f32> {
+        self.params.iter().map(|p| p.def).collect()
+    }
+}
+
+/// The engine's effects: its type number, kind, name, the knobs it uses (A-H) and the
+/// default mix.
+const ENGINE: &[(i32, &str, &str, &[&str], f32)] = &[
+    (1, "reverb", "Reverb", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low cut"], 0.3),
+    (15, "hall", "Hall", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low damping", "Bloom"], 0.3),
+    (2, "delay", "Delay", &["Time L", "Time R", "Feedback", "Tone", "Mode", "Sync"], 0.3),
+    (3, "chorus", "Chorus", &["Rate", "Depth", "Delay", "Feedback", "Tone", "Width"], 0.5),
+    (4, "flanger", "Flanger", &["Rate", "Depth", "Feedback", "Delay", "Stereo"], 0.5),
+    (5, "phaser", "Phaser", &["Rate", "Depth", "Feedback", "Centre", "Stages", "Stereo"], 0.5),
+    (6, "comp", "Glue", &["Threshold", "Ratio", "Attack", "Release", "Makeup", "Knee"], 1.0),
+    (7, "multiband", "Multiband", &["Depth", "Threshold", "Low", "Mid", "High", "Upward"], 1.0),
+    (8, "eq", "Two-band EQ", &["Freq 1", "Gain 1", "Q 1", "Freq 2", "Gain 2", "Q 2"], 1.0),
+    (9, "distortion", "Distortion", &["Drive", "Mode", "Low cut", "Tone", "Bias", "Output", "Filter", "Order"], 1.0),
+    (10, "filter", "Filter", &["Type", "Cutoff", "Resonance", "Drive"], 1.0),
+    (11, "dimension", "Dimension", &["Size", "Rate", "Depth", "", "Width"], 0.5),
+    (12, "freqshift", "Frequency shifter", &["Shift", "Feedback", "Stereo"], 0.5),
+    (13, "utility", "Utility", &["Gain", "Width", "Pan", "Mono below", "Flip"], 1.0),
+    (14, "convolve", "Convolution", &["Length", "", "Low cut", "High cut", "Width"], 0.3),
+];
+
+fn family(kind: &str) -> &'static str {
+    match kind {
+        "reverb" | "hall" | "delay" | "convolve" => "Space",
+        "chorus" | "flanger" | "phaser" | "dimension" | "freqshift" => "Modulation",
+        "comp" | "multiband" | "compressor" | "limiter" | "gate" => "Dynamics",
+        "eq" | "eq4" | "filter" => "EQ and filter",
+        "distortion" => "Colour",
+        "utility" => "Utility",
+        _ => "Analysis",
+    }
+}
+
+fn engine_spec(t: i32, kind: &'static str, name: &'static str, knobs: &[&str], mix: f32) -> DeviceSpec {
+    let mut params = vec![ParamSpec::new("mix", "Mix", "%", 0.0, 1.0, mix)];
+    for i in 0..8 {
+        let label = knobs.get(i).copied().unwrap_or("");
+        let mut p = ParamSpec::new(&format!("k{i}"), label, "%", 0.0, 1.0, 0.5);
+        p.hidden = label.is_empty();
+        params.push(p);
+    }
+    params.push(ParamSpec::new("wet_lo", "Wet low cut", "Hz", 20.0, 2000.0, 20.0).log());
+    params.push(ParamSpec::new("wet_hi", "Wet high cut", "Hz", 500.0, 20000.0, 20000.0).log());
+    DeviceSpec { kind, name, family: family(kind), params, engine: Some(t), analyzer: false, sidechain: false }
+}
+
+fn rust_specs() -> Vec<DeviceSpec> {
+    let p = ParamSpec::new;
+    let mut eq = vec![p("low_cut", "Low cut", "Hz", 20.0, 2000.0, 20.0).log()];
+    for (b, (f, kind)) in [(100.0, 1.0), (500.0, 0.0), (2500.0, 0.0), (8000.0, 2.0)].iter().enumerate() {
+        let g = format!("Band {}", b + 1);
+        eq.push(
+            p(&format!("b{b}_type"), "Shape", "", 0.0, 2.0, *kind)
+                .choices(&["Bell", "Low shelf", "High shelf"])
+                .group(&g),
+        );
+        eq.push(p(&format!("b{b}_freq"), "Freq", "Hz", 20.0, 20000.0, *f).log().group(&g));
+        eq.push(p(&format!("b{b}_gain"), "Gain", "dB", -24.0, 24.0, 0.0).group(&g));
+        eq.push(p(&format!("b{b}_q"), "Q", "", 0.1, 10.0, 0.7).log().group(&g));
+    }
+    eq.push(p("high_cut", "High cut", "Hz", 500.0, 20000.0, 20000.0).log());
+    eq.push(p("output", "Output", "dB", -24.0, 24.0, 0.0));
+    let spec = |kind: &'static str, name: &'static str, params: Vec<ParamSpec>| DeviceSpec {
+        kind,
+        name,
+        family: family(kind),
+        params,
+        engine: None,
+        analyzer: matches!(kind, "tuner" | "spectrum" | "loudness"),
+        sidechain: kind == "compressor" || kind == "gate",
+    };
+    vec![
+        spec("eq4", "Parametric EQ", eq),
+        spec(
+            "compressor",
+            "Compressor",
+            vec![
+                p("threshold", "Threshold", "dB", -60.0, 0.0, -18.0),
+                p("ratio", "Ratio", "", 1.0, 20.0, 4.0).log(),
+                p("attack", "Attack", "ms", 0.1, 100.0, 10.0).log(),
+                p("release", "Release", "ms", 10.0, 2000.0, 150.0).log(),
+                p("knee", "Knee", "dB", 0.0, 18.0, 6.0),
+                p("makeup", "Makeup", "dB", 0.0, 24.0, 0.0),
+                p("mix", "Mix", "%", 0.0, 1.0, 1.0),
+            ],
+        ),
+        spec(
+            "limiter",
+            "Limiter",
+            vec![
+                p("gain", "Gain", "dB", 0.0, 24.0, 0.0),
+                p("ceiling", "Ceiling", "dB", -12.0, 0.0, -0.3),
+                p("release", "Release", "ms", 10.0, 1000.0, 100.0).log(),
+            ],
+        ),
+        spec(
+            "gate",
+            "Gate",
+            vec![
+                p("threshold", "Threshold", "dB", -80.0, 0.0, -50.0),
+                p("range", "Range", "dB", -80.0, 0.0, -80.0),
+                p("attack", "Attack", "ms", 0.1, 50.0, 1.0).log(),
+                p("hold", "Hold", "ms", 0.0, 500.0, 20.0),
+                p("release", "Release", "ms", 5.0, 2000.0, 100.0).log(),
+            ],
+        ),
+        spec("tuner", "Tuner", vec![p("reference", "A4", "Hz", 415.0, 466.0, 440.0)]),
+        spec("spectrum", "Spectrum", vec![]),
+        spec("loudness", "Loudness", vec![]),
+    ]
+}
+
+fn table() -> &'static (Vec<DeviceSpec>, HashMap<&'static str, usize>) {
+    static T: OnceLock<(Vec<DeviceSpec>, HashMap<&'static str, usize>)> = OnceLock::new();
+    T.get_or_init(|| {
+        let mut v: Vec<DeviceSpec> =
+            ENGINE.iter().map(|(t, k, n, knobs, mix)| engine_spec(*t, k, n, knobs, *mix)).collect();
+        v.extend(rust_specs());
+        let map = v.iter().enumerate().map(|(i, d)| (d.kind, i)).collect();
+        (v, map)
+    })
+}
+
+pub fn spec(kind: &str) -> Option<&'static DeviceSpec> {
+    let t = table();
+    t.1.get(kind).map(|i| &t.0[*i])
+}
+
+pub fn all() -> &'static [DeviceSpec] {
+    &table().0
+}
+
+// ---- running them ---------------------------------------------------------------------------
+
+/// A device's state on the audio thread.
+pub enum Running {
+    Engine(*mut ffi::prismo_fx, i32),
+    Eq(Eq),
+    Comp(Comp),
+    Limiter(Limiter),
+    Gate(Gate),
+    /// looks only
+    Through,
+}
+
+unsafe impl Send for Running {}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Running::Engine(f, _) = self {
+            unsafe { ffi::prismo_fx_free(*f) }
+        }
+    }
+}
+
+impl Running {
+    /// Made on the UI thread (it allocates); None for an unknown kind.
+    pub fn new(kind: &str, rate: f32) -> Option<Running> {
+        let s = spec(kind)?;
+        if let Some(t) = s.engine {
+            let f = unsafe { ffi::prismo_fx_new(rate, crate::instrument::MAX_BLOCK as i32) };
+            return (!f.is_null()).then_some(Running::Engine(f, t));
+        }
+        Some(match kind {
+            "eq4" => Running::Eq(Eq::new(rate)),
+            "compressor" => Running::Comp(Comp::new(rate)),
+            "limiter" => Running::Limiter(Limiter::new(rate)),
+            "gate" => Running::Gate(Gate::new(rate)),
+            _ => Running::Through,
+        })
+    }
+
+    /// Process `io` (stereo interleaved) in place. `key`: the sidechain's signal, if any.
+    pub fn process(&mut self, io: &mut [f32], p: &[f32], key: Option<&[f32]>, bpm: f32) {
+        let n = io.len() / 2;
+        match self {
+            Running::Engine(f, t) => {
+                if p.len() >= 11 {
+                    unsafe {
+                        ffi::prismo_fx_process(
+                            *f,
+                            *t,
+                            io.as_mut_ptr(),
+                            n as i32,
+                            p[1..9].as_ptr(),
+                            p[0],
+                            bpm,
+                            p[9],
+                            p[10],
+                        )
+                    }
+                }
+            }
+            Running::Eq(e) => e.process(io, p),
+            Running::Comp(c) => c.process(io, p, key),
+            Running::Limiter(l) => l.process(io, p),
+            Running::Gate(g) => g.process(io, p, key),
+            Running::Through => {}
+        }
+    }
+
+    /// How much it's pulling the level down now (dB, 0 none), for a meter.
+    pub fn reduction(&self) -> f32 {
+        match self {
+            Running::Comp(c) => c.gr,
+            Running::Limiter(l) => l.gr,
+            Running::Gate(g) => g.gr,
+            _ => 0.0,
+        }
+    }
+}
+
+fn db(x: f32) -> f32 {
+    10f32.powf(x / 20.0)
+}
+fn to_db(x: f32) -> f32 {
+    20.0 * x.max(1e-9).log10()
+}
+fn coef(ms: f32, rate: f32) -> f32 {
+    (-1.0 / (ms.max(0.01) * 0.001 * rate)).exp()
+}
+
+/// RBJ biquad, two channels.
+#[derive(Clone, Copy, Default)]
+pub struct Biquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    z1: [f32; 2],
+    z2: [f32; 2],
+}
+
+impl Biquad {
+    /// kind: 0 bell, 1 low shelf, 2 high shelf, 3 high-pass, 4 low-pass
+    pub fn set(&mut self, kind: u8, hz: f32, q: f32, gain_db: f32, rate: f32) {
+        let a = 10f32.powf(gain_db / 40.0);
+        let w = 2.0 * PI * hz.clamp(10.0, rate * 0.49) / rate;
+        let (c, s) = (w.cos(), w.sin());
+        let al = s / (2.0 * q.max(0.05));
+        let (b0, b1, b2, a0, a1, a2) = match kind {
+            0 => (1.0 + al * a, -2.0 * c, 1.0 - al * a, 1.0 + al / a, -2.0 * c, 1.0 - al / a),
+            1 | 2 => {
+                let sq = 2.0 * a.sqrt() * al;
+                if kind == 1 {
+                    (
+                        a * ((a + 1.0) - (a - 1.0) * c + sq),
+                        2.0 * a * ((a - 1.0) - (a + 1.0) * c),
+                        a * ((a + 1.0) - (a - 1.0) * c - sq),
+                        (a + 1.0) + (a - 1.0) * c + sq,
+                        -2.0 * ((a - 1.0) + (a + 1.0) * c),
+                        (a + 1.0) + (a - 1.0) * c - sq,
+                    )
+                } else {
+                    (
+                        a * ((a + 1.0) + (a - 1.0) * c + sq),
+                        -2.0 * a * ((a - 1.0) + (a + 1.0) * c),
+                        a * ((a + 1.0) + (a - 1.0) * c - sq),
+                        (a + 1.0) - (a - 1.0) * c + sq,
+                        2.0 * ((a - 1.0) - (a + 1.0) * c),
+                        (a + 1.0) - (a - 1.0) * c - sq,
+                    )
+                }
+            }
+            3 => ((1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0, 1.0 + al, -2.0 * c, 1.0 - al),
+            _ => ((1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0, 1.0 + al, -2.0 * c, 1.0 - al),
+        };
+        self.b0 = b0 / a0;
+        self.b1 = b1 / a0;
+        self.b2 = b2 / a0;
+        self.a1 = a1 / a0;
+        self.a2 = a2 / a0;
+    }
+    #[inline]
+    pub fn run(&mut self, ch: usize, x: f32) -> f32 {
+        let y = self.b0 * x + self.z1[ch];
+        self.z1[ch] = self.b1 * x - self.a1 * y + self.z2[ch];
+        self.z2[ch] = self.b2 * x - self.a2 * y;
+        y
+    }
+    pub fn clear(&mut self) {
+        self.z1 = [0.0; 2];
+        self.z2 = [0.0; 2];
+    }
+    /// The magnitude at `hz`, for drawing the curve.
+    pub fn response(&self, hz: f32, rate: f32) -> f32 {
+        let w = 2.0 * PI * hz / rate;
+        let (c1, s1, c2, s2) = (w.cos(), w.sin(), (2.0 * w).cos(), (2.0 * w).sin());
+        let nr = self.b0 + self.b1 * c1 + self.b2 * c2;
+        let ni = -(self.b1 * s1 + self.b2 * s2);
+        let dr = 1.0 + self.a1 * c1 + self.a2 * c2;
+        let di = -(self.a1 * s1 + self.a2 * s2);
+        ((nr * nr + ni * ni) / (dr * dr + di * di).max(1e-12)).sqrt()
+    }
+}
+
+/// Four bands and two cuts (each cut two stages: 24 dB an octave).
+pub struct Eq {
+    rate: f32,
+    bands: [Biquad; 4],
+    lo: [Biquad; 2],
+    hi: [Biquad; 2],
+    last: Vec<f32>,
+}
+
+impl Eq {
+    pub fn new(rate: f32) -> Eq {
+        Eq { rate, bands: [Biquad::default(); 4], lo: [Biquad::default(); 2], hi: [Biquad::default(); 2], last: vec![] }
+    }
+    fn update(&mut self, p: &[f32]) {
+        if self.last.as_slice() == p {
+            return;
+        }
+        for b in 0..4 {
+            let i = 1 + b * 4;
+            let kind = p[i].round() as u8;
+            self.bands[b].set(kind, p[i + 1], p[i + 3], p[i + 2], self.rate);
+        }
+        for s in &mut self.lo {
+            s.set(3, p[0], 0.707, 0.0, self.rate);
+        }
+        for s in &mut self.hi {
+            s.set(4, p[17], 0.707, 0.0, self.rate);
+        }
+        self.last.clear();
+        self.last.extend_from_slice(p);
+    }
+    pub fn process(&mut self, io: &mut [f32], p: &[f32]) {
+        if p.len() < 19 {
+            return;
+        }
+        self.update(p);
+        let lo = p[0] > 20.5;
+        let hi = p[17] < 19900.0;
+        let out = db(p[18]);
+        let active: [bool; 4] = std::array::from_fn(|b| p[1 + b * 4 + 2].abs() > 0.01);
+        for f in io.chunks_exact_mut(2) {
+            for (c, x) in f.iter_mut().enumerate() {
+                let mut v = *x;
+                if lo {
+                    let a = self.lo[0].run(c, v);
+                    v = self.lo[1].run(c, a);
+                }
+                for b in 0..4 {
+                    if active[b] {
+                        v = self.bands[b].run(c, v);
+                    }
+                }
+                if hi {
+                    let a = self.hi[0].run(c, v);
+                    v = self.hi[1].run(c, a);
+                }
+                *x = v * out;
+            }
+        }
+    }
+}
+
+/// The EQ's curve at `hz` for drawing: dB.
+pub fn eq_curve(p: &[f32], hz: f32, rate: f32) -> f32 {
+    if p.len() < 19 {
+        return 0.0;
+    }
+    let mut g = 1.0;
+    let mut b = Biquad::default();
+    for band in 0..4 {
+        let i = 1 + band * 4;
+        if p[i + 2].abs() > 0.01 {
+            b.set(p[i].round() as u8, p[i + 1], p[i + 3], p[i + 2], rate);
+            g *= b.response(hz, rate);
+        }
+    }
+    if p[0] > 20.5 {
+        b.set(3, p[0], 0.707, 0.0, rate);
+        g *= b.response(hz, rate).powi(2);
+    }
+    if p[17] < 19900.0 {
+        b.set(4, p[17], 0.707, 0.0, rate);
+        g *= b.response(hz, rate).powi(2);
+    }
+    to_db(g) + p[18]
+}
+
+/// A feed-forward compressor with a soft knee; its detector hears the sidechain when it has one.
+pub struct Comp {
+    rate: f32,
+    env: f32,
+    pub gr: f32,
+}
+
+impl Comp {
+    pub fn new(rate: f32) -> Comp {
+        Comp { rate, env: 0.0, gr: 0.0 }
+    }
+    pub fn process(&mut self, io: &mut [f32], p: &[f32], key: Option<&[f32]>) {
+        if p.len() < 7 {
+            return;
+        }
+        let (th, ratio, knee, makeup, mix) = (p[0], p[1].max(1.0), p[4], db(p[5]), p[6]);
+        let (att, rel) = (coef(p[2], self.rate), coef(p[3], self.rate));
+        let mut most = 0f32;
+        for i in 0..io.len() / 2 {
+            let k = key.unwrap_or(io);
+            let lvl = to_db(k[2 * i].abs().max(k[2 * i + 1].abs()));
+            let over = lvl - th;
+            let gr = if 2.0 * over < -knee {
+                0.0
+            } else if 2.0 * over.abs() <= knee && knee > 0.0 {
+                (1.0 / ratio - 1.0) * (over + knee / 2.0).powi(2) / (2.0 * knee)
+            } else {
+                (1.0 / ratio - 1.0) * over
+            };
+            let target = -gr;
+            let c = if target > self.env { att } else { rel };
+            self.env = target + (self.env - target) * c;
+            most = most.max(self.env);
+            let g = db(-self.env) * makeup;
+            for ch in 0..2 {
+                let x = io[2 * i + ch];
+                io[2 * i + ch] = x * (1.0 - mix) + x * g * mix;
+            }
+        }
+        self.gr = most;
+    }
+}
+
+/// A lookahead brickwall-ish limiter: the gain falls ahead of a peak and rises after it.
+pub struct Limiter {
+    rate: f32,
+    delay: Vec<f32>,
+    w: usize,
+    env: f32,
+    hold: Vec<f32>,
+    pub gr: f32,
+}
+
+const LOOK_MS: f32 = 1.5;
+
+impl Limiter {
+    pub fn new(rate: f32) -> Limiter {
+        let n = ((LOOK_MS * 0.001 * rate) as usize).max(1);
+        Limiter { rate, delay: vec![0.0; n * 2], w: 0, env: 1.0, hold: vec![0.0; n], gr: 0.0 }
+    }
+    pub fn latency(&self) -> usize {
+        self.hold.len()
+    }
+    pub fn process(&mut self, io: &mut [f32], p: &[f32]) {
+        if p.len() < 3 {
+            return;
+        }
+        let (gain, ceil) = (db(p[0]), db(p[1]));
+        let rel = coef(p[2], self.rate);
+        let n = self.hold.len();
+        let attack = coef(LOOK_MS * 0.5, self.rate);
+        let mut least = 1f32;
+        for i in 0..io.len() / 2 {
+            let (l, r) = (io[2 * i] * gain, io[2 * i + 1] * gain);
+            let peak = l.abs().max(r.abs());
+            // the gain this sample needs, held over the lookahead window
+            let need = if peak > ceil { ceil / peak } else { 1.0 };
+            self.hold[self.w] = need;
+            let target = self.hold.iter().copied().fold(1.0, f32::min);
+            self.env = if target < self.env {
+                target + (self.env - target) * attack
+            } else {
+                target + (self.env - target) * rel
+            };
+            let (dl, dr) = (self.delay[2 * self.w], self.delay[2 * self.w + 1]);
+            self.delay[2 * self.w] = l;
+            self.delay[2 * self.w + 1] = r;
+            self.w = (self.w + 1) % n;
+            let g = self.env.min(target.max(self.env));
+            io[2 * i] = (dl * g).clamp(-ceil, ceil);
+            io[2 * i + 1] = (dr * g).clamp(-ceil, ceil);
+            least = least.min(g);
+        }
+        self.gr = -to_db(least);
+    }
+}
+
+/// A gate: below the threshold the sound drops by the range, after the hold.
+pub struct Gate {
+    rate: f32,
+    env: f32,
+    held: f32,
+    pub gr: f32,
+}
+
+impl Gate {
+    pub fn new(rate: f32) -> Gate {
+        Gate { rate, env: 1.0, held: 0.0, gr: 0.0 }
+    }
+    pub fn process(&mut self, io: &mut [f32], p: &[f32], key: Option<&[f32]>) {
+        if p.len() < 5 {
+            return;
+        }
+        let (th, floor) = (db(p[0]), db(p[1]));
+        let (att, rel) = (coef(p[2], self.rate), coef(p[4], self.rate));
+        let hold = p[3] * 0.001 * self.rate;
+        let mut least = 1f32;
+        for i in 0..io.len() / 2 {
+            let k = key.unwrap_or(io);
+            let lvl = k[2 * i].abs().max(k[2 * i + 1].abs());
+            let open = if lvl > th {
+                self.held = hold;
+                true
+            } else if self.held > 0.0 {
+                self.held -= 1.0;
+                true
+            } else {
+                false
+            };
+            let target = if open { 1.0 } else { floor };
+            let c = if target > self.env { att } else { rel };
+            self.env = target + (self.env - target) * c;
+            io[2 * i] *= self.env;
+            io[2 * i + 1] *= self.env;
+            least = least.min(self.env);
+        }
+        self.gr = -to_db(least);
+    }
+}
+
+// ---- loudness (EBU R128 / ITU BS.1770) -----------------------------------------------------
+
+/// Loudness as BS.1770 measures it: K-weighted, in 100 ms steps.
+pub struct Loudness {
+    rate: f32,
+    pre: Biquad,
+    rlb: Biquad,
+    acc: f64,
+    count: usize,
+    step: usize,
+    /// the last 30 steps' mean squares (3 s)
+    blocks: [f64; 30],
+    at: usize,
+    filled: usize,
+    /// 400 ms gating blocks for the integrated value: their loudness, kept as a histogram
+    gated: Vec<u32>,
+    pub momentary: f32,
+    pub short: f32,
+    pub integrated: f32,
+}
+
+const HIST_LO: f32 = -70.0;
+const HIST_STEP: f32 = 0.1;
+
+impl Loudness {
+    pub fn new(rate: f32) -> Loudness {
+        let mut pre = Biquad::default();
+        pre.set(2, 1681.97, 0.7072, 3.9998, rate);
+        let mut rlb = Biquad::default();
+        rlb.set(3, 38.135, 0.5003, 0.0, rate);
+        Loudness {
+            rate,
+            pre,
+            rlb,
+            acc: 0.0,
+            count: 0,
+            step: (rate * 0.1) as usize,
+            blocks: [0.0; 30],
+            at: 0,
+            filled: 0,
+            gated: vec![0; 800],
+            momentary: -70.0,
+            short: -70.0,
+            integrated: -70.0,
+        }
+    }
+    pub fn reset(&mut self) {
+        *self = Loudness::new(self.rate);
+    }
+    fn lufs(ms: f64) -> f32 {
+        (-0.691 + 10.0 * ms.max(1e-12).log10()) as f32
+    }
+    pub fn feed(&mut self, io: &[f32]) {
+        for f in io.chunks_exact(2) {
+            let mut e = 0.0;
+            for c in 0..2 {
+                let y = self.rlb.run(c, self.pre.run(c, f[c]));
+                e += (y * y) as f64;
+            }
+            self.acc += e;
+            self.count += 1;
+            if self.count >= self.step {
+                self.blocks[self.at] = self.acc / self.count as f64;
+                self.at = (self.at + 1) % 30;
+                self.filled = (self.filled + 1).min(30);
+                self.acc = 0.0;
+                self.count = 0;
+                let mean = |n: usize| {
+                    let n = n.min(self.filled).max(1);
+                    (0..n).map(|k| self.blocks[(self.at + 30 - 1 - k) % 30]).sum::<f64>() / n as f64
+                };
+                self.momentary = Self::lufs(mean(4));
+                self.short = Self::lufs(mean(30));
+                if self.filled >= 4 && self.momentary > HIST_LO {
+                    let i = ((self.momentary - HIST_LO) / HIST_STEP) as usize;
+                    if let Some(h) = self.gated.get_mut(i) {
+                        *h += 1;
+                    }
+                }
+                self.integrated = self.integrate();
+            }
+        }
+    }
+    fn integrate(&self) -> f32 {
+        let power = |i: usize| 10f64.powf(((HIST_LO + (i as f32 + 0.5) * HIST_STEP) as f64 + 0.691) / 10.0);
+        let (mut sum, mut n) = (0.0, 0u64);
+        for (i, &c) in self.gated.iter().enumerate() {
+            sum += power(i) * c as f64;
+            n += c as u64;
+        }
+        if n == 0 {
+            return -70.0;
+        }
+        let rel = Self::lufs(sum / n as f64) - 10.0;
+        let (mut sum, mut n) = (0.0, 0u64);
+        for (i, &c) in self.gated.iter().enumerate() {
+            if HIST_LO + (i as f32 + 0.5) * HIST_STEP >= rel {
+                sum += power(i) * c as f64;
+                n += c as u64;
+            }
+        }
+        if n == 0 { -70.0 } else { Self::lufs(sum / n as f64) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sine(hz: f32, amp: f32, n: usize) -> Vec<f32> {
+        (0..n)
+            .flat_map(|i| {
+                let v = amp * (2.0 * PI * hz * i as f32 / 48000.0).sin();
+                [v, v]
+            })
+            .collect()
+    }
+    fn peak(x: &[f32]) -> f32 {
+        x.iter().fold(0.0, |m, v| m.max(v.abs()))
+    }
+
+    #[test]
+    fn every_device_runs() {
+        for d in all() {
+            let mut r = Running::new(d.kind, 48000.0).unwrap();
+            let mut io = sine(220.0, 0.5, 4800);
+            r.process(&mut io, &d.defaults(), None, 120.0);
+            assert!(io.iter().all(|x| x.is_finite()), "{}", d.kind);
+            assert!(peak(&io) < 4.0, "{}", d.kind);
+        }
+    }
+
+    #[test]
+    fn limiter_holds_the_ceiling() {
+        let mut l = Limiter::new(48000.0);
+        let mut io = sine(100.0, 2.0, 48000);
+        l.process(&mut io, &[6.0, -1.0, 100.0]);
+        assert!(peak(&io) <= db(-1.0) + 1e-4, "{}", peak(&io));
+        assert!(l.gr > 10.0);
+    }
+
+    #[test]
+    fn compressor_listens_to_its_sidechain() {
+        let mut c = Comp::new(48000.0);
+        let p = [-30.0, 10.0, 1.0, 100.0, 0.0, 0.0, 1.0];
+        let mut quiet = sine(220.0, 0.01, 9600);
+        let key = sine(50.0, 0.9, 9600);
+        c.process(&mut quiet, &p, Some(&key));
+        assert!(peak(&quiet[9000..]) < 0.01 * 0.2, "ducked under a loud key");
+    }
+
+    #[test]
+    fn gate_closes() {
+        let mut g = Gate::new(48000.0);
+        let mut io = sine(220.0, 0.001, 9600);
+        g.process(&mut io, &[-40.0, -80.0, 1.0, 0.0, 5.0], None);
+        assert!(peak(&io[9000..]) < 1e-5);
+    }
+
+    #[test]
+    fn eq_boosts_its_band() {
+        let mut p = spec("eq4").unwrap().defaults();
+        p[1 + 4 + 1] = 1000.0;
+        p[1 + 4 + 2] = 12.0;
+        assert!((eq_curve(&p, 1000.0, 48000.0) - 12.0).abs() < 0.1);
+        let mut e = Eq::new(48000.0);
+        let mut io = sine(1000.0, 0.1, 9600);
+        e.process(&mut io, &p);
+        assert!((peak(&io[9000..]) / 0.1 - 3.98).abs() < 0.1);
+    }
+
+    #[test]
+    fn loudness_of_a_reference_tone() {
+        // a 1 kHz sine at -18 dBFS in both channels reads about -18 LUFS + 3 (two channels)
+        let mut l = Loudness::new(48000.0);
+        let a = db(-18.0);
+        l.feed(&sine(1000.0, a * std::f32::consts::SQRT_2 / std::f32::consts::SQRT_2, 48000 * 4));
+        assert!((l.momentary - (-18.0 - 3.01 + 3.01)).abs() < 1.0, "{}", l.momentary);
+        assert!((l.integrated - l.momentary).abs() < 0.5);
+    }
+}

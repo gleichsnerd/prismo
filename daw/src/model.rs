@@ -7,7 +7,14 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
+
+fn yes() -> bool {
+    true
+}
+fn one() -> f64 {
+    1.0
+}
 
 /// A note in a clip, in beats from the clip's start.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -18,39 +25,225 @@ pub struct Note {
     pub velocity: f32,
 }
 
-/// A clip on a track: where it starts on the timeline and how long it lasts, in beats.
+/// Audio in a clip: a stretch of a sound in the set's pool.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AudioPart {
+    /// the sound, by id in `Set::sounds`
+    pub sound: u64,
+    /// where in the sound the clip starts, in seconds
+    #[serde(default)]
+    pub offset: f64,
+    #[serde(default)]
+    pub gain: f32,
+    /// fades, in beats
+    #[serde(default)]
+    pub fade_in: f64,
+    #[serde(default)]
+    pub fade_out: f64,
+    #[serde(default)]
+    pub reverse: bool,
+    /// Warp: the sound's own tempo. Played at the set's tempo, stretched (pitch kept). None:
+    /// it plays at its own speed, whatever the tempo.
+    #[serde(default)]
+    pub warp: Option<f64>,
+    /// semitones, by resampling (with warp off) or on top of the stretch
+    #[serde(default)]
+    pub transpose: f32,
+}
+
+/// A clip on a track: where it starts on the timeline and how long it lasts, in beats. Notes
+/// for an instrument track, audio for an audio track.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
     pub id: u64,
     pub name: String,
     pub start: f64,
     pub length: f64,
+    #[serde(default)]
     pub notes: Vec<Note>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<AudioPart>,
+    /// a colour of its own (else the track's)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<u8>,
+    #[serde(default)]
+    pub mute: bool,
 }
 
 /// What plays a track's notes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Instrument {
-    /// Prism, with a patch (the engine's values by id; `name` a factory patch, if it is one)
+    /// Prism, with a patch (a factory patch, if any, then values by the engine's ids)
     Prism {
         patch: Option<String>,
         #[serde(default)]
         values: Vec<(String, f32)>,
     },
-    /// Prismo Kit's sixteen synthesized pads, by note (C1 up)
-    Kit,
-    /// Prismo Sampler with a built-in instrument
-    Sampler { instrument: String },
+    /// Prismo Kit's sixteen synthesized pads, by note (C1 up). Values by id; a pad's as
+    /// "pad3.decay" (pads counted from 1)
+    Kit {
+        #[serde(default)]
+        values: Vec<(String, f32)>,
+    },
+    /// Prismo Sampler with a built-in instrument, and values by id
+    Sampler {
+        instrument: String,
+        #[serde(default)]
+        values: Vec<(String, f32)>,
+    },
 }
 
 impl Instrument {
     pub fn label(&self) -> String {
         match self {
             Instrument::Prism { patch, .. } => format!("Prism · {}", patch.as_deref().unwrap_or("Init")),
-            Instrument::Kit => "Kit".into(),
-            Instrument::Sampler { instrument } => format!("Sampler · {instrument}"),
+            Instrument::Kit { .. } => "Kit".into(),
+            Instrument::Sampler { instrument, .. } => format!("Sampler · {instrument}"),
         }
+    }
+    pub fn kit() -> Instrument {
+        Instrument::Kit { values: vec![] }
+    }
+    pub fn sampler(name: &str) -> Instrument {
+        Instrument::Sampler { instrument: name.into(), values: vec![] }
+    }
+    pub fn prism(patch: Option<&str>) -> Instrument {
+        Instrument::Prism { patch: patch.map(Into::into), values: vec![] }
+    }
+    pub fn values(&self) -> &[(String, f32)] {
+        match self {
+            Instrument::Prism { values, .. } | Instrument::Kit { values } | Instrument::Sampler { values, .. } => {
+                values
+            }
+        }
+    }
+    pub fn values_mut(&mut self) -> &mut Vec<(String, f32)> {
+        match self {
+            Instrument::Prism { values, .. } | Instrument::Kit { values } | Instrument::Sampler { values, .. } => {
+                values
+            }
+        }
+    }
+    /// The same instrument with other values: what can change on a running engine without
+    /// making a new one.
+    pub fn same_base(&self, other: &Instrument) -> bool {
+        match (self, other) {
+            (Instrument::Prism { patch: a, .. }, Instrument::Prism { patch: b, .. }) => a == b,
+            (Instrument::Kit { .. }, Instrument::Kit { .. }) => true,
+            (Instrument::Sampler { instrument: a, .. }, Instrument::Sampler { instrument: b, .. }) => a == b,
+            _ => false,
+        }
+    }
+    pub fn value(&self, id: &str) -> Option<f32> {
+        self.values().iter().rev().find(|(k, _)| k == id).map(|(_, v)| *v)
+    }
+    pub fn set_value(&mut self, id: &str, v: f32) {
+        let values = self.values_mut();
+        match values.iter_mut().find(|(k, _)| k == id) {
+            Some(x) => x.1 = v,
+            None => values.push((id.to_string(), v)),
+        }
+    }
+}
+
+/// What a track is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// plays notes through an instrument
+    #[default]
+    Instrument,
+    /// plays audio clips
+    Audio,
+    /// a bus other tracks route into (a folder of tracks)
+    Group,
+    /// takes sends
+    Return,
+    /// the set's output
+    Master,
+}
+
+/// An effect on a track, in its chain.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: u64,
+    /// what it is (see devices.rs: an engine effect by name, "limiter", "gate", ...)
+    pub kind: String,
+    /// its values, by the device's own parameter order
+    pub params: Vec<f32>,
+    #[serde(default = "yes")]
+    pub on: bool,
+    /// the track a compressor listens to, if not its own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidechain: Option<u64>,
+}
+
+/// A send from a track to a return track.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Send {
+    pub to: u64,
+    /// dB
+    pub level: f32,
+    /// before the track's volume and pan
+    #[serde(default)]
+    pub pre: bool,
+}
+
+/// What an automation lane moves.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "of", rename_all = "lowercase")]
+pub enum Target {
+    Volume,
+    Pan,
+    /// a send's level, by its return track
+    Send {
+        to: u64,
+    },
+    /// a device's parameter, by index
+    Device {
+        device: u64,
+        param: usize,
+    },
+    /// an instrument parameter, by id
+    Instrument {
+        id: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub beat: f64,
+    pub value: f32,
+}
+
+/// An automation lane: points in beats, a straight line between them, in the target's units.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lane {
+    pub target: Target,
+    pub points: Vec<Point>,
+    #[serde(default = "yes")]
+    pub on: bool,
+}
+
+impl Lane {
+    /// The lane's value at `beat` (None with no points).
+    pub fn at(&self, beat: f64) -> Option<f32> {
+        let p = &self.points;
+        let first = p.first()?;
+        if beat <= first.beat {
+            return Some(first.value);
+        }
+        let i = p.partition_point(|x| x.beat <= beat);
+        if i >= p.len() {
+            return Some(p[p.len() - 1].value);
+        }
+        let (a, b) = (p[i - 1], p[i]);
+        let t = if b.beat > a.beat { ((beat - a.beat) / (b.beat - a.beat)) as f32 } else { 1.0 };
+        Some(a.value + (b.value - a.value) * t)
+    }
+    pub fn sort(&mut self) {
+        self.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
     }
 }
 
@@ -60,14 +253,99 @@ pub struct Track {
     pub name: String,
     /// an index into the palette
     pub color: u8,
+    #[serde(default)]
+    pub kind: Kind,
+    /// what plays it (instrument tracks)
+    #[serde(default = "Instrument::kit")]
     pub instrument: Instrument,
+    #[serde(default)]
+    pub devices: Vec<Device>,
     /// decibels
     pub volume: f32,
     /// -1 .. 1
     pub pan: f32,
     pub mute: bool,
     pub solo: bool,
+    /// armed: plays and records what comes in (MIDI for instrument tracks, the input for audio)
+    #[serde(default)]
+    pub arm: bool,
+    #[serde(default)]
+    pub sends: Vec<Send>,
+    /// the group track it plays into (None: the master)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<u64>,
     pub clips: Vec<Clip>,
+    #[serde(default)]
+    pub automation: Vec<Lane>,
+    /// a group folded shut in the arrangement
+    #[serde(default)]
+    pub folded: bool,
+}
+
+impl Track {
+    pub fn new(id: u64, name: &str, kind: Kind, instrument: Instrument, color: u8) -> Track {
+        Track {
+            id,
+            name: name.into(),
+            color,
+            kind,
+            instrument,
+            devices: Vec::new(),
+            volume: 0.0,
+            pan: 0.0,
+            mute: false,
+            solo: false,
+            arm: false,
+            sends: Vec::new(),
+            output: None,
+            clips: Vec::new(),
+            automation: Vec::new(),
+            folded: false,
+        }
+    }
+    pub fn lane(&self, t: &Target) -> Option<&Lane> {
+        self.automation.iter().find(|l| &l.target == t)
+    }
+    pub fn lane_mut(&mut self, t: &Target) -> &mut Lane {
+        if let Some(i) = self.automation.iter().position(|l| &l.target == t) {
+            return &mut self.automation[i];
+        }
+        self.automation.push(Lane { target: t.clone(), points: vec![], on: true });
+        self.automation.last_mut().unwrap()
+    }
+    pub fn plays_notes(&self) -> bool {
+        self.kind == Kind::Instrument
+    }
+}
+
+/// A tempo from a beat on (the set's tempo before the first).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TempoChange {
+    pub beat: f64,
+    pub bpm: f64,
+}
+
+/// A time signature from a bar on (counted from 0).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MeterChange {
+    pub bar: u32,
+    pub num: u32,
+    pub den: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Marker {
+    pub beat: f64,
+    pub name: String,
+}
+
+/// A sound in the set's pool: a file, read once and shared by every clip that plays it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sound {
+    pub id: u64,
+    pub name: String,
+    /// where it lives (relative to the set's folder when it's under it)
+    pub path: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -75,16 +353,38 @@ pub struct Set {
     pub version: u32,
     pub name: String,
     pub tempo: f64,
-    /// beats per bar (the beat is a quarter note)
+    /// beats per bar before any meter change (the beat is a quarter note)
     pub beats_per_bar: u32,
+    #[serde(default)]
+    pub tempo_changes: Vec<TempoChange>,
+    #[serde(default)]
+    pub meters: Vec<MeterChange>,
+    #[serde(default)]
+    pub markers: Vec<Marker>,
+    /// how far the off-beat sixteenths of MIDI clips are pushed late: 0 straight, 1 a triplet feel
+    #[serde(default)]
+    pub swing: f32,
     /// the loop, in beats, and whether it's on
     pub loop_start: f64,
     pub loop_end: f64,
     pub looping: bool,
     pub metronome: bool,
+    /// bars counted in before recording starts
+    #[serde(default)]
+    pub count_in: u32,
+    /// record only between the punch points (the loop's)
+    #[serde(default)]
+    pub punch: bool,
     pub tracks: Vec<Track>,
-    /// the next id for a track or clip
+    #[serde(default = "Set::default_master")]
+    pub master: Track,
+    #[serde(default)]
+    pub sounds: Vec<Sound>,
+    /// the next id for anything with one
     pub next_id: u64,
+    /// the grid edits snap to, in beats (0: off)
+    #[serde(default = "one")]
+    pub snap: f64,
 }
 
 impl Default for Set {
@@ -94,17 +394,40 @@ impl Default for Set {
             name: "Untitled".into(),
             tempo: 120.0,
             beats_per_bar: 4,
+            tempo_changes: Vec::new(),
+            meters: Vec::new(),
+            markers: Vec::new(),
+            swing: 0.0,
             loop_start: 0.0,
             loop_end: 16.0,
             looping: true,
             metronome: false,
+            count_in: 0,
+            punch: false,
             tracks: Vec::new(),
+            master: Set::default_master(),
+            sounds: Vec::new(),
             next_id: 1,
+            snap: 1.0,
         }
     }
 }
 
+/// The master's id: no other track has it (ids start at 1).
+pub const MASTER: u64 = 0;
+
 impl Set {
+    fn default_master() -> Track {
+        let mut m = Track::new(MASTER, "Master", Kind::Master, Instrument::kit(), 0);
+        m.clips.clear();
+        m
+    }
+
+    /// Every track, the master last.
+    pub fn all_tracks(&self) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().chain(std::iter::once(&self.master))
+    }
+
     pub fn new_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -112,11 +435,70 @@ impl Set {
     }
 
     pub fn track(&self, id: u64) -> Option<&Track> {
+        if id == MASTER {
+            return Some(&self.master);
+        }
         self.tracks.iter().find(|t| t.id == id)
     }
 
     pub fn track_mut(&mut self, id: u64) -> Option<&mut Track> {
+        if id == MASTER {
+            return Some(&mut self.master);
+        }
         self.tracks.iter_mut().find(|t| t.id == id)
+    }
+
+    /// A device anywhere in the set, and its track.
+    pub fn device(&self, id: u64) -> Option<(&Track, &Device)> {
+        self.all_tracks().find_map(|t| t.devices.iter().find(|d| d.id == id).map(|d| (t, d)))
+    }
+
+    pub fn device_mut(&mut self, id: u64) -> Option<&mut Device> {
+        self.tracks
+            .iter_mut()
+            .chain(std::iter::once(&mut self.master))
+            .find_map(|t| t.devices.iter_mut().find(|d| d.id == id))
+    }
+
+    pub fn sound(&self, id: u64) -> Option<&Sound> {
+        self.sounds.iter().find(|s| s.id == id)
+    }
+
+    /// The tracks inside a group (directly).
+    pub fn children(&self, group: u64) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().filter(move |t| t.output == Some(group))
+    }
+
+    /// How deep in groups a track sits (0: plays into the master).
+    pub fn depth(&self, id: u64) -> usize {
+        let mut d = 0;
+        let mut at = self.track(id).and_then(|t| t.output);
+        while let Some(g) = at {
+            d += 1;
+            if d > 64 {
+                break;
+            }
+            at = self.track(g).and_then(|t| t.output);
+        }
+        d
+    }
+
+    /// Whether a group is folded shut above this track (it's hidden in the arrangement).
+    pub fn hidden(&self, id: u64) -> bool {
+        let mut at = self.track(id).and_then(|t| t.output);
+        let mut n = 0;
+        while let Some(g) = at {
+            let Some(t) = self.track(g) else { return false };
+            if t.folded {
+                return true;
+            }
+            at = t.output;
+            n += 1;
+            if n > 64 {
+                break;
+            }
+        }
+        false
     }
 
     /// the clip with this id, and the track it's on
@@ -129,27 +511,45 @@ impl Set {
     }
 
     pub fn add_track(&mut self, name: &str, instrument: Instrument) -> u64 {
+        self.add_track_of(name, Kind::Instrument, instrument)
+    }
+
+    pub fn add_track_of(&mut self, name: &str, kind: Kind, instrument: Instrument) -> u64 {
         let id = self.new_id();
         let color = (self.tracks.len() % 6) as u8;
-        self.tracks.push(Track {
-            id,
-            name: name.into(),
-            color,
-            instrument,
-            volume: 0.0,
-            pan: 0.0,
-            mute: false,
-            solo: false,
-            clips: Vec::new(),
-        });
+        let t = Track::new(id, name, kind, instrument, color);
+        // returns stay at the bottom, the rest above them
+        let at = if kind == Kind::Return {
+            self.tracks.len()
+        } else {
+            self.tracks.iter().position(|t| t.kind == Kind::Return).unwrap_or(self.tracks.len())
+        };
+        self.tracks.insert(at, t);
         id
+    }
+
+    pub fn add_device(&mut self, track: u64, kind: &str) -> Option<u64> {
+        let spec = crate::devices::spec(kind)?;
+        let id = self.new_id();
+        let t = self.track_mut(track)?;
+        t.devices.push(Device { id, kind: kind.into(), params: spec.defaults(), on: true, sidechain: None });
+        Some(id)
     }
 
     pub fn add_clip(&mut self, track: u64, start: f64, length: f64) -> Option<u64> {
         let id = self.new_id();
         let n = self.track(track)?.clips.len() + 1;
         let t = self.track_mut(track)?;
-        t.clips.push(Clip { id, name: format!("{} {n}", t.name), start, length, notes: Vec::new() });
+        t.clips.push(Clip {
+            id,
+            name: format!("{} {n}", t.name),
+            start,
+            length,
+            notes: Vec::new(),
+            audio: None,
+            color: None,
+            mute: false,
+        });
         Some(id)
     }
 
@@ -161,31 +561,37 @@ impl Set {
             .fold(self.beats_per_bar as f64, f64::max)
     }
 
-    /// Seconds for beats at the set's tempo.
+    /// Seconds from the start to `beats`, through the tempo changes.
     pub fn seconds(&self, beats: f64) -> f64 {
-        beats * 60.0 / self.tempo
+        crate::time::seconds(self, beats)
     }
 
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a set always serializes")
     }
 
-    /// A set from JSON: newer sets than this build reads are refused, not misread.
+    /// A set from JSON: newer sets than this build reads are refused, not misread; older ones
+    /// come up to date.
     pub fn from_json(text: &str) -> Result<Set, String> {
-        let set: Set = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if set.version > FORMAT_VERSION {
-            return Err(format!("this set is format {}, newer than this Prismo reads ({FORMAT_VERSION})", set.version));
+        let v: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let version = v.get("version").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+        if version > FORMAT_VERSION {
+            return Err(format!("this set is format {version}, newer than this Prismo reads ({FORMAT_VERSION})"));
         }
+        let mut set: Set = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        set.version = FORMAT_VERSION;
+        set.master.id = MASTER;
+        set.master.kind = Kind::Master;
         Ok(set)
     }
 
     /// The demo set a new Prismo opens with: four bars of a pad, a bass line, a beat and keys.
     pub fn demo() -> Set {
         let mut s = Set { name: "First light".into(), tempo: 112.0, loop_end: 16.0, ..Set::default() };
-        let pad = s.add_track("Pad", Instrument::Prism { patch: Some("Glass pad".into()), values: vec![] });
-        let bass = s.add_track("Bass", Instrument::Prism { patch: Some("Reese".into()), values: vec![] });
-        let drums = s.add_track("Drums", Instrument::Kit);
-        let keys = s.add_track("Keys", Instrument::Sampler { instrument: "Keys".into() });
+        let pad = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
+        let bass = s.add_track("Bass", Instrument::prism(Some("Reese")));
+        let drums = s.add_track("Drums", Instrument::kit());
+        let keys = s.add_track("Keys", Instrument::sampler("Keys"));
         for (t, db) in s.tracks.iter_mut().zip([-9.0, -7.0, -5.0, -6.0]) {
             t.volume = db;
         }
@@ -305,7 +711,7 @@ mod tests {
     #[test]
     fn ids_and_clips() {
         let mut s = Set::default();
-        let t = s.add_track("A", Instrument::Kit);
+        let t = s.add_track("A", Instrument::kit());
         let c = s.add_clip(t, 4.0, 4.0).unwrap();
         assert_ne!(t, c);
         assert_eq!(s.clip(c).unwrap().0.id, t);

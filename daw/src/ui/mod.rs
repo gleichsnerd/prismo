@@ -1,74 +1,179 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! The Timeline window: a transport bar, track headers beside the arrangement, and the piano
-//! roll drawer under it. Every edit goes through [`App::edit`], which keeps the undo history
-//! and sends the new set to the player.
+//! The window. Two views share it, the arrangement and the mixer, over a bottom panel with the
+//! selected track's devices, the open clip's editor, the song's time settings and the setup.
+//! Every edit goes through [`App::edit`], which keeps the undo history and sends the new set to
+//! the player.
 
+pub mod arrange;
+pub mod mixer;
+pub mod palette;
+pub mod panel;
 pub mod roll;
 pub mod style;
 pub mod timeline;
+pub mod widgets;
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use iced::widget::{
-    Space, button, canvas, column, container, pick_list, progress_bar, row, rule, slider, text, text_input,
+use iced::widget::{column, container, opaque, stack};
+use iced::{Element, Fill, Subscription, Task, Theme, keyboard};
+
+use crate::audio::{self, Command, Handle, Output, RecNote};
+use crate::devices::Loudness;
+use crate::edit;
+use crate::instrument::{PRISM_PATCHES, Running, SAMPLER_INSTRUMENTS};
+use crate::model::{
+    AudioPart, Clip, History, Instrument, Kind, Marker, MeterChange, Note, Point, Send, Set, Sound, Target, TempoChange,
 };
-use iced::{Alignment, Element, Fill, Subscription, Task, Theme, keyboard};
+use crate::plan::{self, Plan};
+use crate::pool::{self, Audio, Pool, Variant};
+use crate::time;
 
-use crate::audio::{self, Command, Handle, Output};
-use crate::instrument::{self, PRISM_PATCHES, Running, SAMPLER_INSTRUMENTS};
-use crate::model::{History, Instrument, Note, Set};
-use style::*;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Arrange,
+    Mixer,
+}
 
-pub const HEADER: f32 = 268.0;
-const DRAWER: f32 = 330.0;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Devices,
+    Editor,
+    Song,
+    Setup,
+}
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    Noop,
     // transport
     TogglePlay,
     Stop,
     ToStart,
+    Record,
     ToggleLoop,
     ToggleMetronome,
+    TogglePunch,
+    CountIn(u32),
     TempoInput(String),
     TempoSubmit,
     Nudge(f64),
     Tick,
     Seek(f64),
     SetLoop(f64, f64),
+    Snap(f64),
+    Swing(f32),
+    // song
+    AddMarker(f64),
+    RemoveMarker(usize),
+    RenameMarker(usize, String),
+    AddTempo,
+    TempoAt(usize, String, String),
+    RemoveTempo(usize),
+    AddMeter,
+    MeterAt(usize, String, String, String),
+    RemoveMeter(usize),
+    BeatsPerBar(u32),
+    SetName(String),
     // tracks
-    AddTrack(Instrument),
+    AddTrack(Kind, Instrument),
     RemoveTrack(u64),
+    SelectTrack(u64),
+    RenameTrack(u64, String),
     SetInstrument(u64, String),
     Mute(u64),
     Solo(u64),
+    Arm(u64),
     Volume(u64, f32),
     Pan(u64, f32),
     Released,
+    Output(u64, String),
+    Fold(u64),
+    TrackColor(u64, u8),
+    MoveTrack(u64, i32),
+    AddSend(u64, String),
+    SendLevel(u64, usize, f32),
+    SendPre(u64, usize),
+    RemoveSend(u64, usize),
+    // automation
+    ShowLane(u64, String),
+    HideLane(u64, Target),
+    LaneOn(u64, Target),
+    ClearLane(u64, Target),
+    AutoWrite,
+    AddPoint { track: u64, target: Target, beat: f64, value: f32 },
+    MovePoint { track: u64, target: Target, index: usize, beat: f64, value: f32 },
+    RemovePoint { track: u64, target: Target, index: usize },
+    // devices
+    AddDevice(u64, String),
+    RemoveDevice(u64),
+    DeviceOn(u64),
+    MoveDevice(u64, i32),
+    DeviceParam(u64, usize, f32),
+    Sidechain(u64, String),
+    InstParam(u64, String, f32),
+    InstGroup(String),
+    ParamFilter(String),
+    Automate(u64, Target),
     // clips
     SelectClip(Option<u64>),
+    ToggleClip(u64),
+    SelectClips(Vec<u64>),
     OpenClip(u64),
-    CloseRoll,
+    CloseEditor,
     CreateClip { track: u64, start: f64 },
-    MoveClip { clip: u64, start: f64, track: u64 },
-    ResizeClip { clip: u64, length: f64 },
+    MoveClips { by: f64, rows: i32, copy: bool },
+    TrimClip { clip: u64, left: bool, start: f64, length: f64 },
     DeleteSelected,
-    DuplicateClip,
+    Duplicate,
+    Split,
+    Join,
+    Copy,
+    Cut,
+    Paste,
+    ClipMute,
+    ClipColor(u8),
+    RenameClip(String),
     ClipBars(i32),
+    ClipGain(f32),
+    ClipFadeIn(f64),
+    ClipFadeOut(f64),
+    ClipReverse,
+    ClipWarp,
+    WarpBpm(String),
+    ClipTranspose(f32),
+    Normalize,
     // notes
-    SelectNote(Option<usize>),
+    SelectNotes(Vec<usize>),
+    ToggleNote(usize),
+    SelectAllNotes,
     AddNote { key: u8, start: f64, length: f64 },
-    MoveNote { index: usize, key: u8, start: f64 },
-    ResizeNote { index: usize, length: f64 },
+    MoveNotes { keys: i32, beats: f64, copy: bool },
+    ResizeNotes { index: usize, length: f64 },
     DeleteNote(usize),
+    SetVelocity { index: usize, value: f32 },
     Audition { key: u8, on: bool },
     RollScroll(i32),
+    Grid(f64),
+    Quantize,
+    Legato,
+    Transpose(i32),
+    FitScale,
+    Chord(String),
+    Humanize,
+    ScaleRoot(String),
+    ScaleKind(String),
+    StepInput,
     // view
     Zoom { factor: f32, anchor: f64 },
     Scroll(f64),
+    SetView(View),
+    SetTab(Tab),
+    TogglePanel,
     // history and files
     Undo,
     Redo,
@@ -79,60 +184,122 @@ pub enum Message {
     SaveAs,
     Saved(Option<PathBuf>),
     Bounce,
-    Bounced(Option<(PathBuf, f64)>),
+    Bounced(Result<(PathBuf, f64), String>),
+    ExportStems,
+    StemsDone(Result<(PathBuf, usize), String>),
+    ExportMidi,
+    ImportMidi,
+    MidiFile(Option<Vec<u8>>),
+    ImportAudio,
+    AudioLoaded(Vec<(PathBuf, Result<Arc<Audio>, String>)>),
+    SoundsLoaded(Vec<(u64, Result<Arc<Audio>, String>)>),
+    VariantsMade(Vec<(Variant, Arc<Audio>)>),
+    Collect,
+    Autosave,
+    // MIDI input
+    MidiRefresh,
+    MidiPort(String),
+    // the command palette
+    OpenPalette,
+    PaletteQuery(String),
+    PaletteRun(usize),
+    ClosePalette,
 }
 
 pub struct App {
     pub set: Set,
     history: History,
-    path: Option<PathBuf>,
-    _output: Option<Output>,
+    pub path: Option<PathBuf>,
+    dirty: bool,
+    output: Option<Output>,
     player: Option<Handle>,
-    /// what each track's running engine was made from, to tell when one needs remaking
+    pub rate: f64,
+    pub pool: Pool,
+    making: HashSet<Variant>,
+    /// what each track's running engine was made from, and the devices the player has
     sent: HashMap<u64, Instrument>,
+    sent_devices: HashSet<u64>,
+    pub plan: Plan,
     pub playhead: f64,
     pub playing: bool,
-    peak: f32,
-    pub selected: Option<u64>,
+    pub recording: bool,
+    rec_notes: Vec<RecNote>,
+    rec_audio: Vec<f32>,
+    rec_from: Option<f64>,
+    rec_audio_from: f64,
+    pub meters: Vec<(f32, f32)>,
+    pub lufs: (f32, f32, f32),
+    pub load: f32,
+    pub view: View,
+    pub tab: Tab,
+    pub panel: bool,
+    pub track: Option<u64>,
+    pub selected: Vec<u64>,
     pub open: Option<u64>,
-    pub note: Option<usize>,
+    pub notes: Vec<usize>,
+    clipboard: Vec<(i32, Clip)>,
     pub zoom: f32,
     pub scroll: f64,
     pub top: u8,
+    pub shown: HashMap<u64, Vec<Target>>,
     tempo: String,
-    /// the set as it was when a slider started moving: one undo per gesture
     gesture: Option<Set>,
     pub status: String,
-    choices: Vec<String>,
+    pub choices: Vec<String>,
+    pub inst_group: String,
+    pub filter: String,
+    pub auto_write: bool,
+    pub grid: f64,
+    pub scale: Option<(u8, usize)>,
+    pub step: Option<f64>,
+    pub palette: Option<(String, usize)>,
+    pub midi_ports: Vec<String>,
+    pub midi_port: Option<String>,
+    midi: Option<midir::MidiInputConnection<()>>,
+    tap: Vec<f32>,
+    pub spectrum: Vec<f32>,
+    pub tuner: Option<(f32, String, f32)>,
+    tap_loudness: Loudness,
+    pub tap_lufs: f32,
+    watching: u64,
+    last_save: Instant,
+    pub warp_text: String,
 }
 
-fn choices() -> Vec<String> {
-    let mut v: Vec<String> = PRISM_PATCHES
-        .iter()
-        .map(|(n, _)| Instrument::Prism { patch: Some(n.to_string()), values: vec![] }.label())
-        .collect();
-    v.push(Instrument::Prism { patch: None, values: vec![] }.label());
-    v.push(Instrument::Kit.label());
-    v.extend(SAMPLER_INSTRUMENTS.iter().map(|n| Instrument::Sampler { instrument: n.to_string() }.label()));
+/// The instrument choices a track's picker lists.
+pub fn choices() -> Vec<String> {
+    let mut v: Vec<String> = PRISM_PATCHES.iter().map(|(n, _)| Instrument::prism(Some(n)).label()).collect();
+    v.push(Instrument::prism(None).label());
+    v.push(Instrument::kit().label());
+    v.extend(SAMPLER_INSTRUMENTS.iter().map(|n| Instrument::sampler(n).label()));
     v
 }
 
-fn instrument_from(label: &str) -> Option<Instrument> {
+pub fn instrument_from(label: &str) -> Option<Instrument> {
     if label == "Kit" {
-        return Some(Instrument::Kit);
+        return Some(Instrument::kit());
     }
     if let Some(name) = label.strip_prefix("Sampler · ") {
-        return Some(Instrument::Sampler { instrument: name.into() });
+        return Some(Instrument::sampler(name));
     }
     let name = label.strip_prefix("Prism · ")?;
-    Some(Instrument::Prism { patch: (name != "Init").then(|| name.to_string()), values: vec![] })
+    Some(Instrument::prism((name != "Init").then_some(name)))
+}
+
+/// Where a set's sounds and recordings live: beside the set, or in the data folder.
+fn data_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("prismo")
 }
 
 impl App {
     /// The window, with audio if there's an output (the tests make one without).
     pub fn new(set: Set, path: Option<PathBuf>, with_audio: bool) -> App {
         let (output, player) = if with_audio {
-            match audio::open(audio::player) {
+            match audio::open() {
                 Ok((o, h)) => (Some(o), Some(h)),
                 Err(e) => {
                     eprintln!("prismo: no audio: {e}");
@@ -142,6 +309,7 @@ impl App {
         } else {
             (None, None)
         };
+        let rate = player.as_ref().map(|h| h.rate).unwrap_or(48000.0);
         let status =
             if with_audio && player.is_none() { "No audio output: editing only".into() } else { String::new() };
         let mut app = App {
@@ -149,46 +317,154 @@ impl App {
             set,
             history: History::default(),
             path,
-            _output: output,
+            dirty: false,
+            output,
             player,
+            rate,
+            pool: Pool { rate, ..Pool::default() },
+            making: HashSet::new(),
             sent: HashMap::new(),
+            sent_devices: HashSet::new(),
+            plan: Plan::default(),
             playhead: 0.0,
             playing: false,
-            peak: 0.0,
-            selected: None,
+            recording: false,
+            rec_notes: Vec::new(),
+            rec_audio: Vec::new(),
+            rec_from: None,
+            rec_audio_from: 0.0,
+            meters: vec![(0.0, 0.0); audio::MAX_SLOTS + 1],
+            lufs: (-70.0, -70.0, -70.0),
+            load: 0.0,
+            view: View::Arrange,
+            tab: Tab::Devices,
+            panel: true,
+            track: None,
+            selected: Vec::new(),
             open: None,
-            note: None,
+            notes: Vec::new(),
+            clipboard: Vec::new(),
             zoom: 28.0,
             scroll: 0.0,
             top: 84,
+            shown: HashMap::new(),
             gesture: None,
             status,
             choices: choices(),
+            inst_group: String::new(),
+            filter: String::new(),
+            auto_write: false,
+            grid: 0.25,
+            scale: None,
+            step: None,
+            palette: None,
+            midi_ports: Vec::new(),
+            midi_port: None,
+            midi: None,
+            tap: Vec::new(),
+            spectrum: Vec::new(),
+            tuner: None,
+            tap_loudness: Loudness::new(rate as f32),
+            tap_lufs: -70.0,
+            watching: u64::MAX,
+            last_save: Instant::now(),
+            warp_text: String::new(),
         };
+        app.track = app.set.tracks.first().map(|t| t.id);
         app.sync();
         app
     }
 
-    pub fn title(&self) -> String {
-        let name = self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned());
-        format!("{} · Prismo", name.unwrap_or_else(|| self.set.name.clone()))
+    /// Start-up work: read the set's sounds, find MIDI inputs.
+    pub fn boot(&mut self) -> Task<Message> {
+        let mut tasks = vec![self.load_sounds()];
+        if self.player.is_some() {
+            tasks.push(Task::done(Message::MidiRefresh));
+        }
+        Task::batch(tasks)
     }
 
-    /// Send the set to the player, with new engines for tracks whose instrument changed.
+    pub fn title(&self) -> String {
+        let name = self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned());
+        format!("{}{} · Prismo", if self.dirty { "• " } else { "" }, name.unwrap_or_else(|| self.set.name.clone()))
+    }
+
+    pub fn audio_name(&self) -> String {
+        match &self.output {
+            Some(o) => format!(
+                "{} · {} Hz{}",
+                o.output_name,
+                self.rate as u32,
+                o.input_name.as_ref().map(|i| format!(" · input {i}")).unwrap_or_default()
+            ),
+            None => "No audio device".into(),
+        }
+    }
+
+    /// Send the set to the player, with new engines for tracks whose instrument changed and
+    /// devices it hasn't got.
     fn sync(&mut self) {
+        self.plan = plan::plan(&self.set);
         let Some(player) = &mut self.player else { return };
         player.collect();
         let mut instruments = Vec::new();
-        for t in &self.set.tracks {
-            if self.sent.get(&t.id) != Some(&t.instrument)
-                && let Some(r) = Running::new(&t.instrument, player.rate as f32)
-            {
-                instruments.push((t.id, r));
-                self.sent.insert(t.id, t.instrument.clone());
+        let mut values = Vec::new();
+        for t in self.set.all_tracks() {
+            if t.kind != Kind::Instrument {
+                continue;
+            }
+            match self.sent.get(&t.id) {
+                Some(old) if old == &t.instrument => {}
+                Some(old) if old.same_base(&t.instrument) => {
+                    // only values changed: set the ones that differ
+                    for (id, v) in t.instrument.values() {
+                        if old.value(id) != Some(*v)
+                            && let Some(i) = crate::params::index_of(&t.instrument, id)
+                        {
+                            values.push((t.id, i, *v));
+                        }
+                    }
+                    // values gone back to their defaults
+                    for (id, _) in old.values() {
+                        if t.instrument.value(id).is_none()
+                            && let Some(i) = crate::params::index_of(&t.instrument, id)
+                        {
+                            values.push((t.id, i, crate::params::instrument(&t.instrument)[i].def));
+                        }
+                    }
+                    self.sent.insert(t.id, t.instrument.clone());
+                }
+                _ => {
+                    if let Some(r) = Running::new(&t.instrument, player.rate as f32) {
+                        instruments.push((t.id, r));
+                        self.sent.insert(t.id, t.instrument.clone());
+                    }
+                }
             }
         }
-        self.sent.retain(|id, _| self.set.tracks.iter().any(|t| t.id == *id));
-        if !player.send(Command::Song { set: Arc::new(self.set.clone()), instruments }) {
+        let mut devices = Vec::new();
+        let mut live = HashSet::new();
+        for t in self.set.all_tracks() {
+            for d in &t.devices {
+                live.insert(d.id);
+                if !self.sent_devices.contains(&d.id)
+                    && let Some(r) = crate::devices::Running::new(&d.kind, player.rate as f32)
+                {
+                    devices.push((d.id, r));
+                    self.sent_devices.insert(d.id);
+                }
+            }
+        }
+        self.sent_devices.retain(|d| live.contains(d));
+        self.sent.retain(|id, _| self.set.track(*id).is_some_and(|t| t.kind == Kind::Instrument));
+        let song = Command::Song {
+            set: Arc::new(self.set.clone()),
+            plan: Arc::new(self.plan.clone()),
+            instruments,
+            devices,
+            values,
+        };
+        if !player.send(song) {
             self.status = "The audio thread is behind".into();
         }
     }
@@ -199,57 +475,101 @@ impl App {
         }
     }
 
+    fn send_pool(&mut self) {
+        let p = Arc::new(self.pool.clone());
+        self.send(Command::Pool(p));
+    }
+
     /// Change the set as one undoable edit.
     fn edit(&mut self, f: impl FnOnce(&mut Set)) {
         let before = self.set.clone();
         f(&mut self.set);
         if self.set != before {
             self.history.push(before);
+            self.dirty = true;
             self.sync();
         }
     }
 
-    /// Change the set during a gesture (a slider): one undo when it's let go.
+    /// Change the set during a gesture (a knob, a slider): one undo when it's let go.
     fn gesture(&mut self, f: impl FnOnce(&mut Set)) {
         if self.gesture.is_none() {
             self.gesture = Some(self.set.clone());
         }
         f(&mut self.set);
+        self.dirty = true;
         self.sync();
     }
 
-    fn open_clip(&self) -> Option<(&crate::model::Track, &crate::model::Clip)> {
+    pub fn open_clip(&self) -> Option<(&crate::model::Track, &Clip)> {
         self.set.clip(self.open?)
     }
 
+    /// The tracks in the order the arrangement shows them (for moving clips between rows).
+    fn order(&self) -> Vec<u64> {
+        self.set.tracks.iter().filter(|t| !self.set.hidden(t.id)).map(|t| t.id).collect()
+    }
+
     fn after_history(&mut self) {
-        if self.selected.is_some_and(|c| self.set.clip(c).is_none()) {
-            self.selected = None;
-        }
+        self.selected.retain(|c| self.set.clip(*c).is_some());
         if self.open.is_some_and(|c| self.set.clip(c).is_none()) {
             self.open = None;
         }
-        if let Some((_, c)) = self.open_clip()
-            && self.note.is_some_and(|n| n >= c.notes.len())
-        {
-            self.note = None;
+        if let Some((_, c)) = self.open_clip() {
+            let n = c.notes.len();
+            self.notes.retain(|i| *i < n);
+        }
+        if self.track.is_some_and(|t| self.set.track(t).is_none()) {
+            self.track = self.set.tracks.first().map(|t| t.id);
         }
         self.tempo = format!("{:.1}", self.set.tempo);
         self.sync();
     }
 
+    fn rows(&self) -> Vec<timeline::Row> {
+        timeline::rows(&self.set, &self.shown)
+    }
+
+    /// Write an automation point where the playhead is, if writing automation while playing.
+    fn write_auto(&mut self, track: u64, target: Target, value: f32) {
+        if !(self.auto_write && self.playing) {
+            return;
+        }
+        let at = self.playhead;
+        if let Some(t) = self.set.track_mut(track) {
+            let lane = t.lane_mut(&target);
+            // keep the lane thin: one point per sixteenth while writing
+            lane.points.retain(|p| (p.beat - at).abs() >= 0.125);
+            lane.points.push(Point { beat: at, value });
+            lane.sort();
+        }
+        let list = self.shown.entry(track).or_default();
+        if !list.contains(&target) {
+            list.push(target);
+        }
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // a slider or knob let go of ends its gesture whatever comes next
         match message {
+            Message::Noop => {}
             Message::TogglePlay => {
+                if self.recording {
+                    return self.update(Message::Stop);
+                }
                 self.playing = !self.playing;
                 self.send(if self.playing { Command::Play } else { Command::Stop });
             }
             Message::Stop => {
+                if self.recording {
+                    self.finish_recording();
+                }
                 if !self.playing {
                     self.playhead = if self.set.looping { self.set.loop_start } else { 0.0 };
                     self.send(Command::Seek(self.playhead));
                 }
                 self.playing = false;
+                self.recording = false;
                 self.send(Command::Stop);
             }
             Message::ToStart => {
@@ -257,8 +577,39 @@ impl App {
                 self.scroll = 0.0;
                 self.send(Command::Seek(0.0));
             }
+            Message::Record => {
+                if self.recording {
+                    return self.update(Message::Stop);
+                }
+                if !self.set.tracks.iter().any(|t| t.arm) {
+                    // arm the selected track, as most DAWs do
+                    if let Some(id) = self.track
+                        && self.set.track(id).is_some_and(|t| matches!(t.kind, Kind::Instrument | Kind::Audio))
+                    {
+                        self.edit(|s| s.track_mut(id).unwrap().arm = true);
+                    } else {
+                        self.status = "Arm a track to record into".into();
+                        return Task::none();
+                    }
+                }
+                let from = if self.set.punch { self.set.loop_start.min(self.playhead) } else { self.playhead };
+                let count = if self.set.count_in > 0 {
+                    let (_, _, len) = time::bar_of(&self.set, from.max(0.0));
+                    self.set.count_in as f64 * len
+                } else {
+                    0.0
+                };
+                self.rec_notes.clear();
+                self.rec_audio.clear();
+                self.rec_from = Some(from);
+                self.recording = true;
+                self.playing = true;
+                self.send(Command::Record { from, count_in: count });
+            }
             Message::ToggleLoop => self.edit(|s| s.looping = !s.looping),
             Message::ToggleMetronome => self.edit(|s| s.metronome = !s.metronome),
+            Message::TogglePunch => self.edit(|s| s.punch = !s.punch),
+            Message::CountIn(n) => self.edit(|s| s.count_in = n),
             Message::TempoInput(t) => self.tempo = t,
             Message::TempoSubmit => match self.tempo.trim().parse::<f64>() {
                 Ok(t) if (20.0..=400.0).contains(&t) => self.edit(|s| s.tempo = t),
@@ -269,15 +620,14 @@ impl App {
                 self.edit(|s| s.tempo = t);
                 self.tempo = format!("{:.1}", self.set.tempo);
             }
-            Message::Tick => {
-                if let Some(p) = &mut self.player {
-                    p.collect();
-                    self.playhead = p.shared.beat();
-                    self.peak = p.shared.peak();
-                }
-            }
+            Message::Tick => self.tick(),
             Message::Seek(b) => {
                 self.playhead = b;
+                if self.step.is_some() {
+                    if let Some((_, c)) = self.open_clip() {
+                        self.step = Some((b - c.start).clamp(0.0, c.length));
+                    }
+                }
                 self.send(Command::Seek(b));
             }
             Message::SetLoop(a, b) => self.edit(|s| {
@@ -285,22 +635,140 @@ impl App {
                 s.loop_end = b;
                 s.looping = true;
             }),
-            Message::AddTrack(inst) => {
-                let name = match &inst {
-                    Instrument::Prism { .. } => "Synth",
-                    Instrument::Kit => "Drums",
-                    Instrument::Sampler { .. } => "Sampler",
-                };
-                let n = self.set.tracks.iter().filter(|t| t.name.starts_with(name)).count();
-                let name = if n == 0 { name.to_string() } else { format!("{name} {}", n + 1) };
+            Message::Snap(g) => self.edit(|s| s.snap = g),
+            Message::Swing(v) => self.gesture(|s| s.swing = v),
+            Message::AddMarker(b) => {
+                let n = self.set.markers.len() + 1;
                 self.edit(|s| {
-                    s.add_track(&name, inst);
+                    s.markers.push(Marker { beat: b, name: format!("Marker {n}") });
+                    s.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
                 });
             }
+            Message::RemoveMarker(i) => self.edit(|s| {
+                if i < s.markers.len() {
+                    s.markers.remove(i);
+                }
+            }),
+            Message::RenameMarker(i, name) => self.gesture(|s| {
+                if let Some(m) = s.markers.get_mut(i) {
+                    m.name = name;
+                }
+            }),
+            Message::AddTempo => {
+                let at = self.playhead.max(1.0);
+                let bpm = time::tempo_at(&self.set, at);
+                self.edit(|s| {
+                    s.tempo_changes.push(TempoChange { beat: at, bpm });
+                    s.tempo_changes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+                });
+            }
+            Message::TempoAt(i, beat, bpm) => {
+                let (Ok(b), Ok(t)) = (beat.trim().parse::<f64>(), bpm.trim().parse::<f64>()) else {
+                    return Task::none();
+                };
+                self.edit(|s| {
+                    if let Some(c) = s.tempo_changes.get_mut(i) {
+                        c.beat = b.max(0.0);
+                        c.bpm = t.clamp(20.0, 400.0);
+                    }
+                    s.tempo_changes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+                });
+            }
+            Message::RemoveTempo(i) => self.edit(|s| {
+                if i < s.tempo_changes.len() {
+                    s.tempo_changes.remove(i);
+                }
+            }),
+            Message::AddMeter => {
+                let (bar, ..) = time::bar_of(&self.set, self.playhead);
+                self.edit(|s| {
+                    s.meters.retain(|m| m.bar != bar.max(1));
+                    s.meters.push(MeterChange { bar: bar.max(1), num: 3, den: 4 });
+                    s.meters.sort_by_key(|m| m.bar);
+                });
+            }
+            Message::MeterAt(i, bar, num, den) => {
+                let (Ok(bar), Ok(num), Ok(den)) =
+                    (bar.trim().parse::<u32>(), num.trim().parse::<u32>(), den.trim().parse::<u32>())
+                else {
+                    return Task::none();
+                };
+                if !(1..=32).contains(&num) || ![1, 2, 4, 8, 16].contains(&den) || bar == 0 {
+                    return Task::none();
+                }
+                self.edit(|s| {
+                    if let Some(m) = s.meters.get_mut(i) {
+                        *m = MeterChange { bar: bar - 1, num, den };
+                    }
+                    s.meters.sort_by_key(|m| m.bar);
+                });
+            }
+            Message::RemoveMeter(i) => self.edit(|s| {
+                if i < s.meters.len() {
+                    s.meters.remove(i);
+                }
+            }),
+            Message::BeatsPerBar(n) => self.edit(|s| s.beats_per_bar = n.clamp(1, 16)),
+            Message::SetName(n) => self.gesture(|s| s.name = n),
+
+            // tracks
+            Message::AddTrack(kind, inst) => {
+                let base = match (&kind, &inst) {
+                    (Kind::Audio, _) => "Audio",
+                    (Kind::Group, _) => "Group",
+                    (Kind::Return, _) => "Return",
+                    (_, Instrument::Prism { .. }) => "Synth",
+                    (_, Instrument::Kit { .. }) => "Drums",
+                    (_, Instrument::Sampler { .. }) => "Sampler",
+                };
+                let n = self.set.tracks.iter().filter(|t| t.name.starts_with(base)).count();
+                let name = if n == 0 { base.to_string() } else { format!("{base} {}", n + 1) };
+                let mut made = 0;
+                let selected = self.track;
+                self.edit(|s| {
+                    made = s.add_track_of(&name, kind, inst);
+                    // a new group takes the selected track in
+                    if kind == Kind::Group
+                        && let Some(sel) = selected
+                        && let Some(t) = s.track_mut(sel)
+                        && matches!(t.kind, Kind::Instrument | Kind::Audio | Kind::Group)
+                    {
+                        t.output = Some(made);
+                    }
+                    if kind == Kind::Return {
+                        s.add_device(made, "reverb");
+                        if let Some(d) = s.track_mut(made).and_then(|t| t.devices.last_mut()) {
+                            d.params[0] = 1.0;
+                        }
+                    }
+                });
+                self.track = Some(made);
+            }
             Message::RemoveTrack(id) => {
-                self.edit(|s| s.tracks.retain(|t| t.id != id));
+                self.edit(|s| {
+                    s.tracks.retain(|t| t.id != id);
+                    for t in &mut s.tracks {
+                        if t.output == Some(id) {
+                            t.output = None;
+                        }
+                        t.sends.retain(|x| x.to != id);
+                        for d in &mut t.devices {
+                            if d.sidechain == Some(id) {
+                                d.sidechain = None;
+                            }
+                        }
+                    }
+                });
                 self.after_history();
             }
+            Message::SelectTrack(id) => {
+                self.track = Some(id);
+            }
+            Message::RenameTrack(id, name) => self.gesture(|s| {
+                if let Some(t) = s.track_mut(id) {
+                    t.name = name;
+                }
+            }),
             Message::SetInstrument(id, label) => {
                 if let Some(inst) = instrument_from(&label) {
                     self.edit(|s| {
@@ -320,110 +788,497 @@ impl App {
                     t.solo = !t.solo;
                 }
             }),
-            Message::Volume(id, v) => self.gesture(|s| {
+            Message::Arm(id) => self.edit(|s| {
                 if let Some(t) = s.track_mut(id) {
-                    t.volume = v;
+                    t.arm = !t.arm;
                 }
             }),
-            Message::Pan(id, v) => self.gesture(|s| {
-                if let Some(t) = s.track_mut(id) {
-                    t.pan = if v.abs() < 0.04 { 0.0 } else { v };
-                }
-            }),
+            Message::Volume(id, v) => {
+                self.gesture(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.volume = v;
+                    }
+                });
+                self.write_auto(id, Target::Volume, v);
+            }
+            Message::Pan(id, v) => {
+                let v = if v.abs() < 0.04 { 0.0 } else { v };
+                self.gesture(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.pan = v;
+                    }
+                });
+                self.write_auto(id, Target::Pan, v);
+            }
             Message::Released => {
                 if let Some(before) = self.gesture.take()
                     && before != self.set
                 {
                     self.history.push(before);
+                    self.sync();
                 }
             }
-            Message::SelectClip(c) => {
-                self.selected = c;
+            Message::Output(id, label) => {
+                let to = self.set.tracks.iter().find(|t| t.kind == Kind::Group && t.name == label).map(|t| t.id);
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.output = to.filter(|g| *g != id);
+                    }
+                });
             }
+            Message::Fold(id) => self.edit(|s| {
+                if let Some(t) = s.track_mut(id) {
+                    t.folded = !t.folded;
+                }
+            }),
+            Message::TrackColor(id, c) => self.edit(|s| {
+                if let Some(t) = s.track_mut(id) {
+                    t.color = c;
+                }
+            }),
+            Message::MoveTrack(id, by) => self.edit(|s| {
+                let Some(i) = s.tracks.iter().position(|t| t.id == id) else { return };
+                let j = (i as i32 + by).clamp(0, s.tracks.len() as i32 - 1) as usize;
+                let t = s.tracks.remove(i);
+                s.tracks.insert(j, t);
+            }),
+            Message::AddSend(id, label) => {
+                let to = self.set.tracks.iter().find(|t| t.kind == Kind::Return && t.name == label).map(|t| t.id);
+                if let Some(to) = to {
+                    self.edit(|s| {
+                        if let Some(t) = s.track_mut(id)
+                            && !t.sends.iter().any(|x| x.to == to)
+                        {
+                            t.sends.push(Send { to, level: -12.0, pre: false });
+                        }
+                    });
+                }
+            }
+            Message::SendLevel(id, k, v) => {
+                let mut to = None;
+                self.gesture(|s| {
+                    if let Some(x) = s.track_mut(id).and_then(|t| t.sends.get_mut(k)) {
+                        x.level = v;
+                        to = Some(x.to);
+                    }
+                });
+                if let Some(to) = to {
+                    self.write_auto(id, Target::Send { to }, v);
+                }
+            }
+            Message::SendPre(id, k) => self.edit(|s| {
+                if let Some(x) = s.track_mut(id).and_then(|t| t.sends.get_mut(k)) {
+                    x.pre = !x.pre;
+                }
+            }),
+            Message::RemoveSend(id, k) => self.edit(|s| {
+                if let Some(t) = s.track_mut(id)
+                    && k < t.sends.len()
+                {
+                    t.sends.remove(k);
+                }
+            }),
+
+            // automation
+            Message::ShowLane(id, label) => {
+                let Some(t) = self.set.track(id) else { return Task::none() };
+                let target = arrange::lane_targets(&self.set, t).into_iter().find(|(n, _)| *n == label).map(|(_, t)| t);
+                if let Some(target) = target {
+                    let list = self.shown.entry(id).or_default();
+                    if !list.contains(&target) {
+                        list.push(target);
+                    }
+                }
+            }
+            Message::HideLane(id, target) => {
+                if let Some(l) = self.shown.get_mut(&id) {
+                    l.retain(|t| *t != target);
+                }
+            }
+            Message::LaneOn(id, target) => self.edit(|s| {
+                if let Some(t) = s.track_mut(id) {
+                    let l = t.lane_mut(&target);
+                    l.on = !l.on;
+                }
+            }),
+            Message::ClearLane(id, target) => self.edit(|s| {
+                if let Some(t) = s.track_mut(id) {
+                    t.automation.retain(|l| l.target != target);
+                }
+            }),
+            Message::AutoWrite => self.auto_write = !self.auto_write,
+            Message::AddPoint { track, target, beat, value } => self.edit(|s| {
+                if let Some(t) = s.track_mut(track) {
+                    let l = t.lane_mut(&target);
+                    l.points.push(Point { beat, value });
+                    l.sort();
+                }
+            }),
+            Message::MovePoint { track, target, index, beat, value } => self.edit(|s| {
+                if let Some(t) = s.track_mut(track) {
+                    let l = t.lane_mut(&target);
+                    if let Some(p) = l.points.get_mut(index) {
+                        *p = Point { beat, value };
+                    }
+                    l.sort();
+                }
+            }),
+            Message::RemovePoint { track, target, index } => self.edit(|s| {
+                if let Some(t) = s.track_mut(track) {
+                    let l = t.lane_mut(&target);
+                    if index < l.points.len() {
+                        l.points.remove(index);
+                    }
+                }
+            }),
+
+            // devices
+            Message::AddDevice(track, label) => {
+                let kind = crate::devices::all().iter().find(|d| d.name == label || d.kind == label).map(|d| d.kind);
+                if let Some(kind) = kind {
+                    self.edit(|s| {
+                        s.add_device(track, kind);
+                    });
+                    self.tab = Tab::Devices;
+                    self.panel = true;
+                }
+            }
+            Message::RemoveDevice(id) => {
+                self.edit(|s| {
+                    for t in s.tracks.iter_mut().chain(std::iter::once(&mut s.master)) {
+                        t.devices.retain(|d| d.id != id);
+                        t.automation.retain(|l| !matches!(l.target, Target::Device { device, .. } if device == id));
+                    }
+                });
+                for l in self.shown.values_mut() {
+                    l.retain(|t| !matches!(t, Target::Device { device, .. } if *device == id));
+                }
+            }
+            Message::DeviceOn(id) => self.edit(|s| {
+                if let Some(d) = s.device_mut(id) {
+                    d.on = !d.on;
+                }
+            }),
+            Message::MoveDevice(id, by) => self.edit(|s| {
+                for t in s.tracks.iter_mut().chain(std::iter::once(&mut s.master)) {
+                    if let Some(i) = t.devices.iter().position(|d| d.id == id) {
+                        let j = (i as i32 + by).clamp(0, t.devices.len() as i32 - 1) as usize;
+                        let d = t.devices.remove(i);
+                        t.devices.insert(j, d);
+                        break;
+                    }
+                }
+            }),
+            Message::DeviceParam(id, p, v) => {
+                self.gesture(|s| {
+                    if let Some(d) = s.device_mut(id)
+                        && p < d.params.len()
+                    {
+                        d.params[p] = v;
+                    }
+                });
+                if let Some((t, _)) = self.set.device(id) {
+                    let tid = t.id;
+                    self.write_auto(tid, Target::Device { device: id, param: p }, v);
+                }
+            }
+            Message::Sidechain(id, label) => {
+                let to = self.set.tracks.iter().find(|t| t.name == label).map(|t| t.id);
+                self.edit(|s| {
+                    if let Some(d) = s.device_mut(id) {
+                        d.sidechain = to;
+                    }
+                });
+            }
+            Message::InstParam(track, id, v) => {
+                let Some(t) = self.set.track(track) else { return Task::none() };
+                let index = crate::params::index_of(&t.instrument, &id);
+                // the engine hears it now; the set takes it as one edit per gesture
+                if let (Some(i), Some(p)) = (index, &mut self.player) {
+                    p.send(Command::Value { track, index: i, value: v });
+                }
+                if self.gesture.is_none() {
+                    self.gesture = Some(self.set.clone());
+                }
+                if let Some(t) = self.set.track_mut(track) {
+                    t.instrument.set_value(&id, v);
+                }
+                // keep sync from remaking the engine: it already has the value
+                if let Some(s) = self.sent.get_mut(&track) {
+                    s.set_value(&id, v);
+                }
+                self.dirty = true;
+                self.write_auto(track, Target::Instrument { id }, v);
+            }
+            Message::InstGroup(g) => self.inst_group = g,
+            Message::ParamFilter(f) => self.filter = f,
+            Message::Automate(track, target) => {
+                let list = self.shown.entry(track).or_default();
+                if !list.contains(&target) {
+                    list.push(target);
+                }
+                self.view = View::Arrange;
+            }
+
+            // clips
+            Message::SelectClip(c) => {
+                self.selected = c.into_iter().collect();
+                if let Some(c) = c
+                    && let Some((t, _)) = self.set.clip(c)
+                {
+                    self.track = Some(t.id);
+                }
+            }
+            Message::ToggleClip(c) => {
+                if let Some(i) = self.selected.iter().position(|x| *x == c) {
+                    self.selected.remove(i);
+                } else {
+                    self.selected.push(c);
+                }
+            }
+            Message::SelectClips(ids) => self.selected = ids,
             Message::OpenClip(c) => {
-                self.selected = Some(c);
+                self.selected = vec![c];
                 self.open = Some(c);
-                self.note = None;
-                // centre the keyboard on the clip's notes
+                self.notes.clear();
+                self.tab = Tab::Editor;
+                self.panel = true;
                 if let Some((t, clip)) = self.set.clip(c) {
+                    self.track = Some(t.id);
                     let mid = if clip.notes.is_empty() {
-                        if matches!(t.instrument, Instrument::Kit) { 42 } else { 62 }
+                        if matches!(t.instrument, Instrument::Kit { .. }) { 42 } else { 62 }
                     } else {
                         let lo = clip.notes.iter().map(|n| n.key).min().unwrap() as i32;
                         let hi = clip.notes.iter().map(|n| n.key).max().unwrap() as i32;
                         ((lo + hi) / 2) as u8
                     };
-                    self.top = (mid as i32 + 10).clamp(20, 127) as u8;
+                    self.top = (mid as i32 + 9).clamp(20, 127) as u8;
+                    if let Some(p) = &clip.audio {
+                        self.warp_text = p.warp.map(|b| format!("{b:.1}")).unwrap_or_default();
+                    }
                 }
             }
-            Message::CloseRoll => {
+            Message::CloseEditor => {
                 self.open = None;
-                self.note = None;
+                self.notes.clear();
+                self.step = None;
+                self.tab = Tab::Devices;
             }
             Message::CreateClip { track, start } => {
-                let bar = self.set.beats_per_bar as f64;
+                let (_, _, len) = time::bar_of(&self.set, start);
                 let mut made = None;
-                self.edit(|s| made = s.add_clip(track, start, bar * 2.0));
+                self.edit(|s| made = s.add_clip(track, start, len * 2.0));
                 if let Some(c) = made {
                     return self.update(Message::OpenClip(c));
                 }
             }
-            Message::MoveClip { clip, start, track } => self.edit(|s| {
-                let Some(from) = s.tracks.iter().position(|t| t.clips.iter().any(|c| c.id == clip)) else { return };
-                let i = s.tracks[from].clips.iter().position(|c| c.id == clip).unwrap();
-                let mut c = s.tracks[from].clips.remove(i);
-                c.start = start;
-                match s.track_mut(track) {
-                    Some(t) => t.clips.push(c),
-                    None => s.tracks[from].clips.insert(i, c),
+            Message::MoveClips { by, rows, copy } => {
+                let order = self.order();
+                let sel = self.selected.clone();
+                let mut ids = vec![];
+                self.edit(|s| ids = edit::move_clips(s, &sel, by, rows, &order, copy));
+                self.selected = ids;
+                if self.open.is_some_and(|o| !self.selected.contains(&o) && self.set.clip(o).is_none()) {
+                    self.open = None;
                 }
-            }),
-            Message::ResizeClip { clip, length } => self.edit(|s| {
-                if let Some(c) = s.clip_mut(clip) {
-                    c.length = length;
-                }
-            }),
+            }
+            Message::TrimClip { clip, start, length, .. } => self.edit(|s| edit::trim(s, clip, start, length)),
             Message::DeleteSelected => {
-                if let (Some(_), Some(n)) = (self.open, self.note) {
-                    return self.update(Message::DeleteNote(n));
+                if self.tab == Tab::Editor && self.panel && self.open.is_some() && !self.notes.is_empty() {
+                    let (id, mut del) = (self.open.unwrap(), self.notes.clone());
+                    del.sort();
+                    self.edit(|s| {
+                        if let Some(c) = s.clip_mut(id) {
+                            for i in del.iter().rev() {
+                                if *i < c.notes.len() {
+                                    c.notes.remove(*i);
+                                }
+                            }
+                        }
+                    });
+                    self.notes.clear();
+                    return Task::none();
                 }
-                if let Some(id) = self.selected {
+                let sel = self.selected.clone();
+                if !sel.is_empty() {
                     self.edit(|s| {
                         for t in &mut s.tracks {
-                            t.clips.retain(|c| c.id != id);
+                            t.clips.retain(|c| !sel.contains(&c.id));
                         }
                     });
                     self.after_history();
                 }
             }
-            Message::DuplicateClip => {
-                let Some(id) = self.selected else { return Task::none() };
-                let mut made = None;
-                self.edit(|s| {
-                    let Some((t, c)) = s.clip(id) else { return };
-                    let (track, mut copy) = (t.id, c.clone());
-                    copy.start = c.start + c.length;
-                    copy.id = s.new_id();
-                    made = Some(copy.id);
-                    s.track_mut(track).unwrap().clips.push(copy);
-                });
-                if made.is_some() {
-                    self.selected = made;
-                    if self.open.is_some() {
-                        self.open = made;
+            Message::Duplicate => {
+                let sel = self.selected.clone();
+                let mut ids = vec![];
+                self.edit(|s| ids = edit::duplicate(s, &sel));
+                if !ids.is_empty() {
+                    if self.open.is_some() && ids.len() == 1 {
+                        self.open = Some(ids[0]);
                     }
+                    self.selected = ids;
                 }
+            }
+            Message::Split => {
+                let at = self.playhead;
+                let sel = self.selected.clone();
+                let mut made = vec![];
+                self.edit(|s| {
+                    for c in sel {
+                        if let Some(id) = edit::split(s, c, at) {
+                            made.push(id);
+                        }
+                    }
+                });
+                self.selected.extend(made);
+            }
+            Message::Join => {
+                let sel = self.selected.clone();
+                let mut kept = None;
+                self.edit(|s| kept = edit::join(s, &sel));
+                if let Some(k) = kept {
+                    self.selected = vec![k];
+                    self.after_history();
+                }
+            }
+            Message::Copy | Message::Cut => {
+                let order = self.order();
+                let lo = self
+                    .selected
+                    .iter()
+                    .filter_map(|c| self.set.clip(*c).map(|(_, c)| c.start))
+                    .fold(f64::MAX, f64::min);
+                let first_row = self
+                    .selected
+                    .iter()
+                    .filter_map(|c| self.set.clip(*c).and_then(|(t, _)| order.iter().position(|x| *x == t.id)))
+                    .min()
+                    .unwrap_or(0);
+                self.clipboard = self
+                    .selected
+                    .iter()
+                    .filter_map(|c| self.set.clip(*c))
+                    .map(|(t, c)| {
+                        let row = order.iter().position(|x| *x == t.id).unwrap_or(0) as i32 - first_row as i32;
+                        (row, Clip { start: c.start - lo, ..c.clone() })
+                    })
+                    .collect();
+                if matches!(message, Message::Cut) {
+                    return self.update(Message::DeleteSelected);
+                }
+            }
+            Message::Paste => {
+                if self.clipboard.is_empty() {
+                    return Task::none();
+                }
+                let order = self.order();
+                let base = self.track.and_then(|t| order.iter().position(|x| *x == t)).unwrap_or(0) as i32;
+                let at = self.playhead;
+                let clips = self.clipboard.clone();
+                let mut made = vec![];
+                self.edit(|s| {
+                    for (row, mut c) in clips {
+                        let i = (base + row).clamp(0, order.len() as i32 - 1) as usize;
+                        let Some(&tid) = order.get(i) else { continue };
+                        c.id = s.new_id();
+                        c.start += at;
+                        let fits = s.track(tid).is_some_and(|t| {
+                            if c.audio.is_some() { t.kind == Kind::Audio } else { t.kind == Kind::Instrument }
+                        });
+                        if fits {
+                            made.push(c.id);
+                            s.track_mut(tid).unwrap().clips.push(c);
+                        }
+                    }
+                });
+                self.selected = made;
+            }
+            Message::ClipMute => {
+                let sel = self.selected.clone();
+                self.edit(|s| {
+                    for id in sel {
+                        if let Some(c) = s.clip_mut(id) {
+                            c.mute = !c.mute;
+                        }
+                    }
+                });
+            }
+            Message::ClipColor(col) => {
+                let sel = self.selected.clone();
+                self.edit(|s| {
+                    for id in sel {
+                        if let Some(c) = s.clip_mut(id) {
+                            c.color = Some(col);
+                        }
+                    }
+                });
+            }
+            Message::RenameClip(name) => {
+                let Some(id) = self.open else { return Task::none() };
+                self.gesture(|s| {
+                    if let Some(c) = s.clip_mut(id) {
+                        c.name = name;
+                    }
+                });
             }
             Message::ClipBars(d) => {
                 let Some(id) = self.open else { return Task::none() };
-                let bar = self.set.beats_per_bar as f64;
+                let (_, _, bar) = time::bar_of(&self.set, self.set.clip(id).map(|(_, c)| c.start).unwrap_or(0.0));
                 self.edit(|s| {
                     if let Some(c) = s.clip_mut(id) {
                         c.length = (c.length + d as f64 * bar).max(bar);
                     }
                 });
             }
-            Message::SelectNote(n) => self.note = n,
+            Message::ClipGain(g) => self.audio_part(|p| p.gain = g, true),
+            Message::ClipFadeIn(v) => self.audio_part(|p| p.fade_in = v, true),
+            Message::ClipFadeOut(v) => self.audio_part(|p| p.fade_out = v, true),
+            Message::ClipReverse => self.audio_part(|p| p.reverse = !p.reverse, false),
+            Message::ClipTranspose(t) => self.audio_part(|p| p.transpose = t, true),
+            Message::ClipWarp => {
+                let tempo = self.set.tempo;
+                let Some((_, c)) = self.open_clip() else { return Task::none() };
+                let Some(p) = &c.audio else { return Task::none() };
+                let warp = if p.warp.is_some() { None } else { Some(tempo) };
+                self.warp_text = warp.map(|b| format!("{b:.1}")).unwrap_or_default();
+                self.audio_part(|p| p.warp = warp, false);
+                return self.make_variants();
+            }
+            Message::WarpBpm(t) => {
+                self.warp_text = t.clone();
+                if let Ok(b) = t.trim().parse::<f64>()
+                    && (20.0..=400.0).contains(&b)
+                {
+                    self.audio_part(|p| p.warp = Some(b), false);
+                    return self.make_variants();
+                }
+            }
+            Message::Normalize => {
+                let Some((_, c)) = self.open_clip() else { return Task::none() };
+                let Some(p) = &c.audio else { return Task::none() };
+                let Some(a) = self.pool.sounds.get(&p.sound) else { return Task::none() };
+                let peak = a.data.iter().fold(0f32, |m, x| m.max(x.abs()));
+                if peak > 1e-6 {
+                    let g = -20.0 * peak.log10() - 0.3;
+                    self.audio_part(|p| p.gain = g, false);
+                }
+            }
+
+            // notes
+            Message::SelectNotes(n) => self.notes = n,
+            Message::ToggleNote(i) => {
+                if let Some(k) = self.notes.iter().position(|x| *x == i) {
+                    self.notes.remove(k);
+                } else {
+                    self.notes.push(i);
+                }
+            }
+            Message::SelectAllNotes => {
+                if let Some((_, c)) = self.open_clip() {
+                    self.notes = (0..c.notes.len()).collect();
+                }
+            }
             Message::AddNote { key, start, length } => {
                 let Some(id) = self.open else { return Task::none() };
                 self.send_note(key, false);
@@ -434,22 +1289,46 @@ impl App {
                         index = Some(c.notes.len() - 1);
                     }
                 });
-                self.note = index;
+                self.notes = index.into_iter().collect();
             }
-            Message::MoveNote { index, key, start } => {
+            Message::MoveNotes { keys, beats, copy } => {
                 let Some(id) = self.open else { return Task::none() };
+                let sel = self.notes.clone();
+                let mut new = vec![];
                 self.edit(|s| {
-                    if let Some(n) = s.clip_mut(id).and_then(|c| c.notes.get_mut(index)) {
-                        n.key = key;
-                        n.start = start;
+                    if let Some(c) = s.clip_mut(id) {
+                        let len = c.length;
+                        for &i in &sel {
+                            let Some(n) = c.notes.get(i).copied() else { continue };
+                            let moved = Note {
+                                key: (n.key as i32 + keys).clamp(0, 127) as u8,
+                                start: (n.start + beats).clamp(0.0, (len - 0.01).max(0.0)),
+                                ..n
+                            };
+                            if copy {
+                                c.notes.push(moved);
+                                new.push(c.notes.len() - 1);
+                            } else {
+                                c.notes[i] = moved;
+                            }
+                        }
                     }
                 });
+                if copy {
+                    self.notes = new;
+                }
             }
-            Message::ResizeNote { index, length } => {
+            Message::ResizeNotes { index, length } => {
                 let Some(id) = self.open else { return Task::none() };
+                let sel = if self.notes.contains(&index) { self.notes.clone() } else { vec![index] };
                 self.edit(|s| {
-                    if let Some(n) = s.clip_mut(id).and_then(|c| c.notes.get_mut(index)) {
-                        n.length = length;
+                    if let Some(c) = s.clip_mut(id) {
+                        let d = length - c.notes.get(index).map(|n| n.length).unwrap_or(length);
+                        for i in sel {
+                            if let Some(n) = c.notes.get_mut(i) {
+                                n.length = (n.length + d).max(1.0 / 128.0);
+                            }
+                        }
                     }
                 });
             }
@@ -462,33 +1341,133 @@ impl App {
                         c.notes.remove(index);
                     }
                 });
-                self.note = None;
+                self.notes.clear();
             }
-            Message::Audition { key, on } => self.send_note(key, on),
+            Message::SetVelocity { index, value } => {
+                let Some(id) = self.open else { return Task::none() };
+                let sel = if self.notes.contains(&index) { self.notes.clone() } else { vec![index] };
+                self.edit(|s| {
+                    if let Some(c) = s.clip_mut(id) {
+                        let d = value - c.notes.get(index).map(|n| n.velocity).unwrap_or(value);
+                        for i in sel {
+                            if let Some(n) = c.notes.get_mut(i) {
+                                n.velocity = if i == index { value } else { (n.velocity + d).clamp(0.0, 1.0) };
+                            }
+                        }
+                    }
+                });
+            }
+            Message::Audition { key, on } => {
+                self.send_note(key, on);
+                if on && let Some(step) = self.step {
+                    // step input: a note at the cursor, the cursor on a step
+                    let g = self.grid.max(1.0 / 16.0);
+                    let id = self.open;
+                    self.edit(|s| {
+                        if let Some(c) = id.and_then(|i| s.clip_mut(i))
+                            && step < c.length
+                        {
+                            c.notes.push(Note { key, start: step, length: g, velocity: 0.8 });
+                        }
+                    });
+                    self.step = Some(step + g);
+                }
+            }
             Message::RollScroll(rows) => self.top = (self.top as i32 + rows).clamp(12, 127) as u8,
+            Message::Grid(g) => self.grid = g,
+            Message::Quantize => self.notes_op(|n, app| edit::quantize(n, app.0, 1.0, false)),
+            Message::Legato => {
+                let len = self.open_clip().map(|(_, c)| c.length).unwrap_or(4.0);
+                self.notes_op(|n, _| edit::legato(n, len));
+            }
+            Message::Transpose(k) => self.notes_op(|n, _| {
+                for x in n {
+                    x.key = (x.key as i32 + k).clamp(0, 127) as u8;
+                }
+            }),
+            Message::FitScale => {
+                if let Some((root, i)) = self.scale {
+                    let mask = roll::SCALES[i].1;
+                    self.notes_op(|n, _| edit::fit_scale(n, root, &mask));
+                }
+            }
+            Message::Humanize => self.notes_op(|n, _| edit::humanize(n, 0.02, 0.08)),
+            Message::Chord(name) => {
+                let Some(iv) = roll::CHORDS.iter().find(|(n, _)| *n == name).map(|(_, i)| *i) else {
+                    return Task::none();
+                };
+                let Some(id) = self.open else { return Task::none() };
+                let sel = self.notes.clone();
+                self.edit(|s| {
+                    if let Some(c) = s.clip_mut(id) {
+                        let picked: Vec<Note> = if sel.is_empty() {
+                            c.notes.clone()
+                        } else {
+                            sel.iter().filter_map(|i| c.notes.get(*i).copied()).collect()
+                        };
+                        let chords = edit::chordify(&picked, iv);
+                        if sel.is_empty() {
+                            c.notes = chords;
+                        } else {
+                            let mut keep: Vec<Note> =
+                                c.notes.iter().enumerate().filter(|(i, _)| !sel.contains(i)).map(|(_, n)| *n).collect();
+                            keep.extend(chords);
+                            c.notes = keep;
+                        }
+                    }
+                });
+                self.notes.clear();
+            }
+            Message::ScaleRoot(r) => {
+                if let Some(i) =
+                    ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].iter().position(|n| *n == r)
+                {
+                    self.scale = Some((i as u8, self.scale.map(|s| s.1).unwrap_or(0)));
+                }
+            }
+            Message::ScaleKind(k) => {
+                self.scale =
+                    roll::SCALES.iter().position(|(n, _)| *n == k).map(|i| (self.scale.map(|s| s.0).unwrap_or(0), i));
+            }
+            Message::StepInput => {
+                self.step = if self.step.is_some() { None } else { Some(0.0) };
+            }
+
+            // view
             Message::Zoom { factor, anchor } => {
-                let z = (self.zoom * factor).clamp(4.0, 240.0);
-                // keep the beat under the cursor where it is
+                let z = (self.zoom * factor).clamp(2.0, 400.0);
                 let x = (anchor - self.scroll) * self.zoom as f64;
                 self.zoom = z;
                 self.scroll = (anchor - x / z as f64).max(0.0);
             }
             Message::Scroll(d) => self.scroll = (self.scroll + d).max(0.0),
+            Message::SetView(v) => self.view = v,
+            Message::SetTab(t) => {
+                self.tab = t;
+                self.panel = true;
+            }
+            Message::TogglePanel => self.panel = !self.panel,
+
+            // history and files
             Message::Undo => {
                 if let Some(s) = self.history.undo(&self.set) {
                     self.set = s;
+                    self.dirty = true;
                     self.after_history();
                 }
             }
             Message::Redo => {
                 if let Some(s) = self.history.redo(&self.set) {
                     self.set = s;
+                    self.dirty = true;
                     self.after_history();
                 }
             }
             Message::New => {
                 self.edit(|s| *s = Set::default());
                 self.path = None;
+                self.dirty = false;
+                self.shown.clear();
                 self.after_history();
             }
             Message::Open => {
@@ -505,8 +1484,13 @@ impl App {
                 Ok(s) => {
                     self.edit(|x| *x = s);
                     self.path = Some(path);
+                    self.dirty = false;
+                    self.shown.clear();
+                    self.pool.sounds.clear();
+                    self.pool.variants.clear();
                     self.after_history();
                     self.status = "Opened".into();
+                    return self.load_sounds();
                 }
                 Err(e) => self.status = format!("Couldn't open it: {e}"),
             },
@@ -533,6 +1517,7 @@ impl App {
             Message::Saved(None) => {}
             Message::Bounce => {
                 let set = self.set.clone();
+                let pool = self.pool.clone();
                 let name = format!("{}.wav", self.set.name);
                 return Task::perform(
                     async move {
@@ -540,26 +1525,281 @@ impl App {
                             .set_file_name(name)
                             .add_filter("WAV", &["wav"])
                             .save_file()
-                            .await?;
+                            .await;
+                        let Some(f) = f else { return Err(String::new()) };
                         let path = f.path().to_path_buf();
-                        let seconds = tokio::task::spawn_blocking(move || {
-                            let audio = audio::bounce(&set, 48000.0, 2.0);
-                            std::fs::write(&path, audio::wav(&audio, 48000)).ok()?;
-                            Some((path, audio.len() as f64 / 2.0 / 48000.0))
+                        tokio::task::spawn_blocking(move || {
+                            let a = audio::bounce(&set, &pool, 48000.0, 2.0);
+                            pool::write_wav(&path, &a, 48000)?;
+                            Ok((path, a.len() as f64 / 96000.0))
                         })
                         .await
-                        .ok()??;
-                        Some(seconds)
+                        .map_err(|e| e.to_string())?
                     },
                     Message::Bounced,
                 );
             }
-            Message::Bounced(Some((p, secs))) => {
-                self.status = format!("Bounced {:.1} s to {}", secs, p.display());
+            Message::Bounced(Ok((p, secs))) => self.status = format!("Bounced {secs:.1} s to {}", p.display()),
+            Message::Bounced(Err(e)) => {
+                if !e.is_empty() {
+                    self.status = format!("Couldn't bounce: {e}");
+                }
             }
-            Message::Bounced(None) => {}
+            Message::ExportStems => {
+                let set = self.set.clone();
+                let pool = self.pool.clone();
+                return Task::perform(
+                    async move {
+                        let Some(dir) = rfd::AsyncFileDialog::new().pick_folder().await else {
+                            return Err(String::new());
+                        };
+                        let dir = dir.path().to_path_buf();
+                        tokio::task::spawn_blocking(move || {
+                            let stems = audio::stems(&set, &pool, 48000.0, 2.0);
+                            for (id, a) in &stems {
+                                let name = set.track(*id).map(|t| t.name.clone()).unwrap_or_default();
+                                let file = dir.join(format!("{} - {}.wav", set.name, sanitize(&name)));
+                                pool::write_wav24(&file, a, 48000)?;
+                            }
+                            Ok((dir, stems.len()))
+                        })
+                        .await
+                        .map_err(|e| e.to_string())?
+                    },
+                    Message::StemsDone,
+                );
+            }
+            Message::StemsDone(Ok((dir, n))) => self.status = format!("{n} stems in {}", dir.display()),
+            Message::StemsDone(Err(e)) => {
+                if !e.is_empty() {
+                    self.status = format!("Couldn't export stems: {e}");
+                }
+            }
+            Message::ExportMidi => {
+                let bytes = crate::midi::export(&self.set);
+                let name = format!("{}.mid", self.set.name);
+                return Task::perform(
+                    async move {
+                        let f = rfd::AsyncFileDialog::new()
+                            .set_file_name(name)
+                            .add_filter("MIDI", &["mid"])
+                            .save_file()
+                            .await;
+                        match f {
+                            Some(f) => std::fs::write(f.path(), bytes)
+                                .map(|_| (f.path().to_path_buf(), 0.0))
+                                .map_err(|e| e.to_string()),
+                            None => Err(String::new()),
+                        }
+                    },
+                    Message::Bounced,
+                );
+            }
+            Message::ImportMidi => {
+                return Task::perform(
+                    async {
+                        let f = rfd::AsyncFileDialog::new().add_filter("MIDI", &["mid", "midi"]).pick_file().await?;
+                        std::fs::read(f.path()).ok()
+                    },
+                    Message::MidiFile,
+                );
+            }
+            Message::MidiFile(Some(bytes)) => match crate::midi::import(&bytes) {
+                Ok(imp) => {
+                    let at = self.playhead;
+                    let mut n = 0;
+                    self.edit(|s| n = crate::midi::add_to(s, &imp, at).len());
+                    self.status = format!("Imported {n} tracks");
+                    self.after_history();
+                }
+                Err(e) => self.status = format!("Couldn't read it: {e}"),
+            },
+            Message::MidiFile(None) => {}
+            Message::ImportAudio => {
+                let rate = self.rate;
+                return Task::perform(
+                    async move {
+                        let files = rfd::AsyncFileDialog::new()
+                            .add_filter("Audio", &["wav", "aif", "aiff", "flac", "mp3", "ogg"])
+                            .pick_files()
+                            .await
+                            .unwrap_or_default();
+                        let paths: Vec<PathBuf> = files.iter().map(|f| f.path().to_path_buf()).collect();
+                        tokio::task::spawn_blocking(move || {
+                            paths
+                                .into_iter()
+                                .map(|p| {
+                                    let a = pool::load(&p, rate).map(Arc::new);
+                                    (p, a)
+                                })
+                                .collect()
+                        })
+                        .await
+                        .unwrap_or_default()
+                    },
+                    Message::AudioLoaded,
+                );
+            }
+            Message::AudioLoaded(files) => {
+                self.add_audio_files(files);
+                return self.make_variants();
+            }
+            Message::SoundsLoaded(list) => {
+                let mut missing = 0;
+                for (id, a) in list {
+                    match a {
+                        Ok(a) => {
+                            self.pool.sounds.insert(id, a);
+                        }
+                        Err(_) => missing += 1,
+                    }
+                }
+                if missing > 0 {
+                    self.status = format!("{missing} sounds couldn't be found");
+                }
+                self.send_pool();
+                return self.make_variants();
+            }
+            Message::VariantsMade(list) => {
+                for (v, a) in list {
+                    self.making.remove(&v);
+                    self.pool.variants.insert(v, a);
+                }
+                self.send_pool();
+            }
+            Message::Collect => {
+                let Some(path) = self.path.clone() else {
+                    self.status = "Save the set first, then collect".into();
+                    return Task::none();
+                };
+                let dir = path.parent().map(|p| p.join("Samples")).unwrap_or_else(|| PathBuf::from("Samples"));
+                let _ = std::fs::create_dir_all(&dir);
+                let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                let mut moved = 0;
+                let sounds = self.set.sounds.clone();
+                let mut new_paths = vec![];
+                for s in &sounds {
+                    let src = resolve(&base, &s.path);
+                    let name = src.file_name().map(|n| n.to_owned()).unwrap_or_else(|| format!("{}.wav", s.id).into());
+                    let dst = dir.join(&name);
+                    if src != dst && std::fs::copy(&src, &dst).is_ok() {
+                        moved += 1;
+                    }
+                    new_paths.push((s.id, format!("Samples/{}", name.to_string_lossy())));
+                }
+                self.edit(|x| {
+                    for (id, p) in new_paths {
+                        if let Some(s) = x.sounds.iter_mut().find(|s| s.id == id) {
+                            s.path = p;
+                        }
+                    }
+                });
+                self.write(path);
+                self.status = format!("Collected {moved} sounds into Samples");
+            }
+            Message::Autosave => {
+                if self.dirty {
+                    let p = match &self.path {
+                        Some(p) => p.with_extension("autosave.json"),
+                        None => data_dir().join("autosave.json"),
+                    };
+                    if let Some(d) = p.parent() {
+                        let _ = std::fs::create_dir_all(d);
+                    }
+                    if std::fs::write(&p, self.set.to_json()).is_ok() {
+                        self.last_save = Instant::now();
+                    }
+                }
+            }
+
+            // MIDI input
+            Message::MidiRefresh => {
+                self.midi_ports = midir::MidiInput::new("prismo")
+                    .map(|m| m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect())
+                    .unwrap_or_default();
+                if self.midi_port.is_none()
+                    && let Some(first) = self.midi_ports.iter().find(|p| !p.contains("Through")).cloned()
+                {
+                    return self.update(Message::MidiPort(first));
+                }
+            }
+            Message::MidiPort(name) => {
+                self.midi = None;
+                self.send(Command::Midi(None));
+                if name == "None" {
+                    self.midi_port = None;
+                    return Task::none();
+                }
+                let Ok(input) = midir::MidiInput::new("prismo") else { return Task::none() };
+                let Some(port) =
+                    input.ports().into_iter().find(|p| input.port_name(p).ok().as_deref() == Some(name.as_str()))
+                else {
+                    return Task::none();
+                };
+                let (mut tx, rx) = rtrb::RingBuffer::<[u8; 3]>::new(1024);
+                match input.connect(
+                    &port,
+                    "prismo-in",
+                    move |_, msg, _| {
+                        if msg.len() >= 2 {
+                            let _ = tx.push([msg[0], msg[1], msg.get(2).copied().unwrap_or(0)]);
+                        }
+                    },
+                    (),
+                ) {
+                    Ok(conn) => {
+                        self.midi = Some(conn);
+                        self.send(Command::Midi(Some(rx)));
+                        self.midi_port = Some(name.clone());
+                        self.status = format!("MIDI in: {name}");
+                    }
+                    Err(e) => self.status = format!("Couldn't open {name}: {e}"),
+                }
+            }
+
+            // the command palette
+            Message::OpenPalette => self.palette = Some((String::new(), 0)),
+            Message::PaletteQuery(q) => self.palette = Some((q, 0)),
+            Message::PaletteRun(i) => {
+                let q = self.palette.take().map(|p| p.0).unwrap_or_default();
+                let list = palette::matches(self, &q);
+                if let Some((_, _, m)) = list.into_iter().nth(i) {
+                    return self.update(m);
+                }
+            }
+            Message::ClosePalette => self.palette = None,
         }
         Task::none()
+    }
+
+    fn audio_part(&mut self, f: impl FnOnce(&mut AudioPart), gesture: bool) {
+        let Some(id) = self.open else { return };
+        let g = |s: &mut Set| {
+            if let Some(p) = s.clip_mut(id).and_then(|c| c.audio.as_mut()) {
+                f(p);
+            }
+        };
+        if gesture { self.gesture(g) } else { self.edit(g) }
+    }
+
+    fn notes_op(&mut self, f: impl FnOnce(&mut [Note], (f64,))) {
+        let Some(id) = self.open else { return };
+        let sel = self.notes.clone();
+        let grid = self.grid;
+        self.edit(|s| {
+            let Some(c) = s.clip_mut(id) else { return };
+            if sel.is_empty() {
+                f(&mut c.notes, (grid,));
+            } else {
+                let mut picked: Vec<Note> = sel.iter().filter_map(|i| c.notes.get(*i).copied()).collect();
+                f(&mut picked, (grid,));
+                for (k, i) in sel.iter().enumerate() {
+                    if let (Some(n), Some(p)) = (c.notes.get_mut(*i), picked.get(k)) {
+                        *n = *p;
+                    }
+                }
+            }
+        });
     }
 
     fn write(&mut self, p: PathBuf) {
@@ -567,21 +1807,336 @@ impl App {
             Ok(()) => {
                 self.status = format!("Saved {}", p.display());
                 self.path = Some(p);
+                self.dirty = false;
             }
             Err(e) => self.status = format!("Couldn't save: {e}"),
         }
     }
 
     fn send_note(&mut self, key: u8, on: bool) {
-        let Some((t, _)) = self.open_clip() else { return };
-        let track = t.id;
+        let Some(track) = self.open_clip().map(|(t, _)| t.id).or(self.track) else { return };
         self.send(if on { Command::NoteOn { track, key, velocity: 0.8 } } else { Command::NoteOff { track, key } });
+    }
+
+    /// Read the set's sounds into the pool (on a worker).
+    fn load_sounds(&mut self) -> Task<Message> {
+        let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
+        let want: Vec<(u64, PathBuf)> = self
+            .set
+            .sounds
+            .iter()
+            .filter(|s| !self.pool.sounds.contains_key(&s.id))
+            .map(|s| (s.id, resolve(&base, &s.path)))
+            .collect();
+        if want.is_empty() {
+            return Task::none();
+        }
+        let rate = self.rate;
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    want.into_iter().map(|(id, p)| (id, pool::load(&p, rate).map(Arc::new))).collect()
+                })
+                .await
+                .unwrap_or_default()
+            },
+            Message::SoundsLoaded,
+        )
+    }
+
+    /// Stretch what warped clips need (on a worker).
+    fn make_variants(&mut self) -> Task<Message> {
+        let mut want = audio::wanted_variants(&self.set, &self.pool);
+        want.retain(|v| !self.making.contains(v));
+        if want.is_empty() {
+            return Task::none();
+        }
+        for v in &want {
+            self.making.insert(*v);
+        }
+        let jobs: Vec<(Variant, Arc<Audio>)> =
+            want.into_iter().filter_map(|v| self.pool.sounds.get(&v.sound).map(|a| (v, a.clone()))).collect();
+        let rate = self.rate;
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    jobs.into_iter().map(|(v, a)| (v, Arc::new(pool::make_variant(&a, v, rate)))).collect()
+                })
+                .await
+                .unwrap_or_default()
+            },
+            Message::VariantsMade,
+        )
+    }
+
+    /// Audio files into the set: a sound each, a clip each at the playhead, on the selected
+    /// audio track (or new ones).
+    fn add_audio_files(&mut self, files: Vec<(PathBuf, Result<Arc<Audio>, String>)>) {
+        let at = self.playhead;
+        let mut target = self.track.filter(|t| self.set.track(*t).is_some_and(|x| x.kind == Kind::Audio));
+        let mut failed = vec![];
+        let mut added = Vec::new();
+        for (path, a) in files {
+            match a {
+                Ok(a) => added.push((path, a)),
+                Err(e) => failed.push(format!("{}: {e}", path.display())),
+            }
+        }
+        if added.is_empty() {
+            if !failed.is_empty() {
+                self.status = failed.join("; ");
+            }
+            return;
+        }
+        let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+        let rate = self.rate;
+        let mut new_sounds = vec![];
+        self.edit(|s| {
+            for (path, a) in &added {
+                let id = s.new_id();
+                let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Sound".into());
+                let stored = match &base {
+                    Some(b) => path
+                        .strip_prefix(b)
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or_else(|_| path.to_string_lossy().into_owned()),
+                    None => path.to_string_lossy().into_owned(),
+                };
+                s.sounds.push(Sound { id, name: name.clone(), path: stored });
+                let track = match target {
+                    Some(t) => t,
+                    None => {
+                        let t = s.add_track_of(&name, Kind::Audio, Instrument::kit());
+                        target = Some(t);
+                        t
+                    }
+                };
+                let secs = a.frames as f64 / rate;
+                let end = time::beat_at(s, time::seconds(s, at) + secs);
+                if let Some(c) = s.add_clip(track, at, (end - at).max(0.25)) {
+                    let clip = s.clip_mut(c).unwrap();
+                    clip.name = name;
+                    clip.audio = Some(AudioPart {
+                        sound: id,
+                        offset: 0.0,
+                        gain: 0.0,
+                        fade_in: 0.0,
+                        fade_out: 0.0,
+                        reverse: false,
+                        warp: None,
+                        transpose: 0.0,
+                    });
+                }
+                new_sounds.push((id, a.clone()));
+            }
+        });
+        for (id, a) in new_sounds {
+            self.pool.sounds.insert(id, a);
+        }
+        self.track = target;
+        self.send_pool();
+        self.status = if failed.is_empty() { format!("Imported {} sounds", added.len()) } else { failed.join("; ") };
+    }
+
+    /// The playhead, meters, recordings and analyzers, every frame.
+    fn tick(&mut self) {
+        let watch = self.watched();
+        let Some(p) = &mut self.player else { return };
+        p.collect();
+        self.playhead = p.shared.beat();
+        if !self.recording {
+            self.playing = p.shared.playing();
+        }
+        for i in 0..self.plan.slots.len().min(self.meters.len()) {
+            let (l, r) = p.shared.take_meter(i);
+            let m = &mut self.meters[i];
+            *m = (l.max(m.0 * 0.85), r.max(m.1 * 0.85));
+        }
+        self.lufs = p.shared.lufs();
+        self.load = self.load * 0.9 + p.shared.load() * 0.1;
+        while let Ok(n) = p.notes.pop() {
+            self.rec_notes.push(n);
+        }
+        if self.recording {
+            self.rec_audio_from = p.shared.rec_from();
+        }
+        while let Ok(x) = p.audio.pop() {
+            self.rec_audio.push(x);
+        }
+        // follow the playhead
+        let visible = 1100.0 / self.zoom as f64;
+        if self.playing && (self.playhead < self.scroll || self.playhead > self.scroll + visible) {
+            self.scroll = (self.playhead - visible * 0.1).max(0.0);
+        }
+        // what the watched device hears
+        if watch != self.watching {
+            self.watching = watch;
+            p.send(Command::Watch(watch));
+            self.tap.clear();
+            self.tap_loudness.reset();
+        }
+        let mut fresh = Vec::new();
+        while let Ok(x) = p.tap.pop() {
+            fresh.push(x);
+        }
+        if !fresh.is_empty() {
+            let st: Vec<f32> = fresh.iter().flat_map(|x| [*x, *x]).collect();
+            self.tap_loudness.feed(&st);
+            self.tap_lufs = self.tap_loudness.short;
+            self.tap.extend(fresh);
+            let keep = 4096;
+            if self.tap.len() > keep {
+                self.tap.drain(..self.tap.len() - keep);
+            }
+            self.analyze();
+        }
+        if self.last_save.elapsed() > Duration::from_secs(60) {
+            self.last_save = Instant::now();
+            let _ = self.update(Message::Autosave);
+        }
+    }
+
+    /// The device (or track) the panel shows an analyzer for.
+    fn watched(&self) -> u64 {
+        let Some(t) = self.track.and_then(|t| self.set.track(t)) else { return u64::MAX };
+        if !(self.panel && self.tab == Tab::Devices) {
+            return u64::MAX;
+        }
+        t.devices
+            .iter()
+            .find(|d| crate::devices::spec(&d.kind).is_some_and(|s| s.analyzer || s.sidechain || s.kind == "limiter"))
+            .map(|d| d.id)
+            .unwrap_or(u64::MAX)
+    }
+
+    fn analyze(&mut self) {
+        let n = 2048;
+        if self.tap.len() < n {
+            return;
+        }
+        let x = &self.tap[self.tap.len() - n..];
+        // spectrum: a Hann window and an FFT, in dB, on a log scale of 96 bands
+        let mut planner = rustfft::FftPlanner::<f32>::new();
+        let fft = planner.plan_fft_forward(n);
+        let mut buf: Vec<rustfft::num_complex::Complex<f32>> = x
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let w = 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / n as f32).cos();
+                rustfft::num_complex::Complex::new(v * w, 0.0)
+            })
+            .collect();
+        fft.process(&mut buf);
+        let rate = self.rate as f32;
+        let bands = 96;
+        let mut spec = vec![-90f32; bands];
+        for (b, s) in spec.iter_mut().enumerate() {
+            let lo = 20.0 * (1000f32).powf(b as f32 / bands as f32);
+            let hi = 20.0 * (1000f32).powf((b + 1) as f32 / bands as f32);
+            let (i0, i1) = (
+                (lo / rate * n as f32) as usize,
+                ((hi / rate * n as f32) as usize).max((lo / rate * n as f32) as usize + 1),
+            );
+            let mut m = 0f32;
+            for k in i0..i1.min(n / 2) {
+                m = m.max(buf[k].norm());
+            }
+            *s = 20.0 * (m * 4.0 / n as f32).max(1e-6).log10();
+        }
+        for (old, new) in self.spectrum.iter_mut().zip(spec.iter()) {
+            *old = new.max(*old - 3.0);
+        }
+        if self.spectrum.len() != bands {
+            self.spectrum = spec;
+        }
+        // the tuner: YIN on the latest window
+        self.tuner = yin(x, rate).map(|hz| {
+            let a4 = self
+                .track
+                .and_then(|t| self.set.track(t))
+                .and_then(|t| t.devices.iter().find(|d| d.kind == "tuner"))
+                .and_then(|d| d.params.first().copied())
+                .unwrap_or(440.0);
+            let midi = 69.0 + 12.0 * (hz / a4).log2();
+            let near = midi.round();
+            (hz, roll::key_name(near.clamp(0.0, 127.0) as u8), (midi - near) * 100.0)
+        });
+    }
+
+    /// End a recording: notes into clips on armed instrument tracks, audio into a file and clips
+    /// on armed audio tracks, all as one edit.
+    fn finish_recording(&mut self) {
+        self.tick();
+        let end = self.playhead;
+        let notes = edit::pair_notes(&self.rec_notes, end);
+        let audio = std::mem::take(&mut self.rec_audio);
+        let from = self.rec_audio_from;
+        let armed_inst: Vec<u64> =
+            self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Instrument).map(|t| t.id).collect();
+        let armed_audio: Vec<u64> =
+            self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Audio).map(|t| t.id).collect();
+        let mut sound = None;
+        if !audio.is_empty() && !armed_audio.is_empty() {
+            let dir = match &self.path {
+                Some(p) => p.parent().map(|d| d.join("Recordings")).unwrap_or_else(|| data_dir().join("recordings")),
+                None => data_dir().join("recordings"),
+            };
+            let _ = std::fs::create_dir_all(&dir);
+            let file = dir.join(format!("{}-{}.wav", sanitize(&self.set.name), self.set.next_id));
+            if pool::write_wav(&file, &audio, self.rate as u32).is_ok() {
+                sound = Some((file, Arc::new(Audio::new(audio))));
+            } else {
+                self.status = "Couldn't write the recording".into();
+            }
+        }
+        let rate = self.rate;
+        let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+        let mut new_sound = None;
+        self.edit(|s| {
+            for t in &armed_inst {
+                edit::add_recorded(s, *t, &notes);
+            }
+            if let Some((file, a)) = &sound {
+                let id = s.new_id();
+                let stored = base
+                    .as_ref()
+                    .and_then(|b| file.strip_prefix(b).ok())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| file.to_string_lossy().into_owned());
+                s.sounds.push(Sound { id, name: "Recording".into(), path: stored });
+                let secs = a.frames as f64 / rate;
+                let end = time::beat_at(s, time::seconds(s, from) + secs);
+                for t in &armed_audio {
+                    if let Some(c) = s.add_clip(*t, from, (end - from).max(0.25)) {
+                        let clip = s.clip_mut(c).unwrap();
+                        clip.name = "Recording".into();
+                        clip.audio = Some(AudioPart {
+                            sound: id,
+                            offset: 0.0,
+                            gain: 0.0,
+                            fade_in: 0.0,
+                            fade_out: 0.0,
+                            reverse: false,
+                            warp: None,
+                            transpose: 0.0,
+                        });
+                    }
+                }
+                new_sound = Some((id, a.clone()));
+            }
+        });
+        if let Some((id, a)) = new_sound {
+            self.pool.sounds.insert(id, a);
+            self.send_pool();
+        }
+        self.rec_notes.clear();
+        self.rec_from = None;
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
         let keys = keyboard::listen().filter_map(shortcut);
         if self.player.is_some() {
-            Subscription::batch([keys, iced::time::every(std::time::Duration::from_millis(30)).map(|_| Message::Tick)])
+            Subscription::batch([keys, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {
             keys
         }
@@ -591,257 +2146,82 @@ impl App {
         style::theme()
     }
 
+    pub fn recording_span(&self) -> Option<(f64, f64)> {
+        if self.recording { self.rec_from.map(|f| (f, self.playhead.max(f))) } else { None }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+    }
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+    pub fn tempo_text(&self) -> &str {
+        &self.tempo
+    }
+
     pub fn view(&self) -> Element<'_, Message> {
-        let body = row![
-            self.headers(),
-            canvas(timeline::Timeline {
-                set: &self.set,
-                zoom: self.zoom,
-                scroll: self.scroll,
-                playhead: self.playhead,
-                selected: self.selected,
-            })
-            .width(Fill)
-            .height(Fill)
-        ];
-        let mut page = column![self.transport(), body.height(Fill)];
-        if let Some(drawer) = self.drawer() {
-            page = page.push(drawer);
+        let main = match self.view {
+            View::Arrange => self.arrange_view(),
+            View::Mixer => self.mixer_view(),
+        };
+        let mut page = column![self.transport(), main];
+        if self.panel {
+            page = page.push(self.panel_view());
         }
-        page.push(self.footer()).into()
-    }
-
-    fn transport(&self) -> Element<'_, Message> {
-        let b = |label: &'static str, m: Message, on: bool, accent| {
-            button(text(label).size(12).font(SANS)).padding([5, 10]).style(chip(on, accent)).on_press(m)
-        };
-        let bar = self.set.beats_per_bar as f64;
-        let ph = self.playhead.max(0.0);
-        let pos = format!("{:03}.{}.{}", (ph / bar) as i64 + 1, (ph % bar) as i64 + 1, ((ph.fract()) * 4.0) as i64 + 1);
-        let secs = self.set.seconds(ph);
-        let clock = format!("{}:{:05.2}", (secs / 60.0) as i64, secs % 60.0);
-        let logo = row![
-            text("prismo").size(18).font(SANS).color(VIOLET),
-            text(self.set.name.clone()).size(13).font(SANS).color(DIM),
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center);
-        let transport = row![
-            b("|<", Message::ToStart, false, VIOLET),
-            b(if self.playing { "Pause" } else { "Play" }, Message::TogglePlay, self.playing, MINT),
-            b("Stop", Message::Stop, false, VIOLET),
-            b("Loop", Message::ToggleLoop, self.set.looping, VIOLET),
-            b("Click", Message::ToggleMetronome, self.set.metronome, AMBER),
-        ]
-        .spacing(6);
-        let tempo = row![
-            text("BPM").size(11).font(SANS).color(DIM),
-            b("-", Message::Nudge(-1.0), false, VIOLET),
-            text_input("", &self.tempo)
-                .on_input(Message::TempoInput)
-                .on_submit(Message::TempoSubmit)
-                .font(MONO)
-                .size(13)
-                .width(64)
-                .padding([4, 8])
-                .style(field),
-            b("+", Message::Nudge(1.0), false, VIOLET),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
-        let position = container(
-            row![text(pos).font(MONO).size(15).color(AMBER), text(clock).font(MONO).size(12).color(DIM)]
-                .spacing(10)
-                .align_y(Alignment::Center),
-        )
-        .padding([4, 12])
-        .style(fill(color(0x10131a)));
-        let undo = button(text("Undo").size(12).font(SANS)).padding([5, 10]).style(chip(false, VIOLET));
-        let redo = button(text("Redo").size(12).font(SANS)).padding([5, 10]).style(chip(false, VIOLET));
-        let files = row![
-            undo.on_press_maybe(self.history.can_undo().then_some(Message::Undo)),
-            redo.on_press_maybe(self.history.can_redo().then_some(Message::Redo)),
-            Space::new().width(10),
-            b("New", Message::New, false, VIOLET),
-            b("Open", Message::Open, false, VIOLET),
-            b("Save", Message::Save, false, VIOLET),
-            b("Bounce", Message::Bounce, false, MINT),
-        ]
-        .spacing(6);
-        container(
-            row![logo, Space::new().width(Fill), transport, tempo, position, Space::new().width(Fill), files]
-                .spacing(18)
-                .align_y(Alignment::Center),
-        )
-        .padding([10, 16])
-        .width(Fill)
-        .style(panel)
-        .into()
-    }
-
-    fn headers(&self) -> Element<'_, Message> {
-        let mut col =
-            column![container(text("TRACKS").size(10).font(SANS).color(DIM)).padding([8, 14]).height(timeline::RULER)];
-        for t in &self.set.tracks {
-            let color = track_color(t.color);
-            let id = t.id;
-            let toggle = |label: &'static str, on: bool, accent, m: Message| {
-                button(text(label).size(11).font(SANS).align_x(Alignment::Center))
-                    .width(26)
-                    .padding([2, 0])
-                    .style(chip(on, accent))
-                    .on_press(m)
-            };
-            let selected = self.choices.iter().find(|c| **c == t.instrument.label()).cloned();
-            let top = row![
-                text(t.name.clone()).size(14).font(SANS).width(Fill),
-                toggle("M", t.mute, AMBER, Message::Mute(id)),
-                toggle("S", t.solo, MINT, Message::Solo(id)),
-                button(text("x").size(11).font(SANS))
-                    .padding([2, 7])
-                    .style(chip(false, ROSE))
-                    .on_press(Message::RemoveTrack(id)),
+        let page: Element<_> = page.push(self.footer()).into();
+        match &self.palette {
+            Some(_) => stack![
+                page,
+                opaque(container(self.palette_view()).width(Fill).height(Fill).padding([90, 0]).center_x(Fill))
             ]
-            .spacing(4)
-            .align_y(Alignment::Center);
-            let pick = pick_list(self.choices.as_slice(), selected, move |c| Message::SetInstrument(id, c))
-                .text_size(12)
-                .font(SANS)
-                .padding([3, 8])
-                .width(Fill)
-                .style(picker);
-            let vol = row![
-                text("VOL").size(9).font(SANS).color(DIM).width(26),
-                slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
-                    .step(0.5_f32)
-                    .on_release(Message::Released)
-                    .style(fader(color)),
-                text(if t.volume <= -60.0 { "-inf".into() } else { format!("{:+.1}", t.volume) })
-                    .size(10)
-                    .font(MONO)
-                    .color(DIM)
-                    .width(36),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center);
-            let pan = row![
-                text("PAN").size(9).font(SANS).color(DIM).width(26),
-                slider(-1.0..=1.0, t.pan, move |v| Message::Pan(id, v))
-                    .step(0.01_f32)
-                    .on_release(Message::Released)
-                    .style(fader(color)),
-                text(if t.pan == 0.0 {
-                    "C".into()
-                } else if t.pan < 0.0 {
-                    format!("L{:.0}", -t.pan * 100.0)
-                } else {
-                    format!("R{:.0}", t.pan * 100.0)
-                })
-                .size(10)
-                .font(MONO)
-                .color(DIM)
-                .width(36),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center);
-            let strip = row![
-                container(Space::new()).width(4).height(Fill).style(style::fill(color)),
-                column![top, pick, vol, pan].spacing(5).padding([8, 10]),
-            ];
-            col = col.push(container(strip).height(timeline::ROW).width(Fill).style(panel));
+            .into(),
+            None => page,
         }
-        let add = |label: &'static str, inst: Instrument| {
-            button(text(label).size(11).font(SANS))
-                .padding([5, 8])
-                .style(chip(false, VIOLET))
-                .on_press(Message::AddTrack(inst))
-        };
-        col = col.push(
-            container(
-                column![
-                    text("ADD A TRACK").size(9).font(SANS).color(DIM),
-                    row![
-                        add("+ Prism", Instrument::Prism { patch: Some("Pluck".into()), values: vec![] }),
-                        add("+ Kit", Instrument::Kit),
-                        add("+ Sampler", Instrument::Sampler { instrument: "Keys".into() }),
-                    ]
-                    .spacing(6),
-                ]
-                .spacing(6),
-            )
-            .padding([10, 12]),
-        );
-        container(col).width(HEADER).height(Fill).style(panel).into()
-    }
-
-    fn drawer(&self) -> Option<Element<'_, Message>> {
-        let (track, clip) = self.open_clip()?;
-        let color = track_color(track.color);
-        let pads = matches!(track.instrument, Instrument::Kit).then(instrument::kit_pads);
-        let playhead = (self.playhead >= clip.start && self.playhead < clip.start + clip.length)
-            .then_some(self.playhead - clip.start);
-        let b = |label: &'static str, m: Message| {
-            button(text(label).size(11).font(SANS)).padding([3, 8]).style(chip(false, VIOLET)).on_press(m)
-        };
-        let bars = clip.length / self.set.beats_per_bar as f64;
-        let head = row![
-            container(Space::new()).width(10).height(10).style(style::fill(color)),
-            text(clip.name.clone()).size(14).font(SANS),
-            text(format!("{} · {}", track.name, track.instrument.label())).size(12).font(SANS).color(DIM),
-            Space::new().width(Fill),
-            text(format!("{} notes", clip.notes.len())).size(11).font(MONO).color(DIM),
-            text("LENGTH").size(9).font(SANS).color(DIM),
-            b("-", Message::ClipBars(-1)),
-            text(format!("{bars:.0} bars")).size(12).font(MONO),
-            b("+", Message::ClipBars(1)),
-            b("Close", Message::CloseRoll),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
-        let roll = canvas(roll::Roll {
-            clip,
-            color,
-            top: self.top,
-            selected: self.note,
-            pads,
-            beats_per_bar: self.set.beats_per_bar,
-            playhead,
-        })
-        .width(Fill)
-        .height(Fill);
-        Some(
-            container(column![container(head).padding([8, 14]), rule::horizontal(1), roll])
-                .height(DRAWER)
-                .width(Fill)
-                .style(panel)
-                .into(),
-        )
-    }
-
-    fn footer(&self) -> Element<'_, Message> {
-        let hint = if self.open.is_some() {
-            "Click to add a note, drag to move or resize, double-click to delete. Keys on the left play it."
-        } else {
-            "Space plays. Double-click a clip to edit its notes. Delete removes, Ctrl/Cmd+D duplicates, Ctrl/Cmd+Z undoes."
-        };
-        container(
-            row![
-                text(hint).size(11).font(SANS).color(DIM).width(Fill),
-                text(self.status.clone()).size(11).font(SANS).color(MINT),
-                container(progress_bar(0.0..=1.0, self.peak.min(1.0)).girth(6).length(120)).padding([0, 4]),
-            ]
-            .spacing(16)
-            .align_y(Alignment::Center),
-        )
-        .padding([6, 14])
-        .width(Fill)
-        .style(panel)
-        .into()
     }
 }
 
-fn color(hex: u32) -> iced::Color {
-    iced::Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+/// A sound's path, relative to the set's folder unless it's absolute.
+fn resolve(base: &Path, p: &str) -> PathBuf {
+    let p = PathBuf::from(p);
+    if p.is_absolute() { p } else { base.join(p) }
+}
+
+fn sanitize(s: &str) -> String {
+    s.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect()
+}
+
+/// YIN pitch detection: the fundamental of a mono window, if it has one.
+pub fn yin(x: &[f32], rate: f32) -> Option<f32> {
+    let n = x.len() / 2;
+    let rms = (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+    if rms < 0.005 {
+        return None;
+    }
+    let mut d = vec![0f32; n];
+    for tau in 1..n {
+        let mut s = 0.0;
+        for i in 0..n {
+            let v = x[i] - x[i + tau];
+            s += v * v;
+        }
+        d[tau] = s;
+    }
+    let mut cum = 0.0;
+    let mut dn = vec![1f32; n];
+    for tau in 1..n {
+        cum += d[tau];
+        dn[tau] = d[tau] * tau as f32 / cum.max(1e-12);
+    }
+    let min_tau = (rate / 2000.0) as usize;
+    let mut tau = (min_tau.max(2)..n - 1).find(|&t| dn[t] < 0.15 && dn[t] <= dn[t + 1])?;
+    while tau + 1 < n && dn[tau + 1] < dn[tau] {
+        tau += 1;
+    }
+    // parabolic interpolation
+    let (a, b, c) = (dn[tau - 1], dn[tau], dn[tau + 1]);
+    let shift = 0.5 * (a - c) / (a - 2.0 * b + c).max(1e-9);
+    Some(rate / (tau as f32 + shift.clamp(-1.0, 1.0)))
 }
 
 fn shortcut(event: keyboard::Event) -> Option<Message> {
@@ -852,14 +2232,33 @@ fn shortcut(event: keyboard::Event) -> Option<Message> {
         keyboard::Key::Named(Named::Space) => Some(Message::TogglePlay),
         keyboard::Key::Named(Named::Delete | Named::Backspace) => Some(Message::DeleteSelected),
         keyboard::Key::Named(Named::Home) => Some(Message::ToStart),
-        keyboard::Key::Named(Named::Escape) => Some(Message::CloseRoll),
+        keyboard::Key::Named(Named::Escape) => Some(Message::ClosePalette),
+        keyboard::Key::Named(Named::Tab) => Some(Message::TogglePanel),
+        keyboard::Key::Character("k") if cmd => Some(Message::OpenPalette),
         keyboard::Key::Character("z") if cmd && modifiers.shift() => Some(Message::Redo),
         keyboard::Key::Character("z") if cmd => Some(Message::Undo),
         keyboard::Key::Character("y") if cmd => Some(Message::Redo),
+        keyboard::Key::Character("s") if cmd && modifiers.shift() => Some(Message::SaveAs),
         keyboard::Key::Character("s") if cmd => Some(Message::Save),
         keyboard::Key::Character("o") if cmd => Some(Message::Open),
-        keyboard::Key::Character("d") if cmd => Some(Message::DuplicateClip),
+        keyboard::Key::Character("d") if cmd => Some(Message::Duplicate),
+        keyboard::Key::Character("c") if cmd => Some(Message::Copy),
+        keyboard::Key::Character("x") if cmd => Some(Message::Cut),
+        keyboard::Key::Character("v") if cmd => Some(Message::Paste),
+        keyboard::Key::Character("e") if cmd => Some(Message::Split),
+        keyboard::Key::Character("j") if cmd => Some(Message::Join),
+        keyboard::Key::Character("a") if cmd => Some(Message::SelectAllNotes),
+        keyboard::Key::Character("i") if cmd => Some(Message::ImportAudio),
+        keyboard::Key::Character("r") if !cmd => Some(Message::Record),
         keyboard::Key::Character("l") if !cmd => Some(Message::ToggleLoop),
+        keyboard::Key::Character("q") if !cmd => Some(Message::Quantize),
+        keyboard::Key::Character("m") if !cmd => Some(Message::ClipMute),
+        keyboard::Key::Character("1") if cmd => Some(Message::SetView(View::Arrange)),
+        keyboard::Key::Character("2") if cmd => Some(Message::SetView(View::Mixer)),
+        keyboard::Key::Named(Named::ArrowUp) if modifiers.shift() => Some(Message::Transpose(12)),
+        keyboard::Key::Named(Named::ArrowDown) if modifiers.shift() => Some(Message::Transpose(-12)),
+        keyboard::Key::Named(Named::ArrowUp) if modifiers.alt() => Some(Message::Transpose(1)),
+        keyboard::Key::Named(Named::ArrowDown) if modifiers.alt() => Some(Message::Transpose(-1)),
         _ => None,
     }
 }

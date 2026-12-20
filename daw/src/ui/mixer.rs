@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! The mixer: a strip per track (groups and returns too) and the master, each with its output,
+//! its devices, its sends, pan, a meter beside its fader, and mute, solo and arm.
+
+use iced::widget::{
+    Space, button, canvas, column, container, pick_list, row, scrollable, slider, text, vertical_slider,
+};
+use iced::{Alignment, Element, Fill};
+
+use super::arrange::{color, small};
+use super::style::*;
+use super::widgets::Meter;
+use super::{App, Message, Tab};
+use crate::model::{Kind, Track};
+
+const STRIP: f32 = 112.0;
+
+impl App {
+    pub fn mixer_view(&self) -> Element<'_, Message> {
+        let mut strips = row![].spacing(2);
+        for (i, t) in self.set.tracks.iter().enumerate() {
+            strips = strips.push(self.strip(t, i));
+        }
+        let master = self.plan.slots.len().saturating_sub(1);
+        container(
+            row![
+                scrollable(strips)
+                    .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
+                    .width(Fill)
+                    .height(Fill),
+                self.strip(&self.set.master, master),
+            ]
+            .spacing(6),
+        )
+        .padding(8)
+        .width(Fill)
+        .height(Fill)
+        .style(fill(BG))
+        .into()
+    }
+
+    fn strip<'a>(&'a self, t: &'a Track, slot: usize) -> Element<'a, Message> {
+        let id = t.id;
+        let col = track_color(t.color);
+        let sel = self.track == Some(id);
+        let name = button(text(t.name.clone()).size(12).font(SANS).width(Fill).align_x(Alignment::Center))
+            .padding([4, 4])
+            .width(Fill)
+            .style(chip(sel, col))
+            .on_press(Message::SelectTrack(id));
+        let kind = text(match t.kind {
+            Kind::Instrument => t.instrument.label(),
+            Kind::Audio => "Audio".into(),
+            Kind::Group => "Group".into(),
+            Kind::Return => "Return".into(),
+            Kind::Master => "Master".into(),
+        })
+        .size(9)
+        .font(SANS)
+        .color(DIM);
+        let mut out_col = column![name, kind].spacing(3).align_x(Alignment::Center);
+        if t.kind != Kind::Master {
+            let mut outs: Vec<String> = vec!["Master".into()];
+            outs.extend(self.set.tracks.iter().filter(|g| g.kind == Kind::Group && g.id != id).map(|g| g.name.clone()));
+            let current = t.output.and_then(|g| self.set.track(g)).map(|g| g.name.clone()).or(Some("Master".into()));
+            out_col = out_col.push(
+                pick_list(outs, current, move |n| Message::Output(id, n))
+                    .text_size(10)
+                    .padding([1, 4])
+                    .width(Fill)
+                    .style(picker),
+            );
+        }
+        // devices
+        let mut devs = column![].spacing(2);
+        for d in t.devices.iter().take(6) {
+            let label = crate::devices::spec(&d.kind).map(|s| s.name).unwrap_or("?");
+            devs = devs.push(
+                button(text(label).size(10).font(SANS))
+                    .padding([1, 4])
+                    .width(Fill)
+                    .style(chip(d.on, col))
+                    .on_press(Message::DeviceOn(d.id)),
+            );
+        }
+        let names: Vec<String> = crate::devices::all().iter().map(|d| d.name.to_string()).collect();
+        devs = devs.push(
+            pick_list(names, None::<String>, move |n| Message::AddDevice(id, n))
+                .placeholder("+ device")
+                .text_size(10)
+                .padding([1, 4])
+                .width(Fill)
+                .style(picker),
+        );
+        // sends
+        let mut sends = column![].spacing(2);
+        if !matches!(t.kind, Kind::Return | Kind::Master) {
+            for (k, s) in t.sends.iter().enumerate() {
+                let to = self.set.track(s.to).map(|r| r.name.clone()).unwrap_or_default();
+                sends = sends.push(
+                    row![
+                        text(to.chars().take(5).collect::<String>()).size(9).font(SANS).color(DIM).width(30),
+                        slider(-60.0..=6.0, s.level, move |v| Message::SendLevel(id, k, v))
+                            .step(0.5_f32)
+                            .on_release(Message::Released)
+                            .style(fader(BLUE)),
+                        small(if s.pre { "pre" } else { "post" }, s.pre, BLUE, Message::SendPre(id, k)),
+                    ]
+                    .spacing(2)
+                    .align_y(Alignment::Center),
+                );
+            }
+            let free: Vec<String> = self
+                .set
+                .tracks
+                .iter()
+                .filter(|r| r.kind == Kind::Return && !t.sends.iter().any(|s| s.to == r.id))
+                .map(|r| r.name.clone())
+                .collect();
+            if !free.is_empty() {
+                sends = sends.push(
+                    pick_list(free, None::<String>, move |n| Message::AddSend(id, n))
+                        .placeholder("+ send")
+                        .text_size(10)
+                        .padding([1, 4])
+                        .width(Fill)
+                        .style(picker),
+                );
+            }
+        }
+        let pan = slider(-1.0..=1.0, t.pan, move |v| Message::Pan(id, v))
+            .step(0.01_f32)
+            .on_release(Message::Released)
+            .style(fader(col));
+        let (l, r) = self.meters.get(slot).copied().unwrap_or((0.0, 0.0));
+        let meter = canvas(Meter { left: l, right: r }).width(12).height(Fill);
+        let fader_w = vertical_slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
+            .step(0.5_f32)
+            .on_release(Message::Released)
+            .style(fader(col))
+            .height(Fill);
+        let peak = 20.0 * l.max(r).max(1e-6).log10();
+        let level = column![
+            text(if t.volume <= -60.0 { "-inf".into() } else { format!("{:+.1}", t.volume) }).size(11).font(MONO),
+            text(if peak < -59.0 { "-".into() } else { format!("{peak:.1}") })
+                .size(9)
+                .font(MONO)
+                .color(if peak > 0.0 { ROSE } else { DIM }),
+        ]
+        .align_x(Alignment::Center);
+        let mut buttons = row![small("M", t.mute, AMBER, Message::Mute(id))].spacing(3);
+        if t.kind != Kind::Master {
+            buttons = buttons.push(small("S", t.solo, MINT, Message::Solo(id)));
+        }
+        if matches!(t.kind, Kind::Instrument | Kind::Audio) {
+            buttons = buttons.push(small("R", t.arm, ROSE, Message::Arm(id)));
+        }
+        let mut body = column![
+            container(Space::new()).height(3).width(Fill).style(fill(col)),
+            out_col,
+            text("DEVICES").size(8).font(SANS).color(DIM),
+            devs,
+        ]
+        .spacing(5);
+        if !matches!(t.kind, Kind::Return | Kind::Master) {
+            body = body.push(text("SENDS").size(8).font(SANS).color(DIM)).push(sends);
+        }
+        if t.kind == Kind::Master {
+            let (m, s, i) = self.lufs;
+            body = body.push(
+                column![
+                    text("LOUDNESS").size(8).font(SANS).color(DIM),
+                    text(format!("{m:.1} M")).size(11).font(MONO),
+                    text(format!("{s:.1} S")).size(11).font(MONO),
+                    text(format!("{i:.1} I")).size(12).font(MONO).color(MINT),
+                ]
+                .spacing(2),
+            );
+        }
+        body = body
+            .push(row![text("PAN").size(8).font(SANS).color(DIM), pan].spacing(4).align_y(Alignment::Center))
+            .push(row![meter, fader_w].spacing(6).height(Fill))
+            .push(level)
+            .push(buttons)
+            .push(small("Devices", false, VIOLET, Message::SetTab(Tab::Devices)));
+        container(body.align_x(Alignment::Center))
+            .padding(6)
+            .width(STRIP)
+            .height(Fill)
+            .style(move |_| iced::widget::container::Style {
+                background: Some(iced::Background::Color(if sel { color(0x141822) } else { PANEL })),
+                border: iced::Border { color: if sel { col } else { LINE }, width: 1.0, radius: 6.0.into() },
+                ..Default::default()
+            })
+            .into()
+    }
+}
