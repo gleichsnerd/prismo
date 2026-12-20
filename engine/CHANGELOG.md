@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The shared built-in wavetable is freed when the library is unloaded (a plugin
+  host closing the plugin) instead of left behind.
+- The background-wavetable test waits on the clock, so it no longer fails on a busy machine.
+
 ## 1.1.0
 
 - The engine is its own code now: split from two large files into one file per

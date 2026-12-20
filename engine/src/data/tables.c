@@ -21,6 +21,13 @@ const float *pe_builtin_table(int *frames) {
     *frames = g_builtin_frames;
     return g_builtin;
 }
+/* Given back when the library is unloaded (a plugin host closing the plugin), not left behind. */
+#if defined(__GNUC__)
+__attribute__((destructor)) static void free_builtin(void) {
+    free(g_builtin);
+    g_builtin = NULL;
+}
+#endif
 void pe_free_table(float *t) {
     if (t != g_builtin) free(t);
 }

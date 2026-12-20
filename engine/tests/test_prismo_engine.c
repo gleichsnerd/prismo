@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* test_prism.c -- the public API, end to end. Run by `make test` or ctest. */
+#define _POSIX_C_SOURCE 200809L
 #include "prismo_engine.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int failures = 0, checks = 0;
 #define CHECK(cond)                                                              \
@@ -234,9 +236,12 @@ static void test_tables_later(void) {
     CHECK(prismo_load_wavetable(now, PRISMO_OSC_A, table, 1024, 4) == 0);
     CHECK(prismo_load_wavetable_later(later, PRISMO_OSC_A, table, 1000, 4) == -1);
     CHECK(prismo_load_wavetable_later(later, PRISMO_OSC_A, table, 1024, 4) == 0);
-    for (int tries = 0; prismo_wavetables_pending(later) > 0 && tries < 2000; tries++) {
+    /* the old table plays meanwhile; wait on the clock, not a count of renders, so a busy
+     * machine (a parallel build) can't run out the tries before the thread is done */
+    for (int tries = 0; prismo_wavetables_pending(later) > 0 && tries < 10000; tries++) {
         float idle[2 * 64];
-        prismo_render(later, idle, 64); /* the old table plays meanwhile */
+        prismo_render(later, idle, 64);
+        nanosleep(&(struct timespec){0, 1000000}, NULL);
     }
     CHECK(prismo_wavetables_pending(later) == 0);
     CHECK(prismo_commit_wavetables(later) == 0);

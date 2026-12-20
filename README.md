@@ -16,7 +16,7 @@ patch format.
 | [**engine/**](engine) | **Prismo Engine**: the synthesizer itself, in portable C, with a C API and Python bindings | 1.1.0 |
 | [**sampler/**](sampler) | **Prismo Sampler**: a multisampling instrument in portable C (zones, round robin, loops, streaming) | 0.2.0 |
 | [**kit/**](kit) | **Prismo Kit**: a drum machine engine in portable C (synthesized and sampled pads, a step sequencer) | 0.1.0 |
-| [**plugin/**](plugin) | **Prismo** as a CLAP / VST3 / AU plugin | planned |
+| [**plugin/**](plugin) | **Prismo** as an instrument plugin: CLAP now, VST3 and AU next | 0.1.0 (CLAP) |
 | [**daw/**](daw) | **Prismo**, the DAW | planned |
 | [**wish/**](wish) | **Wish**, a language for building patches, live-coding music and automating the DAW | designed ([design](wish/docs/design.md)) |
 
@@ -35,13 +35,13 @@ JSON ([docs/patch-format.md](docs/patch-format.md)) and work everywhere.
 Each part builds on its own from its folder; the top-level Makefile calls into them.
 
 ```sh
-make            # everything that exists so far (today: the engine, the sampler and the kit)
+make            # everything that exists so far (today: the engine, the sampler, the kit and the plugin)
 make test       # every part's tests
 make engine     # one part
 ```
 
-The engine, the sampler and the kit need only a C11 compiler (see [engine/README.md](engine/README.md),
-[sampler/README.md](sampler/README.md) and [kit/README.md](kit/README.md)).
+Every part needs only a C11 compiler (see [engine/README.md](engine/README.md),
+[sampler/README.md](sampler/README.md), [kit/README.md](kit/README.md) and [plugin/README.md](plugin/README.md)).
 
 ## How the repo works
 
