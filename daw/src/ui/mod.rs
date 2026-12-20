@@ -207,6 +207,12 @@ pub enum Message {
     ExportStems,
     StemsDone(Result<(PathBuf, usize), String>),
     ExportMidi,
+    /// write the set as a DAWproject, for other DAWs
+    ExportProject,
+    ExportedProject(Result<PathBuf, String>),
+    /// read a DAWproject from another DAW
+    ImportProject,
+    ImportedProject(Option<Result<Set, String>>),
     ImportMidi,
     MidiFile(Option<Vec<u8>>),
     ImportAudio,
@@ -1931,6 +1937,57 @@ impl App {
                     self.status = format!("Couldn't export stems: {e}");
                 }
             }
+            Message::ExportProject => {
+                self.capture_states();
+                let set = self.set.clone();
+                let base = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
+                let name = format!("{}.dawproject", self.set.name);
+                return Task::perform(
+                    async move {
+                        let f = rfd::AsyncFileDialog::new()
+                            .set_file_name(name)
+                            .add_filter("DAWproject", &["dawproject"])
+                            .save_file()
+                            .await
+                            .ok_or_else(String::new)?;
+                        let bytes = crate::dawproject::export(&set, base.as_deref())?;
+                        std::fs::write(f.path(), bytes).map_err(|e| e.to_string())?;
+                        Ok(f.path().to_path_buf())
+                    },
+                    Message::ExportedProject,
+                );
+            }
+            Message::ExportedProject(Ok(p)) => self.status = format!("Wrote {}", p.display()),
+            Message::ExportedProject(Err(e)) => {
+                if !e.is_empty() {
+                    self.status = format!("Couldn't write it: {e}");
+                }
+            }
+            Message::ImportProject => {
+                return Task::perform(
+                    async {
+                        let f = rfd::AsyncFileDialog::new().add_filter("DAWproject", &["dawproject"]).pick_file().await?;
+                        let p = f.path().to_path_buf();
+                        let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                        let into = p.with_file_name(format!("{stem} audio"));
+                        Some(std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| crate::dawproject::import(&b, &into)))
+                    },
+                    Message::ImportedProject,
+                );
+            }
+            Message::ImportedProject(Some(Ok(s))) => {
+                self.edit(|x| *x = s);
+                self.path = None;
+                self.dirty = true;
+                self.shown.clear();
+                self.pool.sounds.clear();
+                self.pool.variants.clear();
+                self.after_history();
+                self.status = "Opened the DAWproject; Save as… keeps it as a Prismo set".into();
+                return self.load_sounds();
+            }
+            Message::ImportedProject(Some(Err(e))) => self.status = format!("Couldn't open it: {e}"),
+            Message::ImportedProject(None) => {}
             Message::ExportMidi => {
                 let bytes = crate::midi::export(&self.set);
                 let name = format!("{}.mid", self.set.name);

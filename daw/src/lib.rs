@@ -6,6 +6,7 @@
 
 pub mod audio;
 pub mod clap_host;
+pub mod dawproject;
 pub mod devices;
 pub mod edit;
 pub mod ffi;

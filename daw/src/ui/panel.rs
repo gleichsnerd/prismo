@@ -737,8 +737,11 @@ impl App {
             small("Export MIDI…", false, MINT(), Message::ExportMidi),
             small("Bounce…", false, MINT(), Message::Bounce),
             small("Stems…", false, MINT(), Message::ExportStems),
+            small("DAWproject…", false, MINT(), Message::ExportProject),
+            small("Open DAWproject…", false, VIOLET(), Message::ImportProject),
         ]
-        .spacing(6);
+        .spacing(6)
+        .wrap();
         container(
             column![
                 text("LOOK").size(9).font(SANS).color(DIM()),

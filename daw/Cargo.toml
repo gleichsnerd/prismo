@@ -32,6 +32,8 @@ libloading = "0.8"
 base64 = "0.22"
 libc = "0.2"
 wish = { path = "../wish" }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.37"
 
 [dev-dependencies]
 iced_test = "0.14"

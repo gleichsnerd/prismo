@@ -57,6 +57,8 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Import audio".into(), "Cmd+I".into(), Message::ImportAudio),
         ("Import a MIDI file".into(), "".into(), Message::ImportMidi),
         ("Export a MIDI file".into(), "".into(), Message::ExportMidi),
+        ("Export a DAWproject (for other DAWs)".into(), "".into(), Message::ExportProject),
+        ("Open a DAWproject".into(), "".into(), Message::ImportProject),
         ("Bounce to WAV".into(), "".into(), Message::Bounce),
         ("Export stems".into(), "".into(), Message::ExportStems),
         ("Add a Prism track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))),

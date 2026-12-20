@@ -12,6 +12,11 @@
   sends, device and instrument parameters — each route with its own depth.
 - A paper (light) theme beside the dark one, in Setup or the command palette;
   the choice is remembered.
+- DAWproject: export a set for Bitwig Studio, Studio One, Cubase and others,
+  and open theirs (tracks, routing, sends, MIDI and audio clips with warp,
+  tempo and meter changes, markers, volume and pan automation). Prismo's own
+  parts ride along, so a set comes back whole. `prismo --convert` does it
+  from the command line.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 
