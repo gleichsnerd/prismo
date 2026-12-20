@@ -261,6 +261,16 @@ fn devices_and_the_mixer() {
     let _ = app.update(Message::ModSelect(lfo));
     let _ = app.update(Message::ModWave(bass, lfo, prismo_daw::model::Wave::Triangle));
     shot(&app, "modulators");
+    let _ = app.update(Message::AddModOf(bass, "Steps".into()));
+    shot(&app, "modulator-steps");
+    let _ = app.update(Message::AddModOf(bass, "Wish".into()));
+    let w = app.set.track(bass).unwrap().mods.last().unwrap().id;
+    let _ = app.update(Message::ModExpr(bass, w, "x * 2 - 1".into()));
+    match &app.set.track(bass).unwrap().mods.last().unwrap().source {
+        prismo_daw::model::Source::Wish { table, .. } => assert!((table[0] + 1.0).abs() < 1e-6 && table.len() == 256),
+        _ => panic!(),
+    }
+    shot(&app, "modulator-wish");
     let _ = app.update(Message::Paper(true));
     shot(&app, "paper");
     let _ = app.update(Message::Paper(false));

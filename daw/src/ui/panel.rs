@@ -918,6 +918,7 @@ fn mod_specs() -> &'static [ParamSpec] {
             ParamSpec::new("decay", "Decay", "s", 0.001, 10.0, 0.3).log(),
             ParamSpec::new("sustain", "Sustain", "", 0.0, 1.0, 0.0),
             ParamSpec::new("release", "Release", "s", 0.001, 10.0, 0.2).log(),
+            ParamSpec::new("gain", "Gain", "dB", -24.0, 24.0, 0.0),
         ]
     })
 }
@@ -930,7 +931,14 @@ impl App {
         let mut head = row![text("MODULATORS").size(9).font(SANS).color(DIM()).width(Fill)].spacing(4);
         head = head
             .push(small("+ LFO", false, VIOLET(), Message::AddMod(tid, false)))
-            .push(small("+ Envelope", false, VIOLET(), Message::AddMod(tid, true)));
+            .push(small("+ Envelope", false, VIOLET(), Message::AddMod(tid, true)))
+            .push(
+                pick_list(vec!["Follower", "Steps", "Wish"], None::<&str>, move |k| Message::AddModOf(tid, k.into()))
+                    .placeholder("+ more")
+                    .text_size(11)
+                    .padding([1, 6])
+                    .style(picker),
+            );
         let mut body = column![head].spacing(6);
         if t.mods.is_empty() {
             body = body.push(
@@ -974,6 +982,51 @@ impl App {
                 for (k, v) in [(2, attack), (3, decay), (4, sustain), (5, release)] {
                     knobs = knobs.push(self.knob(&specs[k], v, col, false, move |x| Message::ModSet(tid, mid, k, x)));
                 }
+            }
+            Source::Follower { track, attack, release, gain } => {
+                let mut srcs: Vec<String> = vec!["Itself".into()];
+                srcs.extend(self.set.tracks.iter().filter(|x| x.id != tid).map(|x| x.name.clone()));
+                let cur = track.and_then(|s| self.set.track(s)).map(|x| x.name.clone()).or(Some("Itself".into()));
+                controls = controls.push(
+                    pick_list(srcs, cur, move |n| Message::ModFollow(tid, mid, n))
+                        .text_size(11)
+                        .padding([1, 6])
+                        .style(picker),
+                );
+                for (k, v) in [(2, attack), (5, release), (6, gain)] {
+                    knobs = knobs.push(self.knob(&specs[k], v, col, false, move |x| Message::ModSet(tid, mid, k, x)));
+                }
+            }
+            Source::Steps { beats, ref values } => {
+                controls = controls
+                    .push(small("-", false, VIOLET(), Message::ModStepCount(tid, mid, -1)))
+                    .push(text(format!("{} steps", values.len())).size(11).font(MONO))
+                    .push(small("+", false, VIOLET(), Message::ModStepCount(tid, mid, 1)));
+                knobs = knobs.push(self.knob(&specs[0], beats, col, false, move |v| Message::ModSet(tid, mid, 0, v)));
+                let mut bars = row![].spacing(1);
+                for (i, v) in values.iter().enumerate() {
+                    bars = bars.push(
+                        iced::widget::vertical_slider(-1.0..=1.0, *v, move |x| Message::ModStep(tid, mid, i, x))
+                            .step(0.01_f32)
+                            .on_release(Message::Released)
+                            .height(KNOB_H)
+                            .width(10),
+                    );
+                }
+                knobs = knobs.push(bars);
+            }
+            Source::Wish { ref text, beats, .. } => {
+                controls = controls.push(
+                    text_input("an expression of x", text)
+                        .on_input(move |v| Message::ModExpr(tid, mid, v))
+                        .on_submit(Message::Released)
+                        .font(MONO)
+                        .size(11)
+                        .padding([2, 4])
+                        .width(200)
+                        .style(field),
+                );
+                knobs = knobs.push(self.knob(&specs[0], beats, col, false, move |v| Message::ModSet(tid, mid, 0, v)));
             }
         }
         body = body.push(controls);
@@ -1036,9 +1089,13 @@ impl canvas::Program<Message> for ModShape<'_> {
         f.stroke(&Path::line(Point::new(0.0, h / 2.0), Point::new(w, h / 2.0)), Stroke::default().with_color(LINE()).with_width(1.0));
         let n = 120;
         let path = Path::new(|p| match self.m.source {
-            Source::Lfo { beats, .. } => {
+            Source::Lfo { beats, .. } | Source::Steps { beats, .. } | Source::Wish { beats, .. } => {
                 // two cycles, ending at the playhead
-                let span = 2.0 * beats.max(1e-3) as f64;
+                let per = match &self.m.source {
+                    Source::Steps { values, .. } => values.len().max(1) as f64,
+                    _ => 1.0,
+                };
+                let span = 2.0 * beats.max(1e-3) as f64 * per;
                 for i in 0..=n {
                     let b = self.beat - span + span * i as f64 / n as f64;
                     let v = self.m.lfo_at(b).unwrap_or(0.0);
@@ -1058,10 +1115,19 @@ impl canvas::Program<Message> for ModShape<'_> {
                 p.line_to(Point::new(x(attack + decay + hold + release), y(0.0)));
                 p.line_to(Point::new(w, y(0.0)));
             }
+            Source::Follower { .. } => {
+                // a rough loudness curve, as a hint
+                for i in 0..=n {
+                    let x = i as f32 / n as f32;
+                    let v = ((x * 9.0).fract() * -4.0).exp();
+                    let pt = Point::new(w * x, h - 3.0 - v * (h - 6.0));
+                    if i == 0 { p.move_to(pt) } else { p.line_to(pt) }
+                }
+            }
         });
         let c = if self.m.on { self.color } else { DIM() };
         f.stroke(&path, Stroke::default().with_color(c).with_width(1.5));
-        if let Source::Lfo { .. } = self.m.source {
+        if let Source::Lfo { .. } | Source::Steps { .. } | Source::Wish { .. } = self.m.source {
             let v = self.m.lfo_at(self.beat).unwrap_or(0.0);
             f.fill(&Path::circle(Point::new(w - 3.0, h / 2.0 - v * (h / 2.0 - 3.0)), 3.0), c);
         }

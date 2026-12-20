@@ -14,6 +14,8 @@
 - Modulators: LFOs (sine, triangle, saw, square, random; locked to the song)
   and envelopes (opened by the track's notes) on any control — volume, pan,
   sends, device and instrument parameters — each route with its own depth.
+  Also envelope followers (a track's loudness, its own or another's), step
+  sequences, and shapes written in Wish (`math.sin(x * 2 * math.pi) ^ 3`).
 - A paper (light) theme beside the dark one, in Setup or the command palette;
   the choice is remembered.
 - DAWproject: export a set for Bitwig Studio, Studio One, Cubase and others,

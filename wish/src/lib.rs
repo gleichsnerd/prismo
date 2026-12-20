@@ -236,6 +236,23 @@ impl Runtime {
         self.lua.load(source).set_name(format!("={name}")).exec().map_err(err)
     }
 
+    /// A shape from an expression of `x` (0 .. 1): `n` values, each clamped to -1 .. 1 (a
+    /// modulator's table).
+    pub fn table(&mut self, expr: &str, n: usize) -> Result<Vec<f32>, String> {
+        let f: mlua::Function = self
+            .lua
+            .load(format!("return function(x) return ({expr}) end"))
+            .set_name("=shape")
+            .eval()
+            .map_err(err)?;
+        (0..n)
+            .map(|i| {
+                let v: f64 = f.call(i as f64 / n as f64).map_err(err)?;
+                Ok(if v.is_finite() { v.clamp(-1.0, 1.0) as f32 } else { 0.0 })
+            })
+            .collect()
+    }
+
     /// Evaluate an expression or statement (the REPL): its value, printed.
     pub fn eval(&mut self, line: &str) -> Result<String, String> {
         let as_expr = self.lua.load(format!("return {line}")).set_name("=repl").eval::<mlua::MultiValue>();
@@ -499,5 +516,13 @@ mod tests {
         // a mutation stays in range and moves something
         w.run("local p = patch.new():mutate(0.5); assert(p.f1_cutoff >= 20 and p.f1_cutoff <= 20000)", "m").unwrap();
         assert!(w.run("patch.load('nope')", "e").unwrap_err().contains("no patch"));
+    }
+
+    #[test]
+    fn shapes_from_expressions() {
+        let mut w = Runtime::new();
+        let t = w.table("x * 2 - 1", 4).unwrap();
+        assert_eq!(t, vec![-1.0, -0.5, 0.0, 0.5]);
+        assert!(w.table("x +", 4).is_err());
     }
 }

@@ -75,6 +75,13 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// a track gets a follower, steps or a Wish shape
+    AddModOf(u64, String),
+    /// a follower listens to a track (by name; "Itself")
+    ModFollow(u64, u64, String),
+    ModStep(u64, u64, usize, f32),
+    ModStepCount(u64, u64, i32),
+    ModExpr(u64, u64, String),
     SnapshotTake,
     SnapshotRecall(usize),
     /// recall it when the playhead reaches the next bar
@@ -885,12 +892,27 @@ impl App {
                 });
             }
             Message::AddMod(track, env) => {
+                return self.update(Message::AddModOf(track, if env { "Envelope" } else { "LFO" }.into()));
+            }
+            Message::AddModOf(track, kind) => {
                 let mut made = 0;
                 self.edit(|s| {
                     let id = s.new_id();
                     if let Some(t) = s.track_mut(track) {
-                        let mut m = if env { Modulator::envelope(id) } else { Modulator::lfo(id) };
-                        let n = t.mods.iter().filter(|x| matches!(x.source, Source::Envelope { .. }) == env).count();
+                        let mut m = match kind.as_str() {
+                            "Envelope" => Modulator::envelope(id),
+                            "Follower" => Modulator::follower(id),
+                            "Steps" => Modulator::steps(id),
+                            "Wish" => {
+                                let mut m = Modulator::wish(id);
+                                if let Source::Wish { text, table, .. } = &mut m.source {
+                                    *table = wish::Runtime::new().table(text, 256).unwrap_or_default();
+                                }
+                                m
+                            }
+                            _ => Modulator::lfo(id),
+                        };
+                        let n = t.mods.iter().filter(|x| std::mem::discriminant(&x.source) == std::mem::discriminant(&m.source)).count();
                         m.name = format!("{} {}", m.name, n + 1);
                         if t.mods.len() < crate::audio::MAX_MODS {
                             t.mods.push(m);
@@ -903,6 +925,48 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::ModFollow(track, m, name) => {
+                let src = self.set.tracks.iter().find(|t| t.name == name && t.id != track).map(|t| t.id);
+                self.edit(|s| {
+                    if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m))
+                        && let Source::Follower { track, .. } = &mut x.source
+                    {
+                        *track = src;
+                    }
+                });
+            }
+            Message::ModStep(track, m, i, v) => self.gesture(|s| {
+                if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m))
+                    && let Source::Steps { values, .. } = &mut x.source
+                    && let Some(st) = values.get_mut(i)
+                {
+                    *st = v;
+                }
+            }),
+            Message::ModStepCount(track, m, by) => self.edit(|s| {
+                if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m))
+                    && let Source::Steps { values, .. } = &mut x.source
+                {
+                    let n = (values.len() as i32 + by).clamp(1, 32) as usize;
+                    values.resize(n, 0.0);
+                }
+            }),
+            Message::ModExpr(track, m, text) => {
+                let table = wish::Runtime::new().table(&text, 256);
+                if let Err(e) = &table {
+                    self.status = format!("Wish: {e}");
+                }
+                self.gesture(|s| {
+                    if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m))
+                        && let Source::Wish { text: t, table: tb, .. } = &mut x.source
+                    {
+                        *t = text;
+                        if let Ok(v) = table {
+                            *tb = v;
+                        }
+                    }
+                });
+            }
             Message::SnapshotTake => {
                 let n = self.set.snapshots.len() + 1;
                 self.edit(|s| {
@@ -969,6 +1033,10 @@ impl App {
                         (Source::Envelope { decay, .. }, 3) => *decay = v,
                         (Source::Envelope { sustain, .. }, 4) => *sustain = v,
                         (Source::Envelope { release, .. }, 5) => *release = v,
+                        (Source::Steps { beats, .. } | Source::Wish { beats, .. }, 0) => *beats = v,
+                        (Source::Follower { attack, .. }, 2) => *attack = v,
+                        (Source::Follower { release, .. }, 5) => *release = v,
+                        (Source::Follower { gain, .. }, 6) => *gain = v,
                         _ => {}
                     }
                 }

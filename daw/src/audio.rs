@@ -963,7 +963,20 @@ impl Player {
             let dt = n as f32 / self.rate as f32;
             for (mi, m) in track.mods.iter().enumerate().take(MAX_MODS) {
                 strip.modv[mi] = match m.source {
-                    Source::Lfo { .. } => m.lfo_at(b0).unwrap_or(0.0),
+                    Source::Lfo { .. } | Source::Steps { .. } | Source::Wish { .. } => m.lfo_at(b0).unwrap_or(0.0),
+                    Source::Follower { track: from, attack, release, gain } => {
+                        // this track's own sound so far, or another's (the last block of it)
+                        let src: &[f32] = match from.and_then(|id| plan.slot_of(id)) {
+                            Some(k) if k != si => &self.pre[k][..n * 2],
+                            _ => &self.bufs[si][..n * 2],
+                        };
+                        let peak = src.iter().fold(0f32, |a, x| a.max(x.abs())) * db(gain);
+                        let env = &mut strip.envs[mi];
+                        let t = if peak > env.level { attack } else { release };
+                        let k = (-dt / t.max(1e-4)).exp();
+                        env.level = peak.min(1.0) + (env.level - peak.min(1.0)) * k;
+                        env.level
+                    }
                     Source::Envelope { attack, decay, sustain, release } => {
                         let env = &mut strip.envs[mi];
                         for e in &strip.events {
@@ -1747,6 +1760,44 @@ mod tests {
         assert_eq!(n.key, 62);
         assert!(n.beat >= 4.0);
         assert!(rms(&big) > 0.0, "the click counts in and the note plays");
+    }
+
+    #[test]
+    fn steps_and_followers() {
+        use crate::model::{Modulator, Route, Source};
+        // a pad held 8 beats; steps on its volume: up, down
+        let pad_set = |m: Modulator| {
+            let mut s = Set { looping: false, ..Set::default() };
+            let pad = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
+            let c = s.add_clip(pad, 0.0, 8.0).unwrap();
+            s.clip_mut(c).unwrap().notes.push(Note { key: 57, start: 0.0, length: 8.0, velocity: 1.0 });
+            s.track_mut(pad).unwrap().mods.push(m);
+            s
+        };
+        let mut m = Modulator::steps(900);
+        m.source = Source::Steps { beats: 1.0, values: vec![1.0, -1.0] };
+        m.routes.push(Route { target: Target::Volume, depth: 1.0 });
+        let out = bounce(&pad_set(m), &none(), 48000.0, 0.0);
+        let win = |b: f64| rms(&out[((b * 24000.0) as usize + 2000) * 2..((b * 24000.0) as usize + 20000) * 2]);
+        assert!(win(3.0) < win(2.0) * 0.05, "{} then {}", win(2.0), win(3.0));
+
+        // a follower on a muted kick turns the pad's utility up only when the kick hits
+        let mut s = pad_set(Modulator::lfo(901));
+        s.tracks[0].mods.clear();
+        let pad = s.tracks[0].id;
+        let kick = s.add_track("Kick", Instrument::kit());
+        let c = s.add_clip(kick, 0.0, 8.0).unwrap();
+        s.clip_mut(c).unwrap().notes.push(Note { key: 36, start: 4.0, length: 0.25, velocity: 1.0 });
+        s.track_mut(kick).unwrap().mute = true;
+        let u = s.add_device(pad, "utility").unwrap();
+        s.track_mut(pad).unwrap().devices[0].params[1] = 0.0;
+        let mut f = Modulator::follower(902);
+        f.source = Source::Follower { track: Some(kick), attack: 0.001, release: 0.05, gain: 12.0 };
+        f.routes.push(Route { target: Target::Device { device: u, param: 1 }, depth: 0.5 });
+        s.track_mut(pad).unwrap().mods.push(f);
+        let out = bounce(&s, &none(), 48000.0, 0.0);
+        let at = |b: f64| rms(&out[((b * 24000.0) as usize + 200) * 2..((b * 24000.0) as usize + 3000) * 2]);
+        assert!(at(4.0) > at(2.0) * 4.0, "{} when it hits, {} before", at(4.0), at(2.0));
     }
 
     #[test]

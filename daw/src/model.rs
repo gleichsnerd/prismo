@@ -288,6 +288,24 @@ pub enum Source {
     Lfo { wave: Wave, beats: f32, phase: f32 },
     /// rises with each note the track plays (seconds; sustain 0 .. 1)
     Envelope { attack: f32, decay: f32, sustain: f32, release: f32 },
+    /// follows how loud a track is (None: this one, before its devices); seconds, and a gain
+    /// in decibels
+    Follower {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        track: Option<u64>,
+        attack: f32,
+        release: f32,
+        gain: f32,
+    },
+    /// a step sequence, one step every `beats` (-1 .. 1 each)
+    Steps { beats: f32, values: Vec<f32> },
+    /// a Wish expression of `x` (0 .. 1 round each cycle of `beats`), worked out into a table
+    Wish {
+        text: String,
+        beats: f32,
+        #[serde(default)]
+        table: Vec<f32>,
+    },
 }
 
 /// A modulator: something that moves controls on its own, each by a depth.
@@ -328,11 +346,48 @@ impl Modulator {
             on: true,
         }
     }
-    /// its value at a beat, for an LFO (-1 .. 1)
+    /// its value at a beat, for the ones that follow the song (LFO, steps, Wish; -1 .. 1)
     pub fn lfo_at(&self, beat: f64) -> Option<f32> {
-        match self.source {
-            Source::Lfo { wave, beats, phase } => Some(wave.at(beat / beats.max(1e-3) as f64 + phase as f64)),
+        match &self.source {
+            Source::Lfo { wave, beats, phase } => Some(wave.at(beat / beats.max(1e-3) as f64 + *phase as f64)),
+            Source::Steps { beats, values } if !values.is_empty() => {
+                let i = (beat / beats.max(1e-3) as f64).floor().rem_euclid(values.len() as f64) as usize;
+                Some(values[i.min(values.len() - 1)])
+            }
+            Source::Wish { beats, table, .. } if !table.is_empty() => {
+                let x = (beat / beats.max(1e-3) as f64).rem_euclid(1.0) * table.len() as f64;
+                let i = x.floor() as usize % table.len();
+                let f = (x - x.floor()) as f32;
+                Some(table[i] + (table[(i + 1) % table.len()] - table[i]) * f)
+            }
             _ => None,
+        }
+    }
+    pub fn follower(id: u64) -> Modulator {
+        Modulator {
+            id,
+            name: "Follower".into(),
+            source: Source::Follower { track: None, attack: 0.01, release: 0.2, gain: 0.0 },
+            routes: Vec::new(),
+            on: true,
+        }
+    }
+    pub fn steps(id: u64) -> Modulator {
+        Modulator {
+            id,
+            name: "Steps".into(),
+            source: Source::Steps { beats: 0.25, values: vec![1.0, -0.5, 0.25, -1.0, 0.75, 0.0, -0.25, 0.5] },
+            routes: Vec::new(),
+            on: true,
+        }
+    }
+    pub fn wish(id: u64) -> Modulator {
+        Modulator {
+            id,
+            name: "Wish".into(),
+            source: Source::Wish { text: "math.sin(x * 2 * math.pi) ^ 3".into(), beats: 4.0, table: Vec::new() },
+            routes: Vec::new(),
+            on: true,
         }
     }
 }
