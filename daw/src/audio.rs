@@ -142,6 +142,8 @@ pub enum Command {
 #[derive(Clone, Copy, Debug)]
 pub struct RecNote {
     pub beat: f64,
+    /// which time round the loop it was played (0: the first)
+    pub pass: u32,
     pub key: u8,
     pub velocity: f32,
     pub on: bool,
@@ -311,6 +313,8 @@ pub struct Player {
     record: Option<f64>,
     /// where to jump at the next bar line
     launch: Option<f64>,
+    /// times round the loop while recording
+    pass: u32,
     rec_started: bool,
     click_left: u32,
     click_phase: f32,
@@ -383,6 +387,7 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         playing: false,
         record: None,
         launch: None,
+        pass: 0,
         rec_started: false,
         click_left: 0,
         click_phase: 0.0,
@@ -538,6 +543,7 @@ impl Player {
                 self.release_all();
                 self.record = Some(from);
                 self.rec_started = false;
+                self.pass = 0;
                 self.playing = true;
                 self.loudness.reset();
             }
@@ -565,7 +571,7 @@ impl Player {
                     }
                 }
                 if self.recording_now() {
-                    let _ = self.notes_out.push(RecNote { beat: self.beat(), key, velocity, on });
+                    let _ = self.notes_out.push(RecNote { beat: self.beat(), pass: self.pass, key, velocity, on });
                 }
             }
             Command::Bend(st) => {
@@ -1090,6 +1096,9 @@ impl Player {
                 self.pending.clear();
                 self.rebase(to);
             } else if wrap {
+                if self.recording_now() {
+                    self.pass += 1;
+                }
                 self.release_all();
                 self.pending.retain(|e| e.beat() < set.loop_end);
                 self.rebase(set.loop_start);
@@ -1660,6 +1669,27 @@ mod tests {
         assert_eq!(n.key, 62);
         assert!(n.beat >= 4.0);
         assert!(rms(&big) > 0.0, "the click counts in and the note plays");
+    }
+
+    #[test]
+    fn loop_recording_counts_the_times_round() {
+        let mut s = Set { tempo: 120.0, looping: true, loop_start: 0.0, loop_end: 4.0, ..Set::default() };
+        let t = s.add_track("Keys", Instrument::sampler("Keys"));
+        s.track_mut(t).unwrap().arm = true;
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Record { from: 0.0, count_in: 0.0 });
+        let mut out = vec![0f32; 2 * 512];
+        p.process(&mut out);
+        h.send(Command::Live { key: 60, velocity: 0.9, on: true });
+        p.process(&mut out);
+        // round the loop (4 beats at 120 is 2 s)
+        let mut big = vec![0f32; 2 * 48000 * 2];
+        p.process(&mut big);
+        h.send(Command::Live { key: 62, velocity: 0.9, on: true });
+        p.process(&mut out);
+        let a = h.notes.pop().unwrap();
+        let b = h.notes.pop().unwrap();
+        assert_eq!((a.key, a.pass, b.key, b.pass), (60, 0, 62, 1));
     }
 
     #[test]

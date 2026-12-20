@@ -21,6 +21,8 @@
   tempo and meter changes, markers, volume and pan automation). Prismo's own
   parts ride along, so a set comes back whole. `prismo --convert` does it
   from the command line.
+- Takes and comping: recording round the loop keeps each time round as a
+  take (MIDI and audio); choose one, or comp the loop's stretch from another.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

@@ -68,6 +68,19 @@ pub struct Clip {
     pub color: Option<u8>,
     #[serde(default)]
     pub mute: bool,
+    /// takes recorded into it (going round a loop), to choose from or comp
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<Take>,
+}
+
+/// One time round: what a clip held, kept to choose from later.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Take {
+    pub name: String,
+    #[serde(default)]
+    pub notes: Vec<Note>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<AudioPart>,
 }
 
 /// What plays a track's notes.
@@ -698,6 +711,7 @@ impl Set {
             audio: None,
             color: None,
             mute: false,
+            takes: Vec::new(),
         });
         Some(id)
     }

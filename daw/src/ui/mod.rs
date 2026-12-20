@@ -75,6 +75,10 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// the open clip plays take n
+    UseTake(usize),
+    /// the open clip plays take n between the loop points
+    CompTake(usize),
     /// the paper (light) theme on or off
     Paper(bool),
     ModSelect(u64),
@@ -862,6 +866,25 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::UseTake(i) => {
+                if let Some(c) = self.open {
+                    self.edit(|s| edit::use_take(s, c, i));
+                }
+            }
+            Message::CompTake(i) => {
+                if let Some(c) = self.open {
+                    let (a, b) = (self.set.loop_start, self.set.loop_end);
+                    let mut part = None;
+                    self.edit(|s| part = edit::comp(s, c, i, a, b));
+                    match part {
+                        Some(p) => {
+                            self.open = Some(p);
+                            self.status = format!("Take {} plays from {a:.1} to {b:.1}", i + 1);
+                        }
+                        None => self.status = "Put the loop over part of the clip to comp it".into(),
+                    }
+                }
+            }
             Message::Paper(on) => {
                 style::set_paper(on);
                 let _ = std::fs::create_dir_all(data_dir());
@@ -2748,6 +2771,17 @@ impl App {
         self.tick_audio();
         let end = self.playhead;
         let notes = edit::pair_notes(&self.rec_notes, end);
+        // going round the loop: each time round is a take
+        let passes = self.rec_notes.iter().map(|n| n.pass).max().unwrap_or(0) as usize + 1;
+        let (ls, le) = (self.set.loop_start, self.set.loop_end);
+        let note_takes: Option<Vec<Vec<(f64, Note)>>> = (self.set.looping && passes > 1).then(|| {
+            (0..passes)
+                .map(|p| {
+                    let evs: Vec<_> = self.rec_notes.iter().filter(|n| n.pass as usize == p).cloned().collect();
+                    edit::pair_notes(&evs, le)
+                })
+                .collect()
+        });
         let audio = std::mem::take(&mut self.rec_audio);
         let from = self.rec_audio_from;
         let armed_inst: Vec<u64> =
@@ -2773,7 +2807,14 @@ impl App {
         let mut new_sound = None;
         self.edit(|s| {
             for t in &armed_inst {
-                edit::add_recorded(s, *t, &notes);
+                match &note_takes {
+                    Some(p) => {
+                        edit::add_takes(s, *t, p, ls, le);
+                    }
+                    None => {
+                        edit::add_recorded(s, *t, &notes);
+                    }
+                }
             }
             if let Some((file, a)) = &sound {
                 let id = s.new_id();
@@ -2785,6 +2826,48 @@ impl App {
                 s.sounds.push(Sound { id, name: "Recording".into(), path: stored });
                 let secs = a.frames as f64 / rate;
                 let end = time::beat_at(s, time::seconds(s, from) + secs);
+                // longer than once round the loop: a clip over the loop, a take each time round
+                let first = time::seconds(s, le) - time::seconds(s, from);
+                let round = time::seconds(s, le) - time::seconds(s, ls);
+                if s.looping && from < le && round > 0.0 && secs > first + 0.01 {
+                    let part = |offset: f64| AudioPart {
+                        sound: id,
+                        offset,
+                        gain: 0.0,
+                        fade_in: 0.0,
+                        fade_out: 0.0,
+                        reverse: false,
+                        warp: None,
+                        transpose: 0.0,
+                    };
+                    let mut takes = Vec::new();
+                    if from <= ls + 1e-6 {
+                        takes.push(part(0.0));
+                    }
+                    let mut at = first;
+                    while secs - at > round * 0.25 {
+                        takes.push(part(at));
+                        at += round;
+                    }
+                    for t in &armed_audio {
+                        if let Some(c) = s.add_clip(*t, ls, le - ls) {
+                            let clip = s.clip_mut(c).unwrap();
+                            clip.name = "Takes".into();
+                            clip.takes = takes
+                                .iter()
+                                .enumerate()
+                                .map(|(k, a)| crate::model::Take {
+                                    name: format!("Take {}", k + 1),
+                                    notes: vec![],
+                                    audio: Some(a.clone()),
+                                })
+                                .collect();
+                            clip.audio = takes.last().cloned();
+                        }
+                    }
+                    new_sound = Some((id, a.clone()));
+                    return;
+                }
                 for t in &armed_audio {
                     if let Some(c) = s.add_clip(*t, from, (end - from).max(0.25)) {
                         let clip = s.clip_mut(c).unwrap();

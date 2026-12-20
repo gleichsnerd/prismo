@@ -440,7 +440,11 @@ impl App {
                     .color(DIM()),
             ]
             .spacing(10);
-            return container(column![tools, controls].spacing(14)).padding(12).into();
+            let mut col_ = column![tools, controls].spacing(14);
+            if let Some(tk) = self.takes_row(c) {
+                col_ = col_.push(tk);
+            }
+            return container(col_).padding(12).into();
         }
         let grids: &[(&str, f64)] =
             &[("1/4", 1.0), ("1/8", 0.5), ("1/8T", 1.0 / 3.0), ("1/16", 0.25), ("1/16T", 1.0 / 6.0), ("1/32", 0.125)];
@@ -503,7 +507,33 @@ impl App {
         })
         .width(Fill)
         .height(Fill);
-        column![container(tools).padding([6, 10]), roll].into()
+        let mut body = column![container(tools).padding([6, 10])];
+        if let Some(tk) = self.takes_row(c) {
+            body = body.push(container(tk).padding([0, 10]));
+        }
+        body.push(roll).into()
+    }
+
+    /// A clip's takes: which plays, and comping the loop's stretch from one.
+    fn takes_row<'a>(&'a self, c: &'a crate::model::Clip) -> Option<Element<'a, Message>> {
+        if c.takes.is_empty() {
+            return None;
+        }
+        let mut r = row![text("TAKES").size(9).font(SANS).color(DIM())].spacing(4).align_y(Alignment::Center);
+        for (i, t) in c.takes.iter().enumerate() {
+            let on = t.notes == c.notes && (t.audio.is_none() || t.audio == c.audio);
+            r = r.push(small(&t.name, on, MINT(), Message::UseTake(i)));
+        }
+        r = r.push(Space::new().width(16)).push(
+            text(format!("Comp {:.1}–{:.1} from", self.set.loop_start, self.set.loop_end))
+                .size(11)
+                .font(SANS)
+                .color(DIM()),
+        );
+        for (i, t) in c.takes.iter().enumerate() {
+            r = r.push(small(&t.name, false, AMBER(), Message::CompTake(i)));
+        }
+        Some(r.into())
     }
 
     fn song_tab(&self) -> Element<'_, Message> {

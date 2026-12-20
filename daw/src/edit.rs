@@ -3,7 +3,7 @@
 //! Edits on a set, as plain functions: what the arrangement and the piano roll do to clips and
 //! notes, kept apart from the window so they can be tested on their own.
 
-use crate::model::{Clip, Kind, Note, Set};
+use crate::model::{Clip, Kind, Note, Set, Take};
 use crate::time;
 
 /// How far into a clip's sound a beat inside it is, in seconds of the sound.
@@ -40,6 +40,15 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
         rp.offset += offset;
         rp.fade_in = 0.0;
     }
+    // its takes, cut the same way
+    let shift = c.audio.as_ref().map(|a| if a.reverse { 0.0 } else { sound_seconds(set, &c, at) }).unwrap_or(0.0);
+    for t in &mut right.takes {
+        t.notes = t.notes.iter().filter(|n| n.start >= cut).map(|n| Note { start: n.start - cut, ..*n }).collect();
+        if let Some(a) = t.audio.as_mut() {
+            a.offset += shift;
+            a.fade_in = 0.0;
+        }
+    }
     let t = set.track_mut(track)?;
     let left = t.clips.iter_mut().find(|x| x.id == clip)?;
     left.length = cut;
@@ -49,6 +58,15 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
     }
     if let Some(p) = left.audio.as_mut() {
         p.fade_out = 0.0;
+    }
+    for tk in &mut left.takes {
+        tk.notes.retain(|n| n.start < cut);
+        for n in &mut tk.notes {
+            n.length = n.length.min(cut - n.start);
+        }
+        if let Some(a) = tk.audio.as_mut() {
+            a.fade_out = 0.0;
+        }
     }
     t.clips.push(right);
     Some(id)
@@ -255,6 +273,56 @@ pub fn pair_notes(events: &[crate::audio::RecNote], end: f64) -> Vec<(f64, Note)
     out
 }
 
+/// Play a clip's take `i` (the whole clip).
+pub fn use_take(set: &mut Set, clip: u64, i: usize) {
+    if let Some(c) = set.clip_mut(clip)
+        && let Some(t) = c.takes.get(i).cloned()
+    {
+        c.notes = t.notes;
+        if t.audio.is_some() {
+            c.audio = t.audio;
+        }
+    }
+}
+
+/// Comp: the part of a clip from `from` to `to` (beats in the song) played from take `i`. The
+/// clip is cut there, so the part becomes a clip of its own. Returns the part's id.
+pub fn comp(set: &mut Set, clip: u64, i: usize, from: f64, to: f64) -> Option<u64> {
+    let c = set.clip(clip)?.1.clone();
+    let (from, to) = (from.max(c.start), to.min(c.start + c.length));
+    if to <= from + 1e-6 || i >= c.takes.len() {
+        return None;
+    }
+    split(set, clip, to);
+    let mid = split(set, clip, from).unwrap_or(clip);
+    use_take(set, mid, i);
+    Some(mid)
+}
+
+/// Recorded notes from several times round the loop: one clip over the loop, each time round a
+/// take, the last one playing. Returns the clip's id.
+pub fn add_takes(set: &mut Set, track: u64, passes: &[Vec<(f64, Note)>], start: f64, end: f64) -> Option<u64> {
+    let id = set.add_clip(track, start, (end - start).max(0.25))?;
+    let c = set.clip_mut(id)?;
+    c.name = "Takes".into();
+    c.takes = passes
+        .iter()
+        .enumerate()
+        .map(|(k, p)| Take {
+            name: format!("Take {}", k + 1),
+            notes: p
+                .iter()
+                .filter(|(s, _)| *s >= start - 1e-6 && *s < end)
+                .map(|(s, n)| Note { start: s - start, length: n.length.min(end - s), ..*n })
+                .collect(),
+            audio: None,
+        })
+        .collect();
+    let last = c.takes.len().checked_sub(1)?;
+    use_take(set, id, last);
+    Some(id)
+}
+
 /// Put recorded notes on a track as a clip spanning whole bars round them. Returns its id.
 pub fn add_recorded(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Option<u64> {
     if notes.is_empty() {
@@ -375,9 +443,9 @@ mod tests {
     fn recorded_notes_become_a_clip() {
         use crate::audio::RecNote;
         let ev = [
-            RecNote { beat: 4.5, key: 60, velocity: 0.7, on: true },
-            RecNote { beat: 5.0, key: 60, velocity: 0.0, on: false },
-            RecNote { beat: 6.0, key: 64, velocity: 0.9, on: true },
+            RecNote { pass: 0, beat: 4.5, key: 60, velocity: 0.7, on: true },
+            RecNote { pass: 0, beat: 5.0, key: 60, velocity: 0.0, on: false },
+            RecNote { pass: 0, beat: 6.0, key: 64, velocity: 0.9, on: true },
         ];
         let notes = pair_notes(&ev, 7.0);
         assert_eq!(notes.len(), 2);
@@ -388,5 +456,41 @@ mod tests {
         assert_eq!((x.start, x.length), (4.0, 4.0));
         assert_eq!(x.notes[0].start, 0.5);
         assert_eq!(x.notes[1].length, 1.0);
+    }
+
+    #[test]
+    fn takes_and_comping() {
+        let mut s = Set::default();
+        let t = s.add_track("A", Instrument::kit());
+        let n = |k: u8, at: f64| (at, Note { key: k, start: 0.0, length: 0.5, velocity: 0.8 });
+        // three times round a loop over beats 4-8
+        let passes = vec![vec![n(60, 4.0), n(61, 6.0)], vec![n(62, 4.0), n(63, 6.0)], vec![n(64, 4.0), n(65, 6.0)]];
+        let c = add_takes(&mut s, t, &passes, 4.0, 8.0).unwrap();
+        let clip = s.clip(c).unwrap().1.clone();
+        assert_eq!(clip.takes.len(), 3);
+        assert_eq!(clip.notes.iter().map(|n| n.key).collect::<Vec<_>>(), vec![64, 65], "the last plays");
+        use_take(&mut s, c, 0);
+        assert_eq!(s.clip(c).unwrap().1.notes[0].key, 60);
+        // the second half from take 2
+        let part = comp(&mut s, c, 1, 6.0, 8.0).unwrap();
+        let (_, p) = s.clip(part).unwrap();
+        assert_eq!((p.start, p.length), (6.0, 2.0));
+        assert_eq!(p.notes.iter().map(|n| (n.key, n.start)).collect::<Vec<_>>(), vec![(63, 0.0)]);
+        assert_eq!(p.takes[0].notes[0].key, 61, "takes cut with it");
+        let (_, l) = s.clip(c).unwrap();
+        assert_eq!(l.notes.iter().map(|n| n.key).collect::<Vec<_>>(), vec![60]);
+
+        // audio takes: a comp moves into the sound by as much as the part is into the clip
+        let mut s = Set::default();
+        let at = s.add_track_of("V", Kind::Audio, Instrument::kit());
+        let c = s.add_clip(at, 0.0, 4.0).unwrap();
+        let part = |o: f64| AudioPart { sound: 1, offset: o, gain: 0.0, fade_in: 0.0, fade_out: 0.0, reverse: false, warp: None, transpose: 0.0 };
+        let cl = s.clip_mut(c).unwrap();
+        cl.takes = (0..2).map(|k| Take { name: format!("Take {}", k + 1), notes: vec![], audio: Some(part(k as f64 * 2.0)) }).collect();
+        cl.audio = Some(part(2.0));
+        let p = comp(&mut s, c, 0, 2.0, 4.0).unwrap();
+        // 120 bpm: beat 2 is a second in
+        let a = s.clip(p).unwrap().1.audio.clone().unwrap();
+        assert!((a.offset - 1.0).abs() < 1e-9, "{}", a.offset);
     }
 }
