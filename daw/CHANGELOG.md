@@ -23,6 +23,9 @@
   from the command line.
 - Takes and comping: recording round the loop keeps each time round as a
   take (MIDI and audio); choose one, or comp the loop's stretch from another.
+- Delay compensation: plugins' latency (CLAP and VST3) and the limiter's
+  lookahead are made up, so every track reaches the master together; bounces
+  trim it off the front.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

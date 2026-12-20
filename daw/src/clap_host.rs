@@ -438,6 +438,8 @@ pub struct ClapProcessor {
     steady: i64,
     outputs: u32,
     inputs: u32,
+    /// frames it delays its sound by
+    latency: u32,
 }
 
 unsafe impl Send for ClapProcessor {}
@@ -496,6 +498,11 @@ pub fn load_clap(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(
             (p.count.map(|c| c(plugin, true)).unwrap_or(0), p.count.map(|c| c(plugin, false)).unwrap_or(0))
         })
         .unwrap_or((0, 1));
+    let latency = shared
+        .ext::<clap_sys::ext::latency::clap_plugin_latency>(clap_sys::ext::latency::CLAP_EXT_LATENCY)
+        .and_then(|l| l.get)
+        .map(|g| unsafe { g(plugin) })
+        .unwrap_or(0);
     let inst = ClapInstance { shared: shared.clone(), info, params: Vec::new() };
     let params = inst.read_params();
     let ids = params.iter().map(|p| p.id).collect::<Vec<_>>();
@@ -513,6 +520,7 @@ pub fn load_clap(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(
         steady: 0,
         outputs,
         inputs,
+        latency,
     };
     Ok((ClapInstance { params, ..inst }, proc))
 }
@@ -955,6 +963,9 @@ impl ClapProcessor {
     pub fn ids(&self) -> &[clap_id] {
         &self.ids
     }
+    pub fn latency(&self) -> u32 {
+        self.latency
+    }
 }
 
 // ---- every format: CLAP and VST3, behind one face ----------------------------------------------
@@ -1072,6 +1083,10 @@ impl Processor {
     }
     pub fn ids(&self) -> &[u32] {
         each!(self, p => p.ids())
+    }
+    /// Frames it delays its sound by.
+    pub fn latency(&self) -> u32 {
+        each!(self, p => p.latency())
     }
 }
 

@@ -57,6 +57,11 @@ impl Drop for Running {
 }
 
 impl Running {
+    /// Frames it delays its sound by.
+    pub fn latency(&self) -> usize {
+        self.plugin.as_ref().map(|p| p.latency() as usize).unwrap_or(0)
+    }
+
     /// The engine for an instrument, at `rate`. None if the engine can't be made.
     pub fn new(inst: &model::Instrument, rate: f32) -> Option<Running> {
         let block = MAX_BLOCK as i32;

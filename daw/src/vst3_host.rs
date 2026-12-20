@@ -753,6 +753,7 @@ pub struct Processor {
     rate: f64,
     time: i64,
     started: bool,
+    latency: u32,
 }
 unsafe impl Send for Processor {}
 
@@ -866,6 +867,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         let ids: Vec<u32> = inst.params.iter().map(|p| p.id).collect();
         let steps: Vec<i32> = ids.iter().map(|i| inst.steps.get(i).copied().unwrap_or(0)).collect();
         let last = inst.params.iter().map(|p| inst.value(p.id).unwrap_or(p.spec.def)).collect();
+        let latency = inst.shared.processor.getLatencySamples();
         let proc = Processor {
             shared,
             events: ComWrapper::new(Events { list: UnsafeCell::new(Vec::with_capacity(MAX_EVENTS)) }),
@@ -886,6 +888,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
             rate,
             time: 0,
             started: false,
+            latency,
         };
         Ok((inst, proc))
     }
@@ -1248,6 +1251,9 @@ impl Processor {
 
     pub fn ids(&self) -> &[u32] {
         &self.ids
+    }
+    pub fn latency(&self) -> u32 {
+        self.latency
     }
 }
 

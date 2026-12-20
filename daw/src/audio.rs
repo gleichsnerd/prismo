@@ -28,6 +28,8 @@ pub const MAX_SLOTS: usize = 256;
 const MAX_DEVICES: usize = 32;
 /// modulators a track can have running
 pub const MAX_MODS: usize = 16;
+/// the most delay compensation a strip gives, in frames
+const MAX_DELAY: usize = 16384;
 
 /// An envelope modulator's state.
 #[derive(Clone, Copy, Default)]
@@ -262,6 +264,10 @@ struct Strip {
     envs: [Env; MAX_MODS],
     /// each modulator's value this block
     modv: [f32; MAX_MODS],
+    /// delay compensation: frames this strip's sound is held back, and the line holding it
+    delay: usize,
+    line: Vec<f32>,
+    line_at: usize,
 }
 
 impl Strip {
@@ -277,6 +283,9 @@ impl Strip {
             auto: Vec::with_capacity(64),
             envs: [Env::default(); MAX_MODS],
             modv: [0.0; MAX_MODS],
+            delay: 0,
+            line: vec![0.0; MAX_DELAY * 2],
+            line_at: 0,
         }
     }
 }
@@ -315,6 +324,8 @@ pub struct Player {
     launch: Option<f64>,
     /// times round the loop while recording
     pass: u32,
+    /// the set's slowest path, in frames
+    latency: usize,
     rec_started: bool,
     click_left: u32,
     click_phase: f32,
@@ -388,6 +399,7 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         record: None,
         launch: None,
         pass: 0,
+        latency: 0,
         rec_started: false,
         click_left: 0,
         click_phase: 0.0,
@@ -431,6 +443,48 @@ impl Player {
     /// the playhead, in beats
     pub fn beat(&self) -> f64 {
         self.anchor + self.since as f64 * time::tempo_at(&self.set, self.anchor) / 60.0 / self.rate
+    }
+
+    /// Delay compensation: every source held back so that its sound, through its own chain and
+    /// the groups it plays into, reaches the master as late as the slowest path's. (Returns are
+    /// left as they are.)
+    fn compensate(&mut self, plan: &Plan) {
+        let own: Vec<usize> = self
+            .strips
+            .iter()
+            .map(|s| s.inst.as_ref().map(|i| i.latency()).unwrap_or(0) + s.devs.iter().map(|(_, d)| d.latency()).sum::<usize>())
+            .collect();
+        let path = |si: usize| -> usize {
+            let mut l = own.get(si).copied().unwrap_or(0);
+            let mut at = plan.slots.get(si).and_then(|s| s.out);
+            let mut d = 0;
+            while let Some(g) = at {
+                l += own.get(g).copied().unwrap_or(0);
+                at = plan.slots.get(g).and_then(|s| s.out);
+                d += 1;
+                if d > plan.slots.len() {
+                    break;
+                }
+            }
+            l
+        };
+        let sources: Vec<usize> =
+            (0..plan.slots.len()).filter(|&i| matches!(plan.slots[i].kind, Kind::Instrument | Kind::Audio)).collect();
+        let most = sources.iter().map(|&i| path(i)).max().unwrap_or(0);
+        for (i, s) in self.strips.iter_mut().enumerate() {
+            let want = if sources.contains(&i) { (most - path(i)).min(MAX_DELAY - 1) } else { 0 };
+            if want != s.delay {
+                s.delay = want;
+                s.line.fill(0.0);
+                s.line_at = 0;
+            }
+        }
+        self.latency = path(plan.master()).max(most);
+    }
+
+    /// Frames the whole set's sound comes out late by (its slowest path).
+    pub fn latency(&self) -> usize {
+        self.latency
     }
 
     fn rebase(&mut self, beat: f64) {
@@ -489,6 +543,7 @@ impl Player {
                         i.set_param(index, value, false);
                     }
                 }
+                self.compensate(&plan);
                 let tempo_changed = set.tempo != self.set.tempo || set.tempo_changes != self.set.tempo_changes;
                 let bpm = time::tempo_at(&set, here) as f32;
                 for s in &mut self.strips {
@@ -616,6 +671,13 @@ impl Player {
     }
 
     /// Render `out.len() / 2` frames, stereo interleaved, replacing what's there.
+    /// Take in what's been sent, without playing (offline rendering sets up with it).
+    pub fn take_commands(&mut self) {
+        while let Ok(c) = self.commands.pop() {
+            self.command(c);
+        }
+    }
+
     pub fn process(&mut self, out: &mut [f32]) {
         let started = std::time::Instant::now();
         while let Ok(c) = self.commands.pop() {
@@ -997,6 +1059,18 @@ impl Player {
                 }
             }
             let buf = &mut self.bufs[si][..n * 2];
+            if strip.delay > 0 {
+                let len = strip.line.len() / 2;
+                for f in buf.chunks_exact_mut(2) {
+                    let w = strip.line_at;
+                    let r = (w + len - strip.delay) % len;
+                    strip.line[w * 2] = f[0];
+                    strip.line[w * 2 + 1] = f[1];
+                    f[0] = strip.line[r * 2];
+                    f[1] = strip.line[r * 2 + 1];
+                    strip.line_at = (w + 1) % len;
+                }
+            }
             self.pre[si][..n * 2].copy_from_slice(buf);
             if slot.id == self.watch {
                 for f in buf.chunks_exact(2) {
@@ -1242,8 +1316,11 @@ pub fn bounce(set: &Set, pool: &Pool, rate: f64, tail_seconds: f64) -> Vec<f32> 
     let plan = Arc::new(crate::plan::plan(&s));
     h.send(Command::Pool(Arc::new(pool)));
     h.send(Command::Song { set: Arc::new(s), plan, instruments, devices, values: vec![] });
+    p.take_commands();
+    // the set comes out late by its slowest path: render that much more, and cut it off the front
+    let late = p.latency();
     h.send(Command::Play);
-    let frames = ((length + tail_seconds) * rate).ceil() as usize;
+    let frames = ((length + tail_seconds) * rate).ceil() as usize + late;
     let mut out = vec![0f32; frames * 2];
     let stop_at = (length * rate).ceil() as usize;
     let mut done = 0;
@@ -1263,6 +1340,7 @@ pub fn bounce(set: &Set, pool: &Pool, rate: f64, tail_seconds: f64) -> Vec<f32> 
         done += n;
     }
     drop(p);
+    out.drain(..late * 2);
     out
 }
 
@@ -1669,6 +1747,32 @@ mod tests {
         assert_eq!(n.key, 62);
         assert!(n.beat >= 4.0);
         assert!(rms(&big) > 0.0, "the click counts in and the note plays");
+    }
+
+    #[test]
+    fn latency_is_compensated() {
+        // two kicks on one beat, one through a limiter (it looks ahead): they still land together
+        let mut s = Set { looping: false, ..Set::default() };
+        for name in ["A", "B"] {
+            let t = s.add_track(name, Instrument::kit());
+            let c = s.add_clip(t, 0.0, 4.0).unwrap();
+            s.clip_mut(c).unwrap().notes.push(Note { key: 36, start: 1.0, length: 0.25, velocity: 1.0 });
+        }
+        let b = s.tracks[1].id;
+        s.add_device(b, "limiter");
+        s.track_mut(b).unwrap().devices[0].params[1] = 0.0; // ceiling 0 dB: it only delays
+        let onset = |s: &Set| {
+            let out = bounce(s, &none(), 48000.0, 0.0);
+            out.chunks(2).position(|f| f[0].abs() > 1e-3).unwrap()
+        };
+        let solo = |s: &Set, i: usize| {
+            let mut x = s.clone();
+            x.tracks[i].solo = true;
+            x
+        };
+        let (a, bb) = (onset(&solo(&s, 0)), onset(&solo(&s, 1)));
+        assert!(a.abs_diff(bb) <= 1, "{a} vs {bb}");
+        assert!(a.abs_diff(24000) <= 2, "on the beat, the delay cut off the front: {a}");
     }
 
     #[test]

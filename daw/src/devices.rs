@@ -222,6 +222,17 @@ pub enum Running {
 
 unsafe impl Send for Running {}
 
+impl Running {
+    /// Frames it delays the sound by.
+    pub fn latency(&self) -> usize {
+        match self {
+            Running::Plugin(p) => p.latency() as usize,
+            Running::Limiter(l) => l.latency(),
+            _ => 0,
+        }
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         if let Running::Engine(f, _) = self {
