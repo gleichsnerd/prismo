@@ -246,6 +246,7 @@ pub fn index_of(inst: &crate::model::Instrument, id: &str) -> Option<usize> {
         crate::model::Instrument::Prism { .. } => 0,
         crate::model::Instrument::Kit { .. } => 1,
         crate::model::Instrument::Sampler { .. } => 2,
+        crate::model::Instrument::Plugin { .. } => return instrument(inst).iter().position(|p| p.id == id),
     };
     maps[k].get(id).copied()
 }
@@ -256,6 +257,19 @@ pub fn instrument(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         crate::model::Instrument::Prism { .. } => prism(),
         crate::model::Instrument::Kit { .. } => kit(),
         crate::model::Instrument::Sampler { .. } => sampler(),
+        crate::model::Instrument::Plugin { path, id, .. } => plugin(path, id),
+    }
+}
+
+/// A plugin's parameters (loading it once to read them, if nothing has yet).
+pub fn plugin(path: &str, id: &str) -> &'static [ParamSpec] {
+    let p = std::path::Path::new(path);
+    if let Some(l) = crate::clap_host::params_for(p, id, None) {
+        return l;
+    }
+    match crate::clap_host::load(p, id, 48000.0, 64) {
+        Ok((inst, _)) => crate::clap_host::params_for(p, id, Some(&inst.params)).unwrap_or(&[]),
+        Err(_) => &[],
     }
 }
 

@@ -5,6 +5,7 @@
 //! are the monorepo's C engines, built in; the UI is iced.
 
 pub mod audio;
+pub mod clap_host;
 pub mod devices;
 pub mod edit;
 pub mod ffi;

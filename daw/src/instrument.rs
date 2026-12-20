@@ -30,12 +30,15 @@ pub enum Engine {
     Prism(*mut ffi::prismo),
     Kit(*mut ffi::prismo_kit),
     Sampler(*mut ffi::prismo_sampler),
+    /// a hosted plugin (in `Running::plugin`)
+    None,
 }
 
 /// An engine, owned. The C engines are single-threaded objects: one thread at a time uses
 /// each, which is what moving it between threads (over the ring) gives.
 pub struct Running {
     pub engine: Engine,
+    pub plugin: Option<Box<crate::clap_host::Processor>>,
 }
 
 unsafe impl Send for Running {}
@@ -44,6 +47,7 @@ impl Drop for Running {
     fn drop(&mut self) {
         unsafe {
             match self.engine {
+                Engine::None => {}
                 Engine::Prism(p) => ffi::prismo_free(p),
                 Engine::Kit(k) => ffi::prismo_kit_free(k),
                 Engine::Sampler(s) => ffi::prismo_sampler_free(s),
@@ -68,7 +72,7 @@ impl Running {
                     {
                         apply_prism_json(p, json);
                     }
-                    let mut r = Running { engine: Engine::Prism(p) };
+                    let mut r = Running { engine: Engine::Prism(p), plugin: None };
                     r.apply(inst, values);
                     Some(r)
                 }
@@ -77,22 +81,39 @@ impl Running {
                     if k.is_null() {
                         return None;
                     }
-                    let mut r = Running { engine: Engine::Kit(k) };
+                    let mut r = Running { engine: Engine::Kit(k), plugin: None };
                     r.apply(inst, values);
                     Some(r)
                 }
+                model::Instrument::Plugin { .. } => Running::new_plugin(inst, rate).map(|(r, _)| r),
                 model::Instrument::Sampler { instrument, values } => {
                     let s = ffi::prismo_sampler_new(rate, block);
                     if s.is_null() {
                         return None;
                     }
                     load_factory(s, instrument);
-                    let mut r = Running { engine: Engine::Sampler(s) };
+                    let mut r = Running { engine: Engine::Sampler(s), plugin: None };
                     r.apply(inst, values);
                     Some(r)
                 }
             }
         }
+    }
+
+    /// A plugin instrument: its running end, and its UI end (its window, its state).
+    pub fn new_plugin(inst: &model::Instrument, rate: f32) -> Option<(Running, crate::clap_host::Instance)> {
+        let model::Instrument::Plugin { path, id, state, values, .. } = inst else { return None };
+        let (ui, proc) = crate::clap_host::load(std::path::Path::new(path), id, rate as f64, MAX_BLOCK).ok()?;
+        crate::clap_host::params_for(std::path::Path::new(path), id, Some(&ui.params));
+        if let Some(s) = state {
+            use base64::Engine as _;
+            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(s) {
+                ui.load_state(&bytes);
+            }
+        }
+        let mut r = Running { engine: Engine::None, plugin: Some(Box::new(proc)) };
+        r.apply(inst, values);
+        Some((r, ui))
     }
 
     fn apply(&mut self, inst: &model::Instrument, values: &[(String, f32)]) {
@@ -106,8 +127,13 @@ impl Running {
     /// Set parameter `i` of the instrument's list (params::instrument): Prism's by engine index,
     /// the kit's own then each pad's, the sampler's. `now` skips Prism's smoothing.
     pub fn set_param(&mut self, i: usize, v: f32, now: bool) {
+        if let Some(p) = &mut self.plugin {
+            p.set_param(i, v);
+            return;
+        }
         unsafe {
             match self.engine {
+                Engine::None => {}
                 Engine::Prism(p) => {
                     if now {
                         ffi::prismo_set_now(p, i as i32, v)
@@ -135,6 +161,7 @@ impl Running {
     pub fn pitch_bend(&mut self, semitones: f32) {
         unsafe {
             match self.engine {
+                Engine::None => {}
                 Engine::Prism(p) => ffi::prismo_pitch_bend(p, semitones),
                 Engine::Sampler(s) => ffi::prismo_sampler_pitch_bend(s, semitones),
                 Engine::Kit(_) => {}
@@ -143,8 +170,13 @@ impl Running {
     }
 
     pub fn note_on(&mut self, key: u8, velocity: f32) {
+        if let Some(p) = &mut self.plugin {
+            p.note_on(key, velocity);
+            return;
+        }
         unsafe {
             match self.engine {
+                Engine::None => {}
                 Engine::Prism(p) => ffi::prismo_note_on(p, key as i32, velocity),
                 Engine::Kit(k) => ffi::prismo_kit_note_on(k, key as i32, velocity),
                 Engine::Sampler(s) => ffi::prismo_sampler_note_on(s, key as i32, velocity),
@@ -153,8 +185,13 @@ impl Running {
     }
 
     pub fn note_off(&mut self, key: u8) {
+        if let Some(p) = &mut self.plugin {
+            p.note_off(key);
+            return;
+        }
         unsafe {
             match self.engine {
+                Engine::None => {}
                 Engine::Prism(p) => ffi::prismo_note_off(p, key as i32),
                 Engine::Kit(k) => ffi::prismo_kit_note_off(k, key as i32),
                 Engine::Sampler(s) => ffi::prismo_sampler_note_off(s, key as i32),
@@ -163,8 +200,13 @@ impl Running {
     }
 
     pub fn all_notes_off(&mut self) {
+        if let Some(p) = &mut self.plugin {
+            p.all_notes_off();
+            return;
+        }
         unsafe {
             match self.engine {
+                Engine::None => {}
                 Engine::Prism(p) => ffi::prismo_all_notes_off(p),
                 Engine::Kit(_) => {}
                 Engine::Sampler(s) => ffi::prismo_sampler_all_notes_off(s),
@@ -180,10 +222,15 @@ impl Running {
 
     /// Add `frames` frames (stereo interleaved) into `out`.
     pub fn render_add(&mut self, out: &mut [f32], frames: usize) {
+        if let Some(p) = &mut self.plugin {
+            p.process(None, out, frames, true);
+            return;
+        }
         debug_assert!(out.len() >= frames * 2);
         let (o, n) = (out.as_mut_ptr(), frames as i32);
         unsafe {
             match self.engine {
+                Engine::None => {}
                 Engine::Prism(p) => ffi::prismo_render_add(p, o, n),
                 Engine::Kit(k) => ffi::prismo_kit_render_add(k, o, n),
                 Engine::Sampler(s) => ffi::prismo_sampler_render_add(s, o, n),

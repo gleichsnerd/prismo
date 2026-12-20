@@ -156,6 +156,11 @@ impl App {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
+        let head = if self.plugins.contains_key(&id) {
+            head.push(small("Window", false, MINT, Message::PluginWindow(id)))
+        } else {
+            head
+        };
         card(column![head, scrollable(grid).height(Fill)].spacing(8), 680.0)
     }
 
@@ -179,6 +184,9 @@ impl App {
             ROSE,
             Message::RemoveDevice(id),
         ));
+        if self.plugins.contains_key(&id) {
+            head = head.push(small("Window", false, MINT, Message::PluginWindow(id)));
+        }
         let automated: Vec<usize> = t
             .automation
             .iter()
@@ -661,6 +669,8 @@ impl App {
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
+                text("PLUGINS (CLAP)").size(9).font(SANS).color(DIM),
+                self.plugin_list(),
                 text("FILES").size(9).font(SANS).color(DIM),
                 files,
                 text(match &self.path {
@@ -675,6 +685,40 @@ impl App {
         )
         .padding(14)
         .into()
+    }
+
+    fn plugin_list(&self) -> Element<'_, Message> {
+        let mut list = column![
+            row![
+                small("Look for plugins", false, VIOLET, Message::ScanPlugins),
+                text(format!(
+                    "in {}",
+                    crate::clap_host::folders().iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+                ))
+                .size(10)
+                .font(SANS)
+                .color(DIM),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+        ]
+        .spacing(4);
+        let mut grid = column![].spacing(3);
+        for (i, p) in self.found.iter().enumerate().take(40) {
+            let mut r = row![
+                text(p.name.clone()).size(12).font(SANS).width(200),
+                text(p.vendor.clone()).size(11).font(SANS).color(DIM).width(140),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            if p.instrument {
+                r = r.push(small("New track", false, MINT, Message::AddPlugin(i, true)));
+            }
+            r = r.push(small("On the selected track", false, VIOLET, Message::AddPlugin(i, false)));
+            grid = grid.push(r);
+        }
+        list = list.push(scrollable(grid).height(Length::Fixed(if self.found.is_empty() { 0.0 } else { 90.0 })));
+        list.into()
     }
 
     pub fn palette_view(&self) -> Element<'_, Message> {

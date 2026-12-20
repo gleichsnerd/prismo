@@ -204,6 +204,14 @@ pub enum Message {
     PaletteQuery(String),
     PaletteRun(usize),
     ClosePalette,
+    // plugins
+    ScanPlugins,
+    PluginsFound(Vec<crate::clap_host::Info>),
+    AddPlugin(usize, bool),
+    PluginWindow(u64),
+    PluginWindowOpened(u64, iced::window::Id),
+    PluginParent(u64, iced::window::Id, Option<usize>),
+    WindowClosed(iced::window::Id),
 }
 
 pub struct App {
@@ -264,6 +272,11 @@ pub struct App {
     watching: u64,
     last_save: Instant,
     pub warp_text: String,
+    /// plugins' UI ends, by the track (instruments) or device they belong to
+    pub plugins: HashMap<u64, crate::clap_host::Instance>,
+    pub found: Vec<crate::clap_host::Info>,
+    windows: HashMap<iced::window::Id, u64>,
+    pub main: Option<iced::window::Id>,
 }
 
 /// The instrument choices a track's picker lists.
@@ -369,6 +382,10 @@ impl App {
             watching: u64::MAX,
             last_save: Instant::now(),
             warp_text: String::new(),
+            plugins: HashMap::new(),
+            found: Vec::new(),
+            windows: HashMap::new(),
+            main: None,
         };
         app.track = app.set.tracks.first().map(|t| t.id);
         app.sync();
@@ -378,6 +395,25 @@ impl App {
     /// Start-up work: read the set's sounds, find MIDI inputs.
     pub fn boot(&mut self) -> Task<Message> {
         let mut tasks = vec![self.load_sounds()];
+        // PRISMO_PLUGIN=path#id: start with that plugin on a track, its window open (for trying
+        // a plugin out, and for checking hosting by hand)
+        if let Some((path, id)) = std::env::var("PRISMO_PLUGIN")
+            .ok()
+            .and_then(|v| v.split_once('#').map(|(a, b)| (a.to_string(), b.to_string())))
+        {
+            let name = crate::clap_host::list(Path::new(&path))
+                .ok()
+                .and_then(|l| l.into_iter().find(|i| i.id == id))
+                .map(|i| i.name)
+                .unwrap_or_else(|| id.clone());
+            let _ = self.update(Message::AddTrack(
+                Kind::Instrument,
+                Instrument::Plugin { path, id, name, state: None, values: vec![] },
+            ));
+            if let Some(t) = self.track {
+                tasks.push(Task::done(Message::PluginWindow(t)));
+            }
+        }
         if self.player.is_some() {
             tasks.push(Task::done(Message::MidiRefresh));
         }
@@ -405,6 +441,34 @@ impl App {
     /// devices it hasn't got.
     fn sync(&mut self) {
         self.plan = plan::plan(&self.set);
+        if self.player.is_none() {
+            // no sound card: plugins still load, for their controls and windows
+            let mut want: Vec<(u64, Option<Instrument>, Option<crate::model::Device>)> = Vec::new();
+            for t in self.set.all_tracks() {
+                if matches!(t.instrument, Instrument::Plugin { .. })
+                    && t.kind == Kind::Instrument
+                    && !self.plugins.contains_key(&t.id)
+                {
+                    want.push((t.id, Some(t.instrument.clone()), None));
+                }
+                for d in &t.devices {
+                    if d.kind.starts_with("clap:") && !self.plugins.contains_key(&d.id) {
+                        want.push((d.id, None, Some(d.clone())));
+                    }
+                }
+            }
+            for (owner, inst, dev) in want {
+                let ui = match (inst, dev) {
+                    (Some(i), _) => Running::new_plugin(&i, self.rate as f32).map(|(_, ui)| ui),
+                    (_, Some(d)) => crate::devices::Running::for_device(&d, self.rate as f32).and_then(|(_, ui)| ui),
+                    _ => None,
+                };
+                if let Some(ui) = ui {
+                    self.plugins.insert(owner, ui);
+                }
+            }
+            return;
+        }
         let Some(player) = &mut self.player else { return };
         player.collect();
         let mut instruments = Vec::new();
@@ -435,9 +499,25 @@ impl App {
                     self.sent.insert(t.id, t.instrument.clone());
                 }
                 _ => {
-                    if let Some(r) = Running::new(&t.instrument, player.rate as f32) {
-                        instruments.push((t.id, r));
-                        self.sent.insert(t.id, t.instrument.clone());
+                    let made = if matches!(t.instrument, Instrument::Plugin { .. }) {
+                        Running::new_plugin(&t.instrument, player.rate as f32).map(|(r, ui)| (r, Some(ui)))
+                    } else {
+                        Running::new(&t.instrument, player.rate as f32).map(|r| (r, None))
+                    };
+                    match made {
+                        Some((r, ui)) => {
+                            instruments.push((t.id, r));
+                            self.sent.insert(t.id, t.instrument.clone());
+                            match ui {
+                                Some(ui) => {
+                                    self.plugins.insert(t.id, ui);
+                                }
+                                None => {
+                                    self.plugins.remove(&t.id);
+                                }
+                            }
+                        }
+                        None => self.status = format!("Couldn't load {}", t.instrument.label()),
                     }
                 }
             }
@@ -447,15 +527,36 @@ impl App {
         for t in self.set.all_tracks() {
             for d in &t.devices {
                 live.insert(d.id);
-                if !self.sent_devices.contains(&d.id)
-                    && let Some(r) = crate::devices::Running::new(&d.kind, player.rate as f32)
-                {
-                    devices.push((d.id, r));
+                if !self.sent_devices.contains(&d.id) {
+                    match crate::devices::Running::for_device(d, player.rate as f32) {
+                        Some((r, ui)) => {
+                            devices.push((d.id, r));
+                            if let Some(ui) = ui {
+                                self.plugins.insert(d.id, ui);
+                            }
+                        }
+                        None => self.status = format!("Couldn't load {}", d.kind),
+                    }
                     self.sent_devices.insert(d.id);
                 }
             }
         }
         self.sent_devices.retain(|d| live.contains(d));
+        // a plugin whose track or device has gone (its window with it)
+        let gone: Vec<u64> = self
+            .plugins
+            .keys()
+            .copied()
+            .filter(|k| {
+                !live.contains(k)
+                    && !self.set.track(*k).is_some_and(|t| matches!(t.instrument, Instrument::Plugin { .. }))
+            })
+            .collect();
+        for k in gone {
+            if let Some(p) = self.plugins.remove(&k) {
+                p.close_gui();
+            }
+        }
         self.sent.retain(|id, _| self.set.track(*id).is_some_and(|t| t.kind == Kind::Instrument));
         let song = Command::Song {
             set: Arc::new(self.set.clone()),
@@ -620,7 +721,7 @@ impl App {
                 self.edit(|s| s.tempo = t);
                 self.tempo = format!("{:.1}", self.set.tempo);
             }
-            Message::Tick => self.tick(),
+            Message::Tick => return self.tick(),
             Message::Seek(b) => {
                 self.playhead = b;
                 if self.step.is_some() {
@@ -720,6 +821,7 @@ impl App {
                     (_, Instrument::Prism { .. }) => "Synth",
                     (_, Instrument::Kit { .. }) => "Drums",
                     (_, Instrument::Sampler { .. }) => "Sampler",
+                    (_, Instrument::Plugin { name, .. }) => name.as_str(),
                 };
                 let n = self.set.tracks.iter().filter(|t| t.name.starts_with(base)).count();
                 let name = if n == 0 { base.to_string() } else { format!("{base} {}", n + 1) };
@@ -1516,6 +1618,7 @@ impl App {
             Message::Saved(Some(p)) => self.write(p),
             Message::Saved(None) => {}
             Message::Bounce => {
+                self.capture_states();
                 let set = self.set.clone();
                 let pool = self.pool.clone();
                 let name = format!("{}.wav", self.set.name);
@@ -1546,6 +1649,7 @@ impl App {
                 }
             }
             Message::ExportStems => {
+                self.capture_states();
                 let set = self.set.clone();
                 let pool = self.pool.clone();
                 return Task::perform(
@@ -1699,6 +1803,7 @@ impl App {
             }
             Message::Autosave => {
                 if self.dirty {
+                    self.capture_states();
                     let p = match &self.path {
                         Some(p) => p.with_extension("autosave.json"),
                         None => data_dir().join("autosave.json"),
@@ -1768,6 +1873,68 @@ impl App {
                 }
             }
             Message::ClosePalette => self.palette = None,
+
+            // plugins
+            Message::ScanPlugins => {
+                self.status = "Looking for plugins…".into();
+                return Task::perform(
+                    async { tokio::task::spawn_blocking(crate::clap_host::scan).await.unwrap_or_default() },
+                    Message::PluginsFound,
+                );
+            }
+            Message::PluginsFound(list) => {
+                self.status = format!("{} plugins", list.len());
+                self.found = list;
+            }
+            Message::AddPlugin(i, as_instrument) => {
+                let Some(info) = self.found.get(i).cloned() else { return Task::none() };
+                let path = info.path.to_string_lossy().into_owned();
+                if as_instrument {
+                    let inst = Instrument::Plugin {
+                        path,
+                        id: info.id.clone(),
+                        name: info.name.clone(),
+                        state: None,
+                        values: vec![],
+                    };
+                    return self.update(Message::AddTrack(Kind::Instrument, inst));
+                }
+                let Some(t) = self.track else {
+                    self.status = "Select a track to put it on".into();
+                    return Task::none();
+                };
+                let kind = crate::devices::plugin_kind_of(&path, &info.id);
+                return self.update(Message::AddDevice(t, kind));
+            }
+            Message::PluginWindow(owner) => return self.open_plugin_window(owner),
+            Message::PluginWindowOpened(owner, id) => {
+                self.windows.insert(id, owner);
+                return iced::window::run(id, move |w| raw_handle(w)).map(move |h| Message::PluginParent(owner, id, h));
+            }
+            Message::PluginParent(owner, id, handle) => {
+                let Some(p) = self.plugins.get(&owner) else { return iced::window::close(id) };
+                match p.open_gui(handle) {
+                    Ok((w, h)) if w > 0 && h > 0 => {
+                        return iced::window::resize(id, iced::Size::new(w as f32, h as f32));
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        self.status = format!("{}: {e}", p.info.name);
+                        self.windows.remove(&id);
+                        return iced::window::close(id);
+                    }
+                }
+            }
+            Message::WindowClosed(id) => {
+                if Some(id) == self.main {
+                    return iced::exit();
+                }
+                if let Some(owner) = self.windows.remove(&id)
+                    && let Some(p) = self.plugins.get(&owner)
+                {
+                    p.close_gui();
+                }
+            }
         }
         Task::none()
     }
@@ -1802,7 +1969,63 @@ impl App {
         });
     }
 
+    /// Every plugin's state into the set (as saved, not as an edit).
+    fn capture_states(&mut self) {
+        use base64::Engine as _;
+        let b64 = |v: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(v);
+        for (owner, p) in &self.plugins {
+            let Some(state) = p.save().map(b64) else { continue };
+            if let Some(t) = self.set.track_mut(*owner)
+                && let Instrument::Plugin { state: s, .. } = &mut t.instrument
+            {
+                *s = Some(state.clone());
+                // the engine has it already: don't make a new one for it
+                if let Some(sent) = self.sent.get_mut(owner)
+                    && let Instrument::Plugin { state: s, .. } = sent
+                {
+                    *s = Some(state);
+                }
+                continue;
+            }
+            if let Some(d) = self.set.device_mut(*owner) {
+                d.state = Some(state);
+            }
+        }
+    }
+
+    /// A plugin's window: its own if it floats, else one of ours it lives in.
+    fn open_plugin_window(&mut self, owner: u64) -> Task<Message> {
+        let Some(p) = self.plugins.get(&owner) else {
+            self.status = "That plugin isn't loaded".into();
+            return Task::none();
+        };
+        if let Some(id) = self.windows.iter().find(|(_, o)| **o == owner).map(|(id, _)| *id) {
+            return iced::window::gain_focus(id);
+        }
+        match p.gui() {
+            None => {
+                self.status = format!("{} has no window of its own: its controls are here", p.info.name);
+                Task::none()
+            }
+            Some((_, true)) => {
+                if let Err(e) = p.open_gui(None) {
+                    self.status = format!("{}: {e}", p.info.name);
+                }
+                Task::none()
+            }
+            Some((_, false)) => {
+                let (_, open) = iced::window::open(iced::window::Settings {
+                    size: iced::Size::new(640.0, 480.0),
+                    resizable: false,
+                    ..Default::default()
+                });
+                open.map(move |id| Message::PluginWindowOpened(owner, id))
+            }
+        }
+    }
+
     fn write(&mut self, p: PathBuf) {
+        self.capture_states();
         match std::fs::write(&p, self.set.to_json()) {
             Ok(()) => {
                 self.status = format!("Saved {}", p.display());
@@ -1939,7 +2162,29 @@ impl App {
     }
 
     /// The playhead, meters, recordings and analyzers, every frame.
-    fn tick(&mut self) {
+    fn tick(&mut self) -> Task<Message> {
+        // plugins' main-thread chores, and what their windows ask
+        let mut tasks = Vec::new();
+        for (owner, p) in &self.plugins {
+            p.idle();
+            if p.take_dirty() {
+                self.dirty = true;
+            }
+            let (resize, closed) = p.gui_requests();
+            if let Some(id) = self.windows.iter().find(|(_, o)| *o == owner).map(|(id, _)| *id) {
+                if let Some((w, h)) = resize {
+                    tasks.push(iced::window::resize(id, iced::Size::new(w as f32, h as f32)));
+                }
+                if closed {
+                    tasks.push(iced::window::close(id));
+                }
+            }
+        }
+        self.tick_audio();
+        Task::batch(tasks)
+    }
+
+    fn tick_audio(&mut self) {
         let watch = self.watched();
         let Some(p) = &mut self.player else { return };
         p.collect();
@@ -2066,7 +2311,7 @@ impl App {
     /// End a recording: notes into clips on armed instrument tracks, audio into a file and clips
     /// on armed audio tracks, all as one edit.
     fn finish_recording(&mut self) {
-        self.tick();
+        self.tick_audio();
         let end = self.playhead;
         let notes = edit::pair_notes(&self.rec_notes, end);
         let audio = std::mem::take(&mut self.rec_audio);
@@ -2135,10 +2380,26 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let keys = keyboard::listen().filter_map(shortcut);
-        if self.player.is_some() {
-            Subscription::batch([keys, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
+        let closes = iced::window::close_events().map(Message::WindowClosed);
+        if self.player.is_some() || !self.plugins.is_empty() {
+            Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {
-            keys
+            Subscription::batch([keys, closes])
+        }
+    }
+
+    /// What a window shows: the set in the main one; a plugin's own window draws the rest.
+    pub fn view_window(&self, id: iced::window::Id) -> Element<'_, Message> {
+        if Some(id) == self.main || self.main.is_none() {
+            return self.view();
+        }
+        container(iced::widget::Space::new()).width(Fill).height(Fill).into()
+    }
+
+    pub fn title_window(&self, id: iced::window::Id) -> String {
+        match self.windows.get(&id).and_then(|o| self.plugins.get(o)) {
+            Some(p) => format!("{} · Prismo", p.info.name),
+            None => self.title(),
         }
     }
 
@@ -2178,6 +2439,19 @@ impl App {
             .into(),
             None => page,
         }
+    }
+}
+
+/// A window's native handle, for a plugin's window to live in.
+fn raw_handle(w: &dyn iced::window::Window) -> Option<usize> {
+    use iced::window::raw_window_handle::RawWindowHandle;
+    let h = w.window_handle().ok()?.as_raw();
+    match h {
+        RawWindowHandle::Xlib(x) => Some(x.window as usize),
+        RawWindowHandle::Xcb(x) => Some(x.window.get() as usize),
+        RawWindowHandle::AppKit(x) => Some(x.ns_view.as_ptr() as usize),
+        RawWindowHandle::Win32(x) => Some(x.hwnd.get() as usize),
+        _ => None,
     }
 }
 

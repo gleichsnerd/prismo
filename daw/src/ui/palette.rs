@@ -62,6 +62,13 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Add a group (takes the selected track)".into(), "".into(), Message::AddTrack(Kind::Group, Instrument::kit())),
         ("Add a return track".into(), "".into(), Message::AddTrack(Kind::Return, Instrument::kit())),
     ];
+    all.push(("Look for plugins".into(), "".into(), Message::ScanPlugins));
+    for (i, p) in app.found.iter().enumerate() {
+        if p.instrument {
+            all.push((format!("New track with {} ({})", p.name, p.vendor), "".into(), Message::AddPlugin(i, true)));
+        }
+        all.push((format!("Add {} ({}) to the track", p.name, p.vendor), "".into(), Message::AddPlugin(i, false)));
+    }
     if let Some(t) = app.track {
         for d in crate::devices::all() {
             all.push((

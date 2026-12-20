@@ -66,18 +66,24 @@ fn main() -> iced::Result {
         },
         None => (Set::demo(), None),
     };
+    prismo_daw::clap_host::set_main_thread();
     let boot = move || {
         let mut app = App::new(set.clone(), path.clone(), true);
+        let (id, open) = iced::window::open(iced::window::Settings {
+            size: iced::Size::new(1480.0, 940.0),
+            min_size: Some(iced::Size::new(1100.0, 700.0)),
+            ..Default::default()
+        });
+        app.main = Some(id);
         let task = app.boot();
-        (app, task)
+        (app, iced::Task::batch([open.discard(), task]))
     };
-    let mut app = iced::application(boot, App::update, App::view)
-        .title(App::title)
+    let mut app = iced::daemon(boot, App::update, App::view_window)
+        .title(App::title_window)
         .subscription(App::subscription)
-        .theme(App::theme)
+        .theme(|a: &App, _| a.theme())
         .default_font(style::SANS)
-        .window_size((1480.0, 940.0))
-        .antialiasing(true);
+        .antialiasing(false);
     for f in style::FONTS {
         app = app.font(f);
     }

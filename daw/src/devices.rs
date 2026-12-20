@@ -155,8 +155,50 @@ fn table() -> &'static (Vec<DeviceSpec>, HashMap<&'static str, usize>) {
 }
 
 pub fn spec(kind: &str) -> Option<&'static DeviceSpec> {
+    if let Some((path, id)) = plugin_kind(kind) {
+        return plugin_spec(&path, &id);
+    }
     let t = table();
     t.1.get(kind).map(|i| &t.0[*i])
+}
+
+/// A plugin device's kind: "clap:<id>@<path>".
+pub fn plugin_kind(kind: &str) -> Option<(String, String)> {
+    let rest = kind.strip_prefix("clap:")?;
+    let (id, path) = rest.split_once('@')?;
+    Some((path.to_string(), id.to_string()))
+}
+
+pub fn plugin_kind_of(path: &str, id: &str) -> String {
+    format!("clap:{id}@{path}")
+}
+
+/// A plugin's device description (made once per plugin type, from its parameters).
+fn plugin_spec(path: &str, id: &str) -> Option<&'static DeviceSpec> {
+    use std::sync::Mutex;
+    static KNOWN: OnceLock<Mutex<HashMap<String, &'static DeviceSpec>>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Default::default);
+    let key = format!("{id}@{path}");
+    if let Some(s) = known.lock().unwrap().get(&key) {
+        return Some(s);
+    }
+    let params = crate::params::plugin(path, id).to_vec();
+    let name = crate::clap_host::list(std::path::Path::new(path))
+        .ok()
+        .and_then(|l| l.into_iter().find(|i| i.id == id))
+        .map(|i| i.name)
+        .unwrap_or_else(|| id.to_string());
+    let spec: &'static DeviceSpec = Box::leak(Box::new(DeviceSpec {
+        kind: Box::leak(plugin_kind_of(path, id).into_boxed_str()),
+        name: Box::leak(name.into_boxed_str()),
+        family: "Plugins",
+        params,
+        engine: None,
+        analyzer: false,
+        sidechain: false,
+    }));
+    known.lock().unwrap().insert(key, spec);
+    Some(spec)
 }
 
 pub fn all() -> &'static [DeviceSpec] {
@@ -172,6 +214,8 @@ pub enum Running {
     Comp(Comp),
     Limiter(Limiter),
     Gate(Gate),
+    /// a hosted plugin
+    Plugin(Box<crate::clap_host::Processor>),
     /// looks only
     Through,
 }
@@ -203,6 +247,21 @@ impl Running {
         })
     }
 
+    /// A device's running end, plugins included (with their UI end).
+    pub fn for_device(d: &crate::model::Device, rate: f32) -> Option<(Running, Option<crate::clap_host::Instance>)> {
+        let Some((path, id)) = plugin_kind(&d.kind) else { return Running::new(&d.kind, rate).map(|r| (r, None)) };
+        let (ui, proc) =
+            crate::clap_host::load(std::path::Path::new(&path), &id, rate as f64, crate::instrument::MAX_BLOCK).ok()?;
+        crate::clap_host::params_for(std::path::Path::new(&path), &id, Some(&ui.params));
+        if let Some(s) = &d.state {
+            use base64::Engine as _;
+            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(s) {
+                ui.load_state(&bytes);
+            }
+        }
+        Some((Running::Plugin(Box::new(proc)), Some(ui)))
+    }
+
     /// Process `io` (stereo interleaved) in place. `key`: the sidechain's signal, if any.
     pub fn process(&mut self, io: &mut [f32], p: &[f32], key: Option<&[f32]>, bpm: f32) {
         let n = io.len() / 2;
@@ -228,6 +287,10 @@ impl Running {
             Running::Comp(c) => c.process(io, p, key),
             Running::Limiter(l) => l.process(io, p),
             Running::Gate(g) => g.process(io, p, key),
+            Running::Plugin(x) => {
+                x.set_params(p);
+                x.process_in_place(io, n);
+            }
             Running::Through => {}
         }
     }

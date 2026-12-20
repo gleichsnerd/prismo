@@ -92,6 +92,17 @@ pub enum Instrument {
         #[serde(default)]
         values: Vec<(String, f32)>,
     },
+    /// A CLAP plugin: its file, its id, its name, its saved state (base64) and values by
+    /// parameter id
+    Plugin {
+        path: String,
+        id: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<String>,
+        #[serde(default)]
+        values: Vec<(String, f32)>,
+    },
 }
 
 impl Instrument {
@@ -100,6 +111,7 @@ impl Instrument {
             Instrument::Prism { patch, .. } => format!("Prism · {}", patch.as_deref().unwrap_or("Init")),
             Instrument::Kit { .. } => "Kit".into(),
             Instrument::Sampler { instrument, .. } => format!("Sampler · {instrument}"),
+            Instrument::Plugin { name, .. } => format!("Plugin · {name}"),
         }
     }
     pub fn kit() -> Instrument {
@@ -113,16 +125,18 @@ impl Instrument {
     }
     pub fn values(&self) -> &[(String, f32)] {
         match self {
-            Instrument::Prism { values, .. } | Instrument::Kit { values } | Instrument::Sampler { values, .. } => {
-                values
-            }
+            Instrument::Prism { values, .. }
+            | Instrument::Kit { values }
+            | Instrument::Sampler { values, .. }
+            | Instrument::Plugin { values, .. } => values,
         }
     }
     pub fn values_mut(&mut self) -> &mut Vec<(String, f32)> {
         match self {
-            Instrument::Prism { values, .. } | Instrument::Kit { values } | Instrument::Sampler { values, .. } => {
-                values
-            }
+            Instrument::Prism { values, .. }
+            | Instrument::Kit { values }
+            | Instrument::Sampler { values, .. }
+            | Instrument::Plugin { values, .. } => values,
         }
     }
     /// The same instrument with other values: what can change on a running engine without
@@ -132,6 +146,10 @@ impl Instrument {
             (Instrument::Prism { patch: a, .. }, Instrument::Prism { patch: b, .. }) => a == b,
             (Instrument::Kit { .. }, Instrument::Kit { .. }) => true,
             (Instrument::Sampler { instrument: a, .. }, Instrument::Sampler { instrument: b, .. }) => a == b,
+            (
+                Instrument::Plugin { path: a, id: x, state: s, .. },
+                Instrument::Plugin { path: b, id: y, state: t, .. },
+            ) => a == b && x == y && s == t,
             _ => false,
         }
     }
@@ -177,6 +195,9 @@ pub struct Device {
     /// the track a compressor listens to, if not its own
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidechain: Option<u64>,
+    /// a plugin's saved state (base64)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
 }
 
 /// A send from a track to a return track.
@@ -532,7 +553,14 @@ impl Set {
         let spec = crate::devices::spec(kind)?;
         let id = self.new_id();
         let t = self.track_mut(track)?;
-        t.devices.push(Device { id, kind: kind.into(), params: spec.defaults(), on: true, sidechain: None });
+        t.devices.push(Device {
+            id,
+            kind: kind.into(),
+            params: spec.defaults(),
+            on: true,
+            sidechain: None,
+            state: None,
+        });
         Some(id)
     }
 

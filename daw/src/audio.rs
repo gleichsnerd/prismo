@@ -1013,7 +1013,7 @@ pub fn engines(set: &Set, rate: f64) -> (Vec<(u64, Running)>, Vec<(u64, devices:
             inst.push((t.id, r));
         }
         for d in &t.devices {
-            if let Some(r) = devices::Running::new(&d.kind, rate as f32) {
+            if let Some((r, _)) = devices::Running::for_device(d, rate as f32) {
                 devs.push((d.id, r));
             }
         }
@@ -1461,6 +1461,37 @@ mod tests {
         }
         let diff: Vec<f32> = sum.iter().zip(&mix).map(|(a, b)| a - b).collect();
         assert!(rms(&diff) < rms(&mix) * 0.01, "stems sum to the mix");
+    }
+
+    #[test]
+    fn plugin_instruments_play() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/build/prismo.clap");
+        if !path.exists() {
+            eprintln!("skipped: build plugin/ first");
+            return;
+        }
+        let list = crate::clap_host::list(&path).unwrap();
+        let synth = list.iter().find(|i| i.id.ends_with("prism") || i.name == "Prismo").unwrap_or(&list[0]);
+        let inst = Instrument::Plugin {
+            path: path.to_string_lossy().into_owned(),
+            id: synth.id.clone(),
+            name: synth.name.clone(),
+            state: None,
+            values: vec![],
+        };
+        let mut s = one_note_set(inst, 0.0);
+        s.tracks[0].clips[0].notes[0].key = 38;
+        let out = bounce(&s, &none(), 48000.0, 0.5);
+        let r = rms(&out);
+        assert!(r > 1e-3 && r < 1.0, "the plugin plays: {r}");
+        assert!(!crate::params::instrument(&s.tracks[0].instrument).is_empty());
+        // as a device in a chain (an instrument plugin ignores its input but runs)
+        let t = s.tracks[0].id;
+        s.tracks[0].instrument = Instrument::kit();
+        let kind = crate::devices::plugin_kind_of(&path.to_string_lossy(), &synth.id);
+        assert!(s.add_device(t, &kind).is_some());
+        let out = bounce(&s, &none(), 48000.0, 0.2);
+        assert!(out.iter().all(|x| x.is_finite()));
     }
 
     #[test]
