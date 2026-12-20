@@ -1057,6 +1057,8 @@ mod cocoa {
         fn objc_getClass(name: *const c_char) -> *mut c_void;
         fn sel_registerName(name: *const c_char) -> *mut c_void;
         fn objc_msgSend();
+        #[cfg(target_arch = "x86_64")]
+        fn objc_msgSend_stret();
     }
     #[link(name = "Foundation", kind = "framework")]
     unsafe extern "C" {
@@ -1108,6 +1110,16 @@ mod cocoa {
                 std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
             let make_view: unsafe extern "C" fn(Id, Id, AudioUnit, NSSize) -> Id =
                 std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            // a struct this big comes back through memory on Intel (objc_msgSend_stret)
+            #[cfg(target_arch = "x86_64")]
+            let frame = |v: Id, s: Id| -> NSRect {
+                let f: unsafe extern "C" fn(*mut NSRect, Id, Id) =
+                    std::mem::transmute(objc_msgSend_stret as unsafe extern "C" fn());
+                let mut r = NSRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+                f(&mut r, v, s);
+                r
+            };
+            #[cfg(not(target_arch = "x86_64"))]
             let frame: unsafe extern "C" fn(Id, Id) -> NSRect =
                 std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
             // the bundle, loaded; the factory class by its name
