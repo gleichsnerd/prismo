@@ -85,3 +85,40 @@ const prismo_param pe_params[P_COUNT] = {
     {"fall_time", "FALL TIME", "ms", 10.f, 30000.f, 500.f, PRISMO_PARAM_LOG},
     POLY_PARAMS(2.f, 400.f, 0.8f, 300.f),
 };
+
+/* ---- which parameters the host can move per note ------------------------------------------------
+ * A matrix destination moves one voice's copy of a parameter; the ones named as a parameter is
+ * labelled ("F1 CUTOFF", "ENV 2 ATTACK") are the parameters a host may move note by note. The
+ * rack's destinations are the whole synth's, not a voice's, so they're left out. */
+static signed short note_dest[P_COUNT];
+static atomic_int note_dest_made;
+
+static void make_note_dests(void) {
+    static const char names[] = DESTS;
+    for (int i = 0; i < P_COUNT; i++) note_dest[i] = -1;
+    const char *s = names;
+    for (int d = 0; d < D_COUNT && *s; d++) {
+        const char *e = strchr(s, '|');
+        size_t len = e ? (size_t)(e - s) : strlen(s);
+        int found = -1, count = 0;
+        for (int i = 0; i < P_COUNT && d > 0 && !dest_is_fx(d); i++)
+            if (strlen(pe_params[i].label) == len && !strncmp(pe_params[i].label, s, len)) found = i, count++;
+        if (count == 1) note_dest[found] = (signed short)d; /* a label two parameters share: neither */
+        s = e ? e + 1 : s + len;
+    }
+}
+
+int pe_note_dest(int param) {
+    if (param < 0 || param >= P_COUNT) return -1;
+    if (atomic_load_explicit(&note_dest_made, memory_order_acquire) != 2) {
+        int expect = 0;
+        if (atomic_compare_exchange_strong(&note_dest_made, &expect, 1)) {
+            make_note_dests();
+            atomic_store_explicit(&note_dest_made, 2, memory_order_release);
+        } else {
+            while (atomic_load_explicit(&note_dest_made, memory_order_acquire) != 2) {
+            }
+        }
+    }
+    return note_dest[param];
+}

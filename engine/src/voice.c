@@ -14,6 +14,10 @@ void pe_voice_start(engine *m, int i, int fresh) {
     for (int e = 0; e < NENV; e++) v->e[e].stage = E_ATTACK, v->e[e].x = 0.f, v->e[e].from = fresh ? 0.f : v->e[e].level;
     poly_voice *pv = &m->poly.v[i];
     v->key = pv->note;
+    if (pv->stage == ENV_ATTACK && v->has_note_mod) { /* a new note: the host's offsets were the last one's */
+        memset(v->note_mod, 0, sizeof v->note_mod);
+        v->has_note_mod = 0;
+    }
     if (pv->stage == ENV_ATTACK) /* a fresh attack, not a legato move */
         v->amp.stage = E_ATTACK, v->amp.x = 0.f, v->amp.from = fresh ? 0.f : v->amp.level, v->amp_out = v->amp.from;
     for (int w = 0; w < NOSC; w++) {
@@ -157,7 +161,8 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                         src[lfo_src(l)] = val;
                     }
                 }
-                memset(mod, 0, sizeof(mod));
+                if (v->has_note_mod) memcpy(mod, v->note_mod, sizeof(mod)); /* the host's, per note */
+                else memset(mod, 0, sizeof(mod));
                 for (int r = 0; r < nr; r++) {
                     int d = routes[r].dst;
                     if (dest_is_fx(d)) continue;

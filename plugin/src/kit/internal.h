@@ -12,6 +12,8 @@
 #include "../plugins.h"
 #include "../util/audio.h"
 #include "../util/json.h"
+#include "../util/ring.h"
+#include "../gui/gui.h"
 #include "prismo_kit.h"
 
 /* The parameters, in order: the kit's (less tempo, which the host's transport sets), the
@@ -42,6 +44,16 @@ typedef struct kt_kit {
  * through `trash_engine` and `trash_kit` to be freed on the main thread. */
 typedef struct kt_plugin {
     clap_plugin_t plugin;
+    pg_gui *gui;      /* second, as pg_plugin_head says */
+    pg_gui gui_store;
+    pu_ring *from_gui;
+    kt_display disp;  /* what the editor shows, written by the audio thread under `lock` */
+    uint32_t disp_frames;
+    float block_peak;
+    char (*idstr)[32]; /* each parameter's id, kept for the editor */
+    int kit_index;     /* the factory kit loaded last (-1) */
+    char name[64];     /* the kit's name */
+    const clap_host_state_t *host_state;
     const clap_host_t *host;
     const clap_host_params_t *host_params;
     const clap_host_preset_load_t *host_preset;
@@ -105,6 +117,11 @@ void kt_kit_free(kt_kit *kit);
 void kt_kit_defaults(kt_kit *kit);
 void kt_take_pending(kt_plugin *k);
 void kt_empty_trash(kt_plugin *k);
+/* gui.c */
+pg_editor *kt_make_editor(void *plugin);
+void kt_drain_gui(kt_plugin *k, const clap_output_events_t *out);
+void kt_update_display(kt_plugin *k, uint32_t frames);
+
 /* the factory kit an instance starts with */
 bool kt_load_factory(kt_plugin *k, const char *name);
 

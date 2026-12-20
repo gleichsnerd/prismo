@@ -13,7 +13,7 @@ if(APPLE)
   set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 endif()
 
-project(prismo-plugins VERSION 0.2.0 LANGUAGES C CXX)
+project(prismo-plugins VERSION 0.3.0 LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -31,14 +31,16 @@ add_executable(prismo-embed "${PLUGIN_DIR}/tools/embed.c")
 file(GLOB TABLES CONFIGURE_DEPENDS "${ENGINE}/wavetables/*.wav")
 file(GLOB PATCHES CONFIGURE_DEPENDS "${ENGINE}/presets/*.json")
 file(GLOB KITS CONFIGURE_DEPENDS "${PLUGIN_DIR}/kits/*.json")
+file(GLOB FONTS CONFIGURE_DEPENDS "${PLUGIN_DIR}/third_party/fonts/*.ttf")
 set(GEN "${CMAKE_CURRENT_BINARY_DIR}/gen")
 add_custom_command(
-  OUTPUT "${GEN}/tables.c" "${GEN}/patches.c" "${GEN}/kits.c"
+  OUTPUT "${GEN}/tables.c" "${GEN}/patches.c" "${GEN}/kits.c" "${GEN}/fonts.c"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${GEN}"
   COMMAND prismo-embed "${GEN}/tables.c" pu_factory_tables ${TABLES}
   COMMAND prismo-embed "${GEN}/patches.c" pu_factory_patches ${PATCHES}
   COMMAND prismo-embed "${GEN}/kits.c" pu_factory_kits ${KITS}
-  DEPENDS prismo-embed ${TABLES} ${PATCHES} ${KITS}
+  COMMAND prismo-embed "${GEN}/fonts.c" pu_fonts ${FONTS}
+  DEPENDS prismo-embed ${TABLES} ${PATCHES} ${KITS} ${FONTS}
   VERBATIM)
 
 # ---- the engines ----
@@ -54,16 +56,34 @@ set_source_files_properties(${KIT_SRC} PROPERTIES INCLUDE_DIRECTORIES "${KIT}/sr
 # ---- the plugin, as a static library (everything but clap_entry) ----
 file(GLOB_RECURSE PLUGIN_SRC CONFIGURE_DEPENDS "${PLUGIN_DIR}/src/*.c")
 list(REMOVE_ITEM PLUGIN_SRC "${PLUGIN_DIR}/src/clap_entry.c")
-add_library(prismo-impl STATIC ${PLUGIN_SRC} "${GEN}/tables.c" "${GEN}/patches.c" "${GEN}/kits.c"
+list(FILTER PLUGIN_SRC EXCLUDE REGEX "window_")
+if(APPLE)
+  enable_language(OBJC)
+  list(APPEND PLUGIN_SRC "${PLUGIN_DIR}/src/gui/window_cocoa.m")
+  set_source_files_properties("${PLUGIN_DIR}/src/gui/window_cocoa.m" PROPERTIES COMPILE_FLAGS "-fno-objc-arc")
+elseif(WIN32)
+  list(APPEND PLUGIN_SRC "${PLUGIN_DIR}/src/gui/window_win32.c")
+else()
+  list(APPEND PLUGIN_SRC "${PLUGIN_DIR}/src/gui/window_x11.c")
+endif()
+add_library(prismo-impl STATIC ${PLUGIN_SRC} "${GEN}/tables.c" "${GEN}/patches.c" "${GEN}/kits.c" "${GEN}/fonts.c"
             $<TARGET_OBJECTS:prismo-engines>)
 target_include_directories(prismo-impl PUBLIC "${PLUGIN_DIR}/third_party/clap/include" "${PLUGIN_DIR}/src"
                            PRIVATE "${ENGINE}/include" "${SAMPLER}/include" "${KIT}/include")
 if(NOT MSVC)
   target_compile_options(prismo-engines PRIVATE -fno-math-errno -fno-trapping-math -w)
-  target_compile_options(prismo-impl PRIVATE -fno-math-errno -fno-trapping-math -Wall -Wextra -Wno-unused-parameter)
+  target_compile_options(prismo-impl PRIVATE $<$<COMPILE_LANGUAGE:C>:-fno-math-errno -fno-trapping-math -Wall -Wextra -Wno-unused-parameter>)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(prismo-impl PUBLIC Threads::Threads)
+if(APPLE)
+  target_link_libraries(prismo-impl PUBLIC "-framework Cocoa")
+elseif(WIN32)
+  target_link_libraries(prismo-impl PUBLIC user32 gdi32 comdlg32)
+else()
+  find_package(X11 REQUIRED)
+  target_link_libraries(prismo-impl PUBLIC X11::X11)
+endif()
 if(NOT WIN32)
   target_link_libraries(prismo-impl PUBLIC m)
 endif()
@@ -90,6 +110,6 @@ make_clapfirst_plugins(
   BUNDLE_IDENTIFIER "tech.normalvector.prismo"
   BUNDLE_VERSION "${PROJECT_VERSION}"
   ASSET_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
-  # the AU codes (aumu Prsm, aumu PKit, by NmVc) come from the plugin's own factory info
+  # the AU codes (aumu Prsm, PKit and PSmp, by NmVc) come from the plugin's own factory info
   COPY_AFTER_BUILD FALSE
   PLUGIN_FORMATS ${FORMATS})

@@ -127,7 +127,7 @@ def _api():
         "prismo_set_polyphony": (None, [P, I]), "prismo_set_tempo": (None, [P, F]),
         "prismo_render": (None, [P, FP, I]), "prismo_render_add": (None, [P, FP, I]),
         "prismo_load_wavetable": (I, [P, I, FP, I, I]), "prismo_load_wavetable_later": (I, [P, I, FP, I, I]),
-        "prismo_commit_wavetables": (I, [P]), "prismo_builtin_wavetable": (I, [P, I]), "prismo_wavetables_pending": (I, [P]),
+        "prismo_commit_wavetables": (I, [P]), "prismo_note_mod": (None, [P, I, I, F]), "prismo_note_sounding": (I, [P, I]), "prismo_builtin_wavetable": (I, [P, I]), "prismo_wavetables_pending": (I, [P]),
         "prismo_load_sample": (I, [P, I, C.POINTER(_Zone), I, FP, I]),
         "prismo_load_sample_side": (I, [P, I, FP, I]),
         "prismo_load_sample_simple": (I, [P, I, FP, I, I, F, F]),
@@ -288,6 +288,14 @@ class Synth:
 
     def slide(self, note: int, amount: float) -> None:
         self._lib.prismo_slide(self._p, int(note), float(amount))
+
+    def note_mod(self, note: int, pid: str, amount: float) -> None:
+        """A per-note offset to a parameter, in its own units, for the voice playing `note` (-1: every voice)."""
+        self._lib.prismo_note_mod(self._p, int(note), self._by_id[pid].index, float(amount))
+
+    def note_sounding(self, note: int = -1) -> int:
+        """Voices sounding `note` (-1: any), as of the last render."""
+        return self._lib.prismo_note_sounding(self._p, int(note))
 
     def tune(self, note: int, semitones: float) -> None:
         self._lib.prismo_tune(self._p, int(note), float(semitones))

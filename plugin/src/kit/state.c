@@ -263,6 +263,11 @@ static bool load_text(kt_plugin *k, const char *text, size_t len, const char *di
         kt_kit_defaults(kit);
         ok = kt_patch_read(doc, dir, vals, kit) == 0;
     }
+    if (ok) {
+        const char *name = js_str(js_get(doc, "name"));
+        snprintf(k->name, sizeof k->name, "%s", name ? name : "Untitled");
+        k->kit_index = -1;
+    }
     js_free(doc);
     prismo_kit *e = ok && k->active ? kt_build(kit, vals, k->rate, k->max_frames) : NULL;
     if (ok && k->active && !e) ok = false;
@@ -293,7 +298,9 @@ static bool load_text(kt_plugin *k, const char *text, size_t len, const char *di
 
 bool kt_load_factory(kt_plugin *k, const char *name) {
     const pu_blob *b = pu_blob_find(pu_factory_kits, pu_factory_kits_count, name);
-    return b && load_text(k, (const char *)b->data, b->size, NULL);
+    if (!b || !load_text(k, (const char *)b->data, b->size, NULL)) return false;
+    k->kit_index = (int)(b - pu_factory_kits);
+    return true;
 }
 
 /* ---- the CLAP extensions ----------------------------------------------------------------------- */
@@ -307,7 +314,7 @@ static bool state_save(const clap_plugin_t *plugin, const clap_ostream_t *stream
     memcpy(vals, dirty ? k->pending : k->shown, sizeof(float) * (size_t)k->count);
     const kt_kit *kit = dirty && k->pending_kit ? k->pending_kit : k->kit;
     kt_unlock(k);
-    char *text = kt_patch_write(vals, kit, NULL);
+    char *text = kt_patch_write(vals, kit, k->name[0] ? k->name : NULL);
     free(vals);
     if (!text) return false;
     size_t len = strlen(text), done = 0;

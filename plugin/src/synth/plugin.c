@@ -2,6 +2,8 @@
  * Copyright (C) 2026 River Gleichsner and the Prismo contributors */
 /* plugin.c -- Prismo, the synth, as a CLAP instrument: its descriptor, an instance's life, its
  * ports, and process, which plays the host's events at the frame they fall on. */
+#include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -63,6 +65,11 @@ static bool sy_init(const clap_plugin_t *plugin) {
     sy_plugin *s = (sy_plugin *)plugin->plugin_data;
     s->host_params = (const clap_host_params_t *)s->host->get_extension(s->host, CLAP_EXT_PARAMS);
     s->host_preset = (const clap_host_preset_load_t *)s->host->get_extension(s->host, CLAP_EXT_PRESET_LOAD);
+    s->gui = &s->gui_store;
+    pg_gui_init(s->gui, s->host, s, sy_make_editor);
+    s->from_gui = calloc(1, sizeof *s->from_gui);
+    s->preset = -1;
+    snprintf(s->name, sizeof s->name, "Init");
     s->engine_count = prismo_param_count();
     s->count = s->engine_count + SY_TABLE_PARAMS;
     s->ids = calloc((size_t)s->count, sizeof *s->ids);
@@ -71,7 +78,7 @@ static bool sy_init(const clap_plugin_t *plugin) {
     s->pending = calloc((size_t)s->count, sizeof(float));
     s->shown = calloc((size_t)s->count, sizeof(float));
     s->src = calloc(1, sizeof *s->src);
-    if (!s->ids || !s->values || !s->mods || !s->pending || !s->shown || !s->src) return false;
+    if (!s->ids || !s->values || !s->mods || !s->pending || !s->shown || !s->src || !s->from_gui) return false;
     for (int i = 0; i < s->count; i++) {
         const char *id, *label;
         float lo = 0, hi = 0, def = 0;
@@ -89,6 +96,8 @@ static bool sy_init(const clap_plugin_t *plugin) {
 
 static void sy_destroy(const clap_plugin_t *plugin) {
     sy_plugin *s = (sy_plugin *)plugin->plugin_data;
+    if (s->gui) pg_gui_free(s->gui);
+    free(s->from_gui);
     if (s->engine) prismo_free(s->engine);
     free(s->scratch);
     free(s->ids);
@@ -142,7 +151,7 @@ static void sy_stop(const clap_plugin_t *plugin) { ((sy_plugin *)plugin->plugin_
 static void sy_reset(const clap_plugin_t *plugin) {
     sy_plugin *s = (sy_plugin *)plugin->plugin_data;
     if (s->engine) prismo_reset(s->engine);
-    for (int k = 0; k < 128; k++) s->note_ids[k] = -1, s->key_channel[k] = -1;
+    for (int k = 0; k < 128; k++) s->note_ids[k] = -1, s->key_channel[k] = -1, s->started[k] = false;
 }
 
 /* ---- process ------------------------------------------------------------------------------- */
@@ -151,6 +160,7 @@ static void render(sy_plugin *s, const clap_process_t *proc, uint32_t from, uint
     if (to <= from) return;
     uint32_t n = to - from;
     prismo_render(s->engine, s->scratch, (int)n);
+    for (uint32_t i = 0; i < 2 * n; i++) s->block_peak = fmaxf(s->block_peak, fabsf(s->scratch[i]));
     const clap_audio_buffer_t *out = &proc->audio_outputs[0];
     for (uint32_t c = 0; c < 2 && c < out->channel_count; c++) {
         if (out->data32) {
@@ -167,7 +177,9 @@ static clap_process_status sy_process(const clap_plugin_t *plugin, const clap_pr
     sy_plugin *s = (sy_plugin *)plugin->plugin_data;
     if (!s->engine || proc->audio_outputs_count < 1) return CLAP_PROCESS_ERROR;
     sy_take_pending(s);
+    sy_drain_gui(s, proc->out_events); /* the editor's changes, told to the host */
     prismo_commit_wavetables(s->engine); /* tables built since the last block go in */
+    s->block_peak = 0;
 
     const clap_event_transport_t *t = proc->transport;
     if (t && (t->flags & CLAP_TRANSPORT_HAS_TEMPO) && t->tempo > 0 && t->tempo != s->tempo) {
@@ -187,11 +199,17 @@ static clap_process_status sy_process(const clap_plugin_t *plugin, const clap_pr
             render(s, proc, at, when);
             at = when;
         }
+        s->out = proc->out_events, s->out_time = when;
         sy_handle_event(s, ev);
+        s->out = NULL;
     }
     render(s, proc, at, frames);
+    s->out = proc->out_events, s->out_time = frames ? frames - 1 : 0;
+    sy_notes_ending(s);
+    s->out = NULL;
     sy_apply_tables(s, true); /* a table choice changed in this block: start building it */
     sy_publish(s);
+    sy_update_display(s, s->block_peak, frames);
     for (uint32_t c = 0; c < proc->audio_outputs[0].channel_count; c++) {
         if (c < 2 && frames == proc->frames_count) continue;
         /* channels past stereo, and anything past max_frames, are silence */
@@ -220,6 +238,9 @@ static const void *sy_get_extension(const clap_plugin_t *plugin, const char *id)
     if (!strcmp(id, CLAP_EXT_STATE)) return &sy_state_ext;
     if (!strcmp(id, CLAP_EXT_PRESET_LOAD)) return &sy_preset_ext;
     if (!strcmp(id, CLAP_EXT_VOICE_INFO)) return &voice_info;
+    if (!strcmp(id, CLAP_EXT_GUI)) return &pg_gui_ext;
+    if (!strcmp(id, CLAP_EXT_TIMER_SUPPORT)) return &pg_timer_ext;
+    if (!strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT)) return &pg_fd_ext;
     return NULL;
 }
 

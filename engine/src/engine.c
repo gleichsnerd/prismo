@@ -156,7 +156,23 @@ void pe_reset(engine *m) {
     m->hush = 0;
     memset(m->show, 0, sizeof(m->show));
 }
+/* a host's per-note offset, already in the matrix's units (see prismo_note_mod) */
+static void note_mod(engine *m, const pe_event *ev) {
+    int d = pe_note_dest(ev->param);
+    if (d < 0) return;
+    float amt = ev->value;
+    for (int i = 0; i < POLY_VOICES; i++)
+        if (ev->note < 0 || (m->poly.v[i].note == ev->note && m->poly.v[i].gate)) {
+            m->v[i].note_mod[d] = amt;
+            m->v[i].has_note_mod = 1;
+        }
+}
+
 void pe_apply_event(engine *m, const pe_event *ev) {
+    if (ev->type == EV_NOTE_MOD) {
+        note_mod(m, ev);
+        return;
+    }
     if (ev->type == EV_PRESSURE || ev->type == EV_SLIDE) {
         int press = ev->type == EV_PRESSURE;
         if (ev->note < 0) {

@@ -80,6 +80,8 @@ typedef struct {
     float lfo_ph[NLFO], lfo_held[NLFO], lfo_prev[NLFO], lfo_sm[NLFO], lfo_x[NLFO][3];
     float age;                /* seconds since the note began: the LFOs' RISE */
     float rnd, rnd2, press, slide, alt;
+    float note_mod[D_COUNT]; /* the host's per-note offsets, by destination, in the matrix's units */
+    int has_note_mod;
     env amp;        /* the amp envelope, when it has a hold or curves (else poly_voice_adsr runs it) */
     float amp_out;  /* its level at the end of the last block, ramped from */
     float src[S_COUNT];       /* its sources as last worked out: the rack follows the newest's */
@@ -158,6 +160,8 @@ typedef struct engine {
     } bld[NOSC];
 } engine;
 extern const prismo_param pe_params[P_COUNT];
+/* the matrix destination that moves parameter `param` for one voice, or -1 */
+int pe_note_dest(int param);
 
 static inline float urand(uint32_t *s) {
     *s = *s * 1664525u + 1013904223u;

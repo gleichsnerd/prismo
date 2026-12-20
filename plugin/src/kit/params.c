@@ -204,7 +204,14 @@ static bool params_value_to_text(const clap_plugin_t *plugin, clap_id id, double
     const char *c = choice(i, (int)lround(value)), *u = unit(i);
     if (c) snprintf(out, size, "%s", c);
     else if (i == kt_pattern_index()) snprintf(out, size, "%c", 'A' + (int)lround(value) - 1);
-    else snprintf(out, size, fabs(value) >= 100 ? "%.0f%s%s" : "%.2f%s%s", value, *u ? " " : "", u);
+    else {
+        char id[64], label[64];
+        float lo = 0, hi = 0;
+        bool st = false;
+        kt_param_describe(i, id, sizeof id, label, sizeof label, &lo, &hi, &st);
+        if (st) snprintf(out, size, "%d%s%s", (int)lround(value), *u ? " " : "", u); /* whole numbers */
+        else snprintf(out, size, fabs(value) >= 100 ? "%.0f%s%s" : "%.2f%s%s", value, *u ? " " : "", u);
+    }
     return true;
 }
 
@@ -230,6 +237,7 @@ static bool params_text_to_value(const clap_plugin_t *plugin, clap_id id, const 
 static void params_flush(const clap_plugin_t *plugin, const clap_input_events_t *in, const clap_output_events_t *out) {
     kt_plugin *k = (kt_plugin *)plugin->plugin_data;
     kt_take_pending(k);
+    kt_drain_gui(k, out);
     for (uint32_t n = in->size(in), e = 0; e < n; e++) {
         const clap_event_header_t *ev = in->get(in, e);
         if (ev->space_id != CLAP_CORE_EVENT_SPACE_ID) continue;

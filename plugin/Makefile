@@ -1,10 +1,13 @@
 # Prismo's plugins -- build them and run their tests.
 #
-#   make            build/prismo.clap (on a Mac, build/Prismo.clap, a bundle): Prismo, the synth,
-#                   and Prismo Kit, the drum machine, in one binary
+#   make            build/prismo.clap (on a Mac, build/Prismo.clap, a bundle): Prismo, Prismo Kit
+#                   and Prismo Sampler, with their editors, in one binary
 #   make test       load it in a small host of our own and play it
+#   make gui-test   open every editor in an X window, click and drag, save screenshots
+#                   (Linux; under Xvfb when there's no display)
 #   make install    into ~/.clap (Linux) or ~/Library/Audio/Plug-Ins/CLAP (Mac)
-#   make wrapped    VST3 (and on a Mac, AU) through clap-wrapper: see wrap/README.md
+#   make wrapped    CLAP, VST3 and (on a Mac) AU through clap-wrapper (wrap/CMakeLists.txt)
+#   make windows    a Windows build and its tests with MinGW (tools/windows.sh)
 #   make clean
 #
 # The engine, the sampler and the kit are compiled straight into the plugin, with the factory
@@ -23,11 +26,11 @@ FLAGS   := -std=c11 -fPIC -fvisibility=hidden -fno-math-errno -fno-trapping-math
 PLUGIN_INC := -Ithird_party/clap/include -Isrc -I$(ENGINE)/include -I$(KIT)/include -I$(SAMPLER)/include
 LDLIBS  := -lm -lpthread
 
-SRCS  := $(wildcard src/*.c src/*/*.c)
+SRCS  := $(filter-out src/gui/window_%,$(wildcard src/*.c src/*/*.c))
 ESRCS := $(wildcard $(ENGINE)/src/*.c $(ENGINE)/src/*/*.c)
 SSRCS := $(wildcard $(SAMPLER)/src/*.c)
 KSRCS := $(wildcard $(KIT)/src/*.c)
-OBJS  := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRCS)) $(BUILD)/obj/factory.o \
+OBJS  := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRCS)) $(BUILD)/obj/factory.o $(BUILD)/obj/gui/window.o \
          $(patsubst $(ENGINE)/src/%.c,$(BUILD)/deps/engine/%.o,$(ESRCS)) \
          $(patsubst $(SAMPLER)/src/%.c,$(BUILD)/deps/sampler/%.o,$(SSRCS)) \
          $(patsubst $(KIT)/src/%.c,$(BUILD)/deps/kit/%.o,$(KSRCS))
@@ -39,16 +42,21 @@ ARCH    := -arch arm64 -arch x86_64 -mmacosx-version-min=10.13
 FLAGS   += $(ARCH)
 PLUGIN  := $(BUILD)/Prismo.clap
 BINARY  := $(PLUGIN)/Contents/MacOS/Prismo
-LINK    := -bundle -Wl,-exported_symbols_list,exports.txt $(ARCH)
+LINK    := -bundle -Wl,-exported_symbols_list,exports.txt $(ARCH) -framework Cocoa
 DEST    := $(HOME)/Library/Audio/Plug-Ins/CLAP
+WINDOW  := src/gui/window_cocoa.m
+WINFLAGS := -x objective-c -fno-objc-arc
 else
 PLUGIN  := $(BUILD)/prismo.clap
 BINARY  := $(PLUGIN)
 LINK    := -shared -Wl,--version-script=exports.map -Wl,--no-undefined
 DEST    := $(HOME)/.clap
+WINDOW  := src/gui/window_x11.c
+WINFLAGS :=
+LDLIBS  += -lX11
 endif
 
-.PHONY: all test install wrapped clean FORCE
+.PHONY: all test gui-test install wrapped windows clean FORCE
 
 all: $(PLUGIN)
 
@@ -68,6 +76,11 @@ $(BUILD)/deps/kit/%.o: $(KIT)/src/%.c $(HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(FLAGS) -I$(KIT)/include -I$(KIT)/src -I$(SAMPLER)/include -c $< -o $@
 
+# the editor's window: X11 on Linux, Cocoa on a Mac (Windows builds through wrap/)
+$(BUILD)/obj/gui/window.o: $(WINDOW) $(HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $(FLAGS) $(PLUGIN_INC) $(WINFLAGS) -c $< -o $@
+
 # the factory content, carried inside the plugin (embed runs here, so it's built for here)
 $(BUILD)/embed: tools/embed.c
 	@mkdir -p $(BUILD)
@@ -79,7 +92,8 @@ $(BUILD)/factory.c: $(BUILD)/embed FORCE
 	@$(BUILD)/embed $(BUILD)/tables.c pu_factory_tables $(ENGINE)/wavetables/*.wav
 	@$(BUILD)/embed $(BUILD)/patches.c pu_factory_patches $(ENGINE)/presets/*.json
 	@$(BUILD)/embed $(BUILD)/kits.c pu_factory_kits kits/*.json
-	@(echo '#include "util/blob.h"'; cat $(BUILD)/tables.c $(BUILD)/patches.c $(BUILD)/kits.c | grep -v '^#include') > $@.new
+	@$(BUILD)/embed $(BUILD)/fonts.c pu_fonts third_party/fonts/*.ttf
+	@(echo '#include "util/blob.h"'; cat $(BUILD)/tables.c $(BUILD)/patches.c $(BUILD)/kits.c $(BUILD)/fonts.c | grep -v '^#include') > $@.new
 	@cmp -s $@.new $@ && rm $@.new || mv $@.new $@
 
 FORCE:
@@ -104,6 +118,16 @@ $(BUILD)/test_host: tests/test_host.c tests/more_tests.inc $(PLUGIN)
 
 test: $(BUILD)/test_host
 	$(BUILD)/test_host $(BINARY)
+
+$(BUILD)/gui_test: tests/gui_test.c $(PLUGIN)
+	$(CC) $(CFLAGS) -g -std=c11 -Wall -Wextra -Wno-unused-parameter -Ithird_party/clap/include $< -o $@ -ldl -lm -lX11
+
+gui-test: $(BUILD)/gui_test
+	@if [ -n "$$DISPLAY" ]; then $(BUILD)/gui_test $(BINARY) $(BUILD)/shots; \
+	else xvfb-run -a -s "-screen 0 2400x1600x24" $(BUILD)/gui_test $(BINARY) $(BUILD)/shots; fi
+
+windows:
+	tools/windows.sh
 
 install: $(PLUGIN)
 	mkdir -p $(DEST)

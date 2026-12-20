@@ -114,6 +114,8 @@ static bool params_info(const clap_plugin_t *plugin, uint32_t index, clap_param_
     info->flags = CLAP_PARAM_IS_AUTOMATABLE;
     if (stepped) info->flags |= CLAP_PARAM_IS_STEPPED;
     else info->flags |= CLAP_PARAM_IS_MODULATABLE;
+    if ((int)index < s->engine_count && prismo_param_per_note((int)index)) /* the voice's own copy */
+        info->flags |= CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID | CLAP_PARAM_IS_MODULATABLE_PER_KEY;
     info->min_value = lo;
     info->max_value = hi;
     info->default_value = def;
@@ -203,6 +205,7 @@ static bool params_text_to_value(const clap_plugin_t *plugin, clap_id id, const 
 static void params_flush(const clap_plugin_t *plugin, const clap_input_events_t *in, const clap_output_events_t *out) {
     sy_plugin *s = (sy_plugin *)plugin->plugin_data;
     sy_take_pending(s);
+    sy_drain_gui(s, out);
     uint32_t n = in->size(in);
     for (uint32_t k = 0; k < n; k++) {
         const clap_event_header_t *ev = in->get(in, k);

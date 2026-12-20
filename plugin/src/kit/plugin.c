@@ -110,7 +110,13 @@ static bool kt_init(const clap_plugin_t *plugin) {
     kt_plugin *k = (kt_plugin *)plugin->plugin_data;
     k->host_params = (const clap_host_params_t *)k->host->get_extension(k->host, CLAP_EXT_PARAMS);
     k->host_preset = (const clap_host_preset_load_t *)k->host->get_extension(k->host, CLAP_EXT_PRESET_LOAD);
+    k->gui = &k->gui_store;
+    pg_gui_init(k->gui, k->host, k, kt_make_editor);
+    k->from_gui = calloc(1, sizeof *k->from_gui);
+    k->host_state = (const clap_host_state_t *)k->host->get_extension(k->host, CLAP_EXT_STATE);
+    k->kit_index = -1;
     k->count = kt_param_count();
+    k->idstr = calloc((size_t)k->count, sizeof *k->idstr);
     k->ids = calloc((size_t)k->count, sizeof *k->ids);
     k->values = calloc((size_t)k->count, sizeof(float));
     k->shown = calloc((size_t)k->count, sizeof(float));
@@ -118,13 +124,14 @@ static bool kt_init(const clap_plugin_t *plugin) {
     k->pending = calloc((size_t)k->count, sizeof(float));
     k->defaults = calloc((size_t)k->count, sizeof(float));
     k->kit = calloc(1, sizeof *k->kit);
-    if (!k->ids || !k->values || !k->shown || !k->mods || !k->pending || !k->defaults || !k->kit) return false;
+    if (!k->ids || !k->idstr || !k->from_gui || !k->values || !k->shown || !k->mods || !k->pending || !k->defaults || !k->kit) return false;
     char id[64], label[64];
     float lo = 0, hi = 0;
     bool st = false;
     for (int i = 0; i < k->count; i++) {
         kt_param_describe(i, id, sizeof id, label, sizeof label, &lo, &hi, &st);
         k->ids[i] = sy_hash_id(id);
+        snprintf(k->idstr[i], sizeof k->idstr[i], "%.31s", id);
     }
     read_defaults(k->defaults);
     memcpy(k->values, k->defaults, sizeof(float) * (size_t)k->count);
@@ -139,6 +146,9 @@ static bool kt_init(const clap_plugin_t *plugin) {
 
 static void kt_destroy(const clap_plugin_t *plugin) {
     kt_plugin *k = (kt_plugin *)plugin->plugin_data;
+    if (k->gui) pg_gui_free(k->gui);
+    free(k->from_gui);
+    free(k->idstr);
     kt_empty_trash(k);
     if (k->engine) prismo_kit_free(k->engine);
     if (k->pending_engine) prismo_kit_free(k->pending_engine);
@@ -276,6 +286,7 @@ static void render(kt_plugin *k, const clap_process_t *proc, uint32_t from, uint
     float *main_only = buf[0];
     if (!main_only) return;
     prismo_kit_render_outputs(k->engine, &o, (int)n);
+    for (uint32_t i = 0; i < 2 * n; i++) k->block_peak = fmaxf(k->block_peak, fabsf(buf[0][i]));
     for (uint32_t p = 0; p < ports; p++) {
         const clap_audio_buffer_t *out = &proc->audio_outputs[p];
         for (uint32_t c = 0; c < 2 && c < out->channel_count; c++) {
@@ -303,7 +314,9 @@ static clap_process_status kt_process(const clap_plugin_t *plugin, const clap_pr
     kt_plugin *k = (kt_plugin *)plugin->plugin_data;
     if (!k->engine || proc->audio_outputs_count < 1) return CLAP_PROCESS_ERROR;
     kt_take_pending(k);
+    kt_drain_gui(k, proc->out_events);
     sequencer(k, proc->transport);
+    k->block_peak = 0;
     const clap_input_events_t *in = proc->in_events;
     uint32_t count = in->size(in), frames = proc->frames_count, at = 0;
     if (frames > k->max_frames) frames = k->max_frames;
@@ -319,6 +332,7 @@ static clap_process_status kt_process(const clap_plugin_t *plugin, const clap_pr
     render(k, proc, at, frames);
     silence(proc, frames);
     kt_publish(k);
+    kt_update_display(k, frames);
     return CLAP_PROCESS_CONTINUE;
 }
 
@@ -329,6 +343,9 @@ static const void *kt_get_extension(const clap_plugin_t *plugin, const char *id)
     if (!strcmp(id, CLAP_EXT_PARAMS)) return &kt_params_ext;
     if (!strcmp(id, CLAP_EXT_STATE)) return &kt_state_ext;
     if (!strcmp(id, CLAP_EXT_PRESET_LOAD)) return &kt_preset_ext;
+    if (!strcmp(id, CLAP_EXT_GUI)) return &pg_gui_ext;
+    if (!strcmp(id, CLAP_EXT_TIMER_SUPPORT)) return &pg_timer_ext;
+    if (!strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT)) return &pg_fd_ext;
     return NULL;
 }
 

@@ -14,14 +14,17 @@
 #define MASTER_BEND 2.f
 #define MEMBER_BEND 48.f
 
-static void note_on(sy_plugin *s, int key, int channel, int32_t note_id, double velocity) {
+static void note_on(sy_plugin *s, int key, int channel, int16_t port, int32_t note_id, double velocity) {
     if (key < 0 || key > 127) return;
     if (velocity <= 0) {
         prismo_note_off(s->engine, key);
         return;
     }
+    if (s->started[key] && s->note_ids[key] != note_id) sy_note_ended(s, key); /* the key retriggered */
     s->note_ids[key] = note_id;
     s->key_channel[key] = (int16_t)channel;
+    s->key_port[key] = port;
+    s->started[key] = true;
     prismo_note_on(s->engine, key, (float)velocity);
 }
 
@@ -31,8 +34,25 @@ static void note_off(sy_plugin *s, int key) {
         return;
     }
     if (key > 127) return;
-    prismo_note_off(s->engine, key);
+    prismo_note_off(s->engine, key); /* its id is kept until the note ends: it can still be modulated */
+}
+
+/* a key whose voice has died away (or been taken for another note): tell the host it's over,
+ * which closes its modulation lanes */
+void sy_note_ended(sy_plugin *s, int key) {
+    if (!s->started[key]) return;
+    s->started[key] = false;
+    if (s->out) {
+        clap_event_note_t e = {{sizeof e, s->out_time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_END, 0},
+                               s->note_ids[key], s->key_port[key], s->key_channel[key], (int16_t)key, 0.0};
+        s->out->try_push(s->out, &e.header);
+    }
     s->note_ids[key] = -1;
+}
+
+void sy_notes_ending(sy_plugin *s) {
+    for (int k = 0; k < 128; k++)
+        if (s->started[k] && !prismo_note_sounding(s->engine, k)) sy_note_ended(s, k);
 }
 
 /* the keys an expression is meant for: by key, else by note id, else every key */
@@ -87,7 +107,7 @@ static void midi(sy_plugin *s, const uint8_t d[3]) {
     int status = d[0] & 0xf0, ch = d[0] & 0x0f;
     switch (status) {
     case 0x90:
-        note_on(s, d[1] & 0x7f, ch, -1, (d[2] & 0x7f) / 127.0);
+        note_on(s, d[1] & 0x7f, ch, 0, -1, (d[2] & 0x7f) / 127.0);
         break;
     case 0x80:
         note_off(s, d[1] & 0x7f);
@@ -128,14 +148,21 @@ void sy_handle_event(sy_plugin *s, const clap_event_header_t *ev) {
         /* the host's modulation: one offset per parameter, on top of its value (the engine's
          * own matrix is where per-voice modulation lives) */
         const clap_event_param_mod_t *e = (const clap_event_param_mod_t *)ev;
-        if (e->note_id < 0 && e->key < 0) sy_param_mod(s, sy_param_index(s, e->param_id), (float)e->amount);
+        int i = sy_param_index(s, e->param_id);
+        if (e->note_id < 0 && e->key < 0) {
+            sy_param_mod(s, i, (float)e->amount);
+        } else if (s->engine && i >= 0 && i < s->engine_count) { /* polyphonic: one note's voice */
+            for (int k = 0; k < 128; k++)
+                if (s->started[k] && (e->key < 0 || e->key == k) && (e->note_id < 0 || e->note_id == s->note_ids[k]))
+                    prismo_note_mod(s->engine, k, i, (float)e->amount);
+        }
         return;
     }
     if (!s->engine) return; /* notes need an engine; parameters don't */
     switch (ev->type) {
     case CLAP_EVENT_NOTE_ON: {
         const clap_event_note_t *e = (const clap_event_note_t *)ev;
-        note_on(s, e->key, e->channel, e->note_id, e->velocity);
+        note_on(s, e->key, e->channel, e->port_index, e->note_id, e->velocity);
         break;
     }
     case CLAP_EVENT_NOTE_OFF:

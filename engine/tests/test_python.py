@@ -109,6 +109,16 @@ class SynthTest(unittest.TestCase):
         self.assertGreater(rms(out), 0.01)
 
 
+    def test_note_mod(self):
+        s = self.s
+        s.choose("f1_type", "LOW 24")
+        s.note_on(60, 1.0)
+        s.note_mod(60, "f1_cutoff", -1500)
+        out = s.render(4800)
+        self.assertGreater(rms(out), 0)
+        self.assertEqual(s.note_sounding(60), 1)
+        self.assertEqual(s.note_sounding(61), 0)
+
     def test_patch_with_carried_sound(self):
         """A patch carrying its own table and sample (as the plugin saves them) plays like loading them by hand."""
         import base64

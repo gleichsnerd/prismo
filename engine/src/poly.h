@@ -32,12 +32,15 @@ enum {
     EV_TUNE = 7,      /* value: how far `note` sits from equal temperament, in semitones; note < 0
                        * puts every key back */
     EV_SLIDE = 8,     /* value: 0..1, the third MPE dimension (CC74) for `note` */
-    EV_POLYPHONY = 9  /* value: how many voices may sound (0: all); voices past it are let go */
+    EV_POLYPHONY = 9, /* value: how many voices may sound (0: all); voices past it are let go */
+    EV_NOTE_MOD = 10  /* value: an offset for parameter `param` on the voice playing `note` (note < 0:
+                       * every voice), in the parameter's own units */
 };
 typedef struct pe_event {
     int type;
     int note;
     float value;
+    int param;
 } pe_event;
 
 /* The four envelope controls, in this order, with these ids. Put them in a

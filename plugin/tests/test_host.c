@@ -7,7 +7,19 @@
  *     build/test_host build/prismo.clap */
 #define _GNU_SOURCE
 #include <clap/clap.h>
+#ifdef _WIN32 /* the same tests on Windows (or under Wine) */
+#include <direct.h>
+#include <io.h>
+#include <windows.h>
+#define dlopen(path, flags) (void *)LoadLibraryA(path)
+#define dlsym(lib, name) (void *)GetProcAddress((HMODULE)(lib), name)
+#define dlclose(lib) FreeLibrary((HMODULE)(lib))
+static const char *dlerror(void) { return "LoadLibrary failed"; }
+#define mkdir(path, mode) _mkdir(path)
+static char *mkdtemp(char *t) { return _mktemp(t) && _mkdir(t) == 0 ? t : NULL; }
+#else
 #include <dlfcn.h>
+#endif
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -69,7 +81,25 @@ static uint32_t ev_size(const clap_input_events_t *l) { return ((const evlist *)
 static const clap_event_header_t *ev_get(const clap_input_events_t *l, uint32_t i) {
     return &((const evlist *)l->ctx)->ev[i].h;
 }
-static bool ev_push(const clap_output_events_t *l, const clap_event_header_t *e) { return true; }
+/* what the plugin sends back: NOTE_END, for now */
+static struct {
+    uint16_t type;
+    uint32_t time;
+    int32_t note_id;
+    int16_t key;
+} sent[256];
+static int nsent;
+static bool ev_push(const clap_output_events_t *l, const clap_event_header_t *e) {
+    if (nsent < 256) {
+        sent[nsent].type = e->type, sent[nsent].time = e->time, sent[nsent].note_id = -1, sent[nsent].key = -1;
+        if (e->type == CLAP_EVENT_NOTE_END) {
+            const clap_event_note_t *n = (const clap_event_note_t *)e;
+            sent[nsent].note_id = n->note_id, sent[nsent].key = n->key;
+        }
+        nsent++;
+    }
+    return true;
+}
 
 static void note(evlist *l, uint16_t type, uint32_t time, int key, int32_t id, double vel) {
     clap_event_note_t *e = &l->ev[l->n++].note;
@@ -208,6 +238,7 @@ static const clap_plugin_t *make(const clap_plugin_factory_t *f) {
 #include "more_tests.inc"
 
 int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     const char *path = argc > 1 ? argv[1] : "build/prismo.clap";
     void *lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!lib) {
@@ -220,7 +251,7 @@ int main(int argc, char **argv) {
     CHECK(dlsym(lib, "prismo_new") == NULL, "the engine's symbols leak out of the plugin");
     CHECK(entry->init(path), "entry init");
     const clap_plugin_factory_t *f = entry->get_factory(CLAP_PLUGIN_FACTORY_ID);
-    CHECK(f && f->get_plugin_count(f) == 2, "two plugins");
+    CHECK(f && f->get_plugin_count(f) == 3, "three plugins");
     const clap_plugin_descriptor_t *d = f->get_plugin_descriptor(f, 0);
     CHECK(d && !strcmp(d->id, "tech.normalvector.prismo") && !strcmp(d->name, "Prismo"), "descriptor");
     CHECK(d->features && !strcmp(d->features[0], CLAP_PLUGIN_FEATURE_INSTRUMENT), "an instrument");
@@ -456,6 +487,7 @@ int main(int argc, char **argv) {
     test_presets(entry, f);
     test_kit(f);
     test_threads(f);
+    test_sampler(f);
     entry->deinit();
     dlclose(lib);
     printf("%d checks, %d failed\n", checks, failures);

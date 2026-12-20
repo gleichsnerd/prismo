@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "gui/canvas.h"
 #include "plugins.h"
 #include "util/audio.h"
 #include "util/blob.h"
@@ -27,7 +28,7 @@ const pu_blob *pu_blob_find(const pu_blob *list, int count, const char *name) {
 
 /* ---- plugins ------------------------------------------------------------------------------- */
 
-static const clap_plugin_descriptor_t *const descriptors[] = {&sy_descriptor, &kit_descriptor};
+static const clap_plugin_descriptor_t *const descriptors[] = {&sy_descriptor, &kit_descriptor, &sm_descriptor};
 #define PLUGINS (sizeof descriptors / sizeof *descriptors)
 
 static uint32_t plugin_count(const clap_plugin_factory_t *f) { return PLUGINS; }
@@ -40,6 +41,7 @@ static const clap_plugin_t *plugin_create(const clap_plugin_factory_t *f, const 
     if (!host || !id || !clap_version_is_compatible(host->clap_version)) return NULL;
     if (!strcmp(id, SY_ID)) return sy_create(host);
     if (!strcmp(id, KIT_ID)) return kit_create(host);
+    if (!strcmp(id, SM_ID)) return sm_create(host);
     return NULL;
 }
 
@@ -71,7 +73,7 @@ static char *user_folder(void) {
 
 static bool provider_init(const clap_preset_discovery_provider_t *p) {
     const clap_preset_discovery_indexer_t *ix = p->provider_data;
-    clap_preset_discovery_filetype_t ft = {"Prismo patch", "A Prismo synth patch or kit (JSON)", "json"};
+    clap_preset_discovery_filetype_t ft = {"Prismo patch", "A Prismo synth patch, kit or instrument (JSON)", "json"};
     ix->declare_filetype(ix, &ft);
     clap_preset_discovery_location_t factory = {
         CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, "Prismo factory", CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, NULL,
@@ -105,6 +107,8 @@ static bool provider_metadata(const clap_preset_discovery_provider_t *p, uint32_
             one(r, pu_factory_patches[i].name, pu_factory_patches[i].name, SY_ID, CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT);
         for (int i = 0; i < pu_factory_kits_count; i++)
             one(r, pu_factory_kits[i].name, pu_factory_kits[i].name, KIT_ID, CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT);
+        for (int i = 0; i < sm_factory_count(); i++)
+            one(r, sm_factory_name(i), sm_factory_name(i), SM_ID, CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT);
         return true;
     }
     if (kind != CLAP_PRESET_DISCOVERY_LOCATION_FILE || !location) return false;
@@ -114,11 +118,12 @@ static bool provider_metadata(const clap_preset_discovery_provider_t *p, uint32_
     js *doc = text ? js_parse(text, len) : NULL;
     free(text);
     const char *module = js_str(js_get(doc, "module")), *name = js_str(js_get(doc, "name"));
-    bool ok = doc && js_get(doc, "values") && (!module || !strcmp(module, "prism") || !strcmp(module, "kit"));
+    bool ok = doc && js_get(doc, "values") &&
+              (!module || !strcmp(module, "prism") || !strcmp(module, "kit") || !strcmp(module, "sampler"));
     if (ok) {
         const char *base = strrchr(location, '/');
-        one(r, name ? name : base ? base + 1 : location, NULL, module && !strcmp(module, "kit") ? KIT_ID : SY_ID,
-            CLAP_PRESET_DISCOVERY_IS_USER_CONTENT);
+        const char *id = !module || !strcmp(module, "prism") ? SY_ID : !strcmp(module, "kit") ? KIT_ID : SM_ID;
+        one(r, name ? name : base ? base + 1 : location, NULL, id, CLAP_PRESET_DISCOVERY_IS_USER_CONTENT);
     }
     js_free(doc);
     return ok;
@@ -163,7 +168,7 @@ typedef struct auv2_factory {
 static bool get_auv2(const auv2_factory *f, uint32_t i, auv2_info *info) {
     if (i >= PLUGINS) return false;
     memcpy(info->au_type, "aumu", 5);
-    memcpy(info->au_subt, i == 0 ? "Prsm" : "PKit", 5);
+    memcpy(info->au_subt, i == 0 ? "Prsm" : i == 1 ? "PKit" : "PSmp", 5);
     return true;
 }
 
@@ -182,7 +187,11 @@ bool prismo_clap_init(const char *path) {
 }
 
 void prismo_clap_deinit(void) {
-    if (inits > 0 && --inits == 0) sy_factory_deinit();
+    if (inits > 0 && --inits == 0) {
+        sy_factory_deinit();
+        sm_factory_free();
+        pg_fonts_free();
+    }
 }
 
 const void *prismo_clap_factory(const char *id) {

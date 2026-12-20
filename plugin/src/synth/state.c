@@ -8,6 +8,7 @@
  * written into the state itself, so a project never depends on a file staying where it was.
  * Reading follows the format's rules: unknown keys are skipped, missing parameters default. */
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -230,6 +231,11 @@ static bool load_text(sy_plugin *s, const char *text, size_t len, const char *di
     float *vals = malloc(sizeof(float) * (size_t)s->count);
     sy_sources *src = calloc(1, sizeof *src);
     bool ok = doc && vals && src && sy_patch_read(doc, dir, vals, s->count, src) == 0;
+    if (ok) {
+        const char *name = js_str(js_get(doc, "name"));
+        snprintf(s->name, sizeof s->name, "%s", name ? name : "Untitled");
+        s->preset = -1;
+    }
     js_free(doc);
     if (ok) {
         sy_patch_hand_over(s, vals, src);
@@ -254,7 +260,7 @@ static bool state_save(const clap_plugin_t *plugin, const clap_ostream_t *stream
     memcpy(vals, dirty ? s->pending : s->shown, sizeof(float) * (size_t)s->count);
     const sy_sources *src = dirty && s->pending_src ? s->pending_src : s->src;
     sy_unlock(s);
-    char *text = sy_patch_write(vals, src, s->engine_count, NULL);
+    char *text = sy_patch_write(vals, src, s->engine_count, s->name[0] ? s->name : NULL);
     free(vals);
     if (!text) return false;
     size_t len = strlen(text), done = 0;
@@ -289,16 +295,25 @@ static bool state_load(const clap_plugin_t *plugin, const clap_istream_t *stream
 
 const clap_plugin_state_t sy_state_ext = {state_save, state_load};
 
+bool sy_load_factory(sy_plugin *s, int n) {
+    if (n < 0 || n >= pu_factory_patches_count) return false;
+    const pu_blob *b = &pu_factory_patches[n];
+    if (!load_text(s, (const char *)b->data, b->size, NULL)) return false;
+    s->preset = n;
+    return true;
+}
+
 static bool preset_load(const clap_plugin_t *plugin, uint32_t kind, const char *location, const char *load_key) {
     sy_plugin *s = (sy_plugin *)plugin->plugin_data;
     bool ok = false;
     if (kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN) { /* a factory patch, by name */
         const pu_blob *b = load_key ? pu_blob_find(pu_factory_patches, pu_factory_patches_count, load_key) : NULL;
-        ok = b && load_text(s, (const char *)b->data, b->size, NULL);
+        ok = b && sy_load_factory(s, (int)(b - pu_factory_patches));
     } else if (kind == CLAP_PRESET_DISCOVERY_LOCATION_FILE && location) {
         size_t len;
         char *text = pu_read_file(location, MAX_STATE, &len), *dir = pu_dirname(location);
         ok = text && dir && load_text(s, text, len, dir);
+        if (ok) s->preset = -1;
         free(text);
         free(dir);
     }

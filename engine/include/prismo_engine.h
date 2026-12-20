@@ -111,6 +111,17 @@ PRISMO_API void prismo_pitch_bend(prismo *p, float semitones);
 PRISMO_API void prismo_note_bend(prismo *p, int note, float semitones);
 PRISMO_API void prismo_pressure(prismo *p, int note, float amount);
 PRISMO_API void prismo_slide(prismo *p, int note, float amount);
+/* A host's per-note modulation: an offset to parameter `index` for the voice playing `note`
+ * (note < 0: every voice), in the parameter's own units, on top of its value and the matrix.
+ * It lasts until the note ends. Only parameters the matrix moves voice by voice take it:
+ * prismo_param_per_note says which (the oscillators', filters', envelopes' and LFOs', not the
+ * effects rack's). Mapped as the matrix maps: a share of the range, or for a LOG parameter, a
+ * share of its octaves. */
+PRISMO_API void prismo_note_mod(prismo *p, int note, int index, float amount);
+PRISMO_API int prismo_param_per_note(int index);
+/* How many voices are sounding `note` (note < 0: any), released ones still ringing out
+ * included, as of the last render: 0 once a note has died away (a host's "note end"). */
+PRISMO_API int prismo_note_sounding(const prismo *p, int note);
 /* Microtuning: how far `note` sits from equal temperament, in semitones
  * (note < 0 puts every key back). */
 PRISMO_API void prismo_tune(prismo *p, int note, float semitones);

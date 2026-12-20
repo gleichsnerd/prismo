@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0
+
+- **Editors** for all three plugins, drawn in software in the DAW's look (Space Grotesk and
+  JetBrains Mono, carried in the plugin) and put on screen by a small layer for each platform:
+  X11 (Linux), Cocoa (Mac) and Win32 (Windows). Crisp at any scale (Retina, 150%).
+  - Prismo: oscillators (with each one's wavetable frame drawn live), filters and amp (with the
+    envelope drawn), modulation (envelopes, LFOs with their value, macros, the 64-route matrix),
+    effects (the twelve-slot rack, buses and split), a preset bar and a keyboard.
+  - Prismo Kit: sixteen pads that light when hit, the picked pad's sound, and the step
+    sequencer (patterns A-P, length, a grid to click, the playhead).
+  - Prismo Sampler: the zone map, the picked zone's waveform and settings, the voice and
+    filter, and Add sample / Remove zone.
+  Every change made in an editor reaches the host as a gesture and its values, so the DAW
+  records it; a kit's steps and a sampler's zones mark the project changed.
+- **Prismo Sampler** as a plugin: multisampled instruments from the factory (Keys, Choir, made
+  in code, saved by name) or from files and the editor (samples carried in the project).
+- **Per-note modulation from the host** (CLAP polyphonic modulation) for the synth's oscillator,
+  filter, envelope and LFO parameters, and NOTE_END events so hosts know when a voice is done.
+- **Windows**: the plugin builds with MinGW (`make windows`), and its tests pass there.
+- Tests: `make test` (170 checks) and `make gui-test` (96: every editor opened in an X window,
+  clicked and dragged, at 1x and 2x, screenshots saved), clean under ASan and UBSan; the
+  Windows build's tests pass under Wine; the VST3 build of all three passes Steinberg's validator
+  in extensive mode (1611 tests).
+
 ## 0.2.0
 
 - **Prismo Kit** as a plugin, in the same binary: sixteen pads by note or MIDI, outputs for the

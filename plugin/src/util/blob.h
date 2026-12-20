@@ -18,6 +18,8 @@ extern const pu_blob pu_factory_patches[];  /* engine/presets/ *.json */
 extern const int pu_factory_patches_count;
 extern const pu_blob pu_factory_kits[];     /* plugin/kits/ *.json */
 extern const int pu_factory_kits_count;
+extern const pu_blob pu_fonts[];            /* plugin/third_party/fonts/ *.ttf */
+extern const int pu_fonts_count;
 
 /* A blob by name (case-insensitive), or NULL. */
 const pu_blob *pu_blob_find(const pu_blob *list, int count, const char *name);

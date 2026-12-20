@@ -8,14 +8,19 @@
 
 #define PRISMO_VENDOR "Normal Vector"
 #define PRISMO_URL "https://github.com/gleichsnerd/prismo"
-#define PRISMO_PLUGIN_VERSION "0.2.0"
+#define PRISMO_PLUGIN_VERSION "0.3.0"
 
 #define SY_ID "tech.normalvector.prismo"
 #define KIT_ID "tech.normalvector.prismo.kit"
+#define SM_ID "tech.normalvector.prismo.sampler"
 
-extern const clap_plugin_descriptor_t sy_descriptor, kit_descriptor;
+extern const clap_plugin_descriptor_t sy_descriptor, kit_descriptor, sm_descriptor;
 const clap_plugin_t *sy_create(const clap_host_t *host);
 const clap_plugin_t *kit_create(const clap_host_t *host);
+const clap_plugin_t *sm_create(const clap_host_t *host);
+int sm_factory_count(void);
+const char *sm_factory_name(int i);
+void sm_factory_free(void);
 
 /* the entry point's three functions (clap_entry.c wraps them) */
 bool prismo_clap_init(const char *path);

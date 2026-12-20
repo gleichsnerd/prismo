@@ -1,8 +1,8 @@
 # The patch format
 
 A Prismo patch is a JSON file. The engine, the plugins, the DAW, Wish and
-Pocketry all read and write it. There are two kinds, told apart by `module`:
-a synth patch (`"prism"`) and a kit (`"kit"`).
+Pocketry all read and write it. There are three kinds, told apart by `module`:
+a synth patch (`"prism"`), a kit (`"kit"`) and a sampler instrument (`"sampler"`).
 
 ## Synth patches
 
@@ -78,6 +78,32 @@ its sixteen patterns.
 | `pads` | Up to sixteen pads, in order. Each has a `name`, the MIDI `note` that plays it, its `values` (the pad parameters, plus `model`: 0 Sample, 1 Kick, 2 Snare, 3 Clap, 4 Hat, 5 Tom, 6 Rim, 7 Cymbal, 8 Cowbell, 9 Shaker) and optional sample `layers`. A pad left out keeps the starter kit's sound. |
 | `layers` | A pad's samples: each a WAV `file` beside the kit or carried audio, with the velocities it answers (`vel_lo`, `vel_hi`, 0-1) and its `take` (layers sharing a range with takes 1, 2, 3 ... take turns; take 0 always plays). Set the pad's `model` to 0 to play them. |
 | `patterns` | Up to sixteen patterns, in order: `length` in steps (1-64) and the steps that play, each `[pad, step, velocity, chance, flam, ratchet, nudge]` (velocity and chance 0-1, flam 0 or 1, ratchet 1-8, nudge -0.5 to 0.5 of a step). |
+
+## Sampler instruments
+
+An instrument for Prismo Sampler: its values, its samples and its zones.
+
+```json
+{
+  "version": 1,
+  "module": "sampler",
+  "name": "Felt piano",
+  "values": {"volume": -4, "amp_release": 0.4, "filter": 2, "cutoff": 6000},
+  "builtin": "Keys",
+  "samples": [{"name": "felt C4", "file": "felt-c4.wav"}],
+  "zones": [
+    {"sample": 0, "root": 60, "key_lo": 54, "key_hi": 66, "vel_lo": 0, "vel_hi": 1,
+     "loop_mode": 0, "rr_group": 0, "rr_slot": 0, "choke_group": 0}
+  ]
+}
+```
+
+| key | |
+|---|---|
+| `values` | The sampler's parameters ([sampler/docs/parameters.md](../sampler/docs/parameters.md)). |
+| `builtin` | Optional: a factory instrument (`"Keys"`, `"Choir"`) whose samples come first, made by the plugin, not stored. Its zones are not implied: list the ones wanted in `zones`. |
+| `samples` | The instrument's own samples, after any built-in ones: each a WAV `file` beside the patch or [carried audio](#carried-audio), with a `name`. |
+| `zones` | Which sample plays where, with every setting of [`prismo_sampler_zone`](../sampler/include/prismo_sampler.h) by its field name: `sample` (its number, built-in samples first), `root`, `tune`, `key_track`, `key_lo`, `key_hi`, `vel_lo`, `vel_hi` (0-1), the four fades, `gain_db`, `pan`, `start`, `end`, `loop_mode` (0 off, 1 forward, 2 ping-pong, 3 sustain), `loop_start`, `loop_end`, `loop_fade` (frames), `trigger` (0 attack, 1 release), `release_decay_db`, `one_shot`, `rr_group`, `rr_slot`, `choke_group`. Fields left out take the zone defaults. |
 
 ## Carried audio
 

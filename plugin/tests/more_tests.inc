@@ -288,11 +288,90 @@ static void test_modulation(const clap_plugin_factory_t *f) {
     p->stop_processing(p);
     p->deactivate(p);
     p->destroy(p);
+
+    /* polyphonic: one note's own cutoff */
+    printf("-- polyphonic modulation\n");
+    const clap_plugin_t *a = make_id(f, "tech.normalvector.prismo"), *b = make_id(f, "tech.normalvector.prismo");
+    const clap_plugin_params_t *ap = a->get_extension(a, CLAP_EXT_PARAMS);
+    clap_id cutoff = find_param(ap, a, "F1 CUTOFF"), ftype = find_param(ap, a, "F1 TYPE");
+    clap_param_info_t ci = {0}, fi = {0};
+    for (uint32_t i = 0; i < ap->count(a); i++) {
+        clap_param_info_t x;
+        ap->get_info(a, i, &x);
+        if (x.id == cutoff) ci = x;
+        if (!strcmp(x.name, "FX 1 MIX")) fi = x;
+    }
+    CHECK((ci.flags & CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID) && (ci.flags & CLAP_PARAM_IS_MODULATABLE_PER_KEY),
+          "a filter's cutoff takes per-note modulation");
+    CHECK(!(fi.flags & CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID), "the rack's don't (they're the whole synth's)");
+    const clap_plugin_t *both[2] = {a, b};
+    static float ra[BLOCK * 20], rb[BLOCK * 20];
+    for (int pass = 0; pass < 3; pass++) {
+        for (int k = 0; k < 2; k++) {
+            const clap_plugin_t *q = both[k];
+            const clap_plugin_params_t *qp = q->get_extension(q, CLAP_EXT_PARAMS);
+            evlist m = {0};
+            double low;
+            qp->text_to_value(q, ftype, "LOW 24", &low);
+            param(&m, 0, ftype, low);
+            param(&m, 0, cutoff, 600);
+            qp->flush(q, &(clap_input_events_t){&m, ev_size, ev_get}, &(clap_output_events_t){NULL, ev_push});
+            q->activate(q, 48000, 1, BLOCK);
+            q->start_processing(q);
+            m.n = 0;
+            note(&m, CLAP_EVENT_NOTE_ON, 0, 57, 1, 1.0);
+            note(&m, CLAP_EVENT_NOTE_ON, 0, 64, 2, 1.0);
+            if (k == 1) { /* b: note 1 opened up (or, on pass 1, a note that isn't playing; pass 2 by key) */
+                clap_event_param_mod_t *e = &m.ev[m.n++].mod;
+                memset(e, 0, sizeof *e);
+                e->header = (clap_event_header_t){sizeof *e, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_MOD, 0};
+                e->param_id = cutoff;
+                e->note_id = pass == 1 ? 99 : pass == 2 ? -1 : 1;
+                e->key = pass == 2 ? 57 : -1;
+                e->channel = e->port_index = -1;
+                e->amount = 4000;
+            }
+            for (int blk = 0; blk < 20; blk++) {
+                run(q, blk ? NULL : &m, BLOCK, 120);
+                memcpy((k ? rb : ra) + blk * BLOCK, outL, sizeof outL);
+            }
+            q->stop_processing(q);
+            q->deactivate(q);
+        }
+        bool same = !memcmp(ra, rb, sizeof ra);
+        CHECK(pass == 1 ? same : !same, "per-note modulation: %s", pass == 0 ? "by note id moves its note" :
+              pass == 1 ? "a note id that isn't playing moves nothing" : "by key moves its note");
+    }
+    a->destroy(a), b->destroy(b);
+
+    /* NOTE_END: each note's end is reported once it has died away */
+    const clap_plugin_t *q = make_id(f, "tech.normalvector.prismo");
+    q->activate(q, 48000, 1, BLOCK);
+    q->start_processing(q);
+    evlist m = {0};
+    nsent = 0;
+    note(&m, CLAP_EVENT_NOTE_ON, 5, 60, 41, 1.0);
+    note(&m, CLAP_EVENT_NOTE_ON, 5, 67, 42, 1.0);
+    run(q, &m, BLOCK, 120);
+    for (int blk = 0; blk < 10; blk++) run(q, NULL, BLOCK, 120);
+    CHECK(nsent == 0, "no ends while notes hold");
+    note(&m, CLAP_EVENT_NOTE_OFF, 0, 60, 41, 0);
+    run(q, &m, BLOCK, 120);
+    int blocks = 0;
+    while (nsent == 0 && blocks++ < 2000) run(q, NULL, BLOCK, 120);
+    CHECK(nsent == 1 && sent[0].type == CLAP_EVENT_NOTE_END && sent[0].note_id == 41 && sent[0].key == 60,
+          "note 41 ends after its release (%d events)", nsent);
+    for (int blk = 0; blk < 200; blk++) run(q, NULL, BLOCK, 120);
+    CHECK(nsent == 1, "and only once; 42 still holds");
+    note(&m, CLAP_EVENT_NOTE_ON, 7, 67, 43, 1.0); /* the key again: the old note is over */
+    run(q, &m, BLOCK, 120);
+    CHECK(nsent == 2 && sent[1].note_id == 42 && sent[1].time == 7, "a retriggered key ends its old note at once");
+    q->stop_processing(q), q->deactivate(q), q->destroy(q);
 }
 
 /* ---- presets ------------------------------------------------------------------------------------ */
 
-static int locations, filetypes, presets_seen, kit_presets, synth_presets, factory_flags;
+static int locations, filetypes, presets_seen, kit_presets, synth_presets, sampler_presets, factory_flags;
 static bool ix_filetype(const clap_preset_discovery_indexer_t *ix, const clap_preset_discovery_filetype_t *t) {
     filetypes += !strcmp(t->file_extension, "json");
     return true;
@@ -315,6 +394,7 @@ static void rc_id(const clap_preset_discovery_metadata_receiver_t *r, const clap
     last_id = id->id;
     kit_presets += !strcmp(id->id, "tech.normalvector.prismo.kit");
     synth_presets += !strcmp(id->id, "tech.normalvector.prismo");
+    sampler_presets += !strcmp(id->id, "tech.normalvector.prismo.sampler");
 }
 static void rc_pack(const clap_preset_discovery_metadata_receiver_t *r, const char *id) {}
 static void rc_flags(const clap_preset_discovery_metadata_receiver_t *r, uint32_t f) {
@@ -337,8 +417,8 @@ static void test_presets(const clap_plugin_entry_t *entry, const clap_plugin_fac
     clap_preset_discovery_metadata_receiver_t rc = {NULL, rc_error, rc_begin, rc_id, rc_pack, rc_flags,
                                                     rc_str, rc_str, rc_times, rc_str, rc_extra};
     CHECK(prov->get_metadata(prov, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, NULL, &rc), "factory metadata");
-    CHECK(synth_presets == 6 && kit_presets == 1 && factory_flags == 7, "six patches and a kit (%d, %d)",
-          synth_presets, kit_presets);
+    CHECK(synth_presets == 6 && kit_presets == 1 && sampler_presets == 2 && factory_flags == 9,
+          "six patches, a kit and two instruments (%d, %d, %d)", synth_presets, kit_presets, sampler_presets);
     char path[256];
     snprintf(path, sizeof path, "%s/kit.json", tmpdir);
     CHECK(prov->get_metadata(prov, CLAP_PRESET_DISCOVERY_LOCATION_FILE, path, &rc) &&
@@ -417,7 +497,7 @@ static double port_energy(int port, uint32_t from, uint32_t to) {
 
 static void test_kit(const clap_plugin_factory_t *f) {
     printf("-- Prismo Kit\n");
-    CHECK(f->get_plugin_count(f) == 2, "two plugins");
+    CHECK(f->get_plugin_count(f) == 3, "three plugins");
     const clap_plugin_descriptor_t *d = f->get_plugin_descriptor(f, 1);
     CHECK(d && !strcmp(d->id, "tech.normalvector.prismo.kit") && !strcmp(d->name, "Prismo Kit"), "the kit's descriptor");
     const clap_plugin_t *p = make_id(f, "tech.normalvector.prismo.kit");
@@ -632,4 +712,75 @@ static void test_threads(const clap_plugin_factory_t *f) {
         p->destroy(p);
     }
     remove_files();
+}
+
+/* ---- Prismo Sampler --------------------------------------------------------------------------------- */
+
+static void test_sampler(const clap_plugin_factory_t *f) {
+    printf("-- Prismo Sampler\n");
+    const clap_plugin_descriptor_t *d = f->get_plugin_descriptor(f, 2);
+    CHECK(d && !strcmp(d->id, "tech.normalvector.prismo.sampler") && !strcmp(d->name, "Prismo Sampler"), "the descriptor");
+    const clap_plugin_t *p = make_id(f, "tech.normalvector.prismo.sampler");
+    CHECK(p, "create");
+    const clap_plugin_params_t *pp = p->get_extension(p, CLAP_EXT_PARAMS);
+    const clap_plugin_state_t *st = p->get_extension(p, CLAP_EXT_STATE);
+    const clap_plugin_preset_load_t *pl = p->get_extension(p, CLAP_EXT_PRESET_LOAD);
+    CHECK(pp && st && pl && p->get_extension(p, CLAP_EXT_GUI), "extensions");
+    CHECK(pp->count(p) > 20, "its parameters (%u)", pp->count(p));
+    clap_id vol = find_param(pp, p, "Volume");
+    CHECK(fabs(value(pp, p, vol) + 4) < 1e-6, "a new instance plays Keys (volume %g)", value(pp, p, vol));
+    char *s1 = save_text(st, p);
+    CHECK(s1 && strstr(s1, "\"builtin\": \"Keys\"") && strlen(s1) < 20000, "Keys is saved by name, not audio (%zu bytes)",
+          s1 ? strlen(s1) : 0);
+    p->activate(p, 48000, 1, BLOCK);
+    p->start_processing(p);
+    evlist l = {0};
+    note(&l, CLAP_EVENT_NOTE_ON, 0, 60, 7, 0.9);
+    run(p, &l, BLOCK, 120);
+    double e = 0;
+    for (int b = 0; b < 20; b++) run(p, NULL, BLOCK, 120), e += block_energy(0, BLOCK);
+    CHECK(e > 0, "Keys plays");
+    note(&l, CLAP_EVENT_NOTE_OFF, 0, 60, 7, 0);
+    run(p, &l, BLOCK, 120);
+    nsent = 0;
+    for (int b = 0; b < 400 && nsent == 0; b++) run(p, NULL, BLOCK, 120);
+    CHECK(nsent >= 1 && sent[0].note_id == 7, "and ends its note for the host");
+    /* the other factory instrument, then an instrument from a file with a WAV beside it */
+    CHECK(pl->from_location(p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, NULL, "Choir"), "Choir");
+    run(p, NULL, BLOCK, 120);
+    p->on_main_thread(p);
+    make_files();
+    char path[256];
+    snprintf(path, sizeof path, "%s/inst.json", tmpdir);
+    write_text(path, "{\"version\": 1, \"module\": \"sampler\", \"name\": \"Tone\", \"values\": {\"volume\": -6},\n"
+                     " \"samples\": [{\"file\": \"a3.wav\", \"name\": \"a3\"}],\n"
+                     " \"zones\": [{\"sample\": 0, \"root\": 57, \"key_lo\": 40, \"key_hi\": 80, \"loop_mode\": 1,"
+                     " \"loop_start\": 4800, \"loop_end\": 20000}]}\n");
+    CHECK(pl->from_location(p, CLAP_PRESET_DISCOVERY_LOCATION_FILE, path, NULL), "an instrument file");
+    run(p, NULL, BLOCK, 120);
+    p->on_main_thread(p);
+    CHECK(fabs(value(pp, p, vol) + 6) < 1e-6, "its values");
+    note(&l, CLAP_EVENT_NOTE_ON, 0, 57, 8, 1.0);
+    run(p, &l, BLOCK, 120);
+    e = 0;
+    for (int b = 0; b < 200; b++) run(p, NULL, BLOCK, 120), e += block_energy(0, BLOCK);
+    CHECK(e > 0 && block_energy(0, BLOCK) > 0, "its zone plays, and loops past the sample's end");
+    note(&l, CLAP_EVENT_NOTE_ON, 0, 30, 9, 1.0); /* outside the zone */
+    run(p, &l, BLOCK, 120);
+    char *s2 = save_text(st, p);
+    CHECK(s2 && strstr(s2, "\"f32\"") && strstr(s2, "\"loop_end\": 20000") && !strstr(s2, "builtin"),
+          "its sample is carried in the state");
+    const clap_plugin_t *q = make_id(f, "tech.normalvector.prismo.sampler");
+    const clap_plugin_state_t *qs = q->get_extension(q, CLAP_EXT_STATE);
+    CHECK(load_text(qs, q, s2), "into a fresh sampler");
+    char *s3 = save_text(qs, q);
+    CHECK(s3 && !strcmp(s2, s3), "byte for byte");
+    CHECK(!load_text(qs, q, "{\"module\": \"kit\", \"values\": {}}"), "a kit isn't an instrument");
+    q->destroy(q);
+    p->stop_processing(p);
+    p->deactivate(p);
+    p->destroy(p);
+    unlink(path);
+    remove_files();
+    free(s1), free(s2), free(s3);
 }

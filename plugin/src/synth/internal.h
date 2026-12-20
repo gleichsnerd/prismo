@@ -12,6 +12,8 @@
 #include "../plugins.h"
 #include "../util/audio.h"
 #include "../util/json.h"
+#include "../util/ring.h"
+#include "../gui/gui.h"
 #include "prismo_engine.h"
 
 /* The parameters are the engine's, then one per oscillator choosing its wavetable. */
@@ -35,6 +37,14 @@ typedef struct sy_sources {
  * takes them in. What it replaces goes to `trash`, freed back on the main thread. */
 typedef struct sy_plugin {
     clap_plugin_t plugin;
+    pg_gui *gui;      /* second, as pg_plugin_head says */
+    pg_gui gui_store;
+    pu_ring *from_gui; /* the editor's changes and notes, for the audio thread */
+    sy_display disp;   /* what the editor shows, written by the audio thread under `lock` */
+    uint32_t disp_frames;
+    float block_peak;  /* the loudest sample of this block */
+    int preset;        /* the factory patch loaded last (-1: none) */
+    char name[64];     /* the patch's name (main thread) */
     const clap_host_t *host;
     const clap_host_params_t *host_params;
     const clap_host_preset_load_t *host_preset;
@@ -58,7 +68,10 @@ typedef struct sy_plugin {
 
     double tempo;
     int32_t note_ids[128];
-    int16_t key_channel[128];
+    int16_t key_channel[128], key_port[128];
+    bool started[128];               /* a note began on this key and hasn't ended (NOTE_END) */
+    const clap_output_events_t *out; /* during process: where NOTE_END goes */
+    uint32_t out_time;
 } sy_plugin;
 
 static inline void sy_lock(sy_plugin *s) {
@@ -85,6 +98,9 @@ extern const clap_plugin_params_t sy_params_ext;
 /* events.c */
 void sy_handle_event(sy_plugin *s, const clap_event_header_t *ev);
 void sy_take_pending(sy_plugin *s);
+void sy_note_ended(sy_plugin *s, int key);
+/* after a render: end every key that no longer sounds */
+void sy_notes_ending(sy_plugin *s);
 void sy_apply_tables(sy_plugin *s, bool later);
 void sy_apply_samples(sy_plugin *s);
 
@@ -101,6 +117,15 @@ void sy_patch_hand_over(sy_plugin *s, float *values, sy_sources *src);
 void sy_sources_free(sy_sources *src);
 /* main thread: free the sources the audio thread let go of */
 void sy_empty_trash(sy_plugin *s);
+
+/* gui.c */
+pg_editor *sy_make_editor(void *plugin);
+/* the audio thread: take the editor's messages (out: where the host hears about them) */
+void sy_drain_gui(sy_plugin *s, const clap_output_events_t *out);
+/* the audio thread: refresh what the editor shows, now and then */
+void sy_update_display(sy_plugin *s, float peak, uint32_t frames);
+/* load a factory patch by number (main thread) */
+bool sy_load_factory(sy_plugin *s, int n);
 
 /* factory wavetables, decoded once: mono, `cycle` long frames */
 const pu_audio *sy_factory_table(int n);
