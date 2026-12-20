@@ -13,6 +13,7 @@ name in round, chunky strokes whose i is dotted with a sparkle.
 | `prismo-wordmark-dark.svg`, `prismo-wordmark-light.svg` | The name alone |
 | `prismo-app-icon.svg`, `prismo-app-icon-1024.png` | App icon |
 | `prismo-mark-512.png`, `favicon.ico` | Raster copies |
+| `prismo-social.svg`, `prismo-social.png` | The GitHub social preview, 1280 × 640 |
 
 ## Colours
 
