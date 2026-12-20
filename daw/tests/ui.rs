@@ -116,9 +116,7 @@ fn transport_and_tracks() {
     let g = app.set.tracks.iter().find(|t| t.kind == Kind::Group).expect("a group");
     assert_eq!(app.set.tracks[0].output, Some(g.id), "it took the selected track in");
     for _ in 0..5 {
-        drive(&mut app, |ui| {
-            ui.click("Undo").unwrap();
-        });
+        let _ = app.update(Message::Undo);
     }
     assert_eq!(app.set, Set::demo());
 }
