@@ -348,3 +348,11 @@ float prismo_sampler_readout(const prismo_sampler *s, int what) {
     default: return 0.f;
     }
 }
+
+int prismo_sampler_voice_zones(const prismo_sampler *s, int *zones, int cap) {
+    if (!s || !zones) return 0;
+    int n = 0;
+    for (int i = 0; i < PRISMO_SAMPLER_MAX_VOICES && n < cap; i++)
+        if (s->voices[i].active && s->voices[i].kill_step == 0.f) zones[n++] = s->voices[i].zone;
+    return n;
+}

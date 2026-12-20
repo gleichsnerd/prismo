@@ -51,6 +51,12 @@ make docs       # regenerate docs/parameters.md
 
 It needs only a C11 compiler.
 
+`web/build.sh` builds a playable demo page: the sampler compiled to WebAssembly with four
+instruments made in code (keys with layers and round robins, a drum kit with choke groups, a
+looping pad, and an aliasing test), a keyboard or pads, and a zone map that lights up as you
+play. It needs clang's wasm32 target and a WASI libc; `node web/smoke.mjs` runs every demo
+without a browser.
+
 ## Using it
 
 - **Threading.** Call everything from one thread. Adding samples allocates

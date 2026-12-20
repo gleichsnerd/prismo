@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prismo Sampler demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root { --bg:#06070a; --panel:#0c0e14; --raised:#171925; --line:#1c1f29; --line2:#2a2d38; --ink:#eef0f6; --ink2:#b8bccb; --mute:#8a8fa0; --violet:#b69cff; --amber:#ffc06b; --blue:#7aa2ff; --rose:#ff7a8a; --mint:#6fe0b8; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Space Grotesk', system-ui, sans-serif; }
+body { padding: max(14px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom)); }
+.wrap { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.mono { font-family: 'JetBrains Mono', monospace; }
+header { display: flex; align-items: center; gap: 10px; }
+header h1 { font-size: 22px; font-weight: 400; margin: 0; letter-spacing: -0.01em; }
+header .ver { font-size: 11px; color: var(--mute); }
+.chip { margin-left: auto; font-size: 11.5px; padding: 5px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--ink2); white-space: nowrap; }
+.chip b { color: var(--ink); font-weight: 500; }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tabs button { font: inherit; font-size: 14px; padding: 10px 6px; border-radius: 12px; border: 1px solid var(--line2); background: transparent; color: var(--ink2); cursor: pointer; }
+.tabs button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.about { font-size: 13.5px; color: var(--ink2); line-height: 1.45; margin: 0; min-height: 3em; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.map { position: relative; padding: 10px 10px 8px; }
+.map canvas { width: 100%; height: 170px; display: block; }
+.map .cap { display: flex; justify-content: space-between; font-size: 11px; color: var(--mute); margin-top: 6px; gap: 8px; }
+.map .cap span:last-child { color: var(--ink2); text-align: right; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.btn { font: inherit; font-size: 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line2); background: transparent; color: var(--ink); cursor: pointer; touch-action: manipulation; }
+.btn.primary { background: var(--violet); color: var(--bg); border-color: var(--violet); font-weight: 500; }
+.btn.on { background: #2a2440; border-color: var(--violet); color: #e5dcff; }
+.btn.small { font-size: 12.5px; padding: 7px 11px; }
+.kb { position: relative; height: 170px; user-select: none; -webkit-user-select: none; touch-action: none; }
+.kb .w, .kb .b { position: absolute; top: 0; border-radius: 0 0 8px 8px; }
+.kb .w { height: 100%; background: linear-gradient(#f4f5f9, #dcdfe8); border: 1px solid #9aa0b2; }
+.kb .b { height: 60%; background: linear-gradient(#22242f, #0b0c11); border: 1px solid #000; z-index: 2; }
+.kb .down.w { background: linear-gradient(#d9ceff, #b69cff); }
+.kb .down.b { background: linear-gradient(#7d64d6, #4a3a90); }
+.kb .lbl { position: absolute; bottom: 6px; left: 0; right: 0; text-align: center; font: 10px 'JetBrains Mono', monospace; color: #6b7080; pointer-events: none; }
+.oct { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--mute); }
+.oct .btn { width: 38px; padding: 7px 0; }
+.row { flex-wrap: nowrap; }
+.hint { font-size: 11.5px; color: var(--mute); }
+.pads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; user-select: none; -webkit-user-select: none; touch-action: none; }
+.pad { height: 74px; border-radius: 12px; background: var(--raised); border: 1.5px solid var(--line2); display: flex; flex-direction: column; justify-content: space-between; padding: 8px 10px; transition: background .06s; }
+.pad .n { font-size: 15px; }
+.pad .t { font: 10.5px 'JetBrains Mono', monospace; color: var(--mute); }
+.pad.down { background: #3a1d24; border-color: var(--rose); }
+.ctl { padding: 12px 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 16px; }
+.ctl label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink2); }
+.ctl label span.v { font: 11px 'JetBrains Mono', monospace; color: var(--ink); float: right; }
+.ctl .top { display: flex; justify-content: space-between; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; background: transparent; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; background: var(--line2); border-radius: 2px; }
+input[type=range]::-moz-range-track { height: 4px; background: var(--line2); border-radius: 2px; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--violet); margin-top: -8px; border: 3px solid var(--bg); }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--violet); border: 3px solid var(--bg); }
+select { font: inherit; font-size: 13px; padding: 7px 8px; border-radius: 9px; background: #0f1118; color: var(--ink); border: 1px solid var(--line2); }
+.seg { display: flex; background: #0f1118; border: 1px solid var(--line2); border-radius: 9px; padding: 2px; }
+.seg button { flex: 1; font: inherit; font-size: 12.5px; border: 0; padding: 6px; border-radius: 7px; background: transparent; color: var(--ink2); cursor: pointer; }
+.seg button.on { background: var(--ink); color: var(--bg); }
+#power { position: fixed; inset: 0; background: rgba(6,7,10,.94); display: grid; place-items: center; z-index: 10; padding: 24px; }
+#power .box { max-width: 380px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+#power .mark { width: 64px; height: 64px; }
+#power p { color: var(--ink2); font-size: 14px; line-height: 1.5; margin: 0; }
+.foot { font-size: 11.5px; color: var(--mute); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div id="power"><div class="box">
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="pg" x1="0" x2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#b69cff"/><stop offset="1" stop-color="#ff7a8a"/></linearGradient></defs><path d="M32 6 L58 54 H6 Z" fill="none" stroke="url(#pg)" stroke-width="4" stroke-linejoin="round"/><path d="M14 34 L32 30 L50 22" stroke="#eef0f6" stroke-width="2.5" fill="none"/></svg>
+  <div style="font-size:26px;font-weight:300">Prismo Sampler</div>
+  <p>Four small instruments built from sounds made in code, played by the sampler compiled to WebAssembly. Turn the sound on.</p>
+  <button class="btn primary" id="go">Start the sound</button>
+  <p class="mono" id="status" style="font-size:11.5px;color:var(--mute)"></p>
+</div></div>
+
+<div class="wrap">
+  <header>
+    <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="hg" x1="0" x2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#b69cff"/><stop offset="1" stop-color="#ff7a8a"/></linearGradient></defs><path d="M32 6 L58 54 H6 Z" fill="none" stroke="url(#hg)" stroke-width="5" stroke-linejoin="round"/></svg>
+    <h1>Prismo Sampler</h1><span class="ver mono">0.1 · demo</span>
+    <span class="chip mono" id="chip"><b id="nv">0</b> voices</span>
+  </header>
+  <div class="tabs" id="tabs"></div>
+  <p class="about" id="about"></p>
+  <div class="panel map">
+    <canvas id="map"></canvas>
+    <div class="cap mono"><span id="axis"></span><span id="last">play something</span></div>
+  </div>
+  <div class="row">
+    <button class="btn primary" id="demo">Play the demo</button>
+    <button class="btn" id="sus">Sustain pedal</button>
+    <span class="oct" id="oct"><button class="btn small" id="down" aria-label="Octave down">−</button><span class="mono">oct</span><button class="btn small" id="up" aria-label="Octave up">+</button></span>
+  </div>
+  <div id="play"></div>
+  <div class="hint" id="hint"></div>
+  <div class="panel ctl" id="ctl"></div>
+  <p class="foot">Prismo Sampler 0.1: zones by key and velocity with crossfades, round robins, loops with crossfades, choke groups and release triggers, in portable C. Everything here, sounds included, is made in this page; nothing is downloaded. Part of Prismo, GPL-3.0-or-later.</p>
+</div>
+
+<script>
+{
+const WASM_B64 = "%%WASM%%";
+const CORE = `
+class Core {
+  constructor(bytes, sr) {
+    this.x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {wasi_snapshot_preview1: new Proxy({}, {get: () => () => 0})}).exports;
+    this.x.setup(sr); this.sr = sr; this.ids = {}; this.cur = 0;
+    this.seq = null; this.now = 0; this.n = 0;
+  }
+  pid(id) {
+    if (this.ids[id] === undefined) { const x = this.x, b = x.str_buf(), m = new Uint8Array(x.memory.buffer, b, 64); m.fill(0); for (let i = 0; i < id.length; i++) m[i] = id.charCodeAt(i); /* no TextEncoder in an AudioWorklet */ this.ids[id] = x.param_find(b); }
+    return this.ids[id];
+  }
+  zones() {
+    const x = this.x, all = [];
+    for (let k = 0; k < 4; k++) { const z = []; for (let i = 0; i < x.zone_count(k); i++) { const f = []; for (let j = 0; j < 14; j++) f.push(x.zone_field(k, i, j)); z.push(f); } all.push(z); }
+    return all;
+  }
+  vals(ids) { const o = {}; for (const id of ids) o[id] = this.x.get(this.pid(id)); return o; }
+  ev(e) {
+    const x = this.x;
+    if (e.type === 'on') x.note_on(e.note, e.vel);
+    else if (e.type === 'off') x.note_off(e.note);
+    else if (e.type === 'set') x.set(this.pid(e.id), e.v);
+  }
+  on(d) {
+    const x = this.x;
+    if (d.t === 'ev') this.ev(d);
+    else if (d.t === 'choose') { this.stop(); x.choose(d.i); this.cur = d.i; return {t: 'vals', vals: this.vals(d.ids)}; }
+    else if (d.t === 'set') x.set(this.pid(d.id), d.v);
+    else if (d.t === 'sus') x.sustain(d.v ? 1 : 0);
+    else if (d.t === 'seq') { this.stop(); this.seq = {evs: d.evs.map(e => ({...e, at: Math.round(e.time * this.sr)})).sort((a, b) => a.at - b.at), i: 0, t0: this.now}; }
+    else if (d.t === 'stop') this.stop();
+    else if (d.t === 'hello') return {t: 'zones', zones: this.zones()};
+    return null;
+  }
+  stop() { if (this.seq) { this.seq = null; this.x.panic(); } }
+  render(L, R) {
+    const n = L.length, x = this.x;
+    for (let at = 0; at < n;) {
+      let k = Math.min(4096, n - at);
+      const q = this.seq;
+      if (q) {
+        while (q.i < q.evs.length && q.evs[q.i].at <= this.now - q.t0) this.ev(q.evs[q.i++]);
+        if (q.i < q.evs.length) k = Math.min(k, Math.max(1, q.evs[q.i].at - (this.now - q.t0)));
+        else this.seq = null, this.done = true;
+      }
+      x.render(k);
+      const o = new Float32Array(x.memory.buffer, x.out_ptr(), 2 * k);
+      for (let i = 0; i < k; i++) { L[at + i] = o[2 * i]; R[at + i] = o[2 * i + 1]; }
+      at += k; this.now += k;
+    }
+    if ((this.n += n) < 1024) return null;
+    this.n = 0;
+    const c = x.zones_now_count(), z = Array.from(new Int32Array(x.memory.buffer, x.zones_ptr(), c));
+    const m = {t: 'state', voices: x.voices(), last: x.last_zone(), zones: z, playing: !!this.seq, q: x.get(this.pid('quality'))};
+    if (this.done) m.done = true, this.done = false;
+    return m;
+  }
+}`;
+const WORKLET = CORE + `
+class P extends AudioWorkletProcessor {
+  constructor(o) { super(); this.c = new Core(o.processorOptions.bytes, sampleRate); this.port.onmessage = e => { const r = this.c.on(e.data); if (r) this.port.postMessage(r); }; this.port.postMessage({t: 'ready'}); }
+  process(_, outs) { const out = outs[0]; const m = this.c.render(out[0], out[1] || out[0]); if (m) this.port.postMessage(m); return true; }
+}
+registerProcessor('prismo-sampler', P);`;
+
+const bytes = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+const $ = id => document.getElementById(id);
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = n => NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
+
+// ---- the instruments, as the page shows them
+const INST = [
+  {name: 'Keys', range: [24, 108], base: 48,
+   about: 'Five roots, each with a soft and a hard layer that crossfade by velocity, and two takes that alternate (round robin). Letting go of a key plays a key-up thump, quieter the longer you held it.',
+   hint: 'Tap near the top of a key for soft, near the bottom for hard: watch the two layers on the map. Play one key again and again: the takes alternate.',
+   ctl: ['volume', 'cutoff', 'resonance', 'filter', 'amp_attack', 'amp_release', 'vel_amp', 'round_robin', 'quality']},
+  {name: 'Kit', range: [35, 50], pads: [[49, 'Crash'], [45, 'Low tom'], [48, 'High tom'], [42, 'Closed hat'], [46, 'Open hat'], [37, 'Rim'], [36, 'Kick'], [38, 'Snare'], [39, 'Clap']],
+   about: 'Nine one-shot pads. The snare has three takes that take turns. The hats share a choke group: a closed hat cuts the open one with a short fade, like a real hi-hat.',
+   hint: 'Let an open hat ring, then hit the closed one. Hit the snare a few times: each hit is the next take. Tap higher on a pad for softer.',
+   ctl: ['volume', 'tune', 'cutoff', 'resonance', 'filter', 'vel_amp', 'round_robin']},
+  {name: 'Pad', range: [36, 96], base: 48,
+   about: 'A breathing choir-like tone at three roots, looped while it holds, with a one-second crossfade so the loop has no seam. A 24 dB low pass with its own envelope opens slowly.',
+   hint: 'Hold a chord for a while: the loop goes round every 3.4 seconds without a bump. Try the glide.',
+   ctl: ['volume', 'cutoff', 'resonance', 'filter', 'fenv_amount', 'amp_attack', 'amp_release', 'glide', 'tune']},
+  {name: 'Aliasing', range: [45, 105], base: 72,
+   about: 'One bright saw, recorded at A3, played up to four octaves higher. At high quality the sampler reads band-limited copies of the sample, so the top stays clean. Draft reads the raw sample: high notes fill with whistles that go the wrong way.',
+   hint: 'Play the top octave at Draft, then at High. The demo plays the same run both ways.',
+   ctl: ['quality', 'volume', 'cutoff', 'filter', 'amp_release']},
+];
+const P = {
+  volume: {label: 'Volume', min: -40, max: 6, step: 0.5, fmt: v => v.toFixed(1) + ' dB'},
+  tune: {label: 'Tune', min: -12, max: 12, step: 1, fmt: v => (v > 0 ? '+' : '') + v.toFixed(0) + ' st'},
+  cutoff: {label: 'Cutoff', min: 60, max: 20000, log: true, fmt: v => v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : v.toFixed(0) + ' Hz'},
+  resonance: {label: 'Resonance', min: 0, max: 1, step: 0.01, fmt: v => v.toFixed(2)},
+  filter: {label: 'Filter', choices: ['Off', 'Low pass 12', 'Low pass 24', 'High pass', 'Band pass', 'Notch']},
+  fenv_amount: {label: 'Filter envelope', min: -4, max: 6, step: 0.1, fmt: v => v.toFixed(1) + ' oct'},
+  amp_attack: {label: 'Attack', min: 0, max: 3, step: 0.001, pow: 3, fmt: v => v < 1 ? (v * 1000).toFixed(0) + ' ms' : v.toFixed(2) + ' s'},
+  amp_release: {label: 'Release', min: 0.01, max: 6, step: 0.001, pow: 3, fmt: v => v < 1 ? (v * 1000).toFixed(0) + ' ms' : v.toFixed(2) + ' s'},
+  glide: {label: 'Glide', min: 0, max: 1, step: 0.001, pow: 2, fmt: v => (v * 1000).toFixed(0) + ' ms'},
+  vel_amp: {label: 'Velocity to level', min: 0, max: 1, step: 0.01, fmt: v => (v * 100).toFixed(0) + '%'},
+  round_robin: {label: 'Round robin', choices: ['Cycle', 'Random', 'Never twice']},
+  quality: {label: 'Quality', seg: ['Draft', 'High']},
+};
+const ALL_IDS = Object.keys(P);
+
+let ctx = null, port = null, cur = 0, octave = 0, zones = [[], [], [], []], st = {voices: 0, last: -1, zones: [], playing: false};
+const vals = {};
+const send = m => port && port.postMessage(m);
+const onMsg = d => {
+  if (d.t === 'state') { st = d; if (vals.quality !== undefined && d.q !== vals.quality && INST[cur].ctl.includes('quality')) { vals.quality = d.q; paintCtl(); } $('demo').textContent = d.playing ? 'Stop the demo' : 'Play the demo'; }
+  else if (d.t === 'zones') zones = d.zones;
+  else if (d.t === 'vals') { Object.assign(vals, d.vals); paintCtl(); }
+};
+
+// ---- tabs
+INST.forEach((it, i) => { const b = document.createElement('button'); b.textContent = it.name; b.onclick = () => choose(i); $('tabs').appendChild(b); });
+function choose(i) {
+  cur = i; octave = 0;
+  [...$('tabs').children].forEach((b, k) => b.classList.toggle('on', k === i));
+  $('about').textContent = INST[i].about; $('hint').textContent = INST[i].hint;
+  $('oct').style.display = INST[i].pads ? 'none' : '';
+  $('sus').style.display = INST[i].pads ? 'none' : '';
+  send({t: 'choose', i, ids: ALL_IDS});
+  buildPlay(); paintCtl();
+}
+
+// ---- the keyboard, or pads; velocity from how far down the key you touch
+const down = new Map(); // pointer id -> {note, el}
+function velFrom(e, el) { const r = el.getBoundingClientRect(); return Math.max(0.08, Math.min(1, (e.clientY - r.top) / r.height * 1.1)); }
+function press(pid, note, vel, el) { release(pid); down.set(pid, {note, el}); el.classList.add('down'); send({t: 'ev', type: 'on', note, vel}); }
+function release(pid) { const d = down.get(pid); if (!d) return; down.delete(pid); d.el.classList.remove('down'); send({t: 'ev', type: 'off', note: d.note}); }
+function buildPlay() {
+  const host = $('play'); host.innerHTML = '';
+  const it = INST[cur];
+  if (it.pads) {
+    const g = document.createElement('div'); g.className = 'pads';
+    for (const [note, name] of it.pads) {
+      const p = document.createElement('div'); p.className = 'pad'; p.innerHTML = `<span class="t">${noteName(note)}</span><span class="n">${name}</span>`;
+      p.onpointerdown = e => { e.preventDefault(); p.setPointerCapture(e.pointerId); press(e.pointerId, note, velFrom(e, p), p); };
+      p.onpointerup = p.onpointercancel = e => release(e.pointerId);
+      g.appendChild(p);
+    }
+    host.appendChild(g); return;
+  }
+  const kb = document.createElement('div'); kb.className = 'kb';
+  const narrow = innerWidth < 640, octs = narrow ? 2 : 3, lo = it.base + 12 * octave, whites = [];
+  for (let n = lo; n < lo + 12 * octs + 1; n++) if (![1, 3, 6, 8, 10].includes(n % 12)) whites.push(n);
+  const w = 100 / whites.length;
+  const keyEl = (note, cls, left, width) => {
+    const k = document.createElement('div'); k.className = cls; k.style.left = left + '%'; k.style.width = width + '%'; k.dataset.note = note;
+    if (cls === 'w' && note % 12 === 0) k.innerHTML = `<span class="lbl">${noteName(note)}</span>`;
+    kb.appendChild(k); return k;
+  };
+  whites.forEach((n, i) => { keyEl(n, 'w', i * w, w); if ([0, 2, 5, 7, 9].includes(n % 12) && n + 1 < lo + 12 * octs + 1) keyEl(n + 1, 'b', (i + 1) * w - w * 0.3, w * 0.6); });
+  const keyAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.dataset && el.dataset.note ? el : (el && el.parentElement && el.parentElement.dataset.note ? el.parentElement : null); };
+  kb.onpointerdown = e => { e.preventDefault(); kb.setPointerCapture(e.pointerId); const k = keyAt(e.clientX, e.clientY); if (k) press(e.pointerId, +k.dataset.note, velFrom(e, k), k); };
+  kb.onpointermove = e => { if (!down.has(e.pointerId)) return; const k = keyAt(e.clientX, e.clientY); if (k && +k.dataset.note !== down.get(e.pointerId).note) press(e.pointerId, +k.dataset.note, velFrom(e, k), k); };
+  kb.onpointerup = kb.onpointercancel = e => release(e.pointerId);
+  host.appendChild(kb);
+}
+$('down').onclick = () => { octave = Math.max(-2, octave - 1); buildPlay(); };
+$('up').onclick = () => { octave = Math.min(3, octave + 1); buildPlay(); };
+addEventListener('resize', () => { if (!INST[cur].pads) buildPlay(); });
+let sus = false;
+$('sus').onclick = () => { sus = !sus; $('sus').classList.toggle('on', sus); send({t: 'sus', v: sus}); };
+// the computer keyboard too: A W S E D F T G Y H U J K
+const KEYS = 'awsedftgyhujkolp;';
+addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey) return; const i = KEYS.indexOf(e.key.toLowerCase()); if (i < 0) return; const it = INST[cur]; const note = it.pads ? it.pads[i % it.pads.length][0] : it.base + 12 * octave + i; send({t: 'ev', type: 'on', note, vel: e.shiftKey ? 1 : 0.6}); });
+addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if (i < 0) return; const it = INST[cur]; const note = it.pads ? it.pads[i % it.pads.length][0] : it.base + 12 * octave + i; send({t: 'ev', type: 'off', note}); });
+
+// ---- controls
+const toN = (p, v) => p.log ? Math.log(v / p.min) / Math.log(p.max / p.min) : p.pow ? Math.pow((v - p.min) / (p.max - p.min), 1 / p.pow) : (v - p.min) / (p.max - p.min);
+const fromN = (p, n) => p.log ? p.min * Math.pow(p.max / p.min, n) : p.pow ? p.min + Math.pow(n, p.pow) * (p.max - p.min) : p.min + n * (p.max - p.min);
+function setVal(id, v) { vals[id] = v; send({t: 'set', id, v}); }
+function paintCtl() {
+  const host = $('ctl'); host.innerHTML = '';
+  for (const id of INST[cur].ctl) {
+    const p = P[id], v = vals[id] ?? 0, l = document.createElement('label');
+    if (p.choices) {
+      l.innerHTML = `<span class="top">${p.label}</span>`;
+      const s = document.createElement('select'); p.choices.forEach((c, i) => { const o = document.createElement('option'); o.value = i; o.textContent = c; s.appendChild(o); });
+      s.value = String(Math.round(v)); s.onchange = () => setVal(id, +s.value); l.appendChild(s);
+    } else if (p.seg) {
+      l.innerHTML = `<span class="top">${p.label}</span>`;
+      const g = document.createElement('div'); g.className = 'seg';
+      p.seg.forEach((c, i) => { const b = document.createElement('button'); b.textContent = c; b.className = Math.round(v) === i ? 'on' : ''; b.onclick = e => { e.preventDefault(); setVal(id, i); paintCtl(); }; g.appendChild(b); });
+      l.appendChild(g);
+    } else {
+      l.innerHTML = `<span class="top">${p.label}<span class="v">${p.fmt(v)}</span></span>`;
+      const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 1000; r.value = Math.round(1000 * toN(p, Math.max(p.min, Math.min(p.max, v))));
+      r.oninput = () => { let x = fromN(p, r.value / 1000); if (p.step) x = Math.round(x / p.step) * p.step; setVal(id, x); l.querySelector('.v').textContent = p.fmt(x); };
+      l.appendChild(r);
+    }
+    host.appendChild(l);
+  }
+}
+
+// ---- the demos: a few bars for each instrument, scheduled to the frame in the audio thread
+function demo(i) {
+  const evs = [], on = (time, note, vel, len) => { evs.push({time, type: 'on', note, vel}); evs.push({time: time + len, type: 'off', note}); };
+  if (i === 0) {
+    const beat = 60 / 92, chords = [[45, 57, 60, 64], [41, 57, 60, 65], [48, 55, 60, 64], [43, 55, 59, 62]], tune = [76, 72, 77, 72, 79, 76, 74, 71, 72, 74, 76, 79, 81, 79, 76, 72];
+    for (let b = 0; b < 4; b++) chords[b].forEach((n, k) => on(b * 4 * beat + k * 0.012, n, 0.28 + 0.05 * k, 4 * beat - 0.05));
+    tune.forEach((n, k) => on(k * beat, n, 0.25 + 0.045 * k, beat * 0.9)); /* soft to hard: the layers cross */
+    on(16 * beat, 45, 0.5, 2.5); on(16 * beat, 57, 0.45, 2.5); on(16 * beat, 64, 0.5, 2.5); on(16 * beat, 69, 0.6, 2.5); on(16 * beat + 0.15, 72, 0.75, 2.3);
+  } else if (i === 1) {
+    const s = 60 / 100 / 4; // sixteenths at 100 BPM
+    for (let bar = 0; bar < 4; bar++) {
+      const t0 = bar * 16 * s;
+      if (bar === 0) on(t0, 49, 0.9, 0.1);
+      [0, 6, 10].forEach(k => on(t0 + k * s, 36, k ? 0.8 : 1, 0.05));
+      [4, 12].forEach(k => on(t0 + k * s, 38, 0.9, 0.05));
+      if (bar % 2) on(t0 + 15 * s, 38, 0.45, 0.05);
+      for (let k = 0; k < 16; k += 2) on(t0 + k * s, k === 14 ? 46 : 42, k % 4 ? 0.45 : 0.75, 0.05); /* the open hat is cut by the next closed one */
+      on(t0 + 11 * s, 37, 0.5, 0.05);
+      if (bar === 3) { [12, 13].forEach(k => on(t0 + k * s, 48, 0.8, 0.05)); [14, 15].forEach(k => on(t0 + k * s, 45, 0.85, 0.05)); }
+      if (bar === 2) on(t0 + 4 * s, 39, 0.8, 0.05);
+    }
+    on(64 * s, 49, 1, 0.1); on(64 * s, 36, 1, 0.05);
+  } else if (i === 2) {
+    const ch = [[45, 52, 59, 60, 64], [41, 48, 55, 57, 64], [36, 48, 55, 59, 64], [43, 50, 55, 59, 62]];
+    ch.forEach((c, k) => c.forEach((n, j) => on(k * 4 + j * 0.03, n, 0.6, 4.3)));
+    on(16, 45, 0.6, 3); on(16, 57, 0.6, 3); on(16, 64, 0.6, 3); on(16, 69, 0.6, 3);
+  } else {
+    const run = [57, 64, 69, 76, 81, 86, 88, 91, 93, 96, 98, 100, 103];
+    const once = (t0, q) => { evs.push({time: t0, type: 'set', id: 'quality', v: q}); run.forEach((n, k) => on(t0 + k * 0.32, n, 0.8, 0.3)); };
+    once(0, 1); once(run.length * 0.32 + 0.8, 0); evs.push({time: 2 * (run.length * 0.32 + 0.8), type: 'set', id: 'quality', v: 1});
+  }
+  return evs;
+}
+$('demo').onclick = () => { if (st.playing) send({t: 'stop'}); else send({t: 'seq', evs: demo(cur)}); };
+
+// ---- the zone map: keys across, velocity up; zones sounding now light up
+const cv = $('map'), g = cv.getContext('2d');
+const RR = ['#7aa2ff', '#ffc06b', '#ff7a8a', '#6fe0b8', '#b69cff'];
+function frame() {
+  const r = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(r.width * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
+  const W = r.width, H = r.height; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const it = INST[cur], [k0, k1] = it.range, zs = zones[cur] || [];
+  const live = new Map(); for (const z of st.zones || []) live.set(z, (live.get(z) || 0) + 1);
+  $('nv').textContent = st.voices;
+  const X = k => (k - k0) / (k1 - k0 + 1) * W, Y = v => (1 - v) * (H - 14);
+  // octave lines
+  g.fillStyle = '#5b6070'; g.font = '10px "JetBrains Mono", monospace';
+  if (!it.pads) for (let k = Math.ceil(k0 / 12) * 12; k <= k1; k += 12) { g.fillStyle = '#15171f'; g.fillRect(X(k), 0, 1, H - 14); g.fillStyle = '#5b6070'; g.fillText(noteName(k), X(k) + 3, H - 2); }
+  if (it.pads) {
+    // pads: one column each, in note order; round robin takes stacked inside
+    const order = it.pads.map(p => p[0]).sort((a, b) => a - b), cw = W / order.length;
+    order.forEach((note, c) => {
+      const ids = zs.map((z, i) => z[0] === note ? i : -1).filter(i => i >= 0), x = c * cw;
+      const name = (it.pads.find(p => p[0] === note) || [0, ''])[1].replace('Closed', 'Cl.').replace('Open', 'Op.').replace(' tom', ' tom');
+      g.fillStyle = '#8a8fa0'; g.textAlign = 'center'; g.fillText(name.split(' ').pop(), x + cw / 2, H - 2);
+      if (name.includes(' ')) g.fillText(name.split(' ')[0], x + cw / 2, H - 13);
+      g.textAlign = 'left';
+      ids.forEach((zi, j) => {
+        const z = zs[zi], hgt = (H - 32) / ids.length, y = j * hgt, on = live.has(zi);
+        const col = z[6] ? '#6fe0b8' : z[4] ? RR[(z[5] - 1) % 5] : '#7aa2ff';
+        g.fillStyle = on ? col : col + '30'; g.strokeStyle = zi === st.last ? '#ffffff' : col; g.lineWidth = zi === st.last ? 2 : 1;
+        g.beginPath(); g.roundRect(x + 3, y + 1, cw - 6, hgt - 4, 5); g.fill(); g.stroke();
+        if (z[4]) { g.fillStyle = on ? '#06070a' : '#eef0f6'; g.textAlign = 'center'; g.fillText(String(z[5]), x + cw / 2, y + hgt / 2 + 3); g.textAlign = 'left'; }
+      });
+    });
+    $('axis').textContent = 'snare takes 1 2 3 · green: choke group';
+  } else {
+    zs.forEach((z, i) => {
+      if (z[8] === 1) return; // release triggers: drawn as a strip below
+      const x = X(z[0]), w = X(z[1] + 1) - x, y = Y(z[3]), h = Y(z[2]) - y, on = live.has(i);
+      const col = z[4] ? RR[(z[5] - 1) % 5] : '#b69cff';
+      const take = z[4] ? (z[5] - 1) : 0, nt = Math.max(...zs.filter(q => q[4] === z[4]).map(q => q[5]), 1);
+      const tw = w / nt, tx = x + take * tw; // round robin takes side by side inside the zone
+      g.fillStyle = on ? col : col + (z[4] ? '26' : '22');
+      g.strokeStyle = on ? '#ffffff' : col + '88'; g.lineWidth = on ? 1.5 : 1;
+      g.beginPath(); g.roundRect(tx + 1, y + 1, tw - 2, h - 2, 3); g.fill(); g.stroke();
+    });
+    const rel = zs.findIndex(z => z[8] === 1);
+    if (rel >= 0) { const on = live.has(rel); g.fillStyle = on ? '#ff7a8a' : '#ff7a8a33'; g.fillRect(0, H - 14 - 4, W, 3); }
+    $('axis').textContent = it.name === 'Keys' ? 'keys across · velocity up · colour: take' : 'keys across · velocity up';
+  }
+  // what the newest voice plays
+  const z = zs[st.last];
+  if (z) {
+    let s;
+    if (it.pads) s = (it.pads.find(p => p[0] === z[0]) || [0, '?'])[1] + (z[4] ? ` · take ${z[5]} of 3` : '') + (z[6] ? ' · choke group' : '');
+    else if (z[8] === 1) s = 'key-up thump (release trigger)';
+    else s = (z[0] <= 0 && z[1] >= 127 ? 'every key' : `zone ${noteName(z[0])}–${noteName(z[1])}`) + ` · root ${noteName(z[9])}` + (z[2] > 0.3 ? ' · hard layer' : z[3] < 0.9 ? ' · soft layer' : '') + (z[4] ? ` · take ${z[5]}` : '') + (z[7] ? ' · looping' : '') + (it.name === 'Aliasing' ? ' · ' + (st.q >= 0.5 ? 'High' : 'Draft') : '');
+    $('last').textContent = s;
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---- turning the sound on: an AudioWorklet where possible, else the main thread
+async function startWorklet() {
+  const url = URL.createObjectURL(new Blob([WORKLET], {type: 'text/javascript'}));
+  await ctx.audioWorklet.addModule(url);
+  const n = new AudioWorkletNode(ctx, 'prismo-sampler', {outputChannelCount: [2], processorOptions: {bytes}});
+  const ready = new Promise(res => { n.port.onmessage = e => { if (e.data.t === 'ready') res(); onMsg(e.data); }; });
+  n.onprocessorerror = e => { $('last').textContent = 'the audio thread stopped: ' + (e.message || 'error'); };
+  n.connect(ctx.destination);
+  await ready;
+  return n.port;
+}
+function startMain() {
+  const C = new Function(CORE + '; return Core;')();
+  const c = new C(bytes, ctx.sampleRate);
+  const sp = ctx.createScriptProcessor(1024, 0, 2);
+  sp.onaudioprocess = e => { const m = c.render(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1)); if (m) onMsg(m); };
+  sp.connect(ctx.destination);
+  window.__keep = sp;
+  return {postMessage: d => { const r = c.on(d); if (r) setTimeout(() => onMsg(r), 0); }};
+}
+$('go').onclick = async () => {
+  $('go').disabled = true; $('status').textContent = 'building the instruments…';
+  try {
+    ctx = new AudioContext({latencyHint: 'interactive'});
+    const resumed = ctx.resume();
+    try { port = await startWorklet(); } catch (e) { port = startMain(); }
+    await resumed;
+    send({t: 'hello'});
+    $('power').remove();
+    choose(0);
+    requestAnimationFrame(frame);
+  } catch (err) { $('status').textContent = 'The sound could not start here: ' + err.message; $('go').disabled = false; }
+};
+choose(0);
+}
+</script>
+</body>
+</html>

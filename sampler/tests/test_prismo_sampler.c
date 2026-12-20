@@ -317,6 +317,10 @@ static void test_round_robin(void) {
         prismo_sampler_note_off(s, 60);
     }
     CHECK(voices(s) == 14); /* the layer and one of the group, every time */
+    int zs[32], nz = prismo_sampler_voice_zones(s, zs, 32), layer = 0, slot1 = 0;
+    for (int i = 0; i < nz; i++) layer += zs[i] == 0, slot1 += zs[i] == 1;
+    CHECK(nz == 14 && layer == 7 && slot1 == 3);
+    CHECK(prismo_sampler_voice_zones(s, zs, 5) == 5 && prismo_sampler_voice_zones(NULL, zs, 5) == 0);
 
     /* random, never twice: no repeats, every slot turns up */
     prismo_sampler_all_sound_off(s);

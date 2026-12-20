@@ -37,7 +37,8 @@ static void taps_build(float *taps) {
     for (int i = 0; i < TAPS; i++) taps[i] = (float)(taps[i] / sum);
 }
 
-/* half the rate of `in` (n frames) into a new array of (n + 1) / 2 frames */
+/* half the rate of `in` (n frames) into a new array of (n + 1) / 2 frames. The filter is
+ * symmetric, so each pair of taps either side of the middle shares one multiply. */
 static float *decimate(const float *taps, const float *in, int n, int *out_n) {
     int m = (n + 1) / 2;
     float *out = (float *)malloc(sizeof(float) * (size_t)m);
@@ -45,11 +46,17 @@ static float *decimate(const float *taps, const float *in, int n, int *out_n) {
     const int mid = (TAPS - 1) / 2;
     for (int o = 0; o < m; o++) {
         int c = 2 * o;
-        double acc = 0;
-        int k0 = c - mid < 0 ? mid - c : 0;
-        int k1 = c + mid >= n ? mid + (n - 1 - c) : TAPS - 1;
-        for (int k = k0; k <= k1; k++) acc += (double)taps[k] * in[c - mid + k];
-        out[o] = (float)acc;
+        float acc = taps[mid] * in[c];
+        if (c - mid >= 0 && c + mid < n) {
+            const float *lo = in + c - mid, *hi = in + c + mid;
+            for (int k = 0; k < mid; k++) acc += taps[k] * (lo[k] + hi[-k]);
+        } else {
+            for (int k = 0; k < mid; k++) {
+                int a = c - mid + k, b = c + mid - k;
+                acc += taps[k] * ((a >= 0 ? in[a] : 0.f) + (b < n ? in[b] : 0.f));
+            }
+        }
+        out[o] = acc;
     }
     *out_n = m;
     return out;

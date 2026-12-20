@@ -185,6 +185,9 @@ enum {
     PRISMO_SAMPLER_READ_STARVED = 3    /* stream blocks that were not in when asked, since the last reset */
 };
 PRISMO_SAMPLER_API float prismo_sampler_readout(const prismo_sampler *s, int what);
+/* The zones sounding now, one entry per voice (a zone twice if two voices play it), for a
+ * zone map that lights up. Writes at most `cap` and returns how many it wrote. */
+PRISMO_SAMPLER_API int prismo_sampler_voice_zones(const prismo_sampler *s, int *zones, int cap);
 
 #ifdef __cplusplus
 }
