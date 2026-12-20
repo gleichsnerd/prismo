@@ -83,6 +83,8 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// plugins in a process of their own (crash-safe) or in Prismo's
+    Sandbox(bool),
     /// the open clip written as Wish: shown or not, edited, run (again: the next time round)
     ClipWish,
     ClipCode(iced::widget::text_editor::Action),
@@ -724,6 +726,14 @@ pub fn scan_safely() -> Vec<crate::clap_host::Info> {
     let _ = std::fs::create_dir_all(data_dir());
     let _ = std::fs::write(&blocked_file, serde_json::to_string(&blocked).unwrap_or_default());
     out
+}
+
+/// Plugins in their own processes, if that was chosen last time.
+pub fn load_sandbox() {
+    crate::sandbox::tidy();
+    if std::fs::read_to_string(data_dir().join("sandbox")).is_ok_and(|s| s.trim() == "on") {
+        crate::sandbox::set_enabled(true);
+    }
 }
 
 /// Whether the tour has been seen.
@@ -1445,6 +1455,29 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::Sandbox(on) => {
+                crate::sandbox::set_enabled(on);
+                let _ = std::fs::create_dir_all(data_dir());
+                let _ = std::fs::write(data_dir().join("sandbox"), if on { "on" } else { "off" });
+                // the plugins load again, the new way, with their states
+                self.capture_states();
+                self.plugins.clear();
+                self.sent.retain(|_, i| !matches!(i, Instrument::Plugin { .. }));
+                let plugin_devices: Vec<u64> = self
+                    .set
+                    .all_tracks()
+                    .flat_map(|t| t.devices.iter())
+                    .filter(|d| d.kind.starts_with("clap:"))
+                    .map(|d| d.id)
+                    .collect();
+                self.sent_devices.retain(|d| !plugin_devices.contains(d));
+                self.sync();
+                self.status = if on {
+                    "Plugins run in a process of their own: one that crashes starts again".into()
+                } else {
+                    "Plugins run inside Prismo".into()
+                };
+            }
             Message::ClipWish => {
                 self.clip_wish = !self.clip_wish;
                 let drums = self.open_clip().is_some_and(|(t, _)| matches!(t.instrument, Instrument::Kit { .. }));
@@ -3871,8 +3904,12 @@ impl App {
         }
         // plugins' main-thread chores, and what their windows ask
         let mut tasks = Vec::new();
+        let mut restarted = vec![];
         for (owner, p) in &self.plugins {
             p.idle();
+            if p.take_restarts() > 0 {
+                restarted.push(p.info.name.clone());
+            }
             if p.take_dirty() {
                 self.dirty = true;
             }
@@ -3885,6 +3922,9 @@ impl App {
                     tasks.push(iced::window::close(id));
                 }
             }
+        }
+        if !restarted.is_empty() {
+            self.status = format!("{} crashed and was started again", restarted.join(", "));
         }
         self.tick_audio();
         Task::batch(tasks)

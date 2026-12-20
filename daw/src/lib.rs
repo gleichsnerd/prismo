@@ -18,6 +18,7 @@ pub mod model;
 pub mod params;
 pub mod plan;
 pub mod pool;
+pub mod sandbox;
 pub mod script;
 pub mod time;
 pub mod ui;

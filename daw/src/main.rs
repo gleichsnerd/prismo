@@ -114,6 +114,9 @@ fn main() -> iced::Result {
         std::fs::write(out, Set::demo().to_json()).expect("writing the demo set");
         return Ok(());
     }
+    if args.first().map(String::as_str) == Some("--plugin-host") {
+        prismo_daw::sandbox::host_main(&args[1..]);
+    }
     if args.first().map(String::as_str) == Some("--plugins") {
         // what a plugin file offers, or every plugin in the usual folders
         let list = match args.get(1) {
@@ -190,6 +193,7 @@ fn main() -> iced::Result {
         None => (Set::demo(), None),
     };
     prismo_daw::ui::load_look();
+    prismo_daw::ui::load_sandbox();
     prismo_daw::clap_host::set_main_thread();
     let boot = move || {
         let mut app = App::new(set.clone(), path.clone(), true);

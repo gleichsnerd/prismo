@@ -536,10 +536,11 @@ impl Player {
                     let want: &[crate::model::Device] = set.track(slot.id).map(|t| t.devices.as_slice()).unwrap_or(&[]);
                     let mut old = std::mem::replace(&mut strip.devs, Vec::with_capacity(MAX_DEVICES));
                     for d in want.iter().take(MAX_DEVICES) {
-                        if let Some(i) = old.iter().position(|(id, _)| *id == d.id) {
-                            strip.devs.push(old.swap_remove(i));
-                        } else if let Some(i) = devices.iter().position(|(id, _)| *id == d.id) {
+                        // one made anew (a plugin loaded again) takes over from the one running
+                        if let Some(i) = devices.iter().position(|(id, _)| *id == d.id) {
                             strip.devs.push(devices.swap_remove(i));
+                        } else if let Some(i) = old.iter().position(|(id, _)| *id == d.id) {
+                            strip.devs.push(old.swap_remove(i));
                         }
                     }
                     let _ = self.trash.push(Garbage::Devices(std::mem::take(&mut old)));

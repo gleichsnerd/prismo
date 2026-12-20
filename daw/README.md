@@ -28,7 +28,8 @@ it.
 - **Effects**: the engine's fifteen rack effects as devices, a parametric EQ,
   compressor (with sidechain), limiter, gate, tuner, spectrum and loudness
   meters; CLAP and VST3 effects; presets for plugins.
-- **Plugins**: CLAP and VST3 hosting, windows embedded, state saved in the set,
+- **Plugins**: CLAP, VST3 and (on macOS) Audio Unit hosting, each plugin
+  inside Prismo or in a process of its own that restarts after a crash, windows embedded, state saved in the set,
   delay compensation, scanning each file in its own process (a crashing plugin
   goes on a blocked list).
 - **Mixing**: sends pre and post, groups, returns, sidechains, mute, solo,
@@ -115,8 +116,6 @@ compensation, exports, DAWproject round trips, CLAP and VST3 hosting against
 Prismo's own plugins) and the UI tests, which save screenshots in
 `target/ui/`.
 
-Not yet: Audio Units on macOS, restarting a plugin that crashes while playing
-(it would need plugins in their own process), and streaming long takes from
-disk.
+Audio Units have been tested here only against a stand-in AudioToolbox; their first real run is on a Mac.
 
 License: GPL-3.0-or-later, as the rest of Prismo.

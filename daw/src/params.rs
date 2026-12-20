@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use crate::ffi;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ParamSpec {
     pub id: String,
     pub label: String,

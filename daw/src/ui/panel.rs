@@ -885,7 +885,17 @@ impl App {
                 .spacing(8)
                 .align_y(Alignment::Center),
                 self.mappings_view(),
-                text("PLUGINS (CLAP, VST3)").size(9).font(SANS).color(DIM()),
+                text("PLUGINS (CLAP, VST3, AU)").size(9).font(SANS).color(DIM()),
+                row![
+                    small("Inside Prismo", !crate::sandbox::enabled(), VIOLET(), Message::Sandbox(false)),
+                    small("Each in its own process", crate::sandbox::enabled(), MINT(), Message::Sandbox(true)),
+                    text("On its own, a plugin that crashes is started again and Prismo plays on")
+                        .size(11)
+                        .font(SANS)
+                        .color(DIM()),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
                 self.plugin_list(),
                 text("FILES").size(9).font(SANS).color(DIM()),
                 files,

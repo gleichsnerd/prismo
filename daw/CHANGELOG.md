@@ -72,6 +72,9 @@
 - Audio Units on macOS beside CLAP and VST3 (instruments and effects,
   parameters, state, Cocoa windows); tested here against a stand-in
   AudioToolbox.
+- Plugins can run each in a process of their own (Setup): one that crashes
+  goes silent for a moment, is started again with its last state, and Prismo
+  plays on. Their windows still embed (X11).
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

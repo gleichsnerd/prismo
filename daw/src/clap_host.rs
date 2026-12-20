@@ -129,7 +129,7 @@ fn cstr(p: *const c_char) -> String {
 }
 
 /// A plugin a file offers.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Info {
     pub path: PathBuf,
     pub id: String,
@@ -447,7 +447,7 @@ impl Drop for Shared {
 }
 
 /// A parameter: its CLAP id and how to show it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Param {
     pub id: clap_id,
     pub spec: ParamSpec,
@@ -1034,6 +1034,7 @@ enum InstanceKind {
     Clap(ClapInstance),
     Vst3(crate::vst3_host::Instance),
     Au(crate::au_host::Instance),
+    Sandboxed(crate::sandbox::Instance),
 }
 
 /// A plugin, either kind: the audio thread's end.
@@ -1041,10 +1042,24 @@ pub enum Processor {
     Clap(ClapProcessor),
     Vst3(crate::vst3_host::Processor),
     Au(crate::au_host::Processor),
+    Sandboxed(crate::sandbox::Processor),
 }
 
-/// Load a plugin of either kind, by its file.
+/// Load a plugin of any kind, by its file: in a process of its own if that's on.
 pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processor), String> {
+    if crate::sandbox::enabled() {
+        set_main_thread();
+        let (i, p) = crate::sandbox::load(path, id, rate, max_block)?;
+        return Ok((
+            Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Sandboxed(i) },
+            Processor::Sandboxed(p),
+        ));
+    }
+    load_direct(path, id, rate, max_block)
+}
+
+/// Load a plugin here, in this process.
+pub fn load_direct(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processor), String> {
     if crate::au_host::is_au(path) {
         set_main_thread();
         let (i, p) = crate::au_host::load(id, rate, max_block)?;
@@ -1072,6 +1087,7 @@ macro_rules! both {
             InstanceKind::Clap($x) => $e,
             InstanceKind::Vst3($x) => $e,
             InstanceKind::Au($x) => $e,
+            InstanceKind::Sandboxed($x) => $e,
         }
     };
 }
@@ -1081,6 +1097,7 @@ macro_rules! each {
             Processor::Clap($x) => $e,
             Processor::Vst3($x) => $e,
             Processor::Au($x) => $e,
+            Processor::Sandboxed($x) => $e,
         }
     };
 }
@@ -1115,6 +1132,21 @@ impl Instance {
     }
     pub fn gui_requests(&self) -> (Option<(u32, u32)>, bool) {
         both!(&self.kind, i => i.gui_requests())
+    }
+    /// The process it runs in, if it has one of its own.
+    pub fn pid(&self) -> Option<u32> {
+        match &self.kind {
+            InstanceKind::Sandboxed(i) => i.pid(),
+            _ => None,
+        }
+    }
+    /// Times its process was started again after crashing, since last asked (0 for a plugin in
+    /// this process).
+    pub fn take_restarts(&self) -> u32 {
+        match &self.kind {
+            InstanceKind::Sandboxed(i) => i.take_restarts(),
+            _ => 0,
+        }
     }
 }
 
