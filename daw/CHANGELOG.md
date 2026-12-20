@@ -55,6 +55,9 @@
   clip where its hits start, or every beat.
 - Audio setup: choose the output, the sample rate and the buffer size in
   Setup (remembered); everything reopens at the new rate.
+- Plugins are scanned each in a process of their own: one that crashes or
+  hangs goes on a blocked list and Prismo carries on. Presets: keep a
+  plugin's state as a preset, and load it back on any track.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

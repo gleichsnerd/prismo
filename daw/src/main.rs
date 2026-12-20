@@ -121,7 +121,7 @@ fn main() -> iced::Result {
                 eprintln!("prismo: {f}: {e}");
                 std::process::exit(1);
             }),
-            None => prismo_daw::clap_host::scan(),
+            None => prismo_daw::ui::scan_safely(),
         };
         for i in list {
             println!(

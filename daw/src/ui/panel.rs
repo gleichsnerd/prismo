@@ -173,7 +173,7 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center);
         let head = if self.plugins.contains_key(&id) {
-            head.push(small("Window", false, MINT(), Message::PluginWindow(id)))
+            head.push(small("Window", false, MINT(), Message::PluginWindow(id))).push(self.preset_picker(id))
         } else {
             head
         };
@@ -201,7 +201,7 @@ impl App {
             Message::RemoveDevice(id),
         ));
         if self.plugins.contains_key(&id) {
-            head = head.push(small("Window", false, MINT(), Message::PluginWindow(id)));
+            head = head.push(small("Window", false, MINT(), Message::PluginWindow(id))).push(self.preset_picker(id));
         }
         let automated: Vec<usize> = t
             .automation
@@ -1039,6 +1039,21 @@ impl App {
             }
         }
         row![section(steps).width(Fill), section(vers).width(320),].spacing(4).into()
+    }
+
+    /// A plugin's presets: load one, or keep how it is now as a new one.
+    fn preset_picker(&self, owner: u64) -> Element<'_, Message> {
+        let Some(p) = self.plugins.get(&owner) else { return Space::new().into() };
+        let mut names = super::presets(&p.info.id);
+        names.insert(0, "+ Keep this as a preset".into());
+        pick_list(names, None::<String>, move |n| {
+            if n.starts_with("+ ") { Message::PresetSave(owner) } else { Message::PresetLoad(owner, n) }
+        })
+        .placeholder("Presets")
+        .text_size(11)
+        .padding([1, 6])
+        .style(picker)
+        .into()
     }
 
     /// The output, rate and buffer.

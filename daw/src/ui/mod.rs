@@ -80,6 +80,9 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// a plugin's state kept as a preset (its owner: a track or a device), or one loaded
+    PresetSave(u64),
+    PresetLoad(u64, String),
     AudioDevice(String),
     AudioRate(String),
     AudioBuffer(String),
@@ -650,6 +653,74 @@ pub fn template(name: &str) -> Set {
         }
         _ => Set::default(),
     }
+}
+
+/// Every plugin, each file looked at in a process of its own: one that crashes or hangs is put
+/// on a list and left alone from then on, and Prismo carries on.
+pub fn scan_safely() -> Vec<crate::clap_host::Info> {
+    let blocked_file = data_dir().join("blocked-plugins.json");
+    let mut blocked: Vec<PathBuf> =
+        std::fs::read_to_string(&blocked_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let Ok(exe) = std::env::current_exe() else { return crate::clap_host::scan() };
+    let mut out = Vec::new();
+    for f in crate::clap_host::files() {
+        if blocked.contains(&f) {
+            continue;
+        }
+        let child = std::process::Command::new(&exe)
+            .arg("--plugins")
+            .arg(&f)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let Ok(mut child) = child else { continue };
+        let started = Instant::now();
+        let ok = loop {
+            match child.try_wait() {
+                Ok(Some(st)) => break st.success(),
+                Ok(None) if started.elapsed() > Duration::from_secs(20) => {
+                    let _ = child.kill();
+                    break false;
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(_) => break false,
+            }
+        };
+        if !ok {
+            blocked.push(f);
+            continue;
+        }
+        let mut text = String::new();
+        if let Some(mut so) = child.stdout.take() {
+            use std::io::Read;
+            let _ = so.read_to_string(&mut text);
+        }
+        out.extend(crate::clap_host::parse_listing(&text));
+    }
+    let _ = std::fs::create_dir_all(data_dir());
+    let _ = std::fs::write(&blocked_file, serde_json::to_string(&blocked).unwrap_or_default());
+    out
+}
+
+/// Where a plugin's presets are kept.
+fn presets_dir(id: &str) -> PathBuf {
+    data_dir().join("presets").join(sanitize(id))
+}
+
+/// A plugin's presets, by name.
+pub fn presets(id: &str) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(presets_dir(id))
+        .map(|r| {
+            r.flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    (p.extension()? == "state").then(|| p.file_stem().map(|s| s.to_string_lossy().into_owned()))?
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
 }
 
 /// Sound files under some folders (three deep, the first 2000).
@@ -1312,6 +1383,33 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::PresetSave(owner) => {
+                let Some(p) = self.plugins.get(&owner) else { return Task::none() };
+                let Some(state) = p.save() else {
+                    self.status = "It has no state to keep".into();
+                    return Task::none();
+                };
+                let dir = presets_dir(&p.info.id);
+                let _ = std::fs::create_dir_all(&dir);
+                let n = std::fs::read_dir(&dir).map(|r| r.count()).unwrap_or(0) + 1;
+                let name = format!("{} {n}", p.info.name);
+                match std::fs::write(dir.join(format!("{name}.state")), state) {
+                    Ok(()) => self.status = format!("Kept as the preset \"{name}\""),
+                    Err(e) => self.status = format!("Couldn't keep it: {e}"),
+                }
+            }
+            Message::PresetLoad(owner, name) => {
+                let Some(p) = self.plugins.get(&owner) else { return Task::none() };
+                let file = presets_dir(&p.info.id).join(format!("{name}.state"));
+                match std::fs::read(&file) {
+                    Ok(b) if p.load_state(&b) => {
+                        self.status = format!("{name} loaded");
+                        self.dirty = true;
+                        self.capture_states();
+                    }
+                    _ => self.status = format!("Couldn't load {name}"),
+                }
+            }
             Message::AudioLook => self.outputs = audio::outputs(),
             Message::AudioDevice(d) => {
                 self.audio_setup.device = (d != "The system's").then_some(d);
@@ -3072,7 +3170,7 @@ impl App {
             Message::ScanPlugins => {
                 self.status = "Looking for plugins…".into();
                 return Task::perform(
-                    async { tokio::task::spawn_blocking(crate::clap_host::scan).await.unwrap_or_default() },
+                    async { tokio::task::spawn_blocking(scan_safely).await.unwrap_or_default() },
                     Message::PluginsFound,
                 );
             }

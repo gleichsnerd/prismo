@@ -198,6 +198,39 @@ pub fn folders() -> Vec<PathBuf> {
 }
 
 /// Every plugin in the usual folders (a file that won't load is skipped).
+/// The plugin files in the usual folders.
+pub fn files() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for dir in folders().into_iter().chain(crate::vst3_host::folders()) {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "clap" || x == "vst3") {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Read `prismo --plugins FILE`'s lines back into plugins.
+pub fn parse_listing(text: &str) -> Vec<Info> {
+    text.lines()
+        .filter_map(|l| {
+            let mut f = l.split('\t');
+            let (path, id) = f.next()?.rsplit_once('#')?;
+            Some(Info {
+                path: PathBuf::from(path),
+                id: id.to_string(),
+                name: f.next()?.to_string(),
+                vendor: f.next().unwrap_or("").to_string(),
+                instrument: f.next() == Some("instrument"),
+            })
+        })
+        .collect()
+}
+
 pub fn scan() -> Vec<Info> {
     let mut out = Vec::new();
     for dir in folders().into_iter().chain(crate::vst3_host::folders()) {
@@ -1120,6 +1153,14 @@ mod tests {
     fn ours() -> Option<PathBuf> {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/build/prismo.clap");
         p.exists().then_some(p)
+    }
+
+    #[test]
+    fn listings_read_back() {
+        let l = parse_listing("/a/b.clap#com.x.synth\tSynth\tX\tinstrument\n/a/c.vst3#ABCD\tVerb\tY\n");
+        assert_eq!(l.len(), 2);
+        assert!(l[0].instrument && !l[1].instrument);
+        assert_eq!((l[1].path.to_str(), l[1].id.as_str(), l[1].name.as_str()), (Some("/a/c.vst3"), "ABCD", "Verb"));
     }
 
     #[test]
