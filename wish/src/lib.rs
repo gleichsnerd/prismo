@@ -294,6 +294,25 @@ impl Runtime {
     }
 
     /// Events a script made outside loops (its top level) and the calls it made.
+    /// A MIDI message from a controller, for the script's `midi` handlers.
+    pub fn midi(&mut self, m: [u8; 3]) {
+        let f: Result<Function, _> = self.lua.globals().get::<Table>("midi").and_then(|s| s.get("__dispatch"));
+        if let Ok(f) = f
+            && let Err(e) = f.call::<()>((m[0], m[1], m[2]))
+        {
+            self.state.borrow_mut().log.push(err(e));
+        }
+    }
+
+    /// Whether the script listens to a controller.
+    pub fn wants_midi(&self) -> bool {
+        self.lua
+            .globals()
+            .get::<Table>("midi")
+            .map(|m| ["__cc", "__notes", "__any"].iter().any(|k| m.get::<Table>(*k).is_ok_and(|t| t.raw_len() > 0)))
+            .unwrap_or(false)
+    }
+
     pub fn take_calls(&mut self) -> Vec<Call> {
         std::mem::take(&mut self.state.borrow_mut().calls)
     }
@@ -524,5 +543,19 @@ mod tests {
         let t = w.table("x * 2 - 1", 4).unwrap();
         assert_eq!(t, vec![-1.0, -0.5, 0.0, 0.5]);
         assert!(w.table("x +", 4).is_err());
+    }
+
+    #[test]
+    fn controller_scripts() {
+        let mut w = Runtime::new();
+        w.set_tracks(vec![TrackInfo { name: "Bass".into(), ..Default::default() }]);
+        assert!(!w.wants_midi());
+        w.run(r#"midi.cc(21, function(v) host.track("Bass").volume = -40 + v * 40 end)"#, "c").unwrap();
+        assert!(w.wants_midi());
+        w.midi([0xb0, 21, 127]);
+        w.midi([0xb0, 22, 0]);
+        let calls = w.take_calls();
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert!(format!("{:?}", calls[0]).contains("Bass"), "{calls:?}");
     }
 }

@@ -271,6 +271,18 @@ fn devices_and_the_mixer() {
         _ => panic!(),
     }
     shot(&app, "modulator-wish");
+    // MIDI learn: move the pad's fader, then CC 21; the knob then moves it
+    let _ = app.update(Message::Learn);
+    let _ = app.update(Message::Volume(pad, -3.0));
+    let _ = app.update(Message::Released);
+    let _ = app.update(Message::MidiIn([0xb0, 21, 64]));
+    assert_eq!(app.set.mappings.len(), 1);
+    let _ = app.update(Message::MidiIn([0xb0, 21, 0]));
+    assert_eq!(app.set.track(pad).unwrap().volume, -60.0);
+    let _ = app.update(Message::MidiIn([0xb0, 21, 127]));
+    assert!((app.set.track(pad).unwrap().volume - 6.0).abs() < 1e-4);
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    shot(&app, "setup");
     let _ = app.update(Message::Paper(true));
     shot(&app, "paper");
     let _ = app.update(Message::Paper(false));

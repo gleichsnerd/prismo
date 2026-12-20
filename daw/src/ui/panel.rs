@@ -797,7 +797,7 @@ impl App {
         ]
         .spacing(6)
         .wrap();
-        container(
+        let body = container(
             column![
                 text("LOOK").size(9).font(SANS).color(DIM()),
                 row![
@@ -815,6 +815,7 @@ impl App {
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
+                self.mappings_view(),
                 text("PLUGINS (CLAP, VST3)").size(9).font(SANS).color(DIM()),
                 self.plugin_list(),
                 text("FILES").size(9).font(SANS).color(DIM()),
@@ -827,10 +828,40 @@ impl App {
                 .font(SANS)
                 .color(DIM()),
             ]
-            .spacing(10),
+            .spacing(10)
+            .width(Fill),
         )
-        .padding(14)
-        .into()
+        .padding(14);
+        scrollable(body).height(Fill).into()
+    }
+
+    /// MIDI learn, MPE, and the controller knobs mapped onto controls.
+    fn mappings_view(&self) -> Element<'_, Message> {
+        let mut r = row![
+            small(if self.learn_armed { "Learning…" } else { "MIDI learn" }, self.learn_armed, AMBER(), Message::Learn),
+            small(if self.mpe { "MPE on" } else { "MPE off" }, self.mpe, MINT(), Message::Mpe(!self.mpe)),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+        for (i, m) in self.set.mappings.iter().enumerate() {
+            r = r.push(
+                row![
+                    text(format!(
+                        "CC {} ch {} → {} · {}",
+                        m.cc,
+                        m.channel,
+                        self.set.track(m.track).map(|t| t.name.as_str()).unwrap_or("?"),
+                        super::timeline::target_name(&self.set, m.track, &m.target)
+                    ))
+                    .size(11)
+                    .font(SANS),
+                    small("x", false, ROSE(), Message::RemoveMapping(i)),
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            );
+        }
+        r.wrap().into()
     }
 
     fn plugin_list(&self) -> Element<'_, Message> {

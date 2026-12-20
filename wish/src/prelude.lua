@@ -402,3 +402,31 @@ function host.tempo(bpm) __call("tempo", bpm) end
 function host.play() __call("play") end
 function host.stop() __call("stop") end
 function host.has(what) return host[what] ~= nil end
+
+-- controllers: what a MIDI controller does, written in Wish
+--   midi.cc(21, function(v) host.track("Bass").volume = -40 + v * 46 end)   -- v is 0..1
+--   midi.note(function(key, vel, on) ... end)
+--   midi.on(function(status, a, b) ... end)                                   -- everything
+midi = {__cc = {}, __notes = {}, __any = {}}
+function midi.cc(n, fn, channel)
+  table.insert(midi.__cc, {n = n, fn = fn, ch = channel})
+end
+function midi.note(fn, channel)
+  table.insert(midi.__notes, {fn = fn, ch = channel})
+end
+function midi.on(fn) table.insert(midi.__any, fn) end
+function midi.clear() midi.__cc, midi.__notes, midi.__any = {}, {}, {} end
+function midi.__dispatch(st, a, b)
+  local kind, ch = st & 0xf0, (st & 0x0f) + 1
+  for _, f in ipairs(midi.__any) do f(st, a, b) end
+  if kind == 0xb0 then
+    for _, h in ipairs(midi.__cc) do
+      if h.n == a and (h.ch == nil or h.ch == ch) then h.fn(b / 127, ch) end
+    end
+  elseif kind == 0x90 or kind == 0x80 then
+    local on = kind == 0x90 and b > 0
+    for _, h in ipairs(midi.__notes) do
+      if h.ch == nil or h.ch == ch then h.fn(a, b / 127, on, ch) end
+    end
+  end
+end

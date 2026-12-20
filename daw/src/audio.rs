@@ -109,6 +109,10 @@ pub enum Command {
     Seek(f64),
     /// jump to a beat when the playhead reaches the next bar (launching a section)
     Launch(f64),
+    /// MIDI input as MPE: each note on its own channel, with its own bend, pressure, slide
+    Mpe(bool),
+    /// one note's expression, for the armed tracks
+    Expression(u8, crate::instrument::Expression, f32),
     /// play from `from - count_in` and record from `from`
     Record {
         from: f64,
@@ -324,6 +328,9 @@ pub struct Player {
     launch: Option<f64>,
     /// times round the loop while recording
     pass: u32,
+    /// MPE input, and the note each channel is playing
+    mpe: bool,
+    mpe_key: [Option<u8>; 16],
     /// the set's slowest path, in frames
     latency: usize,
     rec_started: bool,
@@ -399,6 +406,8 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         record: None,
         launch: None,
         pass: 0,
+        mpe: false,
+        mpe_key: [None; 16],
         latency: 0,
         rec_started: false,
         click_left: 0,
@@ -629,6 +638,20 @@ impl Player {
                     let _ = self.notes_out.push(RecNote { beat: self.beat(), pass: self.pass, key, velocity, on });
                 }
             }
+            Command::Mpe(on) => {
+                self.mpe = on;
+                self.mpe_key = [None; 16];
+            }
+            Command::Expression(key, what, v) => {
+                let set = self.set.clone();
+                for s in &mut self.strips {
+                    if set.track(s.id).is_some_and(|t| t.arm)
+                        && let Some(i) = &mut s.inst
+                    {
+                        i.expression(key, what, v);
+                    }
+                }
+            }
             Command::Bend(st) => {
                 let set = self.set.clone();
                 for s in &mut self.strips {
@@ -685,13 +708,33 @@ impl Player {
         }
         // the MIDI input: notes and bends for armed tracks
         while let Some(Ok(m)) = self.midi_in.as_mut().map(|c| c.pop()) {
+            use crate::instrument::Expression;
+            let ch = (m[0] & 0x0f) as usize;
+            // MPE: channel 1 is the whole zone's; each other channel is one note
+            let note = if self.mpe && ch > 0 { self.mpe_key[ch] } else { None };
             let c = match m[0] & 0xf0 {
-                0x90 if m[2] > 0 => Command::Live { key: m[1] & 0x7f, velocity: m[2] as f32 / 127.0, on: true },
+                0x90 if m[2] > 0 => {
+                    if self.mpe {
+                        self.mpe_key[ch] = Some(m[1] & 0x7f);
+                    }
+                    Command::Live { key: m[1] & 0x7f, velocity: m[2] as f32 / 127.0, on: true }
+                }
                 0x80 | 0x90 => Command::Live { key: m[1] & 0x7f, velocity: 0.0, on: false },
                 0xe0 => {
-                    let v = ((m[2] as i32) << 7 | m[1] as i32) - 8192;
-                    Command::Bend(v as f32 / 8192.0 * 2.0)
+                    let v = (((m[2] as i32) << 7 | m[1] as i32) - 8192) as f32 / 8192.0;
+                    match note {
+                        Some(k) => Command::Expression(k, Expression::Bend, v * 48.0),
+                        None => Command::Bend(v * 2.0),
+                    }
                 }
+                0xd0 => match note {
+                    Some(k) => Command::Expression(k, Expression::Pressure, m[1] as f32 / 127.0),
+                    None => continue,
+                },
+                0xb0 if m[1] == 74 => match note {
+                    Some(k) => Command::Expression(k, Expression::Slide, m[2] as f32 / 127.0),
+                    None => continue,
+                },
                 _ => continue,
             };
             self.command(c);
@@ -1824,6 +1867,30 @@ mod tests {
         let (a, bb) = (onset(&solo(&s, 0)), onset(&solo(&s, 1)));
         assert!(a.abs_diff(bb) <= 1, "{a} vs {bb}");
         assert!(a.abs_diff(24000) <= 2, "on the beat, the delay cut off the front: {a}");
+    }
+
+    #[test]
+    fn mpe_bends_one_note() {
+        let crossings = |bend: bool| {
+            let mut s = Set { looping: false, ..Set::default() };
+            let t = s.add_track("Lead", Instrument::prism(None));
+            s.track_mut(t).unwrap().arm = true;
+            let (mut p, mut h) = start(&s);
+            let (mut tx, rx) = rtrb::RingBuffer::<[u8; 3]>::new(64);
+            h.send(Command::Mpe(true));
+            h.send(Command::Midi(Some(rx)));
+            // channel 2: a note, and (maybe) bent up an octave (48 semitones is the full range)
+            tx.push([0x91, 57, 100]).unwrap();
+            if bend {
+                let v = 8192 + 8192 / 4; // +12 semitones
+                tx.push([0xe1, (v & 0x7f) as u8, (v >> 7) as u8]).unwrap();
+            }
+            let mut out = vec![0f32; 2 * 24000];
+            p.process(&mut out);
+            out.chunks(2).skip(4800).collect::<Vec<_>>().windows(2).filter(|w| w[0][0] < 0.0 && w[1][0] >= 0.0).count()
+        };
+        let (plain, bent) = (crossings(false), crossings(true));
+        assert!(plain > 10 && (bent as f32 / plain as f32) > 1.7, "{plain} then {bent}");
     }
 
     #[test]

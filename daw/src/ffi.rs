@@ -115,6 +115,9 @@ unsafe extern "C" {
     ) -> c_int;
 
     pub fn prismo_pitch_bend(p: *mut prismo, semitones: c_float);
+    pub fn prismo_note_bend(p: *mut prismo, note: c_int, semitones: c_float);
+    pub fn prismo_pressure(p: *mut prismo, note: c_int, amount: c_float);
+    pub fn prismo_slide(p: *mut prismo, note: c_int, amount: c_float);
     pub fn prismo_note_mod(p: *mut prismo, note: c_int, index: c_int, amount: c_float);
 
     // standalone effects

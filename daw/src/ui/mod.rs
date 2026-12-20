@@ -75,6 +75,12 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// MIDI learn on or off
+    Learn,
+    RemoveMapping(usize),
+    Mpe(bool),
+    /// a controller message (from the input, or a test)
+    MidiIn([u8; 3]),
     /// a track gets a follower, steps or a Wish shape
     AddModOf(u64, String),
     /// a follower listens to a track (by name; "Itself")
@@ -320,6 +326,13 @@ pub struct App {
     pub midi_ports: Vec<String>,
     pub midi_port: Option<String>,
     midi: Option<midir::MidiInputConnection<()>>,
+    /// the controller's messages, for mappings, learning and the script
+    ui_midi: Option<rtrb::Consumer<[u8; 3]>>,
+    /// learning: the next control moved, then the next CC, make a mapping
+    pub learn_armed: bool,
+    learn: Option<(u64, Target)>,
+    /// MIDI input read as MPE
+    pub mpe: bool,
     tap: Vec<f32>,
     pub spectrum: Vec<f32>,
     pub tuner: Option<(f32, String, f32)>,
@@ -458,6 +471,10 @@ impl App {
             midi_ports: Vec::new(),
             midi_port: None,
             midi: None,
+            ui_midi: None,
+            learn_armed: false,
+            learn: None,
+            mpe: false,
             tap: Vec::new(),
             spectrum: Vec::new(),
             tuner: None,
@@ -768,6 +785,11 @@ impl App {
 
     /// Write an automation point where the playhead is, if writing automation while playing.
     fn write_auto(&mut self, track: u64, target: Target, value: f32) {
+        if self.learn_armed {
+            let name = timeline::target_name(&self.set, track, &target);
+            self.status = format!("MIDI learn: {name}. Now move a knob on your controller");
+            self.learn = Some((track, target.clone()));
+        }
         if !(self.auto_mode != AutoMode::Read && self.playing) {
             return;
         }
@@ -925,6 +947,28 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::Learn => {
+                self.learn_armed = !self.learn_armed;
+                self.learn = None;
+                self.status = if self.learn_armed {
+                    "MIDI learn: move a control here, then a knob on your controller".into()
+                } else {
+                    "MIDI learn off".into()
+                };
+            }
+            Message::RemoveMapping(i) => self.edit(|s| {
+                if i < s.mappings.len() {
+                    s.mappings.remove(i);
+                }
+            }),
+            Message::Mpe(on) => {
+                self.mpe = on;
+                self.send(Command::Mpe(on));
+            }
+            Message::MidiIn(m) => {
+                self.midi_in(m);
+                self.sync();
+            }
             Message::ModFollow(track, m, name) => {
                 let src = self.set.tracks.iter().find(|t| t.name == name && t.id != track).map(|t| t.id);
                 self.edit(|s| {
@@ -2327,18 +2371,22 @@ impl App {
                     return Task::none();
                 };
                 let (mut tx, rx) = rtrb::RingBuffer::<[u8; 3]>::new(1024);
+                let (mut tx_ui, rx_ui) = rtrb::RingBuffer::<[u8; 3]>::new(1024);
                 match input.connect(
                     &port,
                     "prismo-in",
                     move |_, msg, _| {
                         if msg.len() >= 2 {
-                            let _ = tx.push([msg[0], msg[1], msg.get(2).copied().unwrap_or(0)]);
+                            let m = [msg[0], msg[1], msg.get(2).copied().unwrap_or(0)];
+                            let _ = tx.push(m);
+                            let _ = tx_ui.push(m);
                         }
                     },
                     (),
                 ) {
                     Ok(conn) => {
                         self.midi = Some(conn);
+                        self.ui_midi = Some(rx_ui);
                         self.send(Command::Midi(Some(rx)));
                         self.midi_port = Some(name.clone());
                         self.status = format!("MIDI in: {name}");
@@ -2807,8 +2855,75 @@ impl App {
         }
     }
 
+    /// A controller message: learning, mappings, and the script's handlers.
+    fn midi_in(&mut self, m: [u8; 3]) {
+        if let Some(s) = &self.script {
+            let _ = s.tx.send(crate::script::ToScript::Midi(m));
+        }
+        if m[0] & 0xf0 != 0xb0 {
+            return;
+        }
+        let (ch, cc, v) = ((m[0] & 0x0f) + 1, m[1], m[2] as f32 / 127.0);
+        if let Some((track, target)) = self.learn.take() {
+            let name = timeline::target_name(&self.set, track, &target);
+            self.edit(|s| {
+                s.mappings.retain(|x| !(x.channel == ch && x.cc == cc));
+                s.mappings.push(crate::model::Mapping { channel: ch, cc, track, target });
+            });
+            self.learn_armed = false;
+            self.status = format!("CC {cc} moves {name}");
+            return;
+        }
+        let maps: Vec<(u64, Target)> = self
+            .set
+            .mappings
+            .iter()
+            .filter(|x| x.channel == ch && x.cc == cc)
+            .map(|x| (x.track, x.target.clone()))
+            .collect();
+        for (track, target) in maps {
+            let Some((_, range, _)) = self.set.track(track).and_then(|t| plan::range_of(t, &target)) else { continue };
+            let value = range.moved(range.min, v);
+            self.set_control(track, &target, value);
+            self.write_auto(track, target, value);
+            self.dirty = true;
+        }
+    }
+
+    /// Set a control where it rests (as a knob would).
+    fn set_control(&mut self, track: u64, target: &Target, value: f32) {
+        let Some(t) = self.set.track_mut(track) else { return };
+        match target {
+            Target::Volume => t.volume = value,
+            Target::Pan => t.pan = value,
+            Target::Send { to } => {
+                if let Some(s) = t.sends.iter_mut().find(|s| s.to == *to) {
+                    s.level = value;
+                }
+            }
+            Target::Device { device, param } => {
+                if let Some(p) = t.devices.iter_mut().find(|d| d.id == *device).and_then(|d| d.params.get_mut(*param)) {
+                    *p = value;
+                }
+            }
+            Target::Instrument { id } => t.instrument.set_value(id, value),
+        }
+    }
+
     fn tick(&mut self) -> Task<Message> {
         self.keep_writing();
+        let mut incoming = Vec::new();
+        if let Some(q) = &mut self.ui_midi {
+            while let Ok(m) = q.pop() {
+                incoming.push(m);
+            }
+        }
+        if !incoming.is_empty() {
+            for m in incoming {
+                self.midi_in(m);
+            }
+            self.sync();
+        }
         if let Some((i, at, last)) = self.snap_at {
             // reached the bar, or went round the loop (which ends on one)
             if self.playhead >= at - 1e-3 || self.playhead < last - 1e-3 {

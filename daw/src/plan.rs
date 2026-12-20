@@ -104,6 +104,29 @@ impl Plan {
     }
 }
 
+/// A control's range and where it rests, for moving it by a share of the range.
+pub fn range_of(t: &crate::model::Track, target: &Target) -> Option<(Moves, Range, f32)> {
+    Some(match target {
+        Target::Volume => (Moves::Volume, Range::lin(-60.0, 6.0), t.volume),
+        Target::Pan => (Moves::Pan, Range::lin(-1.0, 1.0), t.pan),
+        Target::Send { to } => {
+            let k = t.sends.iter().position(|s| s.to == *to)?;
+            (Moves::Send(k), Range::lin(-60.0, 6.0), t.sends[k].level)
+        }
+        Target::Device { device, param } => {
+            let di = t.devices.iter().position(|d| d.id == *device)?;
+            let d = &t.devices[di];
+            let spec = crate::devices::spec(&d.kind)?.params.get(*param)?;
+            (Moves::Device(di, *param), Range::of(spec), d.params.get(*param).copied().unwrap_or(spec.def))
+        }
+        Target::Instrument { id } => {
+            let i = crate::params::index_of(&t.instrument, id)?;
+            let spec = crate::params::instrument(&t.instrument).get(i)?;
+            (Moves::Instrument(i), Range::of(spec), t.instrument.value(id).unwrap_or(spec.def))
+        }
+    })
+}
+
 pub fn plan(set: &Set) -> Plan {
     let n = set.tracks.len();
     let index =

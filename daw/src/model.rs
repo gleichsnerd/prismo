@@ -597,6 +597,19 @@ pub struct Set {
     /// mixes kept to go back to, or launch on the bar
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub snapshots: Vec<Snapshot>,
+    /// controller knobs and faders, learned onto controls
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mappings: Vec<Mapping>,
+}
+
+/// A controller's CC moving a control.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Mapping {
+    /// 1 .. 16
+    pub channel: u8,
+    pub cc: u8,
+    pub track: u64,
+    pub target: Target,
 }
 
 /// A mix, kept: every track's fader, pan, mute, sends and devices.
@@ -642,6 +655,7 @@ impl Default for Set {
             snap: 1.0,
             script: String::new(),
             snapshots: Vec::new(),
+            mappings: Vec::new(),
         }
     }
 }

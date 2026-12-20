@@ -37,6 +37,8 @@ pub enum ToScript {
     Eval(String),
     Stop,
     Set(Arc<Set>),
+    /// a message from a MIDI controller, for the script's handlers
+    Midi([u8; 3]),
 }
 
 pub enum FromScript {
@@ -140,6 +142,7 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                             horizon = None;
                             let _ = to_ui.send(FromScript::Loops(vec![]));
                         }
+                        Ok(ToScript::Midi(m)) => w.midi(m),
                         Ok(ToScript::Set(s)) => {
                             set = s;
                             w.set_tracks(tracks(&set));

@@ -56,6 +56,14 @@ impl Drop for Running {
     }
 }
 
+/// What an MPE controller moves per note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expression {
+    Bend,
+    Pressure,
+    Slide,
+}
+
 impl Running {
     /// Frames it delays its sound by.
     pub fn latency(&self) -> usize {
@@ -170,6 +178,20 @@ impl Running {
                 Engine::Prism(p) => ffi::prismo_pitch_bend(p, semitones),
                 Engine::Sampler(s) => ffi::prismo_sampler_pitch_bend(s, semitones),
                 Engine::Kit(_) => {}
+            }
+        }
+    }
+
+    /// MPE: one note's bend (semitones), pressure and slide (0 .. 1). Prism takes them; the
+    /// others play on without.
+    pub fn expression(&mut self, key: u8, what: Expression, v: f32) {
+        if let Engine::Prism(p) = self.engine {
+            unsafe {
+                match what {
+                    Expression::Bend => ffi::prismo_note_bend(p, key as i32, v),
+                    Expression::Pressure => ffi::prismo_pressure(p, key as i32, v),
+                    Expression::Slide => ffi::prismo_slide(p, key as i32, v),
+                }
             }
         }
     }

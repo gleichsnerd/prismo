@@ -32,6 +32,9 @@
   through them).
 - Mix snapshots: keep a mix (faders, pans, mutes, sends, devices), recall it,
   or launch it on the next bar like a section.
+- Controllers: MIDI learn (move a control, then a knob), MPE input (each
+  note's bend, pressure and slide reach Prism), and controller scripts in Wish
+  (`midi.cc(21, function(v) ... end)`, `midi.note`, `midi.on`).
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 
