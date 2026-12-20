@@ -22,7 +22,8 @@ it.
   humanize, legato, step input), the drum grid (accents, flams, chance per hit),
   and clips written as Wish.
 - **Audio**: recording, import (WAV, FLAC, MP3, Ogg, AIFF), gain and fades,
-  reverse, pitch, warp to the tempo (pitch kept), normalize, slicing at hits.
+  reverse, pitch, warp to the tempo (pitch kept), normalize, slicing at hits;
+  long takes record straight to disk and stream from it.
 - **Instruments**: Prism (every parameter as knobs), Prismo Kit and Prismo
   Sampler built in; any CLAP or VST3 instrument.
 - **Effects**: the engine's fifteen rack effects as devices, a parametric EQ,
