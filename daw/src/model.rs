@@ -90,6 +90,9 @@ pub struct Clip {
     /// takes recorded into it (going round a loop), to choose from or comp
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<Take>,
+    /// Wish that writes its notes (the body of a loop as long as the clip, `t` its cursor)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
 }
 
 /// One time round: what a clip held, kept to choose from later.
@@ -865,6 +868,7 @@ impl Set {
             color: None,
             mute: false,
             takes: Vec::new(),
+            script: None,
         });
         Some(id)
     }

@@ -64,6 +64,8 @@
 - Shapes drawn into automation lanes over the loop: sines, triangles, saws,
   squares, random steps, a rise.
 - Help (F1): a six-page tour, Wish in five lessons that run, and the keys.
+- A clip can be written as Wish: its code writes the notes (`here` is its
+  track), and Again rolls its chances once more.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

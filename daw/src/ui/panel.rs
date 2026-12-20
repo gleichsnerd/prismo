@@ -487,6 +487,7 @@ impl App {
                 .style(picker),
             small("Humanize", false, VIOLET(), Message::Humanize),
             small("Step", self.step.is_some(), MINT(), Message::StepInput),
+            small("Wish", self.clip_wish, VIOLET(), Message::ClipWish),
             colors,
             text(format!("{} notes", c.notes.len())).size(11).font(MONO).color(DIM()),
             Space::new().width(Fill),
@@ -519,6 +520,26 @@ impl App {
         let mut body = column![container(tools).padding([6, 10])];
         if let Some(tk) = self.takes_row(c) {
             body = body.push(container(tk).padding([0, 10]));
+        }
+        if self.clip_wish {
+            body = body.push(
+                container(
+                    row![
+                        iced::widget::text_editor(&self.clip_code)
+                            .on_action(Message::ClipCode)
+                            .font(MONO)
+                            .size(12)
+                            .height(96),
+                        column![
+                            small("Write the notes", true, MINT(), Message::ClipRun(false)),
+                            small("Again", false, VIOLET(), Message::ClipRun(true)),
+                        ]
+                        .spacing(4),
+                    ]
+                    .spacing(8),
+                )
+                .padding([0, 10]),
+            );
         }
         match pads {
             Some(pads) if self.drum_grid => body

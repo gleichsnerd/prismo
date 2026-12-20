@@ -415,6 +415,37 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
 /// Run a script against a set and write what its loops play from `from` to `to` into clips
 /// (one per track, named "Wish"): a script frozen into the arrangement, and how a script
 /// renders offline. Returns the log.
+/// A clip written as Wish: `code` is the body of a loop as long as the clip, `t` its cursor;
+/// what it plays on `track` becomes the clip's notes. `round` picks which time round (each one
+/// rolls its chances again).
+pub fn clip_notes(set: &Set, track: u64, code: &str, length: f64, round: u32) -> Result<Vec<Note>, String> {
+    let mut w = runtime();
+    w.set_tracks(tracks(set));
+    let here = set.track(track).map(|t| t.name.clone()).unwrap_or_default();
+    let src = format!("local here = {here:?}\nseq.loop(\"__clip\", {{every = {length}}}, function(t)\n{code}\nend)");
+    w.run(&src, "clip")?;
+    let _ = w.take_calls();
+    w.seek(0.0);
+    let from = round as f64 * length;
+    if round > 0 {
+        let _ = w.tick(0.0, from);
+    }
+    let events = w.tick(from, from + length);
+    if let Some(e) = w.take_log().into_iter().next() {
+        return Err(e);
+    }
+    let mut notes = vec![];
+    for e in &events {
+        if let Some(Played::Note { track: t, beat, key, velocity, length: len }) = resolve(set, e)
+            && t == track
+            && beat - from < length
+        {
+            notes.push(Note { key, start: beat - from, length: len, velocity, ..Default::default() });
+        }
+    }
+    Ok(notes)
+}
+
 pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<String>, String> {
     let mut w = runtime();
     w.set_tracks(tracks(set));

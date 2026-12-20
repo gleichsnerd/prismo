@@ -83,6 +83,10 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// the open clip written as Wish: shown or not, edited, run (again: the next time round)
+    ClipWish,
+    ClipCode(iced::widget::text_editor::Action),
+    ClipRun(bool),
     /// open the help at a page (None closes it)
     Help(Option<usize>),
     /// a Wish lesson, into the Wish tab and running
@@ -449,6 +453,10 @@ pub struct App {
     learn: Option<(u64, Target)>,
     /// MIDI input read as MPE
     pub mpe: bool,
+    /// the open clip's Wish (shown, its text, which time round)
+    pub clip_wish: bool,
+    pub clip_code: iced::widget::text_editor::Content,
+    clip_round: u32,
     /// the help, and its page
     pub help: Option<usize>,
     /// the output, rate and buffer asked for
@@ -869,6 +877,9 @@ impl App {
             learn_armed: false,
             learn: None,
             mpe: false,
+            clip_wish: false,
+            clip_code: iced::widget::text_editor::Content::new(),
+            clip_round: 0,
             help: None,
             audio_setup,
             outputs: Vec::new(),
@@ -1402,6 +1413,38 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::ClipWish => {
+                self.clip_wish = !self.clip_wish;
+                let drums = self.open_clip().is_some_and(|(t, _)| matches!(t.instrument, Instrument::Kit { .. }));
+                let code = self.open_clip().and_then(|(_, c)| c.script.clone()).unwrap_or_else(|| {
+                    if drums {
+                        "-- `here` is this clip's track; t its cursor\nt:euclid(here, \"c1\", 5, 16)\nt:steps(here, \"~ d1 ~ d1\")\nt:steps(here, \"f#1 f#1 f#1 f#1 f#1 f#1 f#1 f#1\", {vel = 0.4})".into()
+                    } else {
+                        "-- `here` is this clip's track; t its cursor\nt:steps(here, \"c3 ~ e3 g3 ~ c4 ~ g3\")\nif t:chance(0.5) then t:at(3):play(here, \"b3\", {len = 0.5}) end".into()
+                    }
+                });
+                self.clip_code = iced::widget::text_editor::Content::with_text(&code);
+            }
+            Message::ClipCode(a) => self.clip_code.perform(a),
+            Message::ClipRun(again) => {
+                let Some((t, c)) = self.open_clip().map(|(t, c)| (t.id, c.clone())) else { return Task::none() };
+                self.clip_round = if again { self.clip_round + 1 } else { 0 };
+                let code = self.clip_code.text();
+                match crate::script::clip_notes(&self.set, t, &code, c.length, self.clip_round) {
+                    Ok(notes) => {
+                        let n = notes.len();
+                        self.edit(|s| {
+                            if let Some(cl) = s.clip_mut(c.id) {
+                                cl.notes = notes;
+                                cl.script = Some(code);
+                            }
+                        });
+                        self.notes.clear();
+                        self.status = format!("Wish wrote {n} notes");
+                    }
+                    Err(e) => self.status = format!("Wish: {e}"),
+                }
+            }
             Message::Help(p) => {
                 self.help = p;
                 if let Some(v) = p.and_then(|i| help::TOUR.get(i)).and_then(|t| t.2) {

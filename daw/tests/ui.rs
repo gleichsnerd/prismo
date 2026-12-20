@@ -218,6 +218,14 @@ fn the_drum_grid() {
     assert_eq!((c.velocity, c.flam, c.chance), (1.0, true, 0.75));
     assert_eq!(notes(&app).len(), n + 1);
     shot(&app, "drum-grid");
+    // the clip written as Wish
+    let _ = app.update(Message::ClipWish);
+    let _ = app.update(Message::ClipRun(false));
+    let c = app.set.clip(beat).unwrap().1.clone();
+    assert!(c.script.is_some() && !c.notes.is_empty(), "{}", app.status);
+    shot(&app, "clip-wish");
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::ClipWish);
     let _ = app.update(Message::GridToggle(39, 0.5, 0.25));
     assert_eq!(notes(&app).len(), n);
 }
