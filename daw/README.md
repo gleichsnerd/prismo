@@ -1,42 +1,66 @@
 # Prismo (DAW)
 
-A music workstation built around Prismo's engines and, later, Wish. This is its
-first piece: **the Timeline**.
+A music workstation built around Prismo's engines and Wish: arrange, record,
+edit, mix and export a finished song, with your own plugins, and script any of
+it.
 
 ![The Timeline with the demo set](docs/timeline.png)
 
-**Status: 0.1.0.** A set of tracks, each playing Prism, Prismo Kit or Prismo
-Sampler from MIDI clips laid out on a timeline, through a strip of volume, pan,
-mute and solo. What's here:
+**Status: 0.3.0.** What's here:
 
-- **Transport**: play, pause, stop, back to the start, loop, a click, tempo,
-  and the position in bars and in time.
-- **Tracks**: add one for Prism (any factory patch, or Init), the Kit, or the
-  Sampler (Keys or Choir); change its instrument; mute, solo, volume, pan.
-- **Clips**: double-click a lane for a two-bar clip, drag to move it (across
-  tracks too), drag its right edge to resize it, Delete to remove it,
-  Ctrl/Cmd+D to duplicate it after itself.
-- **Piano roll**: double-click a clip. Click to add a note (drag to draw it
-  longer), drag to move, drag the right edge to resize, double-click to
-  delete. The keys on the left play the track; a Kit track names its pads.
-- **The ruler**: click to move the playhead, drag to set the loop.
-- **Undo and redo** for every edit (a slider is one edit per drag).
-- **Sets** save and open as JSON ([format](../docs/set-format.md)); **Bounce**
-  renders the set to a 32-bit float WAV.
+- **Five views of one set.** *Arrange* (tracks, clips, automation lanes),
+  *Mixer* (a strip per track, group, return and the master), *Stage* (scenes
+  that launch on the bar, an X/Y pad, level rings, a Wish prompt), *Score* (the
+  song as a Wish document that builds it again), and a start screen with
+  templates, recent sets and the autosave.
+- **Transport and time**: play, record, loop, click, count-in, punch, tempo and
+  time-signature changes, markers, swing; sections launch on the next bar.
+- **Arrangement**: clips that split, join, trim, duplicate, fade and
+  crossfade; groups that fold; snap; takes recorded round the loop, chosen or
+  comped; freeze a track to audio.
+- **MIDI editing**: the piano roll (velocity, scales and chords, quantize,
+  humanize, legato, step input), the drum grid (accents, flams, chance per hit),
+  and clips written as Wish.
+- **Audio**: recording, import (WAV, FLAC, MP3, Ogg, AIFF), gain and fades,
+  reverse, pitch, warp to the tempo (pitch kept), normalize, slicing at hits.
+- **Instruments**: Prism (every parameter as knobs), Prismo Kit and Prismo
+  Sampler built in; any CLAP or VST3 instrument.
+- **Effects**: the engine's fifteen rack effects as devices, a parametric EQ,
+  compressor (with sidechain), limiter, gate, tuner, spectrum and loudness
+  meters; CLAP and VST3 effects; presets for plugins.
+- **Plugins**: CLAP and VST3 hosting, windows embedded, state saved in the set,
+  delay compensation, scanning each file in its own process (a crashing plugin
+  goes on a blocked list).
+- **Mixing**: sends pre and post, groups, returns, sidechains, mute, solo,
+  meters and LUFS; automation with read, touch, latch and write, and shapes
+  drawn into lanes; mix snapshots that launch like sections.
+- **Modulation**: LFOs, envelopes, followers, step sequences and Wish shapes on
+  any control.
+- **Wish**: a script per set, live loops, a REPL, controller scripts
+  (`midi.cc(21, ...)`), five lessons in the help.
+- **Files**: plain-text sets (JSON) with autosave and saved versions; MIDI
+  import and export; stems; export to WAV, FLAC, MP3 or Ogg at a loudness
+  target; DAWproject import and export for Bitwig, Studio One and Cubase.
+- **Hardware and workflow**: choice of output, rate and buffer; MIDI input,
+  MIDI learn and MPE; undo with named steps; the command palette (Cmd+K);
+  dark and paper themes; help (F1).
 
-![The piano roll](docs/piano-roll.png)
-
-Keys: Space plays and pauses, Home goes to the start, L toggles the loop,
-Delete removes, Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z undo and redo, Ctrl/Cmd+S
-saves, Ctrl/Cmd+O opens, Esc closes the piano roll. Scroll pans the timeline;
-Ctrl/Cmd+scroll zooms it.
+| | |
+|---|---|
+| ![Mixer](docs/mixer.png) | ![Stage](docs/stage.png) |
+| ![Score](docs/score.png) | ![Drum grid](docs/drum-grid.png) |
+| ![Modulators](docs/modulators.png) | ![Paper](docs/paper.png) |
 
 ## Running it
 
 ```sh
-make run                       # the demo set ("First light")
+make run                       # the start screen
 cargo run --release -- my.json # a set
-cargo run --release -- --bounce examples/first-light.json out.wav   # no window
+# without a window:
+cargo run --release -- --bounce examples/first-light.json out.flac --lufs -14
+cargo run --release -- --wish ../wish/examples/night-drive.wish night.wav --beats 64
+cargo run --release -- --convert my.json my.dawproject
+cargo run --release -- --plugins            # every CLAP and VST3 plugin found
 ```
 
 Needs Rust 1.88 or newer and a C11 compiler (the engines are compiled in from
@@ -66,23 +90,33 @@ libwayland-dev` on Debian and Ubuntu).
 
 ```
 src/
-  model.rs       the set: tracks, clips, notes; JSON; undo history
-  audio.rs       the player, offline bounce, WAV, the sound card
-  instrument.rs  a track's engine, made from its instrument
-  ffi.rs         the C engines' API
-  ui/            the window: mod.rs (app), timeline.rs, roll.rs, style.rs
-tests/ui.rs      the window, driven by simulated clicks and drags
+  model.rs       the set: tracks, clips, notes, devices, modulators, snapshots; JSON; undo
+  audio.rs       the player (scheduling, mixing, modulation, delay compensation), bounce
+  plan.rs        how a set plays, worked out on the UI thread for the player
+  time.rs        tempo and meter maps
+  instrument.rs  a track's engine: Prism, Kit, Sampler or a plugin
+  devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices
+  pool.rs        sounds: decoding, resampling, time-stretch
+  edit.rs        split, join, quantize, takes, comping, slicing
+  clap_host.rs   CLAP hosting, and the face both plugin kinds share
+  vst3_host.rs   VST3 hosting
+  script.rs      Wish in the DAW: its thread, baking, the song as Wish
+  dawproject.rs  DAWproject import and export
+  export.rs      WAV, FLAC, MP3, Ogg; loudness
+  midi.rs        Standard MIDI Files
+  ui/            the window: arrange, timeline, roll, grid, mixer, panel, stage,
+                 score, palette, help, widgets, style
+tests/ui.rs      the window, driven by simulated clicks and drags, with screenshots
 ```
 
-`make test` runs the model and player tests (notes land on their exact frame,
-mute, solo, volume and pan, loops, clip ends, engines swapped without freeing on
-the audio thread) and the UI tests (clicking the transport, drawing and dragging
-clips and notes, undo), which save screenshots in `target/ui/`.
+`make test` runs the model and player tests (frame-accurate notes, tempo
+changes, groups, sends, sidechain, automation, modulation, takes, delay
+compensation, exports, DAWproject round trips, CLAP and VST3 hosting against
+Prismo's own plugins) and the UI tests, which save screenshots in
+`target/ui/`.
 
-## Next
-
-The Timeline is the first of the [plan's](https://claude.ai/artifact/Vuq9TcoLWPUjgQrs9uL8Jw)
-pieces. After it: the instruments' editors in a device panel, effects on the
-strips, automation, audio clips and recording, plugin hosting, then Wish.
+Not yet: Audio Units on macOS, restarting a plugin that crashes while playing
+(it would need plugins in their own process), and streaming long takes from
+disk.
 
 License: GPL-3.0-or-later, as the rest of Prismo.

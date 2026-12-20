@@ -1,10 +1,11 @@
 # Set format
 
-A Prismo set (a DAW project) is a JSON file. Version 1:
+A Prismo set (a DAW project) is a JSON file. Version 2 (a version 1 set
+opens as it is; everything version 2 adds is optional). The core:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "name": "First light",
   "tempo": 112.0,
   "beats_per_bar": 4,
@@ -50,4 +51,52 @@ A Prismo set (a DAW project) is a JSON file. Version 1:
   - `{"kind": "kit"}`: Prismo Kit's synthesized kit, pads by note from C1 (36).
   - `{"kind": "sampler", "instrument": "Keys"}`: Prismo Sampler with a
     built-in instrument (`Keys` or `Choir`).
+  - `{"kind": "plugin", "path": FILE, "id": PLUGIN_ID, "name": NAME, "state":
+    BASE64 or null, "values": [...]}`: a CLAP or VST3 plugin (by its file's
+    extension), its state as the plugin saved it.
 - A reader refuses a `version` newer than it knows.
+
+## What version 2 adds
+
+On the set:
+
+- `tempo_changes` `[{beat, bpm}]`, `meters` `[{bar, num, den}]` (bars from 0),
+  `markers` `[{beat, name}]`, `swing` (0..1), `count_in` (bars), `punch`,
+  `snap` (beats; 0 off).
+- `master`: a track of kind `master` (id 0) with its devices and automation.
+- `sounds` `[{id, name, path}]`: the audio clips' files, relative to the set's
+  folder when they're under it.
+- `script`: the set's Wish script.
+- `snapshots` `[{name, tracks: [{id, volume, pan, mute, sends: [[to, level]],
+  devices: [[id, on, [values]]]}]}]`: kept mixes.
+- `mappings` `[{channel, cc, track, target}]`: controller knobs learned onto
+  controls.
+
+On a track:
+
+- `kind`: `instrument`, `audio`, `group`, `return` or `master`; `output`: the
+  group it plays into (else the master); `arm`, `folded`.
+- `devices` `[{id, kind, params: [...], on, sidechain: TRACK or null, state:
+  BASE64 or null}]`: `kind` names a built-in device (`eq4`, `compressor`,
+  `reverb`…) or a plugin as `clap:ID@PATH`.
+- `sends` `[{to, level, pre}]`: to a return, level in dB, before the fader or
+  after.
+- `automation` `[{target, points: [{beat, value}], on}]`, where `target` is
+  `{"of": "volume"}`, `{"of": "pan"}`, `{"of": "send", "to": ID}`,
+  `{"of": "device", "device": ID, "param": INDEX}` or
+  `{"of": "instrument", "id": PARAM_ID}`; values in the control's own units.
+- `mods` `[{id, name, source, routes: [{target, depth}], on}]`: modulators.
+  `source` is `{"is": "lfo", wave, beats, phase}` (`sine`, `triangle`, `saw`,
+  `square`, `random`), `{"is": "envelope", attack, decay, sustain, release}`
+  (seconds), `{"is": "follower", track, attack, release, gain}`,
+  `{"is": "steps", beats, values}` or `{"is": "wish", text, beats, table}`.
+  `depth` is a share of the control's range, -1..1.
+
+On a clip:
+
+- `audio` `{sound, offset (seconds into the sound), gain (dB), fade_in,
+  fade_out (beats), reverse, warp (the sound's own BPM, or null), transpose}`.
+- `color`, `mute`; `takes` `[{name, notes, audio}]` recorded round the loop;
+  `script`: Wish that writes its notes.
+
+On a note: `chance` (0..1, default 1) and `flam` (default false).
