@@ -39,6 +39,10 @@
   FLAC, MP3 or Ogg Vorbis, at 44.1-96 kHz, brought to a loudness target
   (-14, -16, -23 LUFS…) as far as a -1 dB peak allows. `--bounce` writes any
   of them by extension, with `--lufs`.
+- A start screen: templates (empty, the demo, beat, band, live coding),
+  recent sets, and restoring the autosave.
+- History: every undo step named, go back to any; each save also kept as a
+  version beside the set (the last 20), to open again.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

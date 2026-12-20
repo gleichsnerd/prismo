@@ -944,25 +944,46 @@ impl Set {
 pub struct History {
     undo: Vec<Set>,
     redo: Vec<Set>,
+    /// what each step did, beside `undo` and `redo`
+    undo_names: Vec<String>,
+    redo_names: Vec<String>,
 }
 
 impl History {
     pub fn push(&mut self, before: Set) {
+        self.push_named(before, String::new());
+    }
+    pub fn push_named(&mut self, before: Set, name: String) {
         self.undo.push(before);
+        self.undo_names.push(name);
         if self.undo.len() > 500 {
             self.undo.remove(0);
+            self.undo_names.remove(0);
         }
         self.redo.clear();
+        self.redo_names.clear();
     }
     pub fn undo(&mut self, now: &Set) -> Option<Set> {
         let s = self.undo.pop()?;
+        let n = self.undo_names.pop().unwrap_or_default();
         self.redo.push(now.clone());
+        self.redo_names.push(n);
         Some(s)
     }
     pub fn redo(&mut self, now: &Set) -> Option<Set> {
         let s = self.redo.pop()?;
+        let n = self.redo_names.pop().unwrap_or_default();
         self.undo.push(now.clone());
+        self.undo_names.push(n);
         Some(s)
+    }
+    /// What the steps did, the latest first.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.undo_names.iter().rev().map(String::as_str)
+    }
+    /// What undone steps did, the next to redo first.
+    pub fn redo_names(&self) -> impl Iterator<Item = &str> {
+        self.redo_names.iter().rev().map(String::as_str)
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()

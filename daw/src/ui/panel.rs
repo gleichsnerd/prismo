@@ -27,6 +27,7 @@ impl App {
             Tab::Song => self.song_tab(),
             Tab::Script => self.script_tab(),
             Tab::Setup => self.setup_tab(),
+            Tab::History => self.history_tab(),
         };
         container(body).height(PANEL_H).width(Fill).style(panel).into()
     }
@@ -835,6 +836,59 @@ impl App {
         scrollable(body).height(Fill).into()
     }
 
+    /// Undo steps (go back to any), and saved versions of the set.
+    fn history_tab(&self) -> Element<'_, Message> {
+        let mut steps = column![text("UNDO").size(9).font(SANS).color(DIM())].spacing(3);
+        let redo: Vec<&str> = self.history.redo_names().collect();
+        for (i, n) in redo.iter().enumerate().rev() {
+            steps = steps.push(
+                row![
+                    small("Redo to here", false, DIM(), Message::RedoTo(i + 1)),
+                    text(if n.is_empty() { "Change" } else { n }.to_string()).size(11).font(SANS).color(DIM()),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        steps = steps.push(text("· now").size(11).font(SANS).color(MINT()));
+        for (i, n) in self.history.names().enumerate().take(200) {
+            steps = steps.push(
+                row![
+                    small("Back to before", false, VIOLET(), Message::UndoTo(i + 1)),
+                    text(if n.is_empty() { "Change".to_string() } else { n.to_string() }).size(11).font(SANS),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        let mut vers = column![text("SAVED VERSIONS").size(9).font(SANS).color(DIM())].spacing(3);
+        match &self.path {
+            None => vers = vers.push(text("Save the set and each save is kept here.").size(11).font(SANS).color(DIM())),
+            Some(p) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                for (f, t) in super::versions(p) {
+                    vers = vers.push(
+                        row![
+                            small("Open", false, VIOLET(), Message::OpenPath(f.clone())),
+                            text(ago(now.saturating_sub(t))).size(11).font(SANS),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                    );
+                }
+            }
+        }
+        row![
+            section(steps).width(Fill),
+            section(vers).width(320),
+        ]
+        .spacing(4)
+        .into()
+    }
+
     /// MIDI learn, MPE, and the controller knobs mapped onto controls.
     fn mappings_view(&self) -> Element<'_, Message> {
         let mut r = row![
@@ -896,6 +950,80 @@ impl App {
         }
         list = list.push(scrollable(grid).height(Length::Fixed(if self.found.is_empty() { 0.0 } else { 90.0 })));
         list.into()
+    }
+
+    /// The start screen: new sets from templates, recent ones, the autosave.
+    pub fn home_view(&self) -> Element<'_, Message> {
+        let tile = |title: &'static str, what: &'static str, m: Message| {
+            button(column![text(title).size(15).font(SANS).color(TEXT()), text(what).size(11).font(SANS).color(DIM())].spacing(4))
+                .padding(14)
+                .width(220)
+                .style(chip(false, VIOLET()))
+                .on_press(m)
+        };
+        let starts = row![
+            tile("Empty", "A blank set", Message::Template("empty".into())),
+            tile("First light", "The demo song", Message::Template("demo".into())),
+            tile("Beat", "Drums, bass, keys, a reverb", Message::Template("beat".into())),
+            tile("Band", "Four audio tracks to record", Message::Template("band".into())),
+            tile("Live coding", "Wish loops ready to run", Message::Template("live".into())),
+        ]
+        .spacing(10)
+        .wrap();
+        let mut recent = column![text("RECENT").size(9).font(SANS).color(DIM())].spacing(4);
+        let list = super::recent();
+        if list.is_empty() {
+            recent = recent.push(text("Sets you open or save show here.").size(12).font(SANS).color(DIM()));
+        }
+        for p in list {
+            let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            recent = recent.push(
+                button(
+                    row![
+                        text(name).size(13).font(SANS).color(TEXT()).width(220),
+                        text(p.parent().map(|d| d.display().to_string()).unwrap_or_default()).size(11).font(MONO).color(DIM()),
+                    ]
+                    .spacing(10),
+                )
+                .padding([4, 8])
+                .style(chip(false, VIOLET()))
+                .on_press(Message::OpenPath(p.clone())),
+            );
+        }
+        let mut more = row![
+            small("Open…", false, VIOLET(), Message::Open),
+            small("Open a DAWproject…", false, VIOLET(), Message::ImportProject),
+        ]
+        .spacing(6);
+        if let Some(age) = super::autosave_age() {
+            more = more.push(small(
+                format!("Restore the autosave ({})", ago(age.as_secs())),
+                false,
+                AMBER(),
+                Message::RestoreAutosave,
+            ));
+        }
+        more = more.push(Space::new().width(Fill)).push(small("Back to the set", false, DIM(), Message::HomeClose));
+        container(
+            column![
+                text("prismo").size(42).font(SANS).color(VIOLET()),
+                text("Start something, or pick up where you were.").size(14).font(SANS).color(DIM()),
+                text("NEW").size(9).font(SANS).color(DIM()),
+                starts,
+                more,
+                recent,
+            ]
+            .spacing(14)
+            .max_width(1200),
+        )
+        .padding(48)
+        .width(Fill)
+        .height(Fill)
+        .style(|_| iced::widget::container::Style {
+            background: Some(iced::Background::Color(BG())),
+            ..Default::default()
+        })
+        .into()
     }
 
     /// Export: the song or the loop, a format, a loudness, then where.
@@ -1227,6 +1355,17 @@ impl canvas::Program<Message> for ModShape<'_> {
             f.fill(&Path::circle(Point::new(w - 3.0, h / 2.0 - v * (h / 2.0 - 3.0)), 3.0), c);
         }
         vec![f.into_geometry()]
+    }
+}
+
+/// "3 minutes ago", "yesterday"…
+fn ago(secs: u64) -> String {
+    match secs {
+        0..60 => "just now".into(),
+        60..3600 => format!("{} min ago", secs / 60),
+        3600..86400 => format!("{} h ago", secs / 3600),
+        86400..172800 => "yesterday".into(),
+        _ => format!("{} days ago", secs / 86400),
     }
 }
 

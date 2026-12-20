@@ -47,6 +47,7 @@ pub enum Tab {
     Song,
     Script,
     Setup,
+    History,
 }
 
 #[derive(Debug, Clone)]
@@ -75,6 +76,16 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// undo this many steps
+    UndoTo(usize),
+    RedoTo(usize),
+    /// open a set from its file (a recent one, a saved version)
+    OpenPath(PathBuf),
+    /// a set to start from: "demo", "beat", "band", "live"
+    Template(String),
+    RestoreAutosave,
+    HomeClose,
+    ShowHome,
     /// the export dialog: open, its settings, go
     ExportOpen,
     ExportClose,
@@ -344,6 +355,11 @@ pub struct App {
     learn: Option<(u64, Target)>,
     /// MIDI input read as MPE
     pub mpe: bool,
+    /// what the message being handled does, for the history
+    doing: String,
+    gesture_name: String,
+    /// the start screen, shown over the set
+    pub home: bool,
     /// the export dialog's settings, while it's open
     pub export: Option<crate::export::Options>,
     tap: Vec<f32>,
@@ -405,6 +421,144 @@ pub enum AutoMode {
     Latch,
     /// the selected track's lanes all take its controls' values
     Write,
+}
+
+/// A message's step in the history, as a person reads it ("Add device", "Volume").
+fn step_name(m: &Message) -> String {
+    let d = format!("{m:?}");
+    let head: String = d.chars().take_while(|c| c.is_alphanumeric()).collect();
+    let nicer = match head.as_str() {
+        "AddMod" | "AddModOf" => "Add modulator",
+        "ModExpr" => "Wish shape",
+        "ModRoute" => "Modulate",
+        "ModWave" => "LFO shape",
+        "ModSet" | "ModStep" | "ModDepth" => "Modulator setting",
+        "MidiIn" => "MIDI mapping",
+        "InstParam" => "Instrument knob",
+        "DeviceParam" => "Device knob",
+        "SetInstrument" => "Change instrument",
+        "ScriptBake" => "Bake loops",
+        _ => "",
+    };
+    if !nicer.is_empty() {
+        return nicer.into();
+    }
+    let mut out = String::new();
+    for (i, c) in head.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push(' ');
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Sets opened or saved lately, the latest first.
+pub fn recent() -> Vec<PathBuf> {
+    std::fs::read_to_string(data_dir().join("recent.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Vec<PathBuf>>(&t).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p.exists())
+        .collect()
+}
+
+fn remember(p: &Path) {
+    let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let mut list = recent();
+    list.retain(|x| *x != p);
+    list.insert(0, p);
+    list.truncate(12);
+    let _ = std::fs::create_dir_all(data_dir());
+    let _ = std::fs::write(data_dir().join("recent.json"), serde_json::to_string(&list).unwrap_or_default());
+}
+
+/// Each save also kept as a version beside the set (the last 20), in "<set>.versions/".
+fn keep_version(p: &Path, json: &str) {
+    let Some(dir) = versions_dir(p) else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let _ = std::fs::write(dir.join(format!("{stamp}.json")), json);
+    let mut all = versions(p);
+    while all.len() > 20 {
+        if let Some((old, _)) = all.pop() {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+}
+
+fn versions_dir(p: &Path) -> Option<PathBuf> {
+    let name = p.file_name()?.to_string_lossy().into_owned();
+    Some(p.with_file_name(format!("{name}.versions")))
+}
+
+/// A set's saved versions, the latest first, with when (seconds since 1970).
+pub fn versions(p: &Path) -> Vec<(PathBuf, u64)> {
+    let Some(dir) = versions_dir(p) else { return vec![] };
+    let mut v: Vec<(PathBuf, u64)> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    let t = p.file_stem()?.to_str()?.parse().ok()?;
+                    Some((p, t))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by(|a, b| b.1.cmp(&a.1));
+    v
+}
+
+/// The set a saved version belongs to.
+fn version_owner(p: &Path) -> Option<PathBuf> {
+    let dir = p.parent()?;
+    let name = dir.file_name()?.to_str()?.strip_suffix(".versions")?;
+    Some(dir.with_file_name(name))
+}
+
+/// When the autosave was written, if there is one.
+pub fn autosave_age() -> Option<std::time::Duration> {
+    let m = std::fs::metadata(data_dir().join("autosave.json")).ok()?.modified().ok()?;
+    m.elapsed().ok()
+}
+
+/// A set to start from.
+pub fn template(name: &str) -> Set {
+    match name {
+        "demo" => Set::demo(),
+        "beat" => {
+            let mut s = Set { name: "Beat".into(), ..Set::default() };
+            s.add_track("Drums", Instrument::kit());
+            s.add_track("Bass", Instrument::prism(Some("Reese")));
+            s.add_track("Keys", Instrument::sampler("Keys"));
+            let r = s.add_track_of("Space", Kind::Return, Instrument::kit());
+            s.add_device(r, "reverb");
+            s
+        }
+        "band" => {
+            let mut s = Set { name: "Band".into(), ..Set::default() };
+            for n in ["Vocal", "Guitar", "Bass", "Drums"] {
+                s.add_track_of(n, Kind::Audio, Instrument::kit());
+            }
+            let r = s.add_track_of("Room", Kind::Return, Instrument::kit());
+            s.add_device(r, "reverb");
+            s.count_in = 1;
+            s.metronome = true;
+            s
+        }
+        "live" => {
+            let mut s = Set { name: "Live coding".into(), ..Set::default() };
+            s.add_track("Drums", Instrument::kit());
+            s.add_track("Bass", Instrument::prism(Some("Reese")));
+            s.script = EXAMPLE.into();
+            s
+        }
+        _ => Set::default(),
+    }
 }
 
 fn data_dir() -> PathBuf {
@@ -488,6 +642,9 @@ impl App {
             learn_armed: false,
             learn: None,
             mpe: false,
+            doing: String::new(),
+            gesture_name: String::new(),
+            home: false,
             export: None,
             tap: Vec::new(),
             spectrum: Vec::new(),
@@ -749,7 +906,7 @@ impl App {
         let before = self.set.clone();
         f(&mut self.set);
         if self.set != before {
-            self.history.push(before);
+            self.history.push_named(before, self.doing.clone());
             self.dirty = true;
             self.sync();
         }
@@ -759,6 +916,7 @@ impl App {
     fn gesture(&mut self, f: impl FnOnce(&mut Set)) {
         if self.gesture.is_none() {
             self.gesture = Some(self.set.clone());
+            self.gesture_name = self.doing.clone();
         }
         f(&mut self.set);
         self.dirty = true;
@@ -832,6 +990,9 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        if !matches!(message, Message::Tick | Message::Released | Message::Noop) {
+            self.doing = step_name(&message);
+        }
         // a slider or knob let go of ends its gesture whatever comes next
         match message {
             Message::Noop => {}
@@ -961,6 +1122,49 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::UndoTo(n) => {
+                for _ in 0..n {
+                    let _ = self.update(Message::Undo);
+                }
+            }
+            Message::RedoTo(n) => {
+                for _ in 0..n {
+                    let _ = self.update(Message::Redo);
+                }
+            }
+            Message::OpenPath(p) => {
+                self.home = false;
+                let text = std::fs::read_to_string(&p).ok();
+                // a saved version opens as the set it belongs to
+                let set_path = version_owner(&p).unwrap_or(p);
+                return self.update(Message::Opened(text.map(|t| (set_path, t))));
+            }
+            Message::Template(name) => {
+                self.home = false;
+                let s = template(&name);
+                self.edit(|x| *x = s);
+                self.path = None;
+                self.dirty = false;
+                self.shown.clear();
+                self.pool.sounds.clear();
+                self.after_history();
+            }
+            Message::RestoreAutosave => {
+                self.home = false;
+                let p = data_dir().join("autosave.json");
+                if let Ok(t) = std::fs::read_to_string(&p)
+                    && let Ok(s) = Set::from_json(&t)
+                {
+                    self.edit(|x| *x = s);
+                    self.path = None;
+                    self.dirty = true;
+                    self.after_history();
+                    self.status = "Restored from the autosave: Save as… to keep it".into();
+                    return self.load_sounds();
+                }
+            }
+            Message::HomeClose => self.home = false,
+            Message::ShowHome => self.home = true,
             Message::ExportOpen => self.export = Some(self.export.unwrap_or_default()),
             Message::ExportClose => self.export = None,
             Message::ExportFormat(n) => {
@@ -1450,7 +1654,7 @@ impl App {
                 if let Some(before) = self.gesture.take()
                     && before != self.set
                 {
-                    self.history.push(before);
+                    self.history.push_named(before, self.gesture_name.clone());
                     self.sync();
                 }
             }
@@ -2133,6 +2337,8 @@ impl App {
             }
             Message::Opened(Some((path, text))) => match Set::from_json(&text) {
                 Ok(s) => {
+                    remember(&path);
+                    self.home = false;
                     self.edit(|x| *x = s);
                     self.path = Some(path);
                     self.dirty = false;
@@ -2742,6 +2948,8 @@ impl App {
         self.capture_states();
         match std::fs::write(&p, self.set.to_json()) {
             Ok(()) => {
+                remember(&p);
+                keep_version(&p, &self.set.to_json());
                 self.status = format!("Saved {}", p.display());
                 self.path = Some(p);
                 self.dirty = false;
@@ -3352,6 +3560,9 @@ impl App {
             page = page.push(self.panel_view());
         }
         let page: Element<_> = page.push(self.footer()).into();
+        if self.home {
+            return stack![page, opaque(self.home_view())].into();
+        }
         if self.export.is_some() {
             return stack![
                 page,

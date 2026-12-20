@@ -154,6 +154,8 @@ fn main() -> iced::Result {
         println!("prismo [SET.json]\nprismo --bounce SET.json OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]");
         return Ok(());
     }
+    // started without a set: the start screen first
+    let home = args.first().is_none() && std::env::var_os("PRISMO_PLUGIN").is_none();
     let (set, path) = match args.first() {
         Some(p) => match std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t)) {
             Ok(s) => (s, Some(PathBuf::from(p))),
@@ -174,6 +176,7 @@ fn main() -> iced::Result {
             ..Default::default()
         });
         app.main = Some(id);
+        app.home = home;
         let task = app.boot();
         (app, iced::Task::batch([open.discard(), task]))
     };

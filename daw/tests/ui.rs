@@ -290,6 +290,8 @@ fn devices_and_the_mixer() {
     assert_eq!((o.format, o.lufs), (prismo_daw::export::Format::Flac24, Some(-14.0)));
     shot(&app, "export");
     let _ = app.update(Message::ExportClose);
+    let _ = app.update(Message::SetTab(Tab::History));
+    shot(&app, "history");
     let _ = app.update(Message::Paper(true));
     shot(&app, "paper");
     let _ = app.update(Message::Paper(false));
@@ -317,6 +319,11 @@ fn devices_and_the_mixer() {
     let n = app.set.tracks.len();
     let _ = app.update(Message::PaletteRun(0));
     assert!(app.set.tracks.len() == n + 1 || app.set.track(bass).unwrap().devices.len() == 4);
+    let n2 = app.set.tracks.len();
+    let _ = app.update(Message::ShowHome);
+    shot(&app, "home");
+    let _ = app.update(Message::Template("band".into()));
+    assert!(!app.home && app.set.tracks.iter().filter(|t| t.kind == Kind::Audio).count() == 4 && app.set.tracks.len() != n2);
 }
 
 #[test]
