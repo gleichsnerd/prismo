@@ -2143,6 +2143,30 @@ mod tests {
         assert!(rms(&diff) < rms(&mix) * 0.01, "stems sum to the mix");
     }
 
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn audio_units_play_in_a_set() {
+        // the stand-in AudioToolbox's units, as an instrument and as a device
+        crate::au_host::sys::install();
+        let inst = Instrument::Plugin {
+            path: crate::au_host::PATH.into(),
+            id: "aumu:Psin:Prsm".into(),
+            name: "Test sine".into(),
+            state: None,
+            values: vec![],
+        };
+        let mut s = one_note_set(inst, 0.0);
+        let loud = rms(&bounce(&s, &none(), 48000.0, 0.2));
+        assert!(loud > 0.01, "the unit plays: {loud}");
+        let t = s.tracks[0].id;
+        let kind = crate::devices::plugin_kind_of(crate::au_host::PATH, "aufx:Gain:Prsm");
+        let d = s.add_device(t, &kind).unwrap();
+        s.track_mut(t).unwrap().devices[0].params[0] = 0.25;
+        let quiet = rms(&bounce(&s, &none(), 48000.0, 0.2));
+        assert!((quiet / loud - 0.25).abs() < 0.02, "{quiet} vs {loud}");
+        let _ = d;
+    }
+
     #[test]
     fn plugin_instruments_play() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/build/prismo.clap");

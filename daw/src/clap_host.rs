@@ -211,6 +211,10 @@ pub fn files() -> Vec<PathBuf> {
         }
     }
     out.sort();
+    // the system's Audio Units, as one entry (looked at in one go)
+    if cfg!(target_os = "macos") {
+        out.push(PathBuf::from(crate::au_host::PATH));
+    }
     out
 }
 
@@ -244,6 +248,7 @@ pub fn scan() -> Vec<Info> {
             }
         }
     }
+    out.extend(crate::au_host::list());
     out
 }
 
@@ -1009,7 +1014,13 @@ fn is_vst3(path: &Path) -> bool {
 
 /// What a plugin file offers (a .clap or a .vst3).
 pub fn list(path: &Path) -> Result<Vec<Info>, String> {
-    if is_vst3(path) { crate::vst3_host::list(path) } else { list_clap(path) }
+    if crate::au_host::is_au(path) {
+        Ok(crate::au_host::list())
+    } else if is_vst3(path) {
+        crate::vst3_host::list(path)
+    } else {
+        list_clap(path)
+    }
 }
 
 /// A plugin, either kind: the UI thread's end.
@@ -1022,16 +1033,23 @@ pub struct Instance {
 enum InstanceKind {
     Clap(ClapInstance),
     Vst3(crate::vst3_host::Instance),
+    Au(crate::au_host::Instance),
 }
 
 /// A plugin, either kind: the audio thread's end.
 pub enum Processor {
     Clap(ClapProcessor),
     Vst3(crate::vst3_host::Processor),
+    Au(crate::au_host::Processor),
 }
 
 /// Load a plugin of either kind, by its file.
 pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processor), String> {
+    if crate::au_host::is_au(path) {
+        set_main_thread();
+        let (i, p) = crate::au_host::load(id, rate, max_block)?;
+        return Ok((Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Au(i) }, Processor::Au(p)));
+    }
     if is_vst3(path) {
         set_main_thread();
         let (i, p) = crate::vst3_host::load(path, id, rate, max_block)?;
@@ -1053,6 +1071,7 @@ macro_rules! both {
         match $self {
             InstanceKind::Clap($x) => $e,
             InstanceKind::Vst3($x) => $e,
+            InstanceKind::Au($x) => $e,
         }
     };
 }
@@ -1061,6 +1080,7 @@ macro_rules! each {
         match $self {
             Processor::Clap($x) => $e,
             Processor::Vst3($x) => $e,
+            Processor::Au($x) => $e,
         }
     };
 }

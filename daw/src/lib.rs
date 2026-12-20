@@ -4,6 +4,7 @@
 //! master), each with clips on a timeline, a chain of devices and a mixer strip; the engines
 //! are the monorepo's C engines, built in; the UI is iced.
 
+pub mod au_host;
 pub mod audio;
 pub mod clap_host;
 pub mod dawproject;
