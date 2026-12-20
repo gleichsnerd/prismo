@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prismo Kit demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root { --bg:#06070a; --panel:#0c0e14; --raised:#171925; --line:#1c1f29; --line2:#2a2d38; --ink:#eef0f6; --ink2:#b8bccb; --mute:#8a8fa0; --violet:#b69cff; --amber:#ffc06b; --blue:#7aa2ff; --rose:#ff7a8a; --mint:#6fe0b8; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Space Grotesk', system-ui, sans-serif; }
+body { padding: max(14px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom)); }
+.wrap { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.mono { font-family: 'JetBrains Mono', monospace; }
+header { display: flex; align-items: center; gap: 10px; }
+header h1 { font-size: 22px; font-weight: 400; margin: 0; }
+header .ver { font-size: 11px; color: var(--mute); }
+.chip { margin-left: auto; font-size: 11.5px; padding: 5px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--ink2); white-space: nowrap; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.btn { font: inherit; font-size: 14px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line2); background: transparent; color: var(--ink); cursor: pointer; touch-action: manipulation; }
+.btn.primary { background: var(--rose); color: var(--bg); border-color: var(--rose); font-weight: 500; min-width: 84px; }
+.btn.on { background: #2a2440; border-color: var(--violet); color: #e5dcff; }
+.transport { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pats { display: flex; gap: 5px; }
+.pats button { width: 40px; padding: 9px 0; }
+.pats button.playing { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.pats button.queued { border-color: var(--amber); color: var(--amber); }
+.sl { display: flex; flex-direction: column; gap: 2px; min-width: 120px; flex: 1; font-size: 12px; color: var(--ink2); }
+.sl .top { display: flex; justify-content: space-between; }
+.sl .v { font: 11px 'JetBrains Mono', monospace; color: var(--ink); }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; background: transparent; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; background: var(--line2); border-radius: 2px; }
+input[type=range]::-moz-range-track { height: 4px; background: var(--line2); border-radius: 2px; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--violet); margin-top: -8px; border: 3px solid var(--bg); }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--violet); border: 3px solid var(--bg); }
+select { font: inherit; font-size: 13px; padding: 7px 8px; border-radius: 9px; background: #0f1118; color: var(--ink); border: 1px solid var(--line2); }
+.main { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 860px) { .main { grid-template-columns: 340px 1fr; } }
+.pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; padding: 10px; user-select: none; -webkit-user-select: none; touch-action: none; }
+.pad { aspect-ratio: 1 / 0.82; border-radius: 11px; background: var(--raised); border: 1.5px solid var(--line2); position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; padding: 7px 8px; }
+.pad .glow { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.pad .n { font-size: 12.5px; position: relative; line-height: 1.15; }
+.pad .t { font: 9.5px 'JetBrains Mono', monospace; color: var(--ink2); position: relative; text-shadow: 0 0 3px #06070a; }
+.pad .n { text-shadow: 0 0 4px #06070a; }
+.pad.sel { border-color: var(--ink); }
+.grid { padding: 10px 10px 8px; overflow-x: auto; }
+.grid table { border-collapse: separate; border-spacing: 3px; width: 100%; table-layout: fixed; }
+.grid td { height: 22px; border-radius: 4px; background: #11131b; position: relative; cursor: pointer; padding: 0; }
+.grid td.beat { background: #171a24; }
+.grid td.now { box-shadow: inset 0 0 0 1.5px #ffffff88; }
+.grid td .f { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 4px; }
+.grid td .m { position: absolute; inset: 0; display: grid; place-items: center; font: 9.5px 'JetBrains Mono', monospace; color: #fff; font-weight: 500; text-shadow: 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
+.grid th { font-weight: 400; font-size: 11px; color: var(--ink2); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 66px; cursor: pointer; padding-right: 4px; }
+.grid th.sel { color: var(--ink); }
+.grid th span { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 5px; }
+.modes { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; padding: 0 10px 10px; font-size: 12px; color: var(--mute); }
+.seg { display: flex; background: #0f1118; border: 1px solid var(--line2); border-radius: 9px; padding: 2px; }
+.seg button { font: inherit; font-size: 12.5px; border: 0; padding: 6px 9px; border-radius: 7px; background: transparent; color: var(--ink2); cursor: pointer; }
+.seg button.on { background: var(--ink); color: var(--bg); }
+.ctl { padding: 12px 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 16px; }
+.ctl .head { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; }
+.ctl .head b { font-size: 18px; font-weight: 400; }
+.ctl label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--ink2); }
+.ctl .top { display: flex; justify-content: space-between; }
+.ctl .v { font: 11px 'JetBrains Mono', monospace; color: var(--ink); }
+#power { position: fixed; inset: 0; background: rgba(6,7,10,.95); display: grid; place-items: center; z-index: 10; padding: 24px; }
+#power .box { max-width: 380px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+#power p { color: var(--ink2); font-size: 14px; line-height: 1.5; margin: 0; }
+.foot { font-size: 11.5px; color: var(--mute); line-height: 1.5; }
+.hint { font-size: 12px; color: var(--mute); padding: 0 12px 10px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div id="power"><div class="box">
+  <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="pg" x1="0" x2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#b69cff"/><stop offset="1" stop-color="#ff7a8a"/></linearGradient></defs><path d="M32 6 L58 54 H6 Z" fill="none" stroke="url(#pg)" stroke-width="4" stroke-linejoin="round"/></svg>
+  <div style="font-size:26px;font-weight:300">Prismo Kit</div>
+  <p>A drum machine engine, compiled to WebAssembly. Sixteen synthesized drums and a step sequencer with chance, flams and ratchets. Turn the sound on.</p>
+  <button class="btn primary" id="go">Start the sound</button>
+  <p class="mono" id="status" style="font-size:11.5px;color:var(--mute)"></p>
+</div></div>
+
+<div class="wrap">
+  <header>
+    <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="hg" x1="0" x2="1"><stop offset="0" stop-color="#7aa2ff"/><stop offset=".5" stop-color="#b69cff"/><stop offset="1" stop-color="#ff7a8a"/></linearGradient></defs><path d="M32 6 L58 54 H6 Z" fill="none" stroke="url(#hg)" stroke-width="5" stroke-linejoin="round"/></svg>
+    <h1>Prismo Kit</h1><span class="ver mono">0.1 · demo</span>
+    <span class="chip mono"><b id="nv">0</b> voices</span>
+  </header>
+  <div class="panel transport" style="padding:10px 12px">
+    <button class="btn primary" id="play">Play</button>
+    <div class="pats" id="pats"></div>
+    <label class="sl"><span class="top">Tempo<span class="v" id="tv"></span></span><input type="range" id="tempo" min="60" max="180" step="1"></label>
+    <label class="sl"><span class="top">Swing<span class="v" id="sv"></span></span><input type="range" id="swing" min="50" max="75" step="1"></label>
+  </div>
+  <div class="main">
+    <div class="panel"><div class="pads" id="pads"></div><div class="hint">Tap a pad to play it and pick it. Higher on a pad is softer. The three hats choke each other.</div></div>
+    <div class="panel">
+      <div class="grid"><table id="grid"></table></div>
+      <div class="modes"><span>Tapping a step sets its</span><div class="seg" id="modes"></div></div>
+    </div>
+  </div>
+  <div class="panel ctl" id="ctl"></div>
+  <p class="foot">Prismo Kit 0.1: sixteen pads of synthesized drums or samples (through Prismo Sampler), a strip on every pad, choke groups, and a sequencer that places every hit to the frame. Everything here is made in this page. Part of Prismo, GPL-3.0-or-later.</p>
+</div>
+
+<script>
+{
+const WASM_B64 = "%%WASM%%";
+class Core {
+  constructor(bytes, sr) {
+    this.x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {wasi_snapshot_preview1: new Proxy({}, {get: () => () => 0})}).exports;
+    this.x.setup(sr); this.ids = {}; this.n = 0;
+  }
+  id(name, kit) {
+    const key = (kit ? 'k:' : 'p:') + name;
+    if (this.ids[key] === undefined) {
+      const x = this.x, b = x.str_buf(), m = new Uint8Array(x.memory.buffer, b, 64);
+      m.fill(0); for (let i = 0; i < name.length; i++) m[i] = name.charCodeAt(i);
+      this.ids[key] = kit ? x.kit_param() : x.pad_param();
+    }
+    return this.ids[key];
+  }
+  on(d) {
+    const x = this.x;
+    switch (d.t) {
+      case 'hit': x.trigger(d.pad, d.vel); break;
+      case 'pad': x.pad_set(d.pad, this.id(d.id), d.v); break;
+      case 'kit': x.kit_set(this.id(d.id, 1), d.v); break;
+      case 'model': x.set_model(d.pad, d.m); return {t: 'padvals', pad: d.pad, vals: this.padVals(d.pad, d.ids)};
+      case 'step': x.set_step(d.p, d.pad, d.s, d.vel, d.chance, d.flam, d.ratchet, 0); break;
+      case 'steps': for (const s of d.list) x.set_step(s[0], s[1], s[2], s[3], s[4], s[5], s[6], 0); break;
+      case 'play': if (d.on) x.rewind_to(0); x.play(d.on ? 1 : 0); break;
+      case 'queue': x.queue(d.p); break;
+      case 'padvals': return {t: 'padvals', pad: d.pad, vals: this.padVals(d.pad, d.ids)};
+    }
+    return null;
+  }
+  padVals(pad, ids) { const o = {model: this.x.model(pad)}; for (const id of ids) o[id] = this.x.pad_get(pad, this.id(id)); return o; }
+  render(L, R) {
+    const n = L.length, x = this.x;
+    for (let at = 0; at < n;) {
+      const k = Math.min(4096, n - at);
+      x.render(k);
+      const o = new Float32Array(x.memory.buffer, x.out_ptr(), 2 * k);
+      for (let i = 0; i < k; i++) { L[at + i] = o[2 * i]; R[at + i] = o[2 * i + 1]; }
+      at += k;
+    }
+    if ((this.n += n) < 768) return null;
+    this.n = 0;
+    const act = []; for (let p = 0; p < 16; p++) act.push(x.activity(p));
+    return {t: 'state', step: x.step_now(), pattern: x.pattern_now(), voices: x.voices(), act};
+  }
+}
+const CORE = Core.toString();
+const WORKLET = CORE + `
+class P extends AudioWorkletProcessor {
+  constructor(o) { super(); this.c = new Core(o.processorOptions.bytes, sampleRate); this.port.onmessage = e => { const r = this.c.on(e.data); if (r) this.port.postMessage(r); }; this.port.postMessage({t: 'ready'}); }
+  process(_, outs) { const m = this.c.render(outs[0][0], outs[0][1] || outs[0][0]); if (m) this.port.postMessage(m); return true; }
+}
+registerProcessor('prismo-kit', P);`;
+
+const bytes = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+const $ = id => document.getElementById(id);
+const NAMES = ['Kick', 'Rim', 'Snare', 'Clap', 'Closed hat', 'Open hat', 'Low tom', 'Mid tom', 'High tom', 'Crash', 'Ride', 'Cowbell', 'Shaker', 'Boom', 'Snare 2', 'Pedal hat'];
+const SHORT = ['Kick', 'Rim', 'Snare', 'Clap', 'C. hat', 'O. hat', 'Lo tom', 'Mid tom', 'Hi tom', 'Crash', 'Ride', 'Bell', 'Shaker', 'Boom', 'Snare 2', 'P. hat'];
+const COL = ['#ff7a8a', '#ffc06b', '#ffc06b', '#ffc06b', '#7aa2ff', '#7aa2ff', '#ff9e7a', '#ff9e7a', '#ff9e7a', '#b69cff', '#b69cff', '#6fe0b8', '#6fe0b8', '#ff7a8a', '#ffc06b', '#7aa2ff'];
+const MODELS = ['Sample', 'Kick', 'Snare', 'Clap', 'Hat', 'Tom', 'Rim', 'Cymbal', 'Cowbell', 'Shaker'];
+const ROWS = [0, 13, 2, 14, 3, 1, 4, 15, 5, 12, 11, 8, 7, 6, 9, 10]; // the grid's order: low end, backbeat, hats, colour, toms, cymbals
+
+let ctx = null, port = null, sel = 0, playing = false, cur = 0, queued = -1, mode = 'vel', st = {step: -1, act: []};
+const send = m => port && port.postMessage(m);
+
+// ---- patterns: kept here as well, so the grid can show them; four to start
+const pats = [0, 1, 2, 3].map(() => Array.from({length: 16}, () => Array.from({length: 16}, () => ({vel: 0, chance: 1, flam: 0, ratchet: 1}))));
+function put(p, pad, steps, vel, extra = {}) { for (const s of steps) Object.assign(pats[p][pad][s], {vel, chance: 1, flam: 0, ratchet: 1}, extra); }
+(function presets() {
+  // A: a straight groove
+  put(0, 0, [0, 8, 10], 1); put(0, 2, [4, 12], 0.9); put(0, 4, [0, 2, 4, 6, 8, 10, 12, 14], 0.55); put(0, 4, [2, 6, 10], 0.8);
+  put(0, 5, [14], 0.6); put(0, 12, [3, 7, 11, 15], 0.35);
+  // B: ghost notes, chance on the hats, a flam and a ratchet
+  put(1, 0, [0, 7, 10], 1); put(1, 2, [4], 0.95); put(1, 2, [12], 0.95, {flam: 1}); put(1, 14, [9, 15], 0.28);
+  for (let s = 0; s < 16; s++) put(1, 4, [s], s % 4 === 2 ? 0.75 : 0.45, {chance: s % 2 ? 0.7 : 1});
+  put(1, 4, [14], 0.6, {ratchet: 3}); put(1, 1, [11], 0.5);
+  // C: half time with the boom
+  put(2, 13, [0], 1); put(2, 0, [0, 11], 0.9); put(2, 2, [8], 1); put(2, 3, [8], 0.7); put(2, 10, [0, 2, 4, 6, 8, 10, 12, 14], 0.5);
+  put(2, 11, [3, 13], 0.45); put(2, 15, [4, 12], 0.5);
+  // D: a fill
+  put(3, 0, [0, 6, 8], 1); put(3, 2, [4], 0.9); put(3, 8, [8, 9], 0.8); put(3, 7, [10, 11], 0.85); put(3, 6, [12, 13], 0.9, {ratchet: 2});
+  put(3, 2, [14], 0.9, {ratchet: 4}); put(3, 9, [0], 0.85); put(3, 4, [0, 2, 4, 6], 0.5);
+})();
+function pushAll() {
+  const list = [];
+  pats.forEach((pt, p) => pt.forEach((row, pad) => row.forEach((c, s) => { if (c.vel > 0) list.push([p, pad, s, c.vel, c.chance, c.flam, c.ratchet]); })));
+  send({t: 'steps', list});
+}
+
+// ---- transport
+const patNames = ['A', 'B', 'C', 'D'];
+patNames.forEach((n, i) => { const b = document.createElement('button'); b.className = 'btn'; b.textContent = n; b.onclick = () => choosePattern(i); $('pats').appendChild(b); });
+function choosePattern(i) {
+  if (playing && i !== cur) { queued = i; send({t: 'queue', p: i}); }
+  else { cur = i; queued = -1; send({t: 'queue', p: i}); }
+  paintPats(); paintGrid();
+}
+function paintPats() { [...$('pats').children].forEach((b, i) => { b.className = 'btn' + (i === cur ? ' playing' : '') + (i === queued ? ' queued' : ''); }); }
+$('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Stop' : 'Play'; send({t: 'play', on: playing}); };
+const tempo = $('tempo'), swing = $('swing');
+tempo.value = 96; swing.value = 56;
+const showT = () => { $('tv').textContent = tempo.value + ' BPM'; $('sv').textContent = swing.value + '%'; };
+tempo.oninput = () => { showT(); send({t: 'kit', id: 'tempo', v: +tempo.value}); };
+swing.oninput = () => { showT(); send({t: 'kit', id: 'swing', v: swing.value / 100}); };
+showT();
+
+// ---- pads: tap to play and to pick; higher is softer
+const pads = [];
+for (let r = 3; r >= 0; r--) for (let c = 0; c < 4; c++) {
+  const i = r * 4 + c, el = document.createElement('div');
+  el.className = 'pad'; el.innerHTML = `<div class="glow" style="background:${COL[i]}"></div><span class="t">${i + 1} · ${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][(36 + i) % 12]}${Math.floor((36 + i) / 12) - 1}</span><span class="n">${NAMES[i]}</span>`;
+  el.onpointerdown = e => { e.preventDefault(); const rc = el.getBoundingClientRect(); const vel = Math.max(0.1, Math.min(1, (e.clientY - rc.top) / rc.height * 1.15)); send({t: 'hit', pad: i, vel}); pick(i); };
+  pads[i] = el; $('pads').appendChild(el);
+}
+function pick(i) { if (sel === i) return; sel = i; pads.forEach((p, k) => p.classList.toggle('sel', k === i)); paintGrid(); send({t: 'padvals', pad: i, ids: CTL.map(c => c.id)}); }
+
+// ---- the step grid: every pad, sixteen steps
+const MODES = [['vel', 'Velocity'], ['chance', 'Chance'], ['flam', 'Flam'], ['ratchet', 'Ratchet']];
+MODES.forEach(([m, label]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { mode = m; [...$('modes').children].forEach((x, k) => x.className = MODES[k][0] === mode ? 'on' : ''); }; b.className = m === mode ? 'on' : ''; $('modes').appendChild(b); });
+function tap(pad, s) {
+  const c = pats[cur][pad][s];
+  if (mode === 'vel') c.vel = c.vel === 0 ? 0.9 : c.vel > 0.7 ? 0.45 : 0;
+  else if (c.vel === 0) c.vel = 0.9;
+  else if (mode === 'chance') c.chance = c.chance > 0.9 ? 0.75 : c.chance > 0.6 ? 0.5 : c.chance > 0.4 ? 0.25 : 1;
+  else if (mode === 'flam') c.flam = c.flam ? 0 : 1;
+  else c.ratchet = c.ratchet >= 4 ? 1 : c.ratchet + 1;
+  send({t: 'step', p: cur, pad, s, vel: c.vel, chance: c.chance, flam: c.flam, ratchet: c.ratchet});
+  paintGrid();
+}
+const cells = [];
+function buildGrid() {
+  const t = $('grid'); t.innerHTML = '';
+  for (const pad of ROWS) {
+    const tr = document.createElement('tr'), th = document.createElement('th');
+    th.innerHTML = `<span style="background:${COL[pad]}"></span>${SHORT[pad]}`; th.onclick = () => { pick(pad); send({t: 'hit', pad, vel: 0.8}); };
+    tr.appendChild(th); cells[pad] = [];
+    for (let s = 0; s < 16; s++) {
+      const td = document.createElement('td'); td.className = s % 4 === 0 ? 'beat' : '';
+      td.innerHTML = '<div class="f"></div><div class="m"></div>'; td.onclick = () => tap(pad, s);
+      tr.appendChild(td); cells[pad][s] = td;
+    }
+    t.appendChild(tr);
+  }
+}
+function paintGrid() {
+  for (const pad of ROWS) {
+    cells[pad].forEach((td, s) => {
+      const c = pats[cur][pad][s], f = td.firstChild, m = td.lastChild;
+      f.style.height = c.vel > 0 ? Math.round(35 + 65 * c.vel) + '%' : '0';
+      f.style.background = c.chance < 1 ? `repeating-linear-gradient(135deg, ${COL[pad]} 0 3px, ${COL[pad]}55 3px 6px)` : COL[pad];
+      f.style.opacity = c.vel > 0 ? (pad === sel ? 1 : 0.8) : 0;
+      m.textContent = c.vel > 0 ? (c.ratchet > 1 ? '×' + c.ratchet : c.flam ? 'f' : c.chance < 1 ? Math.round(c.chance * 100) : '') : '';
+    });
+    td0(pad).parentElement.firstChild.className = pad === sel ? 'sel' : '';
+  }
+}
+const td0 = pad => cells[pad][0];
+let lastStep = -1;
+function paintPlayhead() {
+  const s = st.pattern === cur ? st.step : -1;
+  if (s === lastStep) return;
+  for (const pad of ROWS) { if (lastStep >= 0) cells[pad][lastStep].classList.remove('now'); if (s >= 0) cells[pad][s].classList.add('now'); }
+  lastStep = s;
+}
+
+// ---- the selected pad's controls
+const CTL = [
+  {id: 'tune', label: 'Tune', min: -24, max: 24, step: 1, fmt: v => (v > 0 ? '+' : '') + v.toFixed(0) + ' st'},
+  {id: 'decay', label: 'Decay', min: 0.01, max: 3, pow: 2.5, fmt: v => v < 1 ? (v * 1000).toFixed(0) + ' ms' : v.toFixed(2) + ' s'},
+  {id: 'tone', label: 'Tone', min: 0, max: 1, fmt: v => v.toFixed(2)},
+  {id: 'snap', label: 'Snap', min: 0, max: 1, fmt: v => v.toFixed(2)},
+  {id: 'level', label: 'Level', min: -30, max: 6, step: 0.5, fmt: v => v.toFixed(1) + ' dB'},
+  {id: 'pan', label: 'Pan', min: -1, max: 1, fmt: v => v === 0 ? 'C' : (v < 0 ? 'L ' : 'R ') + Math.round(Math.abs(v) * 100)},
+  {id: 'filter', label: 'Filter', choices: ['Off', 'Low pass', 'High pass', 'Band pass']},
+  {id: 'cutoff', label: 'Cutoff', min: 40, max: 20000, log: true, fmt: v => v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : v.toFixed(0) + ' Hz'},
+  {id: 'resonance', label: 'Resonance', min: 0, max: 1, fmt: v => v.toFixed(2)},
+  {id: 'drive', label: 'Drive', min: 0, max: 24, step: 0.5, fmt: v => v.toFixed(1) + ' dB'},
+  {id: 'choke', label: 'Choke group', min: 0, max: 8, step: 1, fmt: v => v ? String(v) : 'none'},
+];
+const toN = (p, v) => p.log ? Math.log(v / p.min) / Math.log(p.max / p.min) : p.pow ? Math.pow((v - p.min) / (p.max - p.min), 1 / p.pow) : (v - p.min) / (p.max - p.min);
+const fromN = (p, n) => p.log ? p.min * Math.pow(p.max / p.min, n) : p.pow ? p.min + Math.pow(n, p.pow) * (p.max - p.min) : p.min + n * (p.max - p.min);
+let padVals = {};
+function paintCtl() {
+  const host = $('ctl'); host.innerHTML = '';
+  const head = document.createElement('div'); head.className = 'head';
+  head.innerHTML = `<b>${NAMES[sel]}</b><span class="mono" style="font-size:11px;color:var(--mute)">pad ${sel + 1}</span>`;
+  const ms = document.createElement('select'); MODELS.forEach((m, i) => { if (i) { const o = document.createElement('option'); o.value = i; o.textContent = m; ms.appendChild(o); } });
+  ms.value = String(padVals.model || 1); ms.style.marginLeft = 'auto';
+  ms.onchange = () => { send({t: 'model', pad: sel, m: +ms.value, ids: CTL.map(c => c.id)}); send({t: 'hit', pad: sel, vel: 0.9}); };
+  head.appendChild(ms); host.appendChild(head);
+  for (const p of CTL) {
+    const v = padVals[p.id] ?? 0, l = document.createElement('label');
+    if (p.choices) {
+      l.innerHTML = `<span class="top">${p.label}</span>`;
+      const s = document.createElement('select'); p.choices.forEach((c, i) => { const o = document.createElement('option'); o.value = i; o.textContent = c; s.appendChild(o); });
+      s.value = String(Math.round(v)); s.onchange = () => { padVals[p.id] = +s.value; send({t: 'pad', pad: sel, id: p.id, v: +s.value}); }; l.appendChild(s);
+    } else {
+      l.innerHTML = `<span class="top">${p.label}<span class="v">${p.fmt(v)}</span></span>`;
+      const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 1000; r.value = Math.round(1000 * toN(p, Math.max(p.min, Math.min(p.max, v))));
+      r.oninput = () => { let x = fromN(p, r.value / 1000); if (p.step) x = Math.round(x / p.step) * p.step; padVals[p.id] = x; send({t: 'pad', pad: sel, id: p.id, v: x}); l.querySelector('.v').textContent = p.fmt(x); };
+      r.onchange = () => { if (!playing) send({t: 'hit', pad: sel, vel: 0.9}); };
+      l.appendChild(r);
+    }
+    host.appendChild(l);
+  }
+}
+
+const onMsg = d => {
+  if (d.t === 'state') {
+    st = d; $('nv').textContent = d.voices;
+    if (d.pattern !== cur && playing) { cur = d.pattern; queued = -1; paintPats(); paintGrid(); }
+    d.act.forEach((a, i) => { pads[i].firstChild.style.opacity = Math.min(0.85, a * 1.2); });
+    paintPlayhead();
+  } else if (d.t === 'padvals' && d.pad === sel) { padVals = d.vals; paintCtl(); }
+};
+
+async function startWorklet() {
+  const url = URL.createObjectURL(new Blob([WORKLET], {type: 'text/javascript'}));
+  await ctx.audioWorklet.addModule(url);
+  const n = new AudioWorkletNode(ctx, 'prismo-kit', {outputChannelCount: [2], processorOptions: {bytes}});
+  const ready = new Promise(res => { n.port.onmessage = e => { if (e.data.t === 'ready') res(); else onMsg(e.data); }; });
+  n.connect(ctx.destination);
+  await ready;
+  return n.port;
+}
+function startMain() {
+  const c = new Core(bytes, ctx.sampleRate), sp = ctx.createScriptProcessor(1024, 0, 2);
+  sp.onaudioprocess = e => { const m = c.render(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1)); if (m) onMsg(m); };
+  sp.connect(ctx.destination); window.__keep = sp;
+  return {postMessage: d => { const r = c.on(d); if (r) setTimeout(() => onMsg(r), 0); }};
+}
+$('go').onclick = async () => {
+  $('go').disabled = true; $('status').textContent = 'starting…';
+  try {
+    ctx = new AudioContext({latencyHint: 'interactive'});
+    const resumed = ctx.resume();
+    try { port = await startWorklet(); } catch (e) { port = startMain(); }
+    await resumed;
+    $('power').remove();
+    send({t: 'kit', id: 'tempo', v: +tempo.value}); send({t: 'kit', id: 'swing', v: swing.value / 100}); send({t: 'kit', id: 'volume', v: -9});
+    pushAll();
+    sel = -1; pick(0);
+  } catch (err) { $('status').textContent = 'The sound could not start here: ' + err.message; $('go').disabled = false; }
+};
+buildGrid(); paintPats(); paintGrid(); pads[0].classList.add('sel');
+}
+</script>
+</body>
+</html>
