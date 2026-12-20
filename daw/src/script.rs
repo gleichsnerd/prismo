@@ -65,7 +65,10 @@ pub fn runtime() -> Runtime {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
             && let Some(values) = v.get("values").and_then(|x| x.as_object())
         {
-            factory.insert(name.to_string(), values.iter().filter_map(|(k, x)| x.as_f64().map(|f| (k.clone(), f as f32))).collect());
+            factory.insert(
+                name.to_string(),
+                values.iter().filter_map(|(k, x)| x.as_f64().map(|f| (k.clone(), f as f32))).collect(),
+            );
         }
     }
     w.set_patches(params, factory);
@@ -96,7 +99,12 @@ fn resolve(set: &Set, e: &Event) -> Option<Played> {
         }
         Event::Param { track, id, value, beat } => {
             let t = find(track)?;
-            Some(Played::Param { track: t.id, index: crate::params::index_of(&t.instrument, id)?, value: *value, beat: *beat })
+            Some(Played::Param {
+                track: t.id,
+                index: crate::params::index_of(&t.instrument, id)?,
+                value: *value,
+                beat: *beat,
+            })
         }
     }
 }
@@ -123,7 +131,8 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                             w.set_tracks(tracks(&set));
                             match w.run(&src, "script") {
                                 Ok(()) => {
-                                    let _ = to_ui.send(FromScript::Log(vec![format!("ran · {} loops", w.loops().len())]));
+                                    let _ =
+                                        to_ui.send(FromScript::Log(vec![format!("ran · {} loops", w.loops().len())]));
                                 }
                                 Err(e) => {
                                     let _ = to_ui.send(FromScript::Log(vec![e]));
@@ -229,11 +238,7 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
             Call::Mute(n, v) | Call::Solo(n, v) => match id_of(set, n) {
                 Some(id) => {
                     let t = set.track_mut(id).unwrap();
-                    if matches!(c, Call::Mute(..)) {
-                        t.mute = *v
-                    } else {
-                        t.solo = *v
-                    }
+                    if matches!(c, Call::Mute(..)) { t.mute = *v } else { t.solo = *v }
                 }
                 None => problems.push(format!("no track {n}")),
             },
@@ -242,7 +247,10 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                 _ => problems.push(format!("can't set {n} to {label}")),
             },
             Call::Patch(n, base, values) => match id_of(set, n) {
-                Some(id) => set.track_mut(id).unwrap().instrument = Instrument::Prism { patch: base.clone(), values: values.clone() },
+                Some(id) => {
+                    set.track_mut(id).unwrap().instrument =
+                        Instrument::Prism { patch: base.clone(), values: values.clone() }
+                }
                 None => problems.push(format!("no track {n}")),
             },
             Call::Param(n, pid, v) => match id_of(set, n) {
@@ -256,7 +264,16 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                         if !name.is_empty() {
                             clip.name = name.clone();
                         }
-                        clip.notes = notes.iter().map(|(k, s, l, v)| Note { key: *k, start: *s, length: *l, velocity: *v }).collect();
+                        clip.notes = notes
+                            .iter()
+                            .map(|(k, s, l, v)| Note {
+                                key: *k,
+                                start: *s,
+                                length: *l,
+                                velocity: *v,
+                                ..Default::default()
+                            })
+                            .collect();
                     }
                 }
                 None => problems.push(format!("no track {n}")),
@@ -267,7 +284,10 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                         "Audio" => (Kind::Audio, Instrument::kit()),
                         "Group" => (Kind::Group, Instrument::kit()),
                         "Return" => (Kind::Return, Instrument::kit()),
-                        l => (Kind::Instrument, crate::ui::instrument_from(l).unwrap_or(Instrument::prism(Some("Pluck")))),
+                        l => (
+                            Kind::Instrument,
+                            crate::ui::instrument_from(l).unwrap_or(Instrument::prism(Some("Pluck"))),
+                        ),
                     };
                     set.add_track_of(n, kind, inst);
                 }
@@ -308,7 +328,13 @@ pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<Strin
         if let Some(Played::Note { track, beat, key, velocity, length }) = resolve(set, e)
             && beat < to
         {
-            by_track.entry(track).or_default().push(Note { key, start: beat - from, length, velocity });
+            by_track.entry(track).or_default().push(Note {
+                key,
+                start: beat - from,
+                length,
+                velocity,
+                ..Default::default()
+            });
         }
     }
     for (track, notes) in by_track {
@@ -361,10 +387,19 @@ mod tests {
         let (ring_tx, ring_rx) = rtrb::RingBuffer::new(4096);
         h.send(crate::audio::Command::Script(ring_rx));
         let (i, d) = crate::audio::engines(&s, 48000.0);
-        h.send(crate::audio::Command::Song { set: Arc::new(s.clone()), plan: Arc::new(crate::plan::plan(&s)), instruments: i, devices: d, values: vec![] });
+        h.send(crate::audio::Command::Song {
+            set: Arc::new(s.clone()),
+            plan: Arc::new(crate::plan::plan(&s)),
+            instruments: i,
+            devices: d,
+            values: vec![],
+        });
         let script = spawn(Some(h.shared.clone()), Some(ring_tx), 48000.0);
         script.tx.send(ToScript::Set(Arc::new(s))).unwrap();
-        script.tx.send(ToScript::Run(r#"seq.loop("k", {every = 1}, function(t) t:play("Lead", 36) end)"#.into())).unwrap();
+        script
+            .tx
+            .send(ToScript::Run(r#"seq.loop("k", {every = 1}, function(t) t:play("Lead", 36) end)"#.into()))
+            .unwrap();
         std::thread::sleep(Duration::from_millis(50));
         h.send(crate::audio::Command::Play);
         let mut out = vec![0f32; 2 * 4800];

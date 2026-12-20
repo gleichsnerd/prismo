@@ -1002,10 +1002,16 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
     if is_vst3(path) {
         set_main_thread();
         let (i, p) = crate::vst3_host::load(path, id, rate, max_block)?;
-        Ok((Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Vst3(i) }, Processor::Vst3(p)))
+        Ok((
+            Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Vst3(i) },
+            Processor::Vst3(p),
+        ))
     } else {
         let (i, p) = load_clap(path, id, rate, max_block)?;
-        Ok((Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Clap(i) }, Processor::Clap(p)))
+        Ok((
+            Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Clap(i) },
+            Processor::Clap(p),
+        ))
     }
 }
 

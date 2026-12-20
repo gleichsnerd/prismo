@@ -250,7 +250,10 @@ mod tests {
         assert!((secs - want).abs() < 0.05, "{secs} vs {want}");
         let l = loudness(&audio, 48000);
         let peak = audio.iter().fold(0f32, |m, x| m.max(x.abs()));
-        assert!((l - -14.0).abs() < 0.5 || (peak - 10f32.powf(-1.0 / 20.0)).abs() < 0.01, "{l} LUFS, peak {peak}, {gain} dB");
+        assert!(
+            (l - -14.0).abs() < 0.5 || (peak - 10f32.powf(-1.0 / 20.0)).abs() < 0.01,
+            "{l} LUFS, peak {peak}, {gain} dB"
+        );
         for f in Format::ALL {
             o.format = f;
             let bytes = encode(&audio, &o).unwrap_or_else(|e| panic!("{}: {e}", f.name()));

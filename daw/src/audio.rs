@@ -328,6 +328,8 @@ pub struct Player {
     launch: Option<f64>,
     /// times round the loop while recording
     pass: u32,
+    /// times round the loop (for notes' chance)
+    rounds: u32,
     /// MPE input, and the note each channel is playing
     mpe: bool,
     mpe_key: [Option<u8>; 16],
@@ -406,6 +408,7 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         record: None,
         launch: None,
         pass: 0,
+        rounds: 0,
         mpe: false,
         mpe_key: [None; 16],
         latency: 0,
@@ -461,7 +464,10 @@ impl Player {
         let own: Vec<usize> = self
             .strips
             .iter()
-            .map(|s| s.inst.as_ref().map(|i| i.latency()).unwrap_or(0) + s.devs.iter().map(|(_, d)| d.latency()).sum::<usize>())
+            .map(|s| {
+                s.inst.as_ref().map(|i| i.latency()).unwrap_or(0)
+                    + s.devs.iter().map(|(_, d)| d.latency()).sum::<usize>()
+            })
             .collect();
         let path = |si: usize| -> usize {
             let mut l = own.get(si).copied().unwrap_or(0);
@@ -852,12 +858,35 @@ impl Player {
                     continue;
                 }
                 let clip_end = clip.start + clip.length;
-                for note in &clip.notes {
+                for (ni, note) in clip.notes.iter().enumerate() {
                     if note.start >= clip.length {
                         continue;
                     }
                     let s = clip.start + time::swung(set.swing, note.start);
-                    if s >= anchor && inside(s) && strip.events.len() < strip.events.capacity() {
+                    let grace = s - 0.04;
+                    let starts = s >= anchor && inside(s);
+                    let flams = note.flam && grace >= anchor && inside(grace);
+                    if (starts || flams) && strip.events.len() + 1 < strip.events.capacity() {
+                        if note.chance < 1.0 {
+                            // the same roll for a note each time round, a new one next time
+                            let mut h = (clip.id ^ (ni as u64) << 20 ^ (self.rounds as u64) << 40)
+                                .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                            h ^= h >> 31;
+                            if (h >> 40) as f32 / (1u64 << 24) as f32 >= note.chance {
+                                continue;
+                            }
+                        }
+                        if flams {
+                            strip.events.push(Event {
+                                frame: frame_of(grace),
+                                on: true,
+                                key: note.key,
+                                velocity: note.velocity * 0.5,
+                            });
+                        }
+                        if !starts {
+                            continue;
+                        }
                         let end = (s + note.length.max(1e-6)).min(clip_end);
                         strip.events.push(Event {
                             frame: frame_of(s),
@@ -936,7 +965,11 @@ impl Player {
             let mut i = 0;
             while i < strip.held.len() {
                 let h = strip.held[i];
-                if abs(h.end) < f1 && frame_of(h.end) > frame_of(h.start) && h.start >= b0 && strip.events.len() < strip.events.capacity() {
+                if abs(h.end) < f1
+                    && frame_of(h.end) > frame_of(h.start)
+                    && h.start >= b0
+                    && strip.events.len() < strip.events.capacity()
+                {
                     let already = strip.events.iter().any(|e| !e.on && e.key == h.key && e.frame == frame_of(h.end));
                     if !already {
                         strip.events.push(Event { frame: frame_of(h.end), on: false, key: h.key, velocity: 0.0 });
@@ -1226,6 +1259,7 @@ impl Player {
                 self.pending.clear();
                 self.rebase(to);
             } else if wrap {
+                self.rounds = self.rounds.wrapping_add(1);
                 if self.recording_now() {
                     self.pass += 1;
                 }
@@ -1534,7 +1568,13 @@ mod tests {
         let mut s = Set { tempo: 120.0, ..Set::default() };
         let t = s.add_track("T", inst);
         let c = s.add_clip(t, 0.0, 4.0).unwrap();
-        s.clip_mut(c).unwrap().notes.push(Note { key: 60, start: at, length: 0.5, velocity: 1.0 });
+        s.clip_mut(c).unwrap().notes.push(Note {
+            key: 60,
+            start: at,
+            length: 0.5,
+            velocity: 1.0,
+            ..Default::default()
+        });
         s
     }
 
@@ -1688,7 +1728,13 @@ mod tests {
         let mut s = Set { looping: false, ..Set::default() };
         let pad = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
         let c = s.add_clip(pad, 0.0, 8.0).unwrap();
-        s.clip_mut(c).unwrap().notes.push(Note { key: 57, start: 0.0, length: 8.0, velocity: 1.0 });
+        s.clip_mut(c).unwrap().notes.push(Note {
+            key: 57,
+            start: 0.0,
+            length: 8.0,
+            velocity: 1.0,
+            ..Default::default()
+        });
         // a square LFO a beat long on the volume: loud the first half of each beat, silent the second
         let mut m = Modulator::lfo(900);
         m.source = Source::Lfo { wave: Wave::Square, beats: 1.0, phase: 0.0 };
@@ -1719,11 +1765,23 @@ mod tests {
         let mut s = Set::default();
         let pad = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
         let c = s.add_clip(pad, 0.0, 8.0).unwrap();
-        s.clip_mut(c).unwrap().notes.push(Note { key: 57, start: 0.0, length: 8.0, velocity: 1.0 });
+        s.clip_mut(c).unwrap().notes.push(Note {
+            key: 57,
+            start: 0.0,
+            length: 8.0,
+            velocity: 1.0,
+            ..Default::default()
+        });
         let kick = s.add_track("Kick", Instrument::kit());
         let c = s.add_clip(kick, 0.0, 8.0).unwrap();
         for b in 0..8 {
-            s.clip_mut(c).unwrap().notes.push(Note { key: 36, start: b as f64, length: 0.25, velocity: 1.0 });
+            s.clip_mut(c).unwrap().notes.push(Note {
+                key: 36,
+                start: b as f64,
+                length: 0.25,
+                velocity: 1.0,
+                ..Default::default()
+            });
         }
         s.track_mut(kick).unwrap().mute = true;
         let plain = rms(&bounce(&s, &none(), 48000.0, 0.0));
@@ -1813,7 +1871,13 @@ mod tests {
             let mut s = Set { looping: false, ..Set::default() };
             let pad = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
             let c = s.add_clip(pad, 0.0, 8.0).unwrap();
-            s.clip_mut(c).unwrap().notes.push(Note { key: 57, start: 0.0, length: 8.0, velocity: 1.0 });
+            s.clip_mut(c).unwrap().notes.push(Note {
+                key: 57,
+                start: 0.0,
+                length: 8.0,
+                velocity: 1.0,
+                ..Default::default()
+            });
             s.track_mut(pad).unwrap().mods.push(m);
             s
         };
@@ -1830,7 +1894,13 @@ mod tests {
         let pad = s.tracks[0].id;
         let kick = s.add_track("Kick", Instrument::kit());
         let c = s.add_clip(kick, 0.0, 8.0).unwrap();
-        s.clip_mut(c).unwrap().notes.push(Note { key: 36, start: 4.0, length: 0.25, velocity: 1.0 });
+        s.clip_mut(c).unwrap().notes.push(Note {
+            key: 36,
+            start: 4.0,
+            length: 0.25,
+            velocity: 1.0,
+            ..Default::default()
+        });
         s.track_mut(kick).unwrap().mute = true;
         let u = s.add_device(pad, "utility").unwrap();
         s.track_mut(pad).unwrap().devices[0].params[1] = 0.0;
@@ -1844,13 +1914,33 @@ mod tests {
     }
 
     #[test]
+    fn chance_and_flams() {
+        let mut s = kick_at(1.0);
+        s.looping = false;
+        let onset = |s: &Set| bounce(s, &none(), 48000.0, 0.0).chunks(2).position(|f| f[0].abs() > 1e-3);
+        let plain = onset(&s).unwrap();
+        s.tracks[0].clips[0].notes[0].flam = true;
+        let flam = onset(&s).unwrap();
+        assert!(plain - flam > 600 && plain - flam < 1200, "a grace hit first: {plain} {flam}");
+        s.tracks[0].clips[0].notes[0].flam = false;
+        s.tracks[0].clips[0].notes[0].chance = 0.0;
+        assert_eq!(onset(&s), None, "never");
+    }
+
+    #[test]
     fn latency_is_compensated() {
         // two kicks on one beat, one through a limiter (it looks ahead): they still land together
         let mut s = Set { looping: false, ..Set::default() };
         for name in ["A", "B"] {
             let t = s.add_track(name, Instrument::kit());
             let c = s.add_clip(t, 0.0, 4.0).unwrap();
-            s.clip_mut(c).unwrap().notes.push(Note { key: 36, start: 1.0, length: 0.25, velocity: 1.0 });
+            s.clip_mut(c).unwrap().notes.push(Note {
+                key: 36,
+                start: 1.0,
+                length: 0.25,
+                velocity: 1.0,
+                ..Default::default()
+            });
         }
         let b = s.tracks[1].id;
         s.add_device(b, "limiter");

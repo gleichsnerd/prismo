@@ -212,7 +212,11 @@ pub fn plan(set: &Set) -> Plan {
                             let di = t.devices.iter().position(|d| d.id == *device)?;
                             let d = &t.devices[di];
                             let spec = crate::devices::spec(&d.kind)?.params.get(*param)?;
-                            (Moves::Device(di, *param), Range::of(spec), d.params.get(*param).copied().unwrap_or(spec.def))
+                            (
+                                Moves::Device(di, *param),
+                                Range::of(spec),
+                                d.params.get(*param).copied().unwrap_or(spec.def),
+                            )
                         }
                         Target::Instrument { id } => {
                             let i = crate::params::index_of(&t.instrument, id)?;

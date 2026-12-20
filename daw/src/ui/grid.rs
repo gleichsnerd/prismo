@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! The drum grid: a Kit clip as steps, a row per pad. Click a step to set or clear it; shift-click
+//! for an accent, alt-click for a flam; right-click to step its chance down (100, 75, 50, 25%).
+
+use iced::mouse::{self, Button, Cursor};
+use iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke, Text};
+use iced::{Color, Point, Rectangle, Renderer, Size, Theme, keyboard};
+
+use super::Message;
+use super::style::*;
+use crate::model::Clip;
+
+pub const NAMES: f32 = 110.0;
+
+pub struct Grid<'a> {
+    pub clip: &'a Clip,
+    pub pads: &'a [(u8, String)],
+    pub step: f64,
+    pub color: Color,
+    pub beats_per_bar: u32,
+    /// where the playhead is in the clip
+    pub playhead: Option<f64>,
+}
+
+#[derive(Default)]
+pub struct State {
+    modifiers: keyboard::Modifiers,
+}
+
+impl Grid<'_> {
+    fn steps(&self) -> usize {
+        ((self.clip.length / self.step).round() as usize).max(1)
+    }
+    fn cell(&self, bounds: Rectangle) -> Size {
+        let rows = self.pads.len().max(1) as f32;
+        Size::new((bounds.width - NAMES) / self.steps() as f32, (bounds.height / rows).min(26.0))
+    }
+    fn at(&self, bounds: Rectangle, p: Point) -> Option<(u8, f64)> {
+        if p.x < NAMES {
+            return None;
+        }
+        let c = self.cell(bounds);
+        let row = (p.y / c.height) as usize;
+        let col = ((p.x - NAMES) / c.width) as usize;
+        let key = self.pads.get(row)?.0;
+        (col < self.steps()).then_some((key, col as f64 * self.step))
+    }
+    /// the note on a step, if there is one
+    fn note(&self, key: u8, start: f64) -> Option<&crate::model::Note> {
+        self.clip.notes.iter().find(|n| n.key == key && (n.start - start).abs() < self.step * 0.5)
+    }
+}
+
+impl canvas::Program<Message> for Grid<'_> {
+    type State = State;
+
+    fn update(&self, state: &mut State, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<canvas::Action<Message>> {
+        if let Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
+            state.modifiers = *m;
+            return None;
+        }
+        let Event::Mouse(mouse::Event::ButtonPressed(b)) = event else { return None };
+        let p = cursor.position_in(bounds)?;
+        if p.x < NAMES {
+            let row = (p.y / self.cell(bounds).height) as usize;
+            let key = self.pads.get(row)?.0;
+            return Some(canvas::Action::publish(Message::Audition { key, on: true }).and_capture());
+        }
+        let (key, start) = self.at(bounds, p)?;
+        let m = match b {
+            Button::Right => Message::GridChance(key, start),
+            Button::Left if state.modifiers.shift() => Message::GridAccent(key, start),
+            Button::Left if state.modifiers.alt() => Message::GridFlam(key, start),
+            Button::Left => Message::GridToggle(key, start, self.step),
+            _ => return None,
+        };
+        Some(canvas::Action::publish(m).and_capture())
+    }
+
+    fn draw(&self, _: &State, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let c = self.cell(bounds);
+        let steps = self.steps();
+        let per_beat = (1.0 / self.step).round().max(1.0) as usize;
+        let per_bar = per_beat * self.beats_per_bar.max(1) as usize;
+        for (r, (key, name)) in self.pads.iter().enumerate() {
+            let y = r as f32 * c.height;
+            f.fill_text(Text {
+                content: name.clone(),
+                position: Point::new(8.0, y + c.height / 2.0),
+                color: DIM(),
+                size: 11.0.into(),
+                font: SANS,
+                align_y: iced::alignment::Vertical::Center,
+                ..Text::default()
+            });
+            for s in 0..steps {
+                let x = NAMES + s as f32 * c.width;
+                let beat_start = s % per_beat == 0;
+                let shade = if (s / per_beat) % 2 == 0 { LANE_BG() } else { LANE_ALT() };
+                f.fill_rectangle(Point::new(x + 1.0, y + 1.0), Size::new(c.width - 2.0, c.height - 2.0), shade);
+                if s % per_bar == 0 {
+                    f.fill_rectangle(Point::new(x, y), Size::new(1.0, c.height), LINE());
+                } else if beat_start {
+                    f.fill_rectangle(Point::new(x, y), Size::new(1.0, c.height), alpha(LINE(), 0.6));
+                }
+                if let Some(n) = self.note(*key, s as f64 * self.step) {
+                    let a = 0.35 + 0.65 * n.velocity.clamp(0.0, 1.0);
+                    // chance: the share of the cell filled, from the bottom
+                    let h = (c.height - 6.0) * n.chance.clamp(0.1, 1.0);
+                    f.fill_rectangle(
+                        Point::new(x + 3.0, y + 3.0 + (c.height - 6.0 - h)),
+                        Size::new(c.width - 6.0, h),
+                        alpha(self.color, a),
+                    );
+                    if n.chance < 1.0 {
+                        f.stroke(
+                            &Path::rectangle(Point::new(x + 3.0, y + 3.0), Size::new(c.width - 6.0, c.height - 6.0)),
+                            Stroke::default().with_color(alpha(self.color, 0.6)).with_width(1.0),
+                        );
+                    }
+                    if n.velocity > 0.95 {
+                        f.fill(&Path::circle(Point::new(x + c.width / 2.0, y + c.height / 2.0), 2.5), BG());
+                    }
+                    if n.flam {
+                        f.fill_rectangle(Point::new(x + 3.0, y + 3.0), Size::new(3.0, c.height - 6.0), TEXT());
+                    }
+                }
+            }
+        }
+        if let Some(ph) = self.playhead {
+            let x = NAMES + (ph / self.step) as f32 * c.width;
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, c.height * self.pads.len() as f32), AMBER());
+        }
+        vec![f.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, _: &State, bounds: Rectangle, cursor: Cursor) -> mouse::Interaction {
+        if cursor.is_over(bounds) { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
+    }
+}

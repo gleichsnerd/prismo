@@ -508,11 +508,44 @@ impl App {
         })
         .width(Fill)
         .height(Fill);
+        let tools = if pads.is_some() {
+            tools.push(small(if self.drum_grid { "Roll" } else { "Grid" }, false, AMBER(), Message::DrumView))
+        } else {
+            tools
+        };
         let mut body = column![container(tools).padding([6, 10])];
         if let Some(tk) = self.takes_row(c) {
             body = body.push(container(tk).padding([0, 10]));
         }
-        body.push(roll).into()
+        match pads {
+            Some(pads) if self.drum_grid => body
+                .push(
+                    container(
+                        iced::widget::canvas(super::grid::Grid {
+                            clip: c,
+                            pads,
+                            step: self.grid,
+                            color: col,
+                            beats_per_bar: self.set.beats_per_bar,
+                            playhead,
+                        })
+                        .width(Fill)
+                        .height(Fill),
+                    )
+                    .padding([0, 10]),
+                )
+                .push(
+                    container(
+                        text("Click a step · shift: accent · alt: flam · right-click: chance")
+                            .size(10)
+                            .font(SANS)
+                            .color(DIM()),
+                    )
+                    .padding([2, 10]),
+                )
+                .into(),
+            _ => body.push(roll).into(),
+        }
     }
 
     /// A clip's takes: which plays, and comping the loop's stretch from one.
@@ -730,10 +763,14 @@ impl App {
             small("Run", false, MINT(), Message::ScriptRun),
             small("Stop loops", false, ROSE(), Message::ScriptStop),
             small("Bake into clips", false, AMBER(), Message::ScriptBake),
-            text(if self.loops.is_empty() { "no loops running".to_string() } else { format!("loops: {}", self.loops.join(", ")) })
-                .size(11)
-                .font(MONO)
-                .color(DIM()),
+            text(if self.loops.is_empty() {
+                "no loops running".to_string()
+            } else {
+                format!("loops: {}", self.loops.join(", "))
+            })
+            .size(11)
+            .font(MONO)
+            .color(DIM()),
             Space::new().width(Fill),
             text("Cmd+Enter runs · Bake writes the loop region into clips").size(10).font(SANS).color(DIM()),
         ]
@@ -765,7 +802,11 @@ impl App {
         }
         let console = column![
             text("CONSOLE").size(9).font(SANS).color(DIM()),
-            container(scrollable(log).anchor_bottom().height(Fill)).padding(8).height(Fill).width(Fill).style(fill(color(0x090b10))),
+            container(scrollable(log).anchor_bottom().height(Fill))
+                .padding(8)
+                .height(Fill)
+                .width(Fill)
+                .style(fill(color(0x090b10))),
             text_input("Wish: try  host.tracks()  or  seq.stop()", &self.repl)
                 .on_input(Message::ReplInput)
                 .on_submit(Message::ReplRun)
@@ -776,7 +817,9 @@ impl App {
         ]
         .spacing(6)
         .width(Length::FillPortion(2));
-        container(row![column![tools, editor].spacing(8).width(Length::FillPortion(3)), console].spacing(10)).padding(10).into()
+        container(row![column![tools, editor].spacing(8).width(Length::FillPortion(3)), console].spacing(10))
+            .padding(10)
+            .into()
     }
 
     fn setup_tab(&self) -> Element<'_, Message> {
@@ -881,12 +924,7 @@ impl App {
                 }
             }
         }
-        row![
-            section(steps).width(Fill),
-            section(vers).width(320),
-        ]
-        .spacing(4)
-        .into()
+        row![section(steps).width(Fill), section(vers).width(320),].spacing(4).into()
     }
 
     /// MIDI learn, MPE, and the controller knobs mapped onto controls.
@@ -924,7 +962,12 @@ impl App {
                 small("Look for plugins", false, VIOLET(), Message::ScanPlugins),
                 text(format!(
                     "in {}",
-                    crate::clap_host::folders().iter().chain(crate::vst3_host::folders().iter()).map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+                    crate::clap_host::folders()
+                        .iter()
+                        .chain(crate::vst3_host::folders().iter())
+                        .map(|p| p.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ))
                 .size(10)
                 .font(SANS)
@@ -955,11 +998,14 @@ impl App {
     /// The start screen: new sets from templates, recent ones, the autosave.
     pub fn home_view(&self) -> Element<'_, Message> {
         let tile = |title: &'static str, what: &'static str, m: Message| {
-            button(column![text(title).size(15).font(SANS).color(TEXT()), text(what).size(11).font(SANS).color(DIM())].spacing(4))
-                .padding(14)
-                .width(220)
-                .style(chip(false, VIOLET()))
-                .on_press(m)
+            button(
+                column![text(title).size(15).font(SANS).color(TEXT()), text(what).size(11).font(SANS).color(DIM())]
+                    .spacing(4),
+            )
+            .padding(14)
+            .width(220)
+            .style(chip(false, VIOLET()))
+            .on_press(m)
         };
         let starts = row![
             tile("Empty", "A blank set", Message::Template("empty".into())),
@@ -981,7 +1027,10 @@ impl App {
                 button(
                     row![
                         text(name).size(13).font(SANS).color(TEXT()).width(220),
-                        text(p.parent().map(|d| d.display().to_string()).unwrap_or_default()).size(11).font(MONO).color(DIM()),
+                        text(p.parent().map(|d| d.display().to_string()).unwrap_or_default())
+                            .size(11)
+                            .font(MONO)
+                            .color(DIM()),
                     ]
                     .spacing(10),
                 )
@@ -1031,10 +1080,18 @@ impl App {
         use crate::export::{Format, Range};
         let o = self.export.unwrap_or_default();
         let formats: Vec<&'static str> = Format::ALL.iter().map(|f| f.name()).collect();
-        let lufs = vec!["Off".to_string(), "-14 LUFS (streaming)".into(), "-16 LUFS (podcasts)".into(), "-23 LUFS (broadcast)".into(), "-9 LUFS (loud)".into()];
+        let lufs = vec![
+            "Off".to_string(),
+            "-14 LUFS (streaming)".into(),
+            "-16 LUFS (podcasts)".into(),
+            "-23 LUFS (broadcast)".into(),
+            "-9 LUFS (loud)".into(),
+        ];
         let cur_lufs = Some(match o.lufs {
             None => "Off".to_string(),
-            Some(v) => lufs.iter().find(|l| l.starts_with(&format!("{v:.0} "))).cloned().unwrap_or(format!("{v:.0} LUFS")),
+            Some(v) => {
+                lufs.iter().find(|l| l.starts_with(&format!("{v:.0} "))).cloned().unwrap_or(format!("{v:.0} LUFS"))
+            }
         });
         let rates = vec![44100u32, 48000, 88200, 96000];
         let label = |t: &str| text(t.to_string()).size(10).font(SANS).color(DIM()).width(90);
@@ -1177,7 +1234,10 @@ impl App {
         for m in &t.mods {
             chips = chips.push(small(&m.name, m.id == sel.id, col, Message::ModSelect(m.id)));
         }
-        body = body.push(scrollable(chips).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(2).scroller_width(2))));
+        body = body.push(
+            scrollable(chips)
+                .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(2).scroller_width(2))),
+        );
         let mid = sel.id;
         let mut controls = row![
             small(if sel.on { "On" } else { "Off" }, sel.on, MINT(), Message::ModOn(tid, mid)),
@@ -1253,12 +1313,22 @@ impl App {
             }
         }
         body = body.push(controls);
-        body = body.push(row![knobs, iced::widget::canvas(ModShape { m: sel, beat: self.playhead, color: col }).width(Fill).height(KNOB_H)].spacing(6));
+        body = body.push(
+            row![
+                knobs,
+                iced::widget::canvas(ModShape { m: sel, beat: self.playhead, color: col }).width(Fill).height(KNOB_H)
+            ]
+            .spacing(6),
+        );
         let mut routes = column![].spacing(3);
         for (i, r) in sel.routes.iter().enumerate() {
             routes = routes.push(
                 row![
-                    text(super::timeline::target_name(&self.set, tid, &r.target)).size(11).font(SANS).color(TEXT()).width(Fill),
+                    text(super::timeline::target_name(&self.set, tid, &r.target))
+                        .size(11)
+                        .font(SANS)
+                        .color(TEXT())
+                        .width(Fill),
                     slider(-1.0..=1.0, r.depth, move |v| Message::ModDepth(tid, mid, i, v))
                         .step(0.01_f32)
                         .on_release(Message::Released)
@@ -1309,7 +1379,10 @@ impl canvas::Program<Message> for ModShape<'_> {
         let mut f = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
         f.fill_rectangle(Point::ORIGIN, bounds.size(), iced::Color { a: 0.25, ..iced::Color::BLACK });
-        f.stroke(&Path::line(Point::new(0.0, h / 2.0), Point::new(w, h / 2.0)), Stroke::default().with_color(LINE()).with_width(1.0));
+        f.stroke(
+            &Path::line(Point::new(0.0, h / 2.0), Point::new(w, h / 2.0)),
+            Stroke::default().with_color(LINE()).with_width(1.0),
+        );
         let n = 120;
         let path = Path::new(|p| match self.m.source {
             Source::Lfo { beats, .. } | Source::Steps { beats, .. } | Source::Wish { beats, .. } => {

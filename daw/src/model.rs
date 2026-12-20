@@ -23,6 +23,25 @@ pub struct Note {
     pub start: f64,
     pub length: f64,
     pub velocity: f32,
+    /// how likely it plays each time round (0 .. 1)
+    #[serde(default = "one_f32", skip_serializing_if = "is_one")]
+    pub chance: f32,
+    /// a grace hit just before it
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flam: bool,
+}
+
+impl Default for Note {
+    fn default() -> Self {
+        Note { key: 60, start: 0.0, length: 0.25, velocity: 0.8, chance: 1.0, flam: false }
+    }
+}
+
+fn one_f32() -> f32 {
+    1.0
+}
+fn is_one(x: &f32) -> bool {
+    *x >= 1.0
 }
 
 /// Audio in a clip: a stretch of a sound in the set's pool.
@@ -898,7 +917,13 @@ impl Set {
         clip.name = "Chords".into();
         for (bar, chord) in chords.iter().enumerate() {
             for &k in chord {
-                clip.notes.push(Note { key: k, start: bar as f64 * 4.0, length: 3.75, velocity: 0.7 });
+                clip.notes.push(Note {
+                    key: k,
+                    start: bar as f64 * 4.0,
+                    length: 3.75,
+                    velocity: 0.7,
+                    ..Default::default()
+                });
             }
         }
         let c = s.add_clip(bass, 0.0, 16.0).unwrap();
@@ -906,7 +931,13 @@ impl Set {
         clip.name = "Line".into();
         for (bar, root) in [45u8, 41, 43, 40].iter().enumerate() {
             for (k, off) in [(0u8, 0.0), (0, 1.5), (12, 2.5), (0, 3.0)] {
-                clip.notes.push(Note { key: root + k, start: bar as f64 * 4.0 + off, length: 0.45, velocity: 0.8 });
+                clip.notes.push(Note {
+                    key: root + k,
+                    start: bar as f64 * 4.0 + off,
+                    length: 0.45,
+                    velocity: 0.8,
+                    ..Default::default()
+                });
             }
         }
         let c = s.add_clip(drums, 0.0, 16.0).unwrap();
@@ -915,10 +946,10 @@ impl Set {
         for bar in 0..4 {
             let b = bar as f64 * 4.0;
             for k in [0.0, 2.5] {
-                clip.notes.push(Note { key: 36, start: b + k, length: 0.25, velocity: 1.0 });
+                clip.notes.push(Note { key: 36, start: b + k, length: 0.25, velocity: 1.0, ..Default::default() });
             }
             for k in [1.0, 3.0] {
-                clip.notes.push(Note { key: 38, start: b + k, length: 0.25, velocity: 0.9 });
+                clip.notes.push(Note { key: 38, start: b + k, length: 0.25, velocity: 0.9, ..Default::default() });
             }
             for i in 0..8 {
                 clip.notes.push(Note {
@@ -926,6 +957,7 @@ impl Set {
                     start: b + i as f64 * 0.5,
                     length: 0.2,
                     velocity: if i % 2 == 0 { 0.6 } else { 0.4 },
+                    ..Default::default()
                 });
             }
         }
@@ -933,7 +965,7 @@ impl Set {
         let clip = s.clip_mut(c).unwrap();
         clip.name = "Melody".into();
         for (i, k) in [69u8, 72, 76, 74, 72, 71, 69, 67].iter().enumerate() {
-            clip.notes.push(Note { key: *k, start: i as f64, length: 0.9, velocity: 0.75 });
+            clip.notes.push(Note { key: *k, start: i as f64, length: 0.9, velocity: 0.75, ..Default::default() });
         }
         s
     }

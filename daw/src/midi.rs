@@ -203,7 +203,16 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
                         open.push((ch, data[0], beat, data[1] as f32 / 127.0));
                     } else if off && let Some(k) = open.iter().position(|(c, key, ..)| *c == ch && *key == data[0]) {
                         let (c, key, s, v) = open.remove(k);
-                        notes.push((c, Note { key, start: s, length: (beat - s).max(1.0 / 64.0), velocity: v }));
+                        notes.push((
+                            c,
+                            Note {
+                                key,
+                                start: s,
+                                length: (beat - s).max(1.0 / 64.0),
+                                velocity: v,
+                                ..Default::default()
+                            },
+                        ));
                     }
                 }
             }

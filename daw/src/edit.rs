@@ -264,11 +264,17 @@ pub fn pair_notes(events: &[crate::audio::RecNote], end: f64) -> Vec<(f64, Note)
             open.push((e.key, e.beat, e.velocity));
         } else if let Some(i) = open.iter().position(|(k, ..)| *k == e.key) {
             let (k, s, v) = open.remove(i);
-            out.push((s, Note { key: k, start: 0.0, length: (e.beat - s).max(1.0 / 64.0), velocity: v }));
+            out.push((
+                s,
+                Note { key: k, start: 0.0, length: (e.beat - s).max(1.0 / 64.0), velocity: v, ..Default::default() },
+            ));
         }
     }
     for (k, s, v) in open {
-        out.push((s, Note { key: k, start: 0.0, length: (end - s).max(1.0 / 64.0), velocity: v }));
+        out.push((
+            s,
+            Note { key: k, start: 0.0, length: (end - s).max(1.0 / 64.0), velocity: v, ..Default::default() },
+        ));
     }
     out
 }
@@ -350,9 +356,9 @@ mod tests {
         let t = s.add_track("A", Instrument::kit());
         let c = s.add_clip(t, 4.0, 8.0).unwrap();
         s.clip_mut(c).unwrap().notes = vec![
-            Note { key: 60, start: 0.0, length: 1.0, velocity: 0.8 },
-            Note { key: 62, start: 3.0, length: 2.0, velocity: 0.8 },
-            Note { key: 64, start: 6.0, length: 1.0, velocity: 0.8 },
+            Note { key: 60, start: 0.0, length: 1.0, velocity: 0.8, ..Default::default() },
+            Note { key: 62, start: 3.0, length: 2.0, velocity: 0.8, ..Default::default() },
+            Note { key: 64, start: 6.0, length: 1.0, velocity: 0.8, ..Default::default() },
         ];
         (s, t, c)
     }
@@ -423,8 +429,8 @@ mod tests {
     #[test]
     fn note_tools() {
         let mut n = vec![
-            Note { key: 61, start: 0.3, length: 0.4, velocity: 0.5 },
-            Note { key: 66, start: 1.1, length: 1.0, velocity: 0.5 },
+            Note { key: 61, start: 0.3, length: 0.4, velocity: 0.5, ..Default::default() },
+            Note { key: 66, start: 1.1, length: 1.0, velocity: 0.5, ..Default::default() },
         ];
         quantize(&mut n, 0.5, 1.0, false);
         assert_eq!((n[0].start, n[1].start), (0.5, 1.0));
@@ -462,7 +468,7 @@ mod tests {
     fn takes_and_comping() {
         let mut s = Set::default();
         let t = s.add_track("A", Instrument::kit());
-        let n = |k: u8, at: f64| (at, Note { key: k, start: 0.0, length: 0.5, velocity: 0.8 });
+        let n = |k: u8, at: f64| (at, Note { key: k, start: 0.0, length: 0.5, velocity: 0.8, ..Default::default() });
         // three times round a loop over beats 4-8
         let passes = vec![vec![n(60, 4.0), n(61, 6.0)], vec![n(62, 4.0), n(63, 6.0)], vec![n(64, 4.0), n(65, 6.0)]];
         let c = add_takes(&mut s, t, &passes, 4.0, 8.0).unwrap();
@@ -484,9 +490,20 @@ mod tests {
         let mut s = Set::default();
         let at = s.add_track_of("V", Kind::Audio, Instrument::kit());
         let c = s.add_clip(at, 0.0, 4.0).unwrap();
-        let part = |o: f64| AudioPart { sound: 1, offset: o, gain: 0.0, fade_in: 0.0, fade_out: 0.0, reverse: false, warp: None, transpose: 0.0 };
+        let part = |o: f64| AudioPart {
+            sound: 1,
+            offset: o,
+            gain: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            reverse: false,
+            warp: None,
+            transpose: 0.0,
+        };
         let cl = s.clip_mut(c).unwrap();
-        cl.takes = (0..2).map(|k| Take { name: format!("Take {}", k + 1), notes: vec![], audio: Some(part(k as f64 * 2.0)) }).collect();
+        cl.takes = (0..2)
+            .map(|k| Take { name: format!("Take {}", k + 1), notes: vec![], audio: Some(part(k as f64 * 2.0)) })
+            .collect();
         cl.audio = Some(part(2.0));
         let p = comp(&mut s, c, 0, 2.0, 4.0).unwrap();
         // 120 bpm: beat 2 is a second in

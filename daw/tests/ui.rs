@@ -198,6 +198,26 @@ fn automation_lanes() {
 }
 
 #[test]
+fn the_drum_grid() {
+    let mut app = App::new(Set::demo(), None, false);
+    let beat = app.set.tracks[2].clips[0].id;
+    let _ = app.update(Message::OpenClip(beat));
+    let notes = |app: &App| app.set.clip(beat).unwrap().1.notes.clone();
+    let n = notes(&app).len();
+    // a clap (39) on step 3, accented, flammed, at 75%
+    let _ = app.update(Message::GridToggle(39, 0.5, 0.25));
+    let _ = app.update(Message::GridAccent(39, 0.5));
+    let _ = app.update(Message::GridFlam(39, 0.5));
+    let _ = app.update(Message::GridChance(39, 0.5));
+    let c = notes(&app).into_iter().find(|x| x.key == 39 && x.start == 0.5).unwrap();
+    assert_eq!((c.velocity, c.flam, c.chance), (1.0, true, 0.75));
+    assert_eq!(notes(&app).len(), n + 1);
+    shot(&app, "drum-grid");
+    let _ = app.update(Message::GridToggle(39, 0.5, 0.25));
+    assert_eq!(notes(&app).len(), n);
+}
+
+#[test]
 fn notes_in_the_piano_roll() {
     let mut app = App::new(Set::demo(), None, false);
     let keys = app.set.tracks[3].clips[0].id;
@@ -323,7 +343,9 @@ fn devices_and_the_mixer() {
     let _ = app.update(Message::ShowHome);
     shot(&app, "home");
     let _ = app.update(Message::Template("band".into()));
-    assert!(!app.home && app.set.tracks.iter().filter(|t| t.kind == Kind::Audio).count() == 4 && app.set.tracks.len() != n2);
+    assert!(
+        !app.home && app.set.tracks.iter().filter(|t| t.kind == Kind::Audio).count() == 4 && app.set.tracks.len() != n2
+    );
 }
 
 #[test]

@@ -42,10 +42,13 @@ fn main() -> iced::Result {
                     Some("ogg") => Format::Ogg(8),
                     _ => Format::WavFloat,
                 };
-                let lufs = args.iter().position(|a| a == "--lufs").and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok());
+                let lufs =
+                    args.iter().position(|a| a == "--lufs").and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok());
                 let o = Options { format, lufs, ..Options::default() };
                 let (a, _) = prismo_daw::export::render(&set, &pool, &o);
-                if let Err(e) = prismo_daw::export::encode(&a, &o).and_then(|b| std::fs::write(output, b).map_err(|e| e.to_string())) {
+                if let Err(e) = prismo_daw::export::encode(&a, &o)
+                    .and_then(|b| std::fs::write(output, b).map_err(|e| e.to_string()))
+                {
                     eprintln!("prismo: {output}: {e}");
                     std::process::exit(1);
                 }
@@ -65,12 +68,20 @@ fn main() -> iced::Result {
             eprintln!("usage: prismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]");
             std::process::exit(2);
         };
-        let beats = args.iter().position(|a| a == "--beats").and_then(|i| args.get(i + 1)).and_then(|b| b.parse().ok()).unwrap_or(32.0);
+        let beats = args
+            .iter()
+            .position(|a| a == "--beats")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|b| b.parse().ok())
+            .unwrap_or(32.0);
         let src = std::fs::read_to_string(input).unwrap_or_else(|e| {
             eprintln!("prismo: {input}: {e}");
             std::process::exit(1)
         });
-        let mut set = Set { name: std::path::Path::new(input).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), ..Set::default() };
+        let mut set = Set {
+            name: std::path::Path::new(input).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+            ..Set::default()
+        };
         match prismo_daw::script::bake(&mut set, &src, 0.0, beats) {
             Ok(log) => {
                 for l in log {
@@ -113,14 +124,23 @@ fn main() -> iced::Result {
             None => prismo_daw::clap_host::scan(),
         };
         for i in list {
-            println!("{}#{}\t{}\t{}{}", i.path.display(), i.id, i.name, i.vendor, if i.instrument { "\tinstrument" } else { "" });
+            println!(
+                "{}#{}\t{}\t{}{}",
+                i.path.display(),
+                i.id,
+                i.name,
+                i.vendor,
+                if i.instrument { "\tinstrument" } else { "" }
+            );
         }
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("--convert") {
         // a set to or from DAWproject, by the files' extensions
         let (Some(input), Some(output)) = (args.get(1), args.get(2)) else {
-            eprintln!("prismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]");
+            eprintln!(
+                "prismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
+            );
             std::process::exit(2);
         };
         let inp = PathBuf::from(input);
@@ -140,7 +160,8 @@ fn main() -> iced::Result {
             std::process::exit(1);
         });
         let written = if is_dp(&out) {
-            prismo_daw::dawproject::export(&set, inp.parent()).and_then(|b| std::fs::write(&out, b).map_err(|e| e.to_string()))
+            prismo_daw::dawproject::export(&set, inp.parent())
+                .and_then(|b| std::fs::write(&out, b).map_err(|e| e.to_string()))
         } else {
             std::fs::write(&out, set.to_json()).map_err(|e| e.to_string())
         };
@@ -151,7 +172,9 @@ fn main() -> iced::Result {
         return Ok(());
     }
     if args.first().map(String::as_str).is_some_and(|a| a == "-h" || a == "--help") {
-        println!("prismo [SET.json]\nprismo --bounce SET.json OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]");
+        println!(
+            "prismo [SET.json]\nprismo --bounce SET.json OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
+        );
         return Ok(());
     }
     // started without a set: the start screen first

@@ -6,6 +6,7 @@
 //! the player.
 
 pub mod arrange;
+pub mod grid;
 pub mod mixer;
 pub mod palette;
 pub mod panel;
@@ -76,6 +77,12 @@ pub enum Message {
     Freeze(u64),
     /// a track gets a modulator: an LFO (false) or an envelope (true)
     AddMod(u64, bool),
+    /// the drum grid: a step set or cleared (key, start, length), accented, flammed, its chance
+    GridToggle(u8, f64, f64),
+    GridAccent(u8, f64),
+    GridFlam(u8, f64),
+    GridChance(u8, f64),
+    DrumView,
     /// undo this many steps
     UndoTo(usize),
     RedoTo(usize),
@@ -167,9 +174,24 @@ pub enum Message {
     LaneOn(u64, Target),
     ClearLane(u64, Target),
     AutoWrite,
-    AddPoint { track: u64, target: Target, beat: f64, value: f32 },
-    MovePoint { track: u64, target: Target, index: usize, beat: f64, value: f32 },
-    RemovePoint { track: u64, target: Target, index: usize },
+    AddPoint {
+        track: u64,
+        target: Target,
+        beat: f64,
+        value: f32,
+    },
+    MovePoint {
+        track: u64,
+        target: Target,
+        index: usize,
+        beat: f64,
+        value: f32,
+    },
+    RemovePoint {
+        track: u64,
+        target: Target,
+        index: usize,
+    },
     // devices
     AddDevice(u64, String),
     RemoveDevice(u64),
@@ -187,9 +209,21 @@ pub enum Message {
     SelectClips(Vec<u64>),
     OpenClip(u64),
     CloseEditor,
-    CreateClip { track: u64, start: f64 },
-    MoveClips { by: f64, rows: i32, copy: bool },
-    TrimClip { clip: u64, left: bool, start: f64, length: f64 },
+    CreateClip {
+        track: u64,
+        start: f64,
+    },
+    MoveClips {
+        by: f64,
+        rows: i32,
+        copy: bool,
+    },
+    TrimClip {
+        clip: u64,
+        left: bool,
+        start: f64,
+        length: f64,
+    },
     DeleteSelected,
     Duplicate,
     Split,
@@ -213,12 +247,29 @@ pub enum Message {
     SelectNotes(Vec<usize>),
     ToggleNote(usize),
     SelectAllNotes,
-    AddNote { key: u8, start: f64, length: f64 },
-    MoveNotes { keys: i32, beats: f64, copy: bool },
-    ResizeNotes { index: usize, length: f64 },
+    AddNote {
+        key: u8,
+        start: f64,
+        length: f64,
+    },
+    MoveNotes {
+        keys: i32,
+        beats: f64,
+        copy: bool,
+    },
+    ResizeNotes {
+        index: usize,
+        length: f64,
+    },
     DeleteNote(usize),
-    SetVelocity { index: usize, value: f32 },
-    Audition { key: u8, on: bool },
+    SetVelocity {
+        index: usize,
+        value: f32,
+    },
+    Audition {
+        key: u8,
+        on: bool,
+    },
     RollScroll(i32),
     Grid(f64),
     Quantize,
@@ -231,7 +282,10 @@ pub enum Message {
     ScaleKind(String),
     StepInput,
     // view
-    Zoom { factor: f32, anchor: f64 },
+    Zoom {
+        factor: f32,
+        anchor: f64,
+    },
     Scroll(f64),
     SetView(View),
     SetTab(Tab),
@@ -355,6 +409,8 @@ pub struct App {
     learn: Option<(u64, Target)>,
     /// MIDI input read as MPE
     pub mpe: bool,
+    /// a Kit clip opens as the drum grid (else the piano roll)
+    pub drum_grid: bool,
     /// what the message being handled does, for the history
     doing: String,
     gesture_name: String,
@@ -632,6 +688,7 @@ impl App {
             latched: Vec::new(),
             snap_at: None,
             grid: 0.25,
+            drum_grid: true,
             scale: None,
             step: None,
             palette: None,
@@ -676,7 +733,11 @@ impl App {
         if shared.is_some() {
             app.script = Some(crate::script::spawn(shared, ring, rate));
         }
-        app.editor = iced::widget::text_editor::Content::with_text(if app.set.script.is_empty() { EXAMPLE } else { &app.set.script });
+        app.editor = iced::widget::text_editor::Content::with_text(if app.set.script.is_empty() {
+            EXAMPLE
+        } else {
+            &app.set.script
+        });
         app.track = app.set.tracks.first().map(|t| t.id);
         app.sync();
         app
@@ -1109,7 +1170,11 @@ impl App {
                             }
                             _ => Modulator::lfo(id),
                         };
-                        let n = t.mods.iter().filter(|x| std::mem::discriminant(&x.source) == std::mem::discriminant(&m.source)).count();
+                        let n = t
+                            .mods
+                            .iter()
+                            .filter(|x| std::mem::discriminant(&x.source) == std::mem::discriminant(&m.source))
+                            .count();
                         m.name = format!("{} {}", m.name, n + 1);
                         if t.mods.len() < crate::audio::MAX_MODS {
                             t.mods.push(m);
@@ -1122,6 +1187,45 @@ impl App {
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
+            Message::DrumView => self.drum_grid = !self.drum_grid,
+            Message::GridToggle(key, start, len) => {
+                let Some(c) = self.open else { return Task::none() };
+                let mut added = false;
+                self.edit(|s| {
+                    if let Some(cl) = s.clip_mut(c) {
+                        let before = cl.notes.len();
+                        cl.notes.retain(|n| !(n.key == key && (n.start - start).abs() < len * 0.5));
+                        if cl.notes.len() == before {
+                            cl.notes.push(Note { key, start, length: len, velocity: 0.75, ..Default::default() });
+                            added = true;
+                        }
+                    }
+                });
+                if added {
+                    self.send_note(key, true);
+                }
+            }
+            Message::GridAccent(key, start) | Message::GridFlam(key, start) | Message::GridChance(key, start) => {
+                let Some(c) = self.open else { return Task::none() };
+                let what = message.clone();
+                let step = self.grid;
+                self.edit(|s| {
+                    let Some(cl) = s.clip_mut(c) else { return };
+                    let i = match cl.notes.iter().position(|n| n.key == key && (n.start - start).abs() < step * 0.5) {
+                        Some(i) => i,
+                        None => {
+                            cl.notes.push(Note { key, start, length: step, velocity: 0.75, ..Default::default() });
+                            cl.notes.len() - 1
+                        }
+                    };
+                    let n = &mut cl.notes[i];
+                    match what {
+                        Message::GridAccent(..) => n.velocity = if n.velocity > 0.95 { 0.75 } else { 1.0 },
+                        Message::GridFlam(..) => n.flam = !n.flam,
+                        _ => n.chance = if n.chance <= 0.26 { 1.0 } else { n.chance - 0.25 },
+                    }
+                });
+            }
             Message::UndoTo(n) => {
                 for _ in 0..n {
                     let _ = self.update(Message::Undo);
@@ -1398,8 +1502,10 @@ impl App {
                 }
             }
             Message::ModDepth(track, m, i, v) => self.gesture(|s| {
-                if let Some(r) =
-                    s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)).and_then(|x| x.routes.get_mut(i))
+                if let Some(r) = s
+                    .track_mut(track)
+                    .and_then(|t| t.mods.iter_mut().find(|x| x.id == m))
+                    .and_then(|x| x.routes.get_mut(i))
                 {
                     r.depth = v;
                 }
@@ -1447,7 +1553,9 @@ impl App {
             Message::Freeze(id) => {
                 // the track's sound (through its chain and fader) as an audio clip on a new track;
                 // the original muted
-                let Some(t) = self.set.track(id).filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio)) else { return Task::none() };
+                let Some(t) = self.set.track(id).filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio)) else {
+                    return Task::none();
+                };
                 let name = format!("{} (frozen)", t.name);
                 let mut solo = self.set.clone();
                 for x in &mut solo.tracks {
@@ -1467,7 +1575,9 @@ impl App {
                     self.status = format!("Couldn't freeze it: {e}");
                     return Task::none();
                 }
-                return self.update(Message::AudioLoaded(vec![(file, Ok(Arc::new(Audio::new(audio))))])).chain(Task::done(Message::FreezeDone(id, name)));
+                return self
+                    .update(Message::AudioLoaded(vec![(file, Ok(Arc::new(Audio::new(audio))))]))
+                    .chain(Task::done(Message::FreezeDone(id, name)));
             }
             Message::FreezeDone(id, name) => {
                 let new = self.track;
@@ -2140,7 +2250,7 @@ impl App {
                 let mut index = None;
                 self.edit(|s| {
                     if let Some(c) = s.clip_mut(id) {
-                        c.notes.push(Note { key, start, length, velocity: 0.8 });
+                        c.notes.push(Note { key, start, length, velocity: 0.8, ..Default::default() });
                         index = Some(c.notes.len() - 1);
                     }
                 });
@@ -2222,7 +2332,7 @@ impl App {
                         if let Some(c) = id.and_then(|i| s.clip_mut(i))
                             && step < c.length
                         {
-                            c.notes.push(Note { key, start: step, length: g, velocity: 0.8 });
+                            c.notes.push(Note { key, start: step, length: g, velocity: 0.8, ..Default::default() });
                         }
                     });
                     self.step = Some(step + g);
@@ -2466,11 +2576,16 @@ impl App {
             Message::ImportProject => {
                 return Task::perform(
                     async {
-                        let f = rfd::AsyncFileDialog::new().add_filter("DAWproject", &["dawproject"]).pick_file().await?;
+                        let f =
+                            rfd::AsyncFileDialog::new().add_filter("DAWproject", &["dawproject"]).pick_file().await?;
                         let p = f.path().to_path_buf();
                         let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                         let into = p.with_file_name(format!("{stem} audio"));
-                        Some(std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| crate::dawproject::import(&b, &into)))
+                        Some(
+                            std::fs::read(&p)
+                                .map_err(|e| e.to_string())
+                                .and_then(|b| crate::dawproject::import(&b, &into)),
+                        )
                     },
                     Message::ImportedProject,
                 );
@@ -2778,7 +2893,11 @@ impl App {
             }
             Message::ScriptBake => {
                 let src = self.editor.text();
-                let (from, to) = if self.set.looping { (self.set.loop_start, self.set.loop_end) } else { (self.playhead, self.playhead + 16.0) };
+                let (from, to) = if self.set.looping {
+                    (self.set.loop_start, self.set.loop_end)
+                } else {
+                    (self.playhead, self.playhead + 16.0)
+                };
                 let mut log = vec![];
                 let mut failed = None;
                 self.edit(|s| match crate::script::bake(s, &src, from, to) {

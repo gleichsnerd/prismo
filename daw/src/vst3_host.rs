@@ -23,9 +23,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use vst3::Steinberg::Linux::{IEventHandlerTrait, ITimerHandlerTrait};
 use vst3::Steinberg::Vst::*;
 use vst3::Steinberg::*;
-use vst3::Steinberg::Linux::{IEventHandlerTrait, ITimerHandlerTrait};
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
 use crate::clap_host::{Info, Param};
@@ -259,7 +259,10 @@ impl IHostApplicationTrait for HostApp {
         unsafe {
             let cid = *cid;
             if cid == iid::<IMessage>() {
-                let m = ComWrapper::new(Message { id: RefCell::new(CString::default()), attrs: ComWrapper::new(Attrs::default()) });
+                let m = ComWrapper::new(Message {
+                    id: RefCell::new(CString::default()),
+                    attrs: ComWrapper::new(Attrs::default()),
+                });
                 *obj = m.to_com_ptr::<IMessage>().unwrap().into_raw() as *mut c_void;
                 kResultOk
             } else if cid == iid::<IAttributeList>() {
@@ -619,7 +622,9 @@ impl Changes {
     fn new() -> ComWrapper<Changes> {
         ComWrapper::new(Changes {
             queues: (0..MAX_CHANGES)
-                .map(|_| ComWrapper::new(Queue { id: Cell::new(0), points: UnsafeCell::new(Vec::with_capacity(MAX_POINTS)) }))
+                .map(|_| {
+                    ComWrapper::new(Queue { id: Cell::new(0), points: UnsafeCell::new(Vec::with_capacity(MAX_POINTS)) })
+                })
                 .collect(),
             used: Cell::new(0),
         })
@@ -707,7 +712,8 @@ impl Drop for Shared {
             }
             self.component.setActive(0);
             if !self.single
-                && let (Some(a), Some(b)) = (self.component.cast::<IConnectionPoint>(), self.controller.cast::<IConnectionPoint>())
+                && let (Some(a), Some(b)) =
+                    (self.component.cast::<IConnectionPoint>(), self.controller.cast::<IConnectionPoint>())
             {
                 a.disconnect(b.as_ptr());
                 b.disconnect(a.as_ptr());
@@ -767,7 +773,8 @@ fn from_norm(steps: i32, v: f64) -> f32 {
 /// Load a plugin: made, initialised and set going at `rate` for blocks up to `max_block`.
 pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processor), String> {
     let m = module(path)?;
-    let info = list(path)?.into_iter().find(|i| i.id == id).ok_or_else(|| format!("{} has no plugin {id}", path.display()))?;
+    let info =
+        list(path)?.into_iter().find(|i| i.id == id).ok_or_else(|| format!("{} has no plugin {id}", path.display()))?;
     let cid = hex_tuid(id).ok_or("a bad plugin id")?;
     let host = ComWrapper::new(HostApp);
     let host_ptr = host.as_com_ref::<IHostApplication>().unwrap().as_ptr() as *mut FUnknown;
@@ -862,7 +869,13 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
             _module: m,
             processing: AtomicBool::new(false),
         });
-        let mut inst = Instance { shared: shared.clone(), info, params: Vec::new(), steps: HashMap::new(), from_audio: Mutex::new(from_audio) };
+        let mut inst = Instance {
+            shared: shared.clone(),
+            info,
+            params: Vec::new(),
+            steps: HashMap::new(),
+            from_audio: Mutex::new(from_audio),
+        };
         inst.read_params();
         let ids: Vec<u32> = inst.params.iter().map(|p| p.id).collect();
         let steps: Vec<i32> = ids.iter().map(|i| inst.steps.get(i).copied().unwrap_or(0)).collect();
@@ -905,13 +918,21 @@ impl Instance {
                 continue;
             }
             let flags = pi.flags;
-            if flags & (ParameterInfo_::ParameterFlags_::kIsHidden | ParameterInfo_::ParameterFlags_::kIsReadOnly) != 0 {
+            if flags & (ParameterInfo_::ParameterFlags_::kIsHidden | ParameterInfo_::ParameterFlags_::kIsReadOnly) != 0
+            {
                 continue;
             }
             let steps = pi.stepCount.max(0);
             let units = wstr(&pi.units);
             let mut spec = if steps > 0 {
-                ParamSpec::new(&pi.id.to_string(), &wstr(&pi.title), &units, 0.0, steps as f32, from_norm(steps, pi.defaultNormalizedValue))
+                ParamSpec::new(
+                    &pi.id.to_string(),
+                    &wstr(&pi.title),
+                    &units,
+                    0.0,
+                    steps as f32,
+                    from_norm(steps, pi.defaultNormalizedValue),
+                )
             } else {
                 ParamSpec::new(&pi.id.to_string(), &wstr(&pi.title), &units, 0.0, 1.0, pi.defaultNormalizedValue as f32)
             };

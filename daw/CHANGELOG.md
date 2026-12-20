@@ -43,6 +43,9 @@
   recent sets, and restoring the autosave.
 - History: every undo step named, go back to any; each save also kept as a
   version beside the set (the last 20), to open again.
+- The drum grid: a Kit clip as steps, a row per pad, with accents, flams and
+  a chance per hit (rolled anew each time round). Notes carry chance and flam
+  everywhere.
 - Freeze a track: its sound through its chain and fader becomes an audio clip
   on a new track, and the original mutes.
 

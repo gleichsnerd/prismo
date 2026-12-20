@@ -56,10 +56,7 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
         format!("{prefix}{ids}")
     };
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Project version=\"1.0\">\n");
-    x.push_str(&format!(
-        "  <Application name=\"Prismo\" version=\"{}\"/>\n",
-        env!("CARGO_PKG_VERSION")
-    ));
+    x.push_str(&format!("  <Application name=\"Prismo\" version=\"{}\"/>\n", env!("CARGO_PKG_VERSION")));
     let tempo_id = id("tempo");
     let ts_id = id("ts");
     x.push_str(&format!(
@@ -187,9 +184,16 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
                 Target::Volume => (vol_id(t), "linear", db_to_lin),
                 _ => (pan_id(t), "normalized", |p| (p + 1.0) / 2.0),
             };
-            x.push_str(&format!("        <Points id=\"{}\" unit=\"{unit}\">\n          <Target parameter=\"{param}\"/>\n", id("pts")));
+            x.push_str(&format!(
+                "        <Points id=\"{}\" unit=\"{unit}\">\n          <Target parameter=\"{param}\"/>\n",
+                id("pts")
+            ));
             for p in &l.points {
-                x.push_str(&format!("          <RealPoint time=\"{}\" value=\"{}\" interpolation=\"linear\"/>\n", p.beat, map(p.value)));
+                x.push_str(&format!(
+                    "          <RealPoint time=\"{}\" value=\"{}\" interpolation=\"linear\"/>\n",
+                    p.beat,
+                    map(p.value)
+                ));
             }
             x.push_str("        </Points>\n");
         }
@@ -204,7 +208,10 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
         x.push_str("    </Markers>\n");
     }
     if !set.tempo_changes.is_empty() {
-        x.push_str(&format!("    <TempoAutomation id=\"{}\" unit=\"bpm\">\n      <Target parameter=\"{tempo_id}\"/>\n", id("ta")));
+        x.push_str(&format!(
+            "    <TempoAutomation id=\"{}\" unit=\"bpm\">\n      <Target parameter=\"{tempo_id}\"/>\n",
+            id("ta")
+        ));
         x.push_str(&format!("      <RealPoint time=\"0\" value=\"{}\" interpolation=\"hold\"/>\n", set.tempo));
         for c in &set.tempo_changes {
             x.push_str(&format!("      <RealPoint time=\"{}\" value=\"{}\" interpolation=\"hold\"/>\n", c.beat, c.bpm));
@@ -212,7 +219,10 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
         x.push_str("    </TempoAutomation>\n");
     }
     if !set.meters.is_empty() {
-        x.push_str(&format!("    <TimeSignatureAutomation id=\"{}\">\n      <Target parameter=\"{ts_id}\"/>\n", id("tsa")));
+        x.push_str(&format!(
+            "    <TimeSignatureAutomation id=\"{}\">\n      <Target parameter=\"{ts_id}\"/>\n",
+            id("tsa")
+        ));
         for m in &set.meters {
             let beat = crate::time::bar_start(set, m.bar);
             x.push_str(&format!(
@@ -274,10 +284,7 @@ fn clip_xml(
             files.push((file.clone(), path.clone()));
             let (rate, secs) = probe(&path);
             let bpm = crate::time::tempo_at(set, c.start);
-            let fades = format!(
-                " fadeTimeUnit=\"beats\" fadeInTime=\"{}\" fadeOutTime=\"{}\"",
-                a.fade_in, a.fade_out
-            );
+            let fades = format!(" fadeTimeUnit=\"beats\" fadeInTime=\"{}\" fadeOutTime=\"{}\"", a.fade_in, a.fade_out);
             let audio = format!(
                 "<Audio id=\"{}\" channels=\"2\" sampleRate=\"{rate}\" duration=\"{secs}\" timeUnit=\"seconds\"><File path=\"{}\"/></Audio>",
                 id("au"),
@@ -420,7 +427,10 @@ fn color_index(hex: Option<&str>) -> u8 {
 pub fn import(bytes: &[u8], into: &Path) -> Result<Set, String> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let mut xml = String::new();
-    z.by_name("project.xml").map_err(|_| "no project.xml in it".to_string())?.read_to_string(&mut xml).map_err(|e| e.to_string())?;
+    z.by_name("project.xml")
+        .map_err(|_| "no project.xml in it".to_string())?
+        .read_to_string(&mut xml)
+        .map_err(|e| e.to_string())?;
     let title = {
         let mut m = String::new();
         match z.by_name("metadata.xml") {
@@ -598,11 +608,13 @@ pub fn import(bytes: &[u8], into: &Path) -> Result<Set, String> {
         }
         if let Some(m) = arr.kid("Markers") {
             for k in m.all("Marker") {
-                set.markers.push(Marker { beat: k.f("time").unwrap_or(0.0), name: k.attr("name").unwrap_or("").into() });
+                set.markers
+                    .push(Marker { beat: k.f("time").unwrap_or(0.0), name: k.attr("name").unwrap_or("").into() });
             }
         }
         if let Some(lanes) = arr.kid("Lanes") {
-            let mut ctx = Ctx { set: &mut set, zip: &mut z, into, sounds: &mut sounds, params: &params, tracks: &by_xml };
+            let mut ctx =
+                Ctx { set: &mut set, zip: &mut z, into, sounds: &mut sounds, params: &params, tracks: &by_xml };
             ctx.lanes(lanes, None)?;
         }
     }
@@ -688,12 +700,14 @@ impl<R: Read + std::io::Seek> Ctx<'_, R> {
                             start: t.max(0.0),
                             length: d.min(length - t.max(0.0)),
                             velocity: n.f("vel").unwrap_or(0.8) as f32,
+                            ..Default::default()
                         });
                     }
                 }
                 "Audio" => {
                     let sound = me.sound(el)?;
-                    let secs = if c.attr("contentTimeUnit") == Some("beats") { play_start * 60.0 / bpm } else { play_start };
+                    let secs =
+                        if c.attr("contentTimeUnit") == Some("beats") { play_start * 60.0 / bpm } else { play_start };
                     audio = sound.map(|s| AudioPart {
                         sound: s,
                         offset: secs,
@@ -744,6 +758,7 @@ impl<R: Read + std::io::Seek> Ctx<'_, R> {
                                             start: t,
                                             length: d,
                                             velocity: n.f("vel").unwrap_or(0.8) as f32,
+                                            ..Default::default()
                                         });
                                     }
                                 }
@@ -792,7 +807,8 @@ impl<R: Read + std::io::Seek> Ctx<'_, R> {
                 }
                 Err(_) => return Ok(None),
             }
-            let name = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or("sound.wav".into());
+            let name =
+                Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or("sound.wav".into());
             let out = self.into.join(name);
             std::fs::write(&out, bytes).map_err(|e| e.to_string())?;
             out
