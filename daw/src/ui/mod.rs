@@ -76,6 +76,13 @@ pub enum Message {
     FirstSteps(bool),
     ShowMe,
     DuplicateTrack(u64),
+    /// select a track and show its sound and effects
+    OpenTrack(u64),
+    /// type a new name for a track, or (None) be done with it
+    Rename(Option<u64>),
+    /// set the export up for a purpose (see `export::FOR`); show its details
+    ExportFor(usize),
+    ExportMore,
     /// a file dragged onto the window
     FileDropped(PathBuf),
     // transport
@@ -488,6 +495,9 @@ pub struct App {
     /// the window's size, and how far the lanes are scrolled down
     pub size: (f32, f32),
     lanes_y: f32,
+    /// the track whose name is being typed
+    pub renaming: Option<u64>,
+    pub export_more: bool,
     /// the output, rate, buffer and cores asked for
     pub audio_setup: audio::AudioSetup,
     pub outputs: Vec<String>,
@@ -811,11 +821,9 @@ fn find_sounds(dirs: &[PathBuf]) -> Vec<PathBuf> {
             }
             if p.is_dir() {
                 walk(&p, depth + 1, out);
-            } else if p
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| ["wav", "flac", "mp3", "ogg", "aif", "aiff"].contains(&e.to_ascii_lowercase().as_str()))
-            {
+            } else if p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                ["wav", "flac", "mp3", "ogg", "aif", "aiff"].contains(&e.to_ascii_lowercase().as_str())
+            }) {
                 out.push(p);
             }
         }
@@ -865,8 +873,7 @@ impl App {
             (None, None)
         };
         let rate = player.as_ref().map(|h| h.rate).unwrap_or(48000.0);
-        let status =
-            if with_audio && player.is_none() { "No sound: choose an output in Setup".into() } else { String::new() };
+        let status = if with_audio && player.is_none() { String::new() } else { String::new() };
         let mut app = App {
             tempo: format!("{:.1}", set.tempo),
             set,
@@ -904,6 +911,8 @@ impl App {
             steps: None,
             size: (1480.0, 940.0),
             lanes_y: 0.0,
+            renaming: None,
+            export_more: false,
             zoom: 28.0,
             scroll: 0.0,
             top: 84,
@@ -911,7 +920,7 @@ impl App {
             gesture: None,
             status,
             choices: choices(),
-            inst_group: String::new(),
+            inst_group: crate::params::MAIN.into(),
             mod_sel: None,
             filter: String::new(),
             auto_mode: AutoMode::Read,
@@ -998,7 +1007,8 @@ impl App {
     /// Open the audio again, as `audio_setup` says: everything is made afresh at its rate.
     fn reopen_audio(&mut self) -> Task<Message> {
         let _ = std::fs::create_dir_all(data_dir());
-        let _ = std::fs::write(data_dir().join("audio.json"), serde_json::to_string(&self.audio_setup).unwrap_or_default());
+        let _ =
+            std::fs::write(data_dir().join("audio.json"), serde_json::to_string(&self.audio_setup).unwrap_or_default());
         self.capture_states();
         self.script = None;
         self.player = None;
@@ -1362,6 +1372,11 @@ impl App {
     }
 
     fn act(&mut self, message: Message) -> Task<Message> {
+        // going elsewhere ends the typing of a name
+        if self.renaming.is_some() && matches!(message, Message::SelectTrack(_) | Message::OpenClip(_)) {
+            self.renaming = None;
+            let _ = self.act(Message::Released);
+        }
         if !matches!(message, Message::Tick | Message::Released | Message::Noop) {
             self.doing = step_name(&message);
         }
@@ -1399,11 +1414,37 @@ impl App {
             }
             Message::CloseMenu => self.menu = None,
             Message::Dismiss => {
+                if self.renaming.is_some() {
+                    return self.update(Message::Rename(None));
+                }
                 if self.menu.take().is_some() || self.palette.take().is_some() || self.export.take().is_some() {
                 } else if self.help.take().is_none() {
                     self.home = false;
                 }
             }
+            Message::OpenTrack(id) => {
+                self.track = Some(id);
+                self.tab = Tab::Devices;
+                self.panel = true;
+            }
+            Message::Rename(id) => {
+                self.renaming = None;
+                let _ = self.act(Message::Released);
+                if let Some(id) = id {
+                    self.track = Some(id);
+                    self.renaming = Some(id);
+                    return Task::batch([
+                        iced::widget::operation::focus("rename"),
+                        iced::widget::operation::select_all("rename"),
+                    ]);
+                }
+            }
+            Message::ExportFor(i) => {
+                if let Some(o) = crate::export::FOR.get(i).map(|f| f.options()) {
+                    self.export = Some(crate::export::Options { range: self.export.unwrap_or_default().range, ..o });
+                }
+            }
+            Message::ExportMore => self.export_more = !self.export_more,
             Message::LanesScrolled(y) => self.lanes_y = y,
             Message::Resized(s) => self.size = (s.width, s.height),
             Message::FirstSteps(on) => {
@@ -1695,7 +1736,11 @@ impl App {
                     // a saw rises; just after its wrap it starts low again
                     let v = match wave {
                         crate::model::Wave::Square => {
-                            if (phase.fract() * 2.0).floor() == 0.0 { 1.0 } else { -1.0 }
+                            if (phase.fract() * 2.0).floor() == 0.0 {
+                                1.0
+                            } else {
+                                -1.0
+                            }
                         }
                         crate::model::Wave::Saw if beats == 0.0 => (phase * 2.0 - 1.0) as f32,
                         w => w.at(phase),
@@ -1724,7 +1769,11 @@ impl App {
                 let name = format!("{}.wish", self.set.name);
                 return Task::perform(
                     async move {
-                        let f = rfd::AsyncFileDialog::new().set_file_name(name).add_filter("Wish", &["wish"]).save_file().await;
+                        let f = rfd::AsyncFileDialog::new()
+                            .set_file_name(name)
+                            .add_filter("Wish", &["wish"])
+                            .save_file()
+                            .await;
                         let Some(f) = f else { return Err(String::new()) };
                         std::fs::write(f.path(), src).map(|_| f.path().to_path_buf()).map_err(|e| e.to_string())
                     },
@@ -1760,7 +1809,7 @@ impl App {
             }
             Message::AudioLook => self.outputs = audio::outputs(),
             Message::AudioDevice(d) => {
-                self.audio_setup.device = (d != "The system's").then_some(d);
+                self.audio_setup.device = (d != "Automatic").then_some(d);
                 return self.reopen_audio();
             }
             Message::AudioRate(r) => {
@@ -1840,7 +1889,12 @@ impl App {
             Message::Preview(Some(p)) => {
                 let rate = self.rate;
                 return Task::perform(
-                    async move { tokio::task::spawn_blocking(move || pool::load(&p, rate).ok().map(Arc::new)).await.ok().flatten() },
+                    async move {
+                        tokio::task::spawn_blocking(move || pool::load(&p, rate).ok().map(Arc::new))
+                            .await
+                            .ok()
+                            .flatten()
+                    },
                     Message::PreviewLoaded,
                 );
             }
@@ -2001,7 +2055,11 @@ impl App {
             }
             Message::HomeClose => self.home = false,
             Message::ShowHome => self.home = true,
-            Message::ExportOpen => self.export = Some(self.export.unwrap_or_default()),
+            Message::ExportOpen => {
+                // what most people want first is a file to send to someone
+                self.export = Some(self.export.unwrap_or(crate::export::FOR[0].options()));
+                self.export_more = false;
+            }
             Message::ExportClose => self.export = None,
             Message::ExportFormat(n) => {
                 if let Some(o) = &mut self.export
@@ -2640,6 +2698,8 @@ impl App {
                     });
                     self.tab = Tab::Devices;
                     self.panel = true;
+                    self.track = Some(track);
+                    return self.show_newest(track);
                 }
             }
             Message::RemoveDevice(id) => {
@@ -3436,7 +3496,7 @@ impl App {
             }
             Message::Collect => {
                 let Some(path) = self.path.clone() else {
-                    self.status = "Save the set first, then collect".into();
+                    self.status = "Save the project first, then collect".into();
                     return Task::none();
                 };
                 let dir = path.parent().map(|p| p.join("Samples")).unwrap_or_else(|| PathBuf::from("Samples"));
@@ -4383,9 +4443,10 @@ impl App {
                 iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::FileDropped(p)),
                 _ => None,
             }),
-            iced::window::resize_events().map(|(id, s)| (id, s)).with(self.main).filter_map(|(main, (id, s))| {
-                (Some(id) == main).then_some(Message::Resized(s))
-            }),
+            iced::window::resize_events()
+                .map(|(id, s)| (id, s))
+                .with(self.main)
+                .filter_map(|(main, (id, s))| (Some(id) == main).then_some(Message::Resized(s))),
         ]);
         if self.player.is_some() || !self.plugins.is_empty() {
             Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
@@ -4447,35 +4508,37 @@ impl App {
         }
         let page: Element<_> = page.push(self.footer()).into();
         if let Some(p) = self.help {
-            return stack![
-                page,
-                opaque(container(self.help_view(p)).width(Fill).height(Fill).padding([70, 0]).center_x(Fill))
-            ]
-            .into();
+            return over(page, self.help_view(p), 70.0);
         }
         if let Some(m) = &self.menu {
             return stack![page, self.menu_view(m)].into();
         }
         if self.export.is_some() {
-            return stack![
-                page,
-                opaque(container(self.export_view()).width(Fill).height(Fill).padding([90, 0]).center_x(Fill))
-            ]
-            .into();
+            return over(page, self.export_view(), 90.0);
         }
         match &self.palette {
-            Some(_) => stack![
-                page,
-                opaque(container(self.palette_view()).width(Fill).height(Fill).padding([90, 0]).center_x(Fill))
-            ]
-            .into(),
+            Some(_) => over(page, self.palette_view(), 90.0),
             None => page,
         }
     }
 }
 
 /// What a new set's script starts as.
-pub const EXAMPLE: &str = r#"-- Wish: run with Ctrl+Enter (or Run). Loops play while the set plays,
+/// A card over the page, which dims behind it; a press outside the card closes it.
+fn over<'a>(page: Element<'a, Message>, card: Element<'a, Message>, top: f32) -> Element<'a, Message> {
+    let shade = container(iced::widget::Space::new()).width(Fill).height(Fill).style(|_: &Theme| container::Style {
+        background: Some(iced::Background::Color(iced::Color { a: 0.55, ..iced::Color::BLACK })),
+        ..Default::default()
+    });
+    stack![
+        page,
+        opaque(iced::widget::mouse_area(shade).on_press(Message::Dismiss)),
+        container(opaque(card)).width(Fill).height(Fill).padding([top, 0.0]).center_x(Fill),
+    ]
+    .into()
+}
+
+pub const EXAMPLE: &str = r#"-- Press Run, then Play. These loops play along with your song,
 -- and running again changes them on their next turn.
 
 seq.loop("hats", {every = 1}, function(t)

@@ -37,10 +37,13 @@ impl App {
                     .on_press(Message::Launch(i)),
             );
         }
-        scenes = scenes.push(row![
-            small("+ Scene at the playhead", false, AMBER(), Message::AddMarker(self.playhead.max(0.0))),
-            small("+ Mix", false, VIOLET(), Message::SnapshotTake),
-        ].spacing(6));
+        scenes = scenes.push(
+            row![
+                small("+ Scene at the playhead", false, AMBER(), Message::AddMarker(self.playhead.max(0.0))),
+                small("+ Mix", false, VIOLET(), Message::SnapshotTake),
+            ]
+            .spacing(6),
+        );
         if !self.set.snapshots.is_empty() {
             scenes = scenes.push(text("MIXES").size(9).font(SANS).color(DIM()));
             for (i, m) in self.set.snapshots.iter().enumerate() {
@@ -60,9 +63,8 @@ impl App {
             .and_then(|id| self.set.track(id))
             .map(|t| super::arrange::lane_targets(&self.set, t).into_iter().map(|(n, _)| n).collect())
             .unwrap_or_default();
-        let name_of = |x: &Option<(u64, Target)>| {
-            x.as_ref().map(|(t, g)| super::timeline::target_name(&self.set, *t, g))
-        };
+        let name_of =
+            |x: &Option<(u64, Target)>| x.as_ref().map(|(t, g)| super::timeline::target_name(&self.set, *t, g));
         let (xv, yv) = self.xy_values();
         let pad = column![
             row![
@@ -92,11 +94,9 @@ impl App {
             }
             let (l, r) = self.meters.get(si).copied().unwrap_or((0.0, 0.0));
             let id = t.id;
-            let mut buttons = row![
-                small("M", t.mute, AMBER(), Message::Mute(id)),
-                small("S", t.solo, MINT(), Message::Solo(id)),
-            ]
-            .spacing(3);
+            let mut buttons =
+                row![small("M", t.mute, AMBER(), Message::Mute(id)), small("S", t.solo, MINT(), Message::Solo(id)),]
+                    .spacing(3);
             if matches!(t.kind, Kind::Instrument | Kind::Audio) {
                 buttons = buttons.push(small("R", t.arm, ROSE(), Message::Arm(id)));
             }
@@ -138,8 +138,12 @@ impl App {
         .spacing(8)
         .height(Fill);
         container(
-            column![top, scrollable(rings).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new())), prompt]
-                .spacing(10),
+            column![
+                top,
+                scrollable(rings).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new())),
+                prompt
+            ]
+            .spacing(10),
         )
         .padding(10)
         .width(Fill)
@@ -195,7 +199,13 @@ struct PadState {
 
 impl canvas::Program<Message> for Pad {
     type State = PadState;
-    fn update(&self, st: &mut PadState, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<canvas::Action<Message>> {
+    fn update(
+        &self,
+        st: &mut PadState,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> Option<canvas::Action<Message>> {
         let at = |p: Point| {
             Message::XyMove((p.x / bounds.width).clamp(0.0, 1.0), (1.0 - p.y / bounds.height).clamp(0.0, 1.0))
         };
@@ -227,8 +237,14 @@ impl canvas::Program<Message> for Pad {
             f.fill_rectangle(Point::new(0.0, y), Size::new(w, 1.0), LINE());
         }
         let p = Point::new(self.x * w, (1.0 - self.y) * h);
-        f.stroke(&Path::line(Point::new(p.x, 0.0), Point::new(p.x, h)), Stroke::default().with_color(alpha(self.color, 0.4)));
-        f.stroke(&Path::line(Point::new(0.0, p.y), Point::new(w, p.y)), Stroke::default().with_color(alpha(self.color, 0.4)));
+        f.stroke(
+            &Path::line(Point::new(p.x, 0.0), Point::new(p.x, h)),
+            Stroke::default().with_color(alpha(self.color, 0.4)),
+        );
+        f.stroke(
+            &Path::line(Point::new(0.0, p.y), Point::new(w, p.y)),
+            Stroke::default().with_color(alpha(self.color, 0.4)),
+        );
         f.fill(&Path::circle(p, 14.0), alpha(self.color, 0.35));
         f.fill(&Path::circle(p, 6.0), self.color);
         vec![f.into_geometry()]

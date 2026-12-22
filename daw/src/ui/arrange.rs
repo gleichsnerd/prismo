@@ -43,7 +43,12 @@ pub fn lane_targets(set: &Set, t: &Track) -> Vec<(String, Target)> {
     }
     let automated: Vec<Target> =
         t.automation.iter().filter(|l| !l.points.is_empty()).map(|l| l.target.clone()).collect();
-    v.sort_by_key(|(_, tg)| !automated.contains(tg));
+    // what's drawn already first, and an instrument's rarer controls last
+    let rare = |g: &Target| match g {
+        Target::Instrument { id } => !crate::params::main(&t.instrument).iter().any(|p| p.id == *id),
+        _ => false,
+    };
+    v.sort_by_key(|(_, tg)| (!automated.contains(tg), rare(tg)));
     v
 }
 
@@ -402,16 +407,31 @@ impl App {
         if t.kind == Kind::Group {
             top = top.push(small(if t.folded { ">" } else { "v" }, false, VIOLET(), Message::Fold(id)));
         }
-        top = top.push(
-            text_input("", &t.name)
+        // a press on the name picks the track, as anywhere on its header; a double one renames it
+        let name: Element<_> = if self.renaming == Some(id) {
+            text_input("Name", &t.name)
+                .id("rename")
                 .on_input(move |s| Message::RenameTrack(id, s))
-                .on_submit(Message::Released)
+                .on_submit(Message::Rename(None))
                 .font(SANS)
                 .size(13)
                 .padding([2, 4])
                 .style(field)
-                .width(Fill),
-        );
+                .width(Fill)
+                .into()
+        } else {
+            iced::widget::mouse_area(
+                container(text(&t.name).size(13).font(SANS).wrapping(iced::widget::text::Wrapping::None))
+                    .padding([3, 4])
+                    .width(Fill)
+                    .clip(true),
+            )
+            .on_press(Message::SelectTrack(id))
+            .on_double_click(Message::Rename(Some(id)))
+            .on_right_press(Message::TrackMenu(id))
+            .into()
+        };
+        top = top.push(name);
         top = top.push(small("M", t.mute, AMBER(), Message::Mute(id)));
         if t.kind != Kind::Master {
             top = top.push(small("S", t.solo, MINT(), Message::Solo(id)));
@@ -545,6 +565,20 @@ impl App {
             (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete it.",
             _ => "Double-click a track's row to add a clip. Right-click a clip or a track for more.",
         };
+        // no sound is the first thing to put right, so it stays until it is
+        let silent: Element<_> = if self.output.is_none() {
+            tip(
+                button(text("No sound. Fix it").size(11).font(SANS))
+                    .padding([2, 8])
+                    .style(chip(true, AMBER()))
+                    .on_press(Message::SetTab(Tab::Setup)),
+                "Prismo can't find anything to play through. Setup has the choices",
+                "",
+                Position::Top,
+            )
+        } else {
+            Space::new().into()
+        };
         let (m, s, i) = self.lufs;
         let tab = |label: &'static str, t: Tab| {
             small_at(label, self.panel && self.tab == t, VIOLET(), Message::SetTab(t), Position::Top)
@@ -566,7 +600,8 @@ impl App {
             row![
                 tabs,
                 text(hint).size(11).font(SANS).color(DIM()).width(Fill),
-                text(self.status.clone()).size(11).font(SANS).color(MINT()),
+                text(self.status.clone()).size(11).font(SANS).color(if bad_news(&self.status) { AMBER() } else { MINT() }),
+                silent,
                 tip(
                     text(if i <= -69.0 { "- LUFS".into() } else { format!("{i:.1} LUFS") })
                         .size(11)
@@ -602,4 +637,9 @@ impl App {
 
 pub fn color(hex: u32) -> iced::Color {
     super::style::ink(iced::Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
+}
+
+/// Whether a status line says something went wrong.
+fn bad_news(s: &str) -> bool {
+    ["Can't", "Couldn't", "No ", "It has no", "Nothing", "Save the project first"].iter().any(|w| s.starts_with(w))
 }

@@ -207,8 +207,14 @@ mod sys {
             size: u32,
         ) -> OSStatus;
         pub fn AudioUnitGetParameter(u: AudioUnit, id: u32, scope: u32, element: u32, value: *mut f32) -> OSStatus;
-        pub fn AudioUnitSetParameter(u: AudioUnit, id: u32, scope: u32, element: u32, value: f32, offset: u32)
-        -> OSStatus;
+        pub fn AudioUnitSetParameter(
+            u: AudioUnit,
+            id: u32,
+            scope: u32,
+            element: u32,
+            value: f32,
+            offset: u32,
+        ) -> OSStatus;
         pub fn AudioUnitRender(
             u: AudioUnit,
             flags: *mut u32,
@@ -282,9 +288,8 @@ mod sys {
         if data.is_null() {
             return None;
         }
-        let out = unsafe {
-            std::slice::from_raw_parts(CFDataGetBytePtr(data), CFDataGetLength(data) as usize).to_vec()
-        };
+        let out =
+            unsafe { std::slice::from_raw_parts(CFDataGetBytePtr(data), CFDataGetLength(data) as usize).to_vec() };
         unsafe { CFRelease(data) };
         Some(out)
     }
@@ -452,12 +457,12 @@ pub mod sys {
                 0
             }
             kAudioUnitProperty_ParameterInfo => {
-                let (name, min, max, def, unit_kind) = match (x.desc.componentType == kAudioUnitType_MusicDevice, element)
-                {
-                    (true, 0) => ("Level", 0.0, 1.0, 0.5, 0),
-                    (true, _) => ("Octave", 0.0, 2.0, 1.0, kAudioUnitParameterUnit_Indexed),
-                    _ => ("Gain", 0.0, 2.0, 1.0, 0),
-                };
+                let (name, min, max, def, unit_kind) =
+                    match (x.desc.componentType == kAudioUnitType_MusicDevice, element) {
+                        (true, 0) => ("Level", 0.0, 1.0, 0.5, 0),
+                        (true, _) => ("Octave", 0.0, 2.0, 1.0, kAudioUnitParameterUnit_Indexed),
+                        _ => ("Gain", 0.0, 2.0, 1.0, 0),
+                    };
                 let mut info = AudioUnitParameterInfo {
                     name: [0; 52],
                     unitName: ptr::null(),
@@ -867,8 +872,7 @@ impl Instance {
             if matches!(info.unit, kAudioUnitParameterUnit_Indexed | kAudioUnitParameterUnit_Boolean)
                 && info.maxValue - info.minValue <= 32.0
             {
-                spec.choices =
-                    (info.minValue as i64..=info.maxValue as i64).map(|v| v.to_string()).collect();
+                spec.choices = (info.minValue as i64..=info.maxValue as i64).map(|v| v.to_string()).collect();
             }
             out.push(Param { id, spec });
         }
@@ -1074,8 +1078,9 @@ mod cocoa {
     fn info(unit: AudioUnit) -> Option<AudioUnitCocoaViewInfo> {
         let mut size = 0u32;
         let mut w = 0u8;
-        if unsafe { AudioUnitGetPropertyInfo(unit, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, &mut size, &mut w) }
-            != 0
+        if unsafe {
+            AudioUnitGetPropertyInfo(unit, kAudioUnitProperty_CocoaUI, kAudioUnitScope_Global, 0, &mut size, &mut w)
+        } != 0
             || size == 0
         {
             return None;
@@ -1165,7 +1170,10 @@ mod tests {
         let l = list();
         assert_eq!(l.len(), 2, "{l:?}");
         let synth = l.iter().find(|i| i.instrument).unwrap();
-        assert_eq!((synth.id.as_str(), synth.name.as_str(), synth.vendor.as_str()), ("aumu:Psin:Prsm", "Test sine", "Prismo"));
+        assert_eq!(
+            (synth.id.as_str(), synth.name.as_str(), synth.vendor.as_str()),
+            ("aumu:Psin:Prsm", "Test sine", "Prismo")
+        );
         let (inst, mut proc) = load(&synth.id, 48000.0, 256).unwrap();
         assert_eq!(inst.params.len(), 2);
         assert_eq!(inst.params[1].spec.choices.len(), 3);

@@ -87,6 +87,49 @@ impl Default for Options {
     }
 }
 
+/// What an export is for, so that nobody has to know what a bit depth is.
+pub struct For {
+    pub name: &'static str,
+    pub words: &'static str,
+    format: Format,
+    rate: u32,
+    lufs: Option<f32>,
+}
+
+impl For {
+    pub fn options(&self) -> Options {
+        Options { format: self.format, rate: self.rate, lufs: self.lufs, ..Options::default() }
+    }
+    /// Whether these options are this one's.
+    pub fn is(&self, o: &Options) -> bool {
+        *o == Options { range: o.range, ..self.options() }
+    }
+}
+
+pub const FOR: [For; 3] = [
+    For {
+        name: "Send it to someone",
+        words: "A small MP3 that plays anywhere",
+        format: Format::Mp3(320),
+        rate: 44100,
+        lufs: Some(-14.0),
+    },
+    For {
+        name: "Release it",
+        words: "A WAV for Spotify, Bandcamp and the rest",
+        format: Format::Wav24,
+        rate: 44100,
+        lufs: Some(-14.0),
+    },
+    For {
+        name: "Keep working on it",
+        words: "Best quality, at the level you mixed it",
+        format: Format::Wav24,
+        rate: 48000,
+        lufs: None,
+    },
+];
+
 /// Integrated loudness of stereo interleaved audio.
 pub fn loudness(audio: &[f32], rate: u32) -> f32 {
     let mut l = Loudness::new(rate as f32);

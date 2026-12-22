@@ -35,7 +35,12 @@ impl Range {
         Range { min, max, log: false, stepped: false }
     }
     fn of(p: &crate::params::ParamSpec) -> Range {
-        Range { min: p.min, max: p.max, log: p.log, stepped: p.stepped() }
+        Range {
+            min: p.min,
+            max: p.max,
+            log: p.log,
+            stepped: p.stepped() && p.max - p.min + 1.5 > p.choices.len() as f32,
+        }
     }
     /// `v` moved by `by` (a fraction of the range), along the way the control moves
     pub fn moved(&self, v: f32, by: f32) -> f32 {

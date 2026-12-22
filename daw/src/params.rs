@@ -25,6 +25,34 @@ pub struct ParamSpec {
     pub group: String,
     /// not shown (a knob the effect doesn't use)
     pub hidden: bool,
+    /// what a 0..1 control stands for, when that's something else
+    #[serde(default)]
+    pub real: Option<Real>,
+    /// what it says at or below the first value, or at or above the second: "Off", "Open"
+    #[serde(default)]
+    pub ends: Vec<(f32, f32, String)>,
+}
+
+/// What the ends of a 0..1 control mean, and the way between them; the unit is the spec's.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Real {
+    Lin(f32, f32),
+    Log(f32, f32),
+    /// either way from nothing in the middle, finely near it
+    Curve(f32),
+}
+
+impl Real {
+    fn at(self, x: f32) -> f32 {
+        match self {
+            Real::Lin(a, b) => a + (b - a) * x,
+            Real::Log(a, b) => a * (b / a).powf(x),
+            Real::Curve(m) => {
+                let a = (x - 0.5) * 2.0;
+                a * a.abs() * m
+            }
+        }
+    }
 }
 
 impl ParamSpec {
@@ -40,6 +68,8 @@ impl ParamSpec {
             choices: vec![],
             group: String::new(),
             hidden: false,
+            real: None,
+            ends: Vec::new(),
         }
     }
     pub fn log(mut self) -> Self {
@@ -51,6 +81,50 @@ impl ParamSpec {
         self.min = 0.0;
         self.max = (c.len().max(1) - 1) as f32;
         self
+    }
+    /// A 0..1 control that means this, in this unit.
+    pub fn means(mut self, r: Real, unit: &str) -> Self {
+        self.real = Some(r);
+        self.unit = unit.into();
+        self
+    }
+    /// Says this at the bottom of its range, up to `at`.
+    pub fn low_end(mut self, at: f32, says: &str) -> Self {
+        self.ends.push((at, f32::INFINITY, says.into()));
+        self
+    }
+    /// Says this at the top of its range, from `at`.
+    pub fn high_end(mut self, at: f32, says: &str) -> Self {
+        self.ends.push((f32::NEG_INFINITY, at, says.into()));
+        self
+    }
+    /// A 0..1 control that's a choice of these.
+    pub fn picks(mut self, c: &[&str]) -> Self {
+        self.choices = c.iter().map(|s| s.to_string()).collect();
+        self
+    }
+    /// Where nothing is, for a control that goes either way from it.
+    pub fn middle(&self) -> Option<f32> {
+        match self.real {
+            Some(Real::Lin(a, b)) if a * b < 0.0 => Some(a / (a - b)),
+            Some(Real::Curve(_)) => Some(0.5),
+            None if self.min < 0.0 && self.max > 0.0 => Some(self.to_norm(0.0)),
+            _ => None,
+        }
+    }
+    /// Which choice a value is, and the value a choice has: they lie evenly along the range.
+    pub fn choice(&self, v: f32) -> usize {
+        let last = self.choices.len().saturating_sub(1);
+        let x = ((v - self.min) / (self.max - self.min).max(1e-6)).clamp(0.0, 1.0);
+        // a switch is on once it's past the middle
+        if self.is_switch() { (x > 0.5) as usize } else { (x * last as f32).round() as usize }
+    }
+    pub fn choice_value(&self, i: usize) -> f32 {
+        let last = self.choices.len().saturating_sub(1).max(1);
+        self.min + (self.max - self.min) * i as f32 / last as f32
+    }
+    pub fn is_switch(&self) -> bool {
+        self.choices.len() == 2 && self.choices[1].eq_ignore_ascii_case("on")
     }
     pub fn group(mut self, g: &str) -> Self {
         self.group = g.into();
@@ -78,34 +152,72 @@ impl ParamSpec {
         } else {
             self.min + (self.max - self.min) * x
         };
-        if self.stepped() { v.round() } else { v }
+        if self.stepped() { self.choice_value(self.choice(v)) } else { v }
     }
     /// The value as a person reads it.
     pub fn show(&self, v: f32) -> String {
-        if let Some(c) = self.choices.get(v.round().max(0.0) as usize)
-            && self.stepped()
-        {
+        if let Some(c) = self.choices.get(self.choice(v)) {
             return c.clone();
         }
+        if let Some((_, _, says)) = self.ends.iter().find(|(lo, hi, _)| v <= *lo || v >= *hi) {
+            return says.clone();
+        }
+        let v = self.real.map(|r| r.at(v)).unwrap_or(v);
         let u = self.unit.as_str();
         match u {
             "%" => format!("{:.0}%", v * 100.0),
             "Hz" if v >= 1000.0 => format!("{:.2} kHz", v / 1000.0),
+            "Hz" if v.abs() < 10.0 => format!("{} Hz", trimmed(v, 2)),
             "Hz" => format!("{v:.0} Hz"),
             "ms" if v >= 1000.0 => format!("{:.2} s", v / 1000.0),
-            "ms" => format!("{v:.1} ms"),
+            "ms" if v >= 100.0 => format!("{v:.0} ms"),
+            "ms" => format!("{} ms", trimmed(v, 1)),
+            ":1" => format!("{}:1", trimmed(v, 1)),
+            "LR" if v.abs() < 0.005 => "Centre".into(),
+            "LR" => format!("{} {:.0}", if v < 0.0 { "Left" } else { "Right" }, v.abs() * 100.0),
+            "s" if v >= 1.0 => format!("{} s", trimmed(v, 1)),
             "s" if v < 1.0 => format!("{:.0} ms", v * 1000.0),
+            "dB" if v.abs() < 0.05 => "0 dB".into(),
             "dB" => format!("{v:+.1} dB"),
-            "" => {
-                if (self.max - self.min) <= 2.0 {
-                    format!("{v:.2}")
-                } else {
-                    format!("{v:.1}")
-                }
-            }
-            _ => format!("{v:.2} {u}"),
+            "" if (self.max - self.min) <= 2.0 => format!("{v:.2}"),
+            "" => trimmed(v, 1),
+            "x" => format!("{}x", trimmed(v, 2)),
+            _ => format!("{} {u}", trimmed(v, 2)),
         }
     }
+}
+
+/// A number with no zeros on its end: 7, not 7.00.
+fn trimmed(v: f32, digits: usize) -> String {
+    let t = format!("{v:.digits$}");
+    let t = t.trim_end_matches('0').trim_end_matches('.');
+    if t == "-0" || t.is_empty() { "0".into() } else { t.into() }
+}
+
+/// An engine's shouted name as a person writes it: "WARP MODE" is "Warp mode", an LFO is an LFO.
+fn spoken(s: &str) -> String {
+    const LETTERS: &[&str] =
+        &["LFO", "FM", "PM", "AM", "RM", "EQ", "PWM", "FX", "A", "B", "C", "F1", "F2", "BPM", "DC"];
+    if s.chars().any(|c| c.is_lowercase()) {
+        return s.into();
+    }
+    let mut out: Vec<String> = vec![];
+    for w in s.split(' ') {
+        out.push(match w {
+            ">" => "To".into(),
+            "SEMI" => "Semitones".into(),
+            "RESO" => "Resonance".into(),
+            "VAR" => "Variation".into(),
+            "LO" => "Low".into(),
+            "HI" => "High".into(),
+            "DEST" => "Target".into(),
+            w if LETTERS.contains(&w) || w.chars().any(|c| c.is_ascii_digit()) => w.into(),
+            w => w.to_lowercase(),
+        });
+    }
+    let t = out.join(" ");
+    let mut c = t.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
 fn cstr(p: *const std::ffi::c_char) -> String {
@@ -116,18 +228,19 @@ fn cstr(p: *const std::ffi::c_char) -> String {
 fn prism_group(id: &str) -> String {
     let head = id.split('_').next().unwrap_or("");
     match head {
-        "a" => "Osc A".into(),
-        "b" => "Osc B".into(),
-        "c" => "Osc C".into(),
+        "a" => "Oscillator A".into(),
+        "b" => "Oscillator B".into(),
+        "c" => "Oscillator C".into(),
         "sub" => "Sub".into(),
         "noise" => "Noise".into(),
         "f1" => "Filter 1".into(),
         "f2" => "Filter 2".into(),
-        h if h.starts_with("env") => format!("Env {}", &h[3..]),
+        "env" => "Volume envelope".into(),
+        h if h.starts_with("env") => format!("Envelope {}", &h[3..]),
         h if h.starts_with("lfo") => format!("LFO {}", &h[3..]),
-        h if h.starts_with("fx") => format!("FX {}", &h[2..]),
+        h if h.starts_with("fx") => format!("Effect {}", &h[2..]),
         h if h.starts_with("mod") || h.starts_with("m") && h[1..].chars().all(|c| c.is_ascii_digit()) => {
-            "Matrix".into()
+            "Modulation".into()
         }
         "amp" | "volume" | "voices" | "glide" | "porta" | "mono" | "legato" | "bend" | "master" => "Global".into(),
         _ => "Global".into(),
@@ -162,6 +275,17 @@ pub fn prism() -> &'static [ParamSpec] {
                     && let Some((_, rest)) = s.label.split_once(' ')
                 {
                     s.label = rest.to_string();
+                }
+                // and "1 RATE", under LFO 1, as "RATE" (but the modulation page has them all)
+                if s.group != "Modulation"
+                    && let Some((n, rest)) = s.label.split_once(' ')
+                    && s.group.ends_with(n)
+                {
+                    s.label = rest.to_string();
+                }
+                s.label = spoken(&s.label);
+                for c in &mut s.choices {
+                    *c = spoken(c);
                 }
                 Some(s)
             })
@@ -234,6 +358,78 @@ pub fn sampler() -> &'static [ParamSpec] {
     })
 }
 
+/// The few controls that change an instrument most, in plain words, for the first page: each is
+/// one of its parameters under another name. Empty for a plugin, whose controls are its own.
+pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
+    use crate::model::Instrument;
+    static P: OnceLock<[Vec<ParamSpec>; 3]> = OnceLock::new();
+    let all = P.get_or_init(|| {
+        let pick = |from: &[ParamSpec], list: &[(&str, &str)]| -> Vec<ParamSpec> {
+            list.iter()
+                .filter_map(|(id, name)| {
+                    let mut p = from.iter().find(|p| p.id == *id)?.clone();
+                    p.label = name.to_string();
+                    p.group = MAIN.into();
+                    Some(p)
+                })
+                .collect()
+        };
+        let synth = pick(
+            prism(),
+            &[
+                ("f1_type", "Filter"),
+                ("f1_cutoff", "Brightness"),
+                ("f1_reso", "Resonance"),
+                ("env_attack", "Fade in"),
+                ("env_release", "Fade out"),
+                ("a_unison", "Voices"),
+                ("a_detune", "Detune"),
+                ("a_width", "Width"),
+                ("glide", "Glide"),
+                ("level", "Loudness"),
+            ],
+        );
+        let sampler = pick(
+            sampler(),
+            &[
+                ("filter", "Filter"),
+                ("cutoff", "Brightness"),
+                ("resonance", "Resonance"),
+                ("amp_attack", "Fade in"),
+                ("amp_release", "Fade out"),
+                ("vel_amp", "Touch"),
+                ("tune", "Tune"),
+                ("glide", "Glide"),
+                ("volume", "Loudness"),
+            ],
+        );
+        let mut drums = pick(kit(), &[("volume", "Loudness")]);
+        for (n, (_, name)) in crate::instrument::kit_pads().iter().enumerate().take(16) {
+            drums.extend(pick(kit(), &[(&format!("pad{}.level", n + 1), name)]));
+        }
+        [synth, drums, sampler]
+    });
+    match inst {
+        Instrument::Prism { .. } => &all[0],
+        Instrument::Kit { .. } => &all[1],
+        Instrument::Sampler { .. } => &all[2],
+        Instrument::Plugin { .. } => &[],
+    }
+}
+
+/// The name of that page.
+pub const MAIN: &str = "Main controls";
+
+/// What to call one of an instrument's parameters where nothing around it says which it is.
+pub fn full_name(inst: &crate::model::Instrument, id: &str) -> Option<String> {
+    let is_drums = matches!(inst, crate::model::Instrument::Kit { .. });
+    if !is_drums && let Some(p) = main(inst).iter().find(|p| p.id == id) {
+        return Some(p.label.clone());
+    }
+    let p = &instrument(inst)[index_of(inst, id)?];
+    Some(if p.group.is_empty() { p.label.clone() } else { format!("{} · {}", p.group, p.label) })
+}
+
 /// Where a parameter id sits in its instrument's list.
 pub fn index_of(inst: &crate::model::Instrument, id: &str) -> Option<usize> {
     use std::collections::HashMap;
@@ -287,5 +483,25 @@ mod tests {
         let p = ParamSpec::new("x", "X", "Hz", 20.0, 20000.0, 1000.0).log();
         assert!((p.from_norm(p.to_norm(440.0)) - 440.0).abs() < 0.01);
         assert_eq!(p.show(1500.0), "1.50 kHz");
+        let st = ParamSpec::new("s", "S", "st", -12.0, 12.0, 0.0);
+        assert_eq!((st.show(0.0), st.show(-7.0), st.show(0.25)), ("0 st".into(), "-7 st".into(), "0.25 st".into()));
+        assert_eq!(
+            (spoken("WARP 2 MODE"), spoken("> BUS 1"), spoken("LFO 1")),
+            ("Warp 2 mode".into(), "To bus 1".into(), "LFO 1".into())
+        );
+    }
+
+    #[test]
+    fn the_main_controls_are_real_ones() {
+        use crate::model::Instrument;
+        for (inst, n) in [(Instrument::prism(None), 10), (Instrument::sampler("Keys"), 9), (Instrument::kit(), 17)] {
+            assert_eq!(main(&inst).len(), n, "{}", inst.label());
+            // every parameter has a name of its own, or automation couldn't be asked for by name
+            let names: Vec<String> = instrument(&inst).iter().map(|p| full_name(&inst, &p.id).unwrap()).collect();
+            let mut once = names.clone();
+            once.sort();
+            once.dedup();
+            assert_eq!(once.len(), names.len(), "{}", inst.label());
+        }
     }
 }

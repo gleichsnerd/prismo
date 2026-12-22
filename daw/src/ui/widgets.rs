@@ -10,8 +10,16 @@ use iced::{Color, Element, Point, Radians, Rectangle, Renderer, Size, Theme, ali
 use super::style::*;
 use crate::params::ParamSpec;
 
-pub const KNOB_W: f32 = 64.0;
+pub const KNOB_W: f32 = 72.0;
 pub const KNOB_H: f32 = 76.0;
+
+/// A control's name, cut to fit under it.
+pub fn short(label: &str) -> String {
+    if label.chars().count() <= 11 {
+        return label.into();
+    }
+    format!("{}…", label.chars().take(10).collect::<String>().trim_end())
+}
 
 /// A knob for a parameter: drag up and down (shift for fine), double-click for its default,
 /// scroll to nudge.
@@ -21,6 +29,8 @@ pub struct Knob<'a, M> {
     pub color: Color,
     /// automated: drawn with a ring
     pub automated: bool,
+    /// shown in place of its value, when something else decides it
+    pub says: Option<String>,
     pub on_change: Box<dyn Fn(f32) -> M + 'a>,
     pub on_release: Option<M>,
 }
@@ -34,7 +44,7 @@ pub struct KnobState {
 
 impl<'a, M: Clone + 'a> Knob<'a, M> {
     pub fn new(spec: &'a ParamSpec, value: f32, color: Color, on_change: impl Fn(f32) -> M + 'a) -> Self {
-        Knob { spec, value, color, automated: false, on_change: Box::new(on_change), on_release: None }
+        Knob { spec, value, color, automated: false, says: None, on_change: Box::new(on_change), on_release: None }
     }
     pub fn on_release(mut self, m: M) -> Self {
         self.on_release = Some(m);
@@ -42,6 +52,10 @@ impl<'a, M: Clone + 'a> Knob<'a, M> {
     }
     pub fn automated(mut self, a: bool) -> Self {
         self.automated = a;
+        self
+    }
+    pub fn says(mut self, s: Option<String>) -> Self {
+        self.says = s;
         self
     }
     pub fn view(self) -> Element<'a, M> {
@@ -115,7 +129,7 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
             Path::new(|b| b.arc(Arc { center: c, radius: r, start_angle: Radians(a0), end_angle: Radians(a1) }));
         f.stroke(&track, Stroke::default().with_width(3.5).with_color(color_hex(0x1d2130)));
         // from the middle for a range that crosses zero, else from the start
-        let from = if self.spec.min < 0.0 && self.spec.max > 0.0 { self.spec.to_norm(0.0) } else { 0.0 };
+        let from = self.spec.middle().unwrap_or(0.0);
         let (s, e) = if norm >= from { (from, norm) } else { (norm, from) };
         if e > s {
             let arc = Path::new(|b| {
@@ -136,23 +150,26 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
         let dot = Point::new(c.x + (r - 7.0) * ang.cos(), c.y + (r - 7.0) * ang.sin());
         f.fill(&Path::circle(c, r - 4.0), if hover { color_hex(0x1a1d27) } else { color_hex(0x13161e) });
         f.fill(&Path::circle(dot, 2.2), TEXT());
-        let label: String = self.spec.label.chars().take(10).collect();
-        f.fill_text(Text {
-            content: if state.drag.is_some() || hover { self.spec.show(self.value) } else { label },
-            position: Point::new(bounds.width / 2.0, 52.0),
-            color: if state.drag.is_some() { self.color } else { DIM() },
-            size: 10.0.into(),
-            font: SANS,
-            align_x: alignment::Horizontal::Center.into(),
-            ..Text::default()
-        });
-        if !(state.drag.is_some() || hover) {
+        // the name stays while it's turned: that's when it's needed
+        for (content, y, color, font) in [
+            (short(&self.spec.label), 52.0, DIM(), SANS),
+            (
+                self.says.clone().unwrap_or_else(|| self.spec.show(self.value)),
+                64.0,
+                if state.drag.is_some() {
+                    self.color
+                } else {
+                    alpha(TEXT(), if self.says.is_some() { 0.5 } else { 0.8 })
+                },
+                MONO,
+            ),
+        ] {
             f.fill_text(Text {
-                content: self.spec.show(self.value),
-                position: Point::new(bounds.width / 2.0, 64.0),
-                color: alpha(TEXT(), 0.8),
+                content,
+                position: Point::new(bounds.width / 2.0, y),
+                color,
                 size: 10.0.into(),
-                font: MONO,
+                font,
                 align_x: alignment::Horizontal::Center.into(),
                 ..Text::default()
             });

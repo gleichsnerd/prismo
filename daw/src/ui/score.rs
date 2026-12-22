@@ -31,9 +31,10 @@ impl App {
         for (i, (name, body)) in parts.iter().enumerate() {
             let lit = i > 0 && self.playing && name.starts_with(&playing_name);
             let marker = self.set.markers.iter().position(|m| name.starts_with(&m.name));
-            let mut head = row![text(name.clone()).size(13).font(SANS).color(if lit { AMBER() } else { TEXT() }).width(Fill)]
-                .spacing(6)
-                .align_y(Alignment::Center);
+            let mut head =
+                row![text(name.clone()).size(13).font(SANS).color(if lit { AMBER() } else { TEXT() }).width(Fill)]
+                    .spacing(6)
+                    .align_y(Alignment::Center);
             if let Some(m) = marker {
                 head = head.push(small("Launch", false, AMBER(), Message::Launch(m)));
             }
@@ -51,11 +52,7 @@ impl App {
                 .width(Fill)
                 .style(move |_| iced::widget::container::Style {
                     background: Some(iced::Background::Color(LANE_BG())),
-                    border: iced::Border {
-                        color: if lit { AMBER() } else { LINE() },
-                        width: 1.0,
-                        radius: 8.0.into(),
-                    },
+                    border: iced::Border { color: if lit { AMBER() } else { LINE() }, width: 1.0, radius: 8.0.into() },
                     ..Default::default()
                 }),
             );
@@ -77,11 +74,8 @@ impl App {
         }
         let (bar, beat, _) = crate::time::position(&self.set, self.playhead);
         live = live.push(text(format!("{bar}.{beat}")).size(14).font(MONO).color(AMBER()));
-        row![
-            scrollable(container(doc).padding(14)).width(Fill).height(Fill),
-            container(live).width(240).padding(14),
-        ]
-        .into()
+        row![scrollable(container(doc).padding(14)).width(Fill).height(Fill), container(live).width(240).padding(14),]
+            .into()
     }
 
     /// The name of the section the playhead is in (as `describe` names them).

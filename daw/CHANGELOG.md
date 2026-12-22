@@ -12,6 +12,14 @@
   - Plainer words and familiar icons: Synth and Drum kit for Prism and Kit
     (scripts can use either), Undo and Help in the top bar, no piano tools on
     drums. The top bar fits small windows.
+  - Synths, samplers and kits open on their main controls, with the rest a
+    click away; every control says in plain words what it does.
+  - Effects are grouped by what they do, and found by it ("echo", "louder").
+    Their knobs read in ms, Hz, dB and note lengths, choices are menus, and a
+    new one starts at settings that sound right.
+  - Export asks what the file is for and picks the format and loudness.
+  - Double-click a track's name to rename it. A press outside a dialog closes
+    it. With no sound output, the status bar says so and leads to the fix.
   - Tracks can be duplicated. Escape closes whatever is on top.
 - The audio input opens when an audio track is first armed, not at the start,
   and never holds up the window: macOS asks about the microphone only if you

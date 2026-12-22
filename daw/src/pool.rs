@@ -92,8 +92,7 @@ impl Audio {
 
 fn peaks_of(data: &[f32]) -> Vec<(f32, f32)> {
     {
-        data
-            .chunks(PEAK * 2)
+        data.chunks(PEAK * 2)
             .map(|c| {
                 c.chunks(2).fold((0f32, 0f32), |(lo, hi), f| {
                     let v = 0.5 * (f[0] + f.get(1).copied().unwrap_or(f[0]));
@@ -205,7 +204,9 @@ pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
     drop(out);
     // a long sound streams from disk: its decoded frames kept in the cache, mapped
     Ok(match cache_file(path, rate) {
-        Some(c) if c.exists() && std::fs::metadata(&c).map(|m| m.len() as usize == a.data.len() * 4).unwrap_or(false) => {
+        Some(c)
+            if c.exists() && std::fs::metadata(&c).map(|m| m.len() as usize == a.data.len() * 4).unwrap_or(false) =>
+        {
             Audio::mapped(&c).unwrap_or(a)
         }
         Some(c) => a.to_disk_if_long(rate, &c),
@@ -438,7 +439,12 @@ mod tests {
         let file = dir.join("long.wav");
         // 40 s at 8 kHz, a ramp, so every frame is told apart
         let n = 8000 * 40;
-        let v: Vec<f32> = (0..n).flat_map(|i| { let x = (i % 1000) as f32 / 1000.0; [x, -x] }).collect();
+        let v: Vec<f32> = (0..n)
+            .flat_map(|i| {
+                let x = (i % 1000) as f32 / 1000.0;
+                [x, -x]
+            })
+            .collect();
         write_wav(&file, &v, 8000).unwrap();
         let a = load(&file, 8000.0).unwrap();
         assert!(a.data.on_disk(), "a long sound is mapped");

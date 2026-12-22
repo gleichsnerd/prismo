@@ -1063,7 +1063,10 @@ pub fn load_direct(path: &Path, id: &str, rate: f64, max_block: usize) -> Result
     if crate::au_host::is_au(path) {
         set_main_thread();
         let (i, p) = crate::au_host::load(id, rate, max_block)?;
-        return Ok((Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Au(i) }, Processor::Au(p)));
+        return Ok((
+            Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Au(i) },
+            Processor::Au(p),
+        ));
     }
     if is_vst3(path) {
         set_main_thread();

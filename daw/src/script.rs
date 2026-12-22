@@ -234,7 +234,8 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
         s.trim_end_matches('0').trim_end_matches('.').to_string()
     };
     // the set
-    let mut head = format!("-- {} · {:.0} BPM · {}/4\nseq.tempo({})\n", set.name, set.tempo, set.beats_per_bar, num(set.tempo));
+    let mut head =
+        format!("-- {} · {:.0} BPM · {}/4\nseq.tempo({})\n", set.name, set.tempo, set.beats_per_bar, num(set.tempo));
     for t in &set.tracks {
         let what = match t.kind {
             Kind::Instrument => t.instrument.label(),
@@ -261,7 +262,7 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
     for m in &set.markers {
         head.push_str(&format!("host.marker({}, {})\n", q(&m.name), num(m.beat)));
     }
-    parts.push(("The set".into(), head));
+    parts.push(("The project".into(), head));
     // sections: from the start, and from each marker
     let mut cuts: Vec<(f64, String)> = vec![(0.0, "Start".into())];
     for m in &set.markers {
@@ -278,13 +279,27 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
         for t in &set.tracks {
             for c in t.clips.iter().filter(|c| c.start >= *from && c.start < to) {
                 if c.audio.is_some() {
-                    body.push_str(&format!("-- {}: audio clip {} at {} ({} beats)\n", t.name, q(&c.name), num(c.start), num(c.length)));
+                    body.push_str(&format!(
+                        "-- {}: audio clip {} at {} ({} beats)\n",
+                        t.name,
+                        q(&c.name),
+                        num(c.start),
+                        num(c.length)
+                    ));
                     continue;
                 }
                 let notes: Vec<String> = c
                     .notes
                     .iter()
-                    .map(|n| format!("{{{}, {}, {}, {}}}", q(&note_name(n.key)), num(n.start), num(n.length), num(n.velocity as f64)))
+                    .map(|n| {
+                        format!(
+                            "{{{}, {}, {}, {}}}",
+                            q(&note_name(n.key)),
+                            num(n.start),
+                            num(n.length),
+                            num(n.velocity as f64)
+                        )
+                    })
                     .collect();
                 let rows: Vec<String> = notes.chunks(6).map(|r| format!("  {},", r.join(", "))).collect();
                 body.push_str(&format!(

@@ -94,13 +94,9 @@ pub fn target_name(set: &Set, track: u64, t: &Target) -> String {
             .and_then(|(_, d)| crate::devices::spec(&d.kind))
             .map(|s| format!("{} · {}", s.name, s.params.get(*param).map(|p| p.label.as_str()).unwrap_or("?")))
             .unwrap_or_else(|| "?".into()),
-        Target::Instrument { id } => set
-            .track(track)
-            .and_then(|tr| {
-                crate::params::index_of(&tr.instrument, id)
-                    .map(|i| crate::params::instrument(&tr.instrument)[i].label.clone())
-            })
-            .unwrap_or_else(|| id.clone()),
+        Target::Instrument { id } => {
+            set.track(track).and_then(|tr| crate::params::full_name(&tr.instrument, id)).unwrap_or_else(|| id.clone())
+        }
     }
 }
 

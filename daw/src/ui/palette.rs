@@ -58,9 +58,9 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Import a MIDI file".into(), "".into(), Message::ImportMidi),
         ("Export a MIDI file".into(), "".into(), Message::ExportMidi),
         ("Export a DAWproject (for other DAWs)".into(), "".into(), Message::ExportProject),
-        ("Open a DAWproject".into(), "".into(), Message::ImportProject),
+        ("Open a project from another DAW (DAWproject)".into(), "".into(), Message::ImportProject),
         ("Export the song as audio".into(), "".into(), Message::Bounce),
-        ("Export stems".into(), "".into(), Message::ExportStems),
+        ("Export each track separately (stems)".into(), "".into(), Message::ExportStems),
         ("Add a synth track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))),
         ("Add a drum track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::kit())),
         ("Add a sampler track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::sampler("Keys"))),
@@ -93,15 +93,16 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     for (i, m) in app.set.markers.iter().enumerate() {
         all.push((format!("Launch {} on the next bar", m.name), "".into(), Message::Launch(i)));
     }
-    all.push(("Paper theme".into(), "".into(), Message::Paper(true)));
-    all.push(("Dark theme".into(), "".into(), Message::Paper(false)));
+    all.push(("Light colours".into(), "".into(), Message::Paper(true)));
+    all.push(("Dark colours".into(), "".into(), Message::Paper(false)));
     if let Some(t) = app.track {
         all.push(("Freeze the selected track to audio".into(), "".into(), Message::Freeze(t)));
         all.push(("Add an LFO to the selected track".into(), "".into(), Message::AddMod(t, false)));
         all.push(("Add an envelope to the selected track".into(), "".into(), Message::AddMod(t, true)));
         for d in crate::devices::all() {
+            let what = super::tips::EFFECTS.iter().flat_map(|e| e.1).find(|e| e.0 == d.kind).map(|e| e.1);
             all.push((
-                format!("Add {} ({})", d.name, d.family.to_lowercase()),
+                format!("Add {}: {}", d.name, what.unwrap_or(d.family).to_lowercase()),
                 "".into(),
                 Message::AddDevice(t, d.kind.to_string()),
             ));

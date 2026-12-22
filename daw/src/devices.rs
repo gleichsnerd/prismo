@@ -37,14 +37,20 @@ impl DeviceSpec {
 const ENGINE: &[(i32, &str, &str, &[&str], f32)] = &[
     (1, "reverb", "Reverb", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low cut"], 0.3),
     (15, "hall", "Hall", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low damping", "Bloom"], 0.3),
-    (2, "delay", "Delay", &["Time L", "Time R", "Feedback", "Tone", "Mode", "Sync"], 0.3),
+    (2, "delay", "Delay", &["Time L", "Time R", "Feedback", "Tone", "Mode", "In time"], 0.3),
     (3, "chorus", "Chorus", &["Rate", "Depth", "Delay", "Feedback", "Tone", "Width"], 0.5),
     (4, "flanger", "Flanger", &["Rate", "Depth", "Feedback", "Delay", "Stereo"], 0.5),
     (5, "phaser", "Phaser", &["Rate", "Depth", "Feedback", "Centre", "Stages", "Stereo"], 0.5),
     (6, "comp", "Glue", &["Threshold", "Ratio", "Attack", "Release", "Makeup", "Knee"], 1.0),
     (7, "multiband", "Multiband", &["Depth", "Threshold", "Low", "Mid", "High", "Upward"], 1.0),
     (8, "eq", "Two-band EQ", &["Freq 1", "Gain 1", "Q 1", "Freq 2", "Gain 2", "Q 2"], 1.0),
-    (9, "distortion", "Distortion", &["Drive", "Mode", "Low cut", "Tone", "Bias", "Output", "Filter", "Order"], 1.0),
+    (
+        9,
+        "distortion",
+        "Distortion",
+        &["Drive", "Mode", "Low cut", "Tone", "Bias", "Output", "Filter", "Filter is"],
+        1.0,
+    ),
     (10, "filter", "Filter", &["Type", "Cutoff", "Resonance", "Drive"], 1.0),
     (11, "dimension", "Dimension", &["Size", "Rate", "Depth", "", "Width"], 0.5),
     (12, "freqshift", "Frequency shifter", &["Shift", "Feedback", "Stereo"], 0.5),
@@ -64,16 +70,125 @@ fn family(kind: &str) -> &'static str {
     }
 }
 
+/// What an engine effect's 0..1 knob stands for: its real unit, or the choices it runs through
+/// (as each effect in engine/src/fx reads it).
+fn meaning(kind: &str, label: &str, p: ParamSpec) -> ParamSpec {
+    use crate::params::Real::*;
+    const NOTES: &[&str] = &[
+        "Off", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4", "1/2T", "1/4D", "1/2", "1 bar",
+        "2 bars", "4 bars",
+    ];
+    const STAGES: &[&str] =
+        &["2", "4", "6", "8", "10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30", "32"];
+    const SHAPES: &[&str] = &["Tube", "Soft", "Hard", "Diode", "Fold", "Sine fold", "Lopsided", "Crush", "Bits"];
+    match (kind, label) {
+        ("reverb" | "hall", "Decay") => p.means(Log(0.3, 20.0), "s"),
+        ("reverb" | "hall", "Pre-delay") => p.means(Lin(0.0, 250.0), "ms"),
+        ("reverb", "Low cut") => p.means(Log(10.0, 1000.0), "Hz"),
+        ("hall", "Bloom") => p.means(Lin(0.0, 700.0), "ms"),
+        ("delay", "Time L" | "Time R") => p.means(Log(1.0, 2000.0), "ms"),
+        ("delay", "Tone") => p.means(Log(200.0, 20000.0), "Hz"),
+        ("delay", "Mode") => p.picks(&["Stereo", "Ping-pong", "Mono"]),
+        ("delay", "In time") => p.picks(NOTES),
+        ("chorus", "Rate") => p.means(Log(0.05, 5.0), "Hz"),
+        ("chorus", "Depth") => p.means(Lin(0.0, 8.0), "ms"),
+        ("chorus", "Delay") => p.means(Lin(1.0, 30.0), "ms"),
+        ("chorus", "Tone") => p.means(Log(500.0, 20000.0), "Hz"),
+        ("chorus" | "utility" | "convolve", "Width") => p.means(Lin(0.0, 2.0), "%"),
+        ("flanger", "Rate") => p.means(Log(0.02, 5.0), "Hz"),
+        ("flanger", "Depth") => p.means(Lin(0.0, 5.0), "ms"),
+        ("flanger", "Feedback") => p.means(Lin(-0.95, 0.95), "%"),
+        ("flanger", "Delay") => p.means(Lin(0.1, 10.0), "ms"),
+        ("phaser", "Rate") => p.means(Log(0.02, 10.0), "Hz"),
+        ("phaser", "Centre") => p.means(Log(100.0, 8000.0), "Hz"),
+        ("phaser", "Stages") => p.picks(STAGES),
+        ("comp", "Threshold") => p.means(Lin(0.0, -60.0), "dB"),
+        ("comp", "Ratio") => p.means(Lin(1.0, 20.0), ":1").high_end(0.991, "Limit"),
+        ("comp", "Attack") => p.means(Log(0.05, 100.0), "ms"),
+        ("comp", "Release") => p.means(Log(5.0, 2000.0), "ms"),
+        ("comp", "Makeup") => p.means(Lin(0.0, 30.0), "dB"),
+        ("comp", "Knee") => p.means(Lin(0.0, 12.0), "dB"),
+        ("multiband", "Threshold") => p.means(Lin(0.0, -48.0), "dB"),
+        ("multiband", "Low" | "Mid" | "High") => p.means(Lin(-24.0, 24.0), "dB"),
+        ("eq", "Freq 1" | "Freq 2") => p.means(Log(20.0, 20000.0), "Hz"),
+        ("eq", "Gain 1" | "Gain 2") => p.means(Lin(-24.0, 24.0), "dB"),
+        ("eq", "Q 1" | "Q 2") => p.means(Log(0.1, 10.0), "").low_end(0.019, "Shelf"),
+        ("distortion", "Drive") => p.means(Lin(0.0, 36.0), "dB"),
+        ("distortion", "Mode") => p.picks(SHAPES),
+        ("distortion", "Low cut") => p.means(Log(20.0, 2000.0), "Hz").low_end(0.009, "Off"),
+        ("distortion", "Tone") => p.means(Log(500.0, 20000.0), "Hz").high_end(0.991, "Open"),
+        ("distortion", "Bias") => p.means(Lin(-1.0, 1.0), "%"),
+        ("distortion", "Output") => p.means(Lin(-24.0, 12.0), "dB"),
+        ("distortion", "Filter") => p.means(Log(20.0, 20000.0), "Hz").low_end(0.0, "Off"),
+        ("distortion", "Filter is") => p.picks(&["Before", "After"]),
+        ("filter", "Type") => p.picks(&["Low", "Band", "High", "Notch"]),
+        ("filter", "Cutoff") => p.means(Log(20.0, 20000.0), "Hz"),
+        ("dimension", "Rate") => p.means(Log(0.05, 2.0), "Hz"),
+        ("dimension", "Depth") => p.means(Lin(0.2, 3.2), "ms"),
+        ("freqshift", "Shift") => p.means(Curve(2000.0), "Hz"),
+        ("utility", "Gain") => p.means(Lin(-24.0, 24.0), "dB"),
+        ("utility", "Pan") => p.means(Lin(-1.0, 1.0), "LR"),
+        ("utility", "Mono below") => p.means(Log(20.0, 500.0), "Hz").low_end(0.009, "Off"),
+        ("utility", "Flip") => p.picks(&["Off", "On"]),
+        ("convolve", "Low cut") => p.means(Log(10.0, 2000.0), "Hz"),
+        ("convolve", "High cut") => p.means(Log(500.0, 20000.0), "Hz"),
+        _ => p,
+    }
+}
+
+/// What a control shows in place of its value while another decides it: a delay in time with
+/// the song takes its times from the note, and the right side's knob is how far it strays.
+pub fn instead(d: &crate::model::Device, param: usize) -> Option<String> {
+    if d.kind != "delay" || !(1..=2).contains(&param) {
+        return None;
+    }
+    let s = spec("delay")?;
+    let note = s.params[6].choice(*d.params.get(6)?);
+    let name = s.params[6].choices.get(note).filter(|_| note > 0)?;
+    let ratio = 0.5 + d.params.get(2)?;
+    Some(if param == 1 || (ratio - 1.0).abs() < 0.005 { name.clone() } else { format!("x{ratio:.2}") })
+}
+
+/// Where an engine effect's knob is when the effect is added: heard, and not too much.
+fn start(kind: &str, label: &str) -> f32 {
+    match (kind, label) {
+        ("reverb" | "hall", "Pre-delay") => 0.08, // 20 ms
+        ("reverb" | "hall", "Width") => 1.0,
+        ("hall", "Bloom") => 0.0,
+        ("delay", "Feedback") => 0.35,
+        ("chorus" | "freqshift", "Feedback") => 0.0,
+        ("phaser", "Stages") => 2.0 / 15.0, // 6
+        ("comp", "Threshold") => 0.3,       // -18 dB
+        ("comp", "Ratio") => 3.0 / 19.0,    // 4:1
+        ("comp", "Attack") => 0.697,        // 10 ms
+        ("comp", "Release") => 0.568,       // 150 ms
+        ("comp", "Makeup") => 0.0,
+        ("eq", "Freq 1") => 0.333, // 200 Hz
+        ("eq", "Freq 2") => 0.767, // 4 kHz
+        ("distortion", "Drive") => 0.333,
+        ("distortion", "Mode" | "Low cut" | "Filter") => 0.0,
+        ("distortion", "Tone") => 1.0,
+        ("distortion", "Output") => 0.667, // 0 dB
+        ("filter", "Type" | "Drive") => 0.0,
+        ("filter", "Cutoff") => 0.667, // 2 kHz
+        ("filter", "Resonance") => 0.2,
+        ("freqshift", "Stereo") => 0.0,
+        ("utility", "Mono below" | "Flip") => 0.0,
+        _ => 0.5,
+    }
+}
+
 fn engine_spec(t: i32, kind: &'static str, name: &'static str, knobs: &[&str], mix: f32) -> DeviceSpec {
     let mut params = vec![ParamSpec::new("mix", "Mix", "%", 0.0, 1.0, mix)];
     for i in 0..8 {
         let label = knobs.get(i).copied().unwrap_or("");
-        let mut p = ParamSpec::new(&format!("k{i}"), label, "%", 0.0, 1.0, 0.5);
+        let mut p = meaning(kind, label, ParamSpec::new(&format!("k{i}"), label, "%", 0.0, 1.0, 0.5));
+        p.def = start(kind, label);
         p.hidden = label.is_empty();
         params.push(p);
     }
-    params.push(ParamSpec::new("wet_lo", "Wet low cut", "Hz", 20.0, 2000.0, 20.0).log());
-    params.push(ParamSpec::new("wet_hi", "Wet high cut", "Hz", 500.0, 20000.0, 20000.0).log());
+    params.push(ParamSpec::new("wet_lo", "Trim lows", "Hz", 20.0, 2000.0, 20.0).log());
+    params.push(ParamSpec::new("wet_hi", "Trim highs", "Hz", 500.0, 20000.0, 20000.0).log());
     DeviceSpec { kind, name, family: family(kind), params, engine: Some(t), analyzer: false, sidechain: false }
 }
 
@@ -141,6 +256,45 @@ fn rust_specs() -> Vec<DeviceSpec> {
         spec("spectrum", "Spectrum", vec![]),
         spec("loudness", "Loudness", vec![]),
     ]
+}
+
+#[cfg(test)]
+mod meaning_tests {
+    #[test]
+    fn effects_show_what_their_knobs_mean() {
+        let show = |kind: &str, label: &str, v: f32| {
+            super::spec(kind).unwrap().params.iter().find(|p| p.label == label).unwrap().show(v)
+        };
+        assert_eq!(show("delay", "Mode", 0.5), "Ping-pong");
+        assert_eq!(show("delay", "In time", 0.5), "1/8D");
+        assert_eq!(show("delay", "Time L", 1.0), "2.00 s");
+        assert_eq!(show("comp", "Threshold", 0.5), "-30.0 dB");
+        assert_eq!(show("comp", "Ratio", 0.0), "1:1");
+        assert_eq!(show("utility", "Pan", 0.5), "Centre");
+        assert_eq!(show("utility", "Pan", 0.0), "Left 100");
+        // the engine flips past the middle, not at it
+        assert_eq!((show("utility", "Flip", 0.5), show("utility", "Flip", 1.0)), ("Off".into(), "On".into()));
+        assert_eq!(show("freqshift", "Shift", 0.5), "0 Hz");
+        assert_eq!(show("filter", "Type", 0.5), "High");
+        assert_eq!(show("utility", "Mono below", 0.0), "Off");
+        assert_eq!(show("comp", "Ratio", 1.0), "Limit");
+        let new = |kind: &str, label: &str| {
+            let s = super::spec(kind).unwrap();
+            let p = s.params.iter().find(|p| p.label == label).unwrap();
+            p.show(p.def)
+        };
+        assert_eq!((new("comp", "Ratio"), new("comp", "Makeup")), ("4:1".into(), "0 dB".into()));
+        assert_eq!((new("comp", "Threshold"), new("comp", "Attack")), ("-18.0 dB".into(), "10 ms".into()));
+        assert_eq!((new("distortion", "Output"), new("phaser", "Stages")), ("0 dB".into(), "6".into()));
+        // a choice picked is the choice shown, on every effect
+        for d in super::all() {
+            for p in d.params.iter().filter(|p| p.stepped()) {
+                for i in 0..p.choices.len() {
+                    assert_eq!(p.choice(p.choice_value(i)), i, "{} {}", d.name, p.label);
+                }
+            }
+        }
+    }
 }
 
 fn table() -> &'static (Vec<DeviceSpec>, HashMap<&'static str, usize>) {

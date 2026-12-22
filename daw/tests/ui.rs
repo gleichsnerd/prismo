@@ -580,3 +580,75 @@ fn every_button_explains_itself() {
     let _ = app.view();
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
+
+#[test]
+fn a_tracks_name_picks_it_and_a_double_click_renames_it() {
+    let mut app = App::new(Set::demo(), None, false);
+    let bass = app.set.tracks[1].id;
+    drive(&mut app, |ui| {
+        ui.click("Bass").unwrap();
+    });
+    assert_eq!((app.track, app.renaming), (Some(bass), None));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    shot(&app, "sound-synth");
+    let _ = app.update(Message::Rename(Some(bass)));
+    let _ = app.update(Message::RenameTrack(bass, "Low".into()));
+    let _ = app.update(Message::RenameTrack(bass, "Low end".into()));
+    // going to another track is an end to it, and the whole of it is one step to undo
+    let drums = app.set.tracks[2].id;
+    let _ = app.update(Message::SelectTrack(drums));
+    assert_eq!((app.renaming, app.set.tracks[1].name.as_str()), (None, "Low end"));
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks[1].name, "Bass");
+    let _ = app.update(Message::SelectTrack(drums));
+    shot(&app, "sound-drums");
+}
+
+#[test]
+fn effects_are_a_click_away() {
+    let mut app = App::new(Set::demo(), None, false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::OpenTrack(bass));
+    drive(&mut app, |ui| {
+        ui.click("Delay").unwrap();
+    });
+    assert_eq!(app.set.tracks[1].devices[0].kind, "delay");
+    shot(&app, "sound-effect");
+    // the times come from the note while it keeps in time with the song
+    let says = |app: &App| prismo_daw::devices::instead(&app.set.tracks[1].devices[0], 1);
+    let delay = app.set.tracks[1].devices[0].id;
+    assert_eq!(says(&app).as_deref(), Some("1/8D"));
+    let _ = app.update(Message::DeviceParam(delay, 6, 0.0));
+    assert_eq!(says(&app), None);
+    for kind in ["distortion", "comp", "utility"] {
+        let _ = app.update(Message::AddDevice(bass, kind.into()));
+        shot(&app, &format!("sound-effect-{kind}"));
+    }
+    // by what it does, for someone who doesn't know what it's called
+    let found = |q: &str| prismo_daw::ui::palette::matches(&app, q).into_iter().map(|m| m.0).collect::<Vec<_>>();
+    assert!(found("echo").iter().any(|n| n.starts_with("Add Delay")), "{:?}", found("echo"));
+    assert!(found("louder").iter().any(|n| n.starts_with("Add Limiter")), "{:?}", found("louder"));
+}
+
+#[test]
+fn exporting_by_purpose() {
+    use prismo_daw::export::{FOR, Format};
+    let mut app = App::new(Set::demo(), None, false);
+    drive(&mut app, |ui| {
+        ui.click("Export").unwrap();
+    });
+    assert!(FOR[0].is(&app.export.unwrap()));
+    shot(&app, "export-purpose");
+    drive(&mut app, |ui| {
+        ui.click("Keep working on it").unwrap();
+    });
+    let o = app.export.unwrap();
+    assert!(FOR[2].is(&o) && o.format == Format::Wav24 && o.lufs.is_none());
+    drive(&mut app, |ui| {
+        ui.click("More choices").unwrap();
+    });
+    shot(&app, "export-more");
+    // a press beside the card closes it
+    drive(&mut app, |ui| click(ui, Point::new(60.0, 800.0)));
+    assert!(app.export.is_none());
+}

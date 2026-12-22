@@ -20,7 +20,7 @@ pub const STEPS: [(&str, &str); 6] = [
     ("Hear it", "Press Play, or the space bar. Press it again to pause."),
     ("Add a bass line", "Double-click the Bass row under bar 1, then click to place a few notes."),
     ("Change a sound", "Pick another sound from the menu under the track's name, or turn a knob."),
-    ("Add an effect", "Under Sound & effects, open \u{201c}Add an effect\u{201d} and try Delay."),
+    ("Add an effect", "Under Sound & effects, press one in the Add an effect box. Delay is a good first one."),
     ("Save it", "Press Save. Prismo also keeps a backup every minute."),
 ];
 
@@ -320,6 +320,7 @@ impl App {
                     .into(),
                 );
                 if t.kind != Kind::Master {
+                    items.push(item("Rename", "Double-click", false, vec![Message::Rename(Some(id))]));
                     items.push(item("Duplicate the track", "", false, vec![Message::DuplicateTrack(id)]));
                     if t.kind == Kind::Instrument {
                         items.push(item("Freeze to audio (spares the CPU)", "", false, vec![Message::Freeze(id)]));

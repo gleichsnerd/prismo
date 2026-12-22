@@ -11,7 +11,7 @@ use iced::{Alignment, Element, Fill};
 use super::arrange::{color, small};
 use super::style::*;
 use super::widgets::Meter;
-use super::{App, Message, Tab};
+use super::{App, Message};
 use crate::model::{Kind, Track};
 
 const STRIP: f32 = 112.0;
@@ -171,9 +171,9 @@ impl App {
             body = body.push(
                 column![
                     text("LOUDNESS").size(8).font(SANS).color(DIM()),
-                    text(format!("{m:.1} M")).size(11).font(MONO),
-                    text(format!("{s:.1} S")).size(11).font(MONO),
-                    text(format!("{i:.1} I")).size(12).font(MONO).color(MINT()),
+                    loud("now", m, TEXT()),
+                    loud("lately", s, TEXT()),
+                    loud("overall", i, MINT()),
                 ]
                 .spacing(2),
             );
@@ -183,7 +183,7 @@ impl App {
             .push(row![meter, fader_w].spacing(6).height(Fill))
             .push(level)
             .push(buttons)
-            .push(small("Open", false, VIOLET(), Message::SetTab(Tab::Devices)));
+            .push(small("Open", false, VIOLET(), Message::OpenTrack(id)));
         container(body.align_x(Alignment::Center))
             .padding(6)
             .width(STRIP)
@@ -195,4 +195,14 @@ impl App {
             })
             .into()
     }
+}
+
+/// A loudness and which one it is.
+fn loud<'a>(what: &'static str, v: f32, c: iced::Color) -> Element<'a, Message> {
+    row![
+        text(what).size(9).font(SANS).color(DIM()).width(40),
+        text(if v <= -69.0 { "-".into() } else { format!("{v:.1}") }).size(11).font(MONO).color(c),
+    ]
+    .align_y(Alignment::Center)
+    .into()
 }

@@ -60,7 +60,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
 pub const LESSONS: &[(&str, &str, &str)] = &[
     (
         "1 · A loop",
-        "A loop runs every so many beats while the set plays. Steps are written as notes; ~ is a rest.",
+        "A loop runs every so many beats while the song plays. Steps are written as notes; ~ is a rest.",
         "seq.loop(\"hats\", {every = 1}, function(t)\n  t:steps(\"Drums\", \"f#1 f#1 f#1 f#1\", {vel = 0.5})\nend)\n",
     ),
     (
@@ -80,7 +80,7 @@ pub const LESSONS: &[(&str, &str, &str)] = &[
     ),
     (
         "5 · The DAW itself",
-        "host reaches the set: tracks, volumes, devices, markers, commands, the transport.",
+        "host reaches the project: tracks, volumes, devices, markers, commands, the transport.",
         "host.track(\"Pad\").volume = -14\nhost.track(\"Master\"):device(\"limiter\")\nhost.marker(\"Drop\", 16)\n",
     ),
 ];
@@ -117,7 +117,12 @@ impl App {
                 text(words).size(14).font(SANS),
                 row![
                     small("Back", false, VIOLET(), Message::Help(Some(page.saturating_sub(1)))),
-                    small(if page + 1 < n { "Next" } else { "Wish lessons" }, true, MINT(), Message::Help(Some(page + 1))),
+                    small(
+                        if page + 1 < n { "Next" } else { "Wish lessons" },
+                        true,
+                        MINT(),
+                        Message::Help(Some(page + 1))
+                    ),
                 ]
                 .spacing(6),
             ]
@@ -157,7 +162,10 @@ impl App {
         } else {
             let mut c = column![text("KEYS").size(9).font(SANS).color(DIM())].spacing(5);
             for (k, what) in KEYS {
-                c = c.push(row![text(super::tips::keys(k)).size(12).font(MONO).width(220), text(*what).size(12).font(SANS)]);
+                c = c.push(row![
+                    text(super::tips::keys(k)).size(12).font(MONO).width(220),
+                    text(*what).size(12).font(SANS)
+                ]);
             }
             c = c.push(small("Back to the tour", false, VIOLET(), Message::Help(Some(0))));
             c.into()
@@ -168,7 +176,10 @@ impl App {
             small("Keys", page > n, VIOLET(), Message::Help(Some(n + 1))),
             small("First steps", false, AMBER(), Message::FirstSteps(true)),
             iced::widget::Space::new().width(Fill),
-            button(text("Close").size(12).font(SANS)).padding([4, 10]).style(chip(false, DIM())).on_press(Message::Help(None)),
+            button(text("Close").size(12).font(SANS))
+                .padding([4, 10])
+                .style(chip(false, DIM()))
+                .on_press(Message::Help(None)),
         ]
         .spacing(6)
         .align_y(Alignment::Center);

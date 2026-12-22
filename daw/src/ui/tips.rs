@@ -65,6 +65,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ExportStems => ("Write each track to its own WAV file", ""),
         ExportMidi => ("Write the notes to a MIDI file", ""),
         ExportProject => ("A DAWproject file, which Bitwig, Studio One and Cubase can open", ""),
+        ExportFor(_) => ("Set everything for this", ""),
+        ExportMore => ("Choose the format, rate and loudness yourself", ""),
         ExportClose => ("Close without exporting", "Esc"),
         ExportGo => ("Choose where the file goes, and write it", ""),
         ExportRange(false) => ("Everything, from the start to the last clip", ""),
@@ -76,6 +78,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         FirstSteps(true) => ("Start the first steps again", ""),
         FirstSteps(false) => ("Hide the first steps. Help has them if you want them back", ""),
         ShowMe => ("Take me there", ""),
+        OpenTrack(_) => ("Show this track's sound and effects", ""),
+        Rename(_) => ("Change the name", "Double-click"),
         SetView(View::Arrange) => ("Arrange: the song from left to right", "Cmd+1"),
         SetView(View::Mixer) => ("Mixer: how loud each track is, and what it goes through", "Cmd+2"),
         SetView(View::Stage) => ("Stage: big buttons for playing live", "Cmd+3"),
@@ -200,6 +204,115 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         _ => return None,
     })
 }
+
+/// What a control does, from its name: the same words mean the same thing on every effect.
+pub fn control(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "Brightness" => "How bright or dark it sounds. Needs a filter switched on",
+        "Cutoff" | "Freq" | "Freq 1" | "Freq 2" => "The pitch at which the filter begins to work",
+        "Resonance" => "A ringing peak at the filter's edge",
+        "Filter" => "What to take away: a low filter keeps the lows, a high one keeps the highs",
+        "Fade in" => "How long a note takes to reach full strength. Low for plucks, high for pads",
+        "Fade out" => "How long a note rings on after it's let go",
+        "Attack" => "How quickly it reacts",
+        "Release" => "How long it takes to let go",
+        "Decay" => "How long it takes to die away",
+        "Sustain" => "How strong it stays while a note is held",
+        "Hold" => "How long it stays before letting go",
+        "Voices" | "Unison" => "Copies of the sound played at once: more is thicker",
+        "Detune" => "How far apart in pitch the copies are: a little is warm, a lot is wild",
+        "Width" | "Stereo" => "How far it spreads between left and right",
+        "Glide" => "How long the pitch takes to slide from note to note",
+        "Loudness" | "Volume" | "Level" | "Gain" | "Output" => "How loud",
+        "Touch" => "How much playing harder makes it louder",
+        "Tune" => "Higher or lower in pitch",
+        "Mix" => "How much of the effect you hear, against the sound without it",
+        "Size" => "How big the space is",
+        "Damping" | "Low damping" => "How quickly the walls soak up the sound",
+        "Pre-delay" => "A gap before the room answers, which keeps the sound itself clear",
+        "Time L" => "Time between echoes on the left, when In time is off",
+        "Time R" => "Time between echoes on the right. With In time on, how the right differs from the left",
+        "In time" => {
+            "Echoes in time with the song, a note apart (D is dotted, T a triplet). Off to set the times yourself"
+        }
+        "Stages" => "How many hollows the swirl has",
+        "Flip" => "Turns the wave upside down, for when two microphones cancel each other out",
+        "Shift" => "How far every pitch moves, up or down",
+        "Bloom" => "How slowly the room fills",
+        "Upward" => "How much the quiet parts are brought up",
+        "Feedback" => "How many times it repeats. Near the top it goes on for ever",
+        "Tone" => "Darker or brighter",
+        "Rate" => "How fast it moves",
+        "Depth" => "How far it moves",
+        "Drive" => "How hard it's pushed: from warm to broken",
+        "Threshold" => "It acts on sound louder than this",
+        "Ratio" => "How firmly it holds the loud parts down",
+        "Knee" => "How gently it starts to act",
+        "Makeup" => "Turns the result back up",
+        "Ceiling" => "Nothing gets louder than this",
+        "Range" => "How far it turns the quiet parts down",
+        "Swing" => "Delays every other step, for a loose feel",
+        "Pan" => "Left or right",
+        "Low cut" => "Takes away the rumble below this",
+        "Trim lows" => "Takes the rumble below this out of the effect, not the sound itself",
+        "High cut" => "Takes away the hiss above this",
+        "Trim highs" => "Takes the hiss above this out of the effect, not the sound itself",
+        "Mono below" => "Puts the bass in the middle, where it's strongest",
+        "Q" | "Q 1" | "Q 2" => "How narrow a stretch of sound it touches",
+        _ => return None,
+    })
+}
+
+/// The effects by what they're for: a heading, then each one's kind and what it does.
+pub const EFFECTS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Space",
+        &[
+            ("reverb", "A room around the sound"),
+            ("hall", "A bigger, longer room"),
+            ("delay", "Echoes"),
+            ("convolve", "A copy of a real space"),
+        ],
+    ),
+    (
+        "Movement",
+        &[
+            ("chorus", "Thick and shimmering, as if several played at once"),
+            ("flanger", "A sweeping whoosh"),
+            ("phaser", "A slow, hollow swirl"),
+            ("dimension", "Wider, without the wobble"),
+            ("freqshift", "Shifts every pitch by the same amount: metallic and strange"),
+        ],
+    ),
+    (
+        "Tone",
+        &[
+            ("eq4", "Turn bass, middle and treble up or down"),
+            ("eq", "A quick equalizer with two bands"),
+            ("filter", "Take away the highs or the lows"),
+            ("distortion", "Grit, from a little warmth to fuzz"),
+        ],
+    ),
+    (
+        "Level",
+        &[
+            ("compressor", "Evens out the loud and the quiet"),
+            ("comp", "A gentle compressor that holds a mix together"),
+            ("multiband", "Compresses lows, middles and highs apart: big and bright"),
+            ("limiter", "Louder, but never over the top. For the end of the chain"),
+            ("gate", "Silence between the notes"),
+            ("utility", "Volume, width and pan"),
+        ],
+    ),
+    (
+        "Look",
+        &[
+            ("tuner", "Shows the note being played"),
+            ("spectrum", "Shows the lows to the highs"),
+            ("loudness", "Shows how loud it is"),
+        ],
+    ),
+];
 
 /// A widget with a tooltip.
 pub fn tip<'a>(
