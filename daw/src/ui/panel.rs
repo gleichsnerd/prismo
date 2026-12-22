@@ -1148,7 +1148,9 @@ impl App {
         let mut list = column![].spacing(3);
         let mut n = 0;
         if on("Instruments") {
-            for c in self.choices.iter().filter(|c| hit(c)) {
+            // by a producer's name for it too
+            let also = |c: &str| crate::model::SOUNDS.iter().any(|(n, plain)| c.ends_with(plain) && hit(n));
+            for c in self.choices.iter().filter(|c| hit(c) || also(c)) {
                 list = list.push(item(
                     c.clone(),
                     "INSTRUMENT",

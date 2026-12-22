@@ -140,10 +140,24 @@ pub enum Instrument {
     },
 }
 
+/// The synth's sounds whose names only a producer would know, and what they're shown as.
+/// (Files and scripts keep the first; either is understood.)
+pub const SOUNDS: [(&str, &str); 5] = [
+    ("Reese", "Growling bass"),
+    ("Wobble", "Wobble bass"),
+    ("Wide saws", "Wide lead"),
+    ("Comb bell", "Bell"),
+    ("Init", "Plain, to build on"),
+];
+
 impl Instrument {
     pub fn label(&self) -> String {
         match self {
-            Instrument::Prism { patch, .. } => format!("Synth · {}", patch.as_deref().unwrap_or("Init")),
+            Instrument::Prism { patch, .. } => {
+                let patch = patch.as_deref().unwrap_or("Init");
+                let plain = SOUNDS.iter().find(|(n, _)| *n == patch).map_or(patch, |(_, plain)| *plain);
+                format!("Synth · {plain}")
+            }
             Instrument::Kit { .. } => "Drum kit".into(),
             Instrument::Sampler { instrument, .. } => format!("Sampler · {instrument}"),
             Instrument::Plugin { name, .. } => format!("Plugin · {name}"),

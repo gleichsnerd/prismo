@@ -469,7 +469,7 @@ impl App {
             Position::Bottom,
         );
         let second: Element<_> = if t.kind == Kind::Instrument {
-            tip(second, "The sound this track plays. Click to pick another", "", Position::Bottom)
+            tip(second, "The sound this track plays. Click to pick another", "", Position::Top)
         } else {
             container(second).width(Fill).into()
         };

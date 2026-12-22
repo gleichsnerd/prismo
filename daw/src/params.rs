@@ -179,7 +179,9 @@ impl ParamSpec {
             "s" if v < 1.0 => format!("{:.0} ms", v * 1000.0),
             "dB" if v.abs() < 0.05 => "0 dB".into(),
             "dB" => format!("{v:+.1} dB"),
-            "" if self.real.is_none() && self.max == 1.0 && (self.min == 0.0 || self.min == -1.0) => {
+            "" if self.real.is_none() && self.max == 1.0 && (self.min == 0.0 || self.min == -1.0)
+                || self.real.is_none() && self.max == 2.0 && self.min == 0.0 =>
+            {
                 format!("{:.0}%", v * 100.0)
             }
             "" if (self.max - self.min) <= 2.0 => format!("{v:.2}"),

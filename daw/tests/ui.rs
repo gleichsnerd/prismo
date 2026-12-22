@@ -414,6 +414,37 @@ fn a_set_saves_and_opens() {
     let _ = std::fs::remove_file(path);
 }
 
+/// Sounds are listed by what they are, and every name finds its sound again.
+#[test]
+fn sounds_have_plain_names() {
+    use prismo_daw::ui::{choices, instrument_from};
+    for c in choices() {
+        assert_eq!(instrument_from(&c).unwrap().label(), c);
+    }
+    assert!(choices().contains(&"Synth · Growling bass".into()));
+    // what scripts and older versions call them
+    assert_eq!(instrument_from("Prism · Reese").unwrap().label(), "Synth · Growling bass");
+}
+
+#[test]
+fn browse_knows_both_names() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let _ = app.update(Message::BrowseQuery("reese".into()));
+    let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+    ui.click("New track").expect("the growling bass is listed");
+}
+
+#[test]
+fn picking_a_sound_picks_its_track() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (pad, bass) = (app.set.tracks[0].id, app.set.tracks[1].id);
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetInstrument(bass, "Synth · Bell".into()));
+    assert_eq!(app.track, Some(bass));
+}
+
 /// An empty track has a button for its first clip: one click, no knack to it.
 #[test]
 fn a_first_clip_is_one_click() {

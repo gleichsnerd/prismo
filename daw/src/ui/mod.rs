@@ -497,6 +497,8 @@ pub struct App {
     lanes_y: f32,
     /// the track whose name is being typed
     pub renaming: Option<u64>,
+    /// a note letting a sound just picked be heard: its track, its key, and when it ends
+    taste: Option<(u64, u8, std::time::Instant)>,
     pub export_more: bool,
     /// the output, rate, buffer and cores asked for
     pub audio_setup: audio::AudioSetup,
@@ -554,6 +556,7 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
         return Some(Instrument::sampler(name));
     }
     let name = label.strip_prefix("Prism · ").or_else(|| label.strip_prefix("Synth · "))?;
+    let name = crate::model::SOUNDS.iter().find(|(_, plain)| *plain == name).map_or(name, |(n, _)| *n);
     Some(Instrument::prism((name != "Init").then_some(name)))
 }
 
@@ -912,6 +915,7 @@ impl App {
             size: (1480.0, 940.0),
             lanes_y: 0.0,
             renaming: None,
+            taste: None,
             export_more: false,
             zoom: 28.0,
             scroll: 0.0,
@@ -1584,7 +1588,12 @@ impl App {
                 self.edit(|s| s.tempo = t);
                 self.tempo = format!("{:.1}", self.set.tempo);
             }
-            Message::Tick => return self.tick(),
+            Message::Tick => {
+                if let Some((track, key, _)) = self.taste.take_if(|t| std::time::Instant::now() >= t.2) {
+                    self.send(Command::NoteOff { track, key });
+                }
+                return self.tick();
+            }
             Message::Seek(b) => {
                 self.playhead = b;
                 if self.step.is_some() {
@@ -2520,11 +2529,25 @@ impl App {
             }),
             Message::SetInstrument(id, label) => {
                 if let Some(inst) = instrument_from(&label) {
+                    // what's done next, an effect say, is meant for this track
+                    self.track = Some(id);
                     self.edit(|s| {
                         if let Some(t) = s.track_mut(id) {
                             t.instrument = inst;
                         }
-                    })
+                    });
+                    // hear what was picked, unless the song's already playing it
+                    if !self.playing
+                        && let Some(t) = self.set.track(id)
+                    {
+                        let low = t.name.to_lowercase().contains("bass") || label.contains("bass");
+                        let key = if low || matches!(t.instrument, Instrument::Kit { .. }) { 36 } else { 60 };
+                        if let Some((track, key, _)) = self.taste.take() {
+                            self.send(Command::NoteOff { track, key });
+                        }
+                        self.send(Command::NoteOn { track: id, key, velocity: 0.8 });
+                        self.taste = Some((id, key, std::time::Instant::now() + Duration::from_millis(600)));
+                    }
                 }
             }
             Message::Mute(id) => self.edit(|s| {
@@ -2811,7 +2834,7 @@ impl App {
                 self.panel = true;
                 if let Some((t, clip)) = self.set.clip(c) {
                     self.track = Some(t.id);
-                    let low = t.name.to_lowercase().contains("bass") || t.instrument.label().contains("Reese");
+                    let low = t.name.to_lowercase().contains("bass") || t.instrument.label().contains("bass");
                     let mid = if clip.notes.is_empty() {
                         match t.instrument {
                             Instrument::Kit { .. } => 42,
