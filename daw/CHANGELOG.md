@@ -2,6 +2,9 @@
 
 ## 0.3.0
 
+- The audio input opens when an audio track is first armed, not at the start,
+  and never holds up the window: macOS asks about the microphone only if you
+  record.
 - Plugins in their own process: on macOS their windows open too, from that
   process. The sound is played on a thread of its own there, so a window being
   dragged or redrawn doesn't hold it up.

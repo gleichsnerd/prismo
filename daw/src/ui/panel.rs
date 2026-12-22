@@ -134,7 +134,8 @@ impl App {
             }
             grid = grid.push(r);
         }
-        let selected = self.choices.iter().find(|c| **c == t.instrument.label()).cloned();
+        // a plugin isn't among the choices, but it's still what's chosen
+        let selected = Some(t.instrument.label());
         let auto_list: Vec<String> = shown.iter().map(|p| p.label.clone()).collect();
         let shown_ids: Vec<(String, String)> = shown.iter().map(|p| (p.label.clone(), p.id.clone())).collect();
         let head = row![
@@ -172,11 +173,15 @@ impl App {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        let head = if self.plugins.contains_key(&id) {
-            head.push(small("Window", false, MINT(), Message::PluginWindow(id))).push(self.preset_picker(id))
-        } else {
-            head
-        };
+        // a plugin's own things have a line to themselves: they don't fit on the first
+        let mut head = column![head].spacing(6);
+        if self.plugins.contains_key(&id) {
+            head = head.push(
+                row![small("Window", false, MINT(), Message::PluginWindow(id)), self.preset_picker(id)]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            );
+        }
         card(column![head, scrollable(grid).height(Fill)].spacing(8), 680.0)
     }
 
@@ -1095,10 +1100,11 @@ impl App {
         let rates: Vec<String> =
             ["Its own", "44100 Hz", "48000 Hz", "88200 Hz", "96000 Hz"].iter().map(|s| s.to_string()).collect();
         let cur_rate = Some(self.audio_setup.rate.map(|r| format!("{r} Hz")).unwrap_or("Its own".into()));
-        let bufs: Vec<String> = ["Its own", "64 frames", "128 frames", "256 frames", "512 frames", "1024 frames", "2048 frames"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
+        let bufs: Vec<String> =
+            ["Its own", "64 frames", "128 frames", "256 frames", "512 frames", "1024 frames", "2048 frames"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
         let cur_buf = Some(self.audio_setup.buffer.map(|b| format!("{b} frames")).unwrap_or("Its own".into()));
         let all = crate::cores::available();
         let named = |n: usize| if n == 1 { "1 core".to_string() } else { format!("{n} cores") };

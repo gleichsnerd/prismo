@@ -1031,7 +1031,12 @@ impl App {
                 "{} · {} Hz{}",
                 o.output_name,
                 self.rate as u32,
-                o.input_name.as_ref().map(|i| format!(" · input {i}")).unwrap_or_default()
+                match o.input() {
+                    audio::InputState::Open(i) => format!(" · input {i}"),
+                    audio::InputState::Opening => " · input opening".into(),
+                    audio::InputState::Failed(e) => format!(" · no input: {e}"),
+                    audio::InputState::Closed => String::new(),
+                }
             ),
             None => "No audio device".into(),
         }
@@ -1041,6 +1046,12 @@ impl App {
     /// devices it hasn't got.
     fn sync(&mut self) {
         self.plan = plan::plan(&self.set);
+        // an audio track armed: now there's a use for the input
+        if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio)
+            && let Some(o) = &mut self.output
+        {
+            o.listen();
+        }
         if self.player.is_none() {
             // no sound card: plugins still load, for their controls and windows
             let mut want: Vec<(u64, Option<Instrument>, Option<crate::model::Device>)> = Vec::new();
@@ -1344,6 +1355,24 @@ impl App {
                     } else {
                         self.status = "Arm a track to record into".into();
                         return Task::none();
+                    }
+                }
+                if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio)
+                    && let Some(o) = &mut self.output
+                {
+                    // a take of silence helps nobody
+                    o.listen();
+                    match o.input() {
+                        audio::InputState::Open(_) => {}
+                        audio::InputState::Failed(e) => {
+                            self.status = format!("Can't record audio: {e}");
+                            return Task::none();
+                        }
+                        _ => {
+                            self.status =
+                                "The input is opening: allow the microphone if you're asked, then record again".into();
+                            return Task::none();
+                        }
                     }
                 }
                 let from = if self.set.punch { self.set.loop_start.min(self.playhead) } else { self.playhead };

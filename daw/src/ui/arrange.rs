@@ -280,7 +280,8 @@ impl App {
         let top = top.spacing(3).align_y(Alignment::Center);
         let second: Element<_> = match t.kind {
             Kind::Instrument => {
-                let selected = self.choices.iter().find(|c| **c == t.instrument.label()).cloned();
+                // a plugin isn't among the choices, but it's still what's chosen
+                let selected = Some(t.instrument.label());
                 pick_list(self.choices.as_slice(), selected, move |c| Message::SetInstrument(id, c))
                     .text_size(11)
                     .font(SANS)

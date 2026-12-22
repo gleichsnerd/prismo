@@ -57,6 +57,7 @@ it.
 
 ```sh
 make run                       # the start screen
+tools/mac-app.sh               # on a Mac: make target/Prismo.app
 cargo run --release -- my.json # a set
 # without a window:
 cargo run --release -- --bounce examples/first-light.json out.flac --lufs -14

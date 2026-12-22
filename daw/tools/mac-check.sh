@@ -36,5 +36,5 @@ if [ ! -x target/release/prismo ]; then
   echo "it didn't build: see the log"
   exit 1
 fi
-# the DLS synth on a track, its window open (close Prismo when you've seen it)
-PRISMO_PLUGIN="AudioUnit#aumu:dls :appl" ./target/release/prismo >> "$log" 2>&1
+# the DLS synth on a track, its window open, in the app (close Prismo when you've seen it)
+./tools/mac-app.sh >> "$log" 2>&1 && open -n --env "PRISMO_PLUGIN=AudioUnit#aumu:dls :appl" target/Prismo.app

@@ -12,8 +12,8 @@
 //! Recording comes back over two more: notes from the MIDI input, and audio from the sound
 //! card's input. The same player renders offline, for bouncing, stems and the tests.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use rtrb::{Consumer, Producer, RingBuffer};
 
@@ -1639,12 +1639,101 @@ pub fn wav(audio: &[f32], rate: u32) -> Vec<u8> {
 /// The sound card. Holds the streams; dropping it stops the audio.
 pub struct Output {
     _stream: cpal::Stream,
-    _input: Option<cpal::Stream>,
-    pub input_name: Option<String>,
+    input: Listening,
     pub output_name: String,
 }
 
-/// Open the default output (and input, if there is one at the same rate) and play through it.
+/// The sound card's input. It's opened when it's first wanted, not at the start: a system may
+/// ask leave to use the microphone, and nobody should be asked who only wants to play. The
+/// asking can hold up whoever opens it, so that's a thread of its own, which keeps the stream.
+struct Listening {
+    rate: f64,
+    buffer: cpal::BufferSize,
+    /// where the input goes, until it's opened
+    to: Option<Producer<f32>>,
+    /// its name once it's open, or why it isn't
+    got: Arc<OnceLock<Result<String, String>>>,
+    /// dropped, it ends the thread, and the stream with it
+    hold: Option<std::sync::mpsc::Sender<()>>,
+}
+
+/// How the input is doing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum InputState {
+    /// nothing has wanted it yet
+    Closed,
+    /// on its way (perhaps waiting for leave)
+    Opening,
+    Open(String),
+    Failed(String),
+}
+
+impl Output {
+    /// Open the input, if it isn't open or opening. Returns at once.
+    pub fn listen(&mut self) {
+        let l = &mut self.input;
+        let Some(to) = l.to.take() else { return };
+        let (hold, held) = std::sync::mpsc::channel::<()>();
+        let (rate, buffer, got) = (l.rate, l.buffer, l.got.clone());
+        let made = std::thread::Builder::new().name("prismo input".into()).spawn(move || {
+            match open_input(rate, buffer, to) {
+                Ok((_stream, name)) => {
+                    let _ = got.set(Ok(name));
+                    // until the output lets go
+                    let _ = held.recv();
+                }
+                Err(e) => {
+                    let _ = got.set(Err(e));
+                }
+            }
+        });
+        if let Err(e) = made {
+            let _ = l.got.set(Err(e.to_string()));
+        }
+        l.hold = Some(hold);
+    }
+
+    pub fn input(&self) -> InputState {
+        match self.input.got.get() {
+            Some(Ok(name)) => InputState::Open(name.clone()),
+            Some(Err(e)) => InputState::Failed(e.clone()),
+            None if self.input.hold.is_some() => InputState::Opening,
+            None => InputState::Closed,
+        }
+    }
+}
+
+/// The default input, as stereo into `to`.
+fn open_input(rate: f64, buffer: cpal::BufferSize, mut to: Producer<f32>) -> Result<(cpal::Stream, String), String> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let d = cpal::default_host().default_input_device().ok_or("there's no audio input")?;
+    let cfg = d.default_input_config().map_err(|e| e.to_string())?;
+    let ch = cfg.channels() as usize;
+    if cfg.sample_rate() as f64 != rate {
+        return Err(format!("the input runs at {} Hz and the output at {} Hz", cfg.sample_rate(), rate as u32));
+    }
+    let mut cfg: cpal::StreamConfig = cfg.into();
+    cfg.buffer_size = buffer;
+    let name = d.description().map(|x| x.to_string()).unwrap_or_else(|_| "Input".into());
+    let s = d
+        .build_input_stream(
+            cfg.into(),
+            move |data: &[f32], _: &cpal::InputCallbackInfo| {
+                for f in data.chunks(ch.max(1)) {
+                    let (l, r) = if ch >= 2 { (f[0], f[1]) } else { (f[0], f[0]) };
+                    let _ = to.push(l);
+                    let _ = to.push(r);
+                }
+            },
+            |e| eprintln!("prismo: input: {e}"),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    s.play().map_err(|e| e.to_string())?;
+    Ok((s, name))
+}
+
+/// Open the default output and play through it (the input waits for [`Output::listen`]).
 /// Which output, at what rate, with what buffer (None: the system's choice).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AudioSetup {
@@ -1698,36 +1787,11 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     let channels = config.channels as usize;
     let rate = config.sample_rate as f64;
     let output_name = device.description().map(|d| d.to_string()).unwrap_or_else(|_| "Output".into());
-    // the input, as stereo into a ring the player reads
-    let (mut in_p, in_c) = RingBuffer::<f32>::new((rate as usize) * 2);
-    let mut input_name = None;
-    let input = host.default_input_device().and_then(|d| {
-        let cfg = d.default_input_config().ok()?;
-        let ch = cfg.channels() as usize;
-        if cfg.sample_rate() as f64 != rate {
-            return None;
-        }
-        let mut cfg: cpal::StreamConfig = cfg.into();
-        cfg.buffer_size = config.buffer_size;
-        input_name = d.description().ok().map(|x| x.to_string());
-        let s = d
-            .build_input_stream(
-                cfg.into(),
-                move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                    for f in data.chunks(ch.max(1)) {
-                        let (l, r) = if ch >= 2 { (f[0], f[1]) } else { (f[0], f[0]) };
-                        let _ = in_p.push(l);
-                        let _ = in_p.push(r);
-                    }
-                },
-                |e| eprintln!("prismo: input: {e}"),
-                None,
-            )
-            .ok()?;
-        s.play().ok()?;
-        Some(s)
-    });
-    let (mut p, h) = player_with_input(rate, input.as_ref().map(|_| in_c));
+    // the ring the input will fill, once it's wanted
+    let (to, from) = RingBuffer::<f32>::new((rate as usize) * 2);
+    let input =
+        Listening { rate, buffer: config.buffer_size, to: Some(to), got: Arc::new(OnceLock::new()), hold: None };
+    let (mut p, h) = player_with_input(rate, Some(from));
     let all = crate::cores::available();
     p.use_cores(setup.cores.unwrap_or(all).clamp(1, all), false);
     let mut scratch = vec![0f32; 8192 * 2];
@@ -1757,7 +1821,7 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
         )
         .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok((Output { _stream: stream, _input: input, input_name, output_name }, h))
+    Ok((Output { _stream: stream, input, output_name }, h))
 }
 
 #[cfg(test)]
