@@ -40,7 +40,7 @@ impl App {
         scenes = scenes.push(
             row![
                 small("+ Scene at the playhead", false, AMBER(), Message::AddMarker(self.playhead.max(0.0))),
-                small("+ Mix", false, VIOLET(), Message::SnapshotTake),
+                small("+ Save this mix", false, VIOLET(), Message::SnapshotTake),
             ]
             .spacing(6),
         );

@@ -20,7 +20,7 @@ impl App {
         let playing_name = format!("{playing} · ");
         let mut doc = column![
             row![
-                text("SCORE · the song as Wish").size(9).font(SANS).color(DIM()).width(Fill),
+                text("THE SONG AS CODE · in Wish").size(9).font(SANS).color(DIM()).width(Fill),
                 small("Open in the Wish tab", false, VIOLET(), Message::UseScript(whole.clone())),
                 small("Save as .wish…", false, MINT(), Message::SaveWish(whole)),
             ]

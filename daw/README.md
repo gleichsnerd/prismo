@@ -10,7 +10,7 @@ it.
 
 - **Five views of one set.** *Arrange* (tracks, clips, automation lanes),
   *Mixer* (a strip per track, group, return and the master), *Stage* (scenes
-  that launch on the bar, an X/Y pad, level rings, a Wish prompt), *Score* (the
+  that launch on the bar, an X/Y pad, level rings, a Wish prompt), *Code* (the
   song as a Wish document that builds it again), and a start screen with
   templates, recent sets and the autosave.
 - **Transport and time**: play, record, loop, click, count-in, punch, tempo and
@@ -50,7 +50,7 @@ it.
 | | |
 |---|---|
 | ![Mixer](docs/mixer.png) | ![Stage](docs/stage.png) |
-| ![Score](docs/score.png) | ![Drum grid](docs/drum-grid.png) |
+| ![Code](docs/score.png) | ![Drum grid](docs/drum-grid.png) |
 | ![Modulators](docs/modulators.png) | ![Paper](docs/paper.png) |
 
 ## Running it

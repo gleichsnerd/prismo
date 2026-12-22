@@ -83,7 +83,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         SetView(View::Arrange) => ("Arrange: the song from left to right", "Cmd+1"),
         SetView(View::Mixer) => ("Mixer: how loud each track is, and what it goes through", "Cmd+2"),
         SetView(View::Stage) => ("Stage: big buttons for playing live", "Cmd+3"),
-        SetView(View::Score) => ("Score: the whole song written as code", "Cmd+4"),
+        SetView(View::Score) => ("Code: the whole song written as code", "Cmd+4"),
         SetTab(Tab::Devices) => ("The selected track's instrument and its effects", ""),
         SetTab(Tab::Editor) => ("The notes or the sound inside the clip you've opened", ""),
         SetTab(Tab::Song) => ("Tempo and time signature changes, markers, swing, recording", ""),

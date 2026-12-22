@@ -214,7 +214,7 @@ impl App {
             "",
             Position::Bottom,
         );
-        let all = [("Arrange", View::Arrange), ("Mixer", View::Mixer), ("Stage", View::Stage), ("Score", View::Score)];
+        let all = [("Arrange", View::Arrange), ("Mixer", View::Mixer), ("Stage", View::Stage), ("Code", View::Score)];
         let views: Element<_> = if self.size.0 >= 1240.0 {
             row(all.into_iter().map(|(n, v)| b(n, Message::SetView(v), self.view == v, BLUE()))).spacing(3).into()
         } else {

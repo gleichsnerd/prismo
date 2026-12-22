@@ -34,9 +34,9 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         Some(View::Mixer),
     ),
     (
-        "Stage and Score",
+        "Stage and Code",
         "Stage is for playing live: markers become scenes that launch on the next bar, mix snapshots launch the \
-         same way, and the X/Y pad moves two controls at once. Score shows the whole song as a Wish script that \
+         same way, and the X/Y pad moves two controls at once. Code shows the whole song as a Wish script that \
          builds it again.",
         Some(View::Stage),
     ),
@@ -98,7 +98,7 @@ pub const KEYS: &[(&str, &str)] = &[
     ("Cmd+D", "duplicate"),
     ("Cmd+C, X, V", "copy, cut, paste"),
     ("Cmd+I", "import audio"),
-    ("Cmd+1 … Cmd+4", "Arrange, Mixer, Stage, Score"),
+    ("Cmd+1 … Cmd+4", "Arrange, Mixer, Stage, Code"),
     ("Q", "quantize the open clip"),
     ("M", "mute the selected clips"),
     ("Alt+Up/Down, Shift+Up/Down", "transpose by a semitone, an octave"),

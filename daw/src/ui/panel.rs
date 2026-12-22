@@ -598,10 +598,11 @@ impl App {
                 quantize,
                 humanize,
                 small("Legato", false, VIOLET(), Message::Legato),
-                small("-12", false, VIOLET(), Message::Transpose(-12)),
+                text("PITCH").size(9).font(SANS).color(DIM()),
+                small("- octave", false, VIOLET(), Message::Transpose(-12)),
                 small("-1", false, VIOLET(), Message::Transpose(-1)),
                 small("+1", false, VIOLET(), Message::Transpose(1)),
-                small("+12", false, VIOLET(), Message::Transpose(12)),
+                small("+ octave", false, VIOLET(), Message::Transpose(12)),
                 tip(
                     pick_list(roots, root, Message::ScaleRoot)
                         .placeholder("Key")

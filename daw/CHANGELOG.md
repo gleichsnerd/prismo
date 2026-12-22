@@ -17,6 +17,8 @@
   - Effects are grouped by what they do, and found by it ("echo", "louder").
     Their knobs read in ms, Hz, dB and note lengths, choices are menus, and a
     new one starts at settings that sound right.
+  - Adding an effect scrolls it into view. A knob keeps its name while you turn
+    it. The Score view is now called Code, since code is what it shows.
   - Export asks what the file is for and picks the format and loudness.
   - Double-click a track's name to rename it. A press outside a dialog closes
     it. With no sound output, the status bar says so and leads to the fix.
