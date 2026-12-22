@@ -300,7 +300,8 @@ impl canvas::Program<Message> for Roll<'_> {
                 Some((_, name)) => (LANE_ALT(), Some(name.clone())),
                 None if self.pads.is_some() => (BG(), None),
                 None => (
-                    if black(k) { color_hex(0x14161d) } else { color_hex(0xc9c7d4) },
+                    // piano keys are black and white in any theme
+                    if black(k) { iced::color!(0x14161d) } else { iced::color!(0xdedbe6) },
                     (k % 12 == 0).then(|| key_name(k)),
                 ),
             };
@@ -316,7 +317,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 f.fill_text(Text {
                     content: label,
                     position: Point::new(KEYS - 8.0, y + NOTE_ROW / 2.0),
-                    color: if pad.is_some() { TEXT() } else { BG() },
+                    color: if pad.is_some() { TEXT() } else { iced::color!(0x06070a) },
                     size: 10.0.into(),
                     font: MONO,
                     align_x: alignment::Horizontal::Right.into(),
@@ -447,6 +448,18 @@ impl canvas::Program<Message> for Roll<'_> {
         if let Some(b) = self.playhead {
             let x = self.x(bounds, b).round();
             f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, bounds.height), AMBER());
+        }
+        if self.clip.notes.is_empty() {
+            f.fill_text(Text {
+                content: "Click to add a note. Drag as you click to make it longer.".into(),
+                position: Point::new(KEYS + (w - KEYS) / 2.0, notes_h / 2.0),
+                color: DIM(),
+                size: 13.0.into(),
+                font: SANS,
+                align_x: iced::advanced::text::Alignment::Center,
+                align_y: alignment::Vertical::Center,
+                ..Text::default()
+            });
         }
         vec![f.into_geometry()]
     }

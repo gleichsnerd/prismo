@@ -21,7 +21,10 @@ impl App {
         let mut scenes = column![text("SCENES · on the next bar").size(9).font(SANS).color(DIM())].spacing(8);
         if self.set.markers.is_empty() {
             scenes = scenes.push(
-                text("Add markers in the Song tab: each one starts a scene.").size(12).font(SANS).color(DIM()),
+                text("Scenes are places in your song you can jump to while it plays. Move the playhead in Arrange, then add one here.")
+                    .size(12)
+                    .font(SANS)
+                    .color(DIM()),
             );
         }
         for (i, m) in self.set.markers.iter().enumerate() {
@@ -34,6 +37,10 @@ impl App {
                     .on_press(Message::Launch(i)),
             );
         }
+        scenes = scenes.push(row![
+            small("+ Scene at the playhead", false, AMBER(), Message::AddMarker(self.playhead.max(0.0))),
+            small("+ Mix", false, VIOLET(), Message::SnapshotTake),
+        ].spacing(6));
         if !self.set.snapshots.is_empty() {
             scenes = scenes.push(text("MIXES").size(9).font(SANS).color(DIM()));
             for (i, m) in self.set.snapshots.iter().enumerate() {
@@ -59,7 +66,7 @@ impl App {
         let (xv, yv) = self.xy_values();
         let pad = column![
             row![
-                text("X/Y").size(9).font(SANS).color(DIM()),
+                text("DRAG TO MOVE TWO CONTROLS AT ONCE").size(9).font(SANS).color(DIM()),
                 pick_list(targets.clone(), name_of(&self.xy.0), |n| Message::XyTarget(false, n))
                     .placeholder("X moves…")
                     .text_size(11)

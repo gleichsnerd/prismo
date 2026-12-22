@@ -166,6 +166,40 @@ pub fn move_clips(set: &mut Set, clips: &[u64], by: f64, rows: i32, order: &[u64
     moved
 }
 
+/// A copy of a track beside it, with everything on it (the copy's id). What points inside the
+/// track (its automation, its modulators) points inside the copy.
+pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
+    let at = set.tracks.iter().position(|t| t.id == id)?;
+    let mut t = set.tracks[at].clone();
+    t.id = set.new_id();
+    t.name = format!("{} copy", t.name);
+    t.arm = false;
+    t.solo = false;
+    let mut devices = std::collections::HashMap::new();
+    for d in &mut t.devices {
+        let new = set.new_id();
+        devices.insert(d.id, new);
+        d.id = new;
+    }
+    for c in &mut t.clips {
+        c.id = set.new_id();
+    }
+    for m in &mut t.mods {
+        m.id = set.new_id();
+    }
+    let targets = t.automation.iter_mut().map(|l| &mut l.target);
+    for g in targets.chain(t.mods.iter_mut().flat_map(|m| m.routes.iter_mut().map(|r| &mut r.target))) {
+        if let crate::model::Target::Device { device, .. } = g
+            && let Some(new) = devices.get(device)
+        {
+            *device = *new;
+        }
+    }
+    let new = t.id;
+    set.tracks.insert(at + 1, t);
+    Some(new)
+}
+
 /// Copies of clips, laid after the last of them (ids of the copies).
 pub fn duplicate(set: &mut Set, clips: &[u64]) -> Vec<u64> {
     let (lo, hi) = clips

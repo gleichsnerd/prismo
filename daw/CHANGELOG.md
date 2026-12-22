@@ -2,6 +2,17 @@
 
 ## 0.3.0
 
+- Finding your way without a manual:
+  - First steps: a guided start that watches what you do and ticks itself off
+    (draw a beat, hear it, add a bass line, change a sound, add an effect, save).
+  - Every button has a tooltip with its shortcut, and so does every knob.
+  - Right-click a clip, a track or an empty place for what can be done there.
+  - Empty projects, tracks, clips and scenes say how to fill them.
+  - Drag sound files, MIDI files and projects onto the window.
+  - Plainer words and familiar icons: Synth and Drum kit for Prism and Kit
+    (scripts can use either), Undo and Help in the top bar, no piano tools on
+    drums. The top bar fits small windows.
+  - Tracks can be duplicated. Escape closes whatever is on top.
 - The audio input opens when an audio track is first armed, not at the start,
   and never holds up the window: macOS asks about the microphone only if you
   record.

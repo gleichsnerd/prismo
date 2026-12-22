@@ -12,10 +12,10 @@ use super::{App, Message, View};
 /// The tour: a page each, with the view it shows.
 pub const TOUR: &[(&str, &str, Option<View>)] = &[
     (
-        "A set, and five ways to look at it",
-        "Everything you make lives in one set: its tracks, clips, devices, mixes and script. Arrange, Mixer, Stage \
-         and Score are ways of looking at the same set, so a change in one shows in all of them. The panel \
-         underneath (Tab shows and hides it) holds the selected track's devices, the open clip, the song's time, \
+        "A project, and four ways to look at it",
+        "Everything you make lives in one project: its tracks, clips, devices, mixes and script. Arrange, Mixer, Stage \
+         and Score are ways of looking at the same song, so a change in one shows in all of them. The panel \
+         underneath (Tab shows and hides it) holds the selected track's sound and effects, the open clip, the song's time, \
          Wish, setup, history and the browser.",
         Some(View::Arrange),
     ),
@@ -23,13 +23,13 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         "Arrange",
         "Tracks run down, time runs across. Double-click a lane for a clip, drag clips to move them, drag their \
          edges to trim, Cmd+E splits at the playhead. Drag across the ruler to set the loop. Open a clip to edit \
-         its notes in the piano roll, a Kit clip as a drum grid, or an audio clip's gain, fades, warp and slices.",
+         its notes in the piano roll, a drum clip as a grid of squares, or an audio clip's gain, fades, warp and slices.",
         Some(View::Arrange),
     ),
     (
-        "Mixer and devices",
-        "Each track has a strip: its output, devices, sends, pan and fader. Add devices from the panel: Prismo's \
-         effects, an EQ, dynamics, meters, or your CLAP and VST3 plugins. Any control can be automated (Automate…) \
+        "Mixer and effects",
+        "Each track has a strip: its output, effects, sends, pan and fader. Add effects from Sound & effects: Prismo's \
+         effects, an EQ, dynamics, meters, or your CLAP, VST3 and Audio Unit plugins. Any control can be automated (Automate…) \
          or moved by an LFO, envelope, follower, steps or a Wish shape (Modulate…).",
         Some(View::Mixer),
     ),
@@ -51,7 +51,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         "Getting it out",
         "Export writes the song or the loop as WAV, FLAC, MP3 or Ogg, at a loudness you choose. Stems, MIDI and \
          DAWproject files (for Bitwig, Studio One, Cubase) are in Setup. Every save is also kept as a version in \
-         History, and the set is autosaved every minute.",
+         History, and the project is backed up every minute.",
         None,
     ),
 ];
@@ -157,7 +157,7 @@ impl App {
         } else {
             let mut c = column![text("KEYS").size(9).font(SANS).color(DIM())].spacing(5);
             for (k, what) in KEYS {
-                c = c.push(row![text(*k).size(12).font(MONO).width(220), text(*what).size(12).font(SANS)]);
+                c = c.push(row![text(super::tips::keys(k)).size(12).font(MONO).width(220), text(*what).size(12).font(SANS)]);
             }
             c = c.push(small("Back to the tour", false, VIOLET(), Message::Help(Some(0))));
             c.into()
@@ -166,6 +166,7 @@ impl App {
             small("Tour", page < n, VIOLET(), Message::Help(Some(0))),
             small("Wish lessons", page == n, VIOLET(), Message::Help(Some(n))),
             small("Keys", page > n, VIOLET(), Message::Help(Some(n + 1))),
+            small("First steps", false, AMBER(), Message::FirstSteps(true)),
             iced::widget::Space::new().width(Fill),
             button(text("Close").size(12).font(SANS)).padding([4, 10]).style(chip(false, DIM())).on_press(Message::Help(None)),
         ]

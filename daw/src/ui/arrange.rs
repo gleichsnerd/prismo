@@ -10,9 +10,11 @@ use iced::{Alignment, Element, Fill, Length};
 
 use super::style::*;
 use super::timeline::{self, LANE, ROW, RULER};
+use super::tips::{Icon, explained, icon, tip, tool};
 use super::{App, Message, Tab, View};
 use crate::model::{Instrument, Kind, Set, Target, Track};
 use crate::time;
+use iced::widget::tooltip::Position;
 
 pub const HEADER: f32 = 280.0;
 
@@ -62,18 +64,37 @@ pub fn small<'a>(
     on: bool,
     accent: iced::Color,
     m: Message,
-) -> iced::widget::Button<'a, Message> {
-    button(text(label).size(11).font(SANS).align_x(Alignment::Center))
-        .padding([2, 6])
-        .style(chip(on, accent))
-        .on_press(m)
+) -> Element<'a, Message> {
+    small_at(label, on, accent, m, Position::Bottom)
+}
+
+/// The same, its tooltip where there's room for it.
+pub fn small_at<'a>(
+    label: impl iced::widget::text::IntoFragment<'a>,
+    on: bool,
+    accent: iced::Color,
+    m: Message,
+    at: Position,
+) -> Element<'a, Message> {
+    let b = button(text(label).size(11).font(SANS).align_x(Alignment::Center)).padding([2, 6]).style(chip(on, accent));
+    explained(b, m, at)
+}
+
+/// An icon that does something, its tooltip left to whoever draws it.
+fn tool_plain<'a>(ic: Icon, m: Message) -> Element<'a, Message> {
+    button(container(icon(ic, TEXT())).center_y(16)).padding([5, 8]).style(chip(false, VIOLET())).on_press(m).into()
 }
 
 impl App {
+    /// Whether the open clip shows as drum squares.
+    pub fn on_drum_grid(&self) -> bool {
+        self.drum_grid && self.open_clip().is_some_and(|(t, _)| matches!(t.instrument, Instrument::Kit { .. }))
+    }
+
     pub fn transport(&self) -> Element<'_, Message> {
-        let b = |label: &'static str, m: Message, on: bool, accent| {
-            button(text(label).size(12).font(SANS)).padding([5, 10]).style(chip(on, accent)).on_press(m)
-        };
+        let b = |label: &'static str, m: Message, on: bool, accent| tool(None, label, on, accent, Some(m));
+        // a narrow window goes without what can be done without
+        let wide = self.size.0 >= 1330.0;
         let (bar, beat, six) = time::position(&self.set, self.playhead);
         let pos = format!("{bar:03}.{beat}.{six}");
         let secs = self.set.seconds(self.playhead.max(0.0));
@@ -81,85 +102,158 @@ impl App {
         let (bar0, ..) = time::bar_of(&self.set, self.playhead.max(0.0));
         let (num, den) = time::meter_at_bar(&self.set, bar0);
         let logo = row![
-            text("prismo").size(18).font(SANS).color(VIOLET()),
-            text_input("Set name", &self.set.name)
-                .on_input(Message::SetName)
-                .on_submit(Message::Released)
-                .font(SANS)
-                .size(13)
-                .width(130)
-                .padding([3, 6])
-                .style(field),
+            tip(
+                button(text("prismo").size(18).font(SANS).color(VIOLET()))
+                    .padding(0)
+                    .style(|_, _| button::Style::default())
+                    .on_press(Message::ShowHome),
+                "The start screen: new projects and recent ones",
+                "",
+                Position::Bottom,
+            ),
+            tip(
+                text_input("Project name", &self.set.name)
+                    .on_input(Message::SetName)
+                    .on_submit(Message::Released)
+                    .font(SANS)
+                    .size(13)
+                    .width(if wide { 130 } else { 96 })
+                    .padding([3, 6])
+                    .style(field),
+                "The project's name. Click to change it",
+                "",
+                Position::Bottom,
+            ),
         ]
         .spacing(10)
         .align_y(Alignment::Center);
-        let transport = row![
-            b("|<", Message::ToStart, false, VIOLET()),
-            b(
-                if self.playing && !self.recording { "Pause" } else { "Play" },
-                Message::TogglePlay,
-                self.playing && !self.recording,
-                MINT()
+        let undo = |ic: Icon, m: Message, what: Option<&str>, key: &str, verb: &str| match what {
+            Some(w) => tip(tool_plain(ic, m), format!("{verb}: {}", w.to_lowercase()), key, Position::Bottom),
+            None => tip(
+                tool(Some(ic), "", false, VIOLET(), None),
+                format!("Nothing to {}", verb.to_lowercase()),
+                "",
+                Position::Bottom,
             ),
-            b("Stop", Message::Stop, false, VIOLET()),
-            b("Rec", Message::Record, self.recording, ROSE()),
-            b("Loop", Message::ToggleLoop, self.set.looping, VIOLET()),
-            b("Punch", Message::TogglePunch, self.set.punch, ROSE()),
-            b("Click", Message::ToggleMetronome, self.set.metronome, AMBER()),
-            b(
-                match self.auto_mode {
-                    super::AutoMode::Read => "Auto",
-                    super::AutoMode::Touch => "Touch",
-                    super::AutoMode::Latch => "Latch",
-                    super::AutoMode::Write => "Write",
-                },
-                Message::AutoWrite,
-                self.auto_mode != super::AutoMode::Read,
-                AMBER(),
-            ),
-        ]
-        .spacing(5);
-        let tempo = row![
-            b("-", Message::Nudge(-1.0), false, VIOLET()),
-            text_input("", self.tempo_text())
-                .on_input(Message::TempoInput)
-                .on_submit(Message::TempoSubmit)
-                .font(MONO)
-                .size(13)
-                .width(62)
-                .padding([4, 6])
-                .style(field),
-            b("+", Message::Nudge(1.0), false, VIOLET()),
-            text(format!("{num}/{den}")).font(MONO).size(13).color(BLUE()),
-        ]
-        .spacing(5)
-        .align_y(Alignment::Center);
-        let position = container(
-            row![text(pos).font(MONO).size(15).color(AMBER()), text(clock).font(MONO).size(12).color(DIM())]
-                .spacing(10)
-                .align_y(Alignment::Center),
-        )
-        .padding([4, 12])
-        .style(fill(color(0x10131a)));
-        let views = row![
-            b("Arrange", Message::SetView(View::Arrange), self.view == View::Arrange, BLUE()),
-            b("Mixer", Message::SetView(View::Mixer), self.view == View::Mixer, BLUE()),
-            b("Stage", Message::SetView(View::Stage), self.view == View::Stage, BLUE()),
-            b("Score", Message::SetView(View::Score), self.view == View::Score, BLUE()),
+        };
+        let edits = row![
+            undo(Icon::Undo, Message::Undo, self.history.names().next(), "Cmd+Z", "Undo"),
+            undo(Icon::Redo, Message::Redo, self.history.redo_names().next(), "Shift+Cmd+Z", "Redo"),
         ]
         .spacing(4);
-        let files = row![
-            b("Save", Message::Save, false, VIOLET()),
-            b("Export", Message::Bounce, false, MINT()),
-            b("Commands", Message::OpenPalette, false, VIOLET()),
+        let running = self.playing && !self.recording;
+        let mut transport = row![
+            tool(Some(Icon::Start), "", false, VIOLET(), Some(Message::ToStart)),
+            tool(
+                Some(if running { Icon::Pause } else { Icon::Play }),
+                if running { "Pause" } else { "Play" },
+                running || self.pointing_at(1),
+                if running { MINT() } else { AMBER() },
+                Some(Message::TogglePlay),
+            ),
+            tool(Some(Icon::Stop), "", false, VIOLET(), Some(Message::Stop)),
+            tool(Some(Icon::Record), "", self.recording, ROSE(), Some(Message::Record)),
+            tool(Some(Icon::Loop), "", self.set.looping, VIOLET(), Some(Message::ToggleLoop)),
+            tool(Some(Icon::Metronome), "", self.set.metronome, AMBER(), Some(Message::ToggleMetronome)),
         ]
-        .spacing(5);
+        .spacing(4);
+        // these two are set in the Song tab; they show here only while they change what happens
+        if self.set.punch {
+            transport = transport.push(b("Punch", Message::TogglePunch, true, ROSE()));
+        }
+        if self.auto_mode != super::AutoMode::Read {
+            transport = transport.push(b(
+                match self.auto_mode {
+                    super::AutoMode::Touch => "Auto: touch",
+                    super::AutoMode::Latch => "Auto: latch",
+                    _ => "Auto: write",
+                },
+                Message::AutoWrite,
+                true,
+                AMBER(),
+            ));
+        }
+        let tempo = row![
+            b("-", Message::Nudge(-1.0), false, VIOLET()),
+            tip(
+                text_input("", self.tempo_text())
+                    .on_input(Message::TempoInput)
+                    .on_submit(Message::TempoSubmit)
+                    .font(MONO)
+                    .size(13)
+                    .width(58)
+                    .padding([4, 6])
+                    .style(field),
+                "Tempo: beats a minute. Type a number and press Enter",
+                "",
+                Position::Bottom,
+            ),
+            b("+", Message::Nudge(1.0), false, VIOLET()),
+            text("bpm").size(11).font(SANS).color(DIM()),
+            tip(
+                text(format!("{num}/{den}")).font(MONO).size(13).color(BLUE()),
+                "Time signature. Change it in the Song tab",
+                "",
+                Position::Bottom,
+            ),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        let mut place = row![text(pos).font(MONO).size(15).color(AMBER())].spacing(10).align_y(Alignment::Center);
+        if wide {
+            place = place.push(text(clock).font(MONO).size(12).color(DIM()));
+        }
+        let position = tip(
+            container(place).padding([4, 10]).style(fill(color(0x10131a))),
+            "Where the playhead is: bar, beat, sixteenth; then minutes and seconds",
+            "",
+            Position::Bottom,
+        );
+        let all = [("Arrange", View::Arrange), ("Mixer", View::Mixer), ("Stage", View::Stage), ("Score", View::Score)];
+        let views: Element<_> = if self.size.0 >= 1240.0 {
+            row(all.into_iter().map(|(n, v)| b(n, Message::SetView(v), self.view == v, BLUE()))).spacing(3).into()
+        } else {
+            tip(
+                pick_list(
+                    all.map(|a| a.0).to_vec(),
+                    all.into_iter().find(|a| a.1 == self.view).map(|a| a.0),
+                    move |n: &str| {
+                        Message::SetView(all.into_iter().find(|a| a.0 == n).map(|a| a.1).unwrap_or(View::Arrange))
+                    },
+                )
+                .text_size(12)
+                .padding([4, 8])
+                .style(picker),
+                "Ways of looking at the song",
+                "",
+                Position::Bottom,
+            )
+        };
+        let files = row![
+            b("Save", Message::Save, self.pointing_at(5), AMBER()),
+            b("Export", Message::Bounce, false, MINT()),
+            b(if wide { "Find a command" } else { "Find" }, Message::OpenPalette, false, VIOLET()),
+            b("?", Message::Help(Some(0)), false, VIOLET()),
+        ]
+        .spacing(4);
         container(
-            row![logo, Space::new().width(Fill), transport, tempo, position, views, Space::new().width(Fill), files]
-                .spacing(10)
-                .align_y(Alignment::Center),
+            row![
+                logo,
+                edits,
+                Space::new().width(Fill),
+                transport,
+                tempo,
+                position,
+                Space::new().width(Fill),
+                views,
+                files
+            ]
+            .spacing(if wide { 12 } else { 8 })
+            .align_y(Alignment::Center),
         )
-        .padding([9, 12])
+        .padding([0, 12])
+        .height(46)
+        .center_y(46)
         .width(Fill)
         .style(panel)
         .into()
@@ -180,8 +274,8 @@ impl App {
         .style(picker);
         let tools = container(
             row![
-                text("SNAP").size(9).font(SANS).color(DIM()),
-                snap,
+                text("SNAP TO").size(9).font(SANS).color(DIM()),
+                tip(snap, "What clips line up with as you move them. Hold Alt to move freely", "", Position::Bottom),
                 Space::new().width(Fill),
                 super::arrange::small("-", false, VIOLET(), Message::Zoom { factor: 0.8, anchor: self.scroll }),
                 super::arrange::small("+", false, VIOLET(), Message::Zoom { factor: 1.25, anchor: self.scroll }),
@@ -219,8 +313,56 @@ impl App {
             });
         }
         heads = heads.push(self.add_bar());
-        let body = scrollable(row![container(heads).width(HEADER).style(panel), lanes]).height(Fill);
-        column![row![tools, ruler], body].height(Fill).into()
+        let body = scrollable(row![container(heads).width(HEADER).style(panel), lanes])
+            .on_scroll(|v| Message::LanesScrolled(v.absolute_offset().y))
+            .height(Fill);
+        let page = column![row![tools, ruler], body].height(Fill);
+        if self.set.tracks.is_empty() {
+            return iced::widget::stack![
+                page,
+                container(self.first_track())
+                    .padding(iced::Padding { left: HEADER, ..Default::default() })
+                    .center(Fill)
+            ]
+            .into();
+        }
+        page.into()
+    }
+
+    /// A project with nothing in it: what to add first.
+    fn first_track(&self) -> Element<'_, Message> {
+        let choice = |title: &'static str, words: &'static str, m: Message| {
+            button(
+                column![text(title).size(15).font(SANS).color(TEXT()), text(words).size(11).font(SANS).color(DIM())]
+                    .spacing(4),
+            )
+            .padding([12, 14])
+            .width(176)
+            .style(chip(false, VIOLET()))
+            .on_press(m)
+        };
+        column![
+            text("What would you like to start with?").size(20).font(SANS).color(TEXT()),
+            row![
+                choice("Drums", "A kit and a grid to click", Message::AddTrack(Kind::Instrument, Instrument::kit())),
+                choice(
+                    "Synth",
+                    "Basses, pads, leads",
+                    Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))
+                ),
+                choice(
+                    "Sampler",
+                    "Piano, strings, samples",
+                    Message::AddTrack(Kind::Instrument, Instrument::sampler("Keys"))
+                ),
+                choice("Record", "A voice or an instrument", Message::AddTrack(Kind::Audio, Instrument::kit())),
+            ]
+            .spacing(10),
+            text("Or drag sound files here.").size(12).font(SANS).color(DIM()),
+        ]
+        .spacing(16)
+        .align_x(Alignment::Center)
+        .into()
     }
 
     fn add_bar(&self) -> Element<'_, Message> {
@@ -230,16 +372,16 @@ impl App {
             column![
                 text("ADD A TRACK").size(9).font(SANS).color(DIM()),
                 row![
-                    add("Prism", Kind::Instrument, Instrument::prism(Some("Pluck"))),
-                    add("Kit", Kind::Instrument, Instrument::kit()),
+                    add("Synth", Kind::Instrument, Instrument::prism(Some("Pluck"))),
+                    add("Drums", Kind::Instrument, Instrument::kit()),
                     add("Sampler", Kind::Instrument, Instrument::sampler("Keys")),
+                    add("Audio", Kind::Audio, Instrument::kit()),
                 ]
                 .spacing(5),
                 row![
-                    add("Audio", Kind::Audio, Instrument::kit()),
                     add("Group", Kind::Group, Instrument::kit()),
-                    add("Return", Kind::Return, Instrument::kit()),
-                    small("Import…", false, MINT(), Message::ImportAudio),
+                    add("Shared effect", Kind::Return, Instrument::kit()),
+                    small("Sound file…", false, MINT(), Message::ImportAudio),
                 ]
                 .spacing(5),
             ]
@@ -293,7 +435,7 @@ impl App {
             k => text(match k {
                 Kind::Audio => "Audio",
                 Kind::Group => "Group",
-                Kind::Return => "Return",
+                Kind::Return => "Shared effect",
                 _ => "Master",
             })
             .size(11)
@@ -301,32 +443,42 @@ impl App {
             .color(DIM())
             .into(),
         };
-        let lanes: Vec<String> = lane_targets(&self.set, t).into_iter().map(|(n, _)| n).collect();
-        let auto = pick_list(lanes, None::<String>, move |n| Message::ShowLane(id, n))
-            .placeholder("A")
-            .text_size(10)
-            .padding([1, 4])
-            .width(46)
-            .style(picker);
-        let mut second_row = row![second, auto].spacing(4).align_y(Alignment::Center);
-        if t.kind != Kind::Master {
-            second_row = second_row.push(small("x", false, ROSE(), Message::RemoveTrack(id)));
-        }
+        let more = explained(
+            button(icon(Icon::More, DIM())).padding([2, 6]).style(chip(false, VIOLET())),
+            Message::TrackMenu(id),
+            Position::Bottom,
+        );
+        let second: Element<_> = if t.kind == Kind::Instrument {
+            tip(second, "The sound this track plays. Click to pick another", "", Position::Bottom)
+        } else {
+            container(second).width(Fill).into()
+        };
+        let second_row = row![second, more].spacing(4).align_y(Alignment::Center);
         let faders = row![
-            slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
-                .step(0.5_f32)
-                .on_release(Message::Released)
-                .style(fader(tc)),
+            tip(
+                slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
+                    .step(0.5_f32)
+                    .on_release(Message::Released)
+                    .style(fader(tc)),
+                "Volume",
+                "",
+                Position::Bottom,
+            ),
             text(if t.volume <= -60.0 { "-inf".into() } else { format!("{:+.1}", t.volume) })
                 .size(10)
                 .font(MONO)
                 .color(DIM())
                 .width(34),
-            slider(-1.0..=1.0, t.pan, move |v| Message::Pan(id, v))
-                .step(0.01_f32)
-                .on_release(Message::Released)
-                .style(fader(tc))
-                .width(52),
+            tip(
+                slider(-1.0..=1.0, t.pan, move |v| Message::Pan(id, v))
+                    .step(0.01_f32)
+                    .on_release(Message::Released)
+                    .style(fader(tc))
+                    .width(52),
+                "Pan: left or right",
+                "",
+                Position::Bottom,
+            ),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
@@ -345,6 +497,7 @@ impl App {
             }
         }))
         .on_press(Message::SelectTrack(id))
+        .on_right_press(Message::TrackMenu(id))
         .into()
     }
 
@@ -383,24 +536,28 @@ impl App {
 
     pub fn footer(&self) -> Element<'_, Message> {
         let hint = match (self.view, self.tab, self.panel && self.open.is_some()) {
-            (View::Mixer, ..) => "Drag a fader, click a strip's name to show its devices. Cmd+K for every command.",
-            (_, Tab::Editor, true) => {
-                "Click to add, drag to move, shift-drag to select, double-click to delete. Q quantizes, alt+arrows transpose."
+            (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
+            (View::Stage, ..) => "Click a scene to jump there on the next bar.",
+            (View::Score, ..) => "The song as code: change it and run it, or copy it somewhere.",
+            (_, Tab::Editor, true) if self.on_drum_grid() => {
+                "Click a square for a hit, again to clear it. Click a drum's name to hear it."
             }
-            _ => {
-                "Space plays, R records. Double-click a lane for a clip. Cmd+E splits at the playhead, Cmd+K for every command."
-            }
+            (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete it.",
+            _ => "Double-click a track's row to add a clip. Right-click a clip or a track for more.",
         };
         let (m, s, i) = self.lufs;
+        let tab = |label: &'static str, t: Tab| {
+            small_at(label, self.panel && self.tab == t, VIOLET(), Message::SetTab(t), Position::Top)
+        };
         let tabs = row![
-            small("Devices", self.panel && self.tab == Tab::Devices, VIOLET(), Message::SetTab(Tab::Devices)),
-            small("Editor", self.panel && self.tab == Tab::Editor, VIOLET(), Message::SetTab(Tab::Editor)),
-            small("Song", self.panel && self.tab == Tab::Song, VIOLET(), Message::SetTab(Tab::Song)),
-            small("Wish", self.panel && self.tab == Tab::Script, VIOLET(), Message::SetTab(Tab::Script)),
-            small("Setup", self.panel && self.tab == Tab::Setup, VIOLET(), Message::SetTab(Tab::Setup)),
-            small("History", self.panel && self.tab == Tab::History, VIOLET(), Message::SetTab(Tab::History)),
-            small("Browse", self.panel && self.tab == Tab::Browse, VIOLET(), Message::SetTab(Tab::Browse)),
-            small(if self.panel { "Hide" } else { "Show" }, false, VIOLET(), Message::TogglePanel),
+            tab("Browse", Tab::Browse),
+            tab("Sound & effects", Tab::Devices),
+            tab("Clip", Tab::Editor),
+            tab("Song", Tab::Song),
+            tab("Wish", Tab::Script),
+            tab("History", Tab::History),
+            tab("Setup", Tab::Setup),
+            small_at(if self.panel { "Hide" } else { "Show" }, false, VIOLET(), Message::TogglePanel, Position::Top),
         ]
         .spacing(4);
         let master = self.plan.slots.len().saturating_sub(1);
@@ -410,12 +567,23 @@ impl App {
                 tabs,
                 text(hint).size(11).font(SANS).color(DIM()).width(Fill),
                 text(self.status.clone()).size(11).font(SANS).color(MINT()),
-                text(format!("{m:.0} M  {s:.0} S  {i:.1} LUFS")).size(11).font(MONO).color(if s > -9.0 {
-                    AMBER()
-                } else {
-                    DIM()
-                }),
-                text(format!("CPU {:.0}%", self.load * 100.0)).size(11).font(MONO).color(DIM()),
+                tip(
+                    text(if i <= -69.0 { "- LUFS".into() } else { format!("{i:.1} LUFS") })
+                        .size(11)
+                        .font(MONO)
+                        .color(if s > -9.0 { AMBER() } else { DIM() }),
+                    format!(
+                        "How loud the song is so far. Streaming sites play at about -14. Now: {m:.0}, last 3 seconds: {s:.0}"
+                    ),
+                    "",
+                    Position::Top,
+                ),
+                tip(
+                    text(format!("CPU {:.0}%", self.load * 100.0)).size(11).font(MONO).color(DIM()),
+                    "How hard the sound is working the computer. Near 100% it crackles: freeze a track, or raise the buffer in Setup",
+                    "",
+                    Position::Top,
+                ),
                 column![
                     progress_bar(0.0..=1.0, super::widgets::meter_norm(ml)).girth(3).length(110),
                     progress_bar(0.0..=1.0, super::widgets::meter_norm(mr)).girth(3).length(110),

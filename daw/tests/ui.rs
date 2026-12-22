@@ -75,6 +75,17 @@ fn drag(ui: &mut Simulator<'_, Message>, from: Point, to: Point) {
     }
     release(ui, to);
 }
+fn click(ui: &mut Simulator<'_, Message>, p: Point) {
+    press(ui, p);
+    release(ui, p);
+}
+fn right_click(ui: &mut Simulator<'_, Message>, p: Point) {
+    ui.point_at(p);
+    ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
+}
+// the icons in the top bar
+const LOOP: Point = Point::new(516.0, 23.0);
+const METRONOME: Point = Point::new(551.0, 23.0);
 fn beat_x(app: &App, beat: f64) -> f32 {
     HEADER + ((beat - app.scroll) * app.zoom as f64) as f32
 }
@@ -86,11 +97,11 @@ fn row_y(lane: usize) -> f32 {
 fn transport_and_tracks() {
     let mut app = App::new(Set::demo(), None, false);
     drive(&mut app, |ui| {
-        ui.click("Loop").unwrap();
+        click(ui, LOOP);
     });
     assert!(!app.set.looping);
     drive(&mut app, |ui| {
-        ui.click("Click").unwrap();
+        click(ui, METRONOME);
     });
     assert!(app.set.metronome);
     drive(&mut app, |ui| {
@@ -400,4 +411,172 @@ fn a_set_saves_and_opens() {
     assert_eq!(other.set, app.set);
     assert!(other.title().contains("prismo-ui-test"));
     let _ = std::fs::remove_file(path);
+}
+
+/// A newcomer's way through the first steps, clicking what's on screen.
+#[test]
+fn the_first_steps() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ShowHome);
+    shot(&app, "start-first-time");
+    drive(&mut app, |ui| {
+        ui.click("Make your first beat").unwrap();
+    });
+    assert!(!app.home && app.steps.is_some() && app.open.is_some(), "a drum clip's open");
+    shot(&app, "steps-start");
+    let done = |app: &App| app.steps.as_ref().unwrap().done;
+    // three squares of the grid
+    for x in [130.0, 300.0, 470.0] {
+        drive(&mut app, |ui| click(ui, Point::new(x, PANEL_TOP + 44.0)));
+    }
+    assert!(done(&app)[0], "a beat's drawn");
+    drive(&mut app, |ui| {
+        ui.click("Play").unwrap();
+    });
+    assert!(done(&app)[1]);
+    // the strip's own button goes to the next step: an empty bass clip, open
+    drive(&mut app, |ui| {
+        ui.click("Show me").unwrap();
+    });
+    let (t, c) = app.set.clip(app.open.unwrap()).unwrap();
+    assert_eq!((t.name.as_str(), c.start, c.notes.len()), ("Bass", 0.0, 0));
+    for x in [300.0, 700.0] {
+        drive(&mut app, |ui| click(ui, Point::new(x, PANEL_TOP + 100.0)));
+    }
+    assert!(done(&app)[2], "notes in the bass");
+    shot(&app, "steps-bass");
+    let bass = app.track.unwrap();
+    let _ = app.update(Message::SetInstrument(bass, "Synth · Glass pad".into()));
+    assert!(done(&app)[3]);
+    let _ = app.update(Message::AddDevice(bass, "Delay".into()));
+    assert!(done(&app)[4]);
+    let path = std::env::temp_dir().join("prismo-first-steps.json");
+    let _ = app.update(Message::Saved(Some(path.clone())));
+    let _ = std::fs::remove_file(path);
+    assert!(done(&app).iter().all(|d| *d));
+    shot(&app, "steps-done");
+    drive(&mut app, |ui| {
+        ui.click("Done").unwrap();
+    });
+    assert!(app.steps.is_none());
+}
+
+#[test]
+fn right_click_menus() {
+    let mut app = App::new(Set::demo(), None, false);
+    let n = app.set.tracks[0].clips.len();
+    let p = Point::new(beat_x(&app, 2.0), row_y(0));
+    drive(&mut app, |ui| right_click(ui, p));
+    shot(&app, "menu-clip");
+    drive(&mut app, |ui| {
+        ui.click("Duplicate").unwrap();
+    });
+    assert!(app.menu.is_none() && app.set.tracks[0].clips.len() == n + 1);
+    // a press outside only closes it
+    drive(&mut app, |ui| right_click(ui, p));
+    let before = app.set.clone();
+    drive(&mut app, |ui| click(ui, Point::new(1200.0, 700.0)));
+    assert!(app.menu.is_none() && app.set == before);
+    // a track's, from its header; the copy keeps its effects and what they're tied to
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::AddDevice(pad, "Delay".into()));
+    let d = app.set.tracks[0].devices[0].id;
+    let _ = app.update(Message::AddPoint {
+        track: pad,
+        target: Target::Device { device: d, param: 0 },
+        beat: 0.0,
+        value: 0.5,
+    });
+    drive(&mut app, |ui| right_click(ui, Point::new(40.0, row_y(0) + 38.0)));
+    shot(&app, "menu-track");
+    drive(&mut app, |ui| {
+        ui.click("Duplicate the track").unwrap();
+    });
+    let t = &app.set.tracks[1];
+    assert_eq!(t.name, "Pad copy");
+    assert!(t.devices[0].id != d);
+    assert_eq!(t.automation[0].target, Target::Device { device: t.devices[0].id, param: 0 });
+    let ids: Vec<u64> = app.set.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "no id twice");
+    // an empty place on a lane
+    let p = Point::new(beat_x(&app, 40.0), row_y(2));
+    drive(&mut app, |ui| right_click(ui, p));
+    drive(&mut app, |ui| {
+        ui.click("Add a clip here").unwrap();
+    });
+    assert_eq!(app.set.clip(app.open.unwrap()).unwrap().1.start, 40.0);
+}
+
+#[test]
+fn an_empty_project_says_what_to_do() {
+    let mut app = App::new(Set::default(), None, false);
+    shot(&app, "empty");
+    drive(&mut app, |ui| {
+        ui.click("A kit and a grid to click").unwrap();
+    });
+    assert_eq!(app.set.tracks.len(), 1);
+    shot(&app, "one-track");
+    // at the narrowest the window goes
+    for (w, h) in [(1100.0, 700.0), (1280.0, 800.0)] {
+        let _ = app.update(Message::Resized(Size::new(w, h)));
+        let mut ui = Simulator::with_size(settings(), Size::new(w, h), app.view());
+        // the last button in the bar is still there to press, and in its place
+        ui.click("?").unwrap();
+        let m: Vec<Message> = ui.into_messages().collect();
+        assert!(matches!(m[..], [Message::Help(Some(0))]), "{w}: {m:?}");
+        let mut ui = Simulator::with_size(settings(), Size::new(w, h), app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/narrow{w}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("narrow{w}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+    }
+}
+
+/// Every button on every screen has a tooltip.
+#[test]
+fn every_button_explains_itself() {
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::AddDevice(pad, "Delay".into()));
+    let _ = app.update(Message::AddDevice(pad, "Compressor".into()));
+    for k in ["LFO", "Envelope", "Follower", "Steps", "Wish"] {
+        let _ = app.update(Message::AddModOf(pad, k.into()));
+        let _ = app.update(Message::ModRoute(pad, Target::Volume));
+        let _ = app.view();
+    }
+    let _ = app.update(Message::AddTrack(Kind::Return, Instrument::kit()));
+    let _ = app.update(Message::AddSend(pad, "Return".into()));
+    let _ = app.update(Message::ShowLane(pad, "Volume".into()));
+    let _ = app.update(Message::AddMarker(4.0));
+    let _ = app.update(Message::SnapshotTake);
+    let _ = app.update(Message::AddTempo);
+    let _ = app.update(Message::AddMeter);
+    let clips = [app.set.tracks[0].clips[0].id, app.set.tracks[2].clips[0].id];
+    for c in clips {
+        let _ = app.update(Message::OpenClip(c));
+        let _ = app.view();
+        let _ = app.update(Message::ClipWish);
+        let _ = app.view();
+    }
+    for v in [View::Arrange, View::Mixer, View::Stage, View::Score] {
+        let _ = app.update(Message::SetView(v));
+        for t in [Tab::Devices, Tab::Editor, Tab::Song, Tab::Script, Tab::Setup, Tab::History, Tab::Browse] {
+            let _ = app.update(Message::SelectTrack(pad));
+            let _ = app.update(Message::SetTab(t));
+            let _ = app.view();
+        }
+    }
+    for p in 0..prismo_daw::ui::help::TOUR.len() + 2 {
+        let _ = app.update(Message::Help(Some(p)));
+        let _ = app.view();
+    }
+    let _ = app.update(Message::Help(None));
+    let _ = app.update(Message::ExportOpen);
+    let _ = app.view();
+    let _ = app.update(Message::Dismiss);
+    let _ = app.update(Message::FirstSteps(true));
+    let _ = app.view();
+    let _ = app.update(Message::ShowHome);
+    let _ = app.view();
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }

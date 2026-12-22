@@ -12,10 +12,12 @@ use iced::{Alignment, Element, Fill, Length, Point, Rectangle, Renderer, Size, T
 use super::arrange::{color, small};
 use super::roll;
 use super::style::*;
+use super::tips::tip;
 use super::widgets::{KNOB_H, Knob};
 use super::{App, Message, Tab};
 use crate::model::{Device, Kind, Source, Target, Track, Wave};
 use crate::params::ParamSpec;
+use iced::widget::tooltip::Position;
 
 pub const PANEL_H: f32 = 330.0;
 
@@ -35,15 +37,18 @@ impl App {
 
     fn devices_tab(&self) -> Element<'_, Message> {
         let Some(t) = self.track.and_then(|id| self.set.track(id)) else {
-            return container(text("Select a track to see its devices.").size(13).font(SANS).color(DIM()))
-                .padding(20)
-                .into();
+            return container(if self.set.tracks.is_empty() {
+                super::tips::empty("Nothing here yet", "Add a track above. Its sound and its effects will show here.")
+            } else {
+                super::tips::empty("No track selected", "Click a track on the left. Its sound and effects show here.")
+            })
+            .padding(20)
+            .into();
         };
         let mut chain = row![].spacing(8);
         if t.kind == Kind::Instrument {
             chain = chain.push(self.instrument_card(t));
         }
-        chain = chain.push(self.mod_card(t));
         for (i, d) in t.devices.iter().enumerate() {
             chain = chain.push(self.device_card(t, d, i));
         }
@@ -60,7 +65,7 @@ impl App {
         chain = chain.push(
             container(
                 column![
-                    text("ADD A DEVICE").size(9).font(SANS).color(DIM()),
+                    text("ADD AN EFFECT").size(9).font(SANS).color(DIM()),
                     pick_list(names, None::<String>, move |n| Message::AddDevice(id, n))
                         .placeholder("Choose…")
                         .text_size(12)
@@ -71,6 +76,7 @@ impl App {
             )
             .padding(10),
         );
+        chain = chain.push(self.mod_card(t));
         scrollable(container(chain).padding(10))
             .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
             .width(Fill)
@@ -86,7 +92,12 @@ impl App {
         automated: bool,
         on: impl Fn(f32) -> Message + 'a,
     ) -> Element<'a, Message> {
-        Knob::new(spec, value, col, on).on_release(Message::Released).automated(automated).view()
+        tip(
+            Knob::new(spec, value, col, on).on_release(Message::Released).automated(automated).view(),
+            format!("{}. Drag up or down (Shift for fine), double-click to reset", spec.label),
+            "",
+            Position::Top,
+        )
     }
 
     fn instrument_card<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
@@ -339,9 +350,12 @@ impl App {
 
     fn editor_tab(&self) -> Element<'_, Message> {
         let Some((t, c)) = self.open_clip() else {
-            return container(text("Double-click a clip to edit it here.").size(13).font(SANS).color(DIM()))
-                .padding(20)
-                .into();
+            return container(super::tips::empty(
+                "No clip open",
+                "Double-click a clip to edit what's in it, or an empty stretch of a track to make one.",
+            ))
+            .padding(20)
+            .into();
         };
         let col = c.color.map(track_color).unwrap_or(track_color(t.color));
         let name = text_input("", &c.name)
@@ -466,35 +480,75 @@ impl App {
         let root = self.scale.map(|s| roots[s.0 as usize].clone());
         let kind = Some(self.scale.map(|s| roll::SCALES[s.1].0.to_string()).unwrap_or("No scale".into()));
         let chords: Vec<String> = roll::CHORDS.iter().map(|c| c.0.to_string()).collect();
+        // drums have no keys, scales or chords
+        let quantize = small("Quantize", false, VIOLET(), Message::Quantize);
+        let humanize = small("Humanize", false, VIOLET(), Message::Humanize);
+        let pitch_tools: Element<_> = if self.on_drum_grid() {
+            row![quantize, humanize].spacing(6).into()
+        } else {
+            row![
+                quantize,
+                humanize,
+                small("Legato", false, VIOLET(), Message::Legato),
+                small("-12", false, VIOLET(), Message::Transpose(-12)),
+                small("-1", false, VIOLET(), Message::Transpose(-1)),
+                small("+1", false, VIOLET(), Message::Transpose(1)),
+                small("+12", false, VIOLET(), Message::Transpose(12)),
+                tip(
+                    pick_list(roots, root, Message::ScaleRoot)
+                        .placeholder("Key")
+                        .text_size(11)
+                        .padding([2, 6])
+                        .style(picker),
+                    "The song's key: its notes are lit in the editor",
+                    "",
+                    Position::Top
+                ),
+                tip(
+                    pick_list(kinds, kind, Message::ScaleKind).text_size(11).padding([2, 6]).style(picker),
+                    "The scale: which notes belong together",
+                    "",
+                    Position::Top
+                ),
+                small("To scale", false, VIOLET(), Message::FitScale),
+                tip(
+                    pick_list(chords, None::<String>, Message::Chord)
+                        .placeholder("Chord")
+                        .text_size(11)
+                        .padding([2, 6])
+                        .style(picker),
+                    "Turn the selected notes into chords",
+                    "",
+                    Position::Top
+                ),
+                small("Step", self.step.is_some(), MINT(), Message::StepInput),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center)
+            .into()
+        };
         let tools = row![
             container(Space::new()).width(10).height(10).style(fill(col)),
             name,
             length,
-            pick_list(gnames, gcur, move |n| Message::Grid(
-                grids.iter().find(|g| g.0 == n).map(|g| g.1).unwrap_or(0.25)
-            ))
-            .text_size(11)
-            .padding([2, 6])
-            .style(picker),
-            small("Quantize", false, VIOLET(), Message::Quantize),
-            small("Legato", false, VIOLET(), Message::Legato),
-            small("-12", false, VIOLET(), Message::Transpose(-12)),
-            small("-1", false, VIOLET(), Message::Transpose(-1)),
-            small("+1", false, VIOLET(), Message::Transpose(1)),
-            small("+12", false, VIOLET(), Message::Transpose(12)),
-            pick_list(roots, root, Message::ScaleRoot).placeholder("Key").text_size(11).padding([2, 6]).style(picker),
-            pick_list(kinds, kind, Message::ScaleKind).text_size(11).padding([2, 6]).style(picker),
-            small("To scale", false, VIOLET(), Message::FitScale),
-            pick_list(chords, None::<String>, Message::Chord)
-                .placeholder("Chord")
+            tip(
+                pick_list(gnames, gcur, move |n| Message::Grid(
+                    grids.iter().find(|g| g.0 == n).map(|g| g.1).unwrap_or(0.25)
+                ))
                 .text_size(11)
                 .padding([2, 6])
                 .style(picker),
-            small("Humanize", false, VIOLET(), Message::Humanize),
-            small("Step", self.step.is_some(), MINT(), Message::StepInput),
+                "How finely the bar is divided",
+                "",
+                Position::Top
+            ),
+            pitch_tools,
             small("Wish", self.clip_wish, VIOLET(), Message::ClipWish),
             colors,
-            text(format!("{} notes", c.notes.len())).size(11).font(MONO).color(DIM()),
+            text(format!("{} note{}", c.notes.len(), if c.notes.len() == 1 { "" } else { "s" }))
+                .size(11)
+                .font(MONO)
+                .color(DIM()),
             Space::new().width(Fill),
             small("Close", false, VIOLET(), Message::CloseEditor),
         ]
@@ -518,7 +572,12 @@ impl App {
         .width(Fill)
         .height(Fill);
         let tools = if pads.is_some() {
-            tools.push(small(if self.drum_grid { "Roll" } else { "Grid" }, false, AMBER(), Message::DrumView))
+            tools.push(small(
+                if self.drum_grid { "Piano roll" } else { "Drum squares" },
+                false,
+                AMBER(),
+                Message::DrumView,
+            ))
         } else {
             tools
         };
@@ -565,7 +624,7 @@ impl App {
                 )
                 .push(
                     container(
-                        text("Click a step · shift: accent · alt: flam · right-click: chance")
+                        text("Shift-click: louder · Alt-click: a quick double hit · Right-click: plays only some of the time")
                             .size(10)
                             .font(SANS)
                             .color(DIM()),
@@ -771,6 +830,22 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center),
             row![
+                text("Knobs").size(12).font(SANS).width(70),
+                small(
+                    match self.auto_mode {
+                        super::AutoMode::Read => "Moves aren't recorded",
+                        super::AutoMode::Touch => "Moves are recorded while you hold a control",
+                        super::AutoMode::Latch => "Moves are recorded from a touch until you stop",
+                        super::AutoMode::Write => "This track's knobs are all recorded",
+                    },
+                    self.auto_mode != super::AutoMode::Read,
+                    AMBER(),
+                    Message::AutoWrite
+                ),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            row![
                 text("Punch").size(12).font(SANS).width(70),
                 small(
                     if self.set.punch { "On: records between the loop points" } else { "Off" },
@@ -857,7 +932,7 @@ impl App {
         let cur = Some(self.midi_port.clone().unwrap_or("None".into()));
         let files = row![
             small("New", false, VIOLET(), Message::New),
-            small("Open…", false, VIOLET(), Message::Open),
+            small("Open a project…", false, VIOLET(), Message::Open),
             small("Save as…", false, VIOLET(), Message::SaveAs),
             small("Collect and save", false, VIOLET(), Message::Collect),
             small("Import audio…", false, MINT(), Message::ImportAudio),
@@ -926,7 +1001,7 @@ impl App {
         let shelf = self.browse_shelf.as_str();
         let on = |s: &str| shelf == "All" || shelf == s;
         let mut shelves = row![].spacing(4);
-        for s in ["All", "Instruments", "Plugins", "Samples", "Scripts", "Sets"] {
+        for s in ["All", "Instruments", "Plugins", "Samples", "Scripts", "Projects"] {
             shelves = shelves.push(small(s, shelf == s, VIOLET(), Message::BrowseShelf(s.into())));
         }
         let head = row![
@@ -1016,7 +1091,7 @@ impl App {
                 n += 1;
             }
         }
-        if on("Sets") {
+        if on("Projects") {
             for p in super::recent().into_iter().filter(|p| hit(&p.to_string_lossy())) {
                 let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 list = list.push(item(name, "SET", row![small("Open", false, VIOLET(), Message::OpenPath(p))]));
@@ -1201,24 +1276,50 @@ impl App {
                     .spacing(4),
             )
             .padding(14)
-            .width(220)
+            .width(230)
             .style(chip(false, VIOLET()))
             .on_press(m)
         };
+        let big = |title: &'static str, what: &'static str, on: bool, m: Message| {
+            button(
+                column![
+                    text(title).size(20).font(SANS).color(if on { VIOLET() } else { TEXT() }),
+                    text(what).size(13).font(SANS).color(if on { TEXT() } else { DIM() })
+                ]
+                .spacing(6),
+            )
+            .padding(20)
+            .width(355)
+            .style(chip(on, VIOLET()))
+            .on_press(m)
+        };
+        let begin = row![
+            big(
+                "Make your first beat",
+                "New here? Start with this: draw some drums, add a bass line, and learn your way around.",
+                true,
+                Message::Template("first".into())
+            ),
+            big(
+                "Hear the demo song",
+                "Open a finished piece, press Play, and take it apart.",
+                false,
+                Message::Template("demo".into())
+            ),
+        ]
+        .spacing(12);
         let starts = row![
-            tile("Empty", "A blank set", Message::Template("empty".into())),
-            tile("First light", "The demo song", Message::Template("demo".into())),
-            tile("Beat", "Drums, bass, keys, a reverb", Message::Template("beat".into())),
-            tile("Band", "Four audio tracks to record", Message::Template("band".into())),
-            tile("Live coding", "Wish loops ready to run", Message::Template("live".into())),
-            tile("The tour", "Prismo in six pages, and Wish lessons", Message::Help(Some(0))),
+            tile("Empty", "Nothing in it yet", Message::Template("empty".into())),
+            tile("Beat", "Drums, bass, keys and a reverb", Message::Template("beat".into())),
+            tile("Record a band", "Four tracks for microphones", Message::Template("band".into())),
+            tile("Live coding", "Music from code, in Wish", Message::Template("live".into())),
         ]
         .spacing(10)
         .wrap();
         let mut recent = column![text("RECENT").size(9).font(SANS).color(DIM())].spacing(4);
         let list = super::recent();
         if list.is_empty() {
-            recent = recent.push(text("Sets you open or save show here.").size(12).font(SANS).color(DIM()));
+            recent = recent.push(text("Projects you save show here.").size(12).font(SANS).color(DIM()));
         }
         for p in list {
             let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1240,7 +1341,7 @@ impl App {
         }
         let mut more = row![
             small("Open…", false, VIOLET(), Message::Open),
-            small("Open a DAWproject…", false, VIOLET(), Message::ImportProject),
+            small("Open from another DAW…", false, VIOLET(), Message::ImportProject),
         ]
         .spacing(6);
         if let Some(age) = super::autosave_age() {
@@ -1251,27 +1352,30 @@ impl App {
                 Message::RestoreAutosave,
             ));
         }
-        more = more.push(Space::new().width(Fill)).push(small("Back to the set", false, DIM(), Message::HomeClose));
-        container(
-            column![
-                text("prismo").size(42).font(SANS).color(VIOLET()),
-                text("Start something, or pick up where you were.").size(14).font(SANS).color(DIM()),
-                text("NEW").size(9).font(SANS).color(DIM()),
-                starts,
-                more,
-                recent,
-            ]
-            .spacing(14)
-            .max_width(1200),
-        )
-        .padding(48)
-        .width(Fill)
-        .height(Fill)
-        .style(|_| iced::widget::container::Style {
-            background: Some(iced::Background::Color(BG())),
-            ..Default::default()
-        })
-        .into()
+        more = more.push(small("Take the tour", false, VIOLET(), Message::Help(Some(0))));
+        // only once there's something to go back to
+        if self.dirty || self.path.is_some() || self.history.can_undo() {
+            more = more.push(Space::new().width(Fill)).push(small(
+                "Back to the project",
+                false,
+                DIM(),
+                Message::HomeClose,
+            ));
+        }
+        let known = !super::recent().is_empty();
+        let new = column![text("NEW PROJECT").size(9).font(SANS).color(DIM()), starts].spacing(8);
+        let mut page = column![text("prismo").size(42).font(SANS).color(VIOLET())].spacing(20).max_width(1000);
+        // someone who's been here before finds their own work first
+        page = if known { page.push(recent).push(begin).push(new) } else { page.push(begin).push(new).push(recent) };
+        container(scrollable(page.push(more)))
+            .padding(48)
+            .width(Fill)
+            .height(Fill)
+            .style(|_| iced::widget::container::Style {
+                background: Some(iced::Background::Color(BG())),
+                ..Default::default()
+            })
+            .into()
     }
 
     /// Export: the song or the loop, a format, a loudness, then where.
@@ -1421,7 +1525,7 @@ impl App {
         let mut body = column![head].spacing(6);
         if t.mods.is_empty() {
             body = body.push(
-                text("LFOs and envelopes move any control. Add one, or choose Modulate… on a device.")
+                text("LFOs and envelopes move any control. Add one, or choose Modulate… on an effect.")
                     .size(11)
                     .font(SANS)
                     .color(DIM()),

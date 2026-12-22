@@ -53,7 +53,7 @@ impl App {
             Kind::Instrument => t.instrument.label(),
             Kind::Audio => "Audio".into(),
             Kind::Group => "Group".into(),
-            Kind::Return => "Return".into(),
+            Kind::Return => "Shared effect".into(),
             Kind::Master => "Master".into(),
         })
         .size(9)
@@ -87,7 +87,7 @@ impl App {
         let names: Vec<String> = crate::devices::all().iter().map(|d| d.name.to_string()).collect();
         devs = devs.push(
             pick_list(names, None::<String>, move |n| Message::AddDevice(id, n))
-                .placeholder("+ device")
+                .placeholder("+ effect")
                 .text_size(10)
                 .padding([1, 4])
                 .width(Fill)
@@ -159,7 +159,7 @@ impl App {
         let mut body = column![
             container(Space::new()).height(3).width(Fill).style(fill(col)),
             out_col,
-            text("DEVICES").size(8).font(SANS).color(DIM()),
+            text("EFFECTS").size(8).font(SANS).color(DIM()),
             devs,
         ]
         .spacing(5);
@@ -183,7 +183,7 @@ impl App {
             .push(row![meter, fader_w].spacing(6).height(Fill))
             .push(level)
             .push(buttons)
-            .push(small("Devices", false, VIOLET(), Message::SetTab(Tab::Devices)));
+            .push(small("Open", false, VIOLET(), Message::SetTab(Tab::Devices)));
         container(body.align_x(Alignment::Center))
             .padding(6)
             .width(STRIP)

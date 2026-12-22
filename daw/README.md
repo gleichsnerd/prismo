@@ -97,6 +97,8 @@ src/
   audio.rs       the player (scheduling, mixing, modulation, delay compensation), bounce
   plan.rs        how a set plays, worked out on the UI thread for the player
   cores.rs       tracks playing at once on several cores: a lock-free job board
+  ui/guide.rs    the first steps, and the right-click menus
+  ui/tips.rs     what every button says about itself; the icons
   mac_window.rs  the window a plugin in its own process opens on macOS
   time.rs        tempo and meter maps
   instrument.rs  a track's engine: Prism, Kit, Sampler or a plugin

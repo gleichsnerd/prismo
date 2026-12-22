@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! What things do, said where they are. Every button's tooltip comes from the message it sends
+//! (`about`), so a button can't be added without one being looked for: in debug builds the ones
+//! that have none are noted (`missing`), and a test fails on them.
+
+use std::time::Duration;
+
+use iced::mouse::Cursor;
+use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
+use iced::widget::{button, column, container, row, text, tooltip};
+use iced::{Alignment, Color, Element, Point, Rectangle, Renderer, Size, Theme};
+
+use super::style::*;
+use super::{Message, Tab, View};
+use crate::model::Kind;
+
+/// A shortcut as this computer's keyboard has it.
+pub fn keys(k: &str) -> String {
+    if cfg!(target_os = "macos") { k.to_string() } else { k.replace("Cmd", "Ctrl") }
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    static MISSING: std::cell::RefCell<std::collections::BTreeSet<String>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+/// The buttons drawn so far on this thread that say nothing about themselves.
+#[cfg(debug_assertions)]
+pub fn missing() -> Vec<String> {
+    MISSING.with(|m| m.borrow().iter().cloned().collect())
+}
+
+/// `about`, noting what has nothing to say.
+pub fn tip_for(m: &Message) -> Option<(&'static str, &'static str)> {
+    let a = about(m);
+    #[cfg(debug_assertions)]
+    if a.is_none() {
+        let name: String = format!("{m:?}").chars().take_while(|c| c.is_alphanumeric()).collect();
+        MISSING.with(|s| s.borrow_mut().insert(name));
+    }
+    a
+}
+
+/// What a button does, in a sentence, and its shortcut.
+pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
+    use Message::*;
+    Some(match m {
+        TogglePlay => ("Play from the playhead, or pause", "Space"),
+        Stop => ("Stop. Press again to go back to the start", ""),
+        ToStart => ("Back to the start", "Home"),
+        Record => ("Record onto the tracks armed with R (or the selected one)", "R"),
+        ToggleLoop => ("Repeat the stretch marked by the bar on the ruler. Drag on the ruler to change it", "L"),
+        ToggleMetronome => ("Metronome: a click on every beat", ""),
+        TogglePunch => ("Punch in: record only between the loop's start and end", ""),
+        AutoWrite => ("Automation: record how you move knobs and faders while the song plays. Press to change", ""),
+        Nudge(_) => ("Slower or faster by one beat a minute", ""),
+        Undo => ("Undo", "Cmd+Z"),
+        Redo => ("Redo", "Shift+Cmd+Z"),
+        Save => ("Save the project", "Cmd+S"),
+        SaveAs => ("Save a copy under another name", "Shift+Cmd+S"),
+        Collect => ("Save, and copy every sound the project uses in beside it, so it can move to another computer", ""),
+        Bounce | ExportOpen => ("Turn the song into an audio file: WAV, FLAC, MP3 or Ogg", ""),
+        BounceWav => ("Write the whole song to a WAV file", ""),
+        ExportStems => ("Write each track to its own WAV file", ""),
+        ExportMidi => ("Write the notes to a MIDI file", ""),
+        ExportProject => ("A DAWproject file, which Bitwig, Studio One and Cubase can open", ""),
+        ExportClose => ("Close without exporting", "Esc"),
+        ExportGo => ("Choose where the file goes, and write it", ""),
+        ExportRange(false) => ("Everything, from the start to the last clip", ""),
+        ExportRange(true) => ("Only the looped stretch", ""),
+        ExportDither => ("A little noise that hides rounding in 16-bit files", ""),
+        ExportRate(_) => ("Samples a second. 44100 or 48000 suits nearly everything", ""),
+        OpenPalette => ("Find any command by typing what you want to do", "Cmd+K"),
+        Help(_) => ("Help: a short tour, the keys, and Wish lessons", "F1"),
+        FirstSteps(true) => ("Start the first steps again", ""),
+        FirstSteps(false) => ("Hide the first steps. Help has them if you want them back", ""),
+        ShowMe => ("Take me there", ""),
+        SetView(View::Arrange) => ("Arrange: the song from left to right", "Cmd+1"),
+        SetView(View::Mixer) => ("Mixer: how loud each track is, and what it goes through", "Cmd+2"),
+        SetView(View::Stage) => ("Stage: big buttons for playing live", "Cmd+3"),
+        SetView(View::Score) => ("Score: the whole song written as code", "Cmd+4"),
+        SetTab(Tab::Devices) => ("The selected track's instrument and its effects", ""),
+        SetTab(Tab::Editor) => ("The notes or the sound inside the clip you've opened", ""),
+        SetTab(Tab::Song) => ("Tempo and time signature changes, markers, swing, recording", ""),
+        SetTab(Tab::Script) => ("Wish: make music by writing code", ""),
+        SetTab(Tab::Setup) => ("Sound card, MIDI keyboard, plugins, look", ""),
+        SetTab(Tab::History) => ("Everything you've done, to step back through, and earlier saves", ""),
+        SetTab(Tab::Browse) => ("Find instruments, sounds, plugins and projects", ""),
+        TogglePanel => ("Show or hide this panel", "Tab"),
+        Zoom { factor, .. } if *factor < 1.0 => ("Zoom out", "Cmd+scroll"),
+        Zoom { .. } => ("Zoom in", "Cmd+scroll"),
+        AddTrack(Kind::Instrument, crate::model::Instrument::Kit { .. }) => ("A track of drums", ""),
+        AddTrack(Kind::Instrument, crate::model::Instrument::Sampler { .. }) => {
+            ("A track that plays recorded sounds as notes: piano, strings, your own", "")
+        }
+        AddTrack(Kind::Instrument, _) => ("A track played by a synthesizer: basses, pads, leads", ""),
+        AddTrack(Kind::Audio, _) => ("A track for recordings: a voice, a guitar, sound files", ""),
+        AddTrack(Kind::Group, _) => ("A folder of tracks with one fader. It takes in the selected track", ""),
+        AddTrack(..) => {
+            ("One effect shared by many tracks, such as a reverb. Tracks send some of their sound to it", "")
+        }
+        ImportAudio => ("Bring in a sound file. You can drag files onto the window, too", "Cmd+I"),
+        ImportMidi => ("Bring in the notes from a MIDI file", ""),
+        ImportProject => ("Open a DAWproject made in Bitwig, Studio One or Cubase", ""),
+        Mute(_) => ("Mute: silence this track", ""),
+        Solo(_) => ("Solo: hear only this track", ""),
+        Arm(_) => ("Arm: this track records when you press Record, and plays your MIDI keyboard", ""),
+        Fold(_) => ("Show or hide the tracks in this group", ""),
+        RemoveTrack(_) => ("Delete the track", ""),
+        TrackMenu(_) => ("More for this track: automate, duplicate, freeze, colour, delete", "Right-click"),
+        SendPre(..) => ("Pre: sent before the fader, so turning the track down leaves it. Post: after", ""),
+        RemoveSend(..) => ("Stop sending", ""),
+        LaneOn(..) => ("Follow these automation points, or ignore them", ""),
+        ClearLane(..) => ("Remove every point", ""),
+        HideLane(..) => ("Hide the lane. Its points still play", ""),
+        DeviceOn(_) => ("Turn the effect on or off", ""),
+        MoveDevice(_, n) if *n < 0 => ("Move earlier: sound goes through effects left to right", ""),
+        MoveDevice(..) => ("Move later: sound goes through effects left to right", ""),
+        RemoveDevice(_) => ("Remove the effect", ""),
+        PluginWindow(_) => ("Open the plugin's own window", ""),
+        PresetSave(_) => ("Keep these settings as a preset", ""),
+        AddMod(_, false) => ("LFO: moves a control up and down in time with the song", ""),
+        AddMod(_, true) => ("Envelope: moves a control each time a note plays", ""),
+        AddModOf(..) => ("Something that moves controls by itself", ""),
+        ModSelect(_) => ("Show this modulator", ""),
+        ModOn(..) => ("Turn the modulator on or off", ""),
+        ModRemove(..) => ("Remove the modulator", ""),
+        ModUnroute(..) => ("Stop moving this control", ""),
+        ModStepCount(..) => ("One step fewer, or one more", ""),
+        CloseEditor => ("Close the clip", ""),
+        ClipBars(_) => ("Make the clip shorter or longer by a bar", ""),
+        Quantize => ("Move notes onto the grid, to tidy the timing", "Q"),
+        Legato => ("Stretch each note to reach the next", ""),
+        Transpose(12) => ("Up an octave", "Shift+Up"),
+        Transpose(-12) => ("Down an octave", "Shift+Down"),
+        Transpose(n) if *n > 0 => ("Up a semitone", "Alt+Up"),
+        Transpose(_) => ("Down a semitone", "Alt+Down"),
+        FitScale => ("Move wrong notes to the nearest right one in the chosen scale", ""),
+        Humanize => ("Nudge timing and loudness a little, as a person would", ""),
+        StepInput => ("Enter notes one at a time from a MIDI keyboard", ""),
+        ClipWish => ("Write this clip's notes as Wish code", ""),
+        ClipRun(false) => ("Run the code and fill the clip with what it makes", ""),
+        ClipRun(true) => ("Run it again: chances fall differently", ""),
+        DrumView => ("Switch between drum squares and the piano roll", ""),
+        ClipColor(_) | TrackColor(..) => ("Colour", ""),
+        Normalize => ("Turn the clip up until its loudest moment is as loud as it can go", ""),
+        SliceTransients => ("Cut the clip wherever a sound starts", ""),
+        SliceEvery(_) => ("Cut the clip on every beat", ""),
+        ClipReverse => ("Play it backwards", ""),
+        ClipWarp => ("Warp: stretch the recording to follow the song's tempo", ""),
+        UseTake(_) => ("Play this take", ""),
+        CompTake(_) => ("Use this take between the loop's start and end, keeping the rest", ""),
+        AddTempo => ("Change the tempo from the playhead on", ""),
+        RemoveTempo(_) => ("Remove the tempo change", ""),
+        AddMeter => ("Change the time signature from the playhead on", ""),
+        RemoveMeter(_) => ("Remove the time signature change", ""),
+        AddMarker(_) => ("Name this moment, such as Verse or Drop. On Stage, each one is a button", ""),
+        RemoveMarker(_) => ("Remove the marker", ""),
+        Seek(_) => ("Go there", ""),
+        Launch(_) => ("Jump here when the next bar starts", ""),
+        SnapshotTake => ("Remember every fader, pan and mute as they are now", ""),
+        SnapshotRecall(_) => ("Put the mix back to this one", ""),
+        SnapshotLaunch(_) => ("Switch to this mix when the next bar starts", ""),
+        SnapshotRemove(_) => ("Forget this mix", ""),
+        ScriptRun => ("Run the script. Running it again swaps loops over in time", "Cmd+Enter"),
+        ScriptStop => ("Stop the script's loops", ""),
+        ScriptBake => ("Write what the script plays into clips you can edit", ""),
+        SaveWish(_) => ("Save this script as a file", ""),
+        UseScript(_) => ("Copy it into the Wish tab, ready to run", ""),
+        Lesson(_) => ("Open it in the Wish tab and run it", ""),
+        ScanPlugins | BrowseScan => ("Look again for what's on this computer", ""),
+        BrowseShelf(_) => ("Show only these", ""),
+        Preview(None) => ("Stop", ""),
+        Preview(Some(_)) => ("Hear it", ""),
+        AddSample(_) => ("Put it on an audio track at the playhead", ""),
+        UseInstrument(_, true) => ("Add a new track that plays it", ""),
+        UseInstrument(_, false) => ("Play the selected track with it", ""),
+        AddPlugin(_, true) => ("Add a new track that plays it", ""),
+        AddPlugin(_, false) => ("Add it to the selected track's effects", ""),
+        AddDevice(..) => ("Add it to the selected track", ""),
+        MidiRefresh => ("Look again for MIDI keyboards and controllers", ""),
+        Learn => ("Tie a knob on your controller to one on screen: press this, move one, then the other", ""),
+        RemoveMapping(_) => ("Untie it", ""),
+        Mpe(_) => ("For keyboards that sense each finger (Seaboard, LinnStrument, Osmose)", ""),
+        Sandbox(_) => ("Run plugins apart from Prismo, so one that crashes can't take your song with it", ""),
+        Paper(_) => ("Light or dark", ""),
+        AudioLook => ("Look again for sound cards", ""),
+        UndoTo(_) => ("Go back to before this", ""),
+        RedoTo(_) => ("Go forward to after this", ""),
+        New => ("A new project", ""),
+        Open => ("Open a project from a file", "Cmd+O"),
+        OpenPath(_) => ("Open it", ""),
+        RestoreAutosave => ("Open the backup Prismo keeps every minute", ""),
+        ShowHome => ("The start screen: new projects and recent ones", ""),
+        HomeClose => ("Close this screen", "Esc"),
+        Freeze(_) => ("Turn the track into audio, to spare the computer", ""),
+        DuplicateTrack(_) => ("A copy of the track, clips, effects and all", ""),
+        CreateClip { .. } => ("An empty clip to fill with notes", ""),
+        _ => return None,
+    })
+}
+
+/// A widget with a tooltip.
+pub fn tip<'a>(
+    what: impl Into<Element<'a, Message>>,
+    words: impl Into<String>,
+    key: &str,
+    at: tooltip::Position,
+) -> Element<'a, Message> {
+    let mut say = row![text(words.into()).size(12).font(SANS).color(TEXT())].spacing(8).align_y(Alignment::Center);
+    if !key.is_empty() {
+        say = say.push(text(keys(key)).size(11).font(MONO).color(AMBER()));
+    }
+    let bubble = container(say).padding([5, 9]).max_width(320).style(|_: &Theme| container::Style {
+        background: Some(iced::Background::Color(ink(iced::color!(0x1a1e29)))),
+        border: iced::Border { color: ink(iced::color!(0x343a4c)), width: 1.0, radius: 6.0.into() },
+        ..Default::default()
+    });
+    tooltip(what, bubble, at).gap(6).delay(Duration::from_millis(350)).into()
+}
+
+/// A button with the tooltip its message has.
+pub fn explained<'a>(b: button::Button<'a, Message>, m: Message, at: tooltip::Position) -> Element<'a, Message> {
+    let about = tip_for(&m);
+    let b = b.on_press(m);
+    match about {
+        Some((words, key)) => tip(b, words, key, at),
+        None => b.into(),
+    }
+}
+
+// ---- icons ---------------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Icon {
+    Start,
+    Play,
+    Pause,
+    Stop,
+    Record,
+    Loop,
+    Metronome,
+    Undo,
+    Redo,
+    More,
+}
+
+struct Drawn {
+    icon: Icon,
+    color: Color,
+}
+
+/// An icon, 14 points square.
+pub fn icon<'a>(icon: Icon, color: Color) -> Element<'a, Message> {
+    iced::widget::canvas(Drawn { icon, color }).width(14).height(14).into()
+}
+
+impl canvas::Program<Message> for Drawn {
+    type State = ();
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let c = self.color;
+        let pt = Point::new;
+        let line = Stroke::default().with_width(1.6).with_color(c).with_line_cap(canvas::LineCap::Round);
+        let shape = |pts: &[(f32, f32)]| {
+            Path::new(|p| {
+                p.move_to(pt(pts[0].0, pts[0].1));
+                for q in &pts[1..] {
+                    p.line_to(pt(q.0, q.1));
+                }
+                p.close();
+            })
+        };
+        // an arc with an arrowhead where it ends: undo (left) and redo (its mirror)
+        let turn = |f: &mut Frame, flip: bool| {
+            let x = |v: f32| if flip { 14.0 - v } else { v };
+            f.stroke(
+                &Path::new(|p| {
+                    p.move_to(pt(x(3.0), 5.0));
+                    p.line_to(pt(x(8.5), 5.0));
+                    p.bezier_curve_to(pt(x(13.3), 5.0), pt(x(13.3), 12.0), pt(x(8.5), 12.0));
+                    p.line_to(pt(x(5.0), 12.0));
+                }),
+                line,
+            );
+            f.fill(&shape(&[(x(1.0), 5.0), (x(5.5), 1.5), (x(5.5), 8.5)]), c);
+        };
+        match self.icon {
+            Icon::Play => f.fill(&shape(&[(3.0, 1.5), (12.5, 7.0), (3.0, 12.5)]), c),
+            Icon::Pause => {
+                f.fill_rectangle(pt(3.0, 2.0), Size::new(3.0, 10.0), c);
+                f.fill_rectangle(pt(8.0, 2.0), Size::new(3.0, 10.0), c);
+            }
+            Icon::Stop => f.fill_rectangle(pt(2.5, 2.5), Size::new(9.0, 9.0), c),
+            Icon::Record => f.fill(&Path::circle(pt(7.0, 7.0), 5.0), c),
+            Icon::Start => {
+                f.fill_rectangle(pt(2.0, 2.0), Size::new(2.0, 10.0), c);
+                f.fill(&shape(&[(12.0, 2.0), (12.0, 12.0), (4.5, 7.0)]), c);
+            }
+            Icon::Loop => {
+                f.stroke(
+                    &Path::new(|p| {
+                        p.move_to(pt(1.5, 7.0));
+                        p.bezier_curve_to(pt(1.5, 3.5), pt(3.0, 3.5), pt(9.0, 3.5));
+                        p.move_to(pt(12.5, 7.0));
+                        p.bezier_curve_to(pt(12.5, 10.5), pt(11.0, 10.5), pt(5.0, 10.5));
+                    }),
+                    line,
+                );
+                f.fill(&shape(&[(12.0, 3.5), (8.5, 0.8), (8.5, 6.2)]), c);
+                f.fill(&shape(&[(2.0, 10.5), (5.5, 7.8), (5.5, 13.2)]), c);
+            }
+            Icon::Metronome => {
+                f.stroke(&shape(&[(5.0, 1.5), (9.0, 1.5), (12.0, 12.5), (2.0, 12.5)]), line);
+                f.stroke(&Path::line(pt(6.5, 9.5), pt(11.5, 3.0)), line);
+            }
+            Icon::Undo => turn(&mut f, false),
+            Icon::Redo => turn(&mut f, true),
+            Icon::More => {
+                for x in [2.5, 7.0, 11.5] {
+                    f.fill(&Path::circle(pt(x, 7.0), 1.4), c);
+                }
+            }
+        }
+        vec![f.into_geometry()]
+    }
+}
+
+/// A toolbar button: an icon, a word, or both.
+pub fn tool<'a>(
+    ic: Option<Icon>,
+    word: &'static str,
+    on: bool,
+    accent: Color,
+    m: Option<Message>,
+) -> Element<'a, Message> {
+    let mut inside = row![].spacing(6).align_y(Alignment::Center);
+    if let Some(i) = ic {
+        let c = if m.is_none() {
+            alpha(DIM(), 0.5)
+        } else if on || i == Icon::Record {
+            accent
+        } else {
+            TEXT()
+        };
+        inside = inside.push(icon(i, c));
+    }
+    if !word.is_empty() {
+        inside = inside.push(text(word).size(12).font(SANS));
+    }
+    let b = button(container(inside).center_y(16))
+        .padding([5, if word.is_empty() { 8 } else { 10 }])
+        .style(chip(on, accent));
+    match m {
+        Some(m) => explained(b, m, tooltip::Position::Bottom),
+        None => b.into(),
+    }
+}
+
+/// A line of quiet advice where there's nothing yet, with what to do about it.
+pub fn empty<'a>(title: &'static str, words: &'static str) -> Element<'a, Message> {
+    column![text(title).size(15).font(SANS).color(TEXT()), text(words).size(12).font(SANS).color(DIM())]
+        .spacing(4)
+        .into()
+}

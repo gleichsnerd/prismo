@@ -7,6 +7,7 @@
 
 pub mod arrange;
 pub mod grid;
+pub mod guide;
 pub mod help;
 pub mod mixer;
 pub mod palette;
@@ -16,6 +17,7 @@ pub mod score;
 pub mod stage;
 pub mod style;
 pub mod timeline;
+pub mod tips;
 pub mod widgets;
 
 use std::collections::{HashMap, HashSet};
@@ -60,6 +62,22 @@ pub enum Tab {
 #[derive(Debug, Clone)]
 pub enum Message {
     Noop,
+    /// right-click menus: open one (its place in the lanes' own coordinates), a track's, do
+    /// what was chosen, close it
+    OpenMenu(guide::Menu),
+    TrackMenu(u64),
+    MenuDo(Vec<Message>),
+    CloseMenu,
+    /// Escape: close whatever is on top
+    Dismiss,
+    LanesScrolled(f32),
+    Resized(iced::Size),
+    /// the first steps: begin them, or put them away; go to where the current one happens
+    FirstSteps(bool),
+    ShowMe,
+    DuplicateTrack(u64),
+    /// a file dragged onto the window
+    FileDropped(PathBuf),
     // transport
     TogglePlay,
     Stop,
@@ -465,6 +483,11 @@ pub struct App {
     clip_round: u32,
     /// the help, and its page
     pub help: Option<usize>,
+    pub menu: Option<guide::Menu>,
+    pub steps: Option<guide::Steps>,
+    /// the window's size, and how far the lanes are scrolled down
+    pub size: (f32, f32),
+    lanes_y: f32,
     /// the output, rate, buffer and cores asked for
     pub audio_setup: audio::AudioSetup,
     pub outputs: Vec<String>,
@@ -513,13 +536,14 @@ pub fn choices() -> Vec<String> {
 }
 
 pub fn instrument_from(label: &str) -> Option<Instrument> {
-    if label == "Kit" {
+    // (the names before the comma are as scripts and older versions have them)
+    if matches!(label, "Kit" | "Drum kit") {
         return Some(Instrument::kit());
     }
     if let Some(name) = label.strip_prefix("Sampler · ") {
         return Some(Instrument::sampler(name));
     }
-    let name = label.strip_prefix("Prism · ")?;
+    let name = label.strip_prefix("Prism · ").or_else(|| label.strip_prefix("Synth · "))?;
     Some(Instrument::prism((name != "Init").then_some(name)))
 }
 
@@ -651,6 +675,15 @@ pub fn autosave_age() -> Option<std::time::Duration> {
 pub fn template(name: &str) -> Set {
     match name {
         "demo" => Set::demo(),
+        // what the first steps start from: a drum clip waiting to be filled, looping
+        "first" => {
+            let mut s = Set { name: "My first song".into(), loop_end: 8.0, ..Set::default() };
+            let drums = s.add_track("Drums", Instrument::kit());
+            s.add_track("Bass", Instrument::prism(Some("Reese")));
+            s.add_track("Keys", Instrument::sampler("Keys"));
+            s.add_clip(drums, 0.0, 8.0);
+            s
+        }
         "beat" => {
             let mut s = Set { name: "Beat".into(), ..Set::default() };
             s.add_track("Drums", Instrument::kit());
@@ -833,7 +866,7 @@ impl App {
         };
         let rate = player.as_ref().map(|h| h.rate).unwrap_or(48000.0);
         let status =
-            if with_audio && player.is_none() { "No audio output: editing only".into() } else { String::new() };
+            if with_audio && player.is_none() { "No sound: choose an output in Setup".into() } else { String::new() };
         let mut app = App {
             tempo: format!("{:.1}", set.tempo),
             set,
@@ -867,6 +900,10 @@ impl App {
             open: None,
             notes: Vec::new(),
             clipboard: Vec::new(),
+            menu: None,
+            steps: None,
+            size: (1480.0, 940.0),
+            lanes_y: 0.0,
             zoom: 28.0,
             scroll: 0.0,
             top: 84,
@@ -1311,12 +1348,88 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        if self.steps.is_none() {
+            return self.act(message);
+        }
+        let name: String = format!("{message:?}").chars().take_while(|c| c.is_alphanumeric()).collect();
+        let task = self.act(message);
+        self.step_on(&name);
+        task
+    }
+
+    pub(crate) fn has_copied(&self) -> bool {
+        !self.clipboard.is_empty()
+    }
+
+    fn act(&mut self, message: Message) -> Task<Message> {
         if !matches!(message, Message::Tick | Message::Released | Message::Noop) {
             self.doing = step_name(&message);
         }
         // a slider or knob let go of ends its gesture whatever comes next
         match message {
             Message::Noop => {}
+            Message::OpenMenu(mut m) => {
+                // out of the lanes' coordinates, into the window's
+                m.at.y -= self.lanes_y;
+                match m.of {
+                    guide::MenuOf::Clip(c) => {
+                        if !self.selected.contains(&c) {
+                            self.selected = vec![c];
+                        }
+                        self.track = self.set.clip(c).map(|(t, _)| t.id).or(self.track);
+                    }
+                    guide::MenuOf::Track(t) | guide::MenuOf::Lane(t, _) => self.track = Some(t),
+                }
+                // the clip's commands are for clips, not for notes picked in the editor
+                self.notes.clear();
+                self.menu = Some(m);
+            }
+            Message::TrackMenu(id) => {
+                self.track = Some(id);
+                let top = 46.0 + timeline::RULER + if self.steps.is_some() { guide::STRIP_H } else { 0.0 };
+                let y = self.rows().iter().find(|r| r.track == id && r.lane.is_none()).map(|r| r.y).unwrap_or(0.0);
+                self.menu = Some(guide::Menu {
+                    at: iced::Point::new(arrange::HEADER - 8.0, top + y - self.lanes_y + 34.0),
+                    of: guide::MenuOf::Track(id),
+                });
+            }
+            Message::MenuDo(what) => {
+                self.menu = None;
+                return Task::batch(what.into_iter().map(|m| self.update(m)).collect::<Vec<_>>());
+            }
+            Message::CloseMenu => self.menu = None,
+            Message::Dismiss => {
+                if self.menu.take().is_some() || self.palette.take().is_some() || self.export.take().is_some() {
+                } else if self.help.take().is_none() {
+                    self.home = false;
+                }
+            }
+            Message::LanesScrolled(y) => self.lanes_y = y,
+            Message::Resized(s) => self.size = (s.width, s.height),
+            Message::FirstSteps(on) => {
+                self.steps = on.then(|| guide::Steps::new(&self.set));
+                if on {
+                    self.help = None;
+                    self.home = false;
+                    self.view = View::Arrange;
+                }
+            }
+            Message::ShowMe => return self.show_me(),
+            Message::DuplicateTrack(id) => {
+                let mut made = None;
+                self.edit(|s| made = edit::duplicate_track(s, id));
+                self.track = made.or(self.track);
+            }
+            Message::FileDropped(p) => {
+                let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                self.home = false;
+                match ext.as_str() {
+                    "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" => return self.update(Message::AddSample(p)),
+                    "mid" | "midi" => return self.update(Message::MidiFile(std::fs::read(&p).ok())),
+                    "json" => return self.update(Message::OpenPath(p)),
+                    _ => self.status = "Prismo can take sound files, MIDI files and its own projects".into(),
+                }
+            }
             Message::TogglePlay => {
                 if self.recording {
                     return self.update(Message::Stop);
@@ -1848,13 +1961,29 @@ impl App {
             }
             Message::Template(name) => {
                 self.home = false;
+                self.steps = None;
                 let s = template(&name);
+                let unsaved = self.dirty;
                 self.edit(|x| *x = s);
+                // undo leads back to unsaved work, but not to a demo nobody touched
+                if !unsaved {
+                    self.history = History::default();
+                }
                 self.path = None;
                 self.dirty = false;
                 self.shown.clear();
                 self.pool.sounds.clear();
                 self.after_history();
+                self.view = View::Arrange;
+                self.open = None;
+                self.playhead = 0.0;
+                self.track = self.set.tracks.first().map(|t| t.id);
+                if name == "first" {
+                    self.steps = Some(guide::Steps::new(&self.set));
+                    if let Some(c) = self.set.tracks[0].clips.first().map(|c| c.id) {
+                        return self.update(Message::OpenClip(c));
+                    }
+                }
             }
             Message::RestoreAutosave => {
                 self.home = false;
@@ -2298,6 +2427,8 @@ impl App {
                 self.track = Some(made);
             }
             Message::RemoveTrack(id) => {
+                let name = self.set.track(id).map(|t| t.name.clone()).unwrap_or_default();
+                self.status = format!("Deleted {name}. Undo ({}) brings it back", tips::keys("Cmd+Z"));
                 self.edit(|s| {
                     s.tracks.retain(|t| t.id != id);
                     for t in &mut s.tracks {
@@ -2613,8 +2744,13 @@ impl App {
                 self.panel = true;
                 if let Some((t, clip)) = self.set.clip(c) {
                     self.track = Some(t.id);
+                    let low = t.name.to_lowercase().contains("bass") || t.instrument.label().contains("Reese");
                     let mid = if clip.notes.is_empty() {
-                        if matches!(t.instrument, Instrument::Kit { .. }) { 42 } else { 62 }
+                        match t.instrument {
+                            Instrument::Kit { .. } => 42,
+                            _ if low => 40,
+                            _ => 62,
+                        }
                     } else {
                         let lo = clip.notes.iter().map(|n| n.key).min().unwrap() as i32;
                         let hi = clip.notes.iter().map(|n| n.key).max().unwrap() as i32;
@@ -4241,7 +4377,16 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let keys = keyboard::listen().filter_map(shortcut);
-        let closes = iced::window::close_events().map(Message::WindowClosed);
+        let closes = Subscription::batch([
+            iced::window::close_events().map(Message::WindowClosed),
+            iced::event::listen_with(|e, _, _| match e {
+                iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::FileDropped(p)),
+                _ => None,
+            }),
+            iced::window::resize_events().map(|(id, s)| (id, s)).with(self.main).filter_map(|(main, (id, s))| {
+                (Some(id) == main).then_some(Message::Resized(s))
+            }),
+        ]);
         if self.player.is_some() || !self.plugins.is_empty() {
             Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {
@@ -4283,13 +4428,20 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        if self.home && self.help.is_none() {
+            return self.home_view();
+        }
         let main = match self.view {
             View::Arrange => self.arrange_view(),
             View::Mixer => self.mixer_view(),
             View::Stage => self.stage_view(),
             View::Score => self.score_view(),
         };
-        let mut page = column![self.transport(), main];
+        let mut page = column![self.transport()];
+        if let Some(s) = self.steps_view() {
+            page = page.push(s);
+        }
+        page = page.push(main);
         if self.panel {
             page = page.push(self.panel_view());
         }
@@ -4301,8 +4453,8 @@ impl App {
             ]
             .into();
         }
-        if self.home {
-            return stack![page, opaque(self.home_view())].into();
+        if let Some(m) = &self.menu {
+            return stack![page, self.menu_view(m)].into();
         }
         if self.export.is_some() {
             return stack![
@@ -4400,7 +4552,7 @@ fn shortcut(event: keyboard::Event) -> Option<Message> {
         keyboard::Key::Named(Named::Delete | Named::Backspace) => Some(Message::DeleteSelected),
         keyboard::Key::Named(Named::Home) => Some(Message::ToStart),
         keyboard::Key::Named(Named::F1) => Some(Message::Help(Some(0))),
-        keyboard::Key::Named(Named::Escape) => Some(Message::ClosePalette),
+        keyboard::Key::Named(Named::Escape) => Some(Message::Dismiss),
         keyboard::Key::Named(Named::Tab) => Some(Message::TogglePanel),
         keyboard::Key::Character("k") if cmd => Some(Message::OpenPalette),
         keyboard::Key::Named(Named::Enter) if cmd => Some(Message::ScriptRun),

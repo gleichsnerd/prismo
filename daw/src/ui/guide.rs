@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! Finding your way without a manual: first steps that watch what you do and tick themselves
+//! off, and the menus a right-click opens.
+
+use iced::widget::{Space, button, column, container, mouse_area, pick_list, pin, row, text, tooltip};
+use iced::{Alignment, Element, Fill, Point, Theme};
+
+use super::arrange::small;
+use super::style::*;
+use super::tips::{self, keys};
+use super::{App, Message, Tab};
+use crate::model::{Instrument, Kind, Set};
+
+pub const STRIP_H: f32 = 46.0;
+
+/// The first steps: a name, and how.
+pub const STEPS: [(&str, &str); 6] = [
+    ("Draw a beat", "Click squares in the grid below. Rows are drums, columns are moments in time."),
+    ("Hear it", "Press Play, or the space bar. Press it again to pause."),
+    ("Add a bass line", "Double-click the Bass row under bar 1, then click to place a few notes."),
+    ("Change a sound", "Pick another sound from the menu under the track's name, or turn a knob."),
+    ("Add an effect", "Under Sound & effects, open \u{201c}Add an effect\u{201d} and try Delay."),
+    ("Save it", "Press Save. Prismo also keeps a backup every minute."),
+];
+
+/// How far the first steps have got.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Steps {
+    pub done: [bool; STEPS.len()],
+    /// effects there were to begin with
+    effects: usize,
+}
+
+impl Steps {
+    pub fn new(set: &Set) -> Steps {
+        Steps { done: [false; STEPS.len()], effects: effects(set) }
+    }
+    /// The first step not done.
+    pub fn now(&self) -> Option<usize> {
+        self.done.iter().position(|d| !d)
+    }
+}
+
+fn effects(set: &Set) -> usize {
+    set.all_tracks().map(|t| t.devices.len()).sum()
+}
+
+fn is_kit(t: &crate::model::Track) -> bool {
+    matches!(t.instrument, Instrument::Kit { .. })
+}
+
+/// The most notes in a clip of a drum track (true), or of any other instrument.
+fn most_notes(set: &Set, drums: bool) -> usize {
+    set.tracks
+        .iter()
+        .filter(|t| t.kind == Kind::Instrument && is_kit(t) == drums)
+        .flat_map(|t| t.clips.iter().map(|c| c.notes.len()))
+        .max()
+        .unwrap_or(0)
+}
+
+/// What a right-click menu is for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MenuOf {
+    Clip(u64),
+    Track(u64),
+    /// an empty place on a track, and its beat
+    Lane(u64, f64),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Menu {
+    pub at: Point,
+    pub of: MenuOf,
+}
+
+const MENU_W: f32 = 236.0;
+const ITEM_H: f32 = 27.0;
+
+impl App {
+    /// See what's been done, after each message. `m`: its name.
+    pub(super) fn step_on(&mut self, m: &str) {
+        let Some(s) = &mut self.steps else { return };
+        let saved = self.path.is_some() && m == "Saved";
+        let now = [
+            most_notes(&self.set, true) >= 3,
+            self.playing,
+            most_notes(&self.set, false) >= 2,
+            matches!(m, "SetInstrument" | "InstParam"),
+            effects(&self.set) > s.effects,
+            saved,
+        ];
+        for (d, n) in s.done.iter_mut().zip(now) {
+            *d |= n;
+        }
+    }
+
+    /// The control the first steps are pointing at.
+    pub(super) fn pointing_at(&self, step: usize) -> bool {
+        self.steps.as_ref().is_some_and(|s| s.now() == Some(step))
+    }
+
+    /// Take the user to where the current step happens.
+    pub(super) fn show_me(&mut self) -> iced::Task<Message> {
+        let Some(step) = self.steps.as_ref().and_then(|s| s.now()) else { return iced::Task::none() };
+        self.view = super::View::Arrange;
+        let track = |app: &App, drums: bool| {
+            app.set.tracks.iter().find(|t| t.kind == Kind::Instrument && is_kit(t) == drums).map(|t| t.id)
+        };
+        match step {
+            0 | 2 => {
+                let Some(id) = track(self, step == 0) else { return iced::Task::none() };
+                match self.set.track(id).and_then(|t| t.clips.first()).map(|c| c.id) {
+                    Some(c) => self.update(Message::OpenClip(c)),
+                    None => self.update(Message::CreateClip { track: id, start: 0.0 }),
+                }
+            }
+            1 => self.update(Message::TogglePlay),
+            3 | 4 => {
+                if let Some(id) = track(self, false).or(track(self, true)) {
+                    self.track = Some(id);
+                }
+                self.panel = true;
+                self.tab = Tab::Devices;
+                iced::Task::none()
+            }
+            _ => self.update(Message::Save),
+        }
+    }
+
+    /// The strip under the transport that says what to try next.
+    pub fn steps_view(&self) -> Option<Element<'_, Message>> {
+        let s = self.steps.as_ref()?;
+        let mut dots = row![].spacing(5).align_y(Alignment::Center);
+        for (i, (name, _)) in STEPS.iter().enumerate() {
+            let on = s.done[i];
+            let col = if on {
+                MINT()
+            } else if s.now() == Some(i) {
+                AMBER()
+            } else {
+                LINE()
+            };
+            let dot = container(Space::new()).width(9).height(9).style(move |_: &Theme| container::Style {
+                background: Some(iced::Background::Color(col)),
+                border: iced::Border { radius: 5.0.into(), ..Default::default() },
+                ..Default::default()
+            });
+            dots = dots.push(tips::tip(
+                dot,
+                if on { format!("{name}: done") } else { name.to_string() },
+                "",
+                tooltip::Position::Bottom,
+            ));
+        }
+        let (title, words) = match s.now() {
+            Some(i) => STEPS[i],
+            None => (
+                "That's a song under way",
+                "Try the Mixer, play your MIDI keyboard into Record, or Export it to share.",
+            ),
+        };
+        let mut line = row![
+            dots,
+            text(title).size(14).font(SANS).color(if s.now().is_some() { AMBER() } else { MINT() }),
+            text(words).size(12).font(SANS).color(TEXT()).width(Fill),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        if let Some(i) = s.now() {
+            let word = match i {
+                1 => "Play",
+                5 => "Save",
+                _ => "Show me",
+            };
+            line = line.push(small(word, true, AMBER(), Message::ShowMe));
+        }
+        line = line.push(small(
+            if s.now().is_some() { "Hide" } else { "Done" },
+            false,
+            VIOLET(),
+            Message::FirstSteps(false),
+        ));
+        Some(
+            container(line)
+                .padding([0, 14])
+                .height(STRIP_H)
+                .center_y(STRIP_H)
+                .width(Fill)
+                .style(|_| container::Style {
+                    background: Some(iced::Background::Color(alpha(AMBER(), 0.07))),
+                    border: iced::Border { color: alpha(AMBER(), 0.35), width: 1.0, radius: 0.0.into() },
+                    ..Default::default()
+                })
+                .into(),
+        )
+    }
+
+    /// The menu that's open, over everything; a press anywhere else closes it.
+    pub fn menu_view<'a>(&'a self, m: &'a Menu) -> Element<'a, Message> {
+        let mut items: Vec<Element<'a, Message>> = Vec::new();
+        let mut n = 0.0;
+        let item = |label: &'static str, key: &str, danger: bool, what: Vec<Message>| -> Element<'a, Message> {
+            button(
+                row![
+                    text(label).size(12).font(SANS).color(if danger { ROSE() } else { TEXT() }).width(Fill),
+                    text(keys(key)).size(10).font(MONO).color(DIM()),
+                ]
+                .align_y(Alignment::Center),
+            )
+            .padding([5, 10])
+            .width(Fill)
+            .style(|_, st| button::Style {
+                background: matches!(st, button::Status::Hovered | button::Status::Pressed)
+                    .then(|| iced::Background::Color(ink(iced::color!(0x242938)))),
+                border: iced::Border { radius: 4.0.into(), ..Default::default() },
+                ..Default::default()
+            })
+            .on_press(Message::MenuDo(what))
+            .into()
+        };
+        let colors = |of: fn(u64, u8) -> Message, id: u64| -> Element<'a, Message> {
+            container(
+                row(TRACK().iter().enumerate().map(|(i, k)| {
+                    let k = *k;
+                    button(Space::new().width(20).height(14))
+                        .padding(0)
+                        .style(move |_, _| button::Style {
+                            background: Some(iced::Background::Color(k)),
+                            border: iced::Border { radius: 4.0.into(), ..Default::default() },
+                            ..Default::default()
+                        })
+                        .on_press(Message::MenuDo(vec![of(id, i as u8)]))
+                        .into()
+                }))
+                .spacing(8),
+            )
+            .padding([7, 10])
+            .into()
+        };
+        match &m.of {
+            MenuOf::Clip(id) => {
+                let Some((_, c)) = self.set.clip(*id) else { return Space::new().into() };
+                items.push(item("Open", "Double-click", false, vec![Message::OpenClip(*id)]));
+                items.push(item(
+                    "Loop this clip",
+                    "",
+                    false,
+                    vec![Message::SetLoop(c.start, c.start + c.length), Message::Seek(c.start)],
+                ));
+                items.push(item("Duplicate", "Cmd+D", false, vec![Message::Duplicate]));
+                items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
+                items.push(item("Copy", "Cmd+C", false, vec![Message::Copy]));
+                items.push(item("Cut", "Cmd+X", false, vec![Message::Cut]));
+                items.push(item(if c.mute { "Unmute" } else { "Mute" }, "M", false, vec![Message::ClipMute]));
+                items.push(colors(|_, i| Message::ClipColor(i), *id));
+                items.push(item("Delete", "Delete", true, vec![Message::DeleteSelected]));
+            }
+            MenuOf::Lane(id, beat) => {
+                let Some(t) = self.set.track(*id) else { return Space::new().into() };
+                if t.kind == Kind::Instrument {
+                    let (_, start, _) = crate::time::bar_of(&self.set, *beat);
+                    items.push(item(
+                        "Add a clip here",
+                        "Double-click",
+                        false,
+                        vec![Message::CreateClip { track: *id, start }],
+                    ));
+                }
+                if self.has_copied() {
+                    items.push(item(
+                        "Paste here",
+                        "Cmd+V",
+                        false,
+                        vec![Message::Seek(beat.floor()), Message::SelectTrack(*id), Message::Paste],
+                    ));
+                }
+                items.push(item(
+                    "Bring in a sound file\u{2026}",
+                    "Cmd+I",
+                    false,
+                    vec![Message::Seek(beat.floor()), Message::ImportAudio],
+                ));
+                items.push(item("Put a marker here", "", false, vec![Message::AddMarker(beat.floor())]));
+                items.push(item("Track options\u{2026}", "", false, vec![Message::TrackMenu(*id)]));
+            }
+            MenuOf::Track(id) => {
+                let Some(t) = self.set.track(*id) else { return Space::new().into() };
+                let id = *id;
+                items.push(item(
+                    "Sound & effects",
+                    "",
+                    false,
+                    vec![Message::SelectTrack(id), Message::SetTab(Tab::Devices)],
+                ));
+                if t.kind == Kind::Instrument {
+                    items.push(item(
+                        "Add a clip",
+                        "",
+                        false,
+                        vec![Message::CreateClip {
+                            track: id,
+                            start: crate::time::bar_of(&self.set, self.playhead.max(0.0)).1,
+                        }],
+                    ));
+                }
+                let lanes: Vec<String> =
+                    super::arrange::lane_targets(&self.set, t).into_iter().map(|(n, _)| n).collect();
+                items.push(
+                    container(
+                        pick_list(lanes, None::<String>, move |n| Message::MenuDo(vec![Message::ShowLane(id, n)]))
+                            .placeholder("Automate a control…")
+                            .text_size(11)
+                            .padding([3, 8])
+                            .width(Fill)
+                            .style(picker),
+                    )
+                    .padding([2, 6])
+                    .into(),
+                );
+                if t.kind != Kind::Master {
+                    items.push(item("Duplicate the track", "", false, vec![Message::DuplicateTrack(id)]));
+                    if t.kind == Kind::Instrument {
+                        items.push(item("Freeze to audio (spares the CPU)", "", false, vec![Message::Freeze(id)]));
+                    }
+                    items.push(item("Move up", "", false, vec![Message::MoveTrack(id, -1)]));
+                    items.push(item("Move down", "", false, vec![Message::MoveTrack(id, 1)]));
+                    items.push(colors(Message::TrackColor, id));
+                    items.push(item("Delete the track", "", true, vec![Message::RemoveTrack(id)]));
+                }
+            }
+        }
+        n += items.len() as f32 * ITEM_H + 12.0;
+        let at = m.at;
+        let mut list = column![].width(Fill);
+        for i in items {
+            list = list.push(i);
+        }
+        let card = container(list).padding(6).width(MENU_W).style(|_: &Theme| container::Style {
+            background: Some(iced::Background::Color(ink(iced::color!(0x141822)))),
+            border: iced::Border { color: ink(iced::color!(0x343a4c)), width: 1.0, radius: 8.0.into() },
+            shadow: iced::Shadow {
+                color: iced::Color { a: 0.5, ..iced::Color::BLACK },
+                offset: iced::Vector::new(0.0, 6.0),
+                blur_radius: 18.0,
+            },
+            ..Default::default()
+        });
+        // kept inside the window, whatever its size
+        let card = iced::widget::opaque(card);
+        let (w, h) = self.size;
+        let x = at.x.min(w - MENU_W - 6.0).max(4.0);
+        let y = at.y.min(h - n - 6.0).max(4.0);
+        iced::widget::stack![
+            mouse_area(container(Space::new()).width(Fill).height(Fill))
+                .on_press(Message::CloseMenu)
+                .on_right_press(Message::CloseMenu),
+            pin(card).x(x).y(y),
+        ]
+        .into()
+    }
+}

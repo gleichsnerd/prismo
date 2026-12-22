@@ -37,11 +37,11 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Step input".into(), "".into(), Message::StepInput),
         ("Arrangement".into(), "Cmd+1".into(), Message::SetView(View::Arrange)),
         ("Mixer".into(), "Cmd+2".into(), Message::SetView(View::Mixer)),
-        ("Devices panel".into(), "".into(), Message::SetTab(Tab::Devices)),
+        ("Sound and effects of the track".into(), "".into(), Message::SetTab(Tab::Devices)),
         ("Clip editor".into(), "".into(), Message::SetTab(Tab::Editor)),
         ("Tempo, time signatures and markers".into(), "".into(), Message::SetTab(Tab::Song)),
         ("Setup: audio and MIDI input".into(), "".into(), Message::SetTab(Tab::Setup)),
-        ("Wish: the set's script".into(), "".into(), Message::SetTab(Tab::Script)),
+        ("Wish: the project's script".into(), "".into(), Message::SetTab(Tab::Script)),
         ("Run the script".into(), "Cmd+Enter".into(), Message::ScriptRun),
         ("Stop the script's loops".into(), "".into(), Message::ScriptStop),
         ("Bake the script into clips".into(), "".into(), Message::ScriptBake),
@@ -49,8 +49,8 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Add a marker at the playhead".into(), "".into(), Message::AddMarker(app.playhead)),
         ("Add a tempo change at the playhead".into(), "".into(), Message::AddTempo),
         ("Add a time signature change".into(), "".into(), Message::AddMeter),
-        ("New set".into(), "".into(), Message::New),
-        ("Open a set".into(), "Cmd+O".into(), Message::Open),
+        ("New project".into(), "".into(), Message::New),
+        ("Open a project".into(), "Cmd+O".into(), Message::Open),
         ("Save".into(), "Cmd+S".into(), Message::Save),
         ("Save as".into(), "Shift+Cmd+S".into(), Message::SaveAs),
         ("Collect and save".into(), "".into(), Message::Collect),
@@ -59,14 +59,14 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Export a MIDI file".into(), "".into(), Message::ExportMidi),
         ("Export a DAWproject (for other DAWs)".into(), "".into(), Message::ExportProject),
         ("Open a DAWproject".into(), "".into(), Message::ImportProject),
-        ("Bounce to WAV".into(), "".into(), Message::Bounce),
+        ("Export the song as audio".into(), "".into(), Message::Bounce),
         ("Export stems".into(), "".into(), Message::ExportStems),
-        ("Add a Prism track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))),
-        ("Add a Kit track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::kit())),
-        ("Add a Sampler track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::sampler("Keys"))),
+        ("Add a synth track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))),
+        ("Add a drum track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::kit())),
+        ("Add a sampler track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::sampler("Keys"))),
         ("Add an audio track".into(), "".into(), Message::AddTrack(Kind::Audio, Instrument::kit())),
         ("Add a group (takes the selected track)".into(), "".into(), Message::AddTrack(Kind::Group, Instrument::kit())),
-        ("Add a return track".into(), "".into(), Message::AddTrack(Kind::Return, Instrument::kit())),
+        ("Add a shared effect (return) track".into(), "".into(), Message::AddTrack(Kind::Return, Instrument::kit())),
     ];
     all.push(("Look for plugins".into(), "".into(), Message::ScanPlugins));
     for (i, p) in app.found.iter().enumerate() {
@@ -77,6 +77,12 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     }
     all.push(("Take a mix snapshot".into(), "".into(), Message::SnapshotTake));
     all.push(("Help: the tour, Wish lessons, keys".into(), "F1".into(), Message::Help(Some(0))));
+    all.push(("First steps: a guided start".into(), "".into(), Message::FirstSteps(true)));
+    all.push(("Browse sounds, instruments and plugins".into(), "".into(), Message::SetTab(super::Tab::Browse)));
+    if let Some(t) = app.track {
+        all.push(("Duplicate the track".into(), "".into(), Message::DuplicateTrack(t)));
+        all.push(("Delete the track".into(), "".into(), Message::RemoveTrack(t)));
+    }
     all.push(("Start screen (new, recent, templates)".into(), "".into(), Message::ShowHome));
     all.push(("History: undo steps and saved versions".into(), "".into(), Message::SetTab(super::Tab::History)));
     all.push(("Export audio…".into(), "".into(), Message::ExportOpen));
@@ -117,5 +123,5 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         })
         .collect();
     scored.sort_by_key(|(miss, _)| *miss);
-    scored.into_iter().map(|(_, c)| c).collect()
+    scored.into_iter().map(|(_, (n, k, m))| (n, super::tips::keys(&k), m)).collect()
 }

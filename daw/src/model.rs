@@ -143,8 +143,8 @@ pub enum Instrument {
 impl Instrument {
     pub fn label(&self) -> String {
         match self {
-            Instrument::Prism { patch, .. } => format!("Prism · {}", patch.as_deref().unwrap_or("Init")),
-            Instrument::Kit { .. } => "Kit".into(),
+            Instrument::Prism { patch, .. } => format!("Synth · {}", patch.as_deref().unwrap_or("Init")),
+            Instrument::Kit { .. } => "Drum kit".into(),
             Instrument::Sampler { instrument, .. } => format!("Sampler · {instrument}"),
             Instrument::Plugin { name, .. } => format!("Plugin · {name}"),
         }

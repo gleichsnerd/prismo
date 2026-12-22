@@ -18,6 +18,7 @@ use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, T
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
 
 use super::Message;
+use super::guide::{Menu, MenuOf};
 use super::style::*;
 use crate::model::{Clip, Kind, Set, Target};
 use crate::pool::Pool;
@@ -433,6 +434,16 @@ impl canvas::Program<Message> for Lanes<'_> {
         let free = state.modifiers.alt();
         let grid = self.set.snap;
         match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
+                let p = cursor.position_in(bounds)?;
+                let at = cursor.position()?;
+                let of = match (self.hit(p), self.row_at(p.y).map(|i| &self.rows[i])) {
+                    (Some((_, c, _)), _) => MenuOf::Clip(c.id),
+                    (_, Some(r)) if r.lane.is_none() => MenuOf::Lane(r.track, self.beat(p.x).max(0.0)),
+                    _ => return None,
+                };
+                Some(Action::publish(Message::OpenMenu(Menu { at, of })).and_capture())
+            }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
                 let click = Click::new(p, Button::Left, state.last);
@@ -662,7 +673,7 @@ impl canvas::Program<Message> for Lanes<'_> {
             if matches!(t.kind, Kind::Group | Kind::Master | Kind::Return) {
                 let word = match t.kind {
                     Kind::Group => "group",
-                    Kind::Return => "return",
+                    Kind::Return => "shared effect: other tracks send sound here",
                     _ => "master",
                 };
                 f.fill_text(Text {
@@ -671,6 +682,24 @@ impl canvas::Program<Message> for Lanes<'_> {
                     color: alpha(DIM(), 0.5),
                     size: 10.0.into(),
                     font: SANS,
+                    ..Text::default()
+                });
+            }
+            // an empty track says how to fill it
+            let how = match t.kind {
+                Kind::Instrument => "Double-click to add a clip",
+                Kind::Audio if t.arm => "Ready to record: press the red button above",
+                Kind::Audio => "Press R on the left to record here, or drag in a sound file",
+                _ => "",
+            };
+            if t.clips.is_empty() && !how.is_empty() && self.recording.is_none() {
+                f.fill_text(Text {
+                    content: how.into(),
+                    position: Point::new(14.0, row.y + row.h / 2.0),
+                    color: alpha(DIM(), if Some(t.id) == self.track { 1.0 } else { 0.65 }),
+                    size: 12.0.into(),
+                    font: SANS,
+                    align_y: alignment::Vertical::Center,
                     ..Text::default()
                 });
             }

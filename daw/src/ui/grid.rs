@@ -26,6 +26,7 @@ pub struct Grid<'a> {
 #[derive(Default)]
 pub struct State {
     modifiers: keyboard::Modifiers,
+    over: Option<(u8, usize)>,
 }
 
 impl Grid<'_> {
@@ -60,6 +61,18 @@ impl canvas::Program<Message> for Grid<'_> {
             state.modifiers = *m;
             return None;
         }
+        if let Event::Mouse(mouse::Event::CursorMoved { .. }) = event {
+            // the square under the pointer lights up
+            let over = cursor
+                .position_in(bounds)
+                .and_then(|p| self.at(bounds, p))
+                .map(|(k, s)| (k, (s / self.step).round() as usize));
+            if over != state.over {
+                state.over = over;
+                return Some(canvas::Action::request_redraw());
+            }
+            return None;
+        }
         let Event::Mouse(mouse::Event::ButtonPressed(b)) = event else { return None };
         let p = cursor.position_in(bounds)?;
         if p.x < NAMES {
@@ -78,7 +91,7 @@ impl canvas::Program<Message> for Grid<'_> {
         Some(canvas::Action::publish(m).and_capture())
     }
 
-    fn draw(&self, _: &State, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+    fn draw(&self, state: &State, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
         let mut f = Frame::new(renderer, bounds.size());
         let c = self.cell(bounds);
         let steps = self.steps();
@@ -98,7 +111,13 @@ impl canvas::Program<Message> for Grid<'_> {
             for s in 0..steps {
                 let x = NAMES + s as f32 * c.width;
                 let beat_start = s % per_beat == 0;
-                let shade = if (s / per_beat) % 2 == 0 { LANE_BG() } else { LANE_ALT() };
+                let shade = if state.over == Some((*key, s)) {
+                    alpha(self.color, 0.3)
+                } else if (s / per_beat) % 2 == 0 {
+                    ink(iced::color!(0x1a1e29))
+                } else {
+                    ink(iced::color!(0x12151d))
+                };
                 f.fill_rectangle(Point::new(x + 1.0, y + 1.0), Size::new(c.width - 2.0, c.height - 2.0), shade);
                 if s % per_bar == 0 {
                     f.fill_rectangle(Point::new(x, y), Size::new(1.0, c.height), LINE());
