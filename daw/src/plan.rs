@@ -3,9 +3,10 @@
 //! How a set plays, worked out on the UI thread so the audio thread only follows it: the order
 //! tracks are processed in (sources, then groups from the deepest, then returns, then the
 //! master), where each one's sound goes, which are heard under solo, and what each automation
-//! lane moves.
+//! lane moves. It also says which tracks can play at the same time (see [`crate::cores`]).
 
-use crate::model::{Kind, MASTER, Set, Target};
+use crate::cores::Graph;
+use crate::model::{Kind, MASTER, Set, Source, Target};
 
 /// What an automation lane moves, resolved to indices.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +70,9 @@ pub struct ModRoute {
     pub base: f32,
 }
 
+/// The sends a track has that are heard.
+pub const MAX_SENDS: usize = 16;
+
 #[derive(Clone, Debug)]
 pub struct Slot {
     pub id: u64,
@@ -87,12 +91,27 @@ pub struct Slot {
     pub audible: bool,
 }
 
+/// One thing a bus adds in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pull {
+    /// a slot's output
+    Out(usize),
+    /// a slot's send, by its index in that slot's sends
+    Send(usize, usize),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
     /// one per track in the set's order, then the master
     pub slots: Vec<Slot>,
     /// slot indices in processing order (the master last)
     pub order: Vec<usize>,
+    /// what each slot adds up, in the order it does (so a sum never depends on who's first)
+    pub pulls: Vec<Vec<Pull>>,
+    /// which slots must play before which: ones that share no sound can go at once
+    pub graph: Graph,
+    /// the slots that wait for nothing
+    pub first: Vec<usize>,
 }
 
 impl Plan {
@@ -271,7 +290,74 @@ pub fn plan(set: &Set) -> Plan {
     order.extend(groups);
     order.extend((0..n).filter(|&i| slots[i].kind == Kind::Return));
     order.push(n);
-    Plan { slots, order }
+    let pulls = pulls(&slots, &order);
+    let graph = graph(set, &slots, &order, &pulls);
+    let first = order.iter().copied().filter(|&i| graph.needs[i] == 0).collect();
+    Plan { slots, order, pulls, graph, first }
+}
+
+/// What each slot adds up. (One that plays into a slot before it in the order isn't heard
+/// there: that slot has been and gone.)
+fn pulls(slots: &[Slot], order: &[usize]) -> Vec<Vec<Pull>> {
+    let mut out: Vec<Vec<Pull>> = vec![vec![]; slots.len()];
+    let mut gone = vec![false; slots.len()];
+    for &i in order {
+        gone[i] = true;
+        let sends = || slots[i].sends.iter().enumerate().take(MAX_SENDS);
+        for pre in [true, false] {
+            for (k, (to, _)) in sends().filter(|(_, s)| s.1 == pre) {
+                if !gone[*to] {
+                    out[*to].push(Pull::Send(i, k));
+                }
+            }
+        }
+        if let Some(o) = slots[i].out
+            && !gone[o]
+        {
+            out[o].push(Pull::Out(i));
+        }
+    }
+    out
+}
+
+/// Which slots wait for which: a bus for what plays into it; and wherever one slot listens to
+/// another (a sidechain, a follower), whichever is later in the order for the earlier. A
+/// listener that comes first hears the other's last block, so the other mustn't start this one
+/// until it has.
+fn graph(set: &Set, slots: &[Slot], order: &[usize], pulls: &[Vec<Pull>]) -> Graph {
+    let n = slots.len();
+    let mut place = vec![0; n];
+    for (at, &i) in order.iter().enumerate() {
+        place[i] = at;
+    }
+    let mut g = Graph { needs: vec![0; n], feeds: vec![vec![]; n] };
+    let mut edge = |a: usize, b: usize| {
+        if a == b || a >= n || b >= n {
+            return;
+        }
+        let (a, b) = if place[a] < place[b] { (a, b) } else { (b, a) };
+        if !g.feeds[a].contains(&b) {
+            g.feeds[a].push(b);
+            g.needs[b] += 1;
+        }
+    };
+    for (i, t) in set.all_tracks().enumerate().take(n) {
+        for p in &pulls[i] {
+            let (Pull::Out(from) | Pull::Send(from, _)) = *p;
+            edge(from, i);
+        }
+        for k in slots[i].keys.iter().flatten() {
+            edge(i, *k);
+        }
+        for m in &t.mods {
+            if let Source::Follower { track: Some(id), .. } = m.source
+                && let Some(k) = slots.iter().position(|s| s.id == id)
+            {
+                edge(i, k);
+            }
+        }
+    }
+    g
 }
 
 #[cfg(test)]
@@ -303,6 +389,36 @@ mod tests {
             p.slots[p.slot_of(g).unwrap()].out == Some(p.master())
                 || p.slots[p.slot_of(inner).unwrap()].out == Some(p.master())
         );
+    }
+
+    #[test]
+    fn what_waits_for_what() {
+        let mut s = Set::default();
+        let bus = s.add_track_of("Bus", Kind::Group, Instrument::kit());
+        let verb = s.add_track_of("Verb", Kind::Return, Instrument::kit());
+        let a = s.add_track("A", Instrument::kit());
+        let b = s.add_track("B", Instrument::kit());
+        let c = s.add_track("C", Instrument::kit());
+        s.track_mut(a).unwrap().output = Some(bus);
+        s.track_mut(b).unwrap().sends.push(Send { to: verb, level: -6.0, pre: true });
+        // A ducks under C, which comes after it: C waits, so that A hears its last block whole
+        s.add_device(a, "compressor");
+        s.track_mut(a).unwrap().devices[0].sidechain = Some(c);
+        let p = plan(&s);
+        let at = |id| p.slot_of(id).unwrap();
+        let (bus, verb, a, b, c, m) = (at(bus), at(verb), at(a), at(b), at(c), p.master());
+        assert_eq!(p.first, [a, b]);
+        assert_eq!(p.graph.needs[c], 1);
+        assert!(p.graph.feeds[a].contains(&c) && p.graph.feeds[a].contains(&bus));
+        assert_eq!(p.pulls[bus], [Pull::Out(a)]);
+        assert_eq!(p.pulls[verb], [Pull::Send(b, 0)]);
+        assert_eq!(p.pulls[m], [Pull::Out(b), Pull::Out(c), Pull::Out(bus), Pull::Out(verb)]);
+        assert_eq!(p.graph.needs[m], 4);
+        // every edge goes forward in the order, so a block always ends
+        let place = |i| p.order.iter().position(|&x| x == i).unwrap();
+        for (i, f) in p.graph.feeds.iter().enumerate() {
+            assert!(f.iter().all(|&j| place(i) < place(j)));
+        }
     }
 
     #[test]

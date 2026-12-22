@@ -103,6 +103,7 @@ pub enum Message {
     AudioDevice(String),
     AudioRate(String),
     AudioBuffer(String),
+    AudioCores(String),
     AudioLook,
     /// the open audio clip cut where its sounds start, or every so many beats
     SliceTransients,
@@ -464,7 +465,7 @@ pub struct App {
     clip_round: u32,
     /// the help, and its page
     pub help: Option<usize>,
-    /// the output, rate and buffer asked for
+    /// the output, rate, buffer and cores asked for
     pub audio_setup: audio::AudioSetup,
     pub outputs: Vec<String>,
     /// the browser: what's searched for, which shelf, the sound files found
@@ -1626,6 +1627,10 @@ impl App {
             }
             Message::AudioBuffer(b) => {
                 self.audio_setup.buffer = b.split_whitespace().next().and_then(|x| x.parse().ok());
+                return self.reopen_audio();
+            }
+            Message::AudioCores(c) => {
+                self.audio_setup.cores = c.split_whitespace().next().and_then(|x| x.parse().ok());
                 return self.reopen_audio();
             }
             Message::SliceEvery(step) => {

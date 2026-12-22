@@ -2,6 +2,11 @@
 
 ## 0.3.0
 
+- Tracks play on several cores at once. The plan works out which tracks share
+  no sound; those go side by side, and a bus, a sidechain or a follower waits
+  for what it hears. Live, it wakes only as many cores as the load asks for;
+  bounces use them all. The sound is the same, to the bit, on any number.
+  Setup picks how many (all, unless told).
 - CLAP plugins: scan, load as instruments or effects, parameters, state saved
   in the set, plugin windows embedded (floating as a fallback).
 - VST3 plugins beside CLAP: scanned from the usual folders, loaded as

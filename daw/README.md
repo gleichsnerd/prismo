@@ -95,6 +95,7 @@ src/
   model.rs       the set: tracks, clips, notes, devices, modulators, snapshots; JSON; undo
   audio.rs       the player (scheduling, mixing, modulation, delay compensation), bounce
   plan.rs        how a set plays, worked out on the UI thread for the player
+  cores.rs       tracks playing at once on several cores: a lock-free job board
   time.rs        tempo and meter maps
   instrument.rs  a track's engine: Prism, Kit, Sampler or a plugin
   devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices

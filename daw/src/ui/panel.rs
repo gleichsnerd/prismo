@@ -1087,7 +1087,7 @@ impl App {
         .into()
     }
 
-    /// The output, rate and buffer.
+    /// The output, rate, buffer and cores.
     fn audio_choices(&self) -> Element<'_, Message> {
         let mut outs = vec!["The system's".to_string()];
         outs.extend(self.outputs.iter().cloned());
@@ -1100,10 +1100,17 @@ impl App {
             .map(|s| s.to_string())
             .collect();
         let cur_buf = Some(self.audio_setup.buffer.map(|b| format!("{b} frames")).unwrap_or("Its own".into()));
+        let all = crate::cores::available();
+        let named = |n: usize| if n == 1 { "1 core".to_string() } else { format!("{n} cores") };
+        let mut cores = vec!["All cores".to_string()];
+        cores.extend((1..all).map(named));
+        // a number from a bigger machine means all of this one's
+        let cur_cores = Some(self.audio_setup.cores.filter(|n| *n < all).map(named).unwrap_or("All cores".into()));
         row![
             pick_list(outs, cur_out, Message::AudioDevice).text_size(12).padding([2, 6]).width(260).style(picker),
             pick_list(rates, cur_rate, Message::AudioRate).text_size(12).padding([2, 6]).style(picker),
             pick_list(bufs, cur_buf, Message::AudioBuffer).text_size(12).padding([2, 6]).style(picker),
+            pick_list(cores, cur_cores, Message::AudioCores).text_size(12).padding([2, 6]).style(picker),
             small("Look again", false, VIOLET(), Message::AudioLook),
             text("Smaller buffers answer sooner; larger ones are steadier").size(11).font(SANS).color(DIM()),
         ]

@@ -4,7 +4,8 @@
 //! [`Plan`] worked out from it, each track's running instrument and devices, and the sound
 //! pool. Each block it schedules notes to the exact frame, plays audio clips, runs every
 //! track's chain in the plan's order (sources, groups, returns, the master), applies
-//! automation, and meters it all.
+//! automation, and meters it all. Tracks that share no sound play at the same time, on as many
+//! cores as it's given ([`crate::cores`]); the result is the same, to the bit, on one.
 //!
 //! The UI talks to it over a lock-free ring ([`Command`]) and reads the playhead and meters from
 //! [`Shared`]; what it lets go of goes back over a second ring to be freed on the UI thread.
@@ -16,10 +17,11 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use rtrb::{Consumer, Producer, RingBuffer};
 
+use crate::cores::Cores;
 use crate::devices;
 use crate::instrument::{MAX_BLOCK, Running};
 use crate::model::{Kind, Set, Source};
-use crate::plan::{Moves, Plan};
+use crate::plan::{MAX_SENDS, Moves, Plan, Pull};
 use crate::pool::{Pool, Variant};
 use crate::time;
 
@@ -263,7 +265,15 @@ struct Strip {
     held: Vec<Held>,
     /// the fader's gains now (left, right), smoothed per block
     gain: [f32; 2],
-    sends: [f32; 16],
+    sends: [f32; MAX_SENDS],
+    /// each send's gain at this block's start and end: the return adds it in with these
+    ramps: [(f32, f32); MAX_SENDS],
+    /// device parameters, as automation and modulators have them this block
+    params: Vec<f32>,
+    /// what the watched device heard this block, for the UI
+    heard: Vec<f32>,
+    /// seconds a block of this track takes (falling slowly, so a busy one is remembered)
+    cost: f32,
     /// instrument values automation last set, so it sets only changes
     auto: Vec<(usize, f32)>,
     /// envelope modulators, by the modulator's index
@@ -285,7 +295,11 @@ impl Strip {
             events: Vec::with_capacity(1024),
             held: Vec::with_capacity(512),
             gain: [0.0; 2],
-            sends: [0.0; 16],
+            sends: [0.0; MAX_SENDS],
+            ramps: [(0.0, 0.0); MAX_SENDS],
+            params: vec![0.0; 256],
+            heard: Vec::with_capacity(MAX_BLOCK * 2),
+            cost: 0.0,
             auto: Vec::with_capacity(64),
             envs: [Env::default(); MAX_MODS],
             modv: [0.0; MAX_MODS],
@@ -317,9 +331,6 @@ pub struct Player {
     bufs: Vec<Vec<f32>>,
     /// each track's sound before its fader: what a sidechain hears
     pre: Vec<Vec<f32>>,
-    accs: Vec<Vec<f32>>,
-    key: Vec<f32>,
-    params: Vec<f32>,
     input: Vec<f32>,
     /// the playhead: a beat, and frames played since it (so it never drifts)
     anchor: f64,
@@ -357,6 +368,14 @@ pub struct Player {
     /// script events waiting for their beat
     pending: Vec<crate::script::Played>,
     shared: Arc<Shared>,
+    /// the other cores' threads, if it has any
+    cores: Option<Cores>,
+    /// use every core whatever the load (rendering offline, there's no time to keep to)
+    flat_out: bool,
+    /// how much of the block's time the tracks take, added up (falling slowly)
+    work: f32,
+    /// the tracks to begin with, heaviest first
+    first: Vec<usize>,
 }
 
 /// The UI's end of a player.
@@ -403,9 +422,6 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         spare: Vec::with_capacity(MAX_SLOTS + 1),
         bufs: (0..MAX_SLOTS + 1).map(|_| vec![0.0; MAX_BLOCK * 2]).collect(),
         pre: (0..MAX_SLOTS + 1).map(|_| vec![0.0; MAX_BLOCK * 2]).collect(),
-        accs: (0..MAX_SLOTS + 1).map(|_| vec![0.0; MAX_BLOCK * 2]).collect(),
-        key: vec![0.0; MAX_BLOCK * 2],
-        params: vec![0.0; 256],
         input: vec![0.0; MAX_BLOCK * 2],
         anchor: 0.0,
         since: 0,
@@ -434,6 +450,10 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         script_in: None,
         pending: Vec::with_capacity(8192),
         shared: shared.clone(),
+        cores: None,
+        flat_out: false,
+        work: 1.0,
+        first: Vec::with_capacity(MAX_SLOTS + 1),
     };
     (p, Handle { commands: cp, trash: tc, notes: nc, audio: ac, tap: wc, shared, rate })
 }
@@ -456,6 +476,13 @@ impl Player {
         // a full trash ring means the UI hasn't collected in a long while: drop it here
         // rather than block (it frees, but only in that rare case)
         let _ = self.trash.push(g);
+    }
+
+    /// Play on this many cores (the calling thread's is one). Makes threads: not for the audio
+    /// thread. `flat_out`: always use them all, rather than as many as the load asks for.
+    pub fn use_cores(&mut self, cores: usize, flat_out: bool) {
+        self.cores = (cores > 1).then(|| Cores::new(cores - 1, MAX_SLOTS + 1));
+        self.flat_out = flat_out;
     }
 
     /// the playhead, in beats
@@ -594,6 +621,8 @@ impl Player {
             }
             Command::Play => {
                 self.playing = true;
+                // expect the worst until it's been measured
+                self.work = 1.0;
                 self.click_left = 0;
             }
             Command::Stop => {
@@ -774,6 +803,55 @@ impl Player {
         store(&self.shared.lufs[2], self.loudness.integrated);
         let took = started.elapsed().as_secs_f64() / (frames.max(1) as f64 / self.rate);
         store(&self.shared.load, took as f32);
+    }
+
+    /// Every track's block, on as many cores as are worth waking.
+    fn tracks(&mut self, set: &Set, plan: &Plan, pool: &Pool, b0: f64, per_frame: f64, n: usize) {
+        let slots = plan.slots.len().min(self.strips.len()).min(MAX_SLOTS + 1);
+        let job = Job {
+            set,
+            plan,
+            pool,
+            b0,
+            per_frame,
+            n,
+            bpm: time::tempo_at(set, b0) as f32,
+            rate: self.rate,
+            playing: self.playing,
+            watch: self.watch,
+            input: &self.input[..n * 2],
+            shared: &self.shared,
+            strips: self.strips.as_mut_ptr(),
+            bufs: self.bufs.as_mut_ptr(),
+            pre: self.pre.as_mut_ptr(),
+            slots,
+        };
+        // about an eighth of the block's time is worth a core; less than that isn't worth waking one
+        let most = self.cores.as_ref().map(|c| c.helpers()).unwrap_or(0);
+        let helpers = if self.flat_out { most } else { ((self.work * 8.0) as usize).min(most) };
+        match &mut self.cores {
+            Some(cores) if helpers > 0 && plan.first.len() > 1 && slots == plan.slots.len() => {
+                self.first.clear();
+                self.first.extend_from_slice(&plan.first);
+                let strips = &self.strips;
+                // the longest first, so the block doesn't end waiting on one
+                self.first.sort_unstable_by(|a, b| strips[*b].cost.total_cmp(&strips[*a].cost));
+                let job = Job { strips: job.strips, ..job };
+                cores.run(&plan.graph, &self.first, helpers, &|si| job.play(si));
+            }
+            _ => {
+                for &si in &plan.order {
+                    job.play(si);
+                }
+            }
+        }
+        let spent: f32 = self.strips.iter().take(slots).map(|s| s.cost).sum();
+        self.work = (self.work * 0.98).max(spent * self.rate as f32 / n as f32);
+        for s in self.strips.iter_mut().filter(|s| !s.heard.is_empty()) {
+            for x in s.heard.drain(..) {
+                let _ = self.tap.push(x);
+            }
+        }
     }
 
     /// One block of at most MAX_BLOCK frames, cut short at the loop end, a tempo change or
@@ -995,239 +1073,10 @@ impl Player {
             strip.events.sort_by_key(|e| (e.frame, e.on));
         }
 
-        // every track, in the plan's order
-        let slots = plan.slots.len().min(MAX_SLOTS + 1);
-        for acc in self.accs.iter_mut().take(slots) {
-            acc[..n * 2].fill(0.0);
-        }
-        let bpm = time::tempo_at(&set, b0) as f32;
-        for &si in &plan.order {
-            if si >= slots || si >= self.strips.len() {
-                continue;
-            }
-            let slot = &plan.slots[si];
-            let Some(track) = set.track(slot.id) else { continue };
-            let strip = &mut self.strips[si];
-            {
-                let buf = &mut self.bufs[si][..n * 2];
-                buf.fill(0.0);
-                match slot.kind {
-                    Kind::Instrument => {
-                        if let Some(inst) = &mut strip.inst {
-                            let mut at = 0usize;
-                            for e in &strip.events {
-                                let f = e.frame as usize;
-                                if f > at {
-                                    inst.render_add(&mut buf[at * 2..f * 2], f - at);
-                                    at = f;
-                                }
-                                if e.on { inst.note_on(e.key, e.velocity) } else { inst.note_off(e.key) }
-                            }
-                            if n > at {
-                                inst.render_add(&mut buf[at * 2..n * 2], n - at);
-                            }
-                        }
-                    }
-                    Kind::Audio => {
-                        if self.playing {
-                            play_audio(&set, track, &pool, b0, per_frame, n, buf, self.rate);
-                        }
-                        if track.arm {
-                            for (b, x) in buf.iter_mut().zip(self.input[..n * 2].iter()) {
-                                *b += x;
-                            }
-                        }
-                    }
-                    _ => buf.copy_from_slice(&self.accs[si][..n * 2]),
-                }
-            }
-
-            // automation at the block's start
-            let (mut volume, mut pan) = (track.volume, track.pan);
-            let mut send_levels = [0f32; 16];
-            for (k, s) in track.sends.iter().take(16).enumerate() {
-                send_levels[k] = s.level;
-            }
-            // modulators at the block's start
-            let dt = n as f32 / self.rate as f32;
-            for (mi, m) in track.mods.iter().enumerate().take(MAX_MODS) {
-                strip.modv[mi] = match m.source {
-                    Source::Lfo { .. } | Source::Steps { .. } | Source::Wish { .. } => m.lfo_at(b0).unwrap_or(0.0),
-                    Source::Follower { track: from, attack, release, gain } => {
-                        // this track's own sound so far, or another's (the last block of it)
-                        let src: &[f32] = match from.and_then(|id| plan.slot_of(id)) {
-                            Some(k) if k != si => &self.pre[k][..n * 2],
-                            _ => &self.bufs[si][..n * 2],
-                        };
-                        let peak = src.iter().fold(0f32, |a, x| a.max(x.abs())) * db(gain);
-                        let env = &mut strip.envs[mi];
-                        let t = if peak > env.level { attack } else { release };
-                        let k = (-dt / t.max(1e-4)).exp();
-                        env.level = peak.min(1.0) + (env.level - peak.min(1.0)) * k;
-                        env.level
-                    }
-                    Source::Envelope { attack, decay, sustain, release } => {
-                        let env = &mut strip.envs[mi];
-                        for e in &strip.events {
-                            env.note(e.on);
-                        }
-                        env.step((attack, decay, sustain, release), dt)
-                    }
-                };
-            }
-            for (li, moves) in &slot.lanes {
-                let Some(v) = track.automation.get(*li).and_then(|l| l.at(b0)) else { continue };
-                match moves {
-                    Moves::Volume => volume = v,
-                    Moves::Pan => pan = v,
-                    Moves::Send(k) if *k < 16 => send_levels[*k] = v,
-                    Moves::Instrument(index) => {
-                        if let Some(inst) = &mut strip.inst {
-                            match strip.auto.iter_mut().find(|(i, _)| i == index) {
-                                Some((_, last)) if *last == v => {}
-                                Some((_, last)) => {
-                                    *last = v;
-                                    inst.set_param(*index, v, false);
-                                }
-                                None => {
-                                    if strip.auto.len() < strip.auto.capacity() {
-                                        strip.auto.push((*index, v));
-                                    }
-                                    inst.set_param(*index, v, false);
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            for r in &slot.mods {
-                let by = r.depth * strip.modv.get(r.m).copied().unwrap_or(0.0);
-                match r.moves {
-                    Moves::Volume => volume = r.range.moved(volume, by),
-                    Moves::Pan => pan = r.range.moved(pan, by),
-                    Moves::Send(k) if k < 16 => send_levels[k] = r.range.moved(send_levels[k], by),
-                    Moves::Instrument(index) => {
-                        let base = strip.auto.iter().find(|(i, _)| *i == index).map(|(_, v)| *v).unwrap_or(r.base);
-                        if let Some(inst) = &mut strip.inst {
-                            inst.set_param(index, r.range.moved(base, by), false);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-
-            // the chain
-            for (di, (id, dev)) in strip.devs.iter_mut().enumerate() {
-                let Some(d) = track.devices.iter().find(|d| d.id == *id) else { continue };
-                if *id == self.watch {
-                    for f in self.bufs[si][..n * 2].chunks_exact(2) {
-                        let _ = self.tap.push(0.5 * (f[0] + f[1]));
-                    }
-                }
-                if !d.on {
-                    continue;
-                }
-                let np = d.params.len().min(self.params.len());
-                let params = &mut self.params[..np];
-                params.copy_from_slice(&d.params[..np]);
-                for (li, moves) in &slot.lanes {
-                    if let Moves::Device(k, p) = moves
-                        && *k == di
-                        && *p < np
-                        && let Some(v) = track.automation.get(*li).and_then(|l| l.at(b0))
-                    {
-                        params[*p] = v;
-                    }
-                }
-                for r in &slot.mods {
-                    if let Moves::Device(k, p) = r.moves
-                        && k == di
-                        && p < np
-                    {
-                        params[p] = r.range.moved(params[p], r.depth * strip.modv.get(r.m).copied().unwrap_or(0.0));
-                    }
-                }
-                let key = match slot.keys.get(di).copied().flatten() {
-                    Some(k) if k != si && k < slots => {
-                        self.key[..n * 2].copy_from_slice(&self.pre[k][..n * 2]);
-                        Some(&self.key[..n * 2])
-                    }
-                    _ => None,
-                };
-                dev.process(&mut self.bufs[si][..n * 2], params, key, bpm);
-                if *id == self.watch {
-                    store(&self.shared.reduction, dev.reduction());
-                }
-            }
-            let buf = &mut self.bufs[si][..n * 2];
-            if strip.delay > 0 {
-                let len = strip.line.len() / 2;
-                for f in buf.chunks_exact_mut(2) {
-                    let w = strip.line_at;
-                    let r = (w + len - strip.delay) % len;
-                    strip.line[w * 2] = f[0];
-                    strip.line[w * 2 + 1] = f[1];
-                    f[0] = strip.line[r * 2];
-                    f[1] = strip.line[r * 2 + 1];
-                    strip.line_at = (w + 1) % len;
-                }
-            }
-            self.pre[si][..n * 2].copy_from_slice(buf);
-            if slot.id == self.watch {
-                for f in buf.chunks_exact(2) {
-                    let _ = self.tap.push(0.5 * (f[0] + f[1]));
-                }
-            }
-
-            // sends before the fader
-            for (k, (ret, pre)) in slot.sends.iter().enumerate().take(16) {
-                if *pre && *ret < slots {
-                    let g = if slot.audible { db(send_levels[k]) } else { 0.0 };
-                    let from = strip.sends[k];
-                    for (i, x) in buf.iter().enumerate() {
-                        let gi = from + (g - from) * ((i / 2 + 1) as f32 / n as f32);
-                        self.accs[*ret][i] += x * gi;
-                    }
-                    strip.sends[k] = g;
-                }
-            }
-            // the fader
-            let target = if slot.audible { pan_gains(db(volume), pan) } else { [0.0; 2] };
-            for c in 0..2 {
-                let (from, to) = (strip.gain[c], target[c]);
-                for i in 0..n {
-                    let k = from + (to - from) * (i + 1) as f32 / n as f32;
-                    buf[i * 2 + c] *= k;
-                }
-                strip.gain[c] = to;
-            }
-            let (mut pl, mut pr) = (0f32, 0f32);
-            for f in buf.chunks_exact(2) {
-                pl = pl.max(f[0].abs());
-                pr = pr.max(f[1].abs());
-            }
-            self.shared.meter(si, pl, pr);
-            // sends after it
-            for (k, (ret, pre)) in slot.sends.iter().enumerate().take(16) {
-                if !*pre && *ret < slots {
-                    let g = db(send_levels[k]);
-                    let from = strip.sends[k];
-                    for (i, x) in buf.iter().enumerate() {
-                        let gi = from + (g - from) * ((i / 2 + 1) as f32 / n as f32);
-                        self.accs[*ret][i] += x * gi;
-                    }
-                    strip.sends[k] = g;
-                }
-            }
-            match slot.out {
-                Some(o) if o < slots => {
-                    for (a, x) in self.accs[o][..n * 2].iter_mut().zip(buf.iter()) {
-                        *a += x;
-                    }
-                }
-                _ => out[..n * 2].copy_from_slice(buf),
-            }
+        self.tracks(&set, &plan, &pool, b0, per_frame, n);
+        let m = plan.master();
+        if m <= MAX_SLOTS {
+            out[..n * 2].copy_from_slice(&self.bufs[m][..n * 2]);
         }
         self.loudness.feed(&out[..n * 2]);
         // the browser's preview, over the top (not metered)
@@ -1301,6 +1150,265 @@ impl Player {
             }
         }
         n
+    }
+}
+
+/// Playing one track's block, on whichever thread gets it.
+///
+/// The plan's graph decides who runs when, and that's what makes this sound: a track writes only
+/// its own strip, `bufs` and `pre`, and reads another's only when the graph has an edge between
+/// them (it pulls from it, or listens to it), so never while that other one is playing.
+struct Job<'a> {
+    set: &'a Set,
+    plan: &'a Plan,
+    pool: &'a Pool,
+    b0: f64,
+    per_frame: f64,
+    n: usize,
+    bpm: f32,
+    rate: f64,
+    playing: bool,
+    watch: u64,
+    input: &'a [f32],
+    shared: &'a Shared,
+    strips: *mut Strip,
+    bufs: *mut Vec<f32>,
+    pre: *mut Vec<f32>,
+    /// how many of each of those there are
+    slots: usize,
+}
+
+unsafe impl Sync for Job<'_> {}
+
+impl Job<'_> {
+    /// Another slot's block, before its fader or after.
+    fn other(&self, of: *mut Vec<f32>, k: usize) -> &[f32] {
+        assert!(k < self.slots);
+        unsafe { &(&*of.add(k))[..self.n * 2] }
+    }
+
+    fn play(&self, si: usize) {
+        if si >= self.slots {
+            return;
+        }
+        let started = std::time::Instant::now();
+        let strip = unsafe { &mut *self.strips.add(si) };
+        let buf = unsafe { &mut (&mut *self.bufs.add(si))[..self.n * 2] };
+        let pre = unsafe { &mut (&mut *self.pre.add(si))[..self.n * 2] };
+        buf.fill(0.0);
+        self.track(si, strip, buf, pre);
+        strip.cost = (strip.cost * 0.98).max(started.elapsed().as_secs_f32());
+    }
+
+    fn track(&self, si: usize, strip: &mut Strip, buf: &mut [f32], pre: &mut [f32]) {
+        let (set, plan, pool) = (self.set, self.plan, self.pool);
+        let (b0, per_frame, n, bpm) = (self.b0, self.per_frame, self.n, self.bpm);
+        let slot = &plan.slots[si];
+        let Some(track) = set.track(slot.id) else { return };
+        {
+            match slot.kind {
+                Kind::Instrument => {
+                    if let Some(inst) = &mut strip.inst {
+                        let mut at = 0usize;
+                        for e in &strip.events {
+                            let f = e.frame as usize;
+                            if f > at {
+                                inst.render_add(&mut buf[at * 2..f * 2], f - at);
+                                at = f;
+                            }
+                            if e.on { inst.note_on(e.key, e.velocity) } else { inst.note_off(e.key) }
+                        }
+                        if n > at {
+                            inst.render_add(&mut buf[at * 2..n * 2], n - at);
+                        }
+                    }
+                }
+                Kind::Audio => {
+                    if self.playing {
+                        play_audio(set, track, pool, b0, per_frame, n, buf, self.rate);
+                    }
+                    if track.arm {
+                        for (b, x) in buf.iter_mut().zip(self.input.iter()) {
+                            *b += x;
+                        }
+                    }
+                }
+                // a bus: what plays into it, and what's sent
+                _ => {
+                    for p in &plan.pulls[si] {
+                        match *p {
+                            Pull::Out(k) => {
+                                for (a, x) in buf.iter_mut().zip(self.other(self.bufs, k)) {
+                                    *a += x;
+                                }
+                            }
+                            Pull::Send(k, send) => {
+                                let ((from, to), before) =
+                                    unsafe { ((*self.strips.add(k)).ramps[send], plan.slots[k].sends[send].1) };
+                                let src = self.other(if before { self.pre } else { self.bufs }, k);
+                                for (i, (a, x)) in buf.iter_mut().zip(src).enumerate() {
+                                    *a += x * (from + (to - from) * ((i / 2 + 1) as f32 / n as f32));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // automation at the block's start
+        let (mut volume, mut pan) = (track.volume, track.pan);
+        let mut send_levels = [0f32; MAX_SENDS];
+        for (k, s) in track.sends.iter().take(MAX_SENDS).enumerate() {
+            send_levels[k] = s.level;
+        }
+        // modulators at the block's start
+        let dt = n as f32 / self.rate as f32;
+        for (mi, m) in track.mods.iter().enumerate().take(MAX_MODS) {
+            strip.modv[mi] = match m.source {
+                Source::Lfo { .. } | Source::Steps { .. } | Source::Wish { .. } => m.lfo_at(b0).unwrap_or(0.0),
+                Source::Follower { track: from, attack, release, gain } => {
+                    // this track's own sound so far, or another's (the last block of it)
+                    let src: &[f32] = match from.and_then(|id| plan.slot_of(id)) {
+                        Some(k) if k != si && k < self.slots => self.other(self.pre, k),
+                        _ => &*buf,
+                    };
+                    let peak = src.iter().fold(0f32, |a, x| a.max(x.abs())) * db(gain);
+                    let env = &mut strip.envs[mi];
+                    let t = if peak > env.level { attack } else { release };
+                    let k = (-dt / t.max(1e-4)).exp();
+                    env.level = peak.min(1.0) + (env.level - peak.min(1.0)) * k;
+                    env.level
+                }
+                Source::Envelope { attack, decay, sustain, release } => {
+                    let env = &mut strip.envs[mi];
+                    for e in &strip.events {
+                        env.note(e.on);
+                    }
+                    env.step((attack, decay, sustain, release), dt)
+                }
+            };
+        }
+        for (li, moves) in &slot.lanes {
+            let Some(v) = track.automation.get(*li).and_then(|l| l.at(b0)) else { continue };
+            match moves {
+                Moves::Volume => volume = v,
+                Moves::Pan => pan = v,
+                Moves::Send(k) if *k < MAX_SENDS => send_levels[*k] = v,
+                Moves::Instrument(index) => {
+                    if let Some(inst) = &mut strip.inst {
+                        match strip.auto.iter_mut().find(|(i, _)| i == index) {
+                            Some((_, last)) if *last == v => {}
+                            Some((_, last)) => {
+                                *last = v;
+                                inst.set_param(*index, v, false);
+                            }
+                            None => {
+                                if strip.auto.len() < strip.auto.capacity() {
+                                    strip.auto.push((*index, v));
+                                }
+                                inst.set_param(*index, v, false);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for r in &slot.mods {
+            let by = r.depth * strip.modv.get(r.m).copied().unwrap_or(0.0);
+            match r.moves {
+                Moves::Volume => volume = r.range.moved(volume, by),
+                Moves::Pan => pan = r.range.moved(pan, by),
+                Moves::Send(k) if k < MAX_SENDS => send_levels[k] = r.range.moved(send_levels[k], by),
+                Moves::Instrument(index) => {
+                    let base = strip.auto.iter().find(|(i, _)| *i == index).map(|(_, v)| *v).unwrap_or(r.base);
+                    if let Some(inst) = &mut strip.inst {
+                        inst.set_param(index, r.range.moved(base, by), false);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        // the chain
+        for (di, (id, dev)) in strip.devs.iter_mut().enumerate() {
+            let Some(d) = track.devices.iter().find(|d| d.id == *id) else { continue };
+            if *id == self.watch {
+                strip.heard.extend(buf.chunks_exact(2).map(|f| 0.5 * (f[0] + f[1])));
+            }
+            if !d.on {
+                continue;
+            }
+            let np = d.params.len().min(strip.params.len());
+            let params = &mut strip.params[..np];
+            params.copy_from_slice(&d.params[..np]);
+            for (li, moves) in &slot.lanes {
+                if let Moves::Device(k, p) = moves
+                    && *k == di
+                    && *p < np
+                    && let Some(v) = track.automation.get(*li).and_then(|l| l.at(b0))
+                {
+                    params[*p] = v;
+                }
+            }
+            for r in &slot.mods {
+                if let Moves::Device(k, p) = r.moves
+                    && k == di
+                    && p < np
+                {
+                    params[p] = r.range.moved(params[p], r.depth * strip.modv.get(r.m).copied().unwrap_or(0.0));
+                }
+            }
+            let key = match slot.keys.get(di).copied().flatten() {
+                Some(k) if k != si && k < self.slots => Some(self.other(self.pre, k)),
+                _ => None,
+            };
+            dev.process(buf, params, key, bpm);
+            if *id == self.watch {
+                store(&self.shared.reduction, dev.reduction());
+            }
+        }
+        if strip.delay > 0 {
+            let len = strip.line.len() / 2;
+            for f in buf.chunks_exact_mut(2) {
+                let w = strip.line_at;
+                let r = (w + len - strip.delay) % len;
+                strip.line[w * 2] = f[0];
+                strip.line[w * 2 + 1] = f[1];
+                f[0] = strip.line[r * 2];
+                f[1] = strip.line[r * 2 + 1];
+                strip.line_at = (w + 1) % len;
+            }
+        }
+        pre.copy_from_slice(buf);
+        if slot.id == self.watch {
+            strip.heard.extend(buf.chunks_exact(2).map(|f| 0.5 * (f[0] + f[1])));
+        }
+
+        // the sends' gains: the returns add this in themselves. One before the fader goes quiet
+        // here with the track; one after it is quiet already.
+        for (k, (_, before)) in slot.sends.iter().enumerate().take(MAX_SENDS) {
+            let g = if *before && !slot.audible { 0.0 } else { db(send_levels[k]) };
+            strip.ramps[k] = (strip.sends[k], g);
+            strip.sends[k] = g;
+        }
+        // the fader
+        let target = if slot.audible { pan_gains(db(volume), pan) } else { [0.0; 2] };
+        for c in 0..2 {
+            let (from, to) = (strip.gain[c], target[c]);
+            for i in 0..n {
+                let k = from + (to - from) * (i + 1) as f32 / n as f32;
+                buf[i * 2 + c] *= k;
+            }
+            strip.gain[c] = to;
+        }
+        let (mut pl, mut pr) = (0f32, 0f32);
+        for f in buf.chunks_exact(2) {
+            pl = pl.max(f[0].abs());
+            pr = pr.max(f[1].abs());
+        }
+        self.shared.meter(si, pl, pr);
     }
 }
 
@@ -1440,7 +1548,13 @@ pub fn engines(set: &Set, rate: f64) -> (Vec<(u64, Running)>, Vec<(u64, devices:
 /// Render a set offline: from beat 0 to its end at `rate` (stereo interleaved), plus a tail.
 /// Loops are ignored: a bounce plays the arrangement through once.
 pub fn bounce(set: &Set, pool: &Pool, rate: f64, tail_seconds: f64) -> Vec<f32> {
+    bounce_on(crate::cores::available(), set, pool, rate, tail_seconds)
+}
+
+/// The same, on this many cores. However many, the sound is the same.
+pub fn bounce_on(cores: usize, set: &Set, pool: &Pool, rate: f64, tail_seconds: f64) -> Vec<f32> {
     let (mut p, mut h) = player(rate);
+    p.use_cores(cores, true);
     let mut s = set.clone();
     s.looping = false;
     s.metronome = false;
@@ -1537,6 +1651,9 @@ pub struct AudioSetup {
     pub device: Option<String>,
     pub rate: Option<u32>,
     pub buffer: Option<u32>,
+    /// cores to play on (None: all of them)
+    #[serde(default)]
+    pub cores: Option<usize>,
 }
 
 /// The outputs there are, by name.
@@ -1611,6 +1728,8 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
         Some(s)
     });
     let (mut p, h) = player_with_input(rate, input.as_ref().map(|_| in_c));
+    let all = crate::cores::available();
+    p.use_cores(setup.cores.unwrap_or(all).clamp(1, all), false);
     let mut scratch = vec![0f32; 8192 * 2];
     let stream = device
         .build_output_stream(
@@ -1889,7 +2008,16 @@ mod tests {
         pool.sounds.insert(2, Arc::new(crate::pool::Audio::new(vec![0.5; 2 * 96000])));
         let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
         let t = s.add_track_of("Audio", Kind::Audio, Instrument::kit());
-        let part = |sound| AudioPart { sound, offset: 0.0, gain: 0.0, fade_in: 0.0, fade_out: 0.0, reverse: false, warp: None, transpose: 0.0 };
+        let part = |sound| AudioPart {
+            sound,
+            offset: 0.0,
+            gain: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            reverse: false,
+            warp: None,
+            transpose: 0.0,
+        };
         let a = s.add_clip(t, 0.0, 4.0).unwrap();
         s.clip_mut(a).unwrap().audio = Some(part(1));
         let b = s.add_clip(t, 2.0, 4.0).unwrap();
@@ -2036,6 +2164,152 @@ mod tests {
         s.tracks[0].clips[0].notes[0].flam = false;
         s.tracks[0].clips[0].notes[0].chance = 0.0;
         assert_eq!(onset(&s), None, "never");
+    }
+
+    /// A set with every way one track can depend on another.
+    fn tangled(tracks: usize) -> Set {
+        use crate::model::{Modulator, Route};
+        let mut s = Set { tempo: 128.0, looping: false, ..Set::default() };
+        let outer = s.add_track_of("Outer", Kind::Group, Instrument::kit());
+        let inner = s.add_track_of("Inner", Kind::Group, Instrument::kit());
+        let verb = s.add_track_of("Verb", Kind::Return, Instrument::kit());
+        let echo = s.add_track_of("Echo", Kind::Return, Instrument::kit());
+        s.track_mut(inner).unwrap().output = Some(outer);
+        s.add_device(verb, "reverb");
+        s.add_device(echo, "delay");
+        s.add_device(outer, "compressor");
+        let mut ids = vec![];
+        for i in 0..tracks {
+            let inst = match i % 3 {
+                0 => Instrument::prism(Some(["Wide saws", "Reese", "Glass pad"][i / 3 % 3])),
+                1 => Instrument::kit(),
+                _ => Instrument::sampler("Keys"),
+            };
+            let t = s.add_track(&format!("T{i}"), inst);
+            ids.push(t);
+            let c = s.add_clip(t, 0.0, 8.0).unwrap();
+            for k in 0..16 {
+                s.clip_mut(c).unwrap().notes.push(Note {
+                    key: if i % 3 == 1 { 36 + (k % 8) as u8 } else { 40 + ((i * 5 + k * 3) % 36) as u8 },
+                    start: k as f64 * 0.5 + (i % 4) as f64 * 0.07,
+                    length: 0.7,
+                    velocity: 0.8,
+                    ..Default::default()
+                });
+            }
+            let t = s.track_mut(t).unwrap();
+            t.volume = -12.0;
+            t.output = [None, Some(inner), Some(outer)][i % 3];
+            t.sends.push(Send { to: verb, level: -9.0, pre: i % 2 == 0 });
+            t.sends.push(Send { to: echo, level: -12.0, pre: i % 2 == 1 });
+        }
+        for i in 0..tracks {
+            // ducked by the next track, and moved by the one before: listening both ways
+            let (next, before) = (ids[(i + 1) % tracks], ids[(i + tracks - 1) % tracks]);
+            s.add_device(ids[i], "compressor");
+            let t = s.track_mut(ids[i]).unwrap();
+            if i % 2 == 0 {
+                t.devices[0].sidechain = Some(next);
+            }
+            if i % 4 == 1 {
+                t.mods.push(Modulator {
+                    source: Source::Follower { track: Some(before), attack: 0.01, release: 0.1, gain: 0.0 },
+                    routes: vec![Route { target: Target::Pan, depth: 0.5 }],
+                    ..Modulator::follower(900 + i as u64)
+                });
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn many_cores_sound_the_same() {
+        let s = tangled(12);
+        let one = bounce_on(1, &s, &none(), 48000.0, 1.0);
+        assert!(rms(&one) > 0.01);
+        for cores in [2, 4, 7] {
+            let many = bounce_on(cores, &s, &none(), 48000.0, 1.0);
+            let same = one.len() == many.len() && one.iter().zip(&many).all(|(a, b)| a.to_bits() == b.to_bits());
+            assert!(same, "{cores} cores");
+        }
+    }
+
+    #[test]
+    fn cores_and_changes_while_playing() {
+        // tracks come and go, and the playhead jumps, with helpers at work
+        let s = tangled(6);
+        let run = |cores: usize| {
+            let (mut p, mut h) = start(&s);
+            p.use_cores(cores, false);
+            h.send(Command::Watch(s.tracks[5].id));
+            h.send(Command::Play);
+            let mut all = vec![];
+            let mut heard = 0;
+            for i in 0..300 {
+                if i % 50 == 25 {
+                    let mut x = s.clone();
+                    x.tracks.remove(5 + i / 50 % 3);
+                    let plan = Arc::new(crate::plan::plan(&x));
+                    h.send(Command::Song {
+                        set: Arc::new(x),
+                        plan,
+                        instruments: vec![],
+                        devices: vec![],
+                        values: vec![],
+                    });
+                    h.send(Command::Seek(i as f64 / 100.0));
+                }
+                let mut out = vec![0f32; [128, 512, 77][i % 3] * 2];
+                p.process(&mut out);
+                all.extend(out);
+                while h.tap.pop().is_ok() {
+                    heard += 1;
+                }
+                h.collect();
+            }
+            (all, heard)
+        };
+        let (a, b) = (run(1), run(4));
+        assert!(rms(&a.0) > 0.005 && a.1 > 0);
+        assert!(a == b);
+    }
+
+    /// How much faster more cores are: `cargo test --release cores_bench -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn cores_bench() {
+        for (name, s) in [
+            ("tangled", tangled(24)),
+            ("side by side", {
+                let mut s = tangled(24);
+                for t in &mut s.tracks {
+                    t.mods.clear();
+                    t.devices.iter_mut().for_each(|d| d.sidechain = None);
+                }
+                s
+            }),
+        ] {
+            let mut first = 0.0;
+            for cores in (0..).map(|k| 1 << k).take_while(|c| *c <= crate::cores::available()) {
+                // only the playing: making the instruments is another matter
+                let (mut p, mut h) = start(&s);
+                p.use_cores(cores, true);
+                p.take_commands();
+                h.send(Command::Play);
+                let mut out = vec![0f32; 512];
+                let blocks = 48000 * 4 / 256;
+                let from = std::time::Instant::now();
+                for _ in 0..blocks {
+                    p.process(&mut out);
+                }
+                let took = from.elapsed().as_secs_f64();
+                if cores == 1 {
+                    first = took;
+                }
+                let long = blocks as f64 * 256.0 / 48000.0;
+                println!("{name}: {cores} cores: {:.0}% of real time, {:.2}x", took / long * 100.0, first / took);
+            }
+        }
     }
 
     #[test]
