@@ -2,6 +2,9 @@
 
 ## 0.3.0
 
+- Plugins in their own process: on macOS their windows open too, from that
+  process. The sound is played on a thread of its own there, so a window being
+  dragged or redrawn doesn't hold it up.
 - Tracks play on several cores at once. The plan works out which tracks share
   no sound; those go side by side, and a bus, a sidechain or a follower waits
   for what it hears. Live, it wakes only as many cores as the load asks for;

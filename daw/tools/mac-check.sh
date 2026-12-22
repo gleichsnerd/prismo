@@ -10,6 +10,10 @@ cd "$here"
   git log --oneline -1
   echo "== the Audio Unit test"
   cargo test --lib au_host -- --nocapture 2>&1 | tail -40
+  echo "== an Audio Unit in its own process, with its own window (it shows for a second)"
+  cargo test --test sandbox -- --nocapture 2>&1 | tail -30
+  echo "== several cores"
+  cargo test --release --lib cores -- --include-ignored --nocapture 2>&1 | tail -30
   echo "== build"
   cargo build --release 2>&1 | tail -5
   echo "== the Audio Units it finds"

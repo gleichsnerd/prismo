@@ -61,3 +61,32 @@ fn a_plugin_that_crashes_comes_back() {
     assert!(rms(&out) > 1e-3, "it plays again: {}", rms(&out));
     prismo_daw::sandbox::set_enabled(false);
 }
+
+/// One of Apple's Audio Units in its own process, its window opened by that process.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_plugin_opens_a_window_of_its_own() {
+    use std::time::{Duration, Instant};
+    prismo_daw::sandbox::set_exe(env!("CARGO_BIN_EXE_prismo").into());
+    let (inst, mut proc) = prismo_daw::sandbox::load(Path::new("AudioUnit"), "aumu:dls :appl", 48000.0, 512).unwrap();
+    assert_eq!(inst.gui().map(|g| g.1), Some(true), "a window of its own");
+    let (w, h) = inst.open_gui(None).expect("it opens");
+    eprintln!("its window: {w} x {h}");
+    assert!(w > 50 && h > 50);
+    // it plays, and answers, with the window up
+    let mut out = vec![0f32; 2 * 512];
+    let (mut loud, mut slowest) = (0f32, Duration::ZERO);
+    proc.note_on(60, 1.0);
+    for _ in 0..200 {
+        let t = Instant::now();
+        proc.process(None, &mut out, 512, false);
+        slowest = slowest.max(t.elapsed());
+        loud = loud.max(rms(&out));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    eprintln!("loudest block {loud}, slowest {slowest:?}");
+    assert!(loud > 1e-4, "it plays: {loud}");
+    assert!(inst.save().is_some_and(|s| !s.is_empty()), "it answers");
+    inst.close_gui();
+    inst.open_gui(None).expect("it opens again");
+}

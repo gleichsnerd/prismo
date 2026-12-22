@@ -11,8 +11,10 @@
 //! child's stdin and stdout as lines, `@@ ` before each of the child's (a plugin printing to
 //! stdout can't confuse them).
 //!
-//! Windows of plugins in their own process are embedded by window id where the window system
-//! allows it (X11); elsewhere the plugin is played from its knobs.
+//! In the child, one thread plays and the main one does the rest, so a window being dragged never
+//! holds up the sound. Its window is embedded in one of Prismo's where the window system allows
+//! it (X11, by window id); on macOS the child opens one of its own (see `mac_window`). On
+//! Windows the plugin is played from its knobs.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -48,7 +50,8 @@ struct Shm {
     /// 0: render (an instrument), 1: process the input in place (an effect)
     mode: AtomicU32,
     events: AtomicU32,
-    _pad: u32,
+    /// set when a window of the child's own is closed there
+    closed: AtomicU32,
     ev: [Ev; EVENTS],
     input: [f32; 2 * MAX],
     output: [f32; 2 * MAX],
@@ -93,7 +96,8 @@ pub fn tidy() {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        let Some(pid) = name.strip_prefix("prismo-").and_then(|r| r.split('-').next()).and_then(|p| p.parse::<u32>().ok())
+        let Some(pid) =
+            name.strip_prefix("prismo-").and_then(|r| r.split('-').next()).and_then(|p| p.parse::<u32>().ok())
         else {
             continue;
         };
@@ -163,7 +167,8 @@ pub struct Instance {
     last_save: Mutex<Instant>,
     /// times it has been started again since last asked
     restarts: AtomicU32,
-    parent_window: Mutex<Option<usize>>,
+    /// the open window: inside this one of ours, or (None) its process's own
+    window: Mutex<Option<Option<usize>>>,
 }
 
 /// The audio thread's end.
@@ -197,9 +202,17 @@ fn spawn(path: &Path, id: &str, rate: f64, shm: &Path) -> Result<(Proc, Hello), 
     if let Some(e) = line.strip_prefix("error ") {
         return Err(e.to_string());
     }
-    let hello: Hello = serde_json::from_str(line.strip_prefix("hello ").ok_or("a strange answer")?)
-        .map_err(|e| e.to_string())?;
+    let hello: Hello =
+        serde_json::from_str(line.strip_prefix("hello ").ok_or("a strange answer")?).map_err(|e| e.to_string())?;
     Ok((p, hello))
+}
+
+/// The line that asks for its window.
+fn gui_line(parent: Option<usize>) -> String {
+    match parent {
+        Some(w) => format!("gui {w}"),
+        None => "gui own".into(),
+    }
 }
 
 /// The child's next line of ours (others are the plugin's own talk).
@@ -234,7 +247,7 @@ pub fn load(path: &Path, id: &str, rate: f64, _max_block: usize) -> Result<(Inst
         last_state: Mutex::new(None),
         last_save: Mutex::new(Instant::now()),
         restarts: AtomicU32::new(0),
-        parent_window: Mutex::new(None),
+        window: Mutex::new(None),
     };
     let p = Processor { shared, events: Vec::with_capacity(EVENTS), last, ids, latency: hello.latency, rate, epoch: 0 };
     Ok((inst, p))
@@ -316,34 +329,51 @@ impl Instance {
             let b = base64::engine::general_purpose::STANDARD.encode(&s);
             let _ = self.ask(&format!("load {b}"));
         }
-        if let Some(w) = *self.parent_window.lock().unwrap() {
-            let _ = self.ask(&format!("gui {w}"));
+        shm.closed.store(0, Ordering::Relaxed);
+        let window = *self.window.lock().unwrap();
+        if let Some(w) = window {
+            let _ = self.ask(&gui_line(w));
         }
         self.shared.epoch.fetch_add(1, Ordering::Relaxed);
         self.shared.dead.store(false, Ordering::Relaxed);
         self.restarts.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Its window, embedded where the window system allows one process's window in another's.
+    /// Its window: embedded where the window system allows one process's window in another's, or
+    /// (true) its process's own.
     pub fn gui(&self) -> Option<(&'static std::ffi::CStr, bool)> {
         let (api, floating) = self.gui.as_ref()?;
-        (api == "x11" && !floating).then_some((c"x11", false))
+        match api.as_str() {
+            "x11" if !floating => Some((c"x11", false)),
+            "cocoa" => Some((c"cocoa", true)),
+            _ => None,
+        }
     }
     pub fn open_gui(&self, parent: Option<usize>) -> Result<(u32, u32), String> {
-        let w = parent.ok_or("it needs a window to live in")?;
-        *self.parent_window.lock().unwrap() = Some(w);
-        let a = self.ask(&format!("gui {w}")).ok_or("its process is gone")?;
-        let mut it = a.strip_prefix("size ").ok_or(a.clone())?.split(' ');
+        if parent.is_none() && !self.gui().is_some_and(|(_, own)| own) {
+            return Err("it needs a window to live in".into());
+        }
+        self.shared.map.shm().closed.store(0, Ordering::Relaxed);
+        let a = self.ask(&gui_line(parent)).ok_or("its process is gone")?;
+        let size = a.strip_prefix("size ").ok_or_else(|| a.strip_prefix("err ").unwrap_or(&a).to_string())?;
+        *self.window.lock().unwrap() = Some(parent);
+        let mut it = size.split(' ');
         let w: u32 = it.next().and_then(|x| x.parse().ok()).unwrap_or(400);
         let h: u32 = it.next().and_then(|x| x.parse().ok()).unwrap_or(300);
         Ok((w, h))
     }
     pub fn close_gui(&self) {
-        *self.parent_window.lock().unwrap() = None;
-        let _ = self.ask("close");
+        if self.window.lock().unwrap().take().is_some() {
+            let _ = self.ask("close");
+        }
     }
     pub fn gui_requests(&self) -> (Option<(u32, u32)>, bool) {
-        (None, false)
+        // closed over there: it isn't opened again if the process restarts
+        let closed = self.shared.map.shm().closed.swap(0, Ordering::Relaxed) != 0;
+        if closed {
+            *self.window.lock().unwrap() = None;
+        }
+        (None, closed)
     }
 }
 
@@ -408,12 +438,8 @@ impl Processor {
         let epoch = self.shared.epoch.load(Ordering::Relaxed);
         if epoch != self.epoch {
             self.epoch = epoch;
-            let mut again: Vec<Ev> = self
-                .last
-                .iter()
-                .enumerate()
-                .map(|(i, v)| Ev { kind: 2, key: 0, index: i as u32, value: *v })
-                .collect();
+            let mut again: Vec<Ev> =
+                self.last.iter().enumerate().map(|(i, v)| Ev { kind: 2, key: 0, index: i as u32, value: *v }).collect();
             again.truncate(EVENTS.saturating_sub(self.events.len()));
             again.append(&mut self.events);
             self.events = again;
@@ -485,11 +511,6 @@ impl Processor {
 
 /// `prismo --plugin-host PATH ID RATE SHM`: host one plugin for the parent.
 pub fn host_main(args: &[String]) -> ! {
-    let say = |s: &str| {
-        let mut o = std::io::stdout().lock();
-        let _ = writeln!(o, "@@ {s}");
-        let _ = o.flush();
-    };
     let (Some(path), Some(id), Some(rate), Some(shm)) = (args.first(), args.get(1), args.get(2), args.get(3)) else {
         say("error usage: --plugin-host PATH ID RATE SHM");
         std::process::exit(2);
@@ -528,92 +549,214 @@ pub fn host_main(args: &[String]) -> ! {
             }
         }
     });
-    let shm = map.shm();
-    // start where the parent is (a restart joins a running count)
-    let mut last = shm.req.load(Ordering::Acquire);
-    shm.done.store(last, Ordering::Release);
-    let mut idle = Instant::now();
+    // the playing, on a thread of its own
+    let map = Arc::new(map);
+    let stop = Arc::new(AtomicBool::new(false));
+    let player = {
+        let (map, stop) = (map.clone(), stop.clone());
+        // start where the parent is (a restart joins a running count)
+        let last = map.shm().req.load(Ordering::Acquire);
+        map.shm().done.store(last, Ordering::Release);
+        std::thread::spawn(move || serve(map.shm(), &mut proc, last, &stop))
+    };
+    let mut host = Host { inst, map, stop, player: Some(player), own: Own::default() };
+
+    #[cfg(target_os = "macos")]
+    crate::mac_window::run(&mut || {
+        while let Some(c) = host.next(&rx, Duration::ZERO) {
+            host.command(&c);
+        }
+        host.chores();
+        host.own.used
+    });
+    #[cfg(not(target_os = "macos"))]
+    loop {
+        let from = Instant::now();
+        while let Some(c) = host.next(&rx, Duration::from_millis(10).saturating_sub(from.elapsed())) {
+            host.command(&c);
+        }
+        host.chores();
+    }
+}
+
+/// Play blocks as the parent asks for them, until `stop`.
+fn serve(shm: &mut Shm, proc: &mut crate::clap_host::Processor, mut last: u64, stop: &AtomicBool) {
     let mut quiet = 0u32;
     let mut out = vec![0f32; 2 * MAX];
-    loop {
+    while !stop.load(Ordering::Relaxed) {
         let req = shm.req.load(Ordering::Acquire);
-        if req != last {
-            let n = (shm.frames.load(Ordering::Relaxed) as usize).min(MAX);
-            let k = (shm.events.load(Ordering::Relaxed) as usize).min(EVENTS);
-            for e in &shm.ev[..k] {
-                match e.kind {
-                    0 => proc.note_on(e.key as u8, e.value),
-                    1 => proc.note_off(e.key as u8),
-                    2 => proc.set_param(e.index as usize, e.value),
-                    _ => proc.all_notes_off(),
-                }
-            }
-            if shm.mode.load(Ordering::Relaxed) == 1 {
-                out[..2 * n].copy_from_slice(&shm.input[..2 * n]);
-                proc.process_in_place(&mut out[..2 * n], n);
+        if req == last {
+            quiet = quiet.saturating_add(1);
+            if quiet < 20000 {
+                std::hint::spin_loop();
             } else {
-                proc.process(None, &mut out[..2 * n], n, false);
+                std::thread::sleep(Duration::from_micros(200));
             }
-            shm.output[..2 * n].copy_from_slice(&out[..2 * n]);
-            shm.done.store(req, Ordering::Release);
-            last = req;
-            quiet = 0;
             continue;
         }
-        quiet += 1;
-        if quiet < 20000 {
-            std::hint::spin_loop();
-        } else {
-            std::thread::sleep(Duration::from_micros(200));
+        let n = (shm.frames.load(Ordering::Relaxed) as usize).min(MAX);
+        let k = (shm.events.load(Ordering::Relaxed) as usize).min(EVENTS);
+        for e in &shm.ev[..k] {
+            match e.kind {
+                0 => proc.note_on(e.key as u8, e.value),
+                1 => proc.note_off(e.key as u8),
+                2 => proc.set_param(e.index as usize, e.value),
+                _ => proc.all_notes_off(),
+            }
         }
-        if idle.elapsed() > Duration::from_millis(10) {
-            idle = Instant::now();
-            inst.idle();
-            loop {
-                match rx.try_recv() {
-                    Ok(cmd) => {
-                        let mut w = cmd.splitn(3, ' ');
-                        match w.next().unwrap_or("") {
-                            "value" => {
-                                let v = w.next().and_then(|x| x.parse().ok()).and_then(|i| inst.value(i));
-                                say(&format!("value {}", v.map(|v| v.to_string()).unwrap_or("none".into())));
-                            }
-                            "text" => {
-                                let i = w.next().and_then(|x| x.parse().ok()).unwrap_or(0);
-                                let v = w.next().and_then(|x| x.parse().ok()).unwrap_or(0.0);
-                                say(&format!("text {}", inst.text(i, v).unwrap_or_default()));
-                            }
-                            "save" => {
-                                let s = inst.save().unwrap_or_default();
-                                say(&format!("state {}", base64::engine::general_purpose::STANDARD.encode(s)));
-                            }
-                            "load" => {
-                                let ok = w
-                                    .next()
-                                    .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
-                                    .is_some_and(|b| inst.load_state(&b));
-                                say(if ok { "ok" } else { "err" });
-                            }
-                            "gui" => {
-                                let parent = w.next().and_then(|x| x.parse::<usize>().ok());
-                                match inst.open_gui(parent) {
-                                    Ok((a, b)) => say(&format!("size {a} {b}")),
-                                    Err(e) => say(&format!("err {e}")),
-                                }
-                            }
-                            "close" => {
-                                inst.close_gui();
-                                say("ok");
-                            }
-                            "quit" => std::process::exit(0),
-                            _ => say("err what?"),
-                        }
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    // the parent is gone
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => std::process::exit(0),
+        if shm.mode.load(Ordering::Relaxed) == 1 {
+            out[..2 * n].copy_from_slice(&shm.input[..2 * n]);
+            proc.process_in_place(&mut out[..2 * n], n);
+        } else {
+            proc.process(None, &mut out[..2 * n], n, false);
+        }
+        shm.output[..2 * n].copy_from_slice(&out[..2 * n]);
+        shm.done.store(req, Ordering::Release);
+        last = req;
+        quiet = 0;
+    }
+}
+
+/// A window of the child's own.
+#[derive(Default)]
+struct Own {
+    /// there has been one
+    #[cfg(target_os = "macos")]
+    used: bool,
+    #[cfg(target_os = "macos")]
+    window: Option<crate::mac_window::Window>,
+}
+
+/// The child's main thread: the parent's questions, the plugin's chores, its window.
+struct Host {
+    inst: crate::clap_host::Instance,
+    /// to say its own window was closed
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    map: Arc<Map>,
+    stop: Arc<AtomicBool>,
+    player: Option<std::thread::JoinHandle<()>>,
+    own: Own,
+}
+
+fn say(s: &str) {
+    let mut o = std::io::stdout().lock();
+    let _ = writeln!(o, "@@ {s}");
+    let _ = o.flush();
+}
+
+impl Host {
+    /// The parent's next line, if one comes in time.
+    fn next(&mut self, rx: &std::sync::mpsc::Receiver<String>, wait: Duration) -> Option<String> {
+        use std::sync::mpsc::RecvTimeoutError::*;
+        match rx.recv_timeout(wait) {
+            Ok(c) => Some(c),
+            Err(Timeout) => None,
+            // the parent is gone
+            Err(Disconnected) => self.quit(),
+        }
+    }
+
+    fn quit(&mut self) -> ! {
+        // the plugin isn't left playing while its library is taken down
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(p) = self.player.take() {
+            let _ = p.join();
+        }
+        std::process::exit(0)
+    }
+
+    fn chores(&mut self) {
+        self.inst.idle();
+        #[cfg(target_os = "macos")]
+        self.window_chores();
+    }
+
+    /// What the plugin's window asks for, and whether it's been closed.
+    #[cfg(target_os = "macos")]
+    fn window_chores(&mut self) {
+        if !self.own.used {
+            return;
+        }
+        let (resize, mut closed) = self.inst.gui_requests();
+        if let Some(w) = &self.own.window {
+            if let Some((a, b)) = resize {
+                w.resize(a, b);
+            }
+            closed |= w.closed();
+        }
+        if closed {
+            self.close();
+            self.map.shm().closed.store(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Open the plugin's window in one of this process's own (or let it open its own).
+    #[cfg(target_os = "macos")]
+    fn open_own(&mut self) -> Result<(u32, u32), String> {
+        self.own.used = true;
+        if let Some(w) = &self.own.window {
+            w.show();
+            return Ok((0, 0));
+        }
+        let w = crate::mac_window::Window::new(&self.inst.info.name).ok_or("there's no screen to open it on")?;
+        if self.inst.gui().is_some_and(|(_, floating)| floating) {
+            return self.inst.open_gui(None);
+        }
+        let size = self.inst.open_gui(Some(w.view()))?;
+        w.resize(size.0, size.1);
+        w.center();
+        w.show();
+        self.own.window = Some(w);
+        Ok(size)
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn open_own(&mut self) -> Result<(u32, u32), String> {
+        Err("it needs a window to live in".into())
+    }
+
+    fn close(&mut self) {
+        self.inst.close_gui();
+        self.own = Own {
+            #[cfg(target_os = "macos")]
+            used: self.own.used,
+            ..Own::default()
+        };
+    }
+
+    fn command(&mut self, cmd: &str) {
+        use base64::engine::general_purpose::STANDARD;
+        let mut w = cmd.splitn(3, ' ');
+        match w.next().unwrap_or("") {
+            "value" => {
+                let v = w.next().and_then(|x| x.parse().ok()).and_then(|i| self.inst.value(i));
+                say(&format!("value {}", v.map(|v| v.to_string()).unwrap_or("none".into())));
+            }
+            "text" => {
+                let i = w.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let v = w.next().and_then(|x| x.parse().ok()).unwrap_or(0.0);
+                say(&format!("text {}", self.inst.text(i, v).unwrap_or_default()));
+            }
+            "save" => say(&format!("state {}", STANDARD.encode(self.inst.save().unwrap_or_default()))),
+            "load" => {
+                let state = w.next().and_then(|b| STANDARD.decode(b).ok());
+                say(if state.is_some_and(|b| self.inst.load_state(&b)) { "ok" } else { "err" });
+            }
+            "gui" => {
+                let size = match w.next() {
+                    Some("own") => self.open_own(),
+                    x => self.inst.open_gui(x.and_then(|x| x.parse::<usize>().ok())),
+                };
+                match size {
+                    Ok((a, b)) => say(&format!("size {a} {b}")),
+                    Err(e) => say(&format!("err {e}")),
                 }
             }
+            "close" => {
+                self.close();
+                say("ok");
+            }
+            "quit" => self.quit(),
+            _ => say("err what?"),
         }
     }
 }
