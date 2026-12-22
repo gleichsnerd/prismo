@@ -1277,6 +1277,19 @@ impl App {
     fn edit(&mut self, f: impl FnOnce(&mut Set)) {
         let before = self.set.clone();
         f(&mut self.set);
+        // a loop round the whole song goes on being round the whole of it as it grows: what's
+        // just been added would never be heard otherwise
+        let (was, is) = (before.length(), self.set.length());
+        if self.set.looping
+            && is > was
+            && was > 0.0
+            && before.loop_start == 0.0
+            && before.loop_end >= was - 1e-6
+            && before.loop_end < is
+            && self.set.loop_end == before.loop_end
+        {
+            self.set.loop_end = is;
+        }
         if self.set != before {
             self.history.push_named(before, self.doing.clone());
             self.dirty = true;

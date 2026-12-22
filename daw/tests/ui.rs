@@ -503,6 +503,19 @@ fn the_first_steps() {
     assert!(done(&app)[3]);
     let _ = app.update(Message::AddDevice(bass, "Delay".into()));
     assert!(done(&app)[4]);
+    // twice as long, and the loop with it
+    assert_eq!((app.set.length(), app.set.loop_end), (8.0, 8.0));
+    drive(&mut app, |ui| {
+        ui.click("Show me").unwrap();
+    });
+    assert!(done(&app)[5]);
+    assert_eq!((app.set.length(), app.set.loop_end), (16.0, 16.0));
+    let _ = app.update(Message::Undo);
+    assert_eq!((app.set.length(), app.set.loop_end), (8.0, 8.0), "one step back undoes both");
+    // a loop round part of it stays where it was put
+    let _ = app.update(Message::SetLoop(0.0, 4.0));
+    let _ = app.update(Message::Duplicate);
+    assert_eq!(app.set.loop_end, 4.0);
     let path = std::env::temp_dir().join("prismo-first-steps.json");
     let _ = app.update(Message::Saved(Some(path.clone())));
     let _ = std::fs::remove_file(path);

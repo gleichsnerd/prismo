@@ -21,6 +21,8 @@
     grid counts the beats. An empty track has an "Add a clip" button.
   - Sounds are listed by what they are ("Growling bass" for Reese; scripts and
     saved projects use either), and picking one plays it.
+  - A loop round the whole song grows with it, so what's added is heard.
+    "Make it longer" joins the first steps.
   - Play with nothing to play through opens Setup and says why.
   - Adding an effect scrolls it into view. A knob keeps its name while you turn
     it. The Score view is now called Code, since code is what it shows.

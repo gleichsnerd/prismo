@@ -15,7 +15,7 @@ use crate::model::{Instrument, Kind, Set};
 pub const STRIP_H: f32 = 46.0;
 
 /// The first steps: a name, and how.
-pub const STEPS: [(&str, &str); 6] = [
+pub const STEPS: [(&str, &str); 7] = [
     (
         "Draw a beat",
         "Click the outlined squares below for a classic one, or any you like. Rows are drums, time runs across.",
@@ -24,6 +24,10 @@ pub const STEPS: [(&str, &str); 6] = [
     ("Add a bass line", "Press Add a clip on the Bass row, then click in the grid below to place a few notes."),
     ("Change a sound", "Pick another sound from the menu under the track's name, or turn a knob."),
     ("Add an effect", "Under Sound & effects, press one in the Add an effect box. Delay is a good first one."),
+    (
+        "Make it longer",
+        "Right-click a clip and choose Duplicate: a copy goes after it. Do it for each track, or press Show me.",
+    ),
     ("Save it", "Press Save. Prismo also keeps a backup every minute."),
 ];
 
@@ -33,11 +37,13 @@ pub struct Steps {
     pub done: [bool; STEPS.len()],
     /// effects there were to begin with
     effects: usize,
+    /// and how long the song was
+    length: f64,
 }
 
 impl Steps {
     pub fn new(set: &Set) -> Steps {
-        Steps { done: [false; STEPS.len()], effects: effects(set) }
+        Steps { done: [false; STEPS.len()], effects: effects(set), length: set.length() }
     }
     /// The first step not done.
     pub fn now(&self) -> Option<usize> {
@@ -92,6 +98,7 @@ impl App {
             most_notes(&self.set, false) >= 2,
             matches!(m, "SetInstrument" | "InstParam"),
             effects(&self.set) > s.effects,
+            self.set.length() > s.length,
             saved,
         ];
         for (d, n) in s.done.iter_mut().zip(now) {
@@ -127,6 +134,10 @@ impl App {
                 self.panel = true;
                 self.tab = Tab::Devices;
                 iced::Task::none()
+            }
+            5 => {
+                self.selected = self.set.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
+                self.update(Message::Duplicate)
             }
             _ => self.update(Message::Save),
         }
@@ -174,7 +185,7 @@ impl App {
         if let Some(i) = s.now() {
             let word = match i {
                 1 => "Play",
-                5 => "Save",
+                6 => "Save",
                 _ => "Show me",
             };
             line = line.push(small(word, true, AMBER(), Message::ShowMe));
@@ -344,11 +355,7 @@ impl App {
         let card = container(list).padding(6).width(MENU_W).style(|_: &Theme| container::Style {
             background: Some(iced::Background::Color(ink(iced::color!(0x141822)))),
             border: iced::Border { color: ink(iced::color!(0x343a4c)), width: 1.0, radius: 8.0.into() },
-            shadow: iced::Shadow {
-                color: iced::Color { a: 0.5, ..iced::Color::BLACK },
-                offset: iced::Vector::new(0.0, 6.0),
-                blur_radius: 18.0,
-            },
+            // (no shadow: the software renderer repaints it over the menu's own words)
             ..Default::default()
         });
         // kept inside the window, whatever its size
