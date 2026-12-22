@@ -111,7 +111,8 @@ fn transport_and_tracks() {
     drive(&mut app, |ui| {
         ui.click("Play").unwrap();
     });
-    assert!(app.playing);
+    assert!(!app.playing, "there's nothing here to play through");
+    app.playing = true;
     drive(&mut app, |ui| {
         ui.click("Pause").unwrap();
     });
@@ -413,6 +414,23 @@ fn a_set_saves_and_opens() {
     let _ = std::fs::remove_file(path);
 }
 
+/// An empty track has a button for its first clip: one click, no knack to it.
+#[test]
+fn a_first_clip_is_one_click() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ShowHome);
+    drive(&mut app, |ui| {
+        ui.click("Make your first beat").unwrap();
+    });
+    drive(&mut app, |ui| click(ui, Point::new(336.0, 257.0)));
+    let (t, c) = app.set.clip(app.open.unwrap()).unwrap();
+    assert_eq!((t.name.as_str(), c.start), ("Bass", 0.0));
+    // with a clip there, a click there is only a click
+    let n = app.set.all_tracks().map(|t| t.clips.len()).sum::<usize>();
+    drive(&mut app, |ui| click(ui, Point::new(800.0, 257.0)));
+    assert_eq!(app.set.all_tracks().map(|t| t.clips.len()).sum::<usize>(), n);
+}
+
 /// A newcomer's way through the first steps, clicking what's on screen.
 #[test]
 fn the_first_steps() {
@@ -427,12 +445,16 @@ fn the_first_steps() {
     let done = |app: &App| app.steps.as_ref().unwrap().done;
     // three squares of the grid
     for x in [130.0, 300.0, 470.0] {
-        drive(&mut app, |ui| click(ui, Point::new(x, PANEL_TOP + 44.0)));
+        drive(&mut app, |ui| click(ui, Point::new(x, PANEL_TOP + 60.0)));
     }
     assert!(done(&app)[0], "a beat's drawn");
     drive(&mut app, |ui| {
         ui.click("Play").unwrap();
     });
+    // nothing to play through here: Play goes where that's put right, and claims nothing
+    assert_eq!((app.tab, app.playing, done(&app)[1]), (Tab::Setup, false, false));
+    app.playing = true;
+    let _ = app.update(Message::Noop);
     assert!(done(&app)[1]);
     // the strip's own button goes to the next step: an empty bass clip, open
     drive(&mut app, |ui| {

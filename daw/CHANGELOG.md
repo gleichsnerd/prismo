@@ -17,6 +17,9 @@
   - Effects are grouped by what they do, and found by it ("echo", "louder").
     Their knobs read in ms, Hz, dB and note lengths, choices are menus, and a
     new one starts at settings that sound right.
+  - The first beat is outlined on the drum grid, to fill in or ignore, and the
+    grid counts the beats. An empty track has an "Add a clip" button.
+  - Play with nothing to play through opens Setup and says why.
   - Adding an effect scrolls it into view. A knob keeps its name while you turn
     it. The Score view is now called Code, since code is what it shows.
   - Export asks what the file is for and picks the format and loudness.

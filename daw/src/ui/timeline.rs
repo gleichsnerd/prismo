@@ -363,6 +363,12 @@ impl Lanes<'_> {
     fn x(&self, beat: f64) -> f32 {
         ((beat - self.scroll) * self.zoom as f64) as f32
     }
+    /// The button on an instrument track with nothing on it.
+    fn add_button(&self, row: &Row) -> Option<Rectangle> {
+        let t = self.set.track(row.track)?;
+        (row.lane.is_none() && t.kind == Kind::Instrument && t.clips.is_empty() && self.recording.is_none())
+            .then(|| Rectangle::new(Point::new(10.0, row.y + row.h / 2.0 - 13.0), Size::new(94.0, 26.0)))
+    }
     fn row_at(&self, y: f32) -> Option<usize> {
         self.rows.iter().position(|r| y >= r.y && y < r.y + r.h)
     }
@@ -501,6 +507,13 @@ impl canvas::Program<Message> for Lanes<'_> {
                 }
                 if let Some(ri) = ri {
                     let row = &self.rows[ri];
+                    if self.add_button(row).is_some_and(|r| r.contains(p)) {
+                        state.drag = None;
+                        // at the first bar that's all in view
+                        let (_, bar, len) = time::bar_of(self.set, self.scroll.max(0.0));
+                        let start = if self.scroll > bar + 1e-6 { bar + len } else { bar };
+                        return Some(Action::publish(Message::CreateClip { track: row.track, start }).and_capture());
+                    }
                     if double {
                         let t = self.set.track(row.track)?;
                         if t.kind == Kind::Instrument {
@@ -683,11 +696,25 @@ impl canvas::Program<Message> for Lanes<'_> {
             }
             // an empty track says how to fill it
             let how = match t.kind {
-                Kind::Instrument => "Double-click to add a clip",
                 Kind::Audio if t.arm => "Ready to record: press the red button above",
                 Kind::Audio => "Press R on the left to record here, or drag in a sound file",
                 _ => "",
             };
+            if let Some(r) = self.add_button(row) {
+                let shape = Path::rounded_rectangle(r.position(), r.size(), 6.0.into());
+                f.fill(&shape, alpha(color, 0.14));
+                f.stroke(&shape, Stroke::default().with_color(alpha(color, 0.6)).with_width(1.0));
+                f.fill_text(Text {
+                    content: "+ Add a clip".into(),
+                    position: r.center(),
+                    color: TEXT(),
+                    size: 12.0.into(),
+                    font: SANS,
+                    align_x: alignment::Horizontal::Center.into(),
+                    align_y: alignment::Vertical::Center,
+                    ..Text::default()
+                });
+            }
             if t.clips.is_empty() && !how.is_empty() && self.recording.is_none() {
                 f.fill_text(Text {
                     content: how.into(),
@@ -758,6 +785,7 @@ impl canvas::Program<Message> for Lanes<'_> {
         match self.hit(p) {
             Some((_, _, e)) if e != 0 => Interaction::ResizingHorizontally,
             Some(_) => Interaction::Grab,
+            None if self.rows.iter().any(|r| self.add_button(r).is_some_and(|b| b.contains(p))) => Interaction::Pointer,
             None => Interaction::Crosshair,
         }
     }

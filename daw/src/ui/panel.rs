@@ -725,6 +725,7 @@ impl App {
                             color: col,
                             beats_per_bar: self.set.beats_per_bar,
                             playhead,
+                            first: self.pointing_at(0) || self.pointing_at(1),
                         })
                         .width(Fill)
                         .height(Fill),

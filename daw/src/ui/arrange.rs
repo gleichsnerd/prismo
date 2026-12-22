@@ -563,7 +563,7 @@ impl App {
                 "Click a square for a hit, again to clear it. Click a drum's name to hear it."
             }
             (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete it.",
-            _ => "Double-click a track's row to add a clip. Right-click a clip or a track for more.",
+            _ => "Double-click a track's row to add a clip there. Right-click a clip or a track for more.",
         };
         // no sound is the first thing to put right, so it stays until it is
         let silent: Element<_> = if self.output.is_none() {

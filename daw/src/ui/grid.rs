@@ -12,6 +12,12 @@ use super::style::*;
 use crate::model::Clip;
 
 pub const NAMES: f32 = 110.0;
+/// the count along the top
+pub const HEAD: f32 = 16.0;
+
+/// A beat to start from, a bar long: the pad's name, and where it's hit.
+const FIRST: [(&str, &[f64]); 3] =
+    [("Kick", &[0.0, 2.0]), ("Snare", &[1.0, 3.0]), ("Closed hat", &[0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5])];
 
 pub struct Grid<'a> {
     pub clip: &'a Clip,
@@ -21,6 +27,8 @@ pub struct Grid<'a> {
     pub beats_per_bar: u32,
     /// where the playhead is in the clip
     pub playhead: Option<f64>,
+    /// outline a first beat to fill in
+    pub first: bool,
 }
 
 #[derive(Default)]
@@ -35,14 +43,14 @@ impl Grid<'_> {
     }
     fn cell(&self, bounds: Rectangle) -> Size {
         let rows = self.pads.len().max(1) as f32;
-        Size::new((bounds.width - NAMES) / self.steps() as f32, (bounds.height / rows).min(26.0))
+        Size::new((bounds.width - NAMES) / self.steps() as f32, ((bounds.height - HEAD) / rows).min(26.0))
     }
     fn at(&self, bounds: Rectangle, p: Point) -> Option<(u8, f64)> {
-        if p.x < NAMES {
+        if p.x < NAMES || p.y < HEAD {
             return None;
         }
         let c = self.cell(bounds);
-        let row = (p.y / c.height) as usize;
+        let row = ((p.y - HEAD) / c.height) as usize;
         let col = ((p.x - NAMES) / c.width) as usize;
         let key = self.pads.get(row)?.0;
         (col < self.steps()).then_some((key, col as f64 * self.step))
@@ -82,7 +90,10 @@ impl canvas::Program<Message> for Grid<'_> {
         let Event::Mouse(mouse::Event::ButtonPressed(b)) = event else { return None };
         let p = cursor.position_in(bounds)?;
         if p.x < NAMES {
-            let row = (p.y / self.cell(bounds).height) as usize;
+            if p.y < HEAD {
+                return None;
+            }
+            let row = ((p.y - HEAD) / self.cell(bounds).height) as usize;
             let key = self.pads.get(row)?.0;
             return Some(canvas::Action::publish(Message::Audition { key, on: true }).and_capture());
         }
@@ -103,8 +114,21 @@ impl canvas::Program<Message> for Grid<'_> {
         let steps = self.steps();
         let per_beat = (1.0 / self.step).round().max(1.0) as usize;
         let per_bar = per_beat * self.beats_per_bar.max(1) as usize;
+        // the count: 1 2 3 4
+        for s in (0..steps).step_by(per_beat) {
+            f.fill_text(Text {
+                content: format!("{}", (s % per_bar) / per_beat + 1),
+                position: Point::new(NAMES + s as f32 * c.width + 4.0, HEAD / 2.0),
+                color: if s % per_bar == 0 { TEXT() } else { DIM() },
+                size: 10.0.into(),
+                font: SANS,
+                align_y: iced::alignment::Vertical::Center,
+                ..Text::default()
+            });
+        }
         for (r, (key, name)) in self.pads.iter().enumerate() {
-            let y = r as f32 * c.height;
+            let y = HEAD + r as f32 * c.height;
+            let first = FIRST.iter().find(|(n, _)| self.first && n == name).map(|(_, at)| *at).unwrap_or(&[]);
             f.fill_text(Text {
                 content: name.clone(),
                 position: Point::new(8.0, y + c.height / 2.0),
@@ -129,6 +153,13 @@ impl canvas::Program<Message> for Grid<'_> {
                     f.fill_rectangle(Point::new(x, y), Size::new(1.0, c.height), LINE());
                 } else if beat_start {
                     f.fill_rectangle(Point::new(x, y), Size::new(1.0, c.height), alpha(LINE(), 0.6));
+                }
+                let at = s as f64 * self.step;
+                if first.iter().any(|b| (b - at).abs() < 1e-6) && self.note(*key, at).is_none() {
+                    f.stroke(
+                        &Path::rectangle(Point::new(x + 3.0, y + 3.0), Size::new(c.width - 6.0, c.height - 6.0)),
+                        Stroke::default().with_color(alpha(AMBER(), 0.8)).with_width(1.0),
+                    );
                 }
                 if let Some(n) = self.note(*key, s as f64 * self.step) {
                     let a = 0.35 + 0.65 * n.velocity.clamp(0.0, 1.0);
@@ -156,7 +187,7 @@ impl canvas::Program<Message> for Grid<'_> {
         }
         if let Some(ph) = self.playhead {
             let x = NAMES + (ph / self.step) as f32 * c.width;
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, c.height * self.pads.len() as f32), AMBER());
+            f.fill_rectangle(Point::new(x, HEAD), Size::new(1.5, c.height * self.pads.len() as f32), AMBER());
         }
         vec![f.into_geometry()]
     }

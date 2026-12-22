@@ -1475,6 +1475,13 @@ impl App {
                 if self.recording {
                     return self.update(Message::Stop);
                 }
+                if !self.playing && self.output.is_none() {
+                    // silence would look like a fault of the song's
+                    self.tab = Tab::Setup;
+                    self.panel = true;
+                    self.status = "No sound. Choose where to play above".into();
+                    return Task::none();
+                }
                 self.playing = !self.playing;
                 self.send(if self.playing { Command::Play } else { Command::Stop });
             }
