@@ -23,6 +23,10 @@
     saved projects use either), and picking one plays it.
   - A loop round the whole song grows with it, so what's added is heard.
     "Make it longer" joins the first steps.
+  - Record is one press: it starts by itself once the microphone's open, and a
+    first take isn't cut short by the loop a new project comes with.
+  - A recording is never thrown away: one that fell behind for a moment used to
+    be deleted without a word. If one can't be finished, it says where it is.
   - Play with nothing to play through opens Setup and says why.
   - Adding an effect scrolls it into view. A knob keeps its name while you turn
     it. The Score view is now called Code, since code is what it shows.

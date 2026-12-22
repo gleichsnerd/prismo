@@ -195,7 +195,8 @@ impl canvas::Program<Message> for Ruler<'_> {
             let (num, _) = time::meter_at_bar(self.set, bar);
             let (_, _, len) = time::bar_of(self.set, b);
             f.fill_rectangle(Point::new(x, h - 12.0), Size::new(1.0, 12.0), DIM());
-            if x - last_label >= 44.0 {
+            // (one off the left edge would be drawn over what's beside the ruler)
+            if x >= -4.0 && x - last_label >= 44.0 {
                 f.fill_text(Text {
                     content: format!("{}", bar + 1),
                     position: Point::new(x + 4.0, h - 24.0),

@@ -408,7 +408,7 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
     let (cp, cc) = RingBuffer::new(1024);
     let (tp, tc) = RingBuffer::new(4096);
     let (np, nc) = RingBuffer::new(4096);
-    let (ap, ac) = RingBuffer::new((rate as usize) * 2 * 4);
+    let (ap, ac) = RingBuffer::new((rate as usize) * 2 * 20); // seconds the window can be held up while recording
     let (wp, wc) = RingBuffer::new(16384);
     let shared = Arc::new(Shared::default());
     let blank = Arc::new(Set::default());
@@ -906,10 +906,12 @@ impl Player {
         let input = &mut self.input[..n * 2];
         input.fill(0.0);
         if let Some(inp) = &mut self.input_in {
-            for x in input.iter_mut() {
-                match inp.pop() {
-                    Ok(v) => *x = v,
-                    Err(_) => break,
+            for f in input.chunks_exact_mut(2) {
+                if inp.slots() < 2 {
+                    break;
+                }
+                for x in f {
+                    *x = inp.pop().unwrap_or(0.0);
                 }
             }
         }
@@ -918,8 +920,8 @@ impl Player {
                 self.rec_started = true;
                 self.shared.rec_from.store(b0.to_bits(), Ordering::Relaxed);
             }
-            for x in input.iter() {
-                let _ = self.audio_out.push(*x);
+            for f in input.chunks_exact(2) {
+                push_frame(&mut self.audio_out, f[0], f[1]);
             }
         }
 
@@ -1703,14 +1705,38 @@ impl Output {
     }
 }
 
+/// Both sides of a frame or neither: half of one would swap left and right from there on.
+fn push_frame(to: &mut Producer<f32>, l: f32, r: f32) {
+    if to.slots() >= 2 {
+        let _ = to.push(l);
+        let _ = to.push(r);
+    }
+}
+
 /// The default input, as stereo into `to`.
 fn open_input(rate: f64, buffer: cpal::BufferSize, mut to: Producer<f32>) -> Result<(cpal::Stream, String), String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let d = cpal::default_host().default_input_device().ok_or("there's no audio input")?;
-    let cfg = d.default_input_config().map_err(|e| e.to_string())?;
+    let mut cfg = d.default_input_config().map_err(|e| e.to_string())?;
+    if cfg.sample_rate() as f64 != rate {
+        // at the output's rate, if it can
+        let want = rate as cpal::SampleRate;
+        if let Some(c) = d.supported_input_configs().ok().and_then(|mut all| {
+            all.find(|c| {
+                c.sample_format() == cpal::SampleFormat::F32
+                    && (c.min_sample_rate()..=c.max_sample_rate()).contains(&want)
+            })
+        }) {
+            cfg = c.with_sample_rate(want);
+        }
+    }
     let ch = cfg.channels() as usize;
     if cfg.sample_rate() as f64 != rate {
-        return Err(format!("the input runs at {} Hz and the output at {} Hz", cfg.sample_rate(), rate as u32));
+        return Err(format!(
+            "the microphone runs at {} Hz and the speakers at {}. Pick {0} as the sample rate in Setup, or another microphone",
+            cfg.sample_rate(),
+            rate as u32
+        ));
     }
     let mut cfg: cpal::StreamConfig = cfg.into();
     cfg.buffer_size = buffer;
@@ -1721,8 +1747,7 @@ fn open_input(rate: f64, buffer: cpal::BufferSize, mut to: Producer<f32>) -> Res
             move |data: &[f32], _: &cpal::InputCallbackInfo| {
                 for f in data.chunks(ch.max(1)) {
                     let (l, r) = if ch >= 2 { (f[0], f[1]) } else { (f[0], f[0]) };
-                    let _ = to.push(l);
-                    let _ = to.push(r);
+                    push_frame(&mut to, l, r);
                 }
             },
             |e| eprintln!("prismo: input: {e}"),
@@ -2284,6 +2309,17 @@ mod tests {
             }
         }
         s
+    }
+
+    /// A full ring drops whole frames, so left stays left and a take can be finished.
+    #[test]
+    fn frames_are_never_split() {
+        let (mut to, mut from) = rtrb::RingBuffer::<f32>::new(5);
+        for i in 0..4 {
+            push_frame(&mut to, i as f32, -(i as f32));
+        }
+        let got: Vec<f32> = std::iter::from_fn(|| from.pop().ok()).collect();
+        assert_eq!(got, [0.0, -0.0, 1.0, -1.0]);
     }
 
     #[test]

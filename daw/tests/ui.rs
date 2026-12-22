@@ -718,3 +718,27 @@ fn exporting_by_purpose() {
     drive(&mut app, |ui| click(ui, Point::new(60.0, 800.0)));
     assert!(app.export.is_none());
 }
+
+/// Nothing cuts a first take short, and the hints fit what's there.
+#[test]
+fn recording_a_band() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ShowHome);
+    drive(&mut app, |ui| {
+        ui.click("Record a band").unwrap();
+    });
+    assert!(!app.set.looping && app.set.count_in == 1);
+    let vocal = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(vocal));
+    shot(&app, "band");
+    // a new project's own loop goes once something's recorded into it
+    let mut s = Set::default();
+    s.add_track_of("Voice", Kind::Audio, Instrument::kit());
+    assert!(s.looping);
+    let mut app = App::new(s, None, false);
+    let voice = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(voice));
+    let _ = app.update(Message::Record);
+    assert!(!app.set.looping && app.recording);
+    let _ = app.update(Message::Stop);
+}

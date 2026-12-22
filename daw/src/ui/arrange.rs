@@ -555,7 +555,9 @@ impl App {
     }
 
     pub fn footer(&self) -> Element<'_, Message> {
+        let kind = self.track.and_then(|id| self.set.track(id)).map(|t| t.kind);
         let hint = match (self.view, self.tab, self.panel && self.open.is_some()) {
+            _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
             (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
             (View::Stage, ..) => "Click a scene to jump there on the next bar.",
             (View::Score, ..) => "The song as code: change it and run it, or copy it somewhere.",
@@ -563,6 +565,10 @@ impl App {
                 "Click a square for a hit, again to clear it. Click a drum's name to hear it."
             }
             (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete it.",
+            _ if self.set.tracks.is_empty() => "Add a track to start, or drop a sound file on the window.",
+            _ if kind == Some(Kind::Audio) => {
+                "Press R on a track, then the red button, to record. Right-click for more."
+            }
             _ => "Double-click a track's row to add a clip there. Right-click a clip or a track for more.",
         };
         // no sound is the first thing to put right, so it stays until it is

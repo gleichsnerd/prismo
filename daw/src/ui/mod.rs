@@ -499,6 +499,8 @@ pub struct App {
     pub renaming: Option<u64>,
     /// a note letting a sound just picked be heard: its track, its key, and when it ends
     taste: Option<(u64, u8, std::time::Instant)>,
+    /// Record was pressed, and starts once the input's open
+    pub record_soon: bool,
     pub export_more: bool,
     /// the output, rate, buffer and cores asked for
     pub audio_setup: audio::AudioSetup,
@@ -537,6 +539,9 @@ pub struct App {
     pub script_log: Vec<String>,
     pub loops: Vec<String>,
 }
+
+/// Said while Record waits for the input.
+const OPENING: &str = "Getting the microphone. Allow it if you're asked, and recording starts";
 
 /// The instrument choices a track's picker lists.
 pub fn choices() -> Vec<String> {
@@ -715,6 +720,8 @@ pub fn template(name: &str) -> Set {
             s.add_device(r, "reverb");
             s.count_in = 1;
             s.metronome = true;
+            // a take goes on till it's stopped
+            s.looping = false;
             s
         }
         "live" => {
@@ -916,6 +923,7 @@ impl App {
             lanes_y: 0.0,
             renaming: None,
             taste: None,
+            record_soon: false,
             export_more: false,
             zoom: 28.0,
             scroll: 0.0,
@@ -1503,6 +1511,7 @@ impl App {
                 self.send(if self.playing { Command::Play } else { Command::Stop });
             }
             Message::Stop => {
+                self.call_off();
                 self.latched.clear();
                 if self.recording {
                     self.finish_recording();
@@ -1523,6 +1532,11 @@ impl App {
             Message::Record => {
                 if self.recording {
                     return self.update(Message::Stop);
+                }
+                if self.record_soon {
+                    // pressed again while it waits: never mind, then
+                    self.call_off();
+                    return Task::none();
                 }
                 if !self.set.tracks.iter().any(|t| t.arm) {
                     // arm the selected track, as most DAWs do
@@ -1547,11 +1561,21 @@ impl App {
                             return Task::none();
                         }
                         _ => {
-                            self.status =
-                                "The input is opening: allow the microphone if you're asked, then record again".into();
+                            self.record_soon = true;
+                            self.status = OPENING.into();
                             return Task::none();
                         }
                     }
+                }
+                // the loop a new project comes with would cut a first take short
+                let new = Set::default();
+                if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio)
+                    && !self.set.punch
+                    && self.set.looping
+                    && (self.set.loop_start, self.set.loop_end) == (new.loop_start, new.loop_end)
+                    && self.set.all_tracks().all(|t| t.clips.is_empty())
+                {
+                    self.edit(|s| s.looping = false);
                 }
                 let from = if self.set.punch { self.set.loop_start.min(self.playhead) } else { self.playhead };
                 let count = if self.set.count_in > 0 {
@@ -1604,6 +1628,16 @@ impl App {
             Message::Tick => {
                 if let Some((track, key, _)) = self.taste.take_if(|t| std::time::Instant::now() >= t.2) {
                     self.send(Command::NoteOff { track, key });
+                }
+                if self.record_soon
+                    && let Some(o) = &self.output
+                    && matches!(o.input(), audio::InputState::Open(_) | audio::InputState::Failed(_))
+                {
+                    self.call_off();
+                    // (unless what it was for has been let go of)
+                    if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio) {
+                        let _ = self.update(Message::Record);
+                    }
                 }
                 return self.tick();
             }
@@ -3919,6 +3953,13 @@ impl App {
         }
     }
 
+    /// Stop waiting to record.
+    fn call_off(&mut self) {
+        if std::mem::take(&mut self.record_soon) && self.status == OPENING {
+            self.status.clear();
+        }
+    }
+
     fn send_note(&mut self, key: u8, on: bool) {
         let Some(track) = self.open_clip().map(|(t, _)| t.id).or(self.track) else { return };
         self.send(if on { Command::NoteOn { track, key, velocity: 0.8 } } else { Command::NoteOff { track, key } });
@@ -4373,15 +4414,25 @@ impl App {
         let armed_audio: Vec<u64> =
             self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Audio).map(|t| t.id).collect();
         let mut sound = None;
-        if let Some((file, w)) = taken {
+        if let Some((file, mut w)) = taken {
+            // whole frames only, or the file can't be finished
+            if w.len() % 2 == 1 {
+                let _ = w.write_sample(0.0f32);
+            }
             let done = w.finalize();
-            if frames > 0 && !armed_audio.is_empty() && done.is_ok() {
+            if let (Err(e), true) = (&done, frames > 0) {
+                // what there is of it is kept: it may still be saved by hand
+                self.status = format!("Couldn't finish the recording ({e}). What there is: {}", file.display());
+            } else if frames > 0 && armed_audio.is_empty() {
+                self.status = format!("Nothing was armed at the end. The recording is in {}", file.display());
+            } else if frames > 0 {
                 // read back: a long take streams from disk
                 match pool::load(&file, self.rate) {
                     Ok(a) => sound = Some((file, Arc::new(a))),
                     Err(e) => self.status = format!("Couldn't read the recording back: {e}"),
                 }
             } else {
+                self.status = "Nothing was recorded: it was stopped before it began".into();
                 let _ = std::fs::remove_file(&file);
             }
         }
