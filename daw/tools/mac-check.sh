@@ -5,6 +5,18 @@ set -u
 here="$(cd "$(dirname "$0")/.." && pwd)"
 log="$here/au-check.log"
 cd "$here"
+# a Rust new enough to build it, or say how to get one
+need="$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml)"
+have="$(rustc --version 2>/dev/null | awk '{print $2}')"
+if [ -z "$have" ] || [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | head -1)" != "$need" ]; then
+  echo "Prismo needs Rust $need or newer; this is ${have:-not installed} ($(command -v rustc || echo "no rustc"))."
+  if command -v rustup >/dev/null; then
+    echo "Run: rustup update stable && rustup default stable"
+  else
+    echo "Get it from https://rustup.rs (or, if Homebrew installed yours: brew upgrade rust)"
+  fi
+  exit 1
+fi
 {
   echo "== $(date) $(uname -m) $(sw_vers -productVersion 2>/dev/null)"
   git log --oneline -1
@@ -20,5 +32,9 @@ cd "$here"
   ./target/release/prismo --plugins AudioUnit 2>&1 | head -40
 } > "$log" 2>&1
 echo "done: $log"
+if [ ! -x target/release/prismo ]; then
+  echo "it didn't build: see the log"
+  exit 1
+fi
 # the DLS synth on a track, its window open (close Prismo when you've seen it)
 PRISMO_PLUGIN="AudioUnit#aumu:dls :appl" ./target/release/prismo >> "$log" 2>&1
