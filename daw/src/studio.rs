@@ -49,12 +49,12 @@ impl Page {
     /// What it's for, said over its picture.
     pub fn about(self) -> &'static str {
         match self {
-            Page::Wave => "The raw sound. Drag across to change its wave, up to twist it.",
-            Page::Recording => "Your sound's recording. Drag to where it should start.",
-            Page::Hit => "One drum at a time. Press a pad to choose it, drag the skin to tune and stretch it.",
-            Page::Light => "How bright it is. Drag across to let more light through, up for a sharper edge.",
-            Page::Shape => "How loud it is over a note. Drag the three points.",
-            Page::Motion => "Something that moves by itself. Drag the weight: down is slower, out is further.",
+            Page::Wave => "Drag up or down to change the wave, across to twist it.",
+            Page::Recording => "Drag to where it should start.",
+            Page::Hit => "Press a pad to choose a drum. Drag its skin to tune it.",
+            Page::Light => "How bright it is. Drag across for more, up for a sharper edge.",
+            Page::Shape => "How a note begins, holds and ends. Drag the points.",
+            Page::Motion => "It moves the sound by itself. Drag down for slower, out for further.",
             Page::Space => "The room it's in. Drag across for echo, up for a bigger room.",
             Page::Blend => "A sound in each corner. Drag the light anywhere between them.",
             Page::Player => "It plays by itself. Press a key to move it higher or lower.",
@@ -816,10 +816,10 @@ impl Tune {
         match self {
             Tune::Notes => "A tune",
             Tune::Chords => "Chords",
-            Tune::Long => "One long note",
+            Tune::Long => "One note",
             Tune::Beat => "A beat",
             Tune::Order => "Each piece",
-            Tune::Player => "The Player",
+            Tune::Player => "Player",
         }
     }
     pub fn all(inst: &Instrument) -> &'static [Tune] {

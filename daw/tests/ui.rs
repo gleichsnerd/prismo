@@ -1220,7 +1220,17 @@ fn the_studio() {
         release(ui, Point::new(300.0, 500.0));
     });
     let after = dials(&app.set.track(pad).unwrap().instrument, Page::Light, 0);
-    assert!((after[0].at - 0.16).abs() < 0.03, "{:?} {:?}", before[0], after[0]);
+    assert!((after[0].at - 0.09).abs() < 0.03, "{:?} {:?}", before[0], after[0]);
+    // a dial comes to where its line's pressed, and goes on from there
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(172.0 + 144.0, 793.0));
+        let p = Point::new(172.0 + 216.0, 793.0);
+        ui.point_at(p);
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+        release(ui, p);
+    });
+    let turned = dials(&app.set.track(pad).unwrap().instrument, Page::Light, 0)[0].at;
+    assert!((turned - 0.75).abs() < 0.02, "{turned}");
     // drums and recordings have pages of their own
     let _ = app.update(Message::SelectTrack(drums));
     let _ = app.update(Message::StudioPage(Page::Hit));
@@ -1236,6 +1246,11 @@ fn the_studio() {
     let mut app = App::new(Set::default(), None, false);
     let _ = app.update(Message::SetView(View::Studio));
     shot(&app, "studio-door");
+    let m = drive(&mut app, |ui| {
+        press(ui, Point::new(600.0, 400.0));
+        release(ui, Point::new(600.0, 400.0));
+    });
+    assert!(matches!(m[..], [Message::AddTrack(Kind::Instrument, Instrument::Kit { .. })]), "{m:?}");
     let _ = app.update(Message::SetView(View::Arrange));
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
@@ -1257,10 +1272,10 @@ fn the_player_and_the_tape() {
     // a dot's put in with a click, and dragging puts in more
     let before = app.studio.player.dots;
     let _ = drive(&mut app, |ui| {
-        press(ui, Point::new(130.0, 585.0));
-        ui.point_at(Point::new(300.0, 585.0));
-        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: Point::new(300.0, 585.0) })]);
-        release(ui, Point::new(300.0, 585.0));
+        press(ui, Point::new(254.0, 615.0));
+        ui.point_at(Point::new(394.0, 615.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: Point::new(394.0, 615.0) })]);
+        release(ui, Point::new(394.0, 615.0));
     });
     let changed = before.iter().zip(&app.studio.player.dots).filter(|(a, b)| a != b).count();
     assert_eq!(changed, 2, "{:?}", app.studio.player.dots);

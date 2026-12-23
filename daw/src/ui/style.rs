@@ -107,11 +107,15 @@ pub fn TRACK() -> [Color; 6] {
 }
 const TRACK_: [Color; 6] = [VIOLET_, BLUE_, AMBER_, ROSE_, MINT_, color!(0x8fd3ff)];
 
-pub const SANS: Font = Font::with_name("Space Grotesk");
+// (a weight has to be asked for by name: one that isn't here gets another font altogether)
+pub const SANS: Font = Font { weight: iced::font::Weight::Medium, ..Font::with_name("Space Grotesk") };
+/// The same, lighter, for big words.
+pub const LIGHT: Font = Font { weight: iced::font::Weight::Light, ..SANS };
 pub const MONO: Font = Font::with_name("JetBrains Mono");
 
-pub const FONTS: [&[u8]; 2] = [
+pub const FONTS: [&[u8]; 3] = [
     include_bytes!("../../../plugin/third_party/fonts/SpaceGrotesk-Medium.ttf"),
+    include_bytes!("../../../plugin/third_party/fonts/SpaceGrotesk-Light.ttf"),
     include_bytes!("../../../plugin/third_party/fonts/JetBrainsMono-Regular.ttf"),
 ];
 

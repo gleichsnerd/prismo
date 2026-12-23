@@ -19,11 +19,11 @@ pub enum Toy {
 
 pub const TOYS: [(&str, Toy); 6] = [
     ("Dots", Toy::Dots),
-    ("Planets", Toy::Planets),
-    ("Balls", Toy::Balls),
+    ("Orbits", Toy::Planets),
+    ("Bounce", Toy::Balls),
     ("Rain", Toy::Rain),
     ("Pendulums", Toy::Pendulums),
-    ("Frog", Toy::Frog),
+    ("Wander", Toy::Frog),
 ];
 
 /// Notes that go together: a mood, and its steps up from the lowest.
@@ -305,13 +305,13 @@ impl Player {
                 say(3, "Swing", share(d[3]), "Every other one comes late"),
             ],
             Toy::Planets => [
-                say(0, "Planets", many("planet"), "How many go round"),
+                say(0, "Points", many("point"), "How many go round"),
                 say(1, "Speed", format!("{:.1} beats", self.year(0)), "How long the nearest takes to come round"),
                 say(2, "Drift", share(d[2]), "How much longer each takes than the one inside it"),
                 say(3, "Reach", share(d[3]), "How far apart their notes are"),
             ],
             Toy::Balls => [
-                say(0, "Balls", many("ball"), "How many are dropped"),
+                say(0, "Points", many("point"), "How many are dropped"),
                 say(1, "Height", format!("{:.0}%", 20.0 + d[1] * 80.0), "How far they fall"),
                 say(2, "Bounce", format!("{:.0}%", self.spring() * 100.0), "How much of its height each keeps"),
                 say(3, "Reach", share(d[3]), "How far apart their notes are"),
@@ -329,8 +329,8 @@ impl Player {
                 say(3, "Reach", share(d[3]), "How far apart their notes are"),
             ],
             Toy::Frog => [
-                say(0, "Speed", format!("{:.0} a beat", 1.0 / self.hop()), "How often it hops"),
-                say(1, "Daring", format!("{:.0}%", d[1] * 100.0), "Little hops, or great leaps"),
+                say(0, "Speed", format!("{:.0} a beat", 1.0 / self.hop()), "How often it moves"),
+                say(1, "Daring", format!("{:.0}%", d[1] * 100.0), "Little steps, or great leaps"),
                 say(2, "Rests", share(d[2]), "How often it stops to think"),
                 say(3, "Memory", self.remembered(d[3]), "Makes it take the same way again and again"),
             ],

@@ -211,12 +211,19 @@ fn main() -> iced::Result {
         let task = app.boot();
         (app, iced::Task::batch([open.discard(), task]))
     };
+    // Smooth lines, but not where OpenGL might be what draws them: there, iced loses all but the
+    // last picture on a page when it smooths. Only Linux ever comes to that.
+    let smooth = match std::env::var("PRISMO_SMOOTH").as_deref() {
+        Ok("0") => false,
+        Ok(_) => true,
+        Err(_) => cfg!(not(target_os = "linux")),
+    };
     let mut app = iced::daemon(boot, App::update, App::view_window)
         .title(App::title_window)
         .subscription(App::subscription)
         .theme(|a: &App, _| a.theme())
         .default_font(style::SANS)
-        .antialiasing(false);
+        .antialiasing(smooth);
     for f in style::FONTS {
         app = app.font(f);
     }

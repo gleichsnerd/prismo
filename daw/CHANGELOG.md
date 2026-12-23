@@ -37,7 +37,7 @@
     Lead, Pluck, Effect, Drums) and all at an even loudness. A track's own menu has
     the ones like the sound it has; More sounds… opens the rest in Browse.
   - Studio (Cmd+5): a place to make sounds. Each sound is a few pages, and each page
-    one moving picture and four coloured dials: its wave, the light its filter lets
+    one moving picture and four dials: its wave, the light its filter lets
     through, its shape over a note, what moves by itself, the room it's in. The
     pictures are drawn from the sound, move with what's played, and can be dragged.
     Blend puts a sound in each corner and goes anywhere between them. Drums are shaped
@@ -45,8 +45,8 @@
     over and over while you turn things, and turning something plays a note.
   - Hold to sample, in the Studio: hold the button, make a noise, let go, and it's an
     instrument in tune with the song. A tap starts it and another stops it, too.
-  - The Studio's Player plays by itself: dots on a grid, planets that ring as they
-    come round, balls that ring as they bounce. Pick a mood, press a key to move it,
+  - The Studio's Player plays by itself: dots on a grid, points in orbit that play as
+    they come round, or as they bounce. Pick a mood, press a key to move it,
     and put four bars of it in the song as notes.
   - The Studio's Tape: a loop to record onto a layer at a time, from the track or the
     microphone. It slows down, speeds up, runs backwards, wobbles and warms, and can
@@ -55,7 +55,15 @@
     synth. Detail goes from its plain note to everything you drew.
   - Chop a recording up: cut where each sound in it starts, a piece a key. It's how a
     beat becomes something to play. As many pieces as you like, up to sixteen.
-  - Three more toys in the Player: rain, pendulums, and a frog on its lily pads.
+  - Three more toys in the Player: rain, pendulums, and Wander, which leaps from note
+    to note as it likes.
+  - The Studio's look: neon on black. A page has one colour, and only what's chosen,
+    turned or sounding is lit. Pages are a list down the side, dials are lines you can
+    press anywhere along, and the keys, the tunes and the sample button share the
+    bottom. Drag the wave itself, down through the stack and across to twist it.
+  - The window's own font at last: it asked for a weight that isn't there, and got the
+    system's instead. Lines are smooth on a Mac and on Windows (PRISMO_SMOOTH=1 on
+    Linux, =0 to turn it off).
   - Space for drums, recordings and plugins too, with the track's own effects.
     Echo time picks note lengths, so echoes land in time with the song. It used to
     make no difference.

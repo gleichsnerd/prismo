@@ -31,7 +31,7 @@ pub enum Press {
     Octave(i32),
 }
 
-const LETTERS: [(Code, &str); 17] = [
+pub const LETTERS: [(Code, &str); 17] = [
     (Code::KeyA, "A"),
     (Code::KeyW, "W"),
     (Code::KeyS, "S"),
@@ -199,9 +199,25 @@ impl App {
         });
     }
 
+    /// The keys in the Studio: outlines, lit in the page's colour as they're played.
+    pub(super) fn neon_keys(&self, hue: iced::Color) -> Option<Element<'_, Message>> {
+        use super::neon::{GREY, word};
+        if !self.piano {
+            return None;
+        }
+        let drums = self.drums();
+        let octave =
+            |label: &'static str, by| (!drums).then(|| word(label, false, GREY, Message::Piano(Press::Octave(by))));
+        let side = iced::widget::column![].push(octave("Higher (X)", 1)).push(octave("Lower (Z)", -1)).width(84);
+        let keys =
+            Keys { lowest: self.lowest(), held: self.held.iter().map(|h| h.n).collect(), drums, neon: Some(hue) };
+        let keys = container(surface(keys).width(Fill).height(Fill)).max_width(760).width(Fill);
+        Some(row![keys].push((!drums).then_some(side)).spacing(16).width(Fill).align_y(Alignment::Center).into())
+    }
+
     /// The keys along the bottom.
     pub fn piano_view(&self) -> Option<Element<'_, Message>> {
-        if !self.piano {
+        if !self.piano || self.view == super::View::Studio {
             return None;
         }
         let who = match self.playable() {
@@ -223,9 +239,10 @@ impl App {
         ]
         .spacing(6)
         .width(300);
-        let keys = surface(Keys { lowest: self.lowest(), held: self.held.iter().map(|h| h.n).collect(), drums })
-            .width(WHITE as f32 * 54.0)
-            .height(Fill);
+        let keys =
+            surface(Keys { lowest: self.lowest(), held: self.held.iter().map(|h| h.n).collect(), drums, neon: None })
+                .width(WHITE as f32 * 54.0)
+                .height(Fill);
         Some(
             container(row![side, keys].spacing(16).align_y(Alignment::Center))
                 .padding([8, 14])
@@ -252,6 +269,8 @@ struct Keys {
     lowest: i32,
     held: Vec<u8>,
     drums: bool,
+    /// drawn as lines, in this colour
+    neon: Option<iced::Color>,
 }
 
 impl Keys {
@@ -263,6 +282,44 @@ impl Keys {
                 Rectangle::new(Point::new(white as f32 * w - w * 0.3, 0.0), Size::new(w * 0.6, bounds.height * 0.58))
             }
             false => Rectangle::new(Point::new(white as f32 * w, 0.0), Size::new(w - 2.0, bounds.height)),
+        }
+    }
+    fn draw_neon(&self, f: &mut Frame, n: u8, r: Rectangle, hue: iced::Color) {
+        use super::neon::{GREY, NIGHT, WHITE, hair, say, trace};
+        let (black, _) = place(n);
+        let held = self.held.contains(&n);
+        let key = self.lowest + n as i32;
+        let (at, size) = (r.position() + iced::Vector::new(0.5, 0.5), Size::new(r.width + 1.0, r.height - 1.0));
+        let shape = Path::rectangle(at, if black { Size::new(r.width, r.height) } else { size });
+        if black {
+            f.fill(&shape, NIGHT);
+        }
+        if held {
+            f.fill(&shape, alpha(hue, 0.22));
+        }
+        f.stroke(&shape, Stroke::default().with_width(1.0).with_color(if held { hue } else { hair(0.2) }));
+        let mid = r.x + r.width / 2.0;
+        let ink = if held { WHITE } else { GREY };
+        say(f, LETTERS[n as usize].1, Point::new(mid, r.height - if black { 13.0 } else { 26.0 }), ink, 13.0, 0);
+        if held {
+            let y = r.height - 5.0;
+            let bar = Path::line(Point::new(r.x + 7.0, y), Point::new(r.x + r.width - 7.0, y));
+            trace(f, &bar, hue, 2.0, 1.0);
+        }
+        // under the letter, what it plays: a drum's name, or each C's
+        if self.drums {
+            let pads = crate::instrument::kit_pads();
+            let name = pads.iter().find(|p| p.0 as i32 == key).map(|p| p.1.clone()).unwrap_or_default();
+            if black {
+                // a word a line: they're narrow
+                for (i, w) in name.split(' ').enumerate() {
+                    say(f, w, Point::new(mid, 9.0 + i as f32 * 9.5), ink, 8.5, 0);
+                }
+            } else {
+                say(f, name, Point::new(mid, r.height - 11.0), ink, 10.0, 0);
+            }
+        } else if key % 12 == 0 {
+            say(f, super::roll::key_name(key.clamp(0, 127) as u8), Point::new(mid, r.height - 11.0), ink, 10.0, 0);
         }
     }
     fn hit(&self, p: Point, bounds: Rectangle) -> Option<u8> {
@@ -310,6 +367,10 @@ impl canvas::Program<Message> for Keys {
             let (black, _) = place(n);
             let r = self.rect(n, bounds);
             let held = self.held.contains(&n);
+            if let Some(hue) = self.neon {
+                self.draw_neon(&mut f, n, r, hue);
+                continue;
+            }
             let shape = Path::rounded_rectangle(r.position(), r.size(), 4.0.into());
             f.fill(
                 &shape,
