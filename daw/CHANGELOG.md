@@ -37,6 +37,9 @@
     Lead, Pluck, Effect, Drums) and all at an even loudness.
   - Beats & tunes in Browse: 23 beats, bass lines, chords and melodies to hear and
     add as notes. The tuned ones all fit together.
+  - Notes recorded over a clip go into it, beside the ones it has, so a beat can be
+    built up a drum at a time round the loop. They used to land in a second clip on
+    top of the first.
   - Tap the tempo (the button by it, or T). A loop dropped in has its tempo worked
     out: it's stretched to the song, or an empty song takes its tempo.
   - A built-in sound's knobs show where that sound has them, and automation, motion

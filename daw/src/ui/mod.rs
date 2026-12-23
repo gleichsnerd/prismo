@@ -5000,8 +5000,22 @@ impl App {
         let rate = self.rate;
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
         let mut new_sound = None;
+        let mut added = None;
         self.edit(|s| {
             for t in &armed_inst {
+                // over what's there already, every time round adds to it (a beat built up a drum
+                // at a time); on an empty stretch, each time round is a take to choose from
+                let there = s.track(*t).is_some_and(|t| {
+                    let over = |c: &Clip| notes.iter().any(|(at, _)| *at >= c.start - 0.06 && *at < c.start + c.length);
+                    t.clips.iter().filter(|c| c.audio.is_none()).any(over)
+                });
+                if there {
+                    let into = edit::overdub(s, *t, &notes);
+                    let name = into.first().and_then(|c| s.clip(*c)).map(|(_, c)| c.name.clone()).unwrap_or_default();
+                    let n = notes.len();
+                    added = Some(format!("Added {n} note{} to {name}", if n == 1 { "" } else { "s" }));
+                    continue;
+                }
                 match &note_takes {
                     Some(p) => {
                         edit::add_takes(s, *t, p, ls, le);
@@ -5082,6 +5096,9 @@ impl App {
                 new_sound = Some((id, a.clone()));
             }
         });
+        if let Some(a) = added {
+            self.status = a;
+        }
         if let Some((id, a)) = new_sound {
             self.pool.sounds.insert(id, a);
             self.send_pool();

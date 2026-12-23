@@ -418,9 +418,77 @@ pub fn add_recorded(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Option<
     Some(id)
 }
 
+/// Put recorded notes on a track that may have clips there already: what was played over a clip
+/// goes into it, beside its own notes, and the rest into clips of their own between. So nothing
+/// ends up lying on top of anything. Returns the clips they went into.
+pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
+    let Some(t) = set.track(track) else { return vec![] };
+    let mut spans: Vec<(f64, f64, u64)> =
+        t.clips.iter().filter(|c| c.audio.is_none()).map(|c| (c.start, c.start + c.length, c.id)).collect();
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut into = vec![];
+    // the rest, by which gap between clips each starts in
+    let mut gaps: std::collections::BTreeMap<usize, Vec<(f64, Note)>> = Default::default();
+    for (at, n) in notes {
+        // a note played a hair early for a clip's first beat is meant for it
+        let over = spans.iter().find(|(a, b, _)| *at >= a - 0.06 && *at < b - 1e-6);
+        let Some((a, b, id)) = over else {
+            gaps.entry(spans.iter().filter(|s| s.0 <= *at).count()).or_default().push((*at, *n));
+            continue;
+        };
+        if let Some(c) = set.clip_mut(*id) {
+            let start = (at - a).max(0.0);
+            c.notes.push(Note { start, length: n.length.min(b - a - start), ..*n });
+            if !into.contains(id) {
+                into.push(*id);
+            }
+        }
+    }
+    for (i, notes) in gaps {
+        let Some(id) = add_recorded(set, track, &notes) else { continue };
+        // whole bars, but not over its neighbours
+        let from = i.checked_sub(1).map_or(0.0, |k| spans[k].1);
+        let to = spans.get(i).map_or(f64::MAX, |s| s.0);
+        if let Some(c) = set.clip_mut(id) {
+            let by = (from - c.start).max(0.0);
+            c.start += by;
+            c.length = (c.length - by).min(to - c.start);
+            for n in &mut c.notes {
+                n.start = (n.start - by).max(0.0);
+                n.length = n.length.min((c.length - n.start).max(1.0 / 64.0));
+            }
+        }
+        into.push(id);
+    }
+    into
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recording_over_a_clip_adds_to_it() {
+        let mut s = Set::default();
+        let t = s.add_track("A", Instrument::kit());
+        let clip = s.add_clip(t, 4.0, 6.0).unwrap();
+        s.clip_mut(clip).unwrap().notes.push(Note { key: 36, length: 0.25, ..Default::default() });
+        let n = |at: f64, length: f64| (at, Note { key: 40, length, velocity: 0.8, ..Default::default() });
+        // before it, a hair early for it, in it and past its end, and after it
+        let into = overdub(&mut s, t, &[n(1.0, 0.5), n(3.97, 0.5), n(9.0, 3.0), n(10.5, 1.0)]);
+        assert_eq!(into.len(), 3);
+        let c = s.clip(clip).unwrap().1;
+        let got: Vec<(u8, f64, f64)> = c.notes.iter().map(|n| (n.key, n.start, n.length)).collect();
+        assert_eq!(got, [(36, 0.0, 0.25), (40, 0.0, 0.5), (40, 5.0, 1.0)]);
+        // clips side by side, none over another
+        let mut spans: Vec<(f64, f64)> =
+            s.track(t).unwrap().clips.iter().map(|c| (c.start, c.start + c.length)).collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(spans, [(0.0, 4.0), (4.0, 10.0), (10.0, 12.0)]);
+        let last = s.clip(into[2]).unwrap().1;
+        assert_eq!((last.notes[0].start, last.notes[0].length), (0.5, 1.0));
+    }
+
     use crate::model::{AudioPart, Instrument};
 
     fn set_with_clip() -> (Set, u64, u64) {
