@@ -238,7 +238,7 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
         format!("-- {} · {:.0} BPM · {}/4\nseq.tempo({})\n", set.name, set.tempo, set.beats_per_bar, num(set.tempo));
     for t in &set.tracks {
         let what = match t.kind {
-            Kind::Instrument => t.instrument.label(),
+            Kind::Instrument => crate::ui::written(&t.instrument),
             Kind::Audio => "Audio".into(),
             Kind::Group => "Group".into(),
             Kind::Return => "Return".into(),
@@ -359,13 +359,18 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                 None => problems.push(format!("no track {n}")),
             },
             Call::Instrument(n, label) => match (id_of(set, n), crate::ui::instrument_from(label)) {
-                (Some(id), Some(inst)) => set.track_mut(id).unwrap().instrument = inst,
+                (Some(id), Some(inst)) => {
+                    let t = set.track_mut(id).unwrap();
+                    t.instrument = inst;
+                    t.mine = label.strip_prefix(crate::mine::MINE).map(Into::into);
+                }
                 _ => problems.push(format!("can't set {n} to {label}")),
             },
             Call::Patch(n, base, values) => match id_of(set, n) {
                 Some(id) => {
-                    set.track_mut(id).unwrap().instrument =
-                        Instrument::Prism { patch: base.clone(), values: values.clone() }
+                    let t = set.track_mut(id).unwrap();
+                    t.instrument = Instrument::Prism { patch: base.clone(), values: values.clone() };
+                    t.mine = None;
                 }
                 None => problems.push(format!("no track {n}")),
             },

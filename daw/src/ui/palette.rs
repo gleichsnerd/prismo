@@ -106,6 +106,14 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     all.push(("Light colours".into(), "".into(), Message::Paper(true)));
     all.push(("Dark colours".into(), "".into(), Message::Paper(false)));
     if let Some(t) = app.track {
+        if app
+            .set
+            .track(t)
+            .is_some_and(|t| t.kind == Kind::Instrument && !matches!(t.instrument, Instrument::Plugin { .. }))
+        {
+            all.push(("Save this sound".into(), "".into(), Message::KeepSound(Some(t))));
+            all.push(("Surprise me: a sound like this one".into(), "".into(), Message::Surprise(t)));
+        }
         all.push(("Freeze the selected track to audio".into(), "".into(), Message::Freeze(t)));
         all.push(("Add an LFO to the selected track".into(), "".into(), Message::AddMod(t, false)));
         all.push(("Add an envelope to the selected track".into(), "".into(), Message::AddMod(t, true)));

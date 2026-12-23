@@ -266,6 +266,9 @@ impl App {
                     vec![Message::SetLoop(c.start, c.start + c.length), Message::Seek(c.start)],
                 ));
                 items.push(item("Duplicate", "Cmd+D", false, vec![Message::Duplicate]));
+                if c.audio.is_some() {
+                    items.push(item("Play it on the keys", "", false, vec![Message::KeysFromClip(*id)]));
+                }
                 items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
                 items.push(item("Copy", "Cmd+C", false, vec![Message::Copy]));
                 items.push(item("Cut", "Cmd+X", false, vec![Message::Cut]));
@@ -335,6 +338,14 @@ impl App {
                     vec![Message::SelectTrack(id), Message::SetTab(Tab::Devices)],
                 ));
                 if t.kind == Kind::Instrument {
+                    if !matches!(t.instrument, crate::model::Instrument::Plugin { .. }) {
+                        items.push(item(
+                            "Save this sound",
+                            "",
+                            false,
+                            vec![Message::SelectTrack(id), Message::KeepSound(Some(id))],
+                        ));
+                    }
                     items.push(item(
                         "Add a clip",
                         "",

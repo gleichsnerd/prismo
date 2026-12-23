@@ -460,8 +460,8 @@ impl App {
         let second: Element<_> = match t.kind {
             Kind::Instrument => {
                 // a plugin isn't among the choices, but it's still what's chosen
-                let selected = Some(t.instrument.label());
-                pick_list(self.sound_menu(&t.instrument), selected, move |c| pick_sound(id, c))
+                let selected = Some(t.sound());
+                pick_list(self.sound_menu(t), selected, move |c| pick_sound(id, c))
                     .text_size(11)
                     .font(SANS)
                     .padding([2, 6])

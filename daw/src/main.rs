@@ -24,6 +24,10 @@ fn main() -> iced::Result {
             Ok(set) => {
                 let mut pool = prismo_daw::pool::Pool { rate: 48000.0, ..Default::default() };
                 let base = std::path::Path::new(input).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                let mut set = set;
+                for n in prismo_daw::mine::locate(&mut set, &base) {
+                    eprintln!("prismo: the recording {n} plays couldn't be found");
+                }
                 for s in &set.sounds {
                     let p = std::path::PathBuf::from(&s.path);
                     let p = if p.is_absolute() { p } else { base.join(p) };

@@ -95,6 +95,15 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         TogglePanel => ("Show or hide this panel", ""),
         Zoom { factor, .. } if *factor < 1.0 => ("Zoom out", "Cmd+scroll"),
         Zoom { .. } => ("Zoom in", "Cmd+scroll"),
+        KeepSound(Some(_)) => ("Keep this sound under a name of yours, to use in any song", ""),
+        KeepSound(None) => ("Don't save it", ""),
+        KeepSoundAs => ("Save it. It's listed under Mine wherever you pick a sound", ""),
+        Surprise(_) => {
+            ("Change this sound by chance into one like it. Press again for another. Undo brings it back", "")
+        }
+        SampleHold(_) => ("Keep sounding for as long as the key's held, or play once", ""),
+        KeysFromFile(_) => ("Make an instrument of it: play it high and low on the keys", ""),
+        ForgetSound(_) => ("Delete it from your sounds. Songs that use it keep it", ""),
         AddTrack(Kind::Instrument, crate::model::Instrument::Kit { .. }) => ("A track of drums", ""),
         AddTrack(Kind::Instrument, crate::model::Instrument::Sampler { .. }) => {
             ("A track that plays recorded sounds as notes: piano, strings, your own", "")

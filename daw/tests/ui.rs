@@ -9,6 +9,9 @@ use iced_test::simulator::Simulator;
 use prismo_daw::model::{Instrument, Kind, Set, Target};
 use prismo_daw::ui::{App, Message, Tab, View, arrange::HEADER, style, timeline};
 
+/// Whether letters play notes is the whole program's: tests that turn it on take turns.
+static PIANO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const SIZE: Size = Size { width: 1480.0, height: 940.0 };
 
 fn settings() -> Settings {
@@ -941,6 +944,7 @@ fn hearing_before_adding() {
 /// The computer's keyboard plays the chosen track, and lets go when it should.
 #[test]
 fn letters_are_notes() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
     use prismo_daw::ui::piano::{Press, press};
     let mut app = App::new(Set::demo(), None, false);
     let (bass, drums) = (app.set.tracks[1].id, app.set.tracks[2].id);
@@ -1069,4 +1073,89 @@ fn a_tracks_menu_of_sounds_is_short() {
     let _ = app.update(Message::MoreSounds(bass));
     assert_eq!((app.track, app.tab, app.browse_shelf.as_str()), (Some(bass), Tab::Browse, "Instruments"));
     shot(&app, "shelf-sounds");
+}
+
+#[test]
+fn a_sound_of_ones_own() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("prismo-ui-mine-{}", std::process::id()));
+    prismo_daw::mine::keep_in(dir.join("sounds"));
+    let mut app = App::new(Set::demo(), Some(dir.join("song.json")), false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::SelectTrack(bass));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    // turn something, and keep it by a name
+    let _ = app.update(Message::InstParam(bass, "f1_cutoff".into(), 400.0));
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Save this sound").unwrap();
+    });
+    let _ = app.update(Message::KeepName("Big one".into()));
+    shot(&app, "own-naming");
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Cancel").unwrap();
+    });
+    assert_eq!(app.keeping, None);
+    let _ = app.update(Message::KeepSound(Some(bass)));
+    let _ = app.update(Message::KeepName("Big one".into()));
+    let _ = app.update(Message::KeepSoundAs);
+    assert_eq!(app.set.track(bass).unwrap().sound(), "Mine · Big one");
+    // it's listed, and is itself on another track
+    let _ = app.update(Message::UseInstrument("Mine · Big one".into(), true));
+    let new = app.set.tracks.iter().find(|t| t.name == "Big one").unwrap();
+    assert_eq!(new.instrument, app.set.track(bass).unwrap().instrument);
+    let new = new.id;
+    // another sound isn't it any more; undo is
+    let _ = app.update(Message::SetInstrument(bass, "Bass · Deep sub".into()));
+    assert_eq!(app.set.track(bass).unwrap().sound(), "Bass · Deep sub");
+    // by chance
+    let before = app.set.track(new).unwrap().instrument.clone();
+    let _ = app.update(Message::Surprise(new));
+    assert_ne!(app.set.track(new).unwrap().instrument, before);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.track(new).unwrap().instrument, before);
+    // a recording on the keys
+    let hum: Vec<f32> = (0..48000)
+        .flat_map(|i| {
+            let x = (i as f32 / 48000.0 * 220.0 * std::f32::consts::TAU).sin() * 0.4;
+            [x, x]
+        })
+        .collect();
+    let a = std::sync::Arc::new(prismo_daw::pool::Audio::new(hum));
+    let _ = app.update(Message::KeysFromRead("Hum".into(), Ok(a)));
+    let t = app.set.tracks.iter().find(|t| t.name == "Hum keys").unwrap();
+    let id = t.id;
+    let Instrument::Sampler { sample: Some(r), .. } = &t.instrument else { panic!("{:?}", t.instrument) };
+    assert!((r.note - 57.0).abs() < 0.1, "{}", r.note);
+    shot(&app, "own-recording");
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+    let _ = app.update(Message::TogglePiano);
+    // it's written as code by all there is to it, and comes back from a moved folder
+    let i = app.set.track(id).unwrap().instrument.clone();
+    let back = prismo_daw::ui::instrument_from(&prismo_daw::ui::written(&i)).unwrap();
+    let (Instrument::Sampler { sample: a, .. }, Instrument::Sampler { sample: b, .. }) = (&i, &back) else { panic!() };
+    assert_eq!(a, b);
+    let to = dir.join("moved");
+    std::fs::rename(dir.join("Recordings"), &to).unwrap();
+    let mut s = app.set.clone();
+    assert_eq!(prismo_daw::mine::locate(&mut s, &dir), vec!["Hum".to_string()]);
+    std::fs::create_dir_all(dir.join("new")).unwrap();
+    std::fs::rename(&to, dir.join("new/Recordings")).unwrap();
+    let mut s = app.set.clone();
+    assert!(prismo_daw::mine::locate(&mut s, &dir.join("new")).is_empty());
+    std::fs::rename(dir.join("new/Recordings"), dir.join("Recordings")).unwrap();
+    let _ = app.update(Message::KeepSound(Some(id)));
+    let _ = app.update(Message::KeepSoundAs);
+    assert_eq!(prismo_daw::mine::names(), ["Big one", "Hum"]);
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let _ = app.update(Message::BrowseShelf("Instruments".into()));
+    let _ = app.update(Message::BrowseGroup("Mine".into()));
+    shot(&app, "own-browse");
+    // deleting asks twice, and the song keeps its own
+    let _ = app.update(Message::ForgetSound("Hum".into()));
+    assert_eq!(prismo_daw::mine::names().len(), 2);
+    let _ = app.update(Message::ForgetSound("Hum".into()));
+    assert_eq!(prismo_daw::mine::names(), ["Big one"]);
+    let Instrument::Sampler { sample: Some(r), .. } = &app.set.track(id).unwrap().instrument else { panic!() };
+    assert!(std::path::Path::new(&r.path).exists());
+    let _ = std::fs::remove_dir_all(dir);
 }

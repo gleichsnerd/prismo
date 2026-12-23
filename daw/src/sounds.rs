@@ -562,7 +562,10 @@ pub fn values(inst: &Instrument) -> &'static [(String, f32)] {
 
 /// Where one of its controls is before it's been turned, if its sound says.
 pub fn resting(inst: &Instrument, id: &str) -> Option<f32> {
-    if let Instrument::Sampler { instrument, .. } = inst {
+    if let Instrument::Sampler { instrument, sample, .. } = inst {
+        if sample.is_some() {
+            return None;
+        }
         return crate::instrument::factory_value(instrument, id);
     }
     of(inst)?.1.get(id).copied()

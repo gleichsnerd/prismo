@@ -50,7 +50,7 @@ impl App {
             .style(chip(sel, col))
             .on_press(Message::SelectTrack(id));
         let kind = text(match t.kind {
-            Kind::Instrument => t.instrument.label(),
+            Kind::Instrument => t.sound(),
             Kind::Audio => "Audio".into(),
             Kind::Group => "Group".into(),
             Kind::Return => "Shared effect".into(),

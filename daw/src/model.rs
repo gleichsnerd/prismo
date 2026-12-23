@@ -105,6 +105,17 @@ pub struct Take {
     pub audio: Option<AudioPart>,
 }
 
+/// A recording played as an instrument, at every key.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Recorded {
+    pub path: String,
+    /// the MIDI note it sounds as it is (cents as the fraction)
+    pub note: f32,
+    /// the middle of it goes round for as long as a key's held
+    #[serde(default)]
+    pub hold: bool,
+}
+
 /// What plays a track's notes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -129,6 +140,9 @@ pub enum Instrument {
         instrument: String,
         #[serde(default)]
         values: Vec<(String, f32)>,
+        /// a recording it plays instead
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sample: Option<Recorded>,
     },
     /// A CLAP plugin: its file, its id, its name, its saved state (base64) and values by
     /// parameter id
@@ -164,6 +178,7 @@ impl Instrument {
             }
             Instrument::Kit { name: None, .. } => "Drum kit".into(),
             Instrument::Kit { name: Some(n), .. } => format!("Drum kit · {n}"),
+            Instrument::Sampler { instrument, sample: Some(_), .. } => format!("{}{instrument}", crate::mine::MINE),
             Instrument::Sampler { instrument, .. } => format!("Sampler · {instrument}"),
             Instrument::Plugin { name, .. } => format!("Plugin · {name}"),
         }
@@ -180,7 +195,7 @@ impl Instrument {
         self.value(id).or_else(|| crate::sounds::resting(self, id)).unwrap_or(def)
     }
     pub fn sampler(name: &str) -> Instrument {
-        Instrument::Sampler { instrument: name.into(), values: vec![] }
+        Instrument::Sampler { instrument: name.into(), values: vec![], sample: None }
     }
     pub fn prism(patch: Option<&str>) -> Instrument {
         Instrument::Prism { patch: patch.map(Into::into), values: vec![] }
@@ -207,7 +222,10 @@ impl Instrument {
         match (self, other) {
             (Instrument::Prism { patch: a, .. }, Instrument::Prism { patch: b, .. }) => a == b,
             (Instrument::Kit { name: a, .. }, Instrument::Kit { name: b, .. }) => a == b,
-            (Instrument::Sampler { instrument: a, .. }, Instrument::Sampler { instrument: b, .. }) => a == b,
+            (
+                Instrument::Sampler { instrument: a, sample: x, .. },
+                Instrument::Sampler { instrument: b, sample: y, .. },
+            ) => a == b && x == y,
             (
                 Instrument::Plugin { path: a, id: x, state: s, .. },
                 Instrument::Plugin { path: b, id: y, state: t, .. },
@@ -509,6 +527,9 @@ pub struct Track {
     /// what plays it (instrument tracks)
     #[serde(default = "Instrument::kit")]
     pub instrument: Instrument,
+    /// the name its sound was kept by (mine.rs), if it's one of the user's own
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mine: Option<String>,
     #[serde(default)]
     pub devices: Vec<Device>,
     /// decibels
@@ -537,6 +558,13 @@ pub struct Track {
 }
 
 impl Track {
+    /// What its sound is called: the name it was kept by, or what it is.
+    pub fn sound(&self) -> String {
+        match &self.mine {
+            Some(n) => format!("{}{n}", crate::mine::MINE),
+            None => self.instrument.label(),
+        }
+    }
     pub fn new(id: u64, name: &str, kind: Kind, instrument: Instrument, color: u8) -> Track {
         Track {
             id,
@@ -544,6 +572,7 @@ impl Track {
             color,
             kind,
             instrument,
+            mine: None,
             devices: Vec::new(),
             volume: 0.0,
             pan: 0.0,

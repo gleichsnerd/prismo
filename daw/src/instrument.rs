@@ -103,12 +103,20 @@ impl Running {
                     Some(r)
                 }
                 model::Instrument::Plugin { .. } => Running::new_plugin(inst, rate).map(|(r, _)| r),
-                model::Instrument::Sampler { instrument, values } => {
+                model::Instrument::Sampler { instrument, values, sample } => {
                     let s = ffi::prismo_sampler_new(rate, block);
                     if s.is_null() {
                         return None;
                     }
-                    load_factory(s, instrument);
+                    match sample {
+                        // (one that isn't there is silent, and comes back with its file)
+                        Some(r) => {
+                            if let Ok(a) = crate::mine::recording(&r.path, rate) {
+                                load_recorded(s, r, &a, rate);
+                            }
+                        }
+                        None => load_factory(s, instrument),
+                    }
                     let mut r = Running { engine: Engine::Sampler(s), plugin: None };
                     r.apply(inst, values);
                     Some(r)
@@ -509,6 +517,23 @@ fn factory(name: &str) -> Option<&'static Made> {
 /// Where a built-in sampler instrument has one of its controls.
 pub(crate) fn factory_value(name: &str, id: &str) -> Option<f32> {
     factory(name)?.values.iter().find(|v| v.0 == id).map(|v| v.1)
+}
+
+unsafe fn load_recorded(s: *mut ffi::prismo_sampler, r: &model::Recorded, a: &crate::pool::Audio, rate: f32) {
+    let n = ffi_len(a.frames);
+    let mut z = zone(unsafe { ffi::prismo_sampler_add_sample(s, a.data.as_ptr(), n, 2, rate) }.max(0) as usize);
+    z.root = r.note;
+    if r.hold {
+        z.loop_mode = 1;
+        z.loop_start = (n as f32 * 0.35) as i32;
+        z.loop_end = (n as f32 * 0.85) as i32;
+        z.loop_fade = (n as f32 * 0.3) as i32;
+    }
+    unsafe { ffi::prismo_sampler_add_zone(s, &z) };
+}
+
+fn ffi_len(frames: usize) -> i32 {
+    frames.min(i32::MAX as usize) as i32
 }
 
 unsafe fn load_factory(s: *mut ffi::prismo_sampler, name: &str) {

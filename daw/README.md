@@ -25,7 +25,8 @@ it.
   reverse, pitch, warp to the tempo (pitch kept), normalize, slicing at hits;
   long takes record straight to disk and stream from it.
 - **Instruments**: Prism (every parameter as knobs), Prismo Kit and Prismo
-  Sampler built in; any CLAP or VST3 instrument.
+  Sampler built in; any CLAP or VST3 instrument. Keep sounds of your own, and
+  play any recording on the keys.
 - **Effects**: the engine's fifteen rack effects as devices, a parametric EQ,
   compressor (with sidechain), limiter, gate, tuner, spectrum and loudness
   meters; CLAP and VST3 effects; presets for plugins.
@@ -102,6 +103,7 @@ src/
   mac_window.rs  the window a plugin in its own process opens on macOS
   time.rs        tempo and meter maps
   instrument.rs  a track's engine: Prism, Kit, Sampler or a plugin
+  mine.rs        sounds of one's own: kept, from recordings, by chance
   devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices
   pool.rs        sounds: decoding, resampling, time-stretch
   edit.rs        split, join, quantize, takes, comping, slicing

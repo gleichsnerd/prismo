@@ -36,6 +36,11 @@
   - 81 new synth sounds and 10 more drum kits, listed by kind (Bass, Keys, Pad,
     Lead, Pluck, Effect, Drums) and all at an even loudness. A track's own menu has
     the ones like the sound it has; More sounds… opens the rest in Browse.
+  - Your own sounds. Save this sound, under a sound's knobs, keeps it by a name to
+    use in any song: they're under Mine wherever sounds are picked. Surprise me
+    changes a sound by chance into one like it, about as loud. And a recording or a
+    sound file can be played on the keys: right-click a clip, or Play on the keys
+    in Browse. The silence is trimmed and its note worked out, so it's in tune.
   - Beats & tunes in Browse: 23 beats, bass lines, chords and melodies to hear and
     add as notes. The tuned ones all fit together.
   - Notes recorded over a clip go into it, beside the ones it has, so a beat can be

@@ -416,6 +416,21 @@ pub enum Message {
     BrowseGroup(String),
     /// every sound, in Browse, for this track
     MoreSounds(u64),
+    /// name the track's sound to keep it (None: don't), what's typed, and keep it
+    KeepSound(Option<u64>),
+    KeepName(String),
+    KeepSoundAs,
+    /// delete a kept sound
+    ForgetSound(String),
+    /// the track's sound changed by chance
+    Surprise(u64),
+    /// an instrument from an audio clip, or from a file (and once it's read)
+    KeysFromClip(u64),
+    KeysFromFile(PathBuf),
+    KeysFromRead(String, Result<Arc<Audio>, String>),
+    /// the note an instrument's recording sounds, and whether it goes round while held
+    SampleNote(u64, u8),
+    SampleHold(u64),
     /// a shortcut pressed: what it does waits on whether a box is being typed in
     KeyAsked(String),
     /// a shortcut, by its keys
@@ -529,6 +544,10 @@ pub struct App {
     /// the track whose name is being typed
     pub renaming: Option<u64>,
     /// a note letting a sound just picked be heard: its track, its key, and when it ends
+    /// a sound being named to keep: its track, and the name so far
+    pub keeping: Option<(u64, String)>,
+    /// a kept sound that was asked to be deleted once
+    forgetting: Option<String>,
     taste: Option<(u64, u8, std::time::Instant)>,
     /// Record was pressed, and starts once the input's open
     pub record_soon: bool,
@@ -609,7 +628,7 @@ const OPENING: &str = "Getting the microphone. Allow it if you're asked, and rec
 /// The instrument choices a track's picker lists.
 pub fn choices() -> Vec<String> {
     use crate::sounds;
-    let mut v: Vec<String> = Vec::new();
+    let mut v: Vec<String> = crate::mine::names().into_iter().map(|n| format!("{}{n}", crate::mine::MINE)).collect();
     for g in sounds::GROUPS {
         let own = PRISM_PATCHES.iter().map(|(n, _)| *n).filter(|n| sounds::group(Some(n)) == g);
         let more = sounds::SYNTH.iter().filter(|s| s.0 == g).map(|s| s.1);
@@ -624,7 +643,30 @@ pub fn choices() -> Vec<String> {
     v
 }
 
+/// How the song written as code names an instrument: as it's listed, but one made from a
+/// recording by all there is to it.
+pub fn written(i: &Instrument) -> String {
+    match i {
+        Instrument::Sampler { sample: Some(r), .. } => {
+            format!("{RECORDED}{} · {} · {}", r.note, if r.hold { "held" } else { "once" }, r.path)
+        }
+        _ => i.label(),
+    }
+}
+
+const RECORDED: &str = "Recording · ";
+
 pub fn instrument_from(label: &str) -> Option<Instrument> {
+    if let Some(name) = label.strip_prefix(crate::mine::MINE) {
+        return crate::mine::get(name);
+    }
+    if let Some(r) = label.strip_prefix(RECORDED) {
+        let mut p = r.splitn(3, " · ");
+        let (note, hold, path) = (p.next()?.parse().ok()?, p.next()? == "held", p.next()?);
+        let name = Path::new(path).file_stem()?.to_string_lossy().into_owned();
+        let sample = Some(crate::model::Recorded { path: path.into(), note, hold });
+        return Some(Instrument::Sampler { instrument: name, values: vec![], sample });
+    }
     // (the names before the comma are as scripts and older versions have them)
     if matches!(label, "Kit" | "Drum kit") {
         return Some(Instrument::kit());
@@ -934,7 +976,7 @@ pub const SCRIPTS: &[(&str, &str)] = &[
     ),
 ];
 
-fn data_dir() -> PathBuf {
+pub(crate) fn data_dir() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
@@ -1001,6 +1043,8 @@ impl App {
             size: (1480.0, 940.0),
             lanes_y: 0.0,
             renaming: None,
+            keeping: None,
+            forgetting: None,
             taste: None,
             record_soon: false,
             piano: false,
@@ -1563,7 +1607,11 @@ impl App {
                 if self.renaming.is_some() {
                     return self.update(Message::Rename(None));
                 }
-                if self.menu.take().is_some() || self.palette.take().is_some() || self.export.take().is_some() {
+                if self.keeping.take().is_some()
+                    || self.menu.take().is_some()
+                    || self.palette.take().is_some()
+                    || self.export.take().is_some()
+                {
                 } else if self.help.take().is_some() {
                 } else if self.home {
                     self.home = false;
@@ -2173,7 +2221,13 @@ impl App {
                 self.send(Command::Preview(None));
                 if new || self.track.and_then(|t| self.set.track(t)).is_none_or(|t| t.kind != Kind::Instrument) {
                     if let Some(i) = instrument_from(&label) {
-                        return self.update(Message::AddTrack(Kind::Instrument, i));
+                        let task = self.update(Message::AddTrack(Kind::Instrument, i));
+                        if let Some(n) = label.strip_prefix(crate::mine::MINE)
+                            && let Some(t) = self.track.and_then(|t| self.set.track_mut(t))
+                        {
+                            (t.name, t.mine) = (n.into(), Some(n.into()));
+                        }
+                        return task;
                     }
                 } else if let Some(t) = self.track {
                     return self.update(Message::SetInstrument(t, label));
@@ -2774,21 +2828,150 @@ impl App {
                     self.edit(|s| {
                         if let Some(t) = s.track_mut(id) {
                             t.instrument = inst;
+                            t.mine = label.strip_prefix(crate::mine::MINE).map(Into::into);
                         }
                     });
-                    // hear what was picked, unless the song's already playing it
-                    if !self.playing
-                        && let Some(t) = self.set.track(id)
-                    {
-                        let low = t.name.to_lowercase().contains("bass") || label.starts_with("Bass");
-                        let key = if low || matches!(t.instrument, Instrument::Kit { .. }) { 36 } else { 60 };
-                        if let Some((track, key, _)) = self.taste.take() {
-                            self.send(Command::NoteOff { track, key });
-                        }
-                        self.send(Command::NoteOn { track: id, key, velocity: 0.8 });
-                        self.taste = Some((id, key, std::time::Instant::now() + Duration::from_millis(600)));
-                    }
+                    self.keeping = None;
+                    self.try_sound(id);
                 }
+            }
+            Message::KeepSound(None) => self.keeping = None,
+            Message::KeepSound(Some(id)) => {
+                let Some(t) = self.set.track(id) else { return Task::none() };
+                // one of theirs changed is most often to be kept again
+                let name = t.mine.clone().or_else(|| match &t.instrument {
+                    Instrument::Sampler { instrument, sample: Some(_), .. } => Some(instrument.clone()),
+                    _ => None,
+                });
+                self.keeping = Some((id, name.unwrap_or_default()));
+                self.track = Some(id);
+                self.tab = Tab::Devices;
+                self.panel = true;
+                self.palette = None;
+                return iced::widget::operation::focus("keep-sound");
+            }
+            Message::KeepName(n) => {
+                if let Some(k) = &mut self.keeping {
+                    k.1 = n;
+                }
+            }
+            Message::KeepSoundAs => {
+                let Some((id, name)) = self.keeping.clone() else { return Task::none() };
+                let name = name.trim().to_string();
+                let Some(t) = self.set.track(id) else { return Task::none() };
+                if name.is_empty() {
+                    self.status = "Give it a name first".into();
+                    return iced::widget::operation::focus("keep-sound");
+                }
+                match crate::mine::keep(&name, &t.instrument) {
+                    Ok(()) => {
+                        self.keeping = None;
+                        self.choices = choices();
+                        self.status = format!("Saved {name}. It's under Mine wherever you pick a sound");
+                        self.edit(|s| {
+                            if let Some(t) = s.track_mut(id) {
+                                t.mine = Some(name);
+                            }
+                        });
+                    }
+                    Err(e) => self.status = format!("Couldn't save it: {e}"),
+                }
+            }
+            Message::ForgetSound(name) => {
+                let label = format!("{}{name}", crate::mine::MINE);
+                if self.heard.as_ref().is_some_and(|h| h.what == Hear::Sound(label.clone())) {
+                    let _ = self.update(Message::Hear(None));
+                }
+                // asked twice: there's no undoing it
+                if self.forgetting.as_ref() != Some(&name) {
+                    self.status = format!("Press Delete again to delete {name} for good. Songs that use it keep it");
+                    self.forgetting = Some(name);
+                    return Task::none();
+                }
+                self.forgetting = None;
+                self.status = match crate::mine::forget(&name) {
+                    Ok(()) => format!("Deleted {name}"),
+                    Err(e) => format!("Couldn't delete it: {e}"),
+                };
+                self.choices = choices();
+            }
+            Message::Surprise(id) => {
+                let Some(t) = self.set.track(id) else { return Task::none() };
+                let seed = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos() as u64)
+                    .unwrap_or(1);
+                let new = crate::mine::surprise(&t.instrument, seed);
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.instrument = new;
+                    }
+                });
+                self.status = format!("Not this one? Press again, or go back with Undo ({})", tips::keys("Cmd+Z"));
+                self.try_sound(id);
+            }
+            Message::KeysFromClip(id) => {
+                let Some((_, c)) = self.set.clip(id) else { return Task::none() };
+                let Some(part) = &c.audio else { return Task::none() };
+                let Some(a) = self.pool.sounds.get(&part.sound) else {
+                    self.status = "That recording isn't loaded".into();
+                    return Task::none();
+                };
+                // what the clip plays of it
+                let secs = match part.warp {
+                    Some(bpm) => c.length * 60.0 / bpm,
+                    None => {
+                        (time::seconds(&self.set, c.start + c.length) - time::seconds(&self.set, c.start))
+                            * 2f64.powf(part.transpose as f64 / 12.0)
+                    }
+                };
+                let from = ((part.offset.max(0.0) * self.rate) as usize).min(a.frames);
+                let to = (from + (secs * self.rate) as usize).min(a.frames);
+                let mut cut = a.data[from * 2..to * 2].to_vec();
+                if part.reverse {
+                    cut = cut.chunks_exact(2).rev().flatten().copied().collect();
+                }
+                let name = c.name.clone();
+                self.make_keys(&name, &cut);
+            }
+            Message::KeysFromFile(p) => {
+                let rate = self.rate;
+                let name = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Sound".into());
+                self.heard = None;
+                self.send(Command::Preview(None));
+                return Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || pool::load(&p, rate).map(Arc::new))
+                            .await
+                            .unwrap_or_else(|e| Err(e.to_string()))
+                    },
+                    move |a| Message::KeysFromRead(name.clone(), a),
+                );
+            }
+            Message::KeysFromRead(name, a) => match a {
+                Ok(a) => self.make_keys(&name, &a.data),
+                Err(e) => self.status = format!("Couldn't read {name}: {e}"),
+            },
+            Message::SampleNote(id, k) => {
+                self.edit(|s| {
+                    if let Some(Instrument::Sampler { sample: Some(r), .. }) =
+                        s.track_mut(id).map(|t| &mut t.instrument)
+                    {
+                        // (how far it is from a note is still so)
+                        r.note = k as f32 + (r.note - r.note.round());
+                    }
+                });
+                self.try_sound(id);
+            }
+            Message::SampleHold(id) => {
+                self.edit(|s| {
+                    if let Some(Instrument::Sampler { sample: Some(r), .. }) =
+                        s.track_mut(id).map(|t| &mut t.instrument)
+                    {
+                        r.hold = !r.hold;
+                    }
+                });
+                self.try_sound(id);
             }
             Message::Mute(id) => self.edit(|s| {
                 if let Some(t) = s.track_mut(id) {
@@ -3834,7 +4017,28 @@ impl App {
                     }
                     new_paths.push((s.id, format!("Samples/{}", name.to_string_lossy())));
                 }
+                let mut keys = vec![];
+                for t in &self.set.tracks {
+                    if let Instrument::Sampler { sample: Some(r), .. } = &t.instrument {
+                        let src = PathBuf::from(&r.path);
+                        if src.parent() != Some(dir.as_path()) {
+                            let stem = src.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            let dst = crate::mine::free_path(&dir, &stem);
+                            if std::fs::copy(&src, &dst).is_ok() {
+                                moved += 1;
+                                keys.push((t.id, dst.to_string_lossy().into_owned()));
+                            }
+                        }
+                    }
+                }
                 self.edit(|x| {
+                    for (id, p) in keys {
+                        if let Some(Instrument::Sampler { sample: Some(r), .. }) =
+                            x.track_mut(id).map(|t| &mut t.instrument)
+                        {
+                            r.path = p;
+                        }
+                    }
                     for (id, p) in new_paths {
                         if let Some(s) = x.sounds.iter_mut().find(|s| s.id == id) {
                             s.path = p;
@@ -4500,9 +4704,66 @@ impl App {
         self.send(if on { Command::NoteOn { track, key, velocity: 0.8 } } else { Command::NoteOff { track, key } });
     }
 
+    /// Play a track a note, to hear what its sound is now, unless the song's already playing it.
+    fn try_sound(&mut self, id: u64) {
+        if !self.playing
+            && let Some(t) = self.set.track(id)
+        {
+            let low = t.name.to_lowercase().contains("bass") || t.instrument.label().starts_with("Bass");
+            let key = if low || matches!(t.instrument, Instrument::Kit { .. }) { 36 } else { 60 };
+            if let Some((track, key, _)) = self.taste.take() {
+                self.send(Command::NoteOff { track, key });
+            }
+            self.send(Command::NoteOn { track: id, key, velocity: 0.8 });
+            self.taste = Some((id, key, std::time::Instant::now() + Duration::from_millis(600)));
+        }
+    }
+
+    /// A track that plays a recording on the keys, ready to be played.
+    fn make_keys(&mut self, name: &str, audio: &[f32]) {
+        let long = audio.len() as f64 / 2.0 / self.rate > crate::mine::LONGEST;
+        let Some((audio, note)) = crate::mine::prepare(audio, self.rate) else {
+            self.status = "There's nothing to hear in it".into();
+            return;
+        };
+        let dir = self.recordings_dir();
+        let path = crate::mine::free_path(&dir, &format!("{name} on the keys"));
+        if let Err(e) = std::fs::create_dir_all(&dir)
+            .map_err(|e| e.to_string())
+            .and_then(|_| pool::write_wav(&path, &audio, self.rate as u32))
+        {
+            self.status = format!("Couldn't write its recording: {e}");
+            return;
+        }
+        let inst = crate::mine::from_recording(name, &path, note);
+        let title = format!("{name} keys");
+        let mut made = 0;
+        self.edit(|s| made = s.add_track_of(&title, Kind::Instrument, inst));
+        self.track = Some(made);
+        self.tab = Tab::Devices;
+        self.panel = true;
+        self.set_piano(true);
+        let cut = if long { format!(" (its first {:.0} seconds)", crate::mine::LONGEST) } else { String::new() };
+        self.status = match note {
+            Some(n) => {
+                format!(
+                    "Play {name}{cut} with your computer's keys. It sounds like {}",
+                    roll::key_name(n.round() as u8)
+                )
+            }
+            None => format!("Play {name}{cut} with your computer's keys. Out of tune? Set Its note"),
+        };
+        self.try_sound(made);
+    }
+
     /// Read the set's sounds into the pool (on a worker).
     fn load_sounds(&mut self) -> Task<Message> {
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
+        let lost = crate::mine::locate(&mut self.set, &base);
+        if !lost.is_empty() {
+            self.status = format!("The recording that {} plays couldn't be found", lost.join(" and "));
+        }
+        self.sync();
         let want: Vec<(u64, PathBuf)> = self
             .set
             .sounds
@@ -5260,7 +5521,7 @@ fn resolve(base: &Path, p: &str) -> PathBuf {
     if p.is_absolute() { p } else { base.join(p) }
 }
 
-fn sanitize(s: &str) -> String {
+pub(crate) fn sanitize(s: &str) -> String {
     s.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect()
 }
 

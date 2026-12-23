@@ -244,13 +244,13 @@ impl App {
             grid = grid.push(r);
         }
         // a plugin isn't among the choices, but it's still what's chosen
-        let selected = Some(t.instrument.label());
+        let selected = Some(t.sound());
         let auto_list: Vec<String> = shown.iter().map(|p| p.label.clone()).collect();
         let shown_ids: Vec<(String, String)> = shown.iter().map(|p| (p.label.clone(), p.id.clone())).collect();
         let head = row![
             container(Space::new()).width(10).height(10).style(fill(col)),
             text(&t.name).size(14).font(SANS).color(TEXT()),
-            pick_list(self.sound_menu(&t.instrument), selected, move |c| pick_sound(id, c))
+            pick_list(self.sound_menu(t), selected, move |c| pick_sound(id, c))
                 .text_size(12)
                 .padding([2, 6])
                 .style(picker),
@@ -302,6 +302,9 @@ impl App {
             );
         }
         let mut body = column![head, scrollable(grid).height(Fill)].spacing(8);
+        if !matches!(t.instrument, crate::model::Instrument::Plugin { .. }) {
+            body = body.push(self.make_it_yours(t));
+        }
         if group == crate::params::MAIN && self.filter.is_empty() {
             body = body.push(
                 text(format!(
@@ -314,6 +317,70 @@ impl App {
             );
         }
         card(body, INSTRUMENT_W)
+    }
+
+    /// Under a sound's controls: keep it, or change it by chance; and a recording's own two.
+    fn make_it_yours<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
+        let id = t.id;
+        let mut r = row![].spacing(6).align_y(Alignment::Center);
+        if let Some((_, name)) = self.keeping.as_ref().filter(|k| k.0 == id) {
+            r = r
+                .push(
+                    text_input("Name your sound", name)
+                        .id("keep-sound")
+                        .on_input(Message::KeepName)
+                        .on_submit(Message::KeepSoundAs)
+                        .size(12)
+                        .padding([3, 6])
+                        .width(220)
+                        .style(field),
+                )
+                .push(small(
+                    if crate::mine::exists(name) { "Replace" } else { "Save" },
+                    true,
+                    MINT(),
+                    Message::KeepSoundAs,
+                ))
+                .push(small("Cancel", false, VIOLET(), Message::KeepSound(None)));
+            if crate::mine::exists(name) {
+                r = r.push(note("You have a sound by this name"));
+            } else if !t.devices.is_empty() {
+                r = r.push(note("The track's effects aren't part of it"));
+            }
+            return r.into();
+        }
+        r = r.push(small("Save this sound", false, MINT(), Message::KeepSound(Some(id)))).push(small(
+            "Surprise me",
+            false,
+            AMBER(),
+            Message::Surprise(id),
+        ));
+        if let crate::model::Instrument::Sampler { sample: Some(s), .. } = &t.instrument {
+            let notes: Vec<String> = (24..=96).map(super::roll::key_name).collect();
+            let now = super::roll::key_name(s.note.round().clamp(0.0, 127.0) as u8);
+            r = r
+                .push(Space::new().width(10))
+                .push(tip(
+                    row![
+                        note("Its note"),
+                        pick_list(notes, Some(now), move |n| {
+                            let k = (24..=96).find(|k| super::roll::key_name(*k) == n).unwrap_or(60);
+                            Message::SampleNote(id, k)
+                        })
+                        .text_size(11)
+                        .padding([2, 6])
+                        .menu_height(260)
+                        .style(picker)
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                    "The note the recording sounds. If it plays out of tune with the song, change this",
+                    "",
+                    Position::Top,
+                ))
+                .push(small("Keep going while held", s.hold, VIOLET(), Message::SampleHold(id)));
+        }
+        r.into()
     }
 
     fn device_card<'a>(&'a self, t: &'a Track, d: &'a Device, index: usize) -> Element<'a, Message> {
@@ -1136,12 +1203,17 @@ impl App {
     }
 
     /// The sounds a track's own menu has: those of the kind it has now, and the way to the rest.
-    pub(super) fn sound_menu(&self, inst: &crate::model::Instrument) -> Vec<String> {
+    pub(super) fn sound_menu(&self, t: &Track) -> Vec<String> {
+        let inst = &t.instrument;
+        // (one of the user's own is still a bass, say, to look among)
         let label = inst.label();
         let kind = kind_of(&label).0;
         let mut v: Vec<String> = Vec::new();
         if !matches!(inst, crate::model::Instrument::Plugin { .. }) {
             v.extend(self.choices.iter().filter(|c| kind_of(c).0 == kind).cloned());
+            if kind != "MINE" {
+                v.extend(self.choices.iter().filter(|c| kind_of(c).0 == "MINE").cloned());
+            }
         }
         v.push(MORE.into());
         v
@@ -1220,7 +1292,7 @@ impl App {
         let mut head = column![head].spacing(6);
         if shelf == "Instruments" {
             let mut kinds = row![].spacing(4);
-            for g in ["All"].iter().chain(crate::sounds::GROUPS.iter()) {
+            for g in ["All", "Mine"].iter().chain(crate::sounds::GROUPS.iter()) {
                 kinds = kinds.push(small(*g, self.browse_group == *g, AMBER(), Message::BrowseGroup(g.to_string())));
             }
             head = head.push(kinds);
@@ -1262,6 +1334,12 @@ impl App {
         let mut list = column![].spacing(3);
         let mut n = 0;
         if on("Instruments") {
+            if shelf == "Instruments" && self.browse_group == "Mine" && self.browse_sounds().next().is_none() {
+                list = list.push(note(
+                    "The sounds you make go here. Turn a sound's knobs under Sound & effects and press Save this sound, \
+                     or right-click a recording and choose Play it on the keys.",
+                ));
+            }
             // by a producer's name for it too
             for c in self.browse_sounds() {
                 let (kind, name) = kind_of(c);
@@ -1269,11 +1347,14 @@ impl App {
                     name.to_string(),
                     kind,
                     Some(Hear::Sound(c.clone())),
-                    row![small("New track", false, MINT(), Message::UseInstrument(c.clone(), true))].push(
-                        here_plays.as_ref().map(|t| {
+                    row![small("New track", false, MINT(), Message::UseInstrument(c.clone(), true))]
+                        .push(here_plays.as_ref().map(|t| {
                             small(format!("Use on {t}"), false, VIOLET(), Message::UseInstrument(c.clone(), false))
-                        }),
-                    ),
+                        }))
+                        .push(
+                            (kind == "MINE")
+                                .then(|| small("Delete", false, ROSE(), Message::ForgetSound(name.to_string()))),
+                        ),
                 ));
                 n += 1;
             }
@@ -1333,7 +1414,10 @@ impl App {
                     name,
                     "SOUND",
                     Some(Hear::File(p.clone())),
-                    row![small("Add", false, MINT(), Message::AddSample(p.clone())),],
+                    row![
+                        small("Add", false, MINT(), Message::AddSample(p.clone())),
+                        small("Play on the keys", false, VIOLET(), Message::KeysFromFile(p.clone())),
+                    ],
                 ));
                 n += 1;
             }
@@ -2145,6 +2229,7 @@ fn kind_of(label: &str) -> (&'static str, &str) {
     }
     let (group, name) = label.split_once(" · ").unwrap_or(("", label));
     let kind = match group {
+        "Mine" => "MINE",
         "Bass" => "BASS",
         "Keys" => "KEYS",
         "Pad" => "PAD",

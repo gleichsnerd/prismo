@@ -17,6 +17,7 @@ pub mod instrument;
 #[cfg(target_os = "macos")]
 mod mac_window;
 pub mod midi;
+pub mod mine;
 pub mod model;
 pub mod params;
 pub mod patterns;

@@ -75,6 +75,11 @@ pub fn pattern(p: &crate::patterns::Pattern, inst: Instrument, tempo: f64, rate:
     render(&s, rate)
 }
 
+/// The same phrase as it comes, for measuring.
+pub(crate) fn raw(inst: Instrument, rate: f64) -> Vec<f32> {
+    crate::audio::bounce_on(1, &phrase(inst, 120.0), &Pool::default(), rate, 0.1)
+}
+
 /// An instrument's phrase, all at much the same loudness.
 pub fn sound(inst: Instrument, tempo: f64, rate: f64) -> Audio {
     render(&phrase(inst, tempo), rate)

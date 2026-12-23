@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! Sounds of one's own: ones kept after turning their knobs, instruments made from a recording,
+//! and variations made by chance. A kept sound is a small file in the data folder; songs hold
+//! all of a sound themselves, so changing or deleting a kept one leaves them be.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{Instrument, Kind, Recorded, Set};
+
+/// What their names start with where sounds are listed.
+pub const MINE: &str = "Mine · ";
+
+/// The longest recording that becomes an instrument, in seconds.
+pub const LONGEST: f64 = 30.0;
+
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    name: String,
+    instrument: Instrument,
+}
+
+static ELSEWHERE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Keep them in this folder instead (tests do).
+pub fn keep_in(dir: PathBuf) {
+    *ELSEWHERE.lock().unwrap() = Some(dir);
+}
+
+pub fn dir() -> PathBuf {
+    ELSEWHERE.lock().unwrap().clone().unwrap_or_else(|| crate::ui::data_dir().join("sounds"))
+}
+
+fn file(name: &str) -> PathBuf {
+    dir().join(format!("{}.json", crate::ui::sanitize(name.trim())))
+}
+
+/// Whether one by this name is kept already.
+pub fn exists(name: &str) -> bool {
+    !name.trim().is_empty() && file(name).exists()
+}
+
+/// Keep an instrument by a name, in place of any that has it.
+pub fn keep(name: &str, inst: &Instrument) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("it needs a name".into());
+    }
+    std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
+    let mut inst = inst.clone();
+    if let Instrument::Sampler { instrument, sample: Some(r), .. } = &mut inst {
+        // its recording stays with it, whatever becomes of the song it's from
+        let from = PathBuf::from(&r.path);
+        if from.parent() != Some(dir().as_path()) {
+            let to = free_path(&dir(), name);
+            std::fs::copy(&from, &to).map_err(|e| format!("its recording: {e}"))?;
+            r.path = to.to_string_lossy().into_owned();
+        }
+        *instrument = name.into();
+    }
+    let text =
+        serde_json::to_string_pretty(&Kept { name: name.into(), instrument: inst }).map_err(|e| e.to_string())?;
+    // all of it or none: a full disk mustn't spoil the one that was there
+    let part = file(name).with_extension("part");
+    std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, file(name))).map_err(|e| e.to_string())
+}
+
+fn read(p: &Path) -> Option<Kept> {
+    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+}
+
+pub fn get(name: &str) -> Option<Instrument> {
+    Some(read(&file(name))?.instrument)
+}
+
+/// The names of those kept, in order.
+pub fn names() -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .filter_map(|p| Some(read(&p)?.name))
+        .collect();
+    v.sort_by_key(|n| n.to_lowercase());
+    v
+}
+
+/// Forget one. A recording it plays is left: songs may be playing it.
+pub fn forget(name: &str) -> Result<(), String> {
+    std::fs::remove_file(file(name)).map_err(|e| e.to_string())
+}
+
+/// A path for a new WAV that nothing has yet.
+pub fn free_path(dir: &Path, name: &str) -> PathBuf {
+    let name = crate::ui::sanitize(name);
+    (1..)
+        .map(|n| dir.join(if n == 1 { format!("{name}.wav") } else { format!("{name} {n}.wav") }))
+        .find(|p| !p.exists())
+        .unwrap()
+}
+
+// ---- instruments from recordings
+
+/// A recording made ready to be an instrument: the quiet at both ends cut, a good level, and
+/// the note it sounds (a MIDI note, with cents as its fraction), if it has one.
+pub fn prepare(audio: &[f32], rate: f64) -> Option<(Vec<f32>, Option<f32>)> {
+    let most = ((LONGEST * rate) as usize * 2).min(audio.len() / 2 * 2);
+    let peak = audio.iter().fold(0f32, |m, x| m.max(x.abs()));
+    if peak < 1e-4 {
+        return None;
+    }
+    let loud = |f: &[f32]| f.iter().any(|x| x.abs() > peak * 0.02);
+    let first = audio.chunks_exact(2).position(loud)?;
+    let last = audio.chunks_exact(2).rposition(loud)?;
+    // a little before the start, so its attack is whole, and a little after the end
+    let first = first.saturating_sub((rate * 0.003) as usize);
+    let last = (last + (rate * 0.05) as usize).min(audio.len() / 2);
+    let mut out = audio[first * 2..(last * 2).min(first * 2 + most)].to_vec();
+    let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let frames = out.len() / 2;
+    let (fade_in, fade_out) = ((rate * 0.002) as usize, (rate * 0.01) as usize);
+    for (i, f) in out.chunks_exact_mut(2).enumerate() {
+        let g = (i as f32 / fade_in as f32).min((frames - i) as f32 / fade_out as f32).min(1.0) * 0.7 / peak;
+        f[0] *= g;
+        f[1] *= g;
+    }
+    let note = note_of(&out, rate);
+    Some((out, note))
+}
+
+/// The note a recording sounds: the middle of what's heard over it, if enough agrees.
+fn note_of(audio: &[f32], rate: f64) -> Option<f32> {
+    let mono: Vec<f32> = audio.chunks_exact(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+    let n = ((rate * 0.085) as usize).min(mono.len());
+    if n < (rate * 0.02) as usize {
+        return None;
+    }
+    let spots = 12.min(1 + (mono.len() - n) / (n / 2).max(1));
+    let mut heard: Vec<f32> = (0..spots)
+        .filter_map(|i| {
+            let at = (mono.len() - n) * i / spots.max(2).saturating_sub(1);
+            let hz = crate::ui::yin(&mono[at..at + n], rate as f32)?;
+            Some(69.0 + 12.0 * (hz / 440.0).log2())
+        })
+        .filter(|m| (12.0..=115.0).contains(m))
+        .collect();
+    heard.sort_by(f32::total_cmp);
+    let mid = *heard.get(heard.len() / 2)?;
+    let agree = heard.iter().filter(|m| (*m - mid).abs() < 0.8).count();
+    (agree * 2 >= spots.max(2)).then_some((mid * 100.0).round() / 100.0)
+}
+
+/// An instrument's recording, read once and kept while anything uses it.
+pub fn recording(path: &str, rate: f32) -> Result<Arc<crate::pool::Audio>, String> {
+    type Read = HashMap<(String, u32), std::sync::Weak<crate::pool::Audio>>;
+    static READ: OnceLock<Mutex<Read>> = OnceLock::new();
+    // the last one, so turning its note while nothing else holds it doesn't read it again
+    static LAST: Mutex<Option<Arc<crate::pool::Audio>>> = Mutex::new(None);
+    let key = (path.to_string(), rate as u32);
+    let read = READ.get_or_init(Default::default);
+    if let Some(a) = read.lock().unwrap().get(&key).and_then(|w| w.upgrade()) {
+        return Ok(a);
+    }
+    let a = Arc::new(crate::pool::load(Path::new(path), rate as f64)?);
+    read.lock().unwrap().insert(key, Arc::downgrade(&a));
+    *LAST.lock().unwrap() = Some(a.clone());
+    Ok(a)
+}
+
+/// Find a song's instruments' recordings if its folder has moved: beside it, by name. Says
+/// which are nowhere.
+pub fn locate(set: &mut Set, base: &Path) -> Vec<String> {
+    let mut lost = Vec::new();
+    for t in &mut set.tracks {
+        let Instrument::Sampler { instrument, sample: Some(r), .. } = &mut t.instrument else { continue };
+        if t.kind != Kind::Instrument || Path::new(&r.path).exists() {
+            continue;
+        }
+        let name = Path::new(&r.path).file_name().unwrap_or_default().to_owned();
+        match ["Recordings", "Samples", ""].iter().map(|d| base.join(d).join(&name)).find(|p| p.is_file()) {
+            Some(p) => r.path = p.to_string_lossy().into_owned(),
+            None => lost.push(instrument.clone()),
+        }
+    }
+    lost
+}
+
+/// An instrument that plays a recording.
+pub fn from_recording(name: &str, path: &Path, note: Option<f32>) -> Instrument {
+    Instrument::Sampler {
+        instrument: name.into(),
+        // (a filter that's open, so Brightness does something)
+        values: vec![("filter".into(), 2.0)],
+        sample: Some(Recorded { path: path.to_string_lossy().into_owned(), note: note.unwrap_or(60.0), hold: false }),
+    }
+}
+
+// ---- variations
+
+struct Dice(u64);
+
+impl Dice {
+    /// 0 .. 1
+    fn roll(&mut self) -> f32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 40) as f32 / (1u64 << 24) as f32
+    }
+    /// -1 .. 1
+    fn sway(&mut self) -> f32 {
+        self.roll() * 2.0 - 1.0
+    }
+}
+
+/// How loud an instrument is, played a little.
+fn loudness(inst: &Instrument) -> f32 {
+    let a = crate::preview::raw(inst.clone(), 24000.0);
+    (a.iter().map(|x| x * x).sum::<f32>() / a.len().max(1) as f32).sqrt()
+}
+
+/// A cousin of a sound: what shapes it most, moved by chance, and as loud as it was. The same
+/// `seed` gives the same one.
+pub fn surprise(inst: &Instrument, seed: u64) -> Instrument {
+    if matches!(inst, Instrument::Plugin { .. }) {
+        return inst.clone();
+    }
+    let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let was = loudness(inst);
+    for _ in 0..6 {
+        let mut new = inst.clone();
+        // (its id, how far as octaves, how far as a part of its range)
+        let mut turn = |id: &str, octaves: f32, part: f32| {
+            let Some(p) = crate::params::instrument(inst).iter().find(|p| p.id == id) else { return };
+            let v = inst.at(id, p.def);
+            let v = v * 2f32.powf(dice.sway() * octaves) + dice.sway() * part * (p.max - p.min);
+            new.set_value(id, v.clamp(p.min, p.max));
+        };
+        match inst {
+            Instrument::Prism { .. } => {
+                turn("a_position", 0.0, 0.5);
+                turn("a_warp", 0.0, 0.2);
+                turn("a_detune", 1.0, 0.0);
+                turn("a_width", 0.5, 0.0);
+                turn("sub_level", 0.0, 0.2);
+                turn("f1_cutoff", 1.5, 0.0);
+                turn("f1_reso", 0.0, 0.2);
+                turn("f1_drive", 0.0, 0.15);
+                turn("env_attack", 1.0, 0.0);
+                turn("env_decay", 1.0, 0.0);
+                turn("env_release", 1.0, 0.0);
+                turn("env2_decay", 1.0, 0.0);
+                turn("lfo1_rate", 1.0, 0.0);
+            }
+            Instrument::Kit { .. } => {
+                for n in 1..=16 {
+                    turn(&format!("pad{n}.tune"), 0.0, 0.08);
+                    turn(&format!("pad{n}.decay"), 0.8, 0.0);
+                }
+            }
+            _ => {
+                turn("cutoff", 2.0, 0.0);
+                turn("resonance", 0.0, 0.25);
+                turn("amp_attack", 1.5, 0.004);
+                turn("amp_release", 1.5, 0.0);
+                turn("fenv_amount", 0.0, 0.1);
+                if inst.value("filter").or_else(|| crate::sounds::resting(inst, "filter")).unwrap_or(0.0) < 0.5 {
+                    new.set_value("filter", 2.0);
+                    new.set_value("cutoff", 700.0 * 2f32.powf(dice.roll() * 4.0));
+                }
+            }
+        }
+        let is = loudness(&new);
+        if was < 1e-6 {
+            return new;
+        }
+        // near silent: not a sound to give anyone
+        if is < was * 0.05 {
+            continue;
+        }
+        let gain = was / is;
+        let (id, decibels) =
+            if matches!(inst, Instrument::Prism { .. }) { ("out_gain", false) } else { ("volume", true) };
+        if let Some(p) = crate::params::instrument(inst).iter().find(|p| p.id == id) {
+            let v = inst.at(id, p.def);
+            let v = if decibels { v + 20.0 * gain.log10() } else { v * gain };
+            new.set_value(id, v.clamp(p.min, p.max));
+        }
+        return new;
+    }
+    inst.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(hz: f64, secs: f64) -> Vec<f32> {
+        let quiet = vec![0f32; 48000];
+        let mut v = quiet.clone();
+        for i in 0..(secs * 48000.0) as usize {
+            let p = i as f64 / 48000.0 * hz * std::f64::consts::TAU;
+            let x = (0.3 * (p.sin() + 0.4 * (2.0 * p).sin())) as f32;
+            v.extend([x, x]);
+        }
+        v.extend(quiet);
+        v
+    }
+
+    #[test]
+    fn a_recording_is_trimmed_and_its_note_found() {
+        for (hz, note) in [(220.0, 57.0f32), (98.0, 43.0), (660.0, 76.0)] {
+            let (a, n) = prepare(&tone(hz, 1.0), 48000.0).unwrap();
+            let secs = a.len() as f64 / 96000.0;
+            assert!((1.0..1.1).contains(&secs), "{secs}");
+            assert!((n.unwrap() - note).abs() < 0.15, "{hz}: {n:?}");
+        }
+        // noise has no note, and silence is nothing
+        let mut d = Dice(7);
+        let noise: Vec<f32> = (0..96000).map(|_| d.sway()).collect();
+        assert_eq!(prepare(&noise, 48000.0).unwrap().1, None);
+        assert!(prepare(&[0.0; 9600], 48000.0).is_none());
+    }
+
+    #[test]
+    fn a_recording_plays_in_tune_up_and_down() {
+        let dir = std::env::temp_dir().join(format!("prismo-mine-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, n) = prepare(&tone(233.0, 2.0), 48000.0).unwrap();
+        let path = free_path(&dir, "Hum");
+        crate::pool::write_wav(&path, &a, 48000).unwrap();
+        for hold in [false, true] {
+            let mut inst = from_recording("Hum", &path, n);
+            if let Instrument::Sampler { sample: Some(r), .. } = &mut inst {
+                r.hold = hold;
+            }
+            for key in [45u8, 57, 69] {
+                let mut r = crate::instrument::Running::new(&inst, 48000.0).unwrap();
+                r.note_on(key, 0.8);
+                let mut out = vec![0f32; 2 * 48000 * 6];
+                for b in out.chunks_mut(512) {
+                    let n = b.len() / 2;
+                    r.render_add(b, n);
+                }
+                let at = |s: f64| {
+                    let i = (s * 48000.0) as usize * 2;
+                    out[i..i + 8192].chunks_exact(2).map(|f| f[0]).collect::<Vec<f32>>()
+                };
+                let hz = crate::ui::yin(&at(0.5), 48000.0).unwrap();
+                let got = 69.0 + 12.0 * (hz / 440.0).log2();
+                assert!((got - key as f32).abs() < 0.15, "{key}: {got}");
+                // held on past its end, or not
+                let late = at(5.5).iter().fold(0f32, |m, x| m.max(x.abs()));
+                assert_eq!(late > 0.01, hold, "{key}: {late}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_surprise_is_new_heard_and_as_loud() {
+        for inst in [
+            Instrument::prism(Some("Reese")),
+            Instrument::prism(Some("Deep sub")),
+            Instrument::prism(None),
+            Instrument::kit(),
+            Instrument::sampler("Keys"),
+            Instrument::sampler("Choir"),
+        ] {
+            let was = loudness(&inst);
+            for seed in 1..6 {
+                let s = surprise(&inst, seed);
+                assert!(s != inst && s.same_base(&inst), "{}", inst.label());
+                assert_eq!(s, surprise(&inst, seed));
+                let db = 20.0 * (loudness(&s) / was).log10();
+                assert!(db.abs() < 5.0, "{} {seed}: {db} dB", inst.label());
+            }
+        }
+    }
+}
