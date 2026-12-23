@@ -559,7 +559,7 @@ impl App {
         let hint = match (self.view, self.tab, self.panel && self.open.is_some()) {
             _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
             (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
-            (View::Stage, ..) => "Click a scene to jump there on the next bar.",
+            (View::Stage, ..) => "Play your song live: jump between scenes, and drag in the box to change the sound.",
             (View::Score, ..) => "The song as code: change it and run it, or copy it somewhere.",
             (_, Tab::Editor, true) if self.on_drum_grid() => {
                 "Click a square for a hit, again to clear it. Click a drum's name to hear it."

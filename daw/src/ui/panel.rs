@@ -1199,7 +1199,18 @@ impl App {
                 n += 1;
             }
             if self.found.is_empty() && shelf == "Plugins" {
-                list = list.push(small("Look for plugins", false, VIOLET(), Message::ScanPlugins));
+                list = list
+                    .push(note(if self.looked {
+                        "None were found. Prismo looks where CLAP, VST3 and Audio Unit plugins are usually installed."
+                    } else {
+                        "Use the CLAP, VST3 and Audio Unit instruments and effects you've installed. Finding them can take a moment."
+                    }))
+                    .push(small(
+                        if self.looked { "Look again" } else { "Look for plugins" },
+                        false,
+                        VIOLET(),
+                        Message::ScanPlugins,
+                    ));
             }
         }
         if on("Samples") {

@@ -503,6 +503,8 @@ pub struct App {
     taste: Option<(u64, u8, std::time::Instant)>,
     /// Record was pressed, and starts once the input's open
     pub record_soon: bool,
+    /// plugins have been looked for
+    pub looked: bool,
     /// the last thing touched was a note, so Delete means notes and not the clip they're in
     on_notes: bool,
     pub export_more: bool,
@@ -936,6 +938,7 @@ impl App {
             renaming: None,
             taste: None,
             record_soon: false,
+            looked: false,
             on_notes: false,
             export_more: false,
             zoom: 28.0,
@@ -3327,7 +3330,12 @@ impl App {
                 self.scroll = (anchor - x / z as f64).max(0.0);
             }
             Message::Scroll(d) => self.scroll = (self.scroll + d).max(0.0),
-            Message::SetView(v) => self.view = v,
+            Message::SetView(v) => {
+                self.view = v;
+                if v == View::Stage && self.xy == (None, None) {
+                    self.xy = self.pad_to_start();
+                }
+            }
             Message::SetTab(t) => {
                 self.tab = t;
                 self.panel = true;
@@ -3732,7 +3740,8 @@ impl App {
                 );
             }
             Message::PluginsFound(list) => {
-                self.status = format!("{} plugins", list.len());
+                self.looked = true;
+                self.status = format!("{} plugin{} found", list.len(), if list.len() == 1 { "" } else { "s" });
                 self.found = list;
             }
             Message::AddPlugin(i, as_instrument) => {
@@ -3995,6 +4004,22 @@ impl App {
                 self.dirty = false;
             }
             Err(e) => self.status = format!("Couldn't save: {e}"),
+        }
+    }
+
+    /// What the Stage's pad moves before anyone says: how bright the chosen track is and how much
+    /// it rings, or where it sits and how loud it is.
+    fn pad_to_start(&self) -> (Option<(u64, Target)>, Option<(u64, Target)>) {
+        let track = self.track.and_then(|id| self.set.track(id)).or(self.set.tracks.first());
+        let Some(t) = track else { return (None, None) };
+        let find = |label: &str| {
+            let on = t.kind == Kind::Instrument;
+            let p = crate::params::main(&t.instrument).iter().find(|p| on && p.label == label)?;
+            Some((t.id, Target::Instrument { id: p.id.clone() }))
+        };
+        match (find("Brightness"), find("Resonance")) {
+            (Some(x), Some(y)) => (Some(x), Some(y)),
+            _ => (Some((t.id, Target::Pan)), Some((t.id, Target::Volume))),
         }
     }
 

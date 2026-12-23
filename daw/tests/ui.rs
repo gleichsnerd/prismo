@@ -783,3 +783,16 @@ fn a_knobs_menu() {
     });
     shot(&app, "knob-drawn");
 }
+
+/// The Stage's box does something the first time it's touched.
+#[test]
+fn the_stages_box_is_ready() {
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetView(View::Stage));
+    shot(&app, "stage-new");
+    let before = app.set.tracks[0].instrument.clone();
+    drive(&mut app, |ui| click(ui, Point::new(1300.0, 130.0)));
+    assert!(app.set.tracks[0].instrument != before);
+}

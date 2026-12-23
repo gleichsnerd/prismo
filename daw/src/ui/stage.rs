@@ -68,14 +68,22 @@ impl App {
         let (xv, yv) = self.xy_values();
         let pad = column![
             row![
-                text("DRAG TO MOVE TWO CONTROLS AT ONCE").size(9).font(SANS).color(DIM()),
+                text(match self.xy.0.as_ref().or(self.xy.1.as_ref()).and_then(|(t, _)| self.set.track(*t)) {
+                    Some(t) => format!("DRAG IN THE BOX TO PLAY WITH {}", t.name.to_uppercase()),
+                    None => "PICK WHAT THE BOX MOVES".into(),
+                })
+                .size(9)
+                .font(SANS)
+                .color(DIM()),
+                text("Left to right").size(11).font(SANS).color(DIM()),
                 pick_list(targets.clone(), name_of(&self.xy.0), |n| Message::XyTarget(false, n))
-                    .placeholder("X moves…")
+                    .placeholder("Pick a control")
                     .text_size(11)
                     .padding([1, 6])
                     .style(picker),
+                text("Up and down").size(11).font(SANS).color(DIM()),
                 pick_list(targets, name_of(&self.xy.1), |n| Message::XyTarget(true, n))
-                    .placeholder("Y moves…")
+                    .placeholder("Pick a control")
                     .text_size(11)
                     .padding([1, 6])
                     .style(picker),
@@ -121,13 +129,16 @@ impl App {
         let last: Vec<String> = self.script_log.iter().rev().take(3).rev().cloned().collect();
         let prompt = column![
             text(last.join("\n")).size(11).font(MONO).color(DIM()),
-            text_input("Wish: seq.stop(\"hats\")  host.track(\"Bass\").volume = -12", &self.repl)
-                .on_input(Message::ReplInput)
-                .on_submit(Message::ReplRun)
-                .font(MONO)
-                .size(13)
-                .padding([6, 8])
-                .style(field),
+            text_input(
+                "Type Wish code to play live: seq.stop(\"hats\")  host.track(\"Bass\").volume = -12",
+                &self.repl
+            )
+            .on_input(Message::ReplInput)
+            .on_submit(Message::ReplRun)
+            .font(MONO)
+            .size(13)
+            .padding([6, 8])
+            .style(field),
         ]
         .spacing(4);
 
