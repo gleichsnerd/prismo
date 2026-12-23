@@ -731,14 +731,33 @@ fn recording_a_band() {
     let vocal = app.set.tracks[0].id;
     let _ = app.update(Message::SelectTrack(vocal));
     shot(&app, "band");
-    // a new project's own loop goes once something's recorded into it
-    let mut s = Set::default();
-    s.add_track_of("Voice", Kind::Audio, Instrument::kit());
-    assert!(s.looping);
-    let mut app = App::new(s, None, false);
-    let voice = app.set.tracks[0].id;
-    let _ = app.update(Message::SelectTrack(voice));
+    // nothing to play through: it says so, and doesn't pretend to record
     let _ = app.update(Message::Record);
-    assert!(!app.set.looping && app.recording);
-    let _ = app.update(Message::Stop);
+    assert!(!app.recording && app.tab == Tab::Setup);
+}
+
+/// Delete pressed once too often leaves the clip alone; a right-click takes a note away.
+#[test]
+fn deleting_notes_never_deletes_the_clip() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (t, clip) = (0, app.set.tracks[0].clips[0].id);
+    let _ = app.update(Message::OpenClip(clip));
+    let n = app.set.tracks[t].clips[0].notes.len();
+    let _ = app.update(Message::SelectNotes(vec![0]));
+    let _ = app.update(Message::DeleteSelected);
+    assert_eq!(app.set.tracks[t].clips[0].notes.len(), n - 1);
+    let _ = app.update(Message::DeleteSelected);
+    assert!(app.set.clip(clip).is_some() && app.status.starts_with("No note"));
+    // from its own menu it does go, whatever was touched before
+    let p = Point::new(beat_x(&app, 2.0), row_y(0));
+    drive(&mut app, |ui| right_click(ui, p));
+    drive(&mut app, |ui| {
+        ui.click("Cut").unwrap();
+    });
+    assert!(app.set.clip(clip).is_none());
+    let _ = app.update(Message::Undo);
+    // chosen itself, it goes, and it says how to get it back
+    let _ = app.update(Message::SelectClip(Some(clip)));
+    let _ = app.update(Message::DeleteSelected);
+    assert!(app.set.clip(clip).is_none() && app.status.contains("Undo"));
 }

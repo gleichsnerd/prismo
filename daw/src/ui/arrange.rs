@@ -564,7 +564,14 @@ impl App {
             (_, Tab::Editor, true) if self.on_drum_grid() => {
                 "Click a square for a hit, again to clear it. Click a drum's name to hear it."
             }
-            (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete it.",
+            (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, right-click to delete it.",
+            (_, Tab::Browse, _) if self.panel => {
+                "Everything there is to use: sounds, plugins, samples and projects. Type to search."
+            }
+            (_, Tab::Song, _) if self.panel => "What goes for the whole song: its speed, its beat and its parts.",
+            (_, Tab::Script, _) if self.panel => "Music written as code. Press Run to hear it with the song.",
+            (_, Tab::History, _) if self.panel => "Go back to before anything you've done, or open an earlier save.",
+            (_, Tab::Setup, _) if self.panel => "Where sound comes out and goes in, keyboards, plugins and the look.",
             _ if self.set.tracks.is_empty() => "Add a track to start, or drop a sound file on the window.",
             _ if kind == Some(Kind::Audio) => {
                 "Press R on a track, then the red button, to record. Right-click for more."

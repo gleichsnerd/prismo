@@ -64,7 +64,7 @@ impl App {
             let mut outs: Vec<String> = vec!["Master".into()];
             outs.extend(self.set.tracks.iter().filter(|g| g.kind == Kind::Group && g.id != id).map(|g| g.name.clone()));
             let current = t.output.and_then(|g| self.set.track(g)).map(|g| g.name.clone()).or(Some("Master".into()));
-            out_col = out_col.push(
+            out_col = out_col.push(text("GOES TO").size(8).font(SANS).color(DIM())).push(
                 pick_list(outs, current, move |n| Message::Output(id, n))
                     .text_size(10)
                     .padding([1, 4])
@@ -163,7 +163,8 @@ impl App {
             devs,
         ]
         .spacing(5);
-        if !matches!(t.kind, Kind::Return | Kind::Master) {
+        // (nothing to send to till there's a shared effect)
+        if !matches!(t.kind, Kind::Return | Kind::Master) && self.set.tracks.iter().any(|r| r.kind == Kind::Return) {
             body = body.push(text("SENDS").size(8).font(SANS).color(DIM())).push(sends);
         }
         if t.kind == Kind::Master {

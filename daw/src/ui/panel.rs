@@ -771,10 +771,11 @@ impl App {
     fn song_tab(&self) -> Element<'_, Message> {
         let mut tempos = column![
             row![
-                text("TEMPO MAP").size(9).font(SANS).color(DIM()).width(Fill),
-                small("+ at the playhead", false, AMBER(), Message::AddTempo)
+                text("SPEED").size(9).font(SANS).color(DIM()).width(Fill),
+                small("+ Change here", false, AMBER(), Message::AddTempo)
             ]
             .align_y(Alignment::Center),
+            note("To speed up or slow down part-way: put the playhead there, then press + Change here."),
             text(format!("From the start: {:.1} BPM", self.set.tempo)).size(12).font(SANS),
         ]
         .spacing(6);
@@ -807,10 +808,11 @@ impl App {
         let bpb: Vec<String> = (1..=12).map(|n| format!("{n}/4")).collect();
         let mut meters = column![
             row![
-                text("TIME SIGNATURES").size(9).font(SANS).color(DIM()).width(Fill),
-                small("+ at the playhead", false, BLUE(), Message::AddMeter)
+                text("BEATS IN A BAR").size(9).font(SANS).color(DIM()).width(Fill),
+                small("+ Change here", false, BLUE(), Message::AddMeter)
             ]
             .align_y(Alignment::Center),
+            note("The time signature. Most songs are in 4/4, and a waltz is in 3/4."),
             row![
                 text("From the start").size(12).font(SANS),
                 pick_list(bpb, Some(format!("{}/4", self.set.beats_per_bar)), |s: String| Message::BeatsPerBar(
@@ -858,10 +860,11 @@ impl App {
         }
         let mut markers = column![
             row![
-                text("MARKERS").size(9).font(SANS).color(DIM()).width(Fill),
-                small("+ at the playhead", false, MINT(), Message::AddMarker(self.playhead))
+                text("PARTS OF THE SONG").size(9).font(SANS).color(DIM()).width(Fill),
+                small("+ Mark here", false, MINT(), Message::AddMarker(self.playhead))
             ]
-            .align_y(Alignment::Center)
+            .align_y(Alignment::Center),
+            note("Name the verse or the chorus, and jump to it here or on the Stage.")
         ]
         .spacing(6);
         for (i, m) in self.set.markers.iter().enumerate() {
@@ -886,11 +889,12 @@ impl App {
         }
         markers = markers.push(
             row![
-                text("MIX SNAPSHOTS").size(9).font(SANS).color(DIM()).width(Fill),
-                small("+ the mix now", false, VIOLET(), Message::SnapshotTake)
+                text("SAVED MIXES").size(9).font(SANS).color(DIM()).width(Fill),
+                small("+ Save this mix", false, VIOLET(), Message::SnapshotTake)
             ]
             .align_y(Alignment::Center),
         );
+        markers = markers.push(note("Every fader and effect as it is now, to come back to."));
         for (i, m) in self.set.snapshots.iter().enumerate() {
             markers = markers.push(
                 row![
@@ -918,7 +922,7 @@ impl App {
         let feel = column![
             text("FEEL AND RECORDING").size(9).font(SANS).color(DIM()),
             row![
-                text("Swing").size(12).font(SANS).width(70),
+                text("Swing").size(12).font(SANS).width(80),
                 slider(0.0..=1.0, self.set.swing, Message::Swing)
                     .step(0.01_f32)
                     .on_release(Message::Released)
@@ -929,7 +933,7 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center),
             row![
-                text("Count-in").size(12).font(SANS).width(70),
+                text("Count-in").size(12).font(SANS).width(80),
                 pick_list(counts, cur, |s: String| Message::CountIn(
                     s.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0)
                 ))
@@ -940,13 +944,13 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center),
             row![
-                text("Knobs").size(12).font(SANS).width(70),
+                text("Knob moves").size(12).font(SANS).width(80),
                 small(
                     match self.auto_mode {
-                        super::AutoMode::Read => "Moves aren't recorded",
-                        super::AutoMode::Touch => "Moves are recorded while you hold a control",
-                        super::AutoMode::Latch => "Moves are recorded from a touch until you stop",
-                        super::AutoMode::Write => "This track's knobs are all recorded",
+                        super::AutoMode::Read => "Aren't recorded into the song",
+                        super::AutoMode::Touch => "Are recorded while you hold one",
+                        super::AutoMode::Latch => "Are recorded from a touch until you stop",
+                        super::AutoMode::Write => "All of this track's are recorded",
                     },
                     self.auto_mode != super::AutoMode::Read,
                     AMBER(),
@@ -956,9 +960,9 @@ impl App {
             .spacing(6)
             .align_y(Alignment::Center),
             row![
-                text("Punch").size(12).font(SANS).width(70),
+                text("Record").size(12).font(SANS).width(80),
                 small(
-                    if self.set.punch { "On: records between the loop points" } else { "Off" },
+                    if self.set.punch { "Only inside the loop (punch in)" } else { "From the playhead on" },
                     self.set.punch,
                     ROSE(),
                     Message::TogglePunch
@@ -1139,12 +1143,16 @@ impl App {
         let item = |name: String, kind: &'static str, actions: iced::widget::Row<'static, Message>| {
             row![
                 text(kind).size(9).font(SANS).color(DIM()).width(80),
-                text(name).size(12).font(SANS).width(Fill),
+                text(name).size(12).font(SANS).width(260),
                 actions.spacing(4),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
         };
+        // the track it'd go on, by name
+        let here = self.track.and_then(|id| self.set.track(id));
+        let here_plays = here.filter(|t| t.kind == Kind::Instrument).map(|t| t.name.clone());
+        let here = here.map(|t| t.name.clone());
         let mut list = column![].spacing(3);
         let mut n = 0;
         if on("Instruments") {
@@ -1154,10 +1162,11 @@ impl App {
                 list = list.push(item(
                     c.clone(),
                     "INSTRUMENT",
-                    row![
-                        small("On the track", false, VIOLET(), Message::UseInstrument(c.clone(), false)),
-                        small("New track", false, MINT(), Message::UseInstrument(c.clone(), true)),
-                    ],
+                    row![small("New track", false, MINT(), Message::UseInstrument(c.clone(), true))].push(
+                        here_plays.as_ref().map(|t| {
+                            small(format!("Use on {t}"), false, VIOLET(), Message::UseInstrument(c.clone(), false))
+                        }),
+                    ),
                 ));
                 n += 1;
             }
@@ -1168,7 +1177,9 @@ impl App {
                 if p.instrument {
                     r = r.push(small("New track", false, MINT(), Message::AddPlugin(i, true)));
                 }
-                r = r.push(small("On the track", false, VIOLET(), Message::AddPlugin(i, false)));
+                if let Some(t) = if p.instrument { &here_plays } else { &here } {
+                    r = r.push(small(format!("Use on {t}"), false, VIOLET(), Message::AddPlugin(i, false)));
+                }
                 list = list.push(item(format!("{} · {}", p.name, p.vendor), "PLUGIN", r));
                 n += 1;
             }
@@ -1217,7 +1228,7 @@ impl App {
         if on("Projects") {
             for p in super::recent().into_iter().filter(|p| hit(&p.to_string_lossy())) {
                 let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                list = list.push(item(name, "SET", row![small("Open", false, VIOLET(), Message::OpenPath(p))]));
+                list = list.push(item(name, "PROJECT", row![small("Open", false, VIOLET(), Message::OpenPath(p))]));
                 n += 1;
             }
         }
@@ -1229,7 +1240,7 @@ impl App {
 
     /// Undo steps (go back to any), and saved versions of the set.
     fn history_tab(&self) -> Element<'_, Message> {
-        let mut steps = column![text("UNDO").size(9).font(SANS).color(DIM())].spacing(3);
+        let mut steps = column![text("WHAT YOU'VE DONE").size(9).font(SANS).color(DIM())].spacing(3);
         let redo: Vec<&str> = self.history.redo_names().collect();
         for (i, n) in redo.iter().enumerate().rev() {
             steps = steps.push(
@@ -1242,6 +1253,9 @@ impl App {
             );
         }
         steps = steps.push(text("· now").size(11).font(SANS).color(MINT()));
+        if self.history.names().next().is_none() && redo.is_empty() {
+            steps = steps.push(note("Each change you make is listed here, to go back to."));
+        }
         for (i, n) in self.history.names().enumerate().take(200) {
             steps = steps.push(
                 row![
@@ -1973,6 +1987,11 @@ fn ago(secs: u64) -> String {
 
 fn section(c: iced::widget::Column<'_, Message>) -> iced::widget::Container<'_, Message> {
     container(scrollable(c)).padding(12).width(Fill).height(Fill)
+}
+
+/// A line that says what something's for.
+fn note<'a>(s: &'a str) -> Element<'a, Message> {
+    text(s).size(11).font(SANS).color(DIM()).into()
 }
 
 const INSTRUMENT_W: f32 = 10.0 * (super::widgets::KNOB_W + 2.0) + 20.0;

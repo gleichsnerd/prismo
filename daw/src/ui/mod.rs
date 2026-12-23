@@ -501,6 +501,8 @@ pub struct App {
     taste: Option<(u64, u8, std::time::Instant)>,
     /// Record was pressed, and starts once the input's open
     pub record_soon: bool,
+    /// the last thing touched was a note, so Delete means notes and not the clip they're in
+    on_notes: bool,
     pub export_more: bool,
     /// the output, rate, buffer and cores asked for
     pub audio_setup: audio::AudioSetup,
@@ -924,6 +926,7 @@ impl App {
             renaming: None,
             taste: None,
             record_soon: false,
+            on_notes: false,
             export_more: false,
             zoom: 28.0,
             scroll: 0.0,
@@ -1397,6 +1400,20 @@ impl App {
     }
 
     fn act(&mut self, message: Message) -> Task<Message> {
+        match &message {
+            Message::SelectNotes(_)
+            | Message::ToggleNote(_)
+            | Message::AddNote { .. }
+            | Message::MoveNotes { .. }
+            | Message::DeleteNote(_)
+            | Message::SelectAllNotes => self.on_notes = true,
+            Message::OpenMenu(_)
+            | Message::SelectClip(_)
+            | Message::ToggleClip(_)
+            | Message::SelectTrack(_)
+            | Message::OpenClip(_) => self.on_notes = false,
+            _ => {}
+        }
         // going elsewhere ends the typing of a name
         if self.renaming.is_some() && matches!(message, Message::SelectTrack(_) | Message::OpenClip(_)) {
             self.renaming = None;
@@ -1536,6 +1553,12 @@ impl App {
                 if self.record_soon {
                     // pressed again while it waits: never mind, then
                     self.call_off();
+                    return Task::none();
+                }
+                if self.output.is_none() {
+                    self.tab = Tab::Setup;
+                    self.panel = true;
+                    self.status = "No sound. Choose where to play above".into();
                     return Task::none();
                 }
                 if !self.set.tracks.iter().any(|t| t.arm) {
@@ -2940,8 +2963,15 @@ impl App {
                     self.notes.clear();
                     return Task::none();
                 }
+                if self.on_notes && self.tab == Tab::Editor && self.panel && self.open.is_some() {
+                    // pressed once more than there were notes: the clip isn't what was meant
+                    self.status = "No note is chosen. To delete the clip, click it above first".into();
+                    return Task::none();
+                }
                 let sel = self.selected.clone();
                 if !sel.is_empty() {
+                    let what = if sel.len() == 1 { "the clip".into() } else { format!("{} clips", sel.len()) };
+                    self.status = format!("Deleted {what}. Undo ({}) brings it back", tips::keys("Cmd+Z"));
                     self.edit(|s| {
                         for t in &mut s.tracks {
                             t.clips.retain(|c| !sel.contains(&c.id));

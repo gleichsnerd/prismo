@@ -25,6 +25,10 @@
     "Make it longer" joins the first steps.
   - Record is one press: it starts by itself once the microphone's open, and a
     first take isn't cut short by the loop a new project comes with.
+  - Browse says which track a sound would go on. The Song tab says what each part
+    of it is for, in plain words. The hint at the bottom fits the open tab.
+  - Delete pressed once too often no longer deletes the clip along with its notes;
+    a right-click deletes a note.
   - A recording is never thrown away: one that fell behind for a moment used to
     be deleted without a word. If one can't be finished, it says where it is.
   - Play with nothing to play through opens Setup and says why.

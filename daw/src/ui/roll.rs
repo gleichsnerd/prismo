@@ -122,6 +122,12 @@ impl canvas::Program<Message> for Roll<'_> {
         let free = state.modifiers.alt() && !matches!(state.drag, Some(Drag::Move { .. }));
         let notes_h = self.notes_h(bounds);
         match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
+                let p = cursor.position_in(bounds)?;
+                let (index, _) = (p.x >= KEYS && p.y < notes_h).then(|| self.hit(bounds, p)).flatten()?;
+                state.drag = None;
+                Some(Action::publish(Message::DeleteNote(index)).and_capture())
+            }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
                 let click = Click::new(p, Button::Left, state.last);
