@@ -162,26 +162,6 @@ impl Picture {
         })
     }
 
-    /// The wave that's been drawn, or is being.
-    fn drawn<'a>(&'a self, g: &'a Grip) -> Option<&'a [f32]> {
-        match &self.inst {
-            Instrument::Prism { drawn: Some(d), .. } => Some(g.stroke.as_ref().map_or(d, |s| &s.0)),
-            _ => None,
-        }
-    }
-
-    /// Where a point of a drawing is, and what's drawn at a place.
-    fn on_paper(s: Size, i: f32, v: f32) -> Point {
-        let n = crate::waveform::POINTS as f32;
-        Point::new(s.width * (0.01 + 0.98 * i / n), s.height * (0.5 - 0.42 * v))
-    }
-
-    fn off_paper(s: Size, p: Point) -> (usize, f32) {
-        let n = crate::waveform::POINTS;
-        let i = ((p.x / s.width - 0.01) / 0.98 * n as f32).round().clamp(0.0, n as f32 - 1.0) as usize;
-        (i, ((0.5 - p.y / s.height) / 0.42).clamp(-1.0, 1.0))
-    }
-
     /// Where a dot of the Player's grid is, and how big.
     fn dot(&self, s: Size, step: usize, row: usize) -> (Point, f32) {
         let (w, h) = (s.width * 0.98 / self.player.steps() as f32, s.height * 0.9 / ROWS as f32);
@@ -208,12 +188,12 @@ impl Picture {
     /// they come towards you.
     fn row(s: Size, z: f32) -> (f32, f32) {
         let near = z.clamp(0.0, 1.0).powf(1.15);
-        (s.height * (0.24 + 0.62 * near), s.width * 0.92 * (0.62 + 0.38 * near))
+        (s.height * (0.22 + 0.58 * near), s.width * 0.92 * (0.62 + 0.38 * near))
     }
 
     /// The place along the dial, and across the wave, of a point in the picture.
     fn off_row(s: Size, p: Point) -> (f32, f32) {
-        let z = ((p.y / s.height - 0.24) / 0.62).clamp(0.0, 1.0).powf(1.0 / 1.15);
+        let z = ((p.y / s.height - 0.22) / 0.58).clamp(0.0, 1.0).powf(1.0 / 1.15);
         let (_, w) = Self::row(s, z);
         (z, ((p.x - s.width / 2.0) / w + 0.5).clamp(0.0, 1.0))
     }
@@ -293,26 +273,6 @@ impl Picture {
         let x = s.width / 2.0 + w * (self.dials[1].at - 0.5);
         thin(f, Point::new((s.width - w) / 2.0, y), Point::new((s.width + w) / 2.0, y), hair(0.22));
         grip(f, Point::new(x, y), c);
-    }
-
-    fn draw_paper(&self, f: &mut Frame, s: Size, d: &[f32], c: Color) {
-        let at = |i: f32, v: f32| Self::on_paper(s, i, v);
-        let n = d.len();
-        for k in 0..=16 {
-            let i = k as f32 * n as f32 / 16.0;
-            thin(f, at(i, 1.0), at(i, -1.0), hair(if k % 4 == 0 { 0.14 } else { 0.055 }));
-        }
-        for k in -4..=4 {
-            let v = k as f32 / 4.0;
-            thin(f, at(0.0, v), at(n as f32, v), hair(if k == 0 { 0.3 } else { 0.055 }));
-        }
-        // what's heard of it, once Detail and Twist have had their way
-        if let Some(now) = self.lines.last() {
-            let heard =
-                now.iter().enumerate().map(|(j, v)| at(j as f32 / (studio::POINTS - 1) as f32 * n as f32, v * 0.9));
-            f.stroke(&line_of(heard), round(alpha(WHITE, 0.4), 1.2));
-        }
-        tube(f, &line_of((0..=n).map(|i| at(i as f32, d[i % n]))), c, 3.6, 1.0);
     }
 
     // ---- Light
@@ -1011,8 +971,6 @@ pub(super) struct Grip {
     part: Option<usize>,
     /// whether the grid's being filled in or cleared, and the last dot done
     dots: Option<(bool, (usize, usize))>,
-    /// a wave being drawn: as it is so far, and the last point and height
-    stroke: Option<(Vec<f32>, usize, f32)>,
     /// the tape: where the pointer last was, when, and how far it's come
     tape: Option<(f32, Instant, f32)>,
 }
@@ -1040,38 +998,6 @@ impl Picture {
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                 g.dots.take()?;
                 Some(Action::request_redraw())
-            }
-            _ => None,
-        }
-    }
-
-    /// Drawing a wave: what's between one place the pointer was and the next is filled in.
-    fn pencil(&self, g: &mut Grip, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
-        let s = bounds.size();
-        match event {
-            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
-                let (i, v) = Self::off_paper(s, cursor.position_in(bounds)?);
-                let mut d = self.drawn(g)?.to_vec();
-                *d.get_mut(i)? = v;
-                g.stroke = Some((d, i, v));
-                Some(Action::request_redraw().and_capture())
-            }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                let (d, i0, v0) = g.stroke.as_mut()?;
-                let (i, v) = Self::off_paper(s, Point::new(position.x - bounds.x, position.y - bounds.y));
-                let (a, b) = (i.min(*i0), i.max(*i0));
-                for k in a..=b {
-                    let t = if i == *i0 { 1.0 } else { (k as f32 - *i0 as f32) / (i as f32 - *i0 as f32) };
-                    if let Some(x) = d.get_mut(k) {
-                        *x = *v0 + (v - *v0) * t;
-                    }
-                }
-                (*i0, *v0) = (i, v);
-                Some(Action::request_redraw().and_capture())
-            }
-            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
-                let (d, ..) = g.stroke.take()?;
-                Some(Action::publish(Message::StudioDraw(Some(d))))
             }
             _ => None,
         }
@@ -1131,7 +1057,6 @@ impl canvas::Program<Message> for Picture {
         match self.page {
             Page::Player if self.player.toy == Toy::Dots => return self.grid(g, event, bounds, cursor),
             Page::Tape => return self.reel(g, event, bounds, cursor),
-            Page::Wave if self.drawn(g).is_some() => return self.pencil(g, event, bounds, cursor),
             Page::Recording if !studio::chops(&self.inst).is_empty() => return self.piece(event, bounds, cursor),
             _ => {}
         }
@@ -1163,7 +1088,7 @@ impl canvas::Program<Message> for Picture {
         }
     }
 
-    fn draw(&self, g: &Grip, r: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+    fn draw(&self, _: &Grip, r: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
         let mut f = Frame::new(r, bounds.size());
         let (s, c) = (bounds.size(), hue(self.page));
         if self.taking.is_some() {
@@ -1171,10 +1096,7 @@ impl canvas::Program<Message> for Picture {
             return vec![f.into_geometry()];
         }
         match self.page {
-            Page::Wave => match self.drawn(g) {
-                Some(d) => self.draw_paper(&mut f, s, d, c),
-                None => self.draw_wave(&mut f, s, c),
-            },
+            Page::Wave => self.draw_wave(&mut f, s, c),
             Page::Light => self.draw_light(&mut f, s, c),
             Page::Shape => self.draw_shape(&mut f, s, c),
             Page::Motion => self.draw_motion(&mut f, s, c),

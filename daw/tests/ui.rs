@@ -1366,38 +1366,113 @@ fn drawing_chopping_and_space_for_all() {
     let (pad, drums) = (app.set.tracks[0].id, app.set.tracks[2].id);
     let _ = app.update(Message::SelectTrack(pad));
     let _ = app.update(Message::SetView(View::Studio));
-    // a wave drawn by hand
-    let _ = drive(&mut app, |ui| {
-        let _ = ui.click("Draw your own").unwrap();
-    });
-    let drawn = |app: &App| match &app.set.track(pad).unwrap().instrument {
+    // the wavetable: one picked, then opened up
+    use prismo_daw::ui::waves::WaveDo;
+    use prismo_daw::waveform::{Table, partials};
+    let table = |app: &App| match &app.set.track(pad).unwrap().instrument {
         Instrument::Prism { drawn, .. } => drawn.clone(),
         _ => None,
     };
-    let before = drawn(&app).expect("it starts from the wave it had");
+    let dial = |app: &App| app.set.track(pad).unwrap().instrument.at("a_position", 0.0);
     let to = |ui: &mut Simulator<'_, Message>, p: Point| {
         ui.point_at(p);
         ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
     };
+    let _ = app.update(Message::StudioWave(WaveDo::Table(Some("Voices"))));
+    assert_eq!(table(&app).unwrap().name, "Voices");
+    shot(&app, "wave-voices");
+    let _ = app.update(Message::StudioWave(WaveDo::Table(None)));
+    assert_eq!(table(&app), None);
     let _ = drive(&mut app, |ui| {
-        press(ui, Point::new(200.0, 250.0));
-        for (x, y) in [(500.0, 250.0), (510.0, 600.0), (760.0, 600.0), (1000.0, 300.0), (1300.0, 420.0)] {
+        let _ = ui.click("Edit the waves").unwrap();
+    });
+    let before: Table = table(&app).expect("it starts from the waves it had");
+    let i = before.nearest(dial(&app));
+    assert_eq!((before.waves.len(), i), (8, 1));
+    shot(&app, "wave-edit");
+    // drawn on
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(300.0, 200.0));
+        for (x, y) in [(500.0, 200.0), (510.0, 380.0), (760.0, 380.0), (1000.0, 220.0), (1300.0, 300.0)] {
             to(ui, Point::new(x, y));
         }
-        release(ui, Point::new(1300.0, 420.0));
+        release(ui, Point::new(1300.0, 300.0));
     });
-    let after = drawn(&app).unwrap();
-    assert!(after.iter().zip(&before).filter(|(a, b)| a != b).count() > 40, "{after:?}");
-    assert!((after[10] - after[15]).abs() < 0.01, "a straight line where the pointer went straight");
+    let after = table(&app).unwrap();
+    let changed = |a: &Table, b: &Table| (0..a.waves.len()).filter(|k| a.waves[*k] != b.waves[*k]).collect::<Vec<_>>();
+    assert_eq!(changed(&before, &after), [1], "only the one that's open");
+    assert!(
+        after.waves[1][60..120].iter().all(|v| (v - after.waves[1][60]).abs() < 0.01),
+        "straight where it was drawn straight"
+    );
+    // a harmonic turned up
+    let _ = drive(&mut app, |ui| {
+        // (each is a sixty-fourth of the width: this is the sixth)
+        let x = 173.0 + 1278.0 * 5.5 / 64.0;
+        press(ui, Point::new(x, 555.0));
+        to(ui, Point::new(x, 530.0));
+        release(ui, Point::new(x, 530.0));
+    });
+    let louder = |t: &Table| partials(&t.waves[1], 6)[5].0;
+    let turned = table(&app).unwrap();
+    assert!(louder(&turned) > louder(&after) + 0.1, "{} {}", louder(&after), louder(&turned));
+    // the last one picked along the bottom, and one more after it
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(172.0 + 126.0 * 7.5, 680.0));
+        release(ui, Point::new(172.0 + 126.0 * 7.5, 680.0));
+    });
+    assert_eq!(dial(&app), 1.0);
+    let _ = drive(&mut app, |ui| press(ui, Point::new(172.0 + 126.0 * 8.0 + 20.0, 680.0)));
+    let t = table(&app).unwrap();
+    assert_eq!((t.waves.len(), &t.waves[8] == &t.waves[7], t.nearest(dial(&app))), (9, true, 8));
+    let _ = app.update(Message::StudioWave(WaveDo::Shape("Square")));
+    let _ = app.update(Message::StudioWave(WaveDo::Move(8, 0)));
+    assert_eq!(table(&app).unwrap().waves[0], prismo_daw::waveform::shape("Square"));
+    assert_eq!(dial(&app), 0.0, "the dial goes with it");
+    let _ = app.update(Message::StudioTurn(vec![(1, 0.7)]));
+    let _ = app.update(Message::Released);
     shot(&app, "own-wave");
-    // it's all there in the code, and Undo takes it off again
+    let _ = app.update(Message::StudioTurn(vec![(1, 0.5)]));
+    let _ = app.update(Message::Released);
+    let _ = app.update(Message::StudioWave(WaveDo::Remove(0)));
+    assert_eq!(table(&app).unwrap().waves.len(), 8);
+    let small = Size::new(1100.0, 700.0);
+    let _ = app.update(Message::Resized(small));
+    let mut ui = Simulator::with_size(settings(), small, app.view());
+    let snap = ui.snapshot(&app.theme()).unwrap();
+    let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui/wave-small.png");
+    let _ = std::fs::remove_file(f.with_file_name("wave-small-tiny-skia.png"));
+    assert!(snap.matches_image(f).unwrap());
+    drop(ui);
+    let _ = app.update(Message::Resized(SIZE));
+    // it's all there in the code, and in a project
     let i = app.set.track(pad).unwrap().instrument.clone();
     let back = prismo_daw::ui::instrument_from(&prismo_daw::ui::written(&i)).unwrap();
-    assert!(matches!(back, Instrument::Prism { drawn: Some(_), .. }));
+    let Instrument::Prism { drawn: Some(b), .. } = back else { panic!() };
+    assert_eq!(b.waves.len(), 8);
+    let kept: Instrument = serde_json::from_str(&serde_json::to_string(&i).unwrap()).unwrap();
+    assert!(matches!(kept, Instrument::Prism { drawn: Some(k), .. } if k == b));
+    // a table from a sound
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("hum.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 44100,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+    for i in 0..44100 {
+        let t = i as f32 / 44100.0 * 150.0 * std::f32::consts::TAU;
+        w.write_sample(((t.sin() + (t * 2.0).sin() * i as f32 / 44100.0) * 12000.0) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+    let _ = app.update(Message::StudioWave(WaveDo::Read(prismo_daw::ui::waves::read(&wav, 48000.0))));
+    let t = table(&app).unwrap();
+    assert_eq!((t.name.as_str(), t.waves.len()), ("hum", 16));
     let _ = app.update(Message::Undo);
-    assert_eq!(drawn(&app).unwrap(), before);
-    let _ = app.update(Message::Undo);
-    assert_eq!(drawn(&app), None);
+    assert_eq!((table(&app).unwrap().name.as_str(), table(&app).unwrap().waves.len()), ("Yours", 8));
+    let _ = app.update(Message::StudioWave(WaveDo::Edit(false)));
     // the toys
     let _ = app.update(Message::StudioPage(Page::Player));
     std::thread::sleep(std::time::Duration::from_millis(900));

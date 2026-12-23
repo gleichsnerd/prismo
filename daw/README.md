@@ -55,7 +55,7 @@ it.
 |---|---|
 | ![Studio](docs/studio.png) | ![Studio, the Space page](docs/studio-space.png) |
 | ![Studio, the Player](docs/studio-player.png) | ![Studio, the Tape](docs/studio-tape.png) |
-| ![Studio, a wave drawn by hand](docs/studio-draw.png) | ![Studio, where a sound starts](docs/studio-door.png) |
+| ![Studio, editing a wavetable](docs/studio-draw.png) | ![Studio, where a sound starts](docs/studio-door.png) |
 | ![Mixer](docs/mixer.png) | ![Stage](docs/stage.png) |
 | ![Code](docs/score.png) | ![Drum grid](docs/drum-grid.png) |
 | ![Modulators](docs/modulators.png) | ![Paper](docs/paper.png) |
@@ -110,7 +110,7 @@ src/
   time.rs        tempo and meter maps
   instrument.rs  a track's engine: Prism, Kit, Sampler or a plugin
   selfplay.rs    the Studio's toys: dots, orbits, bounce, rain, pendulums, wander
-  waveform.rs    waves drawn by hand
+  waveform.rs    wavetables: made, changed, and taken from sounds (ui/waves.rs edits them)
   tape.rs        its tape loop, and samples being taken
   studio.rs      the Studio's pages, dials and blending (ui/studio.rs lays them out,
                  ui/pictures.rs draws them, ui/neon.rs is how they look)

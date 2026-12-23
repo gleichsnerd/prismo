@@ -96,8 +96,17 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
             ("Pendulums: each rings as it passes the middle, and they fall in and out of step", "")
         }
         StudioToy(crate::selfplay::Toy::Frog) => ("Wander: leaps from note to note as it likes", ""),
-        StudioDraw(None) => ("Put the sound's own wave back", ""),
-        StudioDraw(Some(_)) => ("Shape the wave with your mouse", ""),
+        StudioWave(w) => {
+            use super::waves::WaveDo::*;
+            match w {
+                Edit(true) => ("Draw the waves, turn their harmonics up and down, and add more", ""),
+                Edit(false) => ("Back to the whole table", ""),
+                Straight(false) => ("Draw freely. Hold Shift for a straight line", ""),
+                Straight(true) => ("Draw straight lines, from where you press to where you let go", ""),
+                Pick => ("Make a table from a recording, or open a wavetable file from another synth", ""),
+                _ => ("", ""),
+            }
+        }
         StudioChop(true) => ("Cut it where each sound in it starts, a piece a key. Good for beats", ""),
         StudioChop(false) => ("One sound, high and low on the keys", ""),
         StudioMood(_) => ("Which notes it uses", ""),

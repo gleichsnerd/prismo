@@ -51,8 +51,12 @@
   - The Studio's Tape: a loop to record onto a layer at a time, from the track or the
     microphone. It slows down, speeds up, runs backwards, wobbles and warms, and can
     be spun by hand. Then it goes in the song, or on the keys.
-  - Draw your own wave: on the Studio's Wave page, draw one turn of it and that's the
-    synth. Detail goes from its plain note to everything you drew.
+  - Wavetables, on the Studio's Wave page. Twelve to pick from (Organ, Voices, Bells,
+    Growl...), and any of them, or the sound's own, opens up to edit: draw on a wave,
+    freely or in straight lines, drag its harmonics up and down, start from a shape, or
+    smooth, sharpen, flip or surprise it. Every wave in the table is along the bottom to
+    pick, add, move and remove, up to 32. Or make a table from any sound: its note is
+    found and its waves taken from along it. Wavetable files from other synths open too.
   - Chop a recording up: cut where each sound in it starts, a piece a key. It's how a
     beat becomes something to play. As many pieces as you like, up to sixteen.
   - Three more toys in the Player: rain, pendulums, and Wander, which leaps from note

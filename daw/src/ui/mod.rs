@@ -23,6 +23,7 @@ pub mod studio;
 pub mod style;
 pub mod timeline;
 pub mod tips;
+pub mod waves;
 pub mod widgets;
 
 use std::collections::{HashMap, HashSet};
@@ -436,8 +437,8 @@ pub enum Message {
     StudioDot(usize, usize, bool),
     StudioKeep,
     StudioTape(studio::TapeDo),
-    /// a wave drawn by hand (None: its own again)
-    StudioDraw(Option<Vec<f32>>),
+    /// the wavetable, picked or edited
+    StudioWave(waves::WaveDo),
     /// a recording chopped into pieces or put back together, and a piece to hear
     StudioChop(bool),
     StudioPiece(usize),
@@ -684,7 +685,7 @@ pub fn written(i: &Instrument) -> String {
             };
             format!("{RECORDED}{} · {how} · {}", r.note, r.path)
         }
-        Instrument::Prism { drawn: Some(d), .. } => format!("{DRAWN}{} · {}", crate::waveform::to_text(d), i.label()),
+        Instrument::Prism { drawn: Some(d), .. } => format!("{DRAWN}{} · {}", d.to_text(), i.label()),
         _ => i.label(),
     }
 }
@@ -708,7 +709,7 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
     if let Some((wave, base)) = label.strip_prefix(DRAWN).and_then(|r| r.split_once(" · ")) {
         let mut i = instrument_from(base)?;
         if let Instrument::Prism { drawn, .. } = &mut i {
-            *drawn = crate::waveform::from_text(wave);
+            *drawn = crate::waveform::Table::from_text(wave);
         }
         return Some(i);
     }
@@ -2896,7 +2897,22 @@ impl App {
             Message::StudioDot(step, row, on) => self.studio_dot(step, row, on),
             Message::StudioKeep => self.keep_player(),
             Message::StudioTape(d) => self.tape_do(d),
-            Message::StudioDraw(w) => self.studio_draw(w),
+            Message::StudioWave(waves::WaveDo::Pick) => {
+                let rate = self.rate;
+                return Task::perform(
+                    async move {
+                        let f = rfd::AsyncFileDialog::new()
+                            .add_filter("Audio", &["wav", "aif", "aiff", "flac", "mp3", "ogg"])
+                            .pick_file()
+                            .await?;
+                        let p = f.path().to_path_buf();
+                        let read = tokio::task::spawn_blocking(move || waves::read(&p, rate)).await;
+                        Some(read.unwrap_or_else(|e| Err(e.to_string())))
+                    },
+                    |t| t.map_or(Message::Noop, |t| Message::StudioWave(waves::WaveDo::Read(t))),
+                );
+            }
+            Message::StudioWave(w) => self.studio_wave(w),
             Message::StudioChop(on) => self.studio_chop(on),
             Message::StudioPiece(i) => self.studio_piece(i),
             Message::StudioSample(down) => self.sample(down),

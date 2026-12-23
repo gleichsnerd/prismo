@@ -7,7 +7,6 @@
 //! pictures are in pictures.rs, and how it all looks in neon.rs.
 
 use std::cell::RefCell;
-use std::f32::consts::TAU;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -18,12 +17,14 @@ use super::neon::*;
 use super::panel::pick_sound;
 use super::pictures::{Lines, Picture};
 use super::style::{LIGHT, SANS, fill};
+use super::waves::{Editor, WaveDo};
 use super::{App, Message};
 use crate::audio::Command;
 use crate::model::{Instrument, Kind, Note, Track};
 use crate::selfplay::{MOODS, Player, ROWS, TOYS, Toy};
 use crate::studio::{self, Dial, Looped, Page, Tune};
 use crate::tape::{LAYERS, Layer, Tape};
+use crate::waveform::{self, Change, Table};
 
 /// A blend being made: the sounds in its corners, and where the light is.
 #[derive(Clone, Debug)]
@@ -67,6 +68,11 @@ impl Default for Machine {
 
 pub struct Studio {
     pub page: Page,
+    /// the wavetable's open to edit, and drawn on in straight lines
+    editing: bool,
+    straight: bool,
+    /// what the last surprise came from
+    seed: u32,
     /// the drum being worked on
     pub pad: usize,
     pub blend: Option<Blend>,
@@ -93,6 +99,9 @@ impl Default for Studio {
     fn default() -> Self {
         Studio {
             page: Page::Wave,
+            editing: false,
+            straight: false,
+            seed: 1,
             pad: 0,
             blend: None,
             tune: None,
@@ -340,21 +349,106 @@ impl App {
         }
     }
 
-    /// A wave drawn by hand (None: the sound's own again).
-    pub(super) fn studio_draw(&mut self, wave: Option<Vec<f32>>) {
+    /// The table that's played: one that's been picked or made, or the synth's own.
+    fn table(&self) -> Option<Table> {
+        match &self.bench()?.instrument {
+            Instrument::Prism { drawn: Some(d), .. } => Some(d.clone()),
+            i @ Instrument::Prism { .. } => Some(studio::own_table(i)),
+            _ => None,
+        }
+    }
+
+    /// Whether the waves are being edited, rather than gone along.
+    fn editing(&self) -> bool {
+        self.studio.editing
+            && self.page() == Some(Page::Wave)
+            && self.bench().is_some_and(|t| matches!(t.instrument, Instrument::Prism { drawn: Some(_), .. }))
+    }
+
+    /// Another table (None: the synth's own), with the dial at one of its waves.
+    fn set_table(&mut self, table: Option<Table>, on: Option<usize>) {
         let Some(id) = self.bench().map(|t| t.id) else { return };
         self.edit(|s| {
             let Some(t) = s.track_mut(id) else { return };
+            let place = table.as_ref().zip(on).map(|(t, i)| t.place(i));
             let Instrument::Prism { drawn, .. } = &mut t.instrument else { return };
-            let new = drawn.is_none() && wave.is_some();
-            *drawn = wave;
-            if new {
-                // what's drawn is what's heard, to begin with
-                t.instrument.set_value("a_position", 1.0);
-                t.instrument.set_value("a_warp", 0.0);
+            *drawn = table;
+            if t.instrument.at("a_type", 0.0) != 0.0 {
+                // (it played a sample before, say)
+                t.instrument.set_value("a_type", 0.0);
+            }
+            if let Some(x) = place {
+                t.instrument.set_value("a_position", x);
             }
         });
         self.hear_turning();
+    }
+
+    pub(super) fn studio_wave(&mut self, what: WaveDo) {
+        let Some(table) = self.table() else { return };
+        let at = self.bench().map_or(0.0, |t| studio::at(&t.instrument, "a_position"));
+        let (i, n) = (table.nearest(at), table.waves.len());
+        // the wave that's chosen, changed
+        let put = |i: usize, w: Vec<f32>| {
+            table.with(|v| {
+                if let Some(x) = v.get_mut(i) {
+                    *x = w
+                }
+            })
+        };
+        match what {
+            WaveDo::Edit(on) => {
+                self.studio.editing = on;
+                let own = matches!(self.bench().map(|t| &t.instrument), Some(Instrument::Prism { drawn: None, .. }));
+                if on && own {
+                    self.set_table(Some(table), Some(i));
+                }
+            }
+            WaveDo::Table(name) => {
+                self.studio.editing = false;
+                self.set_table(name.and_then(waveform::made), None);
+            }
+            WaveDo::Select(k) => {
+                if let Some(id) = self.bench().map(|t| t.id) {
+                    let _ = self.update(Message::InstParam(id, "a_position".into(), table.place(k)));
+                    let _ = self.update(Message::Released);
+                    self.hear_turning();
+                }
+            }
+            WaveDo::Put(k, w) => self.set_table(Some(put(k, w)), Some(k)),
+            WaveDo::Shape(name) => self.set_table(Some(put(i, waveform::shape(name))), Some(i)),
+            WaveDo::Change(how) => {
+                self.studio.seed = self.studio.seed.wrapping_mul(31).wrapping_add(self.set.next_id as u32 + 17);
+                let w = waveform::changed(&table.waves[i], how, self.studio.seed);
+                self.set_table(Some(put(i, w)), Some(i));
+            }
+            WaveDo::Add if n < waveform::MOST => {
+                self.set_table(Some(table.with(|v| v.insert(i + 1, v[i].clone()))), Some(i + 1));
+            }
+            WaveDo::Remove(k) if n > 1 && k < n => {
+                let t = table.with(|v| {
+                    v.remove(k);
+                });
+                self.set_table(Some(t), Some(k.min(n - 2)));
+            }
+            WaveDo::Move(from, to) if from < n && to < n => {
+                let t = table.with(|v| {
+                    let w = v.remove(from);
+                    v.insert(to, w);
+                });
+                self.set_table(Some(t), Some(to));
+            }
+            WaveDo::Straight(on) => self.studio.straight = on,
+            WaveDo::Read(Ok(t)) => {
+                self.status = match t.waves.len() {
+                    1 => format!("One wave from {}", t.name),
+                    n => format!("{n} waves from {}. The Wave dial goes along them", t.name),
+                };
+                self.set_table(Some(t), Some(0));
+            }
+            WaveDo::Read(Err(e)) => self.status = format!("Couldn't make waves of it: {e}"),
+            WaveDo::Add | WaveDo::Remove(_) | WaveDo::Move(..) | WaveDo::Pick => {}
+        }
     }
 
     /// What's said over the picture, if there's room.
@@ -362,19 +456,9 @@ impl App {
         match (page, &t.instrument) {
             (Page::Tape, _) if self.size.0 < 1800.0 && !self.studio.machine.tape.empty() => "",
             (Page::Player | Page::Tape | Page::Wave | Page::Motion | Page::Light, _) if self.size.0 < 1400.0 => "",
-            (Page::Wave, Instrument::Prism { drawn: Some(_), .. }) => "Draw on it. That's the wave you hear.",
+            (Page::Wave, _) if self.editing() => "Draw on the wave, or drag its harmonics up and down.",
             (Page::Recording, i) if !studio::chops(i).is_empty() => "A piece a key. Click one to hear it.",
             _ => page.about(),
-        }
-    }
-
-    /// What a drawing starts from: the wave it has now.
-    fn wave_now(&self, t: &Track) -> Vec<f32> {
-        let lines = self.lines(t, Page::Wave);
-        let n = crate::waveform::POINTS;
-        match lines.last() {
-            Some(w) => (0..n).map(|i| w[i * (studio::POINTS - 1) / n] * 0.9).collect(),
-            None => (0..n).map(|i| (TAU * i as f32 / n as f32).sin() * 0.8).collect(),
         }
     }
 
@@ -911,7 +995,24 @@ impl App {
             light: self.studio.blend.as_ref().map_or((0.0, 0.0), |b| b.at),
             letters: self.piano_on() && self.octave == 0,
         };
-        let picture: Element<_> = iced::widget::canvas(picture).width(Fill).height(Fill).into();
+        let picture: Element<_> = match (self.editing() && self.studio.taking.is_none()).then(|| self.table()).flatten()
+        {
+            Some(table) => {
+                let twisted =
+                    studio::at(&t.instrument, "a_warp").abs() > 0.005 && studio::at(&t.instrument, "a_warp_mode") > 0.0;
+                iced::widget::canvas(Editor {
+                    table,
+                    at: studio::at(&t.instrument, "a_position"),
+                    straight: self.studio.straight,
+                    heard: picture.lines.last().filter(|_| twisted).map(|w| w.to_vec()),
+                    hue: c,
+                })
+                .width(Fill)
+                .height(Fill)
+                .into()
+            }
+            None => iced::widget::canvas(picture).width(Fill).height(Fill).into(),
+        };
         // what goes round the picture: its corners' sounds for Blend, the drums for a kit
         let picture: Element<_> = match (page, &self.studio.blend) {
             (Page::Blend, Some(b)) => {
@@ -1061,6 +1162,12 @@ impl App {
         let narrow = self.size.0 < 1250.0;
         let gap = || Space::new().width(if narrow { 4 } else { 12 });
         let mut r = row![].spacing(if narrow { 13 } else { 20 }).align_y(Alignment::Center);
+        if self.editing() {
+            return self.wave_tools(r, c);
+        }
+        if let (Page::Wave, Instrument::Prism { drawn, .. }) = (page, &t.instrument) {
+            r = r.push(self.tables(drawn.as_ref())).push(gap());
+        }
         for (i, (name, on, values)) in kinds(&t.instrument, page, self.studio.pad).into_iter().enumerate() {
             // (Motion's are two lots: what it moves, and how)
             if page == Page::Motion && i == studio::MOVES.len() {
@@ -1069,17 +1176,8 @@ impl App {
             r = r.push(word(name, on, c, Message::StudioSet(values)));
         }
         match (page, &t.instrument) {
-            (Page::Wave, Instrument::Prism { drawn: None, .. }) => {
-                let start = self.wave_now(t);
-                r = r.push(gap()).push(word_in("Draw your own", WHITE, Message::StudioDraw(Some(start))));
-            }
-            (Page::Wave, Instrument::Prism { drawn: Some(d), .. }) => {
-                let soft = crate::waveform::smoothed(d);
-                r = r.push(gap()).push(word_in("Smooth it", WHITE, Message::StudioDraw(Some(soft)))).push(word_in(
-                    "Back to its own",
-                    WHITE,
-                    Message::StudioDraw(None),
-                ));
+            (Page::Wave, Instrument::Prism { .. }) => {
+                r = r.push(gap()).push(word_in("Edit the waves", WHITE, Message::StudioWave(WaveDo::Edit(true))));
             }
             (Page::Recording, Instrument::Sampler { sample: Some(s), .. }) => {
                 r = r.push(word("Whole", s.chops.is_empty(), c, Message::StudioChop(false))).push(word(
@@ -1105,6 +1203,83 @@ impl App {
             _ => {}
         }
         r.into()
+    }
+
+    /// The tables to pick from.
+    fn tables(&self, now: Option<&Table>) -> Element<'_, Message> {
+        const OWN: &str = "Its own waves";
+        let mut all: Vec<Choice> = vec![Choice(OWN.into())];
+        all.extend(waveform::TABLES.iter().map(|t| Choice(t.0.into())));
+        let now = Choice(now.map_or(OWN.into(), |t| t.name.clone()));
+        if !all.contains(&now) {
+            all.insert(0, now.clone());
+        }
+        let says = waveform::TABLES.iter().find(|t| t.0 == now.0).map_or("The waves this sound goes between", |t| t.1);
+        super::tips::tip(
+            pick_list(all, Some(now), |c: Choice| {
+                if c.0 == OWN {
+                    return Message::StudioWave(WaveDo::Table(None));
+                }
+                match waveform::TABLES.iter().find(|t| t.0 == c.0) {
+                    Some(t) => Message::StudioWave(WaveDo::Table(Some(t.0))),
+                    None => Message::Noop,
+                }
+            })
+            .text_size(14)
+            .padding([4, 6])
+            .width(150)
+            .menu_height(400)
+            .style(plain(WHITE))
+            .menu_style(drop),
+            says,
+            "",
+            iced::widget::tooltip::Position::Top,
+        )
+    }
+
+    /// What there is to edit a wave with.
+    fn wave_tools<'a>(&self, r: iced::widget::Row<'a, Message>, c: Color) -> Element<'a, Message> {
+        let ask = Message::StudioWave;
+        let straight = self.studio.straight;
+        let list = |all: Vec<&'static str>,
+                    says: &'static str,
+                    about: &'static str,
+                    wide: f32,
+                    m: fn(&'static str) -> WaveDo| {
+            super::tips::tip(
+                pick_list(all, None::<&'static str>, move |s| Message::StudioWave(m(s)))
+                    .placeholder(says)
+                    .text_size(14)
+                    .padding([4, 6])
+                    .width(wide)
+                    .style(plain(WHITE))
+                    .menu_style(drop),
+                about,
+                "",
+                iced::widget::tooltip::Position::Top,
+            )
+        };
+        r.push(word("Draw", !straight, c, ask(WaveDo::Straight(false))))
+            .push(word("Straight lines", straight, c, ask(WaveDo::Straight(true))))
+            .push(Space::new().width(6))
+            .push(list(
+                waveform::SHAPES.to_vec(),
+                "Use a shape",
+                "Put a plain shape in place of this wave",
+                128.0,
+                WaveDo::Shape,
+            ))
+            .push(list(
+                waveform::CHANGES.iter().map(|x| x.0).collect(),
+                "Change it",
+                "Do something to the whole of this wave",
+                180.0,
+                |s| WaveDo::Change(waveform::CHANGES.iter().find(|x| x.0 == s).map_or(Change::Smooth, |x| x.1)),
+            ))
+            .push(word_in("From a sound…", WHITE, ask(WaveDo::Pick)))
+            .push(Space::new().width(6))
+            .push(word("Done", true, c, ask(WaveDo::Edit(false))))
+            .into()
     }
 
     /// Along the bottom: keys to play it with, something to play it for you, and the button
@@ -1282,6 +1457,14 @@ fn tape_speed(x: f32) -> f32 {
 }
 
 #[derive(Clone, PartialEq)]
+struct Choice(String);
+impl std::fmt::Display for Choice {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[derive(Clone, PartialEq)]
 struct Named(u64, String);
 impl std::fmt::Display for Named {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -1300,7 +1483,7 @@ type Kinds = Vec<(&'static str, bool, Vec<(String, f32)>)>;
 /// What a page can be, besides how much: by its name, whether it's that now, and what it sets.
 fn kinds(inst: &Instrument, page: Page, pad: usize) -> Kinds {
     let of = |id: String, all: &[(&'static str, f32)]| -> Kinds {
-        let now = inst.at(&id, 0.0);
+        let now = studio::at(inst, &id);
         all.iter().map(|(n, v)| (*n, now == *v, vec![(id.clone(), *v)])).collect()
     };
     match (page, inst) {

@@ -128,9 +128,9 @@ pub enum Instrument {
         patch: Option<String>,
         #[serde(default)]
         values: Vec<(String, f32)>,
-        /// a wave drawn by hand (waveform.rs), in place of oscillator A's own
+        /// a wavetable (waveform.rs) in place of oscillator A's own
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        drawn: Option<Vec<f32>>,
+        drawn: Option<crate::waveform::Table>,
     },
     /// Prismo Kit's sixteen synthesized pads, by note (C1 up). Values by id; a pad's as
     /// "pad3.decay" (pads counted from 1)

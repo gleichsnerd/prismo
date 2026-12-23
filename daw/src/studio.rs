@@ -130,7 +130,7 @@ fn spec<'a>(inst: &Instrument, id: &str) -> Option<&'a crate::params::ParamSpec>
     crate::params::index_of(inst, id).map(|i| &crate::params::instrument(inst)[i])
 }
 
-fn at(inst: &Instrument, id: &str) -> f32 {
+pub(crate) fn at(inst: &Instrument, id: &str) -> f32 {
     inst.at(id, spec(inst, id).map_or(0.0, |p| p.def))
 }
 
@@ -346,10 +346,14 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
             let (voices, detune) = (at(inst, "a_unison").round(), at(inst, "a_detune"));
             let thick = if voices < 2.0 { 0.0 } else { ((detune - 4.0) / 36.0).clamp(0.02, 1.0) };
             [
-                if matches!(inst, Instrument::Prism { drawn: Some(_), .. }) {
-                    plain(inst, "a_position", "Detail", "How much of your drawing's heard, from a plain tone up")
-                } else {
-                    plain(inst, "a_position", "Wave", "From one wave to the next")
+                {
+                    let mut d = plain(inst, "a_position", "Wave", "From one wave to the next");
+                    // (the first of them isn't "off")
+                    d.says = match inst {
+                        Instrument::Prism { drawn: Some(t), .. } if t.waves.len() == 1 => "Only one".into(),
+                        _ => format!("{:.0}%", at(inst, "a_position") * 100.0),
+                    };
+                    d
                 },
                 {
                     let mut d = plain(inst, "a_warp", "Twist", "Bends the wave out of shape");
@@ -473,7 +477,12 @@ pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Valu
         (Page::Wave, 1) => {
             // the middle is easy to find
             let x = if (x - 0.5).abs() < 0.02 { 0.5 } else { x };
-            set("a_warp", x)
+            let mut v = set("a_warp", x);
+            if at(inst, "a_warp_mode") == 0.0 {
+                // a way to twist it, or it'd make no difference
+                v.push(("a_warp_mode".into(), 1.0));
+            }
+            v
         }
         (Page::Wave, 2) => {
             if x < 0.02 {
@@ -528,6 +537,24 @@ pub const POINTS: usize = 96;
 /// One turn of the oscillators' wave, as the engine makes it: at every place along the Wave
 /// dial, then where it is now.
 pub fn waves(inst: &Instrument) -> Vec<[f32; POINTS]> {
+    let as_drawn = |w: Vec<f32>| -> [f32; POINTS] { std::array::from_fn(|i| w[i]) };
+    turns(inst, WAVES, POINTS).into_iter().map(as_drawn).collect()
+}
+
+/// The synth's own waves as a table, to change.
+pub fn own_table(inst: &Instrument) -> crate::waveform::Table {
+    let mut plain = inst.clone();
+    plain.set_value("a_warp", 0.0);
+    plain.set_value("a_warp2", 0.0);
+    plain.set_value("sub_level", 0.0);
+    let n = crate::waveform::POINTS;
+    let mut w = turns(&plain, 8, n + 1);
+    w.pop();
+    w.iter_mut().for_each(|w| w.truncate(n));
+    crate::waveform::Table::new(crate::waveform::YOURS, w)
+}
+
+fn turns(inst: &Instrument, count: usize, points: usize) -> Vec<Vec<f32>> {
     if !matches!(inst, Instrument::Prism { .. }) {
         return vec![];
     }
@@ -571,8 +598,8 @@ pub fn waves(inst: &Instrument) -> Vec<[f32; POINTS]> {
     // (a low A: 110 Hz)
     let turn = rate as f64 / 110.0;
     let mut out = Vec::new();
-    for k in 0..=WAVES {
-        let p = if k == WAVES { now } else { k as f32 / (WAVES - 1) as f32 };
+    for k in 0..=count {
+        let p = if k == count { now } else { k as f32 / (count - 1) as f32 };
         if let Some(i) = position {
             r.set_param(i, p, true);
         }
@@ -589,9 +616,9 @@ pub fn waves(inst: &Instrument) -> Vec<[f32; POINTS]> {
         for _ in 0..12 {
             r.render_add(&mut rest, 256);
         }
-        let mut w = [0f32; POINTS];
+        let mut w = vec![0f32; points];
         for (j, x) in w.iter_mut().enumerate() {
-            let i = turn * 3.0 + j as f64 / (POINTS - 1) as f64 * turn;
+            let i = turn * 3.0 + j as f64 / (points - 1) as f64 * turn;
             let (a, t) = (i as usize, i.fract() as f32);
             *x = buf[a * 2] * (1.0 - t) + buf[a * 2 + 2] * t;
         }
@@ -939,6 +966,17 @@ mod tests {
             .iter()
             .map(|l| instrument_from(l).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn twist_always_twists() {
+        let mut i = Instrument::prism(None);
+        i.set_value("a_warp_mode", 0.0);
+        let before = waves(&i);
+        for (id, v) in turn(&i, Page::Wave, 0, 1, 0.9) {
+            i.set_value(&id, v);
+        }
+        assert_ne!(before.last(), waves(&i).last());
     }
 
     #[test]

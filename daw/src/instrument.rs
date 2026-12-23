@@ -86,8 +86,8 @@ impl Running {
                         apply_prism_json(p, json);
                     }
                     if let Some(d) = drawn {
-                        let table = crate::waveform::table(d);
-                        let (len, count) = (crate::waveform::LEN as i32, crate::waveform::FRAMES as i32);
+                        let (table, len) = (d.samples(), crate::waveform::POINTS as i32);
+                        let count = d.waves.len() as i32;
                         ffi::prismo_load_wavetable(p, 0, table.as_ptr(), len, count);
                     }
                     let mut r = Running { engine: Engine::Prism(p), plugin: None };
