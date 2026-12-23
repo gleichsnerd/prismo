@@ -6,55 +6,63 @@
 use super::{App, Message, Tab, View};
 use crate::model::{Instrument, Kind};
 
+/// How many are listed at once.
+pub const SHOWN: usize = 14;
+
 /// The commands matching a query: name, keys, and what it does.
 pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     let mut all: Vec<(String, String, Message)> = vec![
-        ("Play or pause".into(), "Space".into(), Message::TogglePlay),
+        ("Play or pause".into(), "".into(), Message::TogglePlay),
         ("Stop".into(), "".into(), Message::Stop),
-        ("Record".into(), "R".into(), Message::Record),
-        ("Go to the start".into(), "Home".into(), Message::ToStart),
-        ("Loop on or off".into(), "L".into(), Message::ToggleLoop),
+        ("Record".into(), "".into(), Message::Record),
+        ("Go to the start".into(), "".into(), Message::ToStart),
+        ("Loop on or off".into(), "".into(), Message::ToggleLoop),
         ("Punch in on or off".into(), "".into(), Message::TogglePunch),
         ("Metronome on or off".into(), "".into(), Message::ToggleMetronome),
         ("Write automation while playing".into(), "".into(), Message::AutoWrite),
-        ("Undo".into(), "Cmd+Z".into(), Message::Undo),
-        ("Redo".into(), "Shift+Cmd+Z".into(), Message::Redo),
-        ("Split clips at the playhead".into(), "Cmd+E".into(), Message::Split),
-        ("Join clips".into(), "Cmd+J".into(), Message::Join),
-        ("Duplicate".into(), "Cmd+D".into(), Message::Duplicate),
-        ("Copy".into(), "Cmd+C".into(), Message::Copy),
-        ("Cut".into(), "Cmd+X".into(), Message::Cut),
-        ("Paste at the playhead".into(), "Cmd+V".into(), Message::Paste),
-        ("Delete".into(), "Delete".into(), Message::DeleteSelected),
-        ("Mute clips".into(), "M".into(), Message::ClipMute),
-        ("Quantize notes".into(), "Q".into(), Message::Quantize),
+        ("Undo".into(), "".into(), Message::Undo),
+        ("Redo".into(), "".into(), Message::Redo),
+        ("Split clips at the playhead".into(), "".into(), Message::Split),
+        ("Join clips".into(), "".into(), Message::Join),
+        ("Duplicate".into(), "".into(), Message::Duplicate),
+        ("Copy".into(), "".into(), Message::Copy),
+        ("Cut".into(), "".into(), Message::Cut),
+        ("Paste at the playhead".into(), "".into(), Message::Paste),
+        ("Delete".into(), "".into(), Message::DeleteSelected),
+        ("Mute clips".into(), "".into(), Message::ClipMute),
+        ("Quantize notes".into(), "".into(), Message::Quantize),
         ("Legato notes".into(), "".into(), Message::Legato),
         ("Humanize notes".into(), "".into(), Message::Humanize),
         ("Notes into the scale".into(), "".into(), Message::FitScale),
-        ("Select all notes".into(), "Cmd+A".into(), Message::SelectAllNotes),
-        ("Transpose up an octave".into(), "Shift+Up".into(), Message::Transpose(12)),
-        ("Transpose down an octave".into(), "Shift+Down".into(), Message::Transpose(-12)),
+        ("Select everything".into(), "".into(), Message::SelectAll),
+        ("Transpose up an octave".into(), "".into(), Message::Transpose(12)),
+        ("Transpose down an octave".into(), "".into(), Message::Transpose(-12)),
         ("Step input".into(), "".into(), Message::StepInput),
-        ("Arrangement".into(), "Cmd+1".into(), Message::SetView(View::Arrange)),
-        ("Mixer".into(), "Cmd+2".into(), Message::SetView(View::Mixer)),
+        ("Arrangement".into(), "".into(), Message::SetView(View::Arrange)),
+        ("Mixer".into(), "".into(), Message::SetView(View::Mixer)),
+        ("Stage: play live".into(), "".into(), Message::SetView(View::Stage)),
+        ("Code: the song as Wish".into(), "".into(), Message::SetView(View::Score)),
+        ("See the whole song".into(), "".into(), Message::ZoomAll),
+        ("Find a sound".into(), "".into(), Message::FindSound),
+        ("Keyboard shortcuts".into(), "".into(), Message::Help(Some(super::help::SHEET))),
         ("Sound and effects of the track".into(), "".into(), Message::SetTab(Tab::Devices)),
         ("Clip editor".into(), "".into(), Message::SetTab(Tab::Editor)),
         ("Tempo, time signatures and markers".into(), "".into(), Message::SetTab(Tab::Song)),
         ("Setup: audio and MIDI input".into(), "".into(), Message::SetTab(Tab::Setup)),
         ("Wish: the project's script".into(), "".into(), Message::SetTab(Tab::Script)),
-        ("Run the script".into(), "Cmd+Enter".into(), Message::ScriptRun),
+        ("Run the script".into(), "".into(), Message::ScriptRun),
         ("Stop the script's loops".into(), "".into(), Message::ScriptStop),
         ("Bake the script into clips".into(), "".into(), Message::ScriptBake),
-        ("Show or hide the panel".into(), "Tab".into(), Message::TogglePanel),
+        ("Show or hide the panel".into(), "".into(), Message::TogglePanel),
         ("Add a marker at the playhead".into(), "".into(), Message::AddMarker(app.playhead)),
         ("Add a tempo change at the playhead".into(), "".into(), Message::AddTempo),
         ("Add a time signature change".into(), "".into(), Message::AddMeter),
         ("New project".into(), "".into(), Message::New),
-        ("Open a project".into(), "Cmd+O".into(), Message::Open),
-        ("Save".into(), "Cmd+S".into(), Message::Save),
-        ("Save as".into(), "Shift+Cmd+S".into(), Message::SaveAs),
+        ("Open a project".into(), "".into(), Message::Open),
+        ("Save".into(), "".into(), Message::Save),
+        ("Save as".into(), "".into(), Message::SaveAs),
         ("Collect and save".into(), "".into(), Message::Collect),
-        ("Import audio".into(), "Cmd+I".into(), Message::ImportAudio),
+        ("Import audio".into(), "".into(), Message::ImportAudio),
         ("Import a MIDI file".into(), "".into(), Message::ImportMidi),
         ("Export a MIDI file".into(), "".into(), Message::ExportMidi),
         ("Export a DAWproject (for other DAWs)".into(), "".into(), Message::ExportProject),
@@ -76,7 +84,7 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         all.push((format!("Add {} ({}) to the track", p.name, p.vendor), "".into(), Message::AddPlugin(i, false)));
     }
     all.push(("Take a mix snapshot".into(), "".into(), Message::SnapshotTake));
-    all.push(("Help: the tour, Wish lessons, keys".into(), "F1".into(), Message::Help(Some(0))));
+    all.push(("Help: the tour and Wish lessons".into(), "".into(), Message::Help(Some(0))));
     all.push(("First steps: a guided start".into(), "".into(), Message::FirstSteps(true)));
     all.push(("Browse sounds, instruments and plugins".into(), "".into(), Message::SetTab(super::Tab::Browse)));
     if let Some(t) = app.track {
@@ -124,5 +132,11 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         })
         .collect();
     scored.sort_by_key(|(miss, _)| *miss);
-    scored.into_iter().map(|(_, (n, k, m))| (n, super::tips::keys(&k), m)).collect()
+    scored
+        .into_iter()
+        .map(|(_, (n, k, m))| {
+            let k = super::keys::of(&m).unwrap_or(&k);
+            (n, super::tips::keys(k), m)
+        })
+        .collect()
 }

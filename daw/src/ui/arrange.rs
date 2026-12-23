@@ -319,6 +319,7 @@ impl App {
         }
         heads = heads.push(self.add_bar());
         let body = scrollable(row![container(heads).width(HEADER).style(panel), lanes])
+            .id("lanes")
             .on_scroll(|v| Message::LanesScrolled(v.absolute_offset().y))
             .height(Fill);
         let page = column![row![tools, ruler], body].height(Fill);

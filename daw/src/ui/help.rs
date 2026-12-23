@@ -14,7 +14,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
     (
         "A project, and four ways to look at it",
         "Everything you make lives in one project: its tracks, clips, devices, mixes and script. Arrange, Mixer, Stage \
-         and Score are ways of looking at the same song, so a change in one shows in all of them. The panel \
+         and Code are ways of looking at the same song, so a change in one shows in all of them. The panel \
          underneath (Tab shows and hides it) holds the selected track's sound and effects, the open clip, the song's time, \
          Wish, setup, history and the browser.",
         Some(View::Arrange),
@@ -85,26 +85,8 @@ pub const LESSONS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-pub const KEYS: &[(&str, &str)] = &[
-    ("Space", "play and pause"),
-    ("R", "record"),
-    ("L", "loop on and off"),
-    ("Home", "to the start"),
-    ("Tab", "show or hide the panel"),
-    ("Cmd+K", "every command"),
-    ("Cmd+Z / Shift+Cmd+Z", "undo / redo"),
-    ("Cmd+S / Shift+Cmd+S", "save / save as"),
-    ("Cmd+E / Cmd+J", "split / join clips"),
-    ("Cmd+D", "duplicate"),
-    ("Cmd+C, X, V", "copy, cut, paste"),
-    ("Cmd+I", "import audio"),
-    ("Cmd+1 … Cmd+4", "Arrange, Mixer, Stage, Code"),
-    ("Q", "quantize the open clip"),
-    ("M", "mute the selected clips"),
-    ("Alt+Up/Down, Shift+Up/Down", "transpose by a semitone, an octave"),
-    ("Cmd+Enter", "run the Wish script"),
-    ("F1", "this help"),
-];
+/// The page that's the sheet of shortcuts.
+pub const SHEET: usize = TOUR.len() + 1;
 
 impl App {
     pub fn help_view(&self, page: usize) -> Element<'_, Message> {
@@ -157,23 +139,15 @@ impl App {
                     }),
                 );
             }
-            c = c.push(small("Keys", false, VIOLET(), Message::Help(Some(n + 1))));
+            c = c.push(small("Shortcuts", false, VIOLET(), Message::Help(Some(SHEET))));
             scrollable(c).height(520).into()
         } else {
-            let mut c = column![text("KEYS").size(9).font(SANS).color(DIM())].spacing(5);
-            for (k, what) in KEYS {
-                c = c.push(row![
-                    text(super::tips::keys(k)).size(12).font(MONO).width(220),
-                    text(*what).size(12).font(SANS)
-                ]);
-            }
-            c = c.push(small("Back to the tour", false, VIOLET(), Message::Help(Some(0))));
-            c.into()
+            self.sheet()
         };
         let tabs = row![
             small("Tour", page < n, VIOLET(), Message::Help(Some(0))),
             small("Wish lessons", page == n, VIOLET(), Message::Help(Some(n))),
-            small("Keys", page > n, VIOLET(), Message::Help(Some(n + 1))),
+            small("Shortcuts", page > n, VIOLET(), Message::Help(Some(SHEET))),
             small("First steps", false, AMBER(), Message::FirstSteps(true)),
             iced::widget::Space::new().width(Fill),
             button(text("Close").size(12).font(SANS))
@@ -185,7 +159,7 @@ impl App {
         .align_y(Alignment::Center);
         container(column![tabs, body].spacing(16))
             .padding(22)
-            .width(720)
+            .width(if page > n { 1080 } else { 720 })
             .style(|_| iced::widget::container::Style {
                 background: Some(iced::Background::Color(PANEL())),
                 border: iced::Border { color: VIOLET(), width: 1.0, radius: 12.0.into() },

@@ -9,6 +9,7 @@ pub mod arrange;
 pub mod grid;
 pub mod guide;
 pub mod help;
+pub mod keys;
 pub mod mixer;
 pub mod palette;
 pub mod panel;
@@ -399,6 +400,16 @@ pub enum Message {
     MidiPort(String),
     // the command palette
     OpenPalette,
+    /// a shortcut pressed: what it does waits on whether a box is being typed in
+    KeyAsked(String),
+    /// a shortcut, by its keys
+    Key(String),
+    /// Browse, ready to type in
+    FindSound,
+    /// the whole song across the window
+    ZoomAll,
+    /// every note, in the editor, or every clip
+    SelectAll,
     PaletteQuery(String),
     PaletteRun(usize),
     ClosePalette,
@@ -454,6 +465,8 @@ pub struct App {
     pub open: Option<u64>,
     pub notes: Vec<usize>,
     clipboard: Vec<(i32, Clip)>,
+    /// notes copied, from the first one's start, and where that was
+    note_clipboard: (Vec<Note>, f64),
     pub zoom: f32,
     pub scroll: f64,
     pub top: u8,
@@ -931,6 +944,7 @@ impl App {
             open: None,
             notes: Vec::new(),
             clipboard: Vec::new(),
+            note_clipboard: (Vec::new(), 0.0),
             menu: None,
             steps: None,
             size: (1480.0, 940.0),
@@ -1337,7 +1351,7 @@ impl App {
     }
 
     /// The tracks in the order the arrangement shows them (for moving clips between rows).
-    fn order(&self) -> Vec<u64> {
+    pub(crate) fn order(&self) -> Vec<u64> {
         self.set.tracks.iter().filter(|t| !self.set.hidden(t.id)).map(|t| t.id).collect()
     }
 
@@ -1478,8 +1492,13 @@ impl App {
                     return self.update(Message::Rename(None));
                 }
                 if self.menu.take().is_some() || self.palette.take().is_some() || self.export.take().is_some() {
-                } else if self.help.take().is_none() {
+                } else if self.help.take().is_some() {
+                } else if self.home {
                     self.home = false;
+                } else if !self.notes.is_empty() {
+                    self.notes.clear();
+                } else {
+                    self.selected.clear();
                 }
             }
             Message::OpenTrack(id) => {
@@ -2981,7 +3000,7 @@ impl App {
                     self.notes.clear();
                     return Task::none();
                 }
-                if self.on_notes && self.tab == Tab::Editor && self.panel && self.open.is_some() {
+                if self.in_notes() {
                     // pressed once more than there were notes: the clip isn't what was meant
                     self.status = "No note is chosen. To delete the clip, click it above first".into();
                     return Task::none();
@@ -2997,6 +3016,27 @@ impl App {
                     });
                     self.after_history();
                 }
+            }
+            Message::Duplicate if self.on_notes() => {
+                let (_, end) = self.notes_span();
+                let from = self.notes_span().0;
+                // after them, a whole number of beats on
+                self.put_notes(self.picked_notes(from), from + (end - from - 1e-6).ceil().max(1.0));
+            }
+            Message::Copy | Message::Cut if self.on_notes() => {
+                let from = self.notes_span().0;
+                self.note_clipboard = (self.picked_notes(from), from);
+                if matches!(message, Message::Cut) {
+                    return self.update(Message::DeleteSelected);
+                }
+            }
+            Message::Copy | Message::Cut | Message::Duplicate if self.in_notes() => {
+                self.status = format!("No notes are chosen. {} chooses them all", tips::keys("Cmd+A"));
+            }
+            Message::Copy | Message::Cut | Message::Duplicate | Message::Split | Message::ClipMute
+                if self.selected.is_empty() =>
+            {
+                self.status = "No clip is chosen. Click one first".into();
             }
             Message::Duplicate => {
                 let sel = self.selected.clone();
@@ -3032,6 +3072,7 @@ impl App {
                 }
             }
             Message::Copy | Message::Cut => {
+                self.note_clipboard.0.clear();
                 let order = self.order();
                 let lo = self
                     .selected
@@ -3057,8 +3098,22 @@ impl App {
                     return self.update(Message::DeleteSelected);
                 }
             }
+            Message::Paste if self.in_notes() && !self.note_clipboard.0.is_empty() => {
+                let (notes, from) = self.note_clipboard.clone();
+                let Some((_, c)) = self.open_clip() else { return Task::none() };
+                let at = self.playhead - c.start;
+                // at the playhead; but never right on top of the ones they came from
+                let on_top = c
+                    .notes
+                    .iter()
+                    .any(|n| notes.iter().any(|x| x.key == n.key && (x.start + at - n.start).abs() < 1e-6));
+                let long = notes.iter().map(|n| n.start + n.length).fold(0.0, f64::max);
+                let at = if at >= 0.0 && at < c.length && !on_top { at } else { from + (long - 1e-6).ceil().max(1.0) };
+                self.put_notes(notes, at);
+            }
             Message::Paste => {
                 if self.clipboard.is_empty() {
+                    self.status = "Nothing to paste. Copy a clip or some notes first".into();
                     return Task::none();
                 }
                 let order = self.order();
@@ -3359,6 +3414,8 @@ impl App {
             }
             Message::New => {
                 self.edit(|s| *s = Set::default());
+                self.home = false;
+                self.status = format!("A new project. Undo ({}) brings the last one back", tips::keys("Cmd+Z"));
                 self.path = None;
                 self.dirty = false;
                 self.shown.clear();
@@ -3720,7 +3777,45 @@ impl App {
             }
 
             // the command palette
-            Message::OpenPalette => self.palette = Some((String::new(), 0)),
+            Message::OpenPalette => {
+                self.palette = Some((String::new(), 0));
+                self.menu = None;
+                self.help = None;
+                // without this, what's typed next would be taken for shortcuts
+                return iced::widget::operation::focus("palette");
+            }
+            Message::KeyAsked(k) => {
+                // the command finder's own box is always being typed in, and wants its arrows
+                if self.palette.is_some() {
+                    return self.update(Message::Key(k));
+                }
+                // with Cmd it's never typing; without, a box may be waiting for just that key
+                if k.contains("Cmd+") || k == "Escape" {
+                    return self.update(Message::Key(k));
+                }
+                use iced::advanced::widget::{operate, operation::focusable::count};
+                return operate(count()).map(move |c| match c.focused {
+                    Some(_) => Message::Noop,
+                    None => Message::Key(k.clone()),
+                });
+            }
+            Message::Key(k) => return self.key(&k),
+            Message::FindSound => {
+                self.tab = Tab::Browse;
+                self.panel = true;
+                return iced::widget::operation::focus("browse");
+            }
+            Message::ZoomAll => {
+                let wide = (self.size.0 - arrange::HEADER - 40.0).max(100.0);
+                self.zoom = (wide / self.set.length().max(4.0) as f32).clamp(2.0, 400.0);
+                self.scroll = 0.0;
+            }
+            Message::SelectAll => {
+                if self.in_notes() {
+                    return self.update(Message::SelectAllNotes);
+                }
+                self.selected = self.set.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
+            }
             Message::PaletteQuery(q) => self.palette = Some((q, 0)),
             Message::PaletteRun(i) => {
                 let q = self.palette.take().map(|p| p.0).unwrap_or_default();
@@ -3887,6 +3982,44 @@ impl App {
         if gesture { self.gesture(g) } else { self.edit(g) }
     }
 
+    /// Where the picked notes begin and end in their clip.
+    fn notes_span(&self) -> (f64, f64) {
+        let Some((_, c)) = self.open_clip() else { return (0.0, 0.0) };
+        let picked = self.notes.iter().filter_map(|i| c.notes.get(*i));
+        picked.fold((f64::MAX, 0.0), |(a, b), n| (a.min(n.start), b.max(n.start + n.length)))
+    }
+
+    /// The picked notes, counted from a beat.
+    fn picked_notes(&self, from: f64) -> Vec<Note> {
+        let Some((_, c)) = self.open_clip() else { return vec![] };
+        let picked = self.notes.iter().filter_map(|i| c.notes.get(*i));
+        picked.map(|n| Note { start: n.start - from, ..*n }).collect()
+    }
+
+    /// Puts notes into the open clip from a beat, those that fit, and picks them.
+    fn put_notes(&mut self, notes: Vec<Note>, at: f64) {
+        let Some(id) = self.open else { return };
+        let Some(length) = self.open_clip().map(|(_, c)| c.length) else { return };
+        let fit: Vec<Note> = notes
+            .into_iter()
+            .map(|n| Note { start: n.start + at, ..n })
+            .filter(|n| n.start < length - 1e-6)
+            .map(|n| Note { length: n.length.min(length - n.start), ..n })
+            .collect();
+        if fit.is_empty() {
+            self.status = "No room left in the clip. Drag its right edge to make it longer".into();
+            return;
+        }
+        let mut picked = vec![];
+        self.edit(|s| {
+            if let Some(c) = s.clip_mut(id) {
+                picked = (c.notes.len()..c.notes.len() + fit.len()).collect();
+                c.notes.extend(fit);
+            }
+        });
+        self.notes = picked;
+    }
+
     fn notes_op(&mut self, f: impl FnOnce(&mut [Note], (f64,))) {
         let Some(id) = self.open else { return };
         let sel = self.notes.clone();
@@ -4021,6 +4154,84 @@ impl App {
             (Some(x), Some(y)) => (Some(x), Some(y)),
             _ => (Some((t.id, Target::Pan)), Some((t.id, Target::Volume))),
         }
+    }
+
+    /// Whether it's the open clip's notes that were touched last, and they're on screen.
+    pub fn in_notes(&self) -> bool {
+        self.on_notes && self.tab == Tab::Editor && self.panel && self.open.is_some()
+    }
+
+    /// Does what some keys are for, if that makes sense with what's on screen.
+    fn key(&mut self, keys: &str) -> Task<Message> {
+        let Some(s) = keys::find(keys) else { return Task::none() };
+        if let Some((q, i)) = self.palette.clone() {
+            let last = palette::matches(self, &q).len().min(palette::SHOWN).saturating_sub(1);
+            self.palette = match keys {
+                "Up" => Some((q, i.saturating_sub(1))),
+                "Down" => Some((q, (i + 1).min(last))),
+                "Escape" | "Cmd+K" => None,
+                _ => Some((q, i)),
+            };
+            return Task::none();
+        }
+        // something's in front: only what closes it, or replaces it, gets through
+        let front = self.export.is_some() || self.help.is_some() || self.home;
+        let through = ["Escape", "?", "F1", "Cmd+K", "Cmd+N", "Cmd+O"];
+        if front && !through.contains(&keys) {
+            return Task::none();
+        }
+        // the same key puts the sheet away
+        if keys == "?" && self.help == Some(help::SHEET) {
+            self.help = None;
+            return Task::none();
+        }
+        if keys != "Escape" {
+            self.menu = None;
+        }
+        let m = match s.act {
+            keys::Act::Do(m) => m(),
+            keys::Act::Fit(m) => match m(self) {
+                Some(m) => m,
+                None => {
+                    if self.track.is_none() && !self.set.tracks.is_empty() {
+                        self.status = "No track is chosen. Click one, or press Down".into();
+                    }
+                    return Task::none();
+                }
+            },
+        };
+        let (seeks, picks) = (matches!(m, Message::Seek(_)), matches!(m, Message::SelectTrack(_)));
+        let task = self.update(m);
+        if seeks {
+            // keep the playhead in sight
+            let wide = ((self.size.0 - arrange::HEADER) / self.zoom) as f64;
+            if self.playhead < self.scroll || self.playhead > self.scroll + wide * 0.95 {
+                self.scroll = (self.playhead - wide * 0.25).max(0.0);
+            }
+        }
+        if picks && self.view == View::Arrange {
+            return Task::batch([task, self.show_track()]);
+        }
+        task
+    }
+
+    /// Scrolls the tracks so the chosen one's in sight.
+    fn show_track(&self) -> Task<Message> {
+        let rows = self.rows();
+        let Some(r) = rows.iter().find(|r| Some(r.track) == self.track && r.lane.is_none()) else {
+            return Task::none();
+        };
+        let above = 46.0 + timeline::RULER + if self.steps.is_some() { guide::STRIP_H } else { 0.0 };
+        let below = 30.0 + if self.panel { panel::PANEL_H } else { 0.0 };
+        let tall = (self.size.1 - above - below).max(r.h);
+        let y = if r.y < self.lanes_y {
+            r.y
+        } else if r.y + r.h > self.lanes_y + tall {
+            r.y + r.h - tall
+        } else {
+            return Task::none();
+        };
+        iced::widget::operation::scroll_to("lanes", iced::widget::scrollable::AbsoluteOffset { x: 0.0, y })
     }
 
     /// Stop waiting to record.
@@ -4777,44 +4988,7 @@ pub fn yin(x: &[f32], rate: f32) -> Option<f32> {
 }
 
 fn shortcut(event: keyboard::Event) -> Option<Message> {
-    use keyboard::key::Named;
-    let keyboard::Event::KeyPressed { key, modifiers, .. } = event else { return None };
-    let cmd = modifiers.command() || modifiers.control();
-    match key.as_ref() {
-        keyboard::Key::Named(Named::Space) => Some(Message::TogglePlay),
-        keyboard::Key::Named(Named::Delete | Named::Backspace) => Some(Message::DeleteSelected),
-        keyboard::Key::Named(Named::Home) => Some(Message::ToStart),
-        keyboard::Key::Named(Named::F1) => Some(Message::Help(Some(0))),
-        keyboard::Key::Named(Named::Escape) => Some(Message::Dismiss),
-        keyboard::Key::Named(Named::Tab) => Some(Message::TogglePanel),
-        keyboard::Key::Character("k") if cmd => Some(Message::OpenPalette),
-        keyboard::Key::Named(Named::Enter) if cmd => Some(Message::ScriptRun),
-        keyboard::Key::Character("z") if cmd && modifiers.shift() => Some(Message::Redo),
-        keyboard::Key::Character("z") if cmd => Some(Message::Undo),
-        keyboard::Key::Character("y") if cmd => Some(Message::Redo),
-        keyboard::Key::Character("s") if cmd && modifiers.shift() => Some(Message::SaveAs),
-        keyboard::Key::Character("s") if cmd => Some(Message::Save),
-        keyboard::Key::Character("o") if cmd => Some(Message::Open),
-        keyboard::Key::Character("d") if cmd => Some(Message::Duplicate),
-        keyboard::Key::Character("c") if cmd => Some(Message::Copy),
-        keyboard::Key::Character("x") if cmd => Some(Message::Cut),
-        keyboard::Key::Character("v") if cmd => Some(Message::Paste),
-        keyboard::Key::Character("e") if cmd => Some(Message::Split),
-        keyboard::Key::Character("j") if cmd => Some(Message::Join),
-        keyboard::Key::Character("a") if cmd => Some(Message::SelectAllNotes),
-        keyboard::Key::Character("i") if cmd => Some(Message::ImportAudio),
-        keyboard::Key::Character("r") if !cmd => Some(Message::Record),
-        keyboard::Key::Character("l") if !cmd => Some(Message::ToggleLoop),
-        keyboard::Key::Character("q") if !cmd => Some(Message::Quantize),
-        keyboard::Key::Character("m") if !cmd => Some(Message::ClipMute),
-        keyboard::Key::Character("1") if cmd => Some(Message::SetView(View::Arrange)),
-        keyboard::Key::Character("2") if cmd => Some(Message::SetView(View::Mixer)),
-        keyboard::Key::Character("3") if cmd => Some(Message::SetView(View::Stage)),
-        keyboard::Key::Character("4") if cmd => Some(Message::SetView(View::Score)),
-        keyboard::Key::Named(Named::ArrowUp) if modifiers.shift() => Some(Message::Transpose(12)),
-        keyboard::Key::Named(Named::ArrowDown) if modifiers.shift() => Some(Message::Transpose(-12)),
-        keyboard::Key::Named(Named::ArrowUp) if modifiers.alt() => Some(Message::Transpose(1)),
-        keyboard::Key::Named(Named::ArrowDown) if modifiers.alt() => Some(Message::Transpose(-1)),
-        _ => None,
-    }
+    let (keys, held) = keys::pressed(event)?;
+    keys::find(&keys).filter(|s| s.repeats || !held)?;
+    Some(Message::KeyAsked(keys))
 }

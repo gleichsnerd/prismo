@@ -1146,6 +1146,7 @@ impl App {
         }
         let head = row![
             text_input("Search", &self.browse_query)
+                .id("browse")
                 .on_input(Message::BrowseQuery)
                 .size(12)
                 .padding([3, 8])
@@ -1718,10 +1719,10 @@ impl App {
     }
 
     pub fn palette_view(&self) -> Element<'_, Message> {
-        let (q, _) = self.palette.clone().unwrap_or_default();
+        let (q, at) = self.palette.clone().unwrap_or_default();
         let list = super::palette::matches(self, &q);
         let mut items = column![].spacing(2);
-        for (i, (name, keys, _)) in list.iter().enumerate().take(14) {
+        for (i, (name, keys, _)) in list.iter().enumerate().take(super::palette::SHOWN) {
             items = items.push(
                 button(row![
                     text(name.clone()).size(13).font(SANS).width(Fill),
@@ -1729,7 +1730,7 @@ impl App {
                 ])
                 .padding([6, 10])
                 .width(Fill)
-                .style(chip(i == 0, VIOLET()))
+                .style(chip(i == at, VIOLET()))
                 .on_press(Message::PaletteRun(i)),
             );
         }
@@ -1738,7 +1739,7 @@ impl App {
                 text_input("What do you want to do? Try “reverb”, “louder” or “export”", &q)
                     .id("palette")
                     .on_input(Message::PaletteQuery)
-                    .on_submit(Message::PaletteRun(0))
+                    .on_submit(Message::PaletteRun(at))
                     .size(15)
                     .padding([8, 10])
                     .style(field),

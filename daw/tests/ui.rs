@@ -796,3 +796,114 @@ fn the_stages_box_is_ready() {
     drive(&mut app, |ui| click(ui, Point::new(1300.0, 130.0)));
     assert!(app.set.tracks[0].instrument != before);
 }
+
+fn key(app: &mut App, k: &str) {
+    assert!(prismo_daw::ui::keys::find(k).is_some(), "{k} isn't a shortcut");
+    let _ = app.update(Message::Key(k.into()));
+}
+
+/// Every key shown anywhere is one that works, and does what it's shown beside.
+#[test]
+fn keys_shown_are_keys_that_work() {
+    use prismo_daw::ui::{keys, palette, tips};
+    let mut app = App::new(Set::demo(), None, false);
+    app.track = Some(app.set.tracks[0].id);
+    for (_, list) in keys::ALL {
+        for s in *list {
+            if let keys::Act::Do(m) = s.act {
+                assert!(keys::of(&m()).is_some(), "{}", s.what);
+                // a button that does the same shows the same keys
+                if let Some((_, k)) = tips::about(&m()).and_then(|_| tips::tip_for(&m())) {
+                    assert_eq!(k, keys::of(&m()).unwrap(), "{}", s.what);
+                }
+            }
+        }
+    }
+    let id = app.track.unwrap();
+    for m in [Message::Mute(id), Message::Solo(id), Message::Arm(id)] {
+        let k = tips::tip_for(&m).unwrap().1;
+        let keys::Act::Fit(does) = keys::find(k).unwrap().act else { panic!() };
+        assert_eq!(format!("{:?}", does(&app).unwrap()), format!("{m:?}"));
+    }
+    for (name, k, m) in palette::matches(&app, "") {
+        assert_eq!(k, keys::of(&m).map(tips::keys).unwrap_or_default(), "{name}");
+    }
+}
+
+#[test]
+fn getting_about_by_keyboard() {
+    let mut app = App::new(Set::demo(), None, false);
+    let ids: Vec<u64> = app.set.tracks.iter().map(|t| t.id).collect();
+    app.track = None;
+    key(&mut app, "Down");
+    assert_eq!(app.track, Some(ids[0]));
+    key(&mut app, "Down");
+    assert_eq!(app.track, Some(ids[1]));
+    key(&mut app, "M");
+    assert!(app.set.tracks[1].mute && !app.set.tracks[0].mute);
+    key(&mut app, "Up");
+    key(&mut app, "Up");
+    assert_eq!(app.track, Some(ids[0]), "the top is the top");
+    // the playhead goes along the grid, and by bars
+    key(&mut app, "Right");
+    assert_eq!(app.playhead, 1.0);
+    key(&mut app, "Shift+Right");
+    assert_eq!(app.playhead, 4.0);
+    key(&mut app, "Right");
+    key(&mut app, "Shift+Left");
+    assert_eq!(app.playhead, 4.0, "to this bar's start first");
+    key(&mut app, "Shift+Left");
+    key(&mut app, "Left");
+    assert_eq!(app.playhead, 0.0);
+    key(&mut app, "3");
+    assert_eq!(app.tab, Tab::Editor);
+    // nothing gets through a dialog but what puts it away
+    key(&mut app, "?");
+    shot(&app, "keys");
+    key(&mut app, "M");
+    assert!(!app.set.tracks[0].mute);
+    key(&mut app, "?");
+    assert!(app.help.is_none());
+    // the command finder's list, by its arrows
+    key(&mut app, "Cmd+K");
+    let _ = app.update(Message::PaletteQuery("track".into()));
+    key(&mut app, "Down");
+    key(&mut app, "Down");
+    assert_eq!(app.palette.as_ref().unwrap().1, 2);
+    key(&mut app, "Escape");
+    assert!(app.palette.is_none());
+}
+
+/// Copy, cut, paste and duplicate are for the notes picked, not the clip they're in.
+#[test]
+fn notes_copy_as_notes() {
+    let mut app = App::new(Set::demo(), None, false);
+    let clip = app.set.tracks[0].clips[0].id;
+    let clips = app.set.tracks[0].clips.len();
+    let notes = |app: &App| app.set.clip(clip).unwrap().1.notes.clone();
+    let _ = app.update(Message::OpenClip(clip));
+    let n = notes(&app).len();
+    let first = notes(&app)[0];
+    let _ = app.update(Message::SelectNotes(vec![0]));
+    key(&mut app, "Cmd+C");
+    key(&mut app, "Cmd+V");
+    assert_eq!((notes(&app).len(), app.set.tracks[0].clips.len()), (n + 1, clips));
+    let new = *notes(&app).last().unwrap();
+    assert!(new.key == first.key && new.start >= first.start + first.length - 0.5, "after it, not on top");
+    // an arrow moves what's picked, and the playhead stays
+    key(&mut app, "Up");
+    assert_eq!((notes(&app).last().unwrap().key, app.playhead), (new.key + 1, 0.0));
+    // cut takes them away and paste brings them back where the playhead is
+    key(&mut app, "Cmd+X");
+    assert_eq!(notes(&app).len(), n);
+    let _ = app.update(Message::Seek(2.0));
+    key(&mut app, "Cmd+V");
+    assert_eq!(notes(&app).last().unwrap().start, 2.0);
+    key(&mut app, "Cmd+D");
+    assert_eq!(notes(&app).len(), n + 2);
+    assert_eq!(app.set.tracks[0].clips.len(), clips, "never the clip");
+    // out in the song, the same keys are for clips
+    let _ = app.update(Message::SelectClip(Some(clip)));
+    key(&mut app, "Cmd+D");
+    assert_eq!(app.set.tracks[0].clips.len(), clips + 1);
+}

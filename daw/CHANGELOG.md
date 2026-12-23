@@ -31,6 +31,12 @@
     a right-click deletes a note.
   - Right-click a knob to draw its changes over the song, make it move by itself,
     or put it back. Samples has a button for choosing a file.
+  - Keyboard shortcuts: many more, all on one sheet (press ?), and shown the same
+    in tooltips, menus and the command finder. Arrows move the playhead, the
+    chosen track or the chosen notes; M and S mute and solo the track (Shift+M
+    mutes clips). Copy, cut, paste and duplicate work on notes when notes are
+    chosen. Cmd+K is ready to type in, and its arrows choose. Holding a key no
+    longer turns things on and off over and over.
   - The Stage's box starts out on the chosen track's brightness and resonance, so
     dragging in it does something. Plugins says what it finds.
   - A recording is never thrown away: one that fell behind for a moment used to

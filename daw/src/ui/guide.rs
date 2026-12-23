@@ -269,7 +269,7 @@ impl App {
                 items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
                 items.push(item("Copy", "Cmd+C", false, vec![Message::Copy]));
                 items.push(item("Cut", "Cmd+X", false, vec![Message::Cut]));
-                items.push(item(if c.mute { "Unmute" } else { "Mute" }, "M", false, vec![Message::ClipMute]));
+                items.push(item(if c.mute { "Unmute" } else { "Mute" }, "Shift+M", false, vec![Message::ClipMute]));
                 items.push(colors(|_, i| Message::ClipColor(i), *id));
                 items.push(item("Delete", "Delete", true, vec![Message::DeleteSelected]));
             }
@@ -360,8 +360,8 @@ impl App {
                     .into(),
                 );
                 if t.kind != Kind::Master {
-                    items.push(item("Rename", "Double-click", false, vec![Message::Rename(Some(id))]));
-                    items.push(item("Duplicate the track", "", false, vec![Message::DuplicateTrack(id)]));
+                    items.push(item("Rename", "F2", false, vec![Message::Rename(Some(id))]));
+                    items.push(item("Duplicate the track", "Shift+Cmd+D", false, vec![Message::DuplicateTrack(id)]));
                     if t.kind == Kind::Instrument {
                         items.push(item("Freeze to audio (spares the CPU)", "", false, vec![Message::Freeze(id)]));
                     }
