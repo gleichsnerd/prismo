@@ -229,3 +229,39 @@ impl<M> canvas::Program<M> for Meter {
 pub fn color_hex(hex: u32) -> Color {
     super::style::ink(Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
 }
+
+/// A sound's shape, bright as far as it's been heard.
+pub struct Wave {
+    pub audio: std::sync::Arc<crate::pool::Audio>,
+    pub at: Option<f32>,
+    pub color: Color,
+}
+
+impl<M> canvas::Program<M> for Wave {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: iced::Rectangle,
+        _: iced::mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut f = canvas::Frame::new(renderer, bounds.size());
+        let peaks = &self.audio.peaks;
+        let bars = (bounds.width / 3.0) as usize;
+        let top = peaks.iter().fold(1e-6f32, |m, p| m.max(p.1).max(-p.0));
+        for b in 0..bars {
+            let (from, to) = (b * peaks.len() / bars, ((b + 1) * peaks.len() / bars).min(peaks.len()));
+            let loud = peaks[from..to.max(from)].iter().fold(0f32, |m, p| m.max(p.1).max(-p.0)) / top;
+            let h = (loud * bounds.height).max(1.0);
+            let heard = self.at.is_some_and(|a| (b as f32) < a * bars as f32);
+            f.fill_rectangle(
+                Point::new(b as f32 * 3.0, (bounds.height - h) / 2.0),
+                iced::Size::new(2.0, h),
+                if heard { self.color } else { alpha(self.color, 0.35) },
+            );
+        }
+        vec![f.into_geometry()]
+    }
+}

@@ -65,8 +65,8 @@ pub const ALL: &[(&str, &[Short])] = &[
     (
         "Tracks",
         &[
-            fit_held(&["Up"], "The track above, or notes up", |a| a.row_keys(-1)),
-            fit_held(&["Down"], "The track below, or notes down", |a| a.row_keys(1)),
+            fit_held(&["Up"], "The track, sound or note above", |a| a.row_keys(-1)),
+            fit_held(&["Down"], "The track, sound or note below", |a| a.row_keys(1)),
             fit(&["M"], "Mute the track", |a| a.track.map(Message::Mute)),
             fit(&["S"], "Solo the track", |a| a.track.map(Message::Solo)),
             fit(&["Shift+R"], "Get the track ready to record", |a| a.track.map(Message::Arm)),
@@ -251,6 +251,15 @@ impl App {
         if self.on_notes() {
             return Some(Message::MoveNotes { keys: -by, beats: 0.0, copy: false });
         }
+        // down Browse's list, hearing each, once one has been heard
+        if self.tab == Tab::Browse
+            && self.panel
+            && let Some(h) = &self.heard
+        {
+            let all = self.can_hear();
+            let i = all.iter().position(|x| *x == h.what)? as i32 + by;
+            return all.get(usize::try_from(i).ok()?).map(|x| Message::Hear(Some(x.clone())));
+        }
         let order = self.order();
         let i = match self.track.and_then(|t| order.iter().position(|x| *x == t)) {
             Some(i) => i as i32 + by,
@@ -292,7 +301,7 @@ impl App {
         column![
             row![col(&[0, 1]), col(&[2, 4]), col(&[3, 5])].spacing(22),
             text(
-                "Letters work when you aren't typing in a box. With notes picked in the Clip tab, the arrows move them."
+                "Letters work when you aren't typing in a box. With notes picked in the Clip tab, the arrows move them. In Browse, once you've heard a sound, Up and Down play the next."
             )
             .size(11)
             .font(SANS)

@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! What Browse plays to let a sound be heard before it's used: a short phrase that suits it, at
+//! the song's tempo, rendered the way a bounce is. The song isn't touched.
+
+use std::path::PathBuf;
+
+use crate::model::{Instrument, Note, Set};
+use crate::pool::{Audio, Pool};
+
+/// Something in Browse that can be heard.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Hear {
+    /// an instrument, by its label
+    Sound(String),
+    File(PathBuf),
+}
+
+/// A song of one track that shows an instrument off.
+fn phrase(inst: Instrument, tempo: f64) -> Set {
+    let label = inst.label().to_lowercase();
+    // (key, beat, length)
+    let notes: &[(u8, f64, f64)] = if matches!(inst, Instrument::Kit { .. }) {
+        &[
+            (36, 0.0, 0.25),
+            (42, 0.0, 0.25),
+            (42, 0.5, 0.25),
+            (38, 1.0, 0.25),
+            (42, 1.0, 0.25),
+            (42, 1.5, 0.25),
+            (36, 2.0, 0.25),
+            (42, 2.0, 0.25),
+            (36, 2.5, 0.25),
+            (42, 2.5, 0.25),
+            (38, 3.0, 0.25),
+            (42, 3.0, 0.25),
+            (46, 3.5, 0.5),
+        ]
+    } else if label.contains("bass") {
+        &[(33, 0.0, 0.9), (33, 1.5, 0.4), (45, 2.0, 0.45), (40, 2.5, 0.45), (33, 3.0, 1.0)]
+    } else if label.contains("pad") || label.contains("choir") {
+        &[(57, 0.0, 3.8), (60, 0.0, 3.8), (64, 0.0, 3.8), (69, 0.0, 3.8)]
+    } else {
+        // up a chord, and all of it
+        &[
+            (57, 0.0, 0.45),
+            (60, 0.5, 0.45),
+            (64, 1.0, 0.45),
+            (69, 1.5, 0.45),
+            (57, 2.0, 1.8),
+            (60, 2.0, 1.8),
+            (64, 2.0, 1.8),
+        ]
+    };
+    let mut s = Set { tempo, ..Set::default() };
+    let t = s.add_track("Preview", inst);
+    if let Some(clip) = s.add_clip(t, 0.0, 4.0).and_then(|c| s.clip_mut(c)) {
+        clip.notes = notes
+            .iter()
+            .map(|&(key, start, length)| Note { key, start, length, velocity: 0.8, ..Default::default() })
+            .collect();
+    }
+    s
+}
+
+/// An instrument's phrase, all at much the same loudness.
+pub fn sound(inst: Instrument, tempo: f64, rate: f64) -> Audio {
+    let set = phrase(inst, tempo);
+    // one core: the song may be playing on the rest
+    let mut out = crate::audio::bounce_on(1, &set, &Pool::default(), rate, 0.8);
+    let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let gain = if peak > 1e-4 { 0.6 / peak } else { 1.0 };
+    // the end fades, whatever's still ringing
+    let frames = out.len() / 2;
+    let fade = ((rate * 0.3) as usize).clamp(1, frames.max(1));
+    for (i, f) in out.chunks_exact_mut(2).enumerate() {
+        let g = gain * ((frames - i) as f32 / fade as f32).min(1.0);
+        f[0] *= g;
+        f[1] *= g;
+    }
+    Audio::new(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_sound_can_be_heard() {
+        for c in crate::ui::choices() {
+            let a = super::sound(crate::ui::instrument_from(&c).unwrap(), 120.0, 48000.0);
+            // a bar at 120 and its tail
+            assert_eq!(a.frames, (2.8 * 48000.0) as usize, "{c}");
+            let peak = (0..a.frames * 2).map(|i| a.data[i].abs()).fold(0.0, f32::max);
+            assert!((0.4..=0.61).contains(&peak), "{c} peaks at {peak}");
+        }
+    }
+}

@@ -907,3 +907,33 @@ fn notes_copy_as_notes() {
     key(&mut app, "Cmd+D");
     assert_eq!(app.set.tracks[0].clips.len(), clips + 1);
 }
+
+/// Sounds are heard from Browse without being added, and the arrows go down the list.
+#[test]
+fn hearing_before_adding() {
+    use prismo_daw::preview::{self, Hear};
+    let mut app = App::new(Set::demo(), None, false);
+    let before = app.set.clone();
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let list = app.can_hear();
+    let first = list[0].clone();
+    drive(&mut app, |ui| {
+        ui.click("Hear").unwrap();
+    });
+    assert!(app.hearing(&first));
+    let Hear::Sound(label) = &first else { panic!() };
+    let inst = prismo_daw::ui::instrument_from(label).unwrap();
+    let audio = std::sync::Arc::new(preview::sound(inst, 120.0, 48000.0));
+    let _ = app.update(Message::HearLoaded(first.clone(), Ok(audio.clone())));
+    assert!(app.heard_so_far().is_some());
+    shot(&app, "browse-hear");
+    // the next one down; what's late for the last isn't played over it
+    key(&mut app, "Down");
+    assert!(app.hearing(&list[1]));
+    let _ = app.update(Message::HearLoaded(first, Ok(audio)));
+    assert!(app.heard_so_far().is_none());
+    // again to stop it
+    let _ = app.update(Message::Hear(Some(list[1].clone())));
+    assert!(!app.hearing(&list[1]));
+    assert_eq!(app.set, before, "the song isn't touched");
+}

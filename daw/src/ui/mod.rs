@@ -39,6 +39,7 @@ use crate::model::{
 };
 use crate::plan::{self, Plan};
 use crate::pool::{self, Audio, Pool, Variant};
+use crate::preview::Hear;
 use crate::time;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,8 +142,9 @@ pub enum Message {
     BrowseScan,
     BrowseFound(Vec<PathBuf>),
     /// hear a sound file (None: stop)
-    Preview(Option<PathBuf>),
-    PreviewLoaded(Option<Arc<Audio>>),
+    /// play something in Browse, or stop it if it's playing (None stops whatever is)
+    Hear(Option<Hear>),
+    HearLoaded(Hear, Result<Arc<Audio>, String>),
     /// a sound file onto an audio track at the playhead
     AddSample(PathBuf),
     /// an instrument (by its label) on the selected track, or a new one
@@ -516,6 +518,8 @@ pub struct App {
     taste: Option<(u64, u8, std::time::Instant)>,
     /// Record was pressed, and starts once the input's open
     pub record_soon: bool,
+    /// what was last heard in Browse
+    pub heard: Option<Heard>,
     /// plugins have been looked for
     pub looked: bool,
     /// the last thing touched was a note, so Delete means notes and not the clip they're in
@@ -565,6 +569,14 @@ static POINTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 fn pointer() -> iced::Point {
     let b = POINTER.load(std::sync::atomic::Ordering::Relaxed);
     iced::Point::new(f32::from_bits((b >> 32) as u32), f32::from_bits(b as u32))
+}
+
+/// Something played from Browse, and since when.
+pub struct Heard {
+    pub what: Hear,
+    pub audio: Option<Arc<Audio>>,
+    loading: bool,
+    began: std::time::Instant,
 }
 
 /// Said while Record waits for the input.
@@ -952,6 +964,7 @@ impl App {
             renaming: None,
             taste: None,
             record_soon: false,
+            heard: None,
             looked: false,
             on_notes: false,
             export_more: false,
@@ -1495,6 +1508,8 @@ impl App {
                 } else if self.help.take().is_some() {
                 } else if self.home {
                     self.home = false;
+                } else if self.heard_so_far().is_some() {
+                    return self.update(Message::Hear(None));
                 } else if !self.notes.is_empty() {
                     self.notes.clear();
                 } else {
@@ -2008,20 +2023,55 @@ impl App {
                 self.status = format!("{} sound{} found", list.len(), if list.len() == 1 { "" } else { "s" });
                 self.samples = list;
             }
-            Message::Preview(None) => self.send(Command::Preview(None)),
-            Message::Preview(Some(p)) => {
-                let rate = self.rate;
+            Message::Hear(None) => {
+                self.heard = None;
+                self.send(Command::Preview(None));
+            }
+            Message::Hear(Some(what)) => {
+                // pressed again while it sounds: enough
+                if self.hearing(&what) {
+                    self.send(Command::Preview(None));
+                    if let Some(h) = &mut self.heard {
+                        h.audio = None;
+                        h.loading = false;
+                    }
+                    return Task::none();
+                }
+                if self.output.is_none() {
+                    self.status = "No sound to hear it with. Choose where to play in Setup".into();
+                }
+                self.send(Command::Preview(None));
+                self.heard =
+                    Some(Heard { what: what.clone(), audio: None, loading: true, began: std::time::Instant::now() });
+                let (rate, tempo) = (self.rate, self.set.tempo);
+                let make = what.clone();
                 return Task::perform(
                     async move {
-                        tokio::task::spawn_blocking(move || pool::load(&p, rate).ok().map(Arc::new))
-                            .await
-                            .ok()
-                            .flatten()
+                        tokio::task::spawn_blocking(move || match make {
+                            Hear::File(p) => pool::load(&p, rate).map_err(|e| e.to_string()).map(Arc::new),
+                            Hear::Sound(label) => instrument_from(&label)
+                                .map(|i| Arc::new(crate::preview::sound(i, tempo, rate)))
+                                .ok_or_else(|| "it isn't a sound".into()),
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()))
                     },
-                    Message::PreviewLoaded,
+                    move |a| Message::HearLoaded(what.clone(), a),
                 );
             }
-            Message::PreviewLoaded(a) => self.send(Command::Preview(a)),
+            Message::HearLoaded(what, a) => {
+                // (something else may have been picked since, or this one stopped)
+                let Some(h) = self.heard.as_mut().filter(|h| h.what == what && h.loading) else { return Task::none() };
+                h.loading = false;
+                match a {
+                    Ok(a) => {
+                        h.audio = Some(a.clone());
+                        h.began = std::time::Instant::now();
+                        self.send(Command::Preview(Some(a)));
+                    }
+                    Err(e) => self.status = format!("Couldn't play it: {e}"),
+                }
+            }
             Message::AddSample(p) => {
                 let rate = self.rate;
                 return Task::perform(
@@ -2038,6 +2088,8 @@ impl App {
                 );
             }
             Message::UseInstrument(label, new) => {
+                self.heard = None;
+                self.send(Command::Preview(None));
                 if new || self.track.and_then(|t| self.set.track(t)).is_none_or(|t| t.kind != Kind::Instrument) {
                     if let Some(i) = instrument_from(&label) {
                         return self.update(Message::AddTrack(Kind::Instrument, i));
@@ -4156,6 +4208,18 @@ impl App {
         }
     }
 
+    /// How far through what's playing from Browse is (0 to 1), while it is.
+    pub fn heard_so_far(&self) -> Option<f32> {
+        let h = self.heard.as_ref()?;
+        let secs = h.audio.as_ref()?.frames as f32 / self.rate as f32;
+        Some(h.began.elapsed().as_secs_f32() / secs.max(1e-3)).filter(|x| *x < 1.0)
+    }
+
+    /// Whether this is on its way, or playing.
+    pub fn hearing(&self, what: &Hear) -> bool {
+        self.heard.as_ref().is_some_and(|h| h.what == *what && (h.loading || self.heard_so_far().is_some()))
+    }
+
     /// Whether it's the open clip's notes that were touched last, and they're on screen.
     pub fn in_notes(&self) -> bool {
         self.on_notes && self.tab == Tab::Editor && self.panel && self.open.is_some()
@@ -4201,6 +4265,7 @@ impl App {
             },
         };
         let (seeks, picks) = (matches!(m, Message::Seek(_)), matches!(m, Message::SelectTrack(_)));
+        let hears = matches!(m, Message::Hear(Some(_)));
         let task = self.update(m);
         if seeks {
             // keep the playhead in sight
@@ -4208,6 +4273,9 @@ impl App {
             if self.playhead < self.scroll || self.playhead > self.scroll + wide * 0.95 {
                 self.scroll = (self.playhead - wide * 0.25).max(0.0);
             }
+        }
+        if hears {
+            return Task::batch([task, self.show_heard()]);
         }
         if picks && self.view == View::Arrange {
             return Task::batch([task, self.show_track()]);

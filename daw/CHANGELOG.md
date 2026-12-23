@@ -31,6 +31,8 @@
     a right-click deletes a note.
   - Right-click a knob to draw its changes over the song, make it move by itself,
     or put it back. Samples has a button for choosing a file.
+  - Hear a sound in Browse before adding it: each plays a short phrase that suits
+    it, at the song's tempo, with its shape beside it. Up and Down play the next.
   - Keyboard shortcuts: many more, all on one sheet (press ?), and shown the same
     in tooltips, menus and the command finder. Arrows move the playhead, the
     chosen track or the chosen notes; M and S mute and solo the track (Shift+M

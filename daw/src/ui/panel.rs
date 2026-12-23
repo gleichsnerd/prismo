@@ -17,6 +17,7 @@ use super::widgets::{KNOB_H, Knob};
 use super::{App, Message, Tab};
 use crate::model::{Device, Kind, Source, Target, Track, Wave};
 use crate::params::ParamSpec;
+use crate::preview::Hear;
 use iced::widget::tooltip::Position;
 
 pub const PANEL_H: f32 = 330.0;
@@ -1134,6 +1135,42 @@ impl App {
         scrollable(body).height(Fill).into()
     }
 
+    /// The instruments the search finds, by a producer's name for one too.
+    fn browse_sounds(&self) -> impl Iterator<Item = &String> {
+        let q = self.browse_query.to_lowercase();
+        let hit = move |s: &str| q.is_empty() || s.to_lowercase().contains(&q);
+        self.choices
+            .iter()
+            .filter(move |c| hit(c) || crate::model::SOUNDS.iter().any(|(n, plain)| c.ends_with(plain) && hit(n)))
+    }
+
+    /// And the sound files.
+    fn browse_files(&self) -> impl Iterator<Item = &std::path::PathBuf> {
+        let q = self.browse_query.to_lowercase();
+        self.samples.iter().filter(move |p| p.to_string_lossy().to_lowercase().contains(&q)).take(300)
+    }
+
+    /// What can be heard of what's listed, from the top.
+    pub fn can_hear(&self) -> Vec<Hear> {
+        let on = |s: &str| self.browse_shelf == "All" || self.browse_shelf == s;
+        let sounds = self.browse_sounds().filter(|_| on("Instruments")).map(|c| Hear::Sound(c.clone()));
+        let files = self.browse_files().filter(|_| on("Samples")).map(|p| Hear::File(p.clone()));
+        sounds.chain(files).collect()
+    }
+
+    /// Scrolls Browse's list so what's being heard is in the middle.
+    pub(crate) fn show_heard(&self) -> iced::Task<Message> {
+        let Some(h) = &self.heard else { return iced::Task::none() };
+        let Some(i) = self.can_hear().iter().position(|x| *x == h.what) else { return iced::Task::none() };
+        // (plugins are listed between the instruments and the files)
+        let between = match h.what {
+            Hear::File(_) if self.browse_shelf == "All" => self.found.len(),
+            _ => 0,
+        };
+        let y = ((i + between) as f32 * 25.0 - (PANEL_H - 60.0) / 2.0).max(0.0);
+        iced::widget::operation::scroll_to("browse-list", scrollable::AbsoluteOffset { x: 0.0, y })
+    }
+
     /// Everything to bring in: instruments and patches, plugins, sounds, scripts, sets.
     fn browse_tab(&self) -> Element<'_, Message> {
         let q = self.browse_query.to_lowercase();
@@ -1156,15 +1193,33 @@ impl App {
         ]
         .spacing(10)
         .align_y(Alignment::Center);
-        let item = |name: String, kind: &'static str, actions: iced::widget::Row<'static, Message>| {
-            row![
-                text(kind).size(9).font(SANS).color(DIM()).width(80),
-                text(name).size(12).font(SANS).width(260),
-                actions.spacing(4),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-        };
+        let item =
+            |name: String, kind: &'static str, hear: Option<Hear>, actions: iced::widget::Row<'static, Message>| {
+                // the one last heard stands out, with its shape beside it
+                let last = self.heard.as_ref().filter(|h| Some(&h.what) == hear.as_ref());
+                let play: Element<'_, Message> = match hear {
+                    Some(h) => {
+                        let on = self.hearing(&h);
+                        small(if on { "Stop" } else { "Hear" }, on, AMBER(), Message::Hear(Some(h)))
+                    }
+                    None => Space::new().into(),
+                };
+                let color = if last.is_some() { AMBER() } else { TEXT() };
+                row![
+                    text(kind).size(9).font(SANS).color(DIM()).width(80),
+                    container(play).width(44),
+                    text(name).size(12).font(SANS).color(color).width(230),
+                    actions.spacing(4),
+                ]
+                .push(last.and_then(|h| h.audio.clone()).map(|audio| {
+                    iced::widget::canvas(super::widgets::Wave { audio, at: self.heard_so_far(), color: AMBER() })
+                        .width(220)
+                        .height(20)
+                }))
+                .spacing(8)
+                .height(22)
+                .align_y(Alignment::Center)
+            };
         // the track it'd go on, by name
         let here = self.track.and_then(|id| self.set.track(id));
         let here_plays = here.filter(|t| t.kind == Kind::Instrument).map(|t| t.name.clone());
@@ -1173,11 +1228,11 @@ impl App {
         let mut n = 0;
         if on("Instruments") {
             // by a producer's name for it too
-            let also = |c: &str| crate::model::SOUNDS.iter().any(|(n, plain)| c.ends_with(plain) && hit(n));
-            for c in self.choices.iter().filter(|c| hit(c) || also(c)) {
+            for c in self.browse_sounds() {
                 list = list.push(item(
                     c.clone(),
                     "INSTRUMENT",
+                    Some(Hear::Sound(c.clone())),
                     row![small("New track", false, MINT(), Message::UseInstrument(c.clone(), true))].push(
                         here_plays.as_ref().map(|t| {
                             small(format!("Use on {t}"), false, VIOLET(), Message::UseInstrument(c.clone(), false))
@@ -1196,7 +1251,7 @@ impl App {
                 if let Some(t) = if p.instrument { &here_plays } else { &here } {
                     r = r.push(small(format!("Use on {t}"), false, VIOLET(), Message::AddPlugin(i, false)));
                 }
-                list = list.push(item(format!("{} · {}", p.name, p.vendor), "PLUGIN", r));
+                list = list.push(item(format!("{} · {}", p.name, p.vendor), "PLUGIN", None, r));
                 n += 1;
             }
             if self.found.is_empty() && shelf == "Plugins" {
@@ -1215,15 +1270,13 @@ impl App {
             }
         }
         if on("Samples") {
-            for p in self.samples.iter().filter(|p| hit(&p.to_string_lossy())).take(300) {
+            for p in self.browse_files() {
                 let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 list = list.push(item(
                     name,
                     "SOUND",
-                    row![
-                        small("Hear", false, AMBER(), Message::Preview(Some(p.clone()))),
-                        small("Add", false, MINT(), Message::AddSample(p.clone())),
-                    ],
+                    Some(Hear::File(p.clone())),
+                    row![small("Add", false, MINT(), Message::AddSample(p.clone())),],
                 ));
                 n += 1;
             }
@@ -1231,7 +1284,6 @@ impl App {
                 list = list.push(
                     row![
                         small("Choose a file…", false, MINT(), Message::ImportAudio),
-                        small("Stop hearing", false, DIM(), Message::Preview(None)),
                         small("Look again", false, VIOLET(), Message::BrowseScan),
                         text("Shown here: what's in your Music and Samples folders, and beside the project. Or drop a file on the window.")
                             .size(11)
@@ -1248,6 +1300,7 @@ impl App {
                 list = list.push(item(
                     name.to_string(),
                     "WISH",
+                    None,
                     row![small("Open in Wish", false, VIOLET(), Message::UseScript(src.to_string()))],
                 ));
                 n += 1;
@@ -1256,14 +1309,17 @@ impl App {
         if on("Projects") {
             for p in super::recent().into_iter().filter(|p| hit(&p.to_string_lossy())) {
                 let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                list = list.push(item(name, "PROJECT", row![small("Open", false, VIOLET(), Message::OpenPath(p))]));
+                list =
+                    list.push(item(name, "PROJECT", None, row![small("Open", false, VIOLET(), Message::OpenPath(p))]));
                 n += 1;
             }
         }
         if n == 0 && shelf == "All" {
             list = list.push(text("Nothing matches.").size(12).font(SANS).color(DIM()));
         }
-        container(column![head, scrollable(list.width(Fill)).height(Fill)].spacing(10)).padding(12).into()
+        container(column![head, scrollable(list.width(Fill)).id("browse-list").height(Fill)].spacing(10))
+            .padding(12)
+            .into()
     }
 
     /// Undo steps (go back to any), and saved versions of the set.

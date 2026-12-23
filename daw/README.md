@@ -44,7 +44,7 @@ it.
   import and export; stems; export to WAV, FLAC, MP3 or Ogg at a loudness
   target; DAWproject import and export for Bitwig, Studio One and Cubase.
 - **Hardware and workflow**: choice of output, rate and buffer; MIDI input,
-  MIDI learn and MPE; undo with named steps; the command palette (Cmd+K);
+  MIDI learn and MPE; undo with named steps; the command palette (Cmd+K) and a sheet of shortcuts (?);
   dark and paper themes; help (F1).
 
 | | |
