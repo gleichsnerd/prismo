@@ -27,6 +27,7 @@ pub mod preview;
 pub mod sandbox;
 pub mod script;
 pub mod sounds;
+pub mod studio;
 pub mod tempo;
 pub mod time;
 pub mod ui;

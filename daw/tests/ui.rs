@@ -87,8 +87,8 @@ fn right_click(ui: &mut Simulator<'_, Message>, p: Point) {
     ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
 }
 // the icons in the top bar
-const LOOP: Point = Point::new(516.0, 23.0);
-const METRONOME: Point = Point::new(551.0, 23.0);
+const LOOP: Point = Point::new(498.0, 23.0);
+const METRONOME: Point = Point::new(532.0, 23.0);
 fn beat_x(app: &App, beat: f64) -> f32 {
     HEADER + ((beat - app.scroll) * app.zoom as f64) as f32
 }
@@ -599,6 +599,25 @@ fn an_empty_project_says_what_to_do() {
         let _ = std::fs::remove_file(f.with_file_name(format!("narrow{w}-tiny-skia.png")));
         assert!(snap.matches_image(f).unwrap());
     }
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = app.update(Message::SetView(View::Studio));
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(None)));
+    let _ = app.update(Message::StudioPage(prismo_daw::studio::Page::Motion));
+    // and the Studio, at its busiest
+    for (w, h) in [(1100.0, 700.0), (1280.0, 800.0)] {
+        let _ = app.update(Message::Resized(Size::new(w, h)));
+        let mut ui = Simulator::with_size(settings(), Size::new(w, h), app.view());
+        // the last button in the bar is still there to press, and in its place
+        ui.click("?").unwrap();
+        let m: Vec<Message> = ui.into_messages().collect();
+        assert!(matches!(m[..], [Message::Help(Some(0))]), "{w}: {m:?}");
+        let mut ui = Simulator::with_size(settings(), Size::new(w, h), app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/narrow-studio{w}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("narrow-studio{w}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+    }
+    let _ = app.update(Message::SetView(View::Arrange));
 }
 
 /// Every button on every screen has a tooltip.
@@ -627,7 +646,7 @@ fn every_button_explains_itself() {
         let _ = app.update(Message::ClipWish);
         let _ = app.view();
     }
-    for v in [View::Arrange, View::Mixer, View::Stage, View::Score] {
+    for v in [View::Arrange, View::Studio, View::Mixer, View::Stage, View::Score] {
         let _ = app.update(Message::SetView(v));
         for t in [Tab::Devices, Tab::Editor, Tab::Song, Tab::Script, Tab::Setup, Tab::History, Tab::Browse] {
             let _ = app.update(Message::SelectTrack(pad));
@@ -1158,4 +1177,65 @@ fn a_sound_of_ones_own() {
     let Instrument::Sampler { sample: Some(r), .. } = &app.set.track(id).unwrap().instrument else { panic!() };
     assert!(std::path::Path::new(&r.path).exists());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_studio() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::studio::{Page, Tune, dials};
+    let mut app = App::new(Set::demo(), None, false);
+    let (pad, drums, keys) = (app.set.tracks[0].id, app.set.tracks[2].id, app.set.tracks[3].id);
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let _ = app.update(Message::SetView(View::Studio));
+    assert!(!app.panel && app.piano_on(), "room for the picture, and keys to play");
+    let _ = app.update(Message::StudioTune(Some(Tune::Notes)));
+    for (p, name) in [
+        (Page::Wave, "wave"),
+        (Page::Light, "light"),
+        (Page::Shape, "shape"),
+        (Page::Motion, "motion"),
+        (Page::Space, "space"),
+        (Page::Blend, "blend"),
+    ] {
+        let _ = app.update(Message::StudioPage(p));
+        if p == Page::Blend {
+            let _ = app.update(Message::StudioBlend(0.4, 0.35));
+        } else {
+            let _ = app.update(Message::StudioTurn(vec![(1, 0.6)]));
+        }
+        let _ = app.update(Message::Released);
+        shot(&app, &format!("studio-{name}"));
+    }
+    // a blend is a step to undo, like any other
+    let blended = app.set.track(pad).unwrap().instrument.clone();
+    let _ = app.update(Message::Undo);
+    assert_ne!(app.set.track(pad).unwrap().instrument, blended);
+    // the picture's dragged, and the dials under it turn the same things
+    let _ = app.update(Message::Key("2".into()));
+    assert_eq!(app.studio.page, Page::Light);
+    let before = dials(&app.set.track(pad).unwrap().instrument, Page::Light, 0);
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(300.0, 500.0));
+        release(ui, Point::new(300.0, 500.0));
+    });
+    let after = dials(&app.set.track(pad).unwrap().instrument, Page::Light, 0);
+    assert!((after[0].at - 0.16).abs() < 0.03, "{:?} {:?}", before[0], after[0]);
+    // drums and recordings have pages of their own
+    let _ = app.update(Message::SelectTrack(drums));
+    let _ = app.update(Message::StudioPage(Page::Hit));
+    let _ = app.update(Message::StudioPad(1));
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.7)]));
+    assert!(app.set.track(drums).unwrap().instrument.value("pad2.tune").unwrap() > 5.0);
+    shot(&app, "studio-hit");
+    let _ = app.update(Message::SelectTrack(keys));
+    shot(&app, "studio-tape");
+    let _ = app.update(Message::SetView(View::Arrange));
+    assert!(app.panel && !app.piano_on(), "as it was");
+    // nothing to work on yet
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::SetView(View::Studio));
+    shot(&app, "studio-door");
+    let _ = app.update(Message::SetView(View::Arrange));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }

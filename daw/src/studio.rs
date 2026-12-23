@@ -1,0 +1,910 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! The Studio's thinking: an instrument seen as a few pages of four dials each. A dial may be
+//! one of the engine's controls or several moved together ("Thick" is voices and detune), and
+//! whatever it turns is ordinary values, so everything else (undo, automation, saving) works
+//! as it does for a knob. Also the wave and filter shapes the pictures draw, and Blend.
+
+use crate::model::Instrument;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Page {
+    /// where the sound starts: an oscillator's wave
+    Wave,
+    /// or a recording
+    Tape,
+    /// or a drum
+    Hit,
+    /// a filter
+    Light,
+    /// how loud, over a note
+    Shape,
+    /// something moving by itself
+    Motion,
+    /// echo and room
+    Space,
+    /// four sounds, and anywhere between them
+    Blend,
+}
+
+impl Page {
+    pub fn name(self) -> &'static str {
+        match self {
+            Page::Wave => "Wave",
+            Page::Tape => "Recording",
+            Page::Hit => "Hit",
+            Page::Light => "Light",
+            Page::Shape => "Shape",
+            Page::Motion => "Motion",
+            Page::Space => "Space",
+            Page::Blend => "Blend",
+        }
+    }
+    /// What it's for, said over its picture.
+    pub fn about(self) -> &'static str {
+        match self {
+            Page::Wave => "The raw sound. Drag across to change its wave, up to twist it.",
+            Page::Tape => "Your sound's recording. Drag to where it should start.",
+            Page::Hit => "One drum at a time. Press a pad to choose it, drag the skin to tune and stretch it.",
+            Page::Light => "How bright it is. Drag across to let more light through, up for a sharper edge.",
+            Page::Shape => "How loud it is over a note. Drag the three points.",
+            Page::Motion => "Something that moves by itself. Drag the weight: down is slower, out is further.",
+            Page::Space => "The room it's in. Drag across for echo, up for a bigger room.",
+            Page::Blend => "A sound in each corner. Drag the light anywhere between them.",
+        }
+    }
+}
+
+/// The pages an instrument has. A plugin has a window of its own instead.
+pub fn pages(inst: &Instrument) -> &'static [Page] {
+    use Page::*;
+    match inst {
+        Instrument::Prism { .. } => &[Wave, Light, Shape, Motion, Space, Blend],
+        Instrument::Kit { .. } => &[Hit, Light],
+        Instrument::Sampler { .. } => &[Tape, Light, Shape],
+        Instrument::Plugin { .. } => &[],
+    }
+}
+
+/// A dial as it stands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dial {
+    pub name: &'static str,
+    /// 0 .. 1
+    pub at: f32,
+    pub says: String,
+    pub about: &'static str,
+}
+
+// what the engine's numbers mean (prismo_engine.h)
+const ENV2: f32 = 2.0;
+const LFO1: f32 = 4.0;
+const CUTOFF: f32 = 17.0;
+const DELAY: i32 = 2;
+const REVERB: i32 = 1;
+const CHORUS: i32 = 3;
+
+/// What Motion can move: its name, the engine's number for it, and how far is far.
+pub const MOVES: [(&str, f32, f32); 4] =
+    [("Brightness", CUTOFF, 0.6), ("Pitch", 31.0, 0.02), ("Loudness", 29.0, 0.9), ("Wave", 4.0, 0.6)];
+
+fn spec<'a>(inst: &Instrument, id: &str) -> Option<&'a crate::params::ParamSpec> {
+    crate::params::index_of(inst, id).map(|i| &crate::params::instrument(inst)[i])
+}
+
+fn at(inst: &Instrument, id: &str) -> f32 {
+    inst.at(id, spec(inst, id).map_or(0.0, |p| p.def))
+}
+
+type Values = Vec<(String, f32)>;
+
+fn one(id: impl Into<String>, v: f32) -> Values {
+    vec![(id.into(), v)]
+}
+
+/// A dial that's one of the engine's controls.
+fn plain(inst: &Instrument, id: &str, name: &'static str, about: &'static str) -> Dial {
+    let Some(p) = spec(inst, id) else { return Dial { name, at: 0.0, says: String::new(), about } };
+    let v = at(inst, id);
+    // a share of something reads as one
+    let says = if p.unit.is_empty() && p.min == 0.0 && p.max == 1.0 { percent(v) } else { p.show(v) };
+    Dial { name, at: p.to_norm(v), says, about }
+}
+
+fn percent(x: f32) -> String {
+    if x < 0.005 { "Off".into() } else { format!("{:.0}%", x * 100.0) }
+}
+
+/// The modulation that has this source moving this.
+fn route(inst: &Instrument, from: f32, to: f32) -> Option<usize> {
+    (1..=64).find(|n| at(inst, &format!("mod{n}_source")) == from && at(inst, &format!("mod{n}_dest")) == to)
+}
+
+fn free_route(inst: &Instrument) -> Option<usize> {
+    (1..=64).find(|n| at(inst, &format!("mod{n}_source")) == 0.0 || at(inst, &format!("mod{n}_dest")) == 0.0)
+}
+
+fn set_route(inst: &Instrument, from: f32, to: f32, amount: f32) -> Values {
+    if let Some(n) = route(inst, from, to) {
+        return one(format!("mod{n}_amount"), amount);
+    }
+    if amount <= 0.0 {
+        return vec![];
+    }
+    let Some(n) = free_route(inst) else { return vec![] };
+    [("source", from), ("dest", to), ("amount", amount), ("aux", 0.0), ("curve", 0.0), ("bipolar", 0.0)]
+        .into_iter()
+        .map(|(k, v)| (format!("mod{n}_{k}"), v))
+        .collect()
+}
+
+/// What Motion moves now (an index in MOVES).
+pub fn moves(inst: &Instrument) -> usize {
+    MOVES
+        .iter()
+        .position(|m| route(inst, LFO1, m.1).is_some_and(|n| at(inst, &format!("mod{n}_amount")) != 0.0))
+        .unwrap_or(0)
+}
+
+/// Move something else instead, as far as that goes.
+pub fn move_this(inst: &Instrument, what: usize) -> Values {
+    let was = moves(inst);
+    if was == what {
+        return vec![];
+    }
+    let depth = moving(inst).max(0.3);
+    let mut v = set_route(inst, LFO1, MOVES[was].1, 0.0);
+    let mut then = inst.clone();
+    v.iter().for_each(|(id, x)| then.set_value(id, *x));
+    v.extend(set_route(&then, LFO1, MOVES[what].1, depth * MOVES[what].2));
+    v
+}
+
+/// How far Motion goes, 0 .. 1.
+fn moving(inst: &Instrument) -> f32 {
+    let (_, to, far) = MOVES[moves(inst)];
+    route(inst, LFO1, to).map_or(0.0, |n| (at(inst, &format!("mod{n}_amount")).abs() / far).min(1.0))
+}
+
+/// The effect of this type, if the sound has one.
+fn effect(inst: &Instrument, kind: i32) -> Option<usize> {
+    (1..=12).find(|n| at(inst, &format!("fx{n}_type")) == kind as f32)
+}
+
+/// This much of an effect: the sound's own, or one put in the first free place.
+fn set_effect(inst: &Instrument, kind: i32, mix: f32) -> Values {
+    if let Some(n) = effect(inst, kind) {
+        return one(format!("fx{n}_mix"), mix);
+    }
+    let free = (1..=12).find(|n| at(inst, &format!("fx{n}_type")) == 0.0);
+    let (Some(n), true) = (free, mix > 0.0) else { return vec![] };
+    let knobs: [f32; 6] = match kind {
+        DELAY => [0.5, 0.5, 0.4, 0.5, 0.5, 0.5],
+        REVERB => [0.6, 0.55, 0.5, 0.08, 1.0, 0.5],
+        _ => [0.4, 0.5, 0.5, 0.0, 0.5, 0.8],
+    };
+    let mut v = vec![(format!("fx{n}_type"), kind as f32), (format!("fx{n}_mix"), mix)];
+    v.extend(knobs.iter().enumerate().map(|(k, x)| (format!("fx{n}_{}", (b'a' + k as u8) as char), *x)));
+    v
+}
+
+fn effect_dial(inst: &Instrument, kind: i32, name: &'static str, about: &'static str) -> Dial {
+    let mix = effect(inst, kind).map_or(0.0, |n| at(inst, &format!("fx{n}_mix")));
+    Dial { name, at: mix, says: percent(mix), about }
+}
+
+/// How long the recording an instrument plays may be started into, in seconds.
+fn tape_length(inst: &Instrument) -> f32 {
+    match inst {
+        Instrument::Sampler { sample: Some(r), .. } => {
+            crate::mine::recording(&r.path, 48000.0).map_or(2.0, |a| a.frames as f32 / 48000.0 * 0.95)
+        }
+        _ => 2.0,
+    }
+    .clamp(0.05, 10.0)
+}
+
+/// What a page turns, when each dial is one control of the engine: its id, name, and about.
+fn controls(inst: &Instrument, page: Page, pad: usize) -> Option<[(String, &'static str, &'static str); 4]> {
+    let c = |id: &str, name, about| (id.to_string(), name, about);
+    Some(match (page, inst) {
+        (Page::Hit, _) => [
+            c(&format!("pad{}.tune", pad + 1), "Pitch", "A bigger drum or a smaller one"),
+            c(&format!("pad{}.decay", pad + 1), "Ring", "How long it rings"),
+            c(&format!("pad{}.tone", pad + 1), "Body", "What the drum is made of"),
+            c(&format!("pad{}.snap", pad + 1), "Snap", "How hard the stick hits"),
+        ],
+        (Page::Light, Instrument::Kit { .. }) => [
+            c(&format!("pad{}.cutoff", pad + 1), "Brightness", "How much light gets through"),
+            c(&format!("pad{}.resonance", pad + 1), "Edge", "A ring at the edge of the light"),
+            c(&format!("pad{}.drive", pad + 1), "Grit", "Rougher and fuller"),
+            c(&format!("pad{}.level", pad + 1), "Loudness", "This drum against the others"),
+        ],
+        (Page::Light, Instrument::Sampler { .. }) => [
+            c("cutoff", "Brightness", "How much light gets through"),
+            c("resonance", "Edge", "A ring at the edge of the light"),
+            c("fenv_amount", "Pluck", "How far each note opens it"),
+            c("fenv_decay", "Pluck time", "How long that takes to close"),
+        ],
+        (Page::Shape, Instrument::Sampler { .. }) => [
+            c("amp_attack", "Fade in", "How gently a note starts"),
+            c("amp_decay", "Settle", "How long it takes to settle"),
+            c("amp_sustain", "Hold", "How loud it stays while the key's held"),
+            c("amp_release", "Fade out", "How long it lasts after the key"),
+        ],
+        (Page::Shape, _) => [
+            c("env_attack", "Fade in", "How gently a note starts"),
+            c("env_decay", "Settle", "How long it takes to settle"),
+            c("env_sustain", "Hold", "How loud it stays while the key's held"),
+            c("env_release", "Fade out", "How long it lasts after the key"),
+        ],
+        _ => return None,
+    })
+}
+
+/// The four dials of a page. Blend's come from where its light is, not from the sound.
+pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
+    if let Some(c) = controls(inst, page, pad) {
+        let mut d = c.map(|(id, name, about)| plain(inst, &id, name, about));
+        if page == Page::Light && !filtering(inst, pad) {
+            (d[0].at, d[0].says) = (1.0, "All of it".into());
+        }
+        // (a drum that isn't stopped rings as long as it does)
+        if page == Page::Hit && d[1].at > 0.995 {
+            d[1].says = "Full".into();
+        }
+        return d;
+    }
+    match page {
+        Page::Wave => {
+            let (voices, detune) = (at(inst, "a_unison").round(), at(inst, "a_detune"));
+            let thick = if voices < 2.0 { 0.0 } else { ((detune - 4.0) / 36.0).clamp(0.02, 1.0) };
+            [
+                plain(inst, "a_position", "Wave", "From one wave to the next"),
+                {
+                    let mut d = plain(inst, "a_warp", "Twist", "Bends the wave out of shape");
+                    let v = at(inst, "a_warp");
+                    d.says = if v.abs() < 0.005 { "Straight".into() } else { format!("{:+.0}%", v * 100.0) };
+                    d
+                },
+                Dial {
+                    name: "Thick",
+                    at: thick,
+                    says: if voices < 2.0 { "One voice".into() } else { format!("{voices:.0} voices") },
+                    about: "More copies of it, further out of tune",
+                },
+                plain(inst, "sub_level", "Deep", "Adds the note an octave down"),
+            ]
+        }
+        Page::Light => {
+            let pluck = route(inst, ENV2, CUTOFF).map_or(0.0, |n| at(inst, &format!("mod{n}_amount")).clamp(0.0, 1.0));
+            let mut d = [
+                plain(inst, "f1_cutoff", "Brightness", "How much light gets through"),
+                plain(inst, "f1_reso", "Edge", "A ring at the edge of the light"),
+                plain(inst, "f1_drive", "Grit", "Rougher and fuller"),
+                Dial { name: "Pluck", at: pluck, says: percent(pluck), about: "How far each note opens it" },
+            ];
+            if !filtering(inst, pad) {
+                (d[0].at, d[0].says) = (1.0, "All of it".into());
+            }
+            d
+        }
+        Page::Motion => {
+            let mut speed = plain(inst, "lfo1_rate", "Speed", "How fast it goes");
+            let sync = at(inst, "lfo1_sync");
+            if let Some(p) = spec(inst, "lfo1_sync").filter(|_| sync > 0.5) {
+                speed.says = format!("{} note", p.show(sync)).replace("bar note", "bar");
+            }
+            let far = moving(inst);
+            [
+                speed,
+                Dial { name: "How far", at: far, says: percent(far), about: "How much it moves" },
+                {
+                    let mut d = plain(inst, "lfo1_rise", "Creep in", "How long each note waits before it moves");
+                    d.at = d.at.sqrt();
+                    d
+                },
+                plain(inst, "lfo1_smooth", "Soften", "Rounds its corners off"),
+            ]
+        }
+        Page::Space => {
+            let time = effect(inst, DELAY).map_or(0.5, |n| at(inst, &format!("fx{n}_a")));
+            [
+                effect_dial(inst, DELAY, "Echo", "It comes back again and again"),
+                effect_dial(inst, REVERB, "Room", "The space it's played in"),
+                Dial {
+                    name: "Echo time",
+                    at: time,
+                    says: if effect(inst, DELAY).is_none() { "No echo".into() } else { percent(time) },
+                    about: "How long before it comes back",
+                },
+                effect_dial(inst, CHORUS, "Swirl", "Wide and drifting, like several at once"),
+            ]
+        }
+        _ => {
+            let len = tape_length(inst);
+            let start = at(inst, "start");
+            [
+                Dial {
+                    name: "Start",
+                    at: (start / len).clamp(0.0, 1.0),
+                    says: format!("{:.2} s", start),
+                    about: "Where in the recording a note starts",
+                },
+                plain(inst, "tune", "Tune", "Higher or lower"),
+                plain(inst, "glide", "Glide", "Slides from one note to the next"),
+                plain(inst, "vel_amp", "Touch", "How much playing harder is louder"),
+            ]
+        }
+    }
+}
+
+/// Whether its filter (a drum's, for a kit) does anything.
+pub fn filtering(inst: &Instrument, pad: usize) -> bool {
+    at(inst, &filter_id(inst, pad)) > 0.0
+}
+
+fn filter_id(inst: &Instrument, pad: usize) -> String {
+    match inst {
+        Instrument::Prism { .. } => "f1_type".into(),
+        Instrument::Kit { .. } => format!("pad{}.filter", pad + 1),
+        _ => "filter".into(),
+    }
+}
+
+/// What turning dial `i` of a page to `x` (0 .. 1) sets.
+pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values {
+    let x = x.clamp(0.0, 1.0);
+    let set = |id: &str, x: f32| spec(inst, id).map_or(vec![], |p| one(id, p.from_norm(x)));
+    // a filter that's off is put on by asking anything of it
+    let lit = |mut v: Values| {
+        if page == Page::Light && !filtering(inst, pad) && i < 2 {
+            v.push((filter_id(inst, pad), if matches!(inst, Instrument::Kit { .. }) { 1.0 } else { 2.0 }));
+            if i == 1 {
+                // (and its edge is no use where nobody can hear it)
+                let id = if matches!(inst, Instrument::Prism { .. }) { "f1_cutoff" } else { "cutoff" };
+                if !matches!(inst, Instrument::Kit { .. }) {
+                    v.push((id.into(), 3000.0));
+                }
+            }
+        }
+        v
+    };
+    if let Some(c) = controls(inst, page, pad) {
+        return lit(set(&c[i].0, x));
+    }
+    match (page, i) {
+        (Page::Wave, 0) => set("a_position", x),
+        (Page::Wave, 1) => {
+            // the middle is easy to find
+            let x = if (x - 0.5).abs() < 0.02 { 0.5 } else { x };
+            set("a_warp", x)
+        }
+        (Page::Wave, 2) => {
+            if x < 0.02 {
+                return one("a_unison", 1.0);
+            }
+            vec![("a_unison".into(), 2.0 + (x * 5.0).round()), ("a_detune".into(), 4.0 + x * 36.0)]
+        }
+        (Page::Wave, _) => set("sub_level", x),
+        (Page::Light, 0) => lit(set("f1_cutoff", x)),
+        (Page::Light, 1) => lit(set("f1_reso", x)),
+        (Page::Light, 2) => set("f1_drive", x),
+        (Page::Light, _) => set_route(inst, ENV2, CUTOFF, x),
+        (Page::Motion, 0) => {
+            let mut v = set("lfo1_rate", x);
+            v.push(("lfo1_sync".into(), 0.0));
+            v
+        }
+        (Page::Motion, 1) => {
+            let (_, to, far) = MOVES[moves(inst)];
+            set_route(inst, LFO1, to, x * far)
+        }
+        (Page::Motion, 2) => set("lfo1_rise", x * x),
+        (Page::Motion, _) => set("lfo1_smooth", x),
+        (Page::Space, 0) => set_effect(inst, DELAY, x),
+        (Page::Space, 1) => set_effect(inst, REVERB, x),
+        (Page::Space, 2) => match effect(inst, DELAY) {
+            // (its two sides keep time together)
+            Some(n) => vec![(format!("fx{n}_a"), x), (format!("fx{n}_b"), x)],
+            None => {
+                let mut v = set_effect(inst, DELAY, 0.3);
+                for (id, y) in &mut v {
+                    if id.ends_with("_a") || id.ends_with("_b") {
+                        *y = x;
+                    }
+                }
+                v
+            }
+        },
+        (Page::Space, _) => set_effect(inst, CHORUS, x),
+        (Page::Tape, 0) => one("start", x * tape_length(inst)),
+        (Page::Tape, 1) => {
+            // whole semitones: it stays in a key
+            spec(inst, "tune").map_or(vec![], |p| one("tune", p.from_norm(x).round()))
+        }
+        (Page::Tape, 2) => set("glide", x),
+        (Page::Tape, _) => set("vel_amp", x),
+        _ => vec![],
+    }
+}
+
+// ---- what the pictures draw
+
+/// How many waves are drawn, one behind another, and points in each.
+pub const WAVES: usize = 16;
+pub const POINTS: usize = 96;
+
+/// One turn of the oscillators' wave, as the engine makes it: at every place along the Wave
+/// dial, then where it is now.
+pub fn waves(inst: &Instrument) -> Vec<[f32; POINTS]> {
+    let Instrument::Prism { patch, values } = inst else { return vec![] };
+    let mut bare = Instrument::Prism { patch: patch.clone(), values: values.clone() };
+    for (id, v) in [
+        ("a_unison", 1.0),
+        ("a_random", 0.0),
+        ("a_phase", 0.0),
+        ("b_level", 0.0),
+        ("c_level", 0.0),
+        ("noise_level", 0.0),
+        ("a_octave", 0.0),
+        ("a_semi", 0.0),
+        ("a_fine", 0.0),
+        ("a_level", 0.8),
+        ("sub_octave", 0.0),
+        ("f1_type", 0.0),
+        ("f2_type", 0.0),
+        ("env_attack", 0.5),
+        ("env_sustain", 1.0),
+        ("env_release", 5.0),
+        ("glide", 0.0),
+        ("out_gain", 0.0),
+    ] {
+        bare.set_value(id, v);
+    }
+    for n in 1..=64 {
+        if at(&bare, &format!("mod{n}_source")) != 0.0 {
+            bare.set_value(&format!("mod{n}_amount"), 0.0);
+        }
+    }
+    for n in 1..=12 {
+        if at(&bare, &format!("fx{n}_type")) != 0.0 {
+            bare.set_value(&format!("fx{n}_type"), 0.0);
+        }
+    }
+    let now = at(inst, "a_position");
+    let position = crate::params::index_of(&bare, "a_position");
+    let rate = 48000.0;
+    let Some(mut r) = crate::instrument::Running::new(&bare, rate) else { return vec![] };
+    // (a low A: 110 Hz)
+    let turn = rate as f64 / 110.0;
+    let mut out = Vec::new();
+    for k in 0..=WAVES {
+        let p = if k == WAVES { now } else { k as f32 / (WAVES - 1) as f32 };
+        if let Some(i) = position {
+            r.set_param(i, p, true);
+        }
+        r.note_on(45, 1.0);
+        let start = (turn * 3.0) as usize;
+        let mut buf = vec![0f32; (start + turn as usize + 2) * 2];
+        for b in buf.chunks_mut(256 * 2) {
+            let n = b.len() / 2;
+            r.render_add(b, n);
+        }
+        // let go, and quiet before the next
+        r.note_off(45);
+        let mut rest = vec![0f32; 256 * 2];
+        for _ in 0..12 {
+            r.render_add(&mut rest, 256);
+        }
+        let mut w = [0f32; POINTS];
+        for (j, x) in w.iter_mut().enumerate() {
+            let i = turn * 3.0 + j as f64 / (POINTS - 1) as f64 * turn;
+            let (a, t) = (i as usize, i.fract() as f32);
+            *x = buf[a * 2] * (1.0 - t) + buf[a * 2 + 2] * t;
+        }
+        out.push(w);
+    }
+    let peak = out.iter().flatten().fold(1e-4f32, |m, x| m.max(x.abs()));
+    out.iter_mut().flatten().for_each(|x| *x /= peak);
+    out
+}
+
+/// How much light gets through a filter at a frequency, 0 (none) .. 1 (all of it) and over
+/// at a ringing edge. A likeness, not a measurement.
+pub fn light(inst: &Instrument, pad: usize, hz: f32) -> f32 {
+    let kind = at(inst, &filter_id(inst, pad)).round() as i32;
+    let (cut, edge) = match inst {
+        Instrument::Prism { .. } => (at(inst, "f1_cutoff"), at(inst, "f1_reso")),
+        Instrument::Kit { .. } => {
+            (at(inst, &format!("pad{}.cutoff", pad + 1)), at(inst, &format!("pad{}.resonance", pad + 1)))
+        }
+        _ => (at(inst, "cutoff"), at(inst, "resonance")),
+    };
+    // (the kit's and the sampler's have fewer kinds, in an order of their own)
+    let kind = match (inst, kind) {
+        (Instrument::Prism { .. }, k) => k,
+        (Instrument::Kit { .. }, k) => [0, 1, 3, 5][k.clamp(0, 3) as usize],
+        (_, k) => [0, 1, 2, 3, 5, 6][k.clamp(0, 5) as usize],
+    };
+    let x = (hz / cut.max(20.0)).log2();
+    let ring = edge * edge * 0.9 * (-(x * 3.5).powi(2)).exp();
+    let low = |steep: f32| 1.0 / (1.0 + (x * steep).exp());
+    match kind {
+        0 | 12 | 16 | 17 => 1.0,
+        1 | 8 => low(3.5) + ring,
+        2 | 9 | 14 => low(6.0) + ring,
+        3 => 1.0 - low(3.5) + ring,
+        4 => 1.0 - low(6.0) + ring,
+        5 | 10 => (-(x * 1.1).powi(2)).exp() + ring,
+        6 => 1.0 - (-(x * 1.8).powi(2)).exp(),
+        7 | 15 => 0.55 + 0.45 * (std::f32::consts::TAU * hz / cut.max(20.0)).cos() * (0.4 + 0.6 * edge),
+        11 => 0.55 + 0.6 * (-(x * 1.6).powi(2)).exp(),
+        _ => [-1.2f32, 0.4, 1.6].iter().map(|c| (-((x - c) * 3.0).powi(2)).exp()).sum::<f32>().min(1.0),
+    }
+}
+
+/// How loud a note is `t` seconds after its key goes down, let go after `held` seconds.
+pub fn loudness(inst: &Instrument, t: f32, held: f32) -> f32 {
+    let (a, d, s, r) = envelope(inst);
+    let down = |t: f32| {
+        if t < a { t / a } else { s + (1.0 - s) * (-(t - a) / (d * 0.35).max(1e-4)).exp() }
+    };
+    if t <= held { down(t) } else { down(held) * (-(t - held) / (r * 0.35).max(1e-4)).exp() }
+}
+
+/// Attack, decay and release in seconds, and sustain third.
+pub fn envelope(inst: &Instrument) -> (f32, f32, f32, f32) {
+    match inst {
+        Instrument::Prism { .. } => (
+            at(inst, "env_attack") / 1000.0,
+            at(inst, "env_decay") / 1000.0,
+            at(inst, "env_sustain"),
+            at(inst, "env_release") / 1000.0,
+        ),
+        _ => (at(inst, "amp_attack"), at(inst, "amp_decay"), at(inst, "amp_sustain"), at(inst, "amp_release")),
+    }
+}
+
+/// Motion's turns a second, at this tempo.
+pub fn speed(inst: &Instrument, tempo: f64) -> f32 {
+    // (beats in each of the engine's note lengths)
+    const BEATS: [f64; 16] =
+        [0.0, 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0, 4.0 / 3.0, 1.5, 2.0, 4.0, 8.0, 16.0];
+    match at(inst, "lfo1_sync").round() as usize {
+        0 => at(inst, "lfo1_rate"),
+        n => (tempo / 60.0 / BEATS[n.min(15)]) as f32,
+    }
+}
+
+// ---- Blend
+
+/// How much of each corner there is at a place: left top, right top, left bottom, right bottom.
+pub fn shares((x, y): (f32, f32)) -> [f32; 4] {
+    [(1.0 - x) * (1.0 - y), x * (1.0 - y), (1.0 - x) * y, x * y]
+}
+
+/// The place nearest along the way to (or from) a corner that has this much of it.
+pub fn toward(from: (f32, f32), corner: usize, share: f32) -> (f32, f32) {
+    let c = ((corner % 2) as f32, (corner / 2) as f32);
+    // from the corner, through here, to the far edge
+    let (mut dx, mut dy) = (from.0 - c.0, from.1 - c.1);
+    if dx.abs() + dy.abs() < 1e-3 {
+        (dx, dy) = (1.0 - 2.0 * c.0, 1.0 - 2.0 * c.1);
+    }
+    let most = 1.0 / dx.abs().max(dy.abs());
+    let place = |t: f32| ((c.0 + dx * t).clamp(0.0, 1.0), (c.1 + dy * t).clamp(0.0, 1.0));
+    let (mut lo, mut hi) = (0.0, most);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if shares(place(mid))[corner] > share { lo = mid } else { hi = mid }
+    }
+    place(lo)
+}
+
+/// The synth's effects and modulations: how many of each a corner may bring.
+const EFFECTS: usize = 12;
+const ROUTES: usize = 64;
+
+/// A sound between four: what can be between is, and what can't is the nearest's. Each brings
+/// its own movement and effects, as much of them as there is of it.
+pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
+    let w = shares(place);
+    let near = (0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap_or(0);
+    // all of one is that one, exactly
+    let mut out = Instrument::prism(None);
+    let specs = crate::params::instrument(&out);
+    // the group ("fx3", "mod12") and what of it, for the numbered ones
+    fn numbered(id: &str) -> Option<(&'static str, usize, &str)> {
+        for g in ["fx", "mod"] {
+            if let Some((n, what)) = id.strip_prefix(g).and_then(|r| r.split_once('_'))
+                && let Ok(n) = n.parse()
+            {
+                return Some((g, n, what));
+            }
+        }
+        None
+    }
+    for p in specs {
+        if numbered(&p.id).is_some() {
+            continue;
+        }
+        // tuning moves in steps: anything between is out of tune
+        let whole = p.stepped() || p.id.ends_with("_octave") || p.id.ends_with("_semi") || p.id.ends_with("_fine");
+        let v = if whole || w[near] > 0.999 {
+            at(&corners[near], &p.id)
+        } else {
+            let x = (0..4).map(|k| w[k] * p.to_norm(at(&corners[k], &p.id))).sum();
+            p.from_norm(x)
+        };
+        if v != p.def {
+            out.set_value(&p.id, v);
+        }
+    }
+    let dests = specs.iter().find(|p| p.id == "mod1_dest").map(|p| p.choices.as_slice()).unwrap_or(&[]);
+    let (mut fx, mut mods) = (0, 0);
+    // the most of a sound first, so if there isn't room it's the least that goes without
+    let mut order = [0, 1, 2, 3];
+    order.sort_by(|a, b| w[*b].total_cmp(&w[*a]));
+    // where each has its places, whatever the order: moving the light mustn't swap them about
+    let mut had: Vec<(usize, usize, usize)> = Vec::new();
+    for k in order.into_iter().filter(|k| w[*k] > 0.001) {
+        let c = &corners[k];
+        for n in 1..=EFFECTS {
+            if at(c, &format!("fx{n}_type")) == 0.0 || fx == EFFECTS {
+                continue;
+            }
+            fx += 1;
+            had.push((k, n, 0));
+        }
+    }
+    had.sort();
+    had.iter_mut().enumerate().for_each(|(i, h)| h.2 = i + 1);
+    for &(k, from, to) in &had {
+        for p in specs.iter().filter(|p| numbered(&p.id).is_some_and(|(g, n, _)| g == "fx" && n == from)) {
+            let what = numbered(&p.id).unwrap().2;
+            let v = at(&corners[k], &p.id);
+            out.set_value(&format!("fx{to}_{what}"), if what == "mix" { v * w[k] } else { v });
+        }
+    }
+    for k in 0..4 {
+        if w[k] <= 0.001 {
+            continue;
+        }
+        let c = &corners[k];
+        for n in 1..=ROUTES {
+            let get = |what: &str| at(c, &format!("mod{n}_{what}"));
+            let mut dest = get("dest");
+            if get("source") == 0.0 || dest == 0.0 || get("amount") == 0.0 || mods == ROUTES {
+                continue;
+            }
+            // what moves an effect follows it to its new place
+            let name = dests.get(dest.round() as usize).map(String::as_str).unwrap_or("");
+            if let Some((n, what)) = name.strip_prefix("FX ").and_then(|r| r.split_once(' ')) {
+                let to = n.parse().ok().and_then(|n: usize| had.iter().find(|h| h.0 == k && h.1 == n)).map(|h| h.2);
+                let Some(i) = to.and_then(|to| dests.iter().position(|d| *d == format!("FX {to} {what}"))) else {
+                    continue;
+                };
+                dest = i as f32;
+            }
+            mods += 1;
+            for what in ["source", "dest", "amount", "aux", "curve", "bipolar"] {
+                let v = match what {
+                    "dest" => dest,
+                    "amount" => get(what) * w[k],
+                    _ => get(what),
+                };
+                out.set_value(&format!("mod{mods}_{what}"), v);
+            }
+        }
+    }
+    out
+}
+
+// ---- something to hear it with
+
+/// A tune that plays over and over while a sound is worked on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tune {
+    Notes,
+    Chords,
+    Long,
+    Beat,
+}
+
+impl Tune {
+    pub fn name(self) -> &'static str {
+        match self {
+            Tune::Notes => "A tune",
+            Tune::Chords => "Chords",
+            Tune::Long => "One long note",
+            Tune::Beat => "A beat",
+        }
+    }
+    pub fn all(inst: &Instrument) -> &'static [Tune] {
+        match inst {
+            Instrument::Kit { .. } => &[Tune::Beat],
+            _ => &[Tune::Notes, Tune::Chords, Tune::Long],
+        }
+    }
+    /// Its notes (key, beat, length), over four beats. `low` for a bass.
+    pub fn notes(self, low: bool) -> &'static [(u8, f64, f64)] {
+        match (self, low) {
+            (Tune::Beat, _) => &[
+                (36, 0.0, 0.2),
+                (42, 0.0, 0.2),
+                (42, 0.5, 0.2),
+                (38, 1.0, 0.2),
+                (42, 1.0, 0.2),
+                (42, 1.5, 0.2),
+                (36, 1.75, 0.2),
+                (42, 2.0, 0.2),
+                (36, 2.5, 0.2),
+                (42, 2.5, 0.2),
+                (38, 3.0, 0.2),
+                (42, 3.0, 0.2),
+                (46, 3.5, 0.4),
+            ],
+            (Tune::Notes, true) => {
+                &[(33, 0.0, 0.7), (33, 0.75, 0.2), (45, 1.5, 0.4), (40, 2.0, 0.7), (43, 2.75, 0.2), (45, 3.25, 0.5)]
+            }
+            (Tune::Notes, false) => &[
+                (57, 0.0, 0.4),
+                (60, 0.5, 0.4),
+                (64, 1.0, 0.4),
+                (67, 1.5, 0.4),
+                (72, 2.0, 0.7),
+                (67, 2.75, 0.2),
+                (64, 3.0, 0.4),
+                (60, 3.5, 0.4),
+            ],
+            (Tune::Chords, true) => &[(33, 0.0, 1.8), (40, 0.0, 1.8), (29, 2.0, 1.8), (36, 2.0, 1.8)],
+            (Tune::Chords, false) => {
+                &[(57, 0.0, 1.8), (60, 0.0, 1.8), (64, 0.0, 1.8), (53, 2.0, 1.8), (57, 2.0, 1.8), (60, 2.0, 1.8)]
+            }
+            (Tune::Long, true) => &[(33, 0.0, 3.2)],
+            (Tune::Long, false) => &[(57, 0.0, 3.2)],
+        }
+    }
+}
+
+/// A tune on a track, as the player has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Looped {
+    pub track: u64,
+    pub tune: Tune,
+    pub low: bool,
+}
+
+/// Beats in every tune.
+pub const TURN: f64 = 4.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::instrument_from;
+
+    fn set(i: &mut Instrument, v: Values) {
+        for (id, x) in v {
+            let p = spec(i, &id).unwrap_or_else(|| panic!("there's no {id}"));
+            assert!((p.min..=p.max).contains(&x), "{id} {x}");
+            i.set_value(&id, x);
+        }
+    }
+
+    fn some() -> Vec<Instrument> {
+        ["Bass · Growling bass", "Keys · Bell", "Synth · Plain, to build on", "Drum kit", "Sampler · Keys"]
+            .iter()
+            .map(|l| instrument_from(l).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn every_dial_goes_where_it_is_turned() {
+        for inst in some() {
+            for &page in pages(&inst).iter().filter(|p| **p != Page::Blend) {
+                for i in 0..4 {
+                    for x in [0.0, 0.31, 0.5, 0.9] {
+                        let mut t = inst.clone();
+                        set(&mut t, turn(&inst, page, 2, i, x));
+                        let d = &dials(&t, page, 2)[i];
+                        assert!((d.at - x).abs() < 0.03, "{} {page:?} {}: {x} is {}", inst.label(), d.name, d.at);
+                        assert!(!d.says.is_empty());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dials_change_what_is_heard() {
+        let level = |i: &Instrument| crate::preview::raw(i.clone(), 24000.0);
+        let inst = Instrument::prism(None);
+        for &page in pages(&inst).iter().filter(|p| **p != Page::Blend) {
+            for i in 0..4 {
+                // (these two shape something that has to be there first)
+                let mut from = inst.clone();
+                if page == Page::Motion {
+                    set(&mut from, turn(&inst, page, 0, 1, 0.8));
+                }
+                let mut to = from.clone();
+                let x = if dials(&from, page, 0)[i].at > 0.5 { 0.2 } else { 0.9 };
+                set(&mut to, turn(&from, page, 0, i, x));
+                let (a, b) = (level(&from), level(&to));
+                let d: f32 = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.len() as f32;
+                assert!(d > 1e-5, "{page:?} {i} makes no difference");
+            }
+        }
+    }
+
+    #[test]
+    fn motion_moves_one_thing_at_a_time() {
+        let mut i = Instrument::prism(None);
+        let v = turn(&i, Page::Motion, 0, 1, 0.5);
+        set(&mut i, v);
+        assert_eq!(moves(&i), 0);
+        for what in [1, 3, 0, 2] {
+            let v = move_this(&i, what);
+            set(&mut i, v);
+            assert_eq!(moves(&i), what);
+            assert!((moving(&i) - 0.5).abs() < 0.01, "{}", moving(&i));
+        }
+    }
+
+    #[test]
+    fn a_corner_of_a_blend_is_its_sound() {
+        let c = ["Bass · Growling bass", "Keys · Bell", "Pad · Glass pad", "Lead · Wide lead"]
+            .map(|l| instrument_from(l).unwrap());
+        let rate = 24000.0;
+        for k in 0..4 {
+            let place = ((k % 2) as f32, (k / 2) as f32);
+            let b = blend(&c, place);
+            for p in crate::params::instrument(&b) {
+                let numbered = p.id.starts_with("fx") || p.id.starts_with("mod");
+                assert!(numbered || at(&b, &p.id) == at(&c[k], &p.id), "{k}: {}", p.id);
+            }
+            let rms = |i: &Instrument| {
+                let a = crate::preview::raw(i.clone(), rate);
+                (a.iter().map(|x| x * x).sum::<f32>() / a.len() as f32).sqrt()
+            };
+            let db = 20.0 * (rms(&b) / rms(&c[k])).log10();
+            // (each is played its own phrase, so a bass is only roughly the same)
+            assert!(db.abs() < 6.0, "{k}: {db} dB");
+        }
+        // between them there's sound, in range, and never too much of it
+        for place in [(0.5, 0.5), (0.2, 0.7), (0.9, 0.4)] {
+            let b = blend(&c, place);
+            for (id, v) in b.values() {
+                let p = spec(&b, id).unwrap();
+                assert!((p.min..=p.max).contains(v), "{id} {v}");
+            }
+            let peak = crate::preview::raw(b, rate).iter().fold(0f32, |m, x| m.max(x.abs()));
+            assert!((0.02..2.0).contains(&peak), "{place:?}: {peak}");
+        }
+    }
+
+    #[test]
+    fn a_blends_dials_reach_what_they_say() {
+        for from in [(0.5, 0.5), (0.2, 0.9), (0.0, 0.0), (1.0, 0.3)] {
+            for k in 0..4 {
+                for x in [0.0, 0.3, 0.7, 1.0] {
+                    let got = shares(toward(from, k, x))[k];
+                    // (a side has no more of a corner than there is on the way to it)
+                    assert!((got - x).abs() < 0.02 || x < 0.3, "{from:?} {k} {x}: {got}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_waves_are_waves() {
+        for i in ["Bass · Growling bass", "Synth · Plain, to build on", "Keys · Bell"] {
+            let w = waves(&instrument_from(i).unwrap());
+            assert_eq!(w.len(), WAVES + 1);
+            for x in &w {
+                let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+                assert!((0.05..=1.0).contains(&peak), "{i}: {peak}");
+            }
+        }
+    }
+}

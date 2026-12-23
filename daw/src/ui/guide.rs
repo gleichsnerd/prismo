@@ -116,7 +116,7 @@ impl App {
     /// Take the user to where the current step happens.
     pub(super) fn show_me(&mut self) -> iced::Task<Message> {
         let Some(step) = self.steps.as_ref().and_then(|s| s.now()) else { return iced::Task::none() };
-        self.view = super::View::Arrange;
+        let _ = self.update(Message::SetView(super::View::Arrange));
         let track = |app: &App, drums: bool| {
             app.set.tracks.iter().find(|t| t.kind == Kind::Instrument && is_kit(t) == drums).map(|t| t.id)
         };

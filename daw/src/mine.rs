@@ -285,11 +285,9 @@ pub fn surprise(inst: &Instrument, seed: u64) -> Instrument {
             continue;
         }
         let gain = was / is;
-        let (id, decibels) =
-            if matches!(inst, Instrument::Prism { .. }) { ("out_gain", false) } else { ("volume", true) };
+        let id = if matches!(inst, Instrument::Prism { .. }) { "out_gain" } else { "volume" };
         if let Some(p) = crate::params::instrument(inst).iter().find(|p| p.id == id) {
-            let v = inst.at(id, p.def);
-            let v = if decibels { v + 20.0 * gain.log10() } else { v * gain };
+            let v = inst.at(id, p.def) + 20.0 * gain.log10();
             new.set_value(id, v.clamp(p.min, p.max));
         }
         return new;
@@ -379,7 +377,7 @@ mod tests {
                 assert!(s != inst && s.same_base(&inst), "{}", inst.label());
                 assert_eq!(s, surprise(&inst, seed));
                 let db = 20.0 * (loudness(&s) / was).log10();
-                assert!(db.abs() < 5.0, "{} {seed}: {db} dB", inst.label());
+                assert!(db.abs() < 1.5, "{} {seed}: {db} dB", inst.label());
             }
         }
     }

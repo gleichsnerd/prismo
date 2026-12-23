@@ -39,6 +39,7 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Transpose down an octave".into(), "".into(), Message::Transpose(-12)),
         ("Step input".into(), "".into(), Message::StepInput),
         ("Arrangement".into(), "".into(), Message::SetView(View::Arrange)),
+        ("Studio: make a sound".into(), "".into(), Message::SetView(View::Studio)),
         ("Mixer".into(), "".into(), Message::SetView(View::Mixer)),
         ("Stage: play live".into(), "".into(), Message::SetView(View::Stage)),
         ("Code: the song as Wish".into(), "".into(), Message::SetView(View::Score)),

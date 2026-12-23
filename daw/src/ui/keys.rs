@@ -108,6 +108,7 @@ pub const ALL: &[(&str, &[Short])] = &[
             once(&["Cmd+2"], "Mixer", || Message::SetView(View::Mixer)),
             once(&["Cmd+3"], "Stage", || Message::SetView(View::Stage)),
             once(&["Cmd+4"], "Code", || Message::SetView(View::Score)),
+            once(&["Cmd+5"], "Studio", || Message::SetView(View::Studio)),
             once(&["1"], "Browse", || Message::SetTab(Tab::Browse)),
             once(&["2"], "Sound & effects", || Message::SetTab(Tab::Devices)),
             once(&["3"], "Clip", || Message::SetTab(Tab::Editor)),

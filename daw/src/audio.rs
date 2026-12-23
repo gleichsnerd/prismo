@@ -115,6 +115,8 @@ pub enum Command {
     Mpe(bool),
     /// hear a sound (the browser's preview) over everything; None stops it
     Preview(Option<Arc<crate::pool::Audio>>),
+    /// a tune over and over on a track, while the song's stopped (the Studio's); None ends it
+    Tune(Option<crate::studio::Looped>),
     /// one note's expression, for the armed tracks
     Expression(u8, crate::instrument::Expression, f32),
     /// play from `from - count_in` and record from `from`
@@ -346,6 +348,10 @@ pub struct Player {
     rounds: u32,
     /// a sound being previewed, and how far in (frames)
     preview: Option<(Arc<crate::pool::Audio>, usize)>,
+    /// the Studio's tune, how far in it is (beats), and the notes of it still sounding
+    tune: Option<crate::studio::Looped>,
+    tune_at: f64,
+    tune_held: Vec<(u8, f64)>,
     /// MPE input, and the note each channel is playing
     mpe: bool,
     mpe_key: [Option<u8>; 16],
@@ -431,6 +437,9 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         pass: 0,
         rounds: 0,
         preview: None,
+        tune: None,
+        tune_at: 0.0,
+        tune_held: Vec::with_capacity(32),
         mpe: false,
         mpe_key: [None; 16],
         latency: 0,
@@ -686,6 +695,12 @@ impl Player {
                 }
                 self.preview = a.map(|a| (a, 0));
             }
+            Command::Tune(t) => {
+                self.end_tune();
+                // (another tune, or another track's: from its start)
+                self.tune = t;
+                self.tune_at = 0.0;
+            }
             Command::Mpe(on) => {
                 self.mpe = on;
                 self.mpe_key = [None; 16];
@@ -851,6 +866,59 @@ impl Player {
             for x in s.heard.drain(..) {
                 let _ = self.tap.push(x);
             }
+        }
+    }
+
+    /// Let go of what the Studio's tune holds.
+    fn end_tune(&mut self) {
+        let Some(t) = self.tune else { return };
+        if let Some(i) = self.strips.iter_mut().find(|s| s.id == t.track).and_then(|s| s.inst.as_mut()) {
+            for (key, _) in self.tune_held.drain(..) {
+                i.note_off(key);
+            }
+        }
+        self.tune_held.clear();
+    }
+
+    /// This block's part of the Studio's tune. The song playing is enough to hear by, so it
+    /// rests while that does.
+    fn play_tune(&mut self, per_frame: f64, n: usize) {
+        use crate::studio::TURN;
+        let Some(t) = self.tune else { return };
+        if self.playing {
+            if !self.tune_held.is_empty() {
+                self.end_tune();
+            }
+            self.tune_at = 0.0;
+            return;
+        }
+        let Some(strip) = self.strips.iter_mut().find(|s| s.id == t.track) else { return };
+        let (from, to) = (self.tune_at, self.tune_at + n as f64 * per_frame);
+        let frame = |b: f64| (((b - from) / per_frame) as u32).min(n as u32 - 1);
+        self.tune_held.retain(|(key, end)| {
+            let over = *end < to;
+            if over && strip.events.len() < strip.events.capacity() {
+                strip.events.push(Event { frame: frame(*end), on: false, key: *key, velocity: 0.0 });
+            }
+            !over
+        });
+        for (key, start, length) in t.tune.notes(t.low) {
+            // (a block may go past the end, into the next time round)
+            for start in [*start, start + TURN] {
+                if start >= from
+                    && start < to
+                    && strip.events.len() < strip.events.capacity()
+                    && self.tune_held.len() < self.tune_held.capacity()
+                {
+                    strip.events.push(Event { frame: frame(start), on: true, key: *key, velocity: 0.8 });
+                    self.tune_held.push((*key, start + length));
+                }
+            }
+        }
+        self.tune_at = to;
+        if to >= TURN {
+            self.tune_at -= TURN;
+            self.tune_held.iter_mut().for_each(|h| h.1 -= TURN);
         }
     }
 
@@ -1053,6 +1121,7 @@ impl Player {
                 }
             }
         }
+        self.play_tune(per_frame, n);
         for strip in &mut self.strips {
             // a script note that ends inside this block too
             let mut i = 0;
@@ -2516,6 +2585,38 @@ mod tests {
         }
         let diff: Vec<f32> = sum.iter().zip(&mix).map(|(a, b)| a - b).collect();
         assert!(rms(&diff) < rms(&mix) * 0.01, "stems sum to the mix");
+    }
+
+    #[test]
+    fn the_studios_tune_plays_till_the_song_does() {
+        use crate::studio::{Looped, Tune};
+        let mut s = Set::default();
+        let t = s.add_track("Bass", Instrument::prism(Some("Reese")));
+        let (mut p, mut h) = start(&s);
+        let heard = |p: &mut Player, beats: f64| {
+            let mut out = vec![0f32; (beats * 24000.0) as usize * 2];
+            out.chunks_mut(1024).for_each(|b| p.process(b));
+            rms(&out)
+        };
+        assert!(heard(&mut p, 1.0) < 1e-5);
+        for tune in [Tune::Notes, Tune::Chords, Tune::Long] {
+            h.send(Command::Tune(Some(Looped { track: t, tune, low: true })));
+            // several times round, never piling notes up
+            for _ in 0..3 {
+                let x = heard(&mut p, 4.0);
+                assert!(x > 0.005, "{tune:?}: {x}");
+                assert!(p.tune_held.len() <= 4);
+            }
+        }
+        h.send(Command::Tune(None));
+        heard(&mut p, 2.0);
+        assert!(heard(&mut p, 1.0) < 1e-4, "it ends");
+        // the song playing is instead of it
+        h.send(Command::Tune(Some(Looped { track: t, tune: Tune::Long, low: true })));
+        heard(&mut p, 1.0);
+        h.send(Command::Play);
+        heard(&mut p, 2.0);
+        assert!(heard(&mut p, 1.0) < 1e-4);
     }
 
     #[cfg(not(target_os = "macos"))]

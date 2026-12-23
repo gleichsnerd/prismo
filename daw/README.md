@@ -27,6 +27,8 @@ it.
 - **Instruments**: Prism (every parameter as knobs), Prismo Kit and Prismo
   Sampler built in; any CLAP or VST3 instrument. Keep sounds of your own, and
   play any recording on the keys.
+- **Studio**: make a sound with four dials and a living picture, or blend
+  between four.
 - **Effects**: the engine's fifteen rack effects as devices, a parametric EQ,
   compressor (with sidechain), limiter, gate, tuner, spectrum and loudness
   meters; CLAP and VST3 effects; presets for plugins.
@@ -48,6 +50,7 @@ it.
   MIDI learn and MPE; undo with named steps; the command palette (Cmd+K) and a sheet of shortcuts (?);
   dark and paper themes; help (F1).
 
+| ![Studio](docs/studio.png) | ![Studio, the Space page](docs/studio-space.png) |
 | | |
 |---|---|
 | ![Mixer](docs/mixer.png) | ![Stage](docs/stage.png) |
@@ -103,6 +106,7 @@ src/
   mac_window.rs  the window a plugin in its own process opens on macOS
   time.rs        tempo and meter maps
   instrument.rs  a track's engine: Prism, Kit, Sampler or a plugin
+  studio.rs      the Studio's pages, dials and blending (ui/studio.rs draws them)
   mine.rs        sounds of one's own: kept, from recordings, by chance
   devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices
   pool.rs        sounds: decoding, resampling, time-stretch

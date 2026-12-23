@@ -27,6 +27,14 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         Some(View::Arrange),
     ),
     (
+        "Studio",
+        "Where sounds are made. Each page is one side of a sound, with four dials and a picture you can drag: \
+         its wave, how much light gets through, its shape over a note, what moves by itself, and the room it's in. \
+         Blend goes between four sounds. Choose a tune under Play for me to hear it while you turn things, \
+         then Save this sound to use it in any song.",
+        Some(View::Studio),
+    ),
+    (
         "Mixer and effects",
         "Each track has a strip: its output, effects, sends, pan and fader. Add effects from Sound & effects: Prismo's \
          effects, an EQ, dynamics, meters, or your CLAP, VST3 and Audio Unit plugins. Any control can be automated (right-click it, Draw its changes) \

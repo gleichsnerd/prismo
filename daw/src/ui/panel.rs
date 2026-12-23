@@ -320,7 +320,7 @@ impl App {
     }
 
     /// Under a sound's controls: keep it, or change it by chance; and a recording's own two.
-    fn make_it_yours<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
+    pub(super) fn make_it_yours<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
         let id = t.id;
         let mut r = row![].spacing(6).align_y(Alignment::Center);
         if let Some((_, name)) = self.keeping.as_ref().filter(|k| k.0 == id) {
@@ -348,6 +348,9 @@ impl App {
                 r = r.push(note("The track's effects aren't part of it"));
             }
             return r.into();
+        }
+        if self.view != super::View::Studio {
+            r = r.push(small("Open in Studio", false, VIOLET(), Message::SetView(super::View::Studio)));
         }
         r = r.push(small("Save this sound", false, MINT(), Message::KeepSound(Some(id)))).push(small(
             "Surprise me",

@@ -36,6 +36,13 @@
   - 81 new synth sounds and 10 more drum kits, listed by kind (Bass, Keys, Pad,
     Lead, Pluck, Effect, Drums) and all at an even loudness. A track's own menu has
     the ones like the sound it has; More sounds… opens the rest in Browse.
+  - Studio (Cmd+5): a place to make sounds. Each sound is a few pages, and each page
+    one moving picture and four coloured dials: its wave, the light its filter lets
+    through, its shape over a note, what moves by itself, the room it's in. The
+    pictures are drawn from the sound, move with what's played, and can be dragged.
+    Blend puts a sound in each corner and goes anywhere between them. Drums are shaped
+    one at a time, and recordings have a page for where they start. A tune can play
+    over and over while you turn things, and turning something plays a note.
   - Your own sounds. Save this sound, under a sound's knobs, keeps it by a name to
     use in any song: they're under Mine wherever sounds are picked. Surprise me
     changes a sound by chance into one like it, about as loud. And a recording or a

@@ -123,7 +123,7 @@ impl App {
                     .on_submit(Message::Released)
                     .font(SANS)
                     .size(13)
-                    .width(if wide { 130 } else { 96 })
+                    .width(if self.size.0 >= 1560.0 { 130 } else { 96 })
                     .padding([3, 6])
                     .style(field),
                 "The project's name. Click to change it",
@@ -207,12 +207,10 @@ impl App {
         .align_y(Alignment::Center);
         // the narrowest window goes without these (tapping is T, and in Find too)
         if self.size.0 >= 1200.0 {
-            tempo = tempo.push(text("bpm").size(11).font(SANS).color(DIM())).push(b(
-                "Tap",
-                Message::Tap,
-                !self.taps_empty(),
-                VIOLET(),
-            ));
+            if self.size.0 >= 1560.0 {
+                tempo = tempo.push(text("bpm").size(11).font(SANS).color(DIM()));
+            }
+            tempo = tempo.push(b("Tap", Message::Tap, !self.taps_empty(), VIOLET()));
             tempo = tempo.push(tip(
                 text(format!("{num}/{den}")).font(MONO).size(13).color(BLUE()),
                 "Time signature. Change it in the Song tab",
@@ -230,7 +228,13 @@ impl App {
             "",
             Position::Bottom,
         );
-        let all = [("Arrange", View::Arrange), ("Mixer", View::Mixer), ("Stage", View::Stage), ("Code", View::Score)];
+        let all = [
+            ("Arrange", View::Arrange),
+            ("Studio", View::Studio),
+            ("Mixer", View::Mixer),
+            ("Stage", View::Stage),
+            ("Code", View::Score),
+        ];
         let views: Element<_> = if self.size.0 >= 1400.0 {
             row(all.into_iter().map(|(n, v)| b(n, Message::SetView(v), self.view == v, BLUE()))).spacing(3).into()
         } else {
@@ -576,6 +580,7 @@ impl App {
         let hint = match (self.view, self.tab, self.panel && self.open.is_some()) {
             _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
             (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
+            (View::Studio, ..) => "Turn a dial or drag the picture, and listen. Play with your computer's keys.",
             (View::Stage, ..) => "Play your song live: jump between scenes, and drag in the box to change the sound.",
             (View::Score, ..) => "The song as code: change it and run it, or copy it somewhere.",
             (_, Tab::Editor, true) if self.on_drum_grid() => {

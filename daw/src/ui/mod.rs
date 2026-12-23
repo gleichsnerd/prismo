@@ -17,6 +17,7 @@ pub mod piano;
 pub mod roll;
 pub mod score;
 pub mod stage;
+pub mod studio;
 pub mod style;
 pub mod timeline;
 pub mod tips;
@@ -46,6 +47,8 @@ use crate::time;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Arrange,
+    /// making sounds
+    Studio,
     Mixer,
     Stage,
     Score,
@@ -416,6 +419,15 @@ pub enum Message {
     BrowseGroup(String),
     /// every sound, in Browse, for this track
     MoreSounds(u64),
+    /// the Studio: its page, the drum it's on, dials turned, a kind chosen, a corner's sound,
+    /// where a blend's light is, and the tune that plays
+    StudioPage(crate::studio::Page),
+    StudioPad(usize),
+    StudioTurn(Vec<(usize, f32)>),
+    StudioSet(Vec<(String, f32)>),
+    StudioCorner(usize, String),
+    StudioBlend(f32, f32),
+    StudioTune(Option<crate::studio::Tune>),
     /// name the track's sound to keep it (None: don't), what's typed, and keep it
     KeepSound(Option<u64>),
     KeepName(String),
@@ -427,6 +439,7 @@ pub enum Message {
     /// an instrument from an audio clip, or from a file (and once it's read)
     KeysFromClip(u64),
     KeysFromFile(PathBuf),
+    KeysPick,
     KeysFromRead(String, Result<Arc<Audio>, String>),
     /// the note an instrument's recording sounds, and whether it goes round while held
     SampleNote(u64, u8),
@@ -544,6 +557,7 @@ pub struct App {
     /// the track whose name is being typed
     pub renaming: Option<u64>,
     /// a note letting a sound just picked be heard: its track, its key, and when it ends
+    pub studio: studio::Studio,
     /// a sound being named to keep: its track, and the name so far
     pub keeping: Option<(u64, String)>,
     /// a kept sound that was asked to be deleted once
@@ -1043,6 +1057,7 @@ impl App {
             size: (1480.0, 940.0),
             lanes_y: 0.0,
             renaming: None,
+            studio: Default::default(),
             keeping: None,
             forgetting: None,
             taste: None,
@@ -1653,7 +1668,7 @@ impl App {
                 if on {
                     self.help = None;
                     self.home = false;
-                    self.view = View::Arrange;
+                    let _ = self.update(Message::SetView(View::Arrange));
                 }
             }
             Message::ShowMe => return self.show_me(),
@@ -1827,6 +1842,9 @@ impl App {
                         let _ = self.update(Message::Record);
                     }
                 }
+                if self.view == View::Studio {
+                    self.studio_tick();
+                }
                 return self.tick();
             }
             Message::Seek(b) => {
@@ -1948,7 +1966,7 @@ impl App {
             Message::Help(p) => {
                 self.help = p;
                 if let Some(v) = p.and_then(|i| help::TOUR.get(i)).and_then(|t| t.2) {
-                    self.view = v;
+                    let _ = self.update(Message::SetView(v));
                 }
                 let _ = std::fs::create_dir_all(data_dir());
                 let _ = std::fs::write(data_dir().join("toured"), "");
@@ -2338,7 +2356,7 @@ impl App {
                 self.shown.clear();
                 self.pool.sounds.clear();
                 self.after_history();
-                self.view = View::Arrange;
+                let _ = self.update(Message::SetView(View::Arrange));
                 self.open = None;
                 self.playhead = 0.0;
                 self.track = self.set.tracks.first().map(|t| t.id);
@@ -2835,6 +2853,13 @@ impl App {
                     self.try_sound(id);
                 }
             }
+            Message::StudioPage(p) => self.studio_page(p),
+            Message::StudioPad(n) => self.studio_pad(n),
+            Message::StudioTurn(t) => self.studio_turn(t),
+            Message::StudioSet(v) => self.studio_set(v),
+            Message::StudioCorner(i, n) => self.blend_corner(i, n),
+            Message::StudioBlend(x, y) => self.blend_drag(x, y),
+            Message::StudioTune(t) => self.set_tune(t),
             Message::KeepSound(None) => self.keeping = None,
             Message::KeepSound(Some(id)) => {
                 let Some(t) = self.set.track(id) else { return Task::none() };
@@ -2845,8 +2870,11 @@ impl App {
                 });
                 self.keeping = Some((id, name.unwrap_or_default()));
                 self.track = Some(id);
-                self.tab = Tab::Devices;
-                self.panel = true;
+                // (the Studio has a place for it itself)
+                if self.view != View::Studio {
+                    self.tab = Tab::Devices;
+                    self.panel = true;
+                }
                 self.palette = None;
                 return iced::widget::operation::focus("keep-sound");
             }
@@ -2933,6 +2961,14 @@ impl App {
                 }
                 let name = c.name.clone();
                 self.make_keys(&name, &cut);
+            }
+            Message::KeysPick => {
+                return Task::perform(
+                    rfd::AsyncFileDialog::new()
+                        .add_filter("Audio", &["wav", "aif", "aiff", "flac", "mp3", "ogg"])
+                        .pick_file(),
+                    |f| f.map_or(Message::Noop, |f| Message::KeysFromFile(f.path().to_path_buf())),
+                );
             }
             Message::KeysFromFile(p) => {
                 let rate = self.rate;
@@ -3229,7 +3265,7 @@ impl App {
                 if !list.contains(&target) {
                     list.push(target);
                 }
-                self.view = View::Arrange;
+                let _ = self.update(Message::SetView(View::Arrange));
             }
 
             // clips
@@ -3702,6 +3738,11 @@ impl App {
             }
             Message::Scroll(d) => self.scroll = (self.scroll + d).max(0.0),
             Message::SetView(v) => {
+                match (self.view == View::Studio, v == View::Studio) {
+                    (true, false) => self.leave_studio(),
+                    (false, true) => self.enter_studio(),
+                    _ => {}
+                }
                 self.view = v;
                 if v == View::Stage && self.xy == (None, None) {
                     self.xy = self.pad_to_start();
@@ -4642,6 +4683,13 @@ impl App {
         if keys != "Escape" {
             self.menu = None;
         }
+        // the Studio's own pages come first there
+        if self.view == View::Studio
+            && let Ok(n) = keys.parse::<usize>()
+        {
+            self.studio_nth(n.saturating_sub(1));
+            return Task::none();
+        }
         let m = match s.act {
             keys::Act::Do(m) => m(),
             keys::Act::Fit(m) => match m(self) {
@@ -4706,17 +4754,23 @@ impl App {
 
     /// Play a track a note, to hear what its sound is now, unless the song's already playing it.
     fn try_sound(&mut self, id: u64) {
-        if !self.playing
-            && let Some(t) = self.set.track(id)
-        {
+        if let Some(t) = self.set.track(id) {
             let low = t.name.to_lowercase().contains("bass") || t.instrument.label().starts_with("Bass");
             let key = if low || matches!(t.instrument, Instrument::Kit { .. }) { 36 } else { 60 };
-            if let Some((track, key, _)) = self.taste.take() {
-                self.send(Command::NoteOff { track, key });
-            }
-            self.send(Command::NoteOn { track: id, key, velocity: 0.8 });
-            self.taste = Some((id, key, std::time::Instant::now() + Duration::from_millis(600)));
+            self.sound_note(id, key);
         }
+    }
+
+    /// Play a track this note, unless the song's playing.
+    fn sound_note(&mut self, id: u64, key: u8) {
+        if self.playing {
+            return;
+        }
+        if let Some((track, key, _)) = self.taste.take() {
+            self.send(Command::NoteOff { track, key });
+        }
+        self.send(Command::NoteOn { track: id, key, velocity: 0.8 });
+        self.taste = Some((id, key, std::time::Instant::now() + Duration::from_millis(600)));
     }
 
     /// A track that plays a recording on the keys, ready to be played.
@@ -4740,8 +4794,10 @@ impl App {
         let mut made = 0;
         self.edit(|s| made = s.add_track_of(&title, Kind::Instrument, inst));
         self.track = Some(made);
-        self.tab = Tab::Devices;
-        self.panel = true;
+        if self.view != View::Studio {
+            self.tab = Tab::Devices;
+            self.panel = true;
+        }
         self.set_piano(true);
         let cut = if long { format!(" (its first {:.0} seconds)", crate::mine::LONGEST) } else { String::new() };
         self.status = match note {
@@ -5158,6 +5214,9 @@ impl App {
     /// The device (or track) the panel shows an analyzer for.
     fn watched(&self) -> u64 {
         let Some(t) = self.track.and_then(|t| self.set.track(t)) else { return u64::MAX };
+        if self.view == View::Studio {
+            return t.id;
+        }
         if !(self.panel && self.tab == Tab::Devices) {
             return u64::MAX;
         }
@@ -5446,6 +5505,7 @@ impl App {
         }
         let main = match self.view {
             View::Arrange => self.arrange_view(),
+            View::Studio => self.studio_view(),
             View::Mixer => self.mixer_view(),
             View::Stage => self.stage_view(),
             View::Score => self.score_view(),
