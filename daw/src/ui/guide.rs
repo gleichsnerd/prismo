@@ -76,6 +76,8 @@ pub enum MenuOf {
     Track(u64),
     /// an empty place on a track, and its beat
     Lane(u64, f64),
+    /// a knob: its track, what it turns, its name, and where it starts
+    Knob(u64, crate::model::Target, String, f32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -299,6 +301,30 @@ impl App {
                 items.push(item("Put a marker here", "", false, vec![Message::AddMarker(beat.floor())]));
                 items.push(item("Track options\u{2026}", "", false, vec![Message::TrackMenu(*id)]));
             }
+            MenuOf::Knob(id, target, name, def) => {
+                use crate::model::Target;
+                items.push(
+                    container(text(name.clone()).size(11).font(SANS).color(DIM()))
+                        .padding([4, 10])
+                        .height(ITEM_H)
+                        .into(),
+                );
+                items.push(item(
+                    "Draw its changes over the song",
+                    "",
+                    false,
+                    vec![Message::Automate(*id, target.clone())],
+                ));
+                items.push(item("Make it move by itself", "", false, vec![Message::ModRoute(*id, target.clone())]));
+                let back = match target {
+                    Target::Instrument { id: p } => Some(Message::InstParam(*id, p.clone(), *def)),
+                    Target::Device { device, param } => Some(Message::DeviceParam(*device, *param, *def)),
+                    _ => None,
+                };
+                if let Some(m) = back {
+                    items.push(item("Reset", "Double-click", false, vec![m, Message::Released]));
+                }
+            }
             MenuOf::Track(id) => {
                 let Some(t) = self.set.track(*id) else { return Space::new().into() };
                 let id = *id;
@@ -324,7 +350,7 @@ impl App {
                 items.push(
                     container(
                         pick_list(lanes, None::<String>, move |n| Message::MenuDo(vec![Message::ShowLane(id, n)]))
-                            .placeholder("Automate a control…")
+                            .placeholder("Draw changes to…")
                             .text_size(11)
                             .padding([3, 8])
                             .width(Fill)

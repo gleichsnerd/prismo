@@ -761,3 +761,25 @@ fn deleting_notes_never_deletes_the_clip() {
     let _ = app.update(Message::DeleteSelected);
     assert!(app.set.clip(clip).is_none() && app.status.contains("Undo"));
 }
+
+/// A knob's own menu: draw its changes, make it move, or put it back.
+#[test]
+fn a_knobs_menu() {
+    let mut app = App::new(Set::demo(), None, false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::OpenTrack(bass));
+    let knob = Point::new(130.0, 657.0);
+    drive(&mut app, |ui| right_click(ui, knob));
+    assert!(app.menu.is_some());
+    shot(&app, "menu-knob");
+    drive(&mut app, |ui| {
+        ui.click("Make it move by itself").unwrap();
+    });
+    assert!(app.menu.is_none());
+    assert_eq!(app.set.tracks[1].mods[0].routes.len(), 1);
+    drive(&mut app, |ui| right_click(ui, knob));
+    drive(&mut app, |ui| {
+        ui.click("Draw its changes over the song").unwrap();
+    });
+    shot(&app, "knob-drawn");
+}

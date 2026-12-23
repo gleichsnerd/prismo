@@ -172,8 +172,8 @@ impl App {
         tip(
             Knob::new(spec, value, col, on).on_release(Message::Released).automated(automated).says(says).view(),
             match super::tips::control(&spec.label) {
-                Some(w) => format!("{}: {w}. Drag up or down, double-click to reset", spec.label),
-                None => format!("{}. Drag up or down (Shift for fine), double-click to reset", spec.label),
+                Some(w) => format!("{}: {w}. Drag up or down. Right-click for more", spec.label),
+                None => format!("{}. Drag up or down (Shift for fine). Right-click for more", spec.label),
             },
             "",
             Position::Top,
@@ -227,9 +227,18 @@ impl App {
             for p in chunk {
                 let pid = p.id.clone();
                 let v = t.instrument.value(&p.id).unwrap_or(p.def);
-                r = r.push(
-                    self.knob(p, v, col, automated.contains(&p.id), move |x| Message::InstParam(id, pid.clone(), x)),
-                );
+                r =
+                    r.push(
+                        iced::widget::mouse_area(self.knob(p, v, col, automated.contains(&p.id), move |x| {
+                            Message::InstParam(id, pid.clone(), x)
+                        }))
+                        .on_right_press(Message::KnobMenu(
+                            id,
+                            Target::Instrument { id: p.id.clone() },
+                            p.label.clone(),
+                            p.def,
+                        )),
+                    );
             }
             grid = grid.push(r);
         }
@@ -267,7 +276,7 @@ impl App {
                     Message::Automate(id, Target::Instrument { id: pid })
                 }
             })
-            .placeholder("Automate…")
+            .placeholder("Draw changes…")
             .text_size(11)
             .padding([2, 6])
             .style(picker),
@@ -275,7 +284,7 @@ impl App {
                 let pid = shown_ids.iter().find(|(l, _)| *l == label).map(|(_, i)| i.clone()).unwrap_or_default();
                 Message::ModRoute(id, Target::Instrument { id: pid })
             })
-            .placeholder("Modulate…")
+            .placeholder("Make it move…")
             .text_size(11)
             .padding([2, 6])
             .style(picker),
@@ -415,14 +424,20 @@ impl App {
             let mut r = row![].spacing(2);
             for (i, p) in chunk {
                 let i = *i;
-                r = r.push(self.knob_saying(
+                let knob = self.knob_saying(
                     p,
                     d.params.get(i).copied().unwrap_or(p.def),
                     col,
                     automated.contains(&i),
                     crate::devices::instead(d, i),
                     move |x| Message::DeviceParam(id, i, x),
-                ));
+                );
+                r = r.push(iced::widget::mouse_area(knob).on_right_press(Message::KnobMenu(
+                    tid,
+                    Target::Device { device: id, param: i },
+                    p.label.clone(),
+                    p.def,
+                )));
             }
             grid = grid.push(r);
         }
@@ -437,7 +452,7 @@ impl App {
                         let param = lookup.iter().find(|(l, _)| *l == label).map(|(_, i)| *i).unwrap_or(0);
                         Message::Automate(tid, Target::Device { device: id, param })
                     })
-                    .placeholder("Automate…")
+                    .placeholder("Draw changes…")
                     .text_size(10)
                     .padding([1, 6])
                     .style(picker),
@@ -445,7 +460,7 @@ impl App {
                         let param = lookup2.iter().find(|(l, _)| *l == label).map(|(_, i)| *i).unwrap_or(0);
                         Message::ModRoute(tid, Target::Device { device: id, param })
                     })
-                    .placeholder("Modulate…")
+                    .placeholder("Make it move…")
                     .text_size(10)
                     .padding([1, 6])
                     .style(picker),
@@ -1203,9 +1218,10 @@ impl App {
             if shelf == "Samples" {
                 list = list.push(
                     row![
+                        small("Choose a file…", false, MINT(), Message::ImportAudio),
                         small("Stop hearing", false, DIM(), Message::Preview(None)),
                         small("Look again", false, VIOLET(), Message::BrowseScan),
-                        text("in your data folder's samples, the project's folder, ~/Music and ~/Samples")
+                        text("Shown here: what's in your Music and Samples folders, and beside the project. Or drop a file on the window.")
                             .size(11)
                             .font(SANS)
                             .color(DIM()),
@@ -1765,7 +1781,7 @@ impl App {
         let mut body = column![head].spacing(6);
         if t.mods.is_empty() {
             body = body.push(
-                text("These turn knobs for you, over and over (LFO) or each time a note plays (envelope). Add one, then pick what it moves with Modulate…")
+                text("These turn knobs for you, over and over (LFO) or each time a note plays (envelope). The quickest way: right-click a knob and choose Make it move by itself")
                     .size(11)
                     .font(SANS)
                     .color(DIM()),

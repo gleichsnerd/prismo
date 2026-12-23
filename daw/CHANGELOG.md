@@ -29,6 +29,8 @@
     of it is for, in plain words. The hint at the bottom fits the open tab.
   - Delete pressed once too often no longer deletes the clip along with its notes;
     a right-click deletes a note.
+  - Right-click a knob to draw its changes over the song, make it move by itself,
+    or put it back. Samples has a button for choosing a file.
   - A recording is never thrown away: one that fell behind for a moment used to
     be deleted without a word. If one can't be finished, it says where it is.
   - Play with nothing to play through opens Setup and says why.

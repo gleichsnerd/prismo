@@ -29,8 +29,8 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
     (
         "Mixer and effects",
         "Each track has a strip: its output, effects, sends, pan and fader. Add effects from Sound & effects: Prismo's \
-         effects, an EQ, dynamics, meters, or your CLAP, VST3 and Audio Unit plugins. Any control can be automated (Automate…) \
-         or moved by an LFO, envelope, follower, steps or a Wish shape (Modulate…).",
+         effects, an EQ, dynamics, meters, or your CLAP, VST3 and Audio Unit plugins. Any control can be automated (right-click it, Draw its changes) \
+         or moved by an LFO, envelope, follower, steps or a Wish shape (right-click it, Make it move).",
         Some(View::Mixer),
     ),
     (

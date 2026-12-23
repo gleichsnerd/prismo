@@ -66,6 +66,8 @@ pub enum Message {
     /// what was chosen, close it
     OpenMenu(guide::Menu),
     TrackMenu(u64),
+    /// a knob's, where the pointer is
+    KnobMenu(u64, Target, String, f32),
     MenuDo(Vec<Message>),
     CloseMenu,
     /// Escape: close whatever is on top
@@ -542,6 +544,14 @@ pub struct App {
     pub loops: Vec<String>,
 }
 
+/// Where the pointer last was in the window, for menus that open under it.
+static POINTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn pointer() -> iced::Point {
+    let b = POINTER.load(std::sync::atomic::Ordering::Relaxed);
+    iced::Point::new(f32::from_bits((b >> 32) as u32), f32::from_bits(b as u32))
+}
+
 /// Said while Record waits for the input.
 const OPENING: &str = "Getting the microphone. Allow it if you're asked, and recording starts";
 
@@ -595,7 +605,7 @@ fn step_name(m: &Message) -> String {
     let nicer = match head.as_str() {
         "AddMod" | "AddModOf" => "Add modulator",
         "ModExpr" => "Wish shape",
-        "ModRoute" => "Modulate",
+        "ModRoute" => "Make a knob move",
         "ModWave" => "LFO shape",
         "ModSet" | "ModStep" | "ModDepth" => "Modulator setting",
         "MidiIn" => "MIDI mapping",
@@ -1435,11 +1445,16 @@ impl App {
                         }
                         self.track = self.set.clip(c).map(|(t, _)| t.id).or(self.track);
                     }
-                    guide::MenuOf::Track(t) | guide::MenuOf::Lane(t, _) => self.track = Some(t),
+                    guide::MenuOf::Track(t) | guide::MenuOf::Lane(t, _) | guide::MenuOf::Knob(t, ..) => {
+                        self.track = Some(t)
+                    }
                 }
                 // the clip's commands are for clips, not for notes picked in the editor
                 self.notes.clear();
                 self.menu = Some(m);
+            }
+            Message::KnobMenu(track, target, name, def) => {
+                self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Knob(track, target, name, def) });
             }
             Message::TrackMenu(id) => {
                 self.track = Some(id);
@@ -1968,7 +1983,7 @@ impl App {
                 );
             }
             Message::BrowseFound(list) => {
-                self.status = format!("{} sounds found", list.len());
+                self.status = format!("{} sound{} found", list.len(), if list.len() == 1 { "" } else { "s" });
                 self.samples = list;
             }
             Message::Preview(None) => self.send(Command::Preview(None)),
@@ -4565,6 +4580,12 @@ impl App {
             iced::window::close_events().map(Message::WindowClosed),
             iced::event::listen_with(|e, _, _| match e {
                 iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::FileDropped(p)),
+                // only remembered: it's no reason to draw everything again
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: p }) => {
+                    let bits = (p.x.to_bits() as u64) << 32 | p.y.to_bits() as u64;
+                    POINTER.store(bits, std::sync::atomic::Ordering::Relaxed);
+                    None
+                }
                 _ => None,
             }),
             iced::window::resize_events()

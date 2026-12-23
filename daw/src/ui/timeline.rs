@@ -915,6 +915,17 @@ fn draw_lane(f: &mut Frame, l: &Lanes, row: &Row, ri: usize, target: &Target, co
         pts.sort_by(|a, b| a.beat.total_cmp(&b.beat));
     }
     let c = if on { color } else { DIM() };
+    if l.lane_points(row).is_empty() {
+        f.fill_text(Text {
+            content: "Click to add points: the control follows the line between them".into(),
+            position: Point::new(14.0, row.y + row.h / 2.0 + 4.0),
+            color: DIM(),
+            size: 11.0.into(),
+            font: SANS,
+            align_y: alignment::Vertical::Center,
+            ..Text::default()
+        });
+    }
     f.fill_text(Text {
         content: target_name(l.set, row.track, target),
         position: Point::new(6.0, row.y + 2.0),
