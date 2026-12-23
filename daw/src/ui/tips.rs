@@ -176,6 +176,12 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Lesson(_) => ("Open it in the Wish tab and run it", ""),
         ScanPlugins | BrowseScan => ("Look again for what's on this computer", ""),
         BrowseShelf(_) => ("Show only these", ""),
+        TogglePiano => ("Play notes with your computer's keyboard: the letters become a piano", ""),
+        Piano(super::piano::Press::Octave(-1)) => ("An octave lower", ""),
+        Piano(super::piano::Press::Octave(_)) => ("An octave higher", ""),
+        Tap => ("Tap this in time with the music to set the tempo", ""),
+        UsePattern(_) => ("Put it in the song at the playhead, as notes you can change", ""),
+        BrowseGroup(_) => ("Only sounds of this kind", ""),
         Hear(None) => ("Stop", ""),
         Hear(Some(_)) => ("Hear it without adding it. Then Up and Down play the ones above and below", ""),
         AddSample(_) => ("Put it on an audio track at the playhead", ""),
@@ -355,6 +361,7 @@ pub enum Icon {
     Record,
     Loop,
     Metronome,
+    Keys,
     Undo,
     Redo,
     More,
@@ -428,6 +435,13 @@ impl canvas::Program<Message> for Drawn {
             Icon::Metronome => {
                 f.stroke(&shape(&[(5.0, 1.5), (9.0, 1.5), (12.0, 12.5), (2.0, 12.5)]), line);
                 f.stroke(&Path::line(pt(6.5, 9.5), pt(11.5, 3.0)), line);
+            }
+            Icon::Keys => {
+                f.stroke(&shape(&[(1.0, 2.5), (13.0, 2.5), (13.0, 11.5), (1.0, 11.5)]), line);
+                for x in [5.0, 9.0] {
+                    f.stroke(&Path::line(pt(x, 2.5), pt(x, 11.5)), line);
+                    f.fill_rectangle(pt(x - 1.3, 2.5), Size::new(2.6, 5.0), c);
+                }
             }
             Icon::Undo => turn(&mut f, false),
             Icon::Redo => turn(&mut f, true),

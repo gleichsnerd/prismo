@@ -86,15 +86,19 @@ impl Running {
                         apply_prism_json(p, json);
                     }
                     let mut r = Running { engine: Engine::Prism(p), plugin: None };
+                    if !PRISM_PATCHES.iter().any(|(n, _)| Some(*n) == patch.as_deref()) {
+                        r.apply(inst, crate::sounds::values(inst));
+                    }
                     r.apply(inst, values);
                     Some(r)
                 }
-                model::Instrument::Kit { values } => {
+                model::Instrument::Kit { values, .. } => {
                     let k = ffi::prismo_kit_new(rate, block);
                     if k.is_null() {
                         return None;
                     }
                     let mut r = Running { engine: Engine::Kit(k), plugin: None };
+                    r.apply(inst, crate::sounds::values(inst));
                     r.apply(inst, values);
                     Some(r)
                 }
@@ -500,6 +504,11 @@ fn factory(name: &str) -> Option<&'static Made> {
         "Choir" => Some(CHOIR.get_or_init(make_choir)),
         _ => None,
     }
+}
+
+/// Where a built-in sampler instrument has one of its controls.
+pub(crate) fn factory_value(name: &str, id: &str) -> Option<f32> {
+    factory(name)?.values.iter().find(|v| v.0 == id).map(|v| v.1)
 }
 
 unsafe fn load_factory(s: *mut ffi::prismo_sampler, name: &str) {

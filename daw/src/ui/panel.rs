@@ -227,7 +227,7 @@ impl App {
             let mut r = row![].spacing(2);
             for p in chunk {
                 let pid = p.id.clone();
-                let v = t.instrument.value(&p.id).unwrap_or(p.def);
+                let v = t.instrument.at(&p.id, p.def);
                 r =
                     r.push(
                         iced::widget::mouse_area(self.knob(p, v, col, automated.contains(&p.id), move |x| {
@@ -1139,9 +1139,20 @@ impl App {
     fn browse_sounds(&self) -> impl Iterator<Item = &String> {
         let q = self.browse_query.to_lowercase();
         let hit = move |s: &str| q.is_empty() || s.to_lowercase().contains(&q);
+        let group = if self.browse_shelf == "Instruments" { self.browse_group.as_str() } else { "All" };
         self.choices
             .iter()
+            .filter(move |c| group == "All" || kind_of(c).0.eq_ignore_ascii_case(group))
             .filter(move |c| hit(c) || crate::model::SOUNDS.iter().any(|(n, plain)| c.ends_with(plain) && hit(n)))
+    }
+
+    /// The beats and tunes it finds.
+    fn browse_patterns(&self) -> impl Iterator<Item = (usize, &'static crate::patterns::Pattern)> {
+        let q = self.browse_query.to_lowercase();
+        let hit = move |p: &crate::patterns::Pattern| {
+            format!("{} {} beat tune pattern loop", p.name, p.part.name()).to_lowercase().contains(&q)
+        };
+        crate::patterns::ALL.iter().enumerate().filter(move |(_, p)| hit(p))
     }
 
     /// And the sound files.
@@ -1155,7 +1166,8 @@ impl App {
         let on = |s: &str| self.browse_shelf == "All" || self.browse_shelf == s;
         let sounds = self.browse_sounds().filter(|_| on("Instruments")).map(|c| Hear::Sound(c.clone()));
         let files = self.browse_files().filter(|_| on("Samples")).map(|p| Hear::File(p.clone()));
-        sounds.chain(files).collect()
+        let tunes = self.browse_patterns().filter(|_| on("Beats & tunes")).map(|(i, _)| Hear::Pattern(i));
+        sounds.chain(tunes).chain(files).collect()
     }
 
     /// Scrolls Browse's list so what's being heard is in the middle.
@@ -1178,7 +1190,7 @@ impl App {
         let shelf = self.browse_shelf.as_str();
         let on = |s: &str| shelf == "All" || shelf == s;
         let mut shelves = row![].spacing(4);
-        for s in ["All", "Instruments", "Plugins", "Samples", "Scripts", "Projects"] {
+        for s in ["All", "Instruments", "Beats & tunes", "Plugins", "Samples", "Scripts", "Projects"] {
             shelves = shelves.push(small(s, shelf == s, VIOLET(), Message::BrowseShelf(s.into())));
         }
         let head = row![
@@ -1193,6 +1205,17 @@ impl App {
         ]
         .spacing(10)
         .align_y(Alignment::Center);
+        let mut head = column![head].spacing(6);
+        if shelf == "Instruments" {
+            let mut kinds = row![].spacing(4);
+            for g in ["All"].iter().chain(crate::sounds::GROUPS.iter()) {
+                kinds = kinds.push(small(*g, self.browse_group == *g, AMBER(), Message::BrowseGroup(g.to_string())));
+            }
+            head = head.push(kinds);
+        }
+        if shelf == "Beats & tunes" {
+            head = head.push(note("The bass lines, chords and melodies all fit together, over any beat."));
+        }
         let item =
             |name: String, kind: &'static str, hear: Option<Hear>, actions: iced::widget::Row<'static, Message>| {
                 // the one last heard stands out, with its shape beside it
@@ -1229,15 +1252,37 @@ impl App {
         if on("Instruments") {
             // by a producer's name for it too
             for c in self.browse_sounds() {
+                let (kind, name) = kind_of(c);
                 list = list.push(item(
-                    c.clone(),
-                    "INSTRUMENT",
+                    name.to_string(),
+                    kind,
                     Some(Hear::Sound(c.clone())),
                     row![small("New track", false, MINT(), Message::UseInstrument(c.clone(), true))].push(
                         here_plays.as_ref().map(|t| {
                             small(format!("Use on {t}"), false, VIOLET(), Message::UseInstrument(c.clone(), false))
                         }),
                     ),
+                ));
+                n += 1;
+            }
+        }
+        if on("Beats & tunes") {
+            for (i, p) in self.browse_patterns() {
+                let to = self.pattern_home(p.part).and_then(|t| self.set.track(t)).map(|t| t.name.clone());
+                let to = match to {
+                    Some(t) => format!("Add to {t}"),
+                    None => format!("Add a {} track", p.part.name().to_lowercase()),
+                };
+                list = list.push(item(
+                    p.name.to_string(),
+                    match p.part {
+                        crate::patterns::Part::Drums => "BEAT",
+                        crate::patterns::Part::Bass => "BASS LINE",
+                        crate::patterns::Part::Chords => "CHORDS",
+                        crate::patterns::Part::Melody => "MELODY",
+                    },
+                    Some(Hear::Pattern(i)),
+                    row![small(to, false, MINT(), Message::UsePattern(i))],
                 ));
                 n += 1;
             }
@@ -2071,6 +2116,27 @@ fn ago(secs: u64) -> String {
 
 fn section(c: iced::widget::Column<'_, Message>) -> iced::widget::Container<'_, Message> {
     container(scrollable(c)).padding(12).width(Fill).height(Fill)
+}
+
+/// An instrument's kind as Browse puts it, and its name without that.
+fn kind_of(label: &str) -> (&'static str, &str) {
+    if label.starts_with("Drum kit") {
+        return ("DRUMS", label.split_once(" · ").map_or("Plain kit", |l| l.1));
+    }
+    let (group, name) = label.split_once(" · ").unwrap_or(("", label));
+    let kind = match group {
+        "Bass" => "BASS",
+        "Keys" => "KEYS",
+        "Pad" => "PAD",
+        "Lead" => "LEAD",
+        "Pluck" => "PLUCK",
+        "Effect" => "EFFECT",
+        // (the sampler's two)
+        "Sampler" if name == "Keys" => "KEYS",
+        "Sampler" => "PAD",
+        _ => "SYNTH",
+    };
+    (kind, name)
 }
 
 /// A line that says what something's for.

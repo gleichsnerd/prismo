@@ -118,6 +118,9 @@ pub enum Instrument {
     /// Prismo Kit's sixteen synthesized pads, by note (C1 up). Values by id; a pad's as
     /// "pad3.decay" (pads counted from 1)
     Kit {
+        /// which one (sounds::KITS), or the plain one
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
         #[serde(default)]
         values: Vec<(String, f32)>,
     },
@@ -154,17 +157,27 @@ impl Instrument {
     pub fn label(&self) -> String {
         match self {
             Instrument::Prism { patch, .. } => {
+                let group = crate::sounds::group(patch.as_deref());
                 let patch = patch.as_deref().unwrap_or("Init");
                 let plain = SOUNDS.iter().find(|(n, _)| *n == patch).map_or(patch, |(_, plain)| *plain);
-                format!("Synth · {plain}")
+                format!("{group} · {plain}")
             }
-            Instrument::Kit { .. } => "Drum kit".into(),
+            Instrument::Kit { name: None, .. } => "Drum kit".into(),
+            Instrument::Kit { name: Some(n), .. } => format!("Drum kit · {n}"),
             Instrument::Sampler { instrument, .. } => format!("Sampler · {instrument}"),
             Instrument::Plugin { name, .. } => format!("Plugin · {name}"),
         }
     }
     pub fn kit() -> Instrument {
-        Instrument::Kit { values: vec![] }
+        Instrument::Kit { name: None, values: vec![] }
+    }
+    /// A drum kit by name (sounds::KITS).
+    pub fn drums(name: &str) -> Instrument {
+        Instrument::Kit { name: Some(name.into()), values: vec![] }
+    }
+    /// Where one of its controls is: turned there, or where its sound has it, or its default.
+    pub fn at(&self, id: &str, def: f32) -> f32 {
+        self.value(id).or_else(|| crate::sounds::resting(self, id)).unwrap_or(def)
     }
     pub fn sampler(name: &str) -> Instrument {
         Instrument::Sampler { instrument: name.into(), values: vec![] }
@@ -175,7 +188,7 @@ impl Instrument {
     pub fn values(&self) -> &[(String, f32)] {
         match self {
             Instrument::Prism { values, .. }
-            | Instrument::Kit { values }
+            | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
             | Instrument::Plugin { values, .. } => values,
         }
@@ -183,7 +196,7 @@ impl Instrument {
     pub fn values_mut(&mut self) -> &mut Vec<(String, f32)> {
         match self {
             Instrument::Prism { values, .. }
-            | Instrument::Kit { values }
+            | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
             | Instrument::Plugin { values, .. } => values,
         }
@@ -193,7 +206,7 @@ impl Instrument {
     pub fn same_base(&self, other: &Instrument) -> bool {
         match (self, other) {
             (Instrument::Prism { patch: a, .. }, Instrument::Prism { patch: b, .. }) => a == b,
-            (Instrument::Kit { .. }, Instrument::Kit { .. }) => true,
+            (Instrument::Kit { name: a, .. }, Instrument::Kit { name: b, .. }) => a == b,
             (Instrument::Sampler { instrument: a, .. }, Instrument::Sampler { instrument: b, .. }) => a == b,
             (
                 Instrument::Plugin { path: a, id: x, state: s, .. },

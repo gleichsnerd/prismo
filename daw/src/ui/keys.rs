@@ -54,6 +54,8 @@ pub const ALL: &[(&str, &[Short])] = &[
             once(&["R"], "Record", || Message::Record),
             once(&["L"], "Loop on or off", || Message::ToggleLoop),
             once(&["C"], "Click (metronome) on or off", || Message::ToggleMetronome),
+            once(&["T"], "Tap the tempo", || Message::Tap),
+            once(&["Shift+Cmd+K"], "Play notes with the letters", || Message::TogglePiano),
             once(&["Home", "Cmd+Left"], "To the start", || Message::ToStart),
             fit(&["End", "Cmd+Right"], "To the end", |a| Some(Message::Seek(a.set.length()))),
             fit_held(&["Left"], "Back a step, or move notes", |a| a.step_keys(-1.0, false)),

@@ -13,6 +13,7 @@ pub mod keys;
 pub mod mixer;
 pub mod palette;
 pub mod panel;
+pub mod piano;
 pub mod roll;
 pub mod score;
 pub mod stage;
@@ -402,6 +403,17 @@ pub enum Message {
     MidiPort(String),
     // the command palette
     OpenPalette,
+    /// letters are notes, or shortcuts again
+    TogglePiano,
+    Piano(piano::Press),
+    /// everything held on it let go
+    PianoOff,
+    /// a tap in time: enough of them set the tempo
+    Tap,
+    /// a beat or a tune (patterns::ALL) into the song
+    UsePattern(usize),
+    /// what kind of sound Browse lists
+    BrowseGroup(String),
     /// a shortcut pressed: what it does waits on whether a box is being typed in
     KeyAsked(String),
     /// a shortcut, by its keys
@@ -518,6 +530,16 @@ pub struct App {
     taste: Option<(u64, u8, std::time::Instant)>,
     /// Record was pressed, and starts once the input's open
     pub record_soon: bool,
+    /// the computer's keyboard plays notes; how many octaves up; and what's held
+    piano: bool,
+    octave: i32,
+    held: Vec<piano::Held>,
+    /// when the tempo was tapped
+    taps: Vec<std::time::Instant>,
+    /// Browse's sounds of one kind ("All" for every)
+    pub browse_group: String,
+    /// what's coming in is the song's own sound (frozen), at the song's tempo already
+    own_sound: bool,
     /// what was last heard in Browse
     pub heard: Option<Heard>,
     /// plugins have been looked for
@@ -584,10 +606,19 @@ const OPENING: &str = "Getting the microphone. Allow it if you're asked, and rec
 
 /// The instrument choices a track's picker lists.
 pub fn choices() -> Vec<String> {
-    let mut v: Vec<String> = PRISM_PATCHES.iter().map(|(n, _)| Instrument::prism(Some(n)).label()).collect();
-    v.push(Instrument::prism(None).label());
-    v.push(Instrument::kit().label());
+    use crate::sounds;
+    let mut v: Vec<String> = Vec::new();
+    for g in sounds::GROUPS {
+        let own = PRISM_PATCHES.iter().map(|(n, _)| *n).filter(|n| sounds::group(Some(n)) == g);
+        let more = sounds::SYNTH.iter().filter(|s| s.0 == g).map(|s| s.1);
+        v.extend(own.chain(more).map(|n| Instrument::prism(Some(n)).label()));
+        if g == "Drums" {
+            v.push(Instrument::kit().label());
+            v.extend(sounds::KITS.iter().map(|k| Instrument::drums(k.0).label()));
+        }
+    }
     v.extend(SAMPLER_INSTRUMENTS.iter().map(|n| Instrument::sampler(n).label()));
+    v.push(Instrument::prism(None).label());
     v
 }
 
@@ -599,7 +630,13 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
     if let Some(name) = label.strip_prefix("Sampler · ") {
         return Some(Instrument::sampler(name));
     }
-    let name = label.strip_prefix("Prism · ").or_else(|| label.strip_prefix("Synth · "))?;
+    if let Some(name) = label.strip_prefix("Drum kit · ") {
+        return Some(Instrument::drums(name));
+    }
+    let (group, name) = label.split_once(" · ")?;
+    if group != "Prism" && !crate::sounds::GROUPS.contains(&group) {
+        return None;
+    }
     let name = crate::model::SOUNDS.iter().find(|(_, plain)| *plain == name).map_or(name, |(n, _)| *n);
     Some(Instrument::prism((name != "Init").then_some(name)))
 }
@@ -964,6 +1001,12 @@ impl App {
             renaming: None,
             taste: None,
             record_soon: false,
+            piano: false,
+            octave: 0,
+            held: Vec::new(),
+            taps: Vec::new(),
+            browse_group: "All".into(),
+            own_sound: false,
             heard: None,
             looked: false,
             on_notes: false,
@@ -1206,7 +1249,11 @@ impl App {
                         if t.instrument.value(id).is_none()
                             && let Some(i) = crate::params::index_of(&t.instrument, id)
                         {
-                            values.push((t.id, i, crate::params::instrument(&t.instrument)[i].def));
+                            values.push((
+                                t.id,
+                                i,
+                                t.instrument.at(id, crate::params::instrument(&t.instrument)[i].def),
+                            ));
                         }
                     }
                     self.sent.insert(t.id, t.instrument.clone());
@@ -1294,7 +1341,7 @@ impl App {
         for id in ids {
             if let Some(i) = crate::params::index_of(&t.instrument, &id) {
                 let def = crate::params::instrument(&t.instrument)[i].def;
-                out.push(Command::Value { track, index: i, value: t.instrument.value(&id).unwrap_or(def) });
+                out.push(Command::Value { track, index: i, value: t.instrument.at(&id, def) });
             }
         }
         for c in out {
@@ -1454,6 +1501,16 @@ impl App {
             | Message::OpenClip(_) => self.on_notes = false,
             _ => {}
         }
+        // a note held on one track isn't left sounding when another's chosen
+        let was = self.track;
+        let task = self.act_first(message);
+        if self.track != was && !self.held.is_empty() {
+            self.let_go();
+        }
+        task
+    }
+
+    fn act_first(&mut self, message: Message) -> Task<Message> {
         // going elsewhere ends the typing of a name
         if self.renaming.is_some() && matches!(message, Message::SelectTrack(_) | Message::OpenClip(_)) {
             self.renaming = None;
@@ -1613,6 +1670,7 @@ impl App {
                     self.status = "No sound. Choose where to play above".into();
                     return Task::none();
                 }
+                self.arm_for_piano();
                 if !self.set.tracks.iter().any(|t| t.arm) {
                     // arm the selected track, as most DAWs do
                     if let Some(id) = self.track
@@ -1701,6 +1759,11 @@ impl App {
                 self.tempo = format!("{:.1}", self.set.tempo);
             }
             Message::Tick => {
+                // done tapping: the tempo's one step to undo
+                if self.taps.last().is_some_and(|t| t.elapsed().as_secs_f64() > 2.0) {
+                    self.taps.clear();
+                    let _ = self.act(Message::Released);
+                }
                 if let Some((track, key, _)) = self.taste.take_if(|t| std::time::Instant::now() >= t.2) {
                     self.send(Command::NoteOff { track, key });
                 }
@@ -2045,10 +2108,26 @@ impl App {
                     Some(Heard { what: what.clone(), audio: None, loading: true, began: std::time::Instant::now() });
                 let (rate, tempo) = (self.rate, self.set.tempo);
                 let make = what.clone();
+                // a tune is heard on what it'd go on
+                let on = match what {
+                    Hear::Pattern(i) => {
+                        let part = crate::patterns::ALL[i.min(crate::patterns::ALL.len() - 1)].part;
+                        let home =
+                            self.pattern_home(part).and_then(|t| self.set.track(t)).map(|t| t.instrument.clone());
+                        home.filter(|i| !matches!(i, Instrument::Plugin { .. }))
+                            .or_else(|| instrument_from(part.sound()))
+                    }
+                    _ => None,
+                }
+                .unwrap_or(Instrument::kit());
                 return Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || match make {
                             Hear::File(p) => pool::load(&p, rate).map_err(|e| e.to_string()).map(Arc::new),
+                            Hear::Pattern(i) => crate::patterns::ALL
+                                .get(i)
+                                .map(|p| Arc::new(crate::preview::pattern(p, on, tempo, rate)))
+                                .ok_or_else(|| "it isn't there".into()),
                             Hear::Sound(label) => instrument_from(&label)
                                 .map(|i| Arc::new(crate::preview::sound(i, tempo, rate)))
                                 .ok_or_else(|| "it isn't a sound".into()),
@@ -2541,7 +2620,7 @@ impl App {
                     return Task::none();
                 }
                 return self
-                    .update(Message::AudioLoaded(vec![(file, Ok(Arc::new(Audio::new(audio))))]))
+                    .own_audio(vec![(file, Ok(Arc::new(Audio::new(audio))))])
                     .chain(Task::done(Message::FreezeDone(id, name)));
             }
             Message::FreezeDone(id, name) => {
@@ -2631,7 +2710,7 @@ impl App {
                     (Kind::Audio, _) => "Audio",
                     (Kind::Group, _) => "Group",
                     (Kind::Return, _) => "Return",
-                    (_, Instrument::Prism { .. }) => "Synth",
+                    (_, Instrument::Prism { patch, .. }) => crate::sounds::group(patch.as_deref()),
                     (_, Instrument::Kit { .. }) => "Drums",
                     (_, Instrument::Sampler { .. }) => "Sampler",
                     (_, Instrument::Plugin { name, .. }) => name.as_str(),
@@ -2699,7 +2778,7 @@ impl App {
                     if !self.playing
                         && let Some(t) = self.set.track(id)
                     {
-                        let low = t.name.to_lowercase().contains("bass") || label.contains("bass");
+                        let low = t.name.to_lowercase().contains("bass") || label.starts_with("Bass");
                         let key = if low || matches!(t.instrument, Instrument::Kit { .. }) { 36 } else { 60 };
                         if let Some((track, key, _)) = self.taste.take() {
                             self.send(Command::NoteOff { track, key });
@@ -2993,7 +3072,7 @@ impl App {
                 self.panel = true;
                 if let Some((t, clip)) = self.set.clip(c) {
                     self.track = Some(t.id);
-                    let low = t.name.to_lowercase().contains("bass") || t.instrument.label().contains("bass");
+                    let low = t.name.to_lowercase().contains("bass") || t.instrument.label().starts_with("Bass");
                     let mid = if clip.notes.is_empty() {
                         match t.instrument {
                             Instrument::Kit { .. } => 42,
@@ -3836,6 +3915,74 @@ impl App {
                 // without this, what's typed next would be taken for shortcuts
                 return iced::widget::operation::focus("palette");
             }
+            Message::TogglePiano => self.set_piano(!self.piano),
+            Message::Piano(p) => self.piano_press(p),
+            Message::PianoOff => self.let_go(),
+            Message::BrowseGroup(g) => {
+                self.browse_group = g;
+                return iced::widget::operation::scroll_to(
+                    "browse-list",
+                    iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
+                );
+            }
+            Message::Tap => {
+                let now = std::time::Instant::now();
+                // a pause starts it over
+                if self.taps.last().is_some_and(|t| now.duration_since(*t).as_secs_f64() > 2.0) {
+                    self.taps.clear();
+                }
+                self.taps.push(now);
+                if self.taps.len() > 16 {
+                    self.taps.remove(0);
+                }
+                let at: Vec<f64> = self.taps.iter().map(|t| t.duration_since(self.taps[0]).as_secs_f64()).collect();
+                match crate::tempo::of_taps(&at).filter(|_| at.len() >= 3) {
+                    Some(bpm) => {
+                        self.gesture(|s| s.tempo = bpm);
+                        self.tempo = format!("{bpm:.1}");
+                        self.status = format!("{bpm} beats a minute. Keep tapping to get it closer");
+                    }
+                    None => self.status = "Tap along with the music: four or more, on the beat".into(),
+                }
+            }
+            Message::UsePattern(i) => {
+                let Some(p) = crate::patterns::ALL.get(i) else { return Task::none() };
+                self.heard = None;
+                self.send(Command::Preview(None));
+                let home = self.pattern_home(p.part);
+                let inst = instrument_from(p.part.sound()).unwrap_or(Instrument::kit());
+                // on the bar the playhead's in, or after what's there
+                let (_, bar, _) = time::bar_of(&self.set, self.playhead.max(0.0));
+                let mut made = None;
+                self.edit(|s| {
+                    let track = home.unwrap_or_else(|| {
+                        let t = s.add_track(p.part.name(), inst);
+                        if let Some(t) = s.track_mut(t) {
+                            // leaving room for the rest of the band
+                            t.volume = p.part.level();
+                        }
+                        t
+                    });
+                    let mut at = bar;
+                    if let Some(t) = s.track(track) {
+                        let (len, clips) = (p.length(), &t.clips);
+                        if clips.iter().any(|c| c.start < at + len - 1e-6 && c.start + c.length > at + 1e-6) {
+                            at = clips.iter().map(|c| c.start + c.length).fold(at, f64::max);
+                        }
+                    }
+                    if let Some(c) = s.add_clip(track, at, p.length()).and_then(|c| s.clip_mut(c)) {
+                        c.name = p.name.into();
+                        c.notes = p.notes();
+                        made = Some((track, c.id));
+                    }
+                });
+                if let Some((t, c)) = made {
+                    self.track = Some(t);
+                    self.selected = std::iter::once(c).collect();
+                    let name = self.set.track(t).map(|t| t.name.clone()).unwrap_or_default();
+                    self.status = format!("{} is on {name}. Double-click it to change its notes", p.name);
+                }
+            }
             Message::KeyAsked(k) => {
                 // the command finder's own box is always being typed in, and wants its arrows
                 if self.palette.is_some() {
@@ -4208,6 +4355,11 @@ impl App {
         }
     }
 
+    /// Whether nobody's tapping a tempo.
+    pub fn taps_empty(&self) -> bool {
+        self.taps.is_empty()
+    }
+
     /// How far through what's playing from Browse is (0 to 1), while it is.
     pub fn heard_so_far(&self) -> Option<f32> {
         let h = self.heard.as_ref()?;
@@ -4218,6 +4370,29 @@ impl App {
     /// Whether this is on its way, or playing.
     pub fn hearing(&self, what: &Hear) -> bool {
         self.heard.as_ref().is_some_and(|h| h.what == *what && (h.loading || self.heard_so_far().is_some()))
+    }
+
+    /// The track a beat or a tune would go on: the chosen one if it suits, or the first that's
+    /// for just that. None makes one.
+    pub fn pattern_home(&self, part: crate::patterns::Part) -> Option<u64> {
+        use crate::patterns::Part;
+        let suits = |t: &&crate::model::Track, chosen: bool| {
+            let label = t.instrument.label();
+            let (kit, bass) = (matches!(t.instrument, Instrument::Kit { .. }), label.starts_with("Bass"));
+            t.kind == Kind::Instrument
+                && match part {
+                    Part::Drums => kit,
+                    Part::Bass => bass,
+                    // a tune over the chords wants a track of its own, unless one's been chosen
+                    Part::Chords | Part::Melody => {
+                        let other = if part == Part::Chords { Part::Melody } else { Part::Chords };
+                        let taken = t.name.starts_with(other.name());
+                        !kit && !bass && !taken && (chosen || t.name.starts_with(part.name()))
+                    }
+                }
+        };
+        let chosen = self.track.and_then(|t| self.set.track(t)).filter(|t| suits(t, true));
+        chosen.or_else(|| self.set.tracks.iter().find(|t| suits(t, false))).map(|t| t.id)
     }
 
     /// Whether it's the open clip's notes that were touched last, and they're on screen.
@@ -4367,6 +4542,14 @@ impl App {
 
     /// Audio files into the set: a sound each, a clip each at the playhead, on the selected
     /// audio track (or new ones).
+    /// Audio made from the song itself: it's in time already.
+    fn own_audio(&mut self, files: Vec<(PathBuf, Result<Arc<Audio>, String>)>) -> Task<Message> {
+        self.own_sound = true;
+        let task = self.update(Message::AudioLoaded(files));
+        self.own_sound = false;
+        task
+    }
+
     fn add_audio_files(&mut self, files: Vec<(PathBuf, Result<Arc<Audio>, String>)>) {
         let at = self.playhead;
         let mut target = self.track.filter(|t| self.set.track(*t).is_some_and(|x| x.kind == Kind::Audio));
@@ -4387,8 +4570,21 @@ impl App {
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
         let rate = self.rate;
         let mut new_sounds = vec![];
+        // a loop comes in keeping time with the song, or sets the pace of an empty one
+        let loops: Vec<Option<(f64, f64)>> = added
+            .iter()
+            .map(|(p, a)| {
+                let name = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                (!self.own_sound).then(|| crate::tempo::of_loop(&name, &a.data, rate)).flatten()
+            })
+            .collect();
+        let empty = self.set.all_tracks().all(|t| t.clips.is_empty()) && self.set.tempo_changes.is_empty();
+        let mut said = None;
         self.edit(|s| {
-            for (path, a) in &added {
+            if empty && let Some((bpm, _)) = loops.iter().flatten().next() {
+                s.tempo = (bpm * 10.0).round() / 10.0;
+            }
+            for ((path, a), found) in added.iter().zip(&loops) {
                 let id = s.new_id();
                 let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Sound".into());
                 let stored = match &base {
@@ -4408,7 +4604,17 @@ impl App {
                     }
                 };
                 let secs = a.frames as f64 / rate;
-                let end = time::beat_at(s, time::seconds(s, at) + secs);
+                let end = match found {
+                    Some((_, beats)) => at + beats,
+                    None => time::beat_at(s, time::seconds(s, at) + secs),
+                };
+                if let Some((bpm, _)) = found {
+                    said = Some(match (empty, (bpm - s.tempo).abs() < 0.06) {
+                        (true, _) => format!("{name} is a loop at {bpm:.0} BPM, so your song is now too"),
+                        (_, true) => format!("{name} is a loop at {bpm:.0} BPM, the same as your song"),
+                        _ => format!("{name} is a loop at {bpm:.0} BPM, stretched to your {:.0}", s.tempo),
+                    });
+                }
                 if let Some(c) = s.add_clip(track, at, (end - at).max(0.25)) {
                     let clip = s.clip_mut(c).unwrap();
                     clip.name = name;
@@ -4419,7 +4625,7 @@ impl App {
                         fade_in: 0.0,
                         fade_out: 0.0,
                         reverse: false,
-                        warp: None,
+                        warp: found.map(|f| f.0),
                         transpose: 0.0,
                     });
                 }
@@ -4431,7 +4637,13 @@ impl App {
         }
         self.track = target;
         self.send_pool();
-        self.status = if failed.is_empty() { format!("Imported {} sounds", added.len()) } else { failed.join("; ") };
+        self.tempo = format!("{:.1}", self.set.tempo);
+        self.status = match (failed.is_empty(), said, added.len()) {
+            (false, ..) => failed.join("; "),
+            (_, Some(s), _) => s,
+            (_, _, 1) => "Added the sound. It isn't a loop, so it plays at its own speed".into(),
+            (_, _, n) => format!("Added {n} sounds"),
+        };
     }
 
     /// The playhead, meters, recordings and analyzers, every frame.
@@ -4445,7 +4657,7 @@ impl App {
             Target::Device { device, param } => t.devices.iter().find(|d| d.id == *device)?.params.get(*param).copied(),
             Target::Instrument { id } => {
                 let i = crate::params::index_of(&t.instrument, id)?;
-                Some(t.instrument.value(id).unwrap_or(crate::params::instrument(&t.instrument)[i].def))
+                Some(t.instrument.at(id, crate::params::instrument(&t.instrument)[i].def))
             }
         }
     }
@@ -4884,6 +5096,8 @@ impl App {
             iced::window::close_events().map(Message::WindowClosed),
             iced::event::listen_with(|e, _, _| match e {
                 iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::FileDropped(p)),
+                // a key let go of somewhere else is never heard about
+                iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::PianoOff),
                 // only remembered: it's no reason to draw everything again
                 iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: p }) => {
                     let bits = (p.x.to_bits() as u64) << 32 | p.y.to_bits() as u64;
@@ -4951,7 +5165,7 @@ impl App {
         if let Some(s) = self.steps_view() {
             page = page.push(s);
         }
-        page = page.push(main);
+        page = page.push(main).push(self.piano_view());
         if self.panel {
             page = page.push(self.panel_view());
         }
@@ -5056,6 +5270,9 @@ pub fn yin(x: &[f32], rate: f32) -> Option<f32> {
 }
 
 fn shortcut(event: keyboard::Event) -> Option<Message> {
+    if let Some(p) = piano::press(&event) {
+        return Some(Message::Piano(p));
+    }
     let (keys, held) = keys::pressed(event)?;
     keys::find(&keys).filter(|s| s.repeats || !held)?;
     Some(Message::KeyAsked(keys))

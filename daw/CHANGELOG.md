@@ -31,6 +31,16 @@
     a right-click deletes a note.
   - Right-click a knob to draw its changes over the song, make it move by itself,
     or put it back. Samples has a button for choosing a file.
+  - Play notes with the computer's keyboard: Keys in the top bar turns the letters
+    into a piano (or sixteen drums), drawn along the bottom. It records.
+  - 37 new synth sounds and five more drum kits, listed by kind (Bass, Keys, Pad,
+    Lead, Pluck, Effect, Drums) and all at an even loudness.
+  - Beats & tunes in Browse: 23 beats, bass lines, chords and melodies to hear and
+    add as notes. The tuned ones all fit together.
+  - Tap the tempo (the button by it, or T). A loop dropped in has its tempo worked
+    out: it's stretched to the song, or an empty song takes its tempo.
+  - A built-in sound's knobs show where that sound has them, and automation, motion
+    and undo start from there. They used to start from the plain synth's settings.
   - Hear a sound in Browse before adding it: each plays a short phrase that suits
     it, at the song's tempo, with its shape beside it. Up and Down play the next.
   - Keyboard shortcuts: many more, all on one sheet (press ?), and shown the same

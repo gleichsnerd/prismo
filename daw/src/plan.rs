@@ -146,7 +146,7 @@ pub fn range_of(t: &crate::model::Track, target: &Target) -> Option<(Moves, Rang
         Target::Instrument { id } => {
             let i = crate::params::index_of(&t.instrument, id)?;
             let spec = crate::params::instrument(&t.instrument).get(i)?;
-            (Moves::Instrument(i), Range::of(spec), t.instrument.value(id).unwrap_or(spec.def))
+            (Moves::Instrument(i), Range::of(spec), t.instrument.at(id, spec.def))
         }
     })
 }
@@ -245,7 +245,7 @@ pub fn plan(set: &Set) -> Plan {
                         Target::Instrument { id } => {
                             let i = crate::params::index_of(&t.instrument, id)?;
                             let spec = crate::params::instrument(&t.instrument).get(i)?;
-                            (Moves::Instrument(i), Range::of(spec), t.instrument.value(id).unwrap_or(spec.def))
+                            (Moves::Instrument(i), Range::of(spec), t.instrument.at(id, spec.def))
                         }
                     };
                     Some(ModRoute { m: mi, moves, depth: r.depth, range, base })

@@ -421,9 +421,9 @@ fn sounds_have_plain_names() {
     for c in choices() {
         assert_eq!(instrument_from(&c).unwrap().label(), c);
     }
-    assert!(choices().contains(&"Synth · Growling bass".into()));
+    assert!(choices().contains(&"Bass · Growling bass".into()));
     // what scripts and older versions call them
-    assert_eq!(instrument_from("Prism · Reese").unwrap().label(), "Synth · Growling bass");
+    assert_eq!(instrument_from("Prism · Reese").unwrap().label(), "Bass · Growling bass");
 }
 
 #[test]
@@ -936,4 +936,116 @@ fn hearing_before_adding() {
     let _ = app.update(Message::Hear(Some(list[1].clone())));
     assert!(!app.hearing(&list[1]));
     assert_eq!(app.set, before, "the song isn't touched");
+}
+
+/// The computer's keyboard plays the chosen track, and lets go when it should.
+#[test]
+fn letters_are_notes() {
+    use prismo_daw::ui::piano::{Press, press};
+    let mut app = App::new(Set::demo(), None, false);
+    let (bass, drums) = (app.set.tracks[1].id, app.set.tracks[2].id);
+    let _ = app.update(Message::SelectTrack(bass));
+    let stroke = |code, on: bool| {
+        use iced::keyboard::{Event, Key, Location, Modifiers, key::Physical};
+        let (key, physical_key, location) = (Key::Unidentified, Physical::Code(code), Location::Standard);
+        let modifiers = Modifiers::empty();
+        press(&match on {
+            true => Event::KeyPressed {
+                key: key.clone(),
+                modified_key: key,
+                physical_key,
+                location,
+                modifiers,
+                text: None,
+                repeat: false,
+            },
+            false => Event::KeyReleased { key: key.clone(), modified_key: key, physical_key, location, modifiers },
+        })
+    };
+    use iced::keyboard::key::Code;
+    assert_eq!(stroke(Code::KeyS, true), None, "a shortcut until it's asked for");
+    let _ = app.update(Message::TogglePiano);
+    assert_eq!(stroke(Code::KeyS, true), Some(Press::Note(2, true)));
+    assert_eq!(stroke(Code::KeyS, false), Some(Press::Note(2, false)));
+    assert_eq!(stroke(Code::KeyR, true), None, "R still records");
+    let _ = app.update(Message::Piano(Press::Note(0, true)));
+    let _ = app.update(Message::Piano(Press::Note(4, true)));
+    let _ = app.update(Message::Piano(Press::Note(4, true)));
+    assert_eq!(app.notes_held(), [36, 40], "a bass plays low, and held is held once");
+    shot(&app, "piano-notes");
+    let _ = app.update(Message::Piano(Press::Octave(1)));
+    assert!(app.notes_held().is_empty(), "nothing's left sounding");
+    let _ = app.update(Message::Piano(Press::Note(0, true)));
+    assert_eq!(app.notes_held(), [48]);
+    let _ = app.update(Message::SelectTrack(drums));
+    assert!(app.notes_held().is_empty());
+    shot(&app, "piano-drums");
+    let _ = app.update(Message::TogglePiano);
+    assert_eq!(stroke(Code::KeyS, true), None);
+}
+
+/// Beats and tunes land where they belong, one after another, as notes.
+#[test]
+fn beats_and_tunes() {
+    use prismo_daw::patterns::{ALL, Part};
+    let first = |p: Part| ALL.iter().position(|x| x.part == p).unwrap();
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::New);
+    for p in [Part::Drums, Part::Bass, Part::Chords, Part::Melody] {
+        let _ = app.update(Message::UsePattern(first(p)));
+    }
+    let names: Vec<&str> = app.set.tracks.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["Drums", "Bass", "Chords", "Melody"]);
+    assert!(app.set.tracks.iter().all(|t| t.clips.len() == 1 && t.clips[0].start == 0.0));
+    // another of the same goes after the first, on the same track
+    let _ = app.update(Message::UsePattern(first(Part::Drums) + 1));
+    assert_eq!(app.set.tracks.len(), 4);
+    assert_eq!(app.set.tracks[0].clips[1].start, 8.0);
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let _ = app.update(Message::BrowseShelf("Beats & tunes".into()));
+    shot(&app, "shelf-beats");
+    let _ = app.update(Message::BrowseShelf("Instruments".into()));
+    let _ = app.update(Message::BrowseGroup("Pad".into()));
+    let pads = app.can_hear();
+    assert!(pads.len() >= 8, "{}", pads.len());
+    shot(&app, "shelf-pads");
+}
+
+/// A loop sets an empty song's tempo, and keeps to one that has its own.
+#[test]
+fn loops_come_in_on_the_beat() {
+    // a kick on each beat at 90, two bars
+    let beat = 48000 * 60 / 90;
+    let mut a = vec![0f32; beat * 8 * 2];
+    for b in 0..8 {
+        for i in 0..1500 {
+            a[(b * beat + i) * 2] = 0.8 * (1.0 - i as f32 / 1500.0) * if i % 50 < 25 { 1.0 } else { -1.0 };
+        }
+    }
+    let sound = || {
+        let a = std::sync::Arc::new(prismo_daw::pool::Audio::new(a.clone()));
+        Message::AudioLoaded(vec![("beat.wav".into(), Ok(a))])
+    };
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(sound());
+    assert_eq!(app.set.tempo, 112.0, "the song keeps its own");
+    let clip = app.set.tracks.last().unwrap().clips[0].clone();
+    assert_eq!(clip.length, 8.0);
+    assert!((clip.audio.unwrap().warp.unwrap() - 90.0).abs() < 0.1);
+    assert!(app.status.contains("stretched"), "{}", app.status);
+    let _ = app.update(Message::New);
+    let _ = app.update(sound());
+    assert_eq!(app.set.tempo, 90.0);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tempo, 120.0, "one step back");
+}
+
+/// A sound's knobs show where that sound has them.
+#[test]
+fn knobs_start_where_the_sound_has_them() {
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::OpenTrack(pad));
+    shot(&app, "sound-pad");
+    assert_eq!(app.set.tracks[0].instrument.at("f1_cutoff", 2000.0), 3000.0);
 }

@@ -44,6 +44,8 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Code: the song as Wish".into(), "".into(), Message::SetView(View::Score)),
         ("See the whole song".into(), "".into(), Message::ZoomAll),
         ("Find a sound".into(), "".into(), Message::FindSound),
+        ("Play notes with the computer keyboard".into(), "".into(), Message::TogglePiano),
+        ("Tap the tempo".into(), "".into(), Message::Tap),
         ("Keyboard shortcuts".into(), "".into(), Message::Help(Some(super::help::SHEET))),
         ("Sound and effects of the track".into(), "".into(), Message::SetTab(Tab::Devices)),
         ("Clip editor".into(), "".into(), Message::SetTab(Tab::Editor)),

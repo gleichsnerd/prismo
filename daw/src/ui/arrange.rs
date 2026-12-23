@@ -160,6 +160,13 @@ impl App {
             tool(Some(Icon::Record), "", self.recording, ROSE(), Some(Message::Record)),
             tool(Some(Icon::Loop), "", self.set.looping, VIOLET(), Some(Message::ToggleLoop)),
             tool(Some(Icon::Metronome), "", self.set.metronome, AMBER(), Some(Message::ToggleMetronome)),
+            tool(
+                Some(Icon::Keys),
+                if wide { "Keys" } else { "" },
+                self.piano_on(),
+                AMBER(),
+                Some(Message::TogglePiano)
+            ),
         ]
         .spacing(4);
         // these two are set in the Song tab; they show here only while they change what happens
@@ -178,7 +185,7 @@ impl App {
                 AMBER(),
             ));
         }
-        let tempo = row![
+        let mut tempo = row![
             b("-", Message::Nudge(-1.0), false, VIOLET()),
             tip(
                 text_input("", self.tempo_text())
@@ -194,18 +201,26 @@ impl App {
                 Position::Bottom,
             ),
             b("+", Message::Nudge(1.0), false, VIOLET()),
-            text("bpm").size(11).font(SANS).color(DIM()),
-            tip(
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        // the narrowest window goes without these (tapping is T, and in Find too)
+        if self.size.0 >= 1200.0 {
+            tempo = tempo.push(text("bpm").size(11).font(SANS).color(DIM())).push(b(
+                "Tap",
+                Message::Tap,
+                !self.taps_empty(),
+                VIOLET(),
+            ));
+            tempo = tempo.push(tip(
                 text(format!("{num}/{den}")).font(MONO).size(13).color(BLUE()),
                 "Time signature. Change it in the Song tab",
                 "",
                 Position::Bottom,
-            ),
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center);
+            ));
+        }
         let mut place = row![text(pos).font(MONO).size(15).color(AMBER())].spacing(10).align_y(Alignment::Center);
-        if wide {
+        if self.size.0 >= 1560.0 {
             place = place.push(text(clock).font(MONO).size(12).color(DIM()));
         }
         let position = tip(
@@ -215,7 +230,7 @@ impl App {
             Position::Bottom,
         );
         let all = [("Arrange", View::Arrange), ("Mixer", View::Mixer), ("Stage", View::Stage), ("Code", View::Score)];
-        let views: Element<_> = if self.size.0 >= 1240.0 {
+        let views: Element<_> = if self.size.0 >= 1400.0 {
             row(all.into_iter().map(|(n, v)| b(n, Message::SetView(v), self.view == v, BLUE()))).spacing(3).into()
         } else {
             tip(
@@ -237,7 +252,7 @@ impl App {
         let files = row![
             b("Save", Message::Save, self.pointing_at(5), AMBER()),
             b("Export", Message::Bounce, false, MINT()),
-            b(if wide { "Find a command" } else { "Find" }, Message::OpenPalette, false, VIOLET()),
+            b(if wide { "Find" } else { "Find" }, Message::OpenPalette, false, VIOLET()),
             b("?", Message::Help(Some(0)), false, VIOLET()),
         ]
         .spacing(4);
@@ -566,9 +581,7 @@ impl App {
                 "Click a square for a hit, again to clear it. Click a drum's name to hear it."
             }
             (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, right-click to delete it.",
-            (_, Tab::Browse, _) if self.panel => {
-                "Everything there is to use: sounds, plugins, samples and projects. Type to search."
-            }
+            (_, Tab::Browse, _) if self.panel => "Press Hear to listen, then Add or Use. Type to search.",
             (_, Tab::Song, _) if self.panel => "What goes for the whole song: its speed, its beat and its parts.",
             (_, Tab::Script, _) if self.panel => "Music written as code. Press Run to hear it with the song.",
             (_, Tab::History, _) if self.panel => "Go back to before anything you've done, or open an earlier save.",

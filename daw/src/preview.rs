@@ -14,6 +14,8 @@ pub enum Hear {
     /// an instrument, by its label
     Sound(String),
     File(PathBuf),
+    /// a beat or a tune (patterns::ALL), on whatever it would go on
+    Pattern(usize),
 }
 
 /// A song of one track that shows an instrument off.
@@ -36,9 +38,9 @@ fn phrase(inst: Instrument, tempo: f64) -> Set {
             (42, 3.0, 0.25),
             (46, 3.5, 0.5),
         ]
-    } else if label.contains("bass") {
-        &[(33, 0.0, 0.9), (33, 1.5, 0.4), (45, 2.0, 0.45), (40, 2.5, 0.45), (33, 3.0, 1.0)]
-    } else if label.contains("pad") || label.contains("choir") {
+    } else if label.starts_with("bass") {
+        &[(45, 0.0, 0.9), (45, 1.5, 0.4), (57, 2.0, 0.45), (52, 2.5, 0.45), (45, 3.0, 1.0)]
+    } else if label.starts_with("pad") || label.contains("choir") || label.starts_with("effect") {
         &[(57, 0.0, 3.8), (60, 0.0, 3.8), (64, 0.0, 3.8), (69, 0.0, 3.8)]
     } else {
         // up a chord, and all of it
@@ -63,11 +65,24 @@ fn phrase(inst: Instrument, tempo: f64) -> Set {
     s
 }
 
+/// A beat or a tune, played by an instrument.
+pub fn pattern(p: &crate::patterns::Pattern, inst: Instrument, tempo: f64, rate: f64) -> Audio {
+    let mut s = Set { tempo, ..Set::default() };
+    let t = s.add_track("Preview", inst);
+    if let Some(clip) = s.add_clip(t, 0.0, p.length()).and_then(|c| s.clip_mut(c)) {
+        clip.notes = p.notes();
+    }
+    render(&s, rate)
+}
+
 /// An instrument's phrase, all at much the same loudness.
 pub fn sound(inst: Instrument, tempo: f64, rate: f64) -> Audio {
-    let set = phrase(inst, tempo);
+    render(&phrase(inst, tempo), rate)
+}
+
+fn render(set: &Set, rate: f64) -> Audio {
     // one core: the song may be playing on the rest
-    let mut out = crate::audio::bounce_on(1, &set, &Pool::default(), rate, 0.8);
+    let mut out = crate::audio::bounce_on(1, set, &Pool::default(), rate, 0.8);
     let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
     let gain = if peak > 1e-4 { 0.6 / peak } else { 1.0 };
     // the end fades, whatever's still ringing

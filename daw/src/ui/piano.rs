@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! The computer's keyboard as a piano: the middle row is the white keys and the row above it
+//! the black ones, drawn along the bottom with the letters on. It plays the chosen track, by
+//! hand or by mouse, and records.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use iced::keyboard::{self, key::Code, key::Physical};
+use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text};
+use iced::widget::{canvas as surface, container, row, text};
+use iced::{Alignment, Element, Fill, Point, Rectangle, Size, mouse};
+
+use super::arrange::{color, small};
+use super::style::*;
+use super::{App, Message};
+use crate::audio::Command;
+use crate::model::{Instrument, Kind};
+
+/// Whether letters are notes. (Beside the app's own flag, for where the app can't be asked.)
+static ON: AtomicBool = AtomicBool::new(false);
+
+pub const STRIP_H: f32 = 92.0;
+/// White keys drawn, from C.
+const WHITE: usize = 10;
+
+/// What a key on the keyboard is for: a note, in semitones up from C, or an octave's change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Press {
+    Note(u8, bool),
+    Octave(i32),
+}
+
+const LETTERS: [(Code, &str); 17] = [
+    (Code::KeyA, "A"),
+    (Code::KeyW, "W"),
+    (Code::KeyS, "S"),
+    (Code::KeyE, "E"),
+    (Code::KeyD, "D"),
+    (Code::KeyF, "F"),
+    (Code::KeyT, "T"),
+    (Code::KeyG, "G"),
+    (Code::KeyY, "Y"),
+    (Code::KeyH, "H"),
+    (Code::KeyU, "U"),
+    (Code::KeyJ, "J"),
+    (Code::KeyK, "K"),
+    (Code::KeyO, "O"),
+    (Code::KeyL, "L"),
+    (Code::KeyP, "P"),
+    (Code::Semicolon, ";"),
+];
+
+/// What a key event plays, while letters are notes. By where the key is, whatever's printed on
+/// it, so it's a piano on every keyboard.
+pub fn press(event: &keyboard::Event) -> Option<Press> {
+    if !ON.load(Ordering::Relaxed) {
+        return None;
+    }
+    let (code, on) = match event {
+        keyboard::Event::KeyPressed { physical_key: Physical::Code(c), modifiers, repeat, .. } => {
+            if modifiers.command() || modifiers.control() || modifiers.alt() {
+                return None;
+            }
+            if *repeat {
+                // held: it's sounding already, and it isn't a shortcut either
+                return LETTERS.iter().position(|l| l.0 == *c).map(|n| Press::Note(n as u8, true));
+            }
+            (*c, true)
+        }
+        keyboard::Event::KeyReleased { physical_key: Physical::Code(c), .. } => (*c, false),
+        _ => return None,
+    };
+    match code {
+        Code::KeyZ if on => Some(Press::Octave(-1)),
+        Code::KeyX if on => Some(Press::Octave(1)),
+        _ => LETTERS.iter().position(|l| l.0 == code).map(|n| Press::Note(n as u8, on)),
+    }
+}
+
+/// A note being held: which key of the seventeen, and what it's sounding where.
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    n: u8,
+    key: u8,
+    track: u64,
+    /// played as a MIDI keyboard's would be (so it's recorded)
+    live: bool,
+}
+
+impl App {
+    pub fn piano_on(&self) -> bool {
+        self.piano
+    }
+
+    /// The notes being held on it.
+    pub fn notes_held(&self) -> Vec<u8> {
+        self.held.iter().map(|h| h.key).collect()
+    }
+
+    pub(super) fn set_piano(&mut self, on: bool) {
+        self.let_go();
+        self.piano = on;
+        ON.store(on, Ordering::Relaxed);
+        if on && self.playable().is_none() {
+            // the first track that can be played, rather than none
+            self.track = self.set.tracks.iter().find(|t| t.kind == Kind::Instrument).map(|t| t.id).or(self.track);
+        }
+        if on && self.playable().is_none() {
+            self.status = "Add a synth or drum track to play".into();
+        }
+    }
+
+    /// The chosen track, if notes make it sound.
+    fn playable(&self) -> Option<&crate::model::Track> {
+        self.track.and_then(|t| self.set.track(t)).filter(|t| t.kind == Kind::Instrument)
+    }
+
+    /// The note the A key plays: a bass is played low, and a kit's first drum is its first key.
+    fn lowest(&self) -> i32 {
+        let at = match self.playable().map(|t| &t.instrument) {
+            // (sixteen drums, sixteen keys: there's nowhere else to go)
+            Some(Instrument::Kit { .. }) => return 36,
+            Some(i) if i.label().starts_with("Bass") => 36,
+            _ => 60,
+        };
+        at + self.octave * 12
+    }
+
+    pub(super) fn piano_press(&mut self, p: Press) {
+        match p {
+            Press::Octave(_) if self.drums() => {}
+            Press::Octave(by) => {
+                let to = self.octave + by;
+                let base = self.lowest() - self.octave * 12;
+                if (0..=108).contains(&(base + to * 12)) {
+                    self.let_go();
+                    self.octave = to;
+                }
+            }
+            Press::Note(n, true) => {
+                // (held down, a key goes on being pressed)
+                if self.held.iter().any(|h| h.n == n) {
+                    return;
+                }
+                let Some(t) = self.playable() else {
+                    self.status = "Choose a synth or drum track to play".into();
+                    return;
+                };
+                let (track, live) = (t.id, t.arm);
+                let Ok(key) = u8::try_from(self.lowest() + n as i32) else { return };
+                let key = key.min(127);
+                self.held.push(Held { n, key, track, live });
+                self.send(match live {
+                    true => Command::Live { key, velocity: 0.8, on: true },
+                    false => Command::NoteOn { track, key, velocity: 0.8 },
+                });
+            }
+            Press::Note(n, false) => {
+                if let Some(i) = self.held.iter().position(|h| h.n == n) {
+                    let h = self.held.remove(i);
+                    self.stop_note(h);
+                }
+            }
+        }
+    }
+
+    fn drums(&self) -> bool {
+        self.playable().is_some_and(|t| matches!(t.instrument, Instrument::Kit { .. }))
+    }
+
+    fn stop_note(&mut self, h: Held) {
+        self.send(match h.live {
+            true => Command::Live { key: h.key, velocity: 0.0, on: false },
+            false => Command::NoteOff { track: h.track, key: h.key },
+        });
+    }
+
+    /// Lets go of everything held (the window left, another track chosen).
+    pub(super) fn let_go(&mut self) {
+        for h in std::mem::take(&mut self.held) {
+            self.stop_note(h);
+        }
+    }
+
+    /// Recording by keyboard is onto the track it plays, not one left armed before.
+    pub(super) fn arm_for_piano(&mut self) {
+        if !self.piano {
+            return;
+        }
+        let Some(id) = self.playable().filter(|t| !t.arm).map(|t| t.id) else { return };
+        self.let_go();
+        self.edit(|s| {
+            for t in &mut s.tracks {
+                if t.kind == Kind::Instrument {
+                    t.arm = t.id == id;
+                }
+            }
+        });
+    }
+
+    /// The keys along the bottom.
+    pub fn piano_view(&self) -> Option<Element<'_, Message>> {
+        if !self.piano {
+            return None;
+        }
+        let who = match self.playable() {
+            Some(t) => format!("Playing {}", t.name),
+            None => "Choose a synth or drum track to play".into(),
+        };
+        let drums = self.drums();
+        let octave = |label: &'static str, by| {
+            (!drums).then(|| small(label, false, VIOLET(), Message::Piano(Press::Octave(by))))
+        };
+        let names = if drums { "Each key is a drum." } else { "Press the letters, or click the keys." };
+        let side = iced::widget::column![
+            text(who).size(13).font(SANS).color(TEXT()),
+            text(format!("{names} R records.")).size(11).font(SANS).color(DIM()),
+            row![small("Close", false, ROSE(), Message::TogglePiano)]
+                .push(octave("Lower (Z)", -1))
+                .push(octave("Higher (X)", 1))
+                .spacing(6),
+        ]
+        .spacing(6)
+        .width(300);
+        let keys = surface(Keys { lowest: self.lowest(), held: self.held.iter().map(|h| h.n).collect(), drums })
+            .width(WHITE as f32 * 54.0)
+            .height(Fill);
+        Some(
+            container(row![side, keys].spacing(16).align_y(Alignment::Center))
+                .padding([8, 14])
+                .width(Fill)
+                .height(STRIP_H)
+                .style(fill(PANEL()))
+                .into(),
+        )
+    }
+}
+
+/// Which of the semitones up from C are black keys, and the white key each is after.
+fn place(n: u8) -> (bool, usize) {
+    let white = |n: u8| (0..n).filter(|k| !matches!(k % 12, 1 | 3 | 6 | 8 | 10)).count();
+    (matches!(n % 12, 1 | 3 | 6 | 8 | 10), white(n))
+}
+
+struct Keys {
+    lowest: i32,
+    held: Vec<u8>,
+    drums: bool,
+}
+
+impl Keys {
+    fn rect(&self, n: u8, bounds: Rectangle) -> Rectangle {
+        let w = bounds.width / WHITE as f32;
+        let (black, white) = place(n);
+        match black {
+            true => {
+                Rectangle::new(Point::new(white as f32 * w - w * 0.3, 0.0), Size::new(w * 0.6, bounds.height * 0.58))
+            }
+            false => Rectangle::new(Point::new(white as f32 * w, 0.0), Size::new(w - 2.0, bounds.height)),
+        }
+    }
+    fn hit(&self, p: Point, bounds: Rectangle) -> Option<u8> {
+        let at = |black: bool| (0..17).find(|n| place(*n).0 == black && self.rect(*n, bounds).contains(p));
+        at(true).or_else(|| at(false))
+    }
+}
+
+impl canvas::Program<Message> for Keys {
+    /// the key the mouse is on
+    type State = Option<u8>;
+
+    fn update(
+        &self,
+        down: &mut Option<u8>,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Option<Action<Message>> {
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let n = self.hit(cursor.position_in(bounds)?, bounds)?;
+                *down = Some(n);
+                Some(Action::publish(Message::Piano(Press::Note(n, true))).and_capture())
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                let n = down.take()?;
+                Some(Action::publish(Message::Piano(Press::Note(n, false))))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        _: &Option<u8>,
+        renderer: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let order = (0..17u8).filter(|n| !place(*n).0).chain((0..17u8).filter(|n| place(*n).0));
+        for n in order {
+            let (black, _) = place(n);
+            let r = self.rect(n, bounds);
+            let held = self.held.contains(&n);
+            let shape = Path::rounded_rectangle(r.position(), r.size(), 4.0.into());
+            f.fill(
+                &shape,
+                match (held, black) {
+                    (true, _) => AMBER(),
+                    (_, true) => color(0x14161d),
+                    _ => color(0xd9dbe4),
+                },
+            );
+            f.stroke(&shape, Stroke::default().with_color(color(0x3a3f4e)).with_width(1.0));
+            let ink = if black && !held { color(0xd9dbe4) } else { color(0x14161d) };
+            let write = |f: &mut Frame, content: String, y: f32, size: f32, color| {
+                f.fill_text(Text {
+                    content,
+                    position: Point::new(r.x + r.width / 2.0, y),
+                    color,
+                    size: size.into(),
+                    font: SANS,
+                    align_x: iced::alignment::Horizontal::Center.into(),
+                    align_y: iced::alignment::Vertical::Center,
+                    ..Text::default()
+                });
+            };
+            write(&mut f, LETTERS[n as usize].1.into(), r.height - if black { 11.0 } else { 23.0 }, 13.0, ink);
+            // under the letter, what it plays: a drum's name, or each C's
+            let key = self.lowest + n as i32;
+            if self.drums {
+                let pads = crate::instrument::kit_pads();
+                let name = pads.iter().find(|p| p.0 as i32 == key).map(|p| p.1.clone()).unwrap_or_default();
+                if black {
+                    // a word a line: they're narrow
+                    for (i, w) in name.split(' ').enumerate() {
+                        write(&mut f, w.into(), 8.0 + i as f32 * 8.5, 7.5, alpha(ink, 0.75));
+                    }
+                } else {
+                    write(&mut f, name, r.height - 9.0, 8.5, alpha(ink, 0.75));
+                }
+            } else if key % 12 == 0 {
+                write(&mut f, super::roll::key_name(key.clamp(0, 127) as u8), r.height - 9.0, 8.5, alpha(ink, 0.75));
+            }
+        }
+        vec![f.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, _: &Option<u8>, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        match cursor.position_in(bounds) {
+            Some(_) => mouse::Interaction::Pointer,
+            None => mouse::Interaction::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place;
+
+    #[test]
+    fn keys_are_where_a_pianos_are() {
+        // C, C#, D ... E, F: no black key between those two
+        assert_eq!((place(0), place(1), place(2)), ((false, 0), (true, 1), (false, 1)));
+        assert_eq!((place(4), place(5)), ((false, 2), (false, 3)));
+        assert_eq!((place(12), place(16)), ((false, 7), (false, 9)));
+    }
+}
