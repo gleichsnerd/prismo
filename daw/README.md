@@ -50,9 +50,9 @@ it.
   MIDI learn and MPE; undo with named steps; the command palette (Cmd+K) and a sheet of shortcuts (?);
   dark and paper themes; help (F1).
 
-| ![Studio](docs/studio.png) | ![Studio, the Space page](docs/studio-space.png) |
 | | |
 |---|---|
+| ![Studio](docs/studio.png) | ![Studio, the Space page](docs/studio-space.png) |
 | ![Mixer](docs/mixer.png) | ![Stage](docs/stage.png) |
 | ![Code](docs/score.png) | ![Drum grid](docs/drum-grid.png) |
 | ![Modulators](docs/modulators.png) | ![Paper](docs/paper.png) |
