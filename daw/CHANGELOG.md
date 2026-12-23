@@ -33,8 +33,9 @@
     or put it back. Samples has a button for choosing a file.
   - Play notes with the computer's keyboard: Keys in the top bar turns the letters
     into a piano (or sixteen drums), drawn along the bottom. It records.
-  - 37 new synth sounds and five more drum kits, listed by kind (Bass, Keys, Pad,
-    Lead, Pluck, Effect, Drums) and all at an even loudness.
+  - 81 new synth sounds and 10 more drum kits, listed by kind (Bass, Keys, Pad,
+    Lead, Pluck, Effect, Drums) and all at an even loudness. A track's own menu has
+    the ones like the sound it has; More sounds… opens the rest in Browse.
   - Beats & tunes in Browse: 23 beats, bass lines, chords and melodies to hear and
     add as notes. The tuned ones all fit together.
   - Notes recorded over a clip go into it, beside the ones it has, so a beat can be

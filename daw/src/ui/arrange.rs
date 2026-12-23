@@ -8,6 +8,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Fill, Length};
 
+use super::panel::pick_sound;
 use super::style::*;
 use super::timeline::{self, LANE, ROW, RULER};
 use super::tips::{Icon, explained, icon, tip, tool};
@@ -460,7 +461,7 @@ impl App {
             Kind::Instrument => {
                 // a plugin isn't among the choices, but it's still what's chosen
                 let selected = Some(t.instrument.label());
-                pick_list(self.choices.as_slice(), selected, move |c| Message::SetInstrument(id, c))
+                pick_list(self.sound_menu(&t.instrument), selected, move |c| pick_sound(id, c))
                     .text_size(11)
                     .font(SANS)
                     .padding([2, 6])

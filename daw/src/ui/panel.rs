@@ -250,7 +250,7 @@ impl App {
         let head = row![
             container(Space::new()).width(10).height(10).style(fill(col)),
             text(&t.name).size(14).font(SANS).color(TEXT()),
-            pick_list(self.choices.as_slice(), selected, move |c| Message::SetInstrument(id, c))
+            pick_list(self.sound_menu(&t.instrument), selected, move |c| pick_sound(id, c))
                 .text_size(12)
                 .padding([2, 6])
                 .style(picker),
@@ -1133,6 +1133,18 @@ impl App {
         )
         .padding(14);
         scrollable(body).height(Fill).into()
+    }
+
+    /// The sounds a track's own menu has: those of the kind it has now, and the way to the rest.
+    pub(super) fn sound_menu(&self, inst: &crate::model::Instrument) -> Vec<String> {
+        let label = inst.label();
+        let kind = kind_of(&label).0;
+        let mut v: Vec<String> = Vec::new();
+        if !matches!(inst, crate::model::Instrument::Plugin { .. }) {
+            v.extend(self.choices.iter().filter(|c| kind_of(c).0 == kind).cloned());
+        }
+        v.push(MORE.into());
+        v
     }
 
     /// The instruments the search finds, by a producer's name for one too.
@@ -2116,6 +2128,14 @@ fn ago(secs: u64) -> String {
 
 fn section(c: iced::widget::Column<'_, Message>) -> iced::widget::Container<'_, Message> {
     container(scrollable(c)).padding(12).width(Fill).height(Fill)
+}
+
+/// The last thing in a track's menu of sounds: all the others.
+const MORE: &str = "More sounds…";
+
+/// What picking something in that menu does.
+pub(super) fn pick_sound(track: u64, picked: String) -> Message {
+    if picked == MORE { Message::MoreSounds(track) } else { Message::SetInstrument(track, picked) }
 }
 
 /// An instrument's kind as Browse puts it, and its name without that.

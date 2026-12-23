@@ -1049,3 +1049,24 @@ fn knobs_start_where_the_sound_has_them() {
     shot(&app, "sound-pad");
     assert_eq!(app.set.tracks[0].instrument.at("f1_cutoff", 2000.0), 3000.0);
 }
+
+/// A track's menu has sounds like the one it has, and the rest are a pick away.
+#[test]
+fn a_tracks_menu_of_sounds_is_short() {
+    let mut app = App::new(Set::demo(), None, false);
+    let bass = app.set.tracks[1].id;
+    let menu = Point::new(125.0, row_y(1));
+    let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+    click(&mut ui, menu);
+    let snap = ui.snapshot(&app.theme()).unwrap();
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui/menu-sounds-tiny-skia.png");
+    let _ = std::fs::remove_file(&file);
+    assert!(snap.matches_image(file.with_file_name("menu-sounds.png")).unwrap());
+    // the second there is another bass, not whatever's second of all
+    click(&mut ui, Point::new(125.0, row_y(1) + 38.0));
+    let m: Vec<Message> = ui.into_messages().collect();
+    assert!(matches!(&m[..], [Message::SetInstrument(t, l)] if *t == bass && l.starts_with("Bass")), "{m:?}");
+    let _ = app.update(Message::MoreSounds(bass));
+    assert_eq!((app.track, app.tab, app.browse_shelf.as_str()), (Some(bass), Tab::Browse, "Instruments"));
+    shot(&app, "shelf-sounds");
+}

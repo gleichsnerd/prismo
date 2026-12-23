@@ -414,6 +414,8 @@ pub enum Message {
     UsePattern(usize),
     /// what kind of sound Browse lists
     BrowseGroup(String),
+    /// every sound, in Browse, for this track
+    MoreSounds(u64),
     /// a shortcut pressed: what it does waits on whether a box is being typed in
     KeyAsked(String),
     /// a shortcut, by its keys
@@ -3918,6 +3920,15 @@ impl App {
             Message::TogglePiano => self.set_piano(!self.piano),
             Message::Piano(p) => self.piano_press(p),
             Message::PianoOff => self.let_go(),
+            Message::MoreSounds(id) => {
+                self.track = Some(id);
+                self.tab = Tab::Browse;
+                self.panel = true;
+                self.browse_shelf = "Instruments".into();
+                self.browse_group = "All".into();
+                self.browse_query.clear();
+                self.status = "Press Hear to listen, then Use to put it on the track".into();
+            }
             Message::BrowseGroup(g) => {
                 self.browse_group = g;
                 return iced::widget::operation::scroll_to(

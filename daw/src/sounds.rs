@@ -53,6 +53,46 @@ pub const SYNTH: &[(&str, &str, &str)] = &[
         "Organ bass",
         "a_octave=-1 a_position=0 b_level=.55 b_octave=0 b_position=0 c_level=.2 c_octave=1 c_position=0 f1_type=1 f1_cutoff=3000 env_attack=2 env_sustain=.95 env_release=70 fx=9:.3:.3,0,0,.8,.5,.667 out_gain=-0.9",
     ),
+    (
+        "Bass",
+        "Square bass",
+        "a_octave=-1 a_position=.75 f1_type=2 f1_cutoff=700 f1_reso=.1 f1_key=.4 env_attack=1 env_decay=600 env_sustain=.7 env_release=90 out_gain=4.6",
+    ),
+    (
+        "Bass",
+        "Plucked upright",
+        "a_octave=-1 a_position=.22 noise_level=.0 noise_color=-.3 env2_attack=.5 env2_decay=45 env2_sustain=0 m=2>16*.12 m=2>31*.02 f1_type=1 f1_cutoff=850 f1_key=.4 env_attack=1 env_decay=1100 env_sustain=.08 env_release=160 fx=1:.08:.3,.25,.6,.03,.6,.6 out_gain=9.8",
+    ),
+    (
+        "Bass",
+        "Metal bass",
+        "a_octave=-1 a_position=.1 a_warp_mode=10 a_warp=.15 a_warp_src=1 b_level=0 b_octave=0 b_semi=7 b_position=0 env2_attack=.5 env2_decay=320 env2_sustain=.2 m=2>5*.4 m=8>5*.15 sub_level=.45 f1_type=2 f1_cutoff=3200 env_attack=1 env_sustain=.7 env_release=100 fx=9:.35:.35,.375,0,.75,.5,.6 out_gain=5.1",
+    ),
+    (
+        "Bass",
+        "Hollow bass",
+        "a_octave=-1 a_position=.74 a_warp_mode=17 a_warp=.4 b_level=.35 b_octave=-1 b_position=0 f1_type=6 f1_cutoff=520 f1_reso=.5 f2_type=2 f2_cutoff=1500 env_attack=2 env_sustain=.8 env_release=110 out_gain=5.5",
+    ),
+    (
+        "Bass",
+        "Dirty wobble",
+        "a_octave=-1 a_position=.6 a_unison=3 a_detune=12 a_width=.5 sub_level=.55 f1_type=2 f1_cutoff=320 f1_reso=.5 f1_drive=.6 lfo1_sync=8 lfo1_shape=1 m=4>17*.42 lfo2_sync=9 m=5>4*.15 env_attack=2 env_sustain=.9 env_release=90 fx=9:.6:.5,.5,0,.7,.5,.55 out_gain=5",
+    ),
+    (
+        "Bass",
+        "Talking bass",
+        "a_octave=-1 a_position=.55 a_unison=2 a_detune=8 sub_level=.5 f1_type=13 f1_cutoff=700 f1_reso=.6 f1_var=.2 lfo1_sync=9 m=4>42*.5 f1_drive=.4 env_attack=3 env_sustain=.9 env_release=100 fx=9:.4:.35,.125,0,.8,.5,.6 out_gain=3.7",
+    ),
+    (
+        "Bass",
+        "Stacked bass",
+        "a_octave=-1 a_position=.5 a_unison=3 a_detune=6 a_stack=1 a_width=.6 sub_level=.35 f1_type=2 f1_cutoff=900 f1_reso=.2 env2_attack=1 env2_decay=280 env2_sustain=.3 m=2>17*.3 env_attack=1 env_sustain=.8 env_release=110 out_gain=5",
+    ),
+    (
+        "Bass",
+        "Gliding sub",
+        "a_octave=-1 a_position=.12 sub_level=.3 f1_type=1 f1_cutoff=700 env_attack=6 env_decay=2400 env_sustain=.4 env_release=350 play_mode=2 glide=190 fx=9:.5:.45,.125,0,.6,.5,.6 out_gain=4.6",
+    ),
     // ---- keys
     (
         "Keys",
@@ -88,6 +128,46 @@ pub const SYNTH: &[(&str, &str, &str)] = &[
         "Keys",
         "Harpsichord",
         "a_position=.96 b_level=.5 b_octave=1 b_position=.5 f1_type=3 f1_cutoff=320 f1_reso=.1 f2_type=1 f2_cutoff=6500 env_attack=.5 env_decay=1300 env_sustain=0 env_release=110 fx=1:.14:.4,.35,.4,.05,1,.5 out_gain=4.9",
+    ),
+    (
+        "Keys",
+        "Glass keys",
+        "a_position=0 a_warp_mode=10 a_warp=.08 a_warp_src=1 b_level=0 b_octave=1 b_semi=7 b_position=0 env2_attack=.5 env2_decay=1300 env2_sustain=.1 m=2>5*.16 m=8>5*.1 c_level=.18 c_octave=2 c_position=0 env_attack=1 env_decay=2400 env_sustain=.15 env_release=700 fx=11:.45:.5,.4 fx=15:.25:.6,.5,.4,.06,1,.5,.1 out_gain=-6.1",
+    ),
+    (
+        "Keys",
+        "Dusty piano",
+        "a_position=.3 b_level=.3 b_octave=1 b_position=.1 b_fine=5 noise_level=.03 noise_color=-.5 f1_type=2 f1_cutoff=700 f1_key=.6 env2_attack=.5 env2_decay=420 env2_sustain=.1 m=2>17*.25 m=8>17*.2 lfo1_rate=.8 lfo1_shape=6 m=4>31*.004 env_attack=1 env_decay=1500 env_sustain=.12 env_release=260 fx=9:.3:.2,.125,.2,.6,.5,.667 fx=1:.15:.4,.35,.6,.05,1,.5 out_gain=3.1",
+    ),
+    (
+        "Keys",
+        "Dance piano",
+        "a_position=.42 b_level=.45 b_octave=1 b_position=.4 c_level=.2 c_octave=2 c_position=.2 f1_type=1 f1_cutoff=3600 f1_key=.4 env2_attack=.5 env2_decay=260 env2_sustain=.2 m=2>17*.18 m=8>17*.15 env_attack=.5 env_decay=1100 env_sustain=.2 env_release=180 fx=3:.25:.4,.2,.4,0,.9,.5 fx=1:.14:.4,.35,.4,.04,1,.5 out_gain=2.7",
+    ),
+    (
+        "Keys",
+        "Tremolo keys",
+        "a_position=.08 b_level=.25 b_octave=1 b_position=0 f1_type=1 f1_cutoff=2200 f1_key=.4 lfo1_rate=5.2 m=4>29*.4 env_attack=1 env_decay=2200 env_sustain=.35 env_release=320 fx=9:.25:.25,0,0,.8,.5,.667 fx=1:.18:.45,.4,.5,.06,1,.5 out_gain=-2",
+    ),
+    (
+        "Keys",
+        "Accordion",
+        "a_position=.6 a_unison=2 a_detune=14 a_width=.6 b_level=.45 b_octave=1 b_position=.7 f1_type=1 f1_cutoff=3200 f1_key=.2 lfo1_rate=5.6 lfo1_rise=500 m=4>29*.05 env_attack=45 env_sustain=.95 env_release=90 fx=1:.12:.35,.3,.5,.04,1,.5 out_gain=-4.3",
+    ),
+    (
+        "Keys",
+        "Vibraphone",
+        "a_position=0 b_level=.0 b_octave=2 b_position=0 env3_attack=.5 env3_decay=220 m=3>8*.35 lfo1_rate=4.2 m=4>29*.3 env_attack=1 env_decay=2600 env_sustain=0 env_release=900 fx=1:.22:.5,.45,.4,.05,1,.5 out_gain=-1.9",
+    ),
+    (
+        "Keys",
+        "Tubular bells",
+        "a_position=0 a_warp_mode=10 a_warp=.2 a_warp_src=1 b_level=0 b_octave=1 b_semi=6 b_fine=-20 b_position=0 env2_attack=.5 env2_decay=2600 env2_sustain=0 m=2>5*.25 c_level=.22 c_octave=2 c_semi=3 c_position=0 env_attack=1 env_decay=4200 env_sustain=0 env_release=2600 fx=15:.4:.85,.65,.4,.08,1,.4,.1 out_gain=-2.6",
+    ),
+    (
+        "Keys",
+        "Game console",
+        "a_position=.9 b_level=.35 b_octave=1 b_position=.75 f1_type=0 env_attack=.5 env_decay=300 env_sustain=.25 env_release=60 lfo1_rate=7 lfo1_rise=250 m=4>31*.003 fx=9:.35:.1,1,0,1,.5,.667 out_gain=1.5",
     ),
     // ---- pads
     (
@@ -125,6 +205,46 @@ pub const SYNTH: &[(&str, &str, &str)] = &[
         "Starlight",
         "a_position=0 b_level=.4 b_octave=2 b_position=0 c_level=.28 c_octave=1 c_semi=7 c_position=.05 lfo1_rate=.33 m=4>8*.25 lfo2_rate=.21 m=5>32*.2 env_attack=350 env_sustain=.8 env_release=2400 fx=2:.3:.5,.5,.45,.6,.5,.533 fx=15:.5:.9,.66,.3,.1,1,.4,.4 out_gain=-11.5",
     ),
+    (
+        "Pad",
+        "Solar wind",
+        "a_position=.4 a_unison=6 a_detune=24 a_width=1.6 noise_level=.1 noise_color=.2 f1_type=5 f1_cutoff=1100 f1_reso=.25 lfo1_rate=.06 lfo1_mode=0 m=4>17*.35 lfo2_rate=.11 lfo2_mode=0 m=5>30*.5 env_attack=1400 env_sustain=.95 env_release=2600 fx=4:.35:.15,.5,.65,.4,.6 fx=15:.4:.85,.65,.45,.1,1,.5,.3 out_gain=5.7",
+    ),
+    (
+        "Pad",
+        "Velvet",
+        "a_position=.25 a_unison=4 a_detune=10 a_width=1.1 b_level=.4 b_octave=-1 b_position=.25 b_unison=2 b_detune=8 f1_type=1 f1_cutoff=1500 f1_key=.3 lfo1_rate=.2 m=4>4*.06 env_attack=420 env_sustain=.9 env_release=1100 fx=3:.45:.3,.45,.5,0,.7,.6 fx=1:.25:.55,.5,.55,.07,1,.5 out_gain=-7.2",
+    ),
+    (
+        "Pad",
+        "Glacier",
+        "a_position=.02 b_level=.35 b_octave=1 b_position=.02 b_fine=7 c_level=.25 c_octave=2 c_semi=2 c_position=0 lfo1_rate=.17 lfo1_mode=0 m=4>8*.25 lfo2_rate=.13 lfo2_mode=0 m=5>32*.2 env_attack=1300 env_sustain=.9 env_release=3200 fx=15:.55:.95,.72,.25,.12,1,.35,.6 out_gain=-12",
+    ),
+    (
+        "Pad",
+        "Film strings",
+        "a_position=.5 a_unison=8 a_detune=24 a_width=1.6 b_level=.55 b_octave=-1 b_position=.5 b_unison=5 b_detune=17 c_level=.3 c_octave=1 c_position=.5 c_unison=4 c_detune=20 f1_type=1 f1_cutoff=2100 f1_key=.25 m=32>17*.4 lfo1_rate=4.9 lfo1_rise=900 m=4>31*.003 env_attack=620 env_sustain=.95 env_release=1100 fx=15:.4:.8,.6,.5,.09,1,.5,.2 out_gain=-8",
+    ),
+    (
+        "Pad",
+        "Underwater",
+        "a_position=.35 a_unison=4 a_detune=14 a_width=1.3 f1_type=2 f1_cutoff=420 f1_reso=.4 lfo1_rate=.35 lfo1_shape=6 lfo1_mode=0 m=4>17*.22 lfo2_rate=.6 m=5>31*.004 env_attack=500 env_sustain=.9 env_release=1500 fx=5:.5:.3,.7,.55,.35,.4,.7 fx=1:.35:.7,.6,.7,.08,1,.5 out_gain=-8.3",
+    ),
+    (
+        "Pad",
+        "Pulsing pad",
+        "a_position=.5 a_unison=5 a_detune=15 a_width=1.3 b_level=.35 b_octave=1 b_position=.4 f1_type=2 f1_cutoff=1300 f1_reso=.25 lfo1_sync=6 lfo1_shape=3 lfo1_smooth=.25 m=4>29*.75 env_attack=120 env_sustain=.9 env_release=700 fx=2:.3:.5,.5,.45,.55,.5,.533 fx=1:.25:.6,.5,.5,.06,1,.5 out_gain=-4.7",
+    ),
+    (
+        "Pad",
+        "Old tape",
+        "a_position=.45 a_unison=3 a_detune=12 b_level=.4 b_octave=-1 b_position=.4 noise_level=.03 noise_color=-.4 f1_type=1 f1_cutoff=1200 lfo1_rate=.55 lfo1_shape=6 lfo1_mode=0 m=4>31*.008 lfo2_rate=5.5 m=5>31*.001 env_attack=160 env_sustain=.85 env_release=800 fx=9:.4:.3,.125,.3,.5,.5,.667 fx=3:.3:.25,.4,.5,0,.5,.5 fx=1:.2:.5,.45,.6,.06,1,.5 out_gain=-4.4",
+    ),
+    (
+        "Pad",
+        "Brass swell",
+        "a_position=.5 a_unison=5 a_detune=13 a_width=1.1 b_level=.5 b_octave=-1 b_position=.5 b_unison=3 b_detune=10 f1_type=2 f1_cutoff=350 f1_reso=.12 f1_key=.4 env2_attack=1100 env2_decay=1500 env2_sustain=.75 m=2>17*.45 env_attack=350 env_sustain=.95 env_release=700 fx=15:.3:.65,.55,.5,.08,1,.5,.1 out_gain=-5.9",
+    ),
     // ---- leads
     (
         "Lead",
@@ -161,6 +281,46 @@ pub const SYNTH: &[(&str, &str, &str)] = &[
         "Brass stabs",
         "a_position=.5 a_unison=4 a_detune=11 b_level=.5 b_octave=-1 b_position=.5 b_unison=2 b_detune=9 f1_type=2 f1_cutoff=480 f1_reso=.15 f1_key=.5 env2_attack=45 env2_decay=350 env2_sustain=.45 m=2>17*.4 m=8>17*.2 env_attack=14 env_sustain=.85 env_release=150 fx=1:.16:.5,.4,.5,.05,1,.5 out_gain=-2.9",
     ),
+    (
+        "Lead",
+        "Hyper lead",
+        "a_position=.5 a_unison=9 a_detune=26 a_width=1.4 b_level=.5 b_octave=1 b_position=.5 b_unison=5 b_detune=20 f1_type=3 f1_cutoff=160 f1_reso=.1 f2_type=1 f2_cutoff=9000 env_attack=2 env_sustain=.85 env_release=200 fx=2:.18:.5,.5,.3,.6,.5,.533 fx=1:.2:.55,.45,.45,.06,1,.5 out_gain=-2.1",
+    ),
+    (
+        "Lead",
+        "Saw solo",
+        "a_position=.5 b_level=.5 b_octave=0 b_fine=7 b_position=.5 f1_type=14 f1_cutoff=2400 f1_reso=.3 f1_key=.5 f1_drive=.3 env2_attack=5 env2_decay=500 env2_sustain=.5 m=2>17*.2 lfo1_rate=5.5 lfo1_rise=550 m=4>31*.006 env_attack=4 env_sustain=.85 env_release=140 play_mode=2 glide=60 fx=2:.2:.5,.5,.35,.55,.5,.6 fx=1:.12:.5,.4,.5,.06,1,.5 out_gain=6",
+    ),
+    (
+        "Lead",
+        "Theremin",
+        "a_position=.04 lfo1_rate=5.8 lfo1_rise=350 m=4>31*.011 m=4>29*.08 env_attack=90 env_sustain=.95 env_release=220 play_mode=2 glide=240 fx=1:.3:.6,.5,.45,.08,1,.5 out_gain=0.2",
+    ),
+    (
+        "Lead",
+        "Harmonica",
+        "a_position=.82 noise_level=.05 noise_color=.2 f1_type=5 f1_cutoff=1500 f1_reso=.15 f1_key=.5 lfo1_rate=5.3 lfo1_rise=450 m=4>29*.18 m=4>31*.003 env_attack=40 env_sustain=.9 env_release=100 fx=9:.3:.25,0,0,.85,.5,.667 fx=1:.16:.45,.4,.5,.05,1,.5 out_gain=6.1",
+    ),
+    (
+        "Lead",
+        "Violin",
+        "a_position=.52 b_level=.2 b_octave=1 b_position=.5 f1_type=11 f1_cutoff=1900 f1_reso=.35 f2_type=1 f2_cutoff=4200 f2_key=.3 noise_level=.02 noise_color=.4 lfo1_rate=5.7 lfo1_rise=450 m=4>31*.006 env_attack=95 env_sustain=.92 env_release=170 play_mode=2 glide=45 fx=15:.25:.55,.45,.45,.06,1,.5,.05 out_gain=0.9",
+    ),
+    (
+        "Lead",
+        "Broken robot",
+        "a_position=.75 a_warp_mode=7 a_warp=.45 lfo1_sync=3 lfo1_shape=5 m=4>5*.4 f1_type=6 f1_cutoff=1400 f1_reso=.5 lfo2_sync=6 lfo2_shape=4 m=5>17*.3 env_attack=.5 env_sustain=.8 env_release=70 fx=9:.5:.3,.875,0,.85,.5,.6 fx=12:.25:.55,.2,.5 out_gain=-1",
+    ),
+    (
+        "Lead",
+        "Clarinet",
+        "a_position=.74 b_level=.0 noise_level=.04 noise_color=0 f1_type=2 f1_cutoff=1500 f1_reso=.05 f1_key=.6 lfo1_rate=4.8 lfo1_rise=800 m=4>31*.002 env_attack=48 env_sustain=.92 env_release=120 fx=1:.2:.5,.42,.45,.07,1,.5 out_gain=-4.6",
+    ),
+    (
+        "Lead",
+        "Vocal lead",
+        "a_position=.5 a_unison=2 a_detune=8 f1_type=13 f1_cutoff=1000 f1_reso=.55 f1_var=.1 env2_attack=130 env2_decay=500 env2_sustain=.4 m=2>42*.5 lfo1_rate=5.4 lfo1_rise=400 m=4>31*.005 env_attack=20 env_sustain=.88 env_release=160 play_mode=2 glide=80 fx=2:.18:.5,.5,.3,.5,.5,.6 fx=1:.2:.5,.45,.5,.06,1,.5 out_gain=-4.4",
+    ),
     // ---- plucks
     (
         "Pluck",
@@ -192,6 +352,41 @@ pub const SYNTH: &[(&str, &str, &str)] = &[
         "Echo pluck",
         "a_position=.55 a_unison=3 a_detune=11 f1_type=2 f1_cutoff=500 f1_reso=.35 f1_key=.5 env2_attack=.5 env2_decay=170 env2_sustain=0 m=2>17*.5 env_attack=.5 env_decay=320 env_sustain=0 env_release=200 fx=2:.42:.5,.5,.5,.6,.5,.533 fx=1:.16:.5,.45,.5,.05,1,.5 out_gain=4.8",
     ),
+    (
+        "Pluck",
+        "Glass drops",
+        "a_octave=1 a_position=0 a_warp_mode=10 a_warp=.0 a_warp_src=1 b_level=0 b_octave=2 b_semi=2 b_position=0 env2_attack=.5 env2_decay=90 env2_sustain=0 m=2>5*.35 env_attack=.5 env_decay=700 env_sustain=0 env_release=600 fx=2:.3:.5,.5,.45,.7,.5,.4 fx=15:.4:.75,.6,.3,.06,1,.4,.1 out_gain=0.3",
+    ),
+    (
+        "Pluck",
+        "Steel drum",
+        "a_position=.05 a_warp_mode=10 a_warp=.1 a_warp_src=1 b_level=0 b_octave=1 b_position=0 c_level=.3 c_octave=1 c_semi=0 c_fine=9 c_position=.05 env2_attack=.5 env2_decay=160 env2_sustain=.15 m=2>5*.3 m=2>31*.006 env_attack=.5 env_decay=900 env_sustain=0 env_release=450 fx=1:.2:.5,.42,.4,.04,1,.5 out_gain=2.6",
+    ),
+    (
+        "Pluck",
+        "Koto",
+        "a_position=.65 b_level=.2 b_octave=1 b_position=.5 f1_type=2 f1_cutoff=1300 f1_key=.6 f1_reso=.25 env2_attack=.5 env2_decay=120 env2_sustain=.1 m=2>17*.3 m=8>17*.15 env3_attack=.5 env3_decay=60 m=3>31*.012 env_attack=.5 env_decay=1200 env_sustain=0 env_release=350 fx=1:.18:.45,.4,.5,.05,1,.5 out_gain=0.5",
+    ),
+    (
+        "Pluck",
+        "Wooden block",
+        "a_position=.18 b_level=.0 b_octave=2 b_semi=5 b_position=0 env3_attack=.5 env3_decay=25 m=3>8*.6 m=3>31*.03 f1_type=1 f1_cutoff=3000 f1_key=.4 env_attack=.5 env_decay=130 env_sustain=0 env_release=110 fx=1:.2:.35,.35,.5,.03,1,.5 out_gain=8.5",
+    ),
+    (
+        "Pluck",
+        "Trance pluck",
+        "a_position=.5 a_unison=7 a_detune=20 a_width=1.4 b_level=.4 b_octave=1 b_position=.5 b_unison=3 b_detune=14 f1_type=2 f1_cutoff=600 f1_reso=.2 f1_key=.4 env2_attack=.5 env2_decay=230 env2_sustain=.05 m=2>17*.55 env_attack=.5 env_decay=420 env_sustain=.05 env_release=280 fx=2:.32:.5,.5,.45,.65,.5,.533 fx=1:.24:.6,.5,.45,.05,1,.5 out_gain=6.4",
+    ),
+    (
+        "Pluck",
+        "Bubble",
+        "a_position=.03 env2_attack=.5 env2_decay=55 env2_sustain=0 m=2>31*-.22 f1_type=1 f1_cutoff=4000 env_attack=2 env_decay=170 env_sustain=0 env_release=120 fx=2:.28:.5,.5,.4,.6,.5,.4 fx=1:.2:.45,.4,.4,.04,1,.5 out_gain=8.3",
+    ),
+    (
+        "Pluck",
+        "Nylon guitar",
+        "a_position=.28 b_level=.2 b_octave=1 b_position=.35 noise_level=.0 env3_attack=.5 env3_decay=30 m=3>16*.12 f1_type=2 f1_cutoff=850 f1_key=.6 f1_reso=.08 env2_attack=.5 env2_decay=260 env2_sustain=.05 m=2>17*.28 m=8>17*.2 env_attack=1 env_decay=1300 env_sustain=0 env_release=260 fx=1:.14:.4,.36,.5,.04,1,.5 out_gain=4.1",
+    ),
     // ---- effects
     (
         "Effect",
@@ -207,6 +402,31 @@ pub const SYNTH: &[(&str, &str, &str)] = &[
         "Effect",
         "Wind",
         "a_level=0 noise_level=.7 noise_color=-.3 f1_type=5 f1_cutoff=650 f1_reso=.6 lfo1_shape=6 lfo1_rate=.45 lfo1_mode=0 m=4>17*.3 lfo2_shape=6 lfo2_rate=.3 lfo2_mode=0 m=5>30*.5 env_attack=900 env_sustain=1 env_release=1500 fx=15:.3:.8,.6,.5,.05,1,.5,.2 out_gain=9.8",
+    ),
+    (
+        "Effect",
+        "Falling star",
+        "a_position=.02 b_level=.3 b_octave=1 b_position=0 env2_attack=.5 env2_decay=1400 env2_sustain=0 m=2>31*.5 lfo1_rate=11 m=4>29*.4 env_attack=1 env_decay=1500 env_sustain=0 env_release=700 fx=2:.35:.5,.5,.5,.7,.5,.4 fx=15:.4:.85,.65,.3,.05,1,.5,.1 out_gain=-8.2",
+    ),
+    (
+        "Effect",
+        "Deep impact",
+        "a_octave=-2 a_position=.05 noise_level=.0 noise_color=-.6 env2_attack=.5 env2_decay=130 env2_sustain=0 m=2>31*.4 env3_attack=.5 env3_decay=260 m=3>16*.6 f1_type=1 f1_cutoff=1500 env_attack=.5 env_decay=1500 env_sustain=0 env_release=900 fx=9:.5:.5,.125,0,.6,.5,.6 fx=15:.3:.9,.65,.6,.03,1,.6,.1 out_gain=-3.7",
+    ),
+    (
+        "Effect",
+        "Alarm",
+        "a_position=.72 lfo1_rate=2.2 lfo1_shape=4 m=4>31*.06 f1_type=5 f1_cutoff=1400 f1_reso=.2 env_attack=2 env_sustain=1 env_release=60 fx=9:.3:.3,.25,0,.8,.5,.6 out_gain=-1.4",
+    ),
+    (
+        "Effect",
+        "Radio static",
+        "a_level=.12 a_position=.95 a_warp_mode=7 a_warp=.6 noise_level=.5 noise_color=.2 lfo1_rate=9 lfo1_shape=5 lfo1_mode=0 m=4>16*.35 lfo2_rate=1.3 lfo2_shape=5 lfo2_mode=0 m=5>2*.2 f1_type=5 f1_cutoff=1900 f1_reso=.35 env_attack=20 env_sustain=1 env_release=120 fx=9:.5:.5,1,.3,.8,.5,.6 out_gain=10.1",
+    ),
+    (
+        "Effect",
+        "Helicopter",
+        "a_level=.25 a_octave=-2 a_position=.8 noise_level=.6 noise_color=-.4 f1_type=1 f1_cutoff=900 lfo1_rate=11 lfo1_shape=3 lfo1_mode=0 m=4>29*.85 m=4>17*.2 env_attack=500 env_sustain=1 env_release=900 fx=1:.2:.6,.5,.6,.05,1,.5 out_gain=0.2",
     ),
 ];
 
@@ -231,6 +451,26 @@ pub const KITS: &[(&str, &str)] = &[
     (
         "Bright",
         "all.tune=3 all.tone=.75 all.snap=.7 kick.tune=1 snare.tune=4 all.filter=2 all.cutoff=120 kick.filter=0 lowtom.filter=0 closedhat.level=-2 openhat.level=-2 volume=-0.3",
+    ),
+    (
+        "Boomy",
+        "kick.tune=-4 kick.decay=1.6 kick.level=3 boom.level=2 boom.tune=-2 snare.tune=-2 snare.snap=.35 snare.tone=.4 closedhat.decay=.06 closedhat.tone=.4 openhat.tone=.4 volume=-2.4",
+    ),
+    (
+        "Robot",
+        "all.filter=3 all.cutoff=1400 all.resonance=.45 all.drive=9 all.tune=5 kick.filter=1 kick.cutoff=1200 kick.tune=0 kick.drive=6 closedhat.cutoff=6500 openhat.cutoff=5200 snare.cutoff=1900 all.decay=.25 volume=-1.1",
+    ),
+    (
+        "Quiet room",
+        "all.filter=1 all.cutoff=2400 all.decay=.2 all.tune=1 all.snap=.15 all.tone=.2 all.vel_amp=1 kick.cutoff=900 kick.decay=.3 kick.tune=-1 closedhat.cutoff=5000 openhat.cutoff=5000 closedhat.level=-4 openhat.level=-5 crash.decay=.8 volume=3",
+    ),
+    (
+        "Tiny",
+        "all.tune=9 all.decay=.09 kick.tune=6 kick.decay=.12 all.filter=2 all.cutoff=300 kick.cutoff=70 all.snap=.8 snare.tune=8 volume=2.6",
+    ),
+    (
+        "Heavy",
+        "kick.drive=12 kick.tune=-2 kick.snap=.85 kick.tone=.7 snare.drive=12 snare.tune=-3 snare.tone=.7 snare.decay=.6 lowtom.drive=8 lowtom.tune=-4 midtom.drive=8 midtom.tune=-4 hightom.drive=8 hightom.tune=-4 closedhat.level=-2 crash.level=1 volume=-6.6",
     ),
 ];
 
