@@ -246,6 +246,17 @@ impl App {
             }
             return self.send_tape();
         }
+        let Some(t) = self.bench() else { return };
+        if page == Page::Space && !matches!(t.instrument, Instrument::Prism { .. }) {
+            return self.turn_track_space(id, turns);
+        }
+        if page == Page::Recording && !studio::chops(&t.instrument).is_empty() && turns.iter().any(|t| t.0 == 0) {
+            let n = 1 + (turns[0].1 * (crate::mine::PIECES - 1) as f32).round() as usize;
+            if n != studio::chops(&t.instrument).len() {
+                self.chop(Some(n), true);
+            }
+            return;
+        }
         if page == Page::Blend {
             let Some(b) = &self.studio.blend else { return };
             let at = turns.iter().fold(b.at, |at, (i, x)| studio::toward(at, *i, *x));
@@ -258,6 +269,119 @@ impl App {
             }
         }
         self.hear_turning();
+    }
+
+    /// Space for what has no effects of its own: the track's, put on when they're asked for.
+    fn turn_track_space(&mut self, id: u64, turns: Vec<(usize, f32)>) {
+        self.gesture(|s| {
+            for (i, x) in turns {
+                let Some((kind, which)) = studio::TRACK_SPACE.get(i) else { continue };
+                let had = s.track(id).and_then(|t| t.devices.iter().find(|d| d.kind == *kind)).map(|d| d.id);
+                if had.is_none() && x < 0.005 {
+                    continue;
+                }
+                let Some(d) = had.or_else(|| s.add_device(id, kind)) else { continue };
+                if let Some(d) = s.device_mut(d) {
+                    d.on = true;
+                    if let Some(v) = d.params.get_mut(*which) {
+                        *v = studio::track_space_value(i, x);
+                    }
+                }
+            }
+        });
+        self.hear_turning();
+    }
+
+    /// Chop a recording into a piece a key (None: as many as it seems to have), or put it
+    /// back together. `turning`: part of a dial's turn, so one step to undo with the rest.
+    fn chop(&mut self, n: Option<usize>, turning: bool) {
+        let Some(t) = self.bench() else { return };
+        let (id, rate) = (t.id, self.rate);
+        let Instrument::Sampler { sample: Some(r), .. } = &t.instrument else { return };
+        let cuts = match crate::mine::recording(&r.path, rate as f32) {
+            Ok(a) => crate::mine::chop(&a.data, rate, n),
+            Err(e) => {
+                self.status = format!("Couldn't read the recording: {e}");
+                return;
+            }
+        };
+        self.set_chops(id, cuts, turning);
+    }
+
+    fn set_chops(&mut self, id: u64, cuts: Vec<f32>, turning: bool) {
+        let put = |s: &mut crate::model::Set| {
+            if let Some(Instrument::Sampler { sample: Some(r), values, .. }) =
+                s.track_mut(id).map(|t| &mut t.instrument)
+            {
+                r.chops = cuts;
+                // each piece has a start of its own
+                values.retain(|v| v.0 != "start");
+            }
+        };
+        if turning {
+            self.gesture(put)
+        } else {
+            self.edit(put)
+        }
+        // a tune that suits what it is now
+        if let Some(l) = self.studio.tune {
+            self.set_tune(Some(l.tune));
+        }
+        self.hear_turning();
+    }
+
+    pub(super) fn studio_chop(&mut self, on: bool) {
+        if on {
+            self.chop(None, false);
+            let n = self.bench().map_or(0, |t| studio::chops(&t.instrument).len());
+            self.status = format!("{n} pieces, a piece a key. Click one to hear it");
+        } else if let Some(id) = self.bench().map(|t| t.id) {
+            self.set_chops(id, vec![], false);
+        }
+    }
+
+    /// Hear one of the pieces.
+    pub(super) fn studio_piece(&mut self, i: usize) {
+        if let Some(id) = self.bench().map(|t| t.id) {
+            self.sound_note(id, crate::mine::FIRST + i.min(crate::mine::PIECES - 1) as u8);
+        }
+    }
+
+    /// A wave drawn by hand (None: the sound's own again).
+    pub(super) fn studio_draw(&mut self, wave: Option<Vec<f32>>) {
+        let Some(id) = self.bench().map(|t| t.id) else { return };
+        self.edit(|s| {
+            let Some(t) = s.track_mut(id) else { return };
+            let Instrument::Prism { drawn, .. } = &mut t.instrument else { return };
+            let new = drawn.is_none() && wave.is_some();
+            *drawn = wave;
+            if new {
+                // what's drawn is what's heard, to begin with
+                t.instrument.set_value("a_position", 1.0);
+                t.instrument.set_value("a_warp", 0.0);
+            }
+        });
+        self.hear_turning();
+    }
+
+    /// What's said over the picture, if there's room.
+    fn about(&self, t: &Track, page: Page) -> &'static str {
+        match (page, &t.instrument) {
+            (Page::Player | Page::Tape | Page::Wave, _) if self.size.0 < 1400.0 => "",
+            (Page::Wave, Instrument::Prism { drawn: Some(_), .. }) => "Draw on it. That's the wave you hear.",
+            (Page::Recording, i) if !studio::chops(i).is_empty() => "A piece a key. Click one to hear it.",
+            _ => page.about(),
+        }
+    }
+
+    /// What a drawing starts from: the wave it has now.
+    fn wave_now(&self, t: &Track) -> Vec<f32> {
+        let lines = self.lines(t, Page::Wave);
+        let n = crate::waveform::POINTS;
+        match lines.last() {
+            Some(w) => (0..n).map(|i| w[i * (studio::POINTS - 1) / n] * 0.9).collect(),
+            None => (0..n).map(|i| (TAU * i as f32 / n as f32).sin() * 0.8).collect(),
+        }
     }
 
     pub(super) fn blend_drag(&mut self, x: f32, y: f32) {
@@ -379,6 +503,8 @@ impl App {
                 crate::instrument::kit_pads().iter().find(|k| k.1.eq_ignore_ascii_case(name)).map_or(36, |k| k.0)
             };
             p.keys = ["Kick", "Snare", "Closed hat", "Open hat", "Clap", "Low tom", "High tom", "Cowbell"].map(drum);
+        } else if !studio::chops(&t.instrument).is_empty() {
+            p.keys = std::array::from_fn(|i| crate::mine::FIRST + i as u8);
         } else {
             let low = t.name.to_lowercase().contains("bass") || t.instrument.label().starts_with("Bass");
             p.tune(self.studio.lowest.unwrap_or(if low { 33 } else { 57 }));
@@ -730,10 +856,10 @@ impl App {
     /// The lines a page's picture needs, worked out again only when what they show changes.
     fn lines(&self, t: &Track, page: Page) -> Lines {
         let key = match (page, &t.instrument) {
-            (Page::Wave, Instrument::Prism { patch, values }) => {
+            (Page::Wave, Instrument::Prism { patch, values, drawn }) => {
                 let shapes = |id: &str| id.starts_with("a_") && !matches!(id, "a_unison" | "a_detune" | "a_width");
                 let v: Vec<_> = values.iter().filter(|(id, _)| shapes(id) || id.starts_with("sub_")).collect();
-                format!("{patch:?} {v:?}")
+                format!("{patch:?} {v:?} {drawn:?}")
             }
             (Page::Recording, Instrument::Sampler { instrument, sample, .. }) => format!("{instrument} {sample:?}"),
             _ => return Rc::default(),
@@ -836,6 +962,7 @@ impl App {
             },
             tape: (page == Page::Tape).then(|| self.studio.machine.tape.clone()),
             rate: self.rate,
+            echo: studio::echo_beats(&t.instrument, &t.devices) * 60.0 / self.set.tempo as f32,
             taking: self.studio.taking.as_ref().map(|t| {
                 let l = t.onto.as_ref();
                 (l.map(|l| l.sound_so_far(160)).unwrap_or_default(), t.tapped)
@@ -871,24 +998,41 @@ impl App {
             }
             _ => picture,
         };
-        let mut about = row![
-            text(if self.size.0 < 1400.0 && matches!(page, Page::Player | Page::Tape) { "" } else { page.about() })
-                .size(12)
-                .font(SANS)
-                .color(DIM()),
-            Space::new().width(Fill)
-        ]
-        .spacing(5)
-        .align_y(Alignment::Center);
+        let mut about = row![text(self.about(t, page)).size(12).font(SANS).color(DIM()), Space::new().width(Fill)]
+            .spacing(5)
+            .align_y(Alignment::Center);
         for (name, on, values) in kinds(&t.instrument, page, self.studio.pad) {
             about = about.push(small(name, on, BLUE(), Message::StudioSet(values)));
+        }
+        if let (Page::Wave, Instrument::Prism { drawn, .. }) = (page, &t.instrument) {
+            about = about.push(Space::new().width(10));
+            match drawn {
+                None => {
+                    let start = self.wave_now(t);
+                    about = about.push(small("Draw your own", false, AMBER(), Message::StudioDraw(Some(start))));
+                }
+                Some(d) => {
+                    let soft = crate::waveform::smoothed(d);
+                    about = about
+                        .push(small("Smooth it", false, AMBER(), Message::StudioDraw(Some(soft))))
+                        .push(small("Back to its own", false, ROSE(), Message::StudioDraw(None)));
+                }
+            }
+        }
+        if let (Page::Recording, Instrument::Sampler { sample: Some(r), .. }) = (page, &t.instrument) {
+            about = about.push(small("Whole", r.chops.is_empty(), BLUE(), Message::StudioChop(false))).push(small(
+                "Chopped up",
+                !r.chops.is_empty(),
+                BLUE(),
+                Message::StudioChop(true),
+            ));
         }
         if page == Page::Player {
             for (name, toy) in TOYS {
                 about = about.push(small(name, self.studio.player.toy == toy, BLUE(), Message::StudioToy(toy)));
             }
             about = about.push(Space::new().width(10));
-            if !matches!(t.instrument, Instrument::Kit { .. }) {
+            if !matches!(t.instrument, Instrument::Kit { .. }) && studio::chops(&t.instrument).is_empty() {
                 for (i, (name, _)) in MOODS.iter().enumerate() {
                     about = about.push(small(*name, self.studio.player.mood == i, MINT(), Message::StudioMood(i)));
                 }
@@ -924,6 +1068,7 @@ impl App {
             Page::Blend => {}
             Page::Player => return self.studio.player.dials(),
             Page::Tape => return self.tape_dials(),
+            Page::Space if !matches!(t.instrument, Instrument::Prism { .. }) => return studio::track_space(&t.devices),
             _ => return studio::dials(&t.instrument, page, self.studio.pad),
         }
         let share = studio::shares(self.studio.blend.as_ref().map_or((0.0, 0.0), |b| b.at));
@@ -1262,6 +1407,8 @@ struct Turning {
     /// where the pointer went down, and where the dial was
     from: Option<(f32, f32)>,
     fine: bool,
+    /// where the wheel's got to, and when: a dial with only a few places waits for enough of it
+    wheel: Option<(f32, Instant)>,
 }
 
 impl canvas::Program<Message> for Knob {
@@ -1292,13 +1439,14 @@ impl canvas::Program<Message> for Knob {
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 cursor.position_in(bounds)?;
-                turn(
-                    self.dial.at
-                        + match delta {
-                            mouse::ScrollDelta::Lines { y, .. } => *y * 0.02,
-                            mouse::ScrollDelta::Pixels { y, .. } => *y * 0.002,
-                        },
-                )
+                let at = s.wheel.filter(|w| w.1.elapsed().as_millis() < 600).map_or(self.dial.at, |w| w.0);
+                let to = at
+                    + match delta {
+                        mouse::ScrollDelta::Lines { y, .. } => *y * 0.02,
+                        mouse::ScrollDelta::Pixels { y, .. } => *y * 0.002,
+                    };
+                s.wheel = Some((to.clamp(0.0, 1.0), Instant::now()));
+                turn(to)
             }
             _ => None,
         }
@@ -1378,6 +1526,8 @@ struct Picture {
     beat: f64,
     tape: Option<Tape>,
     rate: f64,
+    /// seconds between echoes
+    echo: f32,
     /// a sample being taken: its outline so far, and whether it was tapped
     taking: Option<(Vec<f32>, bool)>,
 }
@@ -1523,6 +1673,61 @@ impl Picture {
             Page::Player | Page::Tape => return Message::Noop,
             Page::Blend => return Message::StudioBlend(across, ((y - 0.06) / 0.88).clamp(0.0, 1.0)),
         })
+    }
+
+    /// The wave that's been drawn, or is being.
+    fn drawn<'a>(&'a self, g: &'a Grip) -> Option<&'a [f32]> {
+        match &self.inst {
+            Instrument::Prism { drawn: Some(d), .. } => Some(g.stroke.as_ref().map_or(d, |s| &s.0)),
+            _ => None,
+        }
+    }
+
+    /// Where a point of a drawing is, and what's drawn at a place.
+    fn on_paper(s: Size, i: f32, v: f32) -> Point {
+        let n = crate::waveform::POINTS as f32;
+        Point::new(s.width * (0.06 + 0.88 * i / n), s.height * (0.5 - 0.42 * v))
+    }
+    fn off_paper(s: Size, p: Point) -> (usize, f32) {
+        let n = crate::waveform::POINTS;
+        let i = ((p.x / s.width - 0.06) / 0.88 * n as f32).round().clamp(0.0, n as f32 - 1.0) as usize;
+        (i, ((0.5 - p.y / s.height) / 0.42).clamp(-1.0, 1.0))
+    }
+
+    fn draw_paper(&self, f: &mut Frame, s: Size, d: &[f32]) {
+        let at = |i: f32, v: f32| Self::on_paper(s, i, v);
+        let n = d.len();
+        // squared paper
+        for k in 0..=16 {
+            let i = k as f32 * n as f32 / 16.0;
+            f.stroke(
+                &Path::line(at(i, 1.0), at(i, -1.0)),
+                round(alpha(DIM(), if k % 4 == 0 { 0.2 } else { 0.08 }), 1.0),
+            );
+        }
+        for k in -4..=4 {
+            let v = k as f32 / 4.0;
+            f.stroke(
+                &Path::line(at(0.0, v), at(n as f32, v)),
+                round(alpha(DIM(), if k == 0 { 0.4 } else { 0.08 }), 1.0),
+            );
+        }
+        // what's heard of it, once Detail and Twist have had their way
+        if let Some(now) = self.lines.last() {
+            let heard =
+                now.iter().enumerate().map(|(j, v)| at(j as f32 / (studio::POINTS - 1) as f32 * n as f32, v * 0.9));
+            f.stroke(&line_of(heard), round(alpha(VIOLET(), 0.75), 2.0));
+        }
+        let pts: Vec<Point> = (0..=n).map(|i| at(i as f32, d[i % n])).collect();
+        let body = Path::new(|b| {
+            b.move_to(at(0.0, 0.0));
+            pts.iter().for_each(|p| b.line_to(*p));
+            b.line_to(at(n as f32, 0.0));
+            b.close();
+        });
+        f.fill(&body, alpha(BLUE(), 0.14));
+        f.stroke(&line_of(pts.iter().copied()), round(alpha(BLUE(), 0.2), 12.0));
+        f.stroke(&line_of(pts.into_iter()), round(BLUE(), 4.0));
     }
 
     fn draw_wave(&self, f: &mut Frame, s: Size) {
@@ -1750,7 +1955,7 @@ impl Picture {
     }
 
     fn draw_space(&self, f: &mut Frame, s: Size) {
-        let [echo, room, time, swirl] = [0, 1, 2, 3].map(|i| self.dials[i].at);
+        let [echo, room, _, swirl] = [0, 1, 2, 3].map(|i| self.dials[i].at);
         let c = Point::new(s.width / 2.0, s.height * 0.5);
         // a room seen down its length: the more room, the further its end wall
         let (w, h) = (s.width * 0.46, s.height * 0.47);
@@ -1769,7 +1974,8 @@ impl Picture {
         }
         f.fill(&wall(end), alpha(MINT(), 0.05));
         // each note is a ring let go in it, and comes back fainter
-        let gap = 0.1 + 0.5 * time;
+        // (as long as it really is)
+        let gap = self.echo;
         let ring = |f: &mut Frame, age: f32, strong: f32, color: Color| {
             let r = age * s.height * 0.55;
             let a = strong * (1.0 - age / 1.2).max(0.0);
@@ -1839,7 +2045,8 @@ impl Picture {
             return;
         }
         let (mid, high) = (s.height * 0.5, s.height * 0.36);
-        let start = self.dials[0].at;
+        let chops = studio::chops(&self.inst);
+        let start = if chops.is_empty() { self.dials[0].at } else { 0.0 };
         let x = |t: f32| s.width * (0.06 + 0.88 * t);
         let w = s.width * 0.88 / all.len() as f32;
         for (i, v) in all.iter().enumerate() {
@@ -1859,6 +2066,29 @@ impl Picture {
             Instrument::Sampler { sample: Some(r), .. } => r.note,
             _ => 57.0,
         };
+        if !chops.is_empty() {
+            for (i, at) in chops.iter().enumerate() {
+                let end = chops.get(i + 1).copied().unwrap_or(secs);
+                let (a, b) = (x(at / secs), x(end / secs));
+                let c = rainbow(i as f32 / (chops.len().max(2) - 1) as f32);
+                let key = crate::mine::FIRST + i as u8;
+                // lit while it plays, with where it's got to
+                let ago = self.notes.iter().filter(|n| n.0 == key).map(|n| n.1).fold(99.0f32, f32::min);
+                let on = ago < end - at;
+                let pane = Size::new((b - a - 3.0).max(1.0), high * 2.3);
+                f.fill_rectangle(Point::new(a + 1.5, mid - high * 1.15), pane, alpha(c, if on { 0.4 } else { 0.13 }));
+                f.stroke(
+                    &Path::line(Point::new(a, mid - high * 1.15), Point::new(a, mid + high * 1.15)),
+                    round(c, 2.5),
+                );
+                if on {
+                    let h = x((at + ago) / secs);
+                    f.stroke(&Path::line(Point::new(h, mid - high), Point::new(h, mid + high)), round(TEXT(), 2.0));
+                }
+                words(f, &format!("{}", i + 1), Point::new(a + 7.0, mid - high * 1.15 + 5.0), TEXT(), false);
+            }
+            return;
+        }
         for (key, age, held) in &self.notes {
             let t = start + age.min(held + 0.2) * 2f32.powf((*key as f32 - root) / 12.0) / secs;
             if t < 1.0 && *age < held + 0.2 {
@@ -1928,6 +2158,9 @@ impl Picture {
         let color = |row: usize| rainbow(row as f32 / (ROWS - 1) as f32);
         let row_of = |key: u8| p.keys.iter().position(|k| *k == key).unwrap_or(0);
         match p.toy {
+            Toy::Rain => self.draw_rain(f, s, &color, &ago),
+            Toy::Pendulums => self.draw_pendulums(f, s, &|key| color(row_of(key))),
+            Toy::Frog => self.draw_frog(f, s, &color, &ago),
             Toy::Dots => {
                 let pace = 1.0 / [1.0, 2.0, 3.0, 4.0, 6.0, 8.0][(p.dials[0][1] * 5.0).round() as usize % 6];
                 let now = (self.beat / pace).floor().max(0.0) as usize % p.steps();
@@ -2018,6 +2251,119 @@ impl Picture {
                     f.fill_rectangle(Point::new(x - 16.0, floor - 26.0 - high), Size::new(32.0, 2.0), alpha(col, 0.35));
                 }
             }
+        }
+    }
+
+    fn draw_rain(&self, f: &mut Frame, s: Size, color: &dyn Fn(usize) -> Color, ago: &dyn Fn(u8) -> f32) {
+        let p = &self.player;
+        let (floor, top) = (s.height * 0.86, s.height * 0.05);
+        let x = |row: usize| s.width * (0.06 + 0.88 * (row as f32 + 0.5) / ROWS as f32);
+        // each note's puddle, and the ring its last drop left
+        for (row, key) in p.keys.iter().enumerate() {
+            let a = ago(*key);
+            let oval = |r: f32| {
+                line_of((0..=40).map(move |i| {
+                    let t = TAU * i as f32 / 40.0;
+                    Point::new(x(row) + t.cos() * r, floor + t.sin() * r * 0.3)
+                }))
+            };
+            f.fill(&oval(34.0), alpha(color(row), 0.14 + 0.5 * (-a * 5.0).exp()));
+            for late in [0.0, 0.12] {
+                let t = a - late;
+                if (0.0..0.7).contains(&t) {
+                    f.stroke(&oval(20.0 + t * 70.0), round(alpha(color(row), 0.8 * (1.0 - t / 0.7)), 2.0));
+                }
+            }
+        }
+        // and the drops that are on their way
+        const FALLS: f64 = 1.5;
+        p.each(self.beat, self.beat + FALLS, |key, start, _, vel| {
+            let row = p.keys.iter().position(|k| *k == key).unwrap_or(0);
+            let t = 1.0 - ((start - self.beat) / FALLS) as f32;
+            let y = top + (floor - top) * t * t;
+            let long = 10.0 + 34.0 * t;
+            f.stroke(
+                &Path::line(Point::new(x(row), y - long), Point::new(x(row), y)),
+                round(alpha(color(row), 0.35), 3.0),
+            );
+            f.fill(&Path::circle(Point::new(x(row), y), 4.0 + 4.0 * vel), color(row));
+        });
+    }
+
+    fn draw_pendulums(&self, f: &mut Frame, s: Size, color: &dyn Fn(u8) -> Color) {
+        let p = &self.player;
+        let n = p.count();
+        let pivot = Point::new(s.width / 2.0, s.height * 0.05);
+        f.stroke(&Path::line(pivot, Point::new(pivot.x, s.height * 0.97)), round(alpha(TEXT(), 0.18), 2.0));
+        for k in 0..n {
+            // the slower, the longer
+            let long = s.height * (0.88 - 0.5 * k as f32 / n.max(2) as f32);
+            let turn = (self.beat / p.swing(k)).fract() as f32;
+            let at = |turn: f32| {
+                let a = 0.95 * (TAU * turn).cos();
+                pivot + Vector::new(a.sin() * long, a.cos() * long)
+            };
+            let c = color(p.plays(k));
+            let q = at(turn);
+            f.stroke(&Path::line(pivot, q), round(alpha(c, 0.4), 2.0));
+            for j in 1..10 {
+                f.fill(&Path::circle(at(turn - j as f32 * 0.008), 15.0 * (1.0 - j as f32 / 12.0)), alpha(c, 0.1));
+            }
+            // how lately it passed the middle
+            let since = (turn - 0.25).rem_euclid(0.5) * p.swing(k) as f32;
+            let hit = (-since * 4.0).exp();
+            glow(f, q, 14.0 + 5.0 * hit, mix(c, TEXT(), hit * 0.6));
+        }
+        f.fill(&Path::circle(pivot, 6.0), TEXT());
+    }
+
+    fn draw_frog(&self, f: &mut Frame, s: Size, color: &dyn Fn(usize) -> Color, ago: &dyn Fn(u8) -> f32) {
+        let p = &self.player;
+        let water = s.height * 0.74;
+        let x = |row: usize| s.width * (0.06 + 0.88 * (row as f32 + 0.5) / ROWS as f32);
+        for (row, key) in p.keys.iter().enumerate() {
+            let a = ago(*key);
+            let dip = 9.0 * (-a * 6.0).exp();
+            let oval = |r: f32, dy: f32| {
+                line_of((0..=48).map(move |i| {
+                    let t = TAU * i as f32 / 48.0;
+                    Point::new(x(row) + t.cos() * r, water + dy + t.sin() * r * 0.32)
+                }))
+            };
+            if a < 0.9 {
+                f.stroke(&oval(52.0 + a * 60.0, 0.0), round(alpha(BLUE(), 0.5 * (1.0 - a / 0.9)), 2.0));
+            }
+            f.fill(&oval(50.0, dip), mix(PANEL(), color(row), 0.3 + 0.4 * (-a * 5.0).exp()));
+            f.stroke(&oval(50.0, dip), round(color(row), 2.0));
+        }
+        // from one pad to the next, in the last part of each step
+        let step = self.beat / p.hop();
+        let n = step.floor() as i64;
+        let t = ((step.fract() as f32 - 0.35) / 0.65).clamp(0.0, 1.0);
+        let (a, b) = (x(p.pad(n)), x(p.pad(n + 1)));
+        let far = (b - a).abs();
+        let up = (4.0 * t * (1.0 - t)) * (s.height * 0.12 + far * 0.35).min(s.height * 0.55);
+        let c = Point::new(a + (b - a) * t, water - 20.0 - up);
+        let squash = if t > 0.0 && t < 1.0 { 1.2 } else { 1.0 };
+        let body = MINT();
+        let blob = |f: &mut Frame, at: Point, rx: f32, ry: f32, c: Color| {
+            let q = line_of((0..=32).map(|i| {
+                let t = TAU * i as f32 / 32.0;
+                at + Vector::new(t.cos() * rx, t.sin() * ry)
+            }));
+            f.fill(&q, c);
+        };
+        for side in [-1.0f32, 1.0] {
+            // legs, trailing as it leaps
+            let foot = c + Vector::new(side * 26.0, 14.0 + (squash - 1.0) * 90.0);
+            f.stroke(&Path::line(c + Vector::new(side * 14.0, 6.0), foot), round(mix(body, PANEL(), 0.25), 8.0));
+        }
+        blob(f, c, 25.0 / squash, 19.0 * squash, body);
+        for side in [-1.0f32, 1.0] {
+            let eye = c + Vector::new(side * 11.0, -17.0 * squash);
+            f.fill(&Path::circle(eye, 8.0), body);
+            f.fill(&Path::circle(eye, 5.5), TEXT());
+            f.fill(&Path::circle(eye + Vector::new((b - a).signum() * 1.5, 0.5), 2.8), BG());
         }
     }
 
@@ -2186,6 +2532,8 @@ struct Grip {
     part: Option<usize>,
     /// whether the grid's being filled in or cleared, and the last dot done
     dots: Option<(bool, (usize, usize))>,
+    /// a wave being drawn: as it is so far, and the last point and height
+    stroke: Option<(Vec<f32>, usize, f32)>,
     /// the tape: where the pointer last was, when, and how far it's come
     tape: Option<(f32, Instant, f32)>,
 }
@@ -2216,6 +2564,49 @@ impl Picture {
             }
             _ => None,
         }
+    }
+
+    /// Drawing a wave: what's between one place the pointer was and the next is filled in.
+    fn pencil(&self, g: &mut Grip, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
+        let s = bounds.size();
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
+                let (i, v) = Self::off_paper(s, cursor.position_in(bounds)?);
+                let mut d = self.drawn(g)?.to_vec();
+                *d.get_mut(i)? = v;
+                g.stroke = Some((d, i, v));
+                Some(Action::request_redraw().and_capture())
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                let (d, i0, v0) = g.stroke.as_mut()?;
+                let (i, v) = Self::off_paper(s, Point::new(position.x - bounds.x, position.y - bounds.y));
+                let (a, b) = (i.min(*i0), i.max(*i0));
+                for k in a..=b {
+                    let t = if i == *i0 { 1.0 } else { (k as f32 - *i0 as f32) / (i as f32 - *i0 as f32) };
+                    if let Some(x) = d.get_mut(k) {
+                        *x = *v0 + (v - *v0) * t;
+                    }
+                }
+                (*i0, *v0) = (i, v);
+                Some(Action::request_redraw().and_capture())
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                let (d, ..) = g.stroke.take()?;
+                Some(Action::publish(Message::StudioDraw(Some(d))))
+            }
+            _ => None,
+        }
+    }
+
+    /// A press on a chopped recording: that piece is heard.
+    fn piece(&self, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
+        let Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) = event else { return None };
+        let p = cursor.position_in(bounds)?;
+        let Instrument::Sampler { sample: Some(r), .. } = &self.inst else { return None };
+        let secs = crate::mine::recording(&r.path, 48000.0).ok()?.frames as f32 / 48000.0;
+        let t = ((p.x / bounds.width - 0.06) / 0.88).clamp(0.0, 1.0) * secs;
+        let i = r.chops.iter().rposition(|c| *c <= t).unwrap_or(0);
+        Some(Action::publish(Message::StudioPiece(i)).and_capture())
     }
 
     /// The tape turned by hand; a press that doesn't move it hushes a layer.
@@ -2261,6 +2652,8 @@ impl canvas::Program<Message> for Picture {
         match self.page {
             Page::Player if self.player.toy == Toy::Dots => return self.grid(g, event, bounds, cursor),
             Page::Tape => return self.reel(g, event, bounds, cursor),
+            Page::Wave if self.drawn(g).is_some() => return self.pencil(g, event, bounds, cursor),
+            Page::Recording if !studio::chops(&self.inst).is_empty() => return self.piece(event, bounds, cursor),
             _ => {}
         }
         let held = &mut g.part;
@@ -2291,7 +2684,7 @@ impl canvas::Program<Message> for Picture {
         }
     }
 
-    fn draw(&self, _: &Grip, r: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+    fn draw(&self, g: &Grip, r: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
         let mut f = Frame::new(r, bounds.size());
         let s = bounds.size();
         f.fill(&Path::rounded_rectangle(Point::ORIGIN, s, 14.0.into()), PANEL());
@@ -2300,7 +2693,10 @@ impl canvas::Program<Message> for Picture {
             return vec![f.into_geometry()];
         }
         match self.page {
-            Page::Wave => self.draw_wave(&mut f, s),
+            Page::Wave => match self.drawn(g) {
+                Some(d) => self.draw_paper(&mut f, s, d),
+                None => self.draw_wave(&mut f, s),
+            },
             Page::Light => self.draw_light(&mut f, s),
             Page::Shape => self.draw_shape(&mut f, s),
             Page::Motion => self.draw_motion(&mut f, s),

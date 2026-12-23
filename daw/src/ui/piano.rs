@@ -243,6 +243,11 @@ fn place(n: u8) -> (bool, usize) {
     (matches!(n % 12, 1 | 3 | 6 | 8 | 10), white(n))
 }
 
+/// A piano's own black and white, whatever the theme.
+fn plain(hex: u32) -> iced::Color {
+    iced::Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
 struct Keys {
     lowest: i32,
     held: Vec<u8>,
@@ -310,12 +315,12 @@ impl canvas::Program<Message> for Keys {
                 &shape,
                 match (held, black) {
                     (true, _) => AMBER(),
-                    (_, true) => color(0x14161d),
-                    _ => color(0xd9dbe4),
+                    (_, true) => plain(0x14161d),
+                    _ => plain(0xd9dbe4),
                 },
             );
             f.stroke(&shape, Stroke::default().with_color(color(0x3a3f4e)).with_width(1.0));
-            let ink = if black && !held { color(0xd9dbe4) } else { color(0x14161d) };
+            let ink = if black && !held { plain(0xd9dbe4) } else { plain(0x14161d) };
             let write = |f: &mut Frame, content: String, y: f32, size: f32, color| {
                 f.fill_text(Text {
                     content,

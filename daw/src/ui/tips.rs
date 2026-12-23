@@ -91,6 +91,15 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         StudioToy(crate::selfplay::Toy::Dots) => ("Dots: click where notes should go, and it goes along them", ""),
         StudioToy(crate::selfplay::Toy::Planets) => ("Planets: each rings as it crosses the line", ""),
         StudioToy(crate::selfplay::Toy::Balls) => ("Balls: each rings as it lands, faster and faster", ""),
+        StudioToy(crate::selfplay::Toy::Rain) => ("Rain: each drop rings where it lands", ""),
+        StudioToy(crate::selfplay::Toy::Pendulums) => {
+            ("Pendulums: each rings as it passes the middle, and they fall in and out of step", "")
+        }
+        StudioToy(crate::selfplay::Toy::Frog) => ("Frog: rings the lily pads it hops along", ""),
+        StudioDraw(None) => ("Put the sound's own wave back", ""),
+        StudioDraw(Some(_)) => ("Shape the wave with your mouse", ""),
+        StudioChop(true) => ("Cut it where each sound in it starts, a piece a key. Good for beats", ""),
+        StudioChop(false) => ("One sound, high and low on the keys", ""),
         StudioMood(_) => ("Which notes it uses", ""),
         StudioKeep => ("Four bars of this, as a clip you can change", ""),
         StudioTape(d) => {

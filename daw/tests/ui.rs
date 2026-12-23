@@ -1340,3 +1340,113 @@ fn the_player_and_the_tape() {
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn drawing_chopping_and_space_for_all() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::selfplay::Toy;
+    use prismo_daw::studio::{Page, chops};
+    let dir = std::env::temp_dir().join(format!("prismo-ui-chop-{}", std::process::id()));
+    let mut app = App::new(Set::demo(), Some(dir.join("song.json")), false);
+    let (pad, drums) = (app.set.tracks[0].id, app.set.tracks[2].id);
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetView(View::Studio));
+    // a wave drawn by hand
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Draw your own").unwrap();
+    });
+    let drawn = |app: &App| match &app.set.track(pad).unwrap().instrument {
+        Instrument::Prism { drawn, .. } => drawn.clone(),
+        _ => None,
+    };
+    let before = drawn(&app).expect("it starts from the wave it had");
+    let to = |ui: &mut Simulator<'_, Message>, p: Point| {
+        ui.point_at(p);
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+    };
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(200.0, 250.0));
+        for (x, y) in [(500.0, 250.0), (510.0, 600.0), (760.0, 600.0), (1000.0, 300.0), (1300.0, 420.0)] {
+            to(ui, Point::new(x, y));
+        }
+        release(ui, Point::new(1300.0, 420.0));
+    });
+    let after = drawn(&app).unwrap();
+    assert!(after.iter().zip(&before).filter(|(a, b)| a != b).count() > 40, "{after:?}");
+    assert!((after[10] - after[15]).abs() < 0.01, "a straight line where the pointer went straight");
+    shot(&app, "own-wave");
+    // it's all there in the code, and Undo takes it off again
+    let i = app.set.track(pad).unwrap().instrument.clone();
+    let back = prismo_daw::ui::instrument_from(&prismo_daw::ui::written(&i)).unwrap();
+    assert!(matches!(back, Instrument::Prism { drawn: Some(_), .. }));
+    let _ = app.update(Message::Undo);
+    assert_eq!(drawn(&app).unwrap(), before);
+    let _ = app.update(Message::Undo);
+    assert_eq!(drawn(&app), None);
+    // the toys
+    let _ = app.update(Message::StudioPage(Page::Player));
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    for (toy, name) in [(Toy::Rain, "rain"), (Toy::Pendulums, "pendulums"), (Toy::Frog, "frog")] {
+        let _ = app.update(Message::StudioToy(toy));
+        shot(&app, &format!("toy-{name}"));
+    }
+    let _ = app.update(Message::Resized(Size::new(1100.0, 700.0)));
+    let mut ui = Simulator::with_size(settings(), Size::new(1100.0, 700.0), app.view());
+    let snap = ui.snapshot(&app.theme()).unwrap();
+    let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui/small-toys.png");
+    let _ = std::fs::remove_file(f.with_file_name("small-toys-tiny-skia.png"));
+    assert!(snap.matches_image(f).unwrap());
+    drop(ui);
+    let _ = app.update(Message::Resized(SIZE));
+    // a room for the drums: the track's own effects, put on when they're asked for
+    let _ = app.update(Message::SelectTrack(drums));
+    let _ = app.update(Message::StudioPage(Page::Space));
+    let had = app.set.track(drums).unwrap().devices.len();
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.0)]));
+    assert_eq!(app.set.track(drums).unwrap().devices.len(), had, "none of it needs no effect");
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.4), (1, 0.6)]));
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.5), (1, 0.5)]));
+    let _ = app.update(Message::Released);
+    let t = app.set.track(drums).unwrap();
+    let mix = |kind: &str| t.devices.iter().filter(|d| d.kind == kind).map(|d| d.params[0]).collect::<Vec<_>>();
+    assert_eq!((mix("delay"), mix("reverb")), (vec![0.5], vec![0.5]));
+    let echo = t.devices.iter().find(|d| d.kind == "delay").unwrap();
+    assert_eq!(prismo_daw::devices::spec("delay").unwrap().params[6].show(echo.params[6]), "1/8D");
+    let id = echo.id;
+    let _ = app.update(Message::StudioTurn(vec![(2, 0.6)]));
+    let _ = app.update(Message::Released);
+    let v = app.set.device(id).unwrap().1.params[6];
+    assert_eq!(prismo_daw::devices::spec("delay").unwrap().params[6].show(v), "1/4");
+    shot(&app, "studio-room");
+    // a beat, chopped a piece a key
+    let beat: Vec<f32> = (0..96000)
+        .flat_map(|i| {
+            let t = i as f32 / 48000.0;
+            let k = (t * 2.0) as usize;
+            let x = (t * [90.0, 400.0, 130.0, 700.0][k.min(3)] * std::f32::consts::TAU).sin()
+                * (-(t * 2.0).fract() * 6.0).exp()
+                * 0.7;
+            [x, x]
+        })
+        .collect();
+    let beat = std::sync::Arc::new(prismo_daw::pool::Audio::new(beat));
+    let _ = app.update(Message::KeysFromRead("Beat".into(), Ok(beat)));
+    let id = app.set.tracks.iter().find(|t| t.name == "Beat keys").unwrap().id;
+    let _ = app.update(Message::StudioPage(Page::Recording));
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Chopped up").unwrap();
+    });
+    let pieces = |app: &App| chops(&app.set.track(id).unwrap().instrument).len();
+    assert_eq!(pieces(&app), 4);
+    let m = drive(&mut app, |ui| press(ui, Point::new(900.0, 400.0)));
+    assert!(matches!(m[..], [Message::StudioPiece(2)]), "{m:?}");
+    shot(&app, "chopped");
+    let _ = app.update(Message::StudioTurn(vec![(0, 7.0 / 15.0)]));
+    let _ = app.update(Message::Released);
+    assert_eq!(pieces(&app), 8);
+    let _ = app.update(Message::StudioChop(false));
+    assert_eq!(pieces(&app), 0);
+    let _ = app.update(Message::SetView(View::Arrange));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(dir);
+}

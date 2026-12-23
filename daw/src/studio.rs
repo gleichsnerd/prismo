@@ -68,9 +68,9 @@ pub fn pages(inst: &Instrument) -> &'static [Page] {
     use Page::*;
     match inst {
         Instrument::Prism { .. } => &[Wave, Light, Shape, Motion, Space, Blend, Player, Tape],
-        Instrument::Kit { .. } => &[Hit, Light, Player, Tape],
-        Instrument::Sampler { .. } => &[Recording, Light, Shape, Player, Tape],
-        Instrument::Plugin { .. } => &[Player, Tape],
+        Instrument::Kit { .. } => &[Hit, Light, Space, Player, Tape],
+        Instrument::Sampler { .. } => &[Recording, Light, Shape, Space, Player, Tape],
+        Instrument::Plugin { .. } => &[Space, Player, Tape],
     }
 }
 
@@ -91,6 +91,36 @@ const CUTOFF: f32 = 17.0;
 const DELAY: i32 = 2;
 const REVERB: i32 = 1;
 const CHORUS: i32 = 3;
+
+// Space's dials, whoever's effects they turn
+const ECHO: (&str, &str) = ("Echo", "It comes back again and again");
+const ROOM: (&str, &str) = ("Room", "The space it's played in");
+const TIME: (&str, &str) = ("Echo time", "How long before it comes back");
+const SWIRL: (&str, &str) = ("Swirl", "Wide and drifting, like several at once");
+
+/// The track effect each of Space's dials turns, for what has none of its own (drums,
+/// recordings, plugins), and which of its values.
+pub const TRACK_SPACE: [(&str, usize); 4] = [("delay", 0), ("reverb", 0), ("delay", IN_TIME), ("chorus", 0)];
+/// Where a delay's note length is among its values.
+const IN_TIME: usize = 6;
+
+fn track_effect<'a>(devices: &'a [crate::model::Device], kind: &str) -> Option<&'a crate::model::Device> {
+    devices.iter().find(|d| d.kind == kind && d.on)
+}
+
+/// Space's dials as a track's effects have them.
+pub fn track_space(devices: &[crate::model::Device]) -> [Dial; 4] {
+    let words = [ECHO, ROOM, TIME, SWIRL];
+    std::array::from_fn(|i| {
+        let (kind, which) = TRACK_SPACE[i];
+        let v = track_effect(devices, kind).and_then(|d| d.params.get(which)).copied();
+        if i == 2 {
+            return echo_time_dial(v);
+        }
+        let v = v.unwrap_or(0.0);
+        Dial { name: words[i].0, at: v, says: percent(v), about: words[i].1 }
+    })
+}
 
 /// What Motion can move: its name, the engine's number for it, and how far is far.
 pub const MOVES: [(&str, f32, f32); 4] =
@@ -187,7 +217,7 @@ fn set_effect(inst: &Instrument, kind: i32, mix: f32) -> Values {
     let free = (1..=12).find(|n| at(inst, &format!("fx{n}_type")) == 0.0);
     let (Some(n), true) = (free, mix > 0.0) else { return vec![] };
     let knobs: [f32; 6] = match kind {
-        DELAY => [0.5, 0.5, 0.4, 0.5, 0.5, 0.5],
+        DELAY => [0.5, 0.5, 0.4, 0.5, 0.5, echo_value(0.4)],
         REVERB => [0.6, 0.55, 0.5, 0.08, 1.0, 0.5],
         _ => [0.4, 0.5, 0.5, 0.0, 0.5, 0.8],
     };
@@ -196,9 +226,57 @@ fn set_effect(inst: &Instrument, kind: i32, mix: f32) -> Values {
     v
 }
 
+/// The echoes the Echo time dial goes between, all in time with the song: the engine's note
+/// length, the beats that is, and how it's said.
+const ECHOES: [(usize, f32, &str); 6] = [
+    (3, 0.25, "1/4 beat"),
+    (6, 0.5, "1/2 beat"),
+    (8, 0.75, "3/4 beat"),
+    (9, 1.0, "1 beat"),
+    (11, 1.5, "1.5 beats"),
+    (12, 2.0, "2 beats"),
+];
+
+/// The engine's number for a place on the dial, and which echo a number's nearest.
+fn echo_value(x: f32) -> f32 {
+    ECHOES[(x.clamp(0.0, 1.0) * 5.0).round() as usize].0 as f32 / 15.0
+}
+fn echo_of(v: f32) -> usize {
+    let n = (v * 15.0).round() as usize;
+    (0..ECHOES.len()).min_by_key(|i| ECHOES[*i].0.abs_diff(n)).unwrap_or(2)
+}
+
+fn echo_time_dial(v: Option<f32>) -> Dial {
+    let i = v.map_or(2, echo_of);
+    let says = if v.is_some() { ECHOES[i].2 } else { "No echo" };
+    Dial { name: TIME.0, at: i as f32 / 5.0, says: says.into(), about: TIME.1 }
+}
+
+/// Beats between a sound's echoes (its own, or for what has none, its track's).
+pub fn echo_beats(inst: &Instrument, devices: &[crate::model::Device]) -> f32 {
+    let v = match inst {
+        Instrument::Prism { .. } => effect(inst, DELAY).map(|n| at(inst, &format!("fx{n}_f"))),
+        _ => track_effect(devices, "delay").and_then(|d| d.params.get(IN_TIME)).copied(),
+    };
+    ECHOES[v.map_or(2, echo_of)].1
+}
+
+/// The value a track's effect has for a place on dial `i` of Space.
+pub fn track_space_value(i: usize, x: f32) -> f32 {
+    if i == 2 { echo_value(x) } else { x.clamp(0.0, 1.0) }
+}
+
 fn effect_dial(inst: &Instrument, kind: i32, name: &'static str, about: &'static str) -> Dial {
     let mix = effect(inst, kind).map_or(0.0, |n| at(inst, &format!("fx{n}_mix")));
     Dial { name, at: mix, says: percent(mix), about }
+}
+
+/// Where a chopped recording's pieces start, in seconds.
+pub fn chops(inst: &Instrument) -> &[f32] {
+    match inst {
+        Instrument::Sampler { sample: Some(r), .. } => &r.chops,
+        _ => &[],
+    }
 }
 
 /// How long the recording an instrument plays may be started into, in seconds.
@@ -268,7 +346,11 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
             let (voices, detune) = (at(inst, "a_unison").round(), at(inst, "a_detune"));
             let thick = if voices < 2.0 { 0.0 } else { ((detune - 4.0) / 36.0).clamp(0.02, 1.0) };
             [
-                plain(inst, "a_position", "Wave", "From one wave to the next"),
+                if matches!(inst, Instrument::Prism { drawn: Some(_), .. }) {
+                    plain(inst, "a_position", "Detail", "How much of your drawing's heard, from a plain tone up")
+                } else {
+                    plain(inst, "a_position", "Wave", "From one wave to the next")
+                },
                 {
                     let mut d = plain(inst, "a_warp", "Twist", "Bends the wave out of shape");
                     let v = at(inst, "a_warp");
@@ -316,28 +398,33 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
             ]
         }
         Page::Space => {
-            let time = effect(inst, DELAY).map_or(0.5, |n| at(inst, &format!("fx{n}_a")));
+            let time = effect(inst, DELAY).map(|n| at(inst, &format!("fx{n}_f")));
             [
-                effect_dial(inst, DELAY, "Echo", "It comes back again and again"),
-                effect_dial(inst, REVERB, "Room", "The space it's played in"),
-                Dial {
-                    name: "Echo time",
-                    at: time,
-                    says: if effect(inst, DELAY).is_none() { "No echo".into() } else { percent(time) },
-                    about: "How long before it comes back",
-                },
-                effect_dial(inst, CHORUS, "Swirl", "Wide and drifting, like several at once"),
+                effect_dial(inst, DELAY, ECHO.0, ECHO.1),
+                effect_dial(inst, REVERB, ROOM.0, ROOM.1),
+                echo_time_dial(time),
+                effect_dial(inst, CHORUS, SWIRL.0, SWIRL.1),
             ]
         }
         _ => {
             let len = tape_length(inst);
             let start = at(inst, "start");
+            let pieces = chops(inst).len();
             [
-                Dial {
-                    name: "Start",
-                    at: (start / len).clamp(0.0, 1.0),
-                    says: format!("{:.2} s", start),
-                    about: "Where in the recording a note starts",
+                if pieces > 0 {
+                    Dial {
+                        name: "Pieces",
+                        at: (pieces - 1) as f32 / (crate::mine::PIECES - 1) as f32,
+                        says: if pieces == 1 { "1 piece".into() } else { format!("{pieces} pieces") },
+                        about: "How many it's chopped into, a piece a key",
+                    }
+                } else {
+                    Dial {
+                        name: "Start",
+                        at: (start / len).clamp(0.0, 1.0),
+                        says: format!("{:.2} s", start),
+                        about: "Where in the recording a note starts",
+                    }
                 },
                 plain(inst, "tune", "Tune", "Higher or lower"),
                 plain(inst, "glide", "Glide", "Slides from one note to the next"),
@@ -413,15 +500,10 @@ pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Valu
         (Page::Space, 0) => set_effect(inst, DELAY, x),
         (Page::Space, 1) => set_effect(inst, REVERB, x),
         (Page::Space, 2) => match effect(inst, DELAY) {
-            // (its two sides keep time together)
-            Some(n) => vec![(format!("fx{n}_a"), x), (format!("fx{n}_b"), x)],
+            Some(n) => one(format!("fx{n}_f"), echo_value(x)),
             None => {
                 let mut v = set_effect(inst, DELAY, 0.3);
-                for (id, y) in &mut v {
-                    if id.ends_with("_a") || id.ends_with("_b") {
-                        *y = x;
-                    }
-                }
+                v.iter_mut().filter(|v| v.0.ends_with("_f")).for_each(|v| v.1 = echo_value(x));
                 v
             }
         },
@@ -446,8 +528,10 @@ pub const POINTS: usize = 96;
 /// One turn of the oscillators' wave, as the engine makes it: at every place along the Wave
 /// dial, then where it is now.
 pub fn waves(inst: &Instrument) -> Vec<[f32; POINTS]> {
-    let Instrument::Prism { patch, values } = inst else { return vec![] };
-    let mut bare = Instrument::Prism { patch: patch.clone(), values: values.clone() };
+    if !matches!(inst, Instrument::Prism { .. }) {
+        return vec![];
+    }
+    let mut bare = inst.clone();
     for (id, v) in [
         ("a_unison", 1.0),
         ("a_random", 0.0),
@@ -619,8 +703,11 @@ const ROUTES: usize = 64;
 pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
     let w = shares(place);
     let near = (0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap_or(0);
-    // all of one is that one, exactly
     let mut out = Instrument::prism(None);
+    // (a drawn wave can't be between: the nearest's)
+    if let (Instrument::Prism { drawn, .. }, Instrument::Prism { drawn: near, .. }) = (&mut out, &corners[near]) {
+        drawn.clone_from(near);
+    }
     let specs = crate::params::instrument(&out);
     // the group ("fx3", "mod12") and what of it, for the numbered ones
     fn numbered(id: &str) -> Option<(&'static str, usize, &str)> {
@@ -718,6 +805,8 @@ pub enum Tune {
     Chords,
     Long,
     Beat,
+    /// a chopped recording's pieces, one after another
+    Order,
     /// whatever the Player's doing
     Player,
 }
@@ -729,12 +818,14 @@ impl Tune {
             Tune::Chords => "Chords",
             Tune::Long => "One long note",
             Tune::Beat => "A beat",
+            Tune::Order => "Each piece",
             Tune::Player => "The Player",
         }
     }
     pub fn all(inst: &Instrument) -> &'static [Tune] {
         match inst {
             Instrument::Kit { .. } => &[Tune::Beat, Tune::Player],
+            Instrument::Sampler { sample: Some(r), .. } if !r.chops.is_empty() => &[Tune::Order, Tune::Player],
             _ => &[Tune::Notes, Tune::Chords, Tune::Long, Tune::Player],
         }
     }
@@ -742,6 +833,16 @@ impl Tune {
     pub fn notes(self, low: bool) -> &'static [(u8, f64, f64)] {
         match (self, low) {
             (Tune::Player, _) => &[],
+            (Tune::Order, _) => &[
+                (60, 0.0, 0.45),
+                (61, 0.5, 0.45),
+                (62, 1.0, 0.45),
+                (63, 1.5, 0.45),
+                (64, 2.0, 0.45),
+                (65, 2.5, 0.45),
+                (66, 3.0, 0.45),
+                (67, 3.5, 0.45),
+            ],
             (Tune::Beat, _) => &[
                 (36, 0.0, 0.2),
                 (42, 0.0, 0.2),
@@ -827,6 +928,12 @@ mod tests {
         }
     }
 
+    /// Not one of the pages the Studio turns some other way.
+    fn of_its_own(i: &Instrument, p: Page) -> bool {
+        !matches!(p, Page::Blend | Page::Player | Page::Tape)
+            && (p != Page::Space || matches!(i, Instrument::Prism { .. }))
+    }
+
     fn some() -> Vec<Instrument> {
         ["Bass · Growling bass", "Keys · Bell", "Synth · Plain, to build on", "Drum kit", "Sampler · Keys"]
             .iter()
@@ -837,13 +944,15 @@ mod tests {
     #[test]
     fn every_dial_goes_where_it_is_turned() {
         for inst in some() {
-            for &page in pages(&inst).iter().filter(|p| !matches!(p, Page::Blend | Page::Player | Page::Tape)) {
+            for &page in pages(&inst).iter().filter(|p| of_its_own(&inst, **p)) {
                 for i in 0..4 {
                     for x in [0.0, 0.31, 0.5, 0.9] {
                         let mut t = inst.clone();
                         set(&mut t, turn(&inst, page, 2, i, x));
                         let d = &dials(&t, page, 2)[i];
-                        assert!((d.at - x).abs() < 0.03, "{} {page:?} {}: {x} is {}", inst.label(), d.name, d.at);
+                        // (Echo time has six places to be)
+                        let near = if d.name == TIME.0 { 0.11 } else { 0.03 };
+                        assert!((d.at - x).abs() < near, "{} {page:?} {}: {x} is {}", inst.label(), d.name, d.at);
                         assert!(!d.says.is_empty());
                     }
                 }
@@ -855,10 +964,13 @@ mod tests {
     fn dials_change_what_is_heard() {
         let level = |i: &Instrument| crate::preview::raw(i.clone(), 24000.0);
         let inst = Instrument::prism(None);
-        for &page in pages(&inst).iter().filter(|p| !matches!(p, Page::Blend | Page::Player | Page::Tape)) {
+        for &page in pages(&inst).iter().filter(|p| of_its_own(&inst, **p)) {
             for i in 0..4 {
-                // (these two shape something that has to be there first)
+                // (these shape something that has to be there first)
                 let mut from = inst.clone();
+                if page == Page::Space && i == 2 {
+                    set(&mut from, turn(&inst, page, 0, 0, 0.6));
+                }
                 if page == Page::Motion {
                     set(&mut from, turn(&inst, page, 0, 1, 0.8));
                 }

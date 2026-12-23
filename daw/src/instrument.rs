@@ -75,7 +75,7 @@ impl Running {
         let block = MAX_BLOCK as i32;
         unsafe {
             match inst {
-                model::Instrument::Prism { patch, values } => {
+                model::Instrument::Prism { patch, values, drawn } => {
                     let p = ffi::prismo_new(rate, block);
                     if p.is_null() {
                         return None;
@@ -84,6 +84,11 @@ impl Running {
                         && let Some((_, json)) = PRISM_PATCHES.iter().find(|(n, _)| n == name)
                     {
                         apply_prism_json(p, json);
+                    }
+                    if let Some(d) = drawn {
+                        let table = crate::waveform::table(d);
+                        let (len, count) = (crate::waveform::LEN as i32, crate::waveform::FRAMES as i32);
+                        ffi::prismo_load_wavetable(p, 0, table.as_ptr(), len, count);
                     }
                     let mut r = Running { engine: Engine::Prism(p), plugin: None };
                     if !PRISM_PATCHES.iter().any(|(n, _)| Some(*n) == patch.as_deref()) {
@@ -522,6 +527,18 @@ pub(crate) fn factory_value(name: &str, id: &str) -> Option<f32> {
 unsafe fn load_recorded(s: *mut ffi::prismo_sampler, r: &model::Recorded, a: &crate::pool::Audio, rate: f32) {
     let n = ffi_len(a.frames);
     let mut z = zone(unsafe { ffi::prismo_sampler_add_sample(s, a.data.as_ptr(), n, 2, rate) }.max(0) as usize);
+    if !r.chops.is_empty() {
+        for (i, start) in r.chops.iter().take(crate::mine::PIECES).enumerate() {
+            let frame = |s: f32| (s * rate) as i32;
+            z.start = frame(*start).clamp(0, (n - 2).max(0));
+            z.end = r.chops.get(i + 1).map_or(n, |e| frame(*e)).clamp(z.start + 1, n);
+            (z.key_lo, z.key_hi) = (crate::mine::FIRST as f32 + i as f32, crate::mine::FIRST as f32 + i as f32);
+            // each at its own speed, to its end however short the press
+            (z.key_track, z.one_shot) = (0.0, 1);
+            unsafe { ffi::prismo_sampler_add_zone(s, &z) };
+        }
+        return;
+    }
     z.root = r.note;
     if r.hold {
         z.loop_mode = 1;

@@ -114,6 +114,9 @@ pub struct Recorded {
     /// the middle of it goes round for as long as a key's held
     #[serde(default)]
     pub hold: bool,
+    /// where each of its pieces starts, in seconds, if it's chopped: a piece a key, from C3 up
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chops: Vec<f32>,
 }
 
 /// What plays a track's notes.
@@ -125,6 +128,9 @@ pub enum Instrument {
         patch: Option<String>,
         #[serde(default)]
         values: Vec<(String, f32)>,
+        /// a wave drawn by hand (waveform.rs), in place of oscillator A's own
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        drawn: Option<Vec<f32>>,
     },
     /// Prismo Kit's sixteen synthesized pads, by note (C1 up). Values by id; a pad's as
     /// "pad3.decay" (pads counted from 1)
@@ -198,7 +204,7 @@ impl Instrument {
         Instrument::Sampler { instrument: name.into(), values: vec![], sample: None }
     }
     pub fn prism(patch: Option<&str>) -> Instrument {
-        Instrument::Prism { patch: patch.map(Into::into), values: vec![] }
+        Instrument::Prism { patch: patch.map(Into::into), values: vec![], drawn: None }
     }
     pub fn values(&self) -> &[(String, f32)] {
         match self {
@@ -220,7 +226,9 @@ impl Instrument {
     /// making a new one.
     pub fn same_base(&self, other: &Instrument) -> bool {
         match (self, other) {
-            (Instrument::Prism { patch: a, .. }, Instrument::Prism { patch: b, .. }) => a == b,
+            (Instrument::Prism { patch: a, drawn: x, .. }, Instrument::Prism { patch: b, drawn: y, .. }) => {
+                a == b && x == y
+            }
             (Instrument::Kit { name: a, .. }, Instrument::Kit { name: b, .. }) => a == b,
             (
                 Instrument::Sampler { instrument: a, sample: x, .. },

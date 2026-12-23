@@ -34,3 +34,4 @@ pub mod tempo;
 pub mod time;
 pub mod ui;
 pub mod vst3_host;
+pub mod waveform;

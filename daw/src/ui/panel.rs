@@ -358,7 +358,9 @@ impl App {
             AMBER(),
             Message::Surprise(id),
         ));
-        if let crate::model::Instrument::Sampler { sample: Some(s), .. } = &t.instrument {
+        if let crate::model::Instrument::Sampler { sample: Some(s), .. } = &t.instrument
+            && s.chops.is_empty()
+        {
             let notes: Vec<String> = (24..=96).map(super::roll::key_name).collect();
             let now = super::roll::key_name(s.note.round().clamp(0.0, 127.0) as u8);
             r = r

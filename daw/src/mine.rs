@@ -197,8 +197,44 @@ pub fn from_recording(name: &str, path: &Path, note: Option<f32>) -> Instrument 
         instrument: name.into(),
         // (a filter that's open, so Brightness does something)
         values: vec![("filter".into(), 2.0)],
-        sample: Some(Recorded { path: path.to_string_lossy().into_owned(), note: note.unwrap_or(60.0), hold: false }),
+        sample: Some(Recorded {
+            path: path.to_string_lossy().into_owned(),
+            note: note.unwrap_or(60.0),
+            hold: false,
+            chops: vec![],
+        }),
     }
+}
+
+/// The key a chopped recording's first piece is on, and the most pieces it has.
+pub const FIRST: u8 = 60;
+pub const PIECES: usize = 16;
+
+/// Where to cut a recording into `n` pieces (None: as many as it seems to have), in seconds:
+/// at its loudest beginnings, and halfway along the longest pieces if there aren't enough.
+pub fn chop(audio: &[f32], rate: f64, n: Option<usize>) -> Vec<f32> {
+    let secs = audio.len() as f64 / 2.0 / rate;
+    let near = |t: f64, by: f64| {
+        let (a, b) = (((t * rate) as usize) * 2, (((t + by) * rate) as usize) * 2);
+        audio[a.min(audio.len())..b.min(audio.len())].iter().fold(0f32, |m, x| m.max(x.abs()))
+    };
+    // (the first piece is from the very start, so what begins there isn't a cut)
+    let mut hits: Vec<f64> = crate::edit::onsets(audio, rate).into_iter().filter(|t| *t > 0.06).collect();
+    let n = n.unwrap_or(if hits.is_empty() { 8 } else { hits.len() + 1 }).clamp(1, PIECES);
+    hits.sort_by(|a, b| near(*b, 0.05).total_cmp(&near(*a, 0.05)));
+    hits.truncate(n - 1);
+    // a touch early, so the start of each is whole
+    let mut cuts: Vec<f64> = std::iter::once(0.0).chain(hits.into_iter().map(|t| (t - 0.006).max(0.0))).collect();
+    cuts.sort_by(f64::total_cmp);
+    while cuts.len() < n {
+        let end = |i: usize| cuts.get(i + 1).copied().unwrap_or(secs);
+        let Some(i) = (0..cuts.len()).max_by(|a, b| (end(*a) - cuts[*a]).total_cmp(&(end(*b) - cuts[*b]))) else {
+            break;
+        };
+        let mid = (cuts[i] + end(i)) / 2.0;
+        cuts.insert(i + 1, mid);
+    }
+    cuts.into_iter().map(|t| t as f32).collect()
 }
 
 // ---- variations
@@ -356,6 +392,50 @@ mod tests {
                 // held on past its end, or not
                 let late = at(5.5).iter().fold(0f32, |m, x| m.max(x.abs()));
                 assert_eq!(late > 0.01, hold, "{key}: {late}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_recording_is_chopped_where_things_start() {
+        // four hits, each its own note, at uneven times
+        let starts = [0.0, 0.5, 0.8, 1.4];
+        let mut v = vec![0f32; 96000 * 2];
+        for (k, s) in starts.iter().enumerate() {
+            for i in 0..9600 {
+                let t = i as f32 / 48000.0;
+                let x = (t * [220.0, 330.0, 440.0, 550.0][k] * std::f32::consts::TAU).sin() * (-t * 18.0).exp() * 0.8;
+                let at = (s * 48000.0) as usize + i;
+                v[at * 2] += x;
+                v[at * 2 + 1] += x;
+            }
+        }
+        let c = chop(&v, 48000.0, None);
+        assert_eq!(c.len(), 4, "{c:?}");
+        assert!(c.iter().zip(starts).all(|(a, b)| (*a as f64 - b).abs() < 0.03), "{c:?}");
+        for n in 1..=PIECES {
+            let c = chop(&v, 48000.0, Some(n));
+            assert!(c.len() == n && c.windows(2).all(|w| w[1] > w[0]), "{n}: {c:?}");
+        }
+        // each key plays its own piece, at its own pitch, and no other key plays anything
+        let dir = std::env::temp_dir().join(format!("prismo-chop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = free_path(&dir, "Hits");
+        crate::pool::write_wav(&path, &v, 48000).unwrap();
+        let mut inst = from_recording("Hits", &path, None);
+        if let Instrument::Sampler { sample: Some(r), .. } = &mut inst {
+            r.chops = c;
+        }
+        for (k, want) in [220.0f32, 330.0, 440.0, 550.0, 0.0].into_iter().enumerate() {
+            let mut r = crate::instrument::Running::new(&inst, 48000.0).unwrap();
+            r.note_on(FIRST + k as u8, 0.9);
+            let mut out = vec![0f32; 8192];
+            r.render_add(&mut out, 4096);
+            let mono: Vec<f32> = out.chunks_exact(2).skip(400).map(|f| f[0]).collect();
+            match crate::ui::yin(&mono, 48000.0) {
+                Some(hz) => assert!((hz - want).abs() < want * 0.02, "{k}: {hz}"),
+                None => assert_eq!(want, 0.0, "{k}"),
             }
         }
         let _ = std::fs::remove_dir_all(dir);

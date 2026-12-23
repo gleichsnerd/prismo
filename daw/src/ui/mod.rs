@@ -434,6 +434,11 @@ pub enum Message {
     StudioDot(usize, usize, bool),
     StudioKeep,
     StudioTape(studio::TapeDo),
+    /// a wave drawn by hand (None: its own again)
+    StudioDraw(Option<Vec<f32>>),
+    /// a recording chopped into pieces or put back together, and a piece to hear
+    StudioChop(bool),
+    StudioPiece(usize),
     /// the sample button pressed, or let go of
     StudioSample(bool),
     /// name the track's sound to keep it (None: don't), what's typed, and keep it
@@ -670,13 +675,20 @@ pub fn choices() -> Vec<String> {
 pub fn written(i: &Instrument) -> String {
     match i {
         Instrument::Sampler { sample: Some(r), .. } => {
-            format!("{RECORDED}{} · {} · {}", r.note, if r.hold { "held" } else { "once" }, r.path)
+            let how = match (&r.chops[..], r.hold) {
+                ([], true) => "held".to_string(),
+                ([], false) => "once".into(),
+                (c, _) => c.iter().map(|t| format!("{t}")).collect::<Vec<_>>().join(","),
+            };
+            format!("{RECORDED}{} · {how} · {}", r.note, r.path)
         }
+        Instrument::Prism { drawn: Some(d), .. } => format!("{DRAWN}{} · {}", crate::waveform::to_text(d), i.label()),
         _ => i.label(),
     }
 }
 
 const RECORDED: &str = "Recording · ";
+const DRAWN: &str = "Drawn · ";
 
 pub fn instrument_from(label: &str) -> Option<Instrument> {
     if let Some(name) = label.strip_prefix(crate::mine::MINE) {
@@ -684,10 +696,19 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
     }
     if let Some(r) = label.strip_prefix(RECORDED) {
         let mut p = r.splitn(3, " · ");
-        let (note, hold, path) = (p.next()?.parse().ok()?, p.next()? == "held", p.next()?);
+        let (note, how, path) = (p.next()?.parse().ok()?, p.next()?, p.next()?);
+        let hold = how == "held";
+        let chops = how.split(',').filter_map(|t| t.parse().ok()).collect();
         let name = Path::new(path).file_stem()?.to_string_lossy().into_owned();
-        let sample = Some(crate::model::Recorded { path: path.into(), note, hold });
+        let sample = Some(crate::model::Recorded { path: path.into(), note, hold, chops });
         return Some(Instrument::Sampler { instrument: name, values: vec![], sample });
+    }
+    if let Some((wave, base)) = label.strip_prefix(DRAWN).and_then(|r| r.split_once(" · ")) {
+        let mut i = instrument_from(base)?;
+        if let Instrument::Prism { drawn, .. } = &mut i {
+            *drawn = crate::waveform::from_text(wave);
+        }
+        return Some(i);
     }
     // (the names before the comma are as scripts and older versions have them)
     if matches!(label, "Kit" | "Drum kit") {
@@ -2873,6 +2894,9 @@ impl App {
             Message::StudioDot(step, row, on) => self.studio_dot(step, row, on),
             Message::StudioKeep => self.keep_player(),
             Message::StudioTape(d) => self.tape_do(d),
+            Message::StudioDraw(w) => self.studio_draw(w),
+            Message::StudioChop(on) => self.studio_chop(on),
+            Message::StudioPiece(i) => self.studio_piece(i),
             Message::StudioSample(down) => self.sample(down),
             Message::KeepSound(None) => self.keeping = None,
             Message::KeepSound(Some(id)) => {

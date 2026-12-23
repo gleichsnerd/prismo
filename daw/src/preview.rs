@@ -22,7 +22,10 @@ pub enum Hear {
 fn phrase(inst: Instrument, tempo: f64) -> Set {
     let label = inst.label().to_lowercase();
     // (key, beat, length)
-    let notes: &[(u8, f64, f64)] = if matches!(inst, Instrument::Kit { .. }) {
+    let chopped = matches!(&inst, Instrument::Sampler { sample: Some(r), .. } if !r.chops.is_empty());
+    let notes: &[(u8, f64, f64)] = if chopped {
+        crate::studio::Tune::Order.notes(false)
+    } else if matches!(inst, Instrument::Kit { .. }) {
         &[
             (36, 0.0, 0.25),
             (42, 0.0, 0.25),
