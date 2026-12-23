@@ -1239,3 +1239,104 @@ fn the_studio() {
     let _ = app.update(Message::SetView(View::Arrange));
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
+
+#[test]
+fn the_player_and_the_tape() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::selfplay::Toy;
+    use prismo_daw::studio::{Page, Tune};
+    use prismo_daw::ui::studio::TapeDo;
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetView(View::Studio));
+    let _ = app.update(Message::StudioPage(Page::Player));
+    assert_eq!(app.studio.tune.unwrap().tune, Tune::Player, "it plays");
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    shot(&app, "toy-dots");
+    // a dot's put in with a click, and dragging puts in more
+    let before = app.studio.player.dots;
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(130.0, 585.0));
+        ui.point_at(Point::new(300.0, 585.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: Point::new(300.0, 585.0) })]);
+        release(ui, Point::new(300.0, 585.0));
+    });
+    let changed = before.iter().zip(&app.studio.player.dots).filter(|(a, b)| a != b).count();
+    assert_eq!(changed, 2, "{:?}", app.studio.player.dots);
+    for (toy, name) in [(Toy::Planets, "planets"), (Toy::Balls, "balls")] {
+        let _ = app.update(Message::StudioToy(toy));
+        shot(&app, &format!("toy-{name}"));
+        // kept: a clip of what it plays, after what's there
+        let n = app.set.track(pad).unwrap().clips.len();
+        let _ = app.update(Message::StudioKeep);
+        let t = app.set.track(pad).unwrap();
+        assert_eq!(t.clips.len(), n + 1);
+        let c = t.clips.last().unwrap();
+        assert!(c.length == 16.0 && c.notes.len() > 4, "{} notes", c.notes.len());
+        assert!(t.clips[..n].iter().all(|o| o.start + o.length <= c.start));
+        for a in &c.notes {
+            assert!(
+                c.notes.iter().all(|b| b.key != a.key || b.start <= a.start || b.start >= a.start + a.length - 1e-9)
+            );
+        }
+    }
+    // the tape, with something on it
+    let _ = app.update(Message::StudioPage(Page::Tape));
+    shot(&app, "tape-empty");
+    let mut tape = prismo_daw::tape::Tape::new(96000);
+    for k in 0..3 {
+        let l = prismo_daw::tape::Layer::new(96000);
+        let hz = [110.0, 220.0, 331.0][k];
+        let sound: Vec<f32> = (0..96000)
+            .flat_map(|i| {
+                let t = i as f32 / 48000.0;
+                let x = (t * hz * std::f32::consts::TAU).sin() * (-(t * (2.0 + k as f32)).fract() * 4.0).exp() * 0.5;
+                [x, x]
+            })
+            .collect();
+        l.take(&sound);
+        tape.layers[k] = Some(l);
+    }
+    app.studio.machine.tape = tape;
+    let _ = app.update(Message::StudioTape(TapeDo::Go(true)));
+    let _ = app.update(Message::StudioTape(TapeDo::Mute(1)));
+    let _ = app.update(Message::StudioTurn(vec![(0, 1.0 / 3.0), (2, 0.4)]));
+    shot(&app, "tape-layers");
+    assert!((app.studio.machine.tape.speed - 0.5).abs() < 1e-3, "{}", app.studio.machine.tape.speed);
+    for w in [1100.0, 1280.0] {
+        let size = Size::new(w, 700.0);
+        let _ = app.update(Message::Resized(size));
+        let mut ui = Simulator::with_size(settings(), size, app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/tape-narrow{w}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("tape-narrow{w}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+    }
+    let _ = app.update(Message::Resized(SIZE));
+    let _ = app.update(Message::StudioTape(TapeDo::Back));
+    assert!(app.studio.machine.tape.speed < 0.0);
+    // spun by hand, and let go of
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(700.0, 500.0));
+        ui.point_at(Point::new(600.0, 500.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: Point::new(600.0, 500.0) })]);
+    });
+    assert!(app.studio.machine.tape.speed > 0.0, "{}", app.studio.machine.tape.speed);
+    let _ = app.update(Message::StudioTape(TapeDo::Spin(None)));
+    assert!((app.studio.machine.tape.speed + 0.5).abs() < 1e-3);
+    // into the song, and onto the keys: twice as long, at half speed
+    let dir = std::env::temp_dir().join(format!("prismo-ui-tape-{}", std::process::id()));
+    app.path = Some(dir.join("song.json"));
+    let _ = app.update(Message::StudioTape(TapeDo::Song));
+    let t = app.set.tracks.iter().find(|t| t.name == "Tape").expect("a track of its own");
+    assert_eq!(t.kind, Kind::Audio);
+    let secs = t.clips[0].length * 60.0 / app.set.tempo;
+    assert!((secs - 4.0).abs() < 0.01, "{secs}");
+    let _ = app.update(Message::StudioTape(TapeDo::Keys));
+    assert!(app.set.tracks.iter().any(|t| t.name == "Tape keys"));
+    assert_eq!(app.studio.page, Page::Recording);
+    let _ = app.update(Message::SetView(View::Arrange));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -117,6 +117,10 @@ pub enum Command {
     Preview(Option<Arc<crate::pool::Audio>>),
     /// a tune over and over on a track, while the song's stopped (the Studio's); None ends it
     Tune(Option<crate::studio::Looped>),
+    /// what the Studio's tape is to do; None puts it away
+    Tape(Option<Box<crate::tape::Tape>>),
+    /// the microphone onto this until it's full; None stops
+    Take(Option<Arc<crate::tape::Layer>>),
     /// one note's expression, for the armed tracks
     Expression(u8, crate::instrument::Expression, f32),
     /// play from `from - count_in` and record from `from`
@@ -321,6 +325,8 @@ pub enum Garbage {
     Pool(Arc<Pool>),
     Devices(Vec<(u64, devices::Running)>),
     Sound(Arc<crate::pool::Audio>),
+    Tape(Box<crate::tape::Tape>),
+    Take(Arc<crate::tape::Layer>),
 }
 
 pub struct Player {
@@ -352,6 +358,10 @@ pub struct Player {
     tune: Option<crate::studio::Looped>,
     tune_at: f64,
     tune_held: Vec<(u8, f64)>,
+    /// the Studio's tape and the machine it's on, and a sample being taken
+    tape: Option<Box<crate::tape::Tape>>,
+    deck: crate::tape::Deck,
+    take: Option<Arc<crate::tape::Layer>>,
     /// MPE input, and the note each channel is playing
     mpe: bool,
     mpe_key: [Option<u8>; 16],
@@ -439,7 +449,10 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         preview: None,
         tune: None,
         tune_at: 0.0,
-        tune_held: Vec::with_capacity(32),
+        tune_held: Vec::with_capacity(64),
+        tape: None,
+        deck: crate::tape::Deck::new(rate),
+        take: None,
         mpe: false,
         mpe_key: [None; 16],
         latency: 0,
@@ -696,10 +709,25 @@ impl Player {
                 self.preview = a.map(|a| (a, 0));
             }
             Command::Tune(t) => {
-                self.end_tune();
-                // (another tune, or another track's: from its start)
+                if !t.zip(self.tune).is_some_and(|(t, was)| t.goes_on(&was)) {
+                    // another tune, or another track's: from its start
+                    self.end_tune();
+                    self.tune_at = 0.0;
+                }
                 self.tune = t;
-                self.tune_at = 0.0;
+            }
+            Command::Tape(t) => {
+                if t.is_none() {
+                    self.deck = crate::tape::Deck::new(self.rate);
+                }
+                if let Some(old) = std::mem::replace(&mut self.tape, t) {
+                    self.throw(Garbage::Tape(old));
+                }
+            }
+            Command::Take(l) => {
+                if let Some(old) = std::mem::replace(&mut self.take, l) {
+                    self.throw(Garbage::Take(old));
+                }
             }
             Command::Mpe(on) => {
                 self.mpe = on;
@@ -883,7 +911,6 @@ impl Player {
     /// This block's part of the Studio's tune. The song playing is enough to hear by, so it
     /// rests while that does.
     fn play_tune(&mut self, per_frame: f64, n: usize) {
-        use crate::studio::TURN;
         let Some(t) = self.tune else { return };
         if self.playing {
             if !self.tune_held.is_empty() {
@@ -902,24 +929,19 @@ impl Player {
             }
             !over
         });
-        for (key, start, length) in t.tune.notes(t.low) {
-            // (a block may go past the end, into the next time round)
-            for start in [*start, start + TURN] {
-                if start >= from
-                    && start < to
-                    && strip.events.len() < strip.events.capacity()
-                    && self.tune_held.len() < self.tune_held.capacity()
-                {
-                    strip.events.push(Event { frame: frame(start), on: true, key: *key, velocity: 0.8 });
-                    self.tune_held.push((*key, start + length));
+        let held = &mut self.tune_held;
+        t.each(from, to, |key, start, length, velocity| {
+            if strip.events.len() + 1 < strip.events.capacity() && held.len() < held.capacity() {
+                // the same note again lets go of itself first
+                if let Some(i) = held.iter().position(|h| h.0 == key) {
+                    held.swap_remove(i);
+                    strip.events.push(Event { frame: frame(start), on: false, key, velocity: 0.0 });
                 }
+                strip.events.push(Event { frame: frame(start), on: true, key, velocity });
+                held.push((key, start + length));
             }
-        }
+        });
         self.tune_at = to;
-        if to >= TURN {
-            self.tune_at -= TURN;
-            self.tune_held.iter_mut().for_each(|h| h.1 -= TURN);
-        }
     }
 
     /// One block of at most MAX_BLOCK frames, cut short at the loop end, a tempo change or
@@ -1148,6 +1170,17 @@ impl Player {
         let m = plan.master();
         if m <= MAX_SLOTS {
             out[..n * 2].copy_from_slice(&self.bufs[m][..n * 2]);
+        }
+        if let Some(l) = &self.take {
+            l.take(&self.input[..n * 2]);
+        }
+        if let Some(t) = &self.tape {
+            let from: &[f32] = match plan.slot_of(t.track) {
+                _ if t.mic => &self.input[..n * 2],
+                Some(i) if i < MAX_SLOTS => &self.bufs[i][..n * 2],
+                _ => &[],
+            };
+            self.deck.play(t, from, &mut out[..n * 2]);
         }
         self.loudness.feed(&out[..n * 2]);
         // the browser's preview, over the top (not metered)
@@ -2600,7 +2633,7 @@ mod tests {
         };
         assert!(heard(&mut p, 1.0) < 1e-5);
         for tune in [Tune::Notes, Tune::Chords, Tune::Long] {
-            h.send(Command::Tune(Some(Looped { track: t, tune, low: true })));
+            h.send(Command::Tune(Some(Looped { track: t, tune, low: true, player: Default::default() })));
             // several times round, never piling notes up
             for _ in 0..3 {
                 let x = heard(&mut p, 4.0);
@@ -2612,11 +2645,61 @@ mod tests {
         heard(&mut p, 2.0);
         assert!(heard(&mut p, 1.0) < 1e-4, "it ends");
         // the song playing is instead of it
-        h.send(Command::Tune(Some(Looped { track: t, tune: Tune::Long, low: true })));
+        h.send(Command::Tune(Some(Looped { track: t, tune: Tune::Long, low: true, player: Default::default() })));
         heard(&mut p, 1.0);
         h.send(Command::Play);
         heard(&mut p, 2.0);
         assert!(heard(&mut p, 1.0) < 1e-4);
+    }
+
+    #[test]
+    fn the_tape_records_a_track_and_a_take_the_microphone() {
+        use crate::studio::{Looped, Tune};
+        use crate::tape::{Layer, Tape};
+        let mut s = Set::default();
+        let t = s.add_track("Bass", Instrument::prism(Some("Reese")));
+        let (mut tx, rx) = RingBuffer::new(48000 * 4);
+        let (mut p, mut h) = player_with_input(48000.0, Some(rx));
+        let (instruments, devices) = engines(&s, 48000.0);
+        let plan = Arc::new(crate::plan::plan(&s));
+        h.send(Command::Song { set: Arc::new(s.clone()), plan, instruments, devices, values: vec![] });
+        let run = |p: &mut Player, frames: usize| {
+            let mut out = vec![0f32; frames * 2];
+            out.chunks_mut(1024).for_each(|b| p.process(b));
+            rms(&out)
+        };
+        // the tune onto the tape, a bar of it
+        let mut tape = Tape::new(48000 * 2);
+        tape.track = t;
+        tape.layers[0] = Some(Layer::new(tape.frames));
+        tape.onto = Some(0);
+        h.send(Command::Tape(Some(Box::new(tape.clone()))));
+        run(&mut p, 4800);
+        assert_eq!(tape.layers[0].as_ref().unwrap().filled(), 0, "it waits");
+        h.send(Command::Tune(Some(Looped { track: t, tune: Tune::Notes, low: true, player: Default::default() })));
+        run(&mut p, 48000 * 2 + 1024);
+        assert_eq!(tape.layers[0].as_ref().unwrap().filled(), tape.frames);
+        // and it plays on without the tune
+        h.send(Command::Tune(None));
+        tape.onto = None;
+        h.send(Command::Tape(Some(Box::new(tape.clone()))));
+        run(&mut p, 48000 * 3);
+        assert!(run(&mut p, 48000 * 2) > 0.005);
+        h.send(Command::Tape(None));
+        run(&mut p, 4800);
+        assert!(run(&mut p, 48000) < 1e-4, "put away");
+        // the microphone
+        let l = Layer::new(48000);
+        h.send(Command::Take(Some(l.clone())));
+        for i in 0..24000 {
+            let x = (i as f32 * 0.03).sin() * 0.3;
+            let _ = (tx.push(x), tx.push(x));
+        }
+        run(&mut p, 24000);
+        h.send(Command::Take(None));
+        run(&mut p, 24000);
+        assert!((20000..=24576).contains(&l.filled()), "{}", l.filled());
+        assert!(rms(&l.sound()) > 0.1);
     }
 
     #[cfg(not(target_os = "macos"))]

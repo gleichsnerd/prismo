@@ -88,6 +88,28 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         StudioPage(p) => (p.about(), ""),
         StudioTune(Some(_)) => ("Play this over and over, to hear what you turn", ""),
         StudioTune(None) => ("Stop playing it", ""),
+        StudioToy(crate::selfplay::Toy::Dots) => ("Dots: click where notes should go, and it goes along them", ""),
+        StudioToy(crate::selfplay::Toy::Planets) => ("Planets: each rings as it crosses the line", ""),
+        StudioToy(crate::selfplay::Toy::Balls) => ("Balls: each rings as it lands, faster and faster", ""),
+        StudioMood(_) => ("Which notes it uses", ""),
+        StudioKeep => ("Four bars of this, as a clip you can change", ""),
+        StudioTape(d) => {
+            use super::studio::TapeDo::*;
+            match d {
+                Record => ("Record once round the tape. The first layer starts when you play", ""),
+                Go(true) => ("Start the tape", ""),
+                Go(false) => ("Stop the tape", ""),
+                Back => ("Play it backwards, or forwards again. You can record either way", ""),
+                Bars(_) => ("How long the tape is", ""),
+                Mic(true) => ("Record from the microphone. Use headphones, or it hears the tape too", ""),
+                Mic(false) => ("Record what this track plays", ""),
+                TakeOff => ("Remove the last layer", ""),
+                Wipe => ("Remove every layer", ""),
+                Keys => ("Make an instrument of the tape as it sounds now", ""),
+                Song => ("Put the tape in your song as it sounds now, at the playhead", ""),
+                Mute(_) | Spin(_) => ("", ""),
+            }
+        }
         StudioSet(_) => ("Another kind, turned by the same dials", ""),
         SetView(View::Stage) => ("Stage: big buttons for playing live", ""),
         SetView(View::Score) => ("Code: the whole song written as code", ""),

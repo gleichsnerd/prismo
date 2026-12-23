@@ -28,7 +28,7 @@ it.
   Sampler built in; any CLAP or VST3 instrument. Keep sounds of your own, and
   play any recording on the keys.
 - **Studio**: make a sound with four dials and a living picture, or blend
-  between four.
+  between four. Hold to sample; toys that play by themselves; a tape loop to layer.
 - **Effects**: the engine's fifteen rack effects as devices, a parametric EQ,
   compressor (with sidechain), limiter, gate, tuner, spectrum and loudness
   meters; CLAP and VST3 effects; presets for plugins.
@@ -53,6 +53,7 @@ it.
 | | |
 |---|---|
 | ![Studio](docs/studio.png) | ![Studio, the Space page](docs/studio-space.png) |
+| ![Studio, the Player](docs/studio-player.png) | ![Studio, the Tape](docs/studio-tape.png) |
 | ![Mixer](docs/mixer.png) | ![Stage](docs/stage.png) |
 | ![Code](docs/score.png) | ![Drum grid](docs/drum-grid.png) |
 | ![Modulators](docs/modulators.png) | ![Paper](docs/paper.png) |
@@ -106,6 +107,8 @@ src/
   mac_window.rs  the window a plugin in its own process opens on macOS
   time.rs        tempo and meter maps
   instrument.rs  a track's engine: Prism, Kit, Sampler or a plugin
+  selfplay.rs    the Studio's toys: dots, planets and balls
+  tape.rs        its tape loop, and samples being taken
   studio.rs      the Studio's pages, dials and blending (ui/studio.rs draws them)
   mine.rs        sounds of one's own: kept, from recordings, by chance
   devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices

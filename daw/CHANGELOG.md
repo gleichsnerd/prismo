@@ -43,6 +43,14 @@
     Blend puts a sound in each corner and goes anywhere between them. Drums are shaped
     one at a time, and recordings have a page for where they start. A tune can play
     over and over while you turn things, and turning something plays a note.
+  - Hold to sample, in the Studio: hold the button, make a noise, let go, and it's an
+    instrument in tune with the song. A tap starts it and another stops it, too.
+  - The Studio's Player plays by itself: dots on a grid, planets that ring as they
+    come round, balls that ring as they bounce. Pick a mood, press a key to move it,
+    and put four bars of it in the song as notes.
+  - The Studio's Tape: a loop to record onto a layer at a time, from the track or the
+    microphone. It slows down, speeds up, runs backwards, wobbles and warms, and can
+    be spun by hand. Then it goes in the song, or on the keys.
   - Your own sounds. Save this sound, under a sound's knobs, keeps it by a name to
     use in any song: they're under Mine wherever sounds are picked. Surprise me
     changes a sound by chance into one like it, about as loud. And a recording or a

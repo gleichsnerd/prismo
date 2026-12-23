@@ -31,7 +31,8 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         "Where sounds are made. Each page is one side of a sound, with four dials and a picture you can drag: \
          its wave, how much light gets through, its shape over a note, what moves by itself, and the room it's in. \
          Blend goes between four sounds. Choose a tune under Play for me to hear it while you turn things, \
-         then Save this sound to use it in any song.",
+         then Save this sound to use it in any song. Hold to sample makes an instrument of any noise, the Player \
+         plays by itself, and the Tape layers what you play.",
         Some(View::Studio),
     ),
     (

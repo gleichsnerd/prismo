@@ -632,7 +632,8 @@ impl App {
         container(
             row![
                 tabs,
-                text(hint).size(11).font(SANS).color(DIM()).width(Fill),
+                // (a small window has room for only one of these)
+                text(if self.size.0 < 1300.0 && !self.status.is_empty() { "" } else { hint }).size(11).font(SANS).color(DIM()).width(Fill),
                 text(self.status.clone()).size(11).font(SANS).color(if bad_news(&self.status) { AMBER() } else { MINT() }),
                 silent,
                 tip(

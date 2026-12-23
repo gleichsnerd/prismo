@@ -20,8 +20,10 @@ use super::panel::pick_sound;
 use super::style::*;
 use super::{App, Message};
 use crate::audio::Command;
-use crate::model::{Instrument, Kind, Track};
-use crate::studio::{self, Dial, Looped, Page, TURN, Tune};
+use crate::model::{Instrument, Kind, Note, Track};
+use crate::selfplay::{MOODS, Player, ROWS, TOYS, Toy};
+use crate::studio::{self, Dial, Looped, Page, Tune};
+use crate::tape::{LAYERS, Layer, Tape};
 
 /// The four dials' colours, and what each turns in the picture.
 pub fn dial_color(i: usize) -> Color {
@@ -37,6 +39,37 @@ pub struct Blend {
     pub at: (f32, f32),
 }
 
+/// A sample being taken with the microphone.
+struct Taking {
+    /// None while the microphone's opening
+    onto: Option<std::sync::Arc<Layer>>,
+    began: Instant,
+    /// tapped rather than held: it goes on till it's tapped again
+    tapped: bool,
+    /// the button's still down
+    down: bool,
+}
+
+/// The tape, and how its machine's set.
+pub struct Machine {
+    pub tape: Tape,
+    pub going: bool,
+    /// as the dial has it; the tape's own is this, or stopped, or spun by hand
+    speed: f32,
+    back: bool,
+    bars: u32,
+    /// spun by hand, and when it last was
+    spin: Option<(f32, Instant)>,
+    /// ticks since the layer being recorded was full
+    full: u8,
+}
+
+impl Default for Machine {
+    fn default() -> Self {
+        Machine { tape: Tape::new(1), going: false, speed: 1.0, back: false, bars: 2, spin: None, full: 0 }
+    }
+}
+
 type Lines = Rc<Vec<[f32; studio::POINTS]>>;
 
 pub struct Studio {
@@ -45,6 +78,11 @@ pub struct Studio {
     pub pad: usize,
     pub blend: Option<Blend>,
     pub tune: Option<Looped>,
+    pub player: Player,
+    /// the lowest note the Player plays, if a key's been pressed to say
+    lowest: Option<u8>,
+    pub machine: Machine,
+    taking: Option<Taking>,
     /// when the tune last started, as near as the window knows
     began: Instant,
     /// notes sounding or just gone: key, when it went down, when it came up
@@ -65,6 +103,10 @@ impl Default for Studio {
             pad: 0,
             blend: None,
             tune: None,
+            player: Player::default(),
+            lowest: None,
+            machine: Machine::default(),
+            taking: None,
             began: Instant::now(),
             notes: Vec::new(),
             swing: 0.0,
@@ -95,6 +137,10 @@ impl App {
 
     pub(super) fn leave_studio(&mut self) {
         self.set_tune(None);
+        self.stop_taking();
+        self.studio.machine.going = false;
+        self.studio.machine.tape.onto = None;
+        self.send(Command::Tape(None));
         if let Some((panel, piano)) = self.studio.before.take() {
             self.panel = panel;
             if piano != self.piano_on() {
@@ -113,6 +159,10 @@ impl App {
         self.studio.page = p;
         if self.page() == Some(Page::Blend) {
             self.start_blend();
+        }
+        // it's called the Player: it plays
+        if self.page() == Some(Page::Player) && !self.playing {
+            self.set_tune(Some(Tune::Player));
         }
     }
 
@@ -180,6 +230,22 @@ impl App {
     /// Dials turned (or the picture dragged, which turns some of them).
     pub(super) fn studio_turn(&mut self, turns: Vec<(usize, f32)>) {
         let (Some(page), Some(id)) = (self.page(), self.bench().map(|t| t.id)) else { return };
+        if page == Page::Player {
+            turns.iter().for_each(|(i, x)| self.studio.player.turn(*i, *x));
+            return self.player_changed();
+        }
+        if page == Page::Tape {
+            let m = &mut self.studio.machine;
+            for (i, x) in turns {
+                match i {
+                    0 => m.speed = tape_speed(x),
+                    1 => m.tape.wobble = x.clamp(0.0, 1.0),
+                    2 => m.tape.warmth = x.clamp(0.0, 1.0),
+                    _ => m.tape.loudness = x.clamp(0.0, 1.0),
+                }
+            }
+            return self.send_tape();
+        }
         if page == Page::Blend {
             let Some(b) = &self.studio.blend else { return };
             let at = turns.iter().fold(b.at, |at, (i, x)| studio::toward(at, *i, *x));
@@ -244,11 +310,13 @@ impl App {
                 *studio::Tune::all(&t.instrument).first()?
             };
             let low = t.name.to_lowercase().contains("bass") || t.instrument.label().starts_with("Bass");
-            Some(Looped { track: t.id, tune, low })
+            Some(Looped { track: t.id, tune, low, player: self.tuned() })
         });
         if made != self.studio.tune {
+            if !made.zip(self.studio.tune).is_some_and(|(now, was)| now.goes_on(&was)) {
+                self.studio.began = Instant::now();
+            }
             self.studio.tune = made;
-            self.studio.began = Instant::now();
             self.send(Command::Tune(made));
         }
     }
@@ -259,8 +327,11 @@ impl App {
         if let Some(l) = self.studio.tune
             && self.track != Some(l.track)
         {
+            self.studio.lowest = None;
             self.set_tune(Some(l.tune));
         }
+        self.taking_tick();
+        self.tape_tick();
         let now = Instant::now();
         let dt = now.duration_since(self.studio.last).as_secs_f32().min(0.2);
         self.studio.last = now;
@@ -268,6 +339,14 @@ impl App {
             self.studio.swing = (self.studio.swing + dt * studio::speed(&t.instrument, self.set.tempo)).fract();
         }
         let mut held = self.notes_held();
+        // a key pressed moves what the Player plays
+        if let Some(k) = held.first()
+            && self.studio.tune.is_some_and(|l| l.tune == Tune::Player)
+            && self.studio.lowest != Some(*k)
+        {
+            self.studio.lowest = Some(*k);
+            self.player_changed();
+        }
         held.extend(self.taste.map(|t| t.1));
         for n in &mut self.studio.notes {
             if n.2.is_none() && !held.contains(&n.0) {
@@ -285,6 +364,346 @@ impl App {
         }
     }
 
+    /// How far into its tune it is, in beats.
+    fn tune_beat(&self) -> f64 {
+        self.studio.began.elapsed().as_secs_f64() * self.set.tempo / 60.0
+    }
+
+    /// The Player with its rows on this track's notes: a drum each for a kit, else a mood's.
+    fn tuned(&self) -> Player {
+        let mut p = self.studio.player;
+        let Some(t) = self.bench() else { return p };
+        if matches!(t.instrument, Instrument::Kit { .. }) {
+            // kick, snare, closed hat, open hat, clap, low tom, high tom, cowbell
+            let drum = |name: &str| {
+                crate::instrument::kit_pads().iter().find(|k| k.1.eq_ignore_ascii_case(name)).map_or(36, |k| k.0)
+            };
+            p.keys = ["Kick", "Snare", "Closed hat", "Open hat", "Clap", "Low tom", "High tom", "Cowbell"].map(drum);
+        } else {
+            let low = t.name.to_lowercase().contains("bass") || t.instrument.label().starts_with("Bass");
+            p.tune(self.studio.lowest.unwrap_or(if low { 33 } else { 57 }));
+        }
+        p
+    }
+
+    /// The Player's been changed: it goes on, as it is now.
+    fn player_changed(&mut self) {
+        self.studio.player = self.tuned();
+        if !self.playing {
+            self.set_tune(Some(Tune::Player));
+        }
+    }
+
+    pub(super) fn studio_toy(&mut self, toy: Toy) {
+        self.studio.player.toy = toy;
+        self.player_changed();
+    }
+
+    pub(super) fn studio_mood(&mut self, mood: usize) {
+        self.studio.player.mood = mood;
+        self.player_changed();
+    }
+
+    pub(super) fn studio_dot(&mut self, step: usize, row: usize, on: bool) {
+        if let Some(col) = self.studio.player.dots.get_mut(step).filter(|_| row < ROWS) {
+            *col = if on { *col | 1 << row } else { *col & !(1 << row) };
+            self.player_changed();
+        }
+    }
+
+    /// Four bars of what the Player plays, as a clip on its track.
+    pub(super) fn keep_player(&mut self) {
+        let Some(t) = self.bench() else { return };
+        let id = t.id;
+        let p = self.tuned();
+        let length = 4.0 * self.set.beats_per_bar.max(1) as f64;
+        let mut notes: Vec<Note> = Vec::new();
+        p.each(0.0, length, |key, start, len, velocity| {
+            notes.push(Note { key, start, length: len.min(length - start), velocity, ..Default::default() })
+        });
+        if notes.is_empty() {
+            self.status = "It isn't playing anything yet".into();
+            return;
+        }
+        // one key can't sound twice at once: a note ends where the next of it begins
+        notes.sort_by(|a, b| a.key.cmp(&b.key).then(a.start.total_cmp(&b.start)));
+        for i in 1..notes.len() {
+            if notes[i].key == notes[i - 1].key {
+                let gap = notes[i].start - notes[i - 1].start;
+                notes[i - 1].length = notes[i - 1].length.min(gap);
+            }
+        }
+        notes.retain(|n| n.length > 1e-6);
+        // at the playhead's bar if there's room, else after everything on the track
+        let bar = crate::time::bar_of(&self.set, self.playhead.max(0.0)).1;
+        let busy = t.clips.iter().any(|c| c.start < bar + length && c.start + c.length > bar);
+        let last = t.clips.iter().map(|c| c.start + c.length).fold(0.0, f64::max);
+        let at = if busy {
+            (last / self.set.beats_per_bar.max(1) as f64).ceil() * self.set.beats_per_bar.max(1) as f64
+        } else {
+            bar
+        };
+        let name = TOYS.iter().find(|x| x.1 == p.toy).map_or("Player", |x| x.0);
+        self.edit(|s| {
+            if let Some(c) = s.add_clip(id, at, length).and_then(|c| s.clip_mut(c)) {
+                c.name = name.into();
+                c.notes = notes;
+            }
+        });
+        let bar = crate::time::position(&self.set, at).0;
+        self.status = format!("It's in your song: four bars from bar {bar}");
+    }
+
+    // ---- the tape
+
+    /// Tell the player how the tape is now.
+    fn send_tape(&mut self) {
+        let track = self.track.unwrap_or(0);
+        let m = &mut self.studio.machine;
+        m.tape.track = track;
+        m.tape.speed = match m.spin {
+            Some((v, _)) => v,
+            None if !m.going => 0.0,
+            None if m.back => -m.speed,
+            None => m.speed,
+        };
+        let t = Box::new(m.tape.clone());
+        self.send(Command::Tape(Some(t)));
+    }
+
+    /// Record a layer, or stop what's being recorded.
+    pub(super) fn tape_record(&mut self) {
+        if self.output.is_none() {
+            self.status = "No sound. Open Setup below to choose where to play".into();
+            return;
+        }
+        if let Some(i) = self.studio.machine.tape.onto.take() {
+            // called off: it was never a whole layer
+            self.studio.machine.tape.layers[i] = None;
+            self.status = "Stopped. That layer's gone".into();
+            return self.send_tape();
+        }
+        let (tempo, bar, rate) = (self.set.tempo, self.set.beats_per_bar.max(1) as f64, self.rate);
+        if self.studio.machine.tape.mic && !self.microphone() {
+            return;
+        }
+        let m = &mut self.studio.machine;
+        if m.tape.empty() {
+            m.tape.frames = ((m.bars as f64 * bar * 60.0 / tempo) * rate).round() as usize;
+        }
+        let Some(i) = m.tape.layers.iter().position(|l| l.is_none()) else {
+            self.status = format!("The tape holds {LAYERS} layers. Take one off first");
+            return;
+        };
+        m.tape.layers[i] = Some(Layer::new(m.tape.frames));
+        m.tape.on[i] = true;
+        m.tape.onto = Some(i);
+        m.going = true;
+        m.full = 0;
+        self.status = match i {
+            0 => "Play something: it starts when you do".into(),
+            _ => "Recording once round".into(),
+        };
+        self.send_tape();
+    }
+
+    fn tape_tick(&mut self) {
+        let m = &mut self.studio.machine;
+        // held still under the finger
+        if let Some((v, when)) = m.spin
+            && v != 0.0
+            && when.elapsed().as_millis() > 60
+        {
+            m.spin = Some((0.0, when));
+            self.send_tape();
+        }
+        let m = &mut self.studio.machine;
+        if let Some(l) = m.tape.onto.and_then(|i| m.tape.layers[i].as_ref())
+            && l.filled() >= m.tape.frames
+        {
+            m.full += 1;
+            // (its end is still being joined to its start on the first)
+            if m.full > 1 {
+                m.tape.onto = None;
+                self.status = "That's a layer. Record another over it, or change the speed".into();
+                self.send_tape();
+            }
+        }
+        // what it records from goes with the track that's chosen
+        if self.studio.machine.going && self.track != Some(self.studio.machine.tape.track) {
+            self.send_tape();
+        }
+    }
+
+    pub(super) fn tape_do(&mut self, what: TapeDo) {
+        let empty = self.studio.machine.tape.empty();
+        let m = &mut self.studio.machine;
+        match what {
+            TapeDo::Record => return self.tape_record(),
+            TapeDo::Go(on) => m.going = on,
+            TapeDo::Back => m.back = !m.back,
+            TapeDo::Bars(n) if empty => m.bars = n,
+            TapeDo::Bars(_) => self.status = "Its length is set by the first layer. Wipe it to change that".into(),
+            TapeDo::Mic(on) => {
+                m.tape.mic = on;
+                if on {
+                    self.microphone();
+                }
+            }
+            TapeDo::Mute(i) => {
+                m.spin = None;
+                if let Some(on) = m.tape.on.get_mut(i) {
+                    *on = !*on;
+                }
+            }
+            TapeDo::TakeOff => {
+                m.tape.onto = None;
+                if let Some(l) = m.tape.layers.iter_mut().rev().find(|l| l.is_some()) {
+                    *l = None;
+                }
+            }
+            TapeDo::Wipe => {
+                m.tape.layers = Default::default();
+                m.tape.onto = None;
+                m.going = false;
+            }
+            TapeDo::Spin(v) => m.spin = v.map(|v| (v, Instant::now())),
+            TapeDo::Keys => {
+                let sound = m.tape.mixed(self.rate);
+                self.studio.machine.going = false;
+                self.set_tune(None);
+                self.send_tape();
+                self.make_keys("Tape", &sound);
+                return self.studio_page(Page::Recording);
+            }
+            TapeDo::Song => return self.tape_to_song(),
+        }
+        self.send_tape();
+    }
+
+    /// Once round the tape, as audio at the playhead.
+    fn tape_to_song(&mut self) {
+        let sound = self.studio.machine.tape.mixed(self.rate);
+        let dir = self.recordings_dir();
+        let path = crate::mine::free_path(&dir, "Tape");
+        if let Err(e) = std::fs::create_dir_all(&dir)
+            .map_err(|e| e.to_string())
+            .and_then(|_| crate::pool::write_wav(&path, &sound, self.rate as u32))
+        {
+            self.status = format!("Couldn't write it: {e}");
+            return;
+        }
+        let here = self.track;
+        let _ = self.own_audio(vec![(path, Ok(std::sync::Arc::new(crate::pool::Audio::new(sound))))]);
+        self.track = here;
+        let bar = crate::time::position(&self.set, self.playhead.max(0.0)).0;
+        self.status = format!("The tape's in your song, on a track of its own from bar {bar}");
+    }
+
+    // ---- sampling
+
+    /// Whether the microphone's open. If not, it's asked for (and the first time, so are you).
+    fn microphone(&mut self) -> bool {
+        use crate::audio::InputState;
+        let Some(o) = &mut self.output else {
+            self.status = "No sound. Open Setup below to choose where to play".into();
+            return false;
+        };
+        o.listen();
+        match o.input() {
+            InputState::Open(_) => true,
+            InputState::Failed(e) => {
+                self.status = format!("Can't use the microphone: {e}");
+                false
+            }
+            _ => {
+                self.status = "Getting the microphone. Allow it if you're asked".into();
+                false
+            }
+        }
+    }
+
+    /// The sample button pressed, or let go of.
+    pub(super) fn sample(&mut self, down: bool) {
+        match (&mut self.studio.taking, down) {
+            // tapped again: that's the end of it
+            (Some(_), true) => self.finish_taking(),
+            (None, true) => {
+                // it would hear what's playing
+                self.set_tune(None);
+                self.studio.machine.going = false;
+                self.send(Command::Tape(None));
+                if self.playing {
+                    let _ = self.update(Message::Stop);
+                }
+                let open = self.microphone();
+                if !open && self.output.is_none() {
+                    return;
+                }
+                self.studio.taking = Some(Taking { onto: None, began: Instant::now(), tapped: false, down: true });
+                if open {
+                    self.begin_taking();
+                }
+            }
+            (Some(t), false) => {
+                t.down = false;
+                if t.began.elapsed().as_millis() < 350 {
+                    t.tapped = true;
+                } else if t.onto.is_some() {
+                    self.finish_taking();
+                } else {
+                    self.studio.taking = None;
+                    self.status = "The microphone wasn't ready. Try again now".into();
+                }
+            }
+            (None, false) => {}
+        }
+    }
+
+    fn begin_taking(&mut self) {
+        let l = Layer::new((crate::mine::LONGEST * self.rate) as usize);
+        self.send(Command::Take(Some(l.clone())));
+        self.status = "Listening".into();
+        if let Some(t) = &mut self.studio.taking {
+            t.onto = Some(l);
+        }
+    }
+
+    fn stop_taking(&mut self) {
+        if self.studio.taking.take().is_some() {
+            self.send(Command::Take(None));
+        }
+    }
+
+    /// What was heard becomes an instrument, ready to play.
+    fn finish_taking(&mut self) {
+        let Some(l) = self.studio.taking.as_mut().and_then(|t| t.onto.take()) else {
+            self.studio.taking = None;
+            return;
+        };
+        self.stop_taking();
+        let n = self.set.tracks.iter().filter(|t| t.name.starts_with("Sample")).count() + 1;
+        self.make_keys(&format!("Sample {n}"), &l.sound());
+        self.studio_page(Page::Recording);
+    }
+
+    fn taking_tick(&mut self) {
+        use crate::audio::InputState;
+        let Some(t) = &self.studio.taking else { return };
+        match &t.onto {
+            Some(l) if l.filled() >= l.frames() => self.finish_taking(),
+            Some(_) => {}
+            None => match self.output.as_ref().map(|o| o.input()) {
+                Some(InputState::Open(_)) => self.begin_taking(),
+                Some(InputState::Failed(e)) => {
+                    self.studio.taking = None;
+                    self.status = format!("Can't use the microphone: {e}");
+                }
+                _ => {}
+            },
+        }
+    }
+
     /// Notes to show: key, how long since it started, and how long it was (or has been) held.
     fn showing(&self) -> Vec<(u8, f32, f32)> {
         let now = Instant::now();
@@ -299,11 +718,11 @@ impl App {
             .collect();
         if let Some(l) = self.studio.tune.filter(|_| !self.playing) {
             let beat = 60.0 / self.set.tempo as f32;
-            let at = (now.duration_since(self.studio.began).as_secs_f64() * self.set.tempo / 60.0) % TURN;
-            for (k, start, len) in l.tune.notes(l.low) {
-                let since = (at - start).rem_euclid(TURN) as f32;
-                v.push((*k, since * beat, (*len as f32).min(since) * beat));
-            }
+            let at = self.tune_beat();
+            l.each((at - 4.0).max(0.0), at, |k, start, len, _| {
+                let since = (at - start) as f32;
+                v.push((k, since * beat, (len as f32).min(since) * beat));
+            });
         }
         v
     }
@@ -316,7 +735,7 @@ impl App {
                 let v: Vec<_> = values.iter().filter(|(id, _)| shapes(id) || id.starts_with("sub_")).collect();
                 format!("{patch:?} {v:?}")
             }
-            (Page::Tape, Instrument::Sampler { instrument, sample, .. }) => format!("{instrument} {sample:?}"),
+            (Page::Recording, Instrument::Sampler { instrument, sample, .. }) => format!("{instrument} {sample:?}"),
             _ => return Rc::default(),
         };
         let mut had = self.studio.lines.borrow_mut();
@@ -360,22 +779,19 @@ impl App {
             .text_size(13)
             .padding([5, 8])
             .style(picker),
-            Space::new().width(Fill),
-            self.make_it_yours(t),
+            self.sampler_button(false),
         ]
+        .push(
+            matches!(t.instrument, Instrument::Plugin { .. })
+                .then(|| self.plugins.contains_key(&id))
+                .filter(|x| *x)
+                .map(|_| small("Open its window", false, MINT(), Message::PluginWindow(id))),
+        )
+        .push(Space::new().width(Fill))
+        .push((!matches!(t.instrument, Instrument::Plugin { .. })).then(|| self.make_it_yours(t)))
         .spacing(10)
         .align_y(Alignment::Center);
-        let Some(page) = self.page() else {
-            let own = text("This is a plugin: its maker's own window is where its sound is made.").size(14).font(SANS);
-            let open =
-                self.plugins.contains_key(&id).then(|| big("Open its window", MINT(), Message::PluginWindow(id)));
-            let middle = column![own.color(DIM())].push(open).spacing(16).align_x(Alignment::Center);
-            return container(column![head, container(middle).center(Fill)].spacing(12))
-                .padding([14, 24])
-                .width(Fill)
-                .height(Fill)
-                .into();
-        };
+        let Some(page) = self.page() else { return head.into() };
         // its pages, and something to hear them with
         let mut pages = row![].spacing(6);
         for p in studio::pages(&t.instrument) {
@@ -395,6 +811,9 @@ impl App {
             let on = self.studio.tune.is_some_and(|l| l.tune == *tune);
             pages = pages.push(small(tune.name(), on, AMBER(), Message::StudioTune((!on).then_some(*tune))));
         }
+        if self.studio.machine.going && page != Page::Tape {
+            pages = pages.push(small("Stop the tape", true, ROSE(), Message::StudioTape(TapeDo::Go(false))));
+        }
         let pages = pages.align_y(Alignment::Center);
 
         let dials = self.studio_dials(t, page);
@@ -409,6 +828,18 @@ impl App {
             notes: self.showing(),
             swing: self.studio.swing,
             time: self.studio.began.elapsed().as_secs_f32(),
+            player: self.tuned(),
+            // (still, but not at its very start, while nothing's playing it)
+            beat: match self.studio.tune {
+                Some(l) if l.tune == Tune::Player && !self.playing => self.tune_beat(),
+                _ => 0.4,
+            },
+            tape: (page == Page::Tape).then(|| self.studio.machine.tape.clone()),
+            rate: self.rate,
+            taking: self.studio.taking.as_ref().map(|t| {
+                let l = t.onto.as_ref();
+                (l.map(|l| l.sound_so_far(160)).unwrap_or_default(), t.tapped)
+            }),
             light: self.studio.blend.as_ref().map_or((0.0, 0.0), |b| b.at),
         };
         let picture: Element<_> = iced::widget::canvas(picture).width(Fill).height(Fill).into();
@@ -440,11 +871,33 @@ impl App {
             }
             _ => picture,
         };
-        let mut about = row![text(page.about()).size(12).font(SANS).color(DIM()), Space::new().width(Fill)]
-            .spacing(5)
-            .align_y(Alignment::Center);
+        let mut about = row![
+            text(if self.size.0 < 1400.0 && matches!(page, Page::Player | Page::Tape) { "" } else { page.about() })
+                .size(12)
+                .font(SANS)
+                .color(DIM()),
+            Space::new().width(Fill)
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center);
         for (name, on, values) in kinds(&t.instrument, page, self.studio.pad) {
             about = about.push(small(name, on, BLUE(), Message::StudioSet(values)));
+        }
+        if page == Page::Player {
+            for (name, toy) in TOYS {
+                about = about.push(small(name, self.studio.player.toy == toy, BLUE(), Message::StudioToy(toy)));
+            }
+            about = about.push(Space::new().width(10));
+            if !matches!(t.instrument, Instrument::Kit { .. }) {
+                for (i, (name, _)) in MOODS.iter().enumerate() {
+                    about = about.push(small(*name, self.studio.player.mood == i, MINT(), Message::StudioMood(i)));
+                }
+                about = about.push(Space::new().width(10));
+            }
+            about = about.push(small("Put it in the song", false, AMBER(), Message::StudioKeep));
+        }
+        if page == Page::Tape {
+            about = self.tape_buttons(about);
         }
         let mut under = row![];
         for (i, d) in dials.into_iter().enumerate() {
@@ -467,8 +920,11 @@ impl App {
     }
 
     fn studio_dials(&self, t: &Track, page: Page) -> [Dial; 4] {
-        if page != Page::Blend {
-            return studio::dials(&t.instrument, page, self.studio.pad);
+        match page {
+            Page::Blend => {}
+            Page::Player => return self.studio.player.dials(),
+            Page::Tape => return self.tape_dials(),
+            _ => return studio::dials(&t.instrument, page, self.studio.pad),
         }
         let share = studio::shares(self.studio.blend.as_ref().map_or((0.0, 0.0), |b| b.at));
         [0, 1, 2, 3].map(|i| Dial {
@@ -477,6 +933,72 @@ impl App {
             says: format!("{:.0}%", share[i] * 100.0),
             about: "How much of this corner's sound there is",
         })
+    }
+
+    fn tape_dials(&self) -> [Dial; 4] {
+        let m = &self.studio.machine;
+        let share = |x: f32| if x < 0.005 { "Off".to_string() } else { format!("{:.0}%", x * 100.0) };
+        let speed = match m.speed {
+            v if (v - 1.0).abs() < 0.01 => "As it was".into(),
+            v if (v - 0.5).abs() < 0.005 => "Half".into(),
+            v if (v - 2.0).abs() < 0.01 => "Double".into(),
+            v if (v - 0.25).abs() < 0.003 => "Quarter".into(),
+            v => format!("{v:.2} times"),
+        };
+        let dial = |name, at, says, about| Dial { name, at, says, about };
+        [
+            dial("Speed", ((m.speed.log2() + 2.0) / 3.0).clamp(0.0, 1.0), speed, "Slower is lower, faster is higher"),
+            dial("Wobble", m.tape.wobble, share(m.tape.wobble), "A tired machine that can't keep its speed"),
+            dial("Warmth", m.tape.warmth, share(m.tape.warmth), "Old tape: softer, and thicker"),
+            dial("Loudness", m.tape.loudness, share(m.tape.loudness), "The tape against what you play over it"),
+        ]
+    }
+
+    /// What can be done with the tape, along the top of it.
+    fn tape_buttons<'a>(&self, mut r: iced::widget::Row<'a, Message>) -> iced::widget::Row<'a, Message> {
+        let m = &self.studio.machine;
+        let t = |label: &'static str, on, c, d| small(label, on, c, Message::StudioTape(d));
+        let empty = m.tape.empty();
+        if empty {
+            for n in [1, 2, 4] {
+                let label = ["1 bar", "2 bars", "4 bars"][n as usize / 2];
+                r = r.push(t(label, m.bars == n, BLUE(), TapeDo::Bars(n)));
+            }
+            r = r.push(Space::new().width(10));
+        }
+        r = r
+            .push(t("This track", !m.tape.mic, MINT(), TapeDo::Mic(false)))
+            .push(t("Microphone", m.tape.mic, MINT(), TapeDo::Mic(true)))
+            .push(Space::new().width(10));
+        r = r.push(t(
+            if m.tape.onto.is_some() { "Stop recording" } else { "Record a layer" },
+            true,
+            ROSE(),
+            TapeDo::Record,
+        ));
+        if empty {
+            return r;
+        }
+        r.push(t(if m.going { "Stop" } else { "Play" }, m.going, AMBER(), TapeDo::Go(!m.going)))
+            .push(t("Backwards", m.back, VIOLET(), TapeDo::Back))
+            .push(t("Take one off", false, VIOLET(), TapeDo::TakeOff))
+            .push(t("Wipe it", false, ROSE(), TapeDo::Wipe))
+            .push(Space::new().width(10))
+            .push(t("Play it on the keys", false, AMBER(), TapeDo::Keys))
+            .push(t("Put it in the song", false, AMBER(), TapeDo::Song))
+    }
+
+    /// The button that's held to take a sample.
+    fn sampler_button(&self, large: bool) -> Element<'_, Message> {
+        let (on, tapped) = self.studio.taking.as_ref().map_or((false, false), |t| (true, t.tapped));
+        super::tips::tip(
+            iced::widget::canvas(HoldButton { on, tapped, large })
+                .width(if large { 190 } else { 150 })
+                .height(if large { 50 } else { 30 }),
+            "Hold it down and make a noise. Let go, and play it on the keys. Or tap to start, and tap to stop",
+            "",
+            iced::widget::tooltip::Position::Bottom,
+        )
     }
 
     /// The sixteen drums, to choose one.
@@ -511,6 +1033,7 @@ impl App {
             big("A sound file", MINT(), Message::KeysPick),
             big("Drums", AMBER(), Message::AddTrack(Kind::Instrument, Instrument::kit())),
         ]
+        .push(self.sampler_button(true))
         .push(clip.map(|c| big("The recording on this track", ROSE(), Message::KeysFromClip(c.id))))
         .spacing(12);
         container(
@@ -518,16 +1041,105 @@ impl App {
                 text("Make a sound").size(26).font(SANS).color(TEXT()),
                 text("Start from").size(13).font(SANS).color(DIM()),
                 start,
-                text("Or record something in Arrange, right-click it, and choose Play it on the keys.")
-                    .size(12)
-                    .font(SANS)
-                    .color(DIM()),
+                text("Hold the red button, make a noise, let go: it's an instrument.").size(12).font(SANS).color(DIM()),
             ]
             .spacing(14)
             .align_x(Alignment::Center),
         )
         .center(Fill)
         .into()
+    }
+}
+
+/// What's asked of the tape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TapeDo {
+    /// a layer, or stop recording one
+    Record,
+    Go(bool),
+    Back,
+    /// how long it is, while it's empty
+    Bars(u32),
+    Mic(bool),
+    Mute(usize),
+    /// the last layer
+    TakeOff,
+    Wipe,
+    /// turned by hand, this fast (None: let go of)
+    Spin(Option<f32>),
+    Keys,
+    Song,
+}
+
+/// The Speed dial: a quarter to double, with places that are easy to find.
+fn tape_speed(x: f32) -> f32 {
+    let v = 2f32.powf(x.clamp(0.0, 1.0) * 3.0 - 2.0);
+    [0.25, 0.5, 1.0, 2.0].into_iter().find(|s| (v / s - 1.0).abs() < 0.035).unwrap_or(v)
+}
+
+struct HoldButton {
+    on: bool,
+    tapped: bool,
+    large: bool,
+}
+
+impl canvas::Program<Message> for HoldButton {
+    /// pressed, and not let go of
+    type State = bool;
+
+    fn update(&self, down: &mut bool, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) if cursor.is_over(bounds) => {
+                *down = true;
+                Some(Action::publish(Message::StudioSample(true)).and_capture())
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) if std::mem::take(down) => {
+                Some(Action::publish(Message::StudioSample(false)).and_capture())
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(&self, _: &bool, r: &Renderer, _: &Theme, bounds: Rectangle, cursor: Cursor) -> Vec<Geometry> {
+        let mut f = Frame::new(r, bounds.size());
+        let s = bounds.size();
+        let lit = self.on || cursor.is_over(bounds);
+        let shape = Path::rounded_rectangle(Point::new(0.5, 0.5), Size::new(s.width - 1.0, s.height - 1.0), 7.0.into());
+        f.fill(
+            &shape,
+            alpha(
+                ROSE(),
+                if self.on {
+                    0.5
+                } else if lit {
+                    0.26
+                } else {
+                    0.14
+                },
+            ),
+        );
+        f.stroke(&shape, Stroke::default().with_width(1.0).with_color(alpha(ROSE(), 0.8)));
+        let size = if self.large { 16.0 } else { 13.0 };
+        f.fill(&Path::circle(Point::new(s.height * 0.55, s.height / 2.0), size * 0.36), ROSE());
+        let says = match (self.on, self.tapped) {
+            (true, true) => "Tap to stop",
+            (true, false) => "Let go to stop",
+            _ => "Hold to sample",
+        };
+        f.fill_text(Text {
+            content: says.into(),
+            position: Point::new(s.height * 0.95, s.height / 2.0),
+            color: TEXT(),
+            size: size.into(),
+            font: SANS,
+            align_y: alignment::Vertical::Center,
+            ..Text::default()
+        });
+        vec![f.into_geometry()]
+    }
+
+    fn mouse_interaction(&self, _: &bool, bounds: Rectangle, cursor: Cursor) -> Interaction {
+        if cursor.is_over(bounds) { Interaction::Pointer } else { Interaction::default() }
     }
 }
 
@@ -762,6 +1374,12 @@ struct Picture {
     swing: f32,
     time: f32,
     light: (f32, f32),
+    player: Player,
+    beat: f64,
+    tape: Option<Tape>,
+    rate: f64,
+    /// a sample being taken: its outline so far, and whether it was tapped
+    taking: Option<(Vec<f32>, bool)>,
 }
 
 fn mix(a: Color, b: Color, t: f32) -> Color {
@@ -900,8 +1518,9 @@ impl Picture {
                 vec![(0, (0.8 - long) / 0.42), (1, out / 1.1)]
             }
             Page::Space => vec![(0, across), (1, ((0.92 - y) / 0.84).clamp(0.0, 1.0))],
-            Page::Tape => vec![(0, across)],
+            Page::Recording => vec![(0, across)],
             Page::Hit => vec![(1, across), (0, ((0.9 - y) / 0.8).clamp(0.0, 1.0))],
+            Page::Player | Page::Tape => return Message::Noop,
             Page::Blend => return Message::StudioBlend(across, ((y - 0.06) / 0.88).clamp(0.0, 1.0)),
         })
     }
@@ -1213,7 +1832,7 @@ impl Picture {
         f.fill(&Path::circle(p, 9.0), share(self.light.0, self.light.1));
     }
 
-    fn draw_tape(&self, f: &mut Frame, s: Size) {
+    fn draw_recording(&self, f: &mut Frame, s: Size) {
         let all: Vec<f32> = self.lines.iter().flatten().copied().collect();
         if all.is_empty() {
             words(f, "Its recording couldn't be found", Point::new(s.width * 0.06, s.height * 0.5), DIM(), false);
@@ -1250,6 +1869,239 @@ impl Picture {
         f.stroke(&Path::line(Point::new(h, mid - high * 1.15), Point::new(h, mid + high * 1.15)), round(TEXT(), 2.5));
         glow(f, Point::new(h, mid - high * 1.15), 8.0, TEXT());
         words(f, "starts here", Point::new(h + 14.0, mid - high * 1.15 - 8.0), TEXT(), false);
+    }
+
+    /// A sample coming in.
+    fn draw_taking(&self, f: &mut Frame, s: Size) {
+        let Some((so_far, tapped)) = &self.taking else { return };
+        let mid = Point::new(s.width / 2.0, s.height / 2.0);
+        let last = so_far.last().copied().unwrap_or(0.0).min(1.0);
+        for k in [3.4, 2.4, 1.6] {
+            f.fill(&Path::circle(mid, s.height * 0.09 * k * (1.0 + last * 0.6)), alpha(ROSE(), 0.07));
+        }
+        // the newest in the middle, going off to both sides
+        let w = s.width * 0.45 / 160.0;
+        for (i, v) in so_far.iter().rev().enumerate() {
+            let h = (v.powf(0.7) * s.height * 0.42).max(1.0);
+            let fade = 1.0 - i as f32 / 170.0;
+            for side in [-1.0, 1.0] {
+                let x = mid.x + side * i as f32 * w;
+                f.fill_rectangle(Point::new(x - w * 0.35, mid.y - h), Size::new(w * 0.7, h * 2.0), alpha(ROSE(), fade));
+            }
+        }
+        let says = match (so_far.is_empty(), tapped) {
+            (true, _) => "Getting the microphone",
+            (_, true) => "Listening. Tap the button to stop",
+            _ => "Listening. Let go when you're done",
+        };
+        f.fill_text(Text {
+            content: says.into(),
+            position: Point::new(mid.x, s.height * 0.92),
+            color: TEXT(),
+            size: 14.0.into(),
+            font: SANS,
+            align_x: alignment::Horizontal::Center.into(),
+            align_y: alignment::Vertical::Center,
+            ..Text::default()
+        });
+    }
+
+    /// Where a dot of the Player's grid is, and how big.
+    fn dot(&self, s: Size, step: usize, row: usize) -> (Point, f32) {
+        let (w, h) = (s.width * 0.88 / self.player.steps() as f32, s.height * 0.9 / ROWS as f32);
+        let p = Point::new(s.width * 0.06 + w * (step as f32 + 0.5), s.height * 0.95 - h * (row as f32 + 0.5));
+        (p, (w.min(h) * 0.36).min(26.0))
+    }
+
+    /// The dot at a place, if there's one.
+    fn dot_at(&self, s: Size, p: Point) -> Option<(usize, usize)> {
+        let n = self.player.steps();
+        let x = ((p.x - s.width * 0.06) / (s.width * 0.88) * n as f32).floor();
+        let y = ((s.height * 0.95 - p.y) / (s.height * 0.9) * ROWS as f32).floor();
+        (x >= 0.0 && y >= 0.0 && (x as usize) < n && (y as usize) < ROWS).then_some((x as usize, y as usize))
+    }
+
+    fn draw_player(&self, f: &mut Frame, s: Size) {
+        let p = &self.player;
+        // how long ago each key was last played
+        let ago = |key: u8| self.notes.iter().filter(|n| n.0 == key).map(|n| n.1).fold(9.0f32, f32::min);
+        let color = |row: usize| rainbow(row as f32 / (ROWS - 1) as f32);
+        let row_of = |key: u8| p.keys.iter().position(|k| *k == key).unwrap_or(0);
+        match p.toy {
+            Toy::Dots => {
+                let pace = 1.0 / [1.0, 2.0, 3.0, 4.0, 6.0, 8.0][(p.dials[0][1] * 5.0).round() as usize % 6];
+                let now = (self.beat / pace).floor().max(0.0) as usize % p.steps();
+                let running = !self.notes.is_empty();
+                for step in 0..p.steps() {
+                    for row in 0..ROWS {
+                        let (c, r) = self.dot(s, step, row);
+                        let here = running && step == now;
+                        if p.dots[step] >> row & 1 == 1 {
+                            let hit = if here { (-ago(p.keys[row]) * 7.0).exp() } else { 0.0 };
+                            if hit > 0.05 {
+                                f.fill(&Path::circle(c, r * (1.0 + hit * 0.9)), alpha(color(row), 0.3 * hit));
+                            }
+                            f.fill(&Path::circle(c, r * (0.86 + 0.24 * hit)), color(row));
+                        } else {
+                            f.fill(
+                                &Path::circle(c, r * 0.24),
+                                alpha(if here { TEXT() } else { DIM() }, if here { 0.8 } else { 0.4 }),
+                            );
+                        }
+                    }
+                }
+            }
+            Toy::Planets => {
+                let c = Point::new(s.width / 2.0, s.height / 2.0);
+                let n = p.count();
+                let far = |k: usize| s.height * (0.13 + 0.33 * (k + 1) as f32 / n as f32);
+                // they ring as they cross the line
+                f.stroke(&Path::line(c, Point::new(c.x, s.height * 0.02)), round(alpha(TEXT(), 0.3), 2.0));
+                for k in 0..n {
+                    let (r, phase) = (far(k), (self.beat / p.year(k)).fract() as f32);
+                    let col = color(row_of(p.plays(k)));
+                    let hit = (-phase * p.year(k) as f32 * 5.0).exp();
+                    let oval = |r: f32| {
+                        line_of((0..=80).map(move |i| {
+                            let t = TAU * i as f32 / 80.0;
+                            c + Vector::new(t.sin() * r * 1.7, -t.cos() * r)
+                        }))
+                    };
+                    f.stroke(&oval(r), round(alpha(col, 0.22 + 0.6 * hit), 1.5 + 2.5 * hit));
+                    // its tail
+                    for j in (0..14).rev() {
+                        let t = TAU * (phase - j as f32 * 0.008);
+                        let q = c + Vector::new(t.sin() * r * 1.7, -t.cos() * r);
+                        f.fill(
+                            &Path::circle(q, 11.0 * (1.0 - j as f32 / 16.0)),
+                            alpha(col, if j == 0 { 1.0 } else { 0.12 }),
+                        );
+                    }
+                    if hit > 0.05 {
+                        f.fill(
+                            &Path::circle(Point::new(c.x, c.y - r), 11.0 + 20.0 * (1.0 - hit)),
+                            alpha(col, hit * 0.4),
+                        );
+                    }
+                }
+                glow(f, c, 13.0 + 6.0 * self.level(), AMBER());
+            }
+            Toy::Balls => {
+                let n = p.count();
+                let (floor, high) = (s.height * 0.9, s.height * 0.76);
+                f.stroke(
+                    &Path::line(Point::new(s.width * 0.06, floor), Point::new(s.width * 0.94, floor)),
+                    round(alpha(DIM(), 0.6), 2.5),
+                );
+                for k in 0..n {
+                    let x = s.width * (0.06 + 0.88 * (k as f32 + 0.5) / n as f32);
+                    let (h, bounced) = p.height(k, self.beat);
+                    let first = row_of(p.plays(k));
+                    let col = color((first + bounced.saturating_sub(1)) % ROWS);
+                    // where it's been
+                    for j in (1..9).take_while(|j| *j as f64 * 0.03 < p.falling(k, self.beat)) {
+                        let (h, _) = p.height(k, self.beat - j as f64 * 0.03);
+                        let q = Point::new(x, floor - 13.0 - h * high);
+                        f.fill(&Path::circle(q, 13.0 * (1.0 - j as f32 / 11.0)), alpha(col, 0.12));
+                    }
+                    let y = floor - 13.0 - h * high;
+                    // squashed as it lands
+                    let flat = (1.0 - h * 14.0).max(0.0) * if bounced > 0 { 1.0 } else { 0.0 };
+                    if flat > 0.0 {
+                        let w = 30.0 + 50.0 * (1.0 - flat);
+                        f.stroke(
+                            &Path::line(Point::new(x - w, floor), Point::new(x + w, floor)),
+                            round(alpha(col, flat), 4.0),
+                        );
+                    }
+                    glow(f, Point::new(x, y + flat * 3.0), 13.0, col);
+                    f.fill_rectangle(Point::new(x - 16.0, floor - 26.0 - high), Size::new(32.0, 2.0), alpha(col, 0.35));
+                }
+            }
+        }
+    }
+
+    /// How tall the tape's strip for each layer is, and where the first is.
+    fn lanes(&self, s: Size) -> (f32, f32) {
+        (s.height * 0.4, s.height * 0.52 / LAYERS as f32)
+    }
+
+    fn draw_tape(&self, f: &mut Frame, s: Size) {
+        let Some(t) = &self.tape else { return };
+        let at = (t.position() / t.frames as f64) as f32;
+        let (top, lane) = self.lanes(s);
+        let mid = s.width / 2.0;
+        // the reels: one empties as the other fills
+        let r = s.height * 0.15;
+        let turn = at * TAU * 3.0;
+        let (left, right) = (Point::new(s.width * 0.2, s.height * 0.2), Point::new(s.width * 0.8, s.height * 0.2));
+        for (c, full) in [(left, 1.0 - at), (right, at)] {
+            f.fill(&Path::circle(c, r * (0.55 + 0.45 * full)), alpha(AMBER(), 0.35));
+            f.stroke(&Path::circle(c, r * 1.06), round(alpha(TEXT(), 0.5), 2.0));
+            f.fill(&Path::circle(c, r * 0.42), PANEL());
+            for k in 0..3 {
+                let a = turn + TAU * k as f32 / 3.0;
+                let v = Vector::new(a.cos(), a.sin());
+                f.stroke(&Path::line(c + v * (r * 0.14), c + v * (r * 0.38)), round(TEXT(), 5.0));
+            }
+        }
+        let head = Point::new(mid, s.height * 0.34);
+        let path = [
+            Point::new(left.x, left.y + r * 0.8),
+            Point::new(s.width * 0.33, head.y),
+            head,
+            Point::new(s.width * 0.67, head.y),
+            Point::new(right.x, right.y + r * 0.8),
+        ];
+        f.stroke(&line_of(path.into_iter()), round(AMBER(), 3.0));
+        let on = t.onto.is_some();
+        glow(f, head, 7.0, if on { ROSE() } else { TEXT() });
+        // the layers, going by under the head
+        let n = 220;
+        let w = s.width * 0.88;
+        for (k, l) in t.layers.iter().enumerate() {
+            let y = top + lane * (k as f32 + 0.5);
+            let writing = t.onto == Some(k);
+            let c = if writing { ROSE() } else { track_color(k as u8) };
+            let c = if t.on[k] { c } else { alpha(c, 0.25) };
+            f.fill_rectangle(
+                Point::new(s.width * 0.06, y - lane * 0.42),
+                Size::new(w, lane * 0.84),
+                alpha(DIM(), if l.is_some() { 0.09 } else { 0.035 }),
+            );
+            let Some(l) = l else { continue };
+            // as tall as there's room for: a quiet layer's still one to see
+            let shape = l.outline(n);
+            let most = shape.iter().fold(0.05f32, |m, v| m.max(*v));
+            for (i, v) in shape.into_iter().map(|v| v / most).enumerate() {
+                // each part of it, from the head
+                let from = (i as f32 / n as f32 - at + 1.5).fract() - 0.5;
+                let h = (v.powf(0.7) * lane * 0.42).max(0.8);
+                let x = mid + from * w;
+                f.fill_rectangle(Point::new(x, y - h), Size::new(w / n as f32 * 0.7, h * 2.0), c);
+            }
+            // where it begins and ends
+            let x = mid + ((1.5 - at).fract() - 0.5) * w;
+            f.fill_rectangle(Point::new(x, y - lane * 0.42), Size::new(1.5, lane * 0.84), alpha(TEXT(), 0.4));
+        }
+        if !t.empty() {
+            f.stroke(
+                &Path::line(head, Point::new(mid, top + lane * LAYERS as f32)),
+                round(if on { ROSE() } else { alpha(TEXT(), 0.7) }, 2.0),
+            );
+        }
+        if t.empty() {
+            f.fill_text(Text {
+                content: "Press Record a layer, then play".into(),
+                position: Point::new(mid, top + lane * 3.0),
+                color: DIM(),
+                size: 14.0.into(),
+                font: SANS,
+                align_x: alignment::Horizontal::Center.into(),
+                align_y: alignment::Vertical::Center,
+                ..Text::default()
+            });
+        }
     }
 
     fn draw_hit(&self, f: &mut Frame, s: Size) {
@@ -1327,17 +2179,91 @@ fn words(f: &mut Frame, s: &str, at: Point, color: Color, right: bool) {
     });
 }
 
-impl canvas::Program<Message> for Picture {
-    /// what's been taken hold of
-    type State = Option<usize>;
+/// Something in a picture that's been taken hold of.
+#[derive(Default)]
+struct Grip {
+    /// which part of it (Shape's), if anything's held
+    part: Option<usize>,
+    /// whether the grid's being filled in or cleared, and the last dot done
+    dots: Option<(bool, (usize, usize))>,
+    /// the tape: where the pointer last was, when, and how far it's come
+    tape: Option<(f32, Instant, f32)>,
+}
 
-    fn update(
-        &self,
-        held: &mut Option<usize>,
-        event: &Event,
-        bounds: Rectangle,
-        cursor: Cursor,
-    ) -> Option<Action<Message>> {
+impl Picture {
+    fn grid(&self, g: &mut Grip, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
+        let dot = |p: Point| self.dot_at(bounds.size(), p);
+        let set = |(step, row): (usize, usize), on| Action::publish(Message::StudioDot(step, row, on)).and_capture();
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
+                let at = dot(cursor.position_in(bounds)?)?;
+                let on = self.player.dots[at.0] >> at.1 & 1 == 0;
+                g.dots = Some((on, at));
+                Some(set(at, on))
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                let (on, last) = g.dots?;
+                let at = dot(Point::new(position.x - bounds.x, position.y - bounds.y))?;
+                if at == last {
+                    return None;
+                }
+                g.dots = Some((on, at));
+                Some(set(at, on))
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                g.dots.take()?;
+                Some(Action::request_redraw())
+            }
+            _ => None,
+        }
+    }
+
+    /// The tape turned by hand; a press that doesn't move it hushes a layer.
+    fn reel(&self, g: &mut Grip, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
+        let t = self.tape.as_ref()?;
+        let ask = |d| Action::publish(Message::StudioTape(d)).and_capture();
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
+                let p = cursor.position_in(bounds)?;
+                g.tape = Some((p.x, Instant::now(), 0.0));
+                Some(ask(TapeDo::Spin(Some(0.0))))
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                let (x, when, far) = g.tape?;
+                let now = position.x - bounds.x;
+                let dt = when.elapsed().as_secs_f32().max(0.004);
+                let frames = (x - now) / (bounds.width * 0.88) * t.frames as f32;
+                g.tape = Some((now, Instant::now(), far + (now - x).abs()));
+                Some(ask(TapeDo::Spin(Some((frames / dt / self.rate as f32).clamp(-6.0, 6.0)))))
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                let (_, _, far) = g.tape.take()?;
+                let (top, lane) = self.lanes(bounds.size());
+                let layer =
+                    cursor.position_in(bounds).map(|p| (p.y - top) / lane).filter(|y| *y >= 0.0).map(|y| y as usize);
+                match layer.filter(|k| far < 4.0 && t.layers.get(*k).is_some_and(|l| l.is_some())) {
+                    Some(k) => Some(ask(TapeDo::Mute(k))),
+                    None => Some(ask(TapeDo::Spin(None))),
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+impl canvas::Program<Message> for Picture {
+    type State = Grip;
+
+    fn update(&self, g: &mut Grip, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
+        if self.taking.is_some() {
+            return None;
+        }
+        match self.page {
+            Page::Player if self.player.toy == Toy::Dots => return self.grid(g, event, bounds, cursor),
+            Page::Tape => return self.reel(g, event, bounds, cursor),
+            _ => {}
+        }
+        let held = &mut g.part;
         let s = bounds.size();
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
@@ -1365,10 +2291,14 @@ impl canvas::Program<Message> for Picture {
         }
     }
 
-    fn draw(&self, _: &Option<usize>, r: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+    fn draw(&self, _: &Grip, r: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
         let mut f = Frame::new(r, bounds.size());
         let s = bounds.size();
         f.fill(&Path::rounded_rectangle(Point::ORIGIN, s, 14.0.into()), PANEL());
+        if self.taking.is_some() {
+            self.draw_taking(&mut f, s);
+            return vec![f.into_geometry()];
+        }
         match self.page {
             Page::Wave => self.draw_wave(&mut f, s),
             Page::Light => self.draw_light(&mut f, s),
@@ -1376,14 +2306,16 @@ impl canvas::Program<Message> for Picture {
             Page::Motion => self.draw_motion(&mut f, s),
             Page::Space => self.draw_space(&mut f, s),
             Page::Blend => self.draw_blend(&mut f, s),
-            Page::Tape => self.draw_tape(&mut f, s),
+            Page::Recording => self.draw_recording(&mut f, s),
             Page::Hit => self.draw_hit(&mut f, s),
+            Page::Player => self.draw_player(&mut f, s),
+            Page::Tape => self.draw_tape(&mut f, s),
         }
         vec![f.into_geometry()]
     }
 
-    fn mouse_interaction(&self, held: &Option<usize>, bounds: Rectangle, cursor: Cursor) -> Interaction {
-        if held.is_some() {
+    fn mouse_interaction(&self, g: &Grip, bounds: Rectangle, cursor: Cursor) -> Interaction {
+        if g.part.is_some() || g.tape.is_some() {
             Interaction::Grabbing
         } else if cursor.is_over(bounds) {
             Interaction::Grab

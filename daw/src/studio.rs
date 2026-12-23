@@ -12,7 +12,7 @@ pub enum Page {
     /// where the sound starts: an oscillator's wave
     Wave,
     /// or a recording
-    Tape,
+    Recording,
     /// or a drum
     Hit,
     /// a filter
@@ -25,44 +25,52 @@ pub enum Page {
     Space,
     /// four sounds, and anywhere between them
     Blend,
+    /// toys that play it by themselves (selfplay.rs)
+    Player,
+    /// a loop to layer it on (tape.rs)
+    Tape,
 }
 
 impl Page {
     pub fn name(self) -> &'static str {
         match self {
             Page::Wave => "Wave",
-            Page::Tape => "Recording",
+            Page::Recording => "Recording",
             Page::Hit => "Hit",
             Page::Light => "Light",
             Page::Shape => "Shape",
             Page::Motion => "Motion",
             Page::Space => "Space",
             Page::Blend => "Blend",
+            Page::Player => "Player",
+            Page::Tape => "Tape",
         }
     }
     /// What it's for, said over its picture.
     pub fn about(self) -> &'static str {
         match self {
             Page::Wave => "The raw sound. Drag across to change its wave, up to twist it.",
-            Page::Tape => "Your sound's recording. Drag to where it should start.",
+            Page::Recording => "Your sound's recording. Drag to where it should start.",
             Page::Hit => "One drum at a time. Press a pad to choose it, drag the skin to tune and stretch it.",
             Page::Light => "How bright it is. Drag across to let more light through, up for a sharper edge.",
             Page::Shape => "How loud it is over a note. Drag the three points.",
             Page::Motion => "Something that moves by itself. Drag the weight: down is slower, out is further.",
             Page::Space => "The room it's in. Drag across for echo, up for a bigger room.",
             Page::Blend => "A sound in each corner. Drag the light anywhere between them.",
+            Page::Player => "It plays by itself. Press a key to move it higher or lower.",
+            Page::Tape => "Record a layer, then another over it. Drag the tape to spin it by hand.",
         }
     }
 }
 
-/// The pages an instrument has. A plugin has a window of its own instead.
+/// The pages an instrument has. A plugin's sound is made in a window of its own.
 pub fn pages(inst: &Instrument) -> &'static [Page] {
     use Page::*;
     match inst {
-        Instrument::Prism { .. } => &[Wave, Light, Shape, Motion, Space, Blend],
-        Instrument::Kit { .. } => &[Hit, Light],
-        Instrument::Sampler { .. } => &[Tape, Light, Shape],
-        Instrument::Plugin { .. } => &[],
+        Instrument::Prism { .. } => &[Wave, Light, Shape, Motion, Space, Blend, Player, Tape],
+        Instrument::Kit { .. } => &[Hit, Light, Player, Tape],
+        Instrument::Sampler { .. } => &[Recording, Light, Shape, Player, Tape],
+        Instrument::Plugin { .. } => &[Player, Tape],
     }
 }
 
@@ -418,13 +426,13 @@ pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Valu
             }
         },
         (Page::Space, _) => set_effect(inst, CHORUS, x),
-        (Page::Tape, 0) => one("start", x * tape_length(inst)),
-        (Page::Tape, 1) => {
+        (Page::Recording, 0) => one("start", x * tape_length(inst)),
+        (Page::Recording, 1) => {
             // whole semitones: it stays in a key
             spec(inst, "tune").map_or(vec![], |p| one("tune", p.from_norm(x).round()))
         }
-        (Page::Tape, 2) => set("glide", x),
-        (Page::Tape, _) => set("vel_amp", x),
+        (Page::Recording, 2) => set("glide", x),
+        (Page::Recording, _) => set("vel_amp", x),
         _ => vec![],
     }
 }
@@ -710,6 +718,8 @@ pub enum Tune {
     Chords,
     Long,
     Beat,
+    /// whatever the Player's doing
+    Player,
 }
 
 impl Tune {
@@ -719,17 +729,19 @@ impl Tune {
             Tune::Chords => "Chords",
             Tune::Long => "One long note",
             Tune::Beat => "A beat",
+            Tune::Player => "The Player",
         }
     }
     pub fn all(inst: &Instrument) -> &'static [Tune] {
         match inst {
-            Instrument::Kit { .. } => &[Tune::Beat],
-            _ => &[Tune::Notes, Tune::Chords, Tune::Long],
+            Instrument::Kit { .. } => &[Tune::Beat, Tune::Player],
+            _ => &[Tune::Notes, Tune::Chords, Tune::Long, Tune::Player],
         }
     }
     /// Its notes (key, beat, length), over four beats. `low` for a bass.
     pub fn notes(self, low: bool) -> &'static [(u8, f64, f64)] {
         match (self, low) {
+            (Tune::Player, _) => &[],
             (Tune::Beat, _) => &[
                 (36, 0.0, 0.2),
                 (42, 0.0, 0.2),
@@ -774,6 +786,29 @@ pub struct Looped {
     pub track: u64,
     pub tune: Tune,
     pub low: bool,
+    pub player: crate::selfplay::Player,
+}
+
+impl Looped {
+    /// What starts from one beat up to another, counted from when it began: key, beat, length
+    /// and velocity.
+    pub fn each(&self, from: f64, to: f64, mut play: impl FnMut(u8, f64, f64, f32)) {
+        if self.tune == Tune::Player {
+            return self.player.each(from, to, play);
+        }
+        for round in (from / TURN).floor() as i64..=(to / TURN).floor() as i64 {
+            for (key, start, length) in self.tune.notes(self.low) {
+                let start = start + round as f64 * TURN;
+                if start >= from && start < to {
+                    play(*key, start, *length, 0.8);
+                }
+            }
+        }
+    }
+    /// Whether this goes on from another without starting again: the same toy, changed.
+    pub fn goes_on(&self, from: &Looped) -> bool {
+        self.track == from.track && self.tune == Tune::Player && from.tune == Tune::Player
+    }
 }
 
 /// Beats in every tune.
@@ -802,7 +837,7 @@ mod tests {
     #[test]
     fn every_dial_goes_where_it_is_turned() {
         for inst in some() {
-            for &page in pages(&inst).iter().filter(|p| **p != Page::Blend) {
+            for &page in pages(&inst).iter().filter(|p| !matches!(p, Page::Blend | Page::Player | Page::Tape)) {
                 for i in 0..4 {
                     for x in [0.0, 0.31, 0.5, 0.9] {
                         let mut t = inst.clone();
@@ -820,7 +855,7 @@ mod tests {
     fn dials_change_what_is_heard() {
         let level = |i: &Instrument| crate::preview::raw(i.clone(), 24000.0);
         let inst = Instrument::prism(None);
-        for &page in pages(&inst).iter().filter(|p| **p != Page::Blend) {
+        for &page in pages(&inst).iter().filter(|p| !matches!(p, Page::Blend | Page::Player | Page::Tape)) {
             for i in 0..4 {
                 // (these two shape something that has to be there first)
                 let mut from = inst.clone();

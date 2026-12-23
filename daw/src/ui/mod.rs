@@ -428,6 +428,14 @@ pub enum Message {
     StudioCorner(usize, String),
     StudioBlend(f32, f32),
     StudioTune(Option<crate::studio::Tune>),
+    /// the Player's toy, its mood, a dot of its grid, and what it plays into the song
+    StudioToy(crate::selfplay::Toy),
+    StudioMood(usize),
+    StudioDot(usize, usize, bool),
+    StudioKeep,
+    StudioTape(studio::TapeDo),
+    /// the sample button pressed, or let go of
+    StudioSample(bool),
     /// name the track's sound to keep it (None: don't), what's typed, and keep it
     KeepSound(Option<u64>),
     KeepName(String),
@@ -2860,6 +2868,12 @@ impl App {
             Message::StudioCorner(i, n) => self.blend_corner(i, n),
             Message::StudioBlend(x, y) => self.blend_drag(x, y),
             Message::StudioTune(t) => self.set_tune(t),
+            Message::StudioToy(t) => self.studio_toy(t),
+            Message::StudioMood(m) => self.studio_mood(m),
+            Message::StudioDot(step, row, on) => self.studio_dot(step, row, on),
+            Message::StudioKeep => self.keep_player(),
+            Message::StudioTape(d) => self.tape_do(d),
+            Message::StudioSample(down) => self.sample(down),
             Message::KeepSound(None) => self.keeping = None,
             Message::KeepSound(Some(id)) => {
                 let Some(t) = self.set.track(id) else { return Task::none() };
