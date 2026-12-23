@@ -127,7 +127,7 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
         let hover = cursor.is_over(bounds) || state.drag.is_some();
         let track =
             Path::new(|b| b.arc(Arc { center: c, radius: r, start_angle: Radians(a0), end_angle: Radians(a1) }));
-        f.stroke(&track, Stroke::default().with_width(3.5).with_color(color_hex(0x1d2130)));
+        f.stroke(&track, Stroke::default().with_width(2.0).with_color(alpha(TEXT(), 0.17)));
         // from the middle for a range that crosses zero, else from the start
         let from = self.spec.middle().unwrap_or(0.0);
         let (s, e) = if norm >= from { (from, norm) } else { (norm, from) };
@@ -140,16 +140,24 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
                     end_angle: Radians(a0 + (a1 - a0) * e),
                 })
             });
-            f.stroke(&arc, Stroke::default().with_width(3.5).with_color(self.color));
+            if !paper() {
+                for (w, a) in [(9.0, 0.08), (5.5, 0.16)] {
+                    f.stroke(&arc, Stroke::default().with_width(w).with_color(alpha(self.color, a)));
+                }
+            }
+            f.stroke(&arc, Stroke::default().with_width(2.2).with_color(self.color));
         }
         if self.automated {
             let ring = Path::circle(c, r + 4.0);
             f.stroke(&ring, Stroke::default().with_width(1.0).with_color(alpha(AMBER(), 0.6)));
         }
         let ang = a0 + (a1 - a0) * norm;
-        let dot = Point::new(c.x + (r - 7.0) * ang.cos(), c.y + (r - 7.0) * ang.sin());
-        f.fill(&Path::circle(c, r - 4.0), if hover { color_hex(0x1a1d27) } else { color_hex(0x13161e) });
-        f.fill(&Path::circle(dot, 2.2), TEXT());
+        let at = |q: f32| Point::new(c.x + q * ang.cos(), c.y + q * ang.sin());
+        if hover {
+            f.fill(&Path::circle(c, r - 4.0), alpha(TEXT(), 0.08));
+        }
+        let hand = Stroke::default().with_width(2.0).with_color(TEXT()).with_line_cap(canvas::LineCap::Round);
+        f.stroke(&Path::line(at(r - 10.0), at(r - 1.0)), hand);
         // the name stays while it's turned: that's when it's needed
         for (content, y, color, font) in [
             (short(&self.spec.label), 52.0, DIM(), SANS),
@@ -210,7 +218,7 @@ impl<M> canvas::Program<M> for Meter {
         let zero = bounds.height * (1.0 - meter_norm(1.0));
         for (i, v) in [self.left, self.right].into_iter().enumerate() {
             let x = i as f32 * (w + 1.0);
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(w, bounds.height), color_hex(0x10131a));
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(w, bounds.height), alpha(TEXT(), 0.06));
             let h = bounds.height * meter_norm(v);
             let c = if v >= 1.0 {
                 ROSE()
@@ -219,7 +227,7 @@ impl<M> canvas::Program<M> for Meter {
             } else {
                 MINT()
             };
-            f.fill_rectangle(Point::new(x, bounds.height - h), Size::new(w, h), alpha(c, 0.85));
+            f.fill_rectangle(Point::new(x, bounds.height - h), Size::new(w, h), c);
         }
         f.fill_rectangle(Point::new(0.0, zero), Size::new(bounds.width, 1.0), alpha(TEXT(), 0.4));
         vec![f.into_geometry()]

@@ -419,7 +419,7 @@ impl canvas::Program<Message> for Roll<'_> {
         f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, VEL), BG());
         f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, 1.0), LINE());
         f.fill_text(Text {
-            content: "VELOCITY".into(),
+            content: "Velocity".into(),
             position: Point::new(8.0, notes_h + 8.0),
             color: DIM(),
             size: 9.0.into(),
@@ -453,7 +453,7 @@ impl canvas::Program<Message> for Roll<'_> {
         }
         if let Some(b) = self.playhead {
             let x = self.x(bounds, b).round();
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, bounds.height), AMBER());
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, bounds.height), TEXT());
         }
         if self.clip.notes.is_empty() {
             f.fill_text(Text {

@@ -86,9 +86,15 @@ pub fn small_at<'a>(
     explained(b, m, at)
 }
 
+/// A small word in a row of them: no outline.
+fn quiet_at<'a>(label: &'static str, on: bool, accent: iced::Color, m: Message, at: Position) -> Element<'a, Message> {
+    let b = button(text(label).size(12).font(SANS)).padding([2, 6]).style(quiet(on, accent));
+    explained(b, m, at)
+}
+
 /// An icon that does something, its tooltip left to whoever draws it.
 fn tool_plain<'a>(ic: Icon, m: Message) -> Element<'a, Message> {
-    button(container(icon(ic, TEXT())).center_y(16)).padding([5, 8]).style(chip(false, VIOLET())).on_press(m).into()
+    button(container(icon(ic, TEXT())).center_y(16)).padding([5, 8]).style(quiet(false, VIOLET())).on_press(m).into()
 }
 
 impl App {
@@ -109,7 +115,7 @@ impl App {
         let (num, den) = time::meter_at_bar(&self.set, bar0);
         let logo = row![
             tip(
-                button(text("prismo").size(18).font(SANS).color(VIOLET()))
+                button(text("prismo").size(18).font(SANS).color(TEXT()))
                     .padding(0)
                     .style(|_, _| button::Style::default())
                     .on_press(Message::ShowHome),
@@ -212,18 +218,18 @@ impl App {
             }
             tempo = tempo.push(b("Tap", Message::Tap, !self.taps_empty(), VIOLET()));
             tempo = tempo.push(tip(
-                text(format!("{num}/{den}")).font(MONO).size(13).color(BLUE()),
+                text(format!("{num}/{den}")).font(MONO).size(13).color(DIM()),
                 "Time signature. Change it in the Song tab",
                 "",
                 Position::Bottom,
             ));
         }
-        let mut place = row![text(pos).font(MONO).size(15).color(AMBER())].spacing(10).align_y(Alignment::Center);
+        let mut place = row![text(pos).font(MONO).size(15).color(TEXT())].spacing(10).align_y(Alignment::Center);
         if self.size.0 >= 1560.0 {
             place = place.push(text(clock).font(MONO).size(12).color(DIM()));
         }
         let position = tip(
-            container(place).padding([4, 10]).style(fill(color(0x10131a))),
+            container(place).padding([4, 6]),
             "Where the playhead is: bar, beat, sixteenth; then minutes and seconds",
             "",
             Position::Bottom,
@@ -299,7 +305,7 @@ impl App {
         .style(picker);
         let tools = container(
             row![
-                text("SNAP TO").size(9).font(SANS).color(DIM()),
+                text("Snap to").size(10).font(SANS).color(DIM()),
                 tip(snap, "What clips line up with as you move them. Hold Alt to move freely", "", Position::Bottom),
                 Space::new().width(Fill),
                 super::arrange::small("-", false, VIOLET(), Message::Zoom { factor: 0.8, anchor: self.scroll }),
@@ -396,7 +402,7 @@ impl App {
             |label: &'static str, k: Kind, inst: Instrument| small(label, false, VIOLET(), Message::AddTrack(k, inst));
         container(
             column![
-                text("ADD A TRACK").size(9).font(SANS).color(DIM()),
+                text("Add a track").size(10).font(SANS).color(DIM()),
                 row![
                     add("Synth", Kind::Instrument, Instrument::prism(Some("Pluck"))),
                     add("Drums", Kind::Instrument, Instrument::kit()),
@@ -485,7 +491,7 @@ impl App {
             .into(),
         };
         let more = explained(
-            button(icon(Icon::More, DIM())).padding([2, 6]).style(chip(false, VIOLET())),
+            button(icon(Icon::More, DIM())).padding([2, 6]).style(quiet(false, VIOLET())),
             Message::TrackMenu(id),
             Position::Bottom,
         );
@@ -526,10 +532,10 @@ impl App {
         let body = if t.kind == Kind::Master { column![top, faders] } else { column![top, second_row, faders] };
         let strip = row![
             Space::new().width(depth * 10.0),
-            container(Space::new()).width(4).height(Fill).style(fill(tc)),
+            container(Space::new()).width(if selected { 3 } else { 2 }).height(Fill).style(lit(tc, selected)),
             body.spacing(5).padding([6, 8]).width(Fill),
         ];
-        let bg = if selected { color(0x151924) } else { PANEL() };
+        let bg = if selected { color(0x10141f) } else { PANEL() };
         iced::widget::mouse_area(container(strip).height(h).width(Fill).style(move |_| {
             iced::widget::container::Style {
                 background: Some(iced::Background::Color(bg)),
@@ -614,7 +620,7 @@ impl App {
         };
         let (m, s, i) = self.lufs;
         let tab = |label: &'static str, t: Tab| {
-            small_at(label, self.panel && self.tab == t, VIOLET(), Message::SetTab(t), Position::Top)
+            quiet_at(label, self.panel && self.tab == t, BLUE(), Message::SetTab(t), Position::Top)
         };
         let tabs = row![
             tab("Browse", Tab::Browse),
@@ -624,7 +630,7 @@ impl App {
             tab("Wish", Tab::Script),
             tab("History", Tab::History),
             tab("Setup", Tab::Setup),
-            small_at(if self.panel { "Hide" } else { "Show" }, false, VIOLET(), Message::TogglePanel, Position::Top),
+            quiet_at(if self.panel { "Hide" } else { "Show" }, false, VIOLET(), Message::TogglePanel, Position::Top),
         ]
         .spacing(4);
         let master = self.plan.slots.len().saturating_sub(1);

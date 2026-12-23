@@ -19,6 +19,7 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
 
 use super::Message;
 use super::guide::{Menu, MenuOf};
+use super::neon::mix;
 use super::style::*;
 use crate::model::{Clip, Kind, Set, Target};
 use crate::pool::Pool;
@@ -295,7 +296,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                     b.line_to(Point::new(px + 0.75, h - 2.0));
                     b.close();
                 }),
-                AMBER(),
+                TEXT(),
             );
         }
         vec![f.into_geometry()]
@@ -624,7 +625,7 @@ impl canvas::Program<Message> for Lanes<'_> {
             let shade = if row.lane.is_some() {
                 color_of(0x080a0f)
             } else if Some(row.track) == self.track {
-                color_of(0x11141c)
+                color_of(0x0c1019)
             } else if i % 2 == 0 {
                 super::style::LANE_BG()
             } else {
@@ -771,7 +772,8 @@ impl canvas::Program<Message> for Lanes<'_> {
         }
         let px = self.x(self.playhead).round();
         if px >= -1.0 && px <= w {
-            f.fill_rectangle(Point::new(px, 0.0), Size::new(1.5, h), AMBER());
+            f.fill_rectangle(Point::new(px - 3.0, 0.0), Size::new(7.5, h), alpha(TEXT(), 0.09));
+            f.fill_rectangle(Point::new(px, 0.0), Size::new(1.5, h), TEXT());
         }
         vec![f.into_geometry()]
     }
@@ -805,11 +807,18 @@ fn draw_clip(
     muted: bool,
 ) {
     let color = if muted || c.mute { DIM() } else { c.color.map(track_color).unwrap_or(color) };
-    let body = Path::rounded_rectangle(r.position(), r.size(), 4.0.into());
-    f.fill(&body, alpha(color, 0.16 * opacity));
+    let body = Path::rounded_rectangle(r.position(), r.size(), 3.0.into());
+    // (what's behind it, like the grid, would be mistaken for notes)
+    f.fill(&body, alpha(BG(), 0.8 * opacity));
+    f.fill(&body, alpha(color, if selected { 0.17 } else { 0.08 } * opacity));
     let head = 15.0f32.min(r.height / 3.0);
-    f.fill(&Path::rounded_rectangle(r.position(), Size::new(r.width, head), 4.0.into()), alpha(color, 0.55 * opacity));
-    let edge = if selected { alpha(TEXT(), opacity) } else { alpha(color, 0.8 * opacity) };
+    if selected && !paper() {
+        for (w, a) in [(9.0, 0.06), (5.0, 0.13)] {
+            f.stroke(&body, Stroke::default().with_width(w).with_color(alpha(color, a * opacity)));
+        }
+    }
+    let edge = if selected { mix(color, TEXT(), 0.45) } else { alpha(color, 0.6) };
+    let edge = Color { a: edge.a * opacity, ..edge };
     f.stroke(&body, Stroke::default().with_width(if selected { 1.5 } else { 1.0 }).with_color(edge));
     let fits = ((r.width - 12.0) / 6.0).max(0.0) as usize;
     let name: String = if c.name.chars().count() > fits {
@@ -820,8 +829,8 @@ fn draw_clip(
     f.fill_text(Text {
         content: name,
         position: Point::new(r.x + 5.0, r.y + 1.5),
-        color: alpha(BG(), opacity),
-        size: 10.0.into(),
+        color: alpha(if selected { TEXT() } else { color }, opacity),
+        size: 10.5.into(),
         font: SANS,
         ..Text::default()
     });
@@ -894,11 +903,12 @@ fn draw_clip(
         let x = r.x + (n.start * ppb) as f32;
         let len = ((n.length.min(c.length - n.start)) * ppb) as f32;
         let y = top + (hi + (span - (hi - lo)) / 2.0 - n.key as f32) / span * (height - row);
-        f.fill_rectangle(
-            Point::new(x, y),
-            Size::new((len - 1.0).max(1.5), row),
-            alpha(color, (0.55 + 0.45 * n.velocity) * opacity),
-        );
+        let (at, size) = (Point::new(x, y), Size::new((len - 1.0).max(1.5), row));
+        if !paper() {
+            let round = Size::new(size.width + 4.0, row + 4.0);
+            f.fill_rectangle(at - iced::Vector::new(2.0, 2.0), round, alpha(color, 0.13 * opacity));
+        }
+        f.fill_rectangle(at, size, alpha(mix(color, TEXT(), 0.15), (0.55 + 0.45 * n.velocity) * opacity));
     }
 }
 

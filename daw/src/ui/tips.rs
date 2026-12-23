@@ -525,7 +525,7 @@ pub fn tool<'a>(
     }
     let b = button(container(inside).center_y(16))
         .padding([5, if word.is_empty() { 8 } else { 10 }])
-        .style(chip(on, accent));
+        .style(quiet(on, accent));
     match m {
         Some(m) => explained(b, m, tooltip::Position::Bottom),
         None => b.into(),

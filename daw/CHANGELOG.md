@@ -61,6 +61,9 @@
     turned or sounding is lit. Pages are a list down the side, dials are lines you can
     press anywhere along, and the keys, the tunes and the sample button share the
     bottom. Drag the wave itself, down through the stack and across to twist it.
+  - The rest of the window to match: clips are outlines with their notes lit, faders and
+    knobs are thin lines, and only what's on glows. Small labels are words at a size to
+    read, not tiny capitals. The start screen shows what each way in looks like.
   - The window's own font at last: it asked for a weight that isn't there, and got the
     system's instead. Lines are smooth on a Mac and on Windows (PRISMO_SMOOTH=1 on
     Linux, =0 to turn it off).

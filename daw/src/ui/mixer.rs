@@ -56,7 +56,7 @@ impl App {
             Kind::Return => "Shared effect".into(),
             Kind::Master => "Master".into(),
         })
-        .size(9)
+        .size(10)
         .font(SANS)
         .color(DIM());
         let mut out_col = column![name, kind].spacing(3).align_x(Alignment::Center);
@@ -64,7 +64,7 @@ impl App {
             let mut outs: Vec<String> = vec!["Master".into()];
             outs.extend(self.set.tracks.iter().filter(|g| g.kind == Kind::Group && g.id != id).map(|g| g.name.clone()));
             let current = t.output.and_then(|g| self.set.track(g)).map(|g| g.name.clone()).or(Some("Master".into()));
-            out_col = out_col.push(text("GOES TO").size(8).font(SANS).color(DIM())).push(
+            out_col = out_col.push(text("Goes to").size(10).font(SANS).color(DIM())).push(
                 pick_list(outs, current, move |n| Message::Output(id, n))
                     .text_size(10)
                     .padding([1, 4])
@@ -100,7 +100,7 @@ impl App {
                 let to = self.set.track(s.to).map(|r| r.name.clone()).unwrap_or_default();
                 sends = sends.push(
                     row![
-                        text(to.chars().take(5).collect::<String>()).size(9).font(SANS).color(DIM()).width(30),
+                        text(to.chars().take(5).collect::<String>()).size(10).font(SANS).color(DIM()).width(30),
                         slider(-60.0..=6.0, s.level, move |v| Message::SendLevel(id, k, v))
                             .step(0.5_f32)
                             .on_release(Message::Released)
@@ -144,7 +144,7 @@ impl App {
         let level = column![
             text(if t.volume <= -60.0 { "-inf".into() } else { format!("{:+.1}", t.volume) }).size(11).font(MONO),
             text(if peak < -59.0 { "-".into() } else { format!("{peak:.1}") })
-                .size(9)
+                .size(10)
                 .font(MONO)
                 .color(if peak > 0.0 { ROSE() } else { DIM() }),
         ]
@@ -157,21 +157,21 @@ impl App {
             buttons = buttons.push(small("R", t.arm, ROSE(), Message::Arm(id)));
         }
         let mut body = column![
-            container(Space::new()).height(3).width(Fill).style(fill(col)),
+            container(Space::new()).height(2).width(Fill).style(lit(col, sel)),
             out_col,
-            text("EFFECTS").size(8).font(SANS).color(DIM()),
+            text("Effects").size(10).font(SANS).color(DIM()),
             devs,
         ]
         .spacing(5);
         // (nothing to send to till there's a shared effect)
         if !matches!(t.kind, Kind::Return | Kind::Master) && self.set.tracks.iter().any(|r| r.kind == Kind::Return) {
-            body = body.push(text("SENDS").size(8).font(SANS).color(DIM())).push(sends);
+            body = body.push(text("Sends").size(10).font(SANS).color(DIM())).push(sends);
         }
         if t.kind == Kind::Master {
             let (m, s, i) = self.lufs;
             body = body.push(
                 column![
-                    text("LOUDNESS").size(8).font(SANS).color(DIM()),
+                    text("Loudness").size(10).font(SANS).color(DIM()),
                     loud("now", m, TEXT()),
                     loud("lately", s, TEXT()),
                     loud("overall", i, MINT()),
@@ -180,7 +180,7 @@ impl App {
             );
         }
         body = body
-            .push(row![text("PAN").size(8).font(SANS).color(DIM()), pan].spacing(4).align_y(Alignment::Center))
+            .push(row![text("Pan").size(10).font(SANS).color(DIM()), pan].spacing(4).align_y(Alignment::Center))
             .push(row![meter, fader_w].spacing(6).height(Fill))
             .push(level)
             .push(buttons)
@@ -190,8 +190,12 @@ impl App {
             .width(STRIP)
             .height(Fill)
             .style(move |_| iced::widget::container::Style {
-                background: Some(iced::Background::Color(if sel { color(0x141822) } else { PANEL() })),
-                border: iced::Border { color: if sel { col } else { LINE() }, width: 1.0, radius: 6.0.into() },
+                background: Some(iced::Background::Color(if sel { color(0x0d111a) } else { PANEL() })),
+                border: iced::Border {
+                    color: if sel { alpha(col, 0.7) } else { LINE() },
+                    width: 1.0,
+                    radius: 3.0.into(),
+                },
                 ..Default::default()
             })
             .into()
@@ -201,7 +205,7 @@ impl App {
 /// A loudness and which one it is.
 fn loud<'a>(what: &'static str, v: f32, c: iced::Color) -> Element<'a, Message> {
     row![
-        text(what).size(9).font(SANS).color(DIM()).width(40),
+        text(what).size(10).font(SANS).color(DIM()).width(40),
         text(if v <= -69.0 { "-".into() } else { format!("{v:.1}") }).size(11).font(MONO).color(c),
     ]
     .align_y(Alignment::Center)

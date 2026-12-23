@@ -187,7 +187,7 @@ impl canvas::Program<Message> for Grid<'_> {
         }
         if let Some(ph) = self.playhead {
             let x = NAMES + (ph / self.step) as f32 * c.width;
-            f.fill_rectangle(Point::new(x, HEAD), Size::new(1.5, c.height * self.pads.len() as f32), AMBER());
+            f.fill_rectangle(Point::new(x, HEAD), Size::new(1.5, c.height * self.pads.len() as f32), TEXT());
         }
         vec![f.into_geometry()]
     }

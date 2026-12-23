@@ -5,18 +5,18 @@
 use iced::widget::{button, container, pick_list, slider, text_input};
 use iced::{Background, Border, Color, Font, Theme, color};
 
-const BG_: Color = color!(0x06070a);
-const PANEL_: Color = color!(0x0c0e14);
-const LANE_BG_: Color = color!(0x0a0c11);
-const LANE_ALT_: Color = color!(0x0d1016);
-const LINE_: Color = color!(0x1b1f2a);
-const TEXT_: Color = color!(0xe8e6f0);
-const DIM_: Color = color!(0x7d7f8c);
-const VIOLET_: Color = color!(0xb69cff);
-const BLUE_: Color = color!(0x7aa2ff);
-const AMBER_: Color = color!(0xffc06b);
-const ROSE_: Color = color!(0xff7a8a);
-const MINT_: Color = color!(0x6fe0b8);
+const BG_: Color = color!(0x040508);
+const PANEL_: Color = color!(0x07090e);
+const LANE_BG_: Color = color!(0x05060a);
+const LANE_ALT_: Color = color!(0x07090e);
+const LINE_: Color = color!(0x171b26);
+const TEXT_: Color = color!(0xf3f6ff);
+const DIM_: Color = color!(0x8d95aa);
+const VIOLET_: Color = color!(0xa66bff);
+const BLUE_: Color = color!(0x19e8ff);
+const AMBER_: Color = color!(0xffc21a);
+const ROSE_: Color = color!(0xff3d6e);
+const MINT_: Color = color!(0x2bff9a);
 
 #[allow(non_snake_case)]
 pub fn BG() -> Color {
@@ -105,7 +105,7 @@ pub fn ink(c: Color) -> Color {
 pub fn TRACK() -> [Color; 6] {
     TRACK_.map(ink)
 }
-const TRACK_: [Color; 6] = [VIOLET_, BLUE_, AMBER_, ROSE_, MINT_, color!(0x8fd3ff)];
+const TRACK_: [Color; 6] = [VIOLET_, BLUE_, AMBER_, ROSE_, MINT_, color!(0x5b8cff)];
 
 // (a weight has to be asked for by name: one that isn't here gets another font altogether)
 pub const SANS: Font = Font { weight: iced::font::Weight::Medium, ..Font::with_name("Space Grotesk") };
@@ -133,7 +133,7 @@ pub fn theme() -> Theme {
         iced::theme::Palette {
             background: BG(),
             text: TEXT(),
-            primary: VIOLET(),
+            primary: BLUE(),
             success: MINT(),
             warning: AMBER(),
             danger: ROSE(),
@@ -154,26 +154,54 @@ pub fn fill(c: Color) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style { background: Some(Background::Color(c)), ..container::Style::default() }
 }
 
-/// A flat button; `on` lights it in `accent` (a toggle that's on, the playing transport).
+/// The same, glowing.
+pub fn lit(c: Color, on: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style {
+        background: Some(Background::Color(c)),
+        shadow: halo(c, on),
+        ..container::Style::default()
+    }
+}
+
+/// The light round something that's on. Paper has none: ink doesn't glow.
+fn halo(c: Color, on: bool) -> iced::Shadow {
+    iced::Shadow {
+        color: if on && !paper() { alpha(c, 0.2) } else { Color::TRANSPARENT },
+        offset: iced::Vector::ZERO,
+        blur_radius: 10.0,
+    }
+}
+
+/// A thin line round a thing, or none.
+fn hair(a: f32) -> Color {
+    alpha(TEXT(), if paper() { a * 1.6 } else { a })
+}
+
+/// A flat button, outlined; `on` lights it in `accent` (a toggle that's on, the playing
+/// transport).
 pub fn chip(on: bool, accent: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_, status| {
-        let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let disabled = matches!(status, button::Status::Disabled);
-        let (bg, fg, edge) = if on {
-            (alpha(accent, if hover { 0.32 } else { 0.22 }), accent, alpha(accent, 0.7))
-        } else {
-            (
-                if hover { ink(color!(0x171a23)) } else { ink(color!(0x10131a)) },
-                if disabled { alpha(DIM(), 0.5) } else { TEXT() },
-                LINE(),
-            )
-        };
-        button::Style {
-            background: Some(Background::Color(bg)),
-            text_color: fg,
-            border: Border { color: edge, width: 1.0, radius: 6.0.into() },
-            ..button::Style::default()
-        }
+    move |_, status| word(on, accent, 0.13, status)
+}
+
+/// The same with no outline till it's pointed at, for where they're in rows by themselves.
+pub fn quiet(on: bool, accent: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| word(on, accent, 0.0, status)
+}
+
+fn word(on: bool, accent: Color, edge: f32, status: button::Status) -> button::Style {
+    let hover = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    let (bg, fg, edge) = match (on, status) {
+        (true, _) => (alpha(accent, if hover { 0.24 } else { 0.12 }), accent, alpha(accent, 0.75)),
+        (_, button::Status::Disabled) => (Color::TRANSPARENT, alpha(DIM(), 0.5), hair(edge * 0.6)),
+        _ if hover => (hair(0.07), TEXT(), hair(0.34)),
+        _ => (Color::TRANSPARENT, alpha(TEXT(), 0.84), hair(edge)),
+    };
+    button::Style {
+        background: Some(Background::Color(bg)),
+        text_color: fg,
+        border: Border { color: edge, width: 1.0, radius: 3.0.into() },
+        shadow: halo(accent, on),
+        ..button::Style::default()
     }
 }
 
@@ -183,20 +211,20 @@ pub fn picker(_: &Theme, status: pick_list::Status) -> pick_list::Style {
         text_color: TEXT(),
         placeholder_color: DIM(),
         handle_color: DIM(),
-        background: Background::Color(if hover { ink(color!(0x171a23)) } else { ink(color!(0x10131a)) }),
-        border: Border { color: LINE(), width: 1.0, radius: 6.0.into() },
+        background: Background::Color(if hover { hair(0.07) } else { Color::TRANSPARENT }),
+        border: Border { color: hair(if hover { 0.34 } else { 0.13 }), width: 1.0, radius: 3.0.into() },
     }
 }
 
 pub fn field(_: &Theme, status: text_input::Status) -> text_input::Style {
     let focus = matches!(status, text_input::Status::Focused { .. });
     text_input::Style {
-        background: Background::Color(ink(color!(0x10131a))),
-        border: Border { color: if focus { VIOLET() } else { LINE() }, width: 1.0, radius: 6.0.into() },
+        background: Background::Color(hair(0.03)),
+        border: Border { color: if focus { BLUE() } else { hair(0.13) }, width: 1.0, radius: 3.0.into() },
         icon: DIM(),
         placeholder: DIM(),
         value: TEXT(),
-        selection: alpha(VIOLET(), 0.35),
+        selection: alpha(BLUE(), 0.3),
     }
 }
 
@@ -205,12 +233,12 @@ pub fn fader(accent: Color) -> impl Fn(&Theme, slider::Status) -> slider::Style 
         let hover = matches!(status, slider::Status::Hovered | slider::Status::Dragged);
         slider::Style {
             rail: slider::Rail {
-                backgrounds: (Background::Color(alpha(accent, 0.8)), Background::Color(ink(color!(0x1d2130)))),
-                width: 3.0,
+                backgrounds: (Background::Color(accent), Background::Color(hair(0.16))),
+                width: 2.0,
                 border: Border { radius: 2.0.into(), ..Border::default() },
             },
             handle: slider::Handle {
-                shape: slider::HandleShape::Circle { radius: if hover { 6.0 } else { 5.0 } },
+                shape: slider::HandleShape::Rectangle { width: if hover { 5 } else { 3 }, border_radius: 1.0.into() },
                 background: Background::Color(TEXT()),
                 border_width: 0.0,
                 border_color: Color::TRANSPARENT,

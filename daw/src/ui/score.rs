@@ -20,7 +20,7 @@ impl App {
         let playing_name = format!("{playing} · ");
         let mut doc = column![
             row![
-                text("THE SONG AS CODE · in Wish").size(9).font(SANS).color(DIM()).width(Fill),
+                text("The song as code, in Wish").size(10).font(SANS).color(DIM()).width(Fill),
                 small("Open in the Wish tab", false, VIOLET(), Message::UseScript(whole.clone())),
                 small("Save as .wish…", false, MINT(), Message::SaveWish(whole)),
             ]
@@ -44,7 +44,7 @@ impl App {
                     column![
                         head,
                         text(body.trim_end().to_string()).size(12).font(MONO).color(if lit { TEXT() } else { DIM() }),
-                        text(format!("{lines} lines")).size(9).font(SANS).color(DIM()),
+                        text(format!("{lines} lines")).size(10).font(SANS).color(DIM()),
                     ]
                     .spacing(6),
                 )
@@ -58,7 +58,7 @@ impl App {
             );
         }
         // live values beside it
-        let mut live = column![text("LIVE").size(9).font(SANS).color(DIM())].spacing(6);
+        let mut live = column![text("Live").size(10).font(SANS).color(DIM())].spacing(6);
         for (si, t) in self.set.tracks.iter().enumerate() {
             let (l, r) = self.meters.get(si).copied().unwrap_or((0.0, 0.0));
             let peak = l.max(r);

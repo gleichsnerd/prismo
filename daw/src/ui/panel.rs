@@ -76,7 +76,7 @@ impl App {
     /// Effects to add, by what they're for.
     fn effects_card<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
         let id = t.id;
-        let mut list = column![text("ADD AN EFFECT").size(9).font(SANS).color(DIM())].spacing(9);
+        let mut list = column![text("Add an effect").size(10).font(SANS).color(DIM())].spacing(9);
         let mut known: Vec<&str> = Vec::new();
         for (heading, kinds) in super::tips::EFFECTS {
             let mut r = row![].spacing(4);
@@ -564,7 +564,7 @@ impl App {
             .style(field);
         let (_, _, bar) = crate::time::bar_of(&self.set, c.start);
         let length = row![
-            text("LENGTH").size(9).font(SANS).color(DIM()),
+            text("Length").size(10).font(SANS).color(DIM()),
             small("-", false, VIOLET(), Message::ClipBars(-1)),
             text(format!("{:.0} bars", c.length / bar)).size(12).font(MONO),
             small("+", false, VIOLET(), Message::ClipBars(1)),
@@ -599,7 +599,7 @@ impl App {
             let frames = self.pool.sounds.get(&p.sound).map(|a| a.frames).unwrap_or(0);
             let controls = column![
                 row![
-                    text("GAIN").size(9).font(SANS).color(DIM()).width(70),
+                    text("Gain").size(10).font(SANS).color(DIM()).width(70),
                     slider(-36.0..=12.0, p.gain, Message::ClipGain)
                         .step(0.1_f32)
                         .on_release(Message::Released)
@@ -613,7 +613,7 @@ impl App {
                 .spacing(8)
                 .align_y(Alignment::Center),
                 row![
-                    text("FADES").size(9).font(SANS).color(DIM()).width(70),
+                    text("Fades").size(10).font(SANS).color(DIM()).width(70),
                     slider(0.0..=8.0, p.fade_in, Message::ClipFadeIn)
                         .step(0.0625)
                         .on_release(Message::Released)
@@ -629,7 +629,7 @@ impl App {
                 .spacing(8)
                 .align_y(Alignment::Center),
                 row![
-                    text("PITCH").size(9).font(SANS).color(DIM()).width(70),
+                    text("Pitch").size(10).font(SANS).color(DIM()).width(70),
                     slider(-24.0..=24.0, p.transpose, Message::ClipTranspose)
                         .step(1.0_f32)
                         .on_release(Message::Released)
@@ -641,7 +641,7 @@ impl App {
                 .spacing(8)
                 .align_y(Alignment::Center),
                 row![
-                    text("WARP").size(9).font(SANS).color(DIM()).width(70),
+                    text("Warp").size(10).font(SANS).color(DIM()).width(70),
                     small(if warp_on { "On" } else { "Off" }, warp_on, MINT(), Message::ClipWarp),
                     text_input("its tempo", &self.warp_text)
                         .on_input(Message::WarpBpm)
@@ -686,7 +686,7 @@ impl App {
                 quantize,
                 humanize,
                 small("Legato", false, VIOLET(), Message::Legato),
-                text("PITCH").size(9).font(SANS).color(DIM()),
+                text("Pitch").size(10).font(SANS).color(DIM()),
                 small("- octave", false, VIOLET(), Message::Transpose(-12)),
                 small("-1", false, VIOLET(), Message::Transpose(-1)),
                 small("+1", false, VIOLET(), Message::Transpose(1)),
@@ -839,7 +839,7 @@ impl App {
         if c.takes.is_empty() {
             return None;
         }
-        let mut r = row![text("TAKES").size(9).font(SANS).color(DIM())].spacing(4).align_y(Alignment::Center);
+        let mut r = row![text("Takes").size(10).font(SANS).color(DIM())].spacing(4).align_y(Alignment::Center);
         for (i, t) in c.takes.iter().enumerate() {
             let on = t.notes == c.notes && (t.audio.is_none() || t.audio == c.audio);
             r = r.push(small(&t.name, on, MINT(), Message::UseTake(i)));
@@ -859,7 +859,7 @@ impl App {
     fn song_tab(&self) -> Element<'_, Message> {
         let mut tempos = column![
             row![
-                text("SPEED").size(9).font(SANS).color(DIM()).width(Fill),
+                text("Speed").size(10).font(SANS).color(DIM()).width(Fill),
                 small("+ Change here", false, AMBER(), Message::AddTempo)
             ]
             .align_y(Alignment::Center),
@@ -886,7 +886,7 @@ impl App {
                         .width(60)
                         .padding([2, 4])
                         .style(field),
-                    text("BPM").size(10).font(SANS).color(DIM()),
+                    text("bpm").size(10).font(SANS).color(DIM()),
                     small("x", false, ROSE(), Message::RemoveTempo(i)),
                 ]
                 .spacing(6)
@@ -896,7 +896,7 @@ impl App {
         let bpb: Vec<String> = (1..=12).map(|n| format!("{n}/4")).collect();
         let mut meters = column![
             row![
-                text("BEATS IN A BAR").size(9).font(SANS).color(DIM()).width(Fill),
+                text("Beats in a bar").size(10).font(SANS).color(DIM()).width(Fill),
                 small("+ Change here", false, BLUE(), Message::AddMeter)
             ]
             .align_y(Alignment::Center),
@@ -948,7 +948,7 @@ impl App {
         }
         let mut markers = column![
             row![
-                text("PARTS OF THE SONG").size(9).font(SANS).color(DIM()).width(Fill),
+                text("Parts of the song").size(10).font(SANS).color(DIM()).width(Fill),
                 small("+ Mark here", false, MINT(), Message::AddMarker(self.playhead))
             ]
             .align_y(Alignment::Center),
@@ -977,7 +977,7 @@ impl App {
         }
         markers = markers.push(
             row![
-                text("SAVED MIXES").size(9).font(SANS).color(DIM()).width(Fill),
+                text("Saved mixes").size(10).font(SANS).color(DIM()).width(Fill),
                 small("+ Save this mix", false, VIOLET(), Message::SnapshotTake)
             ]
             .align_y(Alignment::Center),
@@ -1008,7 +1008,7 @@ impl App {
             n => format!("{n} bars"),
         });
         let feel = column![
-            text("FEEL AND RECORDING").size(9).font(SANS).color(DIM()),
+            text("Feel and recording").size(10).font(SANS).color(DIM()),
             row![
                 text("Swing").size(12).font(SANS).width(80),
                 slider(0.0..=1.0, self.set.swing, Message::Swing)
@@ -1065,7 +1065,7 @@ impl App {
 
     fn script_tab(&self) -> Element<'_, Message> {
         let tools = row![
-            text("WISH").size(10).font(SANS).color(VIOLET()),
+            text("Wish").size(10).font(SANS).color(VIOLET()),
             small("Run", false, MINT(), Message::ScriptRun),
             small("Stop loops", false, ROSE(), Message::ScriptStop),
             small("Bake into clips", false, AMBER(), Message::ScriptBake),
@@ -1107,7 +1107,7 @@ impl App {
             log = log.push(text(l.clone()).size(12).font(MONO).color(c));
         }
         let console = column![
-            text("CONSOLE").size(9).font(SANS).color(DIM()),
+            text("Console").size(10).font(SANS).color(DIM()),
             container(scrollable(log).anchor_bottom().height(Fill))
                 .padding(8)
                 .height(Fill)
@@ -1151,9 +1151,9 @@ impl App {
         .wrap();
         let body = container(
             column![
-                heading("SOUND"),
+                heading("Sound"),
                 self.audio_choices(),
-                heading("KEYBOARDS AND CONTROLLERS"),
+                heading("Keyboards and controllers"),
                 line(
                     "Play from",
                     row![
@@ -1166,7 +1166,7 @@ impl App {
                     "Your MIDI keyboard. Press R on a track to play it",
                 ),
                 line("Knobs", self.mappings_view(), ""),
-                heading("PLUGINS"),
+                heading("Plugins"),
                 line(
                     "If one crashes",
                     row![
@@ -1178,7 +1178,7 @@ impl App {
                     "Restarting is safer and takes a little more of the computer",
                 ),
                 self.plugin_list(),
-                heading("LOOK"),
+                heading("Look"),
                 line(
                     "Colours",
                     row![
@@ -1189,7 +1189,7 @@ impl App {
                     .into(),
                     "",
                 ),
-                heading("FILES"),
+                heading("Files"),
                 line("Project", files.into(), ""),
                 line("In and out", other.into(), ""),
                 text(match &self.path {
@@ -1216,8 +1216,8 @@ impl App {
         let mut v: Vec<String> = Vec::new();
         if !matches!(inst, crate::model::Instrument::Plugin { .. }) {
             v.extend(self.choices.iter().filter(|c| kind_of(c).0 == kind).cloned());
-            if kind != "MINE" {
-                v.extend(self.choices.iter().filter(|c| kind_of(c).0 == "MINE").cloned());
+            if kind != "Mine" {
+                v.extend(self.choices.iter().filter(|c| kind_of(c).0 == "Mine").cloned());
             }
         }
         v.push(MORE.into());
@@ -1318,7 +1318,7 @@ impl App {
                 };
                 let color = if last.is_some() { AMBER() } else { TEXT() };
                 row![
-                    text(kind).size(9).font(SANS).color(DIM()).width(80),
+                    text(kind).size(10).font(SANS).color(DIM()).width(80),
                     container(play).width(44),
                     text(name).size(12).font(SANS).color(color).width(230),
                     actions.spacing(4),
@@ -1357,7 +1357,7 @@ impl App {
                             small(format!("Use on {t}"), false, VIOLET(), Message::UseInstrument(c.clone(), false))
                         }))
                         .push(
-                            (kind == "MINE")
+                            (kind == "Mine")
                                 .then(|| small("Delete", false, ROSE(), Message::ForgetSound(name.to_string()))),
                         ),
                 ));
@@ -1374,10 +1374,10 @@ impl App {
                 list = list.push(item(
                     p.name.to_string(),
                     match p.part {
-                        crate::patterns::Part::Drums => "BEAT",
-                        crate::patterns::Part::Bass => "BASS LINE",
-                        crate::patterns::Part::Chords => "CHORDS",
-                        crate::patterns::Part::Melody => "MELODY",
+                        crate::patterns::Part::Drums => "Beat",
+                        crate::patterns::Part::Bass => "Bass line",
+                        crate::patterns::Part::Chords => "Chords",
+                        crate::patterns::Part::Melody => "Melody",
                     },
                     Some(Hear::Pattern(i)),
                     row![small(to, false, MINT(), Message::UsePattern(i))],
@@ -1394,7 +1394,7 @@ impl App {
                 if let Some(t) = if p.instrument { &here_plays } else { &here } {
                     r = r.push(small(format!("Use on {t}"), false, VIOLET(), Message::AddPlugin(i, false)));
                 }
-                list = list.push(item(format!("{} · {}", p.name, p.vendor), "PLUGIN", None, r));
+                list = list.push(item(format!("{} · {}", p.name, p.vendor), "Plugin", None, r));
                 n += 1;
             }
             if self.found.is_empty() && shelf == "Plugins" {
@@ -1417,7 +1417,7 @@ impl App {
                 let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 list = list.push(item(
                     name,
-                    "SOUND",
+                    "Sound",
                     Some(Hear::File(p.clone())),
                     row![
                         small("Add", false, MINT(), Message::AddSample(p.clone())),
@@ -1445,7 +1445,7 @@ impl App {
             for (name, src) in super::SCRIPTS.iter().filter(|(n, _)| hit(n)) {
                 list = list.push(item(
                     name.to_string(),
-                    "WISH",
+                    "Wish",
                     None,
                     row![small("Open in Wish", false, VIOLET(), Message::UseScript(src.to_string()))],
                 ));
@@ -1456,7 +1456,7 @@ impl App {
             for p in super::recent().into_iter().filter(|p| hit(&p.to_string_lossy())) {
                 let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 list =
-                    list.push(item(name, "PROJECT", None, row![small("Open", false, VIOLET(), Message::OpenPath(p))]));
+                    list.push(item(name, "Project", None, row![small("Open", false, VIOLET(), Message::OpenPath(p))]));
                 n += 1;
             }
         }
@@ -1470,7 +1470,7 @@ impl App {
 
     /// Undo steps (go back to any), and saved versions of the set.
     fn history_tab(&self) -> Element<'_, Message> {
-        let mut steps = column![text("WHAT YOU'VE DONE").size(9).font(SANS).color(DIM())].spacing(3);
+        let mut steps = column![text("What you've done").size(10).font(SANS).color(DIM())].spacing(3);
         let redo: Vec<&str> = self.history.redo_names().collect();
         for (i, n) in redo.iter().enumerate().rev() {
             steps = steps.push(
@@ -1496,7 +1496,7 @@ impl App {
                 .align_y(Alignment::Center),
             );
         }
-        let mut vers = column![text("SAVED VERSIONS").size(9).font(SANS).color(DIM())].spacing(3);
+        let mut vers = column![text("Saved versions").size(10).font(SANS).color(DIM())].spacing(3);
         match &self.path {
             None => {
                 vers = vers.push(text("Save the project, and each save is kept here.").size(11).font(SANS).color(DIM()))
@@ -1702,26 +1702,25 @@ impl App {
     /// The start screen: new sets from templates, recent ones, the autosave.
     pub fn home_view(&self) -> Element<'_, Message> {
         let tile = |title: &'static str, what: &'static str, m: Message| {
-            button(
-                column![text(title).size(15).font(SANS).color(TEXT()), text(what).size(11).font(SANS).color(DIM())]
-                    .spacing(4),
-            )
-            .padding(14)
-            .width(230)
-            .style(chip(false, VIOLET()))
-            .on_press(m)
+            button(column![text(title).size(17).font(SANS), text(what).size(13).font(SANS).color(DIM())].spacing(4))
+                .padding([16, 18])
+                .width(Fill)
+                .style(chip(false, BLUE()))
+                .on_press(m)
         };
         let big = |title: &'static str, what: &'static str, on: bool, m: Message| {
             button(
                 column![
-                    text(title).size(20).font(SANS).color(if on { VIOLET() } else { TEXT() }),
-                    text(what).size(13).font(SANS).color(if on { TEXT() } else { DIM() })
+                    iced::widget::canvas(Sketch { beat: on }).width(Fill).height(124),
+                    text(title).size(30).font(LIGHT).color(if on { BLUE() } else { TEXT() }),
+                    text(what).size(14).font(SANS).color(if on { TEXT() } else { DIM() })
                 ]
-                .spacing(6),
+                .spacing(8),
             )
-            .padding(20)
-            .width(355)
-            .style(chip(on, VIOLET()))
+            .padding([22, 24])
+            .width(Fill)
+            .height(260)
+            .style(chip(on, BLUE()))
             .on_press(m)
         };
         let begin = row![
@@ -1738,26 +1737,25 @@ impl App {
                 Message::Template("demo".into())
             ),
         ]
-        .spacing(12);
+        .spacing(14);
         let starts = row![
             tile("Empty", "Nothing in it yet", Message::Template("empty".into())),
             tile("Beat", "Drums, bass, keys and a reverb", Message::Template("beat".into())),
             tile("Record a band", "Four tracks for microphones", Message::Template("band".into())),
             tile("Live coding", "Music from code, in Wish", Message::Template("live".into())),
         ]
-        .spacing(10)
-        .wrap();
-        let mut recent = column![text("RECENT").size(9).font(SANS).color(DIM())].spacing(4);
+        .spacing(14);
+        let mut recent = column![text("Recent").size(14).font(SANS).color(DIM())].spacing(4);
         let list = super::recent();
         if list.is_empty() {
-            recent = recent.push(text("Projects you save show here.").size(12).font(SANS).color(DIM()));
+            recent = recent.push(text("Projects you save show here.").size(13).font(SANS).color(DIM()));
         }
         for p in list {
             let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             recent = recent.push(
                 button(
                     row![
-                        text(name).size(13).font(SANS).color(TEXT()).width(220),
+                        text(name).size(15).font(SANS).color(TEXT()).width(260),
                         text(p.parent().map(|d| d.display().to_string()).unwrap_or_default())
                             .size(11)
                             .font(MONO)
@@ -1765,8 +1763,8 @@ impl App {
                     ]
                     .spacing(10),
                 )
-                .padding([4, 8])
-                .style(chip(false, VIOLET()))
+                .padding([6, 10])
+                .style(quiet(false, BLUE()))
                 .on_press(Message::OpenPath(p.clone())),
             );
         }
@@ -1794,12 +1792,11 @@ impl App {
             ));
         }
         let known = !super::recent().is_empty();
-        let new = column![text("NEW PROJECT").size(9).font(SANS).color(DIM()), starts].spacing(8);
-        let mut page = column![text("prismo").size(42).font(SANS).color(VIOLET())].spacing(20).max_width(1000);
+        let new = column![text("New project").size(14).font(SANS).color(DIM()), starts].spacing(8);
+        let mut page = column![text("prismo").size(56).font(LIGHT).color(TEXT())].spacing(28).max_width(1080);
         // someone who's been here before finds their own work first
         page = if known { page.push(recent).push(begin).push(new) } else { page.push(begin).push(new).push(recent) };
-        container(scrollable(page.push(more)))
-            .padding(48)
+        container(scrollable(container(page.push(more)).padding([48, 48]).center_x(Fill)))
             .width(Fill)
             .height(Fill)
             .style(|_| iced::widget::container::Style {
@@ -1981,7 +1978,7 @@ impl App {
     fn mod_card<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
         let tid = t.id;
         let col = track_color(t.color);
-        let mut head = row![text("MOTION").size(9).font(SANS).color(DIM()).width(Fill)].spacing(4);
+        let mut head = row![text("Motion").size(10).font(SANS).color(DIM()).width(Fill)].spacing(4);
         head = head
             .push(small("+ LFO", false, VIOLET(), Message::AddMod(tid, false)))
             .push(small("+ Envelope", false, VIOLET(), Message::AddMod(tid, true)))
@@ -2230,21 +2227,21 @@ pub(super) fn pick_sound(track: u64, picked: String) -> Message {
 /// An instrument's kind as Browse puts it, and its name without that.
 fn kind_of(label: &str) -> (&'static str, &str) {
     if label.starts_with("Drum kit") {
-        return ("DRUMS", label.split_once(" · ").map_or("Plain kit", |l| l.1));
+        return ("Drums", label.split_once(" · ").map_or("Plain kit", |l| l.1));
     }
     let (group, name) = label.split_once(" · ").unwrap_or(("", label));
     let kind = match group {
-        "Mine" => "MINE",
-        "Bass" => "BASS",
-        "Keys" => "KEYS",
-        "Pad" => "PAD",
-        "Lead" => "LEAD",
-        "Pluck" => "PLUCK",
-        "Effect" => "EFFECT",
+        "Mine" => "Mine",
+        "Bass" => "Bass",
+        "Keys" => "Keys",
+        "Pad" => "Pad",
+        "Lead" => "Lead",
+        "Pluck" => "Pluck",
+        "Effect" => "Effect",
         // (the sampler's two)
-        "Sampler" if name == "Keys" => "KEYS",
-        "Sampler" => "PAD",
-        _ => "SYNTH",
+        "Sampler" if name == "Keys" => "Keys",
+        "Sampler" => "Pad",
+        _ => "Synth",
     };
     (kind, name)
 }
@@ -2337,7 +2334,7 @@ impl canvas::Program<Message> for EqCurve<'_> {
 
 /// A heading in Setup.
 fn heading<'a>(t: &'static str) -> Element<'a, Message> {
-    container(text(t).size(9).font(SANS).color(VIOLET()))
+    container(text(t).size(10).font(SANS).color(VIOLET()))
         .padding(iced::Padding { top: 6.0, ..Default::default() })
         .into()
 }
@@ -2348,4 +2345,84 @@ fn line<'a>(name: &'static str, what: Element<'a, Message>, words: &'static str)
         .spacing(10)
         .align_y(Alignment::Center)
         .into()
+}
+
+/// What starting looks like: a beat to click in, or a song that's already there.
+struct Sketch {
+    beat: bool,
+}
+
+impl canvas::Program<Message> for Sketch {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        r: &iced::Renderer,
+        _: &iced::Theme,
+        bounds: iced::Rectangle,
+        _: iced::mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut f = canvas::Frame::new(r, bounds.size());
+        let s = bounds.size();
+        let mut lit = |x: f32, y: f32, w: f32, h: f32, c: iced::Color| {
+            if !paper() {
+                for (by, a) in [(7.0, 0.06), (3.5, 0.14)] {
+                    let (at, size) = (Point::new(x - by, y - by), Size::new(w + by * 2.0, h + by * 2.0));
+                    f.fill(&Path::rounded_rectangle(at, size, by.into()), alpha(c, a));
+                }
+            }
+            f.fill_rectangle(Point::new(x, y), Size::new(w, h), c);
+        };
+        if self.beat {
+            // kick, snare and hats
+            let rows: [u16; 4] =
+                [0b1010_1010_1010_1010, 0b0001_0000_0001_0000, 0b0000_1000_0000_1000, 0b1000_0010_1000_0001];
+            let (w, h) = (s.width / 16.0, 28.0);
+            for (j, row) in rows.iter().enumerate() {
+                for i in 0..16 {
+                    let (x, y) = (i as f32 * w, 6.0 + j as f32 * h);
+                    if row >> (15 - i) & 1 == 1 {
+                        lit(x, y, w - 6.0, h - 12.0, BLUE());
+                    }
+                }
+            }
+            for j in 0..4 {
+                for i in 0..16 {
+                    let at = Point::new(i as f32 * w + 0.5, 6.5 + j as f32 * h);
+                    let line = canvas::Stroke::default().with_width(1.0).with_color(alpha(TEXT(), 0.16));
+                    f.stroke(&Path::rectangle(at, Size::new(w - 7.0, h - 13.0)), line);
+                }
+            }
+        } else {
+            // four parts, each with its own tune
+            let tunes: [&[(f32, f32, f32)]; 4] = [
+                &[(0.0, 0.24, 8.0), (0.25, 0.24, 3.0), (0.5, 0.24, 11.0), (0.75, 0.24, 5.0)],
+                &[
+                    (0.0, 0.05, 6.0),
+                    (0.12, 0.05, 6.0),
+                    (0.25, 0.09, 12.0),
+                    (0.5, 0.05, 2.0),
+                    (0.62, 0.05, 2.0),
+                    (0.75, 0.09, 9.0),
+                ],
+                &[
+                    (0.0, 0.02, 4.0),
+                    (0.125, 0.02, 11.0),
+                    (0.25, 0.02, 4.0),
+                    (0.375, 0.02, 11.0),
+                    (0.5, 0.02, 4.0),
+                    (0.625, 0.02, 11.0),
+                    (0.75, 0.02, 4.0),
+                    (0.875, 0.02, 11.0),
+                ],
+                &[(0.5, 0.07, 12.0), (0.58, 0.07, 9.0), (0.66, 0.1, 4.0), (0.78, 0.07, 7.0), (0.87, 0.12, 2.0)],
+            ];
+            for (j, tune) in tunes.iter().enumerate() {
+                for (x, w, y) in *tune {
+                    lit(x * s.width + 2.0, 4.0 + j as f32 * 30.0 + y, w * s.width - 4.0, 4.0, track_color(j as u8));
+                }
+            }
+        }
+        vec![f.into_geometry()]
+    }
 }
