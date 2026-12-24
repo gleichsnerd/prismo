@@ -303,7 +303,8 @@ pub fn plan(set: &Set) -> Plan {
                 .collect();
             let audible = match t.kind {
                 Kind::Master | Kind::Return => !t.mute,
-                _ if set.source(t.id).is_some_and(|s| s.mute) => false,
+                // (one that only takes the notes a plugin makes can well be with that one muted)
+                _ if set.source(t.id).is_some_and(|s| s.mute) && !t.hears.is_some_and(|h| h.made) => false,
                 _ => !t.mute && (!any_solo || soloed(t.id)),
             };
             Slot { id: t.id, kind: t.kind, out, sends, keys, lanes, carries, mods, audible }
@@ -341,6 +342,19 @@ pub fn plan(set: &Set) -> Plan {
         d
     };
     let mut order: Vec<usize> = (0..n).filter(|&i| matches!(slots[i].kind, Kind::Instrument | Kind::Audio)).collect();
+    // (what comes out of another track, after it: an output of a plugin that's played by another)
+    let after = |i: usize| {
+        let mut at = &set.tracks[i];
+        let mut k = 0;
+        while let Some(x) = set.behind(at).and_then(|id| set.track(id))
+            && k < 4
+        {
+            at = x;
+            k += 1;
+        }
+        k
+    };
+    order.sort_by_key(|&i| after(i));
     let mut groups: Vec<usize> = (0..n).filter(|&i| slots[i].kind == Kind::Group).collect();
     groups.sort_by_key(|&i| std::cmp::Reverse(depth(i)));
     order.extend(groups);
@@ -401,6 +415,9 @@ fn graph(set: &Set, slots: &[Slot], order: &[usize], pulls: &[Vec<Pull>]) -> Gra
         for p in &pulls[i] {
             let (Pull::Out(from) | Pull::Send(from, _)) = *p;
             edge(from, i);
+        }
+        if let Some(k) = set.behind(t).and_then(|id| slots.iter().position(|s| s.id == id)) {
+            edge(k, i);
         }
         for k in slots[i].keys.iter().flatten() {
             edge(i, *k);

@@ -2592,3 +2592,40 @@ fn in_time_with_others() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+mod plugins;
+
+#[test]
+fn a_plugins_outputs_and_notes() {
+    use prismo_daw::model::From;
+    let Some(path) = plugins::parts() else { return };
+    let mut set = Set::default();
+    let inst = Instrument::Plugin {
+        path: path.to_string_lossy().into_owned(),
+        id: "test.parts".into(),
+        name: "Parts".into(),
+        state: None,
+        values: vec![],
+    };
+    let drums = set.add_track("Drums", inst);
+    let mut app = App::new(set, None, false);
+    let _ = app.update(Message::SelectTrack(drums));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    shot(&app, "outputs-before");
+    // one, then the rest
+    let _ = app.update(Message::SplitOut(drums, Some(1)));
+    assert!(app.status.contains("Output 3"), "{}", app.status);
+    let _ = app.update(Message::SplitOut(drums, None));
+    let from: Vec<From> = app.set.tracks.iter().map(|t| t.from).collect();
+    assert_eq!(from[1..], [From::Out(drums, 1), From::Out(drums, 0), From::Out(drums, 2)]);
+    let _ = app.update(Message::SelectTrack(drums));
+    shot(&app, "outputs-after");
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Play its notes").unwrap();
+    });
+    let made = app.set.track(app.track.unwrap()).unwrap();
+    assert!(made.hears.unwrap().made && app.set.tracks[1].id == made.id);
+    shot(&app, "outputs-notes");
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

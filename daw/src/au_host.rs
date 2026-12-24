@@ -17,13 +17,16 @@
 
 #![allow(non_upper_case_globals, non_snake_case, clippy::upper_case_acronyms)]
 
+use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::Arc;
 
 use crate::clap_host::{Info, Param};
+use crate::notefx::Key as Event;
 use crate::params::ParamSpec;
+use crate::wire::{Now, OUTS, Offers, Wire, named};
 
 /// The path every Audio Unit has.
 pub const PATH: &str = "AudioUnit";
@@ -134,6 +137,31 @@ pub struct AudioUnitParameterInfo {
     pub flags: u32,
 }
 
+/// How a unit asks where the song is.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HostCallbackInfo {
+    pub hostUserData: *mut c_void,
+    pub beatAndTempoProc: Option<unsafe extern "C" fn(*mut c_void, *mut f64, *mut f64) -> OSStatus>,
+    pub musicalTimeLocationProc:
+        Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut f32, *mut u32, *mut f64) -> OSStatus>,
+    pub transportStateProc:
+        Option<unsafe extern "C" fn(*mut c_void, *mut u8, *mut u8, *mut f64, *mut u8, *mut f64, *mut f64) -> OSStatus>,
+    pub transportStateProc2: Option<
+        unsafe extern "C" fn(*mut c_void, *mut u8, *mut u8, *mut u8, *mut f64, *mut u8, *mut f64, *mut f64) -> OSStatus,
+    >,
+}
+
+/// How a unit hands over the MIDI it makes (the last is a MIDIPacketList).
+pub type AUMIDIOutputCallback =
+    unsafe extern "C" fn(*mut c_void, *const AudioTimeStamp, u32, *const c_void) -> OSStatus;
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct AUMIDIOutputCallbackStruct {
+    pub midiOutputCallback: Option<AUMIDIOutputCallback>,
+    pub userData: *mut c_void,
+}
+
 pub const kAudioUnitType_MusicDevice: u32 = fourcc(b"aumu");
 pub const kAudioUnitType_Effect: u32 = fourcc(b"aufx");
 pub const kAudioUnitType_MusicEffect: u32 = fourcc(b"aumf");
@@ -144,10 +172,14 @@ pub const kAudioUnitProperty_ClassInfo: u32 = 0;
 pub const kAudioUnitProperty_ParameterList: u32 = 3;
 pub const kAudioUnitProperty_ParameterInfo: u32 = 4;
 pub const kAudioUnitProperty_StreamFormat: u32 = 8;
+pub const kAudioUnitProperty_ElementCount: u32 = 11;
 pub const kAudioUnitProperty_Latency: u32 = 12;
 pub const kAudioUnitProperty_MaximumFramesPerSlice: u32 = 14;
 pub const kAudioUnitProperty_SetRenderCallback: u32 = 23;
+pub const kAudioUnitProperty_HostCallbacks: u32 = 27;
 pub const kAudioUnitProperty_CocoaUI: u32 = 31;
+pub const kAudioUnitProperty_MIDIOutputCallbackInfo: u32 = 47;
+pub const kAudioUnitProperty_MIDIOutputCallback: u32 = 48;
 pub const kAudioUnitScope_Global: u32 = 0;
 pub const kAudioUnitScope_Input: u32 = 1;
 pub const kAudioUnitScope_Output: u32 = 2;
@@ -370,6 +402,10 @@ pub mod sys {
         callback: Option<AURenderCallbackStruct>,
         input: Vec<f32>,
         ready: bool,
+        host: Option<HostCallbackInfo>,
+        midi: Option<AUMIDIOutputCallbackStruct>,
+        /// notes it was told of, to pass on
+        told: Vec<[u8; 3]>,
     }
 
     fn unit<'a>(u: AudioUnit) -> &'a mut Unit {
@@ -406,6 +442,9 @@ pub mod sys {
             callback: None,
             input: vec![],
             ready: false,
+            host: None,
+            midi: None,
+            told: vec![],
         });
         unsafe { *out = Box::into_raw(u) as AudioUnit };
         0
@@ -436,19 +475,30 @@ pub mod sys {
                 unsafe { *size = 4 * n };
                 0
             }
+            // (the synth passes the notes it's given on)
+            kAudioUnitProperty_MIDIOutputCallbackInfo if unit(u).desc.componentType == kAudioUnitType_MusicDevice => {
+                unsafe { *size = 8 };
+                0
+            }
             _ => -10879,
         }
     }
     pub unsafe fn AudioUnitGetProperty(
         u: AudioUnit,
         id: u32,
-        _scope: u32,
+        scope: u32,
         element: u32,
         data: *mut c_void,
         size: *mut u32,
     ) -> OSStatus {
         let x = unit(u);
         match id {
+            // the synth has a second output: the first an octave down in level
+            kAudioUnitProperty_ElementCount if scope == kAudioUnitScope_Output => {
+                let n = if x.desc.componentType == kAudioUnitType_MusicDevice { 2 } else { 1 };
+                unsafe { *(data as *mut u32) = n };
+                0
+            }
             kAudioUnitProperty_ParameterList => {
                 let n = unsafe { *size } as usize / 4;
                 for i in 0..n {
@@ -507,6 +557,14 @@ pub mod sys {
                 x.callback = Some(unsafe { *(data as *const AURenderCallbackStruct) });
                 0
             }
+            kAudioUnitProperty_HostCallbacks => {
+                x.host = Some(unsafe { *(data as *const HostCallbackInfo) });
+                0
+            }
+            kAudioUnitProperty_MIDIOutputCallback => {
+                x.midi = Some(unsafe { *(data as *const AUMIDIOutputCallbackStruct) });
+                0
+            }
             kAudioUnitProperty_MaximumFramesPerSlice => {
                 x.input = vec![0.0; 2 * unsafe { *(data as *const u32) } as usize];
                 0
@@ -526,7 +584,7 @@ pub mod sys {
         u: AudioUnit,
         flags: *mut u32,
         time: *const AudioTimeStamp,
-        _bus: u32,
+        bus: u32,
         frames: u32,
         data: *mut AudioBufferList2,
     ) -> OSStatus {
@@ -542,7 +600,30 @@ pub mod sys {
                 std::slice::from_raw_parts_mut(bl.mBuffers[1].mData as *mut f32, n),
             )
         };
+        if bus == 1 {
+            // the tempo and the beat, as levels
+            let (mut beat, mut tempo) = (0.0, 0.0);
+            if let Some(h) = x.host {
+                unsafe { (h.beatAndTempoProc.unwrap())(h.hostUserData, &mut beat, &mut tempo) };
+            }
+            l.fill(tempo as f32 / 1000.0);
+            r.fill(beat as f32 / 1000.0);
+            return 0;
+        }
         if x.desc.componentType == kAudioUnitType_MusicDevice {
+            if let (Some(m), false) = (x.midi, x.told.is_empty()) {
+                // a packet list, laid out as CoreMIDI does
+                let mut list: Vec<u8> = (x.told.len() as u32).to_ne_bytes().to_vec();
+                for b in x.told.drain(..) {
+                    if cfg!(not(target_arch = "x86_64")) {
+                        list.resize(list.len().next_multiple_of(4), 0);
+                    }
+                    list.extend(3u64.to_ne_bytes());
+                    list.extend(3u16.to_ne_bytes());
+                    list.extend(b);
+                }
+                unsafe { (m.midiOutputCallback.unwrap())(m.userData, time, 0, list.as_ptr() as *const c_void) };
+            }
             l.fill(0.0);
             r.fill(0.0);
             let level = x.params[0];
@@ -572,6 +653,7 @@ pub mod sys {
     }
     pub unsafe fn MusicDeviceMIDIEvent(u: AudioUnit, status: u32, d1: u32, d2: u32, _o: u32) -> OSStatus {
         let x = unit(u);
+        x.told.push([status as u8, d1 as u8, d2 as u8]);
         match status & 0xf0 {
             0x90 if d2 > 0 => x.notes.push((d1 as u8, 0.0)),
             0x80 | 0x90 => x.notes.retain(|(k, _)| *k as u32 != d1),
@@ -677,6 +759,7 @@ pub struct Instance {
     shared: Arc<Shared>,
     pub info: Info,
     pub params: Vec<Param>,
+    pub offers: Offers,
 }
 
 /// The audio thread's end.
@@ -685,13 +768,110 @@ pub struct Processor {
     /// what effects read as their input, set before each render
     input: Box<[Vec<f32>; 2]>,
     out: [Vec<f32>; 2],
+    /// (where the main output waits while the others are fetched)
+    side: [Vec<f32>; 2],
     ids: Vec<u32>,
     last: Vec<f32>,
     effect: bool,
     time: f64,
     latency: u32,
+    /// what the unit's callbacks read and write while it renders
+    now: Box<UnsafeCell<Now>>,
+    made: Box<UnsafeCell<Vec<Event>>>,
+    wire: Wire,
 }
 unsafe impl Send for Processor {}
+
+unsafe extern "C" fn say_beat(from: *mut c_void, beat: *mut f64, tempo: *mut f64) -> OSStatus {
+    let now = unsafe { *(from as *const Now) };
+    unsafe {
+        if !beat.is_null() {
+            *beat = now.beat;
+        }
+        if !tempo.is_null() {
+            *tempo = now.tempo;
+        }
+    }
+    0
+}
+unsafe extern "C" fn say_bar(
+    from: *mut c_void,
+    next: *mut u32,
+    num: *mut f32,
+    den: *mut u32,
+    bar: *mut f64,
+) -> OSStatus {
+    let now = unsafe { *(from as *const Now) };
+    unsafe {
+        if !next.is_null() {
+            let left = now.beat.ceil() - now.beat;
+            *next = if now.per_frame > 0.0 { (left / now.per_frame) as u32 } else { 0 };
+        }
+        if !num.is_null() {
+            *num = now.num as f32;
+        }
+        if !den.is_null() {
+            *den = now.den as u32;
+        }
+        if !bar.is_null() {
+            *bar = now.bar;
+        }
+    }
+    0
+}
+unsafe extern "C" fn say_playing(
+    from: *mut c_void,
+    playing: *mut u8,
+    changed: *mut u8,
+    sample: *mut f64,
+    round: *mut u8,
+    start: *mut f64,
+    end: *mut f64,
+) -> OSStatus {
+    let now = unsafe { *(from as *const Now) };
+    unsafe {
+        for (to, v) in [(playing, now.playing as u8), (changed, 0), (round, 0)] {
+            if !to.is_null() {
+                *to = v;
+            }
+        }
+        if !sample.is_null() {
+            *sample = if now.per_frame > 0.0 { now.beat / now.per_frame } else { 0.0 };
+        }
+        for to in [start, end] {
+            if !to.is_null() {
+                *to = 0.0;
+            }
+        }
+    }
+    0
+}
+
+/// MIDI it made: a MIDIPacketList, whose times are frames into what's being rendered.
+unsafe extern "C" fn take_midi(to: *mut c_void, _: *const AudioTimeStamp, _: u32, list: *const c_void) -> OSStatus {
+    let to = unsafe { &mut *(to as *mut Vec<Event>) };
+    if list.is_null() {
+        return 0;
+    }
+    let mut p = list as *const u8;
+    let n = unsafe { (p as *const u32).read_unaligned() };
+    p = unsafe { p.add(4) };
+    for _ in 0..n.min(1024) {
+        let (time, len) = unsafe { ((p as *const u64).read_unaligned(), (p.add(8) as *const u16).read_unaligned()) };
+        let data = unsafe { std::slice::from_raw_parts(p.add(10), len as usize) };
+        for b in data.chunks_exact(3) {
+            if let Some((on, key, v)) = crate::wire::midi([b[0], b[1], b[2]]) {
+                crate::wire::push(to, 0, time.min(u16::MAX as u64) as u32, on, key, v);
+            }
+        }
+        p = unsafe { p.add(10 + len as usize) };
+        // (on ARM each packet starts on a multiple of four)
+        if cfg!(not(target_arch = "x86_64")) {
+            p = unsafe { p.add(p.align_offset(4)) };
+        }
+    }
+    0
+}
 
 /// The render callback an effect pulls its input through: the processor's input buffers.
 unsafe extern "C" fn give_input(
@@ -782,6 +962,64 @@ pub fn load(id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processo
             return Err(format!("it won't take our input ({st})"));
         }
     }
+    // its other outputs, as many as will play in stereo
+    let mut outs = 1u32;
+    let mut size = 4u32;
+    unsafe {
+        AudioUnitGetProperty(
+            unit,
+            kAudioUnitProperty_ElementCount,
+            kAudioUnitScope_Output,
+            0,
+            &mut outs as *mut u32 as *mut c_void,
+            &mut size,
+        )
+    };
+    let more = (1..outs.min(OUTS as u32 + 1))
+        .take_while(|k| unsafe {
+            let (data, size) = (&fmt as *const _ as *const c_void, std::mem::size_of::<AudioStreamBasicDescription>());
+            AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, *k, data, size as u32)
+                == 0
+        })
+        .count();
+    let now = Box::new(UnsafeCell::new(Now::default()));
+    let host = HostCallbackInfo {
+        hostUserData: now.get() as *mut c_void,
+        beatAndTempoProc: Some(say_beat),
+        musicalTimeLocationProc: Some(say_bar),
+        transportStateProc: Some(say_playing),
+        transportStateProc2: None,
+    };
+    set(
+        kAudioUnitProperty_HostCallbacks,
+        kAudioUnitScope_Global,
+        &host as *const _ as *const c_void,
+        std::mem::size_of::<HostCallbackInfo>(),
+    );
+    let made = Box::new(UnsafeCell::new(Vec::with_capacity(crate::wire::NOTES)));
+    let (mut size, mut writable) = (0u32, 0u8);
+    let notes = unsafe {
+        AudioUnitGetPropertyInfo(
+            unit,
+            kAudioUnitProperty_MIDIOutputCallbackInfo,
+            kAudioUnitScope_Global,
+            0,
+            &mut size,
+            &mut writable,
+        )
+    } == 0
+        && size > 0;
+    if notes {
+        let cb =
+            AUMIDIOutputCallbackStruct { midiOutputCallback: Some(take_midi), userData: made.get() as *mut c_void };
+        set(
+            kAudioUnitProperty_MIDIOutputCallback,
+            kAudioUnitScope_Global,
+            &cb as *const _ as *const c_void,
+            std::mem::size_of::<AUMIDIOutputCallbackStruct>(),
+        );
+    }
+    let offers = Offers { outs: (1..=more).map(|k| named("", k)).collect(), notes };
     if unsafe { AudioUnitInitialize(unit) } != 0 {
         return Err("the unit wouldn't start".into());
     }
@@ -797,7 +1035,7 @@ pub fn load(id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processo
             &mut size,
         )
     };
-    let mut inst = Instance { shared: shared.clone(), info, params: vec![] };
+    let mut inst = Instance { shared: shared.clone(), info, params: vec![], offers };
     inst.params = inst.read_params();
     let ids: Vec<u32> = inst.params.iter().map(|p| p.id).collect();
     let last = inst.params.iter().map(|p| inst.value(p.id).unwrap_or(p.spec.def)).collect();
@@ -805,11 +1043,15 @@ pub fn load(id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processo
         shared,
         input,
         out: [vec![0.0; max_block], vec![0.0; max_block]],
+        side: [vec![0.0; max_block], vec![0.0; max_block]],
         ids,
         last,
         effect,
         time: 0.0,
         latency: (latency.max(0.0) * rate) as u32,
+        now,
+        made,
+        wire: Wire::new(more, max_block),
     };
     Ok((inst, proc))
 }
@@ -964,25 +1206,19 @@ impl Processor {
         }
     }
 
-    fn render(&mut self, n: usize) {
+    /// One of its outputs, into `out`.
+    fn render(&mut self, bus: u32, n: usize) {
         let mut flags = 0u32;
         let ts = AudioTimeStamp { mSampleTime: self.time, mFlags: 1, ..Default::default() };
         let mut bl = AudioBufferList2 {
             mNumberBuffers: 2,
-            mBuffers: [
-                AudioBuffer {
-                    mNumberChannels: 1,
-                    mDataByteSize: (n * 4) as u32,
-                    mData: self.out[0].as_mut_ptr() as *mut c_void,
-                },
-                AudioBuffer {
-                    mNumberChannels: 1,
-                    mDataByteSize: (n * 4) as u32,
-                    mData: self.out[1].as_mut_ptr() as *mut c_void,
-                },
-            ],
+            mBuffers: [0, 1].map(|c| AudioBuffer {
+                mNumberChannels: 1,
+                mDataByteSize: (n * 4) as u32,
+                mData: self.out[c].as_mut_ptr() as *mut c_void,
+            }),
         };
-        let st = unsafe { AudioUnitRender(self.shared.unit, &mut flags, &ts, 0, n as u32, &mut bl) };
+        let st = unsafe { AudioUnitRender(self.shared.unit, &mut flags, &ts, bus, n as u32, &mut bl) };
         if st != 0 {
             self.out[0][..n].fill(0.0);
             self.out[1][..n].fill(0.0);
@@ -995,7 +1231,37 @@ impl Processor {
                 }
             }
         }
+    }
+
+    /// A piece of the block: every output (the first is left in `out`), and what it made.
+    fn run(&mut self, n: usize) {
+        unsafe {
+            *self.now.get() = self.wire.here();
+            (*self.made.get()).clear();
+        }
+        // (the main one first: that's when a unit works out all of them)
+        self.render(0, n);
+        std::mem::swap(&mut self.out, &mut self.side);
+        for k in 0..self.wire.outs.len() {
+            self.render(k as u32 + 1, n);
+            let at = self.wire.at;
+            for (i, f) in self.wire.outs[k].chunks_exact_mut(2).skip(at).take(n).enumerate() {
+                (f[0], f[1]) = (self.out[0][i], self.out[1][i]);
+            }
+        }
+        std::mem::swap(&mut self.out, &mut self.side);
+        for e in unsafe { &*self.made.get() } {
+            self.wire.note(e.frame, e.on, e.key as i16, e.velocity);
+        }
+        self.wire.at += n;
         self.time += n as f64;
+    }
+
+    pub fn wire(&mut self) -> &mut Wire {
+        &mut self.wire
+    }
+    pub fn wired(&self) -> &Wire {
+        &self.wire
     }
 
     pub fn process(&mut self, input: Option<&[f32]>, out: &mut [f32], frames: usize, add: bool) {
@@ -1008,7 +1274,7 @@ impl Processor {
                 self.input[0][i] = l;
                 self.input[1][i] = r;
             }
-            self.render(n);
+            self.run(n);
             for i in 0..n {
                 let (l, r) = (self.out[0][i], self.out[1][i]);
                 if add {
@@ -1200,6 +1466,16 @@ mod tests {
         assert_eq!(inst.value(inst.params[0].id), Some(0.0));
         proc.process(None, &mut out, 4800, false);
         assert!(out.iter().all(|x| x.abs() < 1e-6), "level 0 is silent");
+
+        // where the song is reaches it, and its other output and the notes it passes on come back
+        assert_eq!(inst.offers, Offers { outs: vec!["Output 2".into()], notes: true });
+        proc.wire().begin(Now { tempo: 90.0, beat: 8.0, per_frame: 0.0, ..Now::default() });
+        proc.note_on(64, 1.0);
+        proc.note_off(69);
+        proc.process(None, &mut out, 200, false);
+        assert_eq!(&proc.wire().outs[0][..2], [0.09, 0.008]);
+        let n: Vec<_> = proc.wire().notes.iter().map(|e| (e.frame, e.on, e.key)).collect();
+        assert_eq!(n[n.len() - 2..], [(3, true, 64), (3, false, 69)]);
 
         // the effect pulls its input through the callback
         let fx = l.iter().find(|i| !i.instrument).unwrap();

@@ -95,7 +95,7 @@ impl App {
         let mut chain = row![].spacing(8);
         if t.kind == Kind::Instrument {
             if let (Some(h), Some(from)) = (t.hears, self.set.source(t.id)) {
-                chain = chain.push(card(layer_card(t, h, &from.name), LAYER_W));
+                chain = chain.push(card(layer_card(t, h, &from.name, self.makes_notes(from)), LAYER_W));
             }
             for f in &t.note_fx {
                 chain = chain.push(card(note_fx_card(t, f), NOTE_FX_W));
@@ -525,15 +525,21 @@ impl App {
         let mut head = column![head].spacing(6);
         if self.plugins.contains_key(&id) {
             head = head.push(
-                row![small("Window", false, MINT(), Message::PluginWindow(id)), self.preset_picker(id)]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
+                row![
+                    small("Window", false, MINT(), Message::PluginWindow(id)),
+                    self.preset_picker(id),
+                    self.outputs_picker(id),
+                    self.plays_made(t),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
             );
         }
         if let crate::model::Instrument::Gear { channel, program, hear, ms, port, .. } = &t.instrument {
             head = head.push(self.gear_line(id, (*channel, *program, *hear, *ms), port));
         }
-        let mut body = column![head, scrollable(grid).height(Fill)].spacing(8);
+        let empty = specs.is_empty().then(|| note("It has no controls to show here. Its window has them all"));
+        let mut body = column![head, empty, scrollable(grid).height(Fill)].spacing(8);
         if let Some(k) = self.own_knobs(t) {
             body = body.push(k);
         }
@@ -2173,6 +2179,46 @@ impl App {
     }
 
     /// A plugin's presets: load one, or keep how it is now as a new one.
+    /// Tracks for a plugin's other outputs, if it has any.
+    fn outputs_picker(&self, of: u64) -> Option<Element<'_, Message>> {
+        #[derive(Clone, PartialEq)]
+        struct Out(Option<u8>, String);
+        impl std::fmt::Display for Out {
+            fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str(&self.1)
+            }
+        }
+        let outs = &self.plugins.get(&of).filter(|p| !p.offers.outs.is_empty())?.offers.outs;
+        let has = |k: usize| self.set.tracks.iter().any(|t| t.from == crate::model::From::Out(of, k as u8));
+        let left = || outs.iter().enumerate().filter(|(k, _)| !has(*k));
+        let n = left().count();
+        if n == 0 {
+            return Some(note("Each output has a track"));
+        }
+        let mut all = if n > 1 { vec![Out(None, format!("All {n}"))] } else { vec![] };
+        all.extend(left().map(|(k, name)| Out(Some(k as u8), name.clone())));
+        let list = pick_list(all, None::<Out>, move |o| Message::SplitOut(of, o.0))
+            .placeholder("Outputs on tracks of their own…")
+            .text_size(11)
+            .font(SANS)
+            .padding([1, 6])
+            .style(picker);
+        Some(list.into())
+    }
+
+    /// Whether any of a track's plugins makes notes.
+    fn makes_notes(&self, t: &Track) -> bool {
+        let does = |id: &u64| self.plugins.get(id).is_some_and(|p| p.offers.notes);
+        does(&t.id) || t.devices.iter().any(|d| does(&d.id))
+    }
+
+    /// A button that has another track play the notes a plugin makes, if it makes any.
+    fn plays_made(&self, t: &Track) -> Option<Element<'_, Message>> {
+        // (a layer can't be a layer's: it would be a riddle)
+        (t.hears.is_none() && self.makes_notes(t))
+            .then(|| small("Play its notes", false, AMBER(), Message::PlayMade(t.id)))
+    }
+
     fn preset_picker(&self, owner: u64) -> Element<'_, Message> {
         let Some(p) = self.plugins.get(&owner) else { return Space::new().into() };
         let mut names = super::presets(&p.info.id);
@@ -3062,7 +3108,7 @@ const NOTE_FX_W: f32 = 176.0;
 const LAYER_W: f32 = 214.0;
 
 /// Which of another track's notes a layer plays.
-fn layer_card<'a>(t: &'a Track, h: crate::model::Hears, from: &str) -> Element<'a, Message> {
+fn layer_card<'a>(t: &'a Track, h: crate::model::Hears, from: &str, makes: bool) -> Element<'a, Message> {
     use crate::model::Hears;
     let set = move |h: Hears| Message::Hears(t.id, Some(h));
     let word = |s: &'static str| text(s).size(11).font(SANS).color(DIM()).width(56);
@@ -3086,7 +3132,13 @@ fn layer_card<'a>(t: &'a Track, h: crate::model::Hears, from: &str) -> Element<'
             small("x", false, ROSE(), Message::Hears(t.id, None)),
         ]
         .align_y(Alignment::Center),
-        text(format!("Plays along with {from}")).size(11).font(SANS),
+        text(if h.made {
+            format!("Plays what the plugin on {from} makes")
+        } else {
+            format!("Plays along with {from}")
+        })
+        .size(11)
+        .font(SANS),
         row![word("From"), keys(h.low, &|k| Hears { low: k.min(h.high), ..h })].align_y(Alignment::Center),
         row![word("Up to"), keys(h.high, &|k| Hears { high: k.max(h.low), ..h })].align_y(Alignment::Center),
         row![
@@ -3115,11 +3167,16 @@ fn layer_card<'a>(t: &'a Track, h: crate::model::Hears, from: &str) -> Element<'
         ]
         .spacing(3)
         .align_y(Alignment::Center),
-        row![
+        (makes || h.made).then(|| row![
+            small("Its notes", !h.made, AMBER(), set(Hears { made: false, ..h })),
+            small("The plugin's", h.made, AMBER(), set(Hears { made: true, instead: false, ..h })),
+        ]
+        .spacing(4)),
+        (!h.made).then(|| row![
             small("As well", !h.instead, AMBER(), set(Hears { instead: false, ..h })),
             small("Instead", h.instead, AMBER(), set(Hears { instead: true, ..h })),
         ]
-        .spacing(4),
+        .spacing(4)),
     ]
     .spacing(8)
     .into()

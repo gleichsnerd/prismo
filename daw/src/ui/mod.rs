@@ -381,6 +381,10 @@ pub enum Message {
     /// another sound for one drum (a key), on the open clip's track
     PadSound(u8),
     Hears(u64, Option<crate::model::Hears>),
+    /// a track for one of the other outputs of a track's plugin (from 0), or for each of them
+    SplitOut(u64, Option<u8>),
+    /// a track that plays the notes a track's plugins make
+    PlayMade(u64),
     AddNoteFx(u64, crate::notefx::Does),
     /// what one of a track's note effects does now, or whether it's on
     NoteFx(u64, crate::notefx::NoteFx),
@@ -5138,6 +5142,36 @@ impl App {
                 }
                 self.status =
                     "This plays instead of that drum now. Pick any sound for it, or a recording from Browse".into();
+                self.panel = true;
+                self.tab = Tab::Devices;
+            }
+            Message::SplitOut(of, k) => {
+                let Some(p) = self.plugins.get(&of) else { return Task::none() };
+                let outs: Vec<(u8, String)> =
+                    p.offers.outs.iter().enumerate().map(|(i, n)| (i as u8, n.clone())).collect();
+                let mut made = vec![];
+                self.edit(|s| {
+                    for (i, name) in outs.iter().filter(|(i, _)| k.is_none_or(|k| k == *i)) {
+                        made.extend(s.add_out(of, *i, name).map(|id| (id, name.clone())));
+                    }
+                });
+                self.status = match &made[..] {
+                    [] => "Those have tracks already".into(),
+                    [(_, name)] => format!("{name} has a track. In the plugin, send a sound to that output"),
+                    _ => "Each output has a track. In the plugin, choose which sounds go to which".into(),
+                };
+                if let [(id, _)] = made[..] {
+                    self.track = Some(id);
+                }
+            }
+            Message::PlayMade(of) => {
+                let Some(t) = self.set.track(of) else { return Task::none() };
+                let name = format!("{} notes", t.name);
+                let hears = crate::model::Hears { made: true, ..crate::model::Hears::all_of(of) };
+                let mut made = None;
+                self.edit(|s| made = s.add_layer(of, &name, Instrument::prism(Some("Pluck")), hears));
+                self.track = made.or(self.track);
+                self.status = "It plays the notes that plugin makes. Pick its sound here".into();
                 self.panel = true;
                 self.tab = Tab::Devices;
             }

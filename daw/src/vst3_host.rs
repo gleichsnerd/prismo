@@ -32,6 +32,7 @@ use crate::clap_host::{Info, Param};
 use crate::instrument::Expression;
 use crate::model::Ctl;
 use crate::params::ParamSpec;
+use crate::wire::{Offers, Ports, Wire, named};
 
 // ---- modules -------------------------------------------------------------------------------
 
@@ -734,6 +735,7 @@ pub struct Instance {
     shared: Arc<Shared>,
     pub info: Info,
     pub params: Vec<Param>,
+    pub offers: Offers,
     /// steps per parameter, by id (0: continuous)
     steps: HashMap<u32, i32>,
     /// values the DAW set on the sound, for the controller (so the window shows them)
@@ -749,15 +751,15 @@ pub struct Processor {
     out_changes: ComWrapper<Changes>,
     from_ui: rtrb::Consumer<(u32, f64)>,
     to_ui: rtrb::Producer<(u32, f64)>,
-    in_l: Vec<f32>,
-    in_r: Vec<f32>,
-    out_l: Vec<f32>,
-    out_r: Vec<f32>,
+    ins: Ports,
+    outs: Ports,
+    in_bufs: Vec<AudioBusBuffers>,
+    out_bufs: Vec<AudioBusBuffers>,
+    block: usize,
+    wire: Wire,
     ids: Vec<u32>,
     steps: Vec<i32>,
     last: Vec<f32>,
-    inputs: i32,
-    outputs: i32,
     rate: f64,
     time: i64,
     started: bool,
@@ -833,22 +835,60 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         });
         controller.setComponentHandler(handler.as_com_ref::<IComponentHandler>().unwrap().as_ptr());
 
-        // buses: stereo out, stereo in if it has one, notes in
+        // buses: every output it has, the first input, notes in and out
         let count = |t: i32, d: i32| component.getBusCount(t, d);
         let inputs = count(MediaTypes_::kAudio as i32, BusDirections_::kInput as i32);
         let outputs = count(MediaTypes_::kAudio as i32, BusDirections_::kOutput as i32);
-        let mut ins: Vec<SpeakerArrangement> = vec![SpeakerArr::kStereo; inputs.max(0) as usize];
-        let mut outs: Vec<SpeakerArrangement> = vec![SpeakerArr::kStereo; outputs.max(0) as usize];
-        processor.setBusArrangements(ins.as_mut_ptr(), inputs, outs.as_mut_ptr(), outputs);
+        let mut want_in: Vec<SpeakerArrangement> = vec![SpeakerArr::kStereo; inputs.max(0) as usize];
+        let mut want_out: Vec<SpeakerArrangement> = vec![SpeakerArr::kStereo; outputs.max(0) as usize];
+        processor.setBusArrangements(want_in.as_mut_ptr(), inputs, want_out.as_mut_ptr(), outputs);
         for i in 0..inputs.min(1) {
             component.activateBus(MediaTypes_::kAudio as i32, BusDirections_::kInput as i32, i, 1);
         }
-        for i in 0..outputs.min(1) {
+        for i in 0..outputs.min(crate::wire::OUTS as i32 + 1) {
             component.activateBus(MediaTypes_::kAudio as i32, BusDirections_::kOutput as i32, i, 1);
         }
         if count(MediaTypes_::kEvent as i32, BusDirections_::kInput as i32) > 0 {
             component.activateBus(MediaTypes_::kEvent as i32, BusDirections_::kInput as i32, 0, 1);
         }
+        let notes = count(MediaTypes_::kEvent as i32, BusDirections_::kOutput as i32) > 0;
+        if notes {
+            component.activateBus(MediaTypes_::kEvent as i32, BusDirections_::kOutput as i32, 0, 1);
+        }
+        // (asked for in stereo; as many channels as it settled on)
+        let buses = |dir: i32, n: i32| -> Vec<(String, usize)> {
+            (0..n)
+                .map(|i| {
+                    let mut b: BusInfo = std::mem::zeroed();
+                    if component.getBusInfo(MediaTypes_::kAudio as i32, dir, i, &mut b) != kResultOk {
+                        return (String::new(), 2);
+                    }
+                    let name: Vec<u16> = b.name.iter().map(|c| *c as u16).take_while(|c| *c != 0).collect();
+                    (String::from_utf16_lossy(&name), b.channelCount.clamp(0, 64) as usize)
+                })
+                .collect()
+        };
+        let in_buses = buses(BusDirections_::kInput as i32, inputs);
+        let out_buses = buses(BusDirections_::kOutput as i32, outputs);
+        let offers = Offers {
+            outs: out_buses.iter().enumerate().skip(1).take(crate::wire::OUTS).map(|(k, (n, _))| named(n, k)).collect(),
+            notes,
+        };
+        let ports = |b: &[(String, usize)]| {
+            let mut p = Ports::new(&b.iter().map(|x| x.1).collect::<Vec<_>>(), max_block);
+            let bufs: Vec<AudioBusBuffers> = (0..p.len())
+                .map(|k| {
+                    let (channels, n) = p.of(k);
+                    AudioBusBuffers {
+                        numChannels: n as i32,
+                        silenceFlags: 0,
+                        __field0: AudioBusBuffers__type0 { channelBuffers32: channels },
+                    }
+                })
+                .collect();
+            (p, bufs)
+        };
+        let ((ins, in_bufs), (outs, out_bufs)) = (ports(&in_buses), ports(&out_buses));
         let mut setup = ProcessSetup {
             processMode: ProcessModes_::kRealtime as i32,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
@@ -877,6 +917,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
             shared: shared.clone(),
             info,
             params: Vec::new(),
+            offers,
             steps: HashMap::new(),
             from_audio: Mutex::new(from_audio),
         };
@@ -902,15 +943,15 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
             out_changes: Changes::new(),
             from_ui,
             to_ui,
-            in_l: vec![0.0; max_block],
-            in_r: vec![0.0; max_block],
-            out_l: vec![0.0; max_block],
-            out_r: vec![0.0; max_block],
+            wire: Wire::new(inst.offers.outs.len(), max_block),
+            ins,
+            outs,
+            in_bufs,
+            out_bufs,
+            block: max_block,
             ids,
             steps,
             last,
-            inputs,
-            outputs,
             rate,
             time: 0,
             started: false,
@@ -1220,25 +1261,21 @@ impl Processor {
     pub fn process(&mut self, input: Option<&[f32]>, out: &mut [f32], frames: usize, add: bool) {
         let mut done = 0;
         while done < frames {
-            let n = (frames - done).min(self.out_l.len());
+            let n = (frames - done).min(self.block);
+            self.ins.clear(n);
             if let Some(inp) = input {
-                for i in 0..n {
-                    self.in_l[i] = inp[2 * (done + i)];
-                    self.in_r[i] = inp[2 * (done + i) + 1];
+                for (i, f) in inp[2 * done..2 * (done + n)].chunks_exact(2).enumerate() {
+                    self.ins.set(0, i, f[0], f[1]);
                 }
-            } else {
-                self.in_l[..n].fill(0.0);
-                self.in_r[..n].fill(0.0);
             }
             self.run(n);
-            for i in 0..n {
-                let (l, r) = (self.out_l[i], self.out_r[i]);
+            for (i, f) in out[2 * done..2 * (done + n)].chunks_exact_mut(2).enumerate() {
+                let (l, r) = self.outs.get(0, i);
                 if add {
-                    out[2 * (done + i)] += l;
-                    out[2 * (done + i) + 1] += r;
+                    f[0] += l;
+                    f[1] += r;
                 } else {
-                    out[2 * (done + i)] = l;
-                    out[2 * (done + i) + 1] = r;
+                    (f[0], f[1]) = (l, r);
                 }
             }
             done += n;
@@ -1259,38 +1296,38 @@ impl Processor {
                 self.last[i] = from_norm(self.steps[i], v);
             }
         }
-        self.out_l[..n].fill(0.0);
-        self.out_r[..n].fill(0.0);
-        let mut ins = [self.in_l.as_mut_ptr(), self.in_r.as_mut_ptr()];
-        let mut outs = [self.out_l.as_mut_ptr(), self.out_r.as_mut_ptr()];
-        let mut in_bus = AudioBusBuffers {
-            numChannels: 2,
-            silenceFlags: 0,
-            __field0: AudioBusBuffers__type0 { channelBuffers32: ins.as_mut_ptr() },
-        };
-        let mut out_bus = AudioBusBuffers {
-            numChannels: 2,
-            silenceFlags: 0,
-            __field0: AudioBusBuffers__type0 { channelBuffers32: outs.as_mut_ptr() },
-        };
+        self.outs.clear(n);
+        for b in self.in_bufs.iter_mut().chain(&mut self.out_bufs) {
+            b.silenceFlags = 0;
+        }
+        use ProcessContext_::StatesAndFlags_ as Flag;
+        let now = self.wire.here();
         let mut ctx: ProcessContext = unsafe { std::mem::zeroed() };
         ctx.sampleRate = self.rate;
         ctx.projectTimeSamples = self.time;
         ctx.continousTimeSamples = self.time;
-        ctx.tempo = 120.0;
-        ctx.timeSigNumerator = 4;
-        ctx.timeSigDenominator = 4;
-        ctx.state = ProcessContext_::StatesAndFlags_::kTempoValid | ProcessContext_::StatesAndFlags_::kTimeSigValid;
+        ctx.projectTimeMusic = now.beat;
+        ctx.barPositionMusic = now.bar;
+        ctx.tempo = now.tempo;
+        ctx.timeSigNumerator = now.num as i32;
+        ctx.timeSigDenominator = now.den as i32;
+        ctx.state = Flag::kTempoValid
+            | Flag::kTimeSigValid
+            | Flag::kProjectTimeMusicValid
+            | Flag::kBarPositionValid
+            | Flag::kContTimeValid
+            | if now.playing != 0 { Flag::kPlaying } else { 0 };
         self.out_changes.clear();
         unsafe { (*self.out_events.list.get()).clear() };
+        let list = |b: &mut Vec<AudioBusBuffers>| if b.is_empty() { ptr::null_mut() } else { b.as_mut_ptr() };
         let mut data = ProcessData {
             processMode: ProcessModes_::kRealtime as i32,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             numSamples: n as i32,
-            numInputs: self.inputs.min(1),
-            numOutputs: self.outputs.min(1),
-            inputs: if self.inputs > 0 { &mut in_bus } else { ptr::null_mut() },
-            outputs: if self.outputs > 0 { &mut out_bus } else { ptr::null_mut() },
+            numInputs: self.in_bufs.len() as i32,
+            numOutputs: self.out_bufs.len() as i32,
+            inputs: list(&mut self.in_bufs),
+            outputs: list(&mut self.out_bufs),
             inputParameterChanges: self.changes.as_com_ref::<IParameterChanges>().unwrap().as_ptr(),
             outputParameterChanges: self.out_changes.as_com_ref::<IParameterChanges>().unwrap().as_ptr(),
             inputEvents: self.events.as_com_ref::<IEventList>().unwrap().as_ptr(),
@@ -1299,28 +1336,45 @@ impl Processor {
         };
         unsafe { sh.processor.process(&mut data) };
         unsafe { (*self.events.list.get()).clear() };
+        // the notes it made
+        for e in unsafe { &*self.out_events.list.get() } {
+            let at = e.sampleOffset.clamp(0, n as i32 - 1) as u32;
+            match e.r#type as u32 {
+                x if x == Event_::EventTypes_::kNoteOnEvent as u32 => {
+                    let on = unsafe { e.__field0.noteOn };
+                    self.wire.note(at, true, on.pitch, on.velocity);
+                }
+                x if x == Event_::EventTypes_::kNoteOffEvent as u32 => {
+                    self.wire.note(at, false, unsafe { e.__field0.noteOff }.pitch, 0.0);
+                }
+                _ => {}
+            }
+        }
         self.changes.clear();
         self.time += n as i64;
+        self.wire.played(&self.outs, n);
     }
 
     pub fn process_in_place(&mut self, io: &mut [f32], frames: usize) {
-        let mut done = 0;
-        while done < frames {
-            let n = (frames - done).min(self.out_l.len());
-            let chunk = &mut io[2 * done..2 * (done + n)];
-            for i in 0..n {
-                self.in_l[i] = chunk[2 * i];
-                self.in_r[i] = chunk[2 * i + 1];
+        for part in io[..2 * frames].chunks_mut(2 * self.block) {
+            let n = part.len() / 2;
+            self.ins.clear(n);
+            for (i, f) in part.chunks_exact(2).enumerate() {
+                self.ins.set(0, i, f[0], f[1]);
             }
             self.run(n);
-            for i in 0..n {
-                chunk[2 * i] = self.out_l[i];
-                chunk[2 * i + 1] = self.out_r[i];
+            for (i, f) in part.chunks_exact_mut(2).enumerate() {
+                (f[0], f[1]) = self.outs.get(0, i);
             }
-            done += n;
         }
     }
 
+    pub fn wire(&mut self) -> &mut Wire {
+        &mut self.wire
+    }
+    pub fn wired(&self) -> &Wire {
+        &self.wire
+    }
     pub fn ids(&self) -> &[u32] {
         &self.ids
     }
@@ -1336,6 +1390,29 @@ mod tests {
     fn ours() -> Option<PathBuf> {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/build/wrap/out/Prismo.vst3");
         p.exists().then_some(p)
+    }
+
+    /// The tests' plugin of many parts, as a VST3 (made with clap-wrapper, where there's one:
+    /// PRISMO_PARTS_VST3 says where).
+    #[test]
+    fn every_output_notes_and_the_time() {
+        let Some(path) = std::env::var_os("PRISMO_PARTS_VST3").map(PathBuf::from) else { return };
+        let id = list(&path).unwrap()[0].id.clone();
+        let (inst, mut p) = load(&path, &id, 48000.0, 256).unwrap();
+        eprintln!("{:?}", inst.offers);
+        assert_eq!(inst.offers.outs.len(), 3);
+        assert!(inst.offers.notes);
+        p.wire().begin(crate::wire::Now { tempo: 90.0, beat: 8.0, per_frame: 0.001, playing: 1, ..Default::default() });
+        let mut out = vec![0f32; 2 * 256];
+        p.note_on(127, 1.0);
+        p.process(None, &mut out[..200], 100, false);
+        p.note_on(61, 1.0);
+        p.process(None, &mut out[200..], 156, false);
+        assert!((out[0] - 0.09).abs() < 1e-6 && (out[1] - 0.008).abs() < 1e-6, "{:?}", &out[..2]);
+        assert!((out[201] - 0.0081).abs() < 1e-6);
+        let w = p.wired();
+        assert_eq!((w.outs[0][199], w.outs[0][200], w.outs[1][300]), (0.0, 0.25, 0.0));
+        assert_eq!(w.notes.iter().map(|e| (e.frame, e.on, e.key)).collect::<Vec<_>>(), [(100, true, 73)]);
     }
 
     #[test]

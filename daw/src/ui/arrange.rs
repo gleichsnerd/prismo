@@ -128,6 +128,12 @@ impl App {
             v.extend((0..ch).map(|i| Choice(From::One(i), format!("Input {}", i + 1))));
             v.extend((2..ch - 1).step_by(2).map(|i| Choice(From::Pair(i), format!("Inputs {} and {}", i + 1, i + 2))));
         }
+        for t in self.set.tracks.iter().filter(|t| t.kind == Kind::Instrument) {
+            let outs = self.plugins.get(&t.id).map_or(&[][..], |p| &p.offers.outs);
+            v.extend(
+                outs.iter().enumerate().map(|(k, n)| Choice(From::Out(t.id, k as u8), format!("{n} of {}", t.name))),
+            );
+        }
         let others = self.set.tracks.iter().filter(|t| t.id != track && t.kind != Kind::Return);
         v.extend(others.map(|t| Choice(From::Track(t.id), format!("The {} track", t.name))));
         v
@@ -529,13 +535,19 @@ impl App {
             }
             Kind::Audio => {
                 let all = self.record_choices(id);
-                let now = all
-                    .iter()
-                    .find(|c| c.0 == t.from)
-                    .cloned()
-                    .unwrap_or(Choice(t.from, "An input that isn't there".into()));
+                let now = all.iter().find(|c| c.0 == t.from).cloned().unwrap_or(Choice(
+                    t.from,
+                    match t.from {
+                        crate::model::From::Out(..) => "An output that isn't there",
+                        _ => "An input that isn't there",
+                    }
+                    .into(),
+                ));
                 // (on its own, "Microphone" would seem to be what's heard on the track)
-                let now = Choice(now.0, format!("Records: {}", now.1));
+                let now = match now.0 {
+                    crate::model::From::Out(..) => now,
+                    _ => Choice(now.0, format!("Records: {}", now.1)),
+                };
                 pick_list(all, Some(now), move |c| Message::RecordFrom(id, c.0))
                     .text_size(11)
                     .font(SANS)

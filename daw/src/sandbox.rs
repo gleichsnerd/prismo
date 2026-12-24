@@ -28,6 +28,7 @@ use base64::Engine as _;
 use crate::clap_host::{Info, Param};
 use crate::instrument::Expression;
 use crate::model::Ctl;
+use crate::wire::{NOTES, Now, OUTS, Offers, Wire};
 
 /// The longest block that crosses (the player cuts longer ones).
 pub const MAX: usize = 2048;
@@ -56,8 +57,15 @@ struct Shm {
     /// set when a window of the child's own is closed there
     closed: AtomicU32,
     ev: [Ev; EVENTS],
+    /// where the song is
+    now: Now,
+    /// the notes it made: `index` is the frame
+    made: AtomicU32,
+    notes: [Ev; NOTES],
     input: [f32; 2 * MAX],
     output: [f32; 2 * MAX],
+    /// its other outputs
+    outs: [[f32; 2 * MAX]; OUTS],
 }
 
 struct Map {
@@ -131,6 +139,7 @@ fn exe() -> Option<PathBuf> {
 struct Hello {
     info: Info,
     params: Vec<Param>,
+    offers: Offers,
     latency: u32,
     gui: Option<(String, bool)>,
 }
@@ -161,6 +170,7 @@ pub struct Instance {
     proc: Mutex<Option<Proc>>,
     pub info: Info,
     pub params: Vec<Param>,
+    pub offers: Offers,
     path: PathBuf,
     id: String,
     rate: f64,
@@ -183,6 +193,7 @@ pub struct Processor {
     latency: u32,
     rate: f64,
     epoch: u32,
+    wire: Wire,
 }
 
 fn spawn(path: &Path, id: &str, rate: f64, shm: &Path) -> Result<(Proc, Hello), String> {
@@ -232,7 +243,7 @@ fn read(p: &mut Proc) -> Option<String> {
 }
 
 /// Load a plugin in a process of its own.
-pub fn load(path: &Path, id: &str, rate: f64, _max_block: usize) -> Result<(Instance, Processor), String> {
+pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processor), String> {
     let map = Map::create().map_err(|e| e.to_string())?;
     let (proc, hello) = spawn(path, id, rate, &map.file)?;
     let shared = Arc::new(Shared { map, dead: AtomicBool::new(false), epoch: AtomicU32::new(0) });
@@ -243,6 +254,7 @@ pub fn load(path: &Path, id: &str, rate: f64, _max_block: usize) -> Result<(Inst
         proc: Mutex::new(Some(proc)),
         info: hello.info.clone(),
         params: hello.params.clone(),
+        offers: hello.offers.clone(),
         path: path.to_path_buf(),
         id: id.to_string(),
         rate,
@@ -252,7 +264,16 @@ pub fn load(path: &Path, id: &str, rate: f64, _max_block: usize) -> Result<(Inst
         restarts: AtomicU32::new(0),
         window: Mutex::new(None),
     };
-    let p = Processor { shared, events: Vec::with_capacity(EVENTS), last, ids, latency: hello.latency, rate, epoch: 0 };
+    let p = Processor {
+        shared,
+        events: Vec::with_capacity(EVENTS),
+        last,
+        ids,
+        latency: hello.latency,
+        rate,
+        epoch: 0,
+        wire: Wire::new(hello.offers.outs.len(), max_block),
+    };
     Ok((inst, p))
 }
 
@@ -464,6 +485,7 @@ impl Processor {
         shm.events.store(k as u32, Ordering::Relaxed);
         shm.frames.store(n as u32, Ordering::Relaxed);
         shm.mode.store(mode, Ordering::Relaxed);
+        shm.now = self.wire.here();
         let want = shm.req.load(Ordering::Relaxed) + 1;
         shm.req.store(want, Ordering::Release);
         // as long as the block lasts, and a little more: then it's taken as gone
@@ -482,7 +504,25 @@ impl Processor {
                 return false;
             }
         }
+        let at = self.wire.at;
+        for (to, from) in self.wire.outs.iter_mut().zip(&shm.outs) {
+            let end = (2 * (at + n)).min(to.len());
+            let to = &mut to[(2 * at).min(end)..end];
+            to.copy_from_slice(&from[..to.len()]);
+        }
+        let made = (shm.made.load(Ordering::Relaxed) as usize).min(NOTES);
+        for e in &shm.notes[..made] {
+            self.wire.note(e.index, e.kind == 0, e.key as i16, e.value);
+        }
+        self.wire.at += n;
         true
+    }
+
+    pub fn wire(&mut self) -> &mut Wire {
+        &mut self.wire
+    }
+    pub fn wired(&self) -> &Wire {
+        &self.wire
     }
 
     pub fn process(&mut self, _input: Option<&[f32]>, out: &mut [f32], frames: usize, add: bool) {
@@ -546,7 +586,13 @@ pub fn host_main(args: &[String]) -> ! {
         }
     };
     let gui = inst.gui().map(|(api, floating)| (api.to_string_lossy().into_owned(), floating));
-    let hello = Hello { info: inst.info.clone(), params: inst.params.clone(), latency: proc.latency(), gui };
+    let hello = Hello {
+        info: inst.info.clone(),
+        params: inst.params.clone(),
+        offers: inst.offers.clone(),
+        latency: proc.latency(),
+        gui,
+    };
     say(&format!("hello {}", serde_json::to_string(&hello).unwrap_or_default()));
 
     // commands, read on their own thread
@@ -609,6 +655,7 @@ fn serve(shm: &mut Shm, proc: &mut crate::clap_host::Processor, mut last: u64, s
             continue;
         }
         let n = (shm.frames.load(Ordering::Relaxed) as usize).min(MAX);
+        proc.begin(shm.now);
         let k = (shm.events.load(Ordering::Relaxed) as usize).min(EVENTS);
         for e in &shm.ev[..k] {
             match e.kind {
@@ -636,6 +683,14 @@ fn serve(shm: &mut Shm, proc: &mut crate::clap_host::Processor, mut last: u64, s
             proc.process(None, &mut out[..2 * n], n, false);
         }
         shm.output[..2 * n].copy_from_slice(&out[..2 * n]);
+        let wire = proc.wire();
+        for (to, from) in shm.outs.iter_mut().zip(&wire.outs) {
+            to[..2 * n].copy_from_slice(&from[..2 * n]);
+        }
+        for (to, e) in shm.notes.iter_mut().zip(&wire.notes) {
+            *to = Ev { kind: !e.on as u32, key: e.key as u32, index: e.frame, value: e.velocity };
+        }
+        shm.made.store(wire.notes.len().min(NOTES) as u32, Ordering::Relaxed);
         shm.done.store(req, Ordering::Release);
         last = req;
         quiet = 0;

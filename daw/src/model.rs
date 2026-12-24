@@ -1083,6 +1083,8 @@ pub enum From {
     Pair(u16),
     /// what another track plays, effects and all
     Track(u64),
+    /// one of the other outputs of another track's plugin (from 0): always heard, armed or not
+    Out(u64, u8),
 }
 
 impl From {
@@ -1107,11 +1109,14 @@ pub struct Hears {
     /// the other track leaves those keys to this one
     #[serde(default)]
     pub instead: bool,
+    /// not the notes it plays, but the ones its plugins make
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub made: bool,
 }
 
 impl Hears {
     pub fn all_of(track: u64) -> Hears {
-        Hears { track, low: 0, high: 127, soft: 0.0, hard: 1.0, transpose: 0, instead: false }
+        Hears { track, low: 0, high: 127, soft: 0.0, hard: 1.0, transpose: 0, instead: false, made: false }
     }
 }
 
@@ -1474,6 +1479,35 @@ impl Set {
         t.volume = self.tracks[i].volume;
         self.tracks.insert(at.min(self.tracks.len()), t);
         Some(id)
+    }
+
+    /// Add a track for one of the other outputs of a track's plugin, under it and those it has.
+    pub fn add_out(&mut self, of: u64, k: u8, name: &str) -> Option<u64> {
+        let of_it = |t: &Track| matches!(t.from, From::Out(x, _) if x == of);
+        if self.tracks.iter().any(|t| t.from == From::Out(of, k)) {
+            return None;
+        }
+        let i = self.tracks.iter().position(|t| t.id == of)?;
+        let at = self.tracks.iter().rposition(of_it).unwrap_or(i).max(i) + 1;
+        let id = self.add_track_of(name, Kind::Audio, Instrument::kit());
+        let was = self.tracks.iter().position(|t| t.id == id)?;
+        let mut t = self.tracks.remove(was);
+        t.from = From::Out(of, k);
+        (t.output, t.color) = (self.tracks[i].output, self.tracks[i].color);
+        self.tracks.insert(at.min(self.tracks.len()), t);
+        Some(id)
+    }
+
+    /// The track another's sound or notes come out of, within the same block: the one whose
+    /// plugin it's an output of, or whose plugins make its notes.
+    pub fn behind(&self, t: &Track) -> Option<u64> {
+        match (t.kind, t.from, t.hears) {
+            (Kind::Audio, From::Out(of, _), _) => {
+                self.track(of).filter(|x| x.kind == Kind::Instrument && x.id != t.id).map(|x| x.id)
+            }
+            (Kind::Instrument, _, Some(h)) if h.made => self.source(t.id).map(|s| s.id),
+            _ => None,
+        }
     }
 
     /// Whether a group is folded shut above this track (it's hidden in the arrangement).

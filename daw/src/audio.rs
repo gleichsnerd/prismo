@@ -259,7 +259,7 @@ fn heard(f: &[f32], from: crate::model::From) -> (f32, f32) {
         From::Main => (at(0), at(1)),
         From::One(i) => (at(i), at(i)),
         From::Pair(i) => (at(i), at(i + 1)),
-        From::Track(_) => (0.0, 0.0),
+        From::Track(_) | From::Out(..) => (0.0, 0.0),
     }
 }
 
@@ -460,7 +460,7 @@ struct Held {
 /// Do a track's notes go through anything (its note effects, or on to its layers)?
 fn through(set: &Set, id: u64) -> bool {
     set.track(id).is_some_and(|t| t.note_fx.iter().any(|f| f.on))
-        || set.tracks.iter().any(|t| t.hears.is_some_and(|h| h.track == id))
+        || set.tracks.iter().any(|t| t.hears.is_some_and(|h| h.track == id && !h.made))
 }
 
 /// Is any instrument track armed?
@@ -504,7 +504,8 @@ fn plays_live(set: &Set, l: Live, id: u64) -> bool {
 
 /// Does it, or is it a layer of one that does?
 fn along_live(set: &Set, l: Live, id: u64) -> bool {
-    plays_live(set, l, id) || set.source(id).is_some_and(|s| plays_live(set, l, s.id))
+    let made = set.track(id).and_then(|t| t.hears).is_some_and(|h| h.made);
+    plays_live(set, l, id) || !made && set.source(id).is_some_and(|s| plays_live(set, l, s.id))
 }
 
 /// A track's state on the audio thread.
@@ -591,6 +592,30 @@ impl Strip {
             line: vec![0.0; MAX_DELAY * 2],
             line_at: 0,
         }
+    }
+
+    /// What its plugins have besides their sound: its instrument's, then its effects'.
+    fn wires(&mut self) -> impl Iterator<Item = &mut crate::clap_host::Processor> {
+        let inst = self.inst.as_mut().and_then(|i| i.plugin.as_deref_mut());
+        inst.into_iter().chain(self.devs.iter_mut().filter_map(|(_, d)| match d {
+            devices::Running::Plugin(p) => Some(&mut **p),
+            _ => None,
+        }))
+    }
+
+    /// The notes its plugins made this block.
+    fn made(&self) -> impl Iterator<Item = &Event> {
+        let inst = self.inst.as_ref().and_then(|i| i.plugin.as_deref());
+        let devs = self.devs.iter().filter_map(|(_, d)| match d {
+            devices::Running::Plugin(p) => Some(&**p),
+            _ => None,
+        });
+        inst.into_iter().chain(devs).flat_map(|p| p.wired().notes.iter())
+    }
+
+    /// One of its instrument's other outputs, this block.
+    fn out(&self, k: usize) -> Option<&[f32]> {
+        self.inst.as_ref()?.plugin.as_ref()?.wired().outs.get(k).map(|o| &o[..])
     }
 
     /// A key by hand, or let go of outside a block: through its note effects, if it has any.
@@ -900,7 +925,7 @@ impl Player {
     /// the groups it plays into, reaches the master as late as the slowest path's. (Returns are
     /// left as they are.)
     fn compensate(&mut self, set: &Set, plan: &Plan) {
-        let own: Vec<usize> = self
+        let mut own: Vec<usize> = self
             .strips
             .iter_mut()
             .map(|s| {
@@ -908,6 +933,14 @@ impl Player {
                 s.inst.as_ref().map(|i| i.latency()).unwrap_or(0) + late(&mut s.devs, devices)
             })
             .collect();
+        // (an output of a plugin's as late as that makes it)
+        for (i, t) in set.tracks.iter().enumerate().take(own.len()) {
+            if t.kind == Kind::Audio
+                && let Some(k) = set.behind(t).and_then(|id| self.strips.iter().position(|s| s.id == id))
+            {
+                own[i] += self.strips[k].inst.as_ref().map_or(0, |i| i.latency());
+            }
+        }
         let path = |si: usize| -> usize {
             let mut l = own.get(si).copied().unwrap_or(0);
             let mut at = plan.slots.get(si).and_then(|s| s.out);
@@ -1549,6 +1582,22 @@ impl Player {
             per_frame,
             n,
             bpm: time::tempo_at(set, b0) as f32,
+            now: {
+                let (bars, bar, _) = time::bar_of(set, b0.max(0.0));
+                let (num, den) = time::meter_at_bar(set, bars);
+                crate::wire::Now {
+                    // (as it really goes, with somebody else's beat to keep to)
+                    tempo: if self.playing { per_frame * 60.0 * self.rate } else { time::tempo_at(set, b0) },
+                    beat: b0,
+                    per_frame: if self.playing { per_frame } else { 0.0 },
+                    bar,
+                    bars: bars as i32,
+                    num: num as u16,
+                    den: den as u16,
+                    playing: self.playing as u32,
+                }
+            },
+            clock: self.clock,
             rate: self.rate,
             lead: self.lead,
             playing: self.playing,
@@ -1953,7 +2002,9 @@ impl Player {
                     continue;
                 }
                 let from = set.source(t.id).and_then(|s| self.strips.iter().position(|x| x.id == s.id));
-                if let (Some(h), Some(k)) = (t.hears, from) {
+                // (what another's plugins make isn't made yet: that joins as it plays)
+                let made = t.hears.is_some_and(|h| h.made) && from.is_some();
+                if let (Some(h), Some(k), false) = (t.hears, from, made) {
                     let there = std::mem::take(&mut self.strips[k].events);
                     let moves = std::mem::take(&mut self.strips[k].moves);
                     let s = &mut self.strips[i];
@@ -1981,7 +2032,7 @@ impl Player {
                 {
                     i.all_notes_off();
                 }
-                if !t.note_fx.is_empty() || !s.inbox.is_empty() {
+                if !made && (!t.note_fx.is_empty() || !s.inbox.is_empty()) {
                     s.inbox.extend_from_slice(&s.events);
                     let out = s.chain.run(&t.note_fx, &s.inbox, at, self.playing);
                     s.events.clear();
@@ -1994,7 +2045,7 @@ impl Player {
         for s in &mut self.strips {
             s.leaves = set
                 .layers(s.id)
-                .filter_map(|l| l.hears.filter(|h| h.instead))
+                .filter_map(|l| l.hears.filter(|h| h.instead && !h.made))
                 .fold(0, |m, h| (h.low..=h.high.min(127)).fold(m, |m, k| m | 1 << k));
         }
 
@@ -2006,9 +2057,15 @@ impl Player {
                 self.shared.rec_from.store(b0.to_bits(), Ordering::Relaxed);
             }
             let from = self.recorded.ids.map(|id| {
+                use crate::model::From;
                 let from = set.track(id).map(|t| t.from).unwrap_or_default();
-                let slot = if let crate::model::From::Track(t) = from { plan.slot_of(t) } else { None };
-                (from, slot.filter(|s| *s < MAX_SLOTS))
+                let slot = if let From::Track(t) | From::Out(t, _) = from { plan.slot_of(t) } else { None };
+                let slot = slot.filter(|s| *s < MAX_SLOTS);
+                let sound = slot.and_then(|s| match from {
+                    From::Out(_, k) => self.strips.get(s)?.out(k as usize),
+                    _ => Some(&self.bufs[s][..]),
+                });
+                (from, sound)
             });
             let k = self.recorded.n;
             for (i, all) in self.raw[..n * w].chunks_exact(w).enumerate() {
@@ -2016,9 +2073,9 @@ impl Player {
                 if self.audio_out.slots() < 2 * k {
                     break;
                 }
-                for (from, slot) in &from[..k] {
-                    let (l, r) = match slot {
-                        Some(s) => (self.bufs[*s][2 * i], self.bufs[*s][2 * i + 1]),
+                for (from, sound) in &from[..k] {
+                    let (l, r) = match sound {
+                        Some(s) => (s[2 * i], s[2 * i + 1]),
                         None => heard(all, *from),
                     };
                     let _ = self.audio_out.push(l);
@@ -2154,6 +2211,8 @@ struct Job<'a> {
     per_frame: f64,
     n: usize,
     bpm: f32,
+    now: crate::wire::Now,
+    clock: u64,
     rate: f64,
     lead: f64,
     playing: bool,
@@ -2214,6 +2273,26 @@ impl Job<'_> {
         let (b0, per_frame, n, bpm) = (self.b0, self.per_frame, self.n, self.bpm);
         let slot = &plan.slots[si];
         let Some(track) = set.track(slot.id) else { return };
+        strip.wires().for_each(|p| p.begin(self.now));
+        let behind = set.behind(track).and_then(|id| plan.slot_of(id)).filter(|k| *k < self.slots && *k != si);
+        // (the graph has it play before this one)
+        let behind = behind.map(|k| unsafe { &*self.strips.add(k) });
+        if let (Some(from), Some(h)) = (behind, track.hears) {
+            strip.inbox.extend_from_slice(&strip.events);
+            for e in from.made().filter(|e| e.key >= h.low && e.key <= h.high) {
+                let key = e.key as i32 + h.transpose as i32;
+                let hard = !e.on || (e.velocity >= h.soft - 1e-3 && e.velocity <= h.hard + 1e-3);
+                if hard && (0..=127).contains(&key) && strip.inbox.len() < strip.inbox.capacity() {
+                    strip.inbox.push(Event { frame: e.frame.min(n as u32 - 1), key: key as u8, ..*e });
+                }
+            }
+            strip.inbox.sort_unstable_by_key(|e| (e.frame, e.on));
+            let at = At { beat: b0, per_frame, n: n as u32, clock: self.clock };
+            let out = strip.chain.run(&track.note_fx, &strip.inbox, at, self.playing);
+            strip.events.clear();
+            strip.events.extend(out.iter().take(1024));
+            strip.inbox.clear();
+        }
         {
             match slot.kind {
                 Kind::Instrument => {
@@ -2277,7 +2356,19 @@ impl Job<'_> {
                         }
                         play_audio(set, playing(set, track, strip.on, self.lead), pool, at, buf);
                     }
-                    if track.arm {
+                    if let crate::model::From::Out(_, k) = track.from {
+                        // an output of another track's plugin: heard, but for where it's been
+                        // recorded here
+                        let mut clips = playing(set, track, strip.on, self.lead);
+                        let own = self.playing && clips.any(|(_, start, long)| start <= b0 && b0 < start + long);
+                        if (track.arm || !own)
+                            && let Some(out) = behind.and_then(|s| s.out(k as usize))
+                        {
+                            for (b, x) in buf.iter_mut().zip(out) {
+                                *b += x;
+                            }
+                        }
+                    } else if track.arm {
                         for (b, all) in buf.chunks_exact_mut(2).zip(self.input.chunks_exact(self.inputs)) {
                             let (l, r) = heard(all, track.from);
                             b[0] += l;
@@ -3770,6 +3861,79 @@ mod tests {
             assert!(got.contains(&m), "{m:x?} in {got:x?}");
         }
         assert!(got.iter().filter(|m| m[0] == 0xf8).count() >= 23);
+    }
+
+    /// A track with the tests' plugin of many parts, playing these keys through.
+    fn parts_set(keys: &[u8]) -> Option<(Set, u64)> {
+        let path = crate::test_plugins::parts()?.to_string_lossy().into_owned();
+        let inst =
+            Instrument::Plugin { path, id: "test.parts".into(), name: "Parts".into(), state: None, values: vec![] };
+        let mut s = one_note_set(inst, 0.0);
+        let id = s.tracks[0].id;
+        let c = &mut s.tracks[0].clips[0];
+        c.notes = keys.iter().map(|k| Note { key: *k, length: 4.0, velocity: 1.0, ..Default::default() }).collect();
+        Some((s, id))
+    }
+
+    #[test]
+    fn a_plugins_other_outputs() {
+        let Some((mut s, id)) = parts_set(&[61, 62, 63]) else { return };
+        let level = |s: &Set| {
+            let (mut p, mut h) = start(s);
+            h.send(Command::Play);
+            let mut out = vec![0f32; 2 * 4800];
+            p.process(&mut out);
+            out[2 * 4000]
+        };
+        assert!(level(&s).abs() < 1e-6, "none of those keys is on the main output");
+        // its own track, above it even, and with the player on every core
+        let snare = s.add_out(id, 0, "Snare").unwrap();
+        assert!(s.add_out(id, 0, "Snare").is_none(), "one's enough");
+        assert_eq!(s.tracks[1].id, snare);
+        let one = level(&s);
+        assert!(one > 0.1, "{one}");
+        s.tracks.swap(0, 1);
+        assert!((level(&s) - one).abs() < 1e-6);
+        s.track_mut(id).unwrap().mute = true;
+        assert!((level(&s) - one).abs() < 1e-6, "the plugin's own track muted");
+        let room = s.add_out(id, 2, "Room").unwrap();
+        s.add_out(id, 1, "Mono");
+        assert!((level(&s) - 3.0 * one).abs() < 1e-5, "{} {one}", level(&s));
+        s.track_mut(room).unwrap().solo = true;
+        assert!((level(&s) - one).abs() < 1e-6);
+        // (on many cores)
+        s.track_mut(room).unwrap().solo = false;
+        let pool = none();
+        assert_eq!(bounce_on(3, &s, &pool, 48000.0, 0.0), bounce_on(1, &s, &pool, 48000.0, 0.0));
+    }
+
+    #[test]
+    fn a_plugins_own_notes() {
+        let Some((mut s, id)) = parts_set(&[60]) else { return };
+        s.track_mut(id).unwrap().mute = true;
+        let heard = |s: &Set| rms(&bounce(s, &none(), 48000.0, 0.0)[..48000]);
+        assert!(heard(&s) < 1e-6);
+        let hears = crate::model::Hears { made: true, low: 72, high: 72, ..crate::model::Hears::all_of(id) };
+        let l = s.add_layer(id, "Made", Instrument::prism(None), hears).unwrap();
+        let there = heard(&s);
+        assert!(there > 1e-3, "the note an octave up is played: {there}");
+        // not the one that's played there; and through note effects of its own
+        s.track_mut(l).unwrap().hears = Some(crate::model::Hears { low: 60, high: 60, ..hears });
+        assert!(heard(&s) < 1e-6);
+        s.track_mut(l).unwrap().hears = Some(hears);
+        s.track_mut(l).unwrap().note_fx =
+            vec![crate::notefx::NoteFx { id: 99, on: true, does: crate::notefx::Does::Chord { notes: vec![0, 7] } }];
+        assert!(heard(&s) > 1e-3);
+    }
+
+    #[test]
+    fn plugins_know_the_time() {
+        let Some((mut s, _)) = parts_set(&[127]) else { return };
+        s.tempo = 90.0;
+        let out = bounce(&s, &none(), 48000.0, 0.0);
+        // a second in is a beat and a half
+        let (tempo, beat) = (out[96000], out[96001]);
+        assert!((beat / tempo - 1.5 / 90.0).abs() < 2e-4, "{tempo} {beat}");
     }
 
     #[test]

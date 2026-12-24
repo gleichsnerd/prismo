@@ -41,9 +41,13 @@ pub mod stretch;
 pub mod studio;
 pub mod tape;
 pub mod tempo;
+#[cfg(test)]
+#[path = "../tests/plugins/mod.rs"]
+mod test_plugins;
 pub mod time;
 pub mod together;
 pub mod tuning;
 pub mod ui;
 pub mod vst3_host;
 pub mod waveform;
+pub mod wire;

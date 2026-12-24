@@ -21,9 +21,10 @@ use std::time::{Duration, Instant};
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::*;
-use clap_sys::ext::audio_ports::{CLAP_EXT_AUDIO_PORTS, clap_plugin_audio_ports};
+use clap_sys::ext::audio_ports::{CLAP_EXT_AUDIO_PORTS, clap_audio_port_info, clap_plugin_audio_ports};
 use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_host_gui, clap_plugin_gui, clap_window, clap_window_handle};
 use clap_sys::ext::log::{CLAP_EXT_LOG, clap_host_log, clap_log_severity};
+use clap_sys::ext::note_ports::{CLAP_EXT_NOTE_PORTS, clap_plugin_note_ports};
 use clap_sys::ext::params::{
     CLAP_EXT_PARAMS, CLAP_PARAM_IS_HIDDEN, CLAP_PARAM_IS_STEPPED, clap_host_params, clap_param_info, clap_plugin_params,
 };
@@ -44,6 +45,8 @@ use clap_sys::version::CLAP_VERSION;
 use crate::instrument::Expression;
 use crate::model::Ctl;
 use crate::params::ParamSpec;
+use crate::wire::{Now, Offers, Ports, Wire, named};
+use clap_sys::fixedpoint::CLAP_BEATTIME_FACTOR;
 
 // ---- threads ---------------------------------------------------------------------------------
 
@@ -460,6 +463,7 @@ pub struct ClapInstance {
     shared: Arc<Shared>,
     pub info: Info,
     pub params: Vec<Param>,
+    offers: Offers,
 }
 
 /// The audio thread's end.
@@ -467,17 +471,17 @@ pub struct ClapProcessor {
     shared: Arc<Shared>,
     started: bool,
     events: Vec<EventSlot>,
-    in_l: Vec<f32>,
-    in_r: Vec<f32>,
-    out_l: Vec<f32>,
-    out_r: Vec<f32>,
+    ins: Ports,
+    outs: Ports,
+    in_bufs: Vec<clap_audio_buffer>,
+    out_bufs: Vec<clap_audio_buffer>,
+    block: usize,
+    wire: Wire,
     /// the parameters' CLAP ids, by index
     ids: Vec<clap_id>,
     /// what each parameter was last set to, by index
     last: Vec<f32>,
     steady: i64,
-    outputs: u32,
-    inputs: u32,
     /// frames it delays its sound by
     latency: u32,
 }
@@ -535,17 +539,54 @@ pub fn load_clap(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(
         }
     }
     let ports = shared.ext::<clap_plugin_audio_ports>(CLAP_EXT_AUDIO_PORTS);
-    let (inputs, outputs) = ports
-        .map(|p| unsafe {
-            (p.count.map(|c| c(plugin, true)).unwrap_or(0), p.count.map(|c| c(plugin, false)).unwrap_or(0))
-        })
-        .unwrap_or((0, 1));
+    // every port it has, with the channels it says (one that says nothing has a stereo output)
+    let ports_of = |input: bool| -> Vec<(String, usize)> {
+        let Some(p) = ports else { return if input { vec![] } else { vec![(String::new(), 2)] } };
+        let n = unsafe { p.count.map(|c| c(plugin, input)).unwrap_or(0) };
+        (0..n)
+            .map(|i| {
+                let mut info: clap_audio_port_info = unsafe { std::mem::zeroed() };
+                match p.get {
+                    Some(g) if unsafe { g(plugin, i, input, &mut info) } => {
+                        (cstr(info.name.as_ptr()), info.channel_count.min(64) as usize)
+                    }
+                    _ => (String::new(), 2),
+                }
+            })
+            .collect()
+    };
+    let (ins, outs) = (ports_of(true), ports_of(false));
+    let notes = shared
+        .ext::<clap_plugin_note_ports>(CLAP_EXT_NOTE_PORTS)
+        .and_then(|p| p.count)
+        .is_some_and(|c| unsafe { c(plugin, false) } > 0);
+    let offers = Offers {
+        outs: outs.iter().enumerate().skip(1).take(crate::wire::OUTS).map(|(k, (n, _))| named(n, k)).collect(),
+        notes,
+    };
+    let counts = |v: &[(String, usize)]| v.iter().map(|x| x.1).collect::<Vec<_>>();
+    let (mut ins, mut outs) = (Ports::new(&counts(&ins), max_block), Ports::new(&counts(&outs), max_block));
+    let bufs = |p: &mut Ports| -> Vec<clap_audio_buffer> {
+        (0..p.len())
+            .map(|k| {
+                let (data32, n) = p.of(k);
+                clap_audio_buffer {
+                    data32,
+                    data64: ptr::null_mut(),
+                    channel_count: n as u32,
+                    latency: 0,
+                    constant_mask: 0,
+                }
+            })
+            .collect()
+    };
+    let (in_bufs, out_bufs) = (bufs(&mut ins), bufs(&mut outs));
     let latency = shared
         .ext::<clap_sys::ext::latency::clap_plugin_latency>(clap_sys::ext::latency::CLAP_EXT_LATENCY)
         .and_then(|l| l.get)
         .map(|g| unsafe { g(plugin) })
         .unwrap_or(0);
-    let inst = ClapInstance { shared: shared.clone(), info, params: Vec::new() };
+    let inst = ClapInstance { shared: shared.clone(), info, params: Vec::new(), offers };
     let params = inst.read_params();
     let ids = params.iter().map(|p| p.id).collect::<Vec<_>>();
     let last = params.iter().map(|p| inst.value(p.id).unwrap_or(p.spec.def)).collect();
@@ -553,15 +594,15 @@ pub fn load_clap(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(
         shared,
         started: false,
         events: Vec::with_capacity(MAX_EVENTS),
-        in_l: vec![0.0; max_block],
-        in_r: vec![0.0; max_block],
-        out_l: vec![0.0; max_block],
-        out_r: vec![0.0; max_block],
+        wire: Wire::new(inst.offers.outs.len(), max_block),
+        ins,
+        outs,
+        in_bufs,
+        out_bufs,
+        block: max_block,
         ids,
         last,
         steady: 0,
-        outputs,
-        inputs,
         latency,
     };
     Ok((ClapInstance { params, ..inst }, proc))
@@ -813,7 +854,29 @@ unsafe extern "C" fn in_get(list: *const clap_input_events, i: u32) -> *const cl
     let v = unsafe { &*((*list).ctx as *const Vec<EventSlot>) };
     v.get(i as usize).map(|e| unsafe { &e.header } as *const _).unwrap_or(ptr::null())
 }
-unsafe extern "C" fn out_push(_: *const clap_output_events, _: *const clap_event_header) -> bool {
+/// Notes it makes are kept; the rest is let go by.
+unsafe extern "C" fn out_push(list: *const clap_output_events, e: *const clap_event_header) -> bool {
+    unsafe {
+        let wire = &mut *((*list).ctx as *mut Wire);
+        let h = &*e;
+        if h.space_id != CLAP_CORE_EVENT_SPACE_ID {
+            return true;
+        }
+        match h.type_ {
+            CLAP_EVENT_NOTE_ON | CLAP_EVENT_NOTE_OFF => {
+                let n = &*(e as *const clap_event_note);
+                let on = h.type_ == CLAP_EVENT_NOTE_ON;
+                // (softest is still a note: only MIDI makes silence of it)
+                wire.note(h.time, on, n.key, if on { (n.velocity as f32).max(1e-3) } else { 0.0 });
+            }
+            CLAP_EVENT_MIDI => {
+                if let Some((on, key, v)) = crate::wire::midi((*(e as *const clap_event_midi)).data) {
+                    wire.note(h.time, on, key, v);
+                }
+            }
+            _ => {}
+        }
+    }
     true
 }
 
@@ -947,25 +1010,21 @@ impl ClapProcessor {
     pub fn process(&mut self, input: Option<&[f32]>, out: &mut [f32], frames: usize, add: bool) {
         let mut done = 0;
         while done < frames {
-            let n = (frames - done).min(self.out_l.len());
+            let n = (frames - done).min(self.block);
+            self.ins.clear(n);
             if let Some(inp) = input {
-                for i in 0..n {
-                    self.in_l[i] = inp[2 * (done + i)];
-                    self.in_r[i] = inp[2 * (done + i) + 1];
+                for (i, f) in inp[2 * done..2 * (done + n)].chunks_exact(2).enumerate() {
+                    self.ins.set(0, i, f[0], f[1]);
                 }
-            } else {
-                self.in_l[..n].fill(0.0);
-                self.in_r[..n].fill(0.0);
             }
-            self.run(n, input.is_some());
-            for i in 0..n {
-                let (l, r) = (self.out_l[i], self.out_r[i]);
+            self.run(n);
+            for (i, f) in out[2 * done..2 * (done + n)].chunks_exact_mut(2).enumerate() {
+                let (l, r) = self.outs.get(0, i);
                 if add {
-                    out[2 * (done + i)] += l;
-                    out[2 * (done + i) + 1] += r;
+                    f[0] += l;
+                    f[1] += r;
                 } else {
-                    out[2 * (done + i)] = l;
-                    out[2 * (done + i) + 1] = r;
+                    (f[0], f[1]) = (l, r);
                 }
             }
             done += n;
@@ -973,7 +1032,7 @@ impl ClapProcessor {
     }
 
     /// One call to the plugin: `n` frames from the input buffers to the output ones.
-    fn run(&mut self, n: usize, with_input: bool) {
+    fn run(&mut self, n: usize) {
         let plugin = self.shared.plugin;
         AUDIO.with(|a| a.set(true));
         if !self.started {
@@ -984,72 +1043,87 @@ impl ClapProcessor {
             }
             self.started = true;
         }
-        {
-            self.out_l[..n].fill(0.0);
-            self.out_r[..n].fill(0.0);
-            let mut ins = [self.in_l.as_mut_ptr(), self.in_r.as_mut_ptr()];
-            let mut outs = [self.out_l.as_mut_ptr(), self.out_r.as_mut_ptr()];
-            let in_buf = clap_audio_buffer {
-                data32: ins.as_mut_ptr(),
-                data64: ptr::null_mut(),
-                channel_count: 2,
-                latency: 0,
-                constant_mask: 0,
-            };
-            let mut out_buf = clap_audio_buffer {
-                data32: outs.as_mut_ptr(),
-                data64: ptr::null_mut(),
-                channel_count: 2,
-                latency: 0,
-                constant_mask: 0,
-            };
-            let in_events = clap_input_events {
-                ctx: &self.events as *const Vec<EventSlot> as *mut c_void,
-                size: Some(in_size),
-                get: Some(in_get),
-            };
-            let out_events = clap_output_events { ctx: ptr::null_mut(), try_push: Some(out_push) };
-            let proc = clap_process {
-                steady_time: self.steady,
-                frames_count: n as u32,
-                transport: ptr::null(),
-                audio_inputs: &in_buf,
-                audio_outputs: &mut out_buf,
-                audio_inputs_count: if with_input { self.inputs.min(1) } else { self.inputs.min(1) },
-                audio_outputs_count: self.outputs.min(1),
-                in_events: &in_events,
-                out_events: &out_events,
-            };
-            unsafe {
-                if let Some(p) = (*plugin).process {
-                    p(plugin, &proc);
-                }
-            }
-            self.events.clear();
-            self.steady += n as i64;
+        self.outs.clear(n);
+        for b in self.in_bufs.iter_mut().chain(&mut self.out_bufs) {
+            b.constant_mask = 0;
         }
+        let in_events = clap_input_events {
+            ctx: &self.events as *const Vec<EventSlot> as *mut c_void,
+            size: Some(in_size),
+            get: Some(in_get),
+        };
+        let now = self.wire.here();
+        let beats = |b: f64| (b * CLAP_BEATTIME_FACTOR as f64).round() as i64;
+        let transport = clap_event_transport {
+            header: clap_event_header {
+                size: std::mem::size_of::<clap_event_transport>() as u32,
+                time: 0,
+                space_id: CLAP_CORE_EVENT_SPACE_ID,
+                type_: CLAP_EVENT_TRANSPORT,
+                flags: 0,
+            },
+            flags: CLAP_TRANSPORT_HAS_TEMPO
+                | CLAP_TRANSPORT_HAS_BEATS_TIMELINE
+                | CLAP_TRANSPORT_HAS_TIME_SIGNATURE
+                | if now.playing != 0 { CLAP_TRANSPORT_IS_PLAYING } else { 0 },
+            song_pos_beats: beats(now.beat),
+            song_pos_seconds: 0,
+            tempo: now.tempo,
+            tempo_inc: 0.0,
+            loop_start_beats: 0,
+            loop_end_beats: 0,
+            loop_start_seconds: 0,
+            loop_end_seconds: 0,
+            bar_start: beats(now.bar),
+            bar_number: now.bars,
+            tsig_num: now.num,
+            tsig_denom: now.den,
+        };
+        let out_events =
+            clap_output_events { ctx: &mut self.wire as *mut Wire as *mut c_void, try_push: Some(out_push) };
+        let proc = clap_process {
+            steady_time: self.steady,
+            frames_count: n as u32,
+            transport: &transport,
+            audio_inputs: self.in_bufs.as_ptr(),
+            audio_outputs: self.out_bufs.as_mut_ptr(),
+            audio_inputs_count: self.in_bufs.len() as u32,
+            audio_outputs_count: self.out_bufs.len() as u32,
+            in_events: &in_events,
+            out_events: &out_events,
+        };
+        unsafe {
+            if let Some(p) = (*plugin).process {
+                p(plugin, &proc);
+            }
+        }
+        self.events.clear();
+        self.steady += n as i64;
+        self.wire.played(&self.outs, n);
         AUDIO.with(|a| a.set(false));
     }
 
     /// Run it as an effect on `io` (stereo interleaved), in place.
     pub fn process_in_place(&mut self, io: &mut [f32], frames: usize) {
-        let mut done = 0;
-        while done < frames {
-            let n = (frames - done).min(self.out_l.len());
-            let chunk = &mut io[2 * done..2 * (done + n)];
-            for i in 0..n {
-                self.in_l[i] = chunk[2 * i];
-                self.in_r[i] = chunk[2 * i + 1];
+        for part in io[..2 * frames].chunks_mut(2 * self.block) {
+            let n = part.len() / 2;
+            self.ins.clear(n);
+            for (i, f) in part.chunks_exact(2).enumerate() {
+                self.ins.set(0, i, f[0], f[1]);
             }
-            self.run(n, true);
-            for i in 0..n {
-                chunk[2 * i] = self.out_l[i];
-                chunk[2 * i + 1] = self.out_r[i];
+            self.run(n);
+            for (i, f) in part.chunks_exact_mut(2).enumerate() {
+                (f[0], f[1]) = self.outs.get(0, i);
             }
-            done += n;
         }
     }
 
+    pub fn wire(&mut self) -> &mut Wire {
+        &mut self.wire
+    }
+    pub fn wired(&self) -> &Wire {
+        &self.wire
+    }
     pub fn ids(&self) -> &[clap_id] {
         &self.ids
     }
@@ -1079,6 +1153,7 @@ pub fn list(path: &Path) -> Result<Vec<Info>, String> {
 pub struct Instance {
     pub info: Info,
     pub params: Vec<Param>,
+    pub offers: Offers,
     kind: InstanceKind,
 }
 
@@ -1103,7 +1178,12 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         set_main_thread();
         let (i, p) = crate::sandbox::load(path, id, rate, max_block)?;
         return Ok((
-            Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Sandboxed(i) },
+            Instance {
+                info: i.info.clone(),
+                params: i.params.clone(),
+                offers: i.offers.clone(),
+                kind: InstanceKind::Sandboxed(i),
+            },
             Processor::Sandboxed(p),
         ));
     }
@@ -1116,7 +1196,12 @@ pub fn load_direct(path: &Path, id: &str, rate: f64, max_block: usize) -> Result
         set_main_thread();
         let (i, p) = crate::au_host::load(id, rate, max_block)?;
         return Ok((
-            Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Au(i) },
+            Instance {
+                info: i.info.clone(),
+                params: i.params.clone(),
+                offers: i.offers.clone(),
+                kind: InstanceKind::Au(i),
+            },
             Processor::Au(p),
         ));
     }
@@ -1124,13 +1209,23 @@ pub fn load_direct(path: &Path, id: &str, rate: f64, max_block: usize) -> Result
         set_main_thread();
         let (i, p) = crate::vst3_host::load(path, id, rate, max_block)?;
         Ok((
-            Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Vst3(i) },
+            Instance {
+                info: i.info.clone(),
+                params: i.params.clone(),
+                offers: i.offers.clone(),
+                kind: InstanceKind::Vst3(i),
+            },
             Processor::Vst3(p),
         ))
     } else {
         let (i, p) = load_clap(path, id, rate, max_block)?;
         Ok((
-            Instance { info: i.info.clone(), params: i.params.clone(), kind: InstanceKind::Clap(i) },
+            Instance {
+                info: i.info.clone(),
+                params: i.params.clone(),
+                offers: i.offers.clone(),
+                kind: InstanceKind::Clap(i),
+            },
             Processor::Clap(p),
         ))
     }
@@ -1235,6 +1330,17 @@ impl Processor {
     }
     pub fn ids(&self) -> &[u32] {
         each!(self, p => p.ids())
+    }
+    /// What it has besides its main sound, this block and as it's filled.
+    pub fn wire(&mut self) -> &mut Wire {
+        each!(self, p => p.wire())
+    }
+    pub fn wired(&self) -> &Wire {
+        each!(self, p => p.wired())
+    }
+    /// A block starts, there in the song.
+    pub fn begin(&mut self, now: Now) {
+        self.wire().begin(now)
     }
     /// Frames it delays its sound by.
     pub fn latency(&self) -> u32 {

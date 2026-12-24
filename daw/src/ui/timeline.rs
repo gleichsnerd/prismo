@@ -759,7 +759,14 @@ impl canvas::Program<Message> for Lanes<'_> {
                 });
             }
             // an empty track says how to fill it
-            let from = self.set.source(t.id).map(|s| format!("Plays what {} plays", s.name)).unwrap_or_default();
+            let from = match (self.set.behind(t).and_then(|id| self.set.track(id)), self.set.source(t.id)) {
+                (Some(s), _) if t.kind == Kind::Audio => {
+                    format!("Plays one of the outputs of the plugin on {}. Mix it here", s.name)
+                }
+                (Some(s), _) => format!("Plays the notes the plugin on {} makes", s.name),
+                (_, Some(s)) => format!("Plays what {} plays", s.name),
+                _ => String::new(),
+            };
             let how = match t.kind {
                 _ if !from.is_empty() => from.as_str(),
                 Kind::Audio if t.arm => "Ready to record: press the red button above",

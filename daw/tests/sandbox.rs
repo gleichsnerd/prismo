@@ -11,8 +11,12 @@ fn rms(x: &[f32]) -> f32 {
     (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
 }
 
+/// (one at a time: they're timed, and a machine can be busy)
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn a_plugin_that_crashes_comes_back() {
+    let _alone = ALONE.lock();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/build/prismo.clap");
     if !path.exists() {
         eprintln!("skipped: build plugin/ first");
@@ -89,4 +93,31 @@ fn a_mac_plugin_opens_a_window_of_its_own() {
     assert!(inst.save().is_some_and(|s| !s.is_empty()), "it answers");
     inst.close_gui();
     inst.open_gui(None).expect("it opens again");
+}
+
+mod plugins;
+
+/// Its other outputs, the notes it makes and the time cross too.
+#[test]
+fn everything_crosses() {
+    let _alone = ALONE.lock();
+    let Some(path) = plugins::parts() else { return };
+    prismo_daw::sandbox::set_exe(env!("CARGO_BIN_EXE_prismo").into());
+    prismo_daw::sandbox::set_enabled(true);
+    let (inst, mut p) = clap_host::load(&path, "test.parts", 48000.0, 256).unwrap();
+    assert!(inst.pid().is_some());
+    assert_eq!(inst.offers.outs, ["Snare", "Output 3", "Room"]);
+    assert!(inst.offers.notes);
+    let now = prismo_daw::wire::Now { tempo: 90.0, beat: 8.0, per_frame: 0.001, playing: 1, ..Default::default() };
+    p.begin(now);
+    let mut out = vec![0f32; 2 * 256];
+    p.note_on(127, 1.0);
+    p.process(None, &mut out[..200], 100, false);
+    p.note_on(61, 1.0);
+    p.process(None, &mut out[200..], 156, false);
+    assert!((out[0] - 0.09).abs() < 1e-6 && (out[1] - 0.008).abs() < 1e-6, "{:?}", &out[..4]);
+    assert!((out[201] - 0.0081).abs() < 1e-6, "the second piece is further on: {}", out[201]);
+    let w = p.wired();
+    assert_eq!((w.outs[0][199], w.outs[0][200], w.outs[0][511], w.outs[1][300]), (0.0, 0.25, 0.25, 0.0));
+    assert_eq!(w.notes.iter().map(|e| (e.frame, e.on, e.key)).collect::<Vec<_>>(), [(100, true, 73)]);
 }

@@ -51,7 +51,9 @@ it.
 - **Note effects**: arpeggiator, chord, scale, note length, velocity, random and pitch.
 - **Effects**: the engine's fifteen rack effects as devices, a parametric EQ,
   compressor (with sidechain), limiter, gate, tuner, spectrum and loudness
-  meters; CLAP and VST3 effects; presets for plugins.
+  meters; CLAP and VST3 effects; presets for plugins. One with several
+  outputs gets a track for each, another track can play the notes one makes, and they all know
+  the tempo and where the song is.
   To play with: a looper (its loop can be kept as a clip), beat repeat, auto pan and a tape
   echo. For voices and guitars: pitch correction, a vocoder, and an amp with its speaker.
   Ready-made settings for most, whole chains of effects, and your own of either.
@@ -150,6 +152,8 @@ src/
   presets.rs     settings for effects and whole chains: ready-made, and your own
   pool.rs        sounds: decoding, resampling, time-stretch
   edit.rs        split, join, quantize, takes, comping, slicing
+  wire.rs        what crosses to a plugin and back besides its sound: the time, its other
+                 outputs, the notes it makes
   clap_host.rs   CLAP hosting, and the face both plugin kinds share
   vst3_host.rs   VST3 hosting
   script.rs      Wish in the DAW: its thread, baking, the song as Wish
