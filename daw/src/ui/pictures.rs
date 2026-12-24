@@ -13,15 +13,21 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 use super::Message;
 use super::neon::*;
-use super::studio::TapeDo;
+use super::studio::{TapeDo, ZoneDo};
 use super::style::alpha;
-use crate::model::Instrument;
+use crate::mine::Edge;
+use crate::model::{Instrument, Zone};
 use crate::selfplay::{Player, ROWS, Toy};
 use crate::studio::{self, Dial, Page};
 use crate::tape::{LAYERS, Tape};
 
 /// The lines of a wave or a recording, as they're worked out.
 pub(super) type Lines = Rc<Vec<[f32; studio::POINTS]>>;
+
+/// The lowest key the picture of the keys shows, and the one after the highest.
+const KEYS: (f32, f32) = (24.0, 109.0);
+/// How tall its keyboard is.
+const PIANO: f32 = 46.0;
 
 pub(super) struct Picture {
     pub page: Page,
@@ -40,6 +46,8 @@ pub(super) struct Picture {
     pub beat: f64,
     pub tape: Option<Tape>,
     pub rate: f64,
+    /// which of its recordings is chosen
+    pub zone: usize,
     /// seconds between echoes
     pub echo: f32,
     /// a sample being taken: its outline so far, and whether it was tapped
@@ -157,7 +165,7 @@ impl Picture {
             Page::Space => vec![(0, across), (1, ((0.92 - y) / 0.84).clamp(0.0, 1.0))],
             Page::Recording => vec![(0, across)],
             Page::Hit => vec![(1, across), (0, ((0.9 - y) / 0.8).clamp(0.0, 1.0))],
-            Page::Player | Page::Tape => return Message::Noop,
+            Page::Player | Page::Tape | Page::Keys => return Message::Noop,
             Page::Blend => return Message::StudioBlend(across, ((y - 0.01) / 0.98).clamp(0.0, 1.0)),
         })
     }
@@ -497,6 +505,192 @@ impl Picture {
         }
         spark(f, p, c, 8.0 + 5.0 * self.level(), 1.0);
         f.stroke(&Path::circle(p, 17.0), round(c, 1.6));
+    }
+
+    // ---- several recordings over the keys
+
+    /// The recordings: several, or one that's all over the keys.
+    fn on_the_keys(&self) -> Vec<Zone> {
+        match &self.inst {
+            Instrument::Sampler { sample: Some(r), .. } if !r.zones.is_empty() => r.zones.clone(),
+            Instrument::Sampler { sample: Some(r), instrument, .. } => vec![Zone {
+                path: r.path.clone(),
+                name: instrument.clone(),
+                note: r.note,
+                lo: 0,
+                hi: 127,
+                soft: 0,
+                hard: 127,
+                loud: 0.0,
+            }],
+            _ => vec![],
+        }
+    }
+
+    /// Where a key is across the picture, and how hard a note is up it.
+    fn key_x(s: Size, k: f32) -> f32 {
+        s.width * (0.01 + 0.98 * (k - KEYS.0) / (KEYS.1 - KEYS.0)).clamp(0.01, 0.99)
+    }
+    fn hard_y(s: Size, v: f32) -> f32 {
+        let floor = s.height - PIANO;
+        floor - (floor - 14.0) * v / 128.0 - 6.0
+    }
+    fn zone_box(s: Size, z: &Zone) -> Rectangle {
+        let (x0, x1) = (Self::key_x(s, z.lo as f32), Self::key_x(s, z.hi as f32 + 1.0));
+        let (y0, y1) = (Self::hard_y(s, z.hard as f32 + 1.0), Self::hard_y(s, z.soft as f32));
+        Rectangle::new(Point::new(x0, y0), Size::new(x1 - x0, y1 - y0))
+    }
+
+    /// The side of a recording that's under the pointer.
+    fn edge_at(&self, s: Size, p: Point) -> Option<(usize, Edge)> {
+        let near = |a: f32, b: f32| (a - b).abs() < 7.0;
+        let all = self.on_the_keys();
+        let order = std::iter::once(self.zone).chain(0..all.len());
+        for i in order.filter(|i| *i < all.len()) {
+            let (z, b) = (&all[i], Self::zone_box(s, &all[i]));
+            let (across, up) =
+                (p.x > b.x - 7.0 && p.x < b.x + b.width + 7.0, p.y > b.y - 7.0 && p.y < b.y + b.height + 7.0);
+            if up && near(p.x, b.x) && z.lo > 0 {
+                return Some((i, Edge::Low));
+            }
+            if up && near(p.x, b.x + b.width) && z.hi < 127 {
+                return Some((i, Edge::High));
+            }
+            if across && near(p.y, b.y) && z.hard < 127 {
+                return Some((i, Edge::Hard));
+            }
+            if across && near(p.y, b.y + b.height) && z.soft > 0 {
+                return Some((i, Edge::Soft));
+            }
+        }
+        None
+    }
+
+    fn arrange_keys(&self, g: &mut Grip, event: &Event, b: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
+        let s = b.size();
+        let ask = |z| Action::publish(Message::Zone(z)).and_capture();
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
+                let p = cursor.position_in(b)?;
+                if p.y > s.height - PIANO {
+                    let k = KEYS.0 + (p.x / s.width - 0.01) / 0.98 * (KEYS.1 - KEYS.0);
+                    return Some(Action::publish(Message::StudioKey(k.clamp(0.0, 127.0) as u8)).and_capture());
+                }
+                g.edge = self.edge_at(s, p);
+                if g.edge.is_some() {
+                    return Some(Action::request_redraw().and_capture());
+                }
+                let i = self.on_the_keys().iter().position(|z| Self::zone_box(s, z).contains(p))?;
+                Some(ask(ZoneDo::Choose(i)))
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                let (i, edge) = g.edge?;
+                let p = Point::new(position.x - b.x, position.y - b.y);
+                let key = KEYS.0 + (p.x / s.width - 0.01) / 0.98 * (KEYS.1 - KEYS.0);
+                let floor = s.height - PIANO;
+                let hard = (floor - 6.0 - p.y) / (floor - 14.0) * 128.0;
+                // (a side is between two keys)
+                let to = match edge {
+                    Edge::Low => key.round(),
+                    Edge::High => key.round() - 1.0,
+                    Edge::Soft => hard.round(),
+                    Edge::Hard => hard.round() - 1.0,
+                };
+                Some(ask(ZoneDo::Edge(i, edge, to.clamp(0.0, 127.0) as u8)))
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                g.edge.take()?;
+                Some(Action::publish(Message::Released))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw_keys(&self, f: &mut Frame, s: Size, c: Color) {
+        let all = self.on_the_keys();
+        let sounding = |k: u8| self.notes.iter().any(|(n, age, held)| *n == k && *age < held + 0.15);
+        for (i, z) in all.iter().enumerate() {
+            let b = Self::zone_box(s, z);
+            let on = i == self.zone.min(all.len() - 1);
+            let lit = self.notes.iter().any(|(n, age, held)| (z.lo..=z.hi).contains(n) && *age < held + 0.15);
+            let inside = Rectangle::new(
+                b.position() + Vector::new(2.0, 2.0),
+                Size::new((b.width - 4.0).max(1.0), (b.height - 4.0).max(1.0)),
+            );
+            f.fill_rectangle(
+                inside.position(),
+                inside.size(),
+                alpha(
+                    c,
+                    if lit {
+                        0.24
+                    } else if on {
+                        0.13
+                    } else {
+                        0.05
+                    },
+                ),
+            );
+            let edge = Path::rectangle(inside.position(), inside.size());
+            if on {
+                trace(f, &edge, c, 1.6, 1.0);
+            } else {
+                f.stroke(&edge, round(alpha(c, 0.45), 1.0));
+            }
+            // its name, as much as there's room for
+            let room = ((b.width - 18.0) / 7.6).max(0.0) as usize;
+            if room >= 3 && b.height > 26.0 {
+                let name: String = z.name.chars().take(room).collect();
+                say(f, name, Point::new(b.x + 12.0, b.y + 18.0), if on { WHITE } else { GREY }, 14.0, 1);
+            }
+            // the key it's truest on
+            let r = Point::new(Self::key_x(s, z.note.round() + 0.5), b.y + b.height - 12.0);
+            if b.width > 16.0 && b.height > 40.0 {
+                spark(f, r, if on { WHITE } else { c }, 3.0, if on { 1.0 } else { 0.5 });
+                if on && b.width > 60.0 {
+                    let side = if r.x > b.x + b.width - 50.0 { -1 } else { 1 };
+                    let name = super::roll::key_name(z.note.round().clamp(0.0, 127.0) as u8);
+                    say(f, name, r + Vector::new(10.0 * side as f32, 0.0), WHITE, 13.0, side);
+                }
+            }
+        }
+        // the keyboard they're over
+        let (top, tall) = (s.height - PIANO + 4.0, PIANO - 6.0);
+        for black in [false, true] {
+            for k in KEYS.0 as u8..KEYS.1 as u8 {
+                if matches!(k % 12, 1 | 3 | 6 | 8 | 10) != black {
+                    continue;
+                }
+                let (x0, x1) = (Self::key_x(s, k as f32), Self::key_x(s, k as f32 + 1.0));
+                let at = Point::new(x0 + 0.5, top);
+                let size = Size::new((x1 - x0 - 1.0).max(1.0), if black { tall * 0.62 } else { tall });
+                let color = match (sounding(k), black) {
+                    (true, _) => c,
+                    (_, true) => hair(0.07),
+                    _ => hair(0.3),
+                };
+                f.fill_rectangle(at, size, color);
+                if k % 12 == 0 {
+                    let name = super::roll::key_name(k);
+                    say(
+                        f,
+                        name,
+                        Point::new((x0 + x1) / 2.0, top + tall - 9.0),
+                        if sounding(k) { NIGHT } else { WHITE },
+                        11.0,
+                        0,
+                    );
+                }
+            }
+        }
+        if all.iter().any(|z| z.soft > 0) {
+            say(f, "Played hard", Point::new(s.width * 0.98, 32.0), GREY, 12.0, -1);
+            say(f, "Played softly", Point::new(s.width * 0.98, s.height - PIANO - 22.0), GREY, 12.0, -1);
+        }
+        if all.len() == 1 {
+            let at = Point::new(s.width * 0.5, (s.height - PIANO) * 0.5);
+            say(f, "Drop more sound files here, or record one. Each will find its own keys", at, GREY, 15.0, 0);
+        }
     }
 
     // ---- a recording
@@ -973,6 +1167,8 @@ pub(super) struct Grip {
     dots: Option<(bool, (usize, usize))>,
     /// the tape: where the pointer last was, when, and how far it's come
     tape: Option<(f32, Instant, f32)>,
+    /// a side of one of the recordings on the keys
+    edge: Option<(usize, Edge)>,
 }
 
 impl Picture {
@@ -1057,6 +1253,7 @@ impl canvas::Program<Message> for Picture {
         match self.page {
             Page::Player if self.player.toy == Toy::Dots => return self.grid(g, event, bounds, cursor),
             Page::Tape => return self.reel(g, event, bounds, cursor),
+            Page::Keys => return self.arrange_keys(g, event, bounds, cursor),
             Page::Recording if !studio::chops(&self.inst).is_empty() => return self.piece(event, bounds, cursor),
             _ => {}
         }
@@ -1103,6 +1300,7 @@ impl canvas::Program<Message> for Picture {
             Page::Space => self.draw_space(&mut f, s, c),
             Page::Blend => self.draw_blend(&mut f, s, c),
             Page::Recording => self.draw_recording(&mut f, s, c),
+            Page::Keys => self.draw_keys(&mut f, s, c),
             Page::Hit => self.draw_hit(&mut f, s, c),
             Page::Player => self.draw_player(&mut f, s, c),
             Page::Tape => self.draw_tape(&mut f, s, c),
@@ -1111,6 +1309,15 @@ impl canvas::Program<Message> for Picture {
     }
 
     fn mouse_interaction(&self, g: &Grip, bounds: Rectangle, cursor: Cursor) -> Interaction {
+        if self.page == Page::Keys {
+            let over = cursor.position_in(bounds).and_then(|p| self.edge_at(bounds.size(), p));
+            return match g.edge.or(over) {
+                Some((_, Edge::Low | Edge::High)) => Interaction::ResizingHorizontally,
+                Some(_) => Interaction::ResizingVertically,
+                None if cursor.is_over(bounds) => Interaction::Pointer,
+                None => Interaction::default(),
+            };
+        }
         if g.part.is_some() || g.tape.is_some() {
             Interaction::Grabbing
         } else if cursor.is_over(bounds) {

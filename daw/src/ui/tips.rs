@@ -83,7 +83,16 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Rename(_) => ("Change the name", "Double-click"),
         SetView(View::Arrange) => ("Arrange: the song from left to right", ""),
         SetView(View::Mixer) => ("Mixer: how loud each track is, and what it goes through", ""),
-        KeysPick => ("Play a sound file on the keys, high and low", ""),
+        ZonesPick => ("Add sound files. Each finds its own note, and plays the keys near it", ""),
+        Zone(super::studio::ZoneDo::Remove(_)) => ("Take this recording out", ""),
+        Zone(super::studio::ZoneDo::Spread) => {
+            ("Share the keys out again, each recording playing those nearest its note", "")
+        }
+        Zone(super::studio::ZoneDo::Turns(true)) => {
+            ("Ones on the same note take turns, so the same key twice never sounds quite the same", "")
+        }
+        Zone(super::studio::ZoneDo::Turns(false)) => ("Of ones on the same note, the loudest is for playing hard", ""),
+        KeysPick => ("Play sound files on the keys: one all over them, or several, each near its own note", ""),
         SetView(View::Studio) => ("Studio: make a sound of your own, with four dials and a picture", ""),
         StudioPage(p) => (p.about(), ""),
         StudioTune(Some(_)) => ("Play this over and over, to hear what you turn", ""),

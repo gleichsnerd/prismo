@@ -2392,3 +2392,67 @@ fn effects_side_by_side() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn an_instrument_of_several_recordings() {
+    use prismo_daw::mine::Edge;
+    use prismo_daw::studio::{Page, zones};
+    use prismo_daw::ui::studio::ZoneDo;
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("prismo-ui-zones-{}", std::process::id()));
+    let mut app = App::new(Set::demo(), Some(dir.join("song.json")), false);
+    let hum = |hz: f32, level: f32| {
+        let v: Vec<f32> =
+            (0..48000).flat_map(|i| [(i as f32 / 48000.0 * hz * std::f32::consts::TAU).sin() * level; 2]).collect();
+        Ok(std::sync::Arc::new(prismo_daw::pool::Audio::new(v)))
+    };
+    // one recording: the page says what to do
+    let _ = app.update(Message::KeysFromRead("Hum".into(), hum(220.0, 0.4)));
+    let _ = app.update(Message::SetView(View::Studio));
+    let _ = app.update(Message::StudioPage(Page::Keys));
+    shot(&app, "zones-one");
+    let of = |app: &App| zones(&app.set.track(app.track.unwrap()).unwrap().instrument).to_vec();
+    let more = vec![
+        ("Hum C4".to_string(), hum(261.63, 0.05)),
+        ("Hum C4 loud".into(), hum(261.63, 0.8)),
+        ("Hum A4".into(), hum(440.0, 0.4)),
+        ("Nothing".into(), Err("it isn't a sound file".into())),
+    ];
+    let _ = app.update(Message::ZonesFromRead(more, false));
+    let z = of(&app);
+    let at: Vec<_> = z.iter().map(|z| (z.name.as_str(), z.note.round() as u8, z.lo, z.hi, z.soft)).collect();
+    let want =
+        [("Hum", 57, 0, 58, 0), ("Hum C4", 60, 59, 64, 0), ("Hum C4 loud", 60, 59, 64, 64), ("Hum A4", 69, 65, 127, 0)];
+    assert_eq!(at, want);
+    assert!(app.status.contains("Nothing"), "{}", app.status);
+    let _ = app.update(Message::Zone(ZoneDo::Choose(2)));
+    shot(&app, "zones-four");
+    // a side dragged is one step to undo
+    let _ = app.update(Message::Zone(ZoneDo::Edge(0, Edge::High, 50)));
+    let _ = app.update(Message::Zone(ZoneDo::Edge(0, Edge::High, 45)));
+    let _ = app.update(Message::Released);
+    assert_eq!((of(&app)[0].hi, of(&app)[1].lo), (45, 46));
+    let _ = app.update(Message::Undo);
+    assert_eq!(of(&app), z);
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Take turns").unwrap();
+    });
+    assert_eq!(of(&app)[2].soft, 0);
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Remove").unwrap();
+    });
+    assert_eq!(of(&app).len(), 3);
+    // the song written as code has it all
+    let inst = app.set.track(app.track.unwrap()).unwrap().instrument.clone();
+    let again = prismo_daw::ui::instrument_from(&prismo_daw::ui::written(&inst)).unwrap();
+    assert!(zones(&again) == zones(&inst));
+    // several files at once make an instrument of their own, called what they share
+    let files = vec![("Piano_C3".to_string(), hum(130.81, 0.4)), ("Piano_C4".into(), hum(261.63, 0.4))];
+    let _ = app.update(Message::ZonesFromRead(files, true));
+    let t = app.set.track(app.track.unwrap()).unwrap();
+    assert_eq!((t.name.as_str(), zones(&t.instrument).len()), ("Piano", 2));
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+    let _ = app.update(Message::SetView(View::Arrange));
+    let _ = std::fs::remove_dir_all(dir);
+}

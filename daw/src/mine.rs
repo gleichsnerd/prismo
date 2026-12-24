@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Instrument, Kind, Modulator, Recorded, Set, Target};
+use crate::model::{Instrument, Kind, Modulator, Recorded, Set, Target, Zone};
 
 /// What their names start with where sounds are listed.
 pub const MINE: &str = "Mine · ";
@@ -56,12 +56,17 @@ pub fn keep(name: &str, inst: &Instrument, mods: &[Modulator]) -> Result<(), Str
     std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     let mut inst = inst.clone();
     if let Instrument::Sampler { instrument, sample: Some(r), .. } = &mut inst {
-        // its recording stays with it, whatever becomes of the song it's from
-        let from = PathBuf::from(&r.path);
-        if from.parent() != Some(dir().as_path()) {
-            let to = free_path(&dir(), name);
-            std::fs::copy(&from, &to).map_err(|e| format!("its recording: {e}"))?;
-            r.path = to.to_string_lossy().into_owned();
+        // its recordings stay with it, whatever becomes of the song it's from
+        for path in r.files_mut() {
+            let from = PathBuf::from(&*path);
+            if from.parent() != Some(dir().as_path()) {
+                let to = free_path(&dir(), name);
+                std::fs::copy(&from, &to).map_err(|e| format!("its recording: {e}"))?;
+                *path = to.to_string_lossy().into_owned();
+            }
+        }
+        if let Some(z) = r.zones.first() {
+            r.path = z.path.clone();
         }
         *instrument = name.into();
     }
@@ -193,13 +198,22 @@ pub fn locate(set: &mut Set, base: &Path) -> Vec<String> {
     let mut lost = Vec::new();
     for t in &mut set.tracks {
         let Instrument::Sampler { instrument, sample: Some(r), .. } = &mut t.instrument else { continue };
-        if t.kind != Kind::Instrument || Path::new(&r.path).exists() {
+        if t.kind != Kind::Instrument {
             continue;
         }
-        let name = Path::new(&r.path).file_name().unwrap_or_default().to_owned();
-        match ["Recordings", "Samples", ""].iter().map(|d| base.join(d).join(&name)).find(|p| p.is_file()) {
-            Some(p) => r.path = p.to_string_lossy().into_owned(),
-            None => lost.push(instrument.clone()),
+        let mut gone = false;
+        for path in r.files_mut() {
+            if Path::new(&*path).exists() {
+                continue;
+            }
+            let name = Path::new(&*path).file_name().unwrap_or_default().to_owned();
+            match ["Recordings", "Samples", ""].iter().map(|d| base.join(d).join(&name)).find(|p| p.is_file()) {
+                Some(p) => *path = p.to_string_lossy().into_owned(),
+                None => gone = true,
+            }
+        }
+        if gone {
+            lost.push(instrument.clone());
         }
     }
     lost
@@ -216,7 +230,130 @@ pub fn from_recording(name: &str, path: &Path, note: Option<f32>) -> Instrument 
             note: note.unwrap_or(60.0),
             hold: false,
             chops: vec![],
+            zones: vec![],
+            turns: false,
         }),
+    }
+}
+
+// ---- instruments of several recordings
+
+/// Which note a file's name says it is ("Piano C#4 soft"), as a MIDI note with C4 in the middle
+/// of the keyboard. Some count an octave lower: what's heard in it settles which.
+pub fn note_in(name: &str) -> Option<u8> {
+    let c: Vec<char> = name.chars().collect();
+    (0..c.len()).rev().find_map(|i| {
+        if i > 0 && c[i - 1].is_alphanumeric() {
+            return None;
+        }
+        let step = "C D EF G A B".find(c[i].to_ascii_uppercase()).filter(|_| c[i].is_ascii_alphabetic())? as i32;
+        let mut j = i + 1;
+        let bend = match c.get(j) {
+            Some('#' | 's' | '♯') => 1,
+            Some('b' | '♭') => -1,
+            _ => 0,
+        };
+        j += (bend != 0) as usize;
+        let below = c.get(j) == Some(&'-');
+        j += below as usize;
+        let octave = c.get(j)?.to_digit(10)? as i32;
+        if c.get(j + 1).is_some_and(|x| x.is_alphanumeric()) {
+            return None;
+        }
+        u8::try_from((if below { -octave } else { octave } + 1) * 12 + step + bend).ok().filter(|k| *k < 128)
+    })
+}
+
+/// The note a recording is, from what's heard in it and what it's called.
+pub fn which_note(name: &str, heard: Option<f32>) -> f32 {
+    match (note_in(name), heard) {
+        (Some(k), Some(h)) => {
+            // its name says which of the twelve, unless that's plainly wrong; its sound, how high
+            let off = (h - k as f32 + 6.0).rem_euclid(12.0) - 6.0;
+            if off.abs() < 0.8 { h } else { k as f32 }
+        }
+        (Some(k), None) => k as f32,
+        (None, h) => h.unwrap_or(60.0),
+    }
+}
+
+/// How loud a recording is, in decibels.
+pub fn loud(audio: &[f32]) -> f32 {
+    let peak = audio.iter().fold(1e-6f32, |m, x| m.max(x.abs()));
+    20.0 * peak.log10()
+}
+
+/// Spread recordings over the keyboard: each plays the keys nearest its own note, and of those
+/// on the same note the loudest is for playing hard (or they take turns).
+pub fn spread(zones: &mut [Zone], turns: bool) {
+    let key = |z: &Zone| z.note.round().clamp(0.0, 127.0) as u8;
+    zones.sort_by(|a, b| key(a).cmp(&key(b)).then(a.loud.total_cmp(&b.loud)));
+    let mut notes: Vec<u8> = zones.iter().map(key).collect();
+    notes.dedup();
+    for (i, k) in notes.iter().enumerate() {
+        let lo = if i == 0 { 0 } else { notes[i - 1] + (k - notes[i - 1]) / 2 + 1 };
+        let hi = notes.get(i + 1).map_or(127, |n| k + (n - k) / 2);
+        let these: Vec<&mut Zone> = zones.iter_mut().filter(|z| key(z) == *k).collect();
+        let n = these.len();
+        for (j, z) in these.into_iter().enumerate() {
+            (z.lo, z.hi) = (lo, hi);
+            (z.soft, z.hard) = if turns { (0, 127) } else { ((j * 128 / n) as u8, ((j + 1) * 128 / n - 1) as u8) };
+        }
+    }
+}
+
+/// Which side of a zone is moved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Edge {
+    Low,
+    High,
+    Soft,
+    Hard,
+}
+
+/// Move a side of a zone, and with it the side of any it touches there.
+pub fn move_edge(zones: &mut [Zone], i: usize, edge: Edge, to: u8) {
+    let Some(z) = zones.get(i).cloned() else { return };
+    let (lo, hi) = (z.lo, z.hi);
+    // the two sides of one line: what ends at `was` ends at `to`, and what begins after it, after
+    let (was, to) = match edge {
+        Edge::Low if lo == 0 => return,
+        Edge::Soft if z.soft == 0 => return,
+        Edge::High if hi == 127 => return,
+        Edge::Hard if z.hard >= 127 => return,
+        Edge::Low => (lo - 1, to.max(1) - 1),
+        Edge::High => (hi, to),
+        Edge::Soft => (z.soft - 1, to.max(1) - 1),
+        Edge::Hard => (z.hard, to),
+    };
+    let keys = matches!(edge, Edge::Low | Edge::High);
+    // (one above or below another only moves with those over the same keys)
+    let part: Vec<usize> = (0..zones.len())
+        .filter(|&j| {
+            let o = &zones[j];
+            let (a, b) = if keys { (o.lo, o.hi) } else { (o.soft, o.hard) };
+            (keys || (o.lo <= hi && o.hi >= lo)) && (b == was || a == was + 1)
+        })
+        .collect();
+    // none gets thinner than one
+    let mut to = to.min(126);
+    for &j in &part {
+        let o = &zones[j];
+        let (a, b) = if keys { (o.lo, o.hi) } else { (o.soft, o.hard) };
+        if b == was {
+            to = to.max(a);
+        } else {
+            to = to.min(b - 1);
+        }
+    }
+    for j in part {
+        let o = &mut zones[j];
+        let (a, b) = if keys { (&mut o.lo, &mut o.hi) } else { (&mut o.soft, &mut o.hard) };
+        if *b == was {
+            *b = to;
+        } else {
+            *a = to + 1;
+        }
     }
 }
 
@@ -359,6 +496,80 @@ mod tests {
         }
         v.extend(quiet);
         v
+    }
+
+    fn zone(name: &str, note: f32, loud: f32) -> Zone {
+        let path = format!("{name}.wav");
+        Zone { path, name: name.into(), note, lo: 0, hi: 127, soft: 0, hard: 127, loud }
+    }
+
+    #[test]
+    fn a_files_name_says_its_note() {
+        for (name, note) in [
+            ("Piano C4", Some(60)),
+            ("piano_c#3_soft", Some(49)),
+            ("A0", Some(21)),
+            ("Bb2 long", Some(46)),
+            ("Cello-Fs3-v2", Some(54)),
+            ("Bass 1", None),
+            ("Sample 12", None),
+            ("Dog", None),
+            ("D-1", Some(2)),
+        ] {
+            assert_eq!(note_in(name), note, "{name}");
+        }
+        // its sound says which octave, and which note when the name's plainly wrong
+        assert_eq!(which_note("Piano C4", Some(72.1)), 72.1);
+        assert_eq!(which_note("Piano C4", Some(65.0)), 60.0);
+        assert_eq!(which_note("Hum", Some(57.2)), 57.2);
+        assert_eq!(which_note("Hum", None), 60.0);
+    }
+
+    #[test]
+    fn recordings_share_out_the_keys() {
+        let mut z = vec![
+            zone("high", 72.0, -3.0),
+            zone("mid loud", 60.0, -2.0),
+            zone("low", 48.2, -3.0),
+            zone("mid soft", 59.8, -20.0),
+        ];
+        spread(&mut z, false);
+        let at: Vec<_> = z.iter().map(|z| (z.name.as_str(), z.lo, z.hi, z.soft, z.hard)).collect();
+        assert_eq!(
+            at,
+            [
+                ("low", 0, 54, 0, 127),
+                ("mid soft", 55, 66, 0, 63),
+                ("mid loud", 55, 66, 64, 127),
+                ("high", 67, 127, 0, 127)
+            ]
+        );
+        // every key at every strength is one's, and only one's
+        let one = |z: &[Zone]| {
+            (0..128u32).all(|k| {
+                (0..128u32).all(|v| {
+                    z.iter()
+                        .filter(|z| {
+                            (z.lo as u32..=z.hi as u32).contains(&k) && (z.soft as u32..=z.hard as u32).contains(&v)
+                        })
+                        .count()
+                        == 1
+                })
+            })
+        };
+        assert!(one(&z));
+        // a side moved takes those it touches with it, and squashes none away
+        move_edge(&mut z, 0, Edge::High, 50);
+        assert_eq!((z[0].hi, z[1].lo, z[2].lo), (50, 51, 51));
+        move_edge(&mut z, 1, Edge::Hard, 100);
+        assert_eq!((z[1].hard, z[2].soft), (100, 101));
+        move_edge(&mut z, 3, Edge::Low, 0);
+        assert_eq!((z[1].lo, z[1].hi, z[2].hi, z[3].lo), (51, 51, 51, 52));
+        move_edge(&mut z, 0, Edge::Low, 9);
+        move_edge(&mut z, 3, Edge::High, 9);
+        assert!(one(&z), "{z:?}");
+        spread(&mut z, true);
+        assert_eq!((z[1].soft, z[1].hard, z[2].soft, z[2].hard), (0, 127, 0, 127));
     }
 
     #[test]

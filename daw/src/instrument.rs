@@ -146,6 +146,7 @@ impl Running {
                     }
                     match sample {
                         // (one that isn't there is silent, and comes back with its file)
+                        Some(r) if !r.zones.is_empty() => load_zones(s, r, rate),
                         Some(r) => {
                             if let Ok(a) = crate::mine::recording(&r.path, rate) {
                                 load_recorded(s, r, &a, rate);
@@ -673,12 +674,43 @@ unsafe fn load_recorded(s: *mut ffi::prismo_sampler, r: &model::Recorded, a: &cr
     }
     z.root = r.note;
     if r.hold {
-        z.loop_mode = 1;
-        z.loop_start = (n as f32 * 0.35) as i32;
-        z.loop_end = (n as f32 * 0.85) as i32;
-        z.loop_fade = (n as f32 * 0.3) as i32;
+        go_round(&mut z, n);
     }
     unsafe { ffi::prismo_sampler_add_zone(s, &z) };
+}
+
+/// The middle of it goes round for as long as a key's held.
+fn go_round(z: &mut ffi::prismo_sampler_zone, n: i32) {
+    z.loop_mode = 1;
+    z.loop_start = (n as f32 * 0.35) as i32;
+    z.loop_end = (n as f32 * 0.85) as i32;
+    z.loop_fade = (n as f32 * 0.3) as i32;
+}
+
+/// Several recordings, each on its keys. (Any that aren't there are silent.)
+unsafe fn load_zones(s: *mut ffi::prismo_sampler, r: &model::Recorded, rate: f32) {
+    let mut turn = std::collections::HashMap::<i32, i32>::new();
+    for x in &r.zones {
+        // (its place in the turns is its own, whether or not it's there)
+        let group = x.note.round() as i32;
+        let slot = turn.entry(group).or_insert(0);
+        *slot += 1;
+        let Ok(a) = crate::mine::recording(&x.path, rate) else { continue };
+        let n = ffi_len(a.frames);
+        let mut z = zone(unsafe { ffi::prismo_sampler_add_sample(s, a.data.as_ptr(), n, 2, rate) }.max(0) as usize);
+        z.root = x.note;
+        (z.key_lo, z.key_hi) = (x.lo as f32, x.hi as f32);
+        // (from just over the one below it: nothing falls between two)
+        z.vel_lo = if x.soft == 0 { 0.0 } else { (x.soft as f32 - 0.5) / 127.0 };
+        z.vel_hi = if x.hard >= 127 { 1.0 } else { (x.hard as f32 + 0.4999) / 127.0 };
+        if r.turns {
+            (z.rr_group, z.rr_slot) = (group + 1, *slot);
+        }
+        if r.hold {
+            go_round(&mut z, n);
+        }
+        unsafe { ffi::prismo_sampler_add_zone(s, &z) };
+    }
 }
 
 fn ffi_len(frames: usize) -> i32 {
@@ -698,5 +730,69 @@ unsafe fn load_factory(s: *mut ffi::prismo_sampler, name: &str) {
             let c = CString::new(*id).unwrap();
             ffi::prismo_sampler_set_by_id(s, c.as_ptr(), *v);
         }
+    }
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::Running;
+    use crate::model::{Instrument, Recorded, Zone};
+
+    #[test]
+    fn several_recordings_each_on_their_keys() {
+        let dir = std::env::temp_dir().join(format!("prismo-zones-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // each is a different steady level, so which one's playing can be read off it
+        let z = |name: &str, level: f32, note: f32, loud: f32| {
+            let path = dir.join(format!("{name}.wav"));
+            crate::pool::write_wav(&path, &vec![level; 48000 * 2], 48000).unwrap();
+            let path = path.to_string_lossy().into_owned();
+            Zone { path, name: name.into(), note, lo: 0, hi: 127, soft: 0, hard: 127, loud }
+        };
+        let mut zones = vec![z("a", 0.1, 48.0, 0.0), z("b", 0.2, 60.0, -9.0), z("c", 0.4, 60.0, 0.0)];
+        let inst = |zones: &[Zone], turns| Instrument::Sampler {
+            instrument: "Mine".into(),
+            // (as loud however it's played)
+            values: vec![("vel_amp".into(), 0.0)],
+            sample: Some(Recorded {
+                path: zones[0].path.clone(),
+                note: 48.0,
+                hold: false,
+                chops: vec![],
+                zones: zones.to_vec(),
+                turns,
+            }),
+        };
+        let play = |r: &mut Running, key: u8, v: f32| {
+            r.note_on(key, v);
+            let mut out = vec![0f32; 9600];
+            for b in out.chunks_mut(480) {
+                r.render_add(b, 240);
+            }
+            r.note_off(key);
+            let mut rest = vec![0f32; 96000];
+            for b in rest.chunks_mut(480) {
+                r.render_add(b, 240);
+            }
+            out[8000]
+        };
+        crate::mine::spread(&mut zones, false);
+        let mut r = Running::new(&inst(&zones, false), 48000.0).unwrap();
+        let one = play(&mut r, 48, 0.8) / 0.1;
+        let is = |x: f32, level: f32| assert!((x / one - level).abs() < level * 0.02, "{x} isn't {level}");
+        is(play(&mut r, 40, 0.8), 0.1);
+        is(play(&mut r, 54, 0.8), 0.1);
+        is(play(&mut r, 55, 0.2), 0.2);
+        is(play(&mut r, 55, 0.9), 0.4);
+        // nothing's silent between the two
+        for v in 1..=127 {
+            assert!(play(&mut r, 60, v as f32 / 127.0) > 0.0, "{v}");
+        }
+        // in turns, the same key goes from one to the other
+        crate::mine::spread(&mut zones, true);
+        let mut r = Running::new(&inst(&zones, true), 48000.0).unwrap();
+        let heard: Vec<f32> = (0..4).map(|_| play(&mut r, 60, 0.8) / one).collect();
+        assert!((heard[0] - heard[2]).abs() < 0.01 && (heard[0] - heard[1]).abs() > 0.1, "{heard:?}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

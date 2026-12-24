@@ -25,6 +25,8 @@ pub enum Page {
     Space,
     /// four sounds, and anywhere between them
     Blend,
+    /// several recordings, and the keys that play each
+    Keys,
     /// toys that play it by themselves (selfplay.rs)
     Player,
     /// a loop to layer it on (tape.rs)
@@ -41,6 +43,7 @@ impl Page {
             Page::Shape => "Shape",
             Page::Motion => "Motion",
             Page::Space => "Space",
+            Page::Keys => "Keys",
             Page::Blend => "Blend",
             Page::Player => "Player",
             Page::Tape => "Tape",
@@ -57,6 +60,7 @@ impl Page {
             Page::Motion => "It moves the sound by itself. Drag down for slower, out for further.",
             Page::Space => "The room it's in. Drag across for echo, up for a bigger room.",
             Page::Blend => "A sound in each corner. Drag the light anywhere between them.",
+            Page::Keys => "Each recording plays the keys under it. Drag its sides.",
             Page::Player => "It plays by itself. Press a key to move it higher or lower.",
             Page::Tape => "Record a layer, then another over it. Drag the tape to spin it by hand.",
         }
@@ -69,6 +73,12 @@ pub fn pages(inst: &Instrument) -> &'static [Page] {
     match inst {
         Instrument::Prism { .. } => &[Wave, Light, Shape, Motion, Space, Blend, Player, Tape],
         Instrument::Kit { .. } => &[Hit, Light, Space, Player, Tape],
+        Instrument::Sampler { sample: Some(r), .. } if !r.zones.is_empty() => {
+            &[Keys, Light, Shape, Space, Player, Tape]
+        }
+        Instrument::Sampler { sample: Some(r), .. } if r.chops.is_empty() => {
+            &[Recording, Keys, Light, Shape, Space, Player, Tape]
+        }
         Instrument::Sampler { .. } => &[Recording, Light, Shape, Space, Player, Tape],
         Instrument::Plugin { .. } => &[Space, Player, Tape],
     }
@@ -275,6 +285,14 @@ fn effect_dial(inst: &Instrument, kind: i32, name: &'static str, about: &'static
 pub fn chops(inst: &Instrument) -> &[f32] {
     match inst {
         Instrument::Sampler { sample: Some(r), .. } => &r.chops,
+        _ => &[],
+    }
+}
+
+/// An instrument's recordings, if it has several.
+pub fn zones(inst: &Instrument) -> &[crate::model::Zone] {
+    match inst {
+        Instrument::Sampler { sample: Some(r), .. } => &r.zones,
         _ => &[],
     }
 }
@@ -517,13 +535,13 @@ pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Valu
             }
         },
         (Page::Space, _) => set_effect(inst, CHORUS, x),
-        (Page::Recording, 0) => one("start", x * tape_length(inst)),
-        (Page::Recording, 1) => {
+        (Page::Recording | Page::Keys, 0) => one("start", x * tape_length(inst)),
+        (Page::Recording | Page::Keys, 1) => {
             // whole semitones: it stays in a key
             spec(inst, "tune").map_or(vec![], |p| one("tune", p.from_norm(x).round()))
         }
-        (Page::Recording, 2) => set("glide", x),
-        (Page::Recording, _) => set("vel_amp", x),
+        (Page::Recording | Page::Keys, 2) => set("glide", x),
+        (Page::Recording | Page::Keys, _) => set("vel_amp", x),
         _ => vec![],
     }
 }

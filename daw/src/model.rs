@@ -389,6 +389,40 @@ pub struct Recorded {
     /// where each of its pieces starts, in seconds, if it's chopped: a piece a key, from C3 up
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chops: Vec<f32>,
+    /// several recordings, each on keys of its own, in place of the one
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<Zone>,
+    /// ones on the same note take turns, rather than one being for soft notes and one for hard
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turns: bool,
+}
+
+/// One of an instrument's recordings, and the keys that play it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Zone {
+    pub path: String,
+    pub name: String,
+    /// the MIDI note it sounds as it is (cents as the fraction)
+    pub note: f32,
+    /// its lowest key and its highest
+    pub lo: u8,
+    pub hi: u8,
+    /// how softly and how hard a note's played to be its (0 .. 127)
+    pub soft: u8,
+    pub hard: u8,
+    /// how loud it was before it was made ready (dB)
+    #[serde(default)]
+    pub loud: f32,
+}
+
+impl Recorded {
+    /// The files it plays.
+    pub fn files(&self) -> Vec<&String> {
+        if self.zones.is_empty() { vec![&self.path] } else { self.zones.iter().map(|z| &z.path).collect() }
+    }
+    pub fn files_mut(&mut self) -> Vec<&mut String> {
+        if self.zones.is_empty() { vec![&mut self.path] } else { self.zones.iter_mut().map(|z| &mut z.path).collect() }
+    }
 }
 
 /// What plays a track's notes.

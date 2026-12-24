@@ -601,6 +601,13 @@ pub enum Message {
     NotesHeard(u64, crate::hear::What, Vec<crate::hear::Heard>),
     KeysFromFile(PathBuf),
     KeysPick,
+    /// recordings for the instrument in the Studio, or for a new one
+    ZonesFromFiles(Vec<PathBuf>, bool),
+    ZonesFromRead(Vec<(String, Result<Arc<Audio>, String>)>, bool),
+    ZonesPick,
+    Zone(studio::ZoneDo),
+    /// a key of the Studio's picture
+    StudioKey(u8),
     KeysFromRead(String, Result<Arc<Audio>, String>),
     /// the note an instrument's recording sounds, and whether it goes round while held
     SampleNote(u64, u8),
@@ -851,6 +858,9 @@ pub fn choices() -> Vec<String> {
 /// recording by all there is to it.
 pub fn written(i: &Instrument) -> String {
     match i {
+        Instrument::Sampler { sample: Some(r), instrument, .. } if !r.zones.is_empty() => {
+            format!("{SEVERAL}{instrument} · {}", serde_json::to_string(r).unwrap_or_default())
+        }
         Instrument::Sampler { sample: Some(r), .. } => {
             let how = match (&r.chops[..], r.hold) {
                 ([], true) => "held".to_string(),
@@ -865,11 +875,17 @@ pub fn written(i: &Instrument) -> String {
 }
 
 const RECORDED: &str = "Recording · ";
+const SEVERAL: &str = "Recordings · ";
 const DRAWN: &str = "Drawn · ";
 
 pub fn instrument_from(label: &str) -> Option<Instrument> {
     if let Some(name) = label.strip_prefix(crate::mine::MINE) {
         return crate::mine::get(name);
+    }
+    if let Some(r) = label.strip_prefix(SEVERAL) {
+        let (name, r) = r.split_once(" · ")?;
+        let sample = Some(serde_json::from_str(r).ok()?);
+        return Some(Instrument::Sampler { instrument: name.into(), values: vec![], sample });
     }
     if let Some(r) = label.strip_prefix(RECORDED) {
         let mut p = r.splitn(3, " · ");
@@ -877,7 +893,7 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
         let hold = how == "held";
         let chops = how.split(',').filter_map(|t| t.parse().ok()).collect();
         let name = Path::new(path).file_stem()?.to_string_lossy().into_owned();
-        let sample = Some(crate::model::Recorded { path: path.into(), note, hold, chops });
+        let sample = Some(crate::model::Recorded { path: path.into(), note, hold, chops, zones: vec![], turns: false });
         return Some(Instrument::Sampler { instrument: name, values: vec![], sample });
     }
     if let Some((wave, base)) = label.strip_prefix(DRAWN).and_then(|r| r.split_once(" · ")) {
@@ -2088,6 +2104,9 @@ impl App {
                 let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
                 self.home = false;
                 match ext.as_str() {
+                    "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" if self.on_keys_page() => {
+                        return self.update(Message::ZonesFromFiles(vec![p], false));
+                    }
                     "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" => return self.update(Message::AddSample(p)),
                     "mid" | "midi" => return self.update(Message::MidiFile(std::fs::read(&p).ok())),
                     "json" => return self.update(Message::OpenPath(p)),
@@ -3610,9 +3629,47 @@ impl App {
                 return Task::perform(
                     rfd::AsyncFileDialog::new()
                         .add_filter("Audio", &["wav", "aif", "aiff", "flac", "mp3", "ogg"])
-                        .pick_file(),
-                    |f| f.map_or(Message::Noop, |f| Message::KeysFromFile(f.path().to_path_buf())),
+                        .pick_files(),
+                    |f| match f.unwrap_or_default().as_slice() {
+                        [] => Message::Noop,
+                        [f] => Message::KeysFromFile(f.path().to_path_buf()),
+                        f => Message::ZonesFromFiles(f.iter().map(|f| f.path().to_path_buf()).collect(), true),
+                    },
                 );
+            }
+            Message::ZonesPick => {
+                return Task::perform(
+                    rfd::AsyncFileDialog::new()
+                        .add_filter("Audio", &["wav", "aif", "aiff", "flac", "mp3", "ogg"])
+                        .pick_files(),
+                    |f| match f.unwrap_or_default().as_slice() {
+                        [] => Message::Noop,
+                        f => Message::ZonesFromFiles(f.iter().map(|f| f.path().to_path_buf()).collect(), false),
+                    },
+                );
+            }
+            Message::ZonesFromFiles(files, new) => {
+                let rate = self.rate;
+                self.status = "Listening for each one's note…".into();
+                return Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            let name =
+                                |p: &Path| p.file_stem().map_or("Sound".into(), |n| n.to_string_lossy().into_owned());
+                            files.iter().map(|p| (name(p), pool::load(p, rate).map(Arc::new))).collect()
+                        })
+                        .await
+                        .unwrap_or_default()
+                    },
+                    move |v| Message::ZonesFromRead(v, new),
+                );
+            }
+            Message::ZonesFromRead(v, new) => self.add_zones(v, new),
+            Message::Zone(z) => self.zone(z),
+            Message::StudioKey(k) => {
+                if let Some(id) = self.track {
+                    self.sound_note(id, k);
+                }
             }
             Message::KeysFromFile(p) => {
                 let rate = self.rate;
@@ -4853,23 +4910,27 @@ impl App {
                 let mut keys = vec![];
                 for t in &self.set.tracks {
                     if let Instrument::Sampler { sample: Some(r), .. } = &t.instrument {
-                        let src = PathBuf::from(&r.path);
-                        if src.parent() != Some(dir.as_path()) {
+                        for (i, src) in r.files().into_iter().map(PathBuf::from).enumerate() {
+                            if src.parent() == Some(dir.as_path()) {
+                                continue;
+                            }
                             let stem = src.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                             let dst = crate::mine::free_path(&dir, &stem);
                             if std::fs::copy(&src, &dst).is_ok() {
                                 moved += 1;
-                                keys.push((t.id, dst.to_string_lossy().into_owned()));
+                                keys.push((t.id, i, dst.to_string_lossy().into_owned()));
                             }
                         }
                     }
                 }
                 self.edit(|x| {
-                    for (id, p) in keys {
+                    for (id, i, p) in keys {
                         if let Some(Instrument::Sampler { sample: Some(r), .. }) =
                             x.track_mut(id).map(|t| &mut t.instrument)
                         {
-                            r.path = p;
+                            if let Some(f) = r.files_mut().into_iter().nth(i) {
+                                *f = p;
+                            }
                         }
                     }
                     for (id, p) in new_paths {
@@ -5665,13 +5726,17 @@ impl App {
 
     /// Play a track this note, unless the song's playing.
     fn sound_note(&mut self, id: u64, key: u8) {
+        self.sound_at(id, key, 0.8);
+    }
+
+    fn sound_at(&mut self, id: u64, key: u8, velocity: f32) {
         if self.playing {
             return;
         }
         if let Some((track, key, _)) = self.taste.take() {
             self.send(Command::NoteOff { track, key });
         }
-        self.send(Command::NoteOn { track: id, key, velocity: 0.8 });
+        self.send(Command::NoteOn { track: id, key, velocity });
         self.taste = Some((id, key, std::time::Instant::now() + Duration::from_millis(600)));
     }
 

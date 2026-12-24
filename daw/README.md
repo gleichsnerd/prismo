@@ -35,7 +35,8 @@ it.
   long takes record straight to disk and stream from it.
 - **Instruments**: Prism (every parameter as knobs), Prismo Kit and Prismo
   Sampler built in; any CLAP or VST3 instrument. Keep sounds of your own, and
-  play any recording on the keys.
+  play any recording on the keys, or several: each finds its own note and plays the keys
+  near it, soft ones and hard ones apart, or in turns.
 - **Studio**: make a sound with four dials and a living picture, or blend
   between four. Hold to sample; toys that play by themselves; a tape loop to layer;
   waves drawn by hand; recordings chopped across the keys.
