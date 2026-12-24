@@ -2968,3 +2968,38 @@ fn projects_and_scripts_have_files_of_their_own() {
     assert_eq!((app.set.name.as_str(), app.set.tracks.len(), app.path.clone()), ("Beat", 0, None));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_opened_song_is_in_sight() {
+    let mut app = App::new(Set::default(), None, false);
+    // one that starts far along the timeline
+    let mut far = Set::demo();
+    far.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.start += 185.0);
+    let _ = app.update(Message::ImportedProject(Some(Ok((far, vec![])))));
+    assert_eq!((app.playhead, app.scroll), (184.0, 180.0));
+    assert_eq!(app.track, Some(app.set.tracks[0].id));
+    shot(&app, "far-opened");
+    // one that's only in the grid
+    let mut grid = Set::demo();
+    let scene = grid.add_scene();
+    let t = grid.tracks[0].id;
+    let clip = grid.tracks[0].clips[0].clone();
+    grid.tracks.iter_mut().for_each(|t| t.clips.clear());
+    grid.put_in_slot(t, scene, clip);
+    let _ = app.update(Message::ImportedProject(Some(Ok((grid, vec![])))));
+    assert!(app.view == View::Clips);
+    // an ordinary one, from its start
+    let _ = app.update(Message::ImportedProject(Some(Ok((Set::demo(), vec![])))));
+    assert_eq!((app.view == View::Arrange, app.playhead, app.scroll), (true, 0.0, 0.0));
+    // and one that's a script says so, and runs with one click
+    app.home = true;
+    let dir = std::env::temp_dir().join(format!("prismo-script-{}.wish", std::process::id()));
+    std::fs::write(&dir, "host.add(\"Drums\", \"Kit\")\n").unwrap();
+    let _ = app.update(Message::OpenPath(dir.clone()));
+    let _ = std::fs::remove_file(&dir);
+    shot(&app, "script-opened");
+    drive(&mut app, |ui| {
+        ui.click("Run it").unwrap();
+    });
+    assert_eq!(app.set.tracks.len(), 1);
+}

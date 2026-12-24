@@ -1892,6 +1892,27 @@ impl App {
         self.sync();
     }
 
+    /// Have an opened song in sight, where it starts: it may be far along the timeline, or only
+    /// in the grid. Play starts there, too.
+    fn show_start(&mut self) {
+        self.scroll = 0.0;
+        self.track = self.track.or(self.set.tracks.first().map(|t| t.id));
+        let _ = self.update(Message::Seek(0.0));
+        let first = self.set.tracks.iter().flat_map(|t| &t.clips).map(|c| c.start).reduce(f64::min);
+        let Some(first) = first else {
+            let grid = self.set.tracks.iter().any(|t| !t.slots.is_empty());
+            let _ = self.update(Message::SetView(if grid { View::Clips } else { View::Arrange }));
+            return;
+        };
+        let _ = self.update(Message::SetView(View::Arrange));
+        let wide = ((self.size.0 - arrange::HEADER) / self.zoom) as f64;
+        if first > wide * 0.8 {
+            let bar = self.set.beats_per_bar.max(1) as f64;
+            let _ = self.update(Message::Seek((first / bar).floor() * bar));
+            self.scroll = (self.playhead - bar).max(0.0);
+        }
+    }
+
     fn rows(&self) -> Vec<timeline::Row> {
         timeline::rows(&self.set, &self.shown)
     }
@@ -4889,6 +4910,7 @@ impl App {
                     self.pool.sounds.clear();
                     self.pool.variants.clear();
                     self.after_history();
+                    self.show_start();
                     self.status = "Opened".into();
                     return self.load_sounds();
                 }
@@ -5057,6 +5079,7 @@ impl App {
                 self.pool.sounds.clear();
                 self.pool.variants.clear();
                 self.after_history();
+                self.show_start();
                 self.status = "Opened. Save keeps it as a Prismo project; the original stays as it was".into();
                 return self.load_sounds();
             }

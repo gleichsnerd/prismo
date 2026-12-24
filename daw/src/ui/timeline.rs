@@ -931,6 +931,10 @@ fn draw_clip(
     if let Some(part) = &c.audio {
         // the waveform, from the pool's overview
         let Some(sound) = l.pool.sounds.get(&part.sound) else {
+            // (a short clip has room only for its name)
+            if r.width < 46.0 {
+                return;
+            }
             f.fill_text(Text {
                 content: "missing".into(),
                 position: Point::new(r.x + 5.0, top),

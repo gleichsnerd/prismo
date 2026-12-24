@@ -434,6 +434,20 @@ impl App {
             .style(chip(false, VIOLET()))
             .on_press(m)
         };
+        // a script that makes the song: it only has to be run
+        if !self.set.script.trim().is_empty() {
+            return column![
+                text("This song is written as a script").size(20).font(SANS).color(TEXT()),
+                choice("Run it", "Its tracks appear here", Message::ScriptRun),
+                text("Its words are in the Wish tab below. You can change them and run it again.")
+                    .size(12)
+                    .font(SANS)
+                    .color(DIM()),
+            ]
+            .spacing(16)
+            .align_x(Alignment::Center)
+            .into();
+        }
         column![
             text("What would you like to start with?").size(20).font(SANS).color(TEXT()),
             row![
