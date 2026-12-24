@@ -507,18 +507,18 @@ fn the_first_steps() {
     let _ = app.update(Message::AddDevice(bass, "Delay".into()));
     assert!(done(&app)[4]);
     // twice as long, and the loop with it
-    assert_eq!((app.set.length(), app.set.loop_end), (8.0, 8.0));
+    assert_eq!((app.set.length(), app.set.loop_end), (4.0, 4.0));
     drive(&mut app, |ui| {
         ui.click("Show me").unwrap();
     });
     assert!(done(&app)[5]);
-    assert_eq!((app.set.length(), app.set.loop_end), (16.0, 16.0));
+    assert_eq!((app.set.length(), app.set.loop_end), (8.0, 8.0));
     let _ = app.update(Message::Undo);
-    assert_eq!((app.set.length(), app.set.loop_end), (8.0, 8.0), "one step back undoes both");
+    assert_eq!((app.set.length(), app.set.loop_end), (4.0, 4.0), "one step back undoes both");
     // a loop round part of it stays where it was put
-    let _ = app.update(Message::SetLoop(0.0, 4.0));
+    let _ = app.update(Message::SetLoop(0.0, 2.0));
     let _ = app.update(Message::Duplicate);
-    assert_eq!(app.set.loop_end, 4.0);
+    assert_eq!(app.set.loop_end, 2.0);
     let path = std::env::temp_dir().join("prismo-first-steps.json");
     let _ = app.update(Message::Saved(Some(path.clone())));
     let _ = std::fs::remove_file(path);
@@ -1054,6 +1054,36 @@ fn menus_stay_short() {
     let _ = app.update(Message::CloseMenu);
     let _ = app.update(Message::TrackMenu(app.set.tracks[1].id));
     shot(&app, "short-track");
+}
+
+/// Someone who only ever presses Show me gets a song, and one with no silence in it.
+#[test]
+fn show_me_all_the_way() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::Template("first".into()));
+    let show = |app: &mut App| {
+        drive(app, |ui| {
+            ui.click("Show me").unwrap();
+        });
+    };
+    show(&mut app);
+    assert_eq!(app.set.tracks[0].clips[0].notes.len(), 12);
+    app.playing = true;
+    let _ = app.update(Message::Noop);
+    show(&mut app);
+    // the notes suggested are where they can be seen
+    for (key, _) in prismo_daw::ui::roll::FIRST_BASS {
+        assert!(*key <= app.top && *key + 13 > app.top, "{key} is out of sight (the top's {})", app.top);
+    }
+    shot(&app, "steps-bass-outlined");
+    show(&mut app);
+    assert_eq!(app.set.tracks[1].clips[0].notes.len(), 4);
+    assert_eq!(app.steps.as_ref().unwrap().now(), Some(3));
+    // each beat of what goes round has something on it
+    assert_eq!((app.set.loop_start, app.set.loop_end), (0.0, 4.0));
+    for b in 0..4 {
+        assert!(app.set.tracks[0].clips[0].notes.iter().any(|n| n.start == b as f64));
+    }
 }
 
 /// Delete pressed once too often leaves the clip alone; a right-click takes a note away.

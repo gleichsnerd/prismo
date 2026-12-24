@@ -981,11 +981,12 @@ pub fn template(name: &str) -> Set {
         "demo" => Set::demo(),
         // what the first steps start from: a drum clip waiting to be filled, looping
         "first" => {
-            let mut s = Set { name: "My first song".into(), loop_end: 8.0, ..Set::default() };
+            let mut s = Set { name: "My first song".into(), loop_end: 4.0, ..Set::default() };
             let drums = s.add_track("Drums", Instrument::kit());
             s.add_track("Bass", Instrument::prism(Some("Reese")));
             s.add_track("Keys", Instrument::sampler("Keys"));
-            s.add_clip(drums, 0.0, 8.0);
+            // (a bar of it: all of what's looping is there to be filled, so none of it's silent)
+            s.add_clip(drums, 0.0, 4.0);
             s
         }
         "beat" => {
@@ -3662,7 +3663,11 @@ impl App {
             Message::CreateClip { track, start } => {
                 let (_, _, len) = time::bar_of(&self.set, start);
                 let mut made = None;
-                self.edit(|s| made = s.add_clip(track, start, len * 2.0));
+                // two bars, or as long as what's going round, if that's shorter
+                let (a, b) = (self.set.loop_start, self.set.loop_end);
+                let round = (self.set.looping && (a - start).abs() < 1e-6).then_some(b - a);
+                let long = round.filter(|r| *r >= 1.0).map_or(len * 2.0, |r| r.min(len * 2.0));
+                self.edit(|s| made = s.add_clip(track, start, long));
                 if let Some(c) = made {
                     return self.update(Message::OpenClip(c));
                 }

@@ -78,7 +78,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Help(_) => ("Help: a short tour, Wish lessons and every shortcut (press ?)", ""),
         FirstSteps(true) => ("Start the first steps again", ""),
         FirstSteps(false) => ("Hide the first steps. Help has them if you want them back", ""),
-        ShowMe => ("Take me there", ""),
+        ShowMe => ("Take me there, or do it for me", ""),
         OpenTrack(_) => ("Show this track's sound and effects", ""),
         Rename(_) => ("Change the name", "Double-click"),
         SetView(View::Arrange) => ("Arrange: the song from left to right", ""),
@@ -541,6 +541,18 @@ pub fn tool<'a>(
     accent: Color,
     m: Option<Message>,
 ) -> Element<'a, Message> {
+    tool_as(true, ic, word, on, accent, m)
+}
+
+/// The same, which needn't explain itself.
+pub fn tool_as<'a>(
+    explains: bool,
+    ic: Option<Icon>,
+    word: &'static str,
+    on: bool,
+    accent: Color,
+    m: Option<Message>,
+) -> Element<'a, Message> {
     let mut inside = row![].spacing(6).align_y(Alignment::Center);
     if let Some(i) = ic {
         let c = if m.is_none() {
@@ -559,7 +571,8 @@ pub fn tool<'a>(
         .padding([5, if word.is_empty() { 8 } else { 10 }])
         .style(quiet(on, accent));
     match m {
-        Some(m) => explained(b, m, tooltip::Position::Bottom),
+        Some(m) if explains => explained(b, m, tooltip::Position::Bottom),
+        Some(m) => b.on_press(m).into(),
         None => b.into(),
     }
 }

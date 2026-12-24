@@ -16,7 +16,7 @@ pub const NAMES: f32 = 110.0;
 pub const HEAD: f32 = 16.0;
 
 /// A beat to start from, a bar long: the pad's name, and where it's hit.
-const FIRST: [(&str, &[f64]); 3] =
+pub const FIRST: [(&str, &[f64]); 3] =
     [("Kick", &[0.0, 2.0]), ("Snare", &[1.0, 3.0]), ("Closed hat", &[0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5])];
 
 pub struct Grid<'a> {

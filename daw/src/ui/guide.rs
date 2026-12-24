@@ -21,7 +21,7 @@ pub const STEPS: [(&str, &str); 7] = [
         "Click the outlined squares below for a classic one, or any you like. Rows are drums, time runs across.",
     ),
     ("Hear it", "Press Play, or the space bar. Press it again to pause."),
-    ("Add a bass line", "Press Add a clip on the Bass row, then click in the grid below to place a few notes."),
+    ("Add a bass line", "Press Add a clip on the Bass row, then click the outlined notes below, or any you like."),
     ("Change a sound", "Pick another sound from the menu under the track's name, or turn a knob."),
     ("Add an effect", "Under Sound & effects, press one in the Add an effect box. Delay is a good first one."),
     (
@@ -116,6 +116,11 @@ impl App {
         }
     }
 
+    /// Whether the open clip is one the first steps are helping to fill.
+    pub(super) fn helping(&self) -> bool {
+        self.steps.as_ref().is_some_and(|s| s.now().is_some_and(|n| n <= 3))
+    }
+
     /// The control the first steps are pointing at.
     pub(super) fn pointing_at(&self, step: usize) -> bool {
         self.steps.as_ref().is_some_and(|s| s.now() == Some(step))
@@ -132,6 +137,31 @@ impl App {
             0 | 2 => {
                 let Some(id) = track(self, step == 0) else { return iced::Task::none() };
                 match self.set.track(id).and_then(|t| t.clips.first()).map(|c| c.id) {
+                    // there already: the outlined ones, filled in
+                    Some(c) if self.open == Some(c) && self.panel && self.tab == Tab::Editor => {
+                        let these: Vec<(u8, f64)> = if step == 0 {
+                            let pads = crate::instrument::kit_pads();
+                            let key = |name: &str| pads.iter().find(|p| p.1 == name).map(|p| p.0);
+                            let mut v = vec![];
+                            for (name, at) in super::grid::FIRST {
+                                if let Some(k) = key(name) {
+                                    v.extend(at.iter().map(|b| (k, *b)));
+                                }
+                            }
+                            v
+                        } else {
+                            super::roll::FIRST_BASS.to_vec()
+                        };
+                        self.edit(|s| {
+                            let Some(c) = s.clip_mut(c) else { return };
+                            for (key, start) in these {
+                                if !c.notes.iter().any(|n| n.key == key && (n.start - start).abs() < 0.01) {
+                                    c.notes.push(crate::model::Note { key, start, ..Default::default() });
+                                }
+                            }
+                        });
+                        iced::Task::none()
+                    }
                     Some(c) => self.update(Message::OpenClip(c)),
                     None => self.update(Message::CreateClip { track: id, start: 0.0 }),
                 }

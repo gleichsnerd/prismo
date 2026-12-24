@@ -75,6 +75,10 @@ impl Under {
     }
 }
 
+/// A first bass line to fill in: keys and the beats they're on. It fits the first beat, and
+/// itself.
+pub const FIRST_BASS: &[(u8, f64)] = &[(45, 0.0), (45, 1.5), (48, 2.0), (43, 3.0)];
+
 pub struct Roll<'a> {
     pub clip: &'a Clip,
     pub color: Color,
@@ -94,6 +98,8 @@ pub struct Roll<'a> {
     pub step: Option<f64>,
     pub under: Under,
     pub under_name: String,
+    /// notes to outline, for someone who doesn't know where to begin
+    pub try_these: &'a [(u8, f64)],
 }
 
 #[derive(Clone)]
@@ -776,7 +782,22 @@ impl canvas::Program<Message> for Roll<'_> {
             let x = self.x(bounds, b).round();
             f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, bounds.height), TEXT());
         }
-        if self.clip.notes.is_empty() {
+        for (key, start) in self.try_these {
+            if self.clip.notes.iter().any(|n| n.key == *key && (n.start - start).abs() < 0.01) {
+                continue;
+            }
+            let row = self.top as i32 - *key as i32;
+            let y = row as f32 * NOTE_ROW + if self.clip.looped.is_some() { HEAD } else { 0.0 };
+            if row < 0 || y + NOTE_ROW > notes_h {
+                continue;
+            }
+            let (x0, x1) = (self.x(bounds, *start), self.x(bounds, start + 0.25));
+            let r = Rectangle::new(Point::new(x0 + 0.5, y + 1.0), Size::new(x1 - x0 - 1.0, NOTE_ROW - 2.0));
+            let p = Path::rounded_rectangle(r.position(), r.size(), 3.0.into());
+            f.fill(&p, alpha(AMBER(), 0.12));
+            f.stroke(&p, Stroke::default().with_width(1.5).with_color(AMBER()));
+        }
+        if self.clip.notes.is_empty() && self.try_these.is_empty() {
             f.fill_text(Text {
                 content: "Click to add a note. Drag as you click to make it longer.".into(),
                 position: Point::new(KEYS + (w - KEYS) / 2.0, notes_h / 2.0),

@@ -11,7 +11,7 @@ use iced::{Alignment, Element, Fill, Length};
 use super::panel::pick_sound;
 use super::style::*;
 use super::timeline::{self, LANE, ROW, RULER};
-use super::tips::{Icon, explained, icon, tip, tool};
+use super::tips::{Icon, explained, icon, tip, tool, tool_as};
 use super::{App, Message, Tab, View};
 use crate::model::{Instrument, Kind, Set, Target, Track};
 use crate::time;
@@ -188,7 +188,9 @@ impl App {
         let running = self.playing && !self.recording;
         let mut transport = row![
             tool(Some(Icon::Start), "", false, VIOLET(), Some(Message::ToStart)),
-            tool(
+            // (with the first steps under it, what it says about itself would cover what they say)
+            tool_as(
+                self.steps.is_none(),
                 Some(if running { Icon::Pause } else { Icon::Play }),
                 if running { "Pause" } else { "Play" },
                 running || self.pointing_at(1),

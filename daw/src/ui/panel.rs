@@ -913,6 +913,11 @@ impl App {
             scale: self.scale.map(|(r, i)| (r, roll::SCALES[i].1)),
             step: self.step,
             under: self.under_now(c),
+            try_these: if self.helping() && !matches!(t.instrument, crate::model::Instrument::Kit { .. }) {
+                roll::FIRST_BASS
+            } else {
+                &[]
+            },
             under_name: self.strip_name(t, c, self.under_now(c)),
         })
         .width(Fill)
@@ -971,7 +976,7 @@ impl App {
                                 .filter_map(|l| l.hears.filter(|h| h.instead).map(|h| (h, l.name.clone())))
                                 .flat_map(|(h, n)| (h.low..=h.high.min(127)).map(move |k| (k, n.clone())))
                                 .collect(),
-                            first: self.pointing_at(0) || self.pointing_at(1),
+                            first: self.helping(),
                         })
                         .width(Fill)
                         .height(Fill),
