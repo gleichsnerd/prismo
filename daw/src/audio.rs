@@ -20,7 +20,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use crate::cores::Cores;
 use crate::devices;
 use crate::instrument::{Expression, MAX_BLOCK, Running};
-use crate::model::{Ctl, Kind, Set, Source, along};
+use crate::model::{Ctl, Go, Kind, Set, Source, Wait, along};
 use crate::plan::{MAX_SENDS, Moves, Plan, Pull};
 use crate::pool::{Pool, Variant};
 use crate::time;
@@ -111,6 +111,8 @@ pub enum Command {
     Seek(f64),
     /// jump to a beat when the playhead reaches the next bar (launching a section)
     Launch(f64),
+    /// the clip grid: start a clip, stop a track
+    Grid(Grid),
     /// MIDI input as MPE: each note on its own channel, with its own bend, pressure, slide
     Mpe(bool),
     /// hear a sound (the browser's preview) over everything; None stops it
@@ -161,6 +163,66 @@ pub enum Command {
     Script(Consumer<crate::script::Played>),
 }
 
+/// A track that plays nothing, where a clip's id is looked for.
+pub const NOTHING: u64 = u64::MAX;
+
+/// Something pressed in the clip grid.
+#[derive(Clone, Copy, Debug)]
+pub enum Grid {
+    /// start a clip on its track, when it's told to (`now`: at once). `held` ones start over at
+    /// each wait until they're let go of
+    Start { track: u64, clip: u64, now: bool, stutter: bool },
+    /// a clip that has in truth been playing since `since` (beats played): it goes on
+    Join { track: u64, clip: u64, since: f64 },
+    /// a track stops, at the next wait
+    Stop { track: u64, now: bool },
+    /// every track is quiet until something on it is started
+    Quiet,
+    /// every track plays the song again
+    Song,
+}
+
+/// What a track plays.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum On {
+    /// its clips on the timeline
+    #[default]
+    Song,
+    Nothing,
+    /// a clip from the grid, since `since` (beats played)
+    Clip {
+        clip: u64,
+        since: f64,
+    },
+}
+
+/// A track turning to something else while recording, for the timeline: at which beat, and how
+/// far into the clip it was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turned {
+    pub beat: f64,
+    pub track: u64,
+    pub on: On,
+    pub into: f64,
+}
+
+/// Something played on a keyboard, whether or not it's being recorded.
+#[derive(Clone, Copy, Debug)]
+pub struct Heard {
+    /// (its beat: beats played, or if the song's stopped, seconds)
+    pub note: RecNote,
+    pub playing: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Next {
+    on: Option<u64>,
+    /// in the song's beats
+    at: f64,
+    carry_on: bool,
+    stutter: bool,
+}
+
 /// What was recorded from the MIDI input: a note's start or end, or a move beside the notes.
 #[derive(Clone, Copy, Debug)]
 pub struct RecNote {
@@ -198,6 +260,11 @@ pub struct Shared {
     reduction: AtomicU32,
     /// how much of the block's time the last block took (0..1)
     load: AtomicU32,
+    /// beats played since it was started, whatever the song's done meanwhile
+    run: AtomicU64,
+    /// each slot's clip from the grid (0: the song, or NOTHING), the one it's to turn to (0: none,
+    /// or NOTHING), and how many beats into its clip it is
+    grid: Vec<[AtomicU64; 3]>,
 }
 
 impl Default for Shared {
@@ -211,6 +278,8 @@ impl Default for Shared {
             lufs: std::array::from_fn(|_| AtomicU32::new((-70f32).to_bits())),
             reduction: AtomicU32::new(0),
             load: AtomicU32::new(0),
+            run: AtomicU64::new(0),
+            grid: (0..MAX_SLOTS + 1).map(|_| std::array::from_fn(|_| AtomicU64::new(0))).collect(),
         }
     }
 }
@@ -225,6 +294,17 @@ fn load(a: &AtomicU32) -> f32 {
 impl Shared {
     pub fn beat(&self) -> f64 {
         f64::from_bits(self.beat.load(Ordering::Relaxed))
+    }
+    /// Beats played since the start, whatever the song's done meanwhile.
+    pub fn run(&self) -> f64 {
+        f64::from_bits(self.run.load(Ordering::Relaxed))
+    }
+    /// What slot `i` plays from the grid (0: the song, NOTHING, or a clip), what it's about to
+    /// (0: no change), and how far into its clip it is.
+    pub fn grid(&self, i: usize) -> (u64, u64, f64) {
+        let Some(g) = self.grid.get(i) else { return (0, 0, 0.0) };
+        let [a, b, c] = std::array::from_fn(|k| g[k].load(Ordering::Relaxed));
+        (a, b, f64::from_bits(c))
     }
     pub fn playing(&self) -> bool {
         self.playing.load(Ordering::Relaxed)
@@ -298,6 +378,11 @@ struct Strip {
     devs: Vec<(u64, devices::Running)>,
     events: Vec<Event>,
     held: Vec<Held>,
+    /// what it plays: the song, or a clip from the grid; and what it will
+    on: On,
+    next: Option<Next>,
+    /// what it played before, fading out over these frames
+    tail: Option<(On, f64, u32)>,
     /// what its clips move this block, and what they last moved and to where
     moves: Vec<(Ctl, f32)>,
     moved: Vec<(Ctl, f32)>,
@@ -336,6 +421,9 @@ impl Strip {
             devs: Vec::with_capacity(MAX_DEVICES),
             events: Vec::with_capacity(1024),
             held: Vec::with_capacity(512),
+            on: On::Song,
+            next: None,
+            tail: None,
             moves: Vec::with_capacity(32),
             moved: Vec::with_capacity(32),
             touches: Vec::with_capacity(256),
@@ -455,6 +543,12 @@ pub struct Player {
     commands: Consumer<Command>,
     trash: Producer<Garbage>,
     notes_out: Producer<RecNote>,
+    heard_out: Producer<Heard>,
+    turned_out: Producer<Turned>,
+    /// add to the song's beat for beats played
+    lead: f64,
+    /// frames since it was made
+    clock: u64,
     audio_out: Producer<f32>,
     tap: Producer<f32>,
     input_in: Option<Consumer<f32>>,
@@ -480,6 +574,8 @@ pub struct Handle {
     pub trash: Consumer<Garbage>,
     /// notes recorded from the MIDI input
     pub notes: Consumer<RecNote>,
+    pub heard: Consumer<Heard>,
+    pub turned: Consumer<Turned>,
     /// audio recorded from the input (stereo interleaved)
     pub audio: Consumer<f32>,
     /// what the watched device hears (mono)
@@ -504,6 +600,8 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
     let (cp, cc) = RingBuffer::new(1024);
     let (tp, tc) = RingBuffer::new(4096);
     let (np, nc) = RingBuffer::new(16384);
+    let (hp, hc) = RingBuffer::new(16384);
+    let (gp, gc) = RingBuffer::new(1024);
     let (ap, ac) = RingBuffer::new((rate as usize) * 2 * 20); // seconds the window can be held up while recording
     let (wp, wc) = RingBuffer::new(16384);
     let shared = Arc::new(Shared::default());
@@ -548,6 +646,10 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         commands: cc,
         trash: tp,
         notes_out: np,
+        heard_out: hp,
+        turned_out: gp,
+        lead: 0.0,
+        clock: 0,
         audio_out: ap,
         tap: wp,
         input_in: input,
@@ -561,7 +663,7 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         work: 1.0,
         first: Vec::with_capacity(MAX_SLOTS + 1),
     };
-    (p, Handle { commands: cp, trash: tc, notes: nc, audio: ac, tap: wc, shared, rate })
+    (p, Handle { commands: cp, trash: tc, notes: nc, heard: hc, turned: gc, audio: ac, tap: wc, shared, rate })
 }
 
 pub fn player(rate: f64) -> (Player, Handle) {
@@ -641,9 +743,175 @@ impl Player {
         self.latency
     }
 
+    /// Count from `beat`: the song goes there from where it is.
     fn rebase(&mut self, beat: f64) {
-        self.anchor = beat;
+        self.jump(self.beat(), beat);
+    }
+
+    /// The same, from exactly `from` (a block's end).
+    fn jump(&mut self, from: f64, to: f64) {
+        self.lead += from - to;
+        self.anchor = to;
         self.since = 0;
+        for n in self.strips.iter_mut().filter_map(|s| s.next.as_mut()) {
+            // what was waiting for a bar the song didn't get to starts at the one it went to
+            if n.at >= from - 1e-6 && from != to {
+                n.at = to + (n.at - from).max(0.0);
+            }
+        }
+    }
+
+    /// Beats played, whatever the song's done meanwhile.
+    fn run(&self) -> f64 {
+        self.beat() + self.lead
+    }
+
+    /// The next time (in the song's beats) that this wait is over.
+    fn after(&self, w: Wait) -> f64 {
+        let b = self.beat();
+        let up = |step: f64| ((b / step - 1e-6).ceil() * step).max(b);
+        match w {
+            Wait::Now => b,
+            Wait::Beats(x) => up(x.max(1.0 / 16.0)),
+            Wait::Bar | Wait::Bars(_) => {
+                let n = if let Wait::Bars(n) = w { n.max(1) } else { 1 };
+                let (k, start, len) = time::bar_of(&self.set, b.max(0.0));
+                if (b - start).abs() < 1e-6 && k % n == 0 {
+                    return b;
+                }
+                start + len * (n - k % n) as f64
+            }
+        }
+    }
+
+    fn grid(&mut self, g: Grid) {
+        let set = self.set.clone();
+        match g {
+            Grid::Start { track, clip, now, stutter } => {
+                let Some((_, slot)) = set.slot(clip) else { return };
+                let at =
+                    if now || !self.playing { self.beat() } else { self.after(slot.launch.wait.unwrap_or(set.wait)) };
+                if let Some(s) = self.strips.iter_mut().find(|s| s.id == track) {
+                    s.next = Some(Next { on: Some(clip), at, carry_on: slot.launch.carry_on, stutter });
+                }
+            }
+            Grid::Stop { track, now } => {
+                let at = if now || !self.playing { self.beat() } else { self.after(set.wait) };
+                let turn = Next { on: None, at, carry_on: false, stutter: false };
+                if let Some(s) = self.strips.iter_mut().find(|s| s.id == track) {
+                    s.next = Some(turn);
+                }
+            }
+            Grid::Join { track, clip, since } => {
+                if let Some(i) = self.strips.iter().position(|s| s.id == track) {
+                    self.strips[i].next = None;
+                    self.turn(i, On::Clip { clip, since });
+                }
+            }
+            Grid::Quiet | Grid::Song => {
+                let on = if matches!(g, Grid::Song) { On::Song } else { On::Nothing };
+                for i in 0..self.strips.len() {
+                    self.strips[i].next = None;
+                    self.turn(i, on);
+                }
+            }
+        }
+    }
+
+    /// A track plays something else from here.
+    fn turn(&mut self, i: usize, on: On) {
+        let (beat, run, playing, recording) = (self.beat(), self.run(), self.playing, self.recording_now());
+        let s = &mut self.strips[i];
+        if s.on == on {
+            return;
+        }
+        // (its keys come up at once; a recording fades, so it doesn't click)
+        if let Some(inst) = &mut s.inst {
+            for h in &s.held {
+                inst.note_off(h.key);
+            }
+        }
+        s.held.clear();
+        s.tail = playing.then_some((s.on, run, 256));
+        s.on = on;
+        if recording {
+            let into = if let On::Clip { since, .. } = on { run - since } else { 0.0 };
+            let _ = self.turned_out.push(Turned { beat, track: s.id, on, into });
+        }
+    }
+
+    /// When (in the song's beats) a track next turns to something else, by itself or because it
+    /// was told to.
+    fn due(&self, i: usize, set: &Set) -> Option<f64> {
+        let s = &self.strips[i];
+        let own = match s.on {
+            On::Clip { clip, since } => match set.slot(clip) {
+                Some((_, slot)) => {
+                    let start = since - self.lead;
+                    let ends = slot.clip.looped.is_none().then_some(start + slot.clip.length);
+                    let then = slot.launch.then.map(|t| start + t.after.max(0.25));
+                    match (ends, then) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    }
+                }
+                // (it's been deleted)
+                None => Some(self.beat()),
+            },
+            _ => None,
+        };
+        match (own, s.next.map(|n| n.at)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Turn the tracks whose time has come.
+    fn turns(&mut self, set: &Set) {
+        let (b, run) = (self.beat(), self.run());
+        for i in 0..self.strips.len() {
+            if self.due(i, set).is_none_or(|at| at > b + 1e-6) {
+                continue;
+            }
+            let was = self.strips[i].on;
+            if let Some(n) = self.strips[i].next.filter(|n| n.at <= b + 1e-6) {
+                let on = match (n.on, was) {
+                    (None, _) => On::Nothing,
+                    (Some(clip), On::Clip { since, .. }) if n.carry_on => On::Clip { clip, since },
+                    (Some(clip), _) => On::Clip { clip, since: run },
+                };
+                self.turn(i, on);
+                self.strips[i].next = n.stutter.then(|| {
+                    let w = n.on.and_then(|c| set.slot(c)).and_then(|(_, s)| s.launch.wait).unwrap_or(set.wait);
+                    let step = match w {
+                        Wait::Now => 0.25,
+                        Wait::Beats(x) => x,
+                        Wait::Bar => time::bar_of(set, b.max(0.0)).2,
+                        Wait::Bars(k) => time::bar_of(set, b.max(0.0)).2 * k as f64,
+                    };
+                    Next { at: n.at + step.max(1.0 / 16.0), ..n }
+                });
+                continue;
+            }
+            // by itself: what follows it, or it's over
+            let On::Clip { clip, since } = was else { continue };
+            let found = set.slot(clip);
+            let go = found.and_then(|(_, s)| s.launch.then).filter(|t| run >= since + t.after.max(0.25) - 1e-6);
+            let on = match (found, go) {
+                (Some((t, slot)), Some(then)) => {
+                    let mut h = (clip ^ (run * 1024.0) as u64 ^ self.clock).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                    h ^= h >> 29;
+                    let roll = (h >> 40) as f32 / (1u64 << 24) as f32;
+                    if roll >= then.chance {
+                        On::Clip { clip, since: run }
+                    } else {
+                        follow(set, t, slot, then.go, run, h)
+                    }
+                }
+                _ => On::Nothing,
+            };
+            self.turn(i, on);
+        }
     }
 
     fn command(&mut self, c: Command) {
@@ -736,6 +1004,10 @@ impl Player {
                 self.record = None;
                 self.rec_started = false;
                 self.release_all();
+                // the song has the tracks back
+                for s in &mut self.strips {
+                    (s.on, s.next, s.tail) = (On::Song, None, None);
+                }
             }
             Command::Seek(b) => {
                 self.rebase(b.max(0.0));
@@ -758,6 +1030,11 @@ impl Player {
                 self.pass = 0;
                 self.playing = true;
                 self.loudness.reset();
+                // where the grid's tracks are as it begins
+                for s in self.strips.iter().filter(|s| s.on != On::Song) {
+                    let into = if let On::Clip { since, .. } = s.on { from + self.lead - since } else { 0.0 };
+                    let _ = self.turned_out.push(Turned { beat: from, track: s.id, on: s.on, into });
+                }
             }
             Command::NoteOn { track, key, velocity } => {
                 if let Some(s) = self.strips.iter_mut().find(|s| s.id == track)
@@ -838,6 +1115,7 @@ impl Player {
                     self.throw(Garbage::Take(old));
                 }
             }
+            Command::Grid(g) => self.grid(g),
             Command::Mpe(on) => {
                 self.mpe = on;
                 self.mpe_key = [None; 16];
@@ -852,7 +1130,7 @@ impl Player {
                         i.expression(key, what, v);
                     }
                 }
-                self.record_move(any, key, v, Played::Touch(what));
+                self.keep(any, key, v, false, Played::Touch(what));
             }
             Command::Moved(ctl, v) => {
                 let set = self.set.clone();
@@ -864,7 +1142,7 @@ impl Player {
                         i.control(ctl, v);
                     }
                 }
-                self.record_move(any, 0, v, Played::Moved(ctl));
+                self.keep(any, 0, v, false, Played::Moved(ctl));
             }
             Command::Watch(id) => self.watch = id,
             Command::Script(c) => self.script_in = Some(c),
@@ -893,23 +1171,18 @@ impl Player {
                 if on { i.note_on(key, velocity) } else { i.note_off(key) }
             }
         }
-        if any && self.recording_now() {
-            let _ = self.notes_out.push(RecNote {
-                beat: self.beat(),
-                pass: self.pass,
-                key,
-                velocity,
-                on,
-                what: Played::Note,
-            });
-        }
+        self.keep(any, key, velocity, on, Played::Note);
     }
 
-    fn record_move(&mut self, any: bool, key: u8, v: f32, what: Played) {
+    /// What's played on a keyboard goes to the window: into the recording if there is one, and
+    /// anyway, in case it was good.
+    fn keep(&mut self, any: bool, key: u8, velocity: f32, on: bool, what: Played) {
+        let mut note = RecNote { beat: self.beat(), pass: self.pass, key, velocity, on, what };
         if any && self.recording_now() {
-            let (beat, pass) = (self.beat(), self.pass);
-            let _ = self.notes_out.push(RecNote { beat, pass, key, velocity: v, on: false, what });
+            let _ = self.notes_out.push(note);
         }
+        note.beat = if self.playing { self.run() } else { self.clock as f64 / self.rate };
+        let _ = self.heard_out.push(Heard { note, playing: self.playing });
     }
 
     /// The next thing played, on the wired input or the one over Bluetooth.
@@ -927,7 +1200,20 @@ impl Player {
     }
 
     fn release_all(&mut self) {
+        self.release(None);
+    }
+
+    /// Let go of what's held; or, going round (from .. to), only what the song holds: the grid's
+    /// clips play on, so their notes end where they were going to.
+    fn release(&mut self, round: Option<(f64, f64)>) {
         for s in &mut self.strips {
+            if let (Some((from, to)), On::Clip { .. }) = (round, s.on) {
+                for h in &mut s.held {
+                    h.start += to - from;
+                    h.end += to - from;
+                }
+                continue;
+            }
             if let Some(i) = &mut s.inst {
                 for h in &s.held {
                     i.note_off(h.key);
@@ -1002,6 +1288,18 @@ impl Player {
         }
         self.shared.beat.store(self.beat().to_bits(), Ordering::Relaxed);
         self.shared.playing.store(self.playing, Ordering::Relaxed);
+        let run = self.run();
+        self.shared.run.store(run.to_bits(), Ordering::Relaxed);
+        for (s, g) in self.strips.iter().zip(&self.shared.grid) {
+            let (on, at) = match s.on {
+                On::Song => (0, 0.0),
+                On::Nothing => (NOTHING, 0.0),
+                On::Clip { clip, since } => (clip, run - since),
+            };
+            g[0].store(on, Ordering::Relaxed);
+            g[1].store(s.next.map_or(0, |n| n.on.unwrap_or(NOTHING)), Ordering::Relaxed);
+            g[2].store(at.to_bits(), Ordering::Relaxed);
+        }
         self.shared.recording.store(self.recording_now(), Ordering::Relaxed);
         store(&self.shared.lufs[0], self.loudness.momentary);
         store(&self.shared.lufs[1], self.loudness.short);
@@ -1022,6 +1320,7 @@ impl Player {
             n,
             bpm: time::tempo_at(set, b0) as f32,
             rate: self.rate,
+            lead: self.lead,
             playing: self.playing,
             watch: self.watch,
             input: &self.input[..n * 2],
@@ -1113,6 +1412,9 @@ impl Player {
         let set = self.set.clone();
         let plan = self.plan.clone();
         let pool = self.pool.clone();
+        if self.playing {
+            self.turns(&set);
+        }
         let b0 = self.beat();
         let per_frame = time::tempo_at(&set, b0) / 60.0 / self.rate;
         // events land on the first frame at or after their beat, counted from the anchor
@@ -1139,12 +1441,17 @@ impl Player {
             {
                 cut(r, &mut n, &mut boundary);
             }
+            for i in 0..self.strips.len() {
+                if let Some(at) = self.due(i, &set) {
+                    cut(at, &mut n, &mut boundary);
+                }
+            }
             if self.launch.is_some() {
                 let (_, start, len) = time::bar_of(&set, b0.max(0.0));
                 cut(start + len, &mut n, &mut boundary);
             }
         }
-        let wrap = looping && boundary == Some(set.loop_end);
+        let wrap = looping && boundary.is_some_and(|b| (b - set.loop_end).abs() < 1e-6);
         let b1 = b0 + n as f64 * per_frame;
         let f1 = f0 + n as i64;
         let inside = |b: f64| {
@@ -1198,15 +1505,15 @@ impl Player {
                     true
                 }
             });
-            for clip in &track.clips {
-                if clip.mute || clip.start >= b1 + per_frame || clip.start + clip.length <= b0 - per_frame {
+            for (clip, start, length) in playing(&set, track, strip.on, self.lead) {
+                if start >= b1 + per_frame || start + length <= b0 - per_frame {
                     continue;
                 }
-                let clip_end = clip.start + clip.length;
-                let here = b0.max(clip.start);
+                let clip_end = start + length;
+                let here = b0.max(start);
                 if here < clip_end {
                     for m in &clip.moved {
-                        if let Some(v) = along(&m.points, clip.content_at(here - clip.start))
+                        if let Some(v) = along(&m.points, clip.content_at(here - start))
                             && strip.moves.len() < strip.moves.capacity()
                         {
                             strip.moves.push((m.ctl, v));
@@ -1214,15 +1521,15 @@ impl Player {
                     }
                 }
                 // (a little further on: a note can come early, by its flam)
-                let (lo, hi) = (b0 - clip.start - per_frame, b1 - clip.start + 0.26);
+                let (lo, hi) = (b0 - start - per_frame, b1 - start + 0.26);
                 for (pass, ni, note) in clip
-                    .passes(lo.max(0.0), hi)
+                    .passes_for(length, lo.max(0.0), hi)
                     .flat_map(|p| clip.notes.iter().enumerate().map(move |(i, n)| (p, i, n)))
                 {
                     if note.start < pass.from - 1e-9 || note.start >= pass.to - 1e-9 {
                         continue;
                     }
-                    let to_song = clip.start + pass.at - pass.from;
+                    let to_song = start + pass.at - pass.from;
                     let clip_end = clip_end.min(to_song + pass.to);
                     let s = to_song + time::swung(set.swing, note.start);
                     if let Some(t) = &note.touch
@@ -1238,8 +1545,8 @@ impl Player {
                         }
                     }
                     let grace = s - 0.04;
-                    let starts = s >= anchor && inside(s);
-                    let flams = note.flam && grace >= anchor && inside(grace);
+                    let starts = s >= anchor - 1e-7 && inside(s);
+                    let flams = note.flam && grace >= anchor - 1e-7 && inside(grace);
                     if (starts || flams) && strip.events.len() + 1 < strip.events.capacity() {
                         if note.chance < 1.0 {
                             // the same roll for a note each time round, a new one next time
@@ -1424,28 +1731,30 @@ impl Player {
         if self.playing {
             let (_, bar_start, bar_len) = time::bar_of(&set, b0.max(0.0));
             if let Some(to) = self.launch
-                && boundary.is_some_and(|b| (b - (bar_start + bar_len)).abs() < 1e-9)
+                && boundary.is_some_and(|b| (b - (bar_start + bar_len)).abs() < 1e-6)
             {
                 // a launched section starts on the bar
                 self.launch = None;
-                self.release_all();
+                let from = bar_start + bar_len;
+                self.release(Some((from, to)));
                 self.pending.clear();
-                self.rebase(to);
+                self.jump(from, to);
             } else if wrap {
                 self.rounds = self.rounds.wrapping_add(1);
                 if self.recording_now() {
                     self.pass += 1;
                 }
-                self.release_all();
+                self.release(Some((set.loop_end, set.loop_start)));
                 self.pending.retain(|e| e.beat() < set.loop_end);
-                self.rebase(set.loop_start);
+                self.jump(set.loop_end, set.loop_start);
             } else if let Some(b) = boundary {
                 // a tempo change or the record point: count from it exactly
-                self.rebase(b);
+                self.jump(b, b);
             } else {
                 self.since += n as u64;
             }
         }
+        self.clock += n as u64;
         n
     }
 }
@@ -1464,6 +1773,7 @@ struct Job<'a> {
     n: usize,
     bpm: f32,
     rate: f64,
+    lead: f64,
     playing: bool,
     watch: u64,
     input: &'a [f32],
@@ -1536,7 +1846,21 @@ impl Job<'_> {
                 }
                 Kind::Audio => {
                     if self.playing {
-                        play_audio(set, track, pool, b0, per_frame, n, buf, self.rate);
+                        let at = Span { b0, per_frame, n, rate: self.rate };
+                        if let Some((was, run, left)) = strip.tail.take() {
+                            // what it was playing, on its way out
+                            let now = b0 + self.lead;
+                            play_audio(set, playing(set, track, was, self.lead), pool, at, buf);
+                            for (i, f) in buf.chunks_exact_mut(2).enumerate() {
+                                let g = (left as f32 - i as f32).max(0.0) / 256.0;
+                                f[0] *= g;
+                                f[1] *= g;
+                            }
+                            if left as usize > n && now - run < 1.0 {
+                                strip.tail = Some((was, run, left - n as u32));
+                            }
+                        }
+                        play_audio(set, playing(set, track, strip.on, self.lead), pool, at, buf);
                     }
                     if track.arm {
                         for (b, x) in buf.iter_mut().zip(self.input.iter()) {
@@ -1723,66 +2047,119 @@ impl Job<'_> {
     }
 }
 
-/// Mix a track's audio clips for one block into `buf`.
-#[allow(clippy::too_many_arguments)]
-fn play_audio(
-    set: &Set,
-    track: &crate::model::Track,
-    pool: &Pool,
+/// The clip after this one in the grid, as `go` says: the scenes' order, on the same track.
+fn follow(set: &Set, t: &crate::model::Track, now: &crate::model::Slot, go: Go, run: f64, roll: u64) -> On {
+    // (by where their scenes are: a handful, so counting is quick enough)
+    let at = |scene| set.scene_at(scene).unwrap_or(usize::MAX);
+    let here = at(now.scene);
+    let others = t.slots.iter().map(|s| (at(s.scene), s.clip.id));
+    let first = || others.clone().min();
+    let last = || others.clone().max();
+    let to = match go {
+        Go::Again => Some((here, now.clip.id)),
+        Go::Stop => None,
+        Go::First => first(),
+        Go::Next => others.clone().filter(|o| o.0 > here).min().or_else(first),
+        Go::Previous => others.clone().filter(|o| o.0 < here).max().or_else(last),
+        Go::Random => {
+            let n = t.slots.len().saturating_sub(1).max(1);
+            others.clone().filter(|o| o.1 != now.clip.id).nth((roll >> 8) as usize % n).or(Some((here, now.clip.id)))
+        }
+    };
+    to.map_or(On::Nothing, |(_, clip)| On::Clip { clip, since: run })
+}
+
+/// What a track plays from: its clips on the timeline or one from the grid, each with where it
+/// starts (in the song's beats) and how long it lasts.
+fn playing<'a>(
+    set: &'a Set,
+    track: &'a crate::model::Track,
+    on: On,
+    lead: f64,
+) -> impl Iterator<Item = (&'a crate::model::Clip, f64, f64)> + Clone + use<'a> {
+    let song = if on == On::Song { &track.clips[..] } else { &[] };
+    let one = match on {
+        On::Clip { clip, since } => set.slot(clip).map(|(_, s)| {
+            let c = &s.clip;
+            (c, since - lead, if c.looped.is_some() { f64::INFINITY } else { c.length })
+        }),
+        _ => None,
+    };
+    song.iter().filter(|c| !c.mute).map(|c| (c, c.start, c.length)).chain(one)
+}
+
+/// Seconds from `a` (which may be before the song's start) to `b0`, at `secs0`.
+fn time_between(set: &Set, a: f64, b0: f64, secs0: f64) -> f64 {
+    if a >= 0.0 { secs0 - time::seconds(set, a) } else { (b0 - a) * 60.0 / time::tempo_at(set, b0) }
+}
+
+/// A block's place in the song.
+#[derive(Clone, Copy)]
+struct Span {
     b0: f64,
     per_frame: f64,
     n: usize,
-    buf: &mut [f32],
     rate: f64,
+}
+
+/// Mix a track's audio clips for one block into `buf`.
+#[allow(clippy::too_many_arguments)]
+fn play_audio<'a>(
+    set: &Set,
+    clips: impl Iterator<Item = (&'a crate::model::Clip, f64, f64)> + Clone,
+    pool: &Pool,
+    at: Span,
+    buf: &mut [f32],
 ) {
+    let Span { b0, per_frame, n, rate } = at;
     let b1 = b0 + n as f64 * per_frame;
     let secs0 = time::seconds(set, b0);
-    for clip in &track.clips {
+    for (clip, start, length) in clips.clone() {
         let Some(part) = &clip.audio else { continue };
-        if clip.mute || clip.start >= b1 || clip.start + clip.length <= b0 {
+        if start >= b1 || start + length <= b0 {
             continue;
         }
         let Some(sound) = pool.sounds.get(&part.sound) else { continue };
         let of = |bpm: f64, beats: f64| beats * 60.0 / bpm;
-        for pass in clip.passes((b0 - clip.start).max(0.0), b1 - clip.start) {
+        for pass in clip.passes_for(length, (b0 - start).max(0.0), b1 - start) {
             let speed = 2f64.powf(part.transpose as f64 / 12.0);
             // where in which audio, and how fast through it
-            let elapsed = secs0 - time::seconds(set, clip.start + pass.at)
-                + of(time::tempo_at(set, clip.start + pass.at), pass.from);
+            let elapsed =
+                time_between(set, start + pass.at, b0, secs0) + of(time::tempo_at(set, start + pass.at), pass.from);
             let (audio, pos0, step) = match part.warp {
                 Some(src) if src > 0.0 => {
-                    let length = src / time::tempo_at(set, clip.start);
+                    let stretch = src / time::tempo_at(set, start.max(0.0));
                     let v = Variant {
                         sound: part.sound,
-                        length_milli: (length * 1000.0).round() as i64,
+                        length_milli: (stretch * 1000.0).round() as i64,
                         cents: (part.transpose * 100.0).round() as i32,
                     };
                     match pool.variants.get(&v) {
                         Some(a) => (a.as_ref(), (part.offset * v.length() + elapsed) * rate, 1.0),
                         // not stretched yet: keep time by speed instead (the pitch moves)
-                        None => (sound.as_ref(), (part.offset + elapsed / length) * rate, speed / length),
+                        None => (sound.as_ref(), (part.offset + elapsed / stretch) * rate, speed / stretch),
                     }
                 }
                 _ => (sound.as_ref(), (part.offset + elapsed * speed) * rate, speed),
             };
             let g = db(part.gain);
-            let end = clip.start + clip.length;
+            let end = start + length;
             // where clips on the track overlap, they crossfade (equal power) over the overlap
             let (mut xin, mut xout) = (0.0f64, 0.0f64);
-            for o in &track.clips {
-                if o.id == clip.id || o.mute || o.audio.is_none() {
+            for (o, o_start, o_length) in clips.clone() {
+                if o.id == clip.id || o.audio.is_none() {
                     continue;
                 }
-                let o_end = o.start + o.length;
-                if o.start < clip.start && o_end > clip.start {
-                    xin = xin.max(o_end.min(end) - clip.start);
+                let o_end = o_start + o_length;
+                if o_start < start && o_end > start {
+                    xin = xin.max(o_end.min(end) - start);
                 }
-                if o.start > clip.start && o.start < end {
-                    xout = xout.max(end - o.start);
+                if o_start > start && o_start < end {
+                    xout = xout.max(end - o_start);
                 }
             }
             // each time round begins and ends without a click
-            let (p0, p1) = (clip.start + pass.at, clip.start + pass.at + pass.to - pass.from);
+            let (p0, p1) = (start + pass.at, start + pass.at + pass.to - pass.from);
             let seam = per_frame * 96.0;
             for i in 0..n {
                 let b = b0 + i as f64 * per_frame;
@@ -1796,14 +2173,14 @@ fn play_audio(
                 if p1 < end - 1e-6 {
                     fade *= ((p1 - b) / seam).min(1.0) as f32;
                 }
-                if part.fade_in > 0.0 && b - clip.start < part.fade_in {
-                    fade *= ((b - clip.start) / part.fade_in) as f32;
+                if part.fade_in > 0.0 && b - start < part.fade_in {
+                    fade *= ((b - start) / part.fade_in) as f32;
                 }
                 if part.fade_out > 0.0 && end - b < part.fade_out {
                     fade *= ((end - b) / part.fade_out) as f32;
                 }
-                if xin > 0.0 && b - clip.start < xin {
-                    fade *= (((b - clip.start) / xin) as f32 * std::f32::consts::FRAC_PI_2).sin();
+                if xin > 0.0 && b - start < xin {
+                    fade *= (((b - start) / xin) as f32 * std::f32::consts::FRAC_PI_2).sin();
                 }
                 if xout > 0.0 && end - b < xout {
                     fade *= (((end - b) / xout) as f32 * std::f32::consts::FRAC_PI_2).sin();
@@ -1821,7 +2198,7 @@ fn play_audio(
 pub fn wanted_variants(set: &Set, pool: &Pool) -> Vec<Variant> {
     let mut v = Vec::new();
     for t in &set.tracks {
-        for c in &t.clips {
+        for c in t.clips.iter().chain(t.slots.iter().map(|s| &s.clip)) {
             let Some(p) = &c.audio else { continue };
             let Some(src) = p.warp else { continue };
             if src <= 0.0 || !pool.sounds.contains_key(&p.sound) {
@@ -2800,6 +3177,93 @@ mod tests {
         assert_eq!(step(&mut p), [c, 0]);
         tx.push([0xb0, 64, 0]).unwrap();
         assert_eq!(step(&mut p), [0, 0]);
+    }
+
+    /// A set with two scenes of one-bar clips on one track, and a lower note on its timeline.
+    fn grid_set() -> (Set, u64, [u64; 2]) {
+        use crate::model::{Looped, Note};
+        let mut s = Set { looping: true, loop_start: 0.0, loop_end: 16.0, tempo: 120.0, ..Set::default() };
+        let t = s.add_track("Lead", Instrument::prism(None));
+        let c = s.add_clip(t, 0.0, 16.0).unwrap();
+        s.clip_mut(c).unwrap().notes = vec![Note { key: 40, length: 16.0, ..Default::default() }];
+        let ids = [60u8, 72].map(|key| {
+            let scene = s.add_scene();
+            let id = s.add_clip(t, 0.0, 4.0).unwrap();
+            let mut clip = s.track_mut(t).unwrap().clips.pop().unwrap();
+            clip.looped = Some(Looped { start: 0.0, end: 4.0, from: 0.0 });
+            clip.notes = vec![Note { key, length: 1.0, ..Default::default() }];
+            s.put_in_slot(t, scene, clip);
+            id
+        });
+        (s, t, ids)
+    }
+
+    /// Play until this beat of the time played, and say what's held.
+    fn play_to(p: &mut Player, run: f64) -> Vec<u8> {
+        let mut out = [0f32; 128];
+        while p.run() < run {
+            p.process(&mut out);
+        }
+        p.strips[0].held.iter().map(|h| h.key).collect()
+    }
+
+    #[test]
+    fn the_grid_starts_on_the_bar_and_plays_through_the_loop() {
+        let (s, track, [a, b]) = grid_set();
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Play);
+        assert_eq!(play_to(&mut p, 1.0), [40]);
+        h.send(Command::Grid(Grid::Start { track, clip: a, now: false, stutter: false }));
+        assert_eq!(play_to(&mut p, 3.9), [40], "not till the bar");
+        assert_eq!(play_to(&mut p, 4.1), [60]);
+        assert_eq!(play_to(&mut p, 5.5), [0u8; 0]);
+        assert_eq!(play_to(&mut p, 8.1), [60], "round again");
+        assert_eq!(h.shared.grid(0).0, a);
+        // the song goes round at 16; the clip doesn't notice
+        for bar in 3..7 {
+            assert_eq!(play_to(&mut p, bar as f64 * 4.0 + 0.1), [60]);
+            assert_eq!(play_to(&mut p, bar as f64 * 4.0 + 1.5), [0u8; 0]);
+        }
+        assert!(p.beat() < 16.0);
+        // the other one, carrying on or not, then nothing, then the song
+        h.send(Command::Grid(Grid::Start { track, clip: b, now: false, stutter: false }));
+        assert_eq!(play_to(&mut p, 28.1), [72]);
+        h.send(Command::Grid(Grid::Stop { track, now: false }));
+        assert_eq!(play_to(&mut p, 32.1), [0u8; 0]);
+        assert_eq!(h.shared.grid(0).0, NOTHING);
+        h.send(Command::Grid(Grid::Song));
+        assert_eq!(play_to(&mut p, 33.0), [0u8; 0], "the song's note began long ago");
+        h.send(Command::Stop);
+        p.process(&mut [0f32; 128]);
+        assert_eq!(h.shared.grid(0).0, 0);
+    }
+
+    #[test]
+    fn grid_clips_follow_on() {
+        use crate::model::Then;
+        let (mut s, track, [a, b]) = grid_set();
+        s.slot_mut(a).unwrap().launch.then = Some(Then { after: 4.0, go: Go::Next, chance: 1.0 });
+        let last = s.slot_mut(b).unwrap();
+        last.clip.looped = None;
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Grid(Grid::Quiet));
+        h.send(Command::Grid(Grid::Start { track, clip: a, now: true, stutter: false }));
+        h.send(Command::Play);
+        assert_eq!(play_to(&mut p, 0.1), [60], "at once, from stopped");
+        assert_eq!(play_to(&mut p, 4.1), [72]);
+        assert_eq!(play_to(&mut p, 8.1), [0u8; 0], "one that doesn't repeat ends");
+        assert_eq!(h.shared.grid(0).0, NOTHING);
+        // what was played is said, for the timeline
+        h.send(Command::Record { from: 0.0, count_in: 0.0 });
+        p.process(&mut [0f32; 128]);
+        h.send(Command::Grid(Grid::Start { track, clip: b, now: false, stutter: false }));
+        let run = p.run();
+        play_to(&mut p, run + 10.0);
+        let t: Vec<_> = std::iter::from_fn(|| h.turned.pop().ok())
+            .filter(|t| t.track == track)
+            .map(|t| (t.beat, t.on == On::Nothing))
+            .collect();
+        assert_eq!(t, [(0.0, true), (4.0, false), (8.0, true)]);
     }
 
     #[test]

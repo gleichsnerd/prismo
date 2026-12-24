@@ -254,7 +254,7 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
         devices.insert(d.id, new);
         d.id = new;
     }
-    for c in &mut t.clips {
+    for c in t.clips.iter_mut().chain(t.slots.iter_mut().map(|s| &mut s.clip)) {
         c.id = set.new_id();
     }
     for m in &mut t.mods {
@@ -271,6 +271,21 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
     let new = t.id;
     set.tracks.insert(at + 1, t);
     Some(new)
+}
+
+/// Leave nothing on a track between two beats: clips there are cut, and what's inside goes.
+pub fn clear(set: &mut Set, track: u64, from: f64, to: f64) {
+    for at in [from, to] {
+        let over: Vec<u64> = set.track(track).map_or(vec![], |t| {
+            t.clips.iter().filter(|c| c.start < at - 1e-6 && c.start + c.length > at + 1e-6).map(|c| c.id).collect()
+        });
+        for c in over {
+            split(set, c, at);
+        }
+    }
+    if let Some(t) = set.track_mut(track) {
+        t.clips.retain(|c| c.start + c.length <= from + 1e-6 || c.start >= to - 1e-6);
+    }
 }
 
 /// Set a clip going round (all of it, to begin with), or stop it: then its repeats stay, as

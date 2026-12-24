@@ -18,6 +18,8 @@ it.
 - **Arrangement**: clips that split, join, trim, duplicate, fade and
   crossfade; groups that fold; snap; takes recorded round the loop, chosen or
   comped; freeze a track to audio.
+- **Clips**: a grid to play live from, with scenes, launch timing, clips that lead to
+  others, recording into squares, and performances recorded onto the timeline.
 - **MIDI editing**: the piano roll (velocity, scales and chords, quantize,
   humanize, legato, step input), the drum grid (accents, flams, chance per hit),
   and clips written as Wish.

@@ -42,6 +42,8 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Arrangement".into(), "".into(), Message::SetView(View::Arrange)),
         ("Studio: make a sound".into(), "".into(), Message::SetView(View::Studio)),
         ("Mixer".into(), "".into(), Message::SetView(View::Mixer)),
+        ("Clips: a grid to play from".into(), "".into(), Message::SetView(View::Clips)),
+        ("Keep what I just played".into(), "".into(), Message::KeepPlayed),
         ("Stage: play live".into(), "".into(), Message::SetView(View::Stage)),
         ("Code: the song as Wish".into(), "".into(), Message::SetView(View::Score)),
         ("See the whole song".into(), "".into(), Message::ZoomAll),

@@ -132,7 +132,12 @@ impl Clip {
 
     /// Its passes that play some of `a .. b` (beats from the clip's start).
     pub fn passes(&self, a: f64, b: f64) -> impl Iterator<Item = Pass> + use<> {
-        let (length, looped) = (self.length, self.looped.filter(|l| l.end - l.start > 1e-3));
+        self.passes_for(self.length, a, b)
+    }
+
+    /// The same, if it lasted this long.
+    pub fn passes_for(&self, length: f64, a: f64, b: f64) -> impl Iterator<Item = Pass> + use<> {
+        let (length, looped) = (length, self.looped.filter(|l| l.end - l.start > 1e-3));
         let first = looped.map_or(length, |l| if l.from < l.end { l.end - l.from } else { length });
         let round = looped.map_or(length, |l| l.end - l.start);
         // the first that reaches `a`
@@ -154,7 +159,8 @@ impl Clip {
 
     /// What's playing `rel` beats after its start, in beats of what's in it.
     pub fn content_at(&self, rel: f64) -> f64 {
-        match self.passes(rel, rel + 1e-9).next() {
+        let length = if self.looped.is_some() { f64::INFINITY } else { self.length };
+        match self.passes_for(length, rel, rel + 1e-9).next() {
             Some(p) if rel >= 0.0 => p.from + rel - p.at,
             _ => rel,
         }
@@ -730,6 +736,9 @@ pub struct Track {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<u64>,
     pub clips: Vec<Clip>,
+    /// clips in the grid, to launch: one for a scene at most
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<Slot>,
     #[serde(default)]
     pub automation: Vec<Lane>,
     /// a group folded shut in the arrangement
@@ -765,6 +774,7 @@ impl Track {
             sends: Vec::new(),
             output: None,
             clips: Vec::new(),
+            slots: Vec::new(),
             automation: Vec::new(),
             mods: Vec::new(),
             folded: false,
@@ -807,6 +817,142 @@ pub struct Marker {
 }
 
 /// A sound in the set's pool: a file, read once and shared by every clip that plays it.
+/// A row of the clip grid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Scene {
+    pub id: u64,
+    pub name: String,
+}
+
+/// A clip in the grid (its `start` means nothing).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Slot {
+    pub scene: u64,
+    pub clip: Clip,
+    #[serde(default, skip_serializing_if = "Launching::is_plain")]
+    pub launch: Launching,
+}
+
+/// How a clip in the grid starts and what comes after it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Launching {
+    /// when, if not as the whole grid does
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait: Option<Wait>,
+    #[serde(default)]
+    pub how: How,
+    /// go on from where the track's last clip had got to, rather than from the start
+    #[serde(default)]
+    pub carry_on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then: Option<Then>,
+}
+
+impl Launching {
+    fn is_plain(&self) -> bool {
+        *self == Launching::default()
+    }
+}
+
+/// When something launched starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Wait {
+    Now,
+    /// at the next of these: a fraction of a bar's beats, or 1
+    Beats(f64),
+    #[default]
+    Bar,
+    /// at the next bar that's a multiple of these
+    Bars(u32),
+}
+
+impl Wait {
+    pub const ALL: [Wait; 7] =
+        [Wait::Now, Wait::Beats(0.25), Wait::Beats(1.0), Wait::Bar, Wait::Bars(2), Wait::Bars(4), Wait::Bars(8)];
+}
+
+impl std::fmt::Display for Wait {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Wait::Now => f.write_str("Right away"),
+            Wait::Beats(b) if *b < 1.0 => f.write_str("Next 1/16"),
+            Wait::Beats(_) => f.write_str("Next beat"),
+            Wait::Bar => f.write_str("Next bar"),
+            Wait::Bars(n) => write!(f, "Every {n} bars"),
+        }
+    }
+}
+
+/// What pressing a clip does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum How {
+    /// starts it, or starts it over
+    #[default]
+    Start,
+    /// plays while it's held
+    Hold,
+    /// starts it, then stops it
+    Toggle,
+    /// starts it over and over while it's held
+    Stutter,
+}
+
+impl How {
+    pub const ALL: [How; 4] = [How::Start, How::Hold, How::Toggle, How::Stutter];
+}
+
+impl std::fmt::Display for How {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            How::Start => "Starts it",
+            How::Hold => "Plays while held",
+            How::Toggle => "Starts, then stops",
+            How::Stutter => "Stutters while held",
+        })
+    }
+}
+
+/// What happens by itself after a clip in the grid has played for a while.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Then {
+    /// beats after it starts
+    pub after: f64,
+    pub go: Go,
+    /// how often it does, 0 .. 1 (else it plays on)
+    #[serde(default = "one_f32")]
+    pub chance: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Go {
+    Next,
+    Previous,
+    First,
+    Random,
+    Again,
+    Stop,
+}
+
+impl Go {
+    pub const ALL: [Go; 6] = [Go::Next, Go::Previous, Go::First, Go::Random, Go::Again, Go::Stop];
+}
+
+impl std::fmt::Display for Go {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Go::Next => "the next one",
+            Go::Previous => "the one before",
+            Go::First => "the first",
+            Go::Random => "any other",
+            Go::Again => "it starts over",
+            Go::Stop => "it stops",
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sound {
     pub id: u64,
@@ -843,6 +989,12 @@ pub struct Set {
     #[serde(default)]
     pub punch: bool,
     pub tracks: Vec<Track>,
+    /// the clip grid's rows
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenes: Vec<Scene>,
+    /// when what's launched there starts
+    #[serde(default)]
+    pub wait: Wait,
     #[serde(default = "Set::default_master")]
     pub master: Track,
     #[serde(default)]
@@ -910,6 +1062,8 @@ impl Default for Set {
             count_in: 0,
             punch: false,
             tracks: Vec::new(),
+            scenes: Vec::new(),
+            wait: Wait::Bar,
             master: Set::default_master(),
             sounds: Vec::new(),
             next_id: 1,
@@ -1011,11 +1165,45 @@ impl Set {
 
     /// the clip with this id, and the track it's on
     pub fn clip(&self, id: u64) -> Option<(&Track, &Clip)> {
-        self.tracks.iter().find_map(|t| t.clips.iter().find(|c| c.id == id).map(|c| (t, c)))
+        self.tracks
+            .iter()
+            .find_map(|t| t.clips.iter().chain(t.slots.iter().map(|s| &s.clip)).find(|c| c.id == id).map(|c| (t, c)))
     }
 
     pub fn clip_mut(&mut self, id: u64) -> Option<&mut Clip> {
-        self.tracks.iter_mut().find_map(|t| t.clips.iter_mut().find(|c| c.id == id))
+        self.tracks
+            .iter_mut()
+            .find_map(|t| t.clips.iter_mut().chain(t.slots.iter_mut().map(|s| &mut s.clip)).find(|c| c.id == id))
+    }
+
+    /// The grid's slot with this clip, and its track.
+    pub fn slot(&self, clip: u64) -> Option<(&Track, &Slot)> {
+        self.tracks.iter().find_map(|t| t.slots.iter().find(|s| s.clip.id == clip).map(|s| (t, s)))
+    }
+
+    pub fn slot_mut(&mut self, clip: u64) -> Option<&mut Slot> {
+        self.tracks.iter_mut().find_map(|t| t.slots.iter_mut().find(|s| s.clip.id == clip))
+    }
+
+    /// Where in the grid's rows a scene is.
+    pub fn scene_at(&self, scene: u64) -> Option<usize> {
+        self.scenes.iter().position(|s| s.id == scene)
+    }
+
+    /// Another row for the grid.
+    pub fn add_scene(&mut self) -> u64 {
+        let id = self.new_id();
+        let n = self.scenes.len() + 1;
+        self.scenes.push(Scene { id, name: format!("Scene {n}") });
+        id
+    }
+
+    /// Put a clip in the grid, in place of what's there.
+    pub fn put_in_slot(&mut self, track: u64, scene: u64, clip: Clip) {
+        if let Some(t) = self.track_mut(track) {
+            t.slots.retain(|s| s.scene != scene);
+            t.slots.push(Slot { scene, clip, launch: Launching::default() });
+        }
     }
 
     /// The mix as it is now.

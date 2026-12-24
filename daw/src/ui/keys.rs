@@ -52,6 +52,7 @@ pub const ALL: &[(&str, &[Short])] = &[
         &[
             once(&["Space"], "Play or pause", || Message::TogglePlay),
             once(&["R"], "Record", || Message::Record),
+            once(&["Shift+K"], "Keep what I just played", || Message::KeepPlayed),
             once(&["L"], "Loop on or off", || Message::ToggleLoop),
             once(&["C"], "Click (metronome) on or off", || Message::ToggleMetronome),
             once(&["T"], "Tap the tempo", || Message::Tap),
@@ -110,6 +111,7 @@ pub const ALL: &[(&str, &[Short])] = &[
             once(&["Cmd+3"], "Stage", || Message::SetView(View::Stage)),
             once(&["Cmd+4"], "Code", || Message::SetView(View::Score)),
             once(&["Cmd+5"], "Studio", || Message::SetView(View::Studio)),
+            once(&["Cmd+6"], "Clips", || Message::SetView(View::Clips)),
             once(&["1"], "Browse", || Message::SetTab(Tab::Browse)),
             once(&["2"], "Sound & effects", || Message::SetTab(Tab::Devices)),
             once(&["3"], "Clip", || Message::SetTab(Tab::Editor)),

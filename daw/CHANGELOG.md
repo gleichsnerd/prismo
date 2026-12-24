@@ -2,6 +2,14 @@
 
 ## 0.3.0
 
+- Clips (Cmd+6): the song as a grid to play. A column is a track, a row a scene, and
+  each square holds a clip that starts on the next bar when you press its arrow. Rows
+  start together. Fill it from the timeline, from Browse, or by recording straight into
+  a square on an armed track. A clip can wait longer or not at all, play only while
+  held, start and stop, stutter, carry on from where the last one was, or lead by
+  itself to the next one or any other. Record, and what you play is on the timeline.
+- Keep what I played (Shift+K): a clip of what you just played on a keyboard, even if
+  you weren't recording.
 - Clips that repeat: press Repeat (Shift+L) and drag the clip's right edge to go on for
   as long as you like. A bar over its notes says which part goes round. Recordings
   repeat too, and what's recorded over a repeating clip goes into it.

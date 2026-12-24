@@ -87,8 +87,8 @@ fn right_click(ui: &mut Simulator<'_, Message>, p: Point) {
     ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
 }
 // the icons in the top bar
-const LOOP: Point = Point::new(498.0, 23.0);
-const METRONOME: Point = Point::new(532.0, 23.0);
+const LOOP: Point = Point::new(474.0, 23.0);
+const METRONOME: Point = Point::new(508.0, 23.0);
 fn beat_x(app: &App, beat: f64) -> f32 {
     HEADER + ((beat - app.scroll) * app.zoom as f64) as f32
 }
@@ -1614,4 +1614,105 @@ fn clips_repeat() {
     drive(&mut app, |ui| drag(ui, Point::new(1470.0, y), Point::new(770.0, y)));
     let l = app.set.clip(clip).unwrap().1.looped.unwrap();
     assert!((l.end - 4.0).abs() < 0.6, "{l:?}");
+}
+
+/// The middle of a square of the clip grid, or of its starting end.
+fn square(col: usize, row: usize, start: bool) -> Point {
+    Point::new(
+        150.0 + 142.0 * col as f32 + if start { 14.0 } else { 80.0 },
+        45.0 + 41.0 + 34.0 + 46.0 * row as f32 + 23.0,
+    )
+}
+
+#[test]
+fn a_grid_to_play_from() {
+    use prismo_daw::ui::View;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetView(View::Clips));
+    shot(&app, "clips-empty");
+    drive(&mut app, |ui| {
+        ui.click("Fill it from the timeline").unwrap();
+    });
+    assert_eq!(app.set.scenes.len(), 2, "clips start in two places");
+    assert_eq!(app.set.tracks.iter().map(|t| t.slots.len()).sum::<usize>(), 4);
+    // its left end starts it, the rest opens it
+    let m = drive(&mut app, |ui| click(ui, square(1, 0, true)));
+    let bass = app.set.tracks[1].slots[0].clip.id;
+    assert!(matches!(m[..], [Message::GridPress(c), Message::GridRelease] if c == bass), "{m:?}");
+    drive(&mut app, |ui| click(ui, square(1, 0, false)));
+    assert_eq!(app.open, Some(bass));
+    shot(&app, "clips");
+    // an empty square: chosen, and its + makes a clip that repeats
+    drive(&mut app, |ui| click(ui, square(1, 2, true)));
+    assert_eq!(app.set.tracks[1].slots.len(), 2);
+    assert!(app.set.scenes.len() >= 3 && app.open_clip().unwrap().1.looped.is_some());
+    // moved to another track, copied, deleted, and back
+    let clip = app.open.unwrap();
+    drive(&mut app, |ui| drag(ui, square(1, 2, false), square(0, 3, false)));
+    assert_eq!(app.set.slot(clip).unwrap().0.id, app.set.tracks[0].id);
+    let _ = app.update(Message::Duplicate);
+    assert_eq!(app.set.tracks[0].slots.len(), 3);
+    let _ = app.update(Message::DeleteSelected);
+    assert_eq!(app.set.tracks[0].slots.len(), 2);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks[0].slots.len(), 3);
+    // what follows it
+    let _ = app.update(Message::GridChoose(app.set.tracks[1].id, 0));
+    use prismo_daw::model::{Go, Launching, Then};
+    let then = Some(Then { after: 16.0, go: Go::Random, chance: 0.5 });
+    let _ = app.update(Message::Launching(bass, Launching { then, ..Default::default() }));
+    shot(&app, "clips-then");
+    // a tune from Browse lands in the grid, not on the timeline
+    let on_timeline = app.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
+    let _ = app.update(Message::ClipToGrid(app.set.tracks[2].clips[0].id));
+    assert_eq!(app.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>(), on_timeline);
+    let _ = app.update(Message::GridToSong(bass));
+    assert!(app.view == View::Arrange && app.set.tracks[1].clips.len() == 2);
+    // it all saves
+    let again = Set::from_json(&app.set.to_json()).unwrap();
+    assert_eq!(again, app.set);
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
+#[test]
+fn keeping_what_was_played() {
+    use prismo_daw::audio::{Heard, On, RecNote, Turned};
+    use prismo_daw::ui::View;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetView(View::Clips));
+    let play = |app: &mut App, at: f64, key: u8, on: bool, playing: bool| {
+        let note = RecNote { beat: at, pass: 0, key, velocity: 0.8, on, what: Default::default() };
+        app.launcher.heard.push_back(Heard { note, playing });
+    };
+    let _ = app.update(Message::KeepPlayed);
+    assert!(app.set.scenes.is_empty(), "nothing to keep");
+    // while it plays: something long ago, then a phrase over bars 11 and 12 with a long last note
+    for (at, key, on) in
+        [(3.0, 50, true), (3.5, 50, false), (40.02, 60, true), (41.0, 60, false), (42.0, 64, true), (47.9, 64, false)]
+    {
+        play(&mut app, at, key, on, true);
+    }
+    let _ = app.update(Message::KeepPlayed);
+    let c = &app.set.tracks[0].slots[0].clip;
+    assert_eq!((c.length, c.notes.len()), (8.0, 2));
+    assert!((c.notes[0].start - 0.02).abs() < 1e-6 && c.notes[1].start == 2.0);
+    // from a standstill, it's in seconds, and starts where the first note did
+    app.set.tempo = 120.0;
+    for (at, on) in [(100.0, true), (100.4, false), (101.0, true), (101.3, false)] {
+        play(&mut app, at, 62, on, false);
+    }
+    let _ = app.update(Message::KeepPlayed);
+    let c = &app.set.tracks[0].slots[1].clip;
+    assert_eq!((c.length, c.notes.len(), c.notes[0].start, c.notes[1].start), (4.0, 2, 0.0, 2.0));
+
+    // what the grid played, onto the timeline: a clip started late, then quiet, then the song
+    let (t, clip) = (app.set.tracks[0].id, c.id);
+    let turn = |beat, on, into| Turned { beat, track: t, on, into };
+    app.launcher.turned =
+        vec![turn(4.0, On::Clip { clip, since: 0.0 }, 1.0), turn(10.0, On::Nothing, 0.0), turn(12.0, On::Song, 0.0)];
+    app.lay_down(16.0);
+    let at: Vec<(f64, f64)> = app.set.tracks[0].clips.iter().map(|c| (c.start, c.length)).collect();
+    assert!(at.contains(&(0.0, 4.0)) && at.contains(&(12.0, 4.0)) && at.contains(&(4.0, 6.0)), "{at:?}");
+    let laid = app.set.tracks[0].clips.iter().find(|c| c.start == 4.0).unwrap();
+    assert_eq!(laid.looped.unwrap().from, 1.0);
 }

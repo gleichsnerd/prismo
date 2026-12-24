@@ -236,6 +236,7 @@ impl App {
         );
         let all = [
             ("Arrange", View::Arrange),
+            ("Clips", View::Clips),
             ("Studio", View::Studio),
             ("Mixer", View::Mixer),
             ("Stage", View::Stage),
@@ -587,6 +588,7 @@ impl App {
             _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
             (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
             (View::Studio, ..) => "Turn a dial or drag the picture, and listen. Play with your computer's keys.",
+            (View::Clips, ..) => "Press the arrow to start a clip, or the clip to change it.",
             (View::Stage, ..) => "Play your song live: jump between scenes, and drag in the box to change the sound.",
             (View::Score, ..) => "The song as code: change it and run it, or copy it somewhere.",
             (_, Tab::Editor, true) if self.on_drum_grid() => {

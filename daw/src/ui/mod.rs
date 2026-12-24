@@ -7,6 +7,7 @@
 
 pub mod arrange;
 mod bluetooth;
+pub mod clips;
 pub mod grid;
 pub mod guide;
 pub mod help;
@@ -53,6 +54,8 @@ use crate::time;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Arrange,
+    /// the grid to play from
+    Clips,
     /// making sounds
     Studio,
     Mixer,
@@ -421,6 +424,33 @@ pub enum Message {
     Collect,
     Autosave,
     // MIDI input
+    // the clip grid: its squares are a track and a row
+    GridPress(u64),
+    GridRelease,
+    GridScene(usize),
+    /// a track, or all of them
+    GridStop(Option<u64>),
+    GridSong,
+    GridChoose(u64, usize),
+    GridAdd(u64, usize),
+    GridTake(u64, usize),
+    GridMove {
+        clip: u64,
+        track: u64,
+        row: usize,
+        copy: bool,
+    },
+    GridWait(crate::model::Wait),
+    Launching(u64, crate::model::Launching),
+    GridFromSong,
+    ClipToGrid(u64),
+    GridToSong(u64),
+    AddScene,
+    SceneRename(Option<u64>),
+    SceneName(u64, String),
+    SceneDelete(usize),
+    /// make a clip of what was last played on the keyboard
+    KeepPlayed,
     MidiRefresh,
     MidiPort(String),
     /// look for keyboards over Bluetooth, or stop
@@ -573,6 +603,7 @@ pub struct App {
     pub palette: Option<(String, usize)>,
     pub wires: keyboards::Wires,
     pub air: Air,
+    pub launcher: clips::State,
     /// learning: the next control moved, then the next CC, make a mapping
     pub learn_armed: bool,
     learn: Option<(u64, Target)>,
@@ -1147,6 +1178,7 @@ impl App {
             palette: None,
             wires: keyboards::Wires::load(),
             air: Air::default(),
+            launcher: clips::State::default(),
             learn_armed: false,
             learn: None,
             mpe: false,
@@ -1611,6 +1643,9 @@ impl App {
     }
 
     fn act(&mut self, message: Message) -> Task<Message> {
+        if self.grid_instead(&message) {
+            return Task::none();
+        }
         match &message {
             Message::SelectNotes(_)
             | Message::ToggleNote(_)
@@ -1656,6 +1691,11 @@ impl App {
                         }
                         self.track = self.set.clip(c).map(|(t, _)| t.id).or(self.track);
                     }
+                    guide::MenuOf::Square(t, r) => {
+                        m.at = pointer();
+                        self.grid_choose(t, r);
+                    }
+                    guide::MenuOf::Scene(_) => m.at = pointer(),
                     guide::MenuOf::Track(t) | guide::MenuOf::Lane(t, _) | guide::MenuOf::Knob(t, ..) => {
                         self.track = Some(t)
                     }
@@ -1799,7 +1839,13 @@ impl App {
                     return Task::none();
                 }
                 self.arm_for_piano();
-                if !self.set.tracks.iter().any(|t| t.arm) {
+                self.launcher.turned.clear();
+                if self.view == View::Clips && self.set.looping && !self.set.punch {
+                    // what's played goes on for as long as it does
+                    self.edit(|s| s.looping = false);
+                }
+                // (in the grid, what's launched is worth recording by itself)
+                if !self.set.tracks.iter().any(|t| t.arm) && self.view != View::Clips {
                     // arm the selected track, as most DAWs do
                     if let Some(id) = self.track
                         && self.set.track(id).is_some_and(|t| matches!(t.kind, Kind::Instrument | Kind::Audio))
@@ -4258,6 +4304,42 @@ impl App {
             }
 
             // MIDI input
+            Message::GridPress(c) => self.grid_press(c),
+            Message::GridRelease => self.grid_release(),
+            Message::GridScene(r) => self.grid_scene(r),
+            Message::GridStop(t) => self.grid_stop(t),
+            Message::GridSong => self.send(Command::Grid(audio::Grid::Song)),
+            Message::GridChoose(t, r) => self.grid_choose(t, r),
+            Message::GridAdd(t, r) => self.grid_add(t, r),
+            Message::GridTake(t, r) => self.take_into(t, r),
+            Message::GridMove { clip, track, row, copy } => self.grid_move(clip, track, row, copy),
+            Message::GridWait(w) => self.edit(|s| s.wait = w),
+            Message::Launching(c, l) => self.edit(|s| {
+                if let Some(x) = s.slot_mut(c) {
+                    x.launch = l;
+                }
+            }),
+            Message::GridFromSong => self.grid_from_song(),
+            Message::ClipToGrid(c) => self.clip_to_grid(c),
+            Message::GridToSong(c) => self.grid_to_song(c),
+            Message::AddScene => self.edit(|s| {
+                s.add_scene();
+            }),
+            Message::SceneRename(s) => return self.grid_rename(s),
+            Message::SceneName(id, n) => self.gesture(|s| {
+                if let Some(x) = s.scenes.iter_mut().find(|x| x.id == id) {
+                    x.name = n;
+                }
+            }),
+            Message::SceneDelete(r) => self.edit(|s| {
+                if r < s.scenes.len() {
+                    let id = s.scenes.remove(r).id;
+                    for t in &mut s.tracks {
+                        t.slots.retain(|x| x.scene != id);
+                    }
+                }
+            }),
+            Message::KeepPlayed => self.keep_played(),
             Message::MidiRefresh => self.look_for_wires(),
             Message::MidiPort(name) => return self.pick_wire(name),
             Message::BluetoothLook(on) => self.look_for_bluetooth(on),
@@ -4352,7 +4434,12 @@ impl App {
                         made = Some((track, c.id));
                     }
                 });
-                if let Some((t, c)) = made {
+                if let Some((t, c)) = made
+                    && self.view == View::Clips
+                {
+                    self.track = Some(t);
+                    self.into_square(c);
+                } else if let Some((t, c)) = made {
                     self.track = Some(t);
                     self.selected = std::iter::once(c).collect();
                     let name = self.set.track(t).map(|t| t.name.clone()).unwrap_or_default();
@@ -5028,6 +5115,7 @@ impl App {
             .collect();
         let empty = self.set.all_tracks().all(|t| t.clips.is_empty()) && self.set.tempo_changes.is_empty();
         let mut said = None;
+        let mut made = vec![];
         self.edit(|s| {
             if empty && let Some((bpm, _)) = loops.iter().flatten().next() {
                 s.tempo = (bpm * 10.0).round() / 10.0;
@@ -5064,6 +5152,7 @@ impl App {
                     });
                 }
                 if let Some(c) = s.add_clip(track, at, (end - at).max(0.25)) {
+                    made.push(c);
                     let clip = s.clip_mut(c).unwrap();
                     clip.name = name;
                     clip.audio = Some(AudioPart {
@@ -5084,6 +5173,9 @@ impl App {
             self.pool.sounds.insert(id, a);
         }
         self.track = target;
+        for c in made {
+            self.into_square(c);
+        }
         self.send_pool();
         self.tempo = format!("{:.1}", self.set.tempo);
         self.status = match (failed.is_empty(), said, added.len()) {
@@ -5213,6 +5305,7 @@ impl App {
         let mut incoming = Vec::new();
         self.hear_wires(&mut incoming);
         self.hear_bluetooth(&mut incoming);
+        self.grid_tick();
         if !incoming.is_empty() {
             for m in incoming {
                 self.midi_in(m);
@@ -5568,6 +5661,8 @@ impl App {
         }
         self.rec_notes.clear();
         self.rec_from = None;
+        self.grid_tick();
+        self.lay_down(end);
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -5637,6 +5732,7 @@ impl App {
         }
         let main = match self.view {
             View::Arrange => self.arrange_view(),
+            View::Clips => self.clips_view(),
             View::Studio => self.studio_view(),
             View::Mixer => self.mixer_view(),
             View::Stage => self.stage_view(),

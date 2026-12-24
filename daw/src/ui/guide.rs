@@ -74,6 +74,10 @@ fn most_notes(set: &Set, drums: bool) -> usize {
 pub enum MenuOf {
     Clip(u64),
     Track(u64),
+    /// a square of the clip grid: its track and row
+    Square(u64, usize),
+    /// a row of it
+    Scene(usize),
     /// an empty place on a track, and its beat
     Lane(u64, f64),
     /// a knob: its track, what it turns, its name, and where it starts
@@ -266,6 +270,7 @@ impl App {
                     vec![Message::SetLoop(c.start, c.start + c.length), Message::Seek(c.start)],
                 ));
                 items.push(item("Duplicate", "Cmd+D", false, vec![Message::Duplicate]));
+                items.push(item("Put it in the clip grid", "", false, vec![Message::ClipToGrid(*id)]));
                 if c.audio.is_some() {
                     items.push(item("Play it on the keys", "", false, vec![Message::KeysFromClip(*id)]));
                 }
@@ -281,6 +286,42 @@ impl App {
                 items.push(item(if c.mute { "Unmute" } else { "Mute" }, "Shift+M", false, vec![Message::ClipMute]));
                 items.push(colors(|_, i| Message::ClipColor(i), *id));
                 items.push(item("Delete", "Delete", true, vec![Message::DeleteSelected]));
+            }
+            MenuOf::Square(track, r) => {
+                let clip = self.set.scenes.get(*r).and_then(|s| {
+                    self.set.track(*track)?.slots.iter().find(|x| x.scene == s.id).map(|x| x.clip.clone())
+                });
+                let (t, r) = (*track, *r);
+                let pick = Message::GridChoose(t, r);
+                let audio = self.set.track(t).is_some_and(|t| t.kind == Kind::Audio);
+                match clip {
+                    Some(c) => {
+                        items.push(item("Start it", "", false, vec![Message::GridPress(c.id), Message::GridRelease]));
+                        items.push(item("Put it on the timeline", "", false, vec![Message::GridToSong(c.id)]));
+                        items.push(item("Duplicate", "Cmd+D", false, vec![pick.clone(), Message::Duplicate]));
+                        items.push(item("Copy", "Cmd+C", false, vec![pick.clone(), Message::Copy]));
+                        items.push(item("Cut", "Cmd+X", false, vec![pick.clone(), Message::Cut]));
+                        let words = if c.looped.is_some() { "Play it once" } else { "Repeat" };
+                        items.push(item(words, "Shift+L", false, vec![pick.clone(), Message::ClipLoop]));
+                        items.push(colors(|_, i| Message::ClipColor(i), c.id));
+                        items.push(item("Delete", "Delete", true, vec![pick, Message::DeleteSelected]));
+                    }
+                    None => {
+                        if !audio {
+                            items.push(item("Add a clip", "Double-click", false, vec![Message::GridAdd(t, r)]));
+                            items.push(item("Record here", "", false, vec![Message::GridTake(t, r)]));
+                        }
+                        if self.has_copied() {
+                            items.push(item("Paste", "Cmd+V", false, vec![pick, Message::Paste]));
+                        }
+                    }
+                }
+            }
+            MenuOf::Scene(r) => {
+                let id = self.set.scenes.get(*r).map(|s| s.id);
+                items.push(item("Start them all", "", false, vec![Message::GridScene(*r)]));
+                items.push(item("Rename", "Double-click", false, vec![Message::SceneRename(id)]));
+                items.push(item("Delete the row", "", true, vec![Message::SceneDelete(*r)]));
             }
             MenuOf::Lane(id, beat) => {
                 let Some(t) = self.set.track(*id) else { return Space::new().into() };

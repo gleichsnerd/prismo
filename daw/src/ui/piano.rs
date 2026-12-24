@@ -147,7 +147,9 @@ impl App {
                     self.status = "Choose a synth or drum track to play".into();
                     return;
                 };
-                let (track, live) = (t.id, t.arm);
+                // (with none armed, it's the chosen one that hears)
+                let (track, live) =
+                    (t.id, t.arm || !self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Instrument));
                 let Ok(key) = u8::try_from(self.lowest() + n as i32) else { return };
                 let key = key.min(127);
                 self.held.push(Held { n, key, track, live });

@@ -791,6 +791,9 @@ impl App {
             tools
         };
         let mut body = column![container(tools).padding([6, 10])];
+        if let Some(l) = self.launch_line(c.id) {
+            body = body.push(l);
+        }
         if let Some(tk) = self.takes_row(c) {
             body = body.push(container(tk).padding([0, 10]));
         }
