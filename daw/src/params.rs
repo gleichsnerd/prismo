@@ -419,6 +419,8 @@ pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         Instrument::Prism { .. } => &all[0],
         Instrument::Kit { .. } => &all[1],
         Instrument::Sampler { .. } => &all[2],
+        Instrument::Own { synth: crate::model::Synth::Bodies, .. } => crate::bodies::main(),
+        Instrument::Own { synth: crate::model::Synth::Fm, .. } => crate::fm::main(),
         Instrument::Plugin { .. } => &[],
     }
 }
@@ -448,7 +450,9 @@ pub fn index_of(inst: &crate::model::Instrument, id: &str) -> Option<usize> {
         crate::model::Instrument::Prism { .. } => 0,
         crate::model::Instrument::Kit { .. } => 1,
         crate::model::Instrument::Sampler { .. } => 2,
-        crate::model::Instrument::Plugin { .. } => return instrument(inst).iter().position(|p| p.id == id),
+        crate::model::Instrument::Own { .. } | crate::model::Instrument::Plugin { .. } => {
+            return instrument(inst).iter().position(|p| p.id == id);
+        }
     };
     maps[k].get(id).copied()
 }
@@ -459,6 +463,7 @@ pub fn instrument(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         crate::model::Instrument::Prism { .. } => prism(),
         crate::model::Instrument::Kit { .. } => kit(),
         crate::model::Instrument::Sampler { .. } => sampler(),
+        crate::model::Instrument::Own { synth, .. } => synth.specs(),
         crate::model::Instrument::Plugin { path, id, .. } => plugin(path, id),
     }
 }
@@ -500,7 +505,13 @@ mod tests {
     #[test]
     fn the_main_controls_are_real_ones() {
         use crate::model::Instrument;
-        for (inst, n) in [(Instrument::prism(None), 10), (Instrument::sampler("Keys"), 9), (Instrument::kit(), 17)] {
+        for (inst, n) in [
+            (Instrument::prism(None), 10),
+            (Instrument::sampler("Keys"), 9),
+            (Instrument::kit(), 17),
+            (Instrument::own("Church bell").unwrap(), 14),
+            (Instrument::own("Wire lead").unwrap(), 11),
+        ] {
             assert_eq!(main(&inst).len(), n, "{}", inst.label());
             // every parameter has a name of its own, or automation couldn't be asked for by name
             let names: Vec<String> = instrument(&inst).iter().map(|p| full_name(&inst, &p.id).unwrap()).collect();

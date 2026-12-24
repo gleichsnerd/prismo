@@ -2456,3 +2456,48 @@ fn an_instrument_of_several_recordings() {
     let _ = app.update(Message::SetView(View::Arrange));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn the_daws_own_synths() {
+    use prismo_daw::studio::Page;
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = App::new(Set::demo(), None, false);
+    for (label, shown) in [("Keys · Church bell", "own-bell"), ("Lead · Wire lead", "own-tones")] {
+        assert!(app.choices.iter().any(|c| c == label), "{label} is listed");
+        let _ = app.update(Message::UseInstrument(label.into(), true));
+        let t = app.track.unwrap();
+        assert_eq!(app.set.track(t).unwrap().sound(), label);
+        let _ = app.update(Message::SetView(View::Arrange));
+        let _ = app.update(Message::SetTab(Tab::Devices));
+        shot(&app, &format!("{shown}-panel"));
+        // every page of its controls can be shown
+        for p in prismo_daw::params::instrument(&app.set.track(t).unwrap().instrument) {
+            let _ = app.update(Message::InstGroup(p.group.clone()));
+            drive(&mut app, |_| {});
+        }
+        let _ = app.update(Message::SetView(View::Studio));
+        let page = if label.contains("bell") { Page::Body } else { Page::Tones };
+        let _ = app.update(Message::StudioPage(page));
+        shot(&app, &format!("{shown}-studio"));
+        // dragging the picture turns two of its dials, as one step
+        let was = app.set.track(t).unwrap().instrument.clone();
+        let _ = drive(&mut app, |ui| {
+            ui.point_at(Point::new(600.0, 300.0));
+            ui.simulate([
+                iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            ]);
+        });
+        assert_ne!(app.set.track(t).unwrap().instrument, was);
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.set.track(t).unwrap().instrument, was);
+        let _ = app.update(Message::Surprise(t));
+        assert_ne!(app.set.track(t).unwrap().instrument, was);
+        // saved and opened, it's the same
+        let again = Set::from_json(&app.set.to_json()).unwrap();
+        assert_eq!(again.track(t).unwrap().instrument, app.set.track(t).unwrap().instrument);
+        let _ = app.update(Message::SetView(View::Arrange));
+    }
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

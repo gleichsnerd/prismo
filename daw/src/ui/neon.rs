@@ -26,6 +26,8 @@ pub const RED: Color = color!(0xff3148);
 pub fn hue(p: Page) -> Color {
     match p {
         Page::Wave | Page::Recording | Page::Keys => color!(0x19e8ff),
+        Page::Body => color!(0xffb020),
+        Page::Tones => color!(0xc6ff3d),
         Page::Light => color!(0xa66bff),
         Page::Shape => color!(0xff2d78),
         Page::Motion => color!(0x2bff9a),

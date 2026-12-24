@@ -1766,6 +1766,18 @@ fn kinds(inst: &Instrument, page: Page, pad: usize) -> Kinds {
             format!("pad{}.filter", pad + 1),
             &[("All of it", 0.0), ("Keep lows", 1.0), ("Keep middle", 3.0), ("Keep highs", 2.0)],
         ),
+        (Page::Body, _) => of(
+            "thing".into(),
+            &[
+                ("Plucked", 0.0),
+                ("Hammered", 1.0),
+                ("Wood", 2.0),
+                ("Metal", 3.0),
+                ("Bell", 4.0),
+                ("Bowl", 5.0),
+                ("Electric piano", 6.0),
+            ],
+        ),
         (Page::Light, _) => of(
             "filter".into(),
             &[("All of it", 0.0), ("Keep lows", 2.0), ("Keep middle", 4.0), ("Keep highs", 3.0), ("Hollow", 5.0)],

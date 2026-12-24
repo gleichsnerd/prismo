@@ -844,6 +844,9 @@ pub fn choices() -> Vec<String> {
         let own = PRISM_PATCHES.iter().map(|(n, _)| *n).filter(|n| sounds::group(Some(n)) == g);
         let more = sounds::SYNTH.iter().filter(|s| s.0 == g).map(|s| s.1);
         v.extend(own.chain(more).map(|n| Instrument::prism(Some(n)).label()));
+        for s in crate::model::Synth::ALL.into_iter().flat_map(|s| s.sounds()).filter(|s| s.0 == g) {
+            v.push(format!("{g} · {}", s.1));
+        }
         if g == "Drums" {
             v.push(Instrument::kit().label());
             v.extend(sounds::KITS.iter().map(|k| Instrument::drums(k.0).label()));
@@ -851,6 +854,7 @@ pub fn choices() -> Vec<String> {
     }
     v.extend(SAMPLER_INSTRUMENTS.iter().map(|n| Instrument::sampler(n).label()));
     v.push(Instrument::prism(None).label());
+    v.extend(crate::model::Synth::ALL.map(|s| format!("Synth · {}", s.plain())));
     v
 }
 
@@ -916,6 +920,9 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
     let (group, name) = label.split_once(" · ")?;
     if group != "Prism" && !crate::sounds::GROUPS.contains(&group) {
         return None;
+    }
+    if let Some(i) = Instrument::own(name) {
+        return Some(i);
     }
     let name = crate::model::SOUNDS.iter().find(|(_, plain)| *plain == name).map_or(name, |(n, _)| *n);
     Some(Instrument::prism((name != "Init").then_some(name)))
@@ -3340,6 +3347,7 @@ impl App {
                     (Kind::Group, _) => "Group",
                     (Kind::Return, _) => "Return",
                     (_, Instrument::Prism { patch, .. }) => crate::sounds::group(patch.as_deref()),
+                    (_, i @ Instrument::Own { .. }) => &i.label().split(" · ").next().unwrap_or("Synth").to_string(),
                     (_, Instrument::Kit { .. }) => "Drums",
                     (_, Instrument::Sampler { .. }) => "Sampler",
                     (_, Instrument::Plugin { name, .. }) => name.as_str(),

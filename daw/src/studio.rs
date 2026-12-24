@@ -5,7 +5,7 @@
 //! whatever it turns is ordinary values, so everything else (undo, automation, saving) works
 //! as it does for a knob. Also the wave and filter shapes the pictures draw, and Blend.
 
-use crate::model::Instrument;
+use crate::model::{Instrument, Synth};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -25,6 +25,10 @@ pub enum Page {
     Space,
     /// four sounds, and anywhere between them
     Blend,
+    /// what rings, and where it's struck
+    Body,
+    /// tones that bend each other
+    Tones,
     /// several recordings, and the keys that play each
     Keys,
     /// toys that play it by themselves (selfplay.rs)
@@ -44,6 +48,8 @@ impl Page {
             Page::Motion => "Motion",
             Page::Space => "Space",
             Page::Keys => "Keys",
+            Page::Body => "Body",
+            Page::Tones => "Tones",
             Page::Blend => "Blend",
             Page::Player => "Player",
             Page::Tape => "Tape",
@@ -60,6 +66,8 @@ impl Page {
             Page::Motion => "It moves the sound by itself. Drag down for slower, out for further.",
             Page::Space => "The room it's in. Drag across for echo, up for a bigger room.",
             Page::Blend => "A sound in each corner. Drag the light anywhere between them.",
+            Page::Body => "Drag along it to where it's struck, and up to strike it harder.",
+            Page::Tones => "One tone bends another. Drag up for more, across for another colour.",
             Page::Keys => "Each recording plays the keys under it. Drag its sides.",
             Page::Player => "It plays by itself. Press a key to move it higher or lower.",
             Page::Tape => "Record a layer, then another over it. Drag the tape to spin it by hand.",
@@ -80,6 +88,8 @@ pub fn pages(inst: &Instrument) -> &'static [Page] {
             &[Recording, Keys, Light, Shape, Space, Player, Tape]
         }
         Instrument::Sampler { .. } => &[Recording, Light, Shape, Space, Player, Tape],
+        Instrument::Own { synth: Synth::Bodies, .. } => &[Body, Space, Player, Tape],
+        Instrument::Own { synth: Synth::Fm, .. } => &[Tones, Shape, Space, Player, Tape],
         Instrument::Plugin { .. } => &[Space, Player, Tape],
     }
 }
@@ -318,6 +328,18 @@ fn controls(inst: &Instrument, page: Page, pad: usize) -> Option<[(String, &'sta
             c(&format!("pad{}.tone", pad + 1), "Body", "What the drum is made of"),
             c(&format!("pad{}.snap", pad + 1), "Snap", "How hard the stick hits"),
         ],
+        (Page::Body, _) => [
+            c("where", "Where", "Near its end is thin and bright, the middle round and hollow"),
+            c("hard", "Hardness", "From a soft felt to a steel hammer"),
+            c("ring", "Ring", "How long it goes on"),
+            c("bright", "Brightness", "How long the high part of it lasts"),
+        ],
+        (Page::Tones, _) => [
+            c("t2_ratio", "Colour", "How high the tone is that does the bending"),
+            c("2>1", "Metal", "How far it bends the one you hear"),
+            c("2>2", "Buzz", "How far it bends itself"),
+            c("t2_decay", "Settle", "How long it takes to calm down"),
+        ],
         (Page::Light, Instrument::Kit { .. }) => [
             c(&format!("pad{}.cutoff", pad + 1), "Brightness", "How much light gets through"),
             c(&format!("pad{}.resonance", pad + 1), "Edge", "A ring at the edge of the light"),
@@ -487,6 +509,11 @@ pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Valu
         }
         v
     };
+    if page == Page::Tones && i == 0 {
+        // in whole steps: anywhere between, it's out of tune with itself (the knobs go there)
+        let r = spec(inst, "t2_ratio").map_or(1.0, |p| p.from_norm(x));
+        return one("t2_ratio", if r < 0.75 { 0.5 } else { r.round() });
+    }
     if let Some(c) = controls(inst, page, pad) {
         return lit(set(&c[i].0, x));
     }

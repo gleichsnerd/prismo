@@ -451,6 +451,31 @@ pub fn surprise(inst: &Instrument, seed: u64) -> Instrument {
                     turn(&format!("pad{n}.decay"), 0.8, 0.0);
                 }
             }
+            Instrument::Own { synth: crate::model::Synth::Bodies, .. } => {
+                for (id, octaves, part) in [
+                    ("ring", 1.0, 0.0),
+                    ("bright", 0.0, 0.25),
+                    ("stiff", 0.0, 0.3),
+                    ("box", 0.0, 0.3),
+                    ("where", 0.8, 0.0),
+                    ("hard", 0.0, 0.3),
+                    ("growl", 0.0, 0.15),
+                ] {
+                    turn(id, octaves, part);
+                }
+            }
+            Instrument::Own { .. } => {
+                for t in 2..=4 {
+                    turn(&format!("t{t}_decay"), 1.5, 0.0);
+                    turn(&format!("{t}>1"), 0.0, 0.12);
+                }
+                turn("2>2", 0.0, 0.1);
+                turn("bright", 0.6, 0.0);
+                turn("env_release", 1.0, 0.0);
+                // in whole steps, or it's out of tune with itself
+                let r = 1.0 + (dice.roll() * 7.0).floor();
+                new.set_value("t2_ratio", r);
+            }
             _ => {
                 turn("cutoff", 2.0, 0.0);
                 turn("resonance", 0.0, 0.25);

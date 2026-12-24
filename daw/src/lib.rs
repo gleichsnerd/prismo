@@ -7,6 +7,7 @@
 pub mod au_host;
 pub mod audio;
 pub mod bluetooth;
+pub mod bodies;
 pub mod clap_host;
 pub mod cores;
 pub mod dawproject;
@@ -15,6 +16,7 @@ pub mod edit;
 pub mod effects;
 pub mod export;
 pub mod ffi;
+pub mod fm;
 pub mod groove;
 pub mod hear;
 pub mod instrument;

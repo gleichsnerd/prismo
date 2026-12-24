@@ -162,6 +162,12 @@ impl Picture {
                 let out = d.x.abs().atan2(d.y.max(1.0));
                 vec![(0, (0.8 - long) / 0.42), (1, out / 1.1)]
             }
+            Page::Body => {
+                // (from whichever end's nearer)
+                let x = (0.5 - (across - 0.5).abs()).clamp(0.02, 0.5);
+                vec![(0, (x - 0.02) / 0.48), (1, ((0.88 - y) / 0.76).clamp(0.0, 1.0))]
+            }
+            Page::Tones => vec![(0, across), (1, ((0.9 - y) / 0.8).clamp(0.0, 1.0))],
             Page::Space => vec![(0, across), (1, ((0.92 - y) / 0.84).clamp(0.0, 1.0))],
             Page::Recording => vec![(0, across)],
             Page::Hit => vec![(1, across), (0, ((0.9 - y) / 0.8).clamp(0.0, 1.0))],
@@ -505,6 +511,90 @@ impl Picture {
         }
         spark(f, p, c, 8.0 + 5.0 * self.level(), 1.0);
         f.stroke(&Path::circle(p, 17.0), round(c, 1.6));
+    }
+
+    // ---- the DAW's own synths
+
+    /// What rings, swaying as it does: every tone it has, each for as long as it lasts.
+    fn draw_body(&self, f: &mut Frame, s: Size, c: Color) {
+        let p: Vec<f32> = crate::bodies::specs().iter().map(|p| self.inst.at(&p.id, p.def)).collect();
+        let mid = s.height * 0.5;
+        let string = p[0].round() < 2.0;
+        // the newest note, or as it'd be a moment after being struck
+        let note = self.notes.iter().min_by(|a, b| a.1.total_cmp(&b.1)).copied();
+        let (key, age) = note.map_or((57, 0.06), |n| (n.0, n.1));
+        let hz = 440.0 * 2f32.powf((key as f32 - 69.0) / 12.0);
+        let at = self.dials[0].at * 0.48 + 0.02;
+        let force = 0.35 + 0.65 * self.dials[1].at;
+        let of: Vec<(f32, f32)> = (0..crate::bodies::TONES)
+            .filter_map(|k| crate::bodies::tone(&p, hz, k))
+            .map(|(f, loud, secs)| {
+                // (its own turning is far too fast to see: slowed till it isn't)
+                let sway = (TAU * (0.9 * f / hz) * (self.time + 0.13)).cos();
+                (loud * 0.001f32.powf(age / secs.max(0.05)), sway)
+            })
+            .collect();
+        let all = of.iter().map(|o| o.0).sum::<f32>().max(0.6);
+        let shape = |x: f32, sway: bool| -> f32 {
+            of.iter()
+                .enumerate()
+                .map(|(k, (loud, now))| {
+                    let n = (k + 1) as f32;
+                    // a string's held at its ends; a bar's free there
+                    let bend = if string { (PI * n * x).sin() } else { (PI * n * x).cos() };
+                    let side = (PI * n * at).sin().signum();
+                    loud * bend * side * if sway { *now } else { 1.0 }
+                })
+                .sum::<f32>()
+                / all
+        };
+        let x = |t: f32| s.width * (0.03 + 0.94 * t);
+        let high = s.height * 0.3 * force;
+        let n = 180;
+        let line = |k: f32, sway: bool| {
+            line_of((0..=n).map(|i| {
+                let t = i as f32 / n as f32;
+                Point::new(x(t), mid - shape(t, sway) * high * k)
+            }))
+        };
+        // as far as it goes each way, and where it is
+        for k in [1.0, 0.66, 0.33, -0.33, -0.66, -1.0] {
+            f.stroke(&line(k, false), round(alpha(c, 0.13), 1.0));
+        }
+        let thick = if string { 2.2 } else { 7.0 };
+        tube(f, &line(1.0, true), c, thick, 1.0);
+        if string {
+            for t in [0.0, 1.0] {
+                thin(f, Point::new(x(t), mid - 26.0), Point::new(x(t), mid + 26.0), hair(0.5));
+            }
+        }
+        // what strikes it: higher for harder
+        let y = s.height * (0.88 - 0.76 * self.dials[1].at);
+        let hit = Point::new(x(at), y);
+        dotted(f, hit, Point::new(hit.x, mid - shape(at, true) * high), hair(0.5));
+        grip(f, hit, c);
+        let says = if hit.y < 40.0 { hit + Vector::new(18.0, 0.0) } else { hit + Vector::new(18.0, -2.0) };
+        say(f, "Strikes here", says, WHITE, 13.0, 1);
+    }
+
+    /// The four tones and who bends whom, over the wave they make.
+    fn draw_tones(&self, f: &mut Frame, s: Size, c: Color) {
+        let p: Vec<f32> = crate::fm::specs().iter().map(|p| self.inst.at(&p.id, p.def)).collect();
+        let mid = s.height * 0.5;
+        let (x0, x1) = (s.width * 0.02, s.width * 0.98);
+        let high = s.height * 0.33 * (1.0 + 0.2 * self.level());
+        let draw = |start: bool| {
+            let w = crate::fm::turn(&p, 220, start);
+            line_of((0..=440).map(move |i| Point::new(x0 + (x1 - x0) * i as f32 / 440.0, mid - w[i % 220] * high)))
+        };
+        thin(f, Point::new(x0, mid), Point::new(x1, mid), hair(0.14));
+        // as a note starts, and as it settles
+        f.stroke(&draw(true), round(alpha(c, 0.35), 1.2));
+        tube(f, &draw(false), c, 3.0, 1.0);
+        let hold = Point::new(x0 + (x1 - x0) * self.dials[0].at, s.height * (0.9 - 0.8 * self.dials[1].at));
+        grip(f, hold, c);
+        let side = if hold.x > s.width * 0.8 { -1 } else { 1 };
+        say(f, "More metal is up", hold + Vector::new(18.0 * side as f32, 0.0), WHITE, 13.0, side);
     }
 
     // ---- several recordings over the keys
@@ -1301,6 +1391,8 @@ impl canvas::Program<Message> for Picture {
             Page::Blend => self.draw_blend(&mut f, s, c),
             Page::Recording => self.draw_recording(&mut f, s, c),
             Page::Keys => self.draw_keys(&mut f, s, c),
+            Page::Body => self.draw_body(&mut f, s, c),
+            Page::Tones => self.draw_tones(&mut f, s, c),
             Page::Hit => self.draw_hit(&mut f, s, c),
             Page::Player => self.draw_player(&mut f, s, c),
             Page::Tape => self.draw_tape(&mut f, s, c),

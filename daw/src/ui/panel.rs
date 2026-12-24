@@ -537,7 +537,7 @@ impl App {
         if !matches!(t.instrument, crate::model::Instrument::Plugin { .. }) {
             body = body.push(self.make_it_yours(t));
         }
-        if group == crate::params::MAIN && self.filter.is_empty() {
+        if group == crate::params::MAIN && self.filter.is_empty() && specs.len() > main.len() {
             body = body.push(
                 text(format!(
                     "These shape the sound most. The other {} controls are in the menu above.",

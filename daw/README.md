@@ -34,7 +34,8 @@ it.
   beats, tunes and chords turned into notes; headphones apart from the song;
   long takes record straight to disk and stream from it.
 - **Instruments**: Prism (every parameter as knobs), Prismo Kit and Prismo
-  Sampler built in; any CLAP or VST3 instrument. Keep sounds of your own, and
+  Sampler built in; strings, bars, bells, bowls and electric pianos worked out as they
+  ring; four tones that bend each other any way you like (FM); any CLAP or VST3 instrument. Keep sounds of your own, and
   play any recording on the keys, or several: each finds its own note and plays the keys
   near it, soft ones and hard ones apart, or in turns.
 - **Studio**: make a sound with four dials and a living picture, or blend
@@ -136,6 +137,8 @@ src/
                  ui/pictures.rs draws them, ui/neon.rs is how they look)
   mine.rs        sounds of one's own: kept, from recordings, by chance
   devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices
+  bodies.rs      things that ring: strings, bars, bells, tines
+  fm.rs          four tones that bend each other
   effects.rs     looper, beat repeat, auto pan, tape echo, pitch correction, vocoder, amp
   presets.rs     settings for effects and whole chains: ready-made, and your own
   pool.rs        sounds: decoding, resampling, time-stretch

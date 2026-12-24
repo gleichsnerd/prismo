@@ -524,6 +524,23 @@ fn read(line: &str, kit: bool) -> Vec<(String, f32)> {
 
 type Values = HashMap<String, f32>;
 
+/// The same for the DAW's own synths.
+fn own() -> &'static HashMap<String, (Vec<(String, f32)>, Values)> {
+    static OWN: OnceLock<HashMap<String, (Vec<(String, f32)>, Values)>> = OnceLock::new();
+    OWN.get_or_init(|| {
+        let all = crate::model::Synth::ALL.into_iter().flat_map(|s| s.sounds());
+        all.map(|(_, name, line)| {
+            let v: Vec<(String, f32)> = line
+                .split_whitespace()
+                .filter_map(|w| w.split_once('='))
+                .filter_map(|(id, v)| Some((id.to_string(), v.parse().ok()?)))
+                .collect();
+            (name.to_string(), (v.clone(), v.into_iter().collect()))
+        })
+        .collect()
+    })
+}
+
 fn all() -> &'static HashMap<(bool, String), (Vec<(String, f32)>, Values)> {
     static ALL: OnceLock<HashMap<(bool, String), (Vec<(String, f32)>, Values)>> = OnceLock::new();
     ALL.get_or_init(|| {
@@ -551,6 +568,7 @@ fn of(inst: &Instrument) -> Option<&'static (Vec<(String, f32)>, Values)> {
     match inst {
         Instrument::Prism { patch: Some(p), .. } => all().get(&(false, p.clone())),
         Instrument::Kit { name: Some(n), .. } => all().get(&(true, n.clone())),
+        Instrument::Own { sound: Some(n), .. } => own().get(n),
         _ => None,
     }
 }
@@ -602,6 +620,14 @@ mod tests {
         for (g, n, _) in SYNTH {
             assert!(GROUPS.contains(g) && seen.insert(n), "{n}");
             check(&Instrument::prism(Some(n)), n);
+        }
+        for synth in crate::model::Synth::ALL {
+            for (g, n, line) in synth.sounds() {
+                assert!(GROUPS.contains(g) && seen.insert(n), "{n}");
+                let i = Instrument::own(n).unwrap();
+                check(&i, n);
+                assert_eq!(values(&i).len(), line.split_whitespace().count(), "{n}");
+            }
         }
         for (n, line) in KITS {
             check(&Instrument::drums(n), n);

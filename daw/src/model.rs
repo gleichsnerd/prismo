@@ -425,6 +425,40 @@ impl Recorded {
     }
 }
 
+/// The DAW's own synths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Synth {
+    /// strings, bars, bells and tines (bodies.rs)
+    Bodies,
+    /// four tones that bend each other (fm.rs)
+    Fm,
+}
+
+impl Synth {
+    pub const ALL: [Synth; 2] = [Synth::Bodies, Synth::Fm];
+    /// Its sounds: a group, a name, and what each changes.
+    pub fn sounds(self) -> &'static [(&'static str, &'static str, &'static str)] {
+        match self {
+            Synth::Bodies => crate::bodies::SOUNDS,
+            Synth::Fm => crate::fm::SOUNDS,
+        }
+    }
+    /// What its plain sound's called.
+    pub fn plain(self) -> &'static str {
+        match self {
+            Synth::Bodies => "Strings and bells, to build on",
+            Synth::Fm => "Four tones, to build on",
+        }
+    }
+    pub fn specs(self) -> &'static [crate::params::ParamSpec] {
+        match self {
+            Synth::Bodies => crate::bodies::specs(),
+            Synth::Fm => crate::fm::specs(),
+        }
+    }
+}
+
 /// What plays a track's notes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -455,6 +489,14 @@ pub enum Instrument {
         /// a recording it plays instead
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sample: Option<Recorded>,
+    },
+    /// One of the DAW's own synths, with one of its sounds (None: a plain one), and values by id
+    Own {
+        synth: Synth,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sound: Option<String>,
+        #[serde(default)]
+        values: Vec<(String, f32)>,
     },
     /// A CLAP plugin: its file, its id, its name, its saved state (base64) and values by
     /// parameter id
@@ -492,8 +534,22 @@ impl Instrument {
             Instrument::Kit { name: Some(n), .. } => format!("Drum kit · {n}"),
             Instrument::Sampler { instrument, sample: Some(_), .. } => format!("{}{instrument}", crate::mine::MINE),
             Instrument::Sampler { instrument, .. } => format!("Sampler · {instrument}"),
+            Instrument::Own { synth, sound, .. } => {
+                let known = sound.as_deref().and_then(|n| synth.sounds().iter().find(|x| x.1 == n));
+                match known {
+                    Some((group, name, _)) => format!("{group} · {name}"),
+                    None => format!("Synth · {}", synth.plain()),
+                }
+            }
             Instrument::Plugin { name, .. } => format!("Plugin · {name}"),
         }
+    }
+    /// One of the DAW's own synths by a sound's name.
+    pub fn own(name: &str) -> Option<Instrument> {
+        Synth::ALL.into_iter().find_map(|synth| {
+            let sound = synth.sounds().iter().find(|s| s.1 == name).map(|s| s.1.to_string());
+            (sound.is_some() || synth.plain() == name).then_some(Instrument::Own { synth, sound, values: vec![] })
+        })
     }
     pub fn kit() -> Instrument {
         Instrument::Kit { name: None, values: vec![] }
@@ -517,6 +573,7 @@ impl Instrument {
             Instrument::Prism { values, .. }
             | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
+            | Instrument::Own { values, .. }
             | Instrument::Plugin { values, .. } => values,
         }
     }
@@ -525,6 +582,7 @@ impl Instrument {
             Instrument::Prism { values, .. }
             | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
+            | Instrument::Own { values, .. }
             | Instrument::Plugin { values, .. } => values,
         }
     }
@@ -536,6 +594,9 @@ impl Instrument {
                 a == b && x == y
             }
             (Instrument::Kit { name: a, .. }, Instrument::Kit { name: b, .. }) => a == b,
+            (Instrument::Own { synth: a, sound: x, .. }, Instrument::Own { synth: b, sound: y, .. }) => {
+                a == b && x == y
+            }
             (
                 Instrument::Sampler { instrument: a, sample: x, .. },
                 Instrument::Sampler { instrument: b, sample: y, .. },
