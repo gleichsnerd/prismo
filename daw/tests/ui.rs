@@ -1151,6 +1151,45 @@ fn changing_notes_by_reading() {
     shot(&app, "notes-idea");
 }
 
+/// Two clips open at once: the other's notes show behind, a click on one goes to it, and what's
+/// done to all the notes is done to both.
+#[test]
+fn several_clips_at_once() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (pad, bass) = (app.set.tracks[0].clips[0].id, app.set.tracks[1].clips[0].id);
+    let keys = |app: &App, c: u64| app.set.clip(c).unwrap().1.notes.iter().map(|n| n.key).collect::<Vec<_>>();
+    let was = (keys(&app, pad), keys(&app, bass));
+    let _ = app.update(Message::SelectClip(Some(pad)));
+    let _ = app.update(Message::ToggleClip(bass));
+    let _ = app.update(Message::OpenClip(pad));
+    assert_eq!(app.selected.len(), 2, "opening one keeps them all chosen");
+    app.top = 62;
+    shot(&app, "clips-together");
+    let _ = app.update(Message::Transpose(12));
+    assert!(keys(&app, pad).iter().zip(&was.0).all(|(a, b)| *a == b + 12));
+    assert!(keys(&app, bass).iter().zip(&was.1).all(|(a, b)| *a == b + 12));
+    let _ = app.update(Message::Undo);
+    // a click on one of the bass's notes: it's the one that's edited now, and the pad shows behind
+    let n = app.set.clip(bass).unwrap().1.notes.iter().find(|n| n.start >= 1.0).unwrap().clone();
+    app.top = n.key + 4;
+    let wide = 1480.0 - prismo_daw::ui::roll::KEYS;
+    let x = prismo_daw::ui::roll::KEYS + ((n.start + 0.05) / 16.0) as f32 * wide;
+    let p = Point::new(x, PANEL_TOP + 32.0 + 4.5 * prismo_daw::ui::roll::NOTE_ROW);
+    drive(&mut app, |ui| click(ui, p));
+    assert_eq!((app.open, app.selected.len()), (Some(bass), 2));
+    assert_eq!((keys(&app, pad), keys(&app, bass)), was, "it adds nothing");
+    // or by its name, wherever its notes are
+    drive(&mut app, |ui| {
+        ui.click("Chords").unwrap();
+    });
+    assert_eq!((app.open, app.selected.len()), (Some(pad), 2));
+    // one clip chosen by itself is by itself again
+    let _ = app.update(Message::SelectClip(Some(pad)));
+    let _ = app.update(Message::OpenClip(pad));
+    let _ = app.update(Message::Transpose(12));
+    assert_eq!(keys(&app, bass), was.1);
+}
+
 /// Delete pressed once too often leaves the clip alone; a right-click takes a note away.
 #[test]
 fn deleting_notes_never_deletes_the_clip() {
@@ -2074,7 +2113,7 @@ fn keeping_what_was_played() {
     let mut app = App::new(Set::demo(), None, false);
     let _ = app.update(Message::SetView(View::Clips));
     let play = |app: &mut App, at: f64, key: u8, on: bool, playing: bool| {
-        let note = RecNote { beat: at, pass: 0, key, velocity: 0.8, on, what: Default::default() };
+        let note = RecNote { beat: at, pass: 0, key, velocity: 0.8, on, what: Default::default(), who: 0 };
         app.launcher.heard.push_back(Heard { note, playing });
     };
     let _ = app.update(Message::KeepPlayed);

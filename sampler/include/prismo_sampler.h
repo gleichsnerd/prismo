@@ -175,6 +175,9 @@ PRISMO_SAMPLER_API void prismo_sampler_cut(prismo_sampler *s);
 PRISMO_SAMPLER_API void prismo_sampler_sustain(prismo_sampler *s, int down);
 /* Pitch bend in semitones (the host scales its bend range). */
 PRISMO_SAMPLER_API void prismo_sampler_pitch_bend(prismo_sampler *s, float semitones);
+/* Microtuning: how far `note` sits from equal temperament, in semitones
+ * (note < 0 puts every key back). */
+PRISMO_SAMPLER_API void prismo_sampler_tune(prismo_sampler *s, int note, float semitones);
 
 /* Render `frames` frames, replacing what is in `out` / adding to it. */
 PRISMO_SAMPLER_API void prismo_sampler_render(prismo_sampler *s, float *out, int frames);

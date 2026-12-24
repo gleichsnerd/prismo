@@ -805,6 +805,9 @@ pub struct Track {
     /// it plays what another track plays, as well as its own clips: a layer of that sound
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hears: Option<Hears>,
+    /// the keyboard that plays it, whichever track's chosen, and that plays nothing else
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyboard: Option<String>,
     /// what its notes go through first
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub note_fx: Vec<crate::notefx::NoteFx>,
@@ -864,6 +867,7 @@ impl Track {
             instrument,
             mine: None,
             hears: None,
+            keyboard: None,
             note_fx: Vec::new(),
             devices: Vec::new(),
             volume: 0.0,
@@ -1164,6 +1168,9 @@ pub struct Set {
     /// feels taken from clips and recordings
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grooves: Vec<crate::groove::Groove>,
+    /// what its keys are tuned to (none: twelve equal steps)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuning: Option<crate::tuning::Tuning>,
     /// controller knobs and faders, learned onto controls
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mappings: Vec<Mapping>,
@@ -1225,6 +1232,7 @@ impl Default for Set {
             script: String::new(),
             snapshots: Vec::new(),
             grooves: Vec::new(),
+            tuning: None,
             mappings: Vec::new(),
         }
     }

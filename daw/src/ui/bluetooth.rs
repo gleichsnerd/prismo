@@ -48,6 +48,10 @@ impl App {
         }
     }
 
+    pub(super) fn air_is_on(&self) -> bool {
+        matches!(self.air.state, State::On(_))
+    }
+
     pub(super) fn look_for_bluetooth(&mut self, on: bool) {
         if !on {
             self.ask_radio(Ask::StopLooking);
@@ -63,7 +67,7 @@ impl App {
 
     /// New queues for what's played: one end to the player and the window, the other to give away.
     fn air_pipes(&mut self) -> Pipes {
-        let (tx, rx) = rtrb::RingBuffer::<[u8; 3]>::new(1024);
+        let (tx, rx) = rtrb::RingBuffer::<[u8; 4]>::new(1024);
         let (tx_ui, rx_ui) = rtrb::RingBuffer::<[u8; 3]>::new(1024);
         self.send(Command::Bluetooth(Some(rx)));
         self.air.played = Some(rx_ui);

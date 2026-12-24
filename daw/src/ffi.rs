@@ -117,6 +117,7 @@ unsafe extern "C" {
     pub fn prismo_pitch_bend(p: *mut prismo, semitones: c_float);
     pub fn prismo_note_bend(p: *mut prismo, note: c_int, semitones: c_float);
     pub fn prismo_pressure(p: *mut prismo, note: c_int, amount: c_float);
+    pub fn prismo_tune(p: *mut prismo, note: c_int, semitones: c_float);
     pub fn prismo_slide(p: *mut prismo, note: c_int, amount: c_float);
     pub fn prismo_note_mod(p: *mut prismo, note: c_int, index: c_int, amount: c_float);
 
@@ -150,6 +151,7 @@ unsafe extern "C" {
     pub fn prismo_sampler_param_info(index: c_int) -> *const prismo_sampler_param;
     pub fn prismo_sampler_param_find(id: *const c_char) -> c_int;
     pub fn prismo_sampler_set(s: *mut prismo_sampler, index: c_int, value: c_float);
+    pub fn prismo_sampler_tune(s: *mut prismo_sampler, note: c_int, semitones: c_float);
     pub fn prismo_sampler_pitch_bend(s: *mut prismo_sampler, semitones: c_float);
     pub fn prismo_sampler_new(sample_rate: c_float, max_block: c_int) -> *mut prismo_sampler;
     pub fn prismo_sampler_free(s: *mut prismo_sampler);

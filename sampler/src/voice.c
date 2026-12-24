@@ -151,7 +151,7 @@ void voice_render(prismo_sampler *s, voice *v, float *L, float *R, int frames) {
     const int hq = (int)P[P_QUALITY] == QUALITY_HIGH;
     const int ftype = (int)P[P_FILTER];
     const double conv = (double)sm->rate / s->rate;
-    const float note_pitch = z->z.key_track * ((float)v->note - z->z.root) + z->z.tune;
+    const float note_pitch = z->z.key_track * ((float)v->note - z->z.root) + z->z.tune + s->key_tune[v->note & 127];
     const float gain = v->gain * z->gain;
     const float pl = z->pan_l, pr = z->pan_r;
 

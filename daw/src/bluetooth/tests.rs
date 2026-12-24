@@ -252,7 +252,7 @@ fn pipes() -> (Pipes, impl FnMut() -> Vec<[u8; 3]>) {
     let (a, mut heard) = rtrb::RingBuffer::new(64);
     let (b, mut seen) = rtrb::RingBuffer::new(64);
     let all = move || {
-        let v: Vec<[u8; 3]> = std::iter::from_fn(|| heard.pop().ok()).collect();
+        let v: Vec<[u8; 3]> = std::iter::from_fn(|| heard.pop().ok()).map(|m: [u8; 4]| [m[0], m[1], m[2]]).collect();
         let w: Vec<[u8; 3]> = std::iter::from_fn(|| seen.pop().ok()).collect();
         assert_eq!(v, w);
         v

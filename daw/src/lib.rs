@@ -37,6 +37,7 @@ pub mod studio;
 pub mod tape;
 pub mod tempo;
 pub mod time;
+pub mod tuning;
 pub mod ui;
 pub mod vst3_host;
 pub mod waveform;

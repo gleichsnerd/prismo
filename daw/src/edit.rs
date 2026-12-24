@@ -1391,7 +1391,7 @@ mod tests {
     use crate::model::{Ctl, Instrument};
 
     fn rec(beat: f64, key: u8, velocity: f32, on: bool, what: Played) -> RecNote {
-        RecNote { beat, pass: 0, key, velocity, on, what }
+        RecNote { beat, pass: 0, key, velocity, on, what, who: 0 }
     }
 
     #[test]
@@ -1673,9 +1673,9 @@ mod tests {
     fn recorded_notes_become_a_clip() {
         use crate::audio::RecNote;
         let ev = [
-            RecNote { pass: 0, beat: 4.5, key: 60, velocity: 0.7, on: true, what: Default::default() },
-            RecNote { pass: 0, beat: 5.0, key: 60, velocity: 0.0, on: false, what: Default::default() },
-            RecNote { pass: 0, beat: 6.0, key: 64, velocity: 0.9, on: true, what: Default::default() },
+            RecNote { pass: 0, beat: 4.5, key: 60, velocity: 0.7, on: true, what: Default::default(), who: 0 },
+            RecNote { pass: 0, beat: 5.0, key: 60, velocity: 0.0, on: false, what: Default::default(), who: 0 },
+            RecNote { pass: 0, beat: 6.0, key: 64, velocity: 0.9, on: true, what: Default::default(), who: 0 },
         ];
         let notes = pair_notes(&ev, 7.0);
         assert_eq!(notes.len(), 2);

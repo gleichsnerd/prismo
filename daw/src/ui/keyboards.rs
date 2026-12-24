@@ -3,7 +3,7 @@
 
 use super::{App, Message, data_dir};
 use crate::audio::Command;
-use crate::bluetooth::{Decoder, Pipes};
+use crate::bluetooth::{Decoder, Pipes, number};
 use iced::Task;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -79,9 +79,10 @@ impl Wires {
             .partition(|w| self.wanted(&w.name) && there.iter().any(|x| x.0 == w.id));
         self.open = keep;
         for w in gone {
-            let Wire { held, _open, .. } = w;
+            let Wire { held, name, _open, .. } = w;
             drop(_open);
-            held.lock().unwrap().release(|m| to.lock().unwrap().push(m));
+            let who = number(&name);
+            held.lock().unwrap().release(|m| to.lock().unwrap().push_from(who, m));
         }
         let mut new = vec![];
         for (id, name, port) in there {
@@ -90,7 +91,7 @@ impl Wires {
             }
             let Ok(input) = midir::MidiInput::new("prismo") else { continue };
             let held = Arc::new(Mutex::new(Decoder::default()));
-            let (to, h) = (to.clone(), held.clone());
+            let (to, h, who) = (to.clone(), held.clone(), number(&name));
             let open = input.connect(
                 &port,
                 "prismo-in",
@@ -98,7 +99,7 @@ impl Wires {
                     if msg.len() >= 2 && msg[0] < 0xf0 {
                         let m = [msg[0], msg[1] & 0x7f, msg.get(2).copied().unwrap_or(0) & 0x7f];
                         h.lock().unwrap().note(m);
-                        to.lock().unwrap().push(m);
+                        to.lock().unwrap().push_from(who, m);
                     }
                 },
                 (),

@@ -159,9 +159,9 @@ pub enum Command {
     /// the device whose input the window looks at (a tuner, a spectrum), or a track's output
     Watch(u64),
     /// a MIDI input's raw messages, straight from its port (None: disconnect)
-    Midi(Option<Consumer<[u8; 3]>>),
+    Midi(Option<Consumer<[u8; 4]>>),
     /// the same, from a keyboard over Bluetooth (beside the wired one)
-    Bluetooth(Option<Consumer<[u8; 3]>>),
+    Bluetooth(Option<Consumer<[u8; 4]>>),
     /// what Wish's loops play, from the script thread
     Script(Consumer<crate::script::Played>),
 }
@@ -274,6 +274,8 @@ pub struct RecNote {
     pub velocity: f32,
     pub on: bool,
     pub what: Played,
+    /// the keyboard it came from
+    pub who: u8,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -406,14 +408,43 @@ fn any_armed(set: &Set) -> bool {
     set.tracks.iter().any(|t| t.arm && t.kind == Kind::Instrument)
 }
 
-/// Does this track play what comes from the MIDI input: the armed ones, or else the chosen one.
-fn plays_live(set: &Set, any: bool, focus: u64, id: u64) -> bool {
-    set.track(id).is_some_and(|t| t.kind == Kind::Instrument && if any { t.arm } else { id == focus })
+/// Whether a track is one that a keyboard plays, by the keyboard: one that's been given to a
+/// track plays that and no other, and such a track is played by nothing else on a wire.
+pub fn takes_from(set: &Set, t: &crate::model::Track, who: u8) -> bool {
+    let its = |t: &crate::model::Track| t.keyboard.as_deref().map(crate::bluetooth::number);
+    match its(t) {
+        Some(n) => who == 0 || n == who,
+        None => who == 0 || !set.tracks.iter().any(|x| its(x) == Some(who)),
+    }
+}
+
+/// Who's playing, and what they'd play: whether any track's armed, and the one that's chosen.
+#[derive(Clone, Copy)]
+struct Live {
+    any: bool,
+    focus: u64,
+    who: u8,
+}
+
+/// Does this track play what comes from the MIDI input: the one that keyboard was given to; or
+/// else the armed ones, or else the chosen one.
+fn plays_live(set: &Set, l: Live, id: u64) -> bool {
+    set.track(id).is_some_and(|t| {
+        t.kind == Kind::Instrument
+            && takes_from(set, t, l.who)
+            && if t.keyboard.is_some() && l.who != 0 {
+                true
+            } else if l.any {
+                t.arm
+            } else {
+                id == l.focus
+            }
+    })
 }
 
 /// Does it, or is it a layer of one that does?
-fn along_live(set: &Set, any: bool, focus: u64, id: u64) -> bool {
-    plays_live(set, any, focus, id) || set.source(id).is_some_and(|s| plays_live(set, any, focus, s.id))
+fn along_live(set: &Set, l: Live, id: u64) -> bool {
+    plays_live(set, l, id) || set.source(id).is_some_and(|s| plays_live(set, l, s.id))
 }
 
 /// A track's state on the audio thread.
@@ -627,8 +658,10 @@ pub struct Player {
     inputs: usize,
     raw: Vec<f32>,
     recorded: Recorded,
-    midi_in: Option<Consumer<[u8; 3]>>,
-    bluetooth_in: Option<Consumer<[u8; 3]>>,
+    midi_in: Option<Consumer<[u8; 4]>>,
+    bluetooth_in: Option<Consumer<[u8; 4]>>,
+    /// which keyboard what's being played now comes from (0: none in particular)
+    who: u8,
     script_in: Option<Consumer<crate::script::Played>>,
     /// script events waiting for their beat
     pending: Vec<crate::script::Played>,
@@ -735,6 +768,7 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         recorded: Recorded::default(),
         input_in: input.map(|i| i.0),
         midi_in: None,
+        who: 0,
         bluetooth_in: None,
         script_in: None,
         pending: Vec::with_capacity(8192),
@@ -1053,9 +1087,11 @@ impl Player {
                 self.compensate(&plan);
                 let tempo_changed = set.tempo != self.set.tempo || set.tempo_changes != self.set.tempo_changes;
                 let bpm = time::tempo_at(&set, here) as f32;
+                let tuning = set.tuning.as_ref().map_or([0.0; 128], |t| t.table());
                 for s in &mut self.strips {
                     if let Some(i) = &mut s.inst {
                         i.set_tempo(bpm);
+                        i.tune(&tuning);
                     }
                 }
                 let old = std::mem::replace(&mut self.set, set);
@@ -1206,8 +1242,9 @@ impl Player {
             Command::Expression(key, what, v) => {
                 let set = self.set.clone();
                 let any = any_armed(&set);
+                let live = Live { any, focus: self.focus, who: self.who };
                 for s in &mut self.strips {
-                    if along_live(&set, any, self.focus, s.id)
+                    if along_live(&set, live, s.id)
                         && let Some(i) = &mut s.inst
                     {
                         i.expression(key, what, v);
@@ -1218,8 +1255,9 @@ impl Player {
             Command::Moved(ctl, v) => {
                 let set = self.set.clone();
                 let any = any_armed(&set);
+                let live = Live { any, focus: self.focus, who: self.who };
                 for s in &mut self.strips {
-                    if along_live(&set, any, self.focus, s.id)
+                    if along_live(&set, live, s.id)
                         && let Some(i) = &mut s.inst
                     {
                         i.control(ctl, v);
@@ -1239,9 +1277,10 @@ impl Player {
     fn live_note(&mut self, key: u8, velocity: f32, on: bool) {
         let set = self.set.clone();
         let any = any_armed(&set);
+        let live = Live { any, focus: self.focus, who: self.who };
         let bit = 1u128 << (key & 0x7f);
         for s in &mut self.strips {
-            let to = if on { plays_live(&set, any, self.focus, s.id) } else { s.live & bit != 0 };
+            let to = if on { plays_live(&set, live, s.id) } else { s.live & bit != 0 };
             if !to {
                 continue;
             }
@@ -1258,7 +1297,7 @@ impl Player {
     /// What's played on a keyboard goes to the window: into the recording if there is one, and
     /// anyway, in case it was good.
     fn keep(&mut self, any: bool, key: u8, velocity: f32, on: bool, what: Played) {
-        let mut note = RecNote { beat: self.beat(), pass: self.pass, key, velocity, on, what };
+        let mut note = RecNote { beat: self.beat(), pass: self.pass, key, velocity, on, what, who: self.who };
         if any && self.recording_now() {
             let _ = self.notes_out.push(note);
         }
@@ -1267,7 +1306,7 @@ impl Player {
     }
 
     /// The next thing played, on the wired input or the one over Bluetooth.
-    fn next_midi(&mut self) -> Option<[u8; 3]> {
+    fn next_midi(&mut self) -> Option<[u8; 4]> {
         [&mut self.midi_in, &mut self.bluetooth_in].into_iter().flatten().find_map(|c| c.pop().ok())
     }
 
@@ -1331,6 +1370,7 @@ impl Player {
         }
         // the MIDI input: notes and bends for armed tracks
         while let Some(m) = self.next_midi() {
+            self.who = m[3];
             let ch = (m[0] & 0x0f) as usize;
             // MPE: channel 1 is the whole zone's; each other channel is one note
             let note = if self.mpe && ch > 0 { self.mpe_key[ch] } else { None };
@@ -1368,6 +1408,7 @@ impl Player {
             };
             self.command(c);
         }
+        self.who = 0;
         out.fill(0.0);
         let frames = out.len() / 2;
         let mut done = 0;
@@ -3154,6 +3195,59 @@ mod tests {
     }
 
     #[test]
+    fn keys_are_heard_where_theyre_tuned() {
+        use crate::tuning::Tuning;
+        for inst in [Instrument::prism(Some("Glass keys")), Instrument::sampler("Keys")] {
+            let mut s = one_note_set(inst, 0.0);
+            s.looping = false;
+            let n = &mut s.tracks[0].clips[0].notes[0];
+            (n.key, n.length) = (69, 2.0);
+            let hz = |s: &Set| {
+                let out = bounce(s, &none(), 48000.0, 0.0);
+                let mono: Vec<f32> = out[2 * 12000..2 * 18000].chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+                crate::ui::yin(&mono, 48000.0).unwrap()
+            };
+            let usual = hz(&s);
+            // A, nine keys up from C, is four and a half semitones up in quarter tones
+            s.tuning = Tuning::built_in("Quarter tones: 24 steps");
+            let by = 12.0 * (hz(&s) / usual).log2();
+            assert!((by + 4.5).abs() < 0.05, "{by}");
+            s.tuning = None;
+            assert!((hz(&s) / usual - 1.0).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_keyboard_can_be_given_to_a_track() {
+        use crate::bluetooth::number;
+        let mut s = Set::default();
+        let a = s.add_track("A", Instrument::prism(None));
+        let b = s.add_track("B", Instrument::prism(None));
+        s.track_mut(b).unwrap().keyboard = Some("Pads".into());
+        let (mut tx, rx) = rtrb::RingBuffer::<[u8; 4]>::new(64);
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Midi(Some(rx)));
+        h.send(Command::Focus(a));
+        let mut out = vec![0f32; 512];
+        let mut held = |p: &mut Player, who: u8, key: u8| {
+            tx.push([0x90, key, 100, who]).unwrap();
+            p.process(&mut out);
+            let on: Vec<u64> = p.strips.iter().filter(|s| s.live & (1 << key) != 0).map(|s| s.id).collect();
+            tx.push([0x80, key, 0, who]).unwrap();
+            p.process(&mut out);
+            assert!(p.strips.iter().all(|s| s.live == 0));
+            on
+        };
+        // its own keyboard plays it though another's chosen; any other plays the chosen one
+        assert_eq!(held(&mut p, number("Pads"), 60), [b]);
+        assert_eq!(held(&mut p, number("Big keys"), 61), [a]);
+        h.send(Command::Focus(b));
+        assert_eq!(held(&mut p, number("Big keys"), 62), [] as [u64; 0]);
+        // the computer's own keys go wherever's chosen
+        assert_eq!(held(&mut p, 0, 63), [b]);
+    }
+
+    #[test]
     fn a_clip_plays_with_its_feel() {
         let mut s = kick_at(0.25);
         s.looping = false;
@@ -3732,7 +3826,7 @@ mod tests {
             t.arm = false;
         }
         let (mut p, mut h) = start(&s);
-        let (mut tx, rx) = rtrb::RingBuffer::<[u8; 3]>::new(64);
+        let (mut tx, rx) = rtrb::RingBuffer::<[u8; 4]>::new(64);
         h.send(Command::Midi(Some(rx)));
         let mut out = vec![0f32; 2 * 512];
         let mut step = |p: &mut Player| {
@@ -3740,22 +3834,23 @@ mod tests {
             [a, b].map(|id| p.strips.iter().find(|s| s.id == id).unwrap().live)
         };
         let c = 1u128 << 60;
-        tx.push([0x90, 60, 100]).unwrap();
+        tx.push([0x90, 60, 100, 0]).unwrap();
         assert_eq!(step(&mut p), [0, 0], "nothing is armed or chosen");
         h.send(Command::Focus(b));
-        tx.push([0x90, 60, 100]).unwrap();
+        tx.push([0x90, 60, 100, 0]).unwrap();
         assert_eq!(step(&mut p), [0, c]);
         // another is chosen with the key down: it still ends where it began
         h.send(Command::Focus(a));
         step(&mut p);
-        tx.push([0x80, 60, 0]).unwrap();
+        tx.push([0x80, 60, 0, 0]).unwrap();
         assert_eq!(step(&mut p), [0, 0]);
         // the pedal holds what's let go of, until it's up
         for m in [[0xb0, 64, 127], [0x90, 60, 100], [0x80, 60, 0]] {
-            tx.push(m).unwrap();
+            let [a, b, c] = m;
+            tx.push([a, b, c, 0]).unwrap();
         }
         assert_eq!(step(&mut p), [c, 0]);
-        tx.push([0xb0, 64, 0]).unwrap();
+        tx.push([0xb0, 64, 0, 0]).unwrap();
         assert_eq!(step(&mut p), [0, 0]);
     }
 
@@ -4168,8 +4263,8 @@ mod tests {
         let t = s.add_track("Lead", Instrument::prism(None));
         s.track_mut(t).unwrap().arm = true;
         let (mut p, mut h) = start(&s);
-        let (mut wired, a) = rtrb::RingBuffer::<[u8; 3]>::new(64);
-        let (mut air, b) = rtrb::RingBuffer::<[u8; 3]>::new(64);
+        let (mut wired, a) = rtrb::RingBuffer::<[u8; 4]>::new(64);
+        let (mut air, b) = rtrb::RingBuffer::<[u8; 4]>::new(64);
         h.send(Command::Midi(Some(a)));
         h.send(Command::Bluetooth(Some(b)));
         let loud = |p: &mut Player| {
@@ -4178,9 +4273,9 @@ mod tests {
             out.iter().fold(0f32, |m, x| m.max(x.abs()))
         };
         assert!(loud(&mut p) < 1e-6);
-        air.push([0x90, 60, 100]).unwrap();
+        air.push([0x90, 60, 100, 0]).unwrap();
         assert!(loud(&mut p) > 1e-3, "heard over Bluetooth, with a wired one there too");
-        wired.push([0x90, 64, 100]).unwrap();
+        wired.push([0x90, 64, 100, 0]).unwrap();
         // the wired one going away leaves the other be
         h.send(Command::Midi(None));
         assert!(loud(&mut p) > 1e-3);
@@ -4193,14 +4288,14 @@ mod tests {
             let t = s.add_track("Lead", Instrument::prism(None));
             s.track_mut(t).unwrap().arm = true;
             let (mut p, mut h) = start(&s);
-            let (mut tx, rx) = rtrb::RingBuffer::<[u8; 3]>::new(64);
+            let (mut tx, rx) = rtrb::RingBuffer::<[u8; 4]>::new(64);
             h.send(Command::Mpe(true));
             h.send(Command::Midi(Some(rx)));
             // channel 2: a note, and (maybe) bent up an octave (48 semitones is the full range)
-            tx.push([0x91, 57, 100]).unwrap();
+            tx.push([0x91, 57, 100, 0]).unwrap();
             if bend {
                 let v = 8192 + 8192 / 4; // +12 semitones
-                tx.push([0xe1, (v & 0x7f) as u8, (v >> 7) as u8]).unwrap();
+                tx.push([0xe1, (v & 0x7f) as u8, (v >> 7) as u8, 0]).unwrap();
             }
             let mut out = vec![0f32; 2 * 24000];
             p.process(&mut out);

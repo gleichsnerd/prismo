@@ -383,7 +383,12 @@ impl App {
                 items.push(item("A square in the clip grid", "", false, vec![Message::ClipToGrid(*id)]));
             }
             MenuOf::Notes(None) => {
-                let some = if self.notes.is_empty() { "All the notes" } else { "The notes you've chosen" };
+                let clips = self.edited().len();
+                let some = match (self.notes.is_empty(), clips) {
+                    (false, _) => "The notes you've chosen".to_string(),
+                    (_, 0 | 1) => "All the notes".to_string(),
+                    (_, n) => format!("All the notes, in {n} clips"),
+                };
                 items.push(container(text(some).size(11).font(SANS).color(DIM())).padding([4, 10]).into());
                 let mut tools = vec![Tool::Timing, Tool::Feel, Tool::Rhythm, Tool::Pitch, Tool::Chords, Tool::Ideas];
                 if self.on_drum_grid() {
@@ -619,6 +624,37 @@ impl App {
                     .padding([2, 6])
                     .into(),
                 );
+                // (with one keyboard there's nothing to choose)
+                let mut boards: Vec<String> =
+                    self.wires.ports.iter().filter(|p| !p.contains("Through")).cloned().collect();
+                if self.air_is_on() {
+                    boards.push(crate::bluetooth::AIR.into());
+                }
+                if t.kind == Kind::Instrument && (boards.len() > 1 || t.keyboard.is_some()) {
+                    const ANY: &str = "Any keyboard, when it's chosen";
+                    let now = t.keyboard.clone().unwrap_or(ANY.into());
+                    boards.insert(0, ANY.into());
+                    if !boards.contains(&now) {
+                        boards.push(now.clone());
+                    }
+                    items.push(
+                        container(
+                            column![
+                                text("Played by").size(11).font(SANS).color(DIM()),
+                                pick_list(boards, Some(now), move |n| {
+                                    Message::MenuDo(vec![Message::Keyboard(id, (n != ANY).then_some(n))])
+                                })
+                                .text_size(11)
+                                .padding([3, 8])
+                                .width(Fill)
+                                .style(picker)
+                            ]
+                            .spacing(3),
+                        )
+                        .padding([2, 6])
+                        .into(),
+                    );
+                }
                 if t.kind == Kind::Group {
                     let word = if t.together { "Edit its tracks one by one" } else { "Edit its tracks as one" };
                     items.push(item(word, "", false, vec![Message::Together(id)]));

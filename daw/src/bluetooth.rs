@@ -163,11 +163,25 @@ pub enum Say {
 }
 
 /// Where the notes go: to the player, and to the window (for scripts and knobs).
-pub struct Pipes(pub Producer<[u8; 3]>, pub Producer<[u8; 3]>);
+pub struct Pipes(pub Producer<[u8; 4]>, pub Producer<[u8; 3]>);
+
+/// What the one over Bluetooth is called, when a track's told which keyboard plays it.
+pub const AIR: &str = "Bluetooth keyboard";
+
+/// A keyboard's name as a number that fits beside a message (never 0: that's nobody in
+/// particular, like the computer's own keys).
+pub fn number(name: &str) -> u8 {
+    let h = name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+    (h % 255) as u8 + 1
+}
 
 impl Pipes {
     pub(crate) fn push(&mut self, m: [u8; 3]) {
-        let _ = self.0.push(m);
+        self.push_from(number(AIR), m);
+    }
+    /// from which keyboard
+    pub(crate) fn push_from(&mut self, who: u8, m: [u8; 3]) {
+        let _ = self.0.push([m[0], m[1], m[2], who]);
         let _ = self.1.push(m);
     }
 }

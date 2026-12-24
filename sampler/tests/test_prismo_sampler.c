@@ -201,6 +201,19 @@ static void test_pitch(void) {
     float *out = play(s, 9600);
     NEAR(freq_of(out, 480, 9000), 440 * pow(2, 13 / 12.0), 440 * pow(2, 13 / 12.0) * 0.002);
     free(out);
+    /* one key a quarter tone flat, and only that one; then none */
+    prismo_sampler_set_by_id(s, "tune", 0.f);
+    prismo_sampler_set_by_id(s, "fine", 0.f);
+    prismo_sampler_tune(s, 69, -0.5f);
+    for (int i = 0; i < 3; i++) {
+        prismo_sampler_reset(s);
+        if (i == 2) prismo_sampler_tune(s, -1, 0.f);
+        prismo_sampler_note_on(s, i == 1 ? 57 : 69, 1.f);
+        out = play(s, 9600);
+        const double hz = i == 0 ? 440 * pow(2, -0.5 / 12.0) : i == 1 ? 220 : 440;
+        NEAR(freq_of(out, 480, 9000), hz, hz * 0.002);
+        free(out);
+    }
     prismo_sampler_free(s);
     free(a);
 

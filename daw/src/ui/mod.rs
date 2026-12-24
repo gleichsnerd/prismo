@@ -90,6 +90,12 @@ pub enum Message {
     NotesMenu,
     /// the feel the open clip plays with; one taken from a clip (the open one's, if it's none)
     Feel(Option<String>),
+    /// the keyboard that plays a track
+    Keyboard(u64, Option<String>),
+    /// what the song's tuned to, and the key that's built up from
+    Tuning(String),
+    TuningRoot(u8),
+    TuningRead(Result<crate::tuning::Tuning, String>),
     TakeFeel(Option<u64>),
     Strum,
     Arpeggio,
@@ -603,6 +609,10 @@ pub enum Message {
     ReplInput(String),
     ReplRun,
 }
+
+/// What a song's tuned to unless it's tuned to something else, and how to bring one in.
+pub const USUAL: &str = "As a piano is";
+pub const SCALA: &str = "From a Scala file\u{2026}";
 
 /// A track being recorded, and the file its sound goes to.
 struct TakeFile {
@@ -1879,6 +1889,45 @@ impl App {
                     None => self.status = "There's too little in it to tell its feel".into(),
                 }
             }
+            Message::Keyboard(id, name) => {
+                self.status = match &name {
+                    Some(n) => format!("{n} plays this track now, and only this one"),
+                    None => "It's played by any keyboard, when it's the chosen track".into(),
+                };
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.keyboard = name;
+                    }
+                });
+            }
+            Message::Tuning(name) if name == SCALA => {
+                return Task::perform(
+                    async {
+                        let f = rfd::AsyncFileDialog::new().add_filter("Scala tuning", &["scl"]).pick_file().await?;
+                        let name = f.path().file_stem().map_or("Tuning".into(), |n| n.to_string_lossy().into_owned());
+                        // (old ones aren't always written in Unicode)
+                        let text = String::from_utf8_lossy(&f.read().await).into_owned();
+                        Some(crate::tuning::Tuning::from_scala(&name, &text))
+                    },
+                    |t| t.map_or(Message::Noop, Message::TuningRead),
+                );
+            }
+            Message::Tuning(name) => {
+                let root = self.set.tuning.as_ref().map(|t| t.root).or(self.scale.map(|s| s.0)).unwrap_or(0);
+                let kept = self.set.tuning.clone().filter(|t| t.name == name);
+                let new = kept.or(crate::tuning::Tuning::built_in(&name)).map(|t| crate::tuning::Tuning { root, ..t });
+                self.edit(|s| s.tuning = new);
+            }
+            Message::TuningRead(Ok(t)) => {
+                self.status = format!("Tuned to {}: {} steps", t.name, t.cents.len());
+                self.edit(|s| s.tuning = Some(t));
+            }
+            Message::TuningRead(Err(e)) => self.status = format!("Couldn't read that tuning: {e}"),
+            Message::TuningRoot(k) => self.edit(|s| {
+                if let Some(t) = &mut s.tuning {
+                    t.root = k;
+                }
+            }),
             Message::Strum => self.notes_made(|n, _| edit::strum(n, 0.05)),
             Message::Arpeggio => self.notes_made(edit::arpeggio),
             Message::Chop(step) => self.notes_made(|n, _| edit::chop(n, step)),
@@ -3724,7 +3773,10 @@ impl App {
             }
             Message::SelectClips(ids) => self.selected = ids,
             Message::OpenClip(c) => {
-                self.selected = vec![c];
+                // (one of several chosen is opened with the rest behind it)
+                if !self.selected.contains(&c) {
+                    self.selected = vec![c];
+                }
                 self.open = Some(c);
                 self.notes.clear();
                 self.tab = Tab::Editor;
@@ -5119,15 +5171,19 @@ impl App {
         self.notes = picked;
     }
 
-    fn notes_op(&mut self, f: impl FnOnce(&mut [Note], (f64,))) {
+    fn notes_op(&mut self, f: impl Fn(&mut [Note], (f64,))) {
         let Some(id) = self.open else { return };
+        let all = self.edited();
         let sel = self.notes.clone();
         let grid = self.grid;
         self.edit(|s| {
-            let Some(c) = s.clip_mut(id) else { return };
             if sel.is_empty() {
-                f(&mut c.notes, (grid,));
-            } else {
+                for id in all {
+                    if let Some(c) = s.clip_mut(id) {
+                        f(&mut c.notes, (grid,));
+                    }
+                }
+            } else if let Some(c) = s.clip_mut(id) {
                 let mut picked: Vec<Note> = sel.iter().filter_map(|i| c.notes.get(*i).cloned()).collect();
                 f(&mut picked, (grid,));
                 for (k, i) in sel.iter().enumerate() {
@@ -5140,20 +5196,34 @@ impl App {
     }
 
     /// Other notes in place of the chosen ones, or all of them, made from those and the grid.
-    fn notes_made(&mut self, f: impl FnOnce(&[Note], f64) -> Vec<Note>) {
+    fn notes_made(&mut self, f: impl Fn(&[Note], f64) -> Vec<Note>) {
         let Some(id) = self.open else { return };
         let sel = std::mem::take(&mut self.notes);
+        let all = if sel.is_empty() { self.edited() } else { vec![id] };
         let grid = self.grid;
         self.edit(|s| {
-            let Some(c) = s.clip_mut(id) else { return };
-            let (picked, mut keep): (Vec<_>, Vec<_>) = std::mem::take(&mut c.notes)
-                .into_iter()
-                .enumerate()
-                .partition(|(i, _)| sel.is_empty() || sel.contains(i));
-            let picked: Vec<Note> = picked.into_iter().map(|p| p.1).collect();
-            c.notes = keep.drain(..).map(|p| p.1).collect();
-            c.notes.extend(f(&picked, grid));
+            for id in all {
+                let Some(c) = s.clip_mut(id) else { continue };
+                let notes = std::mem::take(&mut c.notes).into_iter().enumerate();
+                let (picked, keep): (Vec<_>, Vec<_>) = notes.partition(|(i, _)| sel.is_empty() || sel.contains(i));
+                let picked: Vec<Note> = picked.into_iter().map(|p| p.1).collect();
+                c.notes = keep.into_iter().map(|p| p.1).collect();
+                c.notes.extend(f(&picked, grid));
+            }
         });
+    }
+
+    /// The clips being edited together: those chosen, if the open one's among them, that have
+    /// notes to edit.
+    pub fn edited(&self) -> Vec<u64> {
+        let Some(open) = self.open else { return vec![] };
+        let notes = |c: &u64| {
+            self.set.clip(*c).is_some_and(|(t, c)| c.audio.is_none() && !matches!(t.instrument, Instrument::Kit { .. }))
+        };
+        if !self.selected.contains(&open) || !notes(&open) {
+            return vec![open];
+        }
+        self.selected.iter().copied().filter(notes).collect()
     }
 
     /// What a script asked of the set, as one edit.
@@ -6110,25 +6180,29 @@ impl App {
     fn finish_recording(&mut self) {
         self.tick_audio();
         let end = self.playhead;
-        let notes = edit::pair_notes(&self.rec_notes, end);
-        // going round the loop: each time round is a take
-        let passes = self.rec_notes.iter().map(|n| n.pass).max().unwrap_or(0) as usize + 1;
         let (ls, le) = (self.set.loop_start, self.set.loop_end);
-        let note_takes: Option<Vec<Vec<(f64, Note)>>> = (self.set.looping && passes > 1).then(|| {
-            (0..passes)
-                .map(|p| {
-                    let evs: Vec<_> = self.rec_notes.iter().filter(|n| n.pass as usize == p).cloned().collect();
-                    edit::pair_notes(&evs, le)
-                })
-                .collect()
-        });
-        let last = self.rec_notes.iter().filter(|n| n.pass as usize + 1 == passes).cloned().collect::<Vec<_>>();
-        let moves = edit::recorded_moves(if note_takes.is_some() { &last } else { &self.rec_notes });
+        type Played = (u64, Vec<(f64, Note)>, Option<Vec<Vec<(f64, Note)>>>, Vec<crate::model::Moved>);
+        // each armed track has what was played on the keyboard that plays it
+        let played: Vec<Played> = self
+            .set
+            .tracks
+            .iter()
+            .filter(|t| t.arm && t.kind == Kind::Instrument)
+            .map(|t| {
+                let own = |n: &&RecNote| audio::takes_from(&self.set, t, n.who);
+                let all: Vec<RecNote> = self.rec_notes.iter().filter(own).cloned().collect();
+                // going round the loop: each time round is a take
+                let passes = all.iter().map(|n| n.pass).max().unwrap_or(0) as usize + 1;
+                let of = |p: usize| all.iter().filter(|n| n.pass as usize == p).cloned().collect::<Vec<_>>();
+                let takes = (self.set.looping && passes > 1)
+                    .then(|| (0..passes).map(|p| edit::pair_notes(&of(p), le)).collect::<Vec<_>>());
+                let moves = edit::recorded_moves(&if takes.is_some() { of(passes - 1) } else { all.clone() });
+                (t.id, edit::pair_notes(&all, end), takes, moves)
+            })
+            .collect();
         let taken = std::mem::take(&mut self.rec_files);
         let frames = std::mem::take(&mut self.rec_frames) / 2 / taken.len().max(1);
         let from = self.rec_audio_from;
-        let armed_inst: Vec<u64> =
-            self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Instrument).map(|t| t.id).collect();
         let mut sounds = vec![];
         for TakeFile { track, file, w } in taken {
             let Some(mut w) = w else { continue };
@@ -6158,7 +6232,7 @@ impl App {
         let mut new_sounds = vec![];
         let mut added = None;
         self.edit(|s| {
-            for t in &armed_inst {
+            for (t, notes, note_takes, _) in &played {
                 // over what's there already, every time round adds to it (a beat built up a drum
                 // at a time); on an empty stretch, each time round is a take to choose from
                 let there = s.track(*t).is_some_and(|t| {
@@ -6181,8 +6255,8 @@ impl App {
                     }
                 }
             }
-            for t in &armed_inst {
-                edit::add_moves(s, *t, &moves);
+            for (t, _, _, moves) in &played {
+                edit::add_moves(s, *t, moves);
             }
             for (track, file, a) in &sounds {
                 let id = s.new_id();

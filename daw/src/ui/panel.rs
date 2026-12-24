@@ -801,6 +801,17 @@ impl App {
         let drums = self.on_drum_grid();
         // (what can be done to the notes is a menu of its own, by kind)
         let change = small("Change the notes\u{2026}", false, MINT(), Message::NotesMenu);
+        // the clips open along with it: a press goes to one, wherever its notes are
+        let with = self.edited();
+        let with = (with.len() > 1).then(|| {
+            let mut r = row![text("Along with").size(10).font(SANS).color(DIM())].spacing(4).align_y(Alignment::Center);
+            for (t, x) in with.iter().filter(|x| **x != c.id).filter_map(|x| self.set.clip(*x)).take(4) {
+                let col = x.color.map(track_color).unwrap_or(track_color(t.color));
+                let name: String = x.name.chars().take(14).collect();
+                r = r.push(small(name, true, col, Message::OpenClip(x.id)));
+            }
+            r
+        });
         let (strips, strip) = self.strips_for(t, c);
         let quantize = small("Quantize", false, VIOLET(), Message::Quantize);
         let pitch_tools: Element<_> = if drums {
@@ -862,6 +873,7 @@ impl App {
             // (these are in the menu, and here while they're on, to be seen and turned off)
             self.step.map(|_| small("Step by step", true, MINT(), Message::StepInput)),
             self.clip_wish.then(|| small("As code", true, VIOLET(), Message::ClipWish)),
+            with,
             Space::new().width(Fill),
             colors,
             small("Close", false, VIOLET(), Message::CloseEditor),
@@ -888,6 +900,13 @@ impl App {
             } else {
                 &[]
             },
+            others: self
+                .edited()
+                .into_iter()
+                .filter(|x| *x != c.id)
+                .filter_map(|x| self.set.clip(x))
+                .map(|(t, x)| (x, x.color.map(track_color).unwrap_or(track_color(t.color)), x.start - c.start))
+                .collect(),
             under_name: self.strip_name(t, c, self.under_now(c)),
         })
         .width(Fill)
@@ -1141,6 +1160,14 @@ impl App {
             1 => "1 bar".to_string(),
             n => format!("{n} bars"),
         });
+        const NOTES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+        let mut tunings = vec![super::USUAL.to_string()];
+        tunings.extend(crate::tuning::BUILT_IN.iter().map(|t| t.0.to_string()));
+        let tuning = self.set.tuning.as_ref().map_or(super::USUAL.to_string(), |t| t.name.clone());
+        if !tunings.contains(&tuning) {
+            tunings.push(tuning.clone());
+        }
+        tunings.push(super::SCALA.into());
         let feel = column![
             text("Feel and recording").size(10).font(SANS).color(DIM()),
             row![
@@ -1162,6 +1189,24 @@ impl App {
                 .text_size(12)
                 .padding([2, 6])
                 .style(picker),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            row![
+                text("Tuning").size(12).font(SANS).width(80),
+                pick_list(tunings, Some(tuning), Message::Tuning)
+                    .text_size(12)
+                    .padding([2, 6])
+                    .width(210)
+                    .style(picker),
+                self.set.tuning.as_ref().map(|t| {
+                    pick_list(NOTES, Some(NOTES[(t.root % 12) as usize]), |n| {
+                        Message::TuningRoot(NOTES.iter().position(|x| *x == n).unwrap_or(0) as u8)
+                    })
+                    .text_size(12)
+                    .padding([2, 6])
+                    .style(picker)
+                }),
             ]
             .spacing(8)
             .align_y(Alignment::Center),

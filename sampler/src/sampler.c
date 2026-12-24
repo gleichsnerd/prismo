@@ -269,6 +269,16 @@ void prismo_sampler_pitch_bend(prismo_sampler *s, float semitones) {
     if (s && semitones == semitones) s->bend = clampf(semitones, -96.f, 96.f);
 }
 
+void prismo_sampler_tune(prismo_sampler *s, int note, float semitones) {
+    if (!s || semitones != semitones || note > 127) return;
+    semitones = clampf(semitones, -96.f, 96.f);
+    if (note >= 0) {
+        s->key_tune[note] = semitones;
+        return;
+    }
+    memset(s->key_tune, 0, sizeof s->key_tune);
+}
+
 /* ---- rendering ------------------------------------------------------------------------------- */
 
 #define MAX_SUBS 64

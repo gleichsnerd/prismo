@@ -100,6 +100,8 @@ pub struct Roll<'a> {
     pub under_name: String,
     /// notes to outline, for someone who doesn't know where to begin
     pub try_these: &'a [(u8, f64)],
+    /// clips edited along with it: each, its colour, and how far after this one it starts
+    pub others: Vec<(&'a Clip, Color, f64)>,
 }
 
 #[derive(Clone)]
@@ -437,6 +439,15 @@ impl canvas::Program<Message> for Roll<'_> {
                     };
                     return Some(Action::publish(pick).and_capture());
                 }
+                // another clip's note, behind: that's the one to edit now
+                let b = self.beat(bounds, p.x);
+                let there = |(c, _, by): &&(&Clip, Color, f64)| {
+                    c.notes.iter().any(|n| n.key == key && b >= n.start + by && b < n.start + by + n.length)
+                };
+                if let Some((c, ..)) = self.others.iter().find(there) {
+                    state.drag = None;
+                    return Some(Action::publish(Message::OpenClip(c.id)).and_capture());
+                }
                 if state.modifiers.shift() {
                     state.drag = Some(Drag::Box { from: p, to: p });
                     return Some(Action::request_redraw().and_capture());
@@ -702,6 +713,20 @@ impl canvas::Program<Message> for Roll<'_> {
                 f.stroke(&p, Stroke::default().with_width(1.5).with_color(TEXT()));
             }
         };
+        for (c, color, by) in &self.others {
+            for n in c.notes.iter().filter(|n| n.start < c.extent()) {
+                let row = self.top as i32 - n.key as i32;
+                let y = row as f32 * NOTE_ROW + self.head();
+                let (x0, x1) = (self.x(bounds, n.start + by).max(KEYS), self.x(bounds, n.start + by + n.length));
+                if row < 0 || y + NOTE_ROW > notes_h || x1 <= KEYS || x0 >= w {
+                    continue;
+                }
+                let size = Size::new((x1 - x0 - 1.0).max(2.0), NOTE_ROW - 2.0);
+                let p = Path::rounded_rectangle(Point::new(x0 + 0.5, y + 1.0), size, 3.0.into());
+                f.fill(&p, alpha(*color, 0.16));
+                f.stroke(&p, Stroke::default().with_width(1.0).with_color(alpha(*color, 0.45)));
+            }
+        }
         let resize = match state.drag {
             Some(Drag::Resize { index, length }) => Some((self.clip.notes[index].length, length)),
             _ => None,

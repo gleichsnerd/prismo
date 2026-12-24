@@ -22,7 +22,8 @@ it.
   into audio where it is, or a whole track frozen.
 - **Clips**: a grid to play live from, with scenes, launch timing, clips that lead to
   others, recording into squares, and performances recorded onto the timeline.
-- **MIDI editing**: the piano roll (velocity, scales and chords, quantize,
+- **MIDI editing**: several clips at once; a keyboard given to a track; other tunings
+  (some built in, or any Scala file); the piano roll (velocity, scales and chords, quantize,
   humanize, legato, strum, arpeggios, ornaments, ideas to start from, step input),
   a feel for each clip (Prismo's own, or taken from a clip or a recording), the drum grid (accents, flams, chance per hit),
   and clips written as Wish.

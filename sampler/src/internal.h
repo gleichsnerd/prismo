@@ -104,6 +104,7 @@ struct prismo_sampler {
     int last_zone;
     float last_key;          /* where the next note glides from (-1: nowhere yet) */
     float bend;
+    float key_tune[128];     /* how far each key is from equal temperament, in semitones */
     int pedal;
     uint32_t rng;
     int rr_count[RR_GROUPS];

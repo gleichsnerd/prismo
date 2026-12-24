@@ -45,6 +45,9 @@ pub struct Running {
     wheel: f32,
     vibrato: f32,
     rate: f64,
+    /// how far each key should be from where it usually is, and where the engine has it now
+    tuning: [f32; 128],
+    tuned: [f32; 128],
 }
 
 unsafe impl Send for Running {}
@@ -103,6 +106,8 @@ impl Running {
                     let mut r = Running {
                         engine: Engine::Prism(p),
                         plugin: None,
+                        tuning: [0.0; 128],
+                        tuned: [0.0; 128],
                         bend: 0.0,
                         wheel: 0.0,
                         vibrato: 0.0,
@@ -122,6 +127,8 @@ impl Running {
                     let mut r = Running {
                         engine: Engine::Kit(k),
                         plugin: None,
+                        tuning: [0.0; 128],
+                        tuned: [0.0; 128],
                         bend: 0.0,
                         wheel: 0.0,
                         vibrato: 0.0,
@@ -149,6 +156,8 @@ impl Running {
                     let mut r = Running {
                         engine: Engine::Sampler(s),
                         plugin: None,
+                        tuning: [0.0; 128],
+                        tuned: [0.0; 128],
                         bend: 0.0,
                         wheel: 0.0,
                         vibrato: 0.0,
@@ -175,6 +184,8 @@ impl Running {
         let mut r = Running {
             engine: Engine::None,
             plugin: Some(Box::new(proc)),
+            tuning: [0.0; 128],
+            tuned: [0.0; 128],
             bend: 0.0,
             wheel: 0.0,
             vibrato: 0.0,
@@ -295,10 +306,32 @@ impl Running {
         }
     }
 
+    /// Another tuning, from the next note of each key on.
+    pub fn tune(&mut self, table: &[f32; 128]) {
+        self.tuning = *table;
+    }
+
     pub fn note_on(&mut self, key: u8, velocity: f32) {
+        let k = (key & 127) as usize;
+        let off = self.tuning[k];
+        let moves = self.tuned[k] != off;
+        self.tuned[k] = off;
         if let Some(p) = &mut self.plugin {
             p.note_on(key, velocity);
+            // (a plugin's told of each note, as it forgets)
+            if moves || off != 0.0 {
+                p.expression(key, Expression::Bend, off);
+            }
             return;
+        }
+        if moves {
+            unsafe {
+                match self.engine {
+                    Engine::Prism(p) => ffi::prismo_tune(p, k as i32, off),
+                    Engine::Sampler(s) => ffi::prismo_sampler_tune(s, k as i32, off),
+                    _ => {}
+                }
+            }
         }
         unsafe {
             match self.engine {
