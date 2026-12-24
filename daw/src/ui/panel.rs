@@ -1775,7 +1775,7 @@ impl App {
         // (only where there's something it could be)
         let others: Vec<String> =
             self.wires.ports.iter().filter(|p| self.decks.is(p).is_none() && !p.contains("Through")).cloned().collect();
-        if !others.is_empty() {
+        if self.more_setup && !others.is_empty() {
             v = v.push(line(
                 "Faders",
                 pick_list(others, None::<String>, Message::FaderBox)
@@ -1797,7 +1797,7 @@ impl App {
         let cur = Some(self.wires.only.clone().unwrap_or(ALL.into()));
         let playing: Vec<&str> = self.wires.open().collect();
         let wires = match &playing[..] {
-            [] => "Plug one in, and it plays the track you've chosen".to_string(),
+            [] => "Plug in a keyboard, a pad controller or a synth, and it shows up here".to_string(),
             some => format!("Connected: {}. It plays the track you've chosen", some.join(", ")),
         };
         let files = row![
@@ -1843,6 +1843,7 @@ impl App {
             .color(DIM()),
         ]
         .spacing(9);
+        let more = self.more_setup;
         let gear = column![
             heading("Keyboards and controllers"),
             row![line(
@@ -1859,13 +1860,17 @@ impl App {
             text(wires).size(11).font(SANS).color(DIM()),
             self.bluetooth_line(),
             self.decks_list(),
-            line("Knobs", self.mappings_view(), ""),
-            heading("Your gear"),
-            self.gear_list(),
-            heading("In time with others"),
-            self.time_with(),
+            (more || self.learn_armed || self.mpe || !self.set.mappings.is_empty()).then(|| line(
+                "Knobs",
+                self.mappings_view(),
+                ""
+            )),
+            (!self.wires.gear.is_empty()).then(|| heading("Your gear")),
+            (!self.wires.gear.is_empty()).then(|| self.gear_list()),
+            (more || self.lead.is_some()).then(|| heading("In time with others")),
+            (more || self.lead.is_some()).then(|| self.time_with()),
             heading("Plugins"),
-            line(
+            more.then(|| line(
                 "If one crashes",
                 row![
                     small("It takes Prismo with it", !crate::sandbox::enabled(), VIOLET(), Message::Sandbox(false)),
@@ -1874,8 +1879,9 @@ impl App {
                 .spacing(6)
                 .into(),
                 "Restarting is safer and takes a little more of the computer",
-            ),
+            )),
             self.plugin_list(),
+            small(if more { "Show less" } else { "More settings" }, more, VIOLET(), Message::MoreSetup(!more)),
         ]
         .spacing(9);
         // side by side where there's room: what it's heard through, and what's plugged in
@@ -2305,6 +2311,8 @@ impl App {
                 .font(SANS)
                 .color(AMBER()),
         };
+        // (what few need waits under More; but one that's been changed is always in sight)
+        let (more, a) = (self.more_setup, &self.audio_setup);
         column![
             now,
             line(
@@ -2332,7 +2340,7 @@ impl App {
                     .into(),
                 "Each audio track picks which of its inputs it records",
             ),
-            line(
+            (more || a.cue.is_some() || self.out_channels >= 4).then(|| line(
                 "Headphones",
                 pick_list(cues, cur_cue, Message::AudioCue)
                     .text_size(12)
@@ -2341,8 +2349,8 @@ impl App {
                     .style(picker)
                     .into(),
                 "Hear the click, sounds you try and picked tracks apart from the song",
-            ),
-            line(
+            )),
+            (more || a.buffer.is_some()).then(|| line(
                 "Buffer",
                 pick_list(bufs, cur_buf, Message::AudioBuffer)
                     .text_size(12)
@@ -2351,8 +2359,8 @@ impl App {
                     .style(picker)
                     .into(),
                 "If it crackles, go steadier. If keys feel late, go quicker",
-            ),
-            line(
+            )),
+            (more || a.rate.is_some()).then(|| line(
                 "Sample rate",
                 pick_list(rates, cur_rate, Message::AudioRate)
                     .text_size(12)
@@ -2361,8 +2369,8 @@ impl App {
                     .style(picker)
                     .into(),
                 "Automatic is right unless you know otherwise",
-            ),
-            line(
+            )),
+            (more || a.cores.is_some()).then(|| line(
                 "Computer",
                 pick_list(cores, cur_cores, Message::AudioCores)
                     .text_size(12)
@@ -2371,7 +2379,7 @@ impl App {
                     .style(picker)
                     .into(),
                 "How much of it Prismo may use",
-            ),
+            )),
         ]
         .spacing(9)
         .into()

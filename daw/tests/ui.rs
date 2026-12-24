@@ -2695,3 +2695,28 @@ fn a_controller_just_works() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn setup_shows_what_matters() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    let there = |app: &mut App, s: &'static str| {
+        let mut yes = false;
+        drive(app, |ui| yes = ui.find(s).is_ok());
+        yes
+    };
+    for s in ["Buffer", "Sample rate", "Computer", "Knobs", "Keep time with", "If one crashes"] {
+        assert!(!there(&mut app, s), "{s}");
+    }
+    drive(&mut app, |ui| {
+        ui.click("More settings").unwrap();
+    });
+    shot(&app, "setup-more");
+    for s in ["Buffer", "Sample rate", "Computer", "Knobs", "Keep time with", "If one crashes"] {
+        assert!(there(&mut app, s), "{s}");
+    }
+    // one that's been changed stays in sight
+    let _ = app.update(Message::MoreSetup(false));
+    app.audio_setup.buffer = Some(512);
+    assert!(there(&mut app, "Buffer") && !there(&mut app, "Sample rate"));
+}

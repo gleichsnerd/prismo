@@ -738,7 +738,7 @@ impl App {
                 ),
                 tip(
                     text(format!("CPU {:.0}%", self.load * 100.0)).size(11).font(MONO).color(DIM()),
-                    "How hard the sound is working the computer. Near 100% it crackles: freeze a track, or raise the buffer in Setup",
+                    "How hard the sound is working the computer. Near 100% it crackles: freeze a track, or raise the buffer: Setup, More settings",
                     "",
                     Position::Top,
                 ),

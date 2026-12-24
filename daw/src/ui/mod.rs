@@ -577,6 +577,8 @@ pub enum Message {
     KeepPlayed,
     MidiRefresh,
     MidiPort(String),
+    /// Setup with what few need, or without
+    MoreSetup(bool),
     /// put a known controller to work, or leave it a plain one
     UseDeck(String, bool),
     /// a port's a box of faders
@@ -767,6 +769,7 @@ pub struct App {
     pub palette: Option<(String, usize)>,
     pub wires: keyboards::Wires,
     pub decks: decks::Decks,
+    pub more_setup: bool,
     /// who the song keeps time with, and what's been agreed with them
     pub with: With,
     lead: Option<crate::together::Lead>,
@@ -1423,6 +1426,7 @@ impl App {
             palette: None,
             wires: keyboards::Wires::load(),
             decks: decks::Decks::load(),
+            more_setup: false,
             with: With::Alone,
             lead: None,
             told: Default::default(),
@@ -5212,6 +5216,11 @@ impl App {
             }),
             Message::MidiRefresh => self.look_for_wires(),
             Message::MidiPort(name) => return self.pick_wire(name),
+            Message::MoreSetup(on) => {
+                self.more_setup = on;
+                self.panel = true;
+                self.tab = Tab::Setup;
+            }
             Message::UseDeck(port, on) => self.use_deck(port, on),
             Message::FaderBox(port) => self.fader_box(port),
             Message::BluetoothLook(on) => self.look_for_bluetooth(on),
