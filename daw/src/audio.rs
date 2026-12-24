@@ -346,19 +346,18 @@ impl Shared {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Event {
-    frame: u32,
-    on: bool,
-    key: u8,
-    velocity: f32,
-}
+use crate::notefx::{At, Chain, Key as Event};
 
 #[derive(Clone, Copy)]
 struct Held {
     key: u8,
     start: f64,
     end: f64,
+}
+
+/// Does a track have note effects?
+fn through(set: &Set, id: u64) -> bool {
+    set.track(id).is_some_and(|t| t.note_fx.iter().any(|f| f.on))
 }
 
 /// Is any instrument track armed?
@@ -388,6 +387,9 @@ struct Strip {
     moved: Vec<(Ctl, f32)>,
     /// single notes' bend, pressure and slide this block
     touches: Vec<(u8, Expression, f32)>,
+    /// its note effects, and keys played by hand on their way into them
+    chain: Chain,
+    inbox: Vec<Event>,
     /// keys down on it from the MIDI input, a bit each
     live: u128,
     /// the fader's gains now (left, right), smoothed per block
@@ -427,6 +429,8 @@ impl Strip {
             moves: Vec::with_capacity(32),
             moved: Vec::with_capacity(32),
             touches: Vec::with_capacity(256),
+            chain: Chain::default(),
+            inbox: Vec::with_capacity(1024 + 256),
             live: 0,
             gain: [0.0; 2],
             sends: [0.0; MAX_SENDS],
@@ -440,6 +444,17 @@ impl Strip {
             delay: 0,
             line: vec![0.0; MAX_DELAY * 2],
             line_at: 0,
+        }
+    }
+
+    /// A key by hand, or let go of outside a block: through its note effects, if it has any.
+    fn key(&mut self, fx: bool, key: u8, velocity: f32, on: bool) {
+        if fx {
+            if self.inbox.len() < 256 {
+                self.inbox.push(Event { frame: 0, on, key, velocity });
+            }
+        } else if let Some(i) = &mut self.inst {
+            if on { i.note_on(key, velocity) } else { i.note_off(key) }
         }
     }
 
@@ -826,12 +841,10 @@ impl Player {
             return;
         }
         // (its keys come up at once; a recording fades, so it doesn't click)
-        if let Some(inst) = &mut s.inst {
-            for h in &s.held {
-                inst.note_off(h.key);
-            }
+        let fx = through(&self.set, s.id);
+        while let Some(h) = s.held.pop() {
+            s.key(fx, h.key, 0.0, false);
         }
-        s.held.clear();
         s.tail = playing.then_some((s.on, run, 256));
         s.on = on;
         if recording {
@@ -1037,17 +1050,15 @@ impl Player {
                 }
             }
             Command::NoteOn { track, key, velocity } => {
-                if let Some(s) = self.strips.iter_mut().find(|s| s.id == track)
-                    && let Some(i) = &mut s.inst
-                {
-                    i.note_on(key, velocity);
+                let fx = through(&self.set, track);
+                if let Some(s) = self.strips.iter_mut().find(|s| s.id == track) {
+                    s.key(fx, key, velocity, true);
                 }
             }
             Command::NoteOff { track, key } => {
-                if let Some(s) = self.strips.iter_mut().find(|s| s.id == track)
-                    && let Some(i) = &mut s.inst
-                {
-                    i.note_off(key);
+                let fx = through(&self.set, track);
+                if let Some(s) = self.strips.iter_mut().find(|s| s.id == track) {
+                    s.key(fx, key, 0.0, false);
                 }
             }
             Command::Live { key, velocity, on } => {
@@ -1167,9 +1178,7 @@ impl Player {
             } else {
                 s.live &= !bit
             }
-            if let Some(i) = &mut s.inst {
-                if on { i.note_on(key, velocity) } else { i.note_off(key) }
-            }
+            s.key(through(&set, s.id), key, velocity, on);
         }
         self.keep(any, key, velocity, on, Played::Note);
     }
@@ -1214,6 +1223,15 @@ impl Player {
                 }
                 continue;
             }
+            if round.is_some() && through(&self.set, s.id) {
+                // going round, only the song's keys come up: what's held by hand plays on
+                while let Some(h) = s.held.pop() {
+                    s.key(true, h.key, 0.0, false);
+                }
+                continue;
+            }
+            s.chain.clear();
+            s.inbox.clear();
             if let Some(i) = &mut s.inst {
                 for h in &s.held {
                     i.note_off(h.key);
@@ -1361,9 +1379,10 @@ impl Player {
     /// Let go of what the Studio's tune holds.
     fn end_tune(&mut self) {
         let Some(t) = self.tune else { return };
-        if let Some(i) = self.strips.iter_mut().find(|s| s.id == t.track).and_then(|s| s.inst.as_mut()) {
+        let fx = through(&self.set, t.track);
+        if let Some(s) = self.strips.iter_mut().find(|s| s.id == t.track) {
             for (key, _) in self.tune_held.drain(..) {
-                i.note_off(key);
+                s.key(fx, key, 0.0, false);
             }
         }
         self.tune_held.clear();
@@ -1664,6 +1683,21 @@ impl Player {
                 }
             }
             strip.events.sort_by_key(|e| (e.frame, e.on));
+            // and through the track's note effects
+            let fx = set.track(strip.id).map_or(&[][..], |t| &t.note_fx[..]);
+            if strip.chain.changed(fx)
+                && let Some(i) = &mut strip.inst
+            {
+                i.all_notes_off();
+            }
+            if !fx.is_empty() {
+                strip.inbox.extend_from_slice(&strip.events);
+                let at = At { beat: b0, per_frame, n: n as u32, clock: self.clock };
+                let out = strip.chain.run(fx, &strip.inbox, at, self.playing);
+                strip.events.clear();
+                strip.events.extend(out.iter().take(1024));
+                strip.inbox.clear();
+            }
         }
 
         self.tracks(&set, &plan, &pool, b0, per_frame, n);
@@ -3264,6 +3298,38 @@ mod tests {
             .map(|t| (t.beat, t.on == On::Nothing))
             .collect();
         assert_eq!(t, [(0.0, true), (4.0, false), (8.0, true)]);
+    }
+
+    #[test]
+    fn note_effects_play_clips_and_keys() {
+        use crate::model::Note;
+        use crate::notefx::{Does, NoteFx, Order};
+        let mut s = Set { looping: true, loop_start: 0.0, loop_end: 4.0, tempo: 120.0, ..Set::default() };
+        let t = s.add_track("Lead", Instrument::prism(None));
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().notes = vec![Note { key: 60, length: 1.0, ..Default::default() }];
+        let does = Does::Arp { order: Order::Up, rate: 0.5, gate: 0.5, octaves: 2 };
+        s.track_mut(t).unwrap().note_fx = vec![NoteFx { id: 99, on: true, does }];
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Play);
+        let mut seen = vec![];
+        let mut out = [0f32; 128];
+        let mut upto = |p: &mut Player, run: f64| {
+            while p.run() < run {
+                let b = p.run();
+                p.process(&mut out);
+                seen.extend(p.strips[0].events.iter().filter(|e| e.on).map(|e| ((b * 100.0).round() / 100.0, e.key)));
+            }
+            std::mem::take(&mut seen)
+        };
+        assert_eq!(upto(&mut p, 3.9), [(0.0, 60), (0.5, 72)]);
+        // held by hand through the end of the loop, it goes on past it
+        h.send(Command::Focus(t));
+        h.send(Command::Live { key: 48, velocity: 0.8, on: true });
+        let keys: Vec<u8> = upto(&mut p, 6.4).iter().map(|k| k.1).collect();
+        assert_eq!(keys, [48, 60, 48, 60, 48], "up its two octaves, over and over");
+        h.send(Command::Live { key: 48, velocity: 0.0, on: false });
+        assert!(upto(&mut p, 7.9).is_empty() && !p.strips[0].chain.busy());
     }
 
     #[test]

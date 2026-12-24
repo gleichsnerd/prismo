@@ -32,6 +32,7 @@ it.
 - **Studio**: make a sound with four dials and a living picture, or blend
   between four. Hold to sample; toys that play by themselves; a tape loop to layer;
   waves drawn by hand; recordings chopped across the keys.
+- **Note effects**: arpeggiator, chord, scale, note length, velocity, random and pitch.
 - **Effects**: the engine's fifteen rack effects as devices, a parametric EQ,
   compressor (with sidechain), limiter, gate, tuner, spectrum and loudness
   meters; CLAP and VST3 effects; presets for plugins.

@@ -2,6 +2,11 @@
 
 ## 0.3.0
 
+- Note effects, before a track's instrument: arpeggiator, chord, scale, note length,
+  velocity, random and pitch, in any order. They work on clips and on what you play,
+  and a held arpeggio goes on through the end of a loop.
+- Fewer buttons over the notes: what can be done to them is one menu, in plain words,
+  with Quantize beside it.
 - Clips (Cmd+6): the song as a grid to play. A column is a track, a row a scene, and
   each square holds a clip that starts on the next bar when you press its arrow. Rows
   start together. Fill it from the timeline, from Browse, or by recording straight into

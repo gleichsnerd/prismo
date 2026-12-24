@@ -20,6 +20,7 @@ mod mac_window;
 pub mod midi;
 pub mod mine;
 pub mod model;
+pub mod notefx;
 pub mod params;
 pub mod patterns;
 pub mod plan;

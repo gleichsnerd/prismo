@@ -719,6 +719,9 @@ pub struct Track {
     /// the name its sound was kept by (mine.rs), if it's one of the user's own
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mine: Option<String>,
+    /// what its notes go through first
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_fx: Vec<crate::notefx::NoteFx>,
     #[serde(default)]
     pub devices: Vec<Device>,
     /// decibels
@@ -765,6 +768,7 @@ impl Track {
             kind,
             instrument,
             mine: None,
+            note_fx: Vec::new(),
             devices: Vec::new(),
             volume: 0.0,
             pan: 0.0,

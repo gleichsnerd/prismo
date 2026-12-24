@@ -283,6 +283,10 @@ pub enum Message {
         index: usize,
     },
     // devices
+    AddNoteFx(u64, crate::notefx::Does),
+    /// what one of a track's note effects does now, or whether it's on
+    NoteFx(u64, crate::notefx::NoteFx),
+    RemoveNoteFx(u64, u64),
     AddDevice(u64, String),
     RemoveDevice(u64),
     DeviceOn(u64),
@@ -4340,6 +4344,29 @@ impl App {
                 }
             }),
             Message::KeepPlayed => self.keep_played(),
+            Message::AddNoteFx(track, does) => {
+                if self.set.track(track).is_some_and(|t| t.note_fx.len() >= crate::notefx::MOST) {
+                    self.status = "That's as many note effects as a track has room for".into();
+                    return Task::none();
+                }
+                self.status = format!("{}: {}", does.name(), does.words());
+                self.edit(|s| {
+                    let id = s.new_id();
+                    if let Some(t) = s.track_mut(track) {
+                        t.note_fx.push(crate::notefx::NoteFx { id, on: true, does });
+                    }
+                });
+            }
+            Message::NoteFx(track, new) => self.gesture(|s| {
+                if let Some(f) = s.track_mut(track).and_then(|t| t.note_fx.iter_mut().find(|f| f.id == new.id)) {
+                    *f = new;
+                }
+            }),
+            Message::RemoveNoteFx(track, id) => self.edit(|s| {
+                if let Some(t) = s.track_mut(track) {
+                    t.note_fx.retain(|f| f.id != id);
+                }
+            }),
             Message::MidiRefresh => self.look_for_wires(),
             Message::MidiPort(name) => return self.pick_wire(name),
             Message::BluetoothLook(on) => self.look_for_bluetooth(on),

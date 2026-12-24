@@ -248,6 +248,9 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
     t.name = format!("{} copy", t.name);
     t.arm = false;
     t.solo = false;
+    for f in &mut t.note_fx {
+        f.id = set.new_id();
+    }
     let mut devices = std::collections::HashMap::new();
     for d in &mut t.devices {
         let new = set.new_id();

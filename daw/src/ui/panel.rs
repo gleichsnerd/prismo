@@ -48,6 +48,9 @@ impl App {
         };
         let mut chain = row![].spacing(8);
         if t.kind == Kind::Instrument {
+            for f in &t.note_fx {
+                chain = chain.push(card(note_fx_card(t, f), NOTE_FX_W));
+            }
             chain = chain.push(self.instrument_card(t));
         }
         for (i, d) in t.devices.iter().enumerate() {
@@ -68,6 +71,7 @@ impl App {
     pub(crate) fn show_newest(&self, track: u64) -> iced::Task<Message> {
         let Some(t) = self.set.track(track) else { return iced::Task::none() };
         let inst = if t.kind == Kind::Instrument { INSTRUMENT_W + 8.0 } else { 0.0 };
+        let inst = inst + t.note_fx.len() as f32 * (NOTE_FX_W + 8.0);
         let devices: f32 = t.devices.iter().map(|d| device_width(&d.kind) + 8.0).sum();
         let x = (20.0 + inst + devices + EFFECTS_W - self.size.0).max(0.0);
         iced::widget::operation::scroll_to("devices", scrollable::AbsoluteOffset { x, y: 0.0 })
@@ -77,6 +81,24 @@ impl App {
     fn effects_card<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
         let id = t.id;
         let mut list = column![text("Add an effect").size(10).font(SANS).color(DIM())].spacing(9);
+        if t.kind == Kind::Instrument {
+            let mut r = row![].spacing(4);
+            for does in crate::notefx::Does::all() {
+                let words = does.words();
+                let b = button(text(does.name()).size(11).font(SANS))
+                    .padding([3, 7])
+                    .style(chip(false, MINT()))
+                    .on_press(Message::AddNoteFx(id, does));
+                r = r.push(tip(b, words, "", Position::Top));
+            }
+            list = list.push(
+                row![
+                    text("Notes").size(11).font(SANS).color(DIM()).width(66),
+                    container(r.wrap().vertical_spacing(4)).width(Fill)
+                ]
+                .spacing(4),
+            );
+        }
         let mut known: Vec<&str> = Vec::new();
         for (heading, kinds) in super::tips::EFFECTS {
             let mut r = row![].spacing(4);
@@ -682,21 +704,44 @@ impl App {
         let root = self.scale.map(|s| roots[s.0 as usize].clone());
         let kind = Some(self.scale.map(|s| roll::SCALES[s.1].0.to_string()).unwrap_or("No scale".into()));
         let chords: Vec<String> = roll::CHORDS.iter().map(|c| c.0.to_string()).collect();
-        // drums have no keys, scales or chords
+        // what can be done to the notes, in one menu: the chosen ones, or all of them
+        const DO: &[(&str, Message)] = &[
+            ("Onto the grid (quantize)", Message::Quantize),
+            ("A little looser (humanize)", Message::Humanize),
+            ("Join them up (legato)", Message::Legato),
+            ("An octave up", Message::Transpose(12)),
+            ("An octave down", Message::Transpose(-12)),
+            ("A semitone up", Message::Transpose(1)),
+            ("A semitone down", Message::Transpose(-1)),
+            ("Into the scale", Message::FitScale),
+        ];
+        let drums = self.on_drum_grid();
+        let mut doing: Vec<String> =
+            DO.iter().take(if drums { 2 } else { DO.len() }).map(|d| d.0.to_string()).collect();
+        if !drums {
+            doing.extend(chords.iter().map(|c| format!("Chord: {c}")));
+        }
+        let change = tip(
+            pick_list(doing, None::<String>, |n| match n.strip_prefix("Chord: ") {
+                Some(c) => Message::Chord(c.to_string()),
+                None => DO.iter().find(|d| d.0 == n).map_or(Message::Noop, |d| d.1.clone()),
+            })
+            .placeholder("Change the notes…")
+            .text_size(11)
+            .padding([2, 6])
+            .menu_height(420)
+            .style(picker),
+            "Tidy, move or turn into chords: the notes you've chosen, or all of them",
+            "",
+            Position::Top,
+        );
         let quantize = small("Quantize", false, VIOLET(), Message::Quantize);
-        let humanize = small("Humanize", false, VIOLET(), Message::Humanize);
-        let pitch_tools: Element<_> = if self.on_drum_grid() {
-            row![quantize, humanize].spacing(6).into()
+        let pitch_tools: Element<_> = if drums {
+            row![quantize, change].spacing(8).into()
         } else {
             row![
                 quantize,
-                humanize,
-                small("Legato", false, VIOLET(), Message::Legato),
-                text("Pitch").size(10).font(SANS).color(DIM()),
-                small("- octave", false, VIOLET(), Message::Transpose(-12)),
-                small("-1", false, VIOLET(), Message::Transpose(-1)),
-                small("+1", false, VIOLET(), Message::Transpose(1)),
-                small("+ octave", false, VIOLET(), Message::Transpose(12)),
+                change,
                 tip(
                     pick_list(roots, root, Message::ScaleRoot)
                         .placeholder("Key")
@@ -713,20 +758,9 @@ impl App {
                     "",
                     Position::Top
                 ),
-                small("To scale", false, VIOLET(), Message::FitScale),
-                tip(
-                    pick_list(chords, None::<String>, Message::Chord)
-                        .placeholder("Chord")
-                        .text_size(11)
-                        .padding([2, 6])
-                        .style(picker),
-                    "Turn the selected notes into chords",
-                    "",
-                    Position::Top
-                ),
                 small("Step", self.step.is_some(), MINT(), Message::StepInput),
             ]
-            .spacing(6)
+            .spacing(8)
             .align_y(Alignment::Center)
             .into()
         };
@@ -756,11 +790,11 @@ impl App {
                 Position::Top
             ),
             small("Wish", self.clip_wish, VIOLET(), Message::ClipWish),
-            colors,
             Space::new().width(Fill),
+            colors,
             small("Close", false, VIOLET(), Message::CloseEditor),
         ]
-        .spacing(6)
+        .spacing(8)
         .align_y(Alignment::Center);
         let pads = matches!(t.instrument, crate::model::Instrument::Kit { .. }).then(crate::instrument::kit_pads);
         let playhead = (self.playhead >= c.start && self.playhead < c.start + c.length)
@@ -2291,6 +2325,149 @@ fn device_width(kind: &str) -> f32 {
     }
     let shown = crate::devices::spec(kind).map(|s| s.params.iter().filter(|p| !p.hidden).count()).unwrap_or(0);
     (if shown > 8 { 5.0 } else { 4.0 }) * (super::widgets::KNOB_W + 2.0) + 20.0
+}
+
+const NOTE_FX_W: f32 = 176.0;
+
+/// A note effect, before the instrument.
+fn note_fx_card<'a>(t: &'a Track, f: &'a crate::notefx::NoteFx) -> Element<'a, Message> {
+    use crate::notefx::{Does, NoteFx, Order};
+    let track = t.id;
+    let set = move |does: Does| Message::NoteFx(track, NoteFx { id: f.id, on: f.on, does });
+    let word = |s: &'static str| text(s).size(11).font(SANS).color(DIM()).width(56);
+    let said = |s: String| text(s).size(11).font(MONO);
+    fn beats(b: f64) -> String {
+        const NAMES: [(f64, &str); 9] = [
+            (4.0, "A bar"),
+            (2.0, "1/2"),
+            (1.0, "1/4"),
+            (0.5, "1/8"),
+            (1.0 / 3.0, "1/8 triplet"),
+            (0.25, "1/16"),
+            (1.0 / 6.0, "1/16 triplet"),
+            (0.125, "1/32"),
+            (0.0625, "1/64"),
+        ];
+        NAMES.iter().find(|n| (n.0 - b).abs() < 1e-6).map_or_else(|| format!("{b:.2} beats"), |n| n.1.into())
+    }
+    const TIMES: [f64; 9] = [4.0, 2.0, 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 0.0625];
+    fn list<'a, T: Clone + PartialEq + std::fmt::Display + 'a>(
+        all: Vec<T>,
+        now: Option<T>,
+        on: impl Fn(T) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        pick_list(all, now, on).text_size(11).padding([2, 6]).width(Fill).style(picker).into()
+    }
+    let times = move |now: f64, on: Box<dyn Fn(f64) -> Does + 'a>| -> Element<'a, Message> {
+        let all: Vec<String> = TIMES.iter().map(|b| beats(*b)).collect();
+        list(all, Some(beats(now)), move |n| set(on(TIMES.into_iter().find(|b| beats(*b) == n).unwrap_or(now))))
+    };
+    let slide = move |now: f32, lo: f32, on: Box<dyn Fn(f32) -> Does + 'a>| -> Element<'a, Message> {
+        slider(lo..=1.0, now, move |v| set(on(v)))
+            .step(0.01_f32)
+            .on_release(Message::Released)
+            .style(fader(MINT()))
+            .width(Fill)
+            .into()
+    };
+    let steps = move |now: i32, lo: i32, hi: i32, by: i32, on: Box<dyn Fn(i32) -> Does + 'a>| -> Element<'a, Message> {
+        row![
+            small("-", false, VIOLET(), set(on((now - by).max(lo)))),
+            said(format!("{now:+}").trim_start_matches(if lo >= 0 { '+' } else { ' ' }).to_string()),
+            small("+", false, VIOLET(), set(on((now + by).min(hi)))),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into()
+    };
+    let line = |a: &'static str, b: Element<'a, Message>| -> Element<'a, Message> {
+        row![word(a), b].spacing(4).align_y(Alignment::Center).into()
+    };
+    let mut body = column![
+        row![
+            text(f.does.name()).size(13).font(SANS).color(if f.on { MINT() } else { DIM() }).width(Fill),
+            small(
+                if f.on { "On" } else { "Off" },
+                f.on,
+                MINT(),
+                Message::NoteFx(track, NoteFx { on: !f.on, ..f.clone() })
+            ),
+            small("x", false, ROSE(), Message::RemoveNoteFx(track, f.id)),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center)
+    ]
+    .spacing(9);
+    match &f.does {
+        Does::Arp { order, rate, gate, octaves } => {
+            let (order, rate, gate, octaves) = (*order, *rate, *gate, *octaves);
+            body = body.push(line(
+                "Plays",
+                list(Order::ALL.to_vec(), Some(order), move |order| set(Does::Arp { order, rate, gate, octaves })),
+            ));
+            body =
+                body.push(line("Every", times(rate, Box::new(move |rate| Does::Arp { order, rate, gate, octaves }))));
+            body = body.push(line(
+                "Length",
+                slide(gate as f32, 0.05, Box::new(move |g| Does::Arp { order, rate, gate: g as f64, octaves })),
+            ));
+            body = body.push(line(
+                "Octaves",
+                steps(octaves as i32, 1, 4, 1, Box::new(move |o| Does::Arp { order, rate, gate, octaves: o as u8 })),
+            ));
+        }
+        Does::Chord { notes } => {
+            let of = |c: &(&str, &[u8])| c.1.iter().map(|x| *x as i8).collect::<Vec<i8>>();
+            let now = roll::CHORDS.iter().find(|c| of(c) == *notes).map(|c| c.0);
+            body = body.push(line(
+                "Chord",
+                list(roll::CHORDS.iter().map(|c| c.0).collect(), now, move |n| {
+                    let c = roll::CHORDS.iter().find(|c| c.0 == n).unwrap_or(&roll::CHORDS[0]);
+                    set(Does::Chord { notes: c.1.iter().map(|x| *x as i8).collect() })
+                }),
+            ));
+        }
+        Does::Scale { root, scale } => {
+            let (root, scale) = (*root, *scale);
+            const ROOTS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+            body = body.push(line(
+                "Key",
+                list(ROOTS.to_vec(), ROOTS.get(root as usize).copied(), move |r| {
+                    set(Does::Scale { root: ROOTS.iter().position(|x| *x == r).unwrap_or(0) as u8, scale })
+                }),
+            ));
+            body = body.push(line(
+                "Scale",
+                list(roll::SCALES.iter().map(|s| s.0).collect(), roll::SCALES.get(scale).map(|s| s.0), move |n| {
+                    set(Does::Scale { root, scale: roll::SCALES.iter().position(|s| s.0 == n).unwrap_or(0) })
+                }),
+            ));
+        }
+        Does::Length { beats } => {
+            body = body.push(line("Length", times(*beats, Box::new(|beats| Does::Length { beats }))));
+        }
+        Does::Velocity { add, random } => {
+            let (add, random) = (*add, *random);
+            body = body.push(line("Harder", slide(add, -1.0, Box::new(move |add| Does::Velocity { add, random }))));
+            body = body
+                .push(line("By chance", slide(random, 0.0, Box::new(move |random| Does::Velocity { add, random }))));
+        }
+        Does::Random { chance, range } => {
+            let (chance, range) = (*chance, *range);
+            body = body
+                .push(line("How often", slide(chance, 0.0, Box::new(move |chance| Does::Random { chance, range }))));
+            body = body.push(line(
+                "How far",
+                steps(range as i32, 1, 24, 1, Box::new(move |r| Does::Random { chance, range: r as u8 })),
+            ));
+        }
+        Does::Pitch { semitones } => {
+            let s = *semitones as i32;
+            body = body.push(line("Notes", steps(s, -48, 48, 1, Box::new(|s| Does::Pitch { semitones: s as i8 }))));
+            body = body.push(line("Octaves", steps(s, -48, 48, 12, Box::new(|s| Does::Pitch { semitones: s as i8 }))));
+        }
+    }
+    body.push(text(f.does.words()).size(10).font(SANS).color(DIM())).into()
 }
 
 fn card<'a>(body: impl Into<Element<'a, Message>>, width: f32) -> Element<'a, Message> {

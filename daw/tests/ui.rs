@@ -1716,3 +1716,27 @@ fn keeping_what_was_played() {
     let laid = app.set.tracks[0].clips.iter().find(|c| c.start == 4.0).unwrap();
     assert_eq!(laid.looped.unwrap().from, 1.0);
 }
+
+#[test]
+fn note_effects_have_cards() {
+    use prismo_daw::notefx::Does;
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(t));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    drive(&mut app, |ui| {
+        ui.click("Arpeggiator").unwrap();
+    });
+    assert!(matches!(app.set.tracks[0].note_fx[0].does, Does::Arp { .. }));
+    for does in Does::all().into_iter().skip(1) {
+        let _ = app.update(Message::AddNoteFx(t, does));
+    }
+    assert_eq!(app.set.tracks[0].note_fx.len(), 7);
+    shot(&app, "notefx");
+    drive(&mut app, |ui| {
+        ui.click("x").unwrap();
+    });
+    assert_eq!(app.set.tracks[0].note_fx.len(), 6);
+    assert_eq!(Set::from_json(&app.set.to_json()).unwrap(), app.set);
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
