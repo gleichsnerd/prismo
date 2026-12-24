@@ -107,7 +107,10 @@ impl App {
         }
 
         chain = chain.push(self.effects_card(t));
-        chain = chain.push(self.mod_card(t));
+        // (a knob's own menu starts one: this is for those there are)
+        if self.all_fx || !t.mods.is_empty() {
+            chain = chain.push(self.mod_card(t));
+        }
         scrollable(container(chain).padding(10))
             .id("devices")
             .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
@@ -272,7 +275,8 @@ impl App {
         let of = super::FxOf::All(id);
         let mut head = row![
             text("Add an effect").size(10).font(SANS).color(DIM()).width(Fill),
-            self.fx_picker(of, None, "or a whole set…")
+            self.all_fx.then(|| self.fx_picker(of, None, "or a whole set…")),
+            small(if self.all_fx { "Fewer" } else { "All effects" }, false, VIOLET(), Message::AllFx(!self.all_fx)),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
@@ -282,6 +286,33 @@ impl App {
         let mut list = column![head].spacing(9);
         if self.keeping_fx.as_ref().is_some_and(|k| k.0 == of) {
             list = list.push(self.fx_name(None));
+        }
+        if !self.all_fx {
+            // the ones most songs use, each with what it does
+            let mut few: Vec<(&str, &str, Message)> = vec![];
+            if t.kind == Kind::Instrument {
+                few.extend(
+                    crate::notefx::Does::all()
+                        .into_iter()
+                        .take(1)
+                        .map(|d| (d.name(), d.words(), Message::AddNoteFx(id, d))),
+                );
+            }
+            for kind in ["reverb", "delay", "chorus", "eq4", "filter", "distortion", "compressor"] {
+                let words = super::tips::EFFECTS.iter().flat_map(|e| e.1).find(|e| e.0 == kind).map_or("", |e| e.1);
+                if let Some(d) = crate::devices::spec(kind) {
+                    few.push((d.name, words, Message::AddDevice(id, kind.into())));
+                }
+            }
+            for (name, words, m) in few {
+                let lit = name == "Delay" && self.pointing_at(4);
+                let b = button(text(name).size(12).font(SANS).width(Fill).align_x(Alignment::Center))
+                    .padding([3, 7])
+                    .width(104)
+                    .style(if lit { chip(true, AMBER()) } else { chip(false, track_color(t.color)) });
+                list = list.push(row![b.on_press(m), note(words)].spacing(10).align_y(Alignment::Center));
+            }
+            return card(scrollable(container(list.spacing(6)).padding(iced::Padding::ZERO.right(14))), EFFECTS_W);
         }
         if t.kind == Kind::Instrument {
             let mut r = row![].spacing(4);
@@ -474,8 +505,9 @@ impl App {
         }
         // a plugin isn't among the choices, but it's still what's chosen
         let selected = Some(t.sound());
-        let auto_list: Vec<String> = shown.iter().map(|p| p.label.clone()).collect();
-        let shown_ids: Vec<(String, String)> = shown.iter().map(|p| (p.label.clone(), p.id.clone())).collect();
+        // (its main controls are all most sounds need: the rest, and looking among them, when asked)
+        let few = group == crate::params::MAIN && self.filter.is_empty() && specs.len() > main.len();
+        let rest = groups.get(1).cloned();
         let head = row![
             container(Space::new()).width(10).height(10).style(fill(col)),
             text(&t.name).size(14).font(SANS).color(TEXT()),
@@ -483,7 +515,7 @@ impl App {
                 .text_size(12)
                 .padding([2, 6])
                 .style(picker),
-            tip(
+            (!few).then(|| tip(
                 pick_list(groups, Some(group.clone()), Message::InstGroup)
                     .text_size(12)
                     .padding([2, 6])
@@ -492,32 +524,13 @@ impl App {
                 "Which part of the instrument these controls belong to",
                 "",
                 Position::Top
-            ),
-            text_input("Find a control", &self.filter)
+            )),
+            (!few).then(|| text_input("Find a control", &self.filter)
                 .on_input(Message::ParamFilter)
                 .size(12)
                 .padding([3, 6])
                 .width(120)
-                .style(field),
-            pick_list(auto_list.clone(), None::<String>, {
-                let shown_ids = shown_ids.clone();
-                move |label| {
-                    let pid = shown_ids.iter().find(|(l, _)| *l == label).map(|(_, i)| i.clone()).unwrap_or_default();
-                    Message::Automate(id, Target::Instrument { id: pid })
-                }
-            })
-            .placeholder("Draw changes…")
-            .text_size(11)
-            .padding([2, 6])
-            .style(picker),
-            pick_list(auto_list, None::<String>, move |label| {
-                let pid = shown_ids.iter().find(|(l, _)| *l == label).map(|(_, i)| i.clone()).unwrap_or_default();
-                Message::ModRoute(id, Target::Instrument { id: pid })
-            })
-            .placeholder("Make it move…")
-            .text_size(11)
-            .padding([2, 6])
-            .style(picker),
+                .style(field)),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -549,15 +562,13 @@ impl App {
         if matches!(t.instrument, crate::model::Instrument::Gear { hear: None, .. }) {
             body = body
                 .push(note("Effects need its sound: plug it into your sound card, and choose where under Heard from"));
-        } else if group == crate::params::MAIN && self.filter.is_empty() && specs.len() > main.len() {
+        } else if few {
+            let all =
+                rest.map(|g| small(format!("All {} controls", specs.len()), false, VIOLET(), Message::InstGroup(g)));
             body = body.push(
-                text(format!(
-                    "These shape the sound most. The other {} controls are in the menu above.",
-                    specs.len().saturating_sub(main.len())
-                ))
-                .size(11)
-                .font(SANS)
-                .color(DIM()),
+                row![note("These shape the sound most. Right-click one to have it change by itself"), all]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
             );
         }
         card(body, INSTRUMENT_W)
@@ -919,32 +930,8 @@ impl App {
             }
             grid = grid.push(r);
         }
-        let names: Vec<String> = visible.iter().map(|(_, p)| p.label.clone()).collect();
-        let lookup: Vec<(String, usize)> = visible.iter().map(|(i, p)| (p.label.clone(), *i)).collect();
-        if !names.is_empty() {
+        if !visible.is_empty() {
             body = body.push(scrollable(grid).height(Length::Fixed((KNOB_H + 2.0) * rows.len().min(3) as f32)));
-            let lookup2 = lookup.clone();
-            body = body.push(
-                row![
-                    pick_list(names.clone(), None::<String>, move |label| {
-                        let param = lookup.iter().find(|(l, _)| *l == label).map(|(_, i)| *i).unwrap_or(0);
-                        Message::Automate(tid, Target::Device { device: id, param })
-                    })
-                    .placeholder("Draw changes…")
-                    .text_size(10)
-                    .padding([1, 6])
-                    .style(picker),
-                    pick_list(names, None::<String>, move |label| {
-                        let param = lookup2.iter().find(|(l, _)| *l == label).map(|(_, i)| *i).unwrap_or(0);
-                        Message::ModRoute(tid, Target::Device { device: id, param })
-                    })
-                    .placeholder("Make it move…")
-                    .text_size(10)
-                    .padding([1, 6])
-                    .style(picker),
-                ]
-                .spacing(4),
-            );
         }
         card(body, device_width(&d.kind))
     }

@@ -398,6 +398,8 @@ pub enum Message {
     Sidechain(u64, String),
     InstParam(u64, String, f32),
     InstGroup(String),
+    /// every effect to choose from, or the few that most songs use
+    AllFx(bool),
     ParamFilter(String),
     Automate(u64, Target),
     // clips
@@ -770,6 +772,7 @@ pub struct App {
     pub wires: keyboards::Wires,
     pub decks: decks::Decks,
     pub more_setup: bool,
+    pub all_fx: bool,
     /// who the song keeps time with, and what's been agreed with them
     pub with: With,
     lead: Option<crate::together::Lead>,
@@ -1427,6 +1430,7 @@ impl App {
             wires: keyboards::Wires::load(),
             decks: decks::Decks::load(),
             more_setup: false,
+            all_fx: false,
             with: With::Alone,
             lead: None,
             told: Default::default(),
@@ -4096,6 +4100,7 @@ impl App {
                 self.dirty = true;
                 self.write_auto(track, Target::Instrument { id }, v);
             }
+            Message::AllFx(on) => self.all_fx = on,
             Message::InstGroup(g) => self.inst_group = g,
             Message::ParamFilter(f) => self.filter = f,
             Message::Automate(track, target) => {

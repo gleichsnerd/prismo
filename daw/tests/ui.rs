@@ -2720,3 +2720,45 @@ fn setup_shows_what_matters() {
     app.audio_setup.buffer = Some(512);
     assert!(there(&mut app, "Buffer") && !there(&mut app, "Sample rate"));
 }
+
+#[test]
+fn main_screens() {
+    use prismo_daw::ui::View;
+    let mut app = App::new(Set::demo(), None, false);
+    let first = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(first));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    shot(&app, "main-sound");
+    let clip = app.set.tracks[0].clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    let _ = app.update(Message::SetTab(Tab::Editor));
+    shot(&app, "main-clip");
+    let _ = app.update(Message::SetTab(Tab::Song));
+    shot(&app, "main-song");
+    let _ = app.update(Message::SetView(View::Mixer));
+    shot(&app, "main-mixer");
+}
+
+#[test]
+fn effects_start_with_a_few() {
+    let mut app = App::new(Set::demo(), None, false);
+    let first = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(first));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let there = |app: &mut App, s: &'static str| {
+        let mut yes = false;
+        drive(app, |ui| yes = ui.find(s).is_ok());
+        yes
+    };
+    for (s, few) in [("Reverb", true), ("Echoes", true), ("Vocoder", false), ("+ LFO", false)] {
+        assert_eq!(there(&mut app, s), few, "{s}");
+    }
+    drive(&mut app, |ui| {
+        ui.click("All effects").unwrap();
+    });
+    assert!(there(&mut app, "Vocoder") && there(&mut app, "+ LFO"));
+    // a knob made to move shows what's moving it, wherever that was asked for
+    let _ = app.update(Message::AllFx(false));
+    let _ = app.update(Message::AddMod(first, false));
+    assert!(there(&mut app, "+ LFO"));
+}
