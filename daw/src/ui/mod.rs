@@ -6,6 +6,7 @@
 //! the player.
 
 pub mod arrange;
+mod bluetooth;
 pub mod grid;
 pub mod guide;
 pub mod help;
@@ -26,6 +27,7 @@ pub mod tips;
 pub mod waves;
 pub mod widgets;
 
+pub use bluetooth::Air;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -407,6 +409,12 @@ pub enum Message {
     // MIDI input
     MidiRefresh,
     MidiPort(String),
+    /// look for keyboards over Bluetooth, or stop
+    BluetoothLook(bool),
+    BluetoothJoin(crate::bluetooth::Found),
+    BluetoothLeave,
+    /// pick up the keyboard that was connected last time
+    BluetoothWake,
     // the command palette
     OpenPalette,
     /// letters are notes, or shortcuts again
@@ -554,6 +562,7 @@ pub struct App {
     midi: Option<midir::MidiInputConnection<()>>,
     /// the controller's messages, for mappings, learning and the script
     ui_midi: Option<rtrb::Consumer<[u8; 3]>>,
+    pub air: Air,
     /// learning: the next control moved, then the next CC, make a mapping
     pub learn_armed: bool,
     learn: Option<(u64, Target)>,
@@ -1126,6 +1135,7 @@ impl App {
             midi_port: None,
             midi: None,
             ui_midi: None,
+            air: Air::default(),
             learn_armed: false,
             learn: None,
             mpe: false,
@@ -1254,6 +1264,7 @@ impl App {
         }
         if self.player.is_some() {
             tasks.push(Task::done(Message::MidiRefresh));
+            tasks.push(Task::done(Message::BluetoothWake));
         }
         Task::batch(tasks)
     }
@@ -4210,6 +4221,20 @@ impl App {
                 }
             }
 
+            Message::BluetoothLook(on) => self.look_for_bluetooth(on),
+            Message::BluetoothJoin(device) => self.join_bluetooth(device, false),
+            Message::BluetoothLeave => {
+                let _ = std::fs::remove_file(bluetooth::remembered_in());
+                if let Some(r) = &self.air.radio {
+                    r.ask(crate::bluetooth::Ask::Leave);
+                }
+            }
+            Message::BluetoothWake => {
+                if let Some(d) = bluetooth::remembered() {
+                    self.join_bluetooth(d, true);
+                }
+            }
+
             // the command palette
             Message::OpenPalette => {
                 self.palette = Some((String::new(), 0));
@@ -5147,6 +5172,7 @@ impl App {
                 incoming.push(m);
             }
         }
+        self.hear_bluetooth(&mut incoming);
         if !incoming.is_empty() {
             for m in incoming {
                 self.midi_in(m);
@@ -5515,7 +5541,7 @@ impl App {
                 .with(self.main)
                 .filter_map(|(main, (id, s))| (Some(id) == main).then_some(Message::Resized(s))),
         ]);
-        if self.player.is_some() || !self.plugins.is_empty() {
+        if self.player.is_some() || !self.plugins.is_empty() || self.air.radio.is_some() {
             Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {
             Subscription::batch([keys, closes])

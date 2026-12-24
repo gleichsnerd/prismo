@@ -47,8 +47,8 @@ it.
 - **Files**: plain-text sets (JSON) with autosave and saved versions; MIDI
   import and export; stems; export to WAV, FLAC, MP3 or Ogg at a loudness
   target; DAWproject import and export for Bitwig, Studio One and Cubase.
-- **Hardware and workflow**: choice of output, rate and buffer; MIDI input,
-  MIDI learn and MPE; undo with named steps; the command palette (Cmd+K) and a sheet of shortcuts (?);
+- **Hardware and workflow**: choice of output, rate and buffer; MIDI input
+  over a wire or Bluetooth, MIDI learn and MPE; undo with named steps; the command palette (Cmd+K) and a sheet of shortcuts (?);
   dark and paper themes; help (F1).
 
 | | |
@@ -124,6 +124,7 @@ src/
   dawproject.rs  DAWproject import and export
   export.rs      WAV, FLAC, MP3, Ogg; loudness
   midi.rs        Standard MIDI Files
+  bluetooth.rs   keyboards over Bluetooth (BLE-MIDI)
   ui/            the window: arrange, timeline, roll, grid, mixer, panel, stage,
                  score, palette, help, widgets, style
 tests/ui.rs      the window, driven by simulated clicks and drags, with screenshots

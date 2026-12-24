@@ -6,6 +6,7 @@
 
 pub mod au_host;
 pub mod audio;
+pub mod bluetooth;
 pub mod clap_host;
 pub mod cores;
 pub mod dawproject;

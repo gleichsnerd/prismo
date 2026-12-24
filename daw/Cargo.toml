@@ -22,7 +22,7 @@ rtrb = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = "0.16"
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
 symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "flac", "aiff", "mp3", "vorbis", "ogg"] }
 hound = "3"
 rustfft = "6"
@@ -39,9 +39,20 @@ memmap2 = "0.9"
 flacenc = "0.5"
 mp3lame-encoder = "0.3"
 vorbis_rs = "0.5"
+# keyboards over Bluetooth
+btleplug = "0.13"
+futures = "0.3"
+uuid = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# (btleplug talks to the system over D-Bus: this builds what it needs, so there's nothing to install)
+dbus = { version = "0.9", features = ["vendored"] }
 
 [dev-dependencies]
 iced_test = "0.14"
+async-trait = "0.1"
+tokio = { version = "1", features = ["test-util"] }
+btleplug = { version = "0.13", features = ["serde"] }
 
 [build-dependencies]
 cc = "1"

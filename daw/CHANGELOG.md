@@ -2,6 +2,9 @@
 
 ## 0.3.0
 
+- Bluetooth MIDI keyboards and controllers: Setup finds them, connects, and picks
+  the last one up again by itself. They play beside a wired one, notes end if the
+  connection drops, and Setup says what to do when Bluetooth is off or not allowed.
 - Finding your way without a manual:
   - First steps: a guided start that watches what you do and ticks itself off
     (draw a beat, hear it, add a bass line, change a sound, add an effect, save).

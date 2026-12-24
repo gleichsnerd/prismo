@@ -79,6 +79,7 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Add a group (takes the selected track)".into(), "".into(), Message::AddTrack(Kind::Group, Instrument::kit())),
         ("Add a shared effect (return) track".into(), "".into(), Message::AddTrack(Kind::Return, Instrument::kit())),
     ];
+    all.push(("Find a Bluetooth keyboard".into(), "".into(), Message::BluetoothLook(true)));
     all.push(("Look for plugins".into(), "".into(), Message::ScanPlugins));
     for (i, p) in app.found.iter().enumerate() {
         if p.instrument {

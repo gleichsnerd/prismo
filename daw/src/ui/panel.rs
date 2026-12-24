@@ -1165,6 +1165,7 @@ impl App {
                     .into(),
                     "Your MIDI keyboard. Press R on a track to play it",
                 ),
+                self.bluetooth_line(),
                 line("Knobs", self.mappings_view(), ""),
                 heading("Plugins"),
                 line(
@@ -2340,7 +2341,7 @@ fn heading<'a>(t: &'static str) -> Element<'a, Message> {
 }
 
 /// A setting: its name, its control, and what to know about it.
-fn line<'a>(name: &'static str, what: Element<'a, Message>, words: &'static str) -> Element<'a, Message> {
+pub(super) fn line<'a>(name: &'static str, what: Element<'a, Message>, words: &'static str) -> Element<'a, Message> {
     row![text(name).size(12).font(SANS).color(TEXT()).width(110), what, text(words).size(11).font(SANS).color(DIM()),]
         .spacing(10)
         .align_y(Alignment::Center)

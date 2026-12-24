@@ -1540,3 +1540,34 @@ fn drawing_chopping_and_space_for_all() {
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn bluetooth_says_what_to_do() {
+    use prismo_daw::bluetooth::{Found, Say, State};
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    let sees = |app: &App, words: &str| Simulator::with_size(settings(), SIZE, app.view()).find(words).is_ok();
+    let keys = Found { id: "x".into(), name: "KeyStep Air".into() };
+    let n = keys.name.clone();
+    let states = [
+        (State::Idle, "Find a Bluetooth keyboard"),
+        (State::Looking, "Looking…"),
+        (State::Connecting(n.clone()), "Cancel"),
+        (State::On(n.clone()), "Disconnect"),
+        (State::Waiting(n), "Find another"),
+        (State::Off, "Bluetooth is off"),
+        (State::NotAllowed, "Try again"),
+        (State::NoRadio, "Try again"),
+        (State::NotInApp, "Only in the Prismo app"),
+    ];
+    for (i, (s, words)) in states.into_iter().enumerate() {
+        app.bluetooth_said(Say::State(s));
+        shot(&app, &format!("bluetooth-{i}"));
+        assert!(sees(&app, words), "{words}");
+    }
+    app.bluetooth_said(Say::State(State::Looking));
+    app.bluetooth_said(Say::Found(vec![keys]));
+    shot(&app, "bluetooth-found");
+    assert!(sees(&app, "KeyStep Air"));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}

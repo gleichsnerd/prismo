@@ -150,6 +150,8 @@ pub enum Command {
     Watch(u64),
     /// a MIDI input's raw messages, straight from its port (None: disconnect)
     Midi(Option<Consumer<[u8; 3]>>),
+    /// the same, from a keyboard over Bluetooth (beside the wired one)
+    Bluetooth(Option<Consumer<[u8; 3]>>),
     /// what Wish's loops play, from the script thread
     Script(Consumer<crate::script::Played>),
 }
@@ -380,6 +382,7 @@ pub struct Player {
     tap: Producer<f32>,
     input_in: Option<Consumer<f32>>,
     midi_in: Option<Consumer<[u8; 3]>>,
+    bluetooth_in: Option<Consumer<[u8; 3]>>,
     script_in: Option<Consumer<crate::script::Played>>,
     /// script events waiting for their beat
     pending: Vec<crate::script::Played>,
@@ -469,6 +472,7 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         tap: wp,
         input_in: input,
         midi_in: None,
+        bluetooth_in: None,
         script_in: None,
         pending: Vec::with_capacity(8192),
         shared: shared.clone(),
@@ -755,12 +759,14 @@ impl Player {
             }
             Command::Watch(id) => self.watch = id,
             Command::Script(c) => self.script_in = Some(c),
-            Command::Midi(c) => {
-                if let Some(old) = std::mem::replace(&mut self.midi_in, c) {
-                    drop(old);
-                }
-            }
+            Command::Midi(c) => self.midi_in = c,
+            Command::Bluetooth(c) => self.bluetooth_in = c,
         }
+    }
+
+    /// The next thing played, on the wired input or the one over Bluetooth.
+    fn next_midi(&mut self) -> Option<[u8; 3]> {
+        [&mut self.midi_in, &mut self.bluetooth_in].into_iter().flatten().find_map(|c| c.pop().ok())
     }
 
     fn recording_now(&self) -> bool {
@@ -798,7 +804,7 @@ impl Player {
             self.command(c);
         }
         // the MIDI input: notes and bends for armed tracks
-        while let Some(Ok(m)) = self.midi_in.as_mut().map(|c| c.pop()) {
+        while let Some(m) = self.next_midi() {
             use crate::instrument::Expression;
             let ch = (m[0] & 0x0f) as usize;
             // MPE: channel 1 is the whole zone's; each other channel is one note
@@ -2544,6 +2550,30 @@ mod tests {
         let (a, bb) = (onset(&solo(&s, 0)), onset(&solo(&s, 1)));
         assert!(a.abs_diff(bb) <= 1, "{a} vs {bb}");
         assert!(a.abs_diff(24000) <= 2, "on the beat, the delay cut off the front: {a}");
+    }
+
+    #[test]
+    fn wired_and_bluetooth_play_together() {
+        let mut s = Set { looping: false, ..Set::default() };
+        let t = s.add_track("Lead", Instrument::prism(None));
+        s.track_mut(t).unwrap().arm = true;
+        let (mut p, mut h) = start(&s);
+        let (mut wired, a) = rtrb::RingBuffer::<[u8; 3]>::new(64);
+        let (mut air, b) = rtrb::RingBuffer::<[u8; 3]>::new(64);
+        h.send(Command::Midi(Some(a)));
+        h.send(Command::Bluetooth(Some(b)));
+        let loud = |p: &mut Player| {
+            let mut out = vec![0f32; 2 * 9600];
+            p.process(&mut out);
+            out.iter().fold(0f32, |m, x| m.max(x.abs()))
+        };
+        assert!(loud(&mut p) < 1e-6);
+        air.push([0x90, 60, 100]).unwrap();
+        assert!(loud(&mut p) > 1e-3, "heard over Bluetooth, with a wired one there too");
+        wired.push([0x90, 64, 100]).unwrap();
+        // the wired one going away leaves the other be
+        h.send(Command::Midi(None));
+        assert!(loud(&mut p) > 1e-3);
     }
 
     #[test]
