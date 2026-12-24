@@ -2023,6 +2023,32 @@ impl App {
                 r = r.push(small(format!("Take {} off", folder(d)), false, ROSE(), Message::DropFolder(d.clone())));
             }
             head = head.push(r.wrap());
+            if let Some(g) = &self.library {
+                use std::sync::atomic::Ordering::Relaxed;
+                let (done, of) = (g.done.load(Relaxed), g.of.load(Relaxed).max(1));
+                head = head.push(
+                    row![
+                        text(format!("Making sounds: {done} of {of}")).size(12).font(SANS).color(MINT()).width(190),
+                        iced::widget::progress_bar(0.0..=of as f32, done as f32).length(220).girth(4),
+                        small("Stop", false, ROSE(), Message::StopLibrary),
+                        text("You can go on working.").size(11).font(SANS).color(DIM()),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                );
+            } else if self.library_wants > 0 {
+                head = head.push(
+                    row![
+                        small(format!("Make {} sounds", self.library_wants), true, MINT(), Message::MakeLibrary),
+                        text("Drums, basses, chords and loops of Prismo's own, free to use in anything. It takes a few minutes, once.")
+                            .size(11)
+                            .font(SANS)
+                            .color(DIM()),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                );
+            }
             if !self.samples.is_empty() {
                 let mut r = row![small("Every kind", self.sample_kind.is_none(), AMBER(), Message::SampleKind(None))];
                 for (k, (name, _)) in crate::shelf::KINDS.iter().enumerate() {
@@ -2164,7 +2190,7 @@ impl App {
         }
         if on("Samples") {
             for p in self.browse_files() {
-                let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 list = list.push(item(
                     name,
                     "Sound",

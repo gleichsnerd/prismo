@@ -22,6 +22,7 @@ pub mod gear;
 pub mod groove;
 pub mod hear;
 pub mod instrument;
+pub mod library;
 pub mod lost;
 #[cfg(target_os = "macos")]
 mod mac_window;

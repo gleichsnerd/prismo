@@ -20,9 +20,12 @@ pub const KINDS: &[(&str, &[&str])] = &[
         &["perc", "percs", "percussion", "tom", "toms", "conga", "bongo", "shaker", "tambourine", "cowbell"],
     ),
     ("Bass", &["bass", "basses", "808s", "sub"]),
-    ("Loops", &["loop", "loops", "break", "breaks", "breakbeat"]),
+    ("Loops", &["loop", "loops", "break", "breaks", "breakbeat", "fill", "fills"]),
     ("Voices", &["vocal", "vocals", "vox", "voice", "voices", "choir", "acapella"]),
-    ("Effects", &["fx", "sfx", "riser", "risers", "impact", "impacts", "sweep", "noise", "foley"]),
+    ("Effects", &["fx", "sfx", "riser", "risers", "impact", "impacts", "sweep", "noise", "foley", "effects", "sweeps"]),
+    ("Notes", &["note", "notes"]),
+    ("Chords", &["chord", "chords", "stab", "stabs"]),
+    ("Textures", &["texture", "textures", "atmosphere", "atmospheres", "ambience", "drone", "drones"]),
 ];
 
 /// The words of a path, small and without the numbers stuck to them.
@@ -49,10 +52,9 @@ impl Found {
         let kind = low.rsplit(['/', '\\']).take(3).find_map(|part| {
             // ("Bass drum" isn't a bass; the last word says what a thing is: "Snare Loop")
             let w: Vec<&str> = words(part).collect();
-            if w.windows(2).any(|p| p == ["bass", "drum"]) {
-                return Some(0);
-            }
-            w.iter().rev().find_map(|w| KINDS.iter().position(|(_, k)| k.contains(w))).map(|k| k as u8)
+            let kind = w.iter().rev().find_map(|w| KINDS.iter().position(|(_, k)| k.contains(w)))?;
+            let kick = KINDS[kind].0 == "Bass" && w.windows(2).any(|p| p == ["bass", "drum"]);
+            Some(if kick { 0 } else { kind as u8 })
         });
         Found { path, low, kind }
     }

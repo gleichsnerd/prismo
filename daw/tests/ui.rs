@@ -3003,3 +3003,29 @@ fn an_opened_song_is_in_sight() {
     });
     assert_eq!(app.set.tracks.len(), 1);
 }
+
+#[test]
+fn prismo_makes_sounds_of_its_own() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let _ = app.update(Message::BrowseShelf("Samples".into()));
+    app.library = None;
+    app.library_wants = 644;
+    shot(&app, "library-offer");
+    drive(&mut app, |ui| assert!(ui.find("Make 644 sounds").is_ok()));
+    // while they're made: how far it's got, and a way to stop
+    let going = std::sync::Arc::new(prismo_daw::library::Going::default());
+    going.of.store(644, std::sync::atomic::Ordering::Relaxed);
+    going.done.store(200, std::sync::atomic::Ordering::Relaxed);
+    app.library = Some(going.clone());
+    let list = std::env::var("LIBRARY").map(|d| prismo_daw::shelf::find(&[(d.into(), 9)])).unwrap_or_default();
+    let _ = app.update(Message::BrowseFound(list));
+    shot(&app, "library-making");
+    drive(&mut app, |ui| {
+        assert!(ui.find("Making sounds: 200 of 644").is_ok());
+        ui.click("Stop").unwrap();
+    });
+    assert!(going.stop.load(std::sync::atomic::Ordering::Relaxed));
+    let _ = app.update(Message::LibraryMade(Err("no room left".into())));
+    assert!(app.library.is_none() && app.status.contains("no room left"));
+}

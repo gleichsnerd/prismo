@@ -556,6 +556,12 @@ pub enum Message {
     /// read a DAWproject from another DAW
     ImportProject,
     ImportedProject(Option<Result<(Set, Vec<String>), String>>),
+    /// Prismo's own sounds, made or stopped being made
+    MakeLibrary,
+    StopLibrary,
+    /// (nothing but to show how far it's got)
+    LibraryLook,
+    LibraryMade(Result<usize, String>),
     /// a Wish script's file: read into the Wish tab
     WishFile(PathBuf),
     WishOpen,
@@ -810,6 +816,9 @@ pub struct App {
     pub sample_kind: Option<u8>,
     pub star_tag: Option<String>,
     lost_shown: bool,
+    /// Prismo's own sounds being made; and how many there are still to make
+    pub library: Option<Arc<crate::library::Going>>,
+    pub library_wants: usize,
     /// what didn't come over from another DAW's project, to be read
     came: Option<String>,
     pub all_fx: bool,
@@ -1449,6 +1458,8 @@ impl App {
             sample_kind: None,
             star_tag: None,
             lost_shown: false,
+            library: None,
+            library_wants: crate::library::wanting(&library_dir()),
             came: None,
             all_fx: false,
             with: With::Alone,
@@ -2801,6 +2812,54 @@ impl App {
                 self.browse_query.clear();
                 (self.sample_folder, self.sample_kind) = (Some(dir), None);
                 return self.update(Message::BrowseScan);
+            }
+            Message::MakeLibrary => {
+                if self.library.is_some() {
+                    return Task::none();
+                }
+                let going = Arc::new(crate::library::Going::default());
+                self.library = Some(going.clone());
+                return Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || crate::library::make(&library_dir(), &going))
+                            .await
+                            .unwrap_or_else(|e| Err(e.to_string()))
+                    },
+                    Message::LibraryMade,
+                );
+            }
+            Message::LibraryLook => {}
+            Message::StopLibrary => {
+                if let Some(g) = &self.library {
+                    g.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            Message::LibraryMade(how) => {
+                self.library = None;
+                self.library_wants = crate::library::wanting(&library_dir());
+                let words = match how {
+                    Ok(_) if self.library_wants > 0 => {
+                        "Stopped. What was made is here, and the rest can be made later".into()
+                    }
+                    Ok(n) => format!("{n} sounds made. Press Hear to try one"),
+                    Err(e) => format!("Couldn't make the sounds: {e}"),
+                };
+                let dir = library_dir();
+                if !dir.is_dir() {
+                    self.status = words;
+                    return Task::none();
+                }
+                // (it's shown, unless something else is being done by now)
+                if !self.shelf.folders.contains(&dir) {
+                    self.shelf.folders.insert(0, dir.clone());
+                    self.keep_shelf();
+                }
+                if self.panel && self.tab == Tab::Browse && self.browse_shelf == "Samples" {
+                    (self.sample_folder, self.sample_kind) = (Some(dir), None);
+                }
+                let task = self.update(Message::BrowseScan);
+                self.status = words;
+                return task;
             }
             Message::DropFolder(dir) => {
                 self.shelf.folders.retain(|d| *d != dir);
@@ -7127,6 +7186,12 @@ impl App {
                 .with(self.main)
                 .filter_map(|(main, (id, s))| (Some(id) == main).then_some(Message::Resized(s))),
         ]);
+        let making = if self.library.is_some() {
+            iced::time::every(Duration::from_millis(250)).map(|_| Message::LibraryLook)
+        } else {
+            Subscription::none()
+        };
+        let closes = Subscription::batch([closes, making]);
         if self.player.is_some() || !self.plugins.is_empty() || self.air.radio.is_some() {
             Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {
@@ -7341,4 +7406,9 @@ fn bring_in(p: &Path) -> Result<(Set, Vec<String>), String> {
     let into = p.with_file_name(format!("{stem} audio"));
     let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
     Ok((crate::dawproject::import(&bytes, &into)?, vec![]))
+}
+
+/// Where Prismo's own sounds are kept.
+pub(crate) fn library_dir() -> PathBuf {
+    data_dir().join(crate::library::NAME)
 }

@@ -81,6 +81,10 @@ it.
   any control.
 - **Wish**: a script per set, live loops, a REPL, controller scripts
   (`midi.cc(21, ...)`), five lessons in the help.
+- **Sounds of its own**: 644 drum hits, basses, notes, chords, textures, effects
+  and loops in fourteen styles, which Prismo plays and records itself (Browse,
+  Samples; or `--library FOLDER`). Nothing's downloaded, and they're free to use
+  in anything. All the loops share their notes, so any go together.
 - **Files**: `.prismo` projects (plain text: JSON inside, so they diff and
   merge) with autosave and saved versions; `.wish` scripts. The Mac app and
   `tools/linux-install.sh` have both open with a double click; MIDI
@@ -175,6 +179,7 @@ src/
   clap_host.rs   CLAP hosting, and the face both plugin kinds share
   vst3_host.rs   VST3 hosting
   script.rs      Wish in the DAW: its thread, baking, the song as Wish
+  library.rs     the sound library's recipes, and making it
   opened.rs      files the system asks to have opened (a double click, on macOS)
   als.rs         opening Ableton Live sets
   dawproject.rs  DAWproject import and export

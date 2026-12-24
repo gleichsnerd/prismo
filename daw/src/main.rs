@@ -113,6 +113,21 @@ fn main() -> iced::Result {
         }
         return Ok(());
     }
+    if args.first().map(String::as_str) == Some("--library") {
+        // make Prismo's own sounds in a folder
+        let Some(dir) = args.get(1).map(PathBuf::from) else {
+            eprintln!("usage: prismo --library FOLDER");
+            std::process::exit(2);
+        };
+        match prismo_daw::library::make(&dir, &Default::default()) {
+            Ok(n) => println!("{}: {n} sounds made", dir.display()),
+            Err(e) => {
+                eprintln!("prismo: {}: {e}", dir.display());
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     if args.first().map(String::as_str) == Some("--write-demo") {
         let out = args.get(1).map(String::as_str).unwrap_or("first-light.prismo");
         std::fs::write(out, Set::demo().to_json()).expect("writing the demo set");
@@ -185,7 +200,7 @@ fn main() -> iced::Result {
     }
     if args.first().map(String::as_str).is_some_and(|a| a == "-h" || a == "--help") {
         println!(
-            "prismo [SONG.prismo|SONG.wish|SET.als|SONG.dawproject]\nprismo --bounce SONG.prismo OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]\nprismo --write-demo OUT.prismo\nprismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
+            "prismo [SONG.prismo|SONG.wish|SET.als|SONG.dawproject]\nprismo --bounce SONG.prismo OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]\nprismo --library FOLDER\nprismo --write-demo OUT.prismo\nprismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
         );
         return Ok(());
     }
