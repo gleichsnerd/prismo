@@ -37,6 +37,7 @@ pub mod preview;
 pub mod sandbox;
 pub mod script;
 pub mod selfplay;
+pub mod shelf;
 pub mod sounds;
 pub mod stretch;
 pub mod studio;

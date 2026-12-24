@@ -18,6 +18,17 @@ pub enum Hear {
     Pattern(usize),
 }
 
+impl Hear {
+    /// What its star's kept by.
+    pub fn key(&self) -> String {
+        match self {
+            Hear::Sound(s) => format!("sound:{s}"),
+            Hear::File(p) => format!("file:{}", p.display()),
+            Hear::Pattern(i) => format!("pattern:{}", crate::patterns::ALL.get(*i).map_or("", |p| p.name)),
+        }
+    }
+}
+
 /// A song of one track that shows an instrument off.
 fn phrase(inst: Instrument, tempo: f64) -> Set {
     let label = inst.label().to_lowercase();

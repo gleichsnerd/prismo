@@ -2846,3 +2846,60 @@ fn sounds_that_moved() {
     app.set = Set::default();
     assert!(nowhere(&mut app));
 }
+
+#[test]
+fn folders_and_stars() {
+    use prismo_daw::preview::Hear;
+    use prismo_daw::shelf::{Found, KINDS};
+    let mut app = App::new(Set::demo(), None, false);
+    app.shelf = Default::default();
+    let there = |app: &mut App, s: &str| {
+        let mut yes = false;
+        drive(app, |ui| yes = ui.find(s.to_string()).is_ok());
+        yes
+    };
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    assert!(!there(&mut app, "Starred"), "nothing's starred: it isn't in the way");
+    // a folder dropped on the window, or picked
+    let dir = std::path::PathBuf::from("/packs/Techno");
+    let _ = app.update(Message::FolderAdded(Some(dir.clone())));
+    let mut list: Vec<Found> = (0..900)
+        .map(|k| Found::new(dir.join(format!("{}/{} {k:03}.wav", k % 3, ["Kick", "Snare", "Odd"][k % 3]))))
+        .collect();
+    list.push(Found::new("/home/me/Music/Kick of mine.wav".into()));
+    list.sort_by(|a, b| a.path.cmp(&b.path));
+    let _ = app.update(Message::BrowseFound(list));
+    assert_eq!(app.picked_of, 900, "only that folder's");
+    shot(&app, "shelf-folder");
+    let kicks = KINDS.iter().position(|k| k.0 == "Kicks").map(|k| k as u8);
+    let _ = app.update(Message::SampleKind(kicks));
+    assert_eq!(app.picked_of, 300);
+    let _ = app.update(Message::BrowseQuery("kick 007".into()));
+    assert_eq!(app.picked_of, 0);
+    let _ = app.update(Message::BrowseQuery("techno 006".into()));
+    assert_eq!(app.picked_of, 1);
+    let _ = app.update(Message::BrowseQuery("".into()));
+    let _ = app.update(Message::SampleFolder(None));
+    assert_eq!(app.picked_of, 301);
+    // stars, on things of any sort, and words for them
+    let kick = Hear::File(dir.join("0/Kick 006.wav")).key();
+    let _ = app.update(Message::Star(kick.clone()));
+    let _ = app.update(Message::Star(Hear::Pattern(0).key()));
+    let _ = app.update(Message::BrowseShelf("Starred".into()));
+    let _ = app.update(Message::StarTags(kick.clone(), "Dusty, drop".into()));
+    assert_eq!(app.can_hear().len(), 2);
+    shot(&app, "shelf-starred");
+    let _ = app.update(Message::StarTag(Some("dusty".into())));
+    assert_eq!(app.can_hear().len(), 1);
+    // the words find it anywhere
+    let _ = app.update(Message::StarTag(None));
+    let _ = app.update(Message::BrowseShelf("All".into()));
+    let _ = app.update(Message::BrowseQuery("dusty".into()));
+    assert!(app.can_hear().contains(&Hear::File(dir.join("0/Kick 006.wav"))));
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+    let _ = app.update(Message::Star(kick));
+    let _ = app.update(Message::Star(Hear::Pattern(0).key()));
+    let _ = app.update(Message::DropFolder(dir));
+    assert_eq!(app.shelf, Default::default());
+}

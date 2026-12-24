@@ -1888,12 +1888,18 @@ impl App {
     /// The instruments the search finds, by a producer's name for one too.
     fn browse_sounds(&self) -> impl Iterator<Item = &String> {
         let q = self.browse_query.to_lowercase();
+        let words = crate::shelf::asked(&q);
         let hit = move |s: &str| q.is_empty() || s.to_lowercase().contains(&q);
         let group = if self.browse_shelf == "Instruments" { self.browse_group.as_str() } else { "All" };
         self.choices
             .iter()
             .filter(move |c| group == "All" || kind_of(c).0.eq_ignore_ascii_case(group))
-            .filter(move |c| hit(c) || crate::model::SOUNDS.iter().any(|(n, plain)| c.ends_with(plain) && hit(n)))
+            .filter(move |c| {
+                hit(c)
+                    || crate::model::SOUNDS.iter().any(|(n, plain)| c.ends_with(plain) && hit(n))
+                    || self.shelf.tagged(&Hear::Sound(c.to_string()).key(), &words)
+            })
+            .filter(|c| self.on_shelf(&Hear::Sound(c.to_string()).key()))
     }
 
     /// The beats and tunes it finds.
@@ -1902,18 +1908,25 @@ impl App {
         let hit = move |p: &crate::patterns::Pattern| {
             format!("{} {} beat tune pattern loop", p.name, p.part.name()).to_lowercase().contains(&q)
         };
-        crate::patterns::ALL.iter().enumerate().filter(move |(_, p)| hit(p))
+        let words = crate::shelf::asked(&self.browse_query);
+        let all = crate::patterns::ALL.iter().enumerate();
+        all.filter(move |(i, p)| hit(p) || self.shelf.tagged(&Hear::Pattern(*i).key(), &words))
+            .filter(|(i, _)| self.on_shelf(&Hear::Pattern(*i).key()))
     }
 
     /// And the sound files.
     fn browse_files(&self) -> impl Iterator<Item = &std::path::PathBuf> {
-        let q = self.browse_query.to_lowercase();
-        self.samples.iter().filter(move |p| p.to_string_lossy().to_lowercase().contains(&q)).take(300)
+        self.picked.iter().filter_map(|i| self.samples.get(*i)).map(|f| &f.path)
+    }
+
+    /// Whether something's to be listed: on the shelf of what's starred, only that is.
+    fn on_shelf(&self, key: &str) -> bool {
+        self.browse_shelf != "Starred" || self.shows_star(key)
     }
 
     /// What can be heard of what's listed, from the top.
     pub fn can_hear(&self) -> Vec<Hear> {
-        let on = |s: &str| self.browse_shelf == "All" || self.browse_shelf == s;
+        let on = |s: &str| ["All", "Starred"].contains(&self.browse_shelf.as_str()) || self.browse_shelf == s;
         let sounds = self.browse_sounds().filter(|_| on("Instruments")).map(|c| Hear::Sound(c.clone()));
         let files = self.browse_files().filter(|_| on("Samples")).map(|p| Hear::File(p.clone()));
         let tunes = self.browse_patterns().filter(|_| on("Beats & tunes")).map(|(i, _)| Hear::Pattern(i));
@@ -1927,6 +1940,9 @@ impl App {
         // (plugins are listed between the instruments and the files)
         let between = match h.what {
             Hear::File(_) if self.browse_shelf == "All" => self.found.len(),
+            Hear::File(_) if self.browse_shelf == "Starred" => {
+                self.found.iter().filter(|p| self.shows_star(&plugin_key(p))).count()
+            }
             _ => 0,
         };
         let y = ((i + between) as f32 * 25.0 - (PANEL_H - 60.0) / 2.0).max(0.0);
@@ -1938,8 +1954,13 @@ impl App {
         let q = self.browse_query.to_lowercase();
         let hit = |s: &str| q.is_empty() || s.to_lowercase().contains(&q);
         let shelf = self.browse_shelf.as_str();
-        let on = |s: &str| shelf == "All" || shelf == s;
+        let starred = shelf == "Starred";
+        let on = |s: &str| shelf == "All" || shelf == s || starred && !["Scripts", "Projects"].contains(&s);
         let mut shelves = row![].spacing(4);
+        // (there once something is)
+        if starred || !self.shelf.stars.is_empty() {
+            shelves = shelves.push(small("Starred", starred, AMBER(), Message::BrowseShelf("Starred".into())));
+        }
         for s in ["All", "Instruments", "Beats & tunes", "Plugins", "Samples", "Scripts", "Projects"] {
             shelves = shelves.push(small(s, shelf == s, VIOLET(), Message::BrowseShelf(s.into())));
         }
@@ -1970,8 +1991,64 @@ impl App {
         if shelf == "Beats & tunes" {
             head = head.push(note("The bass lines, chords and melodies all fit together, over any beat."));
         }
+        if starred {
+            let tags = self.shelf.all_tags();
+            if !tags.is_empty() {
+                let mut r = row![small("All", self.star_tag.is_none(), AMBER(), Message::StarTag(None))].spacing(4);
+                for t in tags {
+                    r = r.push(small(
+                        t.clone(),
+                        self.star_tag.as_ref() == Some(&t),
+                        AMBER(),
+                        Message::StarTag(Some(t)),
+                    ));
+                }
+                head = head.push(r.wrap());
+            }
+        }
+        if shelf == "Samples" {
+            let folder = |d: &std::path::Path| d.file_name().unwrap_or(d.as_os_str()).to_string_lossy().into_owned();
+            let mut r = row![].spacing(4).align_y(Alignment::Center);
+            if !self.shelf.folders.is_empty() {
+                r = r.push(small("All folders", self.sample_folder.is_none(), MINT(), Message::SampleFolder(None)));
+            }
+            for d in &self.shelf.folders {
+                let on = self.sample_folder.as_ref() == Some(d);
+                r = r.push(small(folder(d), on, MINT(), Message::SampleFolder(Some(d.clone()))));
+            }
+            r = r.push(small("Add a folder…", false, MINT(), Message::AddFolder));
+            if let Some(d) = &self.sample_folder {
+                r = r.push(small(format!("Take {} off", folder(d)), false, ROSE(), Message::DropFolder(d.clone())));
+            }
+            head = head.push(r.wrap());
+            if !self.samples.is_empty() {
+                let mut r = row![small("Every kind", self.sample_kind.is_none(), AMBER(), Message::SampleKind(None))];
+                for (k, (name, _)) in crate::shelf::KINDS.iter().enumerate() {
+                    let k = Some(k as u8);
+                    r = r.push(small(*name, self.sample_kind == k, AMBER(), Message::SampleKind(k)));
+                }
+                head = head.push(r.spacing(4));
+            }
+        }
+        // a star, and on their own shelf the words to find it by
+        let star = |key: String| -> Element<'static, Message> {
+            let on = self.shelf.starred(&key);
+            let b = small(if on { "Starred" } else { "Star" }, on, AMBER(), Message::Star(key.clone()));
+            if !starred {
+                return b;
+            }
+            let tags = self.shelf.stars.get(&key).cloned().unwrap_or_default();
+            let words = text_input("Tags: dark, for drops", &tags)
+                .on_input(move |t| Message::StarTags(key.clone(), t))
+                .size(11)
+                .padding([1, 6])
+                .width(160)
+                .style(field);
+            row![b, words].spacing(4).align_y(Alignment::Center).into()
+        };
         let item =
             |name: String, kind: &'static str, hear: Option<Hear>, actions: iced::widget::Row<'static, Message>| {
+                let actions = actions.push(hear.as_ref().map(|h| star(h.key())));
                 // the one last heard stands out, with its shape beside it
                 let last = self.heard.as_ref().filter(|h| Some(&h.what) == hear.as_ref());
                 let play: Element<'_, Message> = match hear {
@@ -2052,7 +2129,11 @@ impl App {
             }
         }
         if on("Plugins") {
-            for (i, p) in self.found.iter().enumerate().filter(|(_, p)| hit(&p.name) || hit(&p.vendor)) {
+            for (i, p) in self.found.iter().enumerate().filter(|(_, p)| {
+                let key = plugin_key(p);
+                (hit(&p.name) || hit(&p.vendor) || self.shelf.tagged(&key, &crate::shelf::asked(&q)))
+                    && self.on_shelf(&key)
+            }) {
                 let mut r = row![];
                 if p.instrument {
                     r = r.push(small("New track", false, MINT(), Message::AddPlugin(i, true)));
@@ -2060,6 +2141,7 @@ impl App {
                 if let Some(t) = if p.instrument { &here_plays } else { &here } {
                     r = r.push(small(format!("Use on {t}"), false, VIOLET(), Message::AddPlugin(i, false)));
                 }
+                r = r.push(star(plugin_key(p)));
                 list = list.push(item(format!("{} · {}", p.name, p.vendor), "Plugin", None, r));
                 n += 1;
             }
@@ -2092,12 +2174,25 @@ impl App {
                 ));
                 n += 1;
             }
+            // (never cut short without a word)
+            if self.picked_of > self.picked.len() {
+                list = list.push(
+                    text(format!(
+                        "The first {} of {} sounds. Search to see fewer: kick 909, say",
+                        self.picked.len(),
+                        self.picked_of
+                    ))
+                    .size(11)
+                    .font(SANS)
+                    .color(DIM()),
+                );
+            }
             if shelf == "Samples" {
                 list = list.push(
                     row![
                         small("Choose a file…", false, MINT(), Message::ImportAudio),
                         small("Look again", false, VIOLET(), Message::BrowseScan),
-                        text("Shown here: what's in your Music and Samples folders, and beside the project. Or drop a file on the window.")
+                        text("Shown here: your own folders, Music, Samples, and beside the project. Or drop a file or a folder on the window.")
                             .size(11)
                             .font(SANS)
                             .color(DIM()),
@@ -3496,4 +3591,9 @@ impl canvas::Program<Message> for Sketch {
         }
         vec![f.into_geometry()]
     }
+}
+
+/// What a plugin's star is kept by.
+fn plugin_key(p: &crate::clap_host::Info) -> String {
+    format!("plugin:{}", p.id)
 }

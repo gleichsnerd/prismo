@@ -223,8 +223,20 @@ pub enum Message {
     SliceEvery(f64),
     BrowseQuery(String),
     BrowseShelf(String),
+    /// a star for something in Browse, or off it, by its key
+    Star(String),
+    /// the words a starred thing's given, and which of them to show
+    StarTags(String, String),
+    StarTag(Option<String>),
+    /// folders of sounds of the user's own
+    AddFolder,
+    FolderAdded(Option<PathBuf>),
+    DropFolder(PathBuf),
+    /// only the sounds in this folder; only those of this kind
+    SampleFolder(Option<PathBuf>),
+    SampleKind(Option<u8>),
     BrowseScan,
-    BrowseFound(Vec<PathBuf>),
+    BrowseFound(Vec<crate::shelf::Found>),
     /// hear a sound file (None: stop)
     /// play something in Browse, or stop it if it's playing (None stops whatever is)
     Hear(Option<Hear>),
@@ -783,6 +795,15 @@ pub struct App {
     pub more_setup: bool,
     /// where sounds were that aren't there now, and whether that's being said
     pub lost: Vec<String>,
+    /// the user's folders and stars, and the sounds that have been looked for
+    pub shelf: crate::shelf::Shelf,
+    scanned: bool,
+    /// those to list, of all there are, and how many more there'd be
+    pub picked: Vec<usize>,
+    pub picked_of: usize,
+    pub sample_folder: Option<PathBuf>,
+    pub sample_kind: Option<u8>,
+    pub star_tag: Option<String>,
     lost_shown: bool,
     pub all_fx: bool,
     /// who the song keeps time with, and what's been agreed with them
@@ -856,7 +877,7 @@ pub struct App {
     /// the browser: what's searched for, which shelf, the sound files found
     pub browse_query: String,
     pub browse_shelf: String,
-    pub samples: Vec<PathBuf>,
+    pub samples: Vec<crate::shelf::Found>,
     /// the Stage's X/Y pad: what X and Y move
     pub xy: (Option<(u64, Target)>, Option<(u64, Target)>),
     /// a Kit clip opens as the drum grid (else the piano roll)
@@ -1294,36 +1315,6 @@ pub fn presets(id: &str) -> Vec<String> {
     v
 }
 
-/// Sound files under some folders (three deep, the first 2000).
-fn find_sounds(dirs: &[PathBuf]) -> Vec<PathBuf> {
-    fn walk(d: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        if depth > 3 || out.len() >= 2000 {
-            return;
-        }
-        let Ok(rd) = std::fs::read_dir(d) else { return };
-        let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
-        entries.sort();
-        for p in entries {
-            if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
-                continue;
-            }
-            if p.is_dir() {
-                walk(&p, depth + 1, out);
-            } else if p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                ["wav", "flac", "mp3", "ogg", "aif", "aiff"].contains(&e.to_ascii_lowercase().as_str())
-            }) {
-                out.push(p);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for d in dirs {
-        walk(d, 0, &mut out);
-    }
-    out.dedup();
-    out
-}
-
 /// Scripts to start from.
 pub const SCRIPTS: &[(&str, &str)] = &[
     ("Loops to start with", EXAMPLE),
@@ -1443,6 +1434,13 @@ impl App {
             decks: decks::Decks::load(),
             more_setup: false,
             lost: vec![],
+            shelf: crate::shelf::Shelf::read(&std::fs::read_to_string(data_dir().join("shelf")).unwrap_or_default()),
+            scanned: false,
+            picked: vec![],
+            picked_of: 0,
+            sample_folder: None,
+            sample_kind: None,
+            star_tag: None,
             lost_shown: false,
             all_fx: false,
             with: With::Alone,
@@ -2231,6 +2229,9 @@ impl App {
                 self.track = made.or(self.track);
             }
             Message::FileDropped(p) => {
+                if p.is_dir() {
+                    return self.update(Message::FolderAdded(Some(p)));
+                }
                 let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
                 self.home = false;
                 match ext.as_str() {
@@ -2240,7 +2241,10 @@ impl App {
                     "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" => return self.update(Message::AddSample(p)),
                     "mid" | "midi" => return self.update(Message::MidiFile(std::fs::read(&p).ok())),
                     "json" => return self.update(Message::OpenPath(p)),
-                    _ => self.status = "Prismo can take sound files, MIDI files and its own projects".into(),
+                    _ => {
+                        self.status =
+                            "Prismo can take sound files, folders of them, MIDI files and its own projects".into()
+                    }
                 }
             }
             Message::TogglePlay => {
@@ -2728,31 +2732,99 @@ impl App {
                 });
                 self.status = format!("Cut into {n} clips where its sounds start");
             }
-            Message::BrowseQuery(q) => self.browse_query = q,
+            Message::BrowseQuery(q) => {
+                self.browse_query = q;
+                self.pick_samples();
+                // (a search is of everything, so what there is has to be known)
+                if self.browse_shelf == "All" && !self.scanned {
+                    return self.update(Message::BrowseScan);
+                }
+            }
+            Message::Star(key) => {
+                self.shelf.star(&key);
+                self.keep_shelf();
+                if self.shelf.stars.is_empty() && self.browse_shelf == "Starred" {
+                    self.browse_shelf = "All".into();
+                }
+                self.pick_samples();
+            }
+            Message::StarTags(key, tags) => {
+                self.shelf.tag(&key, &tags);
+                self.keep_shelf();
+            }
+            Message::StarTag(tag) => {
+                self.star_tag = tag;
+                self.pick_samples();
+            }
+            Message::AddFolder => {
+                return Task::perform(
+                    async { rfd::AsyncFileDialog::new().pick_folder().await.map(|f| f.path().to_path_buf()) },
+                    Message::FolderAdded,
+                );
+            }
+            Message::FolderAdded(None) => {}
+            Message::FolderAdded(Some(dir)) => {
+                if !self.shelf.folders.contains(&dir) {
+                    self.shelf.folders.push(dir.clone());
+                    self.keep_shelf();
+                }
+                (self.panel, self.tab, self.home) = (true, Tab::Browse, false);
+                self.browse_shelf = "Samples".into();
+                self.browse_query.clear();
+                (self.sample_folder, self.sample_kind) = (Some(dir), None);
+                return self.update(Message::BrowseScan);
+            }
+            Message::DropFolder(dir) => {
+                self.shelf.folders.retain(|d| *d != dir);
+                self.keep_shelf();
+                self.sample_folder = None;
+                return self.update(Message::BrowseScan);
+            }
+            Message::SampleFolder(dir) => {
+                self.sample_folder = dir;
+                self.pick_samples();
+            }
+            Message::SampleKind(k) => {
+                self.sample_kind = k;
+                self.pick_samples();
+            }
             Message::BrowseShelf(s) => {
-                let scan = s == "Samples" && self.samples.is_empty();
+                let scan = (s == "Samples" || s == "Starred") && !self.scanned;
                 self.browse_shelf = s;
+                self.pick_samples();
                 if scan {
                     return self.update(Message::BrowseScan);
                 }
             }
             Message::BrowseScan => {
-                let mut dirs = vec![data_dir().join("samples")];
+                self.scanned = true;
+                self.status = "Looking for sounds…".into();
+                // (what's usually there isn't gone all through; a folder that was asked for is)
+                let mut dirs = vec![(data_dir().join("samples"), 3)];
                 if let Some(p) = self.path.as_ref().and_then(|p| p.parent()) {
-                    dirs.push(p.to_path_buf());
+                    dirs.push((p.to_path_buf(), 3));
                 }
+                dirs.extend(self.shelf.folders.iter().map(|d| (d.clone(), 24)));
                 if let Some(h) = std::env::var_os("HOME").map(PathBuf::from) {
-                    dirs.push(h.join("Music"));
-                    dirs.push(h.join("Samples"));
+                    dirs.push((h.join("Music"), 3));
+                    dirs.push((h.join("Samples"), 3));
                 }
                 return Task::perform(
-                    async move { tokio::task::spawn_blocking(move || find_sounds(&dirs)).await.unwrap_or_default() },
+                    async move { tokio::task::spawn_blocking(move || crate::shelf::find(&dirs)).await.unwrap_or_default() },
                     Message::BrowseFound,
                 );
             }
-            Message::BrowseFound(list) => {
+            Message::BrowseFound(mut list) => {
+                // (what's starred is there whatever folder it's in)
+                for p in self.shelf.stars.keys().filter_map(|k| k.strip_prefix("file:")).map(PathBuf::from) {
+                    if p.is_file() && list.binary_search_by(|f| f.path.cmp(&p)).is_err() {
+                        list.push(crate::shelf::Found::new(p));
+                    }
+                }
+                list.sort_by(|a, b| a.path.cmp(&b.path));
                 self.status = format!("{} sound{} found", list.len(), if list.len() == 1 { "" } else { "s" });
                 self.samples = list;
+                self.pick_samples();
             }
             Message::Hear(None) => {
                 self.heard = None;
@@ -5983,6 +6055,47 @@ impl App {
             None => format!("Play {name}{cut} with your computer's keys. Out of tune? Set Its note"),
         };
         self.try_sound(made);
+    }
+
+    fn keep_shelf(&mut self) {
+        let _ = std::fs::create_dir_all(data_dir());
+        if let Err(e) = std::fs::write(data_dir().join("shelf"), self.shelf.write()) {
+            self.status = format!("Couldn't keep that: {e}");
+        }
+    }
+
+    /// Which of the sound files to list: worked out when something about it changes, as there
+    /// can be hundreds of thousands.
+    fn pick_samples(&mut self) {
+        let words = crate::shelf::asked(&self.browse_query);
+        let own = self.browse_shelf == "Samples";
+        let mut n = 0;
+        let mut picked = vec![];
+        for (i, f) in self.samples.iter().enumerate() {
+            let here = !own
+                || self.sample_folder.as_ref().is_none_or(|d| f.path.starts_with(d))
+                    && self.sample_kind.is_none_or(|k| f.kind == Some(k));
+            if !here
+                || !f.has(&words)
+                    && (self.shelf.stars.is_empty() || !self.shelf.tagged(&Hear::File(f.path.clone()).key(), &words))
+            {
+                continue;
+            }
+            if self.browse_shelf == "Starred" && !self.shows_star(&Hear::File(f.path.clone()).key()) {
+                continue;
+            }
+            n += 1;
+            if picked.len() < 300 {
+                picked.push(i);
+            }
+        }
+        (self.picked, self.picked_of) = (picked, n);
+    }
+
+    /// Whether something's starred, with the word that's been picked if one has.
+    pub(crate) fn shows_star(&self, key: &str) -> bool {
+        self.shelf.starred(key)
+            && self.star_tag.as_ref().is_none_or(|t| self.shelf.tags(key).any(|x| x.eq_ignore_ascii_case(t)))
     }
 
     /// Which sounds aren't where the song says. If any are, they may have moved along with it:
