@@ -40,7 +40,7 @@ pub enum Under {
 impl std::fmt::Display for Under {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Under::Velocity => f.write_str("Velocity"),
+            Under::Velocity => f.write_str("How hard"),
             Under::Moved(c) => f.write_str(&c.name()),
             Under::Carried(_) => f.write_str("A control"),
             Under::Touch(Expression::Bend) => f.write_str("Bend, by note"),

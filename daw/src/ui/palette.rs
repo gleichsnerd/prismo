@@ -31,7 +31,7 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Delete".into(), "".into(), Message::DeleteSelected),
         ("Mute clips".into(), "".into(), Message::ClipMute),
         ("Repeat clips (loop them)".into(), "".into(), Message::ClipLoop),
-        ("Quantize notes".into(), "".into(), Message::Quantize),
+        ("Tidy the timing of the notes (quantize)".into(), "".into(), Message::Quantize),
         ("Legato notes".into(), "".into(), Message::Legato),
         ("Humanize notes".into(), "".into(), Message::Humanize),
         ("Notes into the scale".into(), "".into(), Message::FitScale),

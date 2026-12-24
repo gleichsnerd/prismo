@@ -2762,3 +2762,19 @@ fn effects_start_with_a_few() {
     let _ = app.update(Message::AddMod(first, false));
     assert!(there(&mut app, "+ LFO"));
 }
+
+#[test]
+fn the_clip_toolbar_is_short() {
+    let mut app = App::new(Set::demo(), None, false);
+    let clip = app.set.tracks[0].clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    let _ = app.update(Message::SetTab(Tab::Editor));
+    drive(&mut app, |ui| {
+        ui.click("Tidy timing").unwrap();
+    });
+    let _ = app.update(Message::ScaleKind(prismo_daw::ui::roll::SCALES[0].0.into()));
+    assert!(app.scale.is_some());
+    shot(&app, "clip-scale");
+    let _ = app.update(Message::ScaleKind("Any notes".into()));
+    assert!(app.scale.is_none());
+}

@@ -1029,25 +1029,12 @@ impl App {
         ]
         .spacing(4)
         .align_y(Alignment::Center);
-        let colors = row(super::style::TRACK().iter().enumerate().map(|(i, k)| {
-            let k = *k;
-            button(Space::new().width(12).height(12))
-                .padding(0)
-                .style(move |_, _| iced::widget::button::Style {
-                    background: Some(iced::Background::Color(k)),
-                    ..Default::default()
-                })
-                .on_press(Message::ClipColor(i as u8))
-                .into()
-        }))
-        .spacing(3);
         if let Some(p) = &c.audio {
             let warp_on = p.warp.is_some();
             let tools = row![
                 container(Space::new()).width(10).height(10).style(fill(col)),
                 name,
                 length,
-                colors,
                 Space::new().width(Fill),
                 small("Close", false, VIOLET(), Message::CloseEditor),
             ]
@@ -1121,7 +1108,7 @@ impl App {
                         .style(fader(col))
                         .width(200),
                     text(format!("{:+.1} dB", p.gain)).size(11).font(MONO),
-                    small("Normalize", false, MINT(), Message::Normalize),
+                    small("Loud as it goes", false, MINT(), Message::Normalize),
                     small("Slice at hits", false, AMBER(), Message::SliceTransients),
                     small("Slice by beat", false, AMBER(), Message::SliceEvery(1.0)),
                 ]
@@ -1164,14 +1151,15 @@ impl App {
         }
         let grids: &[(&str, f64)] =
             &[("1/4", 1.0), ("1/8", 0.5), ("1/8T", 1.0 / 3.0), ("1/16", 0.25), ("1/16T", 1.0 / 6.0), ("1/32", 0.125)];
-        let gnames: Vec<String> = grids.iter().map(|g| g.0.to_string()).collect();
-        let gcur = grids.iter().find(|g| (g.1 - self.grid).abs() < 1e-9).map(|g| g.0.to_string());
+        let gnames: Vec<String> = grids.iter().map(|g| format!("Snap to {}", g.0)).collect();
+        let gcur = grids.iter().find(|g| (g.1 - self.grid).abs() < 1e-9).map(|g| format!("Snap to {}", g.0));
         let roots: Vec<String> =
             ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].iter().map(|s| s.to_string()).collect();
-        let mut kinds: Vec<String> = vec!["No scale".into()];
+        // (the key matters once there's a scale: they're one choice till then)
+        let mut kinds: Vec<String> = vec!["Any notes".into()];
         kinds.extend(roll::SCALES.iter().map(|s| s.0.to_string()));
         let root = self.scale.map(|s| roots[s.0 as usize].clone());
-        let kind = Some(self.scale.map(|s| roll::SCALES[s.1].0.to_string()).unwrap_or("No scale".into()));
+        let kind = Some(self.scale.map(|s| roll::SCALES[s.1].0.to_string()).unwrap_or("Any notes".into()));
         let drums = self.on_drum_grid();
         // (what can be done to the notes is a menu of its own, by kind)
         let change = small("Change the notes\u{2026}", false, MINT(), Message::NotesMenu);
@@ -1187,14 +1175,14 @@ impl App {
             r
         });
         let (strips, strip) = self.strips_for(t, c);
-        let quantize = small("Quantize", false, VIOLET(), Message::Quantize);
+        let quantize = small("Tidy timing", false, VIOLET(), Message::Quantize);
         let pitch_tools: Element<_> = if drums {
             row![quantize, change].spacing(8).into()
         } else {
             row![
                 quantize,
                 change,
-                tip(
+                self.scale.map(|_| tip(
                     pick_list(roots, root, Message::ScaleRoot)
                         .placeholder("Key")
                         .text_size(11)
@@ -1203,10 +1191,10 @@ impl App {
                     "The song's key: its notes are lit in the editor",
                     "",
                     Position::Top
-                ),
+                )),
                 tip(
                     pick_list(kinds, kind, Message::ScaleKind).text_size(11).padding([2, 6]).style(picker),
-                    "The scale: which notes belong together",
+                    "Pick a scale, and the notes that belong together light up",
                     "",
                     Position::Top
                 ),
@@ -1221,7 +1209,7 @@ impl App {
             length,
             tip(
                 pick_list(gnames, gcur, move |n| Message::Grid(
-                    grids.iter().find(|g| g.0 == n).map(|g| g.1).unwrap_or(0.25)
+                    grids.iter().find(|g| n.ends_with(&format!(" {}", g.0))).map(|g| g.1).unwrap_or(0.25)
                 ))
                 .text_size(11)
                 .padding([2, 6])
@@ -1249,7 +1237,6 @@ impl App {
             self.clip_wish.then(|| small("As code", true, VIOLET(), Message::ClipWish)),
             with,
             Space::new().width(Fill),
-            colors,
             small("Close", false, VIOLET(), Message::CloseEditor),
         ]
         .spacing(8)
