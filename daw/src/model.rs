@@ -780,6 +780,9 @@ pub struct Track {
     pub pan: f32,
     pub mute: bool,
     pub solo: bool,
+    /// heard in the headphones, before its fader (where there are some set up)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cue: bool,
     /// armed: plays and records what comes in (MIDI for instrument tracks, the input for audio)
     #[serde(default)]
     pub arm: bool,
@@ -828,6 +831,7 @@ impl Track {
             pan: 0.0,
             mute: false,
             solo: false,
+            cue: false,
             arm: false,
             from: From::Main,
             sends: Vec::new(),

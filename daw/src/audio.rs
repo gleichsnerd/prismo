@@ -584,6 +584,10 @@ pub struct Player {
     rounds: u32,
     /// a sound being previewed, and how far in (frames)
     preview: Option<(Arc<crate::pool::Audio>, usize)>,
+    /// what only whoever's playing hears, if it goes somewhere of its own: sounds tried out,
+    /// the click, and tracks picked to be listened to
+    cue: Option<Producer<f32>>,
+    cue_buf: Vec<f32>,
     /// the Studio's tune, how far in it is (beats), and the notes of it still sounding
     tune: Option<crate::studio::Looped>,
     tune_at: f64,
@@ -697,6 +701,8 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         pass: 0,
         rounds: 0,
         preview: None,
+        cue: None,
+        cue_buf: vec![0.0; MAX_BLOCK * 2],
         tune: None,
         tune_at: 0.0,
         tune_held: Vec::with_capacity(64),
@@ -763,6 +769,11 @@ impl Player {
 
     /// Play on this many cores (the calling thread's is one). Makes threads: not for the audio
     /// thread. `flat_out`: always use them all, rather than as many as the load asks for.
+    /// Send what isn't part of the song somewhere of its own (stereo, at the player's rate).
+    pub fn listen_apart(&mut self, to: Producer<f32>) {
+        self.cue = Some(to);
+    }
+
     pub fn use_cores(&mut self, cores: usize, flat_out: bool) {
         self.cores = (cores > 1).then(|| Cores::new(cores - 1, MAX_SLOTS + 1));
         self.flat_out = flat_out;
@@ -1839,13 +1850,25 @@ impl Player {
             self.deck.play(t, from, &mut out[..n * 2]);
         }
         self.loudness.feed(&out[..n * 2]);
+        let apart = self.cue.is_some();
+        if apart {
+            self.cue_buf[..n * 2].fill(0.0);
+            for (si, slot) in plan.slots.iter().enumerate().take(MAX_SLOTS) {
+                if set.track(slot.id).is_some_and(|t| t.cue) {
+                    for (c, x) in self.cue_buf[..n * 2].iter_mut().zip(&self.pre[si]) {
+                        *c += x;
+                    }
+                }
+            }
+        }
         // the browser's preview, over the top (not metered)
         let mut done = false;
         if let Some((a, at)) = &mut self.preview {
             let k = n.min(a.frames.saturating_sub(*at));
+            let to = if apart { &mut self.cue_buf[..] } else { &mut out[..] };
             for i in 0..k {
-                out[2 * i] += a.data[2 * (*at + i)] * 0.7;
-                out[2 * i + 1] += a.data[2 * (*at + i) + 1] * 0.7;
+                to[2 * i] += a.data[2 * (*at + i)] * 0.7;
+                to[2 * i + 1] += a.data[2 * (*at + i) + 1] * 0.7;
             }
             *at += k;
             done = *at >= a.frames;
@@ -1877,9 +1900,18 @@ impl Player {
                     self.click_phase += hz / self.rate as f32;
                     let env = self.click_left as f32 / (0.03 * self.rate) as f32;
                     let v = 0.25 * env * env * (self.click_phase * std::f32::consts::TAU).sin();
-                    out[i * 2] += v;
-                    out[i * 2 + 1] += v;
+                    let to = if apart { &mut self.cue_buf[..] } else { &mut out[..] };
+                    to[i * 2] += v;
+                    to[i * 2 + 1] += v;
                     self.click_left -= 1;
+                }
+            }
+        }
+        if let Some(c) = &mut self.cue {
+            for f in self.cue_buf[..n * 2].chunks_exact(2) {
+                if c.slots() >= 2 {
+                    let _ = c.push(f[0]);
+                    let _ = c.push(f[1]);
                 }
             }
         }
@@ -2539,6 +2571,9 @@ pub fn wav(audio: &[f32], rate: u32) -> Vec<u8> {
 /// The sound card. Holds the streams; dropping it stops the audio.
 pub struct Output {
     _stream: cpal::Stream,
+    _cue: Option<cpal::Stream>,
+    /// whether there's somewhere to listen privately
+    pub cue: bool,
     input: Listening,
     pub output_name: String,
 }
@@ -2759,6 +2794,9 @@ pub struct AudioSetup {
     /// what to record from
     #[serde(default)]
     pub input: Option<String>,
+    /// where to listen privately: a sound card of its own, or `NEXT` for the same one's next two
+    #[serde(default)]
+    pub cue: Option<String>,
     pub rate: Option<u32>,
     pub buffer: Option<u32>,
     /// cores to play on (None: all of them)
@@ -2773,6 +2811,94 @@ pub fn outputs() -> Vec<String> {
         .output_devices()
         .map(|ds| ds.filter_map(|d| d.description().ok().map(|x| x.to_string())).collect())
         .unwrap_or_default()
+}
+
+/// To listen privately through the main sound card's third and fourth outputs.
+pub const NEXT: &str = "Outputs 3 and 4";
+
+/// How many outputs a sound card has (None: the system's choice).
+pub fn channels(device: Option<&str>) -> u16 {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let host = cpal::default_host();
+    let named = |d: &cpal::Device| d.description().ok().map(|x| x.to_string());
+    device
+        .and_then(|n| host.output_devices().ok()?.find(|d| named(d).as_deref() == Some(n)))
+        .or_else(|| host.default_output_device())
+        .and_then(|d| d.default_output_config().ok())
+        .map_or(2, |c| c.channels())
+}
+
+/// Sound from one card's clock played by another's: what's waiting is kept to a few hundredths
+/// of a second, however the two drift apart.
+struct Catch {
+    from: Consumer<f32>,
+    turn: Resampler,
+    ready: std::collections::VecDeque<(f32, f32)>,
+    /// frames that should be waiting
+    hold: usize,
+    going: bool,
+}
+
+impl Catch {
+    fn new(from: Consumer<f32>, rate: f64, own: f64) -> Catch {
+        Catch {
+            from,
+            turn: Resampler::new(rate, own),
+            ready: std::collections::VecDeque::with_capacity(4096),
+            hold: (rate * 0.03) as usize,
+            going: false,
+        }
+    }
+    fn next(&mut self) -> (f32, f32) {
+        let waiting = self.from.slots() / 2;
+        if waiting > self.hold * 4 {
+            for _ in 0..(waiting - self.hold) * 2 {
+                let _ = self.from.pop();
+            }
+        }
+        // once it's run dry, it waits till there's enough again
+        self.going = waiting > if self.going { 0 } else { self.hold };
+        while self.going && self.ready.is_empty() {
+            let (Ok(l), Ok(r)) = (self.from.pop(), self.from.pop()) else { break };
+            let mut f = [0.0; INPUTS];
+            (f[0], f[1]) = (l, r);
+            let ready = &mut self.ready;
+            self.turn.push(&f, 2, |o| ready.push_back((o[0], o[1])));
+        }
+        self.ready.pop_front().unwrap_or((0.0, 0.0))
+    }
+}
+
+/// Open another sound card to listen privately through.
+fn open_cue(name: &str, rate: f64, from: Consumer<f32>) -> Result<cpal::Stream, String> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let host = cpal::default_host();
+    let named = |d: &cpal::Device| d.description().ok().map(|x| x.to_string());
+    let mut all = host.output_devices().map_err(|e| e.to_string())?;
+    let d = all.find(|d| named(d).as_deref() == Some(name)).ok_or("it isn't there")?;
+    let cfg: cpal::StreamConfig = d.default_output_config().map_err(|e| e.to_string())?.into();
+    let ch = (cfg.channels as usize).max(1);
+    let mut catch = Catch::new(from, rate, cfg.sample_rate as f64);
+    let s = d
+        .build_output_stream(
+            cfg.into(),
+            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                for f in data.chunks_mut(ch) {
+                    let (l, r) = catch.next();
+                    f.fill(0.0);
+                    match f {
+                        [one] => *one = 0.5 * (l + r),
+                        [a, b, ..] => (*a, *b) = (l, r),
+                        [] => {}
+                    }
+                }
+            },
+            |e| eprintln!("prismo: headphones: {e}"),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    s.play().map_err(|e| e.to_string())?;
+    Ok(s)
 }
 
 pub fn open() -> Result<(Output, Handle), String> {
@@ -2821,6 +2947,24 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     let (mut p, h) = player_with_input(rate, Some((from, INPUTS)));
     let all = crate::cores::available();
     p.use_cores(setup.cores.unwrap_or(all).clamp(1, all), false);
+    // somewhere to listen privately: this card's next two outputs, or another card
+    let mut apart = None;
+    let mut elsewhere = None;
+    if let Some(name) = &setup.cue {
+        let (to, from) = RingBuffer::<f32>::new((rate as usize / 4) * 2);
+        if name == NEXT {
+            if channels >= 4 {
+                apart = Some(from);
+                p.listen_apart(to);
+            }
+        } else if *name != output_name
+            && let Ok(s) = open_cue(name, rate, from)
+        {
+            elsewhere = Some(s);
+            p.listen_apart(to);
+        }
+    }
+    let cue = apart.is_some() || elsewhere.is_some();
     let mut scratch = vec![0f32; 8192 * 2];
     let stream = device
         .build_output_stream(
@@ -2836,6 +2980,10 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
                         for (c, x) in frame.iter_mut().enumerate() {
                             *x = if c < 2 { scratch[i * 2 + c] } else { 0.0 };
                         }
+                        if let Some(from) = &mut apart {
+                            frame[2] = from.pop().unwrap_or(0.0);
+                            frame[3] = from.pop().unwrap_or(0.0);
+                        }
                         if channels == 1 {
                             frame[0] = 0.5 * (scratch[i * 2] + scratch[i * 2 + 1]);
                         }
@@ -2848,7 +2996,7 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
         )
         .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok((Output { _stream: stream, input, output_name }, h))
+    Ok((Output { _stream: stream, _cue: elsewhere, cue, input, output_name }, h))
 }
 
 #[cfg(test)]
@@ -3683,6 +3831,60 @@ mod tests {
         crate::edit::trim(&mut w, id, 1.0, 8.0);
         assert_eq!(w.clip(id).unwrap().1.looped.unwrap().from, 0.5);
         same(&w, 0);
+    }
+
+    #[test]
+    fn headphones_hear_what_the_room_doesnt() {
+        let mut s = Set { looping: false, metronome: true, ..Set::default() };
+        let t = s.add_track("Synth", Instrument::prism(None));
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().notes = vec![Note { key: 60, length: 4.0, ..Default::default() }];
+        // its fader's down, and it's picked to be listened to
+        (s.track_mut(t).unwrap().volume, s.track_mut(t).unwrap().cue) = (-60.0, true);
+        let play = |s: &Set| {
+            let (mut p, mut h) = player(48000.0);
+            let (to, mut from) = RingBuffer::new(96000 * 2);
+            p.listen_apart(to);
+            let (instruments, devices) = engines(s, 48000.0);
+            let plan = Arc::new(crate::plan::plan(s));
+            h.send(Command::Song { set: Arc::new(s.clone()), plan, instruments, devices, values: vec![] });
+            h.send(Command::Play);
+            let mut out = vec![0f32; 96000];
+            out.chunks_mut(1024).for_each(|b| p.process(b));
+            (rms(&out), rms(&std::iter::from_fn(|| from.pop().ok()).collect::<Vec<_>>()))
+        };
+        let (room, own) = play(&s);
+        assert!(room < 1e-3 && own > 0.01, "{room} {own}");
+        // the click alone is still only for whoever's playing
+        s.track_mut(t).unwrap().cue = false;
+        let (room, own) = play(&s);
+        assert!(room < 1e-3 && own > 0.003, "{room} {own}");
+    }
+
+    #[test]
+    fn two_clocks_are_kept_together() {
+        // one card a little fast, the other at another rate: neither runs dry nor falls behind
+        let (mut to, from) = RingBuffer::<f32>::new(24000);
+        let mut c = Catch::new(from, 48000.0, 44100.0);
+        let (mut gaps, mut heard) = (0, 0);
+        for k in 0..6000 {
+            for i in 0..481 {
+                let v = ((k * 481 + i) as f32 * 0.05).sin() * 0.5 + 0.6;
+                if to.slots() >= 2 {
+                    to.push(v).unwrap();
+                    to.push(v).unwrap();
+                }
+            }
+            for _ in 0..441 {
+                let (l, _) = c.next();
+                if k > 20 {
+                    heard += 1;
+                    gaps += (l < 0.05) as usize;
+                }
+            }
+            assert!(c.from.slots() / 2 <= c.hold * 4 + 481);
+        }
+        assert!(gaps * 1000 < heard, "{gaps} of {heard}");
     }
 
     #[test]

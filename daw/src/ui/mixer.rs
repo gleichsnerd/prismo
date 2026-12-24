@@ -156,6 +156,9 @@ impl App {
         if matches!(t.kind, Kind::Instrument | Kind::Audio) {
             buttons = buttons.push(small("R", t.arm, ROSE(), Message::Arm(id)));
         }
+        if self.can_cue() && t.kind != Kind::Master {
+            buttons = buttons.push(small("H", t.cue, BLUE(), Message::Cue(id)));
+        }
         let mut body = column![
             container(Space::new()).height(2).width(Fill).style(lit(col, sel)),
             out_col,

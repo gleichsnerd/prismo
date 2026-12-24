@@ -149,6 +149,9 @@ pub enum Message {
     AudioCores(String),
     AudioLook,
     AudioInput(String),
+    AudioCue(String),
+    /// hear a track in the headphones
+    Cue(u64),
     /// what an audio track records
     RecordFrom(u64, crate::model::From),
     /// the open audio clip cut where its sounds start, or every so many beats
@@ -686,6 +689,8 @@ pub struct App {
     /// the output, rate, buffer and cores asked for
     pub audio_setup: audio::AudioSetup,
     pub outputs: Vec<String>,
+    /// how many outputs the song's sound card has
+    pub out_channels: u16,
     /// the inputs there are, and how many channels each has
     pub inputs: Vec<(String, u16)>,
     /// the browser: what's searched for, which shelf, the sound files found
@@ -1230,6 +1235,7 @@ impl App {
             audio_setup,
             outputs: Vec::new(),
             inputs: Vec::new(),
+            out_channels: 2,
             browse_query: String::new(),
             browse_shelf: "All".into(),
             samples: Vec::new(),
@@ -1302,6 +1308,7 @@ impl App {
         self.script = None;
         self.player = None;
         self.output = None;
+        self.out_channels = audio::channels(self.audio_setup.device.as_deref());
         match audio::open_with(&self.audio_setup) {
             Ok((o, h)) => {
                 self.rate = h.rate;
@@ -1338,6 +1345,7 @@ impl App {
         let mut tasks = vec![self.load_sounds()];
         if self.player.is_some() {
             self.outputs = audio::outputs();
+            self.out_channels = audio::channels(self.audio_setup.device.as_deref());
             self.inputs = audio::inputs();
         }
         // PRISMO_PLUGIN=path#id: start with that plugin on a track, its window open (for trying
@@ -2248,8 +2256,22 @@ impl App {
             }
             Message::AudioLook => {
                 self.outputs = audio::outputs();
+                self.out_channels = audio::channels(self.audio_setup.device.as_deref());
                 self.inputs = audio::inputs();
             }
+            Message::AudioCue(d) => {
+                self.audio_setup.cue = (d != panel::SAME).then_some(d);
+                let task = self.reopen_audio();
+                if self.audio_setup.cue.is_some() && !self.can_cue() {
+                    self.status = "Couldn't use that one. Is it plugged in, and not the song's own?".into();
+                }
+                return task;
+            }
+            Message::Cue(id) => self.edit(|s| {
+                if let Some(t) = s.track_mut(id) {
+                    t.cue = !t.cue;
+                }
+            }),
             Message::AudioInput(d) => {
                 self.audio_setup.input = (d != "Automatic").then_some(d);
                 return self.reopen_audio();
@@ -5263,6 +5285,11 @@ impl App {
             },
             Message::SoundsLoaded,
         )
+    }
+
+    /// Whether there's somewhere to listen privately.
+    pub(crate) fn can_cue(&self) -> bool {
+        self.output.as_ref().is_some_and(|o| o.cue)
     }
 
     /// The open recording's tempo, for its field.

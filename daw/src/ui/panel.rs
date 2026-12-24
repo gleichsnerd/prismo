@@ -9,6 +9,9 @@ use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke, Text};
 use iced::widget::{Space, button, column, container, pick_list, row, scrollable, slider, text, text_input};
 use iced::{Alignment, Element, Fill, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
 
+/// Headphones on the song's own output: nothing's heard apart.
+pub const SAME: &str = "With the song";
+
 use super::arrange::{color, small};
 use super::roll;
 use super::style::*;
@@ -1656,6 +1659,13 @@ impl App {
         let mut outs = vec![AUTO.to_string()];
         outs.extend(self.outputs.iter().cloned());
         let cur_out = Some(self.audio_setup.device.clone().unwrap_or(AUTO.into()));
+        let mut cues = vec![SAME.to_string()];
+        if self.out_channels >= 4 {
+            cues.push(crate::audio::NEXT.into());
+        }
+        let own = self.output.as_ref().map(|o| o.output_name.clone());
+        cues.extend(self.outputs.iter().filter(|o| Some(*o) != own.as_ref()).cloned());
+        let cur_cue = Some(self.audio_setup.cue.clone().unwrap_or(SAME.into()));
         let mut ins = vec![AUTO.to_string()];
         ins.extend(self.inputs.iter().map(|i| i.0.clone()));
         let cur_in = Some(self.audio_setup.input.clone().unwrap_or(AUTO.into()));
@@ -1712,6 +1722,16 @@ impl App {
                     .style(picker)
                     .into(),
                 "Each audio track picks which of its inputs it records",
+            ),
+            line(
+                "Headphones",
+                pick_list(cues, cur_cue, Message::AudioCue)
+                    .text_size(12)
+                    .padding([3, 8])
+                    .width(260)
+                    .style(picker)
+                    .into(),
+                "Hear the click, sounds you try and picked tracks apart from the song",
             ),
             line(
                 "Buffer",
