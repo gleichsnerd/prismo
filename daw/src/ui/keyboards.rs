@@ -1,9 +1,10 @@
 //! Keyboards and controllers on a wire. All of them play, as they're plugged in; one can be
 //! picked to be the only one.
 
-use super::{App, Message, data_dir};
+use super::{App, GearDo, Message, data_dir};
 use crate::audio::Command;
 use crate::bluetooth::{Decoder, Pipes, number};
+use crate::model::{Instrument, Kind};
 use iced::Task;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,6 +32,10 @@ pub struct Wires {
     open: Vec<Wire>,
     to: Option<Arc<Mutex<Pipes>>>,
     played: Option<rtrb::Consumer<[u8; 3]>>,
+    /// the gear there is to play
+    pub gear: Vec<String>,
+    /// what of it keeps the song's time
+    pub beats: Vec<String>,
     looked: Option<Instant>,
     /// kept, to ask what there is without starting afresh each time
     eyes: Option<midir::MidiInput>,
@@ -41,7 +46,8 @@ pub struct Wires {
 impl Wires {
     pub fn load() -> Wires {
         let only = std::fs::read_to_string(data_dir().join("midi")).ok().filter(|s| !s.is_empty());
-        Wires { only, ..Default::default() }
+        let beats = std::fs::read_to_string(data_dir().join("beat")).unwrap_or_default();
+        Wires { only, beats: beats.lines().map(Into::into).collect(), ..Default::default() }
     }
 
     /// Those that are playing.
@@ -124,10 +130,165 @@ impl App {
             self.wires.played = Some(rx_ui);
         }
         let new = self.wires.look();
+        self.look_for_gear();
         match &new[..] {
             [] => {}
             [one] => self.status = format!("{one} is connected"),
             some => self.status = format!("{} keyboards and controllers are connected", some.len()),
+        }
+    }
+
+    /// What there is to play, listed with the other sounds.
+    fn look_for_gear(&mut self) {
+        let there = crate::gear::ports();
+        if there != self.wires.gear {
+            let new: Vec<&String> = there.iter().filter(|p| !self.wires.gear.contains(p)).collect();
+            if let [one] = new[..] {
+                self.status = format!("{one} is here. Play it from a track: Setup, under Your gear");
+            }
+            self.wires.gear = there;
+            self.choices = super::choices();
+        }
+    }
+
+    /// Tell the player what keeps time with it.
+    pub(super) fn beats_again(&mut self) {
+        let beats = self.wires.beats.iter().map(|p| crate::gear::Beat::new(p, self.rate)).collect();
+        self.send(Command::Beats(beats));
+    }
+
+    pub(super) fn beat_to(&mut self, port: String, on: bool) {
+        self.wires.beats.retain(|p| *p != port);
+        if on {
+            self.status = format!("{port} gets the song's beat, and starts and stops with it");
+            self.wires.beats.push(port);
+        }
+        let _ = std::fs::create_dir_all(data_dir());
+        let _ = std::fs::write(data_dir().join("beat"), self.wires.beats.join("\n"));
+        self.beats_again();
+    }
+
+    /// Something about the gear a track plays.
+    pub(super) fn gear(&mut self, track: u64, what: GearDo) {
+        let Some(Instrument::Gear { port, hear, .. }) = self.set.track(track).map(|t| t.instrument.clone()) else {
+            return;
+        };
+        let new = match what {
+            GearDo::LineUp => {
+                if hear.is_none() {
+                    return;
+                }
+                if self.playing {
+                    self.status = "Stop the song first: it listens for one note".into();
+                    return;
+                }
+                crate::gear::port(&port).trip.ask();
+                self.status = format!("Listening for {port}…");
+                return;
+            }
+            GearDo::Record => {
+                let name = self.set.track(track).map_or(String::new(), |t| format!("{} recorded", t.name));
+                let mut made = 0;
+                self.edit(|s| {
+                    s.tracks.iter_mut().for_each(|t| t.arm = false);
+                    made = s.add_track_of(&name, Kind::Audio, Instrument::kit());
+                    if let Some(t) = s.track_mut(made) {
+                        (t.from, t.arm) = (crate::model::From::Track(track), true);
+                    }
+                });
+                self.track = Some(made);
+                self.status = "Ready. Press Record, and it's written down as it plays".into();
+                return;
+            }
+            GearDo::Channel(_) | GearDo::Program(_) | GearDo::Hear(_) | GearDo::Ms(_) => what,
+        };
+        let turning = matches!(new, GearDo::Ms(_));
+        let put = |s: &mut crate::model::Set| {
+            let Some(Instrument::Gear { channel, program, hear, ms, .. }) =
+                s.track_mut(track).map(|t| &mut t.instrument)
+            else {
+                return;
+            };
+            match new {
+                GearDo::Channel(c) => *channel = c,
+                GearDo::Program(p) => *program = p,
+                GearDo::Hear(h) => {
+                    if h.is_some() != hear.is_some() {
+                        // (it means another thing now)
+                        *ms = 0.0;
+                    }
+                    *hear = h;
+                }
+                GearDo::Ms(v) => *ms = v,
+                _ => {}
+            }
+        };
+        if turning {
+            self.gesture(put)
+        } else {
+            self.edit(put)
+        }
+        if let (false, Some(Instrument::Gear { hear: Some(_), ms: 0.0, .. })) =
+            (turning, self.set.track(track).map(|t| &t.instrument))
+        {
+            self.status = "Now press Line it up, so it's in time with the rest".into();
+        } else if !turning {
+            self.try_sound(track);
+        }
+    }
+
+    /// Trips that have been timed.
+    pub(super) fn trips(&mut self) {
+        let all: Vec<(u64, String)> = self
+            .set
+            .tracks
+            .iter()
+            .filter_map(|t| match &t.instrument {
+                Instrument::Gear { port, hear: Some(_), .. } => Some((t.id, port.clone())),
+                _ => None,
+            })
+            .collect();
+        let boxes: Vec<u64> =
+            self.set.all_tracks().flat_map(|t| &t.devices).filter(|d| d.kind == "outside").map(|d| d.id).collect();
+        for id in boxes {
+            match crate::effects::trip(id).and_then(|t| t.take()) {
+                Some(Some(frames)) => {
+                    let ms = frames as f32 / self.rate as f32 * 1000.0;
+                    self.edit(|s| {
+                        if let Some(p) = s.device_mut(id).and_then(|d| d.params.get_mut(4)) {
+                            *p = ms.min(200.0);
+                        }
+                    });
+                    self.status = format!("It takes {ms:.0} ms to go out and back, and that's made up for now");
+                }
+                Some(None) => {
+                    self.status = "Nothing came back. Is it switched on, and are those the right sockets?".into();
+                }
+                None => {}
+            }
+        }
+        for (id, name) in all {
+            match crate::gear::port(&name).trip.take() {
+                Some(Some(frames)) => {
+                    let ms = frames as f32 / self.rate as f32 * 1000.0;
+                    self.edit(|s| {
+                        for t in &mut s.tracks {
+                            if let Instrument::Gear { port, hear: Some(_), ms: m, .. } = &mut t.instrument
+                                && *port == name
+                            {
+                                *m = ms;
+                            }
+                        }
+                    });
+                    self.status = format!("{name} takes {ms:.0} ms to come back, and that's made up for now");
+                }
+                Some(None) => {
+                    self.track = Some(id);
+                    self.status =
+                        format!("Nothing came back from {name}. Is it turned up, and is that the right input?");
+                }
+                None => {}
+            }
         }
     }
 

@@ -186,6 +186,7 @@ impl ParamSpec {
             }
             "" if (self.max - self.min) <= 2.0 => format!("{v:.2}"),
             "" => trimmed(v, 1),
+            "#" => format!("{v:.0}"),
             "ct" => format!("{} cents", trimmed(v, 0)),
             "x" => format!("{}x", trimmed(v, 2)),
             _ => format!("{} {u}", trimmed(v, 2)),
@@ -421,6 +422,7 @@ pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         Instrument::Sampler { .. } => &all[2],
         Instrument::Own { synth: crate::model::Synth::Bodies, .. } => crate::bodies::main(),
         Instrument::Own { synth: crate::model::Synth::Fm, .. } => crate::fm::main(),
+        Instrument::Gear { .. } => crate::gear::main(),
         Instrument::Plugin { .. } => &[],
     }
 }
@@ -450,7 +452,9 @@ pub fn index_of(inst: &crate::model::Instrument, id: &str) -> Option<usize> {
         crate::model::Instrument::Prism { .. } => 0,
         crate::model::Instrument::Kit { .. } => 1,
         crate::model::Instrument::Sampler { .. } => 2,
-        crate::model::Instrument::Own { .. } | crate::model::Instrument::Plugin { .. } => {
+        crate::model::Instrument::Own { .. }
+        | crate::model::Instrument::Gear { .. }
+        | crate::model::Instrument::Plugin { .. } => {
             return instrument(inst).iter().position(|p| p.id == id);
         }
     };
@@ -464,6 +468,7 @@ pub fn instrument(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         crate::model::Instrument::Kit { .. } => kit(),
         crate::model::Instrument::Sampler { .. } => sampler(),
         crate::model::Instrument::Own { synth, .. } => synth.specs(),
+        crate::model::Instrument::Gear { .. } => crate::gear::specs(),
         crate::model::Instrument::Plugin { path, id, .. } => plugin(path, id),
     }
 }

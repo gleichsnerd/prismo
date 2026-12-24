@@ -19,7 +19,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::cores::Cores;
 use crate::devices;
-use crate::instrument::{Expression, MAX_BLOCK, Running};
+use crate::instrument::{Engine, Expression, MAX_BLOCK, Running};
 use crate::model::{Ctl, Go, Kind, Set, Source, Wait, along};
 use crate::plan::{MAX_SENDS, Moves, Plan, Pull};
 use crate::pool::Pool;
@@ -218,6 +218,8 @@ pub enum Command {
     Midi(Option<Consumer<[u8; 4]>>),
     /// the same, from a keyboard over Bluetooth (beside the wired one)
     Bluetooth(Option<Consumer<[u8; 4]>>),
+    /// gear to keep time for
+    Beats(Vec<crate::gear::Beat>),
     /// what Wish's loops play, from the script thread
     Script(Consumer<crate::script::Played>),
 }
@@ -647,6 +649,7 @@ pub enum Garbage {
     Sound(Arc<crate::pool::Audio>),
     Tape(Box<crate::tape::Tape>),
     Take(Arc<crate::tape::Layer>),
+    Beats(Vec<crate::gear::Beat>),
 }
 
 pub struct Player {
@@ -721,6 +724,8 @@ pub struct Player {
     bluetooth_in: Option<Consumer<[u8; 4]>>,
     /// which keyboard what's being played now comes from (0: none in particular)
     who: u8,
+    /// gear that keeps the song's time
+    beats: Vec<crate::gear::Beat>,
     script_in: Option<Consumer<crate::script::Played>>,
     /// script events waiting for their beat
     pending: Vec<crate::script::Played>,
@@ -829,6 +834,7 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         midi_in: None,
         who: 0,
         bluetooth_in: None,
+        beats: Vec::new(),
         script_in: None,
         pending: Vec::with_capacity(8192),
         shared: shared.clone(),
@@ -915,6 +921,13 @@ impl Player {
             }
         }
         self.latency = path(plan.master()).max(most);
+        let all = self.latency;
+        for s in &mut self.strips {
+            if let Some(Engine::Gear(g)) = s.inst.as_mut().map(|i| &mut i.engine) {
+                g.behind(all);
+            }
+        }
+        self.beats.iter_mut().for_each(|b| b.behind(all));
     }
 
     /// Frames the whole set's sound comes out late by (its slowest path).
@@ -1325,6 +1338,11 @@ impl Player {
                 self.keep(any, 0, v, false, Played::Moved(ctl));
             }
             Command::Watch(id) => self.watch = id,
+            Command::Beats(b) => {
+                let old = std::mem::replace(&mut self.beats, b);
+                self.throw(Garbage::Beats(old));
+                self.beats.iter_mut().for_each(|b| b.behind(self.latency));
+            }
             Command::Script(c) => self.script_in = Some(c),
             Command::Midi(c) => self.midi_in = c,
             Command::Bluetooth(c) => self.bluetooth_in = c,
@@ -1662,6 +1680,10 @@ impl Player {
         };
         let frame_of = |b: f64| (abs(b) - f0).clamp(0, n as i64 - 1) as u32;
         let rec = self.recording_now();
+
+        for b in &mut self.beats {
+            b.block(self.playing, b0, per_frame, n);
+        }
 
         // the input, for monitoring and recording
         let w = self.inputs;
@@ -2167,6 +2189,16 @@ impl Job<'_> {
                         if n > at {
                             inst.render_add(&mut buf[at * 2..n * 2], n - at);
                         }
+                        if let (Engine::Gear(g), crate::model::Instrument::Gear { hear: Some(from), .. }) =
+                            (&mut inst.engine, &track.instrument)
+                        {
+                            let sound = || self.input.chunks_exact(self.inputs).map(|all| heard(all, *from));
+                            g.back(sound());
+                            for (b, (l, r)) in buf.chunks_exact_mut(2).zip(sound()) {
+                                b[0] += l;
+                                b[1] += r;
+                            }
+                        }
                     }
                 }
                 Kind::Audio => {
@@ -2405,6 +2437,13 @@ impl Job<'_> {
                     std::mem::swap(&mut s.sides, &mut strip.sides);
                     let parts = crate::effects::parts(params).len();
                     open = Some(Side { at: i, on: true, parts, params: std::array::from_fn(|k| params[k]) });
+                }
+                continue;
+            }
+            if let Some(o) = dev.outside() {
+                if np >= 6 {
+                    let from = crate::effects::Outside::from(params);
+                    o.process(buf, params, self.input.chunks_exact(self.inputs).map(|all| heard(all, from)));
                 }
                 continue;
             }
@@ -2681,12 +2720,18 @@ pub fn engines(set: &Set, rate: f64) -> (Vec<(u64, Running)>, Vec<(u64, devices:
     let mut inst = Vec::new();
     let mut devs = Vec::new();
     for t in set.all_tracks() {
+        // (gear can't be hurried: a song's written out without it)
         if t.kind == Kind::Instrument
+            && !matches!(t.instrument, crate::model::Instrument::Gear { .. })
             && let Some(r) = Running::new(&t.instrument, rate as f32)
         {
             inst.push((t.id, r));
         }
         for d in &t.devices {
+            // (a box outside can't be hurried: without it)
+            if d.kind == "outside" {
+                continue;
+            }
             if let Some((r, _)) = devices::Running::for_device(d, rate as f32) {
                 devs.push((d.id, r));
             }
@@ -3187,8 +3232,11 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     let stream = device
         .build_output_stream(
             config.into(),
-            move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
+            move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
                 let frames = data.len() / channels;
+                let t = info.timestamp();
+                let ahead = t.playback.duration_since(t.callback).as_micros().min(500_000) as u32;
+                crate::gear::SPEAKERS.store(ahead, Ordering::Relaxed);
                 let mut done = 0;
                 while done < frames {
                     let n = (frames - done).min(scratch.len() / 2);
@@ -3208,6 +3256,7 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
                     }
                     done += n;
                 }
+                crate::effects::go_out(data, channels);
             },
             |e| eprintln!("prismo: audio: {e}"),
             None,
@@ -3538,6 +3587,54 @@ mod tests {
         s.track_mut(t).unwrap().mods.push(e);
         let open = rms(&bounce(&s, &none(), 48000.0, 0.5));
         assert!(open > quiet * 4.0, "{open} vs {quiet}");
+    }
+
+    #[test]
+    fn gear_plays_and_comes_back() {
+        let rx = crate::gear::pretend("player test");
+        let mut s = Set { looping: false, ..Set::default() };
+        let inst = Instrument::Gear {
+            port: "player test".into(),
+            channel: 3,
+            program: None,
+            hear: Some(crate::model::From::Main),
+            ms: 10.0,
+            values: vec![("cc74".into(), 90.0)],
+        };
+        let t = s.add_track("Synth", inst.clone());
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().notes.push(Note { key: 64, length: 0.25, velocity: 0.5, ..Default::default() });
+        // (a click beside it, to be held back to match)
+        let k = s.add_track("Kick", Instrument::kit());
+        let c = s.add_clip(k, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().notes.push(Note { key: 36, length: 0.25, velocity: 1.0, ..Default::default() });
+        let alone = onset(&bounce(&s, &none(), 48000.0, 0.0), 0.01).unwrap();
+        // a loud input all the time stands for its sound
+        let (mut tx, inp) = RingBuffer::new(96000);
+        while tx.push(0.25).is_ok() {}
+        let (mut p, mut h) = player_with_input(48000.0, Some((inp, 2)));
+        let (mut instruments, devices) = engines(&s, 48000.0);
+        assert_eq!(instruments.len(), 1, "gear isn't written out");
+        instruments.push((t, Running::new(&inst, 48000.0).unwrap()));
+        let plan = Arc::new(crate::plan::plan(&s));
+        h.send(Command::Song { set: Arc::new(s.clone()), plan, instruments, devices, values: vec![] });
+        h.send(Command::Beats(vec![crate::gear::Beat::new("player test", 48000.0)]));
+        h.send(Command::Play);
+        let mut out = vec![0f32; 2 * 24000];
+        p.process(&mut out);
+        assert_eq!(p.latency(), 480);
+        // its sound's there from the start, and the kick comes ten milliseconds late to meet it
+        // (once its fader's come up)
+        let level = out[700];
+        assert!(level > 0.1, "{level}");
+        let kick = 350 + out[700..].chunks(2).position(|f| (f[0] - level).abs() > 0.02).unwrap();
+        assert!(kick.abs_diff(alone + 480) < 60, "{kick} {alone}");
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let got: Vec<Vec<u8>> = rx.try_iter().map(|m| m.1).collect();
+        for m in [vec![0xb3, 74, 90], vec![0x93, 64, 64], vec![0x83, 64, 0], vec![0xfa]] {
+            assert!(got.contains(&m), "{m:x?} in {got:x?}");
+        }
+        assert!(got.iter().filter(|m| m[0] == 0xf8).count() >= 23);
     }
 
     #[test]

@@ -155,6 +155,16 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         KeepSoundAs => ("Save it. It's listed under Mine wherever you pick a sound", ""),
         AddTo(..) => ("Add it to this part", ""),
         ShowPart(..) => ("Show this part's effects, to the right", ""),
+        Gear(_, super::GearDo::LineUp) => {
+            ("Plays one note and times how long its sound takes to come back, so it's in time with the rest", "")
+        }
+        LineUpBox(_) => {
+            ("Sends a click out and times how long it takes to come back. Turn your speakers down first", "")
+        }
+        Gear(_, super::GearDo::Record) => ("Make a track that records it, so it's in the song without the gear", ""),
+        BeatTo(_, true) => ("Send it the song's beat, so it keeps time, and starts and stops when the song does", ""),
+        BeatTo(_, false) => ("Stop sending it the beat", ""),
+        AddTrack(Kind::Instrument, crate::model::Instrument::Gear { .. }) => ("A track whose notes this plays", ""),
         KeepFx(Some(super::FxOf::One(_))) => ("Save these settings under a name of yours", ""),
         KeepFx(Some(_)) => ("Save this track's effects, and how they're set, to use on any track", ""),
         KeepFx(None) => ("Don't save it", ""),
@@ -373,6 +383,11 @@ pub fn control(label: &str) -> Option<&'static str> {
         "Echo every" => "The time from one echo to the next, in the song's own time",
         "Wobble" => "How unsteady the tape is",
         "Age" => "How worn the tape is: darker and rougher",
+        "Out by" => "The outputs of your sound card the box is plugged into",
+        "Back in by" => "The inputs its sound comes back to",
+        "Send" => "How loud the sound goes out to the box",
+        "Return" => "How loud it comes back",
+        "Delay" => "How long it takes to go out and back. Line it up finds it",
         "Split into" => "Copies of the whole sound, or its lows and highs apart",
         "Low split" => "Where the lows end",
         "High split" => "Where the highs begin",
@@ -445,6 +460,7 @@ pub const EFFECTS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("repeat", "Stutters: a bit of the beat over and over"),
             ("looper", "Record a loop as you play, then play over it"),
+            ("outside", "A pedal or a rack box of your own, by your sound card's other outputs and inputs"),
             ("split", "Treat copies of the sound, or its lows and highs, each their own way, and blend them"),
         ],
     ),

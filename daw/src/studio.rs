@@ -90,7 +90,7 @@ pub fn pages(inst: &Instrument) -> &'static [Page] {
         Instrument::Sampler { .. } => &[Recording, Light, Shape, Space, Player, Tape],
         Instrument::Own { synth: Synth::Bodies, .. } => &[Body, Space, Player, Tape],
         Instrument::Own { synth: Synth::Fm, .. } => &[Tones, Shape, Space, Player, Tape],
-        Instrument::Plugin { .. } => &[Space, Player, Tape],
+        Instrument::Gear { .. } | Instrument::Plugin { .. } => &[Space, Player, Tape],
     }
 }
 

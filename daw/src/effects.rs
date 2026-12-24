@@ -90,6 +90,10 @@ fn split_of(p: &[f32]) -> (&'static str, usize, bool) {
     SPLITS[(p.first().map_or(0.0, |x| x.round().max(0.0)) as usize).min(SPLITS.len() - 1)]
 }
 
+/// The pairs of outputs and of inputs a box outside can be plugged into.
+const OUTS: &[&str] = &["3 and 4", "5 and 6", "7 and 8"];
+const INS: &[&str] = &["1 and 2", "3 and 4", "5 and 6", "7 and 8", "1", "2", "3", "4", "5", "6", "7", "8"];
+
 fn names(v: &[(&'static str, f64)]) -> Vec<&'static str> {
     v.iter().map(|x| x.0).collect()
 }
@@ -107,7 +111,7 @@ pub fn specs() -> Vec<DeviceSpec> {
         family: match kind {
             "tape" => "Space",
             "autopan" => "Modulation",
-            "repeat" | "looper" | "split" => "Playing",
+            "repeat" | "looper" | "split" | "outside" => "Playing",
             _ => "Voice and guitar",
         },
         params,
@@ -157,6 +161,19 @@ pub fn specs() -> Vec<DeviceSpec> {
             "looper",
             "Looper",
             vec![choice("beats", "Loop is", &names(LOOPS), 1.0), p("level", "Loop level", "dB", -60.0, 6.0, 0.0)],
+            false,
+        ),
+        spec(
+            "outside",
+            "Outside box",
+            vec![
+                choice("out", "Out by", OUTS, 0.0),
+                choice("in", "Back in by", INS, 0.0),
+                p("send", "Send", "dB", -24.0, 12.0, 0.0),
+                p("back", "Return", "dB", -24.0, 24.0, 0.0),
+                p("ms", "Delay", "ms", 0.0, 200.0, 0.0),
+                mix(1.0),
+            ],
             false,
         ),
         spec(
@@ -243,6 +260,8 @@ pub enum Effect {
     Amp(Amp),
     /// (the chain runs what's in its parts: see audio.rs)
     Split(Split),
+    /// (its input comes from the sound card: see audio.rs)
+    Outside(Outside),
 }
 
 impl Effect {
@@ -256,12 +275,14 @@ impl Effect {
             "vocoder" => Effect::Vocoder(Vocoder::new(rate)),
             "amp" => Effect::Amp(Amp::new(rate)),
             "split" => Effect::Split(Split::new(rate)),
+            "outside" => Effect::Outside(Outside::new(rate)),
             _ => return None,
         })
     }
     pub fn latency(&self) -> usize {
         match self {
             Effect::InTune(t) => t.behind,
+            Effect::Outside(o) => o.late,
             _ => 0,
         }
     }
@@ -601,6 +622,122 @@ impl Split {
             }
         }
         self.line_at = (self.line_at + frames) % HOLD;
+    }
+}
+
+// ---- a box outside the computer
+
+use rtrb::{Consumer, Producer, RingBuffer};
+
+/// What's on its way out by other outputs than the song's: which pair, and the sound.
+static GOING: Mutex<Vec<(usize, Consumer<f32>)>> = Mutex::new(Vec::new());
+
+/// Put what's going out by other outputs into a sound card's frames. (If the list's being
+/// changed just now it waits for the next lump: this mustn't.)
+pub fn go_out(data: &mut [f32], channels: usize) {
+    let Ok(mut all) = GOING.try_lock() else { return };
+    for (pair, from) in all.iter_mut() {
+        let at = 2 + *pair * 2;
+        if at + 1 >= channels {
+            while from.pop().is_ok() {}
+            continue;
+        }
+        for f in data.chunks_exact_mut(channels) {
+            if from.slots() < 2 {
+                break;
+            }
+            f[at] += from.pop().unwrap_or(0.0);
+            f[at + 1] += from.pop().unwrap_or(0.0);
+        }
+    }
+}
+
+type Trips = HashMap<u64, Weak<crate::gear::Trip>>;
+static TRIPS: Mutex<Option<Trips>> = Mutex::new(None);
+
+/// The timing of a box's trip, by its device.
+pub fn trip(device: u64) -> Option<Arc<crate::gear::Trip>> {
+    TRIPS.lock().unwrap().as_ref()?.get(&device)?.upgrade()
+}
+
+pub struct Outside {
+    rate: f32,
+    to: Option<(usize, Producer<f32>)>,
+    /// how late what comes back is, in frames: as it was told when it was made ready
+    pub late: usize,
+    trip: Arc<crate::gear::Trip>,
+    /// a trip being timed: frames since its click went
+    timing: Option<usize>,
+    dry: Ring,
+}
+
+impl Outside {
+    fn new(rate: f32) -> Outside {
+        Outside { rate, to: None, late: 0, trip: Arc::default(), timing: None, dry: Ring::new((rate * 0.25) as usize) }
+    }
+    /// Ready to go out by a pair (on the window's thread).
+    pub fn is(&mut self, device: u64, p: &[f32]) {
+        let mut all = TRIPS.lock().unwrap();
+        let all = all.get_or_insert_with(HashMap::new);
+        all.retain(|_, t| t.strong_count() > 0);
+        all.insert(device, Arc::downgrade(&self.trip));
+        let pair = p.first().map_or(0, |x| x.round() as usize).min(OUTS.len() - 1);
+        self.late = (p.get(4).copied().unwrap_or(0.0) / 1000.0 * self.rate) as usize;
+        let (tx, rx) = RingBuffer::new(16384 * 2);
+        let mut going = GOING.lock().unwrap();
+        // (those whose box has gone)
+        going.retain(|g| !g.1.is_abandoned());
+        going.push((pair, rx));
+        self.to = Some((pair, tx));
+    }
+    /// The pair of inputs, or the one, it comes back by.
+    pub fn from(p: &[f32]) -> crate::model::From {
+        use crate::model::From;
+        match p[1].round().max(0.0) as u16 {
+            n @ 0..=3 => From::Pair(n * 2),
+            n => From::One(n - 4),
+        }
+    }
+    pub fn process(&mut self, io: &mut [f32], p: &[f32], back: impl Iterator<Item = (f32, f32)>) {
+        if self.trip.wanted() {
+            self.timing = Some(0);
+        }
+        let (send, ret) = (db(p[2]), db(p[3]));
+        let mut back = back;
+        for f in io.chunks_exact_mut(2) {
+            let (mut l, mut r) = (f[0] * send, f[1] * send);
+            // while it's timed nothing goes but the click
+            if let Some(n) = self.timing {
+                let click = if n < 48 { 0.7 } else { 0.0 };
+                (l, r) = (click, click);
+            }
+            if let Some((_, to)) = &mut self.to {
+                if to.slots() >= 2 {
+                    let _ = to.push(l);
+                    let _ = to.push(r);
+                }
+            }
+            let (l, r) = back.next().unwrap_or((0.0, 0.0));
+            if let Some(n) = &mut self.timing {
+                if l.abs().max(r.abs()) > 0.05 {
+                    self.trip.tell(Some(*n as u32));
+                    self.timing = None;
+                } else if *n as f32 > self.rate {
+                    self.trip.tell(None);
+                    self.timing = None;
+                } else {
+                    *n += 1;
+                }
+                f.fill(0.0);
+                continue;
+            }
+            // the sound itself waits, to be beside what's come back
+            self.dry.push(f[0], f[1]);
+            let dry = if self.late == 0 { [f[0], f[1]] } else { self.dry.back(self.late as f32) };
+            for (c, w) in [l * ret, r * ret].into_iter().enumerate() {
+                f[c] = dry[c] + (w - dry[c]) * p[5];
+            }
+        }
     }
 }
 
@@ -1357,6 +1494,50 @@ mod tests {
         drop(e);
         drop(face);
         assert!(looper(77).is_none());
+    }
+
+    #[test]
+    fn a_box_outside_is_lined_up() {
+        // a pedal that's half as loud, and three hundred frames away, on outputs 5 and 6
+        let mut p = specs().into_iter().find(|d| d.kind == "outside").unwrap().defaults();
+        p[0] = 1.0;
+        let mut card = vec![0f32; 300 * 8];
+        let mut run = |o: &mut Outside, io: &mut [f32], p: &[f32]| {
+            for b in io.chunks_mut(512) {
+                let back: Vec<(f32, f32)> =
+                    card[..b.len() / 2 * 8].chunks(8).map(|f| (f[4] * 0.5, f[5] * 0.5)).collect();
+                card.drain(..b.len() / 2 * 8);
+                o.process(b, p, back.into_iter());
+                let mut out = vec![0f32; b.len() / 2 * 8];
+                go_out(&mut out, 8);
+                card.extend(out);
+            }
+        };
+        let mut o = Outside::new(RATE);
+        o.is(991, &p);
+        let t = trip(991).unwrap();
+        t.ask();
+        run(&mut o, &mut vec![0.0; 9600], &p);
+        assert_eq!(t.take(), Some(Some(300)));
+        // told so, what comes back is beside the sound itself
+        p[4] = 300.0 / 48.0;
+        p[5] = 0.5;
+        o.is(991, &p);
+        assert_eq!(o.late, 300);
+        let mut io = vec![0.0; 9600];
+        run(&mut o, &mut vec![0.0; 4800], &p);
+        io[2000] = 1.0;
+        run(&mut o, &mut io, &p);
+        let heard: Vec<(usize, f32)> =
+            io.iter().step_by(2).enumerate().filter(|x| x.1.abs() > 0.01).map(|x| (x.0, *x.1)).collect();
+        assert_eq!(heard.len(), 1, "{heard:?}");
+        assert!(heard[0].0 == 1300 && (heard[0].1 - 0.75).abs() < 0.01, "{heard:?}");
+        // a sound card with only two outputs: nothing goes anywhere, or is written where it isn't
+        let mut two = vec![0.0; 64];
+        go_out(&mut two, 2);
+        assert!(two.iter().all(|x| *x == 0.0));
+        drop((o, t));
+        assert!(trip(991).is_none());
     }
 
     #[test]

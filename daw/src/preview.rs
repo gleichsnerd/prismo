@@ -108,8 +108,8 @@ fn render(set: &Set, rate: f64) -> Audio {
 mod tests {
     #[test]
     fn every_sound_can_be_heard() {
-        for c in crate::ui::choices() {
-            let a = super::sound(crate::ui::instrument_from(&c).unwrap(), 120.0, 48000.0);
+        for c in crate::ui::choices().iter().filter(|c| !c.starts_with(crate::model::GEAR)) {
+            let a = super::sound(crate::ui::instrument_from(c).unwrap(), 120.0, 48000.0);
             // a bar at 120 and its tail
             assert_eq!(a.frames, (2.8 * 48000.0) as usize, "{c}");
             let peak = (0..a.frames * 2).map(|i| a.data[i].abs()).fold(0.0, f32::max);

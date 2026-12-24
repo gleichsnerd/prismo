@@ -17,6 +17,7 @@ pub mod effects;
 pub mod export;
 pub mod ffi;
 pub mod fm;
+pub mod gear;
 pub mod groove;
 pub mod hear;
 pub mod instrument;

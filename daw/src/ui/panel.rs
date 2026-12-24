@@ -530,6 +530,9 @@ impl App {
                     .align_y(Alignment::Center),
             );
         }
+        if let crate::model::Instrument::Gear { channel, program, hear, ms, port, .. } = &t.instrument {
+            head = head.push(self.gear_line(id, (*channel, *program, *hear, *ms), port));
+        }
         let mut body = column![head, scrollable(grid).height(Fill)].spacing(8);
         if let Some(k) = self.own_knobs(t) {
             body = body.push(k);
@@ -537,7 +540,10 @@ impl App {
         if !matches!(t.instrument, crate::model::Instrument::Plugin { .. }) {
             body = body.push(self.make_it_yours(t));
         }
-        if group == crate::params::MAIN && self.filter.is_empty() && specs.len() > main.len() {
+        if matches!(t.instrument, crate::model::Instrument::Gear { hear: None, .. }) {
+            body = body
+                .push(note("Effects need its sound: plug it into your sound card, and choose where under Heard from"));
+        } else if group == crate::params::MAIN && self.filter.is_empty() && specs.len() > main.len() {
             body = body.push(
                 text(format!(
                     "These shape the sound most. The other {} controls are in the menu above.",
@@ -549,6 +555,101 @@ impl App {
             );
         }
         card(body, INSTRUMENT_W)
+    }
+
+    /// How gear's played, and where its sound comes back.
+    fn gear_line<'a>(
+        &'a self,
+        id: u64,
+        (channel, program, hear, ms): (u8, Option<u8>, Option<crate::model::From>, f32),
+        port: &str,
+    ) -> Element<'a, Message> {
+        use super::GearDo;
+        use super::arrange::Choice;
+        use crate::model::From;
+        let say = |g| Message::Gear(id, g);
+        let channels: Vec<String> = (1..=16).map(|n| n.to_string()).collect();
+        const ASIS: &str = "As it is";
+        let sounds: Vec<String> = std::iter::once(ASIS.into()).chain((1..=128).map(|n: i32| n.to_string())).collect();
+        let mut from = vec![Choice(From::Track(0), "Its own speakers".into())];
+        from.extend(self.record_choices(id).into_iter().filter(|c| !matches!(c.0, From::Track(_))));
+        let now = from.iter().find(|c| c.0 == hear.unwrap_or(From::Track(0))).cloned();
+        let list = |w: f32| iced::Padding::from([2.0, 6.0]).left(w);
+        let mut r = row![
+            note("Channel"),
+            tip(
+                pick_list(channels, Some((channel + 1).to_string()), move |n| {
+                    Message::Gear(id, GearDo::Channel(n.parse::<u8>().unwrap_or(1) - 1))
+                })
+                .text_size(11)
+                .padding(list(6.0))
+                .menu_height(260)
+                .style(picker),
+                "The one it listens on. Most gear starts on 1, and drum machines on 10",
+                "",
+                Position::Top
+            ),
+            note("Sound"),
+            tip(
+                pick_list(sounds, Some(program.map_or(ASIS.into(), |p| (p + 1).to_string())), move |n| {
+                    Message::Gear(id, GearDo::Program(n.parse::<u8>().ok().map(|p| p - 1)))
+                })
+                .text_size(11)
+                .padding(list(6.0))
+                .menu_height(260)
+                .style(picker),
+                "Which of its own sounds to put it on, by number",
+                "",
+                Position::Top
+            ),
+            note("Heard from"),
+            tip(
+                pick_list(from, now, move |c| {
+                    Message::Gear(
+                        id,
+                        GearDo::Hear(match c.0 {
+                            From::Track(_) => None,
+                            f => Some(f),
+                        }),
+                    )
+                })
+                .text_size(11)
+                .padding(list(6.0))
+                .style(picker),
+                "Plug its sound into your sound card and choose where, to mix it, add effects, and record it",
+                "",
+                Position::Top
+            ),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+        if hear.is_some() {
+            r = r.push(small("Line it up", ms == 0.0, AMBER(), say(GearDo::LineUp))).push(small(
+                "Record it",
+                false,
+                ROSE(),
+                say(GearDo::Record),
+            ));
+        } else {
+            r = r
+                .push(note("Wait"))
+                .push(tip(
+                    slider(0.0..=200.0, ms, move |v| Message::Gear(id, GearDo::Ms(v)))
+                        .on_release(Message::Released)
+                        .style(fader(AMBER()))
+                        .width(70),
+                    "If it's ahead of the song, have it wait. It already waits for the speakers",
+                    "",
+                    Position::Top,
+                ))
+                .push(text(format!("{ms:.0} ms")).size(10).font(MONO).color(DIM()));
+        }
+        if !self.wires.gear.iter().any(|p| p == port) {
+            r = row![text("Not plugged in").size(11).font(SANS).color(AMBER()), r]
+                .spacing(8)
+                .align_y(Alignment::Center);
+        }
+        r.into()
     }
 
     /// A knob of one's own, to turn.
@@ -618,12 +719,10 @@ impl App {
             r = r.push(small("Open in Studio", false, VIOLET(), Message::SetView(super::View::Studio)));
             r = r.push(small("+ Layer", false, AMBER(), Message::AddLayer(id)));
         }
-        r = r.push(small("Save this sound", false, MINT(), Message::KeepSound(Some(id)))).push(small(
-            "Surprise me",
-            false,
-            AMBER(),
-            Message::Surprise(id),
-        ));
+        r = r.push(small("Save this sound", false, MINT(), Message::KeepSound(Some(id))));
+        if !matches!(t.instrument, crate::model::Instrument::Gear { .. }) {
+            r = r.push(small("Surprise me", false, AMBER(), Message::Surprise(id)));
+        }
         if let crate::model::Instrument::Sampler { sample: Some(s), .. } = &t.instrument
             && s.chops.is_empty()
         {
@@ -731,6 +830,18 @@ impl App {
                 );
             }
             "looper" => body = body.push(looper_face(id, col)),
+            "outside" => {
+                let fresh = d.params.get(4).is_some_and(|ms| *ms == 0.0);
+                body = body.push(small("Line it up", fresh, AMBER(), Message::LineUpBox(id)));
+                if self.output.is_some() && self.out_channels < 4 {
+                    body = body.push(
+                        text("Your sound card has only two outputs, and this needs two more to send by")
+                            .size(11)
+                            .font(SANS)
+                            .color(AMBER()),
+                    );
+                }
+            }
             "loudness" => {
                 body = body.push(
                     column![
@@ -1577,6 +1688,32 @@ impl App {
             .into()
     }
 
+    /// What's plugged in that can be played, and whether it keeps time.
+    fn gear_list(&self) -> Element<'_, Message> {
+        if self.wires.gear.is_empty() {
+            return note("Plug in a synth or a drum machine, by USB or MIDI, and it'll be listed here to play");
+        }
+        let mut c = column![].spacing(6);
+        for p in &self.wires.gear {
+            let on = self.wires.beats.contains(p);
+            c = c.push(
+                row![
+                    text(p.clone()).size(12).font(SANS).width(260),
+                    small(
+                        "Play it from a track",
+                        false,
+                        MINT(),
+                        Message::AddTrack(Kind::Instrument, crate::model::Instrument::gear(p))
+                    ),
+                    small("Keeps the song's time", on, AMBER(), Message::BeatTo(p.clone(), !on)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
+        c.into()
+    }
+
     fn setup_tab(&self) -> Element<'_, Message> {
         use super::keyboards::{ALL, NONE};
         let mut ports: Vec<String> = vec![ALL.into(), NONE.into()];
@@ -1604,70 +1741,71 @@ impl App {
         ]
         .spacing(6)
         .wrap();
-        let body = container(
-            column![
-                heading("Sound"),
-                self.audio_choices(),
-                heading("Keyboards and controllers"),
+        let sound = column![
+            heading("Sound"),
+            self.audio_choices(),
+            heading("Look"),
+            line(
+                "Colours",
                 row![
-                    line(
-                        "Play from",
-                        row![
-                            pick_list(ports, cur, Message::MidiPort)
-                                .text_size(12)
-                                .padding([3, 8])
-                                .width(260)
-                                .style(picker),
-                            small("Look again", false, VIOLET(), Message::MidiRefresh),
-                        ]
-                        .spacing(8)
-                        .align_y(Alignment::Center)
-                        .into(),
-                        "",
-                    ),
-                    text(wires).size(11).font(SANS).color(DIM()),
+                    small("Dark", !super::style::paper(), VIOLET(), Message::Paper(false)),
+                    small("Light", super::style::paper(), VIOLET(), Message::Paper(true)),
                 ]
-                .align_y(Alignment::Center),
-                self.bluetooth_line(),
-                line("Knobs", self.mappings_view(), ""),
-                heading("Plugins"),
-                line(
-                    "If one crashes",
-                    row![
-                        small("It takes Prismo with it", !crate::sandbox::enabled(), VIOLET(), Message::Sandbox(false)),
-                        small("Prismo restarts it", crate::sandbox::enabled(), MINT(), Message::Sandbox(true)),
-                    ]
-                    .spacing(6)
-                    .into(),
-                    "Restarting is safer and takes a little more of the computer",
-                ),
-                self.plugin_list(),
-                heading("Look"),
-                line(
-                    "Colours",
-                    row![
-                        small("Dark", !super::style::paper(), VIOLET(), Message::Paper(false)),
-                        small("Light", super::style::paper(), VIOLET(), Message::Paper(true)),
-                    ]
-                    .spacing(6)
-                    .into(),
-                    "",
-                ),
-                heading("Files"),
-                line("Project", files.into(), ""),
-                line("In and out", other.into(), ""),
-                text(match &self.path {
-                    Some(p) => format!("Saved in {}. A backup is kept beside it every minute.", p.display()),
-                    None => "Not saved yet. A backup is kept every minute; the start screen can open it.".into(),
-                })
-                .size(11)
-                .font(SANS)
-                .color(DIM()),
-            ]
-            .spacing(9)
-            .width(Fill),
-        )
-        .padding(14);
+                .spacing(6)
+                .into(),
+                "",
+            ),
+            heading("Files"),
+            line("Project", files.into(), ""),
+            line("In and out", other.into(), ""),
+            text(match &self.path {
+                Some(p) => format!("Saved in {}. A backup is kept beside it every minute.", p.display()),
+                None => "Not saved yet. A backup is kept every minute; the start screen can open it.".into(),
+            })
+            .size(11)
+            .font(SANS)
+            .color(DIM()),
+        ]
+        .spacing(9);
+        let gear = column![
+            heading("Keyboards and controllers"),
+            row![line(
+                "Play from",
+                row![
+                    pick_list(ports, cur, Message::MidiPort).text_size(12).padding([3, 8]).width(260).style(picker),
+                    small("Look again", false, VIOLET(), Message::MidiRefresh),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into(),
+                "",
+            ),],
+            text(wires).size(11).font(SANS).color(DIM()),
+            self.bluetooth_line(),
+            line("Knobs", self.mappings_view(), ""),
+            heading("Your gear"),
+            self.gear_list(),
+            heading("Plugins"),
+            line(
+                "If one crashes",
+                row![
+                    small("It takes Prismo with it", !crate::sandbox::enabled(), VIOLET(), Message::Sandbox(false)),
+                    small("Prismo restarts it", crate::sandbox::enabled(), MINT(), Message::Sandbox(true)),
+                ]
+                .spacing(6)
+                .into(),
+                "Restarting is safer and takes a little more of the computer",
+            ),
+            self.plugin_list(),
+        ]
+        .spacing(9);
+        // side by side where there's room: what it's heard through, and what's plugged in
+        let body: Element<'_, Message> = if self.size.0 > 1250.0 {
+            row![sound.width(Fill), gear.width(Fill)].spacing(30).into()
+        } else {
+            column![sound, gear].spacing(9).width(Fill).into()
+        };
+        let body = container(body).padding(14);
         scrollable(body).height(Fill).into()
     }
 
@@ -1764,6 +1902,10 @@ impl App {
             for g in ["All", "Mine"].iter().chain(crate::sounds::GROUPS.iter()) {
                 kinds = kinds.push(small(*g, self.browse_group == *g, AMBER(), Message::BrowseGroup(g.to_string())));
             }
+            if !self.wires.gear.is_empty() {
+                let on = self.browse_group == "My gear";
+                kinds = kinds.push(small("My gear", on, AMBER(), Message::BrowseGroup("My gear".into())));
+            }
             head = head.push(kinds);
         }
         if shelf == "Beats & tunes" {
@@ -1815,7 +1957,8 @@ impl App {
                 list = list.push(item(
                     name.to_string(),
                     kind,
-                    Some(Hear::Sound(c.clone())),
+                    // (gear can only be heard by playing it)
+                    (!c.starts_with(crate::model::GEAR)).then(|| Hear::Sound(c.clone())),
                     row![small("New track", false, MINT(), Message::UseInstrument(c.clone(), true))]
                         .push(here_plays.as_ref().map(|t| {
                             small(format!("Use on {t}"), false, VIOLET(), Message::UseInstrument(c.clone(), false))
@@ -2384,6 +2527,25 @@ impl App {
                 .align_y(Alignment::Center),
             );
         }
+        let outside: Vec<&str> = self
+            .set
+            .tracks
+            .iter()
+            .filter(|t| !t.mute && !t.clips.is_empty())
+            .filter(|t| matches!(t.instrument, crate::model::Instrument::Gear { .. }) && t.kind == Kind::Instrument)
+            .map(|t| t.name.as_str())
+            .collect();
+        if !outside.is_empty() {
+            page = page.push(
+                text(format!(
+                    "{} plays on your own gear, so it won't be in the file. Record it first: its Record it button is under Sound & effects",
+                    outside.join(" and ")
+                ))
+                .size(12)
+                .font(SANS)
+                .color(AMBER()),
+            );
+        }
         page = page.push(
             row![
                 small(
@@ -2775,6 +2937,7 @@ fn kind_of(label: &str) -> (&'static str, &str) {
         "Lead" => "Lead",
         "Pluck" => "Pluck",
         "Effect" => "Effect",
+        "My gear" => "My gear",
         // (the sampler's two)
         "Sampler" if name == "Keys" => "Keys",
         "Sampler" => "Pad",

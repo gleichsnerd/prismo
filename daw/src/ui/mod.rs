@@ -75,6 +75,20 @@ pub enum Tab {
     Browse,
 }
 
+/// What's asked of a track that plays gear.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GearDo {
+    Channel(u8),
+    Program(Option<u8>),
+    /// where its sound comes back in
+    Hear(Option<crate::model::From>),
+    Ms(f32),
+    /// time how long it takes to come back
+    LineUp,
+    /// a track that records it
+    Record,
+}
+
 /// What effect settings are of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FxOf {
@@ -256,6 +270,11 @@ pub enum Message {
     /// track, modulator, which setting (rate, phase, attack, decay, sustain, release), value
     ModSet(u64, u64, usize, f32),
     ModWave(u64, u64, crate::model::Wave),
+    /// gear on a track, and gear that keeps time (on or off)
+    Gear(u64, GearDo),
+    BeatTo(String, bool),
+    /// time a box outside, by its device
+    LineUpBox(u64),
     /// turn a control with a knob of one's own (None: a new one)
     KnobRoute(u64, Option<u64>, Target),
     /// track, modulator, its name
@@ -666,6 +685,8 @@ pub struct App {
     /// what each track's running engine was made from, and the devices the player has
     sent: HashMap<u64, Instrument>,
     sent_devices: HashSet<u64>,
+    /// where each box outside is plugged in and how long it takes, as the player has it
+    boxes: std::collections::HashMap<u64, [u32; 2]>,
     pub plan: Plan,
     pub playhead: f64,
     pub playing: bool,
@@ -854,6 +875,7 @@ pub fn choices() -> Vec<String> {
     }
     v.extend(SAMPLER_INSTRUMENTS.iter().map(|n| Instrument::sampler(n).label()));
     v.push(Instrument::prism(None).label());
+    v.extend(crate::gear::ports().iter().map(|p| Instrument::gear(p).label()));
     v.extend(crate::model::Synth::ALL.map(|s| format!("Synth · {}", s.plain())));
     v
 }
@@ -862,6 +884,18 @@ pub fn choices() -> Vec<String> {
 /// recording by all there is to it.
 pub fn written(i: &Instrument) -> String {
     match i {
+        // (its knobs are written as any instrument's are)
+        Instrument::Gear { port, channel, program, hear, ms, .. } => {
+            let i = Instrument::Gear {
+                port: port.clone(),
+                channel: *channel,
+                program: *program,
+                hear: *hear,
+                ms: *ms,
+                values: vec![],
+            };
+            format!("{OUTSIDE}{}", serde_json::to_string(&i).unwrap_or_default())
+        }
         Instrument::Sampler { sample: Some(r), instrument, .. } if !r.zones.is_empty() => {
             format!("{SEVERAL}{instrument} · {}", serde_json::to_string(r).unwrap_or_default())
         }
@@ -878,6 +912,7 @@ pub fn written(i: &Instrument) -> String {
     }
 }
 
+const OUTSIDE: &str = "Outside · ";
 const RECORDED: &str = "Recording · ";
 const SEVERAL: &str = "Recordings · ";
 const DRAWN: &str = "Drawn · ";
@@ -885,6 +920,12 @@ const DRAWN: &str = "Drawn · ";
 pub fn instrument_from(label: &str) -> Option<Instrument> {
     if let Some(name) = label.strip_prefix(crate::mine::MINE) {
         return crate::mine::get(name);
+    }
+    if let Some(port) = label.strip_prefix(crate::model::GEAR) {
+        return Some(Instrument::gear(port));
+    }
+    if let Some(i) = label.strip_prefix(OUTSIDE) {
+        return serde_json::from_str(i).ok();
     }
     if let Some(r) = label.strip_prefix(SEVERAL) {
         let (name, r) = r.split_once(" · ")?;
@@ -1277,6 +1318,7 @@ impl App {
             making: HashSet::new(),
             sent: HashMap::new(),
             sent_devices: HashSet::new(),
+            boxes: Default::default(),
             plan: Plan::default(),
             playhead: 0.0,
             playing: false,
@@ -1454,6 +1496,7 @@ impl App {
             self.bluetooth_again();
             let said = std::mem::take(&mut self.status);
             self.wires_again();
+            self.beats_again();
             self.status = said;
         }
         self.load_sounds()
@@ -1521,7 +1564,11 @@ impl App {
         self.stale = true;
         self.plan = plan::plan(&self.set);
         // an audio track armed: now there's a use for the input
-        if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio)
+        let comes_back = |t: &crate::model::Track| {
+            matches!(t.instrument, Instrument::Gear { hear: Some(_), .. })
+                || t.devices.iter().any(|d| d.kind == "outside")
+        };
+        if self.set.all_tracks().any(|t| t.arm && t.kind == Kind::Audio || comes_back(t))
             && let Some(o) = &mut self.output
         {
             o.listen();
@@ -1616,6 +1663,13 @@ impl App {
         for t in self.set.all_tracks() {
             for d in &t.devices {
                 live.insert(d.id);
+                // (a box outside that's plugged in elsewhere, or takes another time, is another)
+                if d.kind == "outside" {
+                    let now = [d.params[0].to_bits(), d.params[4].to_bits()];
+                    if self.boxes.insert(d.id, now).is_some_and(|was| was != now) {
+                        self.sent_devices.remove(&d.id);
+                    }
+                }
                 if !self.sent_devices.contains(&d.id) {
                     match crate::devices::Running::for_device(d, player.rate as f32) {
                         Some((r, ui)) => {
@@ -3085,6 +3139,15 @@ impl App {
                     *wave = w;
                 }
             }),
+            Message::Gear(track, what) => self.gear(track, what),
+            Message::LineUpBox(id) => match crate::effects::trip(id) {
+                Some(t) => {
+                    t.ask();
+                    self.status = "Listening for the click…".into();
+                }
+                None => self.status = "There's no sound yet. Choose where to play in Setup".into(),
+            },
+            Message::BeatTo(port, on) => self.beat_to(port, on),
             Message::ModName(track, m, name) => self.gesture(|s| {
                 if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
                     x.name = name;
@@ -3350,7 +3413,7 @@ impl App {
                     (_, i @ Instrument::Own { .. }) => &i.label().split(" · ").next().unwrap_or("Synth").to_string(),
                     (_, Instrument::Kit { .. }) => "Drums",
                     (_, Instrument::Sampler { .. }) => "Sampler",
-                    (_, Instrument::Plugin { name, .. }) => name.as_str(),
+                    (_, Instrument::Plugin { name, .. } | Instrument::Gear { port: name, .. }) => name.as_str(),
                 };
                 let n = self.set.tracks.iter().filter(|t| t.name.starts_with(base)).count();
                 let name = if n == 0 { base.to_string() } else { format!("{base} {}", n + 1) };
@@ -6312,6 +6375,7 @@ impl App {
         self.keep_writing();
         let mut incoming = Vec::new();
         self.hear_wires(&mut incoming);
+        self.trips();
         self.hear_bluetooth(&mut incoming);
         self.grid_tick();
         if !incoming.is_empty() {

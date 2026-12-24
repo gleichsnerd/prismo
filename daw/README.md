@@ -38,6 +38,9 @@ it.
   ring; four tones that bend each other any way you like (FM); any CLAP or VST3 instrument. Keep sounds of your own, and
   play any recording on the keys, or several: each finds its own note and plays the keys
   near it, soft ones and hard ones apart, or in turns.
+- **Your gear**: play a synth or drum machine from a track over MIDI, with its knobs;
+  bring its sound back in, lined up with the rest, to mix and record; send the song's beat
+  to what keeps time; put a pedal or a rack box in a track's effects.
 - **Studio**: make a sound with four dials and a living picture, or blend
   between four. Hold to sample; toys that play by themselves; a tape loop to layer;
   waves drawn by hand; recordings chopped across the keys.
@@ -139,6 +142,7 @@ src/
   devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices
   bodies.rs      things that ring: strings, bars, bells, tines
   fm.rs          four tones that bend each other
+  gear.rs        notes, knobs and the beat out to gear, each at its moment
   effects.rs     looper, beat repeat, auto pan, tape echo, pitch correction, vocoder, amp
   presets.rs     settings for effects and whole chains: ready-made, and your own
   pool.rs        sounds: decoding, resampling, time-stretch

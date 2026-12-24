@@ -32,6 +32,7 @@ pub enum Engine {
     Sampler(*mut ffi::prismo_sampler),
     Bodies(Box<crate::bodies::Bodies>),
     Fm(Box<crate::fm::Fm>),
+    Gear(Box<crate::gear::Gear>),
     /// a hosted plugin (in `Running::plugin`)
     None,
 }
@@ -62,7 +63,7 @@ impl Drop for Running {
                 Engine::Prism(p) => ffi::prismo_free(p),
                 Engine::Kit(k) => ffi::prismo_kit_free(k),
                 Engine::Sampler(s) => ffi::prismo_sampler_free(s),
-                Engine::Bodies(_) | Engine::Fm(_) => {}
+                Engine::Bodies(_) | Engine::Fm(_) | Engine::Gear(_) => {}
             }
         }
     }
@@ -83,6 +84,9 @@ impl Expression {
 impl Running {
     /// Frames it delays its sound by.
     pub fn latency(&self) -> usize {
+        if let Engine::Gear(g) = &self.engine {
+            return g.late;
+        }
         self.plugin.as_ref().map(|p| p.latency() as usize).unwrap_or(0)
     }
 
@@ -156,6 +160,27 @@ impl Running {
                         rate: rate as f64,
                     };
                     r.apply(inst, crate::sounds::values(inst));
+                    r.apply(inst, values);
+                    Some(r)
+                }
+                model::Instrument::Gear { port, channel, program, hear, ms, values } => {
+                    let mut r = Running {
+                        engine: Engine::Gear(Box::new(crate::gear::Gear::new(
+                            port,
+                            *channel,
+                            *program,
+                            hear.is_some(),
+                            *ms,
+                            rate,
+                        ))),
+                        plugin: None,
+                        tuning: [0.0; 128],
+                        tuned: [0.0; 128],
+                        bend: 0.0,
+                        wheel: 0.0,
+                        vibrato: 0.0,
+                        rate: rate as f64,
+                    };
                     r.apply(inst, values);
                     Some(r)
                 }
@@ -257,6 +282,7 @@ impl Running {
                 Engine::Sampler(s) => ffi::prismo_sampler_set(s, i as i32, v),
                 Engine::Bodies(ref mut b) => b.set(i, v),
                 Engine::Fm(ref mut f) => f.set(i, v),
+                Engine::Gear(ref mut g) => g.set(i, v),
             }
         }
     }
@@ -266,6 +292,10 @@ impl Running {
     pub fn control(&mut self, ctl: Ctl, v: f32) {
         if let Some(p) = &mut self.plugin {
             p.control(ctl, v);
+            return;
+        }
+        if let Engine::Gear(g) = &mut self.engine {
+            g.control(ctl, v);
             return;
         }
         match (ctl, &self.engine) {
@@ -309,6 +339,7 @@ impl Running {
                 Engine::Sampler(s) => ffi::prismo_sampler_pitch_bend(s, semitones),
                 Engine::Bodies(ref mut b) => b.pitch_bend(semitones),
                 Engine::Fm(ref mut f) => f.pitch_bend(semitones),
+                Engine::Gear(ref mut g) => g.pitch_bend(semitones),
                 Engine::Kit(_) => {}
             }
         }
@@ -374,6 +405,7 @@ impl Running {
                 Engine::Sampler(s) => ffi::prismo_sampler_note_on(s, key as i32, velocity),
                 Engine::Bodies(ref mut b) => b.note_on(key & 127, velocity),
                 Engine::Fm(ref mut f) => f.note_on(key & 127, velocity),
+                Engine::Gear(ref mut g) => g.note_on(key, velocity),
             }
         }
     }
@@ -391,6 +423,7 @@ impl Running {
                 Engine::Sampler(s) => ffi::prismo_sampler_note_off(s, key as i32),
                 Engine::Bodies(ref mut b) => b.note_off(key),
                 Engine::Fm(ref mut f) => f.note_off(key),
+                Engine::Gear(ref mut g) => g.note_off(key),
             }
         }
     }
@@ -408,6 +441,7 @@ impl Running {
                 Engine::Sampler(s) => ffi::prismo_sampler_all_notes_off(s),
                 Engine::Bodies(ref mut b) => b.all_notes_off(),
                 Engine::Fm(ref mut f) => f.all_notes_off(),
+                Engine::Gear(ref mut g) => g.all_notes_off(),
             }
         }
     }
@@ -439,6 +473,7 @@ impl Running {
                 Engine::Sampler(s) => ffi::prismo_sampler_render_add(s, o, n),
                 Engine::Bodies(ref mut b) => b.render_add(out, frames),
                 Engine::Fm(ref mut f) => f.render_add(out, frames),
+                Engine::Gear(ref mut g) => g.render(frames),
             }
         }
     }

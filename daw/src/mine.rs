@@ -415,7 +415,7 @@ fn loudness(inst: &Instrument) -> f32 {
 /// A cousin of a sound: what shapes it most, moved by chance, and as loud as it was. The same
 /// `seed` gives the same one.
 pub fn surprise(inst: &Instrument, seed: u64) -> Instrument {
-    if matches!(inst, Instrument::Plugin { .. }) {
+    if matches!(inst, Instrument::Plugin { .. } | Instrument::Gear { .. }) {
         return inst.clone();
     }
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);

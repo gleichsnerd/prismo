@@ -425,6 +425,9 @@ impl Recorded {
     }
 }
 
+/// What gear's names start with where sounds are listed.
+pub const GEAR: &str = "My gear · ";
+
 /// The DAW's own synths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -498,6 +501,23 @@ pub enum Instrument {
         #[serde(default)]
         values: Vec<(String, f32)>,
     },
+    /// A synth or drum machine outside the computer
+    Gear {
+        port: String,
+        /// (from 0)
+        channel: u8,
+        /// which of its own sounds, by number (None: whatever it's on)
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        program: Option<u8>,
+        /// where its sound comes back in (None: it's heard by itself)
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hear: Option<From>,
+        /// how long that takes, in milliseconds; or how much longer to have it wait
+        #[serde(default)]
+        ms: f32,
+        #[serde(default)]
+        values: Vec<(String, f32)>,
+    },
     /// A CLAP plugin: its file, its id, its name, its saved state (base64) and values by
     /// parameter id
     Plugin {
@@ -541,8 +561,12 @@ impl Instrument {
                     None => format!("Synth · {}", synth.plain()),
                 }
             }
+            Instrument::Gear { port, .. } => format!("{GEAR}{port}"),
             Instrument::Plugin { name, .. } => format!("Plugin · {name}"),
         }
+    }
+    pub fn gear(port: &str) -> Instrument {
+        Instrument::Gear { port: port.into(), channel: 0, program: None, hear: None, ms: 0.0, values: vec![] }
     }
     /// One of the DAW's own synths by a sound's name.
     pub fn own(name: &str) -> Option<Instrument> {
@@ -574,6 +598,7 @@ impl Instrument {
             | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
             | Instrument::Own { values, .. }
+            | Instrument::Gear { values, .. }
             | Instrument::Plugin { values, .. } => values,
         }
     }
@@ -583,6 +608,7 @@ impl Instrument {
             | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
             | Instrument::Own { values, .. }
+            | Instrument::Gear { values, .. }
             | Instrument::Plugin { values, .. } => values,
         }
     }
@@ -605,6 +631,10 @@ impl Instrument {
                 Instrument::Plugin { path: a, id: x, state: s, .. },
                 Instrument::Plugin { path: b, id: y, state: t, .. },
             ) => a == b && x == y && s == t,
+            (
+                Instrument::Gear { port: a, channel: b, program: c, hear: d, ms: e, .. },
+                Instrument::Gear { port: v, channel: w, program: x, hear: y, ms: z, .. },
+            ) => (a, b, c, d, e) == (v, w, x, y, z),
             _ => false,
         }
     }

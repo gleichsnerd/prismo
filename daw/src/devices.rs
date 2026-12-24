@@ -391,6 +391,15 @@ impl Running {
         }
         None
     }
+    /// If it's a box outside, that.
+    pub fn outside(&mut self) -> Option<&mut crate::effects::Outside> {
+        if let Running::Effect(e) = self
+            && let crate::effects::Effect::Outside(o) = &mut **e
+        {
+            return Some(o);
+        }
+        None
+    }
     /// Frames it delays the sound by.
     pub fn latency(&self) -> usize {
         match self {
@@ -433,11 +442,13 @@ impl Running {
     /// A device's running end, plugins included (with their UI end).
     pub fn for_device(d: &crate::model::Device, rate: f32) -> Option<(Running, Option<crate::clap_host::Instance>)> {
         let Some((path, id)) = plugin_kind(&d.kind) else {
-            let r = Running::new(&d.kind, rate)?;
-            if let Running::Effect(e) = &r
-                && let crate::effects::Effect::Looper(l) = &**e
-            {
-                l.is(d.id);
+            let mut r = Running::new(&d.kind, rate)?;
+            if let Running::Effect(e) = &mut r {
+                match &mut **e {
+                    crate::effects::Effect::Looper(l) => l.is(d.id),
+                    crate::effects::Effect::Outside(o) => o.is(d.id, &d.params),
+                    _ => {}
+                }
             }
             return Some((r, None));
         };

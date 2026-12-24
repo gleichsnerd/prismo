@@ -102,7 +102,7 @@ fn tool_plain<'a>(ic: Icon, m: Message) -> Element<'a, Message> {
 
 /// Something an audio track can record, as it's called.
 #[derive(Clone)]
-struct Choice(crate::model::From, String);
+pub(super) struct Choice(pub crate::model::From, pub String);
 
 impl PartialEq for Choice {
     fn eq(&self, o: &Choice) -> bool {
@@ -118,7 +118,7 @@ impl std::fmt::Display for Choice {
 
 impl App {
     /// What an audio track can record: the inputs, then the other tracks.
-    fn record_choices(&self, track: u64) -> Vec<Choice> {
+    pub(super) fn record_choices(&self, track: u64) -> Vec<Choice> {
         use crate::model::From;
         let picked = self.audio_setup.input.as_ref();
         let input = picked.and_then(|n| self.inputs.iter().find(|i| i.0 == *n)).or(self.inputs.first());

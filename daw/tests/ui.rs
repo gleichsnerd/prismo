@@ -2501,3 +2501,62 @@ fn the_daws_own_synths() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn gear_outside_the_computer() {
+    use prismo_daw::model::From;
+    use prismo_daw::ui::GearDo;
+    let _port = prismo_daw::gear::pretend("Little Synth");
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    shot(&app, "gear-none");
+    let _ = app.update(Message::MidiRefresh);
+    assert_eq!(app.wires.gear, ["Little Synth"]);
+    shot(&app, "gear-setup");
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Play it from a track").unwrap();
+    });
+    let t = app.track.unwrap();
+    assert_eq!(app.set.track(t).unwrap().sound(), "My gear · Little Synth");
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    shot(&app, "gear-track");
+    let _ = app.update(Message::Gear(t, GearDo::Channel(9)));
+    let _ = app.update(Message::Gear(t, GearDo::Program(Some(4))));
+    let _ = app.update(Message::Gear(t, GearDo::Hear(Some(From::Main))));
+    assert!(app.status.contains("Line it up"), "{}", app.status);
+    shot(&app, "gear-back");
+    let inst = app.set.track(t).unwrap().instrument.clone();
+    assert!(matches!(inst, Instrument::Gear { channel: 9, program: Some(4), hear: Some(From::Main), .. }));
+    let again = prismo_daw::ui::instrument_from(&prismo_daw::ui::written(&inst)).unwrap();
+    assert_eq!(again, inst);
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Record it").unwrap();
+    });
+    let r = app.set.track(app.track.unwrap()).unwrap();
+    assert_eq!((r.kind, r.from, r.arm), (Kind::Audio, From::Track(t), true));
+    // the export says it isn't in it, once it has something to play
+    let _ = app.update(Message::CreateClip { track: t, start: 0.0 });
+    let _ = app.update(Message::ExportOpen);
+    drive(&mut app, |ui| {
+        assert!(ui.find("Cancel").is_ok());
+    });
+    shot(&app, "gear-export");
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}
+
+#[test]
+fn a_box_outside() {
+    let mut app = App::new(Set::demo(), None, false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::SelectTrack(bass));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let _ = app.update(Message::AddDevice(bass, "outside".into()));
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Line it up").unwrap();
+    });
+    assert!(app.status.contains("Setup"), "there's no sound card to line it up with: {}", app.status);
+    shot(&app, "box-outside");
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}
