@@ -637,6 +637,9 @@ impl App {
             (_, Tab::Editor, true) if self.on_drum_grid() => {
                 "Click a square for a hit, again to clear it. Click a drum's name to hear it."
             }
+            (_, Tab::Editor, true) if self.open_clip().is_some_and(|(_, c)| c.audio.is_some()) => {
+                "Scroll over the wave to zoom in. Double-click a moment to pin it to a beat."
+            }
             (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, right-click to delete it.",
             (_, Tab::Browse, _) if self.panel => "Press Hear to listen, then Add or Use. Type to search.",
             (_, Tab::Song, _) if self.panel => "What goes for the whole song: its speed, its beat and its parts.",

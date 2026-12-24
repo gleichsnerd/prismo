@@ -6,18 +6,14 @@
 use std::sync::Arc;
 
 use crate::instrument::Expression;
-use crate::model::{AudioPart, Clip, Kind, Looped, Moved, Note, Point, Set, Take, Touch, along};
+use crate::model::{AudioPart, Clip, Kind, Looped, Moved, Note, Pin, Point, Set, Take, TempoChange, Touch, along};
 use crate::time;
 use crate::ui::roll::Under;
 
 /// How far into a clip's sound a beat inside it is, in seconds of the sound.
 fn sound_seconds(set: &Set, clip: &Clip, beat: f64) -> f64 {
     let Some(p) = &clip.audio else { return 0.0 };
-    let secs = time::seconds(set, beat) - time::seconds(set, clip.start);
-    match p.warp {
-        Some(bpm) if bpm > 0.0 => secs * time::tempo_at(set, clip.start) / bpm,
-        _ => secs * 2f64.powf(p.transpose as f64 / 12.0),
-    }
+    crate::stretch::sound_at(set, clip, p, beat - clip.start) - p.offset
 }
 
 /// Split a clip at a beat inside it: the clip keeps what's before, a new clip after. Returns the
@@ -276,6 +272,105 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
     Some(new)
 }
 
+/// Pin a moment of a sound to the beat it falls on now, so nothing moves till it's dragged. The
+/// clip's beginning is pinned with the first one: it stays where it is.
+pub fn pin(part: &mut AudioPart, secs: f64, tempo: f64) {
+    if part.warp.is_none() {
+        part.warp = Some(tempo);
+    }
+    let (first, here) = (part.offset, crate::stretch::beat_of(part, secs));
+    if part.pins.is_empty() && (secs - first).abs() > 0.01 {
+        part.pins.push(Pin { at: first, beat: crate::stretch::beat_of(part, first) });
+    }
+    if part.pins.iter().any(|p| (p.at - secs).abs() < 0.01) {
+        return;
+    }
+    part.pins.push(Pin { at: secs, beat: here });
+    part.pins.sort_by(|a, b| a.at.total_cmp(&b.at));
+}
+
+/// Move a pin to another beat, never past the ones beside it.
+pub fn move_pin(part: &mut AudioPart, i: usize, beat: f64) {
+    if i >= part.pins.len() {
+        return;
+    }
+    let lo = if i > 0 { part.pins[i - 1].beat + 0.05 } else { f64::MIN };
+    let hi = part.pins.get(i + 1).map_or(f64::MAX, |p| p.beat - 0.05);
+    part.pins[i].beat = beat.min(hi).max(lo);
+}
+
+/// The beats found in a clip's sound, pinned: one a bar, from the first that begins a bar. The
+/// clip moves on just enough for its bars to be the song's.
+pub fn pin_beats(set: &mut Set, clip: u64, found: &crate::tempo::Beats) -> bool {
+    let Some((track, c)) = set.clip(clip) else { return false };
+    let (track, start) = (track.id, c.start);
+    let Some(part) = &c.audio else { return false };
+    let bar = time::bar_of(set, start).2;
+    let every = (bar.round() as usize).max(1);
+    let mut pins: Vec<Pin> = found
+        .at
+        .iter()
+        .enumerate()
+        .skip(found.first)
+        .step_by(every)
+        .map(|(i, t)| Pin { at: *t, beat: i as f64 - found.first as f64 })
+        .collect();
+    // and the last there is, so the end's in time as well
+    if let Some(t) = found.at.last().filter(|t| pins.last().is_some_and(|p| **t > p.at + 0.01)) {
+        pins.push(Pin { at: *t, beat: (found.at.len() - 1) as f64 - found.first as f64 });
+    }
+    if pins.len() < 2 {
+        return false;
+    }
+    let ends = crate::stretch::sound_at(set, c, part, c.extent());
+    let (a, b) = (pins[0], pins[pins.len() - 1]);
+    let mut part = part.clone();
+    part.warp = Some((b.beat - a.beat) * 60.0 / (b.at - a.at));
+    part.pins = pins;
+    // the beats before its first bar go before one of the song's
+    let own = crate::stretch::beat_of(&part, part.offset);
+    let (_, bar_start, len) = time::bar_of(set, start);
+    let bars = ((start - own - bar_start) / len - 1e-6).ceil();
+    let to = bar_start + bars * len + own;
+    let long = (crate::stretch::beat_of(&part, ends) - own).max(0.25);
+    let Some(c) = set.track_mut(track).and_then(|t| t.clips.iter_mut().find(|c| c.id == clip)) else {
+        return false;
+    };
+    c.start = to.max(0.0);
+    c.length = long;
+    c.looped = None;
+    c.audio = Some(part);
+    true
+}
+
+/// The song's tempo, made to follow a clip's own: a step at each pin it plays, and as it was
+/// after. The clip then plays just as it was recorded.
+pub fn follow_clip(set: &mut Set, clip: u64) -> bool {
+    let Some((_, c)) = set.clip(clip) else { return false };
+    let Some(part) = c.audio.as_ref().filter(|p| p.pins.len() > 1) else { return false };
+    let own = crate::stretch::beat_of(part, part.offset);
+    let (from, to) = (c.start, c.start + c.length);
+    let mut steps: Vec<TempoChange> = vec![];
+    for (i, p) in part.pins.windows(2).enumerate() {
+        let (a, b) = (from + p[0].beat - own, from + p[1].beat - own);
+        if b <= from || a >= to {
+            continue;
+        }
+        let bpm = (p[1].beat - p[0].beat) * 60.0 / (p[1].at - p[0].at);
+        steps.push(TempoChange { beat: if i == 0 { from } else { a.max(from) }, bpm: bpm.clamp(10.0, 999.0) });
+    }
+    if steps.is_empty() {
+        return false;
+    }
+    if steps[0].beat < 1e-6 {
+        set.tempo = steps.remove(0).bpm;
+    }
+    set.tempo_changes.retain(|t| t.beat < from - 1e-6 || t.beat > to + 1e-6);
+    set.tempo_changes.extend(steps);
+    set.tempo_changes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    true
+}
+
 /// Put a recording on an audio track where it was made (`from`, for `secs`). One longer than
 /// once round the loop is a clip over the loop, with a take for each time round.
 pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64) -> Option<u64> {
@@ -288,6 +383,7 @@ pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64
         reverse: false,
         warp: None,
         transpose: 0.0,
+        ..Default::default()
     };
     let (ls, le) = (set.loop_start, set.loop_end);
     let end = time::beat_at(set, time::seconds(set, from) + secs);
@@ -948,6 +1044,7 @@ mod tests {
             reverse: false,
             warp: None,
             transpose: 0.0,
+            ..Default::default()
         });
         let r = split(&mut s, c, 2.0).unwrap();
         let p = s.clip(r).unwrap().1.audio.clone().unwrap();
@@ -1054,6 +1151,7 @@ mod tests {
             reverse: false,
             warp: None,
             transpose: 0.0,
+            ..Default::default()
         };
         let cl = s.clip_mut(c).unwrap();
         cl.takes = (0..2)

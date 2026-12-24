@@ -25,7 +25,8 @@ it.
   and clips written as Wish.
 - **Audio**: recording several inputs at once (each track picks its own, or another
   track), import (WAV, FLAC, MP3, Ogg, AIFF), gain and fades,
-  reverse, pitch, warp to the tempo (pitch kept), normalize, slicing at hits;
+  reverse, pitch, stretch to the tempo (its own way for drums, a voice
+  or anything; moments pinned to beats; a drifting song's beats found), normalize, slicing at hits;
   long takes record straight to disk and stream from it.
 - **Instruments**: Prism (every parameter as knobs), Prismo Kit and Prismo
   Sampler built in; any CLAP or VST3 instrument. Keep sounds of your own, and

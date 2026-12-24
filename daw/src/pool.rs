@@ -123,19 +123,7 @@ impl Audio {
     }
 }
 
-/// A stretched copy's key: the sound, how much longer it is (×1000), and its transpose (cents).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub struct Variant {
-    pub sound: u64,
-    pub length_milli: i64,
-    pub cents: i32,
-}
-
-impl Variant {
-    pub fn length(&self) -> f64 {
-        self.length_milli as f64 / 1000.0
-    }
-}
+pub use crate::stretch::{Job, Variant};
 
 /// The pool: sounds by id and their stretched copies. Cloned cheaply (it's all Arcs) and sent
 /// to the player whole when it changes.
@@ -270,78 +258,9 @@ pub fn resample(x: &[f32], from: f64, to: f64) -> Vec<f32> {
     out
 }
 
-/// Stretch stereo audio to `length` times as long, pitch kept: WSOLA, 40 ms windows at 50%
-/// overlap, each placed where it best continues the last (within ±10 ms).
-pub fn stretch(x: &[f32], length: f64, rate: f64) -> Vec<f32> {
-    let frames = x.len() / 2;
-    if (length - 1.0).abs() < 1e-4 || frames < 16 {
-        return x.to_vec();
-    }
-    let win = ((0.04 * rate) as usize).max(64) & !1;
-    let hop = win / 2;
-    let seek = (0.01 * rate) as usize;
-    let out_frames = (frames as f64 * length) as usize;
-    let mut out = vec![0f32; out_frames * 2 + win * 2];
-    let mut norm = vec![0f32; out_frames + win];
-    let window: Vec<f32> =
-        (0..win).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / win as f32).cos()).collect();
-    let mut prev_end: Option<usize> = None; // where the last window's natural continuation starts in x
-    let mut o = 0usize;
-    while o < out_frames {
-        let ideal = ((o as f64 / length) as usize).min(frames.saturating_sub(1));
-        let start = match prev_end {
-            None => ideal,
-            Some(p) => {
-                // the best match to the natural continuation, near where we should be
-                let lo = ideal.saturating_sub(seek);
-                let hi = (ideal + seek).min(frames.saturating_sub(win));
-                let mut best = (f32::MIN, ideal.min(frames.saturating_sub(1)));
-                let cmp = hop.min(512);
-                let mut s = lo;
-                while s <= hi {
-                    let mut c = 0.0;
-                    for k in (0..cmp).step_by(2) {
-                        if p + k >= frames || s + k >= frames {
-                            break;
-                        }
-                        c += x[2 * (p + k)] * x[2 * (s + k)] + x[2 * (p + k) + 1] * x[2 * (s + k) + 1];
-                    }
-                    if c > best.0 {
-                        best = (c, s);
-                    }
-                    s += 4;
-                }
-                best.1
-            }
-        };
-        for k in 0..win {
-            let i = start + k;
-            if i >= frames || o + k >= norm.len() {
-                break;
-            }
-            let w = window[k];
-            out[2 * (o + k)] += x[2 * i] * w;
-            out[2 * (o + k) + 1] += x[2 * i + 1] * w;
-            norm[o + k] += w;
-        }
-        prev_end = Some(start + hop);
-        o += hop;
-    }
-    for (i, n) in norm.iter().enumerate().take(out_frames) {
-        if *n > 1e-3 {
-            out[2 * i] /= n;
-            out[2 * i + 1] /= n;
-        }
-    }
-    out.truncate(out_frames * 2);
-    out
-}
-
-/// A variant: stretched by `length` and shifted by `cents` (the stretch then a resample).
-pub fn make_variant(src: &Audio, v: Variant, rate: f64) -> Audio {
-    let speed = 2f64.powf(v.cents as f64 / 1200.0);
-    let stretched = stretch(&src.data, v.length() * speed, rate);
-    let a = Audio::new(if v.cents != 0 { resample(&stretched, rate * speed, rate) } else { stretched });
+/// Make a stretched copy.
+pub fn make_variant(src: &Audio, job: &Job, rate: f64) -> Audio {
+    let a = Audio::new(crate::stretch::render(src, job, rate));
     // a long one streams from disk too, kept apart from others by what it is
     if (a.frames as f64) < STREAM_SECONDS * rate {
         return a;
@@ -350,7 +269,7 @@ pub fn make_variant(src: &Audio, v: Variant, rate: f64) -> Audio {
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
         .unwrap_or_else(std::env::temp_dir);
-    let name = format!("variant-{}-{}-{}-{}-{}.f32", std::process::id(), v.sound, v.length_milli, v.cents, rate as u64);
+    let name = format!("variant-{}-{}-{:016x}-{}.f32", std::process::id(), job.key.sound, job.key.how, rate as u64);
     a.to_disk_if_long(rate, &base.join("prismo").join("sounds").join(name))
 }
 
@@ -405,18 +324,6 @@ mod tests {
         let y = resample(&x, 44100.0, 48000.0);
         assert_eq!(y.len() / 2, 48000);
         assert!((crossings(&y, 48000.0) / 2.0 - 440.0).abs() < 2.0);
-    }
-
-    #[test]
-    fn stretching_keeps_the_pitch() {
-        let x = tone(440.0, 1.0, 48000.0);
-        let y = stretch(&x, 1.5, 48000.0);
-        assert_eq!(y.len() / 2, 72000);
-        assert!((crossings(&y[4800..y.len() - 4800], 48000.0) / 2.0 - 440.0).abs() < 6.0);
-        let a = Audio::new(x);
-        let v = make_variant(&a, Variant { sound: 1, length_milli: 1000, cents: 1200 }, 48000.0);
-        assert!((v.frames as i64 - 48000).abs() < 10);
-        assert!((crossings(&v.data[4800..v.data.len() - 4800], 48000.0) / 2.0 - 880.0).abs() < 12.0);
     }
 
     #[test]

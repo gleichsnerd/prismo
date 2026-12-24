@@ -231,7 +231,7 @@ fn is_one(x: &f32) -> bool {
 }
 
 /// Audio in a clip: a stretch of a sound in the set's pool.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AudioPart {
     /// the sound, by id in `Set::sounds`
     pub sound: u64,
@@ -254,6 +254,53 @@ pub struct AudioPart {
     /// semitones, by resampling (with warp off) or on top of the stretch
     #[serde(default)]
     pub transpose: f32,
+    /// moments of the sound pinned to beats, in order (with warp on)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<Pin>,
+    /// how it's stretched
+    #[serde(default, skip_serializing_if = "Stretch::is_any")]
+    pub stretch: Stretch,
+}
+
+/// A moment in a sound (seconds) and the beat it falls on. Beats count along the sound, from
+/// anywhere: a clip plays from the beat its offset falls on.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pin {
+    pub at: f64,
+    pub beat: f64,
+}
+
+/// How a recording is stretched to the song.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stretch {
+    /// chords, whole songs, anything
+    #[default]
+    Any,
+    /// drums: the hits are kept as they are
+    Beats,
+    /// one voice, or one line
+    Voice,
+    /// faster is higher, like a tape
+    Tape,
+}
+
+impl Stretch {
+    pub const ALL: [Stretch; 4] = [Stretch::Any, Stretch::Beats, Stretch::Voice, Stretch::Tape];
+    fn is_any(&self) -> bool {
+        *self == Stretch::Any
+    }
+}
+
+impl std::fmt::Display for Stretch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Stretch::Any => "Anything",
+            Stretch::Beats => "Drums",
+            Stretch::Voice => "One voice or line",
+            Stretch::Tape => "Like a tape",
+        })
+    }
 }
 
 /// A clip on a track: where it starts on the timeline and how long it lasts, in beats. Notes

@@ -871,21 +871,13 @@ fn draw_clip(
         };
         let rate = l.pool.rate.max(1.0);
         let mid = top + height / 2.0;
-        let speed = 2f64.powf(part.transpose as f64 / 12.0);
         let g = 10f32.powf(part.gain / 20.0);
-        let c0 = time::seconds(l.set, c.start);
         let mut x = r.x.max(0.0);
         let end = (r.x + r.width).min(f.width());
         while x < end {
-            let secs = if c.looped.is_some() {
-                c.content_at((l.beat(x) - c.start).max(0.0)) * 60.0 / time::tempo_at(l.set, c.start)
-            } else {
-                time::seconds(l.set, l.beat(x)) - c0
-            };
-            let src = match part.warp {
-                Some(bpm) if bpm > 0.0 => part.offset + secs * time::tempo_at(l.set, c.start) / bpm,
-                _ => part.offset + secs * speed,
-            };
+            let into = (l.beat(x) - c.start).max(0.0);
+            let into = if c.looped.is_some() { c.content_at(into) } else { into };
+            let src = crate::stretch::sound_at(l.set, c, part, into);
             let mut frame = (src * rate) as i64;
             if part.reverse {
                 frame = sound.frames as i64 - 1 - frame;

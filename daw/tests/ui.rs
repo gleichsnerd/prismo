@@ -777,6 +777,49 @@ fn choosing_what_a_track_records() {
     shot(&app, "record-from-setup");
 }
 
+/// A recording's own tempo: its beats found, pinned and dragged, and the song made to follow.
+#[test]
+fn pinning_a_recording_to_the_beat() {
+    use prismo_daw::pool::Audio;
+    let mut app = App::new(Set::demo(), None, false);
+    app.set = Set { tempo: 120.0, looping: false, ..Set::default() };
+    // a click that slows down, a deeper one on each bar
+    let mut x = vec![0f32; 96000 * 24];
+    let mut at = 0.4;
+    let mut n = 0;
+    while at < 23.0 {
+        let hz = if n % 4 == 0 { 60.0 } else { 240.0 };
+        for i in 0..9000 {
+            let v = 0.7 * (-(i as f32) / 2500.0).exp() * (i as f32 / 48000.0 * hz * std::f32::consts::TAU).sin();
+            let k = 2 * ((at * 48000.0) as usize + i);
+            x[k] = v;
+            x[k + 1] = v;
+        }
+        at += 60.0 / (108.0 - n as f64 * 0.4);
+        n += 1;
+    }
+    let sound = std::sync::Arc::new(Audio::new(x));
+    let _ = app.update(Message::AudioLoaded(vec![("song.wav".into(), Ok(sound.clone()))]));
+    let clip = app.set.tracks[0].clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    shot(&app, "warp-none");
+    let found = prismo_daw::tempo::follow(&sound.data, app.rate, 4);
+    let _ = app.update(Message::BeatsFound(clip, found));
+    let part = |app: &App| app.set.clip(clip).unwrap().1.audio.clone().unwrap();
+    let pins = part(&app).pins;
+    assert!(pins.len() > 6 && (100.0..108.0).contains(&part(&app).warp.unwrap()), "{pins:?}");
+    shot(&app, "warp-pinned");
+    // one dragged a quarter of the way to the next, then taken out
+    let _ = app.update(Message::PinTo(1, pins[1].beat + 1.0));
+    assert_eq!(part(&app).pins[1].beat, pins[1].beat + 1.0);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::PinOut(1));
+    assert_eq!(part(&app).pins.len(), pins.len() - 1);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::FollowClip);
+    assert!(app.set.tempo_changes.len() > 4 && app.set.tempo > 100.0);
+}
+
 /// Delete pressed once too often leaves the clip alone; a right-click takes a note away.
 #[test]
 fn deleting_notes_never_deletes_the_clip() {

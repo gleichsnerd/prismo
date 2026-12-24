@@ -30,6 +30,7 @@ pub mod sandbox;
 pub mod script;
 pub mod selfplay;
 pub mod sounds;
+pub mod stretch;
 pub mod studio;
 pub mod tape;
 pub mod tempo;

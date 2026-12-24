@@ -630,6 +630,63 @@ impl App {
             .align_y(Alignment::Center);
             let sound = self.set.sound(p.sound).map(|s| s.name.clone()).unwrap_or_default();
             let frames = self.pool.sounds.get(&p.sound).map(|a| a.frames).unwrap_or(0);
+            let label = |s| text(s).size(10).font(SANS).color(DIM()).width(70);
+            let mut stretch = row![
+                label("Stretch"),
+                small(if warp_on { "Follows the song" } else { "Off" }, warp_on, MINT(), Message::ClipWarp),
+            ];
+            if warp_on {
+                let kind = pick_list(crate::model::Stretch::ALL, Some(p.stretch), Message::ClipStretch)
+                    .text_size(11)
+                    .padding([2, 6])
+                    .style(picker);
+                stretch = stretch.push(tip(kind, "What's in it, so it's stretched to suit", "", Position::Top));
+                if p.pins.is_empty() {
+                    stretch = stretch.push(text("Its tempo").size(11).font(SANS).color(DIM())).push(
+                        text_input("BPM", &self.warp_text)
+                            .on_input(Message::WarpBpm)
+                            .size(12)
+                            .width(64)
+                            .padding([2, 6])
+                            .style(field),
+                    );
+                }
+            }
+            stretch = stretch.push(small("Find its beats", false, AMBER(), Message::FindBeats));
+            if p.pins.len() > 1 {
+                stretch = stretch.push(small("Make the song follow it", false, AMBER(), Message::FollowClip));
+            }
+            let stretch = stretch.spacing(8).align_y(Alignment::Center);
+            let mut pitch = row![label("Pitch")];
+            pitch = if warp_on && p.stretch == crate::model::Stretch::Tape {
+                pitch.push(text("Moves with the speed").size(11).font(SANS).color(DIM()))
+            } else {
+                pitch
+                    .push(
+                        slider(-24.0..=24.0, p.transpose, Message::ClipTranspose)
+                            .step(1.0_f32)
+                            .on_release(Message::Released)
+                            .style(fader(col))
+                            .width(200),
+                    )
+                    .push(text(format!("{:+.0} st", p.transpose)).size(11).font(MONO))
+            };
+            let pitch = pitch
+                .push(small("Reverse", p.reverse, AMBER(), Message::ClipReverse))
+                .spacing(8)
+                .align_y(Alignment::Center);
+            let sounding = self.pool.sounds.get(&p.sound);
+            let wave = iced::widget::canvas(super::warp::Warp {
+                set: &self.set,
+                clip: c,
+                part: p,
+                sound: sounding.map(|a| a.as_ref()),
+                hits: if self.hits.0 == p.sound { &self.hits.1 } else { &[] },
+                rate: self.rate,
+                color: col,
+            })
+            .width(Fill)
+            .height(104);
             let controls = column![
                 row![
                     text("Gain").size(10).font(SANS).color(DIM()).width(70),
@@ -661,38 +718,20 @@ impl App {
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
-                row![
-                    text("Pitch").size(10).font(SANS).color(DIM()).width(70),
-                    slider(-24.0..=24.0, p.transpose, Message::ClipTranspose)
-                        .step(1.0_f32)
-                        .on_release(Message::Released)
-                        .style(fader(col))
-                        .width(200),
-                    text(format!("{:+.0} st", p.transpose)).size(11).font(MONO),
-                    small("Reverse", p.reverse, AMBER(), Message::ClipReverse),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-                row![
-                    text("Warp").size(10).font(SANS).color(DIM()).width(70),
-                    small(if warp_on { "On" } else { "Off" }, warp_on, MINT(), Message::ClipWarp),
-                    text_input("its tempo", &self.warp_text)
-                        .on_input(Message::WarpBpm)
-                        .size(12)
-                        .width(80)
-                        .padding([2, 6])
-                        .style(field),
-                    text("BPM: it follows the song's tempo and keeps its pitch").size(11).font(SANS).color(DIM()),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
+                stretch,
+                pitch,
                 text(format!("{sound} · {:.2} s · starts {:.2} s in", frames as f64 / self.rate, p.offset))
                     .size(11)
                     .font(SANS)
                     .color(DIM()),
             ]
             .spacing(10);
-            let mut col_ = column![tools, controls].spacing(14);
+            let hint = match p.pins.len() {
+                0 => "Double-click the wave to pin a moment to a beat",
+                _ => "Drag a pin to the beat it belongs on. Double-click one to take it out",
+            };
+            let wave = column![wave, text(hint).size(11).font(SANS).color(DIM())].spacing(4);
+            let mut col_ = column![tools, wave, controls].spacing(10);
             if let Some(tk) = self.takes_row(c) {
                 col_ = col_.push(tk);
             }

@@ -26,6 +26,7 @@ pub mod studio;
 pub mod style;
 pub mod timeline;
 pub mod tips;
+pub mod warp;
 pub mod waves;
 pub mod widgets;
 
@@ -347,6 +348,17 @@ pub enum Message {
     ClipReverse,
     ClipWarp,
     WarpBpm(String),
+    /// how the open recording is stretched
+    ClipStretch(crate::model::Stretch),
+    /// pin a moment of it (seconds) where it is; move a pin to a beat of its own; take one out
+    PinIn(f64),
+    PinTo(usize, f64),
+    PinOut(usize),
+    /// look for its beats, and what was found
+    FindBeats,
+    BeatsFound(u64, Option<crate::tempo::Beats>),
+    /// make the song's tempo that of the open recording
+    FollowClip,
     ClipTranspose(f32),
     Normalize,
     // notes
@@ -699,6 +711,10 @@ pub struct App {
     focus: u64,
     last_save: Instant,
     pub warp_text: String,
+    /// where the hits are in the sound the open clip plays, and which that is
+    pub hits: (u64, Vec<f64>),
+    /// something's changed that might need stretching
+    stale: bool,
     /// plugins' UI ends, by the track (instruments) or device they belong to
     pub plugins: HashMap<u64, crate::clap_host::Instance>,
     pub found: Vec<crate::clap_host::Info>,
@@ -1228,6 +1244,8 @@ impl App {
             focus: u64::MAX,
             last_save: Instant::now(),
             warp_text: String::new(),
+            hits: (0, Vec::new()),
+            stale: false,
             plugins: HashMap::new(),
             found: Vec::new(),
             windows: HashMap::new(),
@@ -1370,6 +1388,7 @@ impl App {
     /// Send the set to the player, with new engines for tracks whose instrument changed and
     /// devices it hasn't got.
     fn sync(&mut self) {
+        self.stale = true;
         self.plan = plan::plan(&self.set);
         // an audio track armed: now there's a use for the input
         if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio)
@@ -1689,6 +1708,11 @@ impl App {
         let task = self.act_first(message);
         if self.track != was && !self.held.is_empty() {
             self.let_go();
+        }
+        // (a slider's still being dragged: once it's let go)
+        if self.stale && self.gesture.is_none() {
+            self.stale = false;
+            return Task::batch([task, self.make_variants()]);
         }
         task
     }
@@ -2262,16 +2286,9 @@ impl App {
                 let Some(sound) = self.pool.sounds.get(&part.sound).cloned() else { return Task::none() };
                 let (id, start, length) = (c.id, c.start, c.length);
                 // the stretch of the sound the clip plays
-                let speed = 2f64.powf(part.transpose as f64 / 12.0);
-                let to_beat = |t: f64| -> f64 {
-                    match part.warp {
-                        Some(w) if w > 0.0 => start + (t - part.offset) * w / 60.0,
-                        _ => time::beat_at(&self.set, time::seconds(&self.set, start) + (t - part.offset) / speed),
-                    }
-                };
+                let to_beat = |t: f64| start + crate::stretch::content_of(&self.set, c, &part, t);
                 let a = (part.offset * self.rate) as usize;
-                let secs_long = time::seconds(&self.set, start + length) - time::seconds(&self.set, start);
-                let b = ((part.offset + secs_long * speed.max(1.0) * 4.0) * self.rate) as usize;
+                let b = (crate::stretch::sound_at(&self.set, c, &part, c.extent()) * self.rate) as usize;
                 let lo = (a * 2).min(sound.data.len());
                 let hi = (b * 2).min(sound.data.len());
                 let cuts: Vec<f64> = edit::onsets(&sound.data[lo..hi], self.rate)
@@ -3125,13 +3142,7 @@ impl App {
                     return Task::none();
                 };
                 // what the clip plays of it
-                let secs = match part.warp {
-                    Some(bpm) => c.length * 60.0 / bpm,
-                    None => {
-                        (time::seconds(&self.set, c.start + c.length) - time::seconds(&self.set, c.start))
-                            * 2f64.powf(part.transpose as f64 / 12.0)
-                    }
-                };
+                let secs = crate::stretch::sound_at(&self.set, c, part, c.length) - part.offset;
                 let from = ((part.offset.max(0.0) * self.rate) as usize).min(a.frames);
                 let to = (from + (secs * self.rate) as usize).min(a.frames);
                 let mut cut = a.data[from * 2..to * 2].to_vec();
@@ -3485,9 +3496,7 @@ impl App {
                         ((lo + hi) / 2) as u8
                     };
                     self.top = (mid as i32 + 9).clamp(20, 127) as u8;
-                    if let Some(p) = &clip.audio {
-                        self.warp_text = p.warp.map(|b| format!("{b:.1}")).unwrap_or_default();
-                    }
+                    self.warp_said();
                 }
             }
             Message::CloseEditor => {
@@ -3756,9 +3765,8 @@ impl App {
                 let Some((_, c)) = self.open_clip() else { return Task::none() };
                 let Some(p) = &c.audio else { return Task::none() };
                 let warp = if p.warp.is_some() { None } else { Some(tempo) };
-                self.warp_text = warp.map(|b| format!("{b:.1}")).unwrap_or_default();
                 self.audio_part(|p| p.warp = warp, false);
-                return self.make_variants();
+                self.warp_said();
             }
             Message::WarpBpm(t) => {
                 self.warp_text = t.clone();
@@ -3766,7 +3774,62 @@ impl App {
                     && (20.0..=400.0).contains(&b)
                 {
                     self.audio_part(|p| p.warp = Some(b), false);
-                    return self.make_variants();
+                }
+            }
+            Message::ClipStretch(how) => self.audio_part(|p| p.stretch = how, false),
+            Message::PinIn(at) => {
+                let Some((_, c)) = self.open_clip() else { return Task::none() };
+                let tempo = time::tempo_at(&self.set, c.start);
+                self.audio_part(|p| edit::pin(p, at, tempo), false);
+                self.warp_said();
+                self.status = "Pinned. Drag it to the beat it belongs on".into();
+            }
+            Message::PinTo(i, beat) => self.audio_part(|p| edit::move_pin(p, i, beat), false),
+            Message::PinOut(i) => self.audio_part(
+                |p| {
+                    if i < p.pins.len() {
+                        p.pins.remove(i);
+                    }
+                    if p.pins.len() < 2 {
+                        p.pins.clear();
+                    }
+                },
+                false,
+            ),
+            Message::FindBeats => {
+                let Some((_, c)) = self.open_clip() else { return Task::none() };
+                let (id, bar) = (c.id, time::bar_of(&self.set, c.start).2.round() as usize);
+                let sound = c.audio.as_ref().and_then(|p| self.pool.sounds.get(&p.sound)).cloned();
+                let Some(sound) = sound else { return Task::none() };
+                self.status = "Listening for its beats…".into();
+                let rate = self.rate;
+                return Task::perform(
+                    async move {
+                        let found = tokio::task::spawn_blocking(move || crate::tempo::follow(&sound.data, rate, bar));
+                        found.await.unwrap_or_default()
+                    },
+                    move |b| Message::BeatsFound(id, b),
+                );
+            }
+            Message::BeatsFound(id, found) => {
+                let mut done = false;
+                if let Some(b) = &found {
+                    self.edit(|s| done = edit::pin_beats(s, id, b));
+                }
+                self.warp_said();
+                self.status = if done {
+                    "Found its beats, and put them on the song's. Drag a pin if one's off".into()
+                } else {
+                    "Couldn't hear a steady beat in it. Double-click its wave to pin moments yourself".into()
+                };
+            }
+            Message::FollowClip => {
+                let Some(id) = self.open else { return Task::none() };
+                let mut done = false;
+                self.edit(|s| done = edit::follow_clip(s, id));
+                if done {
+                    self.tempo = format!("{:.1}", self.set.tempo);
+                    self.status = "The song's tempo follows the recording now".into();
                 }
             }
             Message::Normalize => {
@@ -5162,23 +5225,35 @@ impl App {
         )
     }
 
+    /// The open recording's tempo, for its field.
+    fn warp_said(&mut self) {
+        let part = self.open_clip().and_then(|(_, c)| c.audio.as_ref()).map(|p| (p.sound, p.warp));
+        let Some((sound, warp)) = part else { return };
+        self.warp_text = warp.map(|b| format!("{b:.1}")).unwrap_or_default();
+        if self.hits.0 != sound
+            && let Some(a) = self.pool.sounds.get(&sound)
+        {
+            self.hits = (sound, crate::stretch::starts(&a.data, self.rate));
+        }
+    }
+
     /// Stretch what warped clips need (on a worker).
     fn make_variants(&mut self) -> Task<Message> {
         let mut want = audio::wanted_variants(&self.set, &self.pool);
-        want.retain(|v| !self.making.contains(v));
+        want.retain(|j| !self.making.contains(&j.key));
         if want.is_empty() {
             return Task::none();
         }
-        for v in &want {
-            self.making.insert(*v);
+        for j in &want {
+            self.making.insert(j.key);
         }
-        let jobs: Vec<(Variant, Arc<Audio>)> =
-            want.into_iter().filter_map(|v| self.pool.sounds.get(&v.sound).map(|a| (v, a.clone()))).collect();
+        let jobs: Vec<(pool::Job, Arc<Audio>)> =
+            want.into_iter().filter_map(|j| self.pool.sounds.get(&j.key.sound).cloned().map(|a| (j, a))).collect();
         let rate = self.rate;
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    jobs.into_iter().map(|(v, a)| (v, Arc::new(pool::make_variant(&a, v, rate)))).collect()
+                    jobs.into_iter().map(|(v, a)| (v.key, Arc::new(pool::make_variant(&a, &v, rate)))).collect()
                 })
                 .await
                 .unwrap_or_default()
@@ -5276,6 +5351,7 @@ impl App {
                         reverse: false,
                         warp: found.map(|f| f.0),
                         transpose: 0.0,
+                        ..Default::default()
                     });
                 }
                 new_sounds.push((id, a.clone()));

@@ -293,12 +293,20 @@ fn clip_xml(
             match a.warp {
                 Some(w) => {
                     // the sound's own beats line up with the set's
-                    let end_beats = secs * w / 60.0;
+                    let b = |s: f64| crate::stretch::beat_of(a, s) - crate::stretch::beat_of(a, 0.0);
+                    let _ = w;
+                    let end_beats = b(secs);
+                    let pins: String = a
+                        .pins
+                        .iter()
+                        .filter(|p| p.at > 1e-6 && p.at < secs - 1e-6)
+                        .map(|p| format!("              <Warp time=\"{}\" contentTime=\"{}\"/>\n", b(p.at), p.at))
+                        .collect();
                     x.push_str(&format!(
-                        "          <Clip time=\"{}\" duration=\"{}\" playStart=\"{}\" name=\"{name}\" enable=\"{}\"{fades}>\n            <Warps id=\"{}\" timeUnit=\"beats\" contentTimeUnit=\"seconds\">\n              {audio}\n              <Warp time=\"0\" contentTime=\"0\"/>\n              <Warp time=\"{end_beats}\" contentTime=\"{secs}\"/>\n            </Warps>\n          </Clip>\n",
+                        "          <Clip time=\"{}\" duration=\"{}\" playStart=\"{}\" name=\"{name}\" enable=\"{}\"{fades}>\n            <Warps id=\"{}\" timeUnit=\"beats\" contentTimeUnit=\"seconds\">\n              {audio}\n              <Warp time=\"0\" contentTime=\"0\"/>\n{pins}              <Warp time=\"{end_beats}\" contentTime=\"{secs}\"/>\n            </Warps>\n          </Clip>\n",
                         c.start,
                         c.length,
-                        a.offset * w / 60.0,
+                        b(a.offset),
                         !c.mute,
                         id("wp")
                     ));
@@ -717,6 +725,7 @@ impl<R: Read + std::io::Seek> Ctx<'_, R> {
                         reverse: false,
                         warp: None,
                         transpose: 0.0,
+                        ..Default::default()
                     });
                 }
                 "Warps" => {
@@ -729,10 +738,16 @@ impl<R: Read + std::io::Seek> Ctx<'_, R> {
                             (Some(a), Some(b)) if b.1 > a.1 && b.0 > a.0 => Some((b.0 - a.0) / (b.1 - a.1) * 60.0),
                             _ => None,
                         };
+                        // more than two say where it speeds up and slows down
+                        let pins = match warps.len() {
+                            0..=2 => vec![],
+                            _ => warps.iter().map(|x| crate::model::Pin { at: x.1, beat: x.0 }).collect(),
+                        };
+                        let along = AudioPart { warp: w, pins, ..Default::default() };
                         audio = sound.map(|s| AudioPart {
                             sound: s,
                             offset: match w {
-                                Some(w) => play_start * 60.0 / w,
+                                Some(_) => crate::stretch::secs_of(&along, play_start),
                                 None => play_start,
                             },
                             gain: 0.0,
@@ -740,7 +755,9 @@ impl<R: Read + std::io::Seek> Ctx<'_, R> {
                             fade_out: to_beats(fade("fadeOutTime")),
                             reverse: false,
                             warp: w,
+                            pins: along.pins.clone(),
                             transpose: 0.0,
+                            ..Default::default()
                         });
                     }
                 }
@@ -865,6 +882,7 @@ mod tests {
             reverse: false,
             warp: Some(100.0),
             transpose: 0.0,
+            ..Default::default()
         });
         let bytes = export(&s, None).unwrap();
         let back = import(&bytes, &dir.join("in")).unwrap();

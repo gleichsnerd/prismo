@@ -22,7 +22,8 @@ use crate::devices;
 use crate::instrument::{Expression, MAX_BLOCK, Running};
 use crate::model::{Ctl, Go, Kind, Set, Source, Wait, along};
 use crate::plan::{MAX_SENDS, Moves, Plan, Pull};
-use crate::pool::{Pool, Variant};
+use crate::pool::Pool;
+use crate::stretch::{self, Lie};
 use crate::time;
 
 /// The most tracks a set can have (the player's meters and buffers are made this big up front).
@@ -2283,25 +2284,60 @@ fn play_audio<'a>(
         let Some(sound) = pool.sounds.get(&part.sound) else { continue };
         let of = |bpm: f64, beats: f64| beats * 60.0 / bpm;
         for pass in clip.passes_for(length, (b0 - start).max(0.0), b1 - start) {
-            let speed = 2f64.powf(part.transpose as f64 / 12.0);
             // where in which audio, and how fast through it
-            let elapsed =
-                time_between(set, start + pass.at, b0, secs0) + of(time::tempo_at(set, start + pass.at), pass.from);
-            let (audio, pos0, step) = match part.warp {
-                Some(src) if src > 0.0 => {
-                    let stretch = src / time::tempo_at(set, start.max(0.0));
-                    let v = Variant {
-                        sound: part.sound,
-                        length_milli: (stretch * 1000.0).round() as i64,
-                        cents: (part.transpose * 100.0).round() as i32,
-                    };
-                    match pool.variants.get(&v) {
-                        Some(a) => (a.as_ref(), (part.offset * v.length() + elapsed) * rate, 1.0),
-                        // not stretched yet: keep time by speed instead (the pitch moves)
-                        None => (sound.as_ref(), (part.offset + elapsed / stretch) * rate, speed / stretch),
+            let into = pass.from + b0 - (start + pass.at);
+            let total = sound.frames as f64 / rate;
+            let (audio, pos0, step): (&crate::pool::Audio, f64, f64) = if part.warp.is_some() {
+                // counted in the sound's own beats, so it's in time whatever the tempo does
+                let own = |b: f64| {
+                    if part.reverse {
+                        stretch::beat_of(part, total - part.offset) - b
+                    } else {
+                        stretch::beat_of(part, part.offset) + b
+                    }
+                };
+                let way = |f: &dyn Fn(f64) -> f64| {
+                    let (a, b) = (f(into) * rate, f(into + n as f64 * per_frame) * rate);
+                    (if part.reverse { a - 1.0 } else { a }, (b - a) / n as f64)
+                };
+                let lie = stretch::lie(set, start, length, clip, part);
+                let made = |lie| pool.variants.get(&stretch::key(part, lie));
+                let copy = if stretch::plain(part, lie) {
+                    None
+                } else {
+                    match (made(lie), lie) {
+                        (Some(a), _) => Some((a, lie)),
+                        // (a square is made at the song's first tempo)
+                        (None, Lie::At(_)) => made(Lie::At(set.tempo)).map(|a| (a, Lie::At(set.tempo))),
+                        _ => None,
+                    }
+                };
+                match copy {
+                    Some((a, Lie::At(bpm))) => {
+                        let first = stretch::beat_of(part, 0.0);
+                        let (p, s) = way(&|b| (own(b) - first) * 60.0 / bpm);
+                        (a.as_ref(), p, s)
+                    }
+                    Some((a, Lie::Along(_, from))) => {
+                        let lead = stretch::lead(part, time::tempo_at(set, from));
+                        (a.as_ref(), (lead + time_between(set, from, b0, secs0)) * rate, 1.0)
+                    }
+                    // as a tape would, till it's made: in time, but the pitch moves
+                    None => {
+                        let (p, s) = way(&|b| stretch::secs_of(part, own(b)));
+                        (sound.as_ref(), p, s)
                     }
                 }
-                _ => (sound.as_ref(), (part.offset + elapsed * speed) * rate, speed),
+            } else {
+                let speed = 2f64.powf(part.transpose as f64 / 12.0);
+                let elapsed =
+                    time_between(set, start + pass.at, b0, secs0) + of(time::tempo_at(set, start + pass.at), pass.from);
+                let pos = (part.offset + elapsed * speed) * rate;
+                if part.reverse {
+                    (sound.as_ref(), sound.frames as f64 - 1.0 - pos, -speed)
+                } else {
+                    (sound.as_ref(), pos, speed)
+                }
             };
             let g = db(part.gain);
             let end = start + length;
@@ -2346,8 +2382,7 @@ fn play_audio<'a>(
                 if xout > 0.0 && end - b < xout {
                     fade *= (((end - b) / xout) as f32 * std::f32::consts::FRAC_PI_2).sin();
                 }
-                let pos = pos0 + i as f64 * step;
-                let (l, r) = if part.reverse { audio.at(audio.frames as f64 - 1.0 - pos) } else { audio.at(pos) };
+                let (l, r) = audio.at(pos0 + i as f64 * step);
                 buf[2 * i] += l * g * fade;
                 buf[2 * i + 1] += r * g * fade;
             }
@@ -2356,34 +2391,37 @@ fn play_audio<'a>(
 }
 
 /// The stretched copies a set's warped clips want that the pool hasn't got.
-pub fn wanted_variants(set: &Set, pool: &Pool) -> Vec<Variant> {
-    let mut v = Vec::new();
+pub fn wanted_variants(set: &Set, pool: &Pool) -> Vec<stretch::Job> {
+    let mut v: Vec<stretch::Job> = Vec::new();
     for t in &set.tracks {
-        for c in t.clips.iter().chain(t.slots.iter().map(|s| &s.clip)) {
+        let placed = t.clips.iter().map(|c| (c, stretch::lie as fn(_, _, _, _, _) -> _));
+        let squares = t.slots.iter().map(|s| (&s.clip, at_first as fn(_, _, _, _, _) -> _));
+        for (c, lie) in placed.chain(squares) {
             let Some(p) = &c.audio else { continue };
-            let Some(src) = p.warp else { continue };
-            if src <= 0.0 || !pool.sounds.contains_key(&p.sound) {
+            let Some(sound) = pool.sounds.get(&p.sound) else { continue };
+            let lie: Lie = lie(set, c.start, c.length, c, p);
+            if stretch::plain(p, lie) {
                 continue;
             }
-            let length = src / time::tempo_at(set, c.start);
-            let key = Variant {
-                sound: p.sound,
-                length_milli: (length * 1000.0).round() as i64,
-                cents: (p.transpose * 100.0).round() as i32,
-            };
-            if !pool.variants.contains_key(&key) && !v.contains(&key) {
-                v.push(key);
+            let key = stretch::key(p, lie);
+            if !pool.variants.contains_key(&key) && !v.iter().any(|j| j.key == key) {
+                v.push(stretch::job(p, lie, sound.frames as f64 / pool.rate.max(1.0)));
             }
         }
     }
     v
 }
 
+/// How a square lies: at the song's first tempo, wherever it's started.
+fn at_first<'a>(set: &'a Set, _: f64, _: f64, _: &crate::model::Clip, _: &crate::model::AudioPart) -> Lie<'a> {
+    Lie::At(set.tempo)
+}
+
 /// Make the variants a set wants, now.
 pub fn fill_variants(set: &Set, pool: &mut Pool) {
-    for v in wanted_variants(set, pool) {
-        if let Some(src) = pool.sounds.get(&v.sound).cloned() {
-            pool.variants.insert(v, Arc::new(crate::pool::make_variant(&src, v, pool.rate)));
+    for j in wanted_variants(set, pool) {
+        if let Some(src) = pool.sounds.get(&j.key.sound).cloned() {
+            pool.variants.insert(j.key, Arc::new(crate::pool::make_variant(&src, &j, pool.rate)));
         }
     }
 }
@@ -3070,6 +3108,7 @@ mod tests {
             reverse: false,
             warp: None,
             transpose: 0.0,
+            ..Default::default()
         };
         let a = s.add_clip(t, 0.0, 4.0).unwrap();
         s.clip_mut(a).unwrap().audio = Some(part(1));
@@ -3106,6 +3145,7 @@ mod tests {
             reverse: false,
             warp: None,
             transpose: 0.0,
+            ..Default::default()
         });
         let out = bounce(&s, &pool, 48000.0, 0.0);
         let at = onset(&out, 1e-3).unwrap();
@@ -3730,6 +3770,7 @@ mod tests {
             reverse: false,
             warp: None,
             transpose: 0.0,
+            ..Default::default()
         });
         c.looped = Some(Looped { start: 0.0, end: 1.0, from: 0.0 });
         // a second of silence with a click a quarter of a second in (half a beat)
