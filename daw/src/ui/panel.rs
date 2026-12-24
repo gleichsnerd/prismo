@@ -130,7 +130,20 @@ impl App {
     /// Effects to add, by what they're for.
     fn effects_card<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
         let id = t.id;
-        let mut list = column![text("Add an effect").size(10).font(SANS).color(DIM())].spacing(9);
+        let of = super::FxOf::All(id);
+        let mut head = row![
+            text("Add an effect").size(10).font(SANS).color(DIM()).width(Fill),
+            self.fx_picker(of, None, "or a whole set…")
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+        if !t.devices.is_empty() {
+            head = head.push(small("Save this set", false, MINT(), Message::KeepFx(Some(of))));
+        }
+        let mut list = column![head].spacing(9);
+        if self.keeping_fx.as_ref().is_some_and(|k| k.0 == of) {
+            list = list.push(self.fx_name(None));
+        }
         if t.kind == Kind::Instrument {
             let mut r = row![].spacing(4);
             for does in crate::notefx::Does::all() {
@@ -471,6 +484,7 @@ impl App {
         let col = if d.on { track_color(t.color) } else { DIM() };
         let id = d.id;
         let tid = t.id;
+        let of = super::FxOf::One(id);
         let mut head = row![
             text(spec.name).size(13).font(SANS).color(if d.on { TEXT() } else { DIM() }).width(Fill),
             small(if d.on { "On" } else { "Off" }, d.on, MINT(), Message::DeviceOn(id)),
@@ -496,7 +510,13 @@ impl App {
             })
             .collect();
         let visible: Vec<(usize, &ParamSpec)> = spec.params.iter().enumerate().filter(|(_, p)| !p.hidden).collect();
+        if !self.plugins.contains_key(&id) && !visible.is_empty() && d.kind != "looper" {
+            head = head.push(self.fx_picker(of, Some(&d.kind), "Presets"));
+        }
         let mut body = column![head].spacing(6);
+        if self.keeping_fx.as_ref().is_some_and(|k| k.0 == of) {
+            body = body.push(self.fx_name(Some(&d.kind)));
+        }
         // what the device shows: a curve, a spectrum, a pitch, a meter
         match d.kind.as_str() {
             "eq4" => {
@@ -537,6 +557,7 @@ impl App {
                     .width(Fill),
                 );
             }
+            "looper" => body = body.push(looper_face(id, col)),
             "loudness" => {
                 body = body.push(
                     column![
@@ -550,12 +571,14 @@ impl App {
             _ => {}
         }
         if spec.sidechain {
-            let mut srcs: Vec<String> = vec!["Itself".into()];
+            let (what, none) =
+                if d.kind == "vocoder" { ("Sings with", "Its own robot") } else { ("Listens to", "Itself") };
+            let mut srcs: Vec<String> = vec![none.into()];
             srcs.extend(self.set.tracks.iter().filter(|x| x.id != tid).map(|x| x.name.clone()));
-            let cur = d.sidechain.and_then(|s| self.set.track(s)).map(|x| x.name.clone()).or(Some("Itself".into()));
+            let cur = d.sidechain.and_then(|s| self.set.track(s)).map(|x| x.name.clone()).or(Some(none.into()));
             body = body.push(
                 row![
-                    text("Listens to").size(10).font(SANS).color(DIM()),
+                    text(what).size(10).font(SANS).color(DIM()),
                     pick_list(srcs, cur, move |n| Message::Sidechain(id, n))
                         .text_size(11)
                         .padding([1, 6])
@@ -571,8 +594,22 @@ impl App {
         }
         let mut grid = column![].spacing(2);
         let per = if visible.len() > 8 { 5 } else { 4 };
-        for chunk in visible.chunks(per) {
+        // (an equalizer's bands a row each, under what isn't a band's)
+        let mut rows: Vec<Vec<(usize, &ParamSpec)>> = visible.chunks(per).map(|c| c.to_vec()).collect();
+        if d.kind == "eq4" {
+            let mut groups: Vec<&str> = vec![""];
+            for (_, p) in &visible {
+                if !groups.contains(&p.group.as_str()) {
+                    groups.push(&p.group);
+                }
+            }
+            rows = groups.iter().map(|g| visible.iter().filter(|(_, p)| p.group == *g).copied().collect()).collect();
+        }
+        for chunk in &rows {
             let mut r = row![].spacing(2);
+            if let Some(band) = chunk.first().and_then(|(_, p)| p.group.strip_prefix("Band ")) {
+                r = r.push(container(text(band.to_string()).size(12).font(SANS).color(DIM())).padding([18, 2]));
+            }
             for (i, p) in chunk {
                 let i = *i;
                 let knob = self.knob_saying(
@@ -620,6 +657,66 @@ impl App {
             );
         }
         card(body, device_width(&d.kind))
+    }
+
+    /// Settings to choose from: one's own, then the ready-made.
+    fn fx_picker<'a>(&self, of: super::FxOf, kind: Option<&str>, words: &'a str) -> Element<'a, Message> {
+        const SAVE: &str = "Save these settings…";
+        let mut names = crate::presets::mine(kind);
+        match kind {
+            Some(k) => names.extend(crate::presets::ready(k).map(String::from)),
+            None => names.extend(crate::presets::CHAINS.iter().map(|c| c.0.to_string())),
+        }
+        let mut seen = std::collections::HashSet::new();
+        names.retain(|n| seen.insert(n.clone()));
+        if kind.is_some() {
+            names.push(SAVE.into());
+        }
+        // (it opens upwards: a list shorter than its room would hang in the air)
+        let room = (names.len() as f32 * 16.5 + 2.0).min(260.0);
+        let pick =
+            pick_list(
+                names,
+                None::<String>,
+                move |n| {
+                    if n == SAVE { Message::KeepFx(Some(of)) } else { Message::UseFx(of, n) }
+                },
+            )
+            .placeholder(words)
+            .text_size(11)
+            .padding([1, 6])
+            .menu_height(room)
+            .width(if kind.is_some() { 84 } else { 128 })
+            .style(picker);
+        let about = if kind.is_some() {
+            "Ready-made settings, and yours"
+        } else {
+            "Several effects set up to work together: a clear voice, bigger drums, a worn cassette"
+        };
+        tip(pick, about, "", Position::Bottom)
+    }
+
+    /// Where effect settings are given a name.
+    fn fx_name(&self, kind: Option<&str>) -> Element<'_, Message> {
+        let name = self.keeping_fx.as_ref().map_or("", |k| k.1.as_str());
+        let there = crate::presets::exists(kind, name);
+        let mut r = row![
+            text_input("Name it", name)
+                .id("keep-fx")
+                .on_input(Message::KeepFxName)
+                .on_submit(Message::KeepFxAs)
+                .size(12)
+                .padding([3, 6])
+                .width(Fill)
+                .style(field),
+            small(if there { "Replace" } else { "Save" }, true, MINT(), Message::KeepFxAs),
+        ]
+        .spacing(5)
+        .align_y(Alignment::Center);
+        if there {
+            r = r.push(small("Delete", false, ROSE(), Message::ForgetFx));
+        }
+        r.push(small("Cancel", false, VIOLET(), Message::KeepFx(None))).into()
     }
 
     fn editor_tab(&self) -> Element<'_, Message> {
@@ -2479,9 +2576,60 @@ const INSTRUMENT_W: f32 = 10.0 * (super::widgets::KNOB_W + 2.0) + 20.0;
 const EFFECTS_W: f32 = 340.0;
 
 /// How wide an effect's card is: four knobs, or five for one with many.
+/// A looper's buttons, what it's doing, and how far round it is.
+fn looper_face<'a>(id: u64, col: iced::Color) -> Element<'a, Message> {
+    use crate::effects::{Ask, Doing};
+    let face = crate::effects::looper(id);
+    let (doing, way) = face.map_or((Doing::Empty, 0.0), |f| (f.doing(), f.way()));
+    let (says, c) = match doing {
+        Doing::Empty => ("Press Record, then play something", DIM()),
+        Doing::Waiting => ("Ready: starts on the next beat", AMBER()),
+        Doing::Recording => ("Recording. It'll start playing by itself", ROSE()),
+        Doing::Playing => ("Playing round and round", MINT()),
+        Doing::Adding => ("Adding what you play", ROSE()),
+        Doing::Stopped => ("Stopped", DIM()),
+    };
+    let mut r = row![].spacing(5);
+    match doing {
+        Doing::Empty => r = r.push(small("Record", false, ROSE(), Message::Loop(id, Ask::Record))),
+        Doing::Waiting | Doing::Recording => {
+            r = r.push(small("Cancel", false, VIOLET(), Message::Loop(id, Ask::Clear)))
+        }
+        _ => {
+            r = r.push(match doing {
+                Doing::Stopped => small("Play", false, MINT(), Message::Loop(id, Ask::Play)),
+                _ => small("Stop", false, VIOLET(), Message::Loop(id, Ask::Stop)),
+            });
+            r = r
+                .push(small(
+                    if doing == Doing::Adding { "Done adding" } else { "Add more" },
+                    doing == Doing::Adding,
+                    ROSE(),
+                    Message::Loop(id, if doing == Doing::Adding { Ask::Play } else { Ask::Record }),
+                ))
+                .push(small("Keep as a clip", false, AMBER(), Message::LoopKeep(id)))
+                .push(small("Clear", false, ROSE(), Message::Loop(id, Ask::Clear)));
+        }
+    }
+    column![
+        text(says).size(12).font(SANS).color(c),
+        iced::widget::progress_bar(0.0..=1.0, way).girth(6).style(move |_| iced::widget::progress_bar::Style {
+            background: alpha(TEXT(), 0.08).into(),
+            bar: if matches!(doing, Doing::Recording | Doing::Adding) { ROSE() } else { col }.into(),
+            border: iced::Border::default(),
+        }),
+        r
+    ]
+    .spacing(8)
+    .into()
+}
+
 fn device_width(kind: &str) -> f32 {
     if kind == "spectrum" {
         return 380.0;
+    }
+    if kind == "looper" {
+        return 316.0;
     }
     let shown = crate::devices::spec(kind).map(|s| s.params.iter().filter(|p| !p.hidden).count()).unwrap_or(0);
     (if shown > 8 { 5.0 } else { 4.0 }) * (super::widgets::KNOB_W + 2.0) + 20.0

@@ -2203,3 +2203,96 @@ fn layers_and_drums_of_their_own() {
     assert_eq!(app.set.layers(drums).count(), 0);
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
+
+#[test]
+fn effect_settings_and_a_looper() {
+    use prismo_daw::effects::{Ask, At, Doing};
+    use prismo_daw::ui::FxOf;
+    let dir = std::env::temp_dir().join(format!("prismo-ui-fx-{}", std::process::id()));
+    prismo_daw::presets::keep_in(dir.join("effects"));
+    let mut app = App::new(Set::demo(), Some(dir.join("song.json")), false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::SelectTrack(bass));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let had = app.set.track(bass).unwrap().devices.len();
+    // a whole set, and another in its place
+    let _ = app.update(Message::UseFx(FxOf::All(bass), "Electric guitar".into()));
+    let kinds =
+        |app: &App| app.set.track(bass).unwrap().devices[had..].iter().map(|d| d.kind.clone()).collect::<Vec<_>>();
+    assert_eq!(kinds(&app), ["gate", "amp", "tape", "reverb"]);
+    let _ = app.update(Message::UseFx(FxOf::All(bass), "Old telephone".into()));
+    assert_eq!(kinds(&app), ["eq4", "distortion"]);
+    shot(&app, "fx-set");
+    // one effect's settings, kept by a name and used again
+    let id = app.set.track(bass).unwrap().devices[had + 1].id;
+    let of = FxOf::One(id);
+    let _ = app.update(Message::UseFx(of, "Fuzz".into()));
+    let fuzz = app.set.device(id).unwrap().1.params.clone();
+    let _ = app.update(Message::KeepFx(Some(of)));
+    let _ = app.update(Message::KeepFxName("My fuzz".into()));
+    shot(&app, "fx-naming");
+    let _ = app.update(Message::KeepFxAs);
+    let _ = app.update(Message::UseFx(of, "A little warmth".into()));
+    assert_ne!(app.set.device(id).unwrap().1.params, fuzz);
+    let _ = app.update(Message::UseFx(of, "My fuzz".into()));
+    assert_eq!(app.set.device(id).unwrap().1.params, fuzz);
+    // the track's own set, on another track
+    let _ = app.update(Message::KeepFx(Some(FxOf::All(bass))));
+    let _ = app.update(Message::KeepFxName("Bass line".into()));
+    let _ = app.update(Message::KeepFxAs);
+    let drums = app.set.tracks[0].id;
+    let was = app.set.track(drums).unwrap().devices.len();
+    let _ = app.update(Message::UseFx(FxOf::All(drums), "Bass line".into()));
+    assert_eq!(app.set.track(drums).unwrap().devices.len(), was + had + 2);
+    let mut ids: Vec<u64> = app.set.all_tracks().flat_map(|t| &t.devices).map(|d| d.id).collect();
+    let n = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), n, "every effect is its own");
+
+    // a looper: what it's doing, and its loop as a clip
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(None)));
+    let t = app.track.unwrap();
+    let _ = app.update(Message::AddDevice(t, "looper".into()));
+    let d = app.set.track(t).unwrap().devices[0].clone();
+    let (mut run, _) = prismo_daw::devices::Running::for_device(&d, 48000.0).unwrap();
+    let mut go = |from: f64, beats: f64| {
+        let frames = (beats * 24000.0) as usize;
+        for i in 0..frames / 480 {
+            let mut io = [0.25; 960];
+            run.process(&mut io, &d.params, None, At::playing(120.0, 48000.0, from + i as f64 * 0.02));
+        }
+    };
+    shot(&app, "looper-empty");
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Record").unwrap();
+    });
+    go(4.0, 6.0);
+    shot(&app, "looper-recording");
+    go(10.0, 3.0);
+    assert_eq!(prismo_daw::effects::looper(d.id).unwrap().doing(), Doing::Playing);
+    shot(&app, "looper-playing");
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Add more").unwrap();
+    });
+    go(13.0, 1.0);
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Done adding").unwrap();
+    });
+    let before = app.set.tracks.len();
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Keep as a clip").unwrap();
+    });
+    assert_eq!(app.set.tracks.len(), before + 1);
+    let new = app.set.tracks.iter().find(|t| t.name.starts_with("Loop")).unwrap();
+    let c = &new.clips[0];
+    assert_eq!((c.start, c.length), (4.0, 8.0), "where it was played");
+    assert!((c.audio.as_ref().unwrap().warp.unwrap() - 120.0).abs() < 0.01);
+    assert_eq!(app.track, Some(t), "still on the looper");
+    go(14.0, 1.0);
+    assert_eq!(prismo_daw::effects::looper(d.id).unwrap().doing(), Doing::Empty);
+    prismo_daw::effects::looper(d.id).unwrap().ask(Ask::Nothing);
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+    let _ = std::fs::remove_dir_all(dir);
+}

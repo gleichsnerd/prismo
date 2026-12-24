@@ -45,6 +45,9 @@ it.
 - **Effects**: the engine's fifteen rack effects as devices, a parametric EQ,
   compressor (with sidechain), limiter, gate, tuner, spectrum and loudness
   meters; CLAP and VST3 effects; presets for plugins.
+  To play with: a looper (its loop can be kept as a clip), beat repeat, auto pan and a tape
+  echo. For voices and guitars: pitch correction, a vocoder, and an amp with its speaker.
+  Ready-made settings for most, whole chains of effects, and your own of either.
 - **Plugins**: CLAP, VST3 and (on macOS) Audio Unit hosting, each plugin
   inside Prismo or in a process of its own that restarts after a crash, windows embedded, state saved in the set,
   delay compensation, scanning each file in its own process (a crashing plugin
@@ -128,6 +131,8 @@ src/
                  ui/pictures.rs draws them, ui/neon.rs is how they look)
   mine.rs        sounds of one's own: kept, from recordings, by chance
   devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices
+  effects.rs     looper, beat repeat, auto pan, tape echo, pitch correction, vocoder, amp
+  presets.rs     settings for effects and whole chains: ready-made, and your own
   pool.rs        sounds: decoding, resampling, time-stretch
   edit.rs        split, join, quantize, takes, comping, slicing
   clap_host.rs   CLAP hosting, and the face both plugin kinds share

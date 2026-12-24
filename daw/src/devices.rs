@@ -256,6 +256,9 @@ fn rust_specs() -> Vec<DeviceSpec> {
         spec("spectrum", "Spectrum", vec![]),
         spec("loudness", "Loudness", vec![]),
     ]
+    .into_iter()
+    .chain(crate::effects::specs())
+    .collect()
 }
 
 #[cfg(test)]
@@ -368,6 +371,8 @@ pub enum Running {
     Comp(Comp),
     Limiter(Limiter),
     Gate(Gate),
+    /// one of effects.rs
+    Effect(Box<crate::effects::Effect>),
     /// a hosted plugin
     Plugin(Box<crate::clap_host::Processor>),
     /// looks only
@@ -382,6 +387,7 @@ impl Running {
         match self {
             Running::Plugin(p) => p.latency() as usize,
             Running::Limiter(l) => l.latency(),
+            Running::Effect(e) => e.latency(),
             _ => 0,
         }
     }
@@ -408,13 +414,24 @@ impl Running {
             "compressor" => Running::Comp(Comp::new(rate)),
             "limiter" => Running::Limiter(Limiter::new(rate)),
             "gate" => Running::Gate(Gate::new(rate)),
-            _ => Running::Through,
+            _ => match crate::effects::Effect::new(kind, rate) {
+                Some(e) => Running::Effect(Box::new(e)),
+                None => Running::Through,
+            },
         })
     }
 
     /// A device's running end, plugins included (with their UI end).
     pub fn for_device(d: &crate::model::Device, rate: f32) -> Option<(Running, Option<crate::clap_host::Instance>)> {
-        let Some((path, id)) = plugin_kind(&d.kind) else { return Running::new(&d.kind, rate).map(|r| (r, None)) };
+        let Some((path, id)) = plugin_kind(&d.kind) else {
+            let r = Running::new(&d.kind, rate)?;
+            if let Running::Effect(e) = &r
+                && let crate::effects::Effect::Looper(l) = &**e
+            {
+                l.is(d.id);
+            }
+            return Some((r, None));
+        };
         let (ui, proc) =
             crate::clap_host::load(std::path::Path::new(&path), &id, rate as f64, crate::instrument::MAX_BLOCK).ok()?;
         crate::clap_host::params_for(std::path::Path::new(&path), &id, Some(&ui.params));
@@ -428,7 +445,7 @@ impl Running {
     }
 
     /// Process `io` (stereo interleaved) in place. `key`: the sidechain's signal, if any.
-    pub fn process(&mut self, io: &mut [f32], p: &[f32], key: Option<&[f32]>, bpm: f32) {
+    pub fn process(&mut self, io: &mut [f32], p: &[f32], key: Option<&[f32]>, at: crate::effects::At) {
         let n = io.len() / 2;
         match self {
             Running::Engine(f, t) => {
@@ -441,7 +458,7 @@ impl Running {
                             n as i32,
                             p[1..9].as_ptr(),
                             p[0],
-                            bpm,
+                            at.bpm,
                             p[9],
                             p[10],
                         )
@@ -452,6 +469,7 @@ impl Running {
             Running::Comp(c) => c.process(io, p, key),
             Running::Limiter(l) => l.process(io, p),
             Running::Gate(g) => g.process(io, p, key),
+            Running::Effect(e) => e.process(io, p, key, at),
             Running::Plugin(x) => {
                 x.set_params(p);
                 x.process_in_place(io, n);
@@ -913,7 +931,7 @@ mod tests {
         for d in all() {
             let mut r = Running::new(d.kind, 48000.0).unwrap();
             let mut io = sine(220.0, 0.5, 4800);
-            r.process(&mut io, &d.defaults(), None, 120.0);
+            r.process(&mut io, &d.defaults(), None, crate::effects::At::still(120.0, 48000.0));
             assert!(io.iter().all(|x| x.is_finite()), "{}", d.kind);
             assert!(peak(&io) < 4.0, "{}", d.kind);
         }

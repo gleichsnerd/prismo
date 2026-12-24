@@ -75,6 +75,15 @@ pub enum Tab {
     Browse,
 }
 
+/// What effect settings are of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FxOf {
+    /// one effect
+    One(u64),
+    /// all of a track's
+    All(u64),
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
     Noop,
@@ -565,6 +574,15 @@ pub enum Message {
     KeepSound(Option<u64>),
     KeepName(String),
     KeepSoundAs,
+    /// an effect's settings, or a track's whole chain: chosen by name, or kept under one
+    UseFx(FxOf, String),
+    KeepFx(Option<FxOf>),
+    KeepFxName(String),
+    KeepFxAs,
+    ForgetFx,
+    /// a looper's buttons, and what it's playing made a clip
+    Loop(u64, crate::effects::Ask),
+    LoopKeep(u64),
     /// delete a kept sound
     ForgetSound(String),
     /// the track's sound changed by chance
@@ -708,6 +726,10 @@ pub struct App {
     pub studio: studio::Studio,
     /// a sound being named to keep: its track, and the name so far
     pub keeping: Option<(u64, String)>,
+    /// effect settings being given a name
+    pub keeping_fx: Option<(FxOf, String)>,
+    /// the chain last chosen, its track and its effects: another takes its place
+    chain_put: Option<(u64, Vec<u64>)>,
     /// a kept sound that was asked to be deleted once
     forgetting: Option<String>,
     taste: Option<(u64, u8, std::time::Instant)>,
@@ -1235,6 +1257,8 @@ impl App {
             renaming: None,
             studio: Default::default(),
             keeping: None,
+            keeping_fx: None,
+            chain_put: None,
             forgetting: None,
             taste: None,
             record_soon: false,
@@ -1979,6 +2003,7 @@ impl App {
                     return self.update(Message::Rename(None));
                 }
                 if self.keeping.take().is_some()
+                    || self.keeping_fx.take().is_some()
                     || self.menu.take().is_some()
                     || self.palette.take().is_some()
                     || self.export.take().is_some()
@@ -3356,6 +3381,56 @@ impl App {
                     Err(e) => self.status = format!("Couldn't save it: {e}"),
                 }
             }
+            Message::UseFx(of, name) => return self.use_fx(of, &name),
+            Message::KeepFx(None) => self.keeping_fx = None,
+            Message::KeepFx(Some(of)) => {
+                self.keeping_fx = Some((of, String::new()));
+                return iced::widget::operation::focus("keep-fx");
+            }
+            Message::KeepFxName(n) => {
+                if let Some(k) = &mut self.keeping_fx {
+                    k.1 = n;
+                }
+            }
+            Message::KeepFxAs => {
+                let Some((of, name)) = self.keeping_fx.clone() else { return Task::none() };
+                if name.trim().is_empty() {
+                    self.status = "Give it a name first".into();
+                    return iced::widget::operation::focus("keep-fx");
+                }
+                self.capture_states();
+                let (kind, devices) = match of {
+                    FxOf::One(id) => {
+                        let Some((_, d)) = self.set.device(id) else { return Task::none() };
+                        (Some(d.kind.clone()), vec![d.clone()])
+                    }
+                    FxOf::All(t) => (None, self.set.track(t).map(|t| t.devices.clone()).unwrap_or_default()),
+                };
+                self.status = match crate::presets::keep(kind.as_deref(), &name, &devices) {
+                    Ok(()) => {
+                        self.keeping_fx = None;
+                        format!("Saved {}. It's in the same list from now on", name.trim())
+                    }
+                    Err(e) => format!("Couldn't save it: {e}"),
+                };
+            }
+            Message::ForgetFx => {
+                let Some((of, name)) = self.keeping_fx.take() else { return Task::none() };
+                let kind = match of {
+                    FxOf::One(id) => self.set.device(id).map(|(_, d)| d.kind.clone()),
+                    FxOf::All(_) => None,
+                };
+                self.status = match crate::presets::forget(kind.as_deref(), &name) {
+                    Ok(()) => format!("Deleted {name}. Songs that use it keep it"),
+                    Err(e) => format!("Couldn't delete it: {e}"),
+                };
+            }
+            Message::Loop(id, ask) => {
+                if let Some(f) = crate::effects::looper(id) {
+                    f.ask(ask);
+                }
+            }
+            Message::LoopKeep(id) => self.loop_to_song(id),
             Message::ForgetSound(name) => {
                 let label = format!("{}{name}", crate::mine::MINE);
                 if self.heard.as_ref().is_some_and(|h| h.what == Hear::Sound(label.clone())) {
@@ -5747,6 +5822,94 @@ impl App {
     /// Audio files into the set: a sound each, a clip each at the playhead, on the selected
     /// audio track (or new ones).
     /// Audio made from the song itself: it's in time already.
+    /// An effect's settings, or a whole chain, by name.
+    fn use_fx(&mut self, of: FxOf, name: &str) -> Task<Message> {
+        match of {
+            FxOf::One(id) => {
+                let Some(kind) = self.set.device(id).map(|(_, d)| d.kind.clone()) else { return Task::none() };
+                let Some(from) = crate::presets::get(Some(&kind), name).and_then(|v| v.into_iter().next()) else {
+                    self.status = format!("Couldn't find {name}");
+                    return Task::none();
+                };
+                self.edit(|s| {
+                    if let Some(d) = s.device_mut(id) {
+                        d.params = from.params;
+                    }
+                });
+                self.status = name.into();
+                Task::none()
+            }
+            FxOf::All(track) => {
+                let Some(new) = crate::presets::get(None, name) else {
+                    self.status = format!("Couldn't find {name}");
+                    return Task::none();
+                };
+                // trying one after another: each takes the last one's place
+                let old = self.chain_put.take().filter(|p| p.0 == track).map(|p| p.1).unwrap_or_default();
+                let mut ids = vec![];
+                self.edit(|s| {
+                    let new: Vec<_> = new.into_iter().map(|d| crate::model::Device { id: s.new_id(), ..d }).collect();
+                    ids = new.iter().map(|d| d.id).collect();
+                    let Some(t) = s.track_mut(track) else { return };
+                    let at = t.devices.iter().position(|d| old.contains(&d.id)).unwrap_or(t.devices.len());
+                    t.devices.retain(|d| !old.contains(&d.id));
+                    let at = at.min(t.devices.len());
+                    t.devices.splice(at..at, new);
+                    t.automation
+                        .retain(|l| !matches!(l.target, Target::Device { device, .. } if old.contains(&device)));
+                });
+                self.chain_put = Some((track, ids));
+                self.status = format!("{name}. Choose another to try that instead");
+                self.show_newest(track)
+            }
+        }
+    }
+
+    /// What a looper's playing, as a clip on a track of its own, where it was played.
+    fn loop_to_song(&mut self, device: u64) {
+        let Some((sound, beats, from)) = crate::effects::looper(device).and_then(|f| f.take()) else {
+            self.status = "There's no loop yet. Press Record first".into();
+            return;
+        };
+        let dir = self.recordings_dir();
+        let path = crate::mine::free_path(&dir, "Loop");
+        if let Err(e) = std::fs::create_dir_all(&dir)
+            .map_err(|e| e.to_string())
+            .and_then(|_| pool::write_wav(&path, &sound, self.rate as u32))
+        {
+            self.status = format!("Couldn't write it: {e}");
+            return;
+        }
+        let (here, playhead) = (self.track, self.playhead);
+        let bpm = beats as f64 * 60.0 * self.rate / (sound.len() / 2) as f64;
+        self.track = None;
+        self.playhead = from.max(0.0);
+        let _ = self.own_audio(vec![(path, Ok(Arc::new(Audio::new(sound))))]);
+        self.playhead = playhead;
+        let new = self.track;
+        self.track = here;
+        if let Some(c) = new.and_then(|t| self.set.track(t)).and_then(|t| t.clips.first()).map(|c| c.id) {
+            let beats = (beats as f64 * 1000.0).round() / 1000.0;
+            // (as one step with adding it)
+            self.gesture(|s| {
+                if let Some(c) = s.clip_mut(c) {
+                    c.length = beats;
+                    c.looped = Some(crate::model::Looped { start: 0.0, end: beats, from: 0.0 });
+                    if let Some(a) = &mut c.audio {
+                        a.warp = Some(bpm);
+                    }
+                }
+            });
+            let _ = self.act(Message::Released);
+        }
+        if let Some(f) = crate::effects::looper(device) {
+            f.ask(crate::effects::Ask::Clear);
+        }
+        let bar = time::position(&self.set, from.max(0.0)).0;
+        self.status =
+            format!("It's in your song on a track of its own, from bar {bar}. Drag its end to play it longer");
+    }
+
     fn own_audio(&mut self, files: Vec<(PathBuf, Result<Arc<Audio>, String>)>) -> Task<Message> {
         self.own_sound = true;
         let task = self.update(Message::AudioLoaded(files));

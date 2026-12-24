@@ -2260,6 +2260,7 @@ impl Job<'_> {
         }
 
         // the chain
+        let at = crate::effects::At { bpm, beat: self.playing.then_some(b0), step: bpm as f64 / 60.0 / self.rate };
         for (di, (id, dev)) in strip.devs.iter_mut().enumerate() {
             let Some(d) = track.devices.iter().find(|d| d.id == *id) else { continue };
             if *id == self.watch {
@@ -2301,7 +2302,7 @@ impl Job<'_> {
                 Some(k) if k != si && k < self.slots => Some(self.other(self.pre, k)),
                 _ => None,
             };
-            dev.process(buf, params, key, bpm);
+            dev.process(buf, params, key, at);
             if *id == self.watch {
                 store(&self.shared.reduction, dev.reduction());
             }
