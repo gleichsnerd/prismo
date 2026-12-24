@@ -2802,3 +2802,47 @@ fn a_crossfader_when_its_wanted() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn sounds_that_moved() {
+    use prismo_daw::model::{AudioPart, Sound};
+    let dir = std::env::temp_dir().join(format!("prismo-moved-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("packs/909")).unwrap();
+    let file = dir.join("packs/909/kick.wav");
+    prismo_daw::pool::write_wav(&file, &vec![0.5; 2 * 4800], 48000).unwrap();
+    let mut set = Set::demo();
+    let t = set.add_track_of("Kick", prismo_daw::model::Kind::Audio, Instrument::kit());
+    let c = set.add_clip(t, 0.0, 4.0).unwrap();
+    let id = set.new_id();
+    set.sounds.push(Sound { id, name: "kick".into(), path: "/old/disk/909/kick.wav".into() });
+    set.clip_mut(c).unwrap().audio = Some(AudioPart { sound: id, ..Default::default() });
+    let mut app = App::new(set, None, false);
+    let _ = app.update(Message::SoundsLoaded(vec![(id, Err("gone".into()))]));
+    assert_eq!(app.lost, ["/old/disk/909/kick.wav"]);
+    shot(&app, "lost");
+    // it can be put off; and found
+    drive(&mut app, |ui| {
+        ui.click("Not now").unwrap();
+    });
+    let nowhere = |app: &mut App| {
+        let mut gone = false;
+        drive(app, |ui| gone = ui.find("kick.wav is missing").is_err());
+        gone
+    };
+    assert!(nowhere(&mut app));
+    let found = prismo_daw::lost::look(&dir, &app.lost).into_iter().collect();
+    let _ = app.update(Message::LostFound(found, true));
+    assert_eq!(app.set.sound(id).unwrap().path, file.to_string_lossy());
+    assert!(app.status.contains("Found 1 sound"), "{}", app.status);
+    let a = prismo_daw::pool::load(&file, 48000.0).unwrap();
+    let _ = app.update(Message::SoundsLoaded(vec![(id, Ok(std::sync::Arc::new(a)))]));
+    assert!(app.lost.is_empty() && nowhere(&mut app));
+    let _ = std::fs::remove_dir_all(&dir);
+    // a new song has nothing to do with it
+    let _ = app.update(Message::SoundsLoaded(vec![]));
+    app.pool.sounds.clear();
+    let _ = app.update(Message::SoundsLoaded(vec![]));
+    assert!(!nowhere(&mut app));
+    app.set = Set::default();
+    assert!(nowhere(&mut app));
+}

@@ -315,6 +315,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         MoveTrack(..) => ("Below the track under it", ""),
         Side(_, 0) => ("The crossfader leaves it alone", ""),
         Side(..) => ("Put it on this end: slide between the two sides in Clips and the Mixer", ""),
+        FindLost => ("Prismo looks through it, and the folders in it, by name", ""),
+        LostLater => ("The song opens as it is: those are silent. Opening it again brings this back", ""),
         AllFx(true) => ("Every effect there is, and motion for the knobs", ""),
         AllFx(false) => ("Only the ones most songs use", ""),
         InstGroup(_) => ("Every control this sound has, in groups", ""),

@@ -43,6 +43,8 @@ it.
   to what keeps time; put a pedal or a rack box in a track's effects.
 - **Playing live**: record notes or sound straight into a square of the grid, and it goes round
   in time; a crossfader, once a track's put on one end of it (its menu).
+- **Nothing lost**: sounds that have moved are looked for beside the song, then in any folder you
+  choose; Save with all its sounds copies them next to it.
 - **Controllers**: Launchpad X, Mini MK3, Pro MK3 and MK2, APC mini and mk2, Launchkey MK3,
   nanoKONTROL2, MPK mini, MiniLab 3 and fader boxes that speak Mackie Control work as they're
   plugged in: pads start clips and light up as they do, faders are volumes, knobs the sound.

@@ -549,6 +549,12 @@ pub enum Message {
     ImportAudio,
     AudioLoaded(Vec<(PathBuf, Result<Arc<Audio>, String>)>),
     SoundsLoaded(Vec<(u64, Result<Arc<Audio>, String>)>),
+    /// look for the sounds that are missing in a folder of the user's choosing
+    FindLost,
+    /// where they were found, by where they were; and whether it was the user who asked
+    LostFound(Vec<(String, PathBuf)>, bool),
+    /// put the word about missing sounds away
+    LostLater,
     VariantsMade(Vec<(Variant, Arc<Audio>)>),
     Collect,
     Autosave,
@@ -775,6 +781,9 @@ pub struct App {
     pub wires: keyboards::Wires,
     pub decks: decks::Decks,
     pub more_setup: bool,
+    /// where sounds were that aren't there now, and whether that's being said
+    pub lost: Vec<String>,
+    lost_shown: bool,
     pub all_fx: bool,
     /// who the song keeps time with, and what's been agreed with them
     pub with: With,
@@ -1433,6 +1442,8 @@ impl App {
             wires: keyboards::Wires::load(),
             decks: decks::Decks::load(),
             more_setup: false,
+            lost: vec![],
+            lost_shown: false,
             all_fx: false,
             with: With::Alone,
             lead: None,
@@ -5010,21 +5021,28 @@ impl App {
                 return self.make_variants();
             }
             Message::SoundsLoaded(list) => {
-                let mut missing = 0;
                 for (id, a) in list {
-                    match a {
-                        Ok(a) => {
-                            self.pool.sounds.insert(id, a);
-                        }
-                        Err(_) => missing += 1,
+                    if let Ok(a) = a {
+                        self.pool.sounds.insert(id, a);
                     }
                 }
-                if missing > 0 {
-                    self.status = format!("{missing} sounds couldn't be found");
-                }
                 self.send_pool();
-                return self.make_variants();
+                return Task::batch([self.make_variants(), self.see_whats_lost()]);
             }
+            Message::FindLost => {
+                let want = self.lost.clone();
+                return Task::perform(
+                    async move {
+                        let dir = rfd::AsyncFileDialog::new().pick_folder().await?.path().to_path_buf();
+                        tokio::task::spawn_blocking(move || crate::lost::look(&dir, &want).into_iter().collect())
+                            .await
+                            .ok()
+                    },
+                    |found| found.map_or(Message::CloseMenu, |f| Message::LostFound(f, true)),
+                );
+            }
+            Message::LostFound(found, asked) => return self.found_lost(found, asked),
+            Message::LostLater => self.lost_shown = false,
             Message::VariantsMade(list) => {
                 for (v, a) in list {
                     self.making.remove(&v);
@@ -5040,17 +5058,20 @@ impl App {
                 let dir = path.parent().map(|p| p.join("Samples")).unwrap_or_else(|| PathBuf::from("Samples"));
                 let _ = std::fs::create_dir_all(&dir);
                 let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
-                let mut moved = 0;
+                let (mut moved, mut left) = (0, 0);
                 let sounds = self.set.sounds.clone();
                 let mut new_paths = vec![];
                 for s in &sounds {
                     let src = resolve(&base, &s.path);
-                    let name = src.file_name().map(|n| n.to_owned()).unwrap_or_else(|| format!("{}.wav", s.id).into());
-                    let dst = dir.join(&name);
-                    if src != dst && std::fs::copy(&src, &dst).is_ok() {
-                        moved += 1;
+                    // (one that can't be read stays where it's said to be: it may turn up)
+                    match crate::lost::bring(&src, &dir) {
+                        Ok((to, copied)) => {
+                            moved += copied as usize;
+                            let name = to.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                            new_paths.push((s.id, format!("Samples/{name}")));
+                        }
+                        Err(_) => left += 1,
                     }
-                    new_paths.push((s.id, format!("Samples/{}", name.to_string_lossy())));
                 }
                 let mut keys = vec![];
                 for t in &self.set.tracks {
@@ -5085,7 +5106,10 @@ impl App {
                     }
                 });
                 self.write(path);
-                self.status = format!("Collected {moved} sounds into Samples");
+                self.status = match left {
+                    0 => format!("Saved, with {moved} sounds copied into Samples beside it"),
+                    n => format!("Saved, but {n} of its sounds couldn't be found to copy"),
+                };
             }
             Message::Autosave => {
                 if self.dirty {
@@ -5961,13 +5985,106 @@ impl App {
         self.try_sound(made);
     }
 
+    /// Which sounds aren't where the song says. If any are, they may have moved along with it:
+    /// that's looked at first, without a word.
+    fn see_whats_lost(&mut self) -> Task<Message> {
+        let mut lost: Vec<String> =
+            self.set.sounds.iter().filter(|s| !self.pool.sounds.contains_key(&s.id)).map(|s| s.path.clone()).collect();
+        for t in self.set.tracks.iter().filter(|t| t.kind == Kind::Instrument) {
+            if let Instrument::Sampler { sample: Some(r), .. } = &t.instrument {
+                lost.extend(r.files().into_iter().filter(|p| !Path::new(p).exists()).map(String::from));
+            }
+        }
+        lost.sort();
+        lost.dedup();
+        let new = lost != self.lost;
+        self.lost = lost;
+        self.lost_shown |= new;
+        let Some(dir) = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf) else { return Task::none() };
+        if self.lost.is_empty() || !new {
+            return Task::none();
+        }
+        let want = self.lost.clone();
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || crate::lost::look(&dir, &want).into_iter().collect())
+                    .await
+                    .unwrap_or_default()
+            },
+            |f| Message::LostFound(f, false),
+        )
+    }
+
+    fn found_lost(&mut self, found: Vec<(String, PathBuf)>, asked: bool) -> Task<Message> {
+        if found.is_empty() {
+            if asked {
+                self.status = "None of them are in there. Try the folder your samples are in".into();
+            }
+            return Task::none();
+        }
+        let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+        for (was, now) in &found {
+            // (beside the song, it's said from there: they can move together)
+            let near = base.as_ref().and_then(|b| now.strip_prefix(b).ok()).unwrap_or(now);
+            for s in self.set.sounds.iter_mut().filter(|s| s.path == *was) {
+                s.path = near.to_string_lossy().into_owned();
+            }
+            for t in &mut self.set.tracks {
+                if let Instrument::Sampler { sample: Some(r), .. } = &mut t.instrument {
+                    for f in r.files_mut().into_iter().filter(|f| *f == was) {
+                        *f = now.to_string_lossy().into_owned();
+                    }
+                }
+            }
+        }
+        self.dirty = true;
+        let (n, left) = (found.len(), self.lost.len().saturating_sub(found.len()));
+        let s = |n: usize| if n == 1 { "" } else { "s" };
+        self.status = match left {
+            0 => format!("Found {n} sound{} that had moved. Save to keep them", s(n)),
+            _ => format!("Found {n} sound{}. {left} still missing", s(n)),
+        };
+        self.load_sounds()
+    }
+
+    /// The word about missing sounds, till they're found or it's put away.
+    fn lost_view(&self) -> Option<Element<'_, Message>> {
+        use arrange::small;
+        use iced::widget::text;
+        use style::{AMBER, DIM, MINT, SANS, VIOLET};
+        if self.lost.is_empty() || !self.lost_shown {
+            return None;
+        }
+        // (only what this song still has a use for: it may be another by now)
+        let plays = |t: &crate::model::Track, p: &str| match &t.instrument {
+            Instrument::Sampler { sample: Some(r), .. } => r.files().iter().any(|f| *f == p),
+            _ => false,
+        };
+        let used =
+            |p: &&String| self.set.sounds.iter().any(|s| s.path == **p) || self.set.tracks.iter().any(|t| plays(t, p));
+        let names: Vec<&str> = self.lost.iter().filter(used).map(|p| crate::lost::name(p)).collect();
+        let what = match &names[..] {
+            [one] => format!("{one} is missing"),
+            [a, b] => format!("{a} and {b} are missing"),
+            [a, b, rest @ ..] => format!("{a}, {b} and {} more sounds are missing", rest.len()),
+            [] => return None,
+        };
+        let line = iced::widget::row![
+            text(what).size(13).font(SANS).color(AMBER()),
+            text("Moved? Choose a folder, and Prismo looks all through it").size(12).font(SANS).color(DIM()),
+            iced::widget::Space::new().width(Fill),
+            small("Look in a folder…", true, MINT(), Message::FindLost),
+            small("Not now", false, VIOLET(), Message::LostLater),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::Center);
+        Some(container(line).padding([6, 12]).width(Fill).style(style::panel).into())
+    }
+
     /// Read the set's sounds into the pool (on a worker).
     fn load_sounds(&mut self) -> Task<Message> {
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
-        let lost = crate::mine::locate(&mut self.set, &base);
-        if !lost.is_empty() {
-            self.status = format!("The recording that {} plays couldn't be found", lost.join(" and "));
-        }
+        crate::mine::locate(&mut self.set, &base);
         self.sync();
         let want: Vec<(u64, PathBuf)> = self
             .set
@@ -5977,7 +6094,7 @@ impl App {
             .map(|s| (s.id, resolve(&base, &s.path)))
             .collect();
         if want.is_empty() {
-            return Task::none();
+            return self.see_whats_lost();
         }
         let rate = self.rate;
         Task::perform(
@@ -6877,7 +6994,7 @@ impl App {
         if let Some(s) = self.steps_view() {
             page = page.push(s);
         }
-        page = page.push(main).push(self.piano_view());
+        page = page.push(self.lost_view()).push(main).push(self.piano_view());
         if self.panel {
             page = page.push(self.panel_view());
         }
