@@ -1,7 +1,7 @@
 //! Keyboards and controllers on a wire. All of them play, as they're plugged in; one can be
 //! picked to be the only one.
 
-use super::{App, GearDo, Message, data_dir};
+use super::{App, GearDo, Message, With, data_dir};
 use crate::audio::Command;
 use crate::bluetooth::{Decoder, Pipes, number};
 use crate::model::{Instrument, Kind};
@@ -57,6 +57,8 @@ impl Wires {
 
     fn wanted(&self, name: &str) -> bool {
         match &self.only {
+            // (whoever's beat is followed is heard whatever's chosen)
+            _ if crate::together::listening_to(name) => true,
             Some(n) => n == name,
             // (a port that plays back what programs send isn't a keyboard)
             None => !name.contains("Through"),
@@ -97,11 +99,14 @@ impl Wires {
             }
             let Ok(input) = midir::MidiInput::new("prismo") else { continue };
             let held = Arc::new(Mutex::new(Decoder::default()));
-            let (to, h, who) = (to.clone(), held.clone(), number(&name));
+            let (to, h, who, from) = (to.clone(), held.clone(), number(&name), name.clone());
             let open = input.connect(
                 &port,
                 "prismo-in",
                 move |_, msg, _| {
+                    if matches!(msg.first(), Some(0xf2 | 0xf8..)) {
+                        crate::together::hear(&from, msg);
+                    }
                     if msg.len() >= 2 && msg[0] < 0xf0 {
                         let m = [msg[0], msg[1] & 0x7f, msg.get(2).copied().unwrap_or(0) & 0x7f];
                         h.lock().unwrap().note(m);
@@ -149,6 +154,103 @@ impl App {
             self.wires.gear = there;
             self.choices = super::choices();
         }
+    }
+
+    /// Who to keep time with.
+    pub(super) fn keep_time(&mut self, with: With) {
+        use crate::together::{self, Lead, Link};
+        self.with = With::Alone;
+        self.lead = match &with {
+            With::Alone => {
+                together::listen(None);
+                None
+            }
+            With::Link => match Link::join(self.set.tempo) {
+                Some(l) => {
+                    together::listen(None);
+                    Some(Lead::Link(Arc::new(l)))
+                }
+                None => {
+                    self.status = "Couldn't join Link: is there a network?".into();
+                    None
+                }
+            },
+            With::Beat(port) => {
+                let c = together::listen(Some(port));
+                self.look_for_wires();
+                Some(Lead::Clock(c))
+            }
+        };
+        if self.lead.is_some() {
+            self.status = match &with {
+                With::Beat(p) => format!("Waiting for {p} to start. Press play on it"),
+                _ => "Playing with anything on your network that has Link switched on".into(),
+            };
+            self.with = with;
+        }
+        self.agreed = self.set.tempo;
+        self.lead_starts = 0;
+        self.lead_going = false;
+        self.lead_again();
+        self.sync();
+    }
+
+    pub(super) fn lead_shown(&self) -> Option<crate::together::Lead> {
+        self.lead.clone()
+    }
+
+    /// Tell the player who's followed.
+    pub(super) fn lead_again(&mut self) {
+        let told = self.told.clone();
+        let f = self.lead.clone().map(|l| Box::new(crate::together::Follow::new(l, told)));
+        self.send(Command::Follow(f));
+    }
+
+    /// Whoever's followed goes faster, or starts, or stops.
+    pub(super) fn lead_tick(&mut self) -> Task<Message> {
+        use crate::together::Lead;
+        match self.lead.clone() {
+            None => {}
+            Some(Lead::Link(l)) => {
+                let theirs = l.tempo();
+                if (self.set.tempo - self.agreed).abs() > 1e-6 {
+                    // changed here: it's changed for all
+                    l.set_tempo(self.set.tempo);
+                    self.agreed = self.set.tempo;
+                } else if (theirs - self.agreed).abs() > 0.001 {
+                    self.go_at(theirs);
+                }
+            }
+            Some(Lead::Clock(c)) => {
+                let (going, starts, now) = {
+                    let c = c.lock().unwrap();
+                    (c.going(), c.starts(), c.at(Instant::now()))
+                };
+                if let Some((bpm, _)) = now
+                    && (bpm - self.set.tempo).abs() > 0.4
+                {
+                    self.go_at((bpm * 10.0).round() / 10.0);
+                }
+                let was = std::mem::replace(&mut self.lead_going, going);
+                if going && starts != self.lead_starts {
+                    self.lead_starts = starts;
+                    if !self.playing {
+                        return self.update(Message::TogglePlay);
+                    }
+                } else if was && !going && self.playing {
+                    return self.update(Message::Stop);
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn go_at(&mut self, bpm: f64) {
+        self.set.tempo = bpm.clamp(20.0, 400.0);
+        self.agreed = self.set.tempo;
+        self.tempo = format!("{:.1}", self.set.tempo);
+        self.dirty = true;
+        self.sync();
     }
 
     /// Tell the player what keeps time with it.

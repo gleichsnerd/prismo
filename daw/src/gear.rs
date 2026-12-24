@@ -181,13 +181,13 @@ fn post(name: &str, new: mpsc::Receiver<Consumer<Out>>, port: Weak<Port>) {
 /// When each frame that's played is, by the clock on the wall. The sound card asks for a few at
 /// a time and not quite regularly: this is steady, and never early.
 #[derive(Default)]
-struct Wall {
+pub(crate) struct Wall {
     start: Option<Instant>,
-    frames: u64,
+    pub frames: u64,
 }
 
 impl Wall {
-    fn now(&mut self, rate: f64) -> Instant {
+    pub fn now(&mut self, rate: f64) -> Instant {
         let now = Instant::now();
         let gone = Duration::from_secs_f64(self.frames as f64 / rate);
         let start = match self.start {

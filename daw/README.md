@@ -41,6 +41,8 @@ it.
 - **Your gear**: play a synth or drum machine from a track over MIDI, with its knobs;
   bring its sound back in, lined up with the rest, to mix and record; send the song's beat
   to what keeps time; put a pedal or a rack box in a track's effects.
+- **In time with others**: Ableton Link, coming in on their bar; or following the beat a
+  drum machine or sequencer sends.
 - **Studio**: make a sound with four dials and a living picture, or blend
   between four. Hold to sample; toys that play by themselves; a tape loop to layer;
   waves drawn by hand; recordings chopped across the keys.
@@ -97,7 +99,7 @@ cargo run --release -- --convert my.json my.dawproject
 cargo run --release -- --plugins            # every CLAP and VST3 plugin found
 ```
 
-Needs Rust 1.88 or newer and a C11 compiler (the engines are compiled in from
+Needs Rust 1.88 or newer and a C and C++ compiler (the engines are compiled in from
 `../engine`, `../sampler` and `../kit`). On Linux, also the ALSA, xkbcommon
 and Wayland development packages (`libasound2-dev libxkbcommon-dev
 libwayland-dev` on Debian and Ubuntu).
@@ -142,6 +144,7 @@ src/
   devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices
   bodies.rs      things that ring: strings, bars, bells, tines
   fm.rs          four tones that bend each other
+  together.rs    keeping time with others (Ableton Link is in vendor/, C++)
   gear.rs        notes, knobs and the beat out to gear, each at its moment
   effects.rs     looper, beat repeat, auto pan, tape echo, pitch correction, vocoder, amp
   presets.rs     settings for effects and whole chains: ready-made, and your own

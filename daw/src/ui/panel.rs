@@ -1688,6 +1688,48 @@ impl App {
             .into()
     }
 
+    /// Who the song keeps time with.
+    fn time_with(&self) -> Element<'_, Message> {
+        use super::With;
+        use crate::together::Lead;
+        let mut all = vec![With::Alone, With::Link];
+        all.extend(self.wires.ports.iter().map(|p| With::Beat(p.clone())));
+        if !all.contains(&self.with) {
+            all.push(self.with.clone());
+        }
+        let says = match &self.lead {
+            None => "Link joins Prismo to Live, and to apps and boxes that have it, on the same network".to_string(),
+            Some(Lead::Link(l)) => match l.others() {
+                0 => "Nobody else yet. Switch Link on in the other one, on the same network".into(),
+                1 => "One other. When you press play, it comes in on their bar".into(),
+                n => format!("{n} others. When you press play, it comes in on their bar"),
+            },
+            Some(Lead::Clock(c)) => {
+                let c = c.lock().unwrap();
+                match (c.fresh(), c.going()) {
+                    (false, _) => "Nothing heard from it. Is it set to send its clock?".into(),
+                    (true, false) => "It's ready. Press play on it, and the song starts".into(),
+                    (true, true) => "Following it".into(),
+                }
+            }
+        };
+        column![
+            line(
+                "Keep time with",
+                pick_list(all, Some(self.with.clone()), Message::KeepTime)
+                    .text_size(12)
+                    .padding([3, 8])
+                    .width(260)
+                    .style(picker)
+                    .into(),
+                "",
+            ),
+            text(says).size(11).font(SANS).color(if self.lead.is_some() { MINT() } else { DIM() }),
+        ]
+        .spacing(6)
+        .into()
+    }
+
     /// What's plugged in that can be played, and whether it keeps time.
     fn gear_list(&self) -> Element<'_, Message> {
         if self.wires.gear.is_empty() {
@@ -1785,6 +1827,8 @@ impl App {
             line("Knobs", self.mappings_view(), ""),
             heading("Your gear"),
             self.gear_list(),
+            heading("In time with others"),
+            self.time_with(),
             heading("Plugins"),
             line(
                 "If one crashes",

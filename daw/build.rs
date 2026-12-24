@@ -33,7 +33,32 @@ fn build(name: &str, src: &str, includes: &[&str]) {
     b.compile(name);
 }
 
+/// Ableton Link, and the little there is between it and the DAW (C++, headers only).
+fn link() {
+    let target = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let mut b = cc::Build::new();
+    b.cpp(true).std("c++17").warnings(false).opt_level(2).file("src/link.cpp");
+    b.include("vendor/link/include").include("vendor/asio/include");
+    match target.as_str() {
+        "macos" => b.define("LINK_PLATFORM_MACOSX", "1").define("LINK_PLATFORM_UNIX", "1"),
+        "windows" => b.define("LINK_PLATFORM_WINDOWS", "1").define("_WIN32_WINNT", "0x0A00"),
+        _ => b.define("LINK_PLATFORM_LINUX", "1").define("LINK_PLATFORM_UNIX", "1"),
+    };
+    b.compile("prismo_link");
+    if target == "linux" {
+        println!("cargo:rustc-link-lib=atomic");
+    }
+    if target == "windows" {
+        for l in ["ws2_32", "iphlpapi", "winmm"] {
+            println!("cargo:rustc-link-lib={l}");
+        }
+    }
+    println!("cargo:rerun-if-changed=src/link.cpp");
+    println!("cargo:rerun-if-changed=vendor/link/include/ableton/Link.hpp");
+}
+
 fn main() {
+    link();
     build("prismo_engine", "engine/src", &["engine/include", "engine/src"]);
     build("prismo_sampler", "sampler/src", &["sampler/include", "sampler/src"]);
     build("prismo_kit", "kit/src", &["kit/include", "kit/src", "sampler/include"]);

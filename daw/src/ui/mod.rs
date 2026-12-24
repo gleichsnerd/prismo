@@ -75,6 +75,27 @@ pub enum Tab {
     Browse,
 }
 
+/// Who the song keeps time with.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum With {
+    #[default]
+    Alone,
+    /// everything on the network with Ableton Link
+    Link,
+    /// the beat that comes from a MIDI port
+    Beat(String),
+}
+
+impl std::fmt::Display for With {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            With::Alone => f.write_str("Nobody"),
+            With::Link => f.write_str("Anything with Ableton Link"),
+            With::Beat(p) => write!(f, "The beat from {p}"),
+        }
+    }
+}
+
 /// What's asked of a track that plays gear.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GearDo {
@@ -273,6 +294,7 @@ pub enum Message {
     /// gear on a track, and gear that keeps time (on or off)
     Gear(u64, GearDo),
     BeatTo(String, bool),
+    KeepTime(With),
     /// time a box outside, by its device
     LineUpBox(u64),
     /// turn a control with a knob of one's own (None: a new one)
@@ -735,6 +757,13 @@ pub struct App {
     pub step: Option<f64>,
     pub palette: Option<(String, usize)>,
     pub wires: keyboards::Wires,
+    /// who the song keeps time with, and what's been agreed with them
+    pub with: With,
+    lead: Option<crate::together::Lead>,
+    told: Arc<crate::together::Told>,
+    agreed: f64,
+    lead_starts: u64,
+    lead_going: bool,
     pub air: Air,
     pub launcher: clips::State,
     /// learning: the next control moved, then the next CC, make a mapping
@@ -1383,6 +1412,12 @@ impl App {
             step: None,
             palette: None,
             wires: keyboards::Wires::load(),
+            with: With::Alone,
+            lead: None,
+            told: Default::default(),
+            agreed: 120.0,
+            lead_starts: 0,
+            lead_going: false,
             air: Air::default(),
             launcher: clips::State::default(),
             learn_armed: false,
@@ -1497,6 +1532,7 @@ impl App {
             let said = std::mem::take(&mut self.status);
             self.wires_again();
             self.beats_again();
+            self.lead_again();
             self.status = said;
         }
         self.load_sounds()
@@ -1704,13 +1740,13 @@ impl App {
         if let Some(s) = &self.script {
             let _ = s.tx.send(crate::script::ToScript::Set(Arc::new(self.set.clone())));
         }
-        let song = Command::Song {
-            set: Arc::new(self.set.clone()),
-            plan: Arc::new(self.plan.clone()),
-            instruments,
-            devices,
-            values,
-        };
+        let mut set = self.set.clone();
+        if self.lead.is_some() {
+            // (whoever's followed says how fast: the song's own changes wait till it's alone)
+            set.tempo_changes.clear();
+        }
+        let song =
+            Command::Song { set: Arc::new(set), plan: Arc::new(self.plan.clone()), instruments, devices, values };
         if !player.send(song) {
             self.status = "The audio thread is behind".into();
         }
@@ -3147,6 +3183,7 @@ impl App {
                 }
                 None => self.status = "There's no sound yet. Choose where to play in Setup".into(),
             },
+            Message::KeepTime(w) => self.keep_time(w),
             Message::BeatTo(port, on) => self.beat_to(port, on),
             Message::ModName(track, m, name) => self.gesture(|s| {
                 if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
@@ -6372,6 +6409,7 @@ impl App {
     }
 
     fn tick(&mut self) -> Task<Message> {
+        let led = self.lead_tick();
         self.keep_writing();
         let mut incoming = Vec::new();
         self.hear_wires(&mut incoming);
@@ -6417,6 +6455,7 @@ impl App {
             self.status = format!("{} crashed and was started again", restarted.join(", "));
         }
         self.tick_audio();
+        tasks.push(led);
         Task::batch(tasks)
     }
 

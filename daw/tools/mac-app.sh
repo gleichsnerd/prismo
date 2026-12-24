@@ -23,6 +23,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>$version</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Prismo records from the input you choose.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Prismo keeps time with other music apps and boxes on your network, by Ableton Link.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Prismo plays from MIDI keyboards over Bluetooth.</string>
 </dict></plist>
 PLIST

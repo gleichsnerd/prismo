@@ -220,6 +220,8 @@ pub enum Command {
     Bluetooth(Option<Consumer<[u8; 4]>>),
     /// gear to keep time for
     Beats(Vec<crate::gear::Beat>),
+    /// somebody to keep time with
+    Follow(Option<Box<crate::together::Follow>>),
     /// what Wish's loops play, from the script thread
     Script(Consumer<crate::script::Played>),
 }
@@ -650,6 +652,7 @@ pub enum Garbage {
     Tape(Box<crate::tape::Tape>),
     Take(Arc<crate::tape::Layer>),
     Beats(Vec<crate::gear::Beat>),
+    Follow(Box<crate::together::Follow>),
 }
 
 pub struct Player {
@@ -726,6 +729,9 @@ pub struct Player {
     who: u8,
     /// gear that keeps the song's time
     beats: Vec<crate::gear::Beat>,
+    /// whoever it's keeping time with, and how much faster than the song's own tempo they are
+    follow: Option<Box<crate::together::Follow>>,
+    ratio: f64,
     script_in: Option<Consumer<crate::script::Played>>,
     /// script events waiting for their beat
     pending: Vec<crate::script::Played>,
@@ -835,6 +841,8 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         who: 0,
         bluetooth_in: None,
         beats: Vec::new(),
+        follow: None,
+        ratio: 1.0,
         script_in: None,
         pending: Vec::with_capacity(8192),
         shared: shared.clone(),
@@ -876,6 +884,11 @@ impl Player {
     pub fn use_cores(&mut self, cores: usize, flat_out: bool) {
         self.cores = (cores > 1).then(|| Cores::new(cores - 1, MAX_SLOTS + 1));
         self.flat_out = flat_out;
+    }
+
+    /// Going at somebody else's pace, not just the song's.
+    fn follow_now(&self) -> bool {
+        self.playing && self.ratio != 1.0
     }
 
     /// the playhead, in beats
@@ -1202,6 +1215,9 @@ impl Player {
                 }
             }
             Command::Seek(b) => {
+                if let Some(f) = &mut self.follow {
+                    f.waiting = true;
+                }
                 self.rebase(b.max(0.0));
                 self.release_all();
                 self.launch = None;
@@ -1342,6 +1358,12 @@ impl Player {
                 let old = std::mem::replace(&mut self.beats, b);
                 self.throw(Garbage::Beats(old));
                 self.beats.iter_mut().for_each(|b| b.behind(self.latency));
+            }
+            Command::Follow(f) => {
+                if let Some(old) = std::mem::replace(&mut self.follow, f) {
+                    self.throw(Garbage::Follow(old));
+                }
+                self.ratio = 1.0;
             }
             Command::Script(c) => self.script_in = Some(c),
             Command::Midi(c) => self.midi_in = c,
@@ -1618,6 +1640,37 @@ impl Player {
     /// One block of at most MAX_BLOCK frames, cut short at the loop end, a tempo change or
     /// where recording starts. Returns its length.
     fn block(&mut self, out: &mut [f32]) -> usize {
+        let Some(mut f) = self.follow.take() else { return self.play_block(out) };
+        let b0 = self.beat();
+        let (_, start, long) = time::bar_of(&self.set, b0.max(0.0));
+        let set = &self.set;
+        let round = (set.looping && set.loop_end > set.loop_start && b0 < set.loop_end)
+            .then_some((set.loop_start, set.loop_end));
+        // when what's played now is heard
+        let late = crate::gear::SPEAKERS.load(Ordering::Relaxed) as f64 / 1e6 + self.latency as f64 / self.rate;
+        let t = f.wall.now(self.rate) + std::time::Duration::from_secs_f64(late);
+        let p = f.pace(self.playing, b0, (start, long), time::tempo_at(set, b0), round, t, self.rate);
+        self.ratio = p.ratio;
+        if let Some(b) = p.jump {
+            self.release_all();
+            self.rebase(b);
+        }
+        let n = if p.wait > 0 {
+            // its turn's nearly come: till then it's as if it hadn't been started
+            let n = (out.len() / 2).min(p.wait);
+            self.playing = false;
+            let n = self.play_block(&mut out[..n * 2]);
+            self.playing = true;
+            n
+        } else {
+            self.play_block(out)
+        };
+        f.wall.frames += n as u64;
+        self.follow = Some(f);
+        n
+    }
+
+    fn play_block(&mut self, out: &mut [f32]) -> usize {
         let mut n = out.len() / 2;
         let set = self.set.clone();
         let plan = self.plan.clone();
@@ -1635,8 +1688,13 @@ impl Player {
             n = n.min(64);
             (time::beat_at(&set, time::seconds(&set, b0) + n as f64 / self.rate) - b0) / n as f64
         } else {
-            time::tempo_at(&set, b0) / 60.0 / self.rate
+            // (somebody who's followed is never quite as fast)
+            if self.follow_now() && self.since > 0 {
+                self.jump(b0, b0);
+            }
+            time::tempo_at(&set, b0) / 60.0 / self.rate * self.ratio
         };
+        let sliding = sliding || self.follow_now();
         // events land on the first frame at or after their beat, counted from the anchor
         let (anchor, f0) = (self.anchor, self.since as i64);
         let abs = |b: f64| ((b - anchor) / per_frame - 1e-7).ceil() as i64;
@@ -3587,6 +3645,83 @@ mod tests {
         s.track_mut(t).unwrap().mods.push(e);
         let open = rms(&bounce(&s, &none(), 48000.0, 0.5));
         assert!(open > quiet * 4.0, "{open} vs {quiet}");
+    }
+
+    #[test]
+    fn follows_a_beat_from_outside() {
+        use crate::together::{Clock, Follow, Lead};
+        use std::time::{Duration, Instant};
+        let mut s = Set { looping: false, tempo: 120.0, ..Set::default() };
+        let t = s.add_track("Kick", Instrument::kit());
+        let c = s.add_clip(t, 0.0, 16.0).unwrap();
+        for b in 0..16 {
+            let note = Note { key: 36, start: b as f64, length: 0.25, velocity: 1.0, ..Default::default() };
+            s.clip_mut(c).unwrap().notes.push(note);
+        }
+        let (mut p, mut h) = start(&s);
+        let clock = Arc::new(std::sync::Mutex::new(Clock::default()));
+        let told = Arc::new(crate::together::Told::default());
+        h.send(Command::Follow(Some(Box::new(Follow::new(Lead::Clock(clock.clone()), told.clone())))));
+        h.send(Command::Play);
+        // a drum machine at 126, starting at beat 4; a sound card asking for sound as it's needed
+        let each = Duration::from_secs_f64(60.0 / 126.0 / 24.0);
+        let began = Instant::now();
+        clock.lock().unwrap().hear(&[0xf2, 16, 0], began);
+        clock.lock().unwrap().hear(&[0xfb], began);
+        let mut ticks = 0u32;
+        let mut frames = 0u64;
+        while began.elapsed() < Duration::from_millis(2500) {
+            while began + each * ticks <= Instant::now() {
+                clock.lock().unwrap().hear(&[0xf8], began + each * ticks);
+                ticks += 1;
+            }
+            let due = began + Duration::from_secs_f64(frames as f64 / 48000.0);
+            if Instant::now() >= due {
+                p.process(&mut [0f32; 1024]);
+                frames += 512;
+            }
+            std::thread::sleep(Duration::from_micros(500));
+        }
+        let late = crate::gear::SPEAKERS.load(Ordering::Relaxed) as f64 / 1e6;
+        let theirs = 4.0 + (began.elapsed().as_secs_f64() + late) * 126.0 / 60.0;
+        let ours = h.shared.beat();
+        assert!((ours - theirs).abs() < 0.12, "{ours} when they're at {theirs}");
+        let bpm = f64::from_bits(told.bpm.load(Ordering::Relaxed));
+        assert!((bpm - 126.0).abs() < 1.5, "{bpm}");
+    }
+
+    #[test]
+    fn comes_in_on_the_others_bar() {
+        use crate::together::{Follow, Lead, Link};
+        use std::time::{Duration, Instant};
+        let (Some(ours), Some(theirs)) = (Link::join(100.0), Link::join(100.0)) else { return };
+        let began = Instant::now();
+        while ours.others() == 0 && began.elapsed() < Duration::from_secs(4) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if ours.others() == 0 {
+            return; // no network here
+        }
+        let s = Set { looping: false, tempo: 100.0, ..Set::default() };
+        let (mut p, mut h) = start(&s);
+        let f = Follow::new(Lead::Link(Arc::new(ours)), Default::default());
+        h.send(Command::Follow(Some(Box::new(f))));
+        h.send(Command::Play);
+        let (began, mut frames) = (Instant::now(), 0u64);
+        let mut last = 0.0;
+        while began.elapsed() < Duration::from_millis(3800) {
+            if Instant::now() >= began + Duration::from_secs_f64(frames as f64 / 48000.0) {
+                p.process(&mut [0f32; 512]);
+                frames += 256;
+                last = h.shared.beat();
+            }
+            std::thread::sleep(Duration::from_micros(300));
+        }
+        assert!(last > 0.5, "it came in");
+        let late = crate::gear::SPEAKERS.load(Ordering::Relaxed) as f64 / 1e6;
+        let (_, phase) = theirs.at(Instant::now() + Duration::from_secs_f64(late), 4.0);
+        let off = (last - phase + 2.0).rem_euclid(4.0) - 2.0;
+        assert!(off.abs() < 0.06, "{last} when they're {phase} into the bar");
     }
 
     #[test]

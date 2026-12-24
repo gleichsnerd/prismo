@@ -2560,3 +2560,35 @@ fn a_box_outside() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn in_time_with_others() {
+    use prismo_daw::ui::With;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    shot(&app, "together-alone");
+    let _ = app.update(Message::KeepTime(With::Beat("Drum box".into())));
+    assert!(app.status.contains("Drum box"), "{}", app.status);
+    let c = prismo_daw::together::hear;
+    // it starts: so does the song, at its pace
+    let each = std::time::Duration::from_secs_f64(60.0 / 140.0 / 24.0);
+    c("Drum box", &[0xfa]);
+    let began = std::time::Instant::now();
+    for k in 0..30u32 {
+        std::thread::sleep((began + each * k).saturating_duration_since(std::time::Instant::now()));
+        c("Drum box", &[0xf8]);
+    }
+    let _ = app.update(Message::Tick);
+    assert!((app.set.tempo - 140.0).abs() < 4.0, "{}", app.set.tempo);
+    shot(&app, "together-beat");
+    let _ = app.update(Message::KeepTime(With::Link));
+    if app.with == With::Link {
+        shot(&app, "together-link");
+        let _ = drive(&mut app, |ui| {
+            let _ = ui.click("Link").unwrap();
+        });
+        assert_eq!(app.with, With::Alone);
+    }
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

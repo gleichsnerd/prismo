@@ -40,7 +40,7 @@ make test       # every part's tests
 make engine     # one part
 ```
 
-The C parts need only a C11 compiler; the DAW needs Rust too (see [engine/README.md](engine/README.md),
+The C parts need only a C11 compiler; the DAW needs Rust and a C++ compiler too (see [engine/README.md](engine/README.md),
 [sampler/README.md](sampler/README.md), [kit/README.md](kit/README.md), [plugin/README.md](plugin/README.md)
 and [daw/README.md](daw/README.md)).
 

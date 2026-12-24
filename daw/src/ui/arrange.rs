@@ -229,6 +229,13 @@ impl App {
                 AMBER(),
             ));
         }
+        if let Some(crate::together::Lead::Link(l)) = &self.lead_shown() {
+            // (and how many others)
+            const SAYS: [&str; 9] =
+                ["Link", "Link 1", "Link 2", "Link 3", "Link 4", "Link 5", "Link 6", "Link 7", "Link 8+"];
+            let label = SAYS[l.others().min(8)];
+            transport = transport.push(tool(None, label, true, MINT(), Some(Message::KeepTime(super::With::Alone))));
+        }
         let mut tempo = row![
             b("-", Message::Nudge(-1.0), false, VIOLET()),
             tip(
@@ -253,7 +260,10 @@ impl App {
             if self.size.0 >= 1560.0 {
                 tempo = tempo.push(text("bpm").size(11).font(SANS).color(DIM()));
             }
-            tempo = tempo.push(b("Tap", Message::Tap, !self.taps_empty(), VIOLET()));
+            // (in time with others, there's nothing to tap out)
+            if self.lead_shown().is_none() {
+                tempo = tempo.push(b("Tap", Message::Tap, !self.taps_empty(), VIOLET()));
+            }
             tempo = tempo.push(tip(
                 text(format!("{num}/{den}")).font(MONO).size(13).color(DIM()),
                 "Time signature. Change it in the Song tab",
