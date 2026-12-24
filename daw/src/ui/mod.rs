@@ -283,6 +283,11 @@ pub enum Message {
         index: usize,
     },
     // devices
+    /// another sound that plays along with a track
+    AddLayer(u64),
+    /// another sound for one drum (a key), on the open clip's track
+    PadSound(u8),
+    Hears(u64, Option<crate::model::Hears>),
     AddNoteFx(u64, crate::notefx::Does),
     /// what one of a track's note effects does now, or whether it's on
     NoteFx(u64, crate::notefx::NoteFx),
@@ -4344,6 +4349,49 @@ impl App {
                 }
             }),
             Message::KeepPlayed => self.keep_played(),
+            Message::AddLayer(of) => {
+                // (a layer's button adds beside it, not onto it)
+                let of = self.set.source(of).map_or(of, |s| s.id);
+                let Some(t) = self.set.track(of) else { return Task::none() };
+                let name = format!("{} layer {}", t.name, self.set.layers(of).count() + 1);
+                let mut made = None;
+                let hears = crate::model::Hears::all_of(of);
+                self.edit(|s| made = s.add_layer(of, &name, Instrument::prism(Some("Pluck")), hears));
+                self.track = made.or(self.track);
+                self.status = "It plays whatever the track above plays. Pick its sound here".into();
+                self.panel = true;
+                self.tab = Tab::Devices;
+            }
+            Message::PadSound(key) => {
+                let Some(t) = self.open_clip().map(|(t, _)| t.id).or(self.track) else { return Task::none() };
+                if let Some(l) = self.set.layers(t).find(|l| l.hears.is_some_and(|h| h.instead && h.low == key)) {
+                    // it has one already: go to that
+                    self.track = Some(l.id);
+                } else {
+                    let pad = crate::instrument::kit_pads().iter().find(|p| p.0 == key).map(|p| p.1.clone());
+                    let name = pad.unwrap_or_else(|| roll::key_name(key));
+                    let transpose = 60 - key as i8;
+                    let hears = crate::model::Hears {
+                        low: key,
+                        high: key,
+                        transpose,
+                        instead: true,
+                        ..crate::model::Hears::all_of(t)
+                    };
+                    let mut made = None;
+                    self.edit(|s| made = s.add_layer(t, &name, Instrument::prism(Some("Pluck")), hears));
+                    self.track = made.or(self.track);
+                }
+                self.status =
+                    "This plays instead of that drum now. Pick any sound for it, or a recording from Browse".into();
+                self.panel = true;
+                self.tab = Tab::Devices;
+            }
+            Message::Hears(track, h) => self.gesture(|s| {
+                if let Some(t) = s.track_mut(track) {
+                    t.hears = h;
+                }
+            }),
             Message::AddNoteFx(track, does) => {
                 if self.set.track(track).is_some_and(|t| t.note_fx.len() >= crate::notefx::MOST) {
                     self.status = "That's as many note effects as a track has room for".into();

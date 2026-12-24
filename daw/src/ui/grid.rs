@@ -27,6 +27,8 @@ pub struct Grid<'a> {
     pub beats_per_bar: u32,
     /// where the playhead is in the clip
     pub playhead: Option<f64>,
+    /// drums with a sound of their own, and what it is
+    pub other: Vec<(u8, String)>,
     /// outline a first beat to fill in
     pub first: bool,
 }
@@ -95,7 +97,8 @@ impl canvas::Program<Message> for Grid<'_> {
             }
             let row = ((p.y - HEAD) / self.cell(bounds).height) as usize;
             let key = self.pads.get(row)?.0;
-            return Some(canvas::Action::publish(Message::Audition { key, on: true }).and_capture());
+            let m = if *b == Button::Right { Message::PadSound(key) } else { Message::Audition { key, on: true } };
+            return Some(canvas::Action::publish(m).and_capture());
         }
         let (key, start) = self.at(bounds, p)?;
         let m = match b {
@@ -130,9 +133,9 @@ impl canvas::Program<Message> for Grid<'_> {
             let y = HEAD + r as f32 * c.height;
             let first = FIRST.iter().find(|(n, _)| self.first && n == name).map(|(_, at)| *at).unwrap_or(&[]);
             f.fill_text(Text {
-                content: name.clone(),
+                content: self.other.iter().find(|o| o.0 == *key).map_or(name, |o| &o.1).clone(),
                 position: Point::new(8.0, y + c.height / 2.0),
-                color: DIM(),
+                color: if self.other.iter().any(|o| o.0 == *key) { AMBER() } else { DIM() },
                 size: 11.0.into(),
                 font: SANS,
                 align_y: iced::alignment::Vertical::Center,

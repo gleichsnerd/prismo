@@ -1740,3 +1740,34 @@ fn note_effects_have_cards() {
     assert_eq!(Set::from_json(&app.set.to_json()).unwrap(), app.set);
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
+
+#[test]
+fn layers_and_drums_of_their_own() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (bass, drums) = (app.set.tracks[1].id, app.set.tracks[2].id);
+    let _ = app.update(Message::SelectTrack(bass));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    drive(&mut app, |ui| {
+        ui.click("+ Layer").unwrap();
+    });
+    let layer = &app.set.tracks[2];
+    assert!(layer.hears.unwrap().track == bass && app.track == Some(layer.id) && app.set.depth(layer.id) == 1);
+    shot(&app, "layer");
+    // a drum by its name in the grid
+    let clip = app.set.track(drums).unwrap().clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    drive(&mut app, |ui| right_click(ui, Point::new(40.0, PANEL_TOP + 75.0)));
+    let l = app.set.layers(drums).next().unwrap();
+    let h = l.hears.unwrap();
+    assert!(h.instead && h.low == h.high && h.low as i32 + h.transpose as i32 == 60);
+    let id = l.id;
+    // asked for again, it's the same one
+    let _ = app.update(Message::OpenClip(clip));
+    let _ = app.update(Message::PadSound(h.low));
+    assert!(app.track == Some(id) && app.set.layers(drums).count() == 1);
+    let _ = app.update(Message::OpenClip(clip));
+    shot(&app, "pad-sound");
+    let _ = app.update(Message::Hears(id, None));
+    assert_eq!(app.set.layers(drums).count(), 0);
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}

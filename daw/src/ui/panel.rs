@@ -48,6 +48,9 @@ impl App {
         };
         let mut chain = row![].spacing(8);
         if t.kind == Kind::Instrument {
+            if let (Some(h), Some(from)) = (t.hears, self.set.source(t.id)) {
+                chain = chain.push(card(layer_card(t, h, &from.name), LAYER_W));
+            }
             for f in &t.note_fx {
                 chain = chain.push(card(note_fx_card(t, f), NOTE_FX_W));
             }
@@ -71,7 +74,8 @@ impl App {
     pub(crate) fn show_newest(&self, track: u64) -> iced::Task<Message> {
         let Some(t) = self.set.track(track) else { return iced::Task::none() };
         let inst = if t.kind == Kind::Instrument { INSTRUMENT_W + 8.0 } else { 0.0 };
-        let inst = inst + t.note_fx.len() as f32 * (NOTE_FX_W + 8.0);
+        let inst =
+            inst + t.note_fx.len() as f32 * (NOTE_FX_W + 8.0) + if t.hears.is_some() { LAYER_W + 8.0 } else { 0.0 };
         let devices: f32 = t.devices.iter().map(|d| device_width(&d.kind) + 8.0).sum();
         let x = (20.0 + inst + devices + EFFECTS_W - self.size.0).max(0.0);
         iced::widget::operation::scroll_to("devices", scrollable::AbsoluteOffset { x, y: 0.0 })
@@ -126,7 +130,7 @@ impl App {
                 .font(SANS)
                 .color(DIM()),
         );
-        card(scrollable(list), EFFECTS_W)
+        card(scrollable(container(list).padding(iced::Padding::ZERO.right(14))), EFFECTS_W)
     }
 
     fn knob<'a>(
@@ -373,6 +377,7 @@ impl App {
         }
         if self.view != super::View::Studio {
             r = r.push(small("Open in Studio", false, VIOLET(), Message::SetView(super::View::Studio)));
+            r = r.push(small("+ Layer", false, AMBER(), Message::AddLayer(id)));
         }
         r = r.push(small("Save this sound", false, MINT(), Message::KeepSound(Some(id)))).push(small(
             "Surprise me",
@@ -862,6 +867,12 @@ impl App {
                             color: col,
                             beats_per_bar: self.set.beats_per_bar,
                             playhead,
+                            other: self
+                                .set
+                                .layers(t.id)
+                                .filter_map(|l| l.hears.filter(|h| h.instead).map(|h| (h, l.name.clone())))
+                                .flat_map(|(h, n)| (h.low..=h.high.min(127)).map(move |k| (k, n.clone())))
+                                .collect(),
                             first: self.pointing_at(0) || self.pointing_at(1),
                         })
                         .width(Fill)
@@ -871,7 +882,7 @@ impl App {
                 )
                 .push(
                     container(
-                        text("Shift-click: louder · Alt-click: a quick double hit · Right-click: plays only some of the time")
+                        text("Shift-click: louder · Alt-click: a quick double hit · Right-click: plays only some of the time · Right-click a name: another sound for that drum")
                             .size(10)
                             .font(SANS)
                             .color(DIM()),
@@ -2328,6 +2339,71 @@ fn device_width(kind: &str) -> f32 {
 }
 
 const NOTE_FX_W: f32 = 176.0;
+const LAYER_W: f32 = 214.0;
+
+/// Which of another track's notes a layer plays.
+fn layer_card<'a>(t: &'a Track, h: crate::model::Hears, from: &str) -> Element<'a, Message> {
+    use crate::model::Hears;
+    let set = move |h: Hears| Message::Hears(t.id, Some(h));
+    let word = |s: &'static str| text(s).size(11).font(SANS).color(DIM()).width(56);
+    let keys = |now: u8, to: &dyn Fn(u8) -> Hears| -> Element<'a, Message> {
+        let step = |by: i32| (now as i32 + by).clamp(0, 127) as u8;
+        row![
+            small("<<", false, VIOLET(), set(to(step(-12)))),
+            small("-", false, VIOLET(), set(to(step(-1)))),
+            container(text(roll::key_name(now)).size(11).font(MONO)).width(26).center_x(26),
+            small("+", false, VIOLET(), set(to(step(1)))),
+            small(">>", false, VIOLET(), set(to(step(12)))),
+        ]
+        .spacing(3)
+        .align_y(Alignment::Center)
+        .into()
+    };
+    let by = |by: i32| set(Hears { transpose: (h.transpose as i32 + by).clamp(-60, 60) as i8, ..h });
+    column![
+        row![
+            text("Layer").size(13).font(SANS).color(AMBER()).width(Fill),
+            small("x", false, ROSE(), Message::Hears(t.id, None)),
+        ]
+        .align_y(Alignment::Center),
+        text(format!("Plays along with {from}")).size(11).font(SANS),
+        row![word("From"), keys(h.low, &|k| Hears { low: k.min(h.high), ..h })].align_y(Alignment::Center),
+        row![word("Up to"), keys(h.high, &|k| Hears { high: k.max(h.low), ..h })].align_y(Alignment::Center),
+        row![
+            word("Softest"),
+            slider(0.0..=1.0, h.soft, move |v| set(Hears { soft: v.min(h.hard), ..h }))
+                .step(0.01_f32)
+                .on_release(Message::Released)
+                .style(fader(AMBER())),
+        ]
+        .align_y(Alignment::Center),
+        row![
+            word("Hardest"),
+            slider(0.0..=1.0, h.hard, move |v| set(Hears { hard: v.max(h.soft), ..h }))
+                .step(0.01_f32)
+                .on_release(Message::Released)
+                .style(fader(AMBER())),
+        ]
+        .align_y(Alignment::Center),
+        row![
+            word("Moved"),
+            small("<<", false, VIOLET(), by(-12)),
+            small("-", false, VIOLET(), by(-1)),
+            container(text(format!("{:+}", h.transpose)).size(11).font(MONO)).width(26).center_x(26),
+            small("+", false, VIOLET(), by(1)),
+            small(">>", false, VIOLET(), by(12)),
+        ]
+        .spacing(3)
+        .align_y(Alignment::Center),
+        row![
+            small("As well", !h.instead, AMBER(), set(Hears { instead: false, ..h })),
+            small("Instead", h.instead, AMBER(), set(Hears { instead: true, ..h })),
+        ]
+        .spacing(4),
+    ]
+    .spacing(8)
+    .into()
+}
 
 /// A note effect, before the instrument.
 fn note_fx_card<'a>(t: &'a Track, f: &'a crate::notefx::NoteFx) -> Element<'a, Message> {

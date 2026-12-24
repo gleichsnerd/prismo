@@ -719,6 +719,9 @@ pub struct Track {
     /// the name its sound was kept by (mine.rs), if it's one of the user's own
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mine: Option<String>,
+    /// it plays what another track plays, as well as its own clips: a layer of that sound
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hears: Option<Hears>,
     /// what its notes go through first
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub note_fx: Vec<crate::notefx::NoteFx>,
@@ -768,6 +771,7 @@ impl Track {
             kind,
             instrument,
             mine: None,
+            hears: None,
             note_fx: Vec::new(),
             devices: Vec::new(),
             volume: 0.0,
@@ -821,6 +825,30 @@ pub struct Marker {
 }
 
 /// A sound in the set's pool: a file, read once and shared by every clip that plays it.
+/// Another track's notes, or some of them.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hears {
+    pub track: u64,
+    /// the lowest and highest keys it plays
+    pub low: u8,
+    pub high: u8,
+    /// how hard they have to be, 0 .. 1
+    pub soft: f32,
+    pub hard: f32,
+    /// semitones, from what's played there to what's played here
+    #[serde(default)]
+    pub transpose: i8,
+    /// the other track leaves those keys to this one
+    #[serde(default)]
+    pub instead: bool,
+}
+
+impl Hears {
+    pub fn all_of(track: u64) -> Hears {
+        Hears { track, low: 0, high: 127, soft: 0.0, hard: 1.0, transpose: 0, instead: false }
+    }
+}
+
 /// A row of the clip grid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
@@ -1137,7 +1165,7 @@ impl Set {
 
     /// How deep in groups a track sits (0: plays into the master).
     pub fn depth(&self, id: u64) -> usize {
-        let mut d = 0;
+        let mut d = self.source(id).is_some() as usize;
         let mut at = self.track(id).and_then(|t| t.output);
         while let Some(g) = at {
             d += 1;
@@ -1147,6 +1175,31 @@ impl Set {
             at = self.track(g).and_then(|t| t.output);
         }
         d
+    }
+
+    /// The track a layer plays along with.
+    pub fn source(&self, id: u64) -> Option<&Track> {
+        let from = self.track(self.track(id)?.hears?.track)?;
+        // (one step only: a layer of a layer would be a riddle)
+        (from.id != id && from.hears.is_none() && from.kind == Kind::Instrument).then_some(from)
+    }
+
+    /// The layers of a track.
+    pub fn layers(&self, id: u64) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().filter(move |t| self.source(t.id).is_some_and(|s| s.id == id))
+    }
+
+    /// Add a layer to a track, right under it: a track that plays along.
+    pub fn add_layer(&mut self, of: u64, name: &str, instrument: Instrument, hears: Hears) -> Option<u64> {
+        let i = self.tracks.iter().position(|t| t.id == of)?;
+        let at = i + 1 + self.layers(of).count();
+        let id = self.add_track(name, instrument);
+        let mut t = self.tracks.pop()?;
+        t.hears = Some(hears);
+        t.output = self.tracks[i].output;
+        t.volume = self.tracks[i].volume;
+        self.tracks.insert(at.min(self.tracks.len()), t);
+        Some(id)
     }
 
     /// Whether a group is folded shut above this track (it's hidden in the arrangement).

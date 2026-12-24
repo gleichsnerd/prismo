@@ -2,6 +2,11 @@
 
 ## 0.3.0
 
+- Layers: + Layer, under a sound's knobs, adds another sound that plays the same notes.
+  It's a track of its own, with its own effects and fader, and can take only some of
+  the keys, or only what's played softly or hard. Mute and solo go for both.
+- Any sound on any drum: right-click its name in the drum squares. A synth, a plugin or
+  a recording plays instead of it, with its own effects.
 - Note effects, before a track's instrument: arpeggiator, chord, scale, note length,
   velocity, random and pitch, in any order. They work on clips and on what you play,
   and a held arpeggio goes on through the end of a loop.

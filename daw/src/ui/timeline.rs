@@ -368,8 +368,12 @@ impl Lanes<'_> {
     /// The button on an instrument track with nothing on it.
     fn add_button(&self, row: &Row) -> Option<Rectangle> {
         let t = self.set.track(row.track)?;
-        (row.lane.is_none() && t.kind == Kind::Instrument && t.clips.is_empty() && self.recording.is_none())
-            .then(|| Rectangle::new(Point::new(10.0, row.y + row.h / 2.0 - 13.0), Size::new(94.0, 26.0)))
+        (row.lane.is_none()
+            && t.kind == Kind::Instrument
+            && t.hears.is_none()
+            && t.clips.is_empty()
+            && self.recording.is_none())
+        .then(|| Rectangle::new(Point::new(10.0, row.y + row.h / 2.0 - 13.0), Size::new(94.0, 26.0)))
     }
     fn row_at(&self, y: f32) -> Option<usize> {
         self.rows.iter().position(|r| y >= r.y && y < r.y + r.h)
@@ -697,7 +701,9 @@ impl canvas::Program<Message> for Lanes<'_> {
                 });
             }
             // an empty track says how to fill it
+            let from = self.set.source(t.id).map(|s| format!("Plays what {} plays", s.name)).unwrap_or_default();
             let how = match t.kind {
+                _ if !from.is_empty() => from.as_str(),
                 Kind::Audio if t.arm => "Ready to record: press the red button above",
                 Kind::Audio => "Press R on the left to record here, or drag in a sound file",
                 _ => "",

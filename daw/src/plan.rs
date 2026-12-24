@@ -175,6 +175,10 @@ pub fn plan(set: &Set) -> Plan {
                 break;
             }
         }
+        // a sound is heard with its layers, and a layer with what it's a layer of
+        if set.source(id).is_some_and(|s| s.solo) || set.layers(id).any(|l| l.solo) {
+            return true;
+        }
         fn inside_soloed(set: &Set, id: u64, d: usize) -> bool {
             d < 64 && set.children(id).any(|c| c.solo || inside_soloed(set, c.id, d + 1))
         }
@@ -253,6 +257,7 @@ pub fn plan(set: &Set) -> Plan {
                 .collect();
             let audible = match t.kind {
                 Kind::Master | Kind::Return => !t.mute,
+                _ if set.source(t.id).is_some_and(|s| s.mute) => false,
                 _ => !t.mute && (!any_solo || soloed(t.id)),
             };
             Slot { id: t.id, kind: t.kind, out, sends, keys, lanes, mods, audible }

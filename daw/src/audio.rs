@@ -355,9 +355,10 @@ struct Held {
     end: f64,
 }
 
-/// Does a track have note effects?
+/// Do a track's notes go through anything (its note effects, or on to its layers)?
 fn through(set: &Set, id: u64) -> bool {
     set.track(id).is_some_and(|t| t.note_fx.iter().any(|f| f.on))
+        || set.tracks.iter().any(|t| t.hears.is_some_and(|h| h.track == id))
 }
 
 /// Is any instrument track armed?
@@ -368,6 +369,11 @@ fn any_armed(set: &Set) -> bool {
 /// Does this track play what comes from the MIDI input: the armed ones, or else the chosen one.
 fn plays_live(set: &Set, any: bool, focus: u64, id: u64) -> bool {
     set.track(id).is_some_and(|t| t.kind == Kind::Instrument && if any { t.arm } else { id == focus })
+}
+
+/// Does it, or is it a layer of one that does?
+fn along_live(set: &Set, any: bool, focus: u64, id: u64) -> bool {
+    plays_live(set, any, focus, id) || set.source(id).is_some_and(|s| plays_live(set, any, focus, s.id))
 }
 
 /// A track's state on the audio thread.
@@ -390,6 +396,10 @@ struct Strip {
     /// its note effects, and keys played by hand on their way into them
     chain: Chain,
     inbox: Vec<Event>,
+    /// whose notes it plays along with, as of the last block
+    hears: Option<crate::model::Hears>,
+    /// keys it leaves to its layers, a bit each
+    leaves: u128,
     /// keys down on it from the MIDI input, a bit each
     live: u128,
     /// the fader's gains now (left, right), smoothed per block
@@ -430,6 +440,8 @@ impl Strip {
             moved: Vec::with_capacity(32),
             touches: Vec::with_capacity(256),
             chain: Chain::default(),
+            hears: None,
+            leaves: 0,
             inbox: Vec::with_capacity(1024 + 256),
             live: 0,
             gain: [0.0; 2],
@@ -1135,7 +1147,7 @@ impl Player {
                 let set = self.set.clone();
                 let any = any_armed(&set);
                 for s in &mut self.strips {
-                    if plays_live(&set, any, self.focus, s.id)
+                    if along_live(&set, any, self.focus, s.id)
                         && let Some(i) = &mut s.inst
                     {
                         i.expression(key, what, v);
@@ -1147,7 +1159,7 @@ impl Player {
                 let set = self.set.clone();
                 let any = any_armed(&set);
                 for s in &mut self.strips {
-                    if plays_live(&set, any, self.focus, s.id)
+                    if along_live(&set, any, self.focus, s.id)
                         && let Some(i) = &mut s.inst
                     {
                         i.control(ctl, v);
@@ -1683,21 +1695,59 @@ impl Player {
                 }
             }
             strip.events.sort_by_key(|e| (e.frame, e.on));
-            // and through the track's note effects
-            let fx = set.track(strip.id).map_or(&[][..], |t| &t.note_fx[..]);
-            if strip.chain.changed(fx)
-                && let Some(i) = &mut strip.inst
-            {
-                i.all_notes_off();
+        }
+        // through each track's note effects; then its layers hear what came of it
+        let at = At { beat: b0, per_frame, n: n as u32, clock: self.clock };
+        for layers in [false, true] {
+            for i in 0..self.strips.len() {
+                let Some(t) = set.track(self.strips[i].id) else { continue };
+                if t.hears.is_some() != layers {
+                    continue;
+                }
+                let from = set.source(t.id).and_then(|s| self.strips.iter().position(|x| x.id == s.id));
+                if let (Some(h), Some(k)) = (t.hears, from) {
+                    let there = std::mem::take(&mut self.strips[k].events);
+                    let moves = std::mem::take(&mut self.strips[k].moves);
+                    let s = &mut self.strips[i];
+                    for e in there.iter().filter(|e| e.key >= h.low && e.key <= h.high) {
+                        // (a key coming up is always heard: it does no harm)
+                        let key = e.key as i32 + h.transpose as i32;
+                        let hard = !e.on || (e.velocity >= h.soft - 1e-3 && e.velocity <= h.hard + 1e-3);
+                        if hard && (0..=127).contains(&key) && s.events.len() < s.events.capacity() {
+                            s.events.push(Event { key: key as u8, ..*e });
+                        }
+                    }
+                    s.events.sort_by_key(|e| (e.frame, e.on));
+                    for m in &moves {
+                        if s.moves.len() < s.moves.capacity() && !s.moves.iter().any(|x| x.0 == m.0) {
+                            s.moves.push(*m);
+                        }
+                    }
+                    self.strips[k].events = there;
+                    self.strips[k].moves = moves;
+                }
+                let s = &mut self.strips[i];
+                let other = std::mem::replace(&mut s.hears, t.hears) != t.hears;
+                if (s.chain.changed(&t.note_fx) || other)
+                    && let Some(i) = &mut s.inst
+                {
+                    i.all_notes_off();
+                }
+                if !t.note_fx.is_empty() || !s.inbox.is_empty() {
+                    s.inbox.extend_from_slice(&s.events);
+                    let out = s.chain.run(&t.note_fx, &s.inbox, at, self.playing);
+                    s.events.clear();
+                    s.events.extend(out.iter().take(1024));
+                    s.inbox.clear();
+                }
             }
-            if !fx.is_empty() {
-                strip.inbox.extend_from_slice(&strip.events);
-                let at = At { beat: b0, per_frame, n: n as u32, clock: self.clock };
-                let out = strip.chain.run(fx, &strip.inbox, at, self.playing);
-                strip.events.clear();
-                strip.events.extend(out.iter().take(1024));
-                strip.inbox.clear();
-            }
+        }
+        // keys a layer plays instead
+        for s in &mut self.strips {
+            s.leaves = set
+                .layers(s.id)
+                .filter_map(|l| l.hears.filter(|h| h.instead))
+                .fold(0, |m, h| (h.low..=h.high.min(127)).fold(m, |m, k| m | 1 << k));
         }
 
         self.tracks(&set, &plan, &pool, b0, per_frame, n);
@@ -1865,6 +1915,9 @@ impl Job<'_> {
                             }
                             if !e.on {
                                 inst.note_off(e.key);
+                                continue;
+                            }
+                            if strip.leaves >> (e.key & 0x7f) & 1 == 1 {
                                 continue;
                             }
                             inst.note_on(e.key, e.velocity);
@@ -3330,6 +3383,44 @@ mod tests {
         assert_eq!(keys, [48, 60, 48, 60, 48], "up its two octaves, over and over");
         h.send(Command::Live { key: 48, velocity: 0.0, on: false });
         assert!(upto(&mut p, 7.9).is_empty() && !p.strips[0].chain.busy());
+    }
+
+    #[test]
+    fn layers_play_along() {
+        use crate::model::{Hears, Note};
+        let mut s = Set { looping: false, ..Set::default() };
+        let t = s.add_track("Drums", Instrument::kit());
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().notes = vec![
+            Note { key: 36, length: 0.5, ..Default::default() },
+            Note { key: 38, length: 0.5, velocity: 0.3, ..Default::default() },
+        ];
+        // one plays the kick's key instead of it, an octave up; one, whatever's hit softly
+        let low = Hears { low: 36, high: 36, transpose: 12, instead: true, ..Hears::all_of(t) };
+        let a = s.add_layer(t, "A", Instrument::prism(None), low).unwrap();
+        let soft = Hears { hard: 0.5, ..Hears::all_of(t) };
+        let b = s.add_layer(t, "B", Instrument::prism(None), soft).unwrap();
+        assert_eq!(s.tracks.iter().map(|t| t.id).collect::<Vec<_>>(), [t, a, b], "under what they're layers of");
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Play);
+        let mut out = [0f32; 128];
+        p.process(&mut out);
+        let ons = |p: &Player, i: usize| p.strips[i].events.iter().filter(|e| e.on).map(|e| e.key).collect::<Vec<_>>();
+        assert_eq!((ons(&p, 1), ons(&p, 2)), (vec![48], vec![38]));
+        assert_eq!(p.strips[0].leaves, 1 << 36);
+        for _ in 0..1000 {
+            p.process(&mut out);
+        }
+        // by hand on the drums, they hear it too
+        h.send(Command::Focus(t));
+        h.send(Command::Live { key: 36, velocity: 0.9, on: true });
+        p.process(&mut out);
+        assert_eq!((ons(&p, 1), ons(&p, 2)), (vec![48], vec![]));
+        // heard with it when it's soloed, and it with them
+        s.track_mut(t).unwrap().solo = true;
+        s.add_track("Other", Instrument::prism(None));
+        let plan = crate::plan::plan(&s);
+        assert_eq!(plan.slots.iter().take(4).map(|x| x.audible).collect::<Vec<_>>(), [true, true, true, false]);
     }
 
     #[test]
