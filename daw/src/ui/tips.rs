@@ -144,6 +144,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         KeepSound(Some(_)) => ("Keep this sound under a name of yours, to use in any song", ""),
         KeepSound(None) => ("Don't save it", ""),
         KeepSoundAs => ("Save it. It's listed under Mine wherever you pick a sound", ""),
+        AddTo(..) => ("Add it to this part", ""),
+        ShowPart(..) => ("Show this part's effects, to the right", ""),
         KeepFx(Some(super::FxOf::One(_))) => ("Save these settings under a name of yours", ""),
         KeepFx(Some(_)) => ("Save this track's effects, and how they're set, to use on any track", ""),
         KeepFx(None) => ("Don't save it", ""),
@@ -362,6 +364,9 @@ pub fn control(label: &str) -> Option<&'static str> {
         "Echo every" => "The time from one echo to the next, in the song's own time",
         "Wobble" => "How unsteady the tape is",
         "Age" => "How worn the tape is: darker and rougher",
+        "Split into" => "Copies of the whole sound, or its lows and highs apart",
+        "Low split" => "Where the lows end",
+        "High split" => "Where the highs begin",
         "Loop is" => "How long the next loop will be. This one stays as it is",
         "Loop level" => "How loud the loop is under what you play",
         "Key" => "The song's home note",
@@ -431,6 +436,7 @@ pub const EFFECTS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("repeat", "Stutters: a bit of the beat over and over"),
             ("looper", "Record a loop as you play, then play over it"),
+            ("split", "Treat copies of the sound, or its lows and highs, each their own way, and blend them"),
         ],
     ),
     (

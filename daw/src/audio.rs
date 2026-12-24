@@ -34,6 +34,62 @@ pub const MAX_MODS: usize = 16;
 /// the most delay compensation a strip gives, in frames
 const MAX_DELAY: usize = 16384;
 
+/// How late a chain makes a sound: its effects one after another, and of a split's parts the
+/// latest (the others are held to be as late). One that's off is passed by, and takes no time.
+fn late(devs: &mut [(u64, devices::Running)], of: &[crate::model::Device]) -> usize {
+    let mut all = 0;
+    let mut i = 0;
+    let d = |id: u64| of.iter().find(|d| d.id == id);
+    while i < devs.len() {
+        let from = i;
+        let on = d(devs[from].0).is_some_and(|d| d.on);
+        if on {
+            all += devs[from].1.latency();
+        }
+        i += 1;
+        if devs[from].1.split().is_some() {
+            let mut by = [0; crate::effects::PARTS];
+            while i < devs.len()
+                && let Some(x) = d(devs[i].0)
+                && let Some(k) = x.part
+            {
+                if let Some(b) = by.get_mut(k as usize)
+                    && on
+                    && x.on
+                {
+                    *b += devs[i].1.latency();
+                }
+                i += 1;
+            }
+            all += devs[from].1.split().map_or(0, |s| s.late(by));
+        }
+    }
+    all
+}
+
+/// A split the chain's inside of.
+struct Side {
+    /// which of the strip's devices it is
+    at: usize,
+    /// (one that's off is passed by, with all that's in it)
+    on: bool,
+    parts: usize,
+    params: [f32; 7],
+}
+
+impl Side {
+    fn close(self, devs: &mut [(u64, devices::Running)], sides: &mut Sides, buf: &mut [f32]) {
+        if self.on
+            && let Some(s) = devs[self.at].1.split()
+        {
+            std::mem::swap(&mut s.sides, sides);
+            s.join(buf, &self.params);
+        }
+    }
+}
+
+type Sides = [Vec<f32>; crate::effects::PARTS];
+
 /// An envelope modulator's state.
 #[derive(Clone, Copy, Default)]
 struct Env {
@@ -478,6 +534,8 @@ struct Strip {
     sends: [f32; MAX_SENDS],
     /// each send's gain at this block's start and end: the return adds it in with these
     ramps: [(f32, f32); MAX_SENDS],
+    /// the parts of a split it's in the middle of
+    sides: Sides,
     /// device parameters, as automation and modulators have them this block
     params: Vec<f32>,
     /// what the watched device heard this block, for the UI
@@ -518,6 +576,7 @@ impl Strip {
             gain: [0.0; 2],
             sends: [0.0; MAX_SENDS],
             ramps: [(0.0, 0.0); MAX_SENDS],
+            sides: std::array::from_fn(|_| vec![]),
             params: vec![0.0; 256],
             heard: Vec::with_capacity(MAX_BLOCK * 2),
             cost: 0.0,
@@ -821,13 +880,13 @@ impl Player {
     /// Delay compensation: every source held back so that its sound, through its own chain and
     /// the groups it plays into, reaches the master as late as the slowest path's. (Returns are
     /// left as they are.)
-    fn compensate(&mut self, plan: &Plan) {
+    fn compensate(&mut self, set: &Set, plan: &Plan) {
         let own: Vec<usize> = self
             .strips
-            .iter()
+            .iter_mut()
             .map(|s| {
-                s.inst.as_ref().map(|i| i.latency()).unwrap_or(0)
-                    + s.devs.iter().map(|(_, d)| d.latency()).sum::<usize>()
+                let devices = set.track(s.id).map_or(&[][..], |t| &t.devices[..]);
+                s.inst.as_ref().map(|i| i.latency()).unwrap_or(0) + late(&mut s.devs, devices)
             })
             .collect();
         let path = |si: usize| -> usize {
@@ -1084,7 +1143,7 @@ impl Player {
                         i.set_param(index, value, false);
                     }
                 }
-                self.compensate(&plan);
+                self.compensate(&set, &plan);
                 let tempo_changed = set.tempo != self.set.tempo || set.tempo_changes != self.set.tempo_changes;
                 let bpm = time::tempo_at(&set, here) as f32;
                 let tuning = set.tuning.as_ref().map_or([0.0; 128], |t| t.table());
@@ -2275,12 +2334,35 @@ impl Job<'_> {
 
         // the chain
         let at = crate::effects::At { bpm, beat: self.playing.then_some(b0), step: bpm as f64 / 60.0 / self.rate };
-        for (di, (id, dev)) in strip.devs.iter_mut().enumerate() {
-            let Some(d) = track.devices.iter().find(|d| d.id == *id) else { continue };
-            if *id == self.watch {
+        let mut open: Option<Side> = None;
+        for i in 0..strip.devs.len() {
+            let id = strip.devs[i].0;
+            let Some(di) = track.devices.iter().position(|d| d.id == id) else { continue };
+            let d = &track.devices[di];
+            // back to one sound, at the first that's for all of it
+            if d.part.is_none()
+                && let Some(s) = open.take()
+            {
+                s.close(&mut strip.devs, &mut strip.sides, buf);
+            }
+            let side = match (&open, d.part) {
+                (_, None) => None,
+                (Some(s), Some(k)) if s.on && (k as usize) < s.parts => Some(k as usize),
+                _ => continue,
+            };
+            // (what it works on: all of the sound, or its part)
+            let buf: &mut [f32] = match side {
+                Some(k) => &mut strip.sides[k][..self.n * 2],
+                None => &mut *buf,
+            };
+            let dev = &mut strip.devs[i].1;
+            if id == self.watch {
                 strip.heard.extend(buf.chunks_exact(2).map(|f| 0.5 * (f[0] + f[1])));
             }
             if !d.on {
+                if d.kind == "split" {
+                    open = Some(Side { at: i, on: false, parts: 0, params: [0.0; 7] });
+                }
                 continue;
             }
             let np = d.params.len().min(strip.params.len());
@@ -2316,10 +2398,23 @@ impl Job<'_> {
                 Some(k) if k != si && k < self.slots => Some(self.other(self.pre, k)),
                 _ => None,
             };
+            if let Some(s) = dev.split() {
+                if np >= 7 {
+                    s.part(buf, params);
+                    // (lent to the strip while what's in the parts runs)
+                    std::mem::swap(&mut s.sides, &mut strip.sides);
+                    let parts = crate::effects::parts(params).len();
+                    open = Some(Side { at: i, on: true, parts, params: std::array::from_fn(|k| params[k]) });
+                }
+                continue;
+            }
             dev.process(buf, params, key, at);
-            if *id == self.watch {
+            if id == self.watch {
                 store(&self.shared.reduction, dev.reduction());
             }
+        }
+        if let Some(s) = open {
+            s.close(&mut strip.devs, &mut strip.sides, buf);
         }
         if strip.delay > 0 {
             let len = strip.line.len() / 2;
@@ -3443,6 +3538,58 @@ mod tests {
         s.track_mut(t).unwrap().mods.push(e);
         let open = rms(&bounce(&s, &none(), 48000.0, 0.5));
         assert!(open > quiet * 4.0, "{open} vs {quiet}");
+    }
+
+    #[test]
+    fn effects_side_by_side() {
+        let mut s = Set { looping: false, ..Set::default() };
+        let t = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
+        let c = s.add_clip(t, 0.0, 8.0).unwrap();
+        for key in [45, 57, 64, 81] {
+            s.clip_mut(c).unwrap().notes.push(Note { key, length: 7.0, velocity: 0.5, ..Default::default() });
+        }
+        let plain = bounce(&s, &none(), 48000.0, 0.5);
+        let off = |a: &[f32], b: &[f32]| rms(&a.iter().zip(b).map(|(x, y)| x - y).collect::<Vec<_>>()) / rms(b);
+        let split = s.add_device(t, "split").unwrap();
+        fn dev(s: &mut Set, id: u64) -> &mut crate::model::Device {
+            s.device_mut(id).unwrap()
+        }
+        // copies of it add up to it
+        for into in 0..3 {
+            dev(&mut s, split).params[0] = into as f32;
+            let out = bounce(&s, &none(), 48000.0, 0.5);
+            assert!(off(&out, &plain) < 1e-4, "{into}: {}", off(&out, &plain));
+        }
+        // by pitch it's as loud, all the way up
+        for into in 3..5 {
+            dev(&mut s, split).params[0] = into as f32;
+            let out = bounce(&s, &none(), 48000.0, 0.5);
+            let (a, b) = (rms(&out[48000..]), rms(&plain[48000..]));
+            assert!((a / b - 1.0).abs() < 0.03, "{into}: {a} {b}");
+        }
+        // an effect that makes one part late holds the other back to match
+        dev(&mut s, split).params[0] = 0.0;
+        let lim = s.add_device_to(split, 1, "limiter").unwrap();
+        dev(&mut s, lim).params[1] = 0.0;
+        let after = s.add_device(t, "utility").unwrap();
+        dev(&mut s, after).on = false;
+        let out = bounce(&s, &none(), 48000.0, 0.5);
+        assert!(off(&out, &plain) < 2e-3, "{}", off(&out, &plain));
+        // what's in one part is that part's alone
+        let g = s.add_device_to(split, 1, "utility").unwrap();
+        dev(&mut s, g).params[1] = 1.0; // 24 dB up
+        assert_eq!(s.track(t).unwrap().devices.iter().map(|d| d.id).collect::<Vec<_>>(), [split, lim, g, after]);
+        dev(&mut s, split).params[2] = -60.0;
+        let out = bounce(&s, &none(), 48000.0, 0.5);
+        assert!((rms(&out) / rms(&plain) - 0.5).abs() < 0.01, "only the first copy's heard");
+        dev(&mut s, split).params[2] = 0.0;
+        dev(&mut s, split).params[1] = -60.0;
+        let out = bounce(&s, &none(), 48000.0, 0.5);
+        assert!(rms(&out) > rms(&plain) * 3.0);
+        // off, it's passed by with all that's in it
+        dev(&mut s, split).on = false;
+        let out = bounce(&s, &none(), 48000.0, 0.5);
+        assert!(off(&out, &plain) < 1e-4, "{}", off(&out, &plain));
     }
 
     #[test]

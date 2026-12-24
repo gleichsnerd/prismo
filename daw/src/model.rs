@@ -558,6 +558,10 @@ pub struct Device {
     /// a plugin's saved state (base64)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    /// which part it treats of the split before it in the chain (None: all of the sound, which
+    /// ends the split)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<u8>,
 }
 
 /// A send from a track to a return track.
@@ -1479,7 +1483,32 @@ impl Set {
             on: true,
             sidechain: None,
             state: None,
+            part: None,
         });
+        Some(id)
+    }
+
+    /// An effect at the end of one part of a split.
+    pub fn add_device_to(&mut self, split: u64, part: u8, kind: &str) -> Option<u64> {
+        let spec = crate::devices::spec(kind).filter(|_| kind != "split")?;
+        let id = self.new_id();
+        let t = self.tracks.iter_mut().chain(std::iter::once(&mut self.master));
+        let devs = &mut t.into_iter().find(|t| t.devices.iter().any(|d| d.id == split))?.devices;
+        let from = devs.iter().position(|d| d.id == split)? + 1;
+        let to = from + devs[from..].iter().take_while(|d| d.part.is_some()).count();
+        let at = devs[from..to].iter().rposition(|d| d.part == Some(part)).map_or(to, |i| from + i + 1);
+        devs.insert(
+            at,
+            Device {
+                id,
+                kind: kind.into(),
+                params: spec.defaults(),
+                on: true,
+                sidechain: None,
+                state: None,
+                part: Some(part),
+            },
+        );
         Some(id)
     }
 

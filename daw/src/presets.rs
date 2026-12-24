@@ -288,6 +288,24 @@ pub const CHAINS: &[(&str, &str, &[(&str, Set)])] = &[
         ],
     ),
     (
+        "Thick bass",
+        "The lows stay clean while the rest growls",
+        &[
+            ("split", &[("Split into", S("Lows and highs")), ("Part 2", N(-3.0)), ("Low split", N(180.0))]),
+            ("1:compressor", &[("Threshold", N(-24.0)), ("Ratio", N(4.0)), ("Makeup", N(4.0))]),
+            ("2:distortion", &[("Mode", S("Tube")), ("Drive", N(16.0)), ("Output", N(-5.0))]),
+            ("2:chorus", &[("Rate", N(0.4)), ("Depth", N(2.0)), ("Mix", N(0.4))]),
+        ],
+    ),
+    (
+        "Smashed drums",
+        "The drums as they are, with a squashed copy to fill them out",
+        &[
+            ("split", &[("Split into", S("2 copies")), ("Part 1", N(3.0)), ("Part 2", N(0.0))]),
+            ("2:compressor", &[("Threshold", N(-36.0)), ("Ratio", N(12.0)), ("Attack", N(1.0)), ("Makeup", N(14.0))]),
+        ],
+    ),
+    (
         "Finished song",
         "For the master: held together, and loud without breaking",
         &[
@@ -322,13 +340,18 @@ fn find(params: &[ParamSpec], label: &str) -> Option<usize> {
 }
 
 fn made(kind: &str, set: Set) -> Option<Device> {
+    // ("2:reverb" is for the second part of the split before it)
+    let (part, kind) = match kind.split_once(':') {
+        Some((n, k)) => (Some(n.parse::<u8>().ok()? - 1), k),
+        None => (None, kind),
+    };
     let spec = crate::devices::spec(kind)?;
     let mut params = spec.defaults();
     for (label, v) in set {
         let i = find(&spec.params, label)?;
         params[i] = value(&spec.params[i], *v)?;
     }
-    Some(Device { id: 0, kind: kind.into(), params, on: true, sidechain: None, state: None })
+    Some(Device { id: 0, kind: kind.into(), params, on: true, sidechain: None, state: None, part })
 }
 
 /// The ready-made settings an effect has, by name.
@@ -388,7 +411,9 @@ pub fn keep(kind: Option<&str>, name: &str, devices: &[Device]) -> Result<(), St
     }
     std::fs::create_dir_all(dir(kind)).map_err(|e| e.to_string())?;
     // (what one listens to is a track of this song's, and means nothing in another)
-    let devices = devices.iter().map(|d| Device { id: 0, sidechain: None, ..d.clone() }).collect();
+    // (one effect by itself is no part of anything)
+    let part = |d: &Device| d.part.filter(|_| kind.is_none());
+    let devices = devices.iter().map(|d| Device { id: 0, sidechain: None, part: part(d), ..d.clone() }).collect();
     let text = serde_json::to_string_pretty(&Kept { name: name.into(), devices }).map_err(|e| e.to_string())?;
     let file = file(kind, name);
     let part = file.with_extension("part");

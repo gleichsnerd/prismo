@@ -584,6 +584,9 @@ pub enum Message {
     KeepFxName(String),
     KeepFxAs,
     ForgetFx,
+    /// an effect into a part of a split, and which part's effects are shown
+    AddTo(u64, u8, String),
+    ShowPart(u64, u8),
     /// a looper's buttons, and what it's playing made a clip
     Loop(u64, crate::effects::Ask),
     LoopKeep(u64),
@@ -730,6 +733,8 @@ pub struct App {
     pub studio: studio::Studio,
     /// a sound being named to keep: its track, and the name so far
     pub keeping: Option<(u64, String)>,
+    /// which part of each split shows its effects (the first, if it isn't said)
+    pub shown_part: std::collections::HashMap<u64, u8>,
     /// effect settings being given a name
     pub keeping_fx: Option<(FxOf, String)>,
     /// the chain last chosen, its track and its effects: another takes its place
@@ -1277,6 +1282,7 @@ impl App {
             renaming: None,
             studio: Default::default(),
             keeping: None,
+            shown_part: Default::default(),
             keeping_fx: None,
             chain_put: None,
             forgetting: None,
@@ -3834,15 +3840,29 @@ impl App {
                     return self.show_newest(track);
                 }
             }
+            Message::AddTo(split, part, kind) => {
+                self.edit(|s| {
+                    s.add_device_to(split, part, &kind);
+                });
+                self.shown_part.insert(split, part);
+            }
+            Message::ShowPart(split, part) => {
+                self.shown_part.insert(split, part);
+            }
             Message::RemoveDevice(id) => {
+                let mut gone = vec![];
                 self.edit(|s| {
                     for t in s.tracks.iter_mut().chain(std::iter::once(&mut s.master)) {
-                        t.devices.retain(|d| d.id != id);
-                        t.automation.retain(|l| !matches!(l.target, Target::Device { device, .. } if device == id));
+                        gone.extend(edit::remove_effect(&mut t.devices, id));
+                        t.automation
+                            .retain(|l| !matches!(l.target, Target::Device { device, .. } if gone.contains(&device)));
                     }
                 });
+                if gone.len() > 1 {
+                    self.status = "Removed it and the effects in it. Undo brings them back".into();
+                }
                 for l in self.shown.values_mut() {
-                    l.retain(|t| !matches!(t, Target::Device { device, .. } if *device == id));
+                    l.retain(|t| !matches!(t, Target::Device { device, .. } if gone.contains(device)));
                 }
             }
             Message::DeviceOn(id) => self.edit(|s| {
@@ -3852,12 +3872,7 @@ impl App {
             }),
             Message::MoveDevice(id, by) => self.edit(|s| {
                 for t in s.tracks.iter_mut().chain(std::iter::once(&mut s.master)) {
-                    if let Some(i) = t.devices.iter().position(|d| d.id == id) {
-                        let j = (i as i32 + by).clamp(0, t.devices.len() as i32 - 1) as usize;
-                        let d = t.devices.remove(i);
-                        t.devices.insert(j, d);
-                        break;
-                    }
+                    edit::move_effect(&mut t.devices, id, by);
                 }
             }),
             Message::DeviceParam(id, p, v) => {

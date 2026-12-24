@@ -102,8 +102,8 @@ impl App {
             }
             chain = chain.push(self.instrument_card(t));
         }
-        for (i, d) in t.devices.iter().enumerate() {
-            chain = chain.push(self.device_card(t, d, i));
+        for d in self.effects_shown(t) {
+            chain = chain.push(if d.kind == "split" { self.split_card(t, d) } else { self.device_card(t, d) });
         }
 
         chain = chain.push(self.effects_card(t));
@@ -122,9 +122,148 @@ impl App {
         let inst = if t.kind == Kind::Instrument { INSTRUMENT_W + 8.0 } else { 0.0 };
         let inst =
             inst + t.note_fx.len() as f32 * (NOTE_FX_W + 8.0) + if t.hears.is_some() { LAYER_W + 8.0 } else { 0.0 };
-        let devices: f32 = t.devices.iter().map(|d| device_width(&d.kind) + 8.0).sum();
+        let devices: f32 = self.effects_shown(t).iter().map(|d| device_width(&d.kind) + 8.0).sum();
         let x = (20.0 + inst + devices + EFFECTS_W - self.size.0).max(0.0);
         iced::widget::operation::scroll_to("devices", scrollable::AbsoluteOffset { x, y: 0.0 })
+    }
+
+    /// Those of a track's effects there are cards for: of a split's, one part's at a time.
+    fn effects_shown<'a>(&self, t: &'a Track) -> Vec<&'a Device> {
+        let mut of = None;
+        t.devices
+            .iter()
+            .filter(|d| {
+                if d.part.is_none() {
+                    of = (d.kind == "split").then(|| self.part_shown(d));
+                }
+                d.part.is_none() || d.part == of
+            })
+            .collect()
+    }
+
+    /// The part of a split whose effects are shown.
+    fn part_shown(&self, split: &Device) -> u8 {
+        let n = crate::effects::parts(&split.params).len() as u8;
+        self.shown_part.get(&split.id).copied().unwrap_or(0).min(n - 1)
+    }
+
+    /// An effect's name, and its buttons.
+    fn effect_head<'a>(&self, t: &Track, d: &Device, name: String) -> iced::widget::Row<'a, Message> {
+        let id = d.id;
+        let mut head = row![
+            text(name).size(13).font(SANS).color(if d.on { TEXT() } else { DIM() }).width(Fill),
+            small(if d.on { "On" } else { "Off" }, d.on, MINT(), Message::DeviceOn(id)),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        if crate::edit::can_move_effect(&t.devices, id, -1) {
+            head = head.push(small("<", false, VIOLET(), Message::MoveDevice(id, -1)));
+        }
+        if crate::edit::can_move_effect(&t.devices, id, 1) {
+            head = head.push(small(">", false, VIOLET(), Message::MoveDevice(id, 1)));
+        }
+        head.push(small("x", false, ROSE(), Message::RemoveDevice(id)))
+    }
+
+    /// A split: its parts, how loud each is, and which one's effects are shown after it.
+    fn split_card<'a>(&'a self, t: &'a Track, d: &'a Device) -> Element<'a, Message> {
+        let Some(spec) = crate::devices::spec(&d.kind) else { return Space::new().into() };
+        let (tid, id) = (t.id, d.id);
+        let col = if d.on { track_color(t.color) } else { DIM() };
+        let into = &spec.params[0];
+        let choice = |id: u64| {
+            pick_list(into.choices.as_slice(), into.choices.get(into.choice(d.params[0])).cloned(), move |c| {
+                Message::DeviceParam(id, 0, into.choices.iter().position(|x| *x == c).unwrap_or(0) as f32)
+            })
+            .text_size(11)
+            .padding([2, 6])
+            .style(picker)
+        };
+        let mut body = column![
+            self.effect_head(t, d, spec.name.into()),
+            row![text("Split into").size(11).font(SANS).color(DIM()), choice(id)].spacing(6).align_y(Alignment::Center),
+        ]
+        .spacing(8);
+        let shown = self.part_shown(d);
+        let names = crate::effects::parts(&d.params);
+        let from = t.devices.iter().position(|x| x.id == id).unwrap_or(0) + 1;
+        let inside: Vec<&Device> = t.devices[from..].iter().take_while(|x| x.part.is_some()).collect();
+        for (k, name) in names.iter().enumerate() {
+            let here: Vec<&str> = inside
+                .iter()
+                .filter(|x| x.part == Some(k as u8))
+                .filter_map(|x| crate::devices::spec(&x.kind).map(|s| s.name))
+                .collect();
+            let says = if here.is_empty() { "As it is".to_string() } else { here.join(", ") };
+            let level = d.params.get(k + 1).copied().unwrap_or(0.0);
+            let target = Target::Device { device: id, param: k + 1 };
+            let fade = iced::widget::mouse_area(tip(
+                slider(-60.0..=12.0, level, move |v| Message::DeviceParam(id, k + 1, v))
+                    .step(0.1_f32)
+                    .on_release(Message::Released)
+                    .style(fader(col))
+                    .width(86),
+                "How loud this part is",
+                "",
+                Position::Top,
+            ))
+            .on_right_press(Message::KnobMenu(tid, target, format!("{name} level"), 0.0));
+            body = body.push(
+                row![
+                    small(*name, k as u8 == shown, col, Message::ShowPart(id, k as u8)),
+                    text(says).size(11).font(SANS).color(DIM()).width(Fill),
+                    fade,
+                    text(if level <= -59.9 { "Silent".into() } else { format!("{level:+.1}") })
+                        .size(10)
+                        .font(MONO)
+                        .color(DIM())
+                        .width(38),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        let mut lists: Vec<String> = vec![];
+        for (_, kinds) in super::tips::EFFECTS {
+            lists.extend(
+                kinds
+                    .iter()
+                    .filter(|k| k.0 != "split")
+                    .filter_map(|k| Some(crate::devices::spec(k.0)?.name.to_string())),
+            );
+        }
+        let part = names[shown as usize];
+        body = body.push(
+            pick_list(lists, None::<String>, move |n| {
+                let kind = crate::devices::all().iter().find(|s| s.name == n).map_or("", |s| s.kind);
+                Message::AddTo(id, shown, kind.into())
+            })
+            .placeholder(format!("Add an effect to {part}…"))
+            .text_size(11)
+            .padding([3, 8])
+            .menu_height(300)
+            .width(Fill)
+            .style(picker),
+        );
+        // where one part ends and the next begins
+        let by_pitch = names[0] == "Lows";
+        if by_pitch {
+            let mut r = row![].spacing(2);
+            for i in 5..4 + names.len() {
+                let p = &spec.params[i];
+                let knob = self.knob(p, d.params[i], col, false, move |x| Message::DeviceParam(id, i, x));
+                r = r.push(iced::widget::mouse_area(knob).on_right_press(Message::KnobMenu(
+                    tid,
+                    Target::Device { device: id, param: i },
+                    p.label.clone(),
+                    p.def,
+                )));
+            }
+            body = body.push(r);
+        } else {
+            body = body.push(text("Press a part to see its effects, on the right").size(11).font(SANS).color(DIM()));
+        }
+        card(body, device_width(&d.kind))
     }
 
     /// Effects to add, by what they're for.
@@ -515,25 +654,23 @@ impl App {
         r.into()
     }
 
-    fn device_card<'a>(&'a self, t: &'a Track, d: &'a Device, index: usize) -> Element<'a, Message> {
+    fn device_card<'a>(&'a self, t: &'a Track, d: &'a Device) -> Element<'a, Message> {
         let Some(spec) = crate::devices::spec(&d.kind) else { return Space::new().into() };
         let col = if d.on { track_color(t.color) } else { DIM() };
         let id = d.id;
         let tid = t.id;
         let of = super::FxOf::One(id);
-        let mut head = row![
-            text(spec.name).size(13).font(SANS).color(if d.on { TEXT() } else { DIM() }).width(Fill),
-            small(if d.on { "On" } else { "Off" }, d.on, MINT(), Message::DeviceOn(id)),
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center);
-        if index > 0 {
-            head = head.push(small("<", false, VIOLET(), Message::MoveDevice(id, -1)));
-        }
-        if index + 1 < t.devices.len() {
-            head = head.push(small(">", false, VIOLET(), Message::MoveDevice(id, 1)));
-        }
-        head = head.push(small("x", false, ROSE(), Message::RemoveDevice(id)));
+        // (one that's in a split says which part it's for)
+        let at = t.devices.iter().position(|x| x.id == id).unwrap_or(0);
+        let split = t.devices[..at].iter().rev().find(|x| x.part.is_none());
+        let name = match (d.part, split) {
+            (Some(k), Some(s)) => {
+                let part = crate::effects::parts(&s.params).get(k as usize).copied().unwrap_or("");
+                format!("{part} · {}", spec.name)
+            }
+            _ => spec.name.into(),
+        };
+        let mut head = self.effect_head(t, d, name);
         if self.plugins.contains_key(&id) {
             head = head.push(small("Window", false, MINT(), Message::PluginWindow(id))).push(self.preset_picker(id));
         }
@@ -668,7 +805,7 @@ impl App {
         let names: Vec<String> = visible.iter().map(|(_, p)| p.label.clone()).collect();
         let lookup: Vec<(String, usize)> = visible.iter().map(|(i, p)| (p.label.clone(), *i)).collect();
         if !names.is_empty() {
-            body = body.push(scrollable(grid).height(Length::Fixed((KNOB_H + 2.0) * 3.0)));
+            body = body.push(scrollable(grid).height(Length::Fixed((KNOB_H + 2.0) * rows.len().min(3) as f32)));
             let lookup2 = lookup.clone();
             body = body.push(
                 row![
@@ -2707,8 +2844,8 @@ fn device_width(kind: &str) -> f32 {
     if kind == "spectrum" {
         return 380.0;
     }
-    if kind == "looper" {
-        return 316.0;
+    if kind == "looper" || kind == "split" {
+        return 330.0;
     }
     let shown = crate::devices::spec(kind).map(|s| s.params.iter().filter(|p| !p.hidden).count()).unwrap_or(0);
     (if shown > 8 { 5.0 } else { 4.0 }) * (super::widgets::KNOB_W + 2.0) + 20.0

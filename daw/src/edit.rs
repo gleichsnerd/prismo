@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use crate::instrument::Expression;
 use crate::model::{
-    AudioPart, Carried, Clip, Instrument, Kind, Looped, MeterChange, Moved, Note, Pin, Point, Set, Take, TempoChange,
-    Touch, along,
+    AudioPart, Carried, Clip, Device, Instrument, Kind, Looped, MeterChange, Moved, Note, Pin, Point, Set, Take,
+    TempoChange, Touch, along,
 };
 use crate::time;
 use crate::ui::roll::Under;
@@ -321,6 +321,53 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
     let new = t.id;
     set.tracks.insert(at + 1, t);
     Some(new)
+}
+
+/// How many effects from `i` go together: a split and all in it, or one.
+fn unit(devs: &[Device], i: usize) -> usize {
+    if devs[i].kind == "split" { 1 + devs[i + 1..].iter().take_while(|d| d.part.is_some()).count() } else { 1 }
+}
+
+/// Where an effect would go, moved earlier (-1) or later (1): within its part if it's in one, and
+/// otherwise past the next whole split or effect. What's taken out, and where it's put back.
+fn effect_move(devs: &[Device], id: u64, by: i32) -> Option<(std::ops::Range<usize>, usize)> {
+    let i = devs.iter().position(|d| d.id == id)?;
+    let part = devs[i].part;
+    if part.is_some() {
+        let from = devs[..i].iter().rposition(|d| d.part.is_none())? + 1;
+        let same = |d: &Device| d.part == part;
+        let to = if by < 0 {
+            from + devs[from..i].iter().rposition(same)?
+        } else {
+            i + 1 + devs[i + 1..].iter().take_while(|d| d.part.is_some()).position(same)?
+        };
+        return Some((i..i + 1, to));
+    }
+    let n = unit(devs, i);
+    if by < 0 {
+        Some((i..i + n, devs[..i].iter().rposition(|d| d.part.is_none())?))
+    } else {
+        let next = i + n;
+        (next < devs.len()).then(|| (i..i + n, i + unit(devs, next)))
+    }
+}
+
+pub fn can_move_effect(devs: &[Device], id: u64, by: i32) -> bool {
+    effect_move(devs, id, by).is_some()
+}
+
+pub fn move_effect(devs: &mut Vec<Device>, id: u64, by: i32) {
+    if let Some((what, to)) = effect_move(devs, id, by) {
+        let moved: Vec<Device> = devs.drain(what).collect();
+        devs.splice(to..to, moved);
+    }
+}
+
+/// Take out an effect (and a split's with it, all that's in it). The ids that went.
+pub fn remove_effect(devs: &mut Vec<Device>, id: u64) -> Vec<u64> {
+    let Some(i) = devs.iter().position(|d| d.id == id) else { return vec![] };
+    let n = unit(devs, i);
+    devs.drain(i..i + n).map(|d| d.id).collect()
 }
 
 /// Notes heard in a recording, on a track of their own after its: where they are in it, in the
@@ -1400,6 +1447,38 @@ mod tests {
 
     fn rec(beat: f64, key: u8, velocity: f32, on: bool, what: Played) -> RecNote {
         RecNote { beat, pass: 0, key, velocity, on, what, who: 0 }
+    }
+
+    #[test]
+    fn effects_move_past_whole_splits() {
+        let mut s = Set::default();
+        let t = s.add_track("T", Instrument::kit());
+        let a = s.add_device(t, "reverb").unwrap();
+        let sp = s.add_device(t, "split").unwrap();
+        let z = s.add_device(t, "delay").unwrap();
+        let l1 = s.add_device_to(sp, 0, "chorus").unwrap();
+        let h1 = s.add_device_to(sp, 1, "phaser").unwrap();
+        let l2 = s.add_device_to(sp, 0, "filter").unwrap();
+        let mut d = s.track(t).unwrap().devices.clone();
+        let ids = |d: &[Device]| d.iter().map(|d| d.id).collect::<Vec<_>>();
+        assert_eq!(ids(&d), [a, sp, l1, l2, h1, z]);
+        // in a part, among its own
+        assert!(!can_move_effect(&d, h1, -1) && !can_move_effect(&d, h1, 1) && !can_move_effect(&d, l1, -1));
+        move_effect(&mut d, l1, 1);
+        assert_eq!(ids(&d), [a, sp, l2, l1, h1, z]);
+        move_effect(&mut d, l1, -1);
+        // outside, past all of it; and all of it past them
+        move_effect(&mut d, a, 1);
+        assert_eq!(ids(&d), [sp, l1, l2, h1, a, z]);
+        move_effect(&mut d, sp, 1);
+        assert_eq!(ids(&d), [a, sp, l1, l2, h1, z]);
+        move_effect(&mut d, z, -1);
+        assert_eq!(ids(&d), [a, z, sp, l1, l2, h1]);
+        move_effect(&mut d, sp, -1);
+        assert_eq!(ids(&d), [a, sp, l1, l2, h1, z]);
+        assert_eq!(remove_effect(&mut d, l2), [l2]);
+        assert_eq!(remove_effect(&mut d, sp), [sp, l1, h1]);
+        assert_eq!(ids(&d), [a, z]);
     }
 
     #[test]

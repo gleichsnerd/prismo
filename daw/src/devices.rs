@@ -382,6 +382,15 @@ pub enum Running {
 unsafe impl Send for Running {}
 
 impl Running {
+    /// If it's a split, that.
+    pub fn split(&mut self) -> Option<&mut crate::effects::Split> {
+        if let Running::Effect(e) = self
+            && let crate::effects::Effect::Split(s) = &mut **e
+        {
+            return Some(s);
+        }
+        None
+    }
     /// Frames it delays the sound by.
     pub fn latency(&self) -> usize {
         match self {
@@ -719,7 +728,7 @@ const LOOK_MS: f32 = 1.5;
 impl Limiter {
     pub fn new(rate: f32) -> Limiter {
         let n = ((LOOK_MS * 0.001 * rate) as usize).max(1);
-        Limiter { rate, delay: vec![0.0; n * 2], w: 0, env: 1.0, hold: vec![0.0; n], gr: 0.0 }
+        Limiter { rate, delay: vec![0.0; n * 2], w: 0, env: 1.0, hold: vec![1.0; n], gr: 0.0 }
     }
     pub fn latency(&self) -> usize {
         self.hold.len()

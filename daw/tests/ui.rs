@@ -2353,3 +2353,42 @@ fn a_knob_of_ones_own() {
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn effects_side_by_side() {
+    use prismo_daw::ui::FxOf;
+    let mut app = App::new(Set::demo(), None, false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::SelectTrack(bass));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let had = app.set.track(bass).unwrap().devices.len();
+    let _ = app.update(Message::AddDevice(bass, "split".into()));
+    let split = app.set.track(bass).unwrap().devices[had].id;
+    shot(&app, "split-new");
+    let _ = app.update(Message::DeviceParam(split, 0, 3.0));
+    let _ = app.update(Message::Released);
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Highs").unwrap();
+    });
+    let _ = app.update(Message::AddTo(split, 1, "chorus".into()));
+    let _ = app.update(Message::AddTo(split, 0, "compressor".into()));
+    // the part last added to is the one that shows
+    drive(&mut app, |ui| {
+        assert!(ui.find("Lows · Compressor").is_ok() && ui.find("Highs · Chorus").is_err());
+    });
+    shot(&app, "split-lows");
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Highs").unwrap();
+    });
+    drive(&mut app, |ui| {
+        assert!(ui.find("Highs · Chorus").is_ok());
+    });
+    let _ = app.update(Message::RemoveDevice(split));
+    assert_eq!(app.set.track(bass).unwrap().devices.len(), had);
+    // one that's ready made
+    let _ = app.update(Message::UseFx(FxOf::All(bass), "Thick bass".into()));
+    let parts: Vec<Option<u8>> = app.set.track(bass).unwrap().devices[had..].iter().map(|d| d.part).collect();
+    assert_eq!(parts, [None, Some(0), Some(1), Some(1)]);
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

@@ -48,6 +48,10 @@ it.
   To play with: a looper (its loop can be kept as a clip), beat repeat, auto pan and a tape
   echo. For voices and guitars: pitch correction, a vocoder, and an amp with its speaker.
   Ready-made settings for most, whole chains of effects, and your own of either.
+  Side by side: copies of a sound, or its lows and highs, each through effects of their own
+  and blended.
+- **Knobs of your own**: one that turns several controls, each as far and whichever way you
+  like; drawn over the song, turned by a controller, and saved with the sound.
 - **Plugins**: CLAP, VST3 and (on macOS) Audio Unit hosting, each plugin
   inside Prismo or in a process of its own that restarts after a crash, windows embedded, state saved in the set,
   delay compensation, scanning each file in its own process (a crashing plugin
