@@ -193,8 +193,13 @@ pub struct Processor {
     latency: u32,
     rate: f64,
     epoch: u32,
+    /// it hasn't answered since then
+    late: Option<Instant>,
     wire: Wire,
 }
+
+/// How long a plugin can go without answering before it's started again.
+const STUCK: Duration = Duration::from_secs(2);
 
 fn spawn(path: &Path, id: &str, rate: f64, shm: &Path) -> Result<(Proc, Hello), String> {
     let exe = exe().ok_or("can't find Prismo to host the plugin")?;
@@ -272,6 +277,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         latency: hello.latency,
         rate,
         epoch: 0,
+        late: None,
         wire: Wire::new(hello.offers.outs.len(), max_block),
     };
     Ok((inst, p))
@@ -478,6 +484,19 @@ impl Processor {
             again.truncate(EVENTS.saturating_sub(self.events.len()));
             again.append(&mut self.events);
             self.events = again;
+            self.late = None;
+        }
+        if let Some(since) = self.late {
+            // a slow answer isn't a crash: silence until it comes, and what's been played since
+            // is kept for it. After a good while of nothing, it's stuck.
+            if shm.done.load(Ordering::Acquire) != shm.req.load(Ordering::Relaxed) {
+                if since.elapsed() > STUCK {
+                    self.shared.dead.store(true, Ordering::Relaxed);
+                }
+                self.wire.at += n;
+                return false;
+            }
+            self.late = None;
         }
         let k = self.events.len().min(EVENTS);
         shm.ev[..k].copy_from_slice(&self.events[..k]);
@@ -488,7 +507,7 @@ impl Processor {
         shm.now = self.wire.here();
         let want = shm.req.load(Ordering::Relaxed) + 1;
         shm.req.store(want, Ordering::Release);
-        // as long as the block lasts, and a little more: then it's taken as gone
+        // as long as the block lasts, and a little more: then this one goes without
         let budget = Duration::from_secs_f64((n as f64 / self.rate) * 4.0).max(Duration::from_millis(30));
         let start = Instant::now();
         let mut spins = 0u32;
@@ -500,7 +519,8 @@ impl Processor {
                 std::thread::yield_now();
             }
             if spins % 256 == 0 && start.elapsed() > budget {
-                self.shared.dead.store(true, Ordering::Relaxed);
+                self.late = Some(start);
+                self.wire.at += n;
                 return false;
             }
         }

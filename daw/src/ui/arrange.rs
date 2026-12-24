@@ -377,7 +377,9 @@ impl App {
             canvas(timeline::Ruler { set: &self.set, zoom: self.zoom, scroll: self.scroll, playhead: self.playhead })
                 .width(Fill)
                 .height(RULER);
+        let seen = (self.lanes_y - 400.0, self.lanes_y + self.size.1 + 400.0);
         let lanes = canvas(timeline::Lanes {
+            seen,
             set: &self.set,
             pool: &self.pool,
             rows: rows.clone(),
@@ -390,8 +392,13 @@ impl App {
         })
         .width(Fill)
         .height(h);
+        // (only what's in sight, and a little more: a hundred tracks' menus take long to lay out)
         let mut heads = column![];
         for r in &rows {
+            if r.y > seen.1 || r.y + r.h < seen.0 {
+                heads = heads.push(Space::new().width(HEADER).height(r.h));
+                continue;
+            }
             heads = heads.push(match &r.lane {
                 None => self.track_header(r.track),
                 Some(t) => self.lane_header(r.track, t),

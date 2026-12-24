@@ -106,6 +106,8 @@ fn everything_crosses() {
     prismo_daw::sandbox::set_enabled(true);
     let (inst, mut p) = clap_host::load(&path, "test.parts", 48000.0, 256).unwrap();
     assert!(inst.pid().is_some());
+    // (the first answer can be slow in coming on a busy machine)
+    warm(&mut p);
     assert_eq!(inst.offers.outs, ["Snare", "Output 3", "Room"]);
     assert!(inst.offers.notes);
     let now = prismo_daw::wire::Now { tempo: 90.0, beat: 8.0, per_frame: 0.001, playing: 1, ..Default::default() };
@@ -120,4 +122,52 @@ fn everything_crosses() {
     let w = p.wired();
     assert_eq!((w.outs[0][199], w.outs[0][200], w.outs[0][511], w.outs[1][300]), (0.0, 0.25, 0.25, 0.0));
     assert_eq!(w.notes.iter().map(|e| (e.frame, e.on, e.key)).collect::<Vec<_>>(), [(100, true, 73)]);
+}
+
+/// Play until it answers.
+fn warm(p: &mut clap_host::Processor) {
+    let mut out = [0f32; 64];
+    p.note_on(60, 1.0);
+    let from = std::time::Instant::now();
+    while out[0] == 0.0 {
+        assert!(from.elapsed().as_secs() < 5, "it never answered");
+        p.begin(Default::default());
+        p.process(None, &mut out, 32, false);
+    }
+    p.note_off(60);
+    p.begin(Default::default());
+    p.process(None, &mut out, 32, false);
+}
+
+/// Held up for a while, it's not taken for dead: it goes on where it was, with what was played.
+#[cfg(unix)]
+#[test]
+fn slow_is_not_dead() {
+    let _alone = ALONE.lock();
+    let Some(path) = plugins::parts() else { return };
+    prismo_daw::sandbox::set_exe(env!("CARGO_BIN_EXE_prismo").into());
+    prismo_daw::sandbox::set_enabled(true);
+    let (inst, mut p) = clap_host::load(&path, "test.parts", 48000.0, 256).unwrap();
+    warm(&mut p);
+    let pid = inst.pid().unwrap();
+    let kill = |how: &str| std::process::Command::new("kill").args([how, &pid.to_string()]).status().unwrap();
+    kill("-STOP");
+    let mut out = [0f32; 64];
+    p.process(None, &mut out, 32, false);
+    p.note_on(64, 1.0);
+    // while it's held up, nobody waits for it
+    let from = std::time::Instant::now();
+    for _ in 0..50 {
+        p.process(None, &mut out, 32, false);
+    }
+    assert!(from.elapsed().as_millis() < 20 && out[0] == 0.0);
+    kill("-CONT");
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let mut heard = false;
+    for _ in 0..50 {
+        p.process(None, &mut out, 32, false);
+        heard |= out[0] == 0.25;
+    }
+    assert!(heard, "the note that was played meanwhile");
+    assert_eq!(inst.pid(), Some(pid), "and it wasn't started again");
 }

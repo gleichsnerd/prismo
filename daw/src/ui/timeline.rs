@@ -319,6 +319,8 @@ impl canvas::Program<Message> for Ruler<'_> {
 // ---- the lanes -----------------------------------------------------------------------------
 
 pub struct Lanes<'a> {
+    /// how far down is in sight: from and to
+    pub seen: (f32, f32),
     pub set: &'a Set,
     pub pool: &'a Pool,
     pub rows: Vec<Row>,
@@ -737,6 +739,10 @@ impl canvas::Program<Message> for Lanes<'_> {
         };
         let track_rows: Vec<&Row> = self.rows.iter().filter(|r| r.lane.is_none()).collect();
         for (ri, row) in self.rows.iter().enumerate() {
+            // (a clip being moved can come from a row that's out of sight)
+            if moving.is_none() && (row.y > self.seen.1 || row.y + row.h < self.seen.0) {
+                continue;
+            }
             let Some(t) = self.set.track(row.track) else { continue };
             let color = track_color(t.color);
             if let Some(target) = &row.lane {
