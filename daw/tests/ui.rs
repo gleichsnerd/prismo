@@ -1079,6 +1079,18 @@ fn show_me_all_the_way() {
     show(&mut app);
     assert_eq!(app.set.tracks[1].clips[0].notes.len(), 4);
     assert_eq!(app.steps.as_ref().unwrap().now(), Some(3));
+    // to where sounds are changed, then a change of one; then an effect, lit up and added
+    show(&mut app);
+    let was = app.set.tracks[1].instrument.clone();
+    show(&mut app);
+    assert!(app.set.tracks[1].instrument != was);
+    shot(&app, "steps-effect");
+    show(&mut app);
+    assert_eq!(app.set.tracks[1].devices.len(), 1);
+    // twice as long, which leaves saving
+    show(&mut app);
+    assert_eq!((app.steps.as_ref().unwrap().now(), app.set.loop_end), (Some(6), 8.0));
+    let _ = app.update(Message::Undo);
     // each beat of what goes round has something on it
     assert_eq!((app.set.loop_start, app.set.loop_end), (0.0, 4.0));
     for b in 0..4 {

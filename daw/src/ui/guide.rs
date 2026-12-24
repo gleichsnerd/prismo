@@ -23,7 +23,7 @@ pub const STEPS: [(&str, &str); 7] = [
     ("Hear it", "Press Play, or the space bar. Press it again to pause."),
     ("Add a bass line", "Press Add a clip on the Bass row, then click the outlined notes below, or any you like."),
     ("Change a sound", "Pick another sound from the menu under the track's name, or turn a knob."),
-    ("Add an effect", "Under Sound & effects, press one in the Add an effect box. Delay is a good first one."),
+    ("Add an effect", "Press one in the Add an effect box below. Delay, lit up there, gives you echoes."),
     (
         "Make it longer",
         "Right-click a clip and choose Duplicate: a copy goes after it. Do it for each track, or press Show me.",
@@ -52,7 +52,7 @@ impl Steps {
 }
 
 fn effects(set: &Set) -> usize {
-    set.all_tracks().map(|t| t.devices.len()).sum()
+    set.all_tracks().map(|t| t.devices.len() + t.note_fx.len()).sum()
 }
 
 fn is_kit(t: &crate::model::Track) -> bool {
@@ -168,8 +168,19 @@ impl App {
             }
             1 => self.update(Message::TogglePlay),
             3 | 4 => {
-                if let Some(id) = track(self, false).or(track(self, true)) {
-                    self.track = Some(id);
+                let there = self.panel && self.tab == Tab::Devices;
+                let Some(id) = (if there { self.track } else { track(self, false).or(track(self, true)) }) else {
+                    return iced::Task::none();
+                };
+                self.track = Some(id);
+                // there already: it's done, to be heard
+                if there && step == 4 {
+                    return self.update(Message::AddDevice(id, "delay".into()));
+                }
+                if there {
+                    let drums = self.set.track(id).is_some_and(is_kit);
+                    let other = if drums { "Drum kit \u{b7} Deep" } else { "Bass \u{b7} Round bass" };
+                    return self.update(Message::SetInstrument(id, other.into()));
                 }
                 self.panel = true;
                 self.tab = Tab::Devices;

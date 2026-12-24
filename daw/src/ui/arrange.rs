@@ -296,7 +296,7 @@ impl App {
             )
         };
         let files = row![
-            b("Save", Message::Save, self.pointing_at(5), AMBER()),
+            b("Save", Message::Save, self.pointing_at(6), AMBER()),
             b("Export", Message::Bounce, false, MINT()),
             b(if wide { "Find" } else { "Find" }, Message::OpenPalette, false, VIOLET()),
             b("?", Message::Help(Some(0)), false, VIOLET()),

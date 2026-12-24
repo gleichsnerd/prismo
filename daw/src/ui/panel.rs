@@ -157,7 +157,12 @@ impl App {
                 known.push(kind);
                 let b = button(text(d.name).size(11).font(SANS))
                     .padding([3, 7])
-                    .style(chip(false, track_color(t.color)))
+                    // (the one the first steps suggest is lit, or it'd have to be found)
+                    .style(if *kind == "delay" && self.pointing_at(4) {
+                        chip(true, AMBER())
+                    } else {
+                        chip(false, track_color(t.color))
+                    })
                     .on_press(Message::AddDevice(id, d.kind.to_string()));
                 r = r.push(tip(b, *words, "", Position::Top));
             }
