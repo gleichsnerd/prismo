@@ -23,7 +23,8 @@ it.
 - **MIDI editing**: the piano roll (velocity, scales and chords, quantize,
   humanize, legato, step input), the drum grid (accents, flams, chance per hit),
   and clips written as Wish.
-- **Audio**: recording, import (WAV, FLAC, MP3, Ogg, AIFF), gain and fades,
+- **Audio**: recording several inputs at once (each track picks its own, or another
+  track), import (WAV, FLAC, MP3, Ogg, AIFF), gain and fades,
   reverse, pitch, warp to the tempo (pitch kept), normalize, slicing at hits;
   long takes record straight to disk and stream from it.
 - **Instruments**: Prism (every parameter as knobs), Prismo Kit and Prismo

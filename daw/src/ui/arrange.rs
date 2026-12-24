@@ -97,7 +97,33 @@ fn tool_plain<'a>(ic: Icon, m: Message) -> Element<'a, Message> {
     button(container(icon(ic, TEXT())).center_y(16)).padding([5, 8]).style(quiet(false, VIOLET())).on_press(m).into()
 }
 
+/// Something an audio track can record, as it's called.
+#[derive(Clone, PartialEq)]
+struct Choice(crate::model::From, String);
+
+impl std::fmt::Display for Choice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.1)
+    }
+}
+
 impl App {
+    /// What an audio track can record: the inputs, then the other tracks.
+    fn record_choices(&self, track: u64) -> Vec<Choice> {
+        use crate::model::From;
+        let picked = self.audio_setup.input.as_ref();
+        let input = picked.and_then(|n| self.inputs.iter().find(|i| i.0 == *n)).or(self.inputs.first());
+        let ch = input.map_or(1, |i| i.1).min(crate::audio::INPUTS as u16);
+        let mut v = vec![Choice(From::Main, if ch > 2 { "Inputs 1 and 2".into() } else { "Microphone".into() })];
+        if ch >= 2 {
+            v.extend((0..ch).map(|i| Choice(From::One(i), format!("Input {}", i + 1))));
+            v.extend((2..ch - 1).step_by(2).map(|i| Choice(From::Pair(i), format!("Inputs {} and {}", i + 1, i + 2))));
+        }
+        let others = self.set.tracks.iter().filter(|t| t.id != track && t.kind != Kind::Return);
+        v.extend(others.map(|t| Choice(From::Track(t.id), format!("What {} plays", t.name))));
+        v
+    }
+
     /// Whether the open clip shows as drum squares.
     pub fn on_drum_grid(&self) -> bool {
         self.drum_grid && self.open_clip().is_some_and(|(t, _)| matches!(t.instrument, Instrument::Kit { .. }))
@@ -480,6 +506,21 @@ impl App {
                     .style(picker)
                     .into()
             }
+            Kind::Audio => {
+                let all = self.record_choices(id);
+                let now = all
+                    .iter()
+                    .find(|c| c.0 == t.from)
+                    .cloned()
+                    .unwrap_or(Choice(t.from, "An input that isn't there".into()));
+                pick_list(all, Some(now), move |c| Message::RecordFrom(id, c.0))
+                    .text_size(11)
+                    .font(SANS)
+                    .padding([2, 6])
+                    .width(Fill)
+                    .style(picker)
+                    .into()
+            }
             k => text(match k {
                 Kind::Audio => "Audio",
                 Kind::Group => "Group",
@@ -496,7 +537,9 @@ impl App {
             Message::TrackMenu(id),
             Position::Bottom,
         );
-        let second: Element<_> = if t.kind == Kind::Instrument {
+        let second: Element<_> = if t.kind == Kind::Audio {
+            tip(second, "What this track records. Press R, then the red button", "", Position::Top)
+        } else if t.kind == Kind::Instrument {
             tip(second, "The sound this track plays. Click to pick another", "", Position::Top)
         } else {
             container(second).width(Fill).into()

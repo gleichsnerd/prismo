@@ -736,6 +736,9 @@ pub struct Track {
     /// armed: plays and records what comes in (MIDI for instrument tracks, the input for audio)
     #[serde(default)]
     pub arm: bool,
+    /// what an audio track records
+    #[serde(default, skip_serializing_if = "From::is_main")]
+    pub from: From,
     #[serde(default)]
     pub sends: Vec<Send>,
     /// the group track it plays into (None: the master)
@@ -779,6 +782,7 @@ impl Track {
             mute: false,
             solo: false,
             arm: false,
+            from: From::Main,
             sends: Vec::new(),
             output: None,
             clips: Vec::new(),
@@ -825,6 +829,27 @@ pub struct Marker {
 }
 
 /// A sound in the set's pool: a file, read once and shared by every clip that plays it.
+/// What an audio track records.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum From {
+    /// the microphone, or a sound card's first two inputs
+    #[default]
+    Main,
+    /// one input of a sound card (from 0), in the middle
+    One(u16),
+    /// that one and the next, left and right
+    Pair(u16),
+    /// what another track plays, effects and all
+    Track(u64),
+}
+
+impl From {
+    fn is_main(&self) -> bool {
+        *self == From::Main
+    }
+}
+
 /// Another track's notes, or some of them.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hears {

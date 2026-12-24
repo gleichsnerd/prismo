@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::instrument::Expression;
-use crate::model::{Clip, Kind, Looped, Moved, Note, Point, Set, Take, Touch, along};
+use crate::model::{AudioPart, Clip, Kind, Looped, Moved, Note, Point, Set, Take, Touch, along};
 use crate::time;
 use crate::ui::roll::Under;
 
@@ -274,6 +274,51 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
     let new = t.id;
     set.tracks.insert(at + 1, t);
     Some(new)
+}
+
+/// Put a recording on an audio track where it was made (`from`, for `secs`). One longer than
+/// once round the loop is a clip over the loop, with a take for each time round.
+pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64) -> Option<u64> {
+    let part = |offset: f64| AudioPart {
+        sound,
+        offset,
+        gain: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+        reverse: false,
+        warp: None,
+        transpose: 0.0,
+    };
+    let (ls, le) = (set.loop_start, set.loop_end);
+    let end = time::beat_at(set, time::seconds(set, from) + secs);
+    let first = time::seconds(set, le) - time::seconds(set, from);
+    let round = time::seconds(set, le) - time::seconds(set, ls);
+    if !(set.looping && from < le && round > 0.0 && secs > first + 0.01) {
+        let c = set.add_clip(track, from, (end - from).max(0.25))?;
+        let clip = set.clip_mut(c)?;
+        clip.name = "Recording".into();
+        clip.audio = Some(part(0.0));
+        return Some(c);
+    }
+    let mut takes = Vec::new();
+    if from <= ls + 1e-6 {
+        takes.push(part(0.0));
+    }
+    let mut at = first;
+    while secs - at > round * 0.25 {
+        takes.push(part(at));
+        at += round;
+    }
+    let c = set.add_clip(track, ls, le - ls)?;
+    let clip = set.clip_mut(c)?;
+    clip.name = "Takes".into();
+    clip.audio = takes.last().cloned();
+    clip.takes = takes
+        .into_iter()
+        .enumerate()
+        .map(|(k, a)| Take { name: format!("Take {}", k + 1), notes: vec![], audio: Some(a) })
+        .collect();
+    Some(c)
 }
 
 /// Leave nothing on a track between two beats: clips there are cut, and what's inside goes.
@@ -785,6 +830,21 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_is_laid_where_it_was_made() {
+        let mut s = Set { looping: false, tempo: 120.0, ..Set::default() };
+        let t = s.add_track_of("Voice", crate::model::Kind::Audio, crate::model::Instrument::kit());
+        let c = lay_recording(&mut s, t, 1, 2.0, 3.0).unwrap();
+        let c = s.clip(c).unwrap().1;
+        assert!((c.start, c.length, c.takes.len()) == (2.0, 6.0, 0));
+        // three times round a loop of a bar: three takes, the last one heard
+        (s.looping, s.loop_start, s.loop_end) = (true, 8.0, 12.0);
+        let c = lay_recording(&mut s, t, 2, 8.0, 6.0).unwrap();
+        let c = s.clip(c).unwrap().1;
+        assert!((c.start, c.length, c.takes.len()) == (8.0, 4.0, 3));
+        assert_eq!(c.audio.as_ref().unwrap().offset, 4.0);
+    }
+
+    #[test]
     fn moves_are_recorded_cut_and_joined() {
         let mut ev = vec![rec(4.0, 60, 0.8, true, Played::Note)];
         // the wheel up over a beat, and held; the note bent up two semitones
@@ -845,8 +905,6 @@ mod tests {
         let last = s.clip(into[2]).unwrap().1;
         assert_eq!((last.notes[0].start, last.notes[0].length), (0.5, 1.0));
     }
-
-    use crate::model::AudioPart;
 
     fn set_with_clip() -> (Set, u64, u64) {
         let mut s = Set::default();

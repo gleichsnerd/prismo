@@ -758,6 +758,25 @@ fn recording_a_band() {
     assert!(!app.recording && app.tab == Tab::Setup);
 }
 
+/// Each audio track says what it records, and can record another track.
+#[test]
+fn choosing_what_a_track_records() {
+    use prismo_daw::model::From;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ShowHome);
+    drive(&mut app, |ui| {
+        ui.click("Record a band").unwrap();
+    });
+    app.inputs = vec![("Eight In".into(), 8)];
+    let ids: Vec<u64> = app.set.tracks.iter().filter(|t| t.kind == Kind::Audio).map(|t| t.id).collect();
+    let _ = app.update(Message::RecordFrom(ids[1], From::One(2)));
+    let _ = app.update(Message::RecordFrom(ids[2], From::Track(ids[0])));
+    assert_eq!(app.set.track(ids[1]).unwrap().from, From::One(2));
+    shot(&app, "record-from");
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    shot(&app, "record-from-setup");
+}
+
 /// Delete pressed once too often leaves the clip alone; a right-click takes a note away.
 #[test]
 fn deleting_notes_never_deletes_the_clip() {

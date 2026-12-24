@@ -129,6 +129,8 @@ pub enum Command {
     Record {
         from: f64,
         count_in: f64,
+        /// the audio tracks to record
+        tracks: Recorded,
     },
     /// sound a note on a track now (the piano roll's keys), and let it go
     NoteOn {
@@ -161,6 +163,43 @@ pub enum Command {
     Bluetooth(Option<Consumer<[u8; 3]>>),
     /// what Wish's loops play, from the script thread
     Script(Consumer<crate::script::Played>),
+}
+
+/// How many inputs of a sound card are heard at most, and how many tracks record at once.
+pub const INPUTS: usize = 16;
+pub const RECORDED: usize = 24;
+
+/// The audio tracks being recorded, in the order their sound comes back.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Recorded {
+    ids: [u64; RECORDED],
+    n: usize,
+}
+
+impl Recorded {
+    pub fn of(set: &Set) -> Recorded {
+        let mut r = Recorded::default();
+        for t in set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Audio).take(RECORDED) {
+            r.ids[r.n] = t.id;
+            r.n += 1;
+        }
+        r
+    }
+    pub fn ids(&self) -> &[u64] {
+        &self.ids[..self.n]
+    }
+}
+
+/// A frame of what a track records from the sound card, out of all its inputs.
+fn heard(f: &[f32], from: crate::model::From) -> (f32, f32) {
+    use crate::model::From;
+    let at = |i: u16| f.get(i as usize).copied().unwrap_or(0.0);
+    match from {
+        From::Main => (at(0), at(1)),
+        From::One(i) => (at(i), at(i)),
+        From::Pair(i) => (at(i), at(i + 1)),
+        From::Track(_) => (0.0, 0.0),
+    }
 }
 
 /// A track that plays nothing, where a clip's id is looked for.
@@ -579,6 +618,10 @@ pub struct Player {
     audio_out: Producer<f32>,
     tap: Producer<f32>,
     input_in: Option<Consumer<f32>>,
+    /// how many inputs that has, and this block of them all
+    inputs: usize,
+    raw: Vec<f32>,
+    recorded: Recorded,
     midi_in: Option<Consumer<[u8; 3]>>,
     bluetooth_in: Option<Consumer<[u8; 3]>>,
     script_in: Option<Consumer<crate::script::Played>>,
@@ -622,14 +665,15 @@ impl Handle {
     }
 }
 
-/// A player and its handle, at `rate`. `input`: the sound card's input, stereo interleaved.
-pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Handle) {
+/// A player and its handle, at `rate`. `input`: the sound card's inputs, interleaved, and how
+/// many there are (at least two).
+pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (Player, Handle) {
     let (cp, cc) = RingBuffer::new(1024);
     let (tp, tc) = RingBuffer::new(4096);
     let (np, nc) = RingBuffer::new(16384);
     let (hp, hc) = RingBuffer::new(16384);
     let (gp, gc) = RingBuffer::new(1024);
-    let (ap, ac) = RingBuffer::new((rate as usize) * 2 * 20); // seconds the window can be held up while recording
+    let (ap, ac) = RingBuffer::new((rate as usize) * 2 * 64); // seconds the window can be held up while recording
     let (wp, wc) = RingBuffer::new(16384);
     let shared = Arc::new(Shared::default());
     let blank = Arc::new(Set::default());
@@ -679,7 +723,10 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         clock: 0,
         audio_out: ap,
         tap: wp,
-        input_in: input,
+        inputs: input.as_ref().map_or(2, |i| i.1.max(2)),
+        raw: vec![0.0; MAX_BLOCK * input.as_ref().map_or(2, |i| i.1.max(2))],
+        recorded: Recorded::default(),
+        input_in: input.map(|i| i.0),
         midi_in: None,
         bluetooth_in: None,
         script_in: None,
@@ -1047,7 +1094,8 @@ impl Player {
                     self.playing = true;
                 }
             }
-            Command::Record { from, count_in } => {
+            Command::Record { from, count_in, tracks } => {
+                self.recorded = tracks;
                 self.rebase(from - count_in.max(0.0));
                 self.release_all();
                 self.record = Some(from);
@@ -1353,7 +1401,8 @@ impl Player {
             lead: self.lead,
             playing: self.playing,
             watch: self.watch,
-            input: &self.input[..n * 2],
+            input: &self.raw[..n * self.inputs],
+            inputs: self.inputs,
             shared: &self.shared,
             strips: self.strips.as_mut_ptr(),
             bufs: self.bufs.as_mut_ptr(),
@@ -1493,11 +1542,12 @@ impl Player {
         let rec = self.recording_now();
 
         // the input, for monitoring and recording
-        let input = &mut self.input[..n * 2];
-        input.fill(0.0);
+        let w = self.inputs;
+        let raw = &mut self.raw[..n * w];
+        raw.fill(0.0);
         if let Some(inp) = &mut self.input_in {
-            for f in input.chunks_exact_mut(2) {
-                if inp.slots() < 2 {
+            for f in raw.chunks_exact_mut(w) {
+                if inp.slots() < w {
                     break;
                 }
                 for x in f {
@@ -1505,14 +1555,8 @@ impl Player {
                 }
             }
         }
-        if rec && set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio) {
-            if !self.rec_started {
-                self.rec_started = true;
-                self.shared.rec_from.store(b0.to_bits(), Ordering::Relaxed);
-            }
-            for f in input.chunks_exact(2) {
-                push_frame(&mut self.audio_out, f[0], f[1]);
-            }
+        for (f, all) in self.input[..n * 2].chunks_exact_mut(2).zip(raw.chunks_exact(w)) {
+            (f[0], f[1]) = heard(all, crate::model::From::Main);
         }
 
         // schedule notes
@@ -1751,6 +1795,33 @@ impl Player {
         }
 
         self.tracks(&set, &plan, &pool, b0, per_frame, n);
+        // what's being recorded, a frame of each track in turn
+        if rec && self.recorded.n > 0 {
+            if !self.rec_started {
+                self.rec_started = true;
+                self.shared.rec_from.store(b0.to_bits(), Ordering::Relaxed);
+            }
+            let from = self.recorded.ids.map(|id| {
+                let from = set.track(id).map(|t| t.from).unwrap_or_default();
+                let slot = if let crate::model::From::Track(t) = from { plan.slot_of(t) } else { None };
+                (from, slot.filter(|s| *s < MAX_SLOTS))
+            });
+            let k = self.recorded.n;
+            for (i, all) in self.raw[..n * w].chunks_exact(w).enumerate() {
+                // all of them or none: a frame short would swap tracks from there on
+                if self.audio_out.slots() < 2 * k {
+                    break;
+                }
+                for (from, slot) in &from[..k] {
+                    let (l, r) = match slot {
+                        Some(s) => (self.bufs[*s][2 * i], self.bufs[*s][2 * i + 1]),
+                        None => heard(all, *from),
+                    };
+                    let _ = self.audio_out.push(l);
+                    let _ = self.audio_out.push(r);
+                }
+            }
+        }
         let m = plan.master();
         if m <= MAX_SLOTS {
             out[..n * 2].copy_from_slice(&self.bufs[m][..n * 2]);
@@ -1861,6 +1932,7 @@ struct Job<'a> {
     playing: bool,
     watch: u64,
     input: &'a [f32],
+    inputs: usize,
     shared: &'a Shared,
     strips: *mut Strip,
     bufs: *mut Vec<f32>,
@@ -1950,8 +2022,10 @@ impl Job<'_> {
                         play_audio(set, playing(set, track, strip.on, self.lead), pool, at, buf);
                     }
                     if track.arm {
-                        for (b, x) in buf.iter_mut().zip(self.input.iter()) {
-                            *b += x;
+                        for (b, all) in buf.chunks_exact_mut(2).zip(self.input.chunks_exact(self.inputs)) {
+                            let (l, r) = heard(all, track.from);
+                            b[0] += l;
+                            b[1] += r;
                         }
                     }
                 }
@@ -2437,6 +2511,8 @@ pub struct Output {
 struct Listening {
     rate: f64,
     buffer: cpal::BufferSize,
+    /// which one (None: the system's choice)
+    device: Option<String>,
     /// where the input goes, until it's opened
     to: Option<Producer<f32>>,
     /// its name once it's open, or why it isn't
@@ -2462,9 +2538,9 @@ impl Output {
         let l = &mut self.input;
         let Some(to) = l.to.take() else { return };
         let (hold, held) = std::sync::mpsc::channel::<()>();
-        let (rate, buffer, got) = (l.rate, l.buffer, l.got.clone());
+        let (rate, buffer, got, device) = (l.rate, l.buffer, l.got.clone(), l.device.clone());
         let made = std::thread::Builder::new().name("prismo input".into()).spawn(move || {
-            match open_input(rate, buffer, to) {
+            match open_input(device.as_deref(), rate, buffer, to) {
                 Ok((_stream, name)) => {
                     let _ = got.set(Ok(name));
                     // until the output lets go
@@ -2491,49 +2567,128 @@ impl Output {
     }
 }
 
-/// Both sides of a frame or neither: half of one would swap left and right from there on.
-fn push_frame(to: &mut Producer<f32>, l: f32, r: f32) {
-    if to.slots() >= 2 {
-        let _ = to.push(l);
-        let _ = to.push(r);
+/// All of a frame or none: a part of one would mix up the inputs from there on.
+fn push_frame(to: &mut Producer<f32>, f: &[f32; INPUTS]) {
+    if to.slots() >= INPUTS {
+        for x in f {
+            let _ = to.push(*x);
+        }
     }
 }
 
-/// The default input, as stereo into `to`.
-fn open_input(rate: f64, buffer: cpal::BufferSize, mut to: Producer<f32>) -> Result<(cpal::Stream, String), String> {
+/// Sound at one rate brought to another as it comes in: a microphone and speakers seldom agree.
+pub struct Resampler {
+    /// how far through what comes in each frame out goes
+    step: f64,
+    at: f64,
+    /// the last frames in, the newest last
+    last: [[f32; INPUTS]; TAPS],
+    /// a windowed sinc, at so many places between two frames
+    table: Vec<[f32; TAPS]>,
+}
+
+const TAPS: usize = 32;
+const PLACES: usize = 256;
+
+impl Resampler {
+    pub fn new(from: f64, to: f64) -> Resampler {
+        // going down, what the lower rate can't hold is taken out
+        let cut = (to / from).min(1.0) * 0.94;
+        let half = TAPS as f64 / 2.0;
+        let table = (0..=PLACES)
+            .map(|p| {
+                let mut row: [f64; TAPS] = std::array::from_fn(|i| {
+                    let x = i as f64 - (half - 1.0) - p as f64 / PLACES as f64;
+                    let sinc = if x.abs() < 1e-9 {
+                        1.0
+                    } else {
+                        let y = std::f64::consts::PI * x * cut;
+                        y.sin() / y
+                    };
+                    let w = (std::f64::consts::PI * x / half).cos() * 0.5 + 0.5;
+                    if x.abs() >= half { 0.0 } else { sinc * w }
+                });
+                let sum: f64 = row.iter().sum();
+                row.iter_mut().for_each(|v| *v /= sum);
+                row.map(|v| v as f32)
+            })
+            .collect();
+        Resampler { step: from / to, at: 0.0, last: [[0.0; INPUTS]; TAPS], table }
+    }
+
+    /// Take a frame in; give the frames out (none, one, or several).
+    pub fn push(&mut self, f: &[f32; INPUTS], channels: usize, mut out: impl FnMut(&[f32; INPUTS])) {
+        self.last.rotate_left(1);
+        self.last[TAPS - 1] = *f;
+        while self.at < 1.0 {
+            let row = &self.table[(self.at * PLACES as f64).round() as usize];
+            let mut o = [0f32; INPUTS];
+            for (frame, k) in self.last.iter().zip(row) {
+                for (o, x) in o.iter_mut().zip(frame).take(channels) {
+                    *o += x * k;
+                }
+            }
+            out(&o);
+            self.at += self.step;
+        }
+        self.at -= 1.0;
+    }
+}
+
+/// Open an input (the default, unless it's named), all its channels into `to`, at `rate`.
+fn open_input(
+    device: Option<&str>,
+    rate: f64,
+    buffer: cpal::BufferSize,
+    mut to: Producer<f32>,
+) -> Result<(cpal::Stream, String), String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    let d = cpal::default_host().default_input_device().ok_or("there's no audio input")?;
+    let host = cpal::default_host();
+    let named = |d: &cpal::Device| d.description().ok().map(|x| x.to_string());
+    let d = device
+        .and_then(|n| host.input_devices().ok()?.find(|d| named(d).as_deref() == Some(n)))
+        .or_else(|| host.default_input_device())
+        .ok_or("there's no audio input")?;
     let mut cfg = d.default_input_config().map_err(|e| e.to_string())?;
     if cfg.sample_rate() as f64 != rate {
         // at the output's rate, if it can
         let want = rate as cpal::SampleRate;
+        let ch = cfg.channels();
         if let Some(c) = d.supported_input_configs().ok().and_then(|mut all| {
             all.find(|c| {
                 c.sample_format() == cpal::SampleFormat::F32
+                    && c.channels() == ch
                     && (c.min_sample_rate()..=c.max_sample_rate()).contains(&want)
             })
         }) {
             cfg = c.with_sample_rate(want);
         }
     }
-    let ch = cfg.channels() as usize;
-    if cfg.sample_rate() as f64 != rate {
-        return Err(format!(
-            "the microphone runs at {} Hz and the speakers at {}. Pick {0} as the sample rate in Setup, or another microphone",
-            cfg.sample_rate(),
-            rate as u32
-        ));
-    }
+    let ch = (cfg.channels() as usize).max(1);
+    let own = cfg.sample_rate() as f64;
+    let mut convert = (own != rate).then(|| Resampler::new(own, rate));
     let mut cfg: cpal::StreamConfig = cfg.into();
-    cfg.buffer_size = buffer;
-    let name = d.description().map(|x| x.to_string()).unwrap_or_else(|_| "Input".into());
+    if convert.is_none() {
+        cfg.buffer_size = buffer;
+    }
+    let name = named(&d).unwrap_or_else(|| "Input".into());
     let s = d
         .build_input_stream(
             cfg.into(),
             move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                for f in data.chunks(ch.max(1)) {
-                    let (l, r) = if ch >= 2 { (f[0], f[1]) } else { (f[0], f[0]) };
-                    push_frame(&mut to, l, r);
+                for f in data.chunks_exact(ch) {
+                    let mut all = [0f32; INPUTS];
+                    for (a, x) in all.iter_mut().zip(f) {
+                        *a = *x;
+                    }
+                    if ch == 1 {
+                        // one microphone is in the middle
+                        all[1] = all[0];
+                    }
+                    match &mut convert {
+                        Some(c) => c.push(&all, ch.max(2), |o| push_frame(&mut to, o)),
+                        None => push_frame(&mut to, &all),
+                    }
                 }
             },
             |e| eprintln!("prismo: input: {e}"),
@@ -2544,11 +2699,28 @@ fn open_input(rate: f64, buffer: cpal::BufferSize, mut to: Producer<f32>) -> Res
     Ok((s, name))
 }
 
+/// The inputs there are: each one's name and how many channels it has. The first is the
+/// system's own choice.
+pub fn inputs() -> Vec<(String, u16)> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let host = cpal::default_host();
+    let about = |d: &cpal::Device| {
+        let n = d.default_input_config().ok()?.channels();
+        Some((d.description().ok()?.to_string(), n))
+    };
+    let first = host.default_input_device().as_ref().and_then(about);
+    let rest = host.input_devices().map(|ds| ds.filter_map(|d| about(&d)).collect::<Vec<_>>()).unwrap_or_default();
+    first.iter().cloned().chain(rest.into_iter().filter(|r| Some(r) != first.as_ref())).collect()
+}
+
 /// Open the default output and play through it (the input waits for [`Output::listen`]).
 /// Which output, at what rate, with what buffer (None: the system's choice).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AudioSetup {
     pub device: Option<String>,
+    /// what to record from
+    #[serde(default)]
+    pub input: Option<String>,
     pub rate: Option<u32>,
     pub buffer: Option<u32>,
     /// cores to play on (None: all of them)
@@ -2599,10 +2771,16 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     let rate = config.sample_rate as f64;
     let output_name = device.description().map(|d| d.to_string()).unwrap_or_else(|_| "Output".into());
     // the ring the input will fill, once it's wanted
-    let (to, from) = RingBuffer::<f32>::new((rate as usize) * 2);
-    let input =
-        Listening { rate, buffer: config.buffer_size, to: Some(to), got: Arc::new(OnceLock::new()), hold: None };
-    let (mut p, h) = player_with_input(rate, Some(from));
+    let (to, from) = RingBuffer::<f32>::new(rate as usize * INPUTS);
+    let input = Listening {
+        rate,
+        buffer: config.buffer_size,
+        device: setup.input.clone(),
+        to: Some(to),
+        got: Arc::new(OnceLock::new()),
+        hold: None,
+    };
+    let (mut p, h) = player_with_input(rate, Some((from, INPUTS)));
     let all = crate::cores::available();
     p.use_cores(setup.cores.unwrap_or(all).clamp(1, all), false);
     let mut scratch = vec![0f32; 8192 * 2];
@@ -2959,7 +3137,7 @@ mod tests {
         let t = s.add_track("Keys", Instrument::sampler("Keys"));
         s.track_mut(t).unwrap().arm = true;
         let (mut p, mut h) = start(&s);
-        h.send(Command::Record { from: 4.0, count_in: 4.0 });
+        h.send(Command::Record { from: 4.0, count_in: 4.0, tracks: Recorded::of(&s) });
         let mut out = vec![0f32; 2 * 512];
         p.process(&mut out);
         assert!(h.shared.beat() < 4.0 && h.shared.playing() && !h.shared.recording());
@@ -3100,12 +3278,12 @@ mod tests {
     /// A full ring drops whole frames, so left stays left and a take can be finished.
     #[test]
     fn frames_are_never_split() {
-        let (mut to, mut from) = rtrb::RingBuffer::<f32>::new(5);
+        let (mut to, mut from) = rtrb::RingBuffer::<f32>::new(2 * INPUTS + 1);
         for i in 0..4 {
-            push_frame(&mut to, i as f32, -(i as f32));
+            push_frame(&mut to, &[i as f32; INPUTS]);
         }
         let got: Vec<f32> = std::iter::from_fn(|| from.pop().ok()).collect();
-        assert_eq!(got, [0.0, -0.0, 1.0, -1.0]);
+        assert_eq!(got, [[0.0; INPUTS], [1.0; INPUTS]].concat());
     }
 
     #[test]
@@ -3341,7 +3519,7 @@ mod tests {
         assert_eq!(play_to(&mut p, 8.1), [0u8; 0], "one that doesn't repeat ends");
         assert_eq!(h.shared.grid(0).0, NOTHING);
         // what was played is said, for the timeline
-        h.send(Command::Record { from: 0.0, count_in: 0.0 });
+        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
         p.process(&mut [0f32; 128]);
         h.send(Command::Grid(Grid::Start { track, clip: b, now: false, stutter: false }));
         let run = p.run();
@@ -3465,6 +3643,73 @@ mod tests {
         crate::edit::trim(&mut w, id, 1.0, 8.0);
         assert_eq!(w.clip(id).unwrap().1.looped.unwrap().from, 0.5);
         same(&w, 0);
+    }
+
+    #[test]
+    fn tracks_record_inputs_of_their_own() {
+        use crate::model::From;
+        let mut s = Set { looping: false, ..Set::default() };
+        let synth = s.add_track("Synth", Instrument::prism(None));
+        let c = s.add_clip(synth, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().notes = vec![Note { key: 60, length: 4.0, ..Default::default() }];
+        for from in [From::Main, From::One(2), From::Pair(2), From::Track(synth)] {
+            let t = s.add_track_of("In", Kind::Audio, Instrument::kit());
+            let t = s.track_mut(t).unwrap();
+            (t.arm, t.from) = (true, from);
+        }
+        let (mut to, rx) = RingBuffer::new(4 * 8192);
+        let (mut p, mut h) = player_with_input(48000.0, Some((rx, 4)));
+        let (instruments, devices) = engines(&s, 48000.0);
+        let plan = Arc::new(crate::plan::plan(&s));
+        h.send(Command::Song { set: Arc::new(s.clone()), plan, instruments, devices, values: vec![] });
+        for _ in 0..4096 {
+            for x in [0.1, 0.2, 0.3, 0.4] {
+                to.push(x).unwrap();
+            }
+        }
+        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        let mut out = vec![0f32; 2 * 4096];
+        p.process(&mut out);
+        let got: Vec<f32> = std::iter::from_fn(|| h.audio.pop().ok()).collect();
+        assert_eq!(got.len(), 4096 * 8, "four stereo tracks");
+        for f in got.chunks_exact(8) {
+            assert_eq!(f[..6], [0.1, 0.2, 0.3, 0.3, 0.3, 0.4]);
+        }
+        let synth: Vec<f32> = got.chunks_exact(8).flat_map(|f| [f[6], f[7]]).collect();
+        assert!(rms(&synth) > 0.005, "and what a track played");
+        // (it isn't heard twice for being recorded: what comes out has it once)
+        let own = &p.bufs[0];
+        assert!(own.iter().any(|x| *x != 0.0));
+    }
+
+    #[test]
+    fn rates_that_differ_are_brought_together() {
+        for (from, to) in [(44100.0, 48000.0), (48000.0, 44100.0), (16000.0, 48000.0), (96000.0, 48000.0)] {
+            let mut r = Resampler::new(from, to);
+            let mut out = vec![];
+            for i in 0..from as usize {
+                let mut f = [0f32; INPUTS];
+                f[0] = (i as f64 / from * 1000.0 * std::f64::consts::TAU).sin() as f32;
+                r.push(&f, 2, |o| out.push(o[0]));
+            }
+            assert!((out.len() as f64 - to).abs() < 3.0, "a second in is a second out: {}", out.len());
+            // the same tone, at the same level, and nothing else
+            let x = &out[2000..out.len() - 2000];
+            let (mut a, mut b) = (0f64, 0f64);
+            for (i, v) in x.iter().enumerate() {
+                let t = i as f64 / to * 1000.0 * std::f64::consts::TAU;
+                a += *v as f64 * t.sin();
+                b += *v as f64 * t.cos();
+            }
+            let (a, b) = (2.0 * a / x.len() as f64, 2.0 * b / x.len() as f64);
+            assert!(((a * a + b * b).sqrt() - 1.0).abs() < 0.01, "{from} to {to}");
+            let left = x.iter().enumerate().map(|(i, v)| {
+                let t = i as f64 / to * 1000.0 * std::f64::consts::TAU;
+                (*v as f64 - a * t.sin() - b * t.cos()).powi(2)
+            });
+            let left = (left.sum::<f64>() / x.len() as f64).sqrt();
+            assert!(left < 0.01, "{from} to {to}: {left}");
+        }
     }
 
     #[test]
@@ -3600,7 +3845,7 @@ mod tests {
         let t = s.add_track("Keys", Instrument::sampler("Keys"));
         s.track_mut(t).unwrap().arm = true;
         let (mut p, mut h) = start(&s);
-        h.send(Command::Record { from: 0.0, count_in: 0.0 });
+        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
         let mut out = vec![0f32; 2 * 512];
         p.process(&mut out);
         h.send(Command::Live { key: 60, velocity: 0.9, on: true });
@@ -3683,7 +3928,7 @@ mod tests {
         let mut s = Set::default();
         let t = s.add_track("Bass", Instrument::prism(Some("Reese")));
         let (mut tx, rx) = RingBuffer::new(48000 * 4);
-        let (mut p, mut h) = player_with_input(48000.0, Some(rx));
+        let (mut p, mut h) = player_with_input(48000.0, Some((rx, 2)));
         let (instruments, devices) = engines(&s, 48000.0);
         let plan = Arc::new(crate::plan::plan(&s));
         h.send(Command::Song { set: Arc::new(s.clone()), plan, instruments, devices, values: vec![] });

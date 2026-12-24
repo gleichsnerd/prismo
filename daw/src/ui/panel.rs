@@ -1617,6 +1617,9 @@ impl App {
         let mut outs = vec![AUTO.to_string()];
         outs.extend(self.outputs.iter().cloned());
         let cur_out = Some(self.audio_setup.device.clone().unwrap_or(AUTO.into()));
+        let mut ins = vec![AUTO.to_string()];
+        ins.extend(self.inputs.iter().map(|i| i.0.clone()));
+        let cur_in = Some(self.audio_setup.input.clone().unwrap_or(AUTO.into()));
         let rates: Vec<String> =
             [AUTO, "44100 Hz", "48000 Hz", "88200 Hz", "96000 Hz"].iter().map(|s| s.to_string()).collect();
         let cur_rate = Some(self.audio_setup.rate.map(|r| format!("{r} Hz")).unwrap_or(AUTO.into()));
@@ -1660,6 +1663,16 @@ impl App {
                 .align_y(Alignment::Center)
                 .into(),
                 "",
+            ),
+            line(
+                "Record from",
+                pick_list(ins, cur_in, Message::AudioInput)
+                    .text_size(12)
+                    .padding([3, 8])
+                    .width(260)
+                    .style(picker)
+                    .into(),
+                "Each audio track picks which of its inputs it records",
             ),
             line(
                 "Buffer",

@@ -147,6 +147,9 @@ pub enum Message {
     AudioBuffer(String),
     AudioCores(String),
     AudioLook,
+    AudioInput(String),
+    /// what an audio track records
+    RecordFrom(u64, crate::model::From),
     /// the open audio clip cut where its sounds start, or every so many beats
     SliceTransients,
     SliceEvery(f64),
@@ -551,6 +554,13 @@ pub enum Message {
     ReplRun,
 }
 
+/// A track being recorded, and the file its sound goes to.
+struct TakeFile {
+    track: u64,
+    file: PathBuf,
+    w: Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>,
+}
+
 pub struct App {
     pub set: Set,
     history: History,
@@ -571,7 +581,8 @@ pub struct App {
     rec_notes: Vec<RecNote>,
     /// the take being recorded, written to its file as it comes (long takes never sit in
     /// memory): the file, its writer, the frames so far
-    rec_file: Option<(PathBuf, hound::WavWriter<std::io::BufWriter<std::fs::File>>)>,
+    /// a file for each audio track being recorded
+    rec_files: Vec<TakeFile>,
     rec_frames: usize,
     rec_from: Option<f64>,
     rec_audio_from: f64,
@@ -660,6 +671,8 @@ pub struct App {
     /// the output, rate, buffer and cores asked for
     pub audio_setup: audio::AudioSetup,
     pub outputs: Vec<String>,
+    /// the inputs there are, and how many channels each has
+    pub inputs: Vec<(String, u16)>,
     /// the browser: what's searched for, which shelf, the sound files found
     pub browse_query: String,
     pub browse_shelf: String,
@@ -1130,7 +1143,7 @@ impl App {
             playing: false,
             recording: false,
             rec_notes: Vec::new(),
-            rec_file: None,
+            rec_files: Vec::new(),
             rec_frames: 0,
             rec_from: None,
             rec_audio_from: 0.0,
@@ -1197,6 +1210,7 @@ impl App {
             help: None,
             audio_setup,
             outputs: Vec::new(),
+            inputs: Vec::new(),
             browse_query: String::new(),
             browse_shelf: "All".into(),
             samples: Vec::new(),
@@ -1303,6 +1317,7 @@ impl App {
         let mut tasks = vec![self.load_sounds()];
         if self.player.is_some() {
             self.outputs = audio::outputs();
+            self.inputs = audio::inputs();
         }
         // PRISMO_PLUGIN=path#id: start with that plugin on a track, its window open (for trying
         // a plugin out, and for checking hosting by hand)
@@ -1901,31 +1916,41 @@ impl App {
                     0.0
                 };
                 self.rec_notes.clear();
-                self.rec_file = None;
+                self.rec_files.clear();
                 self.rec_frames = 0;
-                if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio) {
+                let tracks = audio::Recorded::of(&self.set);
+                if !tracks.ids().is_empty() {
                     let dir = self.recordings_dir();
                     let _ = std::fs::create_dir_all(&dir);
                     let stamp = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|d| d.as_secs())
                         .unwrap_or(0);
-                    let file = dir.join(format!("{}-{stamp}.wav", sanitize(&self.set.name)));
                     let spec = hound::WavSpec {
                         channels: 2,
                         sample_rate: self.rate as u32,
                         bits_per_sample: 32,
                         sample_format: hound::SampleFormat::Float,
                     };
-                    match hound::WavWriter::create(&file, spec) {
-                        Ok(w) => self.rec_file = Some((file, w)),
-                        Err(e) => self.status = format!("Can't record to disk: {e}"),
+                    for (i, id) in tracks.ids().iter().enumerate() {
+                        let name = self.set.track(*id).map(|t| t.name.clone()).unwrap_or_default();
+                        let more = if i == 0 { String::new() } else { format!("-{}", i + 1) };
+                        let file =
+                            dir.join(format!("{}-{}-{stamp}{more}.wav", sanitize(&self.set.name), sanitize(&name)));
+                        match hound::WavWriter::create(&file, spec) {
+                            Ok(w) => self.rec_files.push(TakeFile { track: *id, file, w: Some(w) }),
+                            Err(e) => {
+                                self.rec_files.clear();
+                                self.status = format!("Can't record to disk: {e}");
+                                return Task::none();
+                            }
+                        }
                     }
                 }
                 self.rec_from = Some(from);
                 self.recording = true;
                 self.playing = true;
-                self.send(Command::Record { from, count_in: count });
+                self.send(Command::Record { from, count_in: count, tracks });
             }
             Message::ToggleLoop => self.edit(|s| s.looping = !s.looping),
             Message::ToggleMetronome => self.edit(|s| s.metronome = !s.metronome),
@@ -2194,7 +2219,19 @@ impl App {
                     _ => self.status = format!("Couldn't load {name}"),
                 }
             }
-            Message::AudioLook => self.outputs = audio::outputs(),
+            Message::AudioLook => {
+                self.outputs = audio::outputs();
+                self.inputs = audio::inputs();
+            }
+            Message::AudioInput(d) => {
+                self.audio_setup.input = (d != "Automatic").then_some(d);
+                return self.reopen_audio();
+            }
+            Message::RecordFrom(track, from) => self.edit(|s| {
+                if let Some(t) = s.track_mut(track) {
+                    t.from = from;
+                }
+            }),
             Message::AudioDevice(d) => {
                 self.audio_setup.device = (d != "Automatic").then_some(d);
                 return self.reopen_audio();
@@ -5446,8 +5483,12 @@ impl App {
             self.rec_audio_from = p.shared.rec_from();
         }
         while let Ok(x) = p.audio.pop() {
-            if let Some((_, w)) = &mut self.rec_file {
-                let _ = w.write_sample(x);
+            // a frame of each track in turn, left and right
+            if !self.rec_files.is_empty() {
+                let i = self.rec_frames / 2 % self.rec_files.len();
+                if let Some(w) = &mut self.rec_files[i].w {
+                    let _ = w.write_sample(x);
+                }
                 self.rec_frames += 1;
             }
         }
@@ -5595,15 +5636,14 @@ impl App {
         });
         let last = self.rec_notes.iter().filter(|n| n.pass as usize + 1 == passes).cloned().collect::<Vec<_>>();
         let moves = edit::recorded_moves(if note_takes.is_some() { &last } else { &self.rec_notes });
-        let taken = self.rec_file.take();
-        let frames = std::mem::take(&mut self.rec_frames) / 2;
+        let taken = std::mem::take(&mut self.rec_files);
+        let frames = std::mem::take(&mut self.rec_frames) / 2 / taken.len().max(1);
         let from = self.rec_audio_from;
         let armed_inst: Vec<u64> =
             self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Instrument).map(|t| t.id).collect();
-        let armed_audio: Vec<u64> =
-            self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Audio).map(|t| t.id).collect();
-        let mut sound = None;
-        if let Some((file, mut w)) = taken {
+        let mut sounds = vec![];
+        for TakeFile { track, file, w } in taken {
+            let Some(mut w) = w else { continue };
             // whole frames only, or the file can't be finished
             if w.len() % 2 == 1 {
                 let _ = w.write_sample(0.0f32);
@@ -5612,12 +5652,12 @@ impl App {
             if let (Err(e), true) = (&done, frames > 0) {
                 // what there is of it is kept: it may still be saved by hand
                 self.status = format!("Couldn't finish the recording ({e}). What there is: {}", file.display());
-            } else if frames > 0 && armed_audio.is_empty() {
-                self.status = format!("Nothing was armed at the end. The recording is in {}", file.display());
+            } else if frames > 0 && self.set.track(track).is_none() {
+                self.status = format!("Its track is gone. The recording is in {}", file.display());
             } else if frames > 0 {
                 // read back: a long take streams from disk
                 match pool::load(&file, self.rate) {
-                    Ok(a) => sound = Some((file, Arc::new(a))),
+                    Ok(a) => sounds.push((track, file, Arc::new(a))),
                     Err(e) => self.status = format!("Couldn't read the recording back: {e}"),
                 }
             } else {
@@ -5627,7 +5667,7 @@ impl App {
         }
         let rate = self.rate;
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
-        let mut new_sound = None;
+        let mut new_sounds = vec![];
         let mut added = None;
         self.edit(|s| {
             for t in &armed_inst {
@@ -5656,82 +5696,24 @@ impl App {
             for t in &armed_inst {
                 edit::add_moves(s, *t, &moves);
             }
-            if let Some((file, a)) = &sound {
+            for (track, file, a) in &sounds {
                 let id = s.new_id();
                 let stored = base
                     .as_ref()
                     .and_then(|b| file.strip_prefix(b).ok())
                     .map(|p| p.to_string_lossy().into_owned())
                     .unwrap_or_else(|| file.to_string_lossy().into_owned());
-                s.sounds.push(Sound { id, name: "Recording".into(), path: stored });
-                let secs = a.frames as f64 / rate;
-                let end = time::beat_at(s, time::seconds(s, from) + secs);
-                // longer than once round the loop: a clip over the loop, a take each time round
-                let first = time::seconds(s, le) - time::seconds(s, from);
-                let round = time::seconds(s, le) - time::seconds(s, ls);
-                if s.looping && from < le && round > 0.0 && secs > first + 0.01 {
-                    let part = |offset: f64| AudioPart {
-                        sound: id,
-                        offset,
-                        gain: 0.0,
-                        fade_in: 0.0,
-                        fade_out: 0.0,
-                        reverse: false,
-                        warp: None,
-                        transpose: 0.0,
-                    };
-                    let mut takes = Vec::new();
-                    if from <= ls + 1e-6 {
-                        takes.push(part(0.0));
-                    }
-                    let mut at = first;
-                    while secs - at > round * 0.25 {
-                        takes.push(part(at));
-                        at += round;
-                    }
-                    for t in &armed_audio {
-                        if let Some(c) = s.add_clip(*t, ls, le - ls) {
-                            let clip = s.clip_mut(c).unwrap();
-                            clip.name = "Takes".into();
-                            clip.takes = takes
-                                .iter()
-                                .enumerate()
-                                .map(|(k, a)| crate::model::Take {
-                                    name: format!("Take {}", k + 1),
-                                    notes: vec![],
-                                    audio: Some(a.clone()),
-                                })
-                                .collect();
-                            clip.audio = takes.last().cloned();
-                        }
-                    }
-                    new_sound = Some((id, a.clone()));
-                    return;
-                }
-                for t in &armed_audio {
-                    if let Some(c) = s.add_clip(*t, from, (end - from).max(0.25)) {
-                        let clip = s.clip_mut(c).unwrap();
-                        clip.name = "Recording".into();
-                        clip.audio = Some(AudioPart {
-                            sound: id,
-                            offset: 0.0,
-                            gain: 0.0,
-                            fade_in: 0.0,
-                            fade_out: 0.0,
-                            reverse: false,
-                            warp: None,
-                            transpose: 0.0,
-                        });
-                    }
-                }
-                new_sound = Some((id, a.clone()));
+                let name = s.track(*track).map_or("Recording".into(), |t| format!("{} take", t.name));
+                s.sounds.push(Sound { id, name, path: stored });
+                edit::lay_recording(s, *track, id, from, a.frames as f64 / rate);
+                new_sounds.push((id, a.clone()));
             }
         });
         if let Some(a) = added {
             self.status = a;
         }
-        if let Some((id, a)) = new_sound {
-            self.pool.sounds.insert(id, a);
+        if !new_sounds.is_empty() {
+            self.pool.sounds.extend(new_sounds);
             self.send_pool();
         }
         self.rec_notes.clear();
