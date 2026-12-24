@@ -37,6 +37,8 @@ pub struct Wires {
     /// what of it keeps the song's time
     pub beats: Vec<String>,
     looked: Option<Instant>,
+    /// controllers, whose pads aren't for playing notes
+    leave: Vec<String>,
     /// kept, to ask what there is without starting afresh each time
     eyes: Option<midir::MidiInput>,
     /// this computer has no MIDI at all: don't go on asking
@@ -59,6 +61,7 @@ impl Wires {
         match &self.only {
             // (whoever's beat is followed is heard whatever's chosen)
             _ if crate::together::listening_to(name) => true,
+            _ if self.leave.iter().any(|p| p == name) => false,
             Some(n) => n == name,
             // (a port that plays back what programs send isn't a keyboard)
             None => !name.contains("Through"),
@@ -66,7 +69,7 @@ impl Wires {
     }
 
     /// Close those gone or not wanted, open those that are; the names of the new ones.
-    fn look(&mut self) -> Vec<String> {
+    fn look(&mut self, decks: &super::decks::Decks) -> Vec<String> {
         self.looked = Some(Instant::now());
         if self.eyes.is_none() {
             self.eyes = midir::MidiInput::new("prismo").ok();
@@ -81,6 +84,7 @@ impl Wires {
         let there: Vec<_> =
             input.ports().into_iter().filter_map(|p| Some((p.id(), input.port_name(&p).ok()?, p))).collect();
         self.ports = there.iter().map(|x| x.1.clone()).collect();
+        self.leave = self.ports.iter().filter(|p| decks.alone(p)).cloned().collect();
         let Some(to) = self.to.clone() else { return vec![] };
         let (keep, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.open)
             .into_iter()
@@ -134,18 +138,20 @@ impl App {
             self.wires.to = Some(Arc::new(Mutex::new(Pipes(tx, tx_ui))));
             self.wires.played = Some(rx_ui);
         }
-        let new = self.wires.look();
+        let new = self.wires.look(&self.decks);
         self.look_for_gear();
         match &new[..] {
             [] => {}
             [one] => self.status = format!("{one} is connected"),
             some => self.status = format!("{} keyboards and controllers are connected", some.len()),
         }
+        self.look_for_decks();
     }
 
     /// What there is to play, listed with the other sounds.
     fn look_for_gear(&mut self) {
-        let there = crate::gear::ports();
+        let mut there = crate::gear::ports();
+        there.retain(|p| !self.decks.not_gear(p));
         if there != self.wires.gear {
             let new: Vec<&String> = there.iter().filter(|p| !self.wires.gear.contains(p)).collect();
             if let [one] = new[..] {

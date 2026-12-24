@@ -41,6 +41,9 @@ it.
 - **Your gear**: play a synth or drum machine from a track over MIDI, with its knobs;
   bring its sound back in, lined up with the rest, to mix and record; send the song's beat
   to what keeps time; put a pedal or a rack box in a track's effects.
+- **Controllers**: Launchpad X, Mini MK3, Pro MK3 and MK2, APC mini and mk2, Launchkey MK3,
+  nanoKONTROL2, MPK mini, MiniLab 3 and fader boxes that speak Mackie Control work as they're
+  plugged in: pads start clips and light up as they do, faders are volumes, knobs the sound.
 - **In time with others**: Ableton Link, coming in on their bar; or following the beat a
   drum machine or sequencer sends.
 - **Studio**: make a sound with four dials and a living picture, or blend
@@ -146,6 +149,7 @@ src/
   devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices
   bodies.rs      things that ring: strings, bars, bells, tines
   fm.rs          four tones that bend each other
+  surface.rs     controllers: what their buttons mean and how to light them (ui/decks.rs)
   together.rs    keeping time with others (Ableton Link is in vendor/, C++)
   gear.rs        notes, knobs and the beat out to gear, each at its moment
   effects.rs     looper, beat repeat, auto pan, tape echo, pitch correction, vocoder, amp

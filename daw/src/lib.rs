@@ -39,6 +39,7 @@ pub mod selfplay;
 pub mod sounds;
 pub mod stretch;
 pub mod studio;
+pub mod surface;
 pub mod tape;
 pub mod tempo;
 #[cfg(test)]

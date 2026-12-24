@@ -68,7 +68,7 @@ impl Trip {
     }
 }
 
-type Sink = Box<dyn FnMut(&[u8]) -> bool + Send>;
+pub type Sink = Box<dyn FnMut(&[u8]) -> bool + Send>;
 
 static PORTS: Mutex<Option<HashMap<String, Weak<Port>>>> = Mutex::new(None);
 /// Ports that aren't: what's sent to them can be read (for tests).
@@ -81,22 +81,28 @@ pub fn pretend(name: &str) -> mpsc::Receiver<(Instant, Vec<u8>)> {
     rx
 }
 
-/// The names of what there is to send to.
+/// The names of what there is to send to, but for what isn't gear.
 pub fn ports() -> Vec<String> {
+    // (a port that plays back what's sent to it isn't)
+    let mut v = every_port();
+    v.retain(|n| !n.contains("Through") && !n.to_lowercase().contains("prismo"));
+    v
+}
+
+/// Everything there is to send to.
+pub fn every_port() -> Vec<String> {
     let mut v: Vec<String> = PRETEND.lock().unwrap().iter().flatten().map(|p| p.0.clone()).collect();
     static OUT: OnceLock<Mutex<Option<midir::MidiOutput>>> = OnceLock::new();
     let out = OUT.get_or_init(|| Mutex::new(midir::MidiOutput::new("prismo").ok())).lock().unwrap();
     if let Some(o) = &*out {
-        // (a port that plays back what's sent to it isn't gear)
-        let there = o.ports().into_iter().filter_map(|p| o.port_name(&p).ok());
-        v.extend(there.filter(|n| !n.contains("Through") && !n.to_lowercase().contains("prismo")));
+        v.extend(o.ports().into_iter().filter_map(|p| o.port_name(&p).ok()));
     }
     v.sort();
     v.dedup();
     v
 }
 
-fn connect(name: &str) -> Option<Sink> {
+pub fn connect(name: &str) -> Option<Sink> {
     if let Some(tx) = PRETEND.lock().unwrap().as_ref().and_then(|p| p.get(name)).cloned() {
         return Some(Box::new(move |m| tx.send((Instant::now(), m.to_vec())).is_ok()));
     }

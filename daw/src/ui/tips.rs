@@ -310,6 +310,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         BluetoothLook(false) => ("Stop looking for Bluetooth keyboards", ""),
         BluetoothJoin(_) => ("Play from this one, now and next time", ""),
         BluetoothLeave => ("Let go of the Bluetooth keyboard, and don't connect to it next time", ""),
+        UseDeck(_, true) => ("Put its pads, faders and lights to work", ""),
+        UseDeck(_, false) => ("Leave it alone: it plays notes, like any keyboard", ""),
         MidiRefresh => ("Look again for MIDI keyboards and controllers", ""),
         Learn => ("Tie a knob on your controller to one on screen: press this, move one, then the other", ""),
         RemoveMapping(_) => ("Untie it", ""),

@@ -27,7 +27,7 @@ const ROW: f32 = 46.0;
 /// how much of a square's left end starts it; the rest chooses it
 const START: f32 = 26.0;
 /// rows there are to fill, however few are filled
-const LEAST: usize = 6;
+pub(super) const LEAST: usize = 6;
 
 /// A square being recorded into: from which beat played, and until which once that's known.
 #[derive(Clone, Copy, Debug)]
@@ -55,12 +55,12 @@ pub struct State {
 }
 
 /// The tracks that have clips, in the order they're shown.
-fn columns(set: &Set) -> Vec<&Track> {
+pub(super) fn columns(set: &Set) -> Vec<&Track> {
     set.tracks.iter().filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio) && !set.hidden(t.id)).collect()
 }
 
 /// The clip at a square.
-fn there(set: &Set, track: u64, row: usize) -> Option<&Clip> {
+pub(super) fn there(set: &Set, track: u64, row: usize) -> Option<&Clip> {
     let scene = set.scenes.get(row)?.id;
     set.track(track)?.slots.iter().find(|s| s.scene == scene).map(|s| &s.clip)
 }
@@ -82,9 +82,16 @@ fn round(mut c: Clip) -> Clip {
     c
 }
 
+impl State {
+    /// Is it being recorded into?
+    pub fn takes(&self, track: u64, row: usize) -> bool {
+        self.taking.is_some_and(|t| t.track == track && t.row == row)
+    }
+}
+
 impl App {
     /// What a track plays from the grid (0: the song), what it's about to, and how far into it.
-    fn on_grid(&self, track: u64) -> (u64, u64, f64) {
+    pub(super) fn on_grid(&self, track: u64) -> (u64, u64, f64) {
         let Some(i) = self.plan.slots.iter().position(|s| s.id == track) else { return (0, 0, 0.0) };
         self.player.as_ref().map_or((0, 0, 0.0), |p| p.shared.grid(i))
     }
@@ -660,6 +667,7 @@ impl App {
             taking: self.launcher.taking.map(|t| (t.track, t.row, run >= t.from)),
             blink: run.fract() < 0.5,
             playing: self.playing,
+            pads: self.on_pads(),
         })
         .width(size.width)
         .height(size.height);
@@ -799,6 +807,8 @@ struct Squares<'a> {
     taking: Option<(u64, usize, bool)>,
     blink: bool,
     playing: bool,
+    /// the squares there are pads for on a controller: the first column and row, and how many
+    pads: Option<(usize, usize, usize, usize)>,
 }
 
 #[derive(Default)]
@@ -1007,6 +1017,25 @@ impl canvas::Program<Message> for Squares<'_> {
                 None => {}
             }
             f.fill_rectangle(Point::new(0.0, y + ROW / 2.0), Size::new(bounds.width, 1.0), alpha(LINE(), 0.4));
+        }
+        // what's on a controller's pads: its corners
+        if let Some((c, r, w, h)) = self.pads {
+            let (right, below) = ((c + w).min(self.cols.len()), (r + h).min(self.rows));
+            if c < right && r < below {
+                let (a, b) = (self.rect(c, r), self.rect(right - 1, below - 1));
+                let (x0, y0) = (a.x - 3.0, a.y - 3.0);
+                let (x1, y1) = (b.x + b.width + 3.0, b.y + b.height + 3.0);
+                for (x, y, dx, dy) in
+                    [(x0, y0, 1.0, 1.0), (x1, y0, -1.0, 1.0), (x0, y1, 1.0, -1.0), (x1, y1, -1.0, -1.0)]
+                {
+                    let corner = Path::new(|p| {
+                        p.move_to(Point::new(x + dx * 14.0, y));
+                        p.line_to(Point::new(x, y));
+                        p.line_to(Point::new(x, y + dy * 14.0));
+                    });
+                    f.stroke(&corner, Stroke::default().with_width(2.0).with_color(AMBER()));
+                }
+            }
         }
         // the squares
         for (c, t) in self.cols.iter().enumerate() {

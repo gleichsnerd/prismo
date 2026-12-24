@@ -2629,3 +2629,69 @@ fn a_plugins_outputs_and_notes() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn a_controller_just_works() {
+    use prismo_daw::surface::{Kind, place};
+    // a Launchpad, pressed and watched
+    let lights = prismo_daw::gear::pretend("Launchpad X LPX MIDI In");
+    let (press, from) = std::sync::mpsc::channel();
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::GridFromSong);
+    let _ = app.update(Message::SetView(View::Clips));
+    app.wires.ports = vec!["Launchpad X LPX MIDI Out".into(), "Some box".into()];
+    app.decks.plug("Launchpad X LPX MIDI Out", Kind::Launchpad(0x0c), from, None);
+    let _ = app.update(Message::Tick);
+    let sent: Vec<Vec<u8>> = lights.try_iter().map(|x| x.1).collect();
+    assert_eq!(sent[0], [0xf0, 0, 0x20, 0x29, 2, 0x0c, 0x0e, 1, 0xf7], "told a program's here");
+    // the first track's first clip is lit in its colour, and an empty square isn't
+    let led = |n: u8| sent.iter().rev().find(|m| m.len() == 13 && m[8] == n).map(|m| [m[9], m[10], m[11]]).unwrap();
+    assert!(led(81).iter().any(|x| *x > 10) && led(11) == [0, 0, 0], "{:?}", led(81));
+    // its arrows move what it shows
+    press.send([0xb0, 94, 127]).unwrap();
+    let _ = app.update(Message::Tick);
+    shot(&app, "controller-grid");
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    shot(&app, "controller-setup");
+
+    // a fader box: a hand on it moves the track, and the track moves it
+    let motors = prismo_daw::gear::pretend("X-Touch INT");
+    let (hand, from) = std::sync::mpsc::channel();
+    app.decks.plug("X-Touch INT", Kind::Mackie, from, None);
+    let first = app.set.tracks[0].id;
+    hand.send([0x90, 104, 127]).unwrap();
+    hand.send([0xe0, 0, 0x40]).unwrap();
+    hand.send([0x90, 16, 127]).unwrap();
+    let _ = app.update(Message::Tick);
+    let t = app.set.track(first).unwrap();
+    assert!((place(t.volume) - 0.5).abs() < 0.01 && t.mute, "{}", t.volume);
+    motors.try_iter().for_each(drop);
+    hand.send([0x90, 104, 0]).unwrap();
+    let _ = app.update(Message::Volume(first, 0.0));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let _ = app.update(Message::Tick);
+    let sent: Vec<Vec<u8>> = motors.try_iter().map(|x| x.1).collect();
+    let v = (place(0.0) * 16383.0).round() as u16;
+    assert!(sent.contains(&vec![0xe0, (v & 127) as u8, (v >> 7) as u8]), "{sent:?}");
+
+    // a keyboard's knobs turn the sound's main controls, from where they are
+    let (turn, from) = std::sync::mpsc::channel();
+    let Some(Kind::Knobs(at)) = prismo_daw::surface::known("MPK mini 3") else { panic!() };
+    app.decks.plug("MPK mini 3", Kind::Knobs(at), from, None);
+    let _ = app.update(Message::SelectTrack(first));
+    let was = app.set.track(first).unwrap().instrument.clone();
+    turn.send([0xb0, at[0], 0]).unwrap();
+    let _ = app.update(Message::Tick);
+    turn.send([0xb0, at[0], 127]).unwrap();
+    let _ = app.update(Message::Tick);
+    let now = &app.set.track(first).unwrap().instrument;
+    let spec = prismo_daw::params::main(now).iter().find(|p| p.choices.is_empty()).unwrap();
+    assert_ne!(&was, now);
+    assert_eq!(now.value(&spec.id), Some(spec.max));
+    // let go of, the Launchpad's itself again
+    lights.try_iter().for_each(drop);
+    app.decks.open.clear();
+    assert_eq!(lights.try_iter().last().unwrap().1, [0xf0, 0, 0x20, 0x29, 2, 0x0c, 0x0e, 0, 0xf7]);
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

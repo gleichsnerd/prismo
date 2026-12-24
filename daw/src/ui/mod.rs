@@ -8,6 +8,7 @@
 pub mod arrange;
 mod bluetooth;
 pub mod clips;
+pub mod decks;
 pub mod grid;
 pub mod guide;
 pub mod help;
@@ -576,6 +577,10 @@ pub enum Message {
     KeepPlayed,
     MidiRefresh,
     MidiPort(String),
+    /// put a known controller to work, or leave it a plain one
+    UseDeck(String, bool),
+    /// a port's a box of faders
+    FaderBox(String),
     /// look for keyboards over Bluetooth, or stop
     BluetoothLook(bool),
     BluetoothJoin(crate::bluetooth::Found),
@@ -761,6 +766,7 @@ pub struct App {
     pub step: Option<f64>,
     pub palette: Option<(String, usize)>,
     pub wires: keyboards::Wires,
+    pub decks: decks::Decks,
     /// who the song keeps time with, and what's been agreed with them
     pub with: With,
     lead: Option<crate::together::Lead>,
@@ -1416,6 +1422,7 @@ impl App {
             step: None,
             palette: None,
             wires: keyboards::Wires::load(),
+            decks: decks::Decks::load(),
             with: With::Alone,
             lead: None,
             told: Default::default(),
@@ -5205,6 +5212,8 @@ impl App {
             }),
             Message::MidiRefresh => self.look_for_wires(),
             Message::MidiPort(name) => return self.pick_wire(name),
+            Message::UseDeck(port, on) => self.use_deck(port, on),
+            Message::FaderBox(port) => self.fader_box(port),
             Message::BluetoothLook(on) => self.look_for_bluetooth(on),
             Message::BluetoothJoin(device) => self.join_bluetooth(device, false),
             Message::BluetoothLeave => {
@@ -6447,6 +6456,7 @@ impl App {
         self.keep_writing();
         let mut incoming = Vec::new();
         self.hear_wires(&mut incoming);
+        self.decks_tick();
         self.trips();
         self.hear_bluetooth(&mut incoming);
         self.grid_tick();

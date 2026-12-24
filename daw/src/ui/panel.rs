@@ -1762,6 +1762,34 @@ impl App {
         c.into()
     }
 
+    /// The controllers that are known, and what each does.
+    fn decks_list(&self) -> Element<'_, Message> {
+        let mut v = column![].spacing(6);
+        for port in self.wires.ports.iter().filter(|p| self.decks.is(p).is_some()) {
+            let Some(kind) = self.decks.is(port) else { continue };
+            let on = self.decks.on(port);
+            let does = if on { kind.does() } else { "Left alone" };
+            let b = small(if on { "On" } else { "Off" }, on, MINT(), Message::UseDeck(port.clone(), !on));
+            v = v.push(line(kind.name(), b, does));
+        }
+        // (only where there's something it could be)
+        let others: Vec<String> =
+            self.wires.ports.iter().filter(|p| self.decks.is(p).is_none() && !p.contains("Through")).cloned().collect();
+        if !others.is_empty() {
+            v = v.push(line(
+                "Faders",
+                pick_list(others, None::<String>, Message::FaderBox)
+                    .placeholder("I have a fader box…")
+                    .text_size(12)
+                    .padding([3, 8])
+                    .style(picker)
+                    .into(),
+                "For any that speaks Mackie Control",
+            ));
+        }
+        v.into()
+    }
+
     fn setup_tab(&self) -> Element<'_, Message> {
         use super::keyboards::{ALL, NONE};
         let mut ports: Vec<String> = vec![ALL.into(), NONE.into()];
@@ -1830,6 +1858,7 @@ impl App {
             ),],
             text(wires).size(11).font(SANS).color(DIM()),
             self.bluetooth_line(),
+            self.decks_list(),
             line("Knobs", self.mappings_view(), ""),
             heading("Your gear"),
             self.gear_list(),
