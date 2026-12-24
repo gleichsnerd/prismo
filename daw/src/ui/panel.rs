@@ -805,14 +805,20 @@ impl App {
             ("A semitone down", Message::Transpose(-1)),
             ("Into the scale", Message::FitScale),
         ];
+        const STEP: &str = "Put them in one by one, from a keyboard";
+        const CODE: &str = "Write them as code (Wish)";
         let drums = self.on_drum_grid();
         let mut doing: Vec<String> =
             DO.iter().take(if drums { 2 } else { DO.len() }).map(|d| d.0.to_string()).collect();
         if !drums {
             doing.extend(chords.iter().map(|c| format!("Chord: {c}")));
+            doing.push(STEP.into());
         }
+        doing.push(CODE.into());
         let change = tip(
             pick_list(doing, None::<String>, |n| match n.strip_prefix("Chord: ") {
+                _ if n == STEP => Message::StepInput,
+                _ if n == CODE => Message::ClipWish,
                 Some(c) => Message::Chord(c.to_string()),
                 None => DO.iter().find(|d| d.0 == n).map_or(Message::Noop, |d| d.1.clone()),
             })
@@ -849,7 +855,6 @@ impl App {
                     "",
                     Position::Top
                 ),
-                small("Step", self.step.is_some(), MINT(), Message::StepInput),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
@@ -884,7 +889,9 @@ impl App {
                 "",
                 Position::Top
             ),
-            small("Wish", self.clip_wish, VIOLET(), Message::ClipWish),
+            // (these are in the menu, and here while they're on, to be seen and turned off)
+            self.step.map(|_| small("Step by step", true, MINT(), Message::StepInput)),
+            self.clip_wish.then(|| small("As code", true, VIOLET(), Message::ClipWish)),
             Space::new().width(Fill),
             colors,
             small("Close", false, VIOLET(), Message::CloseEditor),

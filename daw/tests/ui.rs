@@ -959,6 +959,103 @@ fn clips_that_carry_turn_to_audio_and_go_together() {
     assert_eq!(app.selected.iter().filter(|c| app.set.clip(**c).unwrap().1.start == 4.0).count(), 0);
 }
 
+/// The everyday jobs, done by someone who only reads what's on the screen: how many presses each
+/// takes. More than three means it's been buried.
+#[test]
+fn everyday_jobs_are_in_sight() {
+    let fresh = || App::new(Set::demo(), None, false);
+    let press = |app: &mut App, words: &[&str]| {
+        assert!(words.len() <= 3, "{words:?}");
+        for w in words {
+            drive(app, |ui| {
+                ui.click(*w).unwrap_or_else(|_| panic!("there's no {w} to press, of {words:?}"));
+            });
+        }
+    };
+    let open_menu = |app: &mut App, row: usize| {
+        let p = Point::new(beat_x(app, 2.0), row_y(row));
+        drive(app, |ui| right_click(ui, p));
+    };
+
+    // more music
+    let mut app = fresh();
+    let n = app.set.tracks.len();
+    press(&mut app, &["Drums"]);
+    // (the track that's called that is picked, not another added)
+    assert_eq!(app.set.tracks.len(), n);
+    press(&mut app, &["Synth"]);
+    assert_eq!(app.set.tracks.len(), n + 1);
+    // (drawn on the empty track: "+ Add a clip")
+    let p = Point::new(330.0, row_y(n));
+    drive(&mut app, |ui| click(ui, p));
+    assert_eq!(app.set.tracks[n].clips.len(), 1);
+
+    // a clip twice over, round and round, silent, gone
+    let mut app = fresh();
+    open_menu(&mut app, 1);
+    press(&mut app, &["Duplicate"]);
+    assert_eq!(app.set.tracks[1].clips.len(), 2);
+    open_menu(&mut app, 0);
+    press(&mut app, &["Repeat it"]);
+    assert!(app.set.tracks[0].clips[0].looped.is_some());
+    open_menu(&mut app, 0);
+    press(&mut app, &["Mute"]);
+    assert!(app.set.tracks[0].clips[0].mute);
+    open_menu(&mut app, 0);
+    press(&mut app, &["Delete"]);
+    assert!(app.set.tracks[0].clips.is_empty());
+
+    // an effect, a pattern, sharing it, help
+    let mut app = fresh();
+    press(&mut app, &["Bass", "Sound & effects", "Reverb"]);
+    assert_eq!(app.set.tracks[1].devices.len(), 1);
+    let mut app = fresh();
+    press(&mut app, &["Export"]);
+    assert!(app.export.is_some());
+    let mut app = fresh();
+    press(&mut app, &["Mixer"]);
+    assert_eq!(app.view, View::Mixer);
+    let mut app = fresh();
+    press(&mut app, &["?"]);
+    assert!(app.help.is_some());
+}
+
+/// A menu is short enough to read at a glance, its rarer things a page away.
+#[test]
+fn menus_stay_short() {
+    use prismo_daw::pool::Audio;
+    let mut app = App::new(Set::demo(), None, false);
+    let x: Vec<f32> = (0..96000 * 4).map(|i| (i as f32 * 0.01).sin() * 0.3).collect();
+    let _ = app.update(Message::AudioLoaded(vec![("a.wav".into(), Ok(std::sync::Arc::new(Audio::new(x))))]));
+    let row = app.set.tracks.len() - 1;
+    let p = Point::new(beat_x(&app, 2.0), row_y(row));
+    drive(&mut app, |ui| right_click(ui, p));
+    shot(&app, "short-one");
+    let has = |app: &mut App, w: &str| {
+        let mut there = false;
+        drive(app, |ui| there = ui.find(w).is_ok());
+        there
+    };
+    for w in ["Open", "Duplicate", "Repeat it", "Split at the playhead", "Mute", "Copy", "Cut", "Delete"] {
+        assert!(has(&mut app, w), "{w}");
+    }
+    assert!(!has(&mut app, "Drums, from its beat"));
+    let at = app.menu.as_ref().unwrap().at;
+    drive(&mut app, |ui| {
+        ui.click("Turn it into\u{2026}").unwrap();
+    });
+    assert!(has(&mut app, "Drums, from its beat") && !has(&mut app, "Duplicate"));
+    assert_eq!(app.menu.as_ref().unwrap().at, at, "the page is where the menu was");
+    shot(&app, "short-into");
+    drive(&mut app, |ui| {
+        ui.click("\u{2190} Turn it into").unwrap();
+    });
+    assert!(has(&mut app, "Duplicate"));
+    let _ = app.update(Message::CloseMenu);
+    let _ = app.update(Message::TrackMenu(app.set.tracks[1].id));
+    shot(&app, "short-track");
+}
+
 /// Delete pressed once too often leaves the clip alone; a right-click takes a note away.
 #[test]
 fn deleting_notes_never_deletes_the_clip() {

@@ -73,6 +73,8 @@ fn most_notes(set: &Set, drums: bool) -> usize {
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuOf {
     Clip(u64),
+    /// what a clip can be made into
+    ClipInto(u64),
     Track(u64),
     /// a square of the clip grid: its track and row
     Square(u64, usize),
@@ -261,42 +263,51 @@ impl App {
             .padding([7, 10])
             .into()
         };
+        // a thin line between kinds of thing
+        let rule = || -> Element<'a, Message> {
+            container(container(Space::new()).height(1).width(Fill).style(fill(LINE()))).padding([4, 10]).into()
+        };
+        // more of the menu, in its place
+        let page = |label: &str, of: MenuOf| -> Element<'a, Message> {
+            button(text(label.to_string()).size(12).font(SANS).width(Fill))
+                .padding([5, 10])
+                .width(Fill)
+                .style(quiet(false, VIOLET()))
+                .on_press(Message::MenuPage(of))
+                .into()
+        };
         match &m.of {
             MenuOf::Clip(id) => {
                 let Some((_, c)) = self.set.clip(*id) else { return Space::new().into() };
                 items.push(item("Open", "Double-click", false, vec![Message::OpenClip(*id)]));
-                items.push(item(
-                    "Loop this clip",
-                    "",
-                    false,
-                    vec![Message::SetLoop(c.start, c.start + c.length), Message::Seek(c.start)],
-                ));
+                items.push(rule());
                 items.push(item("Duplicate", "Cmd+D", false, vec![Message::Duplicate]));
-                items.push(item("Put it in the clip grid", "", false, vec![Message::ClipToGrid(*id)]));
-                if c.audio.is_some() {
-                    items.push(item("Play it on the keys", "", false, vec![Message::KeysFromClip(*id)]));
-                    use crate::hear::What;
-                    for (name, what) in [
-                        ("Turn its beat into drums", What::Beat),
-                        ("Turn its tune into notes", What::Tune),
-                        ("Turn its chords into notes", What::Chords),
-                    ] {
-                        items.push(item(name, "", false, vec![Message::HearNotes(*id, what)]));
-                    }
-                }
-                items.push(item("Turn it into audio", "", false, vec![Message::ToAudio(*id)]));
+                let words = if c.looped.is_some() { "Stop repeating it" } else { "Repeat it" };
+                items.push(item(words, "Shift+L", false, vec![Message::ClipLoop]));
                 items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
+                items.push(item(if c.mute { "Unmute" } else { "Mute" }, "Shift+M", false, vec![Message::ClipMute]));
                 items.push(item("Copy", "Cmd+C", false, vec![Message::Copy]));
                 items.push(item("Cut", "Cmd+X", false, vec![Message::Cut]));
-                items.push(item(
-                    if c.looped.is_some() { "Stop repeating" } else { "Repeat" },
-                    "Shift+L",
-                    false,
-                    vec![Message::ClipLoop],
-                ));
-                items.push(item(if c.mute { "Unmute" } else { "Mute" }, "Shift+M", false, vec![Message::ClipMute]));
+                items.push(rule());
+                items.push(page("Turn it into\u{2026}", MenuOf::ClipInto(*id)));
                 items.push(colors(|_, i| Message::ClipColor(i), *id));
                 items.push(item("Delete", "Delete", true, vec![Message::DeleteSelected]));
+            }
+            MenuOf::ClipInto(id) => {
+                let Some((_, c)) = self.set.clip(*id) else { return Space::new().into() };
+                items.push(page("\u{2190} Turn it into", MenuOf::Clip(*id)));
+                items.push(rule());
+                use crate::hear::What;
+                if c.audio.is_some() {
+                    items.push(item("Drums, from its beat", "", false, vec![Message::HearNotes(*id, What::Beat)]));
+                    items.push(item("Notes, from its tune", "", false, vec![Message::HearNotes(*id, What::Tune)]));
+                    items.push(item("Notes, from its chords", "", false, vec![Message::HearNotes(*id, What::Chords)]));
+                    items.push(item("A sound to play on the keys", "", false, vec![Message::KeysFromClip(*id)]));
+                    items.push(item("One plain recording, edits and all", "", false, vec![Message::ToAudio(*id)]));
+                } else {
+                    items.push(item("Audio", "", false, vec![Message::ToAudio(*id)]));
+                }
+                items.push(item("A square in the clip grid", "", false, vec![Message::ClipToGrid(*id)]));
             }
             MenuOf::Square(track, r) => {
                 let clip = self.set.scenes.get(*r).and_then(|s| {
@@ -430,14 +441,6 @@ impl App {
                     vec![Message::SelectTrack(id), Message::SetTab(Tab::Devices)],
                 ));
                 if t.kind == Kind::Instrument {
-                    if !matches!(t.instrument, crate::model::Instrument::Plugin { .. }) {
-                        items.push(item(
-                            "Save this sound",
-                            "",
-                            false,
-                            vec![Message::SelectTrack(id), Message::KeepSound(Some(id))],
-                        ));
-                    }
                     items.push(item(
                         "Add a clip",
                         "",
@@ -472,8 +475,19 @@ impl App {
                     if t.kind == Kind::Instrument {
                         items.push(item("Freeze to audio (spares the CPU)", "", false, vec![Message::Freeze(id)]));
                     }
-                    items.push(item("Move up", "", false, vec![Message::MoveTrack(id, -1)]));
-                    items.push(item("Move down", "", false, vec![Message::MoveTrack(id, 1)]));
+                    items.push(
+                        container(
+                            row![
+                                text("Move it").size(12).font(SANS).width(Fill),
+                                small("Up", false, VIOLET(), Message::MenuDo(vec![Message::MoveTrack(id, -1)])),
+                                small("Down", false, VIOLET(), Message::MenuDo(vec![Message::MoveTrack(id, 1)])),
+                            ]
+                            .spacing(6)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([2, 10])
+                        .into(),
+                    );
                     items.push(colors(Message::TrackColor, id));
                     items.push(item("Delete the track", "", true, vec![Message::RemoveTrack(id)]));
                 }

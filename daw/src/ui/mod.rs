@@ -84,6 +84,8 @@ pub enum Message {
     TrackMenu(u64),
     /// a knob's, where the pointer is
     KnobMenu(u64, Target, String, f32),
+    /// another page of the menu that's open
+    MenuPage(guide::MenuOf),
     MenuDo(Vec<Message>),
     CloseMenu,
     /// Escape: close whatever is on top
@@ -1786,6 +1788,7 @@ impl App {
                     m.at.y -= self.lanes_y;
                 }
                 match m.of {
+                    guide::MenuOf::ClipInto(_) => {}
                     guide::MenuOf::Clip(c) => {
                         if !self.selected.contains(&c) {
                             self.selected = vec![c];
@@ -1805,6 +1808,11 @@ impl App {
                 // the clip's commands are for clips, not for notes picked in the editor
                 self.notes.clear();
                 self.menu = Some(m);
+            }
+            Message::MenuPage(of) => {
+                if let Some(m) = &mut self.menu {
+                    m.of = of;
+                }
             }
             Message::KnobMenu(track, target, name, def) => {
                 self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Knob(track, target, name, def) });

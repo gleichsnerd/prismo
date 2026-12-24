@@ -98,8 +98,14 @@ fn tool_plain<'a>(ic: Icon, m: Message) -> Element<'a, Message> {
 }
 
 /// Something an audio track can record, as it's called.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Choice(crate::model::From, String);
+
+impl PartialEq for Choice {
+    fn eq(&self, o: &Choice) -> bool {
+        self.0 == o.0
+    }
+}
 
 impl std::fmt::Display for Choice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -120,7 +126,7 @@ impl App {
             v.extend((2..ch - 1).step_by(2).map(|i| Choice(From::Pair(i), format!("Inputs {} and {}", i + 1, i + 2))));
         }
         let others = self.set.tracks.iter().filter(|t| t.id != track && t.kind != Kind::Return);
-        v.extend(others.map(|t| Choice(From::Track(t.id), format!("What {} plays", t.name))));
+        v.extend(others.map(|t| Choice(From::Track(t.id), format!("The {} track", t.name))));
         v
     }
 
@@ -513,6 +519,8 @@ impl App {
                     .find(|c| c.0 == t.from)
                     .cloned()
                     .unwrap_or(Choice(t.from, "An input that isn't there".into()));
+                // (on its own, "Microphone" would seem to be what's heard on the track)
+                let now = Choice(now.0, format!("Records: {}", now.1));
                 pick_list(all, Some(now), move |c| Message::RecordFrom(id, c.0))
                     .text_size(11)
                     .font(SANS)
