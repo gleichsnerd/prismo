@@ -61,15 +61,15 @@ pub const ALL: &[Pattern] = &[
     p(
         Part::Drums,
         "Four on the floor",
-        "36 X...X...X...X... 38 ....x.......x... 42 ..x...x...x...x. 46 ..............x.",
+        "36 X...X...X...X... 38 ....x.......x... 40 ..x...x...x...x. 41 ..............x.",
     ),
-    p(Part::Drums, "Classic rock", "36 X.......X.x..... 38 ....X.......X... 42 x.x.x.x.x.x.x.x."),
-    p(Part::Drums, "Laid-back hip hop", "36 X..x...x..X..... 38 ....X.......X..- 42 x.x-x.x.x.x-x.x."),
-    p(Part::Drums, "Trap", "36 X.....x...X..... 39 ........X....... 38 ........X....... 42 x.x.x.xxx.x.xxxx"),
-    p(Part::Drums, "Reggaeton", "36 X...X...X...X... 38 ...x..x....x..x. 42 x.x.x.x.x.x.x.x."),
-    p(Part::Drums, "Drum and bass", "36 X.........X..... 38 ....X..-.-..X... 42 x.x.x.x.x.x.x.x."),
-    p(Part::Drums, "Half-time", "36 X.........x..... 38 ........X....... 42 x.-.x.-.x.-.x.-."),
-    p(Part::Drums, "Funk", "36 X.x...x...x..x.. 38 ....X..-.-..X..- 42 x-x-x-x-x-x-x-x- 46 ..........x....."),
+    p(Part::Drums, "Classic rock", "36 X.......X.x..... 38 ....X.......X... 40 x.x.x.x.x.x.x.x."),
+    p(Part::Drums, "Laid-back hip hop", "36 X..x...x..X..... 38 ....X.......X..- 40 x.x-x.x.x.x-x.x."),
+    p(Part::Drums, "Trap", "36 X.....x...X..... 39 ........X....... 38 ........X....... 40 x.x.x.xxx.x.xxxx"),
+    p(Part::Drums, "Reggaeton", "36 X...X...X...X... 38 ...x..x....x..x. 40 x.x.x.x.x.x.x.x."),
+    p(Part::Drums, "Drum and bass", "36 X.........X..... 38 ....X..-.-..X... 40 x.x.x.x.x.x.x.x."),
+    p(Part::Drums, "Half-time", "36 X.........x..... 38 ........X....... 40 x.-.x.-.x.-.x.-."),
+    p(Part::Drums, "Funk", "36 X.x...x...x..x.. 38 ....X..-.-..X..- 40 x-x-x-x-x-x-x-x- 41 ..........x....."),
     p(Part::Bass, "Steady eighths", "0.2.0 2.2.0 4.2.0 6.2.0 8.2.0 10.2.0 12.2.0 14.2.0"),
     p(Part::Bass, "Long notes", "0.15.0"),
     p(Part::Bass, "Bounce", "0.3.0 6.1.0 8.2.7 11.1.0 12.2.4 14.2.0"),
@@ -188,7 +188,11 @@ mod tests {
             for n in &notes {
                 assert!(n.start + n.length <= p.length() + 1e-6, "{}", p.name);
                 match p.part {
-                    Part::Drums => assert!(pads.contains(&n.key), "{}: no drum on {}", p.name, n.key),
+                    // (every beat here is kick, snare, clap and hats: a tom would be a slip)
+                    Part::Drums => {
+                        assert!(pads.contains(&n.key), "{}: no drum on {}", p.name, n.key);
+                        assert!([36, 38, 39, 40, 41].contains(&n.key), "{}: {}", p.name, n.key);
+                    }
                     _ => assert!(SCALE.contains(&(n.key as i32 % 12)), "{}: {} is out of key", p.name, n.key),
                 }
                 if p.part == Part::Bass {

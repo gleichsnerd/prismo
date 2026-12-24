@@ -6,7 +6,9 @@
 use std::sync::Arc;
 
 use crate::instrument::Expression;
-use crate::model::{AudioPart, Clip, Kind, Looped, Moved, Note, Pin, Point, Set, Take, TempoChange, Touch, along};
+use crate::model::{
+    AudioPart, Clip, Instrument, Kind, Looped, Moved, Note, Pin, Point, Set, Take, TempoChange, Touch, along,
+};
 use crate::time;
 use crate::ui::roll::Under;
 
@@ -270,6 +272,57 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
     let new = t.id;
     set.tracks.insert(at + 1, t);
     Some(new)
+}
+
+/// Notes heard in a recording, on a track of their own after its: where they are in it, in the
+/// song's time. Returns the track and the clip.
+pub fn heard_track(
+    set: &mut Set,
+    clip: u64,
+    what: crate::hear::What,
+    heard: &[crate::hear::Heard],
+) -> Option<(u64, u64)> {
+    use crate::hear::What;
+    let (track, c) = set.clip(clip)?;
+    let part = c.audio.as_ref()?;
+    let at = |t: f64| crate::stretch::content_of(set, c, part, t);
+    let long = c.extent();
+    let notes: Vec<Note> = heard
+        .iter()
+        .filter_map(|h| {
+            let (a, b) = (at(h.at).max(0.0), at(h.at + h.length).min(long));
+            let fits = a < long - 1e-3 && b > a;
+            fits.then(|| Note {
+                key: h.key,
+                start: a,
+                length: (b - a).max(0.05),
+                velocity: h.velocity,
+                ..Default::default()
+            })
+        })
+        .collect();
+    if notes.is_empty() {
+        return None;
+    }
+    let (after, start, length, looped) = (track.id, c.start, c.length, c.looped);
+    let (word, inst) = match what {
+        What::Beat => ("drums", Instrument::kit()),
+        What::Tune => ("tune", Instrument::prism(Some("Electric keys"))),
+        What::Chords => ("chords", Instrument::prism(Some("Electric keys"))),
+    };
+    let name = format!("{} {word}", track.name);
+    let id = set.add_track(&name, inst);
+    // next to the recording it came from
+    let from = set.tracks.iter().position(|t| t.id == id)?;
+    let made = set.tracks.remove(from);
+    let to = set.tracks.iter().position(|t| t.id == after).map_or(from, |i| i + 1);
+    set.tracks.insert(to, made);
+    let new = set.add_clip(id, start, length)?;
+    let c = set.clip_mut(new)?;
+    c.name = name;
+    c.notes = notes;
+    c.looped = looped;
+    Some((id, new))
 }
 
 /// Pin a moment of a sound to the beat it falls on now, so nothing moves till it's dragged. The

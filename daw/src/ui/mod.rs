@@ -530,6 +530,9 @@ pub enum Message {
     Surprise(u64),
     /// an instrument from an audio clip, or from a file (and once it's read)
     KeysFromClip(u64),
+    /// listen for notes in a recording, and what was heard
+    HearNotes(u64, crate::hear::What),
+    NotesHeard(u64, crate::hear::What, Vec<crate::hear::Heard>),
     KeysFromFile(PathBuf),
     KeysPick,
     KeysFromRead(String, Result<Arc<Audio>, String>),
@@ -3133,6 +3136,43 @@ impl App {
                 });
                 self.status = format!("Not this one? Press again, or go back with Undo ({})", tips::keys("Cmd+Z"));
                 self.try_sound(id);
+            }
+            Message::HearNotes(id, what) => {
+                let Some((_, c)) = self.set.clip(id) else { return Task::none() };
+                let Some(part) = &c.audio else { return Task::none() };
+                let Some(a) = self.pool.sounds.get(&part.sound).cloned() else {
+                    self.status = "That recording isn't loaded".into();
+                    return Task::none();
+                };
+                // the part of it the clip plays, a little over
+                let to = crate::stretch::sound_at(&self.set, c, part, c.extent());
+                let (from, to) = (part.offset.max(0.0), to + 0.05);
+                let rate = self.rate;
+                self.status = "Listening…".into();
+                return Task::perform(
+                    async move {
+                        let heard = tokio::task::spawn_blocking(move || {
+                            let at = |t: f64| ((t * rate) as usize).min(a.frames) * 2;
+                            let mut v = crate::hear::notes(&a.data[at(from)..at(to)], rate, what);
+                            v.iter_mut().for_each(|h| h.at += from);
+                            v
+                        });
+                        heard.await.unwrap_or_default()
+                    },
+                    move |v| Message::NotesHeard(id, what, v),
+                );
+            }
+            Message::NotesHeard(id, what, heard) => {
+                let mut made = None;
+                self.edit(|s| made = edit::heard_track(s, id, what, &heard));
+                match made {
+                    Some((track, clip)) => {
+                        self.track = Some(track);
+                        self.status = format!("Heard {} notes. They're on a track of their own", heard.len());
+                        return self.update(Message::OpenClip(clip));
+                    }
+                    None => self.status = "Couldn't make out any notes in it".into(),
+                }
             }
             Message::KeysFromClip(id) => {
                 let Some((_, c)) = self.set.clip(id) else { return Task::none() };

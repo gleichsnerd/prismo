@@ -46,6 +46,34 @@ fn ticks(b: f64) -> u32 {
     (b.max(0.0) * PPQ as f64).round() as u32
 }
 
+/// The Kit's drums and the keys everyone else's are on (General MIDI's), its own first.
+const DRUMS: &[(u8, &[u8])] = &[
+    (36, &[36]),
+    (49, &[35]),
+    (37, &[37]),
+    (38, &[38]),
+    (50, &[40]),
+    (39, &[39]),
+    (40, &[42]),
+    (51, &[44]),
+    (41, &[46]),
+    (42, &[45, 41, 43]),
+    (43, &[47, 48]),
+    (44, &[50]),
+    (45, &[49, 52, 55, 57]),
+    (46, &[51, 53, 59]),
+    (47, &[56]),
+    (48, &[82, 54, 69, 70]),
+];
+
+/// The Kit's key for a drum in a file from elsewhere, and the other way about.
+pub fn drum_in(key: u8) -> u8 {
+    DRUMS.iter().find(|d| d.1.contains(&key)).map_or(key, |d| d.0)
+}
+pub fn drum_out(key: u8) -> u8 {
+    DRUMS.iter().find(|d| d.0 == key).map_or(key, |d| d.1[0])
+}
+
 /// A set's instrument tracks as a type-1 MIDI file: a tempo track, then one per track (each on
 /// its own channel, the Kit's on 10).
 pub fn export(set: &Set) -> Vec<u8> {
@@ -87,8 +115,9 @@ pub fn export(set: &Set) -> Vec<u8> {
                 let s = c.start + n.start;
                 let e = c.start + (n.start + n.length).min(c.length);
                 let v = ((n.velocity * 127.0).round() as u8).clamp(1, 127);
-                ev.push((ticks(s), 2, vec![0x90 | ch, n.key, v]));
-                ev.push((ticks(e).max(ticks(s) + 1), 1, vec![0x80 | ch, n.key, 0]));
+                let key = if ch == 9 { drum_out(n.key) } else { n.key };
+                ev.push((ticks(s), 2, vec![0x90 | ch, key, v]));
+                ev.push((ticks(e).max(ticks(s) + 1), 1, vec![0x80 | ch, key, 0]));
             }
             for m in &c.moved {
                 // lines, as steps a thirty-second of a beat apart
@@ -318,6 +347,9 @@ pub fn add_to(set: &mut Set, imp: &Imported, at: f64) -> Vec<u64> {
             let clip = set.clip_mut(c).unwrap();
             clip.name = name.clone();
             clip.notes = notes.clone();
+            if *ch == 9 {
+                clip.notes.iter_mut().for_each(|n| n.key = drum_in(n.key));
+            }
             clip.moved = imp.moved.get(i).cloned().unwrap_or_default();
         }
         ids.push(t);
@@ -328,6 +360,14 @@ pub fn add_to(set: &mut Set, imp: &Imported, at: f64) -> Vec<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drums_go_where_others_look_for_them() {
+        assert_eq!((drum_out(40), drum_out(41), drum_in(42), drum_in(46)), (42, 46, 40, 41));
+        for (key, name) in crate::instrument::kit_pads() {
+            assert_eq!(drum_in(drum_out(*key)), *key, "{name}");
+        }
+    }
 
     #[test]
     fn bends_go_out_and_come_back() {

@@ -239,19 +239,18 @@ fn cut(x: &[f32], curve: &[(f64, f64)], rate: f64, out: usize) -> Vec<f32> {
 
 /// Where hits begin, in seconds, to a millisecond.
 pub fn starts(x: &[f32], rate: f64) -> Vec<f64> {
+    crate::edit::onsets(x, rate).into_iter().map(|t| sharpest(x, t, rate)).collect()
+}
+
+/// The sharpest rise within about a hundredth of a second of a moment.
+pub fn sharpest(x: &[f32], t: f64, rate: f64) -> f64 {
     let step = (0.001 * rate) as usize;
     let loud = |i: usize| x[2 * i..(2 * (i + step)).min(x.len())].iter().map(|v| v * v).sum::<f32>();
-    crate::edit::onsets(x, rate)
-        .into_iter()
-        .map(|t| {
-            // the sharpest rise near where it was found
-            let at = (t * rate) as usize;
-            let (lo, hi) = (at.saturating_sub(12 * step), (at + 12 * step).min(x.len() / 2 - 2 * step));
-            let rise = (lo..hi).step_by(step).map(|i| (loud(i + step) - loud(i), i));
-            let best = rise.fold((0.0, at), |a, b| if b.0 > a.0 { b } else { a });
-            best.1 as f64 / rate
-        })
-        .collect()
+    let at = (t * rate) as usize;
+    let (lo, hi) = (at.saturating_sub(12 * step), (at + 12 * step).min((x.len() / 2).saturating_sub(2 * step)));
+    let rise = (lo..hi).step_by(step).map(|i| (loud(i + step) - loud(i), i));
+    let best = rise.fold((0.0, at), |a, b| if b.0 > a.0 { b } else { a });
+    best.1 as f64 / rate
 }
 
 /// Windows of the sound laid half over each other, each from where it best carries on the last

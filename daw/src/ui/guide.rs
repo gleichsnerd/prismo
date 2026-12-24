@@ -273,6 +273,14 @@ impl App {
                 items.push(item("Put it in the clip grid", "", false, vec![Message::ClipToGrid(*id)]));
                 if c.audio.is_some() {
                     items.push(item("Play it on the keys", "", false, vec![Message::KeysFromClip(*id)]));
+                    use crate::hear::What;
+                    for (name, what) in [
+                        ("Turn its beat into drums", What::Beat),
+                        ("Turn its tune into notes", What::Tune),
+                        ("Turn its chords into notes", What::Chords),
+                    ] {
+                        items.push(item(name, "", false, vec![Message::HearNotes(*id, what)]));
+                    }
                 }
                 items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
                 items.push(item("Copy", "Cmd+C", false, vec![Message::Copy]));

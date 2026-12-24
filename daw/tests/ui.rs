@@ -820,6 +820,32 @@ fn pinning_a_recording_to_the_beat() {
     assert!(app.set.tempo_changes.len() > 4 && app.set.tempo > 100.0);
 }
 
+/// A recorded beat becomes drums, on a track beside it and in time with it.
+#[test]
+fn a_recording_becomes_notes() {
+    use prismo_daw::hear::{self, What};
+    use prismo_daw::pool::Audio;
+    // a bar of the kit, recorded
+    let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+    let t = s.add_track("Kit", Instrument::kit());
+    let c = s.add_clip(t, 0.0, 4.0).unwrap();
+    s.clip_mut(c).unwrap().notes = [(36, 0.0), (40, 0.5), (38, 1.0), (40, 1.5), (36, 2.0), (38, 3.0)]
+        .map(|(key, start)| prismo_daw::model::Note { key, start, length: 0.25, velocity: 0.8, ..Default::default() })
+        .to_vec();
+    let beat = prismo_daw::audio::bounce(&s, &Default::default(), 48000.0, 0.0);
+    let mut app = App::new(Set { tempo: 100.0, looping: false, ..Set::default() }, None, false);
+    let sound = std::sync::Arc::new(Audio::new(beat));
+    let _ = app.update(Message::AudioLoaded(vec![("beat 120bpm.wav".into(), Ok(sound.clone()))]));
+    let clip = app.set.tracks[0].clips[0].id;
+    let heard = hear::notes(&sound.data, app.rate, What::Beat);
+    let _ = app.update(Message::NotesHeard(clip, What::Beat, heard));
+    let made = &app.set.tracks[1];
+    assert!(matches!(made.instrument, Instrument::Kit { .. }) && app.open == Some(made.clips[0].id));
+    let notes: Vec<(u8, f64)> = made.clips[0].notes.iter().map(|n| (n.key, (n.start * 8.0).round() / 8.0)).collect();
+    assert_eq!(notes, [(36, 0.0), (40, 0.5), (38, 1.0), (40, 1.5), (36, 2.0), (38, 3.0)]);
+    shot(&app, "heard-beat");
+}
+
 /// Delete pressed once too often leaves the clip alone; a right-click takes a note away.
 #[test]
 fn deleting_notes_never_deletes_the_clip() {

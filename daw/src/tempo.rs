@@ -100,20 +100,13 @@ pub struct Beats {
     pub first: usize,
 }
 
-/// Follow a recording's beats, however its tempo drifts. `bar`: beats in a bar.
-///
-/// How suddenly each hundredth of a second is new gives a curve; how that curve matches itself a
-/// little later gives the pace, every half second; and the beats are the path along the curve
-/// that hits the most while keeping to that pace.
-pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
+/// How suddenly new each hundredth of a second is, and how much of that is low down.
+pub fn novelty(audio: &[f32], rate: f64) -> (Vec<f32>, Vec<f32>) {
     use rustfft::num_complex::Complex;
     const N: usize = 1024;
     let hop = (rate / 100.0) as usize;
     let frames = audio.len() / 2;
     let count = frames / hop.max(1);
-    if count < 400 {
-        return None;
-    }
     let fft = rustfft::FftPlanner::<f32>::new().plan_fft_forward(N);
     let shape: Vec<f32> = (0..N).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos()).collect();
     let mut buf = vec![Complex::default(); N];
@@ -149,7 +142,21 @@ pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
             *w = l;
         }
     }
-    new[0] = 0.0;
+    (new, deep)
+}
+
+/// Follow a recording's beats, however its tempo drifts. `bar`: beats in a bar.
+///
+/// How suddenly each hundredth of a second is new gives a curve; how that curve matches itself a
+/// little later gives the pace, every half second; and the beats are the path along the curve
+/// that hits the most while keeping to that pace.
+pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
+    let (mut new, deep) = novelty(audio, rate);
+    new.iter_mut().take(2).for_each(|x| *x = 0.0);
+    let (count, frames) = (new.len(), audio.len() / 2);
+    if frames < 4 * rate as usize {
+        return None;
+    }
     // less what's usual round it
     let sums: Vec<f32> = std::iter::once(0.0)
         .chain(new.iter().scan(0.0, |a, x| {
