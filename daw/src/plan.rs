@@ -19,6 +19,8 @@ pub enum Moves {
     Device(usize, usize),
     /// an instrument parameter, by its index in the instrument's list
     Instrument(usize),
+    /// a knob of the track's own, by its place among the modulators
+    Knob(usize),
 }
 
 /// A control that some of a track's clips move: which, its range, and where it is otherwise.
@@ -54,18 +56,24 @@ impl Range {
             stepped: p.stepped() && p.max - p.min + 1.5 > p.choices.len() as f32,
         }
     }
+    /// How far along the control's way a value is (0 .. 1).
+    pub fn place(&self, v: f32) -> f32 {
+        if self.max <= self.min {
+            return 0.0;
+        }
+        let v = v.clamp(self.min, self.max);
+        if self.log && self.min > 0.0 {
+            (v / self.min).ln() / (self.max / self.min).ln()
+        } else {
+            (v - self.min) / (self.max - self.min)
+        }
+    }
     /// `v` moved by `by` (a fraction of the range), along the way the control moves
     pub fn moved(&self, v: f32, by: f32) -> f32 {
         if self.max <= self.min {
             return v;
         }
-        let v = v.clamp(self.min, self.max);
-        let x = if self.log && self.min > 0.0 {
-            (v / self.min).ln() / (self.max / self.min).ln()
-        } else {
-            (v - self.min) / (self.max - self.min)
-        };
-        let x = (x + by).clamp(0.0, 1.0);
+        let x = (self.place(v) + by).clamp(0.0, 1.0);
         let out = if self.log && self.min > 0.0 {
             self.min * (self.max / self.min).powf(x)
         } else {
@@ -162,6 +170,10 @@ pub fn range_of(t: &crate::model::Track, target: &Target) -> Option<(Moves, Rang
             let spec = crate::params::instrument(&t.instrument).get(i)?;
             (Moves::Instrument(i), Range::of(spec), t.instrument.at(id, spec.def))
         }
+        Target::Knob { knob } => {
+            let i = t.mods.iter().position(|m| m.id == *knob)?;
+            (Moves::Knob(i), Range::lin(0.0, 1.0), t.mods[i].turned()?)
+        }
     })
 }
 
@@ -227,6 +239,7 @@ pub fn plan(set: &Set) -> Plan {
                         Moves::Device(t.devices.iter().position(|d| d.id == *device)?, *param)
                     }
                     Target::Instrument { id } => Moves::Instrument(crate::params::index_of(&t.instrument, id)?),
+                    Target::Knob { knob } => Moves::Knob(t.mods.iter().position(|m| m.id == *knob)?),
                 })
             };
             let lanes = t
@@ -282,6 +295,8 @@ pub fn plan(set: &Set) -> Plan {
                             let spec = crate::params::instrument(&t.instrument).get(i)?;
                             (Moves::Instrument(i), Range::of(spec), t.instrument.at(id, spec.def))
                         }
+                        // (nothing turns a knob of one's own but a hand, or what's drawn)
+                        Target::Knob { .. } => return None,
                     };
                     Some(ModRoute { m: mi, moves, depth: r.depth, range, base })
                 })

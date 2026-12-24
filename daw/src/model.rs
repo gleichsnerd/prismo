@@ -653,6 +653,8 @@ pub enum Source {
         #[serde(default)]
         table: Vec<f32>,
     },
+    /// a knob of one's own: turned by hand (0 .. 1), it moves several others
+    Knob { value: f32 },
 }
 
 /// A modulator: something that moves controls on its own, each by a depth.
@@ -710,6 +712,14 @@ impl Modulator {
             _ => None,
         }
     }
+    /// A knob of one's own, all the way down.
+    pub fn knob(id: u64) -> Modulator {
+        Modulator { id, name: "Knob".into(), source: Source::Knob { value: 0.0 }, routes: Vec::new(), on: true }
+    }
+    /// Where it's turned to, if it's a knob.
+    pub fn turned(&self) -> Option<f32> {
+        if let Source::Knob { value } = self.source { Some(value) } else { None }
+    }
     pub fn follower(id: u64) -> Modulator {
         Modulator {
             id,
@@ -757,6 +767,10 @@ pub enum Target {
     /// an instrument parameter, by id
     Instrument {
         id: String,
+    },
+    /// a knob of one's own, by its modulator's id
+    Knob {
+        knob: u64,
     },
 }
 

@@ -82,6 +82,7 @@ pub fn range(set: &Set, track: u64, t: &Target) -> (f32, f32, f32) {
             })
             .map(|p| (p.min, p.max, p.def))
             .unwrap_or((0.0, 1.0, 0.5)),
+        Target::Knob { .. } => (0.0, 1.0, 0.0),
     }
 }
 
@@ -97,6 +98,9 @@ pub fn target_name(set: &Set, track: u64, t: &Target) -> String {
             .unwrap_or_else(|| "?".into()),
         Target::Instrument { id } => {
             set.track(track).and_then(|tr| crate::params::full_name(&tr.instrument, id)).unwrap_or_else(|| id.clone())
+        }
+        Target::Knob { knob } => {
+            set.track(track).and_then(|t| t.mods.iter().find(|m| m.id == *knob)).map_or("?".into(), |m| m.name.clone())
         }
     }
 }

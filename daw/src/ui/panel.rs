@@ -392,6 +392,9 @@ impl App {
             );
         }
         let mut body = column![head, scrollable(grid).height(Fill)].spacing(8);
+        if let Some(k) = self.own_knobs(t) {
+            body = body.push(k);
+        }
         if !matches!(t.instrument, crate::model::Instrument::Plugin { .. }) {
             body = body.push(self.make_it_yours(t));
         }
@@ -407,6 +410,39 @@ impl App {
             );
         }
         card(body, INSTRUMENT_W)
+    }
+
+    /// A knob of one's own, to turn.
+    fn own_knob<'a>(&'a self, t: &Track, m: &'a crate::model::Modulator, col: iced::Color) -> Element<'a, Message> {
+        let (tid, mid) = (t.id, m.id);
+        let target = Target::Knob { knob: mid };
+        let drawn = t.automation.iter().any(|l| l.target == target && !l.points.is_empty());
+        let knob = Knob::new(named(&m.name), m.turned().unwrap_or(0.0), col, move |v| Message::ModSet(tid, mid, 7, v))
+            .on_release(Message::Released)
+            .automated(drawn)
+            .view();
+        let things = match m.routes.len() {
+            0 => "Turns nothing yet: right-click another knob to add it".into(),
+            1 => "Turns one thing".into(),
+            n => format!("Turns {n} things at once"),
+        };
+        iced::widget::mouse_area(tip(knob, format!("{}: {things}. Right-click for more", m.name), "", Position::Top))
+            .on_right_press(Message::KnobMenu(tid, target, m.name.clone(), 0.0))
+            .into()
+    }
+
+    /// The track's knobs of one's own, under its sound's controls.
+    fn own_knobs<'a>(&'a self, t: &'a Track) -> Option<Element<'a, Message>> {
+        let own: Vec<_> = t.mods.iter().filter(|m| m.turned().is_some()).collect();
+        if own.is_empty() {
+            return None;
+        }
+        let mut r =
+            row![text("Your knobs").size(10).font(SANS).color(DIM()).width(56)].spacing(4).align_y(Alignment::Center);
+        for m in own.into_iter().take(8) {
+            r = r.push(self.own_knob(t, m, AMBER()));
+        }
+        Some(r.into())
     }
 
     /// Under a sound's controls: keep it, or change it by chance; and a recording's own two.
@@ -2279,6 +2315,19 @@ impl App {
 }
 
 /// The knobs a modulator has: rate and phase (an LFO), attack, decay, sustain, release.
+/// What a knob of one's own is, by its name. (Kept for good: there are never many.)
+fn named(name: &str) -> &'static ParamSpec {
+    use std::sync::Mutex;
+    static ALL: Mutex<Vec<&'static ParamSpec>> = Mutex::new(Vec::new());
+    let mut all = ALL.lock().unwrap();
+    if let Some(p) = all.iter().find(|p| p.label == name) {
+        return p;
+    }
+    let p: &'static ParamSpec = Box::leak(Box::new(ParamSpec::new("knob", name, "%", 0.0, 1.0, 0.0)));
+    all.push(p);
+    p
+}
+
 fn mod_specs() -> &'static [ParamSpec] {
     static S: std::sync::OnceLock<Vec<ParamSpec>> = std::sync::OnceLock::new();
     S.get_or_init(|| {
@@ -2290,6 +2339,7 @@ fn mod_specs() -> &'static [ParamSpec] {
             ParamSpec::new("sustain", "Sustain", "", 0.0, 1.0, 0.0),
             ParamSpec::new("release", "Release", "s", 0.001, 10.0, 0.2).log(),
             ParamSpec::new("gain", "Gain", "dB", -24.0, 24.0, 0.0),
+            ParamSpec::new("knob", "Turn", "%", 0.0, 1.0, 0.0),
         ]
     })
 }
@@ -2304,11 +2354,13 @@ impl App {
             .push(small("+ LFO", false, VIOLET(), Message::AddMod(tid, false)))
             .push(small("+ Envelope", false, VIOLET(), Message::AddMod(tid, true)))
             .push(
-                pick_list(vec!["Follower", "Steps", "Wish"], None::<&str>, move |k| Message::AddModOf(tid, k.into()))
-                    .placeholder("+ more")
-                    .text_size(11)
-                    .padding([1, 6])
-                    .style(picker),
+                pick_list(vec!["Knob", "Follower", "Steps", "Wish"], None::<&str>, move |k| {
+                    Message::AddModOf(tid, k.into())
+                })
+                .placeholder("+ more")
+                .text_size(11)
+                .padding([1, 6])
+                .style(picker),
             );
         let mut body = column![head].spacing(6);
         if t.mods.is_empty() {
@@ -2351,6 +2403,18 @@ impl App {
                 knobs = knobs
                     .push(self.knob(&specs[0], beats, col, false, move |v| Message::ModSet(tid, mid, 0, v)))
                     .push(self.knob(&specs[1], phase, col, false, move |v| Message::ModSet(tid, mid, 1, v)));
+            }
+            Source::Knob { .. } => {
+                controls = controls.push(
+                    text_input("Name it", &sel.name)
+                        .on_input(move |v| Message::ModName(tid, mid, v))
+                        .on_submit(Message::Released)
+                        .size(12)
+                        .padding([2, 6])
+                        .width(Fill)
+                        .style(field),
+                );
+                knobs = knobs.push(self.own_knob(t, sel, col));
             }
             Source::Envelope { attack, decay, sustain, release } => {
                 for (k, v) in [(2, attack), (3, decay), (4, sustain), (5, release)] {
@@ -2407,8 +2471,21 @@ impl App {
         body = body.push(
             row![
                 knobs,
-                iced::widget::canvas(ModShape { m: sel, beat: self.playhead, color: col }).width(Fill).height(KNOB_H)
+                if sel.turned().is_some() {
+                    let words = if sel.routes.is_empty() {
+                        "Turns nothing yet. Right-click another knob and choose to turn it with this one"
+                    } else {
+                        "Turns these. Drag to say how far each goes, and which way"
+                    };
+                    Element::from(text(words).size(11).font(SANS).color(DIM()).width(Fill))
+                } else {
+                    iced::widget::canvas(ModShape { m: sel, beat: self.playhead, color: col })
+                        .width(Fill)
+                        .height(KNOB_H)
+                        .into()
+                }
             ]
+            .align_y(Alignment::Center)
             .spacing(6),
         );
         let mut routes = column![].spacing(3);
@@ -2433,6 +2510,7 @@ impl App {
         }
         body = body.push(scrollable(routes).height(Fill));
         let mut targets = super::arrange::lane_targets(&self.set, t);
+        targets.retain(|(_, g)| !matches!(g, Target::Knob { .. }));
         if t.kind == Kind::Instrument {
             for p in crate::params::instrument(&t.instrument) {
                 let tg = Target::Instrument { id: p.id.clone() };
@@ -2502,6 +2580,7 @@ impl canvas::Program<Message> for ModShape<'_> {
                 p.line_to(Point::new(x(attack + decay + hold + release), y(0.0)));
                 p.line_to(Point::new(w, y(0.0)));
             }
+            Source::Knob { .. } => {}
             Source::Follower { .. } => {
                 // a rough loudness curve, as a hint
                 for i in 0..=n {

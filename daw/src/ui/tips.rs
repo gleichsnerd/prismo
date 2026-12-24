@@ -193,6 +193,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         RemoveDevice(_) => ("Remove the effect", ""),
         PluginWindow(_) => ("Open the plugin's own window", ""),
         PresetSave(_) => ("Keep these settings as a preset", ""),
+        AddModOf(_, k) if k == "Knob" => ("One knob that turns several others at once", ""),
         AddMod(_, false) => ("LFO: moves a control up and down in time with the song", ""),
         AddMod(_, true) => ("Envelope: moves a control each time a note plays", ""),
         AddModOf(..) => ("Something that moves controls by itself", ""),

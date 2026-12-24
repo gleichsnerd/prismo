@@ -580,10 +580,31 @@ impl App {
                     false,
                     vec![Message::Automate(*id, target.clone())],
                 ));
-                items.push(item("Make it move by itself", "", false, vec![Message::ModRoute(*id, target.clone())]));
+                if !matches!(target, Target::Knob { .. }) {
+                    items.push(item("Make it move by itself", "", false, vec![Message::ModRoute(*id, target.clone())]));
+                    let mods = self.set.track(*id).map_or(&[][..], |t| &t.mods[..]);
+                    for k in mods.iter().filter(|m| m.turned().is_some()).take(4) {
+                        if k.routes.iter().any(|r| r.target == *target) {
+                            continue;
+                        }
+                        items.push(item(
+                            &format!("Turn it with {}", k.name),
+                            "",
+                            false,
+                            vec![Message::KnobRoute(*id, Some(k.id), target.clone())],
+                        ));
+                    }
+                    items.push(item(
+                        "Turn it and others with one knob",
+                        "",
+                        false,
+                        vec![Message::KnobRoute(*id, None, target.clone())],
+                    ));
+                }
                 let back = match target {
                     Target::Instrument { id: p } => Some(Message::InstParam(*id, p.clone(), *def)),
                     Target::Device { device, param } => Some(Message::DeviceParam(*device, *param, *def)),
+                    Target::Knob { knob } => Some(Message::ModSet(*id, *knob, 7, *def)),
                     _ => None,
                 };
                 if let Some(m) = back {

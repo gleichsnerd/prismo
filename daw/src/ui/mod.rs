@@ -256,6 +256,10 @@ pub enum Message {
     /// track, modulator, which setting (rate, phase, attack, decay, sustain, release), value
     ModSet(u64, u64, usize, f32),
     ModWave(u64, u64, crate::model::Wave),
+    /// turn a control with a knob of one's own (None: a new one)
+    KnobRoute(u64, Option<u64>, Target),
+    /// track, modulator, its name
+    ModName(u64, u64, String),
     /// route the selected modulator (or a new LFO) to a control
     ModRoute(u64, Target),
     ModDepth(u64, u64, usize, f32),
@@ -1130,6 +1134,22 @@ pub fn toured() -> bool {
 /// Where a plugin's presets are kept.
 fn presets_dir(id: &str) -> PathBuf {
     data_dir().join("presets").join(sanitize(id))
+}
+
+/// The knobs of one's own that a kept sound comes with, in place of the last sound's.
+fn put_knobs(s: &mut Set, track: u64, name: &str) {
+    let mut new = crate::mine::knobs(name);
+    for k in &mut new {
+        k.id = s.new_id();
+    }
+    let Some(t) = s.track_mut(track) else { return };
+    let sounds =
+        |m: &Modulator| m.turned().is_some() && m.routes.iter().all(|r| matches!(r.target, Target::Instrument { .. }));
+    if !new.is_empty() {
+        t.mods.retain(|m| !sounds(m));
+    }
+    t.mods.extend(new);
+    t.mods.truncate(crate::audio::MAX_MODS);
 }
 
 /// A plugin's presets, by name.
@@ -2279,6 +2299,7 @@ impl App {
                             "Envelope" => Modulator::envelope(id),
                             "Follower" => Modulator::follower(id),
                             "Steps" => Modulator::steps(id),
+                            "Knob" => Modulator::knob(id),
                             "Wish" => {
                                 let mut m = Modulator::wish(id);
                                 if let Source::Wish { text, table, .. } = &mut m.source {
@@ -2668,6 +2689,9 @@ impl App {
                             && let Some(t) = self.track.and_then(|t| self.set.track_mut(t))
                         {
                             (t.name, t.mine) = (n.into(), Some(n.into()));
+                            let id = t.id;
+                            put_knobs(&mut self.set, id, n);
+                            self.sync();
                         }
                         return task;
                     }
@@ -2997,6 +3021,14 @@ impl App {
                 let _ = std::fs::create_dir_all(data_dir());
                 let _ = std::fs::write(data_dir().join("look"), if on { "paper" } else { "dark" });
             }
+            Message::ModSet(track, m, 7, v) => {
+                self.gesture(|s| {
+                    if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
+                        x.source = Source::Knob { value: v };
+                    }
+                });
+                self.write_auto(track, Target::Knob { knob: m }, v);
+            }
             Message::ModSet(track, m, field, v) => self.gesture(|s| {
                 if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
                     match (&mut x.source, field) {
@@ -3021,20 +3053,65 @@ impl App {
                     *wave = w;
                 }
             }),
+            Message::ModName(track, m, name) => self.gesture(|s| {
+                if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
+                    x.name = name;
+                }
+            }),
+            Message::KnobRoute(track, knob, target) => {
+                let Some(t) = self.set.track(track) else { return Task::none() };
+                // whichever way there's more room to turn it
+                let (_, range, now) = match plan::range_of(t, &target) {
+                    Some(x) => x,
+                    None => return Task::none(),
+                };
+                let up = range.place(now) <= 0.5;
+                let known = knob.is_some();
+                if !known && t.mods.len() >= crate::audio::MAX_MODS {
+                    self.status = "This track has all the moving parts it can. Remove one under Motion first".into();
+                    return Task::none();
+                }
+                let mut chosen = (0, String::new());
+                self.edit(|s| {
+                    let new = s.new_id();
+                    let Some(t) = s.track_mut(track) else { return };
+                    let id = knob.unwrap_or_else(|| {
+                        let n = t.mods.iter().filter(|m| m.turned().is_some()).count() + 1;
+                        t.mods.push(Modulator { name: format!("Knob {n}"), ..Modulator::knob(new) });
+                        new
+                    });
+                    let Some(m) = t.mods.iter_mut().find(|m| m.id == id) else { return };
+                    if !m.routes.iter().any(|r| r.target == target) {
+                        m.routes.push(Route { target: target.clone(), depth: if up { 0.5 } else { -0.5 } });
+                    }
+                    chosen = (id, m.name.clone());
+                });
+                self.mod_sel = Some(chosen.0);
+                self.tab = Tab::Devices;
+                self.panel = true;
+                let what = timeline::target_name(&self.set, track, &target);
+                self.status = if known {
+                    format!("{} turns {what} too", chosen.1)
+                } else {
+                    format!("{} turns {what}. Right-click another knob to add it, too", chosen.1)
+                };
+            }
             Message::ModRoute(track, target) => {
                 let sel = self.mod_sel;
                 let mut chosen = 0;
                 self.edit(|s| {
                     let fresh = s.next_id;
                     let Some(t) = s.track_mut(track) else { return };
-                    let i = match sel.and_then(|m| t.mods.iter().position(|x| x.id == m)) {
+                    // (a knob of one's own moves nothing by itself: it's chosen another way)
+                    let moves = |m: &Modulator| m.turned().is_none();
+                    let sel = sel.and_then(|m| t.mods.iter().position(|x| x.id == m && moves(x)));
+                    let i = match sel.or_else(|| t.mods.iter().position(moves)) {
                         Some(i) => i,
-                        None if !t.mods.is_empty() => 0,
                         None => {
                             let mut m = Modulator::lfo(fresh);
                             m.name = "LFO 1".into();
                             t.mods.push(m);
-                            0
+                            t.mods.len() - 1
                         }
                     };
                     let m = &mut t.mods[i];
@@ -3085,6 +3162,7 @@ impl App {
                 self.edit(|s| {
                     if let Some(t) = s.track_mut(track) {
                         t.mods.retain(|x| x.id != m);
+                        t.automation.retain(|l| l.target != Target::Knob { knob: m });
                     }
                 });
                 self.settle(track, ids);
@@ -3300,6 +3378,9 @@ impl App {
                             t.instrument = inst;
                             t.mine = label.strip_prefix(crate::mine::MINE).map(Into::into);
                         }
+                        if let Some(name) = label.strip_prefix(crate::mine::MINE) {
+                            put_knobs(s, id, name);
+                        }
                     });
                     self.keeping = None;
                     self.try_sound(id);
@@ -3367,7 +3448,7 @@ impl App {
                     self.status = "Give it a name first".into();
                     return iced::widget::operation::focus("keep-sound");
                 }
-                match crate::mine::keep(&name, &t.instrument) {
+                match crate::mine::keep(&name, &t.instrument, &t.mods) {
                     Ok(()) => {
                         self.keeping = None;
                         self.choices = choices();
@@ -6032,6 +6113,7 @@ impl App {
                 let i = crate::params::index_of(&t.instrument, id)?;
                 Some(t.instrument.at(id, crate::params::instrument(&t.instrument)[i].def))
             }
+            Target::Knob { knob } => t.mods.iter().find(|m| m.id == *knob)?.turned(),
         }
     }
 
@@ -6130,6 +6212,11 @@ impl App {
                 }
             }
             Target::Instrument { id } => t.instrument.set_value(id, value),
+            Target::Knob { knob } => {
+                if let Some(m) = t.mods.iter_mut().find(|m| m.id == *knob) {
+                    m.source = Source::Knob { value };
+                }
+            }
         }
     }
 

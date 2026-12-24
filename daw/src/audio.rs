@@ -2190,6 +2190,20 @@ impl Job<'_> {
                     }
                     env.step((attack, decay, sustain, release), dt)
                 }
+                // as it's turned, or as what's drawn for it says
+                Source::Knob { value } => {
+                    let drawn = slot.lanes.iter().find(|(_, x)| *x == Moves::Knob(mi));
+                    let drawn = drawn.and_then(|(li, _)| track.automation.get(*li)?.at(b0));
+                    let clip = slot.carries.iter().find(|c| c.moves == Moves::Knob(mi));
+                    let clip = clip.and_then(|c| self.carried(track, strip.on, &c.target));
+                    let to = clip.or(drawn).unwrap_or(value);
+                    // (smoothly: a turned knob comes in steps)
+                    let env = &mut strip.envs[mi];
+                    env.level =
+                        if env.held > 0 { env.level + (to - env.level) * (1.0 - (-dt / 0.012).exp()) } else { to };
+                    env.held = 1;
+                    env.level
+                }
             };
         }
         for (li, moves) in &slot.lanes {
@@ -3429,6 +3443,38 @@ mod tests {
         s.track_mut(t).unwrap().mods.push(e);
         let open = rms(&bounce(&s, &none(), 48000.0, 0.5));
         assert!(open > quiet * 4.0, "{open} vs {quiet}");
+    }
+
+    #[test]
+    fn one_knob_turns_several() {
+        use crate::model::{Modulator, Route, Source};
+        let mut s = Set { looping: false, ..Set::default() };
+        let pad = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
+        let c = s.add_clip(pad, 0.0, 8.0).unwrap();
+        s.clip_mut(c).unwrap().notes.push(Note { key: 57, length: 8.0, velocity: 1.0, ..Default::default() });
+        // it turns the volume down and the pan to the left
+        let mut k = Modulator::knob(900);
+        k.routes.push(Route { target: Target::Volume, depth: -0.3 });
+        k.routes.push(Route { target: Target::Pan, depth: -0.5 });
+        s.track_mut(pad).unwrap().mods.push(k);
+        let sides = |s: &Set, from: usize| {
+            let out = bounce(s, &none(), 48000.0, 0.0);
+            let part = &out[from * 2..(from + 24000) * 2];
+            let side = |c: usize| rms(&part.chunks(2).map(|f| f[c]).collect::<Vec<_>>());
+            (side(0), side(1))
+        };
+        let (l, r) = sides(&s, 96000);
+        s.track_mut(pad).unwrap().mods[0].source = Source::Knob { value: 1.0 };
+        let (l1, r1) = sides(&s, 96000);
+        assert!(l1 < l * 0.6 && r1 < r * 0.01, "{l} {r} then {l1} {r1}");
+        // and changes can be drawn for it, over where it's turned to
+        s.track_mut(pad).unwrap().automation.push(crate::model::Lane {
+            target: Target::Knob { knob: 900 },
+            points: vec![Point { beat: 0.0, value: 0.0, bend: 0.0 }],
+            on: true,
+        });
+        let (l2, r2) = sides(&s, 96000);
+        assert!((l2 / l - 1.0).abs() < 0.02 && (r2 / r - 1.0).abs() < 0.02, "{l2} {r2}");
     }
 
     #[test]

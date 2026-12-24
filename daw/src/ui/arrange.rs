@@ -26,6 +26,9 @@ pub fn lane_targets(set: &Set, t: &Track) -> Vec<(String, Target)> {
     for s in &t.sends {
         v.push((timeline::target_name(set, t.id, &Target::Send { to: s.to }), Target::Send { to: s.to }));
     }
+    for m in t.mods.iter().filter(|m| m.turned().is_some()) {
+        v.push((m.name.clone(), Target::Knob { knob: m.id }));
+    }
     for d in &t.devices {
         if let Some(spec) = crate::devices::spec(&d.kind) {
             for (i, p) in spec.params.iter().enumerate() {

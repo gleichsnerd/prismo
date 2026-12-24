@@ -297,8 +297,11 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
     for c in t.clips.iter_mut().chain(t.slots.iter_mut().map(|s| &mut s.clip)) {
         c.id = set.new_id();
     }
+    let mut knobs = std::collections::HashMap::new();
     for m in &mut t.mods {
-        m.id = set.new_id();
+        let new = set.new_id();
+        knobs.insert(m.id, new);
+        m.id = new;
     }
     let targets = t.automation.iter_mut().map(|l| &mut l.target);
     let clips = t.clips.iter_mut().chain(t.slots.iter_mut().map(|s| &mut s.clip));
@@ -308,6 +311,11 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
             && let Some(new) = devices.get(device)
         {
             *device = *new;
+        }
+        if let crate::model::Target::Knob { knob } = g
+            && let Some(new) = knobs.get(knob)
+        {
+            *knob = *new;
         }
     }
     let new = t.id;

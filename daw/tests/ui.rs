@@ -2296,3 +2296,60 @@ fn effect_settings_and_a_looper() {
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_knob_of_ones_own() {
+    let dir = std::env::temp_dir().join(format!("prismo-ui-knob-{}", std::process::id()));
+    prismo_daw::mine::keep_in(dir.join("sounds"));
+    let mut app = App::new(Set::demo(), Some(dir.join("song.json")), false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::SelectTrack(bass));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let inst = |id: &str| Target::Instrument { id: id.into() };
+    // from a knob's menu: a new one, then another thing for it to turn
+    let _ = app.update(Message::KnobMenu(bass, inst("f1_cutoff"), "Brightness".into(), 1000.0));
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Turn it and others with one knob").unwrap();
+    });
+    let _ = app.update(Message::KnobMenu(bass, inst("f1_reso"), "Resonance".into(), 0.2));
+    shot(&app, "ownknob-menu");
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Turn it with Knob 1").unwrap();
+    });
+    let m = app.set.track(bass).unwrap().mods.last().unwrap().clone();
+    assert_eq!((m.routes.len(), m.turned()), (2, Some(0.0)));
+    let _ = app.update(Message::ModName(bass, m.id, "Bite".into()));
+    let _ = app.update(Message::ModSet(bass, m.id, 7, 0.6));
+    let _ = app.update(Message::Released);
+    shot(&app, "ownknob-made");
+    let turned = |app: &App, t: u64| app.set.track(t).unwrap().mods.last().and_then(|m| m.turned());
+    assert_eq!(turned(&app, bass), Some(0.6));
+    let _ = app.update(Message::Undo);
+    assert_eq!(turned(&app, bass), Some(0.0));
+    let _ = app.update(Message::Redo);
+    // a controller's knob turns it
+    let _ = app.update(Message::Learn);
+    let _ = app.update(Message::ModSet(bass, m.id, 7, 0.5));
+    let _ = app.update(Message::MidiIn([0xb0, 20, 10]));
+    let _ = app.update(Message::MidiIn([0xb0, 20, 127]));
+    assert_eq!(turned(&app, bass), Some(1.0));
+    // it's kept with the sound
+    let _ = app.update(Message::KeepSound(Some(bass)));
+    let _ = app.update(Message::KeepName("Biter".into()));
+    let _ = app.update(Message::KeepSoundAs);
+    let _ = app.update(Message::UseInstrument("Mine · Biter".into(), true));
+    let new = app.set.tracks.iter().find(|t| t.name == "Biter").unwrap();
+    let k = new.mods.last().unwrap();
+    assert_eq!((k.name.as_str(), k.routes.len()), ("Bite", 2));
+    assert_ne!(k.id, m.id);
+    // a copy of the track has its own
+    let _ = app.update(Message::Automate(bass, Target::Knob { knob: m.id }));
+    let _ = app.update(Message::DuplicateTrack(bass));
+    let copy = app.set.tracks.iter().find(|t| t.name == "Bass copy").unwrap();
+    let id = copy.mods.last().unwrap().id;
+    assert_ne!(id, m.id);
+    assert!(copy.automation.iter().all(|l| l.target != Target::Knob { knob: m.id }));
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+    let _ = std::fs::remove_dir_all(dir);
+}

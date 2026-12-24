@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Instrument, Kind, Recorded, Set};
+use crate::model::{Instrument, Kind, Modulator, Recorded, Set, Target};
 
 /// What their names start with where sounds are listed.
 pub const MINE: &str = "Mine · ";
@@ -22,6 +22,9 @@ pub const LONGEST: f64 = 30.0;
 struct Kept {
     name: String,
     instrument: Instrument,
+    /// knobs of one's own that turn it
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    knobs: Vec<Modulator>,
 }
 
 static ELSEWHERE: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -44,8 +47,8 @@ pub fn exists(name: &str) -> bool {
     !name.trim().is_empty() && file(name).exists()
 }
 
-/// Keep an instrument by a name, in place of any that has it.
-pub fn keep(name: &str, inst: &Instrument) -> Result<(), String> {
+/// Keep an instrument by a name, in place of any that has it, with the knobs that turn it.
+pub fn keep(name: &str, inst: &Instrument, mods: &[Modulator]) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("it needs a name".into());
@@ -62,8 +65,14 @@ pub fn keep(name: &str, inst: &Instrument) -> Result<(), String> {
         }
         *instrument = name.into();
     }
-    let text =
-        serde_json::to_string_pretty(&Kept { name: name.into(), instrument: inst }).map_err(|e| e.to_string())?;
+    // (only what they do to the sound itself: the rest is the track's)
+    let mut knobs: Vec<Modulator> = mods.iter().filter(|m| m.turned().is_some()).cloned().collect();
+    for k in &mut knobs {
+        k.routes.retain(|r| matches!(r.target, Target::Instrument { .. }));
+    }
+    knobs.retain(|k| !k.routes.is_empty());
+    let text = serde_json::to_string_pretty(&Kept { name: name.into(), instrument: inst, knobs })
+        .map_err(|e| e.to_string())?;
     // all of it or none: a full disk mustn't spoil the one that was there
     let part = file(name).with_extension("part");
     std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, file(name))).map_err(|e| e.to_string())
@@ -75,6 +84,11 @@ fn read(p: &Path) -> Option<Kept> {
 
 pub fn get(name: &str) -> Option<Instrument> {
     Some(read(&file(name))?.instrument)
+}
+
+/// The knobs of one's own a kept sound comes with.
+pub fn knobs(name: &str) -> Vec<Modulator> {
+    read(&file(name)).map(|k| k.knobs).unwrap_or_default()
 }
 
 /// The names of those kept, in order.
