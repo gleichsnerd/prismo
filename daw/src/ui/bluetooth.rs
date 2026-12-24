@@ -61,13 +61,29 @@ impl App {
         self.air.state = State::Looking;
     }
 
-    pub(super) fn join_bluetooth(&mut self, device: Found, known: bool) {
+    /// New queues for what's played: one end to the player and the window, the other to give away.
+    fn air_pipes(&mut self) -> Pipes {
         let (tx, rx) = rtrb::RingBuffer::<[u8; 3]>::new(1024);
         let (tx_ui, rx_ui) = rtrb::RingBuffer::<[u8; 3]>::new(1024);
         self.send(Command::Bluetooth(Some(rx)));
         self.air.played = Some(rx_ui);
+        Pipes(tx, tx_ui)
+    }
+
+    pub(super) fn join_bluetooth(&mut self, device: Found, known: bool) {
+        let pipes = self.air_pipes();
         self.air.failed = None;
-        self.ask_radio(Ask::Connect { device, known, pipes: Pipes(tx, tx_ui) });
+        self.ask_radio(Ask::Connect { device, known, pipes });
+    }
+
+    /// The player is a new one: what's connected plays into it.
+    pub(super) fn bluetooth_again(&mut self) {
+        if self.air.radio.is_some() {
+            let pipes = self.air_pipes();
+            self.ask_radio(Ask::Pipes(pipes));
+        } else if let Some(d) = remembered() {
+            self.join_bluetooth(d, true);
+        }
     }
 
     /// What the radio has to say, and what was played.
@@ -138,7 +154,7 @@ impl App {
             State::On(n) => {
                 r = r.push(say(format!("● {n}"), MINT()));
                 r = r.push(small("Disconnect", false, VIOLET(), Message::BluetoothLeave));
-                words = "Connected. Press R on a track to play it";
+                words = "Connected. It plays the track you've chosen";
             }
             State::Waiting(n) => {
                 r = r.push(say(format!("○ {n}"), DIM()));

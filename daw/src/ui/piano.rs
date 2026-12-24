@@ -112,7 +112,7 @@ impl App {
     }
 
     /// The chosen track, if notes make it sound.
-    fn playable(&self) -> Option<&crate::model::Track> {
+    pub(super) fn playable(&self) -> Option<&crate::model::Track> {
         self.track.and_then(|t| self.set.track(t)).filter(|t| t.kind == Kind::Instrument)
     }
 

@@ -1163,7 +1163,7 @@ impl App {
                     .spacing(8)
                     .align_y(Alignment::Center)
                     .into(),
-                    "Your MIDI keyboard. Press R on a track to play it",
+                    "Your MIDI keyboard. It plays the track you've chosen",
                 ),
                 self.bluetooth_line(),
                 line("Knobs", self.mappings_view(), ""),

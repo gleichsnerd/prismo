@@ -308,9 +308,17 @@ fn found_played_lost_and_back() {
         r.wait().await;
         assert_eq!(heard(), [[0x90, 72, 1]]);
 
+        // the sound output is opened again: still connected, and heard in the new place
+        let (p, mut heard_now) = pipes();
+        r.ask(Ask::Pipes(p));
+        r.wait().await;
+        r.play(&[0x80, 0x80, 0x90, 74, 1]);
+        r.wait().await;
+        assert_eq!((&r.state, heard_now()), (&State::On("Keys".into()), vec![[0x90, 74, 1]]));
+
         r.ask(Ask::Leave);
         r.wait().await;
-        assert_eq!((&r.state, heard()), (&State::Idle, vec![[0x80, 72, 0]]));
+        assert_eq!((&r.state, heard_now()), (&State::Idle, vec![[0x80, 74, 0]]));
         assert!(!r.world.0.lock().unwrap().connected);
     });
 }

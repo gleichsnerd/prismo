@@ -165,7 +165,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ImportProject => ("Open a DAWproject made in Bitwig, Studio One or Cubase", ""),
         Mute(_) => ("Mute: silence this track", "M"),
         Solo(_) => ("Solo: hear only this track", "S"),
-        Arm(_) => ("Arm: this track records when you press Record, and plays your MIDI keyboard", "Shift+R"),
+        Arm(_) => ("Arm: this track records when you press Record, and your MIDI keyboard stays on it", "Shift+R"),
         Fold(_) => ("Show or hide the tracks in this group", ""),
         RemoveTrack(_) => ("Delete the track", ""),
         TrackMenu(_) => ("More for this track: automate, duplicate, freeze, colour, delete", ""),

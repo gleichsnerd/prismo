@@ -2,6 +2,9 @@
 
 ## 0.3.0
 
+- A MIDI keyboard plays the track you've chosen, with nothing to arm first. An armed
+  track (R) keeps the keyboard, whichever is chosen. The sustain pedal works, and is
+  recorded as longer notes. Choosing another sound output no longer cuts keyboards off.
 - Bluetooth MIDI keyboards and controllers: Setup finds them, connects, and picks
   the last one up again by itself. They play beside a wired one, notes end if the
   connection drops, and Setup says what to do when Bluetooth is off or not allowed.

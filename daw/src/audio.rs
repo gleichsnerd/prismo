@@ -138,12 +138,17 @@ pub enum Command {
         track: u64,
         key: u8,
     },
-    /// a note from the MIDI input: armed instrument tracks play it (and record it)
+    /// a note from the MIDI input: armed instrument tracks play it (and record it), or the
+    /// chosen one if none is armed
     Live {
         key: u8,
         velocity: f32,
         on: bool,
     },
+    /// the sustain pedal, from the MIDI input
+    Pedal(bool),
+    /// the track the user has chosen: it plays from the MIDI input when none is armed
+    Focus(u64),
     /// pitch bend from the MIDI input, semitones
     Bend(f32),
     /// the device whose input the window looks at (a tuner, a spectrum), or a track's output
@@ -264,6 +269,16 @@ struct Held {
     end: f64,
 }
 
+/// Is any instrument track armed?
+fn any_armed(set: &Set) -> bool {
+    set.tracks.iter().any(|t| t.arm && t.kind == Kind::Instrument)
+}
+
+/// Does this track play what comes from the MIDI input: the armed ones, or else the chosen one.
+fn plays_live(set: &Set, any: bool, focus: u64, id: u64) -> bool {
+    set.track(id).is_some_and(|t| t.kind == Kind::Instrument && if any { t.arm } else { id == focus })
+}
+
 /// A track's state on the audio thread.
 struct Strip {
     id: u64,
@@ -271,6 +286,8 @@ struct Strip {
     devs: Vec<(u64, devices::Running)>,
     events: Vec<Event>,
     held: Vec<Held>,
+    /// keys down on it from the MIDI input, a bit each
+    live: u128,
     /// the fader's gains now (left, right), smoothed per block
     gain: [f32; 2],
     sends: [f32; MAX_SENDS],
@@ -302,6 +319,7 @@ impl Strip {
             devs: Vec::with_capacity(MAX_DEVICES),
             events: Vec::with_capacity(1024),
             held: Vec::with_capacity(512),
+            live: 0,
             gain: [0.0; 2],
             sends: [0.0; MAX_SENDS],
             ramps: [(0.0, 0.0); MAX_SENDS],
@@ -374,6 +392,10 @@ pub struct Player {
     click_phase: f32,
     click_accent: bool,
     watch: u64,
+    focus: u64,
+    pedal: bool,
+    /// keys let go of that the pedal holds, a bit each
+    kept: u128,
     loudness: devices::Loudness,
     commands: Consumer<Command>,
     trash: Producer<Garbage>,
@@ -464,6 +486,9 @@ pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Ha
         click_phase: 0.0,
         click_accent: false,
         watch: u64::MAX,
+        focus: u64::MAX,
+        pedal: false,
+        kept: 0,
         loudness: devices::Loudness::new(rate as f32),
         commands: cc,
         trash: tp,
@@ -694,16 +719,34 @@ impl Player {
                 }
             }
             Command::Live { key, velocity, on } => {
-                let set = self.set.clone();
-                for s in &mut self.strips {
-                    if set.track(s.id).is_some_and(|t| t.arm && t.kind == Kind::Instrument)
-                        && let Some(i) = &mut s.inst
-                    {
-                        if on { i.note_on(key, velocity) } else { i.note_off(key) }
+                let bit = 1u128 << (key & 0x7f);
+                if on {
+                    if self.kept & bit != 0 {
+                        // struck again while the pedal holds it: a new note
+                        self.kept &= !bit;
+                        self.live_note(key, 0.0, false);
+                    }
+                    self.live_note(key, velocity, true);
+                } else if self.pedal {
+                    self.kept |= bit;
+                } else {
+                    self.live_note(key, 0.0, false);
+                }
+            }
+            Command::Pedal(down) => {
+                self.pedal = down;
+                if !down {
+                    let kept = std::mem::take(&mut self.kept);
+                    for key in (0..128u8).filter(|k| kept >> k & 1 == 1) {
+                        self.live_note(key, 0.0, false);
                     }
                 }
-                if self.recording_now() {
-                    let _ = self.notes_out.push(RecNote { beat: self.beat(), pass: self.pass, key, velocity, on });
+            }
+            Command::Focus(id) => {
+                if id != self.focus {
+                    // a bend stays with the track it was made on
+                    self.command(Command::Bend(0.0));
+                    self.focus = id;
                 }
             }
             Command::Preview(a) => {
@@ -739,8 +782,9 @@ impl Player {
             }
             Command::Expression(key, what, v) => {
                 let set = self.set.clone();
+                let any = any_armed(&set);
                 for s in &mut self.strips {
-                    if set.track(s.id).is_some_and(|t| t.arm)
+                    if plays_live(&set, any, self.focus, s.id)
                         && let Some(i) = &mut s.inst
                     {
                         i.expression(key, what, v);
@@ -749,8 +793,9 @@ impl Player {
             }
             Command::Bend(st) => {
                 let set = self.set.clone();
+                let any = any_armed(&set);
                 for s in &mut self.strips {
-                    if set.track(s.id).is_some_and(|t| t.arm)
+                    if plays_live(&set, any, self.focus, s.id)
                         && let Some(i) = &mut s.inst
                     {
                         i.pitch_bend(st);
@@ -761,6 +806,31 @@ impl Player {
             Command::Script(c) => self.script_in = Some(c),
             Command::Midi(c) => self.midi_in = c,
             Command::Bluetooth(c) => self.bluetooth_in = c,
+        }
+    }
+
+    /// A key from the MIDI input, down or up. Up goes to wherever down went, whatever has been
+    /// armed or chosen since.
+    fn live_note(&mut self, key: u8, velocity: f32, on: bool) {
+        let set = self.set.clone();
+        let any = any_armed(&set);
+        let bit = 1u128 << (key & 0x7f);
+        for s in &mut self.strips {
+            let to = if on { plays_live(&set, any, self.focus, s.id) } else { s.live & bit != 0 };
+            if !to {
+                continue;
+            }
+            if on {
+                s.live |= bit
+            } else {
+                s.live &= !bit
+            }
+            if let Some(i) = &mut s.inst {
+                if on { i.note_on(key, velocity) } else { i.note_off(key) }
+            }
+        }
+        if any && self.recording_now() {
+            let _ = self.notes_out.push(RecNote { beat: self.beat(), pass: self.pass, key, velocity, on });
         }
     }
 
@@ -787,7 +857,9 @@ impl Player {
                 i.all_notes_off();
             }
             s.held.clear();
+            s.live = 0;
         }
+        self.kept = 0;
     }
 
     /// Render `out.len() / 2` frames, stereo interleaved, replacing what's there.
@@ -832,6 +904,7 @@ impl Player {
                     Some(k) => Command::Expression(k, Expression::Slide, m[2] as f32 / 127.0),
                     None => continue,
                 },
+                0xb0 if m[1] == 64 => Command::Pedal(m[2] >= 64),
                 _ => continue,
             };
             self.command(c);
@@ -2550,6 +2623,42 @@ mod tests {
         let (a, bb) = (onset(&solo(&s, 0)), onset(&solo(&s, 1)));
         assert!(a.abs_diff(bb) <= 1, "{a} vs {bb}");
         assert!(a.abs_diff(24000) <= 2, "on the beat, the delay cut off the front: {a}");
+    }
+
+    #[test]
+    fn the_chosen_track_plays_and_the_pedal_holds() {
+        let mut s = Set { looping: false, ..Set::default() };
+        let a = s.add_track("A", Instrument::prism(None));
+        let b = s.add_track("B", Instrument::prism(None));
+        for t in &mut s.tracks {
+            t.arm = false;
+        }
+        let (mut p, mut h) = start(&s);
+        let (mut tx, rx) = rtrb::RingBuffer::<[u8; 3]>::new(64);
+        h.send(Command::Midi(Some(rx)));
+        let mut out = vec![0f32; 2 * 512];
+        let mut step = |p: &mut Player| {
+            p.process(&mut out);
+            [a, b].map(|id| p.strips.iter().find(|s| s.id == id).unwrap().live)
+        };
+        let c = 1u128 << 60;
+        tx.push([0x90, 60, 100]).unwrap();
+        assert_eq!(step(&mut p), [0, 0], "nothing is armed or chosen");
+        h.send(Command::Focus(b));
+        tx.push([0x90, 60, 100]).unwrap();
+        assert_eq!(step(&mut p), [0, c]);
+        // another is chosen with the key down: it still ends where it began
+        h.send(Command::Focus(a));
+        step(&mut p);
+        tx.push([0x80, 60, 0]).unwrap();
+        assert_eq!(step(&mut p), [0, 0]);
+        // the pedal holds what's let go of, until it's up
+        for m in [[0xb0, 64, 127], [0x90, 60, 100], [0x80, 60, 0]] {
+            tx.push(m).unwrap();
+        }
+        assert_eq!(step(&mut p), [c, 0]);
+        tx.push([0xb0, 64, 0]).unwrap();
+        assert_eq!(step(&mut p), [0, 0]);
     }
 
     #[test]

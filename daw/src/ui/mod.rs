@@ -631,6 +631,8 @@ pub struct App {
     tap_loudness: Loudness,
     pub tap_lufs: f32,
     watching: u64,
+    /// the track the player last heard is the chosen one
+    focus: u64,
     last_save: Instant,
     pub warp_text: String,
     /// plugins' UI ends, by the track (instruments) or device they belong to
@@ -1159,6 +1161,7 @@ impl App {
             tap_loudness: Loudness::new(rate as f32),
             tap_lufs: -70.0,
             watching: u64::MAX,
+            focus: u64::MAX,
             last_save: Instant::now(),
             warp_text: String::new(),
             plugins: HashMap::new(),
@@ -1234,6 +1237,15 @@ impl App {
             p.send(Command::Mpe(true));
         }
         self.sync();
+        if self.player.is_some() {
+            // the new player hasn't been told any of this
+            (self.watching, self.focus) = (u64::MAX, u64::MAX);
+            self.bluetooth_again();
+            let port = self.midi_port.clone().map_or(Message::MidiRefresh, Message::MidiPort);
+            let said = std::mem::take(&mut self.status);
+            let _ = self.update(port);
+            self.status = said;
+        }
         self.load_sounds()
     }
 
@@ -5217,6 +5229,7 @@ impl App {
 
     fn tick_audio(&mut self) {
         let watch = self.watched();
+        let focus = self.playable().map_or(u64::MAX, |t| t.id);
         let Some(p) = &mut self.player else { return };
         p.collect();
         self.playhead = p.shared.beat();
@@ -5266,6 +5279,10 @@ impl App {
             self.scroll = (self.playhead - visible * 0.1).max(0.0);
         }
         // what the watched device hears
+        if focus != self.focus {
+            self.focus = focus;
+            p.send(Command::Focus(focus));
+        }
         if watch != self.watching {
             self.watching = watch;
             p.send(Command::Watch(watch));

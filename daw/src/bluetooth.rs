@@ -181,6 +181,8 @@ pub enum Ask {
         known: bool,
         pipes: Pipes,
     },
+    /// the notes go here from now on (the sound output was opened again)
+    Pipes(Pipes),
     Leave,
 }
 
@@ -393,6 +395,12 @@ where
                 self.leave().await;
                 self.want = Some(Want { device, known, pipes });
                 self.join();
+            }
+            Ask::Pipes(p) => {
+                if let Some(w) = &mut self.want {
+                    self.decoder.release(|m| w.pipes.push(m));
+                    w.pipes = p;
+                }
             }
             Ask::Leave => {
                 self.leave().await;
