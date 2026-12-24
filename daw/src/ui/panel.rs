@@ -798,44 +798,9 @@ impl App {
         kinds.extend(roll::SCALES.iter().map(|s| s.0.to_string()));
         let root = self.scale.map(|s| roots[s.0 as usize].clone());
         let kind = Some(self.scale.map(|s| roll::SCALES[s.1].0.to_string()).unwrap_or("No scale".into()));
-        let chords: Vec<String> = roll::CHORDS.iter().map(|c| c.0.to_string()).collect();
-        // what can be done to the notes, in one menu: the chosen ones, or all of them
-        const DO: &[(&str, Message)] = &[
-            ("Onto the grid (quantize)", Message::Quantize),
-            ("A little looser (humanize)", Message::Humanize),
-            ("Join them up (legato)", Message::Legato),
-            ("An octave up", Message::Transpose(12)),
-            ("An octave down", Message::Transpose(-12)),
-            ("A semitone up", Message::Transpose(1)),
-            ("A semitone down", Message::Transpose(-1)),
-            ("Into the scale", Message::FitScale),
-        ];
-        const STEP: &str = "Put them in one by one, from a keyboard";
-        const CODE: &str = "Write them as code (Wish)";
         let drums = self.on_drum_grid();
-        let mut doing: Vec<String> =
-            DO.iter().take(if drums { 2 } else { DO.len() }).map(|d| d.0.to_string()).collect();
-        if !drums {
-            doing.extend(chords.iter().map(|c| format!("Chord: {c}")));
-            doing.push(STEP.into());
-        }
-        doing.push(CODE.into());
-        let change = tip(
-            pick_list(doing, None::<String>, |n| match n.strip_prefix("Chord: ") {
-                _ if n == STEP => Message::StepInput,
-                _ if n == CODE => Message::ClipWish,
-                Some(c) => Message::Chord(c.to_string()),
-                None => DO.iter().find(|d| d.0 == n).map_or(Message::Noop, |d| d.1.clone()),
-            })
-            .placeholder("Change the notes…")
-            .text_size(11)
-            .padding([2, 6])
-            .menu_height(420)
-            .style(picker),
-            "Tidy, move or turn into chords: the notes you've chosen, or all of them",
-            "",
-            Position::Top,
-        );
+        // (what can be done to the notes is a menu of its own, by kind)
+        let change = small("Change the notes\u{2026}", false, MINT(), Message::NotesMenu);
         let (strips, strip) = self.strips_for(t, c);
         let quantize = small("Quantize", false, VIOLET(), Message::Quantize);
         let pitch_tools: Element<_> = if drums {

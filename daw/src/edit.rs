@@ -608,6 +608,203 @@ pub fn chordify(notes: &[Note], intervals: &[u8]) -> Vec<Note> {
     out
 }
 
+/// Notes that start together, lowest first, in the order they come.
+fn chords_in(notes: &[Note]) -> Vec<Vec<Note>> {
+    let mut all = notes.to_vec();
+    all.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut out: Vec<Vec<Note>> = vec![];
+    for n in all {
+        match out.last_mut() {
+            Some(c) if n.start - c[0].start < 0.03 => c.push(n),
+            _ => out.push(vec![n]),
+        }
+    }
+    out.iter_mut().for_each(|c| c.sort_by_key(|n| n.key));
+    out
+}
+
+/// Chords strummed, as on a guitar: each note a little after the one below, all ending together.
+pub fn strum(notes: &[Note], apart: f64) -> Vec<Note> {
+    let one = |c: Vec<Note>| {
+        c.into_iter().enumerate().map(move |(i, n)| {
+            let by = (i as f64 * apart).min(n.length * 0.5);
+            Note { start: n.start + by, length: n.length - by, ..n }
+        })
+    };
+    chords_in(notes).into_iter().flat_map(one).collect()
+}
+
+/// Chords played a note at a time, up and down, a note each `step`, for as long as they lasted.
+pub fn arpeggio(notes: &[Note], step: f64) -> Vec<Note> {
+    let step = step.max(1.0 / 16.0);
+    let mut out = vec![];
+    for c in chords_in(notes) {
+        if c.len() < 2 {
+            out.extend(c);
+            continue;
+        }
+        let long = c.iter().map(|n| n.length).fold(0.0, f64::max);
+        let round = 2 * c.len() - 2;
+        for k in 0..((long / step).round() as usize).max(1) {
+            let i = k % round;
+            let n = &c[if i < c.len() { i } else { round - i }];
+            out.push(Note { start: n.start + k as f64 * step, length: step * 0.9, touch: None, ..n.clone() });
+        }
+    }
+    out
+}
+
+/// Long notes as repeated short ones, the first of each beat a little harder.
+pub fn chop(notes: &[Note], step: f64) -> Vec<Note> {
+    let step = step.max(1.0 / 16.0);
+    let one = |n: &Note| -> Vec<Note> {
+        let times = ((n.length / step).round() as usize).max(1);
+        if times == 1 {
+            return vec![n.clone()];
+        }
+        (0..times)
+            .map(|k| {
+                let start = n.start + k as f64 * step;
+                let on = (start - start.round()).abs() < 1e-6;
+                let velocity = if on { n.velocity } else { n.velocity * 0.8 };
+                Note { start, length: step * 0.8, velocity, touch: None, ..n.clone() }
+            })
+            .collect()
+    };
+    notes.iter().flat_map(one).collect()
+}
+
+/// A quick note just before each, from the one below it in the scale.
+pub fn ornament(notes: &[Note], scale: Option<(u8, &[bool; 12])>) -> Vec<Note> {
+    let mut out = vec![];
+    for n in notes {
+        let in_scale = |k: u8| scale.is_none_or(|(root, m)| m[((k + 12 - root % 12) % 12) as usize]);
+        let below = (1..=2).map(|d| n.key.saturating_sub(d)).find(|k| in_scale(*k)).unwrap_or(n.key.saturating_sub(1));
+        let quick = 0.08f64.min(n.length * 0.4);
+        // (one at the very start has nowhere to come from: it leans on the note instead)
+        let start = if n.start >= quick { n.start - quick } else { n.start };
+        out.push(Note { key: below, start, length: quick, velocity: n.velocity * 0.7, touch: None, ..n.clone() });
+        let by = start + quick - n.start;
+        out.push(Note { start: n.start + by, length: n.length - by, ..n.clone() });
+    }
+    out
+}
+
+/// What to make up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Idea {
+    Tune,
+    Bass,
+    Chords,
+    Beat,
+}
+
+/// Something new to start from, `length` beats of it, in a scale. The same `seed` makes the same.
+pub fn idea(what: Idea, length: f64, root: u8, scale: &[bool; 12], seed: u64) -> Vec<Note> {
+    let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut dice = move |n: usize| {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 33) as usize % n.max(1)
+    };
+    // the keys of the scale from a low one up
+    let ladder =
+        |from: u8, to: u8| -> Vec<u8> { (from..=to).filter(|k| scale[((k + 12 - root % 12) % 12) as usize]).collect() };
+    let bars = (length / 4.0).ceil().max(1.0) as usize;
+    // four chords that go round, by the step of the scale they're built on
+    const WAYS: [[usize; 4]; 6] = [[0, 5, 2, 6], [0, 3, 4, 0], [0, 5, 3, 4], [0, 4, 5, 3], [5, 3, 0, 4], [0, 2, 3, 4]];
+    let way = WAYS[dice(WAYS.len())];
+    let note =
+        |key: u8, start: f64, length: f64, velocity: f32| Note { key, start, length, velocity, ..Default::default() };
+    let mut out = vec![];
+    match what {
+        Idea::Chords => {
+            let keys = ladder(48 + root % 12, 84);
+            for b in 0..bars {
+                let at = way[b % 4];
+                for k in [0, 2, 4] {
+                    if let Some(key) = keys.get(at + k) {
+                        out.push(note(*key, b as f64 * 4.0, 3.9, 0.7));
+                    }
+                }
+            }
+        }
+        Idea::Bass => {
+            let keys = ladder(33 + (root + 3) % 12, 60);
+            const HITS: [&[f64]; 4] =
+                [&[0.0, 1.5, 2.0, 3.0], &[0.0, 0.75, 1.5, 2.5, 3.5], &[0.0, 1.0, 2.0, 3.0], &[0.0, 0.5, 2.0, 2.75]];
+            let hits = HITS[dice(HITS.len())];
+            for b in 0..bars {
+                let at = way[b % 4];
+                for (i, h) in hits.iter().enumerate() {
+                    // mostly the chord's own note, and now and then its fifth
+                    let up = if i > 0 && dice(4) == 0 { 4 } else { 0 };
+                    if let Some(key) = keys.get(at + up).or(keys.get(at)) {
+                        out.push(note(*key, b as f64 * 4.0 + h, 0.4, if i == 0 { 0.9 } else { 0.75 }));
+                    }
+                }
+            }
+        }
+        Idea::Tune => {
+            let keys = ladder(60 + root % 12, 88);
+            // a bar's worth of rhythm, answered, so it holds together
+            const LINES: [&[(f64, f64)]; 4] = [
+                &[(0.0, 1.0), (1.0, 0.5), (1.5, 0.5), (2.0, 1.5)],
+                &[(0.0, 0.5), (0.5, 0.5), (1.0, 1.0), (2.5, 0.5), (3.0, 1.0)],
+                &[(0.0, 1.5), (1.5, 0.5), (2.0, 0.5), (2.5, 0.5), (3.0, 0.5)],
+                &[(0.5, 0.5), (1.0, 0.5), (1.5, 1.0), (3.0, 0.5), (3.5, 0.5)],
+            ];
+            let (ask, answer) = (LINES[dice(4)], LINES[dice(4)]);
+            let mut at = [0usize, 2, 4][dice(3)] as i32;
+            for b in 0..bars {
+                let chord = way[b % 4] as i32;
+                for (i, (h, l)) in if b % 2 == 0 { ask } else { answer }.iter().enumerate() {
+                    // steps mostly, a leap now and then; on the beat, a note of the chord
+                    at += [-1, 1, 1, -1, 2, -2][dice(6)];
+                    if i == 0 {
+                        let near = [chord, chord + 2, chord + 4, chord + 7];
+                        at = near.into_iter().min_by_key(|x| (x - at).abs()).unwrap_or(at);
+                    }
+                    // the last note comes home
+                    if b + 1 == bars && i + 1 == (if b % 2 == 0 { ask } else { answer }).len() {
+                        at = if at > 3 { 7 } else { 0 };
+                    }
+                    at = at.clamp(0, 11);
+                    if let Some(key) = keys.get(at as usize) {
+                        out.push(note(*key, b as f64 * 4.0 + h, l * 0.95, if h.fract() == 0.0 { 0.85 } else { 0.7 }));
+                    }
+                }
+            }
+        }
+        Idea::Beat => {
+            use crate::hear::{HAT, KICK, OPEN, SNARE};
+            const KICKS: [&[f64]; 5] =
+                [&[0.0, 2.0, 2.5], &[0.0, 1.5, 2.0], &[0.0, 1.0, 2.0, 3.0], &[0.0, 0.75, 2.5], &[0.0, 1.75, 2.25, 3.5]];
+            let kicks = KICKS[dice(KICKS.len())];
+            let fine = if dice(3) == 0 { 0.25 } else { 0.5 };
+            for b in 0..bars {
+                let from = b as f64 * 4.0;
+                out.extend(kicks.iter().map(|k| note(KICK, from + k, 0.2, 0.9)));
+                out.extend([1.0, 3.0].map(|k| note(SNARE, from + k, 0.2, 0.85)));
+                for k in 0..(4.0 / fine) as usize {
+                    let at = k as f64 * fine;
+                    let last = b % 2 == 1 && at == 3.5;
+                    let v = if at.fract() == 0.0 { 0.7 } else { 0.5 };
+                    out.push(note(if last { OPEN } else { HAT }, from + at, 0.15, v));
+                }
+                // a fill to turn round on
+                if b + 1 == bars && bars > 1 && dice(2) == 0 {
+                    out.extend([3.25, 3.75].map(|k| note(SNARE, from + k, 0.2, 0.6)));
+                }
+            }
+        }
+    }
+    out.retain(|n| n.start < length - 1e-6);
+    out.iter_mut().for_each(|n| n.length = n.length.min(length - n.start));
+    out
+}
+
 /// Every note runs to the next one's start (chords count as one).
 pub fn legato(notes: &mut [Note], clip_length: f64) {
     let mut starts: Vec<f64> = notes.iter().map(|n| n.start).collect();
@@ -1195,6 +1392,43 @@ mod tests {
 
     fn rec(beat: f64, key: u8, velocity: f32, on: bool, what: Played) -> RecNote {
         RecNote { beat, pass: 0, key, velocity, on, what }
+    }
+
+    #[test]
+    fn chords_are_strummed_rolled_and_chopped() {
+        let n = |key, start, length| Note { key, start, length, ..Default::default() };
+        let chord = [n(67, 0.0, 2.0), n(60, 0.0, 2.0), n(64, 0.0, 2.0), n(50, 2.0, 1.0)];
+        let s = strum(&chord, 0.05);
+        assert_eq!(s.iter().map(|n| n.key).collect::<Vec<_>>(), [60, 64, 67, 50]);
+        assert!(s[2].start == 0.1 && s.iter().take(3).all(|n| (n.start + n.length - 2.0).abs() < 1e-9));
+        let a = arpeggio(&chord, 0.25);
+        assert_eq!(a.iter().take(6).map(|n| n.key).collect::<Vec<_>>(), [60, 64, 67, 64, 60, 64]);
+        assert_eq!((a.len(), a[8].key, a[8].length), (9, 50, 1.0), "one note alone is left as it is");
+        let c = chop(&chord[3..], 0.25);
+        assert_eq!(c.iter().map(|n| n.start).collect::<Vec<_>>(), [2.0, 2.25, 2.5, 2.75]);
+        let major = [true, false, true, false, true, true, false, true, false, true, false, true];
+        let o = ornament(&[n(60, 1.0, 1.0)], Some((0, &major)));
+        assert_eq!((o[0].key, o[1].key, o[1].start), (59, 60, 1.0));
+    }
+
+    #[test]
+    fn ideas_are_in_key_and_in_their_clip() {
+        let minor = [true, false, true, true, false, true, false, true, true, false, true, false];
+        for what in [Idea::Tune, Idea::Bass, Idea::Chords, Idea::Beat] {
+            let mut seen = std::collections::HashSet::new();
+            for seed in 1..30 {
+                for (root, length) in [(9, 8.0), (4, 16.0), (0, 3.0)] {
+                    let v = idea(what, length, root, &minor, seed);
+                    assert!(v.len() >= 3, "{what:?}");
+                    for n in &v {
+                        assert!(n.start >= 0.0 && n.start + n.length <= length + 1e-9, "{what:?} {n:?}");
+                        assert!(what == Idea::Beat || minor[((n.key + 12 - root) % 12) as usize], "{what:?} {n:?}");
+                    }
+                }
+                seen.insert(format!("{:?}", idea(what, 8.0, 9, &minor, seed)));
+            }
+            assert!(seen.len() > 4, "{what:?} is always the same");
+        }
     }
 
     /// A song with a bit of everything: 8 bars, a waltz from bar 5, automation, a slide.

@@ -23,7 +23,8 @@ it.
 - **Clips**: a grid to play live from, with scenes, launch timing, clips that lead to
   others, recording into squares, and performances recorded onto the timeline.
 - **MIDI editing**: the piano roll (velocity, scales and chords, quantize,
-  humanize, legato, step input), the drum grid (accents, flams, chance per hit),
+  humanize, legato, strum, arpeggios, ornaments, ideas to start from, step input),
+  a feel for each clip (Prismo's own, or taken from a clip or a recording), the drum grid (accents, flams, chance per hit),
   and clips written as Wish.
 - **Audio**: recording several inputs at once (each track picks its own, or another
   track), import (WAV, FLAC, MP3, Ogg, AIFF), gain and fades,

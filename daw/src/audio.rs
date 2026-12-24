@@ -1619,6 +1619,7 @@ impl Player {
                 }
                 // (a little further on: a note can come early, by its flam)
                 let (lo, hi) = (b0 - start - per_frame, b1 - start + 0.26);
+                let feel = clip.groove.as_deref().and_then(|g| crate::groove::find(&set, g));
                 for (pass, ni, note) in clip
                     .passes_for(length, lo.max(0.0), hi)
                     .flat_map(|p| clip.notes.iter().enumerate().map(move |(i, n)| (p, i, n)))
@@ -1628,7 +1629,13 @@ impl Player {
                     }
                     let to_song = start + pass.at - pass.from;
                     let clip_end = clip_end.min(to_song + pass.to);
-                    let s = to_song + time::swung(set.swing, note.start);
+                    let (at, hard) = match feel {
+                        Some(g) => g.at(note.start),
+                        None => (time::swung(set.swing, note.start), 1.0),
+                    };
+                    // (never so early that it's before the clip, or this time round it)
+                    let s = to_song + at.max(pass.from);
+                    let velocity = (note.velocity * hard).clamp(0.01, 1.0);
                     if let Some(t) = &note.touch
                         && s < b1
                         && s + note.length > b0
@@ -1660,19 +1667,14 @@ impl Player {
                                 frame: frame_of(grace),
                                 on: true,
                                 key: note.key,
-                                velocity: note.velocity * 0.5,
+                                velocity: velocity * 0.5,
                             });
                         }
                         if !starts {
                             continue;
                         }
                         let end = (s + note.length.max(1e-6)).min(clip_end);
-                        strip.events.push(Event {
-                            frame: frame_of(s),
-                            on: true,
-                            key: note.key,
-                            velocity: note.velocity,
-                        });
+                        strip.events.push(Event { frame: frame_of(s), on: true, key: note.key, velocity });
                         if strip.held.len() < strip.held.capacity() {
                             strip.held.push(Held { key: note.key, start: s, end });
                         }
@@ -3149,6 +3151,22 @@ mod tests {
         let low = pl.strips[0].auto[0].1;
         run(&mut pl, 4.0);
         assert!(pl.strips[0].auto[0].1 > low, "{low} and then {}", pl.strips[0].auto[0].1);
+    }
+
+    #[test]
+    fn a_clip_plays_with_its_feel() {
+        let mut s = kick_at(0.25);
+        s.looping = false;
+        let at = |s: &Set| onset(&bounce(s, &none(), 48000.0, 0.0), 1e-3).unwrap() as f64 / 24000.0;
+        assert!((at(&s) - 0.25).abs() < 0.01);
+        s.tracks[0].clips[0].groove = Some("Shuffle".into());
+        assert!((at(&s) - 0.333).abs() < 0.01, "{}", at(&s));
+        // it's instead of the song's swing, not as well
+        s.swing = 1.0;
+        assert!((at(&s) - 0.333).abs() < 0.01, "{}", at(&s));
+        // one that isn't there any more is no feel at all
+        (s.swing, s.tracks[0].clips[0].groove) = (0.0, Some("Lost".into()));
+        assert!((at(&s) - 0.25).abs() < 0.01);
     }
 
     #[test]

@@ -349,6 +349,9 @@ pub struct Clip {
     /// controls of the track that move with it
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carries: Vec<Carried>,
+    /// the feel it's played with, by name (none: the song's swing)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub groove: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<AudioPart>,
     /// a colour of its own (else the track's)
@@ -1158,6 +1161,9 @@ pub struct Set {
     /// mixes kept to go back to, or launch on the bar
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub snapshots: Vec<Snapshot>,
+    /// feels taken from clips and recordings
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grooves: Vec<crate::groove::Groove>,
     /// controller knobs and faders, learned onto controls
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mappings: Vec<Mapping>,
@@ -1218,6 +1224,7 @@ impl Default for Set {
             snap: 1.0,
             script: String::new(),
             snapshots: Vec::new(),
+            grooves: Vec::new(),
             mappings: Vec::new(),
         }
     }
@@ -1467,6 +1474,7 @@ impl Set {
             looped: None,
             moved: Vec::new(),
             carries: Vec::new(),
+            groove: None,
             audio: None,
             color: None,
             mute: false,

@@ -209,6 +209,9 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         SliceTransients => ("Cut the clip wherever a sound starts", ""),
         SliceEvery(_) => ("Cut the clip on every beat", ""),
         ClipReverse => ("Play it backwards", ""),
+        NotesMenu => {
+            ("Tidy, move, strum, turn into chords, or ask for an idea: the notes you've chosen, or all of them", "")
+        }
         ClipWarp => ("Stretch the recording to follow the song's tempo (warp)", ""),
         FindBeats => ("Hear where its beats are, even if it speeds up or slows down, and put them on the song's", ""),
         FollowClip => ("Leave the recording as it is, and make the song's tempo follow it", ""),

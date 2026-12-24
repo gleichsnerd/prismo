@@ -69,6 +69,30 @@ fn most_notes(set: &Set, drums: bool) -> usize {
         .unwrap_or(0)
 }
 
+/// A kind of thing to do to notes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    Timing,
+    Feel,
+    Rhythm,
+    Pitch,
+    Chords,
+    Ideas,
+}
+
+impl Tool {
+    fn name(self) -> &'static str {
+        match self {
+            Tool::Timing => "Timing",
+            Tool::Feel => "Feel",
+            Tool::Rhythm => "Rhythm",
+            Tool::Pitch => "Pitch",
+            Tool::Chords => "Make chords",
+            Tool::Ideas => "Give me an idea",
+        }
+    }
+}
+
 /// What a right-click menu is for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuOf {
@@ -76,6 +100,8 @@ pub enum MenuOf {
     /// what a clip can be made into
     ClipInto(u64),
     Track(u64),
+    /// what can be done to the open clip's notes, and a kind of it
+    Notes(Option<Tool>),
     /// a square of the clip grid: its track and row
     Square(u64, usize),
     /// a row of it
@@ -344,11 +370,98 @@ impl App {
                     items.push(item("Notes, from its tune", "", false, vec![Message::HearNotes(*id, What::Tune)]));
                     items.push(item("Notes, from its chords", "", false, vec![Message::HearNotes(*id, What::Chords)]));
                     items.push(item("A sound to play on the keys", "", false, vec![Message::KeysFromClip(*id)]));
+                    items.push(item(
+                        "A feel, for other clips to play with",
+                        "",
+                        false,
+                        vec![Message::TakeFeel(Some(*id))],
+                    ));
                     items.push(item("One plain recording, edits and all", "", false, vec![Message::ToAudio(*id)]));
                 } else {
                     items.push(item("Audio", "", false, vec![Message::ToAudio(*id)]));
                 }
                 items.push(item("A square in the clip grid", "", false, vec![Message::ClipToGrid(*id)]));
+            }
+            MenuOf::Notes(None) => {
+                let some = if self.notes.is_empty() { "All the notes" } else { "The notes you've chosen" };
+                items.push(container(text(some).size(11).font(SANS).color(DIM())).padding([4, 10]).into());
+                let mut tools = vec![Tool::Timing, Tool::Feel, Tool::Rhythm, Tool::Pitch, Tool::Chords, Tool::Ideas];
+                if self.on_drum_grid() {
+                    tools.retain(|t| !matches!(t, Tool::Pitch | Tool::Chords));
+                }
+                items.extend(tools.into_iter().map(|t| page(&format!("{}\u{2026}", t.name()), MenuOf::Notes(Some(t)))));
+                items.push(rule());
+                if !self.on_drum_grid() {
+                    items.push(item("Step them in from a keyboard", "", false, vec![Message::StepInput]));
+                }
+                items.push(item("Write them as code (Wish)", "", false, vec![Message::ClipWish]));
+            }
+            MenuOf::Notes(Some(tool)) => {
+                use crate::edit::Idea;
+                items.push(page(&format!("\u{2190} {}", tool.name()), MenuOf::Notes(None)));
+                items.push(rule());
+                let mut add = |list: &[(&str, Message)]| {
+                    items.extend(list.iter().map(|(name, m)| item(name, "", false, vec![m.clone()])));
+                };
+                match tool {
+                    Tool::Timing => add(&[
+                        ("Onto the grid", Message::Quantize),
+                        ("A little looser", Message::Humanize),
+                        ("Join them up", Message::Legato),
+                    ]),
+                    Tool::Feel => {
+                        let now = self.open_clip().and_then(|(_, c)| c.groove.clone());
+                        let mark =
+                            |name: &str, on: bool| if on { format!("{name}  \u{2713}") } else { name.to_string() };
+                        add(&[(&mark("As the song has it", now.is_none()), Message::Feel(None))]);
+                        for g in crate::groove::built_in().iter().chain(&self.set.grooves) {
+                            let on = now.as_ref() == Some(&g.name);
+                            add(&[(&mark(&g.name, on), Message::Feel(Some(g.name.clone())))]);
+                        }
+                        items.push(rule());
+                        items.push(item("Keep this clip's own, for others", "", false, vec![Message::TakeFeel(None)]));
+                    }
+                    Tool::Rhythm => add(&[
+                        ("Strum the chords", Message::Strum),
+                        ("Play chords note by note", Message::Arpeggio),
+                        ("Repeat them as eighths", Message::Chop(0.5)),
+                        ("Repeat them as sixteenths", Message::Chop(0.25)),
+                        ("Lead into each with a quick one", Message::Ornament),
+                    ]),
+                    Tool::Pitch => add(&[
+                        ("Up an octave", Message::Transpose(12)),
+                        ("Down an octave", Message::Transpose(-12)),
+                        ("Up a semitone", Message::Transpose(1)),
+                        ("Down a semitone", Message::Transpose(-1)),
+                        ("Into the scale", Message::FitScale),
+                    ]),
+                    Tool::Chords => {
+                        for (name, _) in super::roll::CHORDS {
+                            add(&[(name, Message::Chord(name.to_string()))]);
+                        }
+                    }
+                    Tool::Ideas => {
+                        if self.on_drum_grid() {
+                            add(&[("A beat", Message::Idea(Idea::Beat))]);
+                        } else {
+                            add(&[
+                                ("A tune", Message::Idea(Idea::Tune)),
+                                ("A bass line", Message::Idea(Idea::Bass)),
+                                ("Some chords", Message::Idea(Idea::Chords)),
+                            ]);
+                        }
+                        items.push(
+                            container(
+                                text("It takes the place of what's in the clip. Ask again for another.")
+                                    .size(11)
+                                    .font(SANS)
+                                    .color(DIM()),
+                            )
+                            .padding([4, 10])
+                            .into(),
+                        );
+                    }
+                }
             }
             MenuOf::Square(track, r) => {
                 let clip = self.set.scenes.get(*r).and_then(|s| {

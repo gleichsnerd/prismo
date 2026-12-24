@@ -14,6 +14,7 @@ pub mod devices;
 pub mod edit;
 pub mod export;
 pub mod ffi;
+pub mod groove;
 pub mod hear;
 pub mod instrument;
 #[cfg(target_os = "macos")]

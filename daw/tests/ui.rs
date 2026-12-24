@@ -1098,6 +1098,59 @@ fn show_me_all_the_way() {
     }
 }
 
+/// What's done to notes is found by reading: a kind of thing, then the thing.
+#[test]
+fn changing_notes_by_reading() {
+    let mut app = App::new(Set::demo(), None, false);
+    let press = |app: &mut App, words: &[&str]| {
+        for w in words {
+            drive(app, |ui| {
+                ui.click(*w).unwrap_or_else(|_| panic!("there's no {w} to press, of {words:?}"));
+            });
+        }
+    };
+    let clip = app.set.tracks[0].clips[0].id;
+    let notes = |app: &App, c: u64| app.set.clip(c).unwrap().1.notes.clone();
+    let _ = app.update(Message::OpenClip(clip));
+    let was = notes(&app, clip);
+    press(&mut app, &["Change the notes…"]);
+    shot(&app, "notes-menu");
+    press(&mut app, &["Rhythm…"]);
+    shot(&app, "notes-rhythm");
+    press(&mut app, &["Strum the chords"]);
+    assert_eq!(notes(&app, clip).len(), was.len());
+    assert!(app.menu.is_none() && notes(&app, clip) != was);
+    let _ = app.update(Message::Undo);
+    // only the chosen ones, if some are
+    let _ = app.update(Message::SelectNotes(vec![0, 1, 2]));
+    press(&mut app, &["Change the notes…", "Rhythm…", "Play chords note by note"]);
+    let now = notes(&app, clip);
+    assert!(was[3..].iter().all(|n| now.contains(n)), "the rest are as they were");
+    assert!(now.len() > was.len());
+    let _ = app.update(Message::Undo);
+    // a feel: the notes stay put, and the menu says which it is
+    press(&mut app, &["Change the notes…", "Feel…", "Laid back"]);
+    assert_eq!((app.set.clip(clip).unwrap().1.groove.as_deref(), notes(&app, clip)), (Some("Laid back"), was.clone()));
+    press(&mut app, &["Change the notes…", "Feel…"]);
+    shot(&app, "notes-feel");
+    drive(&mut app, |ui| {
+        ui.find("Laid back  \u{2713}").unwrap();
+    });
+    // one of its own, from the drums, for others
+    let _ = app.update(Message::CloseMenu);
+    let drums = app.set.tracks[2].clips[0].id;
+    let _ = app.update(Message::OpenClip(drums));
+    press(&mut app, &["Change the notes…", "Feel…", "Keep this clip's own, for others"]);
+    assert_eq!(app.set.grooves.len(), 1);
+    press(&mut app, &["Change the notes…", "Give me an idea…", "A beat"]);
+    let first = notes(&app, drums);
+    press(&mut app, &["Change the notes…", "Give me an idea…", "A beat"]);
+    assert!(!first.is_empty() && first != notes(&app, drums));
+    let _ = app.update(Message::OpenClip(clip));
+    press(&mut app, &["Change the notes…", "Give me an idea…", "A tune"]);
+    shot(&app, "notes-idea");
+}
+
 /// Delete pressed once too often leaves the clip alone; a right-click takes a note away.
 #[test]
 fn deleting_notes_never_deletes_the_clip() {

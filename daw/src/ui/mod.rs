@@ -86,6 +86,17 @@ pub enum Message {
     KnobMenu(u64, Target, String, f32),
     /// another page of the menu that's open
     MenuPage(guide::MenuOf),
+    /// what can be done to the open clip's notes
+    NotesMenu,
+    /// the feel the open clip plays with; one taken from a clip (the open one's, if it's none)
+    Feel(Option<String>),
+    TakeFeel(Option<u64>),
+    Strum,
+    Arpeggio,
+    Chop(f64),
+    Ornament,
+    /// make something up for the open clip
+    Idea(edit::Idea),
     MenuDo(Vec<Message>),
     CloseMenu,
     /// Escape: close whatever is on top
@@ -670,6 +681,8 @@ pub struct App {
     pub mpe: bool,
     /// the open clip's Wish (shown, its text, which time round)
     pub clip_wish: bool,
+    /// how many ideas have been asked for: each is another
+    ideas: u64,
     pub clip_code: iced::widget::text_editor::Content,
     clip_round: u32,
     /// the help, and its page
@@ -1251,6 +1264,7 @@ impl App {
             learn: None,
             mpe: false,
             clip_wish: false,
+            ideas: 0,
             clip_code: iced::widget::text_editor::Content::new(),
             clip_round: 0,
             help: None,
@@ -1801,7 +1815,7 @@ impl App {
                         self.grid_choose(t, r);
                     }
                     guide::MenuOf::Scene(_) => m.at = pointer(),
-                    guide::MenuOf::Time(_) => {}
+                    guide::MenuOf::Time(_) | guide::MenuOf::Notes(_) => {}
                     guide::MenuOf::Track(t) | guide::MenuOf::Lane(t, _) | guide::MenuOf::Knob(t, ..) => {
                         self.track = Some(t)
                     }
@@ -1814,6 +1828,85 @@ impl App {
                 if let Some(m) = &mut self.menu {
                     m.of = of;
                 }
+            }
+            Message::NotesMenu => {
+                self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Notes(None) });
+            }
+            Message::Feel(name) => {
+                let Some(id) = self.open else { return Task::none() };
+                self.status = match &name {
+                    Some(n) => format!("It plays with this feel: {n}. The notes stay where they're written"),
+                    None => "It plays with the song's own swing".into(),
+                };
+                self.edit(|s| {
+                    if let Some(c) = s.clip_mut(id) {
+                        c.groove = name;
+                    }
+                });
+            }
+            Message::TakeFeel(clip) => {
+                let Some((_, c)) = clip.or(self.open).and_then(|c| self.set.clip(c)) else { return Task::none() };
+                let mut name = format!("{} feel", c.name);
+                for n in 2.. {
+                    if crate::groove::find(&self.set, &name).is_none() {
+                        break;
+                    }
+                    name = format!("{} feel {n}", c.name);
+                }
+                let sound = c.audio.as_ref().and_then(|p| Some((p, self.pool.sounds.get(&p.sound)?)));
+                let made = match sound {
+                    Some((p, a)) => {
+                        // where its hits are, and how loud each is
+                        let hits: Vec<(f64, f32)> = crate::stretch::starts(&a.data, self.rate)
+                            .into_iter()
+                            .map(|t| (crate::stretch::content_of(&self.set, c, p, t), t))
+                            .filter(|(b, _)| *b > -0.05 && *b < c.extent())
+                            .map(|(b, t)| {
+                                let at = (t * self.rate) as usize;
+                                let end = (at + (0.05 * self.rate) as usize).min(a.frames);
+                                (b, a.data[at * 2..end * 2].iter().fold(0f32, |m, v| m.max(v.abs())))
+                            })
+                            .collect();
+                        crate::groove::Groove::of(&name, &hits, c.extent())
+                    }
+                    None => crate::groove::Groove::of_notes(&name, &c.notes, c.extent()),
+                };
+                match made {
+                    Some(g) => {
+                        self.edit(|s| s.grooves.push(g));
+                        self.status = format!("Kept as \u{201c}{name}\u{201d}. It's under Change the notes, Feel");
+                    }
+                    None => self.status = "There's too little in it to tell its feel".into(),
+                }
+            }
+            Message::Strum => self.notes_made(|n, _| edit::strum(n, 0.05)),
+            Message::Arpeggio => self.notes_made(edit::arpeggio),
+            Message::Chop(step) => self.notes_made(|n, _| edit::chop(n, step)),
+            Message::Ornament => {
+                let scale = self.scale.map(|(r, i)| (r, &roll::SCALES[i].1));
+                self.notes_made(|n, _| edit::ornament(n, scale));
+            }
+            Message::Idea(what) => {
+                let Some((_, c)) = self.open_clip() else { return Task::none() };
+                let (id, long) = (c.id, c.extent());
+                // the song's key if it has one, and A minor if it hasn't
+                let (root, kind) = self.scale.unwrap_or((9, 1));
+                self.ideas += 1;
+                let notes = edit::idea(what, long, root, &roll::SCALES[kind].1, self.ideas);
+                if what != edit::Idea::Beat {
+                    self.scale = Some((root, kind));
+                }
+                self.edit(|s| {
+                    if let Some(c) = s.clip_mut(id) {
+                        c.notes = notes;
+                    }
+                });
+                self.notes.clear();
+                // where they can all be seen
+                if let Some(hi) = self.open_clip().and_then(|(_, c)| c.notes.iter().map(|n| n.key).max()) {
+                    self.top = hi.saturating_add(2).min(127);
+                }
+                self.status = "Not this one? Ask again, or Undo to have back what was there".into();
             }
             Message::KnobMenu(track, target, name, def) => {
                 self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Knob(track, target, name, def) });
@@ -4188,32 +4281,7 @@ impl App {
                 let Some(iv) = roll::CHORDS.iter().find(|(n, _)| *n == name).map(|(_, i)| *i) else {
                     return Task::none();
                 };
-                let Some(id) = self.open else { return Task::none() };
-                let sel = self.notes.clone();
-                self.edit(|s| {
-                    if let Some(c) = s.clip_mut(id) {
-                        let picked: Vec<Note> = if sel.is_empty() {
-                            c.notes.clone()
-                        } else {
-                            sel.iter().filter_map(|i| c.notes.get(*i).cloned()).collect()
-                        };
-                        let chords = edit::chordify(&picked, iv);
-                        if sel.is_empty() {
-                            c.notes = chords;
-                        } else {
-                            let mut keep: Vec<Note> = c
-                                .notes
-                                .iter()
-                                .enumerate()
-                                .filter(|(i, _)| !sel.contains(i))
-                                .map(|(_, n)| n.clone())
-                                .collect();
-                            keep.extend(chords);
-                            c.notes = keep;
-                        }
-                    }
-                });
-                self.notes.clear();
+                self.notes_made(|n, _| edit::chordify(n, iv));
             }
             Message::ScaleRoot(r) => {
                 if let Some(i) =
@@ -5068,6 +5136,23 @@ impl App {
                     }
                 }
             }
+        });
+    }
+
+    /// Other notes in place of the chosen ones, or all of them, made from those and the grid.
+    fn notes_made(&mut self, f: impl FnOnce(&[Note], f64) -> Vec<Note>) {
+        let Some(id) = self.open else { return };
+        let sel = std::mem::take(&mut self.notes);
+        let grid = self.grid;
+        self.edit(|s| {
+            let Some(c) = s.clip_mut(id) else { return };
+            let (picked, mut keep): (Vec<_>, Vec<_>) = std::mem::take(&mut c.notes)
+                .into_iter()
+                .enumerate()
+                .partition(|(i, _)| sel.is_empty() || sel.contains(i));
+            let picked: Vec<Note> = picked.into_iter().map(|p| p.1).collect();
+            c.notes = keep.drain(..).map(|p| p.1).collect();
+            c.notes.extend(f(&picked, grid));
         });
     }
 
