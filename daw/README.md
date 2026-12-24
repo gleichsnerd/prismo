@@ -81,7 +81,9 @@ it.
   any control.
 - **Wish**: a script per set, live loops, a REPL, controller scripts
   (`midi.cc(21, ...)`), five lessons in the help.
-- **Files**: plain-text sets (JSON) with autosave and saved versions; MIDI
+- **Files**: `.prismo` projects (plain text: JSON inside, so they diff and
+  merge) with autosave and saved versions; `.wish` scripts. The Mac app and
+  `tools/linux-install.sh` have both open with a double click; MIDI
   import and export; stems; export to WAV, FLAC, MP3 or Ogg at a loudness
   target; DAWproject import and export for Bitwig, Studio One and Cubase.
 - **Ableton Live sets** (Live 8 to 12): tracks and groups, both views' clips,
@@ -107,12 +109,12 @@ it.
 ```sh
 make run                       # the start screen
 tools/mac-app.sh               # on a Mac: make target/Prismo.app
-cargo run --release -- my.json # a set
+cargo run --release -- my.prismo # a project (or a .wish, .als or .dawproject)
 # without a window:
-cargo run --release -- --bounce examples/first-light.json out.flac --lufs -14
+cargo run --release -- --bounce examples/first-light.prismo out.flac --lufs -14
 cargo run --release -- --wish ../wish/examples/night-drive.wish night.wav --beats 64
-cargo run --release -- --convert my.json my.dawproject
-cargo run --release -- --convert "My set.als" my.json
+cargo run --release -- --convert my.prismo my.dawproject
+cargo run --release -- --convert "My set.als" my.prismo
 cargo run --release -- --plugins            # every CLAP and VST3 plugin found
 ```
 
@@ -173,6 +175,7 @@ src/
   clap_host.rs   CLAP hosting, and the face both plugin kinds share
   vst3_host.rs   VST3 hosting
   script.rs      Wish in the DAW: its thread, baking, the song as Wish
+  opened.rs      files the system asks to have opened (a double click, on macOS)
   als.rs         opening Ableton Live sets
   dawproject.rs  DAWproject import and export
   export.rs      WAV, FLAC, MP3, Ogg; loudness

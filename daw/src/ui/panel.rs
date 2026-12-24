@@ -1619,6 +1619,8 @@ impl App {
             .color(DIM()),
             Space::new().width(Fill),
             text("Cmd+Enter runs · Bake writes the loop region into clips").size(10).font(SANS).color(DIM()),
+            small("Open…", false, VIOLET(), Message::WishOpen),
+            small("Save as .wish…", false, VIOLET(), Message::SaveWish(self.editor.text())),
         ]
         .spacing(8)
         .align_y(Alignment::Center);

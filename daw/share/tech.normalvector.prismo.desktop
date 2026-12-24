@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Prismo
+Comment=Make music
+Exec=prismo %f
+Icon=tech.normalvector.prismo
+Terminal=false
+Categories=AudioVideo;Audio;Midi;Sequencer;
+MimeType=application/x-prismo-project;text/x-wish;

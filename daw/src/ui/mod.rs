@@ -556,6 +556,9 @@ pub enum Message {
     /// read a DAWproject from another DAW
     ImportProject,
     ImportedProject(Option<Result<(Set, Vec<String>), String>>),
+    /// a Wish script's file: read into the Wish tab
+    WishFile(PathBuf),
+    WishOpen,
     /// what didn't come over from another DAW has been read
     CameRead,
     ImportMidi,
@@ -1130,7 +1133,7 @@ fn keep_version(p: &Path, json: &str) {
     let Some(dir) = versions_dir(p) else { return };
     let _ = std::fs::create_dir_all(&dir);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let _ = std::fs::write(dir.join(format!("{stamp}.json")), json);
+    let _ = std::fs::write(dir.join(format!("{stamp}.prismo")), json);
     let mut all = versions(p);
     while all.len() > 20 {
         if let Some((old, _)) = all.pop() {
@@ -2245,7 +2248,7 @@ impl App {
                     }
                     "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" => return self.update(Message::AddSample(p)),
                     "mid" | "midi" => return self.update(Message::MidiFile(std::fs::read(&p).ok())),
-                    "json" | "als" | "dawproject" => return self.update(Message::OpenPath(p)),
+                    "prismo" | "json" | "als" | "dawproject" | "wish" => return self.update(Message::OpenPath(p)),
                     _ => self.status =
                         "Prismo can take sound files, folders of them, MIDI files, Live sets, DAWprojects and its own"
                             .into(),
@@ -3013,6 +3016,7 @@ impl App {
                     let _ = self.update(Message::Redo);
                 }
             }
+            Message::OpenPath(p) if has_ext(&p, "wish") => return self.update(Message::WishFile(p)),
             Message::OpenPath(p) if foreign(&p) => {
                 self.status = "Opening…".into();
                 return Task::perform(async move { Some(bring_in(&p)) }, Message::ImportedProject);
@@ -4866,11 +4870,12 @@ impl App {
             Message::Open => {
                 return Task::perform(
                     async {
-                        let f = rfd::AsyncFileDialog::new().add_filter("Prismo set", &["json"]).pick_file().await?;
-                        let text = std::fs::read_to_string(f.path()).ok()?;
-                        Some((f.path().to_path_buf(), text))
+                        let all = ["prismo", "json", "wish", "als", "dawproject"];
+                        let f =
+                            rfd::AsyncFileDialog::new().add_filter("Projects and scripts", &all).pick_file().await?;
+                        Some(f.path().to_path_buf())
                     },
-                    Message::Opened,
+                    |p| p.map_or(Message::Opened(None), Message::OpenPath),
                 );
             }
             Message::Opened(Some((path, text))) => match Set::from_json(&text) {
@@ -4890,17 +4895,45 @@ impl App {
                 Err(e) => self.status = format!("Couldn't open it: {e}"),
             },
             Message::Opened(None) => {}
+            Message::WishOpen => {
+                return Task::perform(
+                    async {
+                        let f = rfd::AsyncFileDialog::new().add_filter("Wish", &["wish"]).pick_file().await?;
+                        Some(f.path().to_path_buf())
+                    },
+                    |p| p.map_or(Message::Opened(None), Message::WishFile),
+                );
+            }
+            Message::WishFile(p) => match std::fs::read_to_string(&p) {
+                Ok(src) => {
+                    let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    // from the start screen, it's a project of its own
+                    if self.home {
+                        self.home = false;
+                        let name = name.clone();
+                        self.edit(|s| *s = Set { name, ..Set::default() });
+                        self.path = None;
+                        self.shown.clear();
+                        self.after_history();
+                    }
+                    let _ = self.update(Message::UseScript(src));
+                    self.panel = true;
+                    self.dirty = true;
+                    self.status = format!("{name} is in the Wish tab: Run plays it");
+                }
+                Err(e) => self.status = format!("Couldn't open it: {e}"),
+            },
             Message::Save => match self.path.clone() {
                 Some(p) => self.write(p),
                 None => return self.update(Message::SaveAs),
             },
             Message::SaveAs => {
-                let name = format!("{}.json", self.set.name);
+                let name = format!("{}.prismo", sanitize(&self.set.name));
                 return Task::perform(
                     async move {
                         rfd::AsyncFileDialog::new()
                             .set_file_name(name)
-                            .add_filter("Prismo set", &["json"])
+                            .add_filter("Prismo project", &["prismo"])
                             .save_file()
                             .await
                             .map(|f| f.path().to_path_buf())
@@ -4908,7 +4941,7 @@ impl App {
                     Message::Saved,
                 );
             }
-            Message::Saved(Some(p)) => self.write(p),
+            Message::Saved(Some(p)) => self.write(project_path(p)),
             Message::Saved(None) => {}
             Message::Bounce => {
                 return self.update(Message::ExportOpen);
@@ -5193,7 +5226,7 @@ impl App {
                 if self.dirty {
                     self.capture_states();
                     let p = match &self.path {
-                        Some(p) => p.with_extension("autosave.json"),
+                        Some(p) => p.with_extension("autosave.prismo"),
                         None => data_dir().join("autosave.json"),
                     };
                     if let Some(d) = p.parent() {
@@ -5830,7 +5863,7 @@ impl App {
 
     fn write(&mut self, p: PathBuf) {
         self.capture_states();
-        match std::fs::write(&p, self.set.to_json()) {
+        match write_whole(&p, &self.set.to_json()) {
             Ok(()) => {
                 remember(&p);
                 keep_version(&p, &self.set.to_json());
@@ -7065,6 +7098,7 @@ impl App {
                 }
                 _ => None,
             }),
+            Subscription::run(crate::opened::files).map(Message::OpenPath),
             iced::window::resize_events()
                 .map(|(id, s)| (id, s))
                 .with(self.main)
@@ -7241,12 +7275,43 @@ fn shortcut(event: keyboard::Event) -> Option<Message> {
 
 /// Whether it's another DAW's project.
 fn foreign(p: &Path) -> bool {
-    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als") || e.eq_ignore_ascii_case("dawproject"))
+    has_ext(p, "als") || has_ext(p, "dawproject")
+}
+
+fn has_ext(p: &Path, ext: &str) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
+
+/// Where a project's saved: a name without its ending is given one.
+fn project_path(p: PathBuf) -> PathBuf {
+    if has_ext(&p, "prismo") || has_ext(&p, "json") {
+        return p;
+    }
+    let mut name = p.file_name().unwrap_or_default().to_os_string();
+    name.push(".prismo");
+    p.with_file_name(name)
+}
+
+/// Write a file whole or not at all: stopped half way, the one there was is still there.
+fn write_whole(p: &Path, text: &str) -> std::io::Result<()> {
+    // (through a link, to what it leads to)
+    let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let mut name = std::ffi::OsString::from(".");
+    name.push(p.file_name().unwrap_or_default());
+    name.push(".saving");
+    let part = p.with_file_name(name);
+    let done = std::fs::File::create(&part)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()).and_then(|_| f.sync_all()))
+        .and_then(|_| std::fs::rename(&part, &p));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done
 }
 
 /// Another DAW's project as a set, and what of it couldn't come.
 fn bring_in(p: &Path) -> Result<(Set, Vec<String>), String> {
-    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als")) {
+    if has_ext(p, "als") {
         return crate::als::open(p);
     }
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();

@@ -60,6 +60,8 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Play in time with others: Ableton Link, MIDI clock".into(), "".into(), Message::MoreSetup(true)),
         ("Tie a knob on a controller to a control".into(), "".into(), Message::MoreSetup(true)),
         ("Wish: the project's script".into(), "".into(), Message::SetTab(Tab::Script)),
+        ("Open a Wish script (.wish)".into(), "".into(), Message::WishOpen),
+        ("Save the script as a file (.wish)".into(), "".into(), Message::SaveWish(app.editor.text())),
         ("Run the script".into(), "".into(), Message::ScriptRun),
         ("Stop the script's loops".into(), "".into(), Message::ScriptStop),
         ("Bake the script into clips".into(), "".into(), Message::ScriptBake),

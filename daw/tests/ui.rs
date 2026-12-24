@@ -2932,3 +2932,39 @@ fn a_live_set_says_what_it_left_behind() {
     let _ = app.update(Message::Undo);
     assert_eq!(app.set.tracks.len(), Set::demo().tracks.len());
 }
+
+#[test]
+fn projects_and_scripts_have_files_of_their_own() {
+    let dir = std::env::temp_dir().join(format!("prismo-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = App::new(Set::demo(), None, false);
+    // a name without its ending is given one; an old project keeps its own
+    let _ = app.update(Message::Saved(Some(dir.join("Tune no. 2"))));
+    let made = dir.join("Tune no. 2.prismo");
+    assert_eq!(app.path.as_ref(), Some(&made));
+    let _ = app.update(Message::Saved(Some(dir.join("old.json"))));
+    let _ = app.update(Message::Saved(Some(dir.join("old.json"))));
+    let mut names: Vec<_> =
+        std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, ["Tune no. 2.prismo", "Tune no. 2.prismo.versions", "old.json", "old.json.versions"]);
+    // both open, however they come
+    for p in [made, dir.join("old.json")] {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::FileDropped(p.clone()));
+        assert_eq!((app.set.tracks.len(), app.path), (Set::demo().tracks.len(), Some(p)));
+    }
+    // a script goes to the Wish tab, and isn't run till it's asked to be
+    let wish = dir.join("Beat.wish");
+    std::fs::write(&wish, "tempo(99)\n").unwrap();
+    let _ = app.update(Message::OpenPath(wish.clone()));
+    assert_eq!((app.set.script.as_str(), app.set.tempo, app.tab), ("tempo(99)\n", 112.0, Tab::Script));
+    shot(&app, "wish-opened");
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.script, Set::demo().script);
+    // and from the start screen it has a project to itself
+    app.home = true;
+    let _ = app.update(Message::OpenPath(wish));
+    assert_eq!((app.set.name.as_str(), app.set.tracks.len(), app.path.clone()), ("Beat", 0, None));
+    let _ = std::fs::remove_dir_all(&dir);
+}

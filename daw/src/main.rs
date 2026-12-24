@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! `prismo`            open the demo set
-//! `prismo SET.json`   open a set
-//! `prismo --bounce SET.json OUT.wav`   render a set to a WAV file, no window
-//! `prismo --write-demo OUT.json`       write the demo set
+//! `prismo SONG.prismo`   open a set
+//! `prismo --bounce SONG.prismo OUT.wav`   render a set to a WAV file, no window
+//! `prismo --write-demo OUT.prismo`       write the demo set
 //! `prismo --wish SONG.wish OUT.wav`     run a Wish script into a set and bounce it
 
 use std::path::PathBuf;
@@ -16,7 +16,7 @@ fn main() -> iced::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--bounce") {
         let (Some(input), Some(output)) = (args.get(1), args.get(2)) else {
-            eprintln!("usage: prismo --bounce SET.json OUT.wav|.flac|.mp3|.ogg [--lufs N]");
+            eprintln!("usage: prismo --bounce SONG.prismo OUT.wav|.flac|.mp3|.ogg [--lufs N]");
             std::process::exit(2);
         };
         let set = std::fs::read_to_string(input).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t));
@@ -67,9 +67,9 @@ fn main() -> iced::Result {
     }
     if args.first().map(String::as_str) == Some("--wish") {
         // run a Wish script into a new set: its calls build it, its loops are baked over
-        // --beats (32); then bounce it (out.wav) or save the set (out.json)
+        // --beats (32); then bounce it (out.wav) or save the set (out.prismo)
         let Some(input) = args.get(1) else {
-            eprintln!("usage: prismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]");
+            eprintln!("usage: prismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]");
             std::process::exit(2);
         };
         let beats = args
@@ -99,7 +99,7 @@ fn main() -> iced::Result {
         }
         set.script = src;
         match args.get(2).filter(|a| !a.starts_with("--")) {
-            Some(out) if out.ends_with(".json") => {
+            Some(out) if out.ends_with(".prismo") || out.ends_with(".json") => {
                 std::fs::write(out, set.to_json()).expect("writing the set");
                 println!("{out}: {} tracks", set.tracks.len());
             }
@@ -114,7 +114,7 @@ fn main() -> iced::Result {
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("--write-demo") {
-        let out = args.get(1).map(String::as_str).unwrap_or("first-light.json");
+        let out = args.get(1).map(String::as_str).unwrap_or("first-light.prismo");
         std::fs::write(out, Set::demo().to_json()).expect("writing the demo set");
         return Ok(());
     }
@@ -146,7 +146,7 @@ fn main() -> iced::Result {
         // a set to or from DAWproject, by the files' extensions
         let (Some(input), Some(output)) = (args.get(1), args.get(2)) else {
             eprintln!(
-                "prismo --convert IN.json|IN.als|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
+                "prismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
             );
             std::process::exit(2);
         };
@@ -185,13 +185,22 @@ fn main() -> iced::Result {
     }
     if args.first().map(String::as_str).is_some_and(|a| a == "-h" || a == "--help") {
         println!(
-            "prismo [SET.json]\nprismo --bounce SET.json OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.als|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
+            "prismo [SONG.prismo|SONG.wish|SET.als|SONG.dawproject]\nprismo --bounce SONG.prismo OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]\nprismo --write-demo OUT.prismo\nprismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
         );
         return Ok(());
     }
     // started without a set: the start screen first
     let home = args.first().is_none() && std::env::var_os("PRISMO_PLUGIN").is_none();
-    let (set, path) = match args.first() {
+    // another kind of file is opened by the window, once there is one
+    let ours = |p: &str| p.ends_with(".prismo") || p.ends_with(".json");
+    let first = args.first().filter(|p| !ours(p)).map(PathBuf::from);
+    if let Some(p) = first.as_ref().filter(|p| !p.is_file()) {
+        eprintln!("prismo: {}: there's no such file", p.display());
+        std::process::exit(1);
+    }
+    // (a script has a project to itself, as from the start screen)
+    let home = home || first.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e == "wish"));
+    let (set, path) = match args.first().filter(|p| ours(p)) {
         Some(p) => match std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t)) {
             Ok(s) => (s, Some(PathBuf::from(p))),
             Err(e) => {
@@ -205,6 +214,7 @@ fn main() -> iced::Result {
     prismo_daw::ui::load_sandbox();
     prismo_daw::clap_host::set_main_thread();
     let boot = move || {
+        prismo_daw::opened::listen();
         let mut app = App::new(set.clone(), path.clone(), true);
         let (id, open) = iced::window::open(iced::window::Settings {
             size: iced::Size::new(1480.0, 940.0),
@@ -214,7 +224,9 @@ fn main() -> iced::Result {
         app.main = Some(id);
         app.home = home;
         let task = app.boot();
-        (app, iced::Task::batch([open.discard(), task]))
+        let first =
+            first.clone().map_or(iced::Task::none(), |p| iced::Task::done(prismo_daw::ui::Message::OpenPath(p)));
+        (app, iced::Task::batch([open.discard(), task, first]))
     };
     // Smooth lines, but not where OpenGL might be what draws them: there, iced loses all but the
     // last picture on a page when it smooths. Only Linux ever comes to that.
