@@ -332,7 +332,7 @@ fn set_float_mode(_: u64) {}
 // allow it leaves the helper ordinary too: it still helps, with less certainty of being on time.
 
 #[cfg(target_os = "linux")]
-fn own_priority() -> u64 {
+pub(crate) fn own_priority() -> u64 {
     unsafe {
         let mut policy = 0;
         let mut p: libc::sched_param = std::mem::zeroed();
@@ -343,7 +343,7 @@ fn own_priority() -> u64 {
     }
 }
 #[cfg(target_os = "linux")]
-fn follow(v: u64) {
+pub(crate) fn follow(v: u64) {
     if v == 0 {
         return;
     }
@@ -369,7 +369,7 @@ mod mach {
 }
 /// Core Audio's thread is a real-time one: its period and share of it, packed.
 #[cfg(target_os = "macos")]
-fn own_priority() -> u64 {
+pub(crate) fn own_priority() -> u64 {
     unsafe {
         let mut p: mach::Policy = [0; 4];
         let (mut count, mut default) = (4u32, 0i32);
@@ -381,7 +381,7 @@ fn own_priority() -> u64 {
     }
 }
 #[cfg(target_os = "macos")]
-fn follow(v: u64) {
+pub(crate) fn follow(v: u64) {
     if v == 0 {
         return;
     }
@@ -402,22 +402,22 @@ unsafe extern "system" {
     fn SetThreadPriority(thread: isize, priority: i32) -> i32;
 }
 #[cfg(windows)]
-fn own_priority() -> u64 {
+pub(crate) fn own_priority() -> u64 {
     unsafe { GetThreadPriority(GetCurrentThread()) }.clamp(0, 15) as u64
 }
 #[cfg(windows)]
-fn follow(v: u64) {
+pub(crate) fn follow(v: u64) {
     if v > 0 {
         unsafe { SetThreadPriority(GetCurrentThread(), v as i32) };
     }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn own_priority() -> u64 {
+pub(crate) fn own_priority() -> u64 {
     0
 }
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn follow(_: u64) {}
+pub(crate) fn follow(_: u64) {}
 
 #[cfg(test)]
 mod tests {

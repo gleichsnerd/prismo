@@ -57,6 +57,8 @@ struct Shm {
     /// set when a window of the child's own is closed there
     closed: AtomicU32,
     ev: [Ev; EVENTS],
+    /// how the audio thread is scheduled, for the child's to be the same
+    priority: AtomicU64,
     /// where the song is
     now: Now,
     /// the notes it made: `index` is the frame
@@ -195,6 +197,8 @@ pub struct Processor {
     epoch: u32,
     /// it hasn't answered since then
     late: Option<Instant>,
+    /// the audio thread's, once it has played
+    priority: Option<u64>,
     wire: Wire,
 }
 
@@ -278,6 +282,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         rate,
         epoch: 0,
         late: None,
+        priority: None,
         wire: Wire::new(hello.offers.outs.len(), max_block),
     };
     Ok((inst, p))
@@ -505,6 +510,12 @@ impl Processor {
         shm.frames.store(n as u32, Ordering::Relaxed);
         shm.mode.store(mode, Ordering::Relaxed);
         shm.now = self.wire.here();
+        // (asked for once: which thread it is doesn't change what that is)
+        if self.priority.is_none() {
+            let p = crate::cores::own_priority();
+            self.priority = Some(p);
+            shm.priority.store(p, Ordering::Relaxed);
+        }
         let want = shm.req.load(Ordering::Relaxed) + 1;
         shm.req.store(want, Ordering::Release);
         // as long as the block lasts, and a little more: then this one goes without
@@ -515,10 +526,17 @@ impl Processor {
             spins += 1;
             if spins < 4096 {
                 std::hint::spin_loop();
-            } else {
-                std::thread::yield_now();
+                continue;
             }
-            if spins % 256 == 0 && start.elapsed() > budget {
+            // (each of these can take milliseconds on a busy computer: the time's looked at
+            // every time, and after the first few the processor's truly let go of)
+            let waited = start.elapsed();
+            if waited < Duration::from_millis(1) {
+                std::thread::yield_now();
+            } else {
+                std::thread::sleep(Duration::from_micros(100));
+            }
+            if waited > budget {
                 self.late = Some(start);
                 self.wire.at += n;
                 return false;
@@ -613,6 +631,10 @@ pub fn host_main(args: &[String]) -> ! {
         latency: proc.latency(),
         gui,
     };
+    // start where the parent is (a restart joins a running count). That's looked at before it's
+    // told this is ready: what it asks from then on is all to be played.
+    let last = map.shm().req.load(Ordering::Acquire);
+    map.shm().done.store(last, Ordering::Release);
     say(&format!("hello {}", serde_json::to_string(&hello).unwrap_or_default()));
 
     // commands, read on their own thread
@@ -634,9 +656,6 @@ pub fn host_main(args: &[String]) -> ! {
     let stop = Arc::new(AtomicBool::new(false));
     let player = {
         let (map, stop) = (map.clone(), stop.clone());
-        // start where the parent is (a restart joins a running count)
-        let last = map.shm().req.load(Ordering::Acquire);
-        map.shm().done.store(last, Ordering::Release);
         std::thread::spawn(move || serve(map.shm(), &mut proc, last, &stop))
     };
     let mut host = Host { inst, map, stop, player: Some(player), own: Own::default() };
@@ -663,6 +682,7 @@ pub fn host_main(args: &[String]) -> ! {
 fn serve(shm: &mut Shm, proc: &mut crate::clap_host::Processor, mut last: u64, stop: &AtomicBool) {
     let mut quiet = 0u32;
     let mut out = vec![0f32; 2 * MAX];
+    let mut priority = 0;
     while !stop.load(Ordering::Relaxed) {
         let req = shm.req.load(Ordering::Acquire);
         if req == last {
@@ -673,6 +693,11 @@ fn serve(shm: &mut Shm, proc: &mut crate::clap_host::Processor, mut last: u64, s
                 std::thread::sleep(Duration::from_micros(200));
             }
             continue;
+        }
+        let p = shm.priority.load(Ordering::Relaxed);
+        if p != priority {
+            crate::cores::follow(p);
+            priority = p;
         }
         let n = (shm.frames.load(Ordering::Relaxed) as usize).min(MAX);
         proc.begin(shm.now);
