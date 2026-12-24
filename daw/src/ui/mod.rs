@@ -238,6 +238,12 @@ pub enum Message {
     RemoveMarker(usize),
     RenameMarker(usize, String),
     AddTempo,
+    /// whether a tempo change comes little by little
+    TempoSmooth(usize),
+    /// bars put in before the one at a beat, taken out from it on, or played again
+    InsertBars(f64, u32),
+    RemoveBars(f64, u32),
+    RepeatBars(f64, u32),
     TempoAt(usize, String, String),
     RemoveTempo(usize),
     AddMeter,
@@ -283,6 +289,13 @@ pub enum Message {
         index: usize,
         beat: f64,
         value: f32,
+    },
+    /// bend the line after a point
+    BendPoint {
+        track: u64,
+        target: Target,
+        index: usize,
+        bend: f32,
     },
     RemovePoint {
         track: u64,
@@ -394,6 +407,12 @@ pub enum Message {
     RollScroll(i32),
     /// what the strip under the notes shows
     Under(roll::Under),
+    /// have the open clip move one of its track's controls
+    Carry(Target),
+    /// make edits to one of a group's tracks to all of them
+    Together(u64),
+    /// turn a clip into audio, where it is
+    ToAudio(u64),
     /// a line drawn in it
     DrawUnder(Vec<crate::model::Point>),
     /// put a stretch of it back to rest
@@ -1673,7 +1692,7 @@ impl App {
             let lane = t.lane_mut(&target);
             // keep the lane thin: one point per sixteenth while writing
             lane.points.retain(|p| (p.beat - at).abs() >= 0.125);
-            lane.points.push(Point { beat: at, value });
+            lane.points.push(Point { beat: at, value, bend: 0.0 });
             lane.sort();
         }
         let list = self.shown.entry(track).or_default();
@@ -1714,9 +1733,30 @@ impl App {
             | Message::OpenClip(_) => self.on_notes = false,
             _ => {}
         }
+        let picks = matches!(
+            message,
+            Message::SelectClip(_) | Message::ToggleClip(_) | Message::SelectClips(_) | Message::OpenMenu(_)
+        );
+        let toggled = matches!(message, Message::ToggleClip(_));
+        let had = if picks { self.selected.clone() } else { vec![] };
         // a note held on one track isn't left sounding when another's chosen
         let was = self.track;
         let task = self.act_first(message);
+        if picks && self.set.tracks.iter().any(|t| t.together) {
+            // those edited as one are picked as one, and let go of as one
+            let gone: Vec<u64> = had.iter().copied().filter(|c| !self.selected.contains(c)).collect();
+            let gone: Vec<u64> = gone.iter().flat_map(|c| edit::alongside(&self.set, *c)).collect();
+            if toggled {
+                self.selected.retain(|c| !gone.contains(c));
+            }
+            for c in self.selected.clone() {
+                for other in edit::alongside(&self.set, c) {
+                    if !self.selected.contains(&other) {
+                        self.selected.push(other);
+                    }
+                }
+            }
+        }
         if self.track != was && !self.held.is_empty() {
             self.let_go();
         }
@@ -1742,7 +1782,9 @@ impl App {
             Message::Noop => {}
             Message::OpenMenu(mut m) => {
                 // out of the lanes' coordinates, into the window's
-                m.at.y -= self.lanes_y;
+                if !matches!(m.of, guide::MenuOf::Time(_)) {
+                    m.at.y -= self.lanes_y;
+                }
                 match m.of {
                     guide::MenuOf::Clip(c) => {
                         if !self.selected.contains(&c) {
@@ -1755,6 +1797,7 @@ impl App {
                         self.grid_choose(t, r);
                     }
                     guide::MenuOf::Scene(_) => m.at = pointer(),
+                    guide::MenuOf::Time(_) => {}
                     guide::MenuOf::Track(t) | guide::MenuOf::Lane(t, _) | guide::MenuOf::Knob(t, ..) => {
                         self.track = Some(t)
                     }
@@ -2198,9 +2241,9 @@ impl App {
                         && let Some(last) = pts.last().copied()
                     {
                         let last: Point = last;
-                        pts.push(Point { beat: (at - 1e-4).max(last.beat), value: last.value });
+                        pts.push(Point { beat: (at - 1e-4).max(last.beat), value: last.value, bend: 0.0 });
                     }
-                    pts.push(Point { beat: at, value });
+                    pts.push(Point { beat: at, value, bend: 0.0 });
                 }
                 self.edit(|s| {
                     if let Some(t) = s.track_mut(track) {
@@ -2302,7 +2345,11 @@ impl App {
                 let (id, start, end) = (c.id, c.start, c.start + c.length);
                 let cuts: Vec<f64> = (1..).map(|k| start + k as f64 * step).take_while(|b| *b < end - 1e-6).collect();
                 let mut n = 0;
-                self.edit(|s| n = edit::slice(s, id, &cuts).len());
+                self.edit(|s| {
+                    for c in edit::alongside(s, id) {
+                        n = edit::slice(s, c, &cuts).len();
+                    }
+                });
                 self.status = format!("Cut into {n} clips");
             }
             Message::SliceTransients => {
@@ -2322,7 +2369,11 @@ impl App {
                     .filter(|b| *b > start + 1e-3 && *b < start + length - 1e-3)
                     .collect();
                 let mut n = 0;
-                self.edit(|s| n = edit::slice(s, id, &cuts).len());
+                self.edit(|s| {
+                    for c in edit::alongside(s, id) {
+                        n = edit::slice(s, c, &cuts).len();
+                    }
+                });
                 self.status = format!("Cut into {n} clips where its sounds start");
             }
             Message::BrowseQuery(q) => self.browse_query = q,
@@ -2740,14 +2791,22 @@ impl App {
             }),
             Message::UseTake(i) => {
                 if let Some(c) = self.open {
-                    self.edit(|s| edit::use_take(s, c, i));
+                    self.edit(|s| {
+                        for c in edit::alongside(s, c) {
+                            edit::use_take(s, c, i);
+                        }
+                    });
                 }
             }
             Message::CompTake(i) => {
                 if let Some(c) = self.open {
                     let (a, b) = (self.set.loop_start, self.set.loop_end);
                     let mut part = None;
-                    self.edit(|s| part = edit::comp(s, c, i, a, b));
+                    self.edit(|s| {
+                        for c in edit::alongside(s, c).into_iter().rev() {
+                            part = edit::comp(s, c, i, a, b);
+                        }
+                    });
                     match part {
                         Some(p) => {
                             self.open = Some(p);
@@ -2918,16 +2977,36 @@ impl App {
                     m.name = name;
                 }
             }),
+            Message::TempoSmooth(i) => self.edit(|s| {
+                if let Some(c) = s.tempo_changes.get_mut(i) {
+                    c.smooth = !c.smooth;
+                }
+            }),
+            Message::InsertBars(at, n) => {
+                self.edit(|s| edit::insert_bars(s, at, n));
+                self.status = "Made room on every track".into();
+            }
+            Message::RemoveBars(at, n) => {
+                self.edit(|s| edit::remove_bars(s, at, n));
+                self.after_history();
+                self.status = format!("Took out {n} bar{} on every track", if n == 1 { "" } else { "s" });
+            }
+            Message::RepeatBars(at, n) => {
+                self.edit(|s| edit::repeat_bars(s, at, n));
+                self.status = "Those bars play twice now".into();
+            }
             Message::AddTempo => {
-                let at = self.playhead.max(1.0);
+                // on the beat: it's where changes are said to be
+                let at = self.playhead.round().max(1.0);
                 let bpm = time::tempo_at(&self.set, at);
                 self.edit(|s| {
-                    s.tempo_changes.push(TempoChange { beat: at, bpm });
+                    s.tempo_changes.retain(|c| (c.beat - at).abs() > 1e-6);
+                    s.tempo_changes.push(TempoChange { beat: at, bpm, smooth: false });
                     s.tempo_changes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
                 });
             }
             Message::TempoAt(i, beat, bpm) => {
-                let (Ok(b), Ok(t)) = (beat.trim().parse::<f64>(), bpm.trim().parse::<f64>()) else {
+                let (Some(b), Ok(t)) = (time::beat_of(&self.set, &beat), bpm.trim().parse::<f64>()) else {
                     return Task::none();
                 };
                 self.edit(|s| {
@@ -3408,7 +3487,7 @@ impl App {
             Message::AddPoint { track, target, beat, value } => self.edit(|s| {
                 if let Some(t) = s.track_mut(track) {
                     let l = t.lane_mut(&target);
-                    l.points.push(Point { beat, value });
+                    l.points.push(Point { beat, value, bend: 0.0 });
                     l.sort();
                 }
             }),
@@ -3416,9 +3495,14 @@ impl App {
                 if let Some(t) = s.track_mut(track) {
                     let l = t.lane_mut(&target);
                     if let Some(p) = l.points.get_mut(index) {
-                        *p = Point { beat, value };
+                        *p = Point { beat, value, ..*p };
                     }
                     l.sort();
+                }
+            }),
+            Message::BendPoint { track, target, index, bend } => self.edit(|s| {
+                if let Some(p) = s.track_mut(track).and_then(|t| t.lane_mut(&target).points.get_mut(index)) {
+                    p.bend = bend;
                 }
             }),
             Message::RemovePoint { track, target, index } => self.edit(|s| {
@@ -3585,7 +3669,11 @@ impl App {
                     self.open = None;
                 }
             }
-            Message::TrimClip { clip, start, length, .. } => self.edit(|s| edit::trim(s, clip, start, length)),
+            Message::TrimClip { clip, start, length, .. } => self.edit(|s| {
+                for c in edit::alongside(s, clip) {
+                    edit::trim(s, c, start, length);
+                }
+            }),
             Message::DeleteSelected => {
                 if self.tab == Tab::Editor && self.panel && self.open.is_some() && !self.notes.is_empty() {
                     let (id, mut del) = (self.open.unwrap(), self.notes.clone());
@@ -4015,6 +4103,37 @@ impl App {
             }
             Message::RollScroll(rows) => self.top = (self.top as i32 + rows).clamp(12, 127) as u8,
             Message::Under(u) => self.under = u,
+            Message::Carry(target) => {
+                let Some((t, c)) = self.open_clip() else { return Task::none() };
+                let (id, i) = (c.id, c.carries.len());
+                let (lo, hi, def) = timeline::range(&self.set, t.id, &target);
+                let now = self.static_value(t.id, &target).unwrap_or(def);
+                let rest = if hi > lo { ((now - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
+                self.edit(|s| {
+                    if let Some(c) = s.clip_mut(id) {
+                        // (ones nobody drew are only in the way)
+                        c.carries.retain(|x| !x.points.is_empty());
+                        c.carries.push(crate::model::Carried { target, rest, points: vec![] });
+                    }
+                });
+                let n = self.open_clip().map_or(i, |(_, c)| c.carries.len() - 1);
+                self.under = roll::Under::Carried(n);
+            }
+            Message::Together(id) => {
+                let mut on = false;
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.together = !t.together;
+                        on = t.together;
+                    }
+                });
+                self.status = if on {
+                    "Move, trim or cut one of its clips, and the ones alongside go with it".into()
+                } else {
+                    "Its tracks are edited one by one again".into()
+                };
+            }
+            Message::ToAudio(id) => self.to_audio(id),
             Message::DrawUnder(line) => {
                 let Some(id) = self.open else { return Task::none() };
                 let under = self.open_clip().map(|(_, c)| self.under_now(c)).unwrap_or_default();
@@ -5285,6 +5404,134 @@ impl App {
             },
             Message::SoundsLoaded,
         )
+    }
+
+    /// Turn a clip into audio where it is. A recording keeps its place, with its fades, pitch and
+    /// stretching made part of it. Notes, played by the track with its effects, go on a track of
+    /// their own beneath, and the clip they came from is muted.
+    fn to_audio(&mut self, id: u64) {
+        let Some((t, c)) = self.set.clip(id) else { return };
+        let (track, clip) = (t.clone(), c.clone());
+        let notes = clip.audio.is_none();
+        let mut alone = self.set.clone();
+        alone.tracks.retain(|x| x.id == track.id);
+        alone.master.devices.clear();
+        alone.master.mods.clear();
+        alone.master.automation.clear();
+        (alone.master.volume, alone.master.pan, alone.master.mute) = (0.0, 0.0, false);
+        let Some(x) = alone.tracks.first_mut() else { return };
+        x.clips.retain(|c| c.id == id);
+        x.clips.iter_mut().for_each(|c| c.mute = false);
+        x.slots.clear();
+        x.sends.clear();
+        (x.volume, x.pan, x.mute, x.solo, x.output) = (0.0, 0.0, false, false, None);
+        // (its fader and pan go on being the track's)
+        let fader = |g: &Target| matches!(g, Target::Volume | Target::Pan | Target::Send { .. });
+        x.automation.retain(|l| !fader(&l.target));
+        x.mods.iter_mut().for_each(|m| m.routes.retain(|r| !fader(&r.target)));
+        if !notes {
+            x.devices.clear();
+            x.automation.clear();
+            x.mods.clear();
+        }
+        let mut pool = self.pool.clone();
+        audio::fill_variants(&alone, &mut pool);
+        let all = audio::bounce(&alone, &pool, self.rate, if notes { 6.0 } else { 0.0 });
+        let at = |b: f64| ((time::seconds(&self.set, b) * self.rate).round() as usize * 2).min(all.len());
+        let (from, to) = (at(clip.start), at(clip.start + clip.length));
+        // what rings on after its end, till it can't be heard
+        let rings = all[to..].iter().rposition(|v| v.abs() > 5e-4).map_or(to, |i| to + i / 2 * 2 + 2);
+        let mut sound = all[from..if notes { rings.max(to) } else { to }].to_vec();
+        if sound.is_empty() {
+            self.status = "There's nothing to hear in it".into();
+            return;
+        }
+        let long = sound.len() / 2;
+        let end = (0.005 * self.rate) as usize;
+        for (i, f) in sound.chunks_exact_mut(2).enumerate().skip(long.saturating_sub(end)) {
+            let g = (long - i) as f32 / end as f32;
+            f[0] *= g;
+            f[1] *= g;
+        }
+        let dir = self.recordings_dir();
+        let path = crate::mine::free_path(&dir, &format!("{} audio", clip.name));
+        if let Err(e) = std::fs::create_dir_all(&dir)
+            .map_err(|e| e.to_string())
+            .and_then(|_| pool::write_wav(&path, &sound, self.rate as u32))
+        {
+            self.status = format!("Couldn't write it: {e}");
+            return;
+        }
+        let base = self.path.as_ref().and_then(|p| p.parent());
+        let stored = base.and_then(|b| path.strip_prefix(b).ok()).unwrap_or(&path).to_string_lossy().into_owned();
+        let steady = time::steady(&self.set, clip.start, clip.start + clip.length);
+        let tempo = steady.then(|| time::tempo_at(&self.set, clip.start));
+        let last = time::beat_at(&self.set, time::seconds(&self.set, clip.start) + long as f64 / self.rate);
+        let (mut new, mut made) = (0, id);
+        self.edit(|s| {
+            new = s.new_id();
+            s.sounds.push(Sound { id: new, name: clip.name.clone(), path: stored });
+            let part = AudioPart { sound: new, warp: tempo, ..Default::default() };
+            if !notes {
+                if let Some(c) = s.clip_mut(id) {
+                    c.audio = Some(part);
+                    c.looped = None;
+                    c.takes.clear();
+                }
+                return;
+            }
+            let (tid, cid) = (s.new_id(), s.new_id());
+            let mut t = crate::model::Track {
+                id: tid,
+                name: format!("{} audio", track.name),
+                kind: Kind::Audio,
+                instrument: Instrument::kit(),
+                arm: false,
+                ..track.clone()
+            };
+            t.slots.clear();
+            t.devices.clear();
+            t.mods.clear();
+            t.note_fx.clear();
+            t.hears = None;
+            t.mine = None;
+            t.automation.retain(|l| fader(&l.target));
+            // (a fader the clip moved is in the sound already)
+            for x in clip.carries.iter().filter(|x| !x.points.is_empty()) {
+                match x.target {
+                    Target::Volume => t.volume = 0.0,
+                    Target::Pan => t.pan = 0.0,
+                    _ => continue,
+                }
+                t.automation.retain(|l| l.target != x.target);
+            }
+            t.clips = vec![Clip {
+                id: cid,
+                length: (last - clip.start).max(0.25),
+                notes: vec![],
+                moved: vec![],
+                carries: vec![],
+                takes: vec![],
+                looped: None,
+                script: None,
+                audio: Some(part),
+                ..clip.clone()
+            }];
+            let i = s.tracks.iter().position(|x| x.id == track.id).map_or(s.tracks.len(), |i| i + 1);
+            s.tracks.insert(i, t);
+            if let Some(c) = s.clip_mut(id) {
+                c.mute = true;
+            }
+            made = cid;
+        });
+        self.pool.sounds.insert(new, Arc::new(Audio::new(sound)));
+        self.send_pool();
+        self.selected = vec![made];
+        self.status = if notes {
+            "It's audio now, on a track beneath. The notes are still there, muted".into()
+        } else {
+            "It's one piece of audio now".into()
+        };
     }
 
     /// Whether there's somewhere to listen privately.

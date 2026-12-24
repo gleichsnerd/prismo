@@ -778,6 +778,7 @@ fn blank(name: &str, length: f64) -> Clip {
         notes: vec![],
         looped: Some(Looped { start: 0.0, end: length, from: 0.0 }),
         moved: vec![],
+        carries: vec![],
         audio: None,
         color: None,
         mute: false,

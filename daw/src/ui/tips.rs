@@ -215,6 +215,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         UseTake(_) => ("Play this take", ""),
         CompTake(_) => ("Use this take between the loop's start and end, keeping the rest", ""),
         AddTempo => ("Change the tempo from the playhead on", ""),
+        TempoSmooth(_) => ("Get there little by little from the tempo before, not all at once", ""),
         RemoveTempo(_) => ("Remove the tempo change", ""),
         AddMeter => ("Change the time signature from the playhead on", ""),
         RemoveMeter(_) => ("Remove the time signature change", ""),

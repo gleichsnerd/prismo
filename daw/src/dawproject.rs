@@ -212,9 +212,14 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
             "    <TempoAutomation id=\"{}\" unit=\"bpm\">\n      <Target parameter=\"{tempo_id}\"/>\n",
             id("ta")
         ));
-        x.push_str(&format!("      <RealPoint time=\"0\" value=\"{}\" interpolation=\"hold\"/>\n", set.tempo));
-        for c in &set.tempo_changes {
-            x.push_str(&format!("      <RealPoint time=\"{}\" value=\"{}\" interpolation=\"hold\"/>\n", c.beat, c.bpm));
+        // (each point says how the next is reached)
+        let way = |i: usize| if set.tempo_changes.get(i).is_some_and(|c| c.smooth) { "linear" } else { "hold" };
+        let mut point = |b: f64, v: f64, i| {
+            x.push_str(&format!("      <RealPoint time=\"{b}\" value=\"{v}\" interpolation=\"{}\"/>\n", way(i)));
+        };
+        point(0.0, set.tempo, 0);
+        for (i, c) in set.tempo_changes.iter().enumerate() {
+            point(c.beat, c.bpm, i + 1);
         }
         x.push_str("    </TempoAutomation>\n");
     }
@@ -592,13 +597,15 @@ pub fn import(bytes: &[u8], into: &Path) -> Result<Set, String> {
     std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
     if let Some(arr) = p.kid("Arrangement") {
         if let Some(ta) = arr.kid("TempoAutomation") {
-            let pts: Vec<(f64, f64)> =
-                ta.all("RealPoint").filter_map(|r| Some((r.f("time")?, r.f("value")?))).collect();
-            for (i, (b, v)) in pts.iter().enumerate() {
+            let pts: Vec<(f64, f64, bool)> = ta
+                .all("RealPoint")
+                .filter_map(|r| Some((r.f("time")?, r.f("value")?, r.attr("interpolation") == Some("linear"))))
+                .collect();
+            for (i, (b, v, _)) in pts.iter().enumerate() {
                 if i == 0 && *b <= 0.0 {
                     set.tempo = *v;
                 } else {
-                    set.tempo_changes.push(TempoChange { beat: *b, bpm: *v });
+                    set.tempo_changes.push(TempoChange { beat: *b, bpm: *v, smooth: i > 0 && pts[i - 1].2 });
                 }
             }
         }
@@ -673,7 +680,7 @@ impl<R: Read + std::io::Seek> Ctx<'_, R> {
                     Target::Volume => lin_to_db(v),
                     _ => v * 2.0 - 1.0,
                 };
-                Some(Point { beat: r.f("time")?, value })
+                Some(Point { beat: r.f("time")?, value, bend: 0.0 })
             })
             .collect();
         let t = if tid == MASTER { Some(&mut self.set.master) } else { self.set.track_mut(tid) };
@@ -856,11 +863,12 @@ mod tests {
     #[test]
     fn a_set_goes_out_and_comes_back() {
         let mut s = Set::demo();
-        s.tempo_changes.push(TempoChange { beat: 16.0, bpm: 130.0 });
+        s.tempo_changes.push(TempoChange { beat: 16.0, bpm: 130.0, smooth: false });
+        s.tempo_changes.push(TempoChange { beat: 24.0, bpm: 90.0, smooth: true });
         s.markers.push(Marker { beat: 8.0, name: "Drop & roll".into() });
         let bass = s.tracks[1].id;
         s.track_mut(bass).unwrap().lane_mut(&Target::Volume).points =
-            vec![Point { beat: 0.0, value: -12.0 }, Point { beat: 4.0, value: -3.0 }];
+            vec![Point { beat: 0.0, value: -12.0, bend: 0.0 }, Point { beat: 4.0, value: -3.0, bend: 0.0 }];
         s.add_device(bass, "delay");
         let g = s.add_track_of("Group", Kind::Group, Instrument::kit());
         s.track_mut(bass).unwrap().output = Some(g);

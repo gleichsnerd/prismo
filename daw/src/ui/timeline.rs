@@ -140,6 +140,11 @@ impl canvas::Program<Message> for Ruler<'_> {
         cursor: Cursor,
     ) -> Option<Action<Message>> {
         match event {
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
+                let p = cursor.position_in(bounds)?;
+                let menu = Menu { at: cursor.position()?, of: MenuOf::Time(self.beat(p.x).max(0.0)) };
+                Some(Action::publish(Message::OpenMenu(menu)).and_capture())
+            }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
                 let click = Click::new(p, Button::Left, state.last);
@@ -230,7 +235,7 @@ impl canvas::Program<Message> for Ruler<'_> {
             DIM()
         };
         let a = if self.set.looping || self.set.punch { 0.9 } else { 0.4 };
-        f.fill_rectangle(Point::new(la, h - 30.0), Size::new(lb - la, 4.0), alpha(lc, a));
+        f.fill_rectangle(Point::new(la, h - 27.0), Size::new(lb - la, 3.0), alpha(lc, a));
         // markers, tempo and meter changes
         for m in &self.set.markers {
             let x = self.x(m.beat);
@@ -249,7 +254,7 @@ impl canvas::Program<Message> for Ruler<'_> {
             );
             f.fill_text(Text {
                 content: m.name.clone(),
-                position: Point::new(x + 11.0, 2.0),
+                position: Point::new(x + 11.0, -1.0),
                 color: MINT(),
                 size: 10.0.into(),
                 font: SANS,
@@ -260,8 +265,8 @@ impl canvas::Program<Message> for Ruler<'_> {
             let x = self.x(c.beat);
             if x >= -60.0 && x <= w {
                 f.fill_text(Text {
-                    content: format!("{:.0} bpm", c.bpm),
-                    position: Point::new(x + 2.0, 2.0),
+                    content: if c.smooth { format!("\u{2192} {:.0} bpm", c.bpm) } else { format!("{:.0} bpm", c.bpm) },
+                    position: Point::new(x + 2.0, -1.0),
                     color: AMBER(),
                     size: 10.0.into(),
                     font: MONO,
@@ -349,6 +354,12 @@ enum Drag {
         beat: f64,
         value: f32,
     },
+    /// the line after a point, bent
+    Bend {
+        row: usize,
+        index: usize,
+        bend: f32,
+    },
 }
 
 #[derive(Default)]
@@ -416,6 +427,17 @@ impl Lanes<'_> {
         let n = 1.0 - ((y - row.y - 14.0) / (row.h - 20.0)).clamp(0.0, 1.0);
         lo + (hi - lo) * n
     }
+    /// The handle that bends the line after a point: halfway along, where the line is.
+    fn bender(&self, row: &Row, p: &[crate::model::Point], i: usize) -> Option<Point> {
+        let (a, b) = (p.get(i)?, p.get(i + 1)?);
+        let (x0, x1) = (self.x(a.beat), self.x(b.beat));
+        let (y0, y1) = (self.lane_y(row, a.value), self.lane_y(row, b.value));
+        // (nothing to bend on a flat one, and no room on a short one)
+        if x1 - x0 < 28.0 || (y1 - y0).abs() < 8.0 {
+            return None;
+        }
+        Some(Point::new((x0 + x1) / 2.0, y0 + (y1 - y0) * crate::model::bent(0.5, a.bend)))
+    }
     fn lane_points(&self, row: &Row) -> &[crate::model::Point] {
         self.set
             .track(row.track)
@@ -474,6 +496,19 @@ impl canvas::Program<Message> for Lanes<'_> {
                             return Some(Action::publish(m).and_capture());
                         }
                         state.drag = Some(Drag::Point { row: ri, index: i, beat: pts[i].beat, value: pts[i].value });
+                        return Some(Action::request_redraw().and_capture());
+                    }
+                    let bend = (0..pts.len()).find(|i| {
+                        self.bender(row, pts, *i).is_some_and(|q| (q.x - p.x).abs() < 8.0 && (q.y - p.y).abs() < 8.0)
+                    });
+                    if let Some(i) = bend {
+                        if double {
+                            state.drag = None;
+                            let m =
+                                Message::BendPoint { track: row.track, target: target.clone(), index: i, bend: 0.0 };
+                            return Some(Action::publish(m).and_capture());
+                        }
+                        state.drag = Some(Drag::Bend { row: ri, index: i, bend: pts[i].bend });
                         return Some(Action::request_redraw().and_capture());
                     }
                     let beat = snap(self.beat(p.x), grid, free).max(0.0);
@@ -561,6 +596,18 @@ impl canvas::Program<Message> for Lanes<'_> {
                         }
                     }
                     Drag::Box { to, .. } => *to = p,
+                    Drag::Bend { row, index, bend } => {
+                        let r = &self.rows[*row];
+                        let pts = self.lane_points(r);
+                        let (a, b) = (pts.get(*index)?, pts.get(*index + 1)?);
+                        let (y0, y1) = (self.lane_y(r, a.value), self.lane_y(r, b.value));
+                        // how far along it should be, halfway through
+                        let t = ((p.y - y0) / (y1 - y0)).clamp(0.05, 0.95);
+                        *bend = (2.0 * (1.0 / t - 1.0).ln() / 6.0).clamp(-1.0, 1.0);
+                        if bend.abs() < 0.04 {
+                            *bend = 0.0;
+                        }
+                    }
                     Drag::Point { row, beat, value, .. } => {
                         let r = &self.rows[*row];
                         *beat = snap(self.beat(p.x), grid, free).max(0.0);
@@ -593,6 +640,13 @@ impl canvas::Program<Message> for Lanes<'_> {
                             })
                             .collect();
                         Message::SelectClips(ids)
+                    }
+                    Drag::Bend { row, index, bend } => {
+                        let r = &self.rows[row];
+                        if self.lane_points(r).get(index).is_none_or(|p| p.bend == bend) {
+                            return Some(Action::request_redraw());
+                        }
+                        Message::BendPoint { track: r.track, target: r.lane.clone().unwrap(), index, bend }
                     }
                     Drag::Point { row, index, beat, value } => {
                         let r = &self.rows[row];
@@ -786,6 +840,7 @@ impl canvas::Program<Message> for Lanes<'_> {
 
     fn mouse_interaction(&self, state: &LaneState, bounds: Rectangle, cursor: Cursor) -> Interaction {
         match state.drag {
+            Some(Drag::Bend { .. }) => return Interaction::ResizingVertically,
             Some(Drag::Move { .. }) | Some(Drag::Point { .. }) => return Interaction::Grabbing,
             Some(Drag::Trim { .. }) => return Interaction::ResizingHorizontally,
             _ => {}
@@ -942,8 +997,14 @@ fn draw_lane(f: &mut Frame, l: &Lanes, row: &Row, ri: usize, target: &Target, co
         && r == ri
         && index < pts.len()
     {
-        pts[index] = crate::model::Point { beat, value };
+        pts[index] = crate::model::Point { beat, value, ..pts[index] };
         pts.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    }
+    if let Some(Drag::Bend { row: r, index, bend }) = state.drag
+        && r == ri
+        && let Some(p) = pts.get_mut(index)
+    {
+        p.bend = bend;
     }
     let c = if on { color } else { DIM() };
     if l.lane_points(row).is_empty() {
@@ -977,12 +1038,25 @@ fn draw_lane(f: &mut Frame, l: &Lanes, row: &Row, ri: usize, target: &Target, co
     }
     let path = Path::new(|b| {
         b.move_to(Point::new(0.0, l.lane_y(row, pts[0].value)));
-        for p in &pts {
-            b.line_to(Point::new(l.x(p.beat), l.lane_y(row, p.value)));
+        for (i, p) in pts.iter().enumerate() {
+            let (x, y) = (l.x(p.beat), l.lane_y(row, p.value));
+            b.line_to(Point::new(x, y));
+            if let Some(next) = pts.get(i + 1).filter(|_| p.bend != 0.0) {
+                let (x1, y1) = (l.x(next.beat), l.lane_y(row, next.value));
+                for k in 1..24 {
+                    let t = k as f32 / 24.0;
+                    b.line_to(Point::new(x + (x1 - x) * t, y + (y1 - y) * crate::model::bent(t, p.bend)));
+                }
+            }
         }
         b.line_to(Point::new(w, l.lane_y(row, pts[pts.len() - 1].value)));
     });
     f.stroke(&path, Stroke::default().with_width(1.5).with_color(c));
+    for q in (0..pts.len()).filter_map(|i| l.bender(row, &pts, i)) {
+        let ring = Path::circle(q, 3.5);
+        f.fill(&ring, BG());
+        f.stroke(&ring, Stroke::default().with_width(1.0).with_color(alpha(c, 0.8)));
+    }
     for p in &pts {
         f.fill(&Path::circle(Point::new(l.x(p.beat), l.lane_y(row, p.value)), 3.5), c);
     }

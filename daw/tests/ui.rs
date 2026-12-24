@@ -846,6 +846,119 @@ fn a_recording_becomes_notes() {
     shot(&app, "heard-beat");
 }
 
+/// The ruler's own menu: bars in, out and again; and a tempo that slides.
+#[test]
+fn bars_and_tempo_from_the_ruler() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ShowHome);
+    let _ = app.update(Message::ShowHome);
+    app.home = false;
+    app.set.looping = false;
+    let long = app.set.length();
+    let p = Point::new(beat_x(&app, 5.0), 66.0);
+    drive(&mut app, |ui| right_click(ui, p));
+    assert!(app.menu.is_some());
+    shot(&app, "menu-ruler");
+    drive(&mut app, |ui| {
+        ui.click("Put an empty bar before it").unwrap();
+    });
+    assert_eq!((app.set.length(), app.menu.is_none()), (long + 4.0, true));
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::Seek(8.0));
+    let _ = app.update(Message::AddTempo);
+    let _ = app.update(Message::TempoAt(0, "3".into(), "160".into()));
+    let _ = app.update(Message::TempoSmooth(0));
+    let _ = app.update(Message::SetTab(Tab::Song));
+    assert!(app.set.tempo_changes[0].smooth && prismo_daw::time::sliding(&app.set, 4.0));
+    // and a line that bends
+    let t = app.set.tracks[0].id;
+    let target = prismo_daw::model::Target::Volume;
+    let _ = app.update(Message::ShowLane(t, "Volume".into()));
+    for (beat, value) in [(0.0, -50.0), (8.0, 0.0), (16.0, -50.0)] {
+        let _ = app.update(Message::AddPoint { track: t, target: target.clone(), beat, value });
+    }
+    let _ = app.update(Message::BendPoint { track: t, target: target.clone(), index: 0, bend: -0.6 });
+    let _ = app.update(Message::BendPoint { track: t, target: target.clone(), index: 1, bend: 0.4 });
+    shot(&app, "bent");
+    let at = |app: &App| app.set.tracks[0].lane(&target).unwrap().at(4.0).unwrap();
+    assert!(at(&app) > -10.0, "{}", at(&app));
+}
+
+/// A clip moves its track's volume; a clip becomes audio; a group's tracks are edited as one.
+#[test]
+fn clips_that_carry_turn_to_audio_and_go_together() {
+    use prismo_daw::model::{Point as At, Target};
+    let mut app = App::new(Set::demo(), None, false);
+    let (bass, keys) = (app.set.tracks[1].clone(), app.set.tracks[3].id);
+    let clip = bass.clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    let _ = app.update(Message::Carry(Target::Volume));
+    shot(&app, "carry-empty");
+    let line = [(0.0, 0.9), (4.0, 0.2), (8.0, 0.9)].map(|(beat, value)| At { beat, value, bend: 0.0 });
+    let _ = app.update(Message::DrawUnder(line.to_vec()));
+    assert_eq!(app.set.clip(clip).unwrap().1.carries.len(), 1);
+    shot(&app, "carry");
+    // into audio: beneath it, as long, and the notes muted
+    let dir = std::env::temp_dir().join("prismo-to-audio");
+    app.path = Some(dir.join("song.prismo"));
+    let mix = |app: &App| {
+        let x = prismo_daw::audio::bounce(&app.set, &app.pool, app.rate, 0.0);
+        x[..96000 * 4]
+            .chunks(24000)
+            .map(|c| (c.iter().map(|v| v * v).sum::<f32>() / 24000.0).sqrt())
+            .collect::<Vec<_>>()
+    };
+    let was = mix(&app);
+    let _ = app.update(Message::ToAudio(clip));
+    for (a, b) in was.iter().zip(mix(&app)) {
+        assert!((a - b).abs() < 0.12 * a, "it sounds as it did: {a} {b}");
+    }
+    let made = app.set.tracks.iter().position(|t| t.name == format!("{} audio", bass.name)).unwrap();
+    assert_eq!(made, 2);
+    let new = app.set.tracks[made].clips[0].clone();
+    assert!(new.audio.is_some() && new.start == bass.clips[0].start && new.length >= bass.clips[0].length);
+    assert!(app.set.clip(clip).unwrap().1.mute);
+    let sound = app.pool.sounds[&new.audio.as_ref().unwrap().sound].clone();
+    let peak = |a: usize, b: usize| sound.data[2 * a..2 * b].iter().fold(0f32, |m, v| m.max(v.abs()));
+    assert!(peak(0, 48000) > 0.01);
+    shot(&app, "to-audio");
+    // turning that into one piece again leaves it where it is, sounding the same
+    let _ = app.update(Message::ToAudio(new.id));
+    let again = app.set.clip(new.id).unwrap().1.clone();
+    assert_eq!((again.start, again.length), (new.start, new.length));
+    let other = app.pool.sounds[&again.audio.as_ref().unwrap().sound].clone();
+    for i in (10000..90000).step_by(997) {
+        assert!((other.data[2 * i] - sound.data[2 * i]).abs() < 1e-3, "{i}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // two tracks in a group, edited as one
+    let group = app.set.add_track_of("Band", Kind::Group, Instrument::kit());
+    let ids = [app.set.tracks[0].id, keys];
+    for t in ids {
+        app.set.track_mut(t).unwrap().output = Some(group);
+        app.set.track_mut(t).unwrap().clips.truncate(1);
+        let c = app.set.track_mut(t).unwrap().clips.first_mut().unwrap();
+        (c.start, c.length) = (0.0, 8.0);
+    }
+    let clips = |app: &App| {
+        ids.map(|t| app.set.track(t).unwrap().clips.iter().map(|c| (c.start, c.length)).collect::<Vec<_>>())
+    };
+    let first = app.set.track(ids[0]).unwrap().clips[0].id;
+    let _ = app.update(Message::Together(group));
+    let _ = app.update(Message::SelectClip(Some(first)));
+    assert_eq!(app.selected.len(), 2);
+    let _ = app.update(Message::MoveClips { by: 4.0, rows: 0, copy: false });
+    let _ = app.update(Message::TrimClip { clip: first, left: false, start: 4.0, length: 4.0 });
+    assert_eq!(clips(&app), [vec![(4.0, 4.0)], vec![(4.0, 4.0)]]);
+    let _ = app.update(Message::Seek(6.0));
+    let _ = app.update(Message::SelectClip(Some(first)));
+    let _ = app.update(Message::Split);
+    assert_eq!(clips(&app).map(|c| c.len()), [2, 2]);
+    let _ = app.update(Message::ToggleClip(first));
+    assert_eq!(app.selected.iter().filter(|c| app.set.clip(**c).unwrap().1.start == 4.0).count(), 0);
+}
+
 /// Delete pressed once too often leaves the clip alone; a right-click takes a note away.
 #[test]
 fn deleting_notes_never_deletes_the_clip() {
@@ -1675,7 +1788,7 @@ fn drawing_under_the_notes() {
     drive(&mut app, |ui| drag(ui, Point::new(400.0, y), Point::new(900.0, y - 30.0)));
     let m = &app.set.clip(clip).unwrap().1.moved;
     assert_eq!(m.len(), 1, "a bend was drawn");
-    assert!(m[0].points.iter().any(|p| p.value > 0.1) && m[0].points[0] == At { beat: 0.0, value: 0.0 });
+    assert!(m[0].points.iter().any(|p| p.value > 0.1) && m[0].points[0] == At { beat: 0.0, value: 0.0, bend: 0.0 });
     shot(&app, "bend");
     let _ = app.update(Message::WipeUnder { from: 0.0, to: 64.0 });
     assert!(app.set.clip(clip).unwrap().1.moved.is_empty());

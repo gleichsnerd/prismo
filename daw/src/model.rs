@@ -175,24 +175,38 @@ impl Clip {
         c.looped = None;
         c.notes.clear();
         c.moved.iter_mut().for_each(|m| m.points.clear());
+        c.carries.iter_mut().for_each(|m| m.points.clear());
         for p in self.passes(0.0, self.length) {
             for n in self.notes.iter().filter(|n| n.start >= p.from - 1e-9 && n.start < p.to - 1e-9) {
                 let start = p.at + n.start - p.from;
                 c.notes.push(Note { start, length: n.length.min(p.to - n.start), ..n.clone() });
             }
-            for (m, out) in self.moved.iter().zip(&mut c.moved) {
-                let mut l = crate::edit::piece(&m.points, p.from, p.to);
+            let moved = self.moved.iter().map(|m| &m.points).zip(c.moved.iter_mut().map(|m| &mut m.points));
+            let carried = self.carries.iter().map(|m| &m.points).zip(c.carries.iter_mut().map(|m| &mut m.points));
+            for (points, out) in moved.chain(carried) {
+                let mut l = crate::edit::piece(points, p.from, p.to);
                 // (a jump back to the start is a jump, not a slope)
                 let end = (p.to - p.from - 0.002).max(0.0);
-                if let Some(value) = along(&m.points, p.from + end) {
+                if let Some(value) = along(points, p.from + end) {
                     l.retain(|x| x.beat < end);
-                    l.push(Point { beat: end, value });
+                    l.push(Point { beat: end, value, bend: 0.0 });
                 }
-                out.points.extend(l.into_iter().map(|x| Point { beat: x.beat + p.at, ..x }));
+                out.extend(l.into_iter().map(|x| Point { beat: x.beat + p.at, ..x }));
             }
         }
         c
     }
+}
+
+/// A control of the track that a clip moves while it plays: points over the clip's beats, from
+/// the bottom of the control's range (0) to its top (1).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Carried {
+    pub target: Target,
+    /// where it was when it was first drawn, and goes back to
+    pub rest: f32,
+    #[serde(default)]
+    pub points: Vec<Point>,
 }
 
 /// One of those, moving through a clip: points over the clip's beats.
@@ -200,6 +214,16 @@ impl Clip {
 pub struct Moved {
     pub ctl: Ctl,
     pub points: Vec<Point>,
+}
+
+/// How far along a bent line is, so far through it (both 0 to 1).
+pub fn bent(t: f32, bend: f32) -> f32 {
+    if bend == 0.0 {
+        return t;
+    }
+    // (an exponential, as steep at one end as a decay)
+    let k = bend.clamp(-1.0, 1.0) * 6.0;
+    ((k * t).exp() - 1.0) / (k.exp() - 1.0)
 }
 
 /// The value at `beat` of a line through points (held before the first and after the last).
@@ -214,7 +238,7 @@ pub fn along(p: &[Point], beat: f64) -> Option<f32> {
     }
     let (a, b) = (p[i - 1], p[i]);
     let t = if b.beat > a.beat { ((beat - a.beat) / (b.beat - a.beat)) as f32 } else { 1.0 };
-    Some(a.value + (b.value - a.value) * t)
+    Some(a.value + (b.value - a.value) * bent(t, a.bend))
 }
 
 impl Default for Note {
@@ -225,6 +249,9 @@ impl Default for Note {
 
 fn one_f32() -> f32 {
     1.0
+}
+fn nothing(x: &f32) -> bool {
+    *x == 0.0
 }
 fn is_one(x: &f32) -> bool {
     *x >= 1.0
@@ -319,6 +346,9 @@ pub struct Clip {
     /// the pitch wheel and other controllers, moving with the notes
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<Moved>,
+    /// controls of the track that move with it
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carries: Vec<Carried>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<AudioPart>,
     /// a colour of its own (else the track's)
@@ -731,6 +761,9 @@ pub enum Target {
 pub struct Point {
     pub beat: f64,
     pub value: f32,
+    /// how the line from here to the next bends, -1 to 1: quick at first, or late
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub bend: f32,
 }
 
 /// An automation lane: points in beats, a straight line between them, in the target's units.
@@ -803,6 +836,9 @@ pub struct Track {
     /// a group folded shut in the arrangement
     #[serde(default)]
     pub folded: bool,
+    /// (a group) an edit to a clip in it is made to the ones alongside too
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub together: bool,
     /// LFOs and envelopes moving its controls
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mods: Vec<Modulator>,
@@ -841,6 +877,7 @@ impl Track {
             automation: Vec::new(),
             mods: Vec::new(),
             folded: false,
+            together: false,
         }
     }
     pub fn lane(&self, t: &Target) -> Option<&Lane> {
@@ -863,6 +900,9 @@ impl Track {
 pub struct TempoChange {
     pub beat: f64,
     pub bpm: f64,
+    /// the tempo gets there little by little from the change before (or the start)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub smooth: bool,
 }
 
 /// A time signature from a bar on (counted from 0).
@@ -1426,6 +1466,7 @@ impl Set {
             notes: Vec::new(),
             looped: None,
             moved: Vec::new(),
+            carries: Vec::new(),
             audio: None,
             color: None,
             mute: false,

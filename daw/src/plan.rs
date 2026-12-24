@@ -21,6 +21,18 @@ pub enum Moves {
     Instrument(usize),
 }
 
+/// A control that some of a track's clips move: which, its range, and where it is otherwise.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Carry {
+    pub target: Target,
+    pub moves: Moves,
+    pub lo: f32,
+    pub hi: f32,
+    pub base: f32,
+    /// the track has a line of its own for it
+    pub lane: bool,
+}
+
 /// A control's range, for moving it by a fraction of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Range {
@@ -90,6 +102,8 @@ pub struct Slot {
     pub keys: Vec<Option<usize>>,
     /// automation: lane index and what it moves
     pub lanes: Vec<(usize, Moves)>,
+    /// what its clips move while they play
+    pub carries: Vec<Carry>,
     /// modulation routes
     pub mods: Vec<ModRoute>,
     /// heard (mute and solo worked out)
@@ -204,24 +218,41 @@ pub fn plan(set: &Set) -> Plan {
                 })
                 .collect();
             let keys = t.devices.iter().map(|d| d.sidechain.and_then(index)).collect();
+            let moves = |target: &Target| {
+                Some(match target {
+                    Target::Volume => Moves::Volume,
+                    Target::Pan => Moves::Pan,
+                    Target::Send { to } => Moves::Send(t.sends.iter().position(|s| s.to == *to)?),
+                    Target::Device { device, param } => {
+                        Moves::Device(t.devices.iter().position(|d| d.id == *device)?, *param)
+                    }
+                    Target::Instrument { id } => Moves::Instrument(crate::params::index_of(&t.instrument, id)?),
+                })
+            };
             let lanes = t
                 .automation
                 .iter()
                 .enumerate()
                 .filter(|(_, l)| l.on && !l.points.is_empty())
-                .filter_map(|(i, l)| {
-                    let m = match &l.target {
-                        Target::Volume => Moves::Volume,
-                        Target::Pan => Moves::Pan,
-                        Target::Send { to } => Moves::Send(t.sends.iter().position(|s| s.to == *to)?),
-                        Target::Device { device, param } => {
-                            Moves::Device(t.devices.iter().position(|d| d.id == *device)?, *param)
-                        }
-                        Target::Instrument { id } => Moves::Instrument(crate::params::index_of(&t.instrument, id)?),
-                    };
-                    Some((i, m))
-                })
+                .filter_map(|(i, l)| Some((i, moves(&l.target)?)))
                 .collect();
+            let mut carries: Vec<Carry> = vec![];
+            for x in t.clips.iter().chain(t.slots.iter().map(|s| &s.clip)).flat_map(|c| &c.carries) {
+                if x.points.is_empty() || carries.iter().any(|c| c.target == x.target) {
+                    continue;
+                }
+                let Some(m) = moves(&x.target) else { continue };
+                let (lo, hi, _) = crate::ui::timeline::range(set, t.id, &x.target);
+                let base = match &x.target {
+                    Target::Instrument { id } => {
+                        let i = crate::params::index_of(&t.instrument, id).unwrap_or(0);
+                        crate::params::instrument(&t.instrument).get(i).map_or(0.0, |p| t.instrument.at(id, p.def))
+                    }
+                    _ => 0.0,
+                };
+                let lane = t.automation.iter().any(|l| l.on && !l.points.is_empty() && l.target == x.target);
+                carries.push(Carry { target: x.target.clone(), moves: m, lo, hi, base, lane });
+            }
             let mods = t
                 .mods
                 .iter()
@@ -260,7 +291,7 @@ pub fn plan(set: &Set) -> Plan {
                 _ if set.source(t.id).is_some_and(|s| s.mute) => false,
                 _ => !t.mute && (!any_solo || soloed(t.id)),
             };
-            Slot { id: t.id, kind: t.kind, out, sends, keys, lanes, mods, audible }
+            Slot { id: t.id, kind: t.kind, out, sends, keys, lanes, carries, mods, audible }
         })
         .collect();
     // a group routed into itself or round in a circle plays into the master instead

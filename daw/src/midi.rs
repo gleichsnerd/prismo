@@ -85,8 +85,16 @@ pub fn export(set: &Set) -> Vec<u8> {
         meta(0x51, &us.to_be_bytes()[1..])
     };
     ev.push((0, 1, tempo(set.tempo)));
+    let mut was = 0.0;
     for c in &set.tempo_changes {
+        // a slide, as steps a quarter of a beat apart
+        let mut b = was;
+        while c.smooth && b < c.beat {
+            ev.push((ticks(b), 1, tempo(time::tempo_at(set, b + 0.125))));
+            b += 0.25;
+        }
         ev.push((ticks(c.beat), 1, tempo(c.bpm)));
+        was = c.beat;
     }
     let sig = |num: u32, den: u32| meta(0x58, &[num as u8, den.trailing_zeros() as u8, 24, 8]);
     ev.push((0, 1, sig(set.beats_per_bar, 4)));
@@ -229,7 +237,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
                         0x03 => name = String::from_utf8_lossy(data).into_owned(),
                         0x51 if n == 3 => {
                             let us = u32::from_be_bytes([0, data[0], data[1], data[2]]).max(1);
-                            out.tempos.push(TempoChange { beat, bpm: 60_000_000.0 / us as f64 });
+                            out.tempos.push(TempoChange { beat, bpm: 60_000_000.0 / us as f64, smooth: false });
                         }
                         0x58 if n >= 2 => out.meters.push((beat, data[0] as u32, 1 << data[1].min(6))),
                         0x2f => break,
@@ -258,7 +266,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
                         _ => None,
                     };
                     if let Some((ctl, value)) = moved {
-                        moves.push((ch, ctl, Point { beat, value }));
+                        moves.push((ch, ctl, Point { beat, value, bend: 0.0 }));
                     }
                     let on = kind == 0x90 && data[1] > 0;
                     let off = kind == 0x80 || (kind == 0x90 && data[1] == 0);
@@ -295,7 +303,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
                         // steps in the file are steps here
                         let last = m.points[m.points.len() - 1];
                         if p.beat - last.beat > 0.1 {
-                            m.points.push(Point { beat: p.beat - 0.01, value: last.value });
+                            m.points.push(Point { beat: p.beat - 0.01, value: last.value, bend: 0.0 });
                         }
                         m.points.push(*p);
                     }
@@ -323,7 +331,8 @@ pub fn add_to(set: &mut Set, imp: &Imported, at: f64) -> Vec<u64> {
         if let Some(t) = imp.tempos.first() {
             set.tempo = t.bpm;
         }
-        set.tempo_changes = imp.tempos.iter().skip(1).map(|t| TempoChange { beat: t.beat, bpm: t.bpm }).collect();
+        set.tempo_changes =
+            imp.tempos.iter().skip(1).map(|t| TempoChange { beat: t.beat, bpm: t.bpm, smooth: false }).collect();
         if let Some((_, num, den)) = imp.meters.first() {
             if *den == 4 {
                 set.beats_per_bar = *num;
@@ -376,7 +385,7 @@ mod tests {
         let c = s.add_clip(t, 0.0, 4.0).unwrap();
         let c = s.clip_mut(c).unwrap();
         c.notes = vec![Note { length: 4.0, ..Default::default() }];
-        let p = |beat, value| Point { beat, value };
+        let p = |beat, value| Point { beat, value, bend: 0.0 };
         c.moved = vec![
             Moved { ctl: Ctl::Bend, points: vec![p(0.0, 0.0), p(2.0, 0.0), p(3.0, -1.0)] },
             Moved { ctl: Ctl::WHEEL, points: vec![p(0.0, 0.0), p(1.0, 1.0)] },
@@ -394,7 +403,7 @@ mod tests {
     #[test]
     fn round_trip() {
         let mut s = Set::demo();
-        s.tempo_changes = vec![TempoChange { beat: 8.0, bpm: 90.0 }];
+        s.tempo_changes = vec![TempoChange { beat: 8.0, bpm: 90.0, smooth: false }];
         let bytes = export(&s);
         let imp = import(&bytes).unwrap();
         assert_eq!(imp.tracks.len(), 4);

@@ -9,6 +9,49 @@ use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke, Text};
 use iced::widget::{Space, button, column, container, pick_list, row, scrollable, slider, text, text_input};
 use iced::{Alignment, Element, Fill, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
 
+/// A length, as it's said.
+fn bars(n: f64) -> String {
+    if n.round() == 1.0 { "1 bar".into() } else { format!("{n:.0} bars") }
+}
+
+/// What the strip under the notes can show: one of the clip's, or a control it could move.
+#[derive(Clone, PartialEq)]
+struct Shown {
+    of: Result<roll::Under, crate::model::Target>,
+    name: String,
+}
+
+impl std::fmt::Display for Shown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
+impl App {
+    fn strip_name(&self, t: &crate::model::Track, c: &crate::model::Clip, u: roll::Under) -> String {
+        match u {
+            roll::Under::Carried(i) => {
+                c.carries.get(i).map(|x| super::timeline::target_name(&self.set, t.id, &x.target)).unwrap_or_default()
+            }
+            u => u.to_string(),
+        }
+    }
+
+    /// Those to pick from, and the one that's shown.
+    fn strips_for(&self, t: &crate::model::Track, c: &crate::model::Clip) -> (Vec<Shown>, Shown) {
+        let shown = |u| Shown { of: Ok(u), name: self.strip_name(t, c, u) };
+        let mut v: Vec<Shown> = roll::Under::all(c, self.mpe).into_iter().map(shown).collect();
+        let main = |g: &crate::model::Target| match g {
+            crate::model::Target::Instrument { id } => crate::params::main(&t.instrument).iter().any(|p| p.id == *id),
+            _ => true,
+        };
+        let more = super::arrange::lane_targets(&self.set, t);
+        let more = more.into_iter().filter(|(_, g)| main(g) && !c.carries.iter().any(|x| x.target == *g));
+        v.extend(more.map(|(name, g)| Shown { of: Err(g), name }));
+        (v, shown(self.under_now(c)))
+    }
+}
+
 /// Headphones on the song's own output: nothing's heard apart.
 pub const SAME: &str = "With the song";
 
@@ -597,8 +640,8 @@ impl App {
             text("Length").size(10).font(SANS).color(DIM()),
             small("-", false, VIOLET(), Message::ClipBars(-1)),
             text(match c.looped {
-                Some(l) => format!("{:.0} bars", (l.end - l.start) / bar),
-                None => format!("{:.0} bars", c.length / bar),
+                Some(l) => bars((l.end - l.start) / bar),
+                None => bars(c.length / bar),
             })
             .size(12)
             .font(MONO),
@@ -782,6 +825,7 @@ impl App {
             "",
             Position::Top,
         );
+        let (strips, strip) = self.strips_for(t, c);
         let quantize = small("Quantize", false, VIOLET(), Message::Quantize);
         let pitch_tools: Element<_> = if drums {
             row![quantize, change].spacing(8).into()
@@ -828,11 +872,15 @@ impl App {
             ),
             pitch_tools,
             tip(
-                pick_list(roll::Under::all(c, self.mpe), Some(self.under_now(c)), Message::Under)
+                pick_list(strips, Some(strip), |s| match s.of {
+                    Ok(u) => Message::Under(u),
+                    Err(t) => Message::Carry(t),
+                })
+                    .menu_height(420)
                     .text_size(11)
                     .padding([2, 6])
                     .style(picker),
-                "What the strip under the notes shows: how hard they're played, bends, the mod wheel",
+                "What the strip under the notes shows and draws: how hard they're played, bends, or any of the track's controls",
                 "",
                 Position::Top
             ),
@@ -858,6 +906,7 @@ impl App {
             scale: self.scale.map(|(r, i)| (r, roll::SCALES[i].1)),
             step: self.step,
             under: self.under_now(c),
+            under_name: self.strip_name(t, c, self.under_now(c)),
         })
         .width(Fill)
         .height(Fill);
@@ -971,11 +1020,11 @@ impl App {
         .spacing(6);
         for (i, c) in self.set.tempo_changes.iter().enumerate() {
             let bpm = format!("{:.1}", c.bpm);
-            let beat = format!("{}", c.beat);
+            let beat = crate::time::said(&self.set, c.beat);
             let (b2, t2) = (beat.clone(), bpm.clone());
             tempos = tempos.push(
                 row![
-                    text("beat").size(10).font(SANS).color(DIM()),
+                    text("From bar").size(10).font(SANS).color(DIM()),
                     text_input("", &beat)
                         .on_input(move |v| Message::TempoAt(i, v, t2.clone()))
                         .size(12)
@@ -988,7 +1037,8 @@ impl App {
                         .width(60)
                         .padding([2, 4])
                         .style(field),
-                    text("bpm").size(10).font(SANS).color(DIM()),
+                    text("BPM").size(10).font(SANS).color(DIM()),
+                    small("Gradually", c.smooth, MINT(), Message::TempoSmooth(i)),
                     small("x", false, ROSE(), Message::RemoveTempo(i)),
                 ]
                 .spacing(6)

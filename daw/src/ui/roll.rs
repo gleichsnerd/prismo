@@ -31,6 +31,8 @@ pub enum Under {
     #[default]
     Velocity,
     Moved(Ctl),
+    /// a control of the track that the clip moves, by where it is in its list
+    Carried(usize),
     /// each note's own
     Touch(Expression),
 }
@@ -40,6 +42,7 @@ impl std::fmt::Display for Under {
         match self {
             Under::Velocity => f.write_str("Velocity"),
             Under::Moved(c) => f.write_str(&c.name()),
+            Under::Carried(_) => f.write_str("A control"),
             Under::Touch(Expression::Bend) => f.write_str("Bend, by note"),
             Under::Touch(Expression::Pressure) => f.write_str("Pressure, by note"),
             Under::Touch(Expression::Slide) => f.write_str("Slide, by note"),
@@ -64,6 +67,7 @@ impl Under {
                 v.push(Under::Moved(m.ctl));
             }
         }
+        v.extend((0..clip.carries.len()).map(Under::Carried));
         if mpe || clip.notes.iter().any(|n| n.touch.is_some()) {
             v.extend(Expression::ALL.map(Under::Touch));
         }
@@ -89,6 +93,7 @@ pub struct Roll<'a> {
     /// where step input puts the next note
     pub step: Option<f64>,
     pub under: Under,
+    pub under_name: String,
 }
 
 #[derive(Clone)]
@@ -207,7 +212,7 @@ impl Roll<'_> {
         if lo < 0.0 && value.abs() < (hi - lo) * 0.05 {
             value = 0.0;
         }
-        At { beat: self.beat(bounds, p.x), value }
+        At { beat: self.beat(bounds, p.x), value, bend: 0.0 }
     }
     fn under_y(&self, bounds: Rectangle, v: f32) -> f32 {
         let (lo, hi) = self.under.range();
@@ -236,6 +241,7 @@ impl Roll<'_> {
     fn draw_under(&self, f: &mut Frame, state: &State, bounds: Rectangle) {
         let rest = match self.under {
             Under::Moved(c) => c.rest(),
+            Under::Carried(i) => self.clip.carries.get(i).map_or(0.0, |x| x.rest),
             _ => 0.0,
         };
         let y0 = self.under_y(bounds, rest).round();
@@ -270,6 +276,12 @@ impl Roll<'_> {
                 if let Some(m) = self.clip.moved.iter().find(|m| m.ctl == c) {
                     any = !m.points.is_empty();
                     line(&m.points, 0.0, self.clip.extent());
+                }
+            }
+            Under::Carried(i) => {
+                if let Some(x) = self.clip.carries.get(i) {
+                    any = !x.points.is_empty();
+                    line(&x.points, 0.0, self.clip.extent());
                 }
             }
             Under::Touch(what) => {
@@ -308,6 +320,9 @@ impl Roll<'_> {
             f.fill_text(Text {
                 content: match self.under {
                     Under::Touch(_) => "Draw across a note, or play one on an MPE keyboard",
+                    Under::Carried(_) => {
+                        "Draw here: the control moves with the clip, wherever it goes. Right-click clears it."
+                    }
                     _ => "Draw here, or move it while you record. Right-click clears it.",
                 }
                 .into(),
@@ -722,7 +737,7 @@ impl canvas::Program<Message> for Roll<'_> {
         f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, VEL), BG());
         f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, 1.0), LINE());
         f.fill_text(Text {
-            content: self.under.to_string(),
+            content: self.under_name.clone(),
             position: Point::new(8.0, notes_h + 8.0),
             color: DIM(),
             size: 9.0.into(),

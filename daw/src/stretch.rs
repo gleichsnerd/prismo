@@ -84,7 +84,7 @@ pub enum Lie<'a> {
 /// tempo; others are made at one tempo and played a little fast or slow where it's another.
 pub fn lie<'a>(set: &'a Set, start: f64, length: f64, clip: &Clip, part: &AudioPart) -> Lie<'a> {
     let start = start.max(0.0);
-    let changes = time::next_change(set, start).is_some_and(|b| b < start + length - 1e-9);
+    let changes = !time::steady(set, start, start + length);
     if changes && clip.looped.is_none() && !part.reverse {
         Lie::Along(set, start)
     } else {
@@ -124,6 +124,7 @@ pub fn key(part: &AudioPart, lie: Lie) -> Variant {
             for c in &set.tempo_changes {
                 add(fine(c.beat));
                 add(fine(c.bpm));
+                add(c.smooth as i64);
             }
         }
     }
@@ -144,6 +145,16 @@ pub fn job(part: &AudioPart, lie: Lie, secs: f64) -> Job {
     let own = beat_of(part, part.offset);
     if let Lie::Along(set, start) = lie {
         beats.extend(set.tempo_changes.iter().map(|c| c.beat - start + own).filter(|b| *b > first && *b < last));
+    }
+    if let Lie::Along(set, start) = lie {
+        // where it slides, a point every quarter of a beat is near enough
+        let mut b = first;
+        while b < last {
+            if time::sliding(set, (start + b - own).max(0.0)) {
+                beats.push(b);
+            }
+            b += 0.25;
+        }
     }
     beats.sort_by(f64::total_cmp);
     beats.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
@@ -602,7 +613,7 @@ mod tests {
     #[test]
     fn a_copy_bends_with_the_tempo() {
         let mut s = Set { tempo: 60.0, ..Set::default() };
-        s.tempo_changes = vec![crate::model::TempoChange { beat: 4.0, bpm: 120.0 }];
+        s.tempo_changes = vec![crate::model::TempoChange { beat: 4.0, bpm: 120.0, smooth: false }];
         let t = s.add_track_of("Audio", Kind::Audio, crate::model::Instrument::kit());
         let c = s.add_clip(t, 2.0, 8.0).unwrap();
         s.clip_mut(c).unwrap().audio = Some(AudioPart { offset: 1.0, ..part(60.0, &[]) });

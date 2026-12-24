@@ -78,6 +78,8 @@ pub enum MenuOf {
     Square(u64, usize),
     /// a row of it
     Scene(usize),
+    /// a place in the song, on the ruler
+    Time(f64),
     /// an empty place on a track, and its beat
     Lane(u64, f64),
     /// a knob: its track, what it turns, its name, and where it starts
@@ -221,10 +223,10 @@ impl App {
     pub fn menu_view<'a>(&'a self, m: &'a Menu) -> Element<'a, Message> {
         let mut items: Vec<Element<'a, Message>> = Vec::new();
         let mut n = 0.0;
-        let item = |label: &'static str, key: &str, danger: bool, what: Vec<Message>| -> Element<'a, Message> {
+        let item = |label: &str, key: &str, danger: bool, what: Vec<Message>| -> Element<'a, Message> {
             button(
                 row![
-                    text(label).size(12).font(SANS).color(if danger { ROSE() } else { TEXT() }).width(Fill),
+                    text(label.to_string()).size(12).font(SANS).color(if danger { ROSE() } else { TEXT() }).width(Fill),
                     text(keys(key)).size(10).font(MONO).color(DIM()),
                 ]
                 .align_y(Alignment::Center),
@@ -282,6 +284,7 @@ impl App {
                         items.push(item(name, "", false, vec![Message::HearNotes(*id, what)]));
                     }
                 }
+                items.push(item("Turn it into audio", "", false, vec![Message::ToAudio(*id)]));
                 items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
                 items.push(item("Copy", "Cmd+C", false, vec![Message::Copy]));
                 items.push(item("Cut", "Cmd+X", false, vec![Message::Cut]));
@@ -359,6 +362,40 @@ impl App {
                 items.push(item("Put a marker here", "", false, vec![Message::AddMarker(beat.floor())]));
                 items.push(item("Track options\u{2026}", "", false, vec![Message::TrackMenu(*id)]));
             }
+            MenuOf::Time(beat) => {
+                let (bar, start, len) = crate::time::bar_of(&self.set, *beat);
+                // the bars marked on the ruler, if it's one of several
+                let (a, b) = (self.set.loop_start, self.set.loop_end);
+                let first = crate::time::bar_of(&self.set, a).0;
+                let last = crate::time::bar_of(&self.set, (b - 1e-6).max(a)).0;
+                let marked = (self.set.looping && *beat >= a && *beat < b && last > first)
+                    .then(|| (crate::time::bar_start(&self.set, first), last - first + 1));
+                let bar = bar + 1;
+                if let Some((at, n)) = marked {
+                    let which = format!("Play bars {} to {} twice", first + 1, last + 1);
+                    items.push(item(&which, "", false, vec![Message::RepeatBars(at, n)]));
+                }
+                items.push(item(&format!("Play bar {bar} twice"), "", false, vec![Message::RepeatBars(start, 1)]));
+                items.push(item("Put an empty bar before it", "", false, vec![Message::InsertBars(start, 1)]));
+                items.push(item("Put four before it", "", false, vec![Message::InsertBars(start, 4)]));
+                items.push(item(
+                    "Change the speed here",
+                    "",
+                    false,
+                    vec![Message::Seek(start), Message::AddTempo, Message::SetTab(Tab::Song)],
+                ));
+                items.push(item(
+                    "Put a marker here",
+                    "Double-click",
+                    false,
+                    vec![Message::AddMarker(if *beat - start > len / 2.0 { beat.round() } else { start })],
+                ));
+                items.push(item(&format!("Take out bar {bar}"), "", true, vec![Message::RemoveBars(start, 1)]));
+                if let Some((at, n)) = marked {
+                    let which = format!("Take out bars {} to {}", first + 1, last + 1);
+                    items.push(item(&which, "", true, vec![Message::RemoveBars(at, n)]));
+                }
+            }
             MenuOf::Knob(id, target, name, def) => {
                 use crate::model::Target;
                 items.push(
@@ -425,6 +462,10 @@ impl App {
                     .padding([2, 6])
                     .into(),
                 );
+                if t.kind == Kind::Group {
+                    let word = if t.together { "Edit its tracks one by one" } else { "Edit its tracks as one" };
+                    items.push(item(word, "", false, vec![Message::Together(id)]));
+                }
                 if t.kind != Kind::Master {
                     items.push(item("Rename", "F2", false, vec![Message::Rename(Some(id))]));
                     items.push(item("Duplicate the track", "Shift+Cmd+D", false, vec![Message::DuplicateTrack(id)]));

@@ -1508,7 +1508,17 @@ impl Player {
             self.turns(&set);
         }
         let b0 = self.beat();
-        let per_frame = time::tempo_at(&set, b0) / 60.0 / self.rate;
+        // where the tempo's sliding, in steps too short to hear, each counted from its own start
+        let sliding = self.playing && time::sliding(&set, b0);
+        let per_frame = if sliding {
+            if self.since > 0 {
+                self.jump(b0, b0);
+            }
+            n = n.min(64);
+            (time::beat_at(&set, time::seconds(&set, b0) + n as f64 / self.rate) - b0) / n as f64
+        } else {
+            time::tempo_at(&set, b0) / 60.0 / self.rate
+        };
         // events land on the first frame at or after their beat, counted from the anchor
         let (anchor, f0) = (self.anchor, self.since as i64);
         let abs = |b: f64| ((b - anchor) / per_frame - 1e-7).ceil() as i64;
@@ -1938,6 +1948,8 @@ impl Player {
             } else if let Some(b) = boundary {
                 // a tempo change or the record point: count from it exactly
                 self.jump(b, b);
+            } else if sliding {
+                self.jump(b1, b1);
             } else {
                 self.since += n as u64;
             }
@@ -1981,6 +1993,25 @@ impl Job<'_> {
     fn other(&self, of: *mut Vec<f32>, k: usize) -> &[f32] {
         assert!(k < self.slots);
         unsafe { &(&*of.add(k))[..self.n * 2] }
+    }
+
+    /// Where the clip a track's playing puts one of its controls, 0 to 1 (None: it doesn't).
+    fn carried(&self, track: &crate::model::Track, on: On, target: &crate::model::Target) -> Option<f32> {
+        let at = |c: &crate::model::Clip, into: f64| {
+            let x = c.carries.iter().find(|x| x.target == *target)?;
+            crate::model::along(&x.points, c.content_at(into))
+        };
+        match on {
+            On::Song => {
+                let now = |c: &&crate::model::Clip| !c.mute && c.start <= self.b0 && self.b0 < c.start + c.length;
+                track.clips.iter().rev().filter(now).find_map(|c| at(c, self.b0 - c.start))
+            }
+            On::Clip { clip, since } => {
+                let s = track.slots.iter().find(|s| s.clip.id == clip)?;
+                at(&s.clip, (self.b0 + self.lead - since).max(0.0))
+            }
+            On::Nothing => None,
+        }
     }
 
     fn play(&self, si: usize) {
@@ -2144,6 +2175,31 @@ impl Job<'_> {
                 _ => {}
             }
         }
+        // what the clip that's playing moves, over that
+        for c in &slot.carries {
+            let v = self.carried(track, strip.on, &c.target).map(|v| c.lo + (c.hi - c.lo) * v);
+            match (&c.moves, v) {
+                (Moves::Volume, Some(v)) => volume = v,
+                (Moves::Pan, Some(v)) => pan = v,
+                (Moves::Send(k), Some(v)) if *k < MAX_SENDS => send_levels[*k] = v,
+                (Moves::Instrument(index), v) => {
+                    // (with none playing it goes back to where it's set)
+                    let Some(v) = v.or((!c.lane).then_some(c.base)) else { continue };
+                    let known = strip.auto.iter().position(|(i, _)| i == index);
+                    if known.map_or(v != c.base, |i| strip.auto[i].1 != v)
+                        && let Some(inst) = &mut strip.inst
+                    {
+                        match known {
+                            Some(i) => strip.auto[i].1 = v,
+                            None if strip.auto.len() < strip.auto.capacity() => strip.auto.push((*index, v)),
+                            None => {}
+                        }
+                        inst.set_param(*index, v, false);
+                    }
+                }
+                _ => {}
+            }
+        }
         for r in &slot.mods {
             let by = r.depth * strip.modv.get(r.m).copied().unwrap_or(0.0);
             match r.moves {
@@ -2179,6 +2235,15 @@ impl Job<'_> {
                     && let Some(v) = track.automation.get(*li).and_then(|l| l.at(b0))
                 {
                     params[*p] = v;
+                }
+            }
+            for c in &slot.carries {
+                if let Moves::Device(k, p) = c.moves
+                    && k == di
+                    && p < np
+                    && let Some(v) = self.carried(track, strip.on, &c.target)
+                {
+                    params[p] = c.lo + (c.hi - c.lo) * v;
                 }
             }
             for r in &slot.mods {
@@ -3055,10 +3120,54 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_moves_the_tracks_controls_while_it_plays() {
+        use crate::model::Carried;
+        let mut s = Set { looping: false, ..Set::default() };
+        let t = s.add_track("Synth", Instrument::prism(None));
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().notes = vec![Note { key: 60, length: 4.0, ..Default::default() }];
+        let twice = crate::edit::move_clips(&mut s, &[c], 4.0, 0, &[t], true)[0];
+        // the second is silenced half way through, and only it
+        let p = |beat, value| Point { beat, value, bend: 0.0 };
+        s.clip_mut(twice).unwrap().carries =
+            vec![Carried { target: Target::Volume, rest: 1.0, points: vec![p(0.0, 0.9), p(1.99, 0.9), p(2.0, 0.0)] }];
+        let out = bounce(&s, &none(), 48000.0, 0.0);
+        let loud = |a: f64, b: f64| rms(&out[2 * (a * 24000.0) as usize..2 * (b * 24000.0) as usize]);
+        assert!(loud(2.5, 3.5) > 0.01 && loud(4.5, 5.5) > 0.01, "{} {}", loud(2.5, 3.5), loud(4.5, 5.5));
+        assert!(loud(6.2, 7.8) < 1e-3, "{}", loud(6.2, 7.8));
+        // an instrument's control goes back when the clip's done
+        let brightness = Target::Instrument { id: "f1_cutoff".into() };
+        s.clip_mut(twice).unwrap().carries.clear();
+        s.clip_mut(c).unwrap().carries = vec![Carried { target: brightness, rest: 1.0, points: vec![p(0.0, 0.0)] }];
+        let (mut pl, mut h) = start(&s);
+        h.send(Command::Play);
+        let run = |pl: &mut Player, beats: f64| {
+            let mut out = vec![0f32; (beats * 24000.0) as usize * 2];
+            out.chunks_mut(1024).for_each(|b| pl.process(b));
+        };
+        run(&mut pl, 1.0);
+        let low = pl.strips[0].auto[0].1;
+        run(&mut pl, 4.0);
+        assert!(pl.strips[0].auto[0].1 > low, "{low} and then {}", pl.strips[0].auto[0].1);
+    }
+
+    #[test]
+    fn a_sliding_tempo_carries_notes_with_it() {
+        let mut s = kick_at(8.0);
+        (s.tempo, s.looping) = (60.0, false);
+        s.tracks[0].clips[0].length = 16.0;
+        s.tempo_changes = vec![TempoChange { beat: 12.0, bpm: 180.0, smooth: true }];
+        let out = bounce(&s, &none(), 48000.0, 0.5);
+        let want = time::seconds(&s, 8.0) * 48000.0;
+        let at = onset(&out, 1e-3).unwrap() as f64;
+        assert!((at - want).abs() < 40.0, "{at}, not {want}");
+    }
+
+    #[test]
     fn tempo_changes_move_notes() {
         // 120 BPM for two beats (1 s), then 60: beat 3 is at 2 s
         let mut s = kick_at(3.0);
-        s.tempo_changes = vec![TempoChange { beat: 2.0, bpm: 60.0 }];
+        s.tempo_changes = vec![TempoChange { beat: 2.0, bpm: 60.0, smooth: false }];
         let out = bounce(&s, &none(), 48000.0, 0.5);
         let at = onset(&out, 1e-4).unwrap();
         assert!((96000..96000 + 4).contains(&at), "kick at frame {at}");
@@ -3159,12 +3268,12 @@ mod tests {
         assert!(quiet < base * 0.1, "{quiet} vs {base}");
         // automation turns it back up
         let lane = s.track_mut(t).unwrap().lane_mut(&Target::Device { device: u, param: 1 });
-        lane.points = vec![Point { beat: 0.0, value: 0.5 }];
+        lane.points = vec![Point { beat: 0.0, value: 0.5, bend: 0.0 }];
         let back = rms(&bounce(&s, &none(), 48000.0, 0.5));
         assert!((back / base - 1.0).abs() < 0.05, "{back} vs {base}");
         // volume automation to silence
         let lane = s.track_mut(t).unwrap().lane_mut(&Target::Volume);
-        lane.points = vec![Point { beat: 0.0, value: -70.0 }];
+        lane.points = vec![Point { beat: 0.0, value: -70.0, bend: 0.0 }];
         assert!(rms(&bounce(&s, &none(), 48000.0, 0.5)) < 1e-6);
         // a lane switched off leaves it alone
         s.track_mut(t).unwrap().lane_mut(&Target::Volume).on = false;
@@ -3801,7 +3910,7 @@ mod tests {
             .to_vec();
         c.moved = vec![Moved {
             ctl: Ctl::Bend,
-            points: vec![Point { beat: 0.0, value: 0.0 }, Point { beat: 2.0, value: 1.0 }],
+            points: vec![Point { beat: 0.0, value: 0.0, bend: 0.0 }, Point { beat: 2.0, value: 1.0, bend: 0.0 }],
         }];
         // sets off at 0.5, then round 0 .. 2: the last note is outside it
         c.looped = Some(Looped { start: 0.0, end: 2.0, from: 0.5 });
@@ -4010,8 +4119,9 @@ mod tests {
                 .count()
         };
         let plain = crossings(&|_| {});
-        let up =
-            crossings(&|c| c.moved = vec![Moved { ctl: Ctl::Bend, points: vec![Point { beat: 0.0, value: 1.0 }] }]);
+        let up = crossings(&|c| {
+            c.moved = vec![Moved { ctl: Ctl::Bend, points: vec![Point { beat: 0.0, value: 1.0, bend: 0.0 }] }]
+        });
         let r = up as f32 / plain as f32;
         assert!((r - 1.122).abs() < 0.03, "two semitones up: {r}");
         // it's let go of after the clip
@@ -4019,8 +4129,8 @@ mod tests {
         let t = s.add_track("Lead", Instrument::prism(None));
         let id = s.add_clip(t, 0.0, 1.0).unwrap();
         let c = s.clip_mut(id).unwrap();
-        c.moved = vec![Moved { ctl: Ctl::WHEEL, points: vec![Point { beat: 0.0, value: 0.6 }] }];
-        let touch = Touch { bend: vec![Point { beat: 0.0, value: 3.0 }], ..Default::default() };
+        c.moved = vec![Moved { ctl: Ctl::WHEEL, points: vec![Point { beat: 0.0, value: 0.6, bend: 0.0 }] }];
+        let touch = Touch { bend: vec![Point { beat: 0.0, value: 3.0, bend: 0.0 }], ..Default::default() };
         c.notes = vec![Note { touch: Some(Arc::new(touch)), length: 1.0, ..Default::default() }];
         let (mut p, mut h) = start(&s);
         h.send(Command::Play);

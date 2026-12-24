@@ -14,10 +14,12 @@ it.
   song as a Wish document that builds it again), and a start screen with
   templates, recent sets and the autosave.
 - **Transport and time**: play, record, loop, click, count-in, punch, tempo and
-  time-signature changes, markers, swing; sections launch on the next bar.
+  time-signature changes (tempo slides too), markers, swing; sections launch on the next bar.
 - **Arrangement**: clips that split, join, trim, duplicate, fade and
   crossfade; groups that fold; snap; takes recorded round the loop, chosen or
-  comped; freeze a track to audio.
+  comped; bars put in, taken out or repeated on every track; a group's tracks
+  edited as one; automation that bends, on a track or inside a clip; a clip turned
+  into audio where it is, or a whole track frozen.
 - **Clips**: a grid to play live from, with scenes, launch timing, clips that lead to
   others, recording into squares, and performances recorded onto the timeline.
 - **MIDI editing**: the piano roll (velocity, scales and chords, quantize,
