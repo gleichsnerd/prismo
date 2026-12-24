@@ -96,7 +96,7 @@ impl Decoder {
         }
     }
 
-    fn note(&mut self, m: [u8; 3]) {
+    pub(crate) fn note(&mut self, m: [u8; 3]) {
         let ch = (m[0] & 0x0f) as usize;
         let flag = |bits: &mut u16, on: bool| if on { *bits |= 1 << ch } else { *bits &= !(1 << ch) };
         match m[0] & 0xf0 {
@@ -166,7 +166,7 @@ pub enum Say {
 pub struct Pipes(pub Producer<[u8; 3]>, pub Producer<[u8; 3]>);
 
 impl Pipes {
-    fn push(&mut self, m: [u8; 3]) {
+    pub(crate) fn push(&mut self, m: [u8; 3]) {
         let _ = self.0.push(m);
         let _ = self.1.push(m);
     }

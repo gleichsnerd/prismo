@@ -8,7 +8,7 @@ use std::ffi::CString;
 use std::sync::OnceLock;
 
 use crate::ffi;
-use crate::model;
+use crate::model::{self, Ctl};
 
 /// The factory patches Prism ships (engine/presets), by name.
 pub const PRISM_PATCHES: &[(&str, &str)] = &[
@@ -39,6 +39,12 @@ pub enum Engine {
 pub struct Running {
     pub engine: Engine,
     pub plugin: Option<Box<crate::clap_host::Processor>>,
+    /// where the pitch wheel is, in semitones
+    bend: f32,
+    /// the mod wheel, if it's vibrato here (0 where the sound has a use of its own for it)
+    wheel: f32,
+    vibrato: f32,
+    rate: f64,
 }
 
 unsafe impl Send for Running {}
@@ -57,11 +63,15 @@ impl Drop for Running {
 }
 
 /// What an MPE controller moves per note.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Expression {
     Bend,
     Pressure,
     Slide,
+}
+
+impl Expression {
+    pub const ALL: [Expression; 3] = [Expression::Bend, Expression::Pressure, Expression::Slide];
 }
 
 impl Running {
@@ -90,7 +100,14 @@ impl Running {
                         let count = d.waves.len() as i32;
                         ffi::prismo_load_wavetable(p, 0, table.as_ptr(), len, count);
                     }
-                    let mut r = Running { engine: Engine::Prism(p), plugin: None };
+                    let mut r = Running {
+                        engine: Engine::Prism(p),
+                        plugin: None,
+                        bend: 0.0,
+                        wheel: 0.0,
+                        vibrato: 0.0,
+                        rate: rate as f64,
+                    };
                     if !PRISM_PATCHES.iter().any(|(n, _)| Some(*n) == patch.as_deref()) {
                         r.apply(inst, crate::sounds::values(inst));
                     }
@@ -102,7 +119,14 @@ impl Running {
                     if k.is_null() {
                         return None;
                     }
-                    let mut r = Running { engine: Engine::Kit(k), plugin: None };
+                    let mut r = Running {
+                        engine: Engine::Kit(k),
+                        plugin: None,
+                        bend: 0.0,
+                        wheel: 0.0,
+                        vibrato: 0.0,
+                        rate: rate as f64,
+                    };
                     r.apply(inst, crate::sounds::values(inst));
                     r.apply(inst, values);
                     Some(r)
@@ -122,7 +146,14 @@ impl Running {
                         }
                         None => load_factory(s, instrument),
                     }
-                    let mut r = Running { engine: Engine::Sampler(s), plugin: None };
+                    let mut r = Running {
+                        engine: Engine::Sampler(s),
+                        plugin: None,
+                        bend: 0.0,
+                        wheel: 0.0,
+                        vibrato: 0.0,
+                        rate: rate as f64,
+                    };
                     r.apply(inst, values);
                     Some(r)
                 }
@@ -141,7 +172,14 @@ impl Running {
                 ui.load_state(&bytes);
             }
         }
-        let mut r = Running { engine: Engine::None, plugin: Some(Box::new(proc)) };
+        let mut r = Running {
+            engine: Engine::None,
+            plugin: Some(Box::new(proc)),
+            bend: 0.0,
+            wheel: 0.0,
+            vibrato: 0.0,
+            rate: rate as f64,
+        };
         r.apply(inst, values);
         Some((r, ui))
     }
@@ -188,7 +226,47 @@ impl Running {
         }
     }
 
+    /// The pitch wheel or a controller. The mod wheel is vibrato, unless the sound's own
+    /// modulation listens to it.
+    pub fn control(&mut self, ctl: Ctl, v: f32) {
+        if let Some(p) = &mut self.plugin {
+            p.control(ctl, v);
+            return;
+        }
+        match (ctl, &self.engine) {
+            (Ctl::Bend, _) => self.pitch_bend(v * 2.0),
+            (Ctl::Pressure, Engine::Prism(p)) => unsafe { ffi::prismo_pressure(*p, -1, v) },
+            (Ctl::WHEEL, Engine::Prism(p)) => {
+                let (wheel, sources) = wheel_params();
+                let used = sources.iter().any(|(i, n)| unsafe { ffi::prismo_get(*p, *i) }.round() as i32 == *n);
+                if let Some(i) = wheel {
+                    unsafe { ffi::prismo_set(*p, *i, v) };
+                }
+                self.set_wheel(if used { 0.0 } else { v });
+            }
+            (Ctl::WHEEL, Engine::Sampler(_)) => self.set_wheel(v),
+            _ => {}
+        }
+    }
+
+    fn set_wheel(&mut self, v: f32) {
+        self.wheel = v;
+        if v <= 0.0 {
+            self.vibrato = 0.0;
+            self.bend_now(self.bend);
+        }
+    }
+
     pub fn pitch_bend(&mut self, semitones: f32) {
+        self.bend = semitones;
+        if let Some(p) = &mut self.plugin {
+            p.control(Ctl::Bend, semitones / 2.0);
+            return;
+        }
+        self.bend_now(semitones);
+    }
+
+    fn bend_now(&mut self, semitones: f32) {
         unsafe {
             match self.engine {
                 Engine::None => {}
@@ -202,6 +280,10 @@ impl Running {
     /// MPE: one note's bend (semitones), pressure and slide (0 .. 1). Prism takes them; the
     /// others play on without.
     pub fn expression(&mut self, key: u8, what: Expression, v: f32) {
+        if let Some(p) = &mut self.plugin {
+            p.expression(key, what, v);
+            return;
+        }
         if let Engine::Prism(p) = self.engine {
             unsafe {
                 match what {
@@ -271,6 +353,11 @@ impl Running {
             return;
         }
         debug_assert!(out.len() >= frames * 2);
+        if self.wheel > 0.0 {
+            // up to a third of a semitone each way, five and a half times a second
+            self.vibrato = (self.vibrato + (5.5 * frames as f64 / self.rate) as f32).fract();
+            self.bend_now(self.bend + (self.vibrato * std::f32::consts::TAU).sin() * 0.35 * self.wheel);
+        }
         let (o, n) = (out.as_mut_ptr(), frames as i32);
         unsafe {
             match self.engine {
@@ -281,6 +368,18 @@ impl Running {
             }
         }
     }
+}
+
+/// Prism's mod wheel, and the parameters that choose what moves what, each with the number that
+/// means the mod wheel there.
+fn wheel_params() -> &'static (Option<i32>, Vec<(i32, i32)>) {
+    static P: OnceLock<(Option<i32>, Vec<(i32, i32)>)> = OnceLock::new();
+    P.get_or_init(|| {
+        let all = crate::params::prism();
+        let wheel = all.iter().position(|p| p.id == "mod_wheel").map(|i| i as i32);
+        let named = |p: &crate::params::ParamSpec| p.choices.iter().position(|c| c.eq_ignore_ascii_case("mod wheel"));
+        (wheel, all.iter().enumerate().filter_map(|(i, p)| Some((i as i32, named(p)? as i32))).collect())
+    })
 }
 
 /// The names of the kit's pads, by note: what the piano roll labels its rows with.

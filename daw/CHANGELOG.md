@@ -2,9 +2,15 @@
 
 ## 0.3.0
 
+- The pitch wheel, mod wheel, pressure and other controllers are recorded with the
+  notes, play back, and can be drawn in the strip under the notes (its menu says what
+  it shows; right-click clears). So are each note's own bends from an MPE keyboard.
+  They reach CLAP, VST3 and Audio Unit instruments, and go in and out of MIDI files.
+  The mod wheel is vibrato on sounds with no other use for it.
 - A MIDI keyboard plays the track you've chosen, with nothing to arm first. An armed
   track (R) keeps the keyboard, whichever is chosen. The sustain pedal works, and is
-  recorded as longer notes. Choosing another sound output no longer cuts keyboards off.
+  recorded as longer notes. Every keyboard and controller plugged in plays, found as
+  it's plugged in (Setup can pick one). Choosing another sound output no longer cuts keyboards off.
 - Bluetooth MIDI keyboards and controllers: Setup finds them, connects, and picks
   the last one up again by itself. They play beside a wired one, notes end if the
   connection drops, and Setup says what to do when Bluetooth is off or not allowed.

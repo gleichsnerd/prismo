@@ -6,6 +6,9 @@
 //! thread plays a shared, frozen copy.
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+use crate::instrument::Expression;
 
 pub const FORMAT_VERSION: u32 = 2;
 
@@ -17,7 +20,7 @@ fn one() -> f64 {
 }
 
 /// A note in a clip, in beats from the clip's start.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Note {
     pub key: u8,
     pub start: f64,
@@ -29,11 +32,99 @@ pub struct Note {
     /// a grace hit just before it
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flam: bool,
+    /// how it was bent, pressed and slid while it sounded (MPE)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub touch: Option<Arc<Touch>>,
+}
+
+/// One note's own expression, over beats from its start.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Touch {
+    /// semitones
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bend: Vec<Point>,
+    /// 0 .. 1, as slide is
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pressure: Vec<Point>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slide: Vec<Point>,
+}
+
+impl Touch {
+    pub fn of(&self, what: Expression) -> &Vec<Point> {
+        match what {
+            Expression::Bend => &self.bend,
+            Expression::Pressure => &self.pressure,
+            Expression::Slide => &self.slide,
+        }
+    }
+    pub fn of_mut(&mut self, what: Expression) -> &mut Vec<Point> {
+        match what {
+            Expression::Bend => &mut self.bend,
+            Expression::Pressure => &mut self.pressure,
+            Expression::Slide => &mut self.slide,
+        }
+    }
+}
+
+/// What a keyboard moves beside its notes, for the whole track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ctl {
+    /// the pitch wheel, -1 .. 1
+    Bend,
+    /// pressing on held keys, 0 .. 1, as controllers are
+    Pressure,
+    Cc(u8),
+}
+
+impl Ctl {
+    pub const WHEEL: Ctl = Ctl::Cc(1);
+    /// Where it rests when nobody touches it.
+    pub fn rest(self) -> f32 {
+        // volume and expression pedals are open until they're moved
+        if matches!(self, Ctl::Cc(7 | 11)) { 1.0 } else { 0.0 }
+    }
+    pub fn low(self) -> f32 {
+        if self == Ctl::Bend { -1.0 } else { 0.0 }
+    }
+    pub fn name(self) -> String {
+        match self {
+            Ctl::Bend => "Pitch bend".into(),
+            Ctl::Pressure => "Pressure".into(),
+            Ctl::Cc(1) => "Mod wheel".into(),
+            Ctl::Cc(7) => "Volume pedal".into(),
+            Ctl::Cc(11) => "Expression pedal".into(),
+            Ctl::Cc(n) => format!("Controller {n}"),
+        }
+    }
+}
+
+/// One of those, moving through a clip: points over the clip's beats.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Moved {
+    pub ctl: Ctl,
+    pub points: Vec<Point>,
+}
+
+/// The value at `beat` of a line through points (held before the first and after the last).
+pub fn along(p: &[Point], beat: f64) -> Option<f32> {
+    let first = p.first()?;
+    if beat <= first.beat {
+        return Some(first.value);
+    }
+    let i = p.partition_point(|x| x.beat <= beat);
+    if i >= p.len() {
+        return Some(p[p.len() - 1].value);
+    }
+    let (a, b) = (p[i - 1], p[i]);
+    let t = if b.beat > a.beat { ((beat - a.beat) / (b.beat - a.beat)) as f32 } else { 1.0 };
+    Some(a.value + (b.value - a.value) * t)
 }
 
 impl Default for Note {
     fn default() -> Self {
-        Note { key: 60, start: 0.0, length: 0.25, velocity: 0.8, chance: 1.0, flam: false }
+        Note { key: 60, start: 0.0, length: 0.25, velocity: 0.8, chance: 1.0, flam: false, touch: None }
     }
 }
 
@@ -80,6 +171,9 @@ pub struct Clip {
     pub length: f64,
     #[serde(default)]
     pub notes: Vec<Note>,
+    /// the pitch wheel and other controllers, moving with the notes
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<Moved>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<AudioPart>,
     /// a colour of its own (else the track's)
@@ -506,18 +600,7 @@ pub struct Lane {
 impl Lane {
     /// The lane's value at `beat` (None with no points).
     pub fn at(&self, beat: f64) -> Option<f32> {
-        let p = &self.points;
-        let first = p.first()?;
-        if beat <= first.beat {
-            return Some(first.value);
-        }
-        let i = p.partition_point(|x| x.beat <= beat);
-        if i >= p.len() {
-            return Some(p[p.len() - 1].value);
-        }
-        let (a, b) = (p[i - 1], p[i]);
-        let t = if b.beat > a.beat { ((beat - a.beat) / (b.beat - a.beat)) as f32 } else { 1.0 };
-        Some(a.value + (b.value - a.value) * t)
+        along(&self.points, beat)
     }
     pub fn sort(&mut self) {
         self.points.sort_by(|a, b| a.beat.total_cmp(&b.beat));
@@ -928,6 +1011,7 @@ impl Set {
             start,
             length,
             notes: Vec::new(),
+            moved: Vec::new(),
             audio: None,
             color: None,
             mute: false,

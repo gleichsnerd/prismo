@@ -15,12 +15,59 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
 
 use super::Message;
 use super::style::*;
-use crate::model::Clip;
+use crate::instrument::Expression;
+use crate::model::{Clip, Ctl, Point as At, along};
 
 pub const KEYS: f32 = 72.0;
 pub const NOTE_ROW: f32 = 14.0;
 pub const VEL: f32 = 64.0;
 const EDGE: f32 = 6.0;
+
+/// What the strip under the notes shows, and draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Under {
+    #[default]
+    Velocity,
+    Moved(Ctl),
+    /// each note's own
+    Touch(Expression),
+}
+
+impl std::fmt::Display for Under {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Under::Velocity => f.write_str("Velocity"),
+            Under::Moved(c) => f.write_str(&c.name()),
+            Under::Touch(Expression::Bend) => f.write_str("Bend, by note"),
+            Under::Touch(Expression::Pressure) => f.write_str("Pressure, by note"),
+            Under::Touch(Expression::Slide) => f.write_str("Slide, by note"),
+        }
+    }
+}
+
+impl Under {
+    /// The bottom and top of the strip.
+    pub fn range(self) -> (f32, f32) {
+        match self {
+            Under::Moved(c) => (c.low(), 1.0),
+            Under::Touch(Expression::Bend) => (-12.0, 12.0),
+            _ => (0.0, 1.0),
+        }
+    }
+    /// Those worth offering for a clip: the usual ones, and what it has.
+    pub fn all(clip: &Clip, mpe: bool) -> Vec<Under> {
+        let mut v = vec![Under::Velocity, Under::Moved(Ctl::Bend), Under::Moved(Ctl::WHEEL)];
+        for m in &clip.moved {
+            if !v.contains(&Under::Moved(m.ctl)) {
+                v.push(Under::Moved(m.ctl));
+            }
+        }
+        if mpe || clip.notes.iter().any(|n| n.touch.is_some()) {
+            v.extend(Expression::ALL.map(Under::Touch));
+        }
+        v
+    }
+}
 
 pub struct Roll<'a> {
     pub clip: &'a Clip,
@@ -39,16 +86,44 @@ pub struct Roll<'a> {
     pub scale: Option<(u8, [bool; 12])>,
     /// where step input puts the next note
     pub step: Option<f64>,
+    pub under: Under,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Drag {
-    New { key: u8, start: f64, length: f64 },
-    Move { grab: f64, key: u8, start: f64, origin_key: u8, origin_start: f64, copy: bool },
-    Resize { index: usize, length: f64 },
+    /// a line drawn in the strip, over the clip's beats
+    Line(Vec<At>),
+    /// the same, to put it back to rest
+    Wipe {
+        from: f64,
+        to: f64,
+    },
+    New {
+        key: u8,
+        start: f64,
+        length: f64,
+    },
+    Move {
+        grab: f64,
+        key: u8,
+        start: f64,
+        origin_key: u8,
+        origin_start: f64,
+        copy: bool,
+    },
+    Resize {
+        index: usize,
+        length: f64,
+    },
     Key(u8),
-    Box { from: Point, to: Point },
-    Velocity { index: usize, value: f32 },
+    Box {
+        from: Point,
+        to: Point,
+    },
+    Velocity {
+        index: usize,
+        value: f32,
+    },
 }
 
 #[derive(Default)]
@@ -105,9 +180,115 @@ impl Roll<'_> {
     fn floor(&self, b: f64, free: bool) -> f64 {
         if free || self.grid <= 0.0 { b } else { (b / self.grid + 1e-9).floor() * self.grid }
     }
+    /// Where a pointer is in the strip under the notes: the beat, and the value there.
+    fn under_at(&self, bounds: Rectangle, p: Point) -> At {
+        let (lo, hi) = self.under.range();
+        let t = 1.0 - ((p.y - self.notes_h(bounds) - 6.0) / (VEL - 10.0)).clamp(0.0, 1.0);
+        let mut value = lo + (hi - lo) * t;
+        // a bend is easy to put back in the middle
+        if lo < 0.0 && value.abs() < (hi - lo) * 0.05 {
+            value = 0.0;
+        }
+        At { beat: self.beat(bounds, p.x), value }
+    }
+    fn under_y(&self, bounds: Rectangle, v: f32) -> f32 {
+        let (lo, hi) = self.under.range();
+        self.vel_y(bounds, (v - lo) / (hi - lo))
+    }
     fn vel_y(&self, bounds: Rectangle, v: f32) -> f32 {
         let top = self.notes_h(bounds) + 6.0;
         top + (1.0 - v.clamp(0.0, 1.0)) * (VEL - 10.0)
+    }
+}
+
+impl Roll<'_> {
+    /// The strip under the notes when it holds a line: the clip's, or one for each note.
+    fn draw_under(&self, f: &mut Frame, state: &State, bounds: Rectangle) {
+        let rest = match self.under {
+            Under::Moved(c) => c.rest(),
+            _ => 0.0,
+        };
+        let y0 = self.under_y(bounds, rest).round();
+        f.fill_rectangle(Point::new(KEYS, y0), Size::new(bounds.width - KEYS, 1.0), alpha(DIM(), 0.4));
+        let mut line = |p: &[At], from: f64, to: f64| {
+            if along(p, 0.0).is_none() || to <= from {
+                return;
+            }
+            let at = |b: f64| {
+                let v = along(p, b - from).unwrap_or(rest);
+                Point::new(self.x(bounds, b), self.under_y(bounds, v))
+            };
+            let mut beats = vec![from];
+            beats.extend(p.iter().map(|x| x.beat + from).filter(|b| *b > from && *b < to));
+            beats.push(to);
+            let top = Path::new(|b| {
+                b.move_to(at(from));
+                beats.iter().for_each(|x| b.line_to(at(*x)));
+            });
+            let body = Path::new(|b| {
+                b.move_to(Point::new(self.x(bounds, from), y0));
+                beats.iter().for_each(|x| b.line_to(at(*x)));
+                b.line_to(Point::new(self.x(bounds, to), y0));
+                b.close();
+            });
+            f.fill(&body, alpha(self.color, 0.16));
+            f.stroke(&top, Stroke::default().with_width(1.5).with_color(self.color));
+        };
+        let mut any = false;
+        match self.under {
+            Under::Moved(c) => {
+                if let Some(m) = self.clip.moved.iter().find(|m| m.ctl == c) {
+                    any = !m.points.is_empty();
+                    line(&m.points, 0.0, self.clip.length);
+                }
+            }
+            Under::Touch(what) => {
+                for n in &self.clip.notes {
+                    if let Some(t) = &n.touch {
+                        any |= !t.of(what).is_empty();
+                        line(t.of(what), n.start, (n.start + n.length).min(self.clip.length));
+                    }
+                }
+            }
+            Under::Velocity => {}
+        }
+        match &state.drag {
+            Some(Drag::Line(l)) => {
+                any = true;
+                let p = Path::new(|b| {
+                    for (i, a) in l.iter().enumerate() {
+                        let p = Point::new(self.x(bounds, a.beat), self.under_y(bounds, a.value));
+                        if i == 0 { b.move_to(p) } else { b.line_to(p) }
+                    }
+                });
+                f.stroke(&p, Stroke::default().with_width(2.0).with_color(TEXT()));
+            }
+            Some(Drag::Wipe { from, to }) => {
+                any = true;
+                let (a, b) = (self.x(bounds, from.min(*to)), self.x(bounds, from.max(*to)));
+                f.fill_rectangle(
+                    Point::new(a, self.notes_h(bounds) + 1.0),
+                    Size::new((b - a).max(1.0), VEL),
+                    alpha(ROSE(), 0.2),
+                );
+            }
+            _ => {}
+        }
+        if !any {
+            f.fill_text(Text {
+                content: match self.under {
+                    Under::Touch(_) => "Draw across a note, or play one on an MPE keyboard",
+                    _ => "Draw here, or move it while you record. Right-click clears it.",
+                }
+                .into(),
+                position: Point::new(KEYS + 10.0, self.notes_h(bounds) + VEL - 12.0),
+                color: DIM(),
+                size: 11.0.into(),
+                font: SANS,
+                align_y: alignment::Vertical::Center,
+                ..Text::default()
+            });
+        }
     }
 }
 
@@ -124,6 +305,11 @@ impl canvas::Program<Message> for Roll<'_> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
                 let p = cursor.position_in(bounds)?;
+                if p.y >= notes_h && p.x >= KEYS && self.under != Under::Velocity {
+                    let b = self.beat(bounds, p.x);
+                    state.drag = Some(Drag::Wipe { from: b, to: b });
+                    return Some(Action::request_redraw().and_capture());
+                }
                 let (index, _) = (p.x >= KEYS && p.y < notes_h).then(|| self.hit(bounds, p)).flatten()?;
                 state.drag = None;
                 Some(Action::publish(Message::DeleteNote(index)).and_capture())
@@ -136,6 +322,10 @@ impl canvas::Program<Message> for Roll<'_> {
                 if p.y >= notes_h {
                     if p.x < KEYS {
                         return None;
+                    }
+                    if self.under != Under::Velocity {
+                        state.drag = Some(Drag::Line(vec![self.under_at(bounds, p)]));
+                        return Some(Action::request_redraw().and_capture());
                     }
                     let b = self.beat(bounds, p.x);
                     // the nearest note starting before the pointer (selected ones first)
@@ -164,7 +354,7 @@ impl canvas::Program<Message> for Roll<'_> {
                         state.drag = None;
                         return Some(Action::publish(Message::DeleteNote(index)).and_capture());
                     }
-                    let n = self.clip.notes[index];
+                    let n = &self.clip.notes[index];
                     state.drag = Some(if edge {
                         Drag::Resize { index, length: n.length }
                     } else {
@@ -211,7 +401,7 @@ impl canvas::Program<Message> for Roll<'_> {
                         *key = self.key(p.y.min(notes_h - 1.0));
                     }
                     Drag::Resize { index, length } => {
-                        let n = self.clip.notes[*index];
+                        let n = &self.clip.notes[*index];
                         let end = self.snap(self.beat(bounds, p.x), free);
                         *length = (end - n.start).max(if free { 0.01 } else { g });
                     }
@@ -219,13 +409,38 @@ impl canvas::Program<Message> for Roll<'_> {
                     Drag::Velocity { value, .. } => {
                         *value = 1.0 - ((p.y - notes_h - 6.0) / (VEL - 10.0)).clamp(0.0, 1.0);
                     }
+                    Drag::Line(l) => {
+                        let at = self.under_at(bounds, p);
+                        // going back over it draws it again
+                        let last = l.last().map_or(at.beat, |x| x.beat);
+                        let (lo, hi) = (last.min(at.beat), last.max(at.beat));
+                        l.retain(|x| x.beat == last || x.beat < lo || x.beat > hi);
+                        l.push(at);
+                    }
+                    Drag::Wipe { to, .. } => *to = self.beat(bounds, p.x),
                     Drag::Key(_) => return None,
                 }
                 Some(Action::request_redraw())
             }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Right)) => {
+                let Some(Drag::Wipe { from, to }) = state.drag else { return None };
+                state.drag = None;
+                // a click clears the beat it's in; a drag what it goes over
+                let (a, b) = if (from - to).abs() < 0.02 {
+                    (from.floor(), from.floor() + 1.0)
+                } else {
+                    (from.min(to), from.max(to))
+                };
+                Some(Action::publish(Message::WipeUnder { from: a, to: b }))
+            }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                 let drag = state.drag.take()?;
                 Some(Action::publish(match drag {
+                    Drag::Line(mut l) => {
+                        l.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+                        Message::DrawUnder(l)
+                    }
+                    Drag::Wipe { .. } => return None,
                     Drag::Key(key) => Message::Audition { key, on: false },
                     Drag::New { key, start, length } => {
                         state.length = Some(length);
@@ -419,15 +634,18 @@ impl canvas::Program<Message> for Roll<'_> {
         f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, VEL), BG());
         f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, 1.0), LINE());
         f.fill_text(Text {
-            content: "Velocity".into(),
+            content: self.under.to_string(),
             position: Point::new(8.0, notes_h + 8.0),
             color: DIM(),
             size: 9.0.into(),
             font: SANS,
             ..Text::default()
         });
+        if self.under != Under::Velocity {
+            self.draw_under(&mut f, state, bounds);
+        }
         for (i, n) in self.clip.notes.iter().enumerate() {
-            if n.start >= self.clip.length {
+            if n.start >= self.clip.length || self.under != Under::Velocity {
                 continue;
             }
             let v = match vel_drag {
@@ -475,6 +693,7 @@ impl canvas::Program<Message> for Roll<'_> {
             Some(Drag::Move { .. }) => return Interaction::Grabbing,
             Some(Drag::Resize { .. }) | Some(Drag::New { .. }) => return Interaction::ResizingHorizontally,
             Some(Drag::Velocity { .. }) => return Interaction::ResizingVertically,
+            Some(Drag::Line(_) | Drag::Wipe { .. }) => return Interaction::Crosshair,
             _ => {}
         }
         let Some(p) = cursor.position_in(bounds) else { return Interaction::default() };
@@ -482,7 +701,11 @@ impl canvas::Program<Message> for Roll<'_> {
             return Interaction::Pointer;
         }
         if p.y >= self.notes_h(bounds) {
-            return Interaction::ResizingVertically;
+            return if self.under == Under::Velocity {
+                Interaction::ResizingVertically
+            } else {
+                Interaction::Crosshair
+            };
         }
         match self.hit(bounds, p) {
             Some((_, true)) => Interaction::ResizingHorizontally,

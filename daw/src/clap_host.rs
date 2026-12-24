@@ -41,6 +41,8 @@ use clap_sys::process::clap_process;
 use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::CLAP_VERSION;
 
+use crate::instrument::Expression;
+use crate::model::Ctl;
 use crate::params::ParamSpec;
 
 // ---- threads ---------------------------------------------------------------------------------
@@ -488,6 +490,8 @@ union EventSlot {
     header: clap_event_header,
     note: clap_event_note,
     param: clap_event_param_value,
+    midi: clap_event_midi,
+    expression: clap_event_note_expression,
 }
 
 const MAX_EVENTS: usize = 512;
@@ -813,6 +817,19 @@ unsafe extern "C" fn out_push(_: *const clap_output_events, _: *const clap_event
     true
 }
 
+/// A controller as MIDI has it, on the first channel.
+pub fn midi_bytes(ctl: Ctl, v: f32) -> [u8; 3] {
+    let seven = |v: f32| (v * 127.0).round().clamp(0.0, 127.0) as u8;
+    match ctl {
+        Ctl::Bend => {
+            let x = (8192.0 + v * 8192.0).round().clamp(0.0, 16383.0) as u16;
+            [0xe0, (x & 0x7f) as u8, (x >> 7) as u8]
+        }
+        Ctl::Pressure => [0xd0, seven(v), 0],
+        Ctl::Cc(n) => [0xb0, n & 0x7f, seven(v)],
+    }
+}
+
 impl ClapProcessor {
     fn push(&mut self, e: EventSlot) {
         if self.events.len() < self.events.capacity() {
@@ -842,6 +859,41 @@ impl ClapProcessor {
                 channel: 0,
                 key: key as i16,
                 velocity: velocity as f64,
+            },
+        });
+    }
+    pub fn control(&mut self, ctl: Ctl, v: f32) {
+        let header = clap_event_header {
+            size: std::mem::size_of::<clap_event_midi>() as u32,
+            time: 0,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: CLAP_EVENT_MIDI,
+            flags: 0,
+        };
+        self.push(EventSlot { midi: clap_event_midi { header, port_index: 0, data: midi_bytes(ctl, v) } });
+    }
+    pub fn expression(&mut self, key: u8, what: Expression, v: f32) {
+        let header = clap_event_header {
+            size: std::mem::size_of::<clap_event_note_expression>() as u32,
+            time: 0,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: CLAP_EVENT_NOTE_EXPRESSION,
+            flags: 0,
+        };
+        let expression_id = match what {
+            Expression::Bend => CLAP_NOTE_EXPRESSION_TUNING,
+            Expression::Pressure => CLAP_NOTE_EXPRESSION_PRESSURE,
+            Expression::Slide => CLAP_NOTE_EXPRESSION_BRIGHTNESS,
+        };
+        self.push(EventSlot {
+            expression: clap_event_note_expression {
+                header,
+                expression_id,
+                note_id: -1,
+                port_index: 0,
+                channel: 0,
+                key: key as i16,
+                value: v as f64,
             },
         });
     }
@@ -1159,6 +1211,12 @@ impl Processor {
     }
     pub fn note_off(&mut self, key: u8) {
         each!(self, p => p.note_off(key))
+    }
+    pub fn control(&mut self, ctl: Ctl, v: f32) {
+        each!(self, p => p.control(ctl, v))
+    }
+    pub fn expression(&mut self, key: u8, what: Expression, v: f32) {
+        each!(self, p => p.expression(key, what, v))
     }
     pub fn all_notes_off(&mut self) {
         each!(self, p => p.all_notes_off())

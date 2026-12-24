@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 
 use crate::clap_host::{Info, Param};
+use crate::instrument::Expression;
+use crate::model::Ctl;
 
 /// The longest block that crosses (the player cuts longer ones).
 pub const MAX: usize = 2048;
@@ -34,7 +36,8 @@ const EVENTS: usize = 512;
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct Ev {
-    /// 0 note on, 1 note off, 2 parameter, 3 all notes off
+    /// 0 note on, 1 note off, 2 parameter, 3 all notes off, 4 a controller (`index`: its
+    /// number, 128 pressure, 129 the pitch wheel), 5 one note's bend, 6 pressure, 7 slide
     kind: u32,
     key: u32,
     index: u32,
@@ -404,6 +407,17 @@ impl Processor {
     pub fn note_off(&mut self, key: u8) {
         self.push(Ev { kind: 1, key: key as u32, index: 0, value: 0.0 });
     }
+    pub fn control(&mut self, ctl: Ctl, v: f32) {
+        let index = match ctl {
+            Ctl::Cc(n) => n as u32,
+            Ctl::Pressure => 128,
+            Ctl::Bend => 129,
+        };
+        self.push(Ev { kind: 4, key: 0, index, value: v });
+    }
+    pub fn expression(&mut self, key: u8, what: Expression, v: f32) {
+        self.push(Ev { kind: 5 + what as u32, key: key as u32, index: 0, value: v });
+    }
     pub fn all_notes_off(&mut self) {
         self.push(Ev { kind: 3, ..Ev::default() });
     }
@@ -601,6 +615,17 @@ fn serve(shm: &mut Shm, proc: &mut crate::clap_host::Processor, mut last: u64, s
                 0 => proc.note_on(e.key as u8, e.value),
                 1 => proc.note_off(e.key as u8),
                 2 => proc.set_param(e.index as usize, e.value),
+                4 => proc.control(
+                    match e.index {
+                        128 => Ctl::Pressure,
+                        129 => Ctl::Bend,
+                        n => Ctl::Cc(n as u8),
+                    },
+                    e.value,
+                ),
+                5 => proc.expression(e.key as u8, Expression::Bend, e.value),
+                6 => proc.expression(e.key as u8, Expression::Pressure, e.value),
+                7 => proc.expression(e.key as u8, Expression::Slide, e.value),
                 _ => proc.all_notes_off(),
             }
         }

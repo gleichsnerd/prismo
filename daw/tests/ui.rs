@@ -269,7 +269,7 @@ fn notes_in_the_piano_roll() {
     // move the first note (69 at beat 0) up two and right a beat
     let (a, b) = (Point::new(x(0.3), y(69)), Point::new(x(1.3), y(71)));
     drive(&mut app, |ui| drag(ui, a, b));
-    let n = app.set.clip(keys).unwrap().1.notes[0];
+    let n = &app.set.clip(keys).unwrap().1.notes[0];
     assert_eq!((n.key, n.start), (71, 1.0));
     // delete it (it's selected), then quantize and transpose all
     let _ = app.update(Message::DeleteSelected);
@@ -905,12 +905,12 @@ fn notes_copy_as_notes() {
     let notes = |app: &App| app.set.clip(clip).unwrap().1.notes.clone();
     let _ = app.update(Message::OpenClip(clip));
     let n = notes(&app).len();
-    let first = notes(&app)[0];
+    let first = &notes(&app)[0];
     let _ = app.update(Message::SelectNotes(vec![0]));
     key(&mut app, "Cmd+C");
     key(&mut app, "Cmd+V");
     assert_eq!((notes(&app).len(), app.set.tracks[0].clips.len()), (n + 1, clips));
-    let new = *notes(&app).last().unwrap();
+    let new = notes(&app).last().unwrap().clone();
     assert!(new.key == first.key && new.start >= first.start + first.length - 0.5, "after it, not on top");
     // an arrow moves what's picked, and the playhead stays
     key(&mut app, "Up");
@@ -1570,4 +1570,25 @@ fn bluetooth_says_what_to_do() {
     shot(&app, "bluetooth-found");
     assert!(sees(&app, "KeyStep Air"));
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
+#[test]
+fn drawing_under_the_notes() {
+    use prismo_daw::model::{Ctl, Point as At};
+    use prismo_daw::ui::roll::Under;
+    let mut app = App::new(Set::demo(), None, false);
+    let clip = app.set.tracks[1].clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    assert_eq!(app.under_now(app.set.clip(clip).unwrap().1), Under::Velocity);
+    let _ = app.update(Message::Under(Under::Moved(Ctl::Bend)));
+    shot(&app, "bend-empty");
+    // across the strip, up to the top
+    let y = SIZE.height - 60.0;
+    drive(&mut app, |ui| drag(ui, Point::new(400.0, y), Point::new(900.0, y - 30.0)));
+    let m = &app.set.clip(clip).unwrap().1.moved;
+    assert_eq!(m.len(), 1, "a bend was drawn");
+    assert!(m[0].points.iter().any(|p| p.value > 0.1) && m[0].points[0] == At { beat: 0.0, value: 0.0 });
+    shot(&app, "bend");
+    let _ = app.update(Message::WipeUnder { from: 0.0, to: 64.0 });
+    assert!(app.set.clip(clip).unwrap().1.moved.is_empty());
 }

@@ -29,6 +29,8 @@ use vst3::Steinberg::*;
 use vst3::{Class, ComPtr, ComWrapper, Interface};
 
 use crate::clap_host::{Info, Param};
+use crate::instrument::Expression;
+use crate::model::Ctl;
 use crate::params::ParamSpec;
 
 // ---- modules -------------------------------------------------------------------------------
@@ -760,6 +762,8 @@ pub struct Processor {
     time: i64,
     started: bool,
     latency: u32,
+    /// the parameter each controller moves (then pressure, and the pitch wheel)
+    controllers: Vec<Option<u32>>,
 }
 unsafe impl Send for Processor {}
 
@@ -881,8 +885,17 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         let steps: Vec<i32> = ids.iter().map(|i| inst.steps.get(i).copied().unwrap_or(0)).collect();
         let last = inst.params.iter().map(|p| inst.value(p.id).unwrap_or(p.spec.def)).collect();
         let latency = inst.shared.processor.getLatencySamples();
+        let map = shared.controller.cast::<IMidiMapping>();
+        let controllers = (0..130i16)
+            .map(|n| {
+                let mut id = 0u32;
+                let r = map.as_ref()?.getMidiControllerAssignment(0, 0, n, &mut id);
+                (r == kResultOk).then_some(id)
+            })
+            .collect();
         let proc = Processor {
             shared,
+            controllers,
             events: ComWrapper::new(Events { list: UnsafeCell::new(Vec::with_capacity(MAX_EVENTS)) }),
             out_events: ComWrapper::new(Events { list: UnsafeCell::new(Vec::with_capacity(MAX_EVENTS)) }),
             changes: Changes::new(),
@@ -1129,13 +1142,51 @@ impl Processor {
     pub fn note_on(&mut self, key: u8, velocity: f32) {
         let mut e: Event = unsafe { std::mem::zeroed() };
         e.r#type = Event_::EventTypes_::kNoteOnEvent as u16;
-        e.__field0.noteOn = NoteOnEvent { channel: 0, pitch: key as i16, tuning: 0.0, velocity, length: 0, noteId: -1 };
+        e.__field0.noteOn =
+            NoteOnEvent { channel: 0, pitch: key as i16, tuning: 0.0, velocity, length: 0, noteId: key as i32 };
         self.push(e);
     }
     pub fn note_off(&mut self, key: u8) {
         let mut e: Event = unsafe { std::mem::zeroed() };
         e.r#type = Event_::EventTypes_::kNoteOffEvent as u16;
-        e.__field0.noteOff = NoteOffEvent { channel: 0, pitch: key as i16, velocity: 0.0, noteId: -1, tuning: 0.0 };
+        e.__field0.noteOff =
+            NoteOffEvent { channel: 0, pitch: key as i16, velocity: 0.0, noteId: key as i32, tuning: 0.0 };
+        self.push(e);
+    }
+    pub fn control(&mut self, ctl: Ctl, v: f32) {
+        // (VST3 has no controllers: the plugin says which of its parameters each one is)
+        let (n, v) = match ctl {
+            Ctl::Pressure => (128, v),
+            Ctl::Bend => (129, (v + 1.0) / 2.0),
+            Ctl::Cc(n) => (n as usize, v),
+        };
+        if let Some(id) = self.controllers.get(n).copied().flatten() {
+            self.changes.set(id, v.clamp(0.0, 1.0) as f64);
+        }
+    }
+    pub fn expression(&mut self, key: u8, what: Expression, v: f32) {
+        let mut e: Event = unsafe { std::mem::zeroed() };
+        match what {
+            Expression::Pressure => {
+                e.r#type = Event_::EventTypes_::kPolyPressureEvent as u16;
+                e.__field0.polyPressure =
+                    PolyPressureEvent { channel: 0, pitch: key as i16, pressure: v, noteId: key as i32 };
+            }
+            _ => {
+                let bend = what == Expression::Bend;
+                e.r#type = Event_::EventTypes_::kNoteExpressionValueEvent as u16;
+                e.__field0.noteExpressionValue = NoteExpressionValueEvent {
+                    typeId: if bend {
+                        NoteExpressionTypeIDs_::kTuningTypeID
+                    } else {
+                        NoteExpressionTypeIDs_::kBrightnessTypeID
+                    } as u32,
+                    noteId: key as i32,
+                    // tuning is ten octaves each way
+                    value: if bend { 0.5 + v as f64 / 240.0 } else { v as f64 },
+                };
+            }
+        }
         self.push(e);
     }
     pub fn all_notes_off(&mut self) {

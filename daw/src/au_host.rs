@@ -935,6 +935,16 @@ impl Processor {
     pub fn note_off(&mut self, key: u8) {
         self.midi(0x80, key as u32, 0);
     }
+    pub fn control(&mut self, ctl: crate::model::Ctl, v: f32) {
+        let [a, b, c] = crate::clap_host::midi_bytes(ctl, v);
+        self.midi(a as u32, b as u32, c as u32);
+    }
+    /// (Of what one note can do alone, Audio Units' MIDI has only pressure.)
+    pub fn expression(&mut self, key: u8, what: crate::instrument::Expression, v: f32) {
+        if what == crate::instrument::Expression::Pressure {
+            self.midi(0xa0, key as u32, (v * 127.0).round().clamp(0.0, 127.0) as u32);
+        }
+    }
     pub fn all_notes_off(&mut self) {
         self.midi(0xb0, 123, 0);
         for k in 0..128 {

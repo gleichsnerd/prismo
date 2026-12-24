@@ -19,8 +19,8 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::cores::Cores;
 use crate::devices;
-use crate::instrument::{MAX_BLOCK, Running};
-use crate::model::{Kind, Set, Source};
+use crate::instrument::{Expression, MAX_BLOCK, Running};
+use crate::model::{Ctl, Kind, Set, Source, along};
 use crate::plan::{MAX_SENDS, Moves, Plan, Pull};
 use crate::pool::{Pool, Variant};
 use crate::time;
@@ -149,8 +149,8 @@ pub enum Command {
     Pedal(bool),
     /// the track the user has chosen: it plays from the MIDI input when none is armed
     Focus(u64),
-    /// pitch bend from the MIDI input, semitones
-    Bend(f32),
+    /// the pitch wheel, pressure or another controller, from the MIDI input
+    Moved(Ctl, f32),
     /// the device whose input the window looks at (a tuner, a spectrum), or a track's output
     Watch(u64),
     /// a MIDI input's raw messages, straight from its port (None: disconnect)
@@ -161,15 +161,27 @@ pub enum Command {
     Script(Consumer<crate::script::Played>),
 }
 
-/// A note recorded from the MIDI input.
+/// What was recorded from the MIDI input: a note's start or end, or a move beside the notes.
 #[derive(Clone, Copy, Debug)]
 pub struct RecNote {
     pub beat: f64,
     /// which time round the loop it was played (0: the first)
     pub pass: u32,
     pub key: u8,
+    /// how hard; for a move, where to
     pub velocity: f32,
     pub on: bool,
+    pub what: Played,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Played {
+    #[default]
+    Note,
+    /// a controller, for the track
+    Moved(Ctl),
+    /// one key's own bend, pressure or slide
+    Touch(Expression),
 }
 
 /// What the player shows the UI.
@@ -286,6 +298,11 @@ struct Strip {
     devs: Vec<(u64, devices::Running)>,
     events: Vec<Event>,
     held: Vec<Held>,
+    /// what its clips move this block, and what they last moved and to where
+    moves: Vec<(Ctl, f32)>,
+    moved: Vec<(Ctl, f32)>,
+    /// single notes' bend, pressure and slide this block
+    touches: Vec<(u8, Expression, f32)>,
     /// keys down on it from the MIDI input, a bit each
     live: u128,
     /// the fader's gains now (left, right), smoothed per block
@@ -319,6 +336,9 @@ impl Strip {
             devs: Vec::with_capacity(MAX_DEVICES),
             events: Vec::with_capacity(1024),
             held: Vec::with_capacity(512),
+            moves: Vec::with_capacity(32),
+            moved: Vec::with_capacity(32),
+            touches: Vec::with_capacity(256),
             live: 0,
             gain: [0.0; 2],
             sends: [0.0; MAX_SENDS],
@@ -332,6 +352,41 @@ impl Strip {
             delay: 0,
             line: vec![0.0; MAX_DELAY * 2],
             line_at: 0,
+        }
+    }
+
+    /// Keep only the moves that change something, and put back what no clip moves any more.
+    fn settle(&mut self) {
+        let mut i = 0;
+        while i < self.moved.len() {
+            let (ctl, v) = self.moved[i];
+            if self.moves.iter().any(|m| m.0 == ctl) {
+                i += 1;
+                continue;
+            }
+            self.moved.swap_remove(i);
+            if v != ctl.rest() {
+                self.moves.push((ctl, ctl.rest()));
+            }
+        }
+        let moved = &mut self.moved;
+        self.moves.retain(|(ctl, v)| match moved.iter_mut().find(|m| m.0 == *ctl) {
+            Some(m) => std::mem::replace(&mut m.1, *v) != *v,
+            None => {
+                if *v != ctl.rest() && moved.len() < moved.capacity() {
+                    moved.push((*ctl, *v));
+                }
+                true
+            }
+        });
+    }
+
+    /// Nothing plays: what clips moved goes back to rest.
+    fn rest(&mut self) {
+        for (ctl, _) in self.moved.drain(..) {
+            if let Some(i) = &mut self.inst {
+                i.control(ctl, ctl.rest());
+            }
         }
     }
 }
@@ -448,7 +503,7 @@ impl Handle {
 pub fn player_with_input(rate: f64, input: Option<Consumer<f32>>) -> (Player, Handle) {
     let (cp, cc) = RingBuffer::new(1024);
     let (tp, tc) = RingBuffer::new(4096);
-    let (np, nc) = RingBuffer::new(4096);
+    let (np, nc) = RingBuffer::new(16384);
     let (ap, ac) = RingBuffer::new((rate as usize) * 2 * 20); // seconds the window can be held up while recording
     let (wp, wc) = RingBuffer::new(16384);
     let shared = Arc::new(Shared::default());
@@ -745,7 +800,14 @@ impl Player {
             Command::Focus(id) => {
                 if id != self.focus {
                     // a bend stays with the track it was made on
-                    self.command(Command::Bend(0.0));
+                    let set = self.set.clone();
+                    if !any_armed(&set)
+                        && let Some(i) =
+                            self.strips.iter_mut().find(|s| s.id == self.focus).and_then(|s| s.inst.as_mut())
+                    {
+                        i.control(Ctl::Bend, 0.0);
+                        i.control(Ctl::WHEEL, 0.0);
+                    }
                     self.focus = id;
                 }
             }
@@ -790,17 +852,19 @@ impl Player {
                         i.expression(key, what, v);
                     }
                 }
+                self.record_move(any, key, v, Played::Touch(what));
             }
-            Command::Bend(st) => {
+            Command::Moved(ctl, v) => {
                 let set = self.set.clone();
                 let any = any_armed(&set);
                 for s in &mut self.strips {
                     if plays_live(&set, any, self.focus, s.id)
                         && let Some(i) = &mut s.inst
                     {
-                        i.pitch_bend(st);
+                        i.control(ctl, v);
                     }
                 }
+                self.record_move(any, 0, v, Played::Moved(ctl));
             }
             Command::Watch(id) => self.watch = id,
             Command::Script(c) => self.script_in = Some(c),
@@ -830,7 +894,21 @@ impl Player {
             }
         }
         if any && self.recording_now() {
-            let _ = self.notes_out.push(RecNote { beat: self.beat(), pass: self.pass, key, velocity, on });
+            let _ = self.notes_out.push(RecNote {
+                beat: self.beat(),
+                pass: self.pass,
+                key,
+                velocity,
+                on,
+                what: Played::Note,
+            });
+        }
+    }
+
+    fn record_move(&mut self, any: bool, key: u8, v: f32, what: Played) {
+        if any && self.recording_now() {
+            let (beat, pass) = (self.beat(), self.pass);
+            let _ = self.notes_out.push(RecNote { beat, pass, key, velocity: v, on: false, what });
         }
     }
 
@@ -877,7 +955,6 @@ impl Player {
         }
         // the MIDI input: notes and bends for armed tracks
         while let Some(m) = self.next_midi() {
-            use crate::instrument::Expression;
             let ch = (m[0] & 0x0f) as usize;
             // MPE: channel 1 is the whole zone's; each other channel is one note
             let note = if self.mpe && ch > 0 { self.mpe_key[ch] } else { None };
@@ -893,18 +970,24 @@ impl Player {
                     let v = (((m[2] as i32) << 7 | m[1] as i32) - 8192) as f32 / 8192.0;
                     match note {
                         Some(k) => Command::Expression(k, Expression::Bend, v * 48.0),
-                        None => Command::Bend(v * 2.0),
+                        None => Command::Moved(Ctl::Bend, v),
                     }
                 }
                 0xd0 => match note {
                     Some(k) => Command::Expression(k, Expression::Pressure, m[1] as f32 / 127.0),
-                    None => continue,
+                    None => Command::Moved(Ctl::Pressure, m[1] as f32 / 127.0),
                 },
                 0xb0 if m[1] == 74 => match note {
                     Some(k) => Command::Expression(k, Expression::Slide, m[2] as f32 / 127.0),
-                    None => continue,
+                    None => Command::Moved(Ctl::Cc(74), m[2] as f32 / 127.0),
                 },
+                0xa0 => Command::Expression(m[1] & 0x7f, Expression::Pressure, m[2] as f32 / 127.0),
                 0xb0 if m[1] == 64 => Command::Pedal(m[2] >= 64),
+                // (from 120 on they're orders, like all notes off; and a knob tied to a control
+                // moves that)
+                0xb0 if m[1] < 120 && !self.set.mappings.iter().any(|x| x.cc == m[1] && x.channel == ch as u8 + 1) => {
+                    Command::Moved(Ctl::Cc(m[1]), m[2] as f32 / 127.0)
+                }
                 _ => continue,
             };
             self.command(c);
@@ -1097,13 +1180,13 @@ impl Player {
         // schedule notes
         for (si, strip) in self.strips.iter_mut().enumerate() {
             strip.events.clear();
-            if !self.playing || si >= set.tracks.len() {
+            strip.moves.clear();
+            strip.touches.clear();
+            if !self.playing || si >= set.tracks.len() || set.tracks[si].kind != Kind::Instrument {
+                strip.rest();
                 continue;
             }
             let track = &set.tracks[si];
-            if track.kind != Kind::Instrument {
-                continue;
-            }
             // endings first, so a note that ends where the next starts retriggers
             strip.held.retain(|h| {
                 if abs(h.end) < f1 {
@@ -1120,11 +1203,33 @@ impl Player {
                     continue;
                 }
                 let clip_end = clip.start + clip.length;
+                let here = b0.max(clip.start);
+                if here < clip_end {
+                    for m in &clip.moved {
+                        if let Some(v) = along(&m.points, here - clip.start)
+                            && strip.moves.len() < strip.moves.capacity()
+                        {
+                            strip.moves.push((m.ctl, v));
+                        }
+                    }
+                }
                 for (ni, note) in clip.notes.iter().enumerate() {
                     if note.start >= clip.length {
                         continue;
                     }
                     let s = clip.start + time::swung(set.swing, note.start);
+                    if let Some(t) = &note.touch
+                        && s < b1
+                        && s + note.length > b0
+                    {
+                        for what in Expression::ALL {
+                            if let Some(v) = along(t.of(what), (b0 - s).max(0.0))
+                                && strip.touches.len() < strip.touches.capacity()
+                            {
+                                strip.touches.push((note.key, what, v));
+                            }
+                        }
+                    }
                     let grace = s - 0.04;
                     let starts = s >= anchor && inside(s);
                     let flams = note.flam && grace >= anchor && inside(grace);
@@ -1162,6 +1267,7 @@ impl Player {
                     }
                 }
             }
+            strip.settle();
             // a note shorter than the block ends in it too (one that would end on the frame it
             // starts ends a block later, at its first frame)
             let mut i = 0;
@@ -1392,6 +1498,12 @@ impl Job<'_> {
             match slot.kind {
                 Kind::Instrument => {
                     if let Some(inst) = &mut strip.inst {
+                        for (ctl, v) in &strip.moves {
+                            inst.control(*ctl, *v);
+                        }
+                        for (key, what, v) in &strip.touches {
+                            inst.expression(*key, *what, *v);
+                        }
                         let mut at = 0usize;
                         for e in &strip.events {
                             let f = e.frame as usize;
@@ -1399,7 +1511,15 @@ impl Job<'_> {
                                 inst.render_add(&mut buf[at * 2..f * 2], f - at);
                                 at = f;
                             }
-                            if e.on { inst.note_on(e.key, e.velocity) } else { inst.note_off(e.key) }
+                            if !e.on {
+                                inst.note_off(e.key);
+                                continue;
+                            }
+                            inst.note_on(e.key, e.velocity);
+                            // (it starts where its bend does)
+                            for (_, what, v) in strip.touches.iter().filter(|t| t.0 == e.key) {
+                                inst.expression(e.key, *what, *v);
+                            }
                         }
                         if n > at {
                             inst.render_add(&mut buf[at * 2..n * 2], n - at);
@@ -2659,6 +2779,50 @@ mod tests {
         assert_eq!(step(&mut p), [c, 0]);
         tx.push([0xb0, 64, 0]).unwrap();
         assert_eq!(step(&mut p), [0, 0]);
+    }
+
+    #[test]
+    fn clips_move_the_wheel_and_notes_bend() {
+        use crate::model::{Moved, Note, Point, Touch};
+        let crossings = |f: &dyn Fn(&mut crate::model::Clip)| {
+            let mut s = Set { looping: false, tempo: 120.0, ..Set::default() };
+            let t = s.add_track("Lead", Instrument::sampler("Keys"));
+            let c = s.add_clip(t, 0.0, 4.0).unwrap();
+            let c = s.clip_mut(c).unwrap();
+            c.notes = vec![Note { key: 57, length: 4.0, ..Default::default() }];
+            f(c);
+            let out = bounce(&s, &none(), 48000.0, 0.0);
+            out.chunks(2)
+                .skip(9600)
+                .take(24000)
+                .collect::<Vec<_>>()
+                .windows(2)
+                .filter(|w| w[0][0] < 0.0 && w[1][0] >= 0.0)
+                .count()
+        };
+        let plain = crossings(&|_| {});
+        let up =
+            crossings(&|c| c.moved = vec![Moved { ctl: Ctl::Bend, points: vec![Point { beat: 0.0, value: 1.0 }] }]);
+        let r = up as f32 / plain as f32;
+        assert!((r - 1.122).abs() < 0.03, "two semitones up: {r}");
+        // it's let go of after the clip
+        let mut s = Set { looping: false, ..Set::default() };
+        let t = s.add_track("Lead", Instrument::prism(None));
+        let id = s.add_clip(t, 0.0, 1.0).unwrap();
+        let c = s.clip_mut(id).unwrap();
+        c.moved = vec![Moved { ctl: Ctl::WHEEL, points: vec![Point { beat: 0.0, value: 0.6 }] }];
+        let touch = Touch { bend: vec![Point { beat: 0.0, value: 3.0 }], ..Default::default() };
+        c.notes = vec![Note { touch: Some(Arc::new(touch)), length: 1.0, ..Default::default() }];
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Play);
+        let mut out = vec![0f32; 2 * 512];
+        p.process(&mut out);
+        assert_eq!(p.strips[0].moved, [(Ctl::WHEEL, 0.6)]);
+        assert_eq!(p.strips[0].touches, [(60, Expression::Bend, 3.0)]);
+        for _ in 0..60 {
+            p.process(&mut out);
+        }
+        assert!(p.strips[0].moved.is_empty() && p.strips[0].touches.is_empty());
     }
 
     #[test]

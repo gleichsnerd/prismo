@@ -3,8 +3,12 @@
 //! Edits on a set, as plain functions: what the arrangement and the piano roll do to clips and
 //! notes, kept apart from the window so they can be tested on their own.
 
-use crate::model::{Clip, Kind, Note, Set, Take};
+use std::sync::Arc;
+
+use crate::instrument::Expression;
+use crate::model::{Clip, Kind, Moved, Note, Point, Set, Take, Touch, along};
 use crate::time;
+use crate::ui::roll::Under;
 
 /// How far into a clip's sound a beat inside it is, in seconds of the sound.
 fn sound_seconds(set: &Set, clip: &Clip, beat: f64) -> f64 {
@@ -33,8 +37,9 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
         .notes
         .iter()
         .filter(|n| n.start >= cut && n.start < c.length)
-        .map(|n| Note { start: n.start - cut, ..*n })
+        .map(|n| Note { start: n.start - cut, ..n.clone() })
         .collect();
+    right.moved = c.moved.iter().map(|m| Moved { ctl: m.ctl, points: piece(&m.points, cut, c.length) }).collect();
     if let (Some(rp), Some(_)) = (right.audio.as_mut(), c.audio.as_ref()) {
         let offset = if rp.reverse { 0.0 } else { sound_seconds(set, &c, at) };
         rp.offset += offset;
@@ -43,7 +48,8 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
     // its takes, cut the same way
     let shift = c.audio.as_ref().map(|a| if a.reverse { 0.0 } else { sound_seconds(set, &c, at) }).unwrap_or(0.0);
     for t in &mut right.takes {
-        t.notes = t.notes.iter().filter(|n| n.start >= cut).map(|n| Note { start: n.start - cut, ..*n }).collect();
+        t.notes =
+            t.notes.iter().filter(|n| n.start >= cut).map(|n| Note { start: n.start - cut, ..n.clone() }).collect();
         if let Some(a) = t.audio.as_mut() {
             a.offset += shift;
             a.fade_in = 0.0;
@@ -53,6 +59,9 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
     let left = t.clips.iter_mut().find(|x| x.id == clip)?;
     left.length = cut;
     left.notes.retain(|n| n.start < cut);
+    for m in &mut left.moved {
+        m.points = piece(&m.points, 0.0, cut);
+    }
     for n in &mut left.notes {
         n.length = n.length.min(cut - n.start);
     }
@@ -88,11 +97,35 @@ pub fn join(set: &mut Set, clips: &[u64]) -> Option<u64> {
     for c in &parts {
         for n in &c.notes {
             if n.start < c.length {
-                notes.push(Note { start: n.start + c.start - start, length: n.length.min(c.length - n.start), ..*n });
+                notes.push(Note {
+                    start: n.start + c.start - start,
+                    length: n.length.min(c.length - n.start),
+                    ..n.clone()
+                });
             }
         }
     }
     notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.key.cmp(&b.key)));
+    let mut moved: Vec<Moved> = vec![];
+    for ctl in parts.iter().flat_map(|c| c.moved.iter().map(|m| m.ctl)) {
+        if moved.iter().any(|m| m.ctl == ctl) {
+            continue;
+        }
+        let mut points = vec![];
+        for c in &parts {
+            let at = c.start - start;
+            let mut p = c.moved.iter().find(|m| m.ctl == ctl).map(|m| piece(&m.points, 0.0, c.length));
+            // (a clip without it has it at rest)
+            let p = p.get_or_insert_with(|| vec![Point { beat: 0.0, value: ctl.rest() }]);
+            let end = (c.length - 0.001).max(0.0);
+            let last = along(p, end).unwrap_or(ctl.rest());
+            p.retain(|x| x.beat < end);
+            p.push(Point { beat: end, value: last });
+            points.extend(p.iter().map(|x| Point { beat: x.beat + at, ..*x }));
+        }
+        points.sort_by(|a: &Point, b| a.beat.total_cmp(&b.beat));
+        moved.push(Moved { ctl, points });
+    }
     let keep = parts[0].id;
     let t = set.track_mut(track)?;
     t.clips.retain(|c| c.id == keep || !parts.iter().any(|p| p.id == c.id));
@@ -100,6 +133,7 @@ pub fn join(set: &mut Set, clips: &[u64]) -> Option<u64> {
     c.start = start;
     c.length = end - start;
     c.notes = notes;
+    c.moved = moved;
     Some(keep)
 }
 
@@ -122,6 +156,9 @@ pub fn trim(set: &mut Set, clip: u64, start: f64, length: f64) {
             n.start -= delta;
         }
         x.notes.retain(|n| n.start >= -1e-9);
+        for m in &mut x.moved {
+            m.points = piece(&m.points, delta, f64::MAX);
+        }
         if let Some(p) = &mut x.audio
             && !p.reverse
         {
@@ -256,7 +293,7 @@ pub fn chordify(notes: &[Note], intervals: &[u8]) -> Vec<Note> {
         for i in intervals {
             let k = n.key as i32 + *i as i32;
             if k <= 127 {
-                out.push(Note { key: k as u8, ..*n });
+                out.push(Note { key: k as u8, ..n.clone() });
             }
         }
     }
@@ -289,28 +326,229 @@ pub fn humanize(notes: &mut [Note], time_amount: f64, vel_amount: f32) {
     }
 }
 
-/// Recorded notes (from the player's ring) paired into notes: on and off by key.
+/// Recorded note starts and ends as notes, each with where it starts, and with the bends and
+/// presses that were its own.
 pub fn pair_notes(events: &[crate::audio::RecNote], end: f64) -> Vec<(f64, Note)> {
-    let mut open: Vec<(u8, f64, f32)> = Vec::new();
+    use crate::audio::Played;
+    struct Open {
+        at: f64,
+        note: Note,
+        touch: Touch,
+    }
+    let mut open: Vec<Open> = Vec::new();
     let mut out = Vec::new();
+    let mut close = |o: Open, end: f64| {
+        let mut note = Note { length: (end - o.at).max(1.0 / 64.0), ..o.note };
+        let mut touch = o.touch;
+        for what in Expression::ALL {
+            let p = touch.of_mut(what);
+            thin(p, 0.01);
+            // (a finger that never moved says nothing)
+            if p.iter().all(|x| x.value.abs() < 1e-3) {
+                p.clear();
+            }
+        }
+        if touch != Touch::default() {
+            note.touch = Some(Arc::new(touch));
+        }
+        out.push((o.at, note));
+    };
     for e in events {
-        if e.on && e.velocity > 0.0 {
-            open.push((e.key, e.beat, e.velocity));
-        } else if let Some(i) = open.iter().position(|(k, ..)| *k == e.key) {
-            let (k, s, v) = open.remove(i);
-            out.push((
-                s,
-                Note { key: k, start: 0.0, length: (e.beat - s).max(1.0 / 64.0), velocity: v, ..Default::default() },
-            ));
+        match e.what {
+            Played::Note if e.on && e.velocity > 0.0 => open.push(Open {
+                at: e.beat,
+                note: Note { key: e.key, velocity: e.velocity, start: 0.0, ..Default::default() },
+                touch: Touch::default(),
+            }),
+            Played::Note => {
+                if let Some(i) = open.iter().position(|o| o.note.key == e.key) {
+                    close(open.remove(i), e.beat);
+                }
+            }
+            Played::Touch(what) => {
+                if let Some(o) = open.iter_mut().rev().find(|o| o.note.key == e.key) {
+                    o.touch.of_mut(what).push(Point { beat: e.beat - o.at, value: e.velocity });
+                }
+            }
+            Played::Moved(_) => {}
         }
     }
-    for (k, s, v) in open {
-        out.push((
-            s,
-            Note { key: k, start: 0.0, length: (end - s).max(1.0 / 64.0), velocity: v, ..Default::default() },
-        ));
+    for o in open {
+        close(o, end);
     }
     out
+}
+
+/// The controllers that were moved while recording, each with its points over the song's beats.
+pub fn recorded_moves(events: &[crate::audio::RecNote]) -> Vec<Moved> {
+    let mut out: Vec<Moved> = vec![];
+    for e in events {
+        let crate::audio::Played::Moved(ctl) = e.what else { continue };
+        let p = Point { beat: e.beat, value: e.velocity };
+        match out.iter_mut().find(|m| m.ctl == ctl) {
+            Some(m) => m.points.push(p),
+            None => out.push(Moved { ctl, points: vec![p] }),
+        }
+    }
+    for m in &mut out {
+        thin(&mut m.points, 0.008);
+    }
+    out
+}
+
+/// Drop points a straight line through their neighbours says as well, to within `by`. Where
+/// nothing moved for a while, both ends of the while are kept.
+pub fn thin(p: &mut Vec<Point>, by: f32) {
+    let mut out: Vec<Point> = Vec::with_capacity(p.len());
+    let mut from = 0;
+    let mut i = 0;
+    while i < p.len() {
+        if i == 0 {
+            out.push(p[0]);
+            i += 1;
+            continue;
+        }
+        // as far as one line from the last point kept does for everything between
+        let mut far = i;
+        while far + 1 < p.len() && far + 1 - from < 256 {
+            let (a, b) = (p[from], p[far + 1]);
+            let on = |x: &Point| {
+                let t = if b.beat > a.beat { ((x.beat - a.beat) / (b.beat - a.beat)) as f32 } else { 1.0 };
+                (a.value + (b.value - a.value) * t - x.value).abs() <= by
+            };
+            if !p[from + 1..=far].iter().all(on) {
+                break;
+            }
+            far += 1;
+        }
+        out.push(p[far]);
+        from = far;
+        i = far + 1;
+    }
+    *p = out;
+}
+
+/// The part of a line from `from` to `to`, its beats counted from `from`.
+pub fn piece(p: &[Point], from: f64, to: f64) -> Vec<Point> {
+    let mut out: Vec<Point> =
+        p.iter().filter(|x| x.beat >= from && x.beat < to).map(|x| Point { beat: x.beat - from, ..*x }).collect();
+    if out.first().is_none_or(|x| x.beat > 1e-9)
+        && let Some(value) = along(p, from)
+    {
+        out.insert(0, Point { beat: 0.0, value });
+    }
+    // (on its way somewhere: it gets as far as it had)
+    if p.last().is_some_and(|x| x.beat >= to)
+        && let Some(value) = along(p, to)
+    {
+        out.push(Point { beat: to - from, value });
+    }
+    out
+}
+
+/// Put points into a line, in place of what it had over the stretch they cover.
+pub fn redraw(line: &mut Vec<Point>, new: &[Point]) {
+    let (Some(a), Some(b)) = (new.first(), new.last()) else { return };
+    line.retain(|x| x.beat < a.beat || x.beat > b.beat);
+    line.extend_from_slice(new);
+    line.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+}
+
+/// A line drawn under a clip's notes: into the clip's controller, or the notes it goes across
+/// (the chosen ones only, if it crosses any of those).
+pub fn draw_under(c: &mut Clip, under: Under, line: &[Point], chosen: &[usize]) {
+    let (Some(a), Some(b)) = (line.first(), line.last()) else { return };
+    match under {
+        Under::Velocity => {}
+        Under::Moved(ctl) => {
+            let i = c.moved.iter().position(|x| x.ctl == ctl).unwrap_or_else(|| {
+                c.moved.push(Moved { ctl, points: vec![Point { beat: 0.0, value: ctl.rest() }] });
+                c.moved.len() - 1
+            });
+            let l = &mut c.moved[i].points;
+            // what's before and after it stays as it was, right up to its ends
+            let (v0, v1) = (along(l, a.beat).unwrap_or(ctl.rest()), along(l, b.beat).unwrap_or(ctl.rest()));
+            let mut new = line.to_vec();
+            if a.beat > 0.02 {
+                new.insert(0, Point { beat: a.beat - 0.01, value: v0 });
+            }
+            if b.beat + 0.02 < c.length {
+                new.push(Point { beat: b.beat + 0.01, value: v1 });
+            } else {
+                l.retain(|x| x.beat < b.beat);
+            }
+            redraw(l, &new);
+            thin(l, 0.004);
+        }
+        Under::Touch(what) => {
+            let across = |n: &Note| n.start < b.beat + 1e-6 && n.start + n.length > a.beat;
+            let some = chosen.iter().any(|i| c.notes.get(*i).is_some_and(across));
+            for (i, n) in c.notes.iter_mut().enumerate() {
+                if !across(n) || (some && !chosen.contains(&i)) {
+                    continue;
+                }
+                let new: Vec<Point> = line
+                    .iter()
+                    .filter(|p| p.beat >= n.start && p.beat <= n.start + n.length)
+                    .map(|p| Point { beat: p.beat - n.start, ..*p })
+                    .collect();
+                let mut t = n.touch.as_deref().cloned().unwrap_or_default();
+                redraw(t.of_mut(what), &new);
+                thin(t.of_mut(what), 0.004);
+                n.touch = Some(Arc::new(t));
+            }
+        }
+    }
+}
+
+/// Put a stretch of that back to rest.
+pub fn wipe_under(c: &mut Clip, under: Under, from: f64, to: f64) {
+    match under {
+        Under::Velocity => {}
+        Under::Moved(ctl) => {
+            let rest = |beat| Point { beat, value: ctl.rest() };
+            let to = to.min(c.length);
+            if !c.moved.iter().any(|m| m.ctl == ctl) || to <= from {
+                return;
+            }
+            draw_under(c, under, &[rest(from), rest(to)], &[]);
+            c.moved.retain(|m| m.points.iter().any(|p| (p.value - m.ctl.rest()).abs() > 1e-3));
+        }
+        Under::Touch(what) => {
+            for n in c.notes.iter_mut().filter(|n| n.start < to && n.start + n.length > from) {
+                let Some(t) = &n.touch else { continue };
+                let mut t = (**t).clone();
+                t.of_mut(what).clear();
+                n.touch = (t != Touch::default()).then(|| Arc::new(t));
+            }
+        }
+    }
+}
+
+/// Lay recorded controllers into the clips they were moved over.
+pub fn add_moves(set: &mut Set, track: u64, moves: &[Moved]) {
+    let Some(t) = set.track_mut(track) else { return };
+    for c in t.clips.iter_mut().filter(|c| c.audio.is_none()) {
+        for m in moves {
+            let new: Vec<Point> = m
+                .points
+                .iter()
+                .filter(|p| p.beat >= c.start && p.beat < c.start + c.length)
+                .map(|p| Point { beat: p.beat - c.start, ..*p })
+                .collect();
+            if new.is_empty() {
+                continue;
+            }
+            let i = c.moved.iter().position(|x| x.ctl == m.ctl).unwrap_or_else(|| {
+                // it rests until it's first moved
+                let rest = Point { beat: 0.0, value: m.ctl.rest() };
+                let before = Point { beat: (new[0].beat - 0.01).max(0.0), value: m.ctl.rest() };
+                c.moved.push(Moved { ctl: m.ctl, points: vec![rest, before] });
+                c.moved.len() - 1
+            });
+            redraw(&mut c.moved[i].points, &new);
+        }
+    }
 }
 
 /// Cut a clip at each of these beats (in the song). Returns the pieces' ids, in order.
@@ -391,7 +629,7 @@ pub fn add_takes(set: &mut Set, track: u64, passes: &[Vec<(f64, Note)>], start: 
             notes: p
                 .iter()
                 .filter(|(s, _)| *s >= start - 1e-6 && *s < end)
-                .map(|(s, n)| Note { start: s - start, length: n.length.min(end - s), ..*n })
+                .map(|(s, n)| Note { start: s - start, length: n.length.min(end - s), ..n.clone() })
                 .collect(),
             audio: None,
         })
@@ -414,7 +652,7 @@ pub fn add_recorded(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Option<
     let id = set.add_clip(track, start, (end - start).max(len))?;
     let c = set.clip_mut(id)?;
     c.name = "Recorded".into();
-    c.notes = notes.iter().map(|(s, n)| Note { start: (s - start).max(0.0), ..*n }).collect();
+    c.notes = notes.iter().map(|(s, n)| Note { start: (s - start).max(0.0), ..n.clone() }).collect();
     Some(id)
 }
 
@@ -433,12 +671,12 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
         // a note played a hair early for a clip's first beat is meant for it
         let over = spans.iter().find(|(a, b, _)| *at >= a - 0.06 && *at < b - 1e-6);
         let Some((a, b, id)) = over else {
-            gaps.entry(spans.iter().filter(|s| s.0 <= *at).count()).or_default().push((*at, *n));
+            gaps.entry(spans.iter().filter(|s| s.0 <= *at).count()).or_default().push((*at, n.clone()));
             continue;
         };
         if let Some(c) = set.clip_mut(*id) {
             let start = (at - a).max(0.0);
-            c.notes.push(Note { start, length: n.length.min(b - a - start), ..*n });
+            c.notes.push(Note { start, length: n.length.min(b - a - start), ..n.clone() });
             if !into.contains(id) {
                 into.push(*id);
             }
@@ -466,6 +704,52 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::{Played, RecNote};
+    use crate::model::{Ctl, Instrument};
+
+    fn rec(beat: f64, key: u8, velocity: f32, on: bool, what: Played) -> RecNote {
+        RecNote { beat, pass: 0, key, velocity, on, what }
+    }
+
+    #[test]
+    fn moves_are_recorded_cut_and_joined() {
+        let mut ev = vec![rec(4.0, 60, 0.8, true, Played::Note)];
+        // the wheel up over a beat, and held; the note bent up two semitones
+        for i in 0..=100 {
+            let t = i as f32 / 100.0;
+            ev.push(rec(4.5 + t as f64, 0, t, false, Played::Moved(Ctl::WHEEL)));
+            ev.push(rec(4.5 + t as f64, 60, t * 2.0, false, Played::Touch(Expression::Bend)));
+        }
+        ev.push(rec(6.0, 60, 0.0, false, Played::Note));
+        let notes = pair_notes(&ev, 8.0);
+        let bend = &notes[0].1.touch.as_ref().unwrap().bend;
+        assert!(bend.len() < 6, "a straight line is a few points: {}", bend.len());
+        assert!((along(bend, 1.0).unwrap() - 1.0).abs() < 0.03);
+        let moves = recorded_moves(&ev);
+        assert_eq!(moves.len(), 1);
+
+        let mut s = Set::default();
+        let t = s.add_track("A", Instrument::prism(None));
+        let c = add_recorded(&mut s, t, &notes).unwrap();
+        add_moves(&mut s, t, &moves);
+        let at = |s: &Set, c: u64, b: f64| along(&s.clip(c).unwrap().1.moved[0].points, b).unwrap();
+        assert_eq!(s.clip(c).unwrap().1.start, 4.0);
+        assert!(at(&s, c, 0.4) == 0.0 && (at(&s, c, 1.0) - 0.5).abs() < 0.02 && at(&s, c, 3.0) > 0.99);
+        // cut in the middle of the move, each half has its part; joined, it's as it was
+        let r = split(&mut s, c, 5.0).unwrap();
+        assert!((at(&s, r, 0.0) - 0.5).abs() < 0.02 && at(&s, r, 1.0) > 0.99);
+        join(&mut s, &[c, r]).unwrap();
+        assert!((at(&s, c, 0.8) - 0.3).abs() < 0.03 && (at(&s, c, 1.2) - 0.7).abs() < 0.03);
+        // drawn over, and wiped
+        let cl = s.clip_mut(c).unwrap();
+        let p = |beat, value| Point { beat, value };
+        draw_under(cl, Under::Moved(Ctl::WHEEL), &[p(2.0, 0.2), p(3.0, 0.2)], &[]);
+        let l = cl.moved[0].points.clone();
+        assert!(along(&l, 1.9).unwrap() > 0.95 && (along(&l, 2.5).unwrap() - 0.2).abs() < 1e-3);
+        assert!(along(&l, 3.2).unwrap() > 0.95);
+        wipe_under(cl, Under::Moved(Ctl::WHEEL), 0.0, 4.0);
+        assert!(cl.moved.is_empty());
+    }
 
     #[test]
     fn recording_over_a_clip_adds_to_it() {
@@ -489,7 +773,7 @@ mod tests {
         assert_eq!((last.notes[0].start, last.notes[0].length), (0.5, 1.0));
     }
 
-    use crate::model::{AudioPart, Instrument};
+    use crate::model::AudioPart;
 
     fn set_with_clip() -> (Set, u64, u64) {
         let mut s = Set::default();
@@ -589,9 +873,9 @@ mod tests {
     fn recorded_notes_become_a_clip() {
         use crate::audio::RecNote;
         let ev = [
-            RecNote { pass: 0, beat: 4.5, key: 60, velocity: 0.7, on: true },
-            RecNote { pass: 0, beat: 5.0, key: 60, velocity: 0.0, on: false },
-            RecNote { pass: 0, beat: 6.0, key: 64, velocity: 0.9, on: true },
+            RecNote { pass: 0, beat: 4.5, key: 60, velocity: 0.7, on: true, what: Default::default() },
+            RecNote { pass: 0, beat: 5.0, key: 60, velocity: 0.0, on: false, what: Default::default() },
+            RecNote { pass: 0, beat: 6.0, key: 64, velocity: 0.9, on: true, what: Default::default() },
         ];
         let notes = pair_notes(&ev, 7.0);
         assert_eq!(notes.len(), 2);

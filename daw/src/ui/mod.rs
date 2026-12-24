@@ -10,6 +10,7 @@ mod bluetooth;
 pub mod grid;
 pub mod guide;
 pub mod help;
+mod keyboards;
 pub mod keys;
 pub mod mixer;
 pub mod neon;
@@ -357,6 +358,15 @@ pub enum Message {
         on: bool,
     },
     RollScroll(i32),
+    /// what the strip under the notes shows
+    Under(roll::Under),
+    /// a line drawn in it
+    DrawUnder(Vec<crate::model::Point>),
+    /// put a stretch of it back to rest
+    WipeUnder {
+        from: f64,
+        to: f64,
+    },
     Grid(f64),
     Quantize,
     Legato,
@@ -557,11 +567,7 @@ pub struct App {
     pub scale: Option<(u8, usize)>,
     pub step: Option<f64>,
     pub palette: Option<(String, usize)>,
-    pub midi_ports: Vec<String>,
-    pub midi_port: Option<String>,
-    midi: Option<midir::MidiInputConnection<()>>,
-    /// the controller's messages, for mappings, learning and the script
-    ui_midi: Option<rtrb::Consumer<[u8; 3]>>,
+    pub wires: keyboards::Wires,
     pub air: Air,
     /// learning: the next control moved, then the next CC, make a mapping
     pub learn_armed: bool,
@@ -618,6 +624,7 @@ pub struct App {
     pub xy: (Option<(u64, Target)>, Option<(u64, Target)>),
     /// a Kit clip opens as the drum grid (else the piano roll)
     pub drum_grid: bool,
+    under: roll::Under,
     /// what the message being handled does, for the history
     doing: String,
     gesture_name: String,
@@ -1130,13 +1137,11 @@ impl App {
             snap_at: None,
             grid: 0.25,
             drum_grid: true,
+            under: Default::default(),
             scale: None,
             step: None,
             palette: None,
-            midi_ports: Vec::new(),
-            midi_port: None,
-            midi: None,
-            ui_midi: None,
+            wires: keyboards::Wires::load(),
             air: Air::default(),
             learn_armed: false,
             learn: None,
@@ -1241,9 +1246,8 @@ impl App {
             // the new player hasn't been told any of this
             (self.watching, self.focus) = (u64::MAX, u64::MAX);
             self.bluetooth_again();
-            let port = self.midi_port.clone().map_or(Message::MidiRefresh, Message::MidiPort);
             let said = std::mem::take(&mut self.status);
-            let _ = self.update(port);
+            self.wires_again();
             self.status = said;
         }
         self.load_sounds()
@@ -3674,7 +3678,7 @@ impl App {
                     if let Some(c) = s.clip_mut(id) {
                         let len = c.length;
                         for &i in &sel {
-                            let Some(n) = c.notes.get(i).copied() else { continue };
+                            let Some(n) = c.notes.get(i).cloned() else { continue };
                             let moved = Note {
                                 key: (n.key as i32 + keys).clamp(0, 127) as u8,
                                 start: (n.start + beats).clamp(0.0, (len - 0.01).max(0.0)),
@@ -3749,6 +3753,26 @@ impl App {
                 }
             }
             Message::RollScroll(rows) => self.top = (self.top as i32 + rows).clamp(12, 127) as u8,
+            Message::Under(u) => self.under = u,
+            Message::DrawUnder(line) => {
+                let Some(id) = self.open else { return Task::none() };
+                let under = self.open_clip().map(|(_, c)| self.under_now(c)).unwrap_or_default();
+                let sel = self.notes.clone();
+                self.edit(|s| {
+                    if let Some(c) = s.clip_mut(id) {
+                        edit::draw_under(c, under, &line, &sel);
+                    }
+                });
+            }
+            Message::WipeUnder { from, to } => {
+                let Some(id) = self.open else { return Task::none() };
+                let under = self.open_clip().map(|(_, c)| self.under_now(c)).unwrap_or_default();
+                self.edit(|s| {
+                    if let Some(c) = s.clip_mut(id) {
+                        edit::wipe_under(c, under, from, to);
+                    }
+                });
+            }
             Message::Grid(g) => self.grid = g,
             Message::Quantize => self.notes_op(|n, app| edit::quantize(n, app.0, 1.0, false)),
             Message::Legato => {
@@ -3778,14 +3802,19 @@ impl App {
                         let picked: Vec<Note> = if sel.is_empty() {
                             c.notes.clone()
                         } else {
-                            sel.iter().filter_map(|i| c.notes.get(*i).copied()).collect()
+                            sel.iter().filter_map(|i| c.notes.get(*i).cloned()).collect()
                         };
                         let chords = edit::chordify(&picked, iv);
                         if sel.is_empty() {
                             c.notes = chords;
                         } else {
-                            let mut keep: Vec<Note> =
-                                c.notes.iter().enumerate().filter(|(i, _)| !sel.contains(i)).map(|(_, n)| *n).collect();
+                            let mut keep: Vec<Note> = c
+                                .notes
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, _)| !sel.contains(i))
+                                .map(|(_, n)| n.clone())
+                                .collect();
                             keep.extend(chords);
                             c.notes = keep;
                         }
@@ -4185,54 +4214,8 @@ impl App {
             }
 
             // MIDI input
-            Message::MidiRefresh => {
-                self.midi_ports = midir::MidiInput::new("prismo")
-                    .map(|m| m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect())
-                    .unwrap_or_default();
-                if self.midi_port.is_none()
-                    && let Some(first) = self.midi_ports.iter().find(|p| !p.contains("Through")).cloned()
-                {
-                    return self.update(Message::MidiPort(first));
-                }
-            }
-            Message::MidiPort(name) => {
-                self.midi = None;
-                self.send(Command::Midi(None));
-                if name == "None" {
-                    self.midi_port = None;
-                    return Task::none();
-                }
-                let Ok(input) = midir::MidiInput::new("prismo") else { return Task::none() };
-                let Some(port) =
-                    input.ports().into_iter().find(|p| input.port_name(p).ok().as_deref() == Some(name.as_str()))
-                else {
-                    return Task::none();
-                };
-                let (mut tx, rx) = rtrb::RingBuffer::<[u8; 3]>::new(1024);
-                let (mut tx_ui, rx_ui) = rtrb::RingBuffer::<[u8; 3]>::new(1024);
-                match input.connect(
-                    &port,
-                    "prismo-in",
-                    move |_, msg, _| {
-                        if msg.len() >= 2 {
-                            let m = [msg[0], msg[1], msg.get(2).copied().unwrap_or(0)];
-                            let _ = tx.push(m);
-                            let _ = tx_ui.push(m);
-                        }
-                    },
-                    (),
-                ) {
-                    Ok(conn) => {
-                        self.midi = Some(conn);
-                        self.ui_midi = Some(rx_ui);
-                        self.send(Command::Midi(Some(rx)));
-                        self.midi_port = Some(name.clone());
-                        self.status = format!("MIDI in: {name}");
-                    }
-                    Err(e) => self.status = format!("Couldn't open {name}: {e}"),
-                }
-            }
-
+            Message::MidiRefresh => self.look_for_wires(),
+            Message::MidiPort(name) => return self.pick_wire(name),
             Message::BluetoothLook(on) => self.look_for_bluetooth(on),
             Message::BluetoothJoin(device) => self.join_bluetooth(device, false),
             Message::BluetoothLeave => {
@@ -4541,7 +4524,7 @@ impl App {
     fn picked_notes(&self, from: f64) -> Vec<Note> {
         let Some((_, c)) = self.open_clip() else { return vec![] };
         let picked = self.notes.iter().filter_map(|i| c.notes.get(*i));
-        picked.map(|n| Note { start: n.start - from, ..*n }).collect()
+        picked.map(|n| Note { start: n.start - from, ..n.clone() }).collect()
     }
 
     /// Puts notes into the open clip from a beat, those that fit, and picks them.
@@ -4577,11 +4560,11 @@ impl App {
             if sel.is_empty() {
                 f(&mut c.notes, (grid,));
             } else {
-                let mut picked: Vec<Note> = sel.iter().filter_map(|i| c.notes.get(*i).copied()).collect();
+                let mut picked: Vec<Note> = sel.iter().filter_map(|i| c.notes.get(*i).cloned()).collect();
                 f(&mut picked, (grid,));
                 for (k, i) in sel.iter().enumerate() {
                     if let (Some(n), Some(p)) = (c.notes.get_mut(*i), picked.get(k)) {
-                        *n = *p;
+                        *n = p.clone();
                     }
                 }
             }
@@ -5121,6 +5104,11 @@ impl App {
         }
     }
 
+    /// What the strip under this clip's notes shows (what was chosen, if it's there to show).
+    pub fn under_now(&self, c: &Clip) -> roll::Under {
+        if roll::Under::all(c, self.mpe).contains(&self.under) { self.under } else { roll::Under::Velocity }
+    }
+
     /// A controller message: learning, mappings, and the script's handlers.
     fn midi_in(&mut self, m: [u8; 3]) {
         if let Some(s) = &self.script {
@@ -5179,11 +5167,7 @@ impl App {
     fn tick(&mut self) -> Task<Message> {
         self.keep_writing();
         let mut incoming = Vec::new();
-        if let Some(q) = &mut self.ui_midi {
-            while let Ok(m) = q.pop() {
-                incoming.push(m);
-            }
-        }
+        self.hear_wires(&mut incoming);
         self.hear_bluetooth(&mut incoming);
         if !incoming.is_empty() {
             for m in incoming {
@@ -5397,6 +5381,8 @@ impl App {
                 })
                 .collect()
         });
+        let last = self.rec_notes.iter().filter(|n| n.pass as usize + 1 == passes).cloned().collect::<Vec<_>>();
+        let moves = edit::recorded_moves(if note_takes.is_some() { &last } else { &self.rec_notes });
         let taken = self.rec_file.take();
         let frames = std::mem::take(&mut self.rec_frames) / 2;
         let from = self.rec_audio_from;
@@ -5454,6 +5440,9 @@ impl App {
                         edit::add_recorded(s, *t, &notes);
                     }
                 }
+            }
+            for t in &armed_inst {
+                edit::add_moves(s, *t, &moves);
             }
             if let Some((file, a)) = &sound {
                 let id = s.new_id();

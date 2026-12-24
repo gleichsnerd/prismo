@@ -740,6 +740,15 @@ impl App {
                 Position::Top
             ),
             pitch_tools,
+            tip(
+                pick_list(roll::Under::all(c, self.mpe), Some(self.under_now(c)), Message::Under)
+                    .text_size(11)
+                    .padding([2, 6])
+                    .style(picker),
+                "What the strip under the notes shows: how hard they're played, bends, the mod wheel",
+                "",
+                Position::Top
+            ),
             small("Wish", self.clip_wish, VIOLET(), Message::ClipWish),
             colors,
             text(format!("{} note{}", c.notes.len(), if c.notes.len() == 1 { "" } else { "s" }))
@@ -765,6 +774,7 @@ impl App {
             grid: self.grid,
             scale: self.scale.map(|(r, i)| (r, roll::SCALES[i].1)),
             step: self.step,
+            under: self.under_now(c),
         })
         .width(Fill)
         .height(Fill);
@@ -1129,9 +1139,15 @@ impl App {
     }
 
     fn setup_tab(&self) -> Element<'_, Message> {
-        let mut ports: Vec<String> = vec!["None".into()];
-        ports.extend(self.midi_ports.iter().cloned());
-        let cur = Some(self.midi_port.clone().unwrap_or("None".into()));
+        use super::keyboards::{ALL, NONE};
+        let mut ports: Vec<String> = vec![ALL.into(), NONE.into()];
+        ports.extend(self.wires.ports.iter().cloned());
+        let cur = Some(self.wires.only.clone().unwrap_or(ALL.into()));
+        let playing: Vec<&str> = self.wires.open().collect();
+        let wires = match &playing[..] {
+            [] => "Plug one in, and it plays the track you've chosen".to_string(),
+            some => format!("Connected: {}. It plays the track you've chosen", some.join(", ")),
+        };
         let files = row![
             small("New", false, VIOLET(), Message::New),
             small("Open…", false, VIOLET(), Message::Open),
@@ -1154,17 +1170,25 @@ impl App {
                 heading("Sound"),
                 self.audio_choices(),
                 heading("Keyboards and controllers"),
-                line(
-                    "Play from",
-                    row![
-                        pick_list(ports, cur, Message::MidiPort).text_size(12).padding([3, 8]).width(260).style(picker),
-                        small("Look again", false, VIOLET(), Message::MidiRefresh),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center)
-                    .into(),
-                    "Your MIDI keyboard. It plays the track you've chosen",
-                ),
+                row![
+                    line(
+                        "Play from",
+                        row![
+                            pick_list(ports, cur, Message::MidiPort)
+                                .text_size(12)
+                                .padding([3, 8])
+                                .width(260)
+                                .style(picker),
+                            small("Look again", false, VIOLET(), Message::MidiRefresh),
+                        ]
+                        .spacing(8)
+                        .align_y(Alignment::Center)
+                        .into(),
+                        "",
+                    ),
+                    text(wires).size(11).font(SANS).color(DIM()),
+                ]
+                .align_y(Alignment::Center),
                 self.bluetooth_line(),
                 line("Knobs", self.mappings_view(), ""),
                 heading("Plugins"),

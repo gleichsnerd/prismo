@@ -3,7 +3,7 @@
 //! Standard MIDI files: a set's instrument tracks out as a type-1 file (with its tempo map and
 //! time signatures), and a file's tracks in as clips.
 
-use crate::model::{Kind, MeterChange, Note, Set, TempoChange};
+use crate::model::{Ctl, Kind, MeterChange, Moved, Note, Point, Set, TempoChange};
 use crate::time;
 
 const PPQ: u32 = 480;
@@ -90,6 +90,23 @@ pub fn export(set: &Set) -> Vec<u8> {
                 ev.push((ticks(s), 2, vec![0x90 | ch, n.key, v]));
                 ev.push((ticks(e).max(ticks(s) + 1), 1, vec![0x80 | ch, n.key, 0]));
             }
+            for m in &c.moved {
+                // lines, as steps a thirty-second of a beat apart
+                let mut last = None;
+                for k in 0..(c.length * 32.0).ceil() as u32 {
+                    let b = k as f64 / 32.0;
+                    let Some(v) = crate::model::along(&m.points, b) else { break };
+                    let mut bytes = crate::clap_host::midi_bytes(m.ctl, v).to_vec();
+                    bytes[0] |= ch;
+                    if m.ctl == Ctl::Pressure {
+                        bytes.truncate(2);
+                    }
+                    if last.as_ref() != Some(&bytes) {
+                        ev.push((ticks(c.start + b), 1, bytes.clone()));
+                        last = Some(bytes);
+                    }
+                }
+            }
         }
         tracks.push(track_bytes(ev));
     }
@@ -117,6 +134,8 @@ fn meta(kind: u8, data: &[u8]) -> Vec<u8> {
 #[derive(Debug, Default)]
 pub struct Imported {
     pub tracks: Vec<(String, u8, Vec<Note>)>,
+    /// each track's controllers (over beats from the start), in the same order
+    pub moved: Vec<Vec<Moved>>,
     pub tempos: Vec<TempoChange>,
     pub meters: Vec<(f64, u32, u32)>,
 }
@@ -157,6 +176,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
         let mut name = String::new();
         let mut open: Vec<(u8, u8, f64, f32)> = Vec::new();
         let mut notes: Vec<(u8, Note)> = Vec::new();
+        let mut moves: Vec<(u8, Ctl, Point)> = Vec::new();
         while i < body.len() {
             tick += read_vlq(body, &mut i)? as u64;
             let beat = tick as f64 / ppq;
@@ -197,6 +217,20 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
                     let size = if kind == 0xc0 || kind == 0xd0 { 1 } else { 2 };
                     let data = body.get(i..i + size).ok_or("cut short")?;
                     i += size;
+                    let seven = |x: u8| x as f32 / 127.0;
+                    let moved = match kind {
+                        0xe0 => {
+                            let x = ((data[1] as i32 & 0x7f) << 7 | (data[0] as i32 & 0x7f)) - 8192;
+                            Some((Ctl::Bend, x as f32 / 8192.0))
+                        }
+                        0xd0 => Some((Ctl::Pressure, seven(data[0]))),
+                        // (bank and data-entry numbers, and orders, aren't movements)
+                        0xb0 if !matches!(data[0], 0 | 6 | 32 | 38 | 96..) => Some((Ctl::Cc(data[0]), seven(data[1]))),
+                        _ => None,
+                    };
+                    if let Some((ctl, value)) = moved {
+                        moves.push((ch, ctl, Point { beat, value }));
+                    }
                     let on = kind == 0x90 && data[1] > 0;
                     let off = kind == 0x80 || (kind == 0x90 && data[1] == 0);
                     if on {
@@ -222,9 +256,29 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
         chans.sort();
         chans.dedup();
         for ch in chans {
-            let ns: Vec<Note> = notes.iter().filter(|(c, _)| *c == ch).map(|(_, n)| *n).collect();
+            let ns: Vec<Note> = notes.iter().filter(|(c, _)| *c == ch).map(|(_, n)| n.clone()).collect();
             let label = if name.is_empty() { format!("MIDI {}", ch + 1) } else { name.clone() };
             out.tracks.push((label, ch, ns));
+            let mut mine: Vec<Moved> = vec![];
+            for (_, ctl, p) in moves.iter().filter(|m| m.0 == ch) {
+                match mine.iter_mut().find(|m| m.ctl == *ctl) {
+                    Some(m) => {
+                        // steps in the file are steps here
+                        let last = m.points[m.points.len() - 1];
+                        if p.beat - last.beat > 0.1 {
+                            m.points.push(Point { beat: p.beat - 0.01, value: last.value });
+                        }
+                        m.points.push(*p);
+                    }
+                    None => mine.push(Moved { ctl: *ctl, points: vec![*p] }),
+                }
+            }
+            for m in &mut mine {
+                crate::edit::thin(&mut m.points, 0.004);
+            }
+            // (one that only says where it rests isn't worth a lane)
+            mine.retain(|m| m.points.iter().any(|p| (p.value - m.ctl.rest()).abs() > 0.02));
+            out.moved.push(mine);
         }
     }
     out.tempos.sort_by(|a, b| a.beat.total_cmp(&b.beat));
@@ -250,7 +304,7 @@ pub fn add_to(set: &mut Set, imp: &Imported, at: f64) -> Vec<u64> {
         }
     }
     let mut ids = Vec::new();
-    for (name, ch, notes) in &imp.tracks {
+    for (i, (name, ch, notes)) in imp.tracks.iter().enumerate() {
         if notes.is_empty() {
             continue;
         }
@@ -264,6 +318,7 @@ pub fn add_to(set: &mut Set, imp: &Imported, at: f64) -> Vec<u64> {
             let clip = set.clip_mut(c).unwrap();
             clip.name = name.clone();
             clip.notes = notes.clone();
+            clip.moved = imp.moved.get(i).cloned().unwrap_or_default();
         }
         ids.push(t);
     }
@@ -273,6 +328,28 @@ pub fn add_to(set: &mut Set, imp: &Imported, at: f64) -> Vec<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bends_go_out_and_come_back() {
+        let mut s = Set::default();
+        let t = s.add_track("Lead", crate::model::Instrument::prism(None));
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        let c = s.clip_mut(c).unwrap();
+        c.notes = vec![Note { length: 4.0, ..Default::default() }];
+        let p = |beat, value| Point { beat, value };
+        c.moved = vec![
+            Moved { ctl: Ctl::Bend, points: vec![p(0.0, 0.0), p(2.0, 0.0), p(3.0, -1.0)] },
+            Moved { ctl: Ctl::WHEEL, points: vec![p(0.0, 0.0), p(1.0, 1.0)] },
+        ];
+        let back = import(&export(&s)).unwrap();
+        let get = |ctl, b| {
+            let m = back.moved[0].iter().find(|m: &&Moved| m.ctl == ctl).unwrap();
+            assert!(m.points.len() < 12, "{}", m.points.len());
+            crate::model::along(&m.points, b).unwrap()
+        };
+        assert!(get(Ctl::Bend, 1.0).abs() < 0.02 && (get(Ctl::Bend, 2.5) + 0.5).abs() < 0.05);
+        assert!((get(Ctl::WHEEL, 0.5) - 0.5).abs() < 0.05 && get(Ctl::WHEEL, 3.0) > 0.98);
+    }
 
     #[test]
     fn round_trip() {

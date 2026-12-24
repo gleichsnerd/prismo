@@ -19,7 +19,7 @@ path = "src/lib.rs"
 iced = { version = "0.14", features = ["canvas", "advanced", "tokio"] }
 cpal = "0.18"
 rtrb = "0.4"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 rfd = "0.16"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
