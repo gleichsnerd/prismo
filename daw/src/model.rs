@@ -962,6 +962,9 @@ pub struct Track {
     pub pan: f32,
     pub mute: bool,
     pub solo: bool,
+    /// which end of the crossfader it's on: -1 its left, 1 its right, 0 neither
+    #[serde(default, skip_serializing_if = "no_side")]
+    pub side: i8,
     /// heard in the headphones, before its fader (where there are some set up)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cue: bool,
@@ -993,7 +996,15 @@ pub struct Track {
     pub mods: Vec<Modulator>,
 }
 
+fn no_side(s: &i8) -> bool {
+    *s == 0
+}
+
 impl Track {
+    /// How much of it the crossfader lets through. In the middle, all of both sides.
+    pub fn crossed(&self, at: f32) -> f32 {
+        (1.0 + at.clamp(-1.0, 1.0) * self.side as f32).clamp(0.0, 1.0)
+    }
     /// What its sound is called: the name it was kept by, or what it is.
     pub fn sound(&self) -> String {
         match &self.mine {
@@ -1017,6 +1028,7 @@ impl Track {
             pan: 0.0,
             mute: false,
             solo: false,
+            side: 0,
             cue: false,
             arm: false,
             from: From::Main,
@@ -1298,6 +1310,9 @@ pub struct Set {
     /// when what's launched there starts
     #[serde(default)]
     pub wait: Wait,
+    /// the crossfader: -1 only the tracks on its left are heard, 1 only those on its right
+    #[serde(default, skip_serializing_if = "at_rest")]
+    pub crossfade: f32,
     #[serde(default = "Set::default_master")]
     pub master: Track,
     #[serde(default)]
@@ -1353,6 +1368,10 @@ pub struct SnapTrack {
     pub devices: Vec<(u64, bool, Vec<f32>)>,
 }
 
+fn at_rest(v: &f32) -> bool {
+    *v == 0.0
+}
+
 impl Default for Set {
     fn default() -> Self {
         Set {
@@ -1373,6 +1392,7 @@ impl Default for Set {
             tracks: Vec::new(),
             scenes: Vec::new(),
             wait: Wait::Bar,
+            crossfade: 0.0,
             master: Set::default_master(),
             sounds: Vec::new(),
             next_id: 1,

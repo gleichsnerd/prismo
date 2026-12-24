@@ -23,7 +23,9 @@ impl App {
             strips = strips.push(self.strip(t, i));
         }
         let master = self.plan.slots.len().saturating_sub(1);
-        container(
+        let cross = self.crossfader().map(|c| container(c).center_x(Fill).padding(4));
+        container(column![
+            cross,
             row![
                 scrollable(strips)
                     .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
@@ -32,7 +34,7 @@ impl App {
                 self.strip(&self.set.master, master),
             ]
             .spacing(6),
-        )
+        ])
         .padding(8)
         .width(Fill)
         .height(Fill)

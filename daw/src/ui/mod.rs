@@ -333,6 +333,9 @@ pub enum Message {
     SetInstrument(u64, String),
     Mute(u64),
     Solo(u64),
+    /// a track onto one end of the crossfader (-1 its left, 1 its right), or off it
+    Side(u64, i8),
+    Crossfade(f32),
     Arm(u64),
     Volume(u64, f32),
     Pan(u64, f32),
@@ -3847,6 +3850,20 @@ impl App {
                     t.solo = !t.solo;
                 }
             }),
+            Message::Side(id, side) => {
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.side = side;
+                    }
+                    if s.tracks.iter().all(|t| t.side == 0) {
+                        s.crossfade = 0.0;
+                    }
+                });
+                if side != 0 {
+                    self.status = "The crossfader's in Clips and in the Mixer, at the top".into();
+                }
+            }
+            Message::Crossfade(v) => self.gesture(|s| s.crossfade = if v.abs() < 0.04 { 0.0 } else { v }),
             Message::Arm(id) => self.edit(|s| {
                 if let Some(t) = s.track_mut(id) {
                     t.arm = !t.arm;

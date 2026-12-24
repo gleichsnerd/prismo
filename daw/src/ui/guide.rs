@@ -699,6 +699,23 @@ impl App {
                         .padding([2, 10])
                         .into(),
                     );
+                    let side = |name, to: i8| {
+                        small(name, t.side == to, VIOLET(), Message::MenuDo(vec![Message::Side(id, to)]))
+                    };
+                    items.push(
+                        container(
+                            row![
+                                text("Crossfader").size(12).font(SANS).width(Fill),
+                                side("Left", -1),
+                                side("Off", 0),
+                                side("Right", 1),
+                            ]
+                            .spacing(4)
+                            .align_y(Alignment::Center),
+                        )
+                        .padding([2, 10])
+                        .into(),
+                    );
                     items.push(colors(Message::TrackColor, id));
                     items.push(item("Delete the track", "", true, vec![Message::RemoveTrack(id)]));
                 }

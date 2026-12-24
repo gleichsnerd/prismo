@@ -2778,3 +2778,27 @@ fn the_clip_toolbar_is_short() {
     let _ = app.update(Message::ScaleKind("Any notes".into()));
     assert!(app.scale.is_none());
 }
+
+#[test]
+fn a_crossfader_when_its_wanted() {
+    use prismo_daw::ui::View;
+    let mut app = App::new(Set::demo(), None, false);
+    let (a, b) = (app.set.tracks[0].id, app.set.tracks[1].id);
+    let _ = app.update(Message::Side(a, -1));
+    let _ = app.update(Message::Side(b, 1));
+    let _ = app.update(Message::Crossfade(-1.0));
+    let _ = app.update(Message::Released);
+    let _ = app.update(Message::SetView(View::Mixer));
+    shot(&app, "cross-mixer");
+    let _ = app.update(Message::SetView(View::Clips));
+    shot(&app, "cross-clips");
+    let _ = app.update(Message::TrackMenu(a));
+    shot(&app, "cross-menu");
+    assert_eq!(Set::from_json(&app.set.to_json()).unwrap(), app.set);
+    // off it again, nothing's left turned down
+    let _ = app.update(Message::Side(a, 0));
+    let _ = app.update(Message::Side(b, 0));
+    assert_eq!(app.set.crossfade, 0.0);
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

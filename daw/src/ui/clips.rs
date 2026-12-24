@@ -40,6 +40,15 @@ struct Taking {
     clip: Option<u64>,
 }
 
+/// Sound on its way into a square.
+struct Caught {
+    to: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    from: rtrb::Consumer<f32>,
+    sound: Vec<f32>,
+    /// what it is in the set, once there's a clip of it
+    id: Option<u64>,
+}
+
 #[derive(Default)]
 pub struct State {
     /// the square chosen: its track and row
@@ -47,6 +56,8 @@ pub struct State {
     /// a clip that plays only while it's held, and its track
     holding: Option<u64>,
     taking: Option<Taking>,
+    /// the sound of it, on an audio track
+    caught: Option<Caught>,
     /// what's been played lately on the keyboards
     pub heard: std::collections::VecDeque<Heard>,
     /// what the tracks turned to while recording
@@ -207,9 +218,9 @@ impl App {
     /// An empty square pressed: a clip to fill, or on an armed track, a recording.
     pub(super) fn grid_add(&mut self, track: u64, row: usize) {
         let Some(t) = self.set.track(track) else { return };
-        if t.kind == Kind::Audio {
+        if t.kind == Kind::Audio && !t.arm {
             self.grid_choose(track, row);
-            self.status = "Drop a sound file on the window, or add one from Browse, and it goes in this square".into();
+            self.status = "Press R on the track to record here, or drop a sound file on the window, or add one from Browse, and it goes in this square".into();
             return;
         }
         if t.arm {
@@ -226,6 +237,25 @@ impl App {
 
     /// Record what's played into a square, from the next bar; pressed again, until the next one.
     pub(super) fn take_into(&mut self, track: u64, row: usize) {
+        use crate::model::From;
+        let audio = self.set.track(track).filter(|t| t.kind == Kind::Audio).map(|t| t.from);
+        if matches!(audio, Some(From::Main | From::One(_) | From::Pair(_)))
+            && let Some(o) = &mut self.output
+        {
+            // a take of silence helps nobody
+            o.listen();
+            match o.input() {
+                crate::audio::InputState::Open(_) => {}
+                crate::audio::InputState::Failed(e) => {
+                    self.status = format!("Can't record: {e}");
+                    return;
+                }
+                _ => {
+                    self.status = "Getting the microphone ready. Press the square again in a moment".into();
+                    return;
+                }
+            }
+        }
         if !self.playing {
             if !self.grid_from_stopped() {
                 return;
@@ -237,7 +267,11 @@ impl App {
         let next = |b: f64| (b / bar - 1e-6).ceil() * bar;
         match &mut self.launcher.taking {
             Some(t) if t.track == track && t.row == row => {
-                t.to = Some(next(run).max(t.from + bar));
+                let to = next(run).max(t.from + bar);
+                t.to = Some(to);
+                if let Some(c) = &self.launcher.caught {
+                    c.to.store(to.to_bits(), std::sync::atomic::Ordering::Relaxed);
+                }
                 self.status = "Until the next bar, then it repeats".into();
             }
             _ => {
@@ -247,6 +281,14 @@ impl App {
                 // pressed a hair late for a bar, it's that bar that was meant
                 let from = if run % bar < 0.15 { run - run % bar } else { next(run) };
                 self.launcher.taking = Some(Taking { track, row, from, to: None, clip: None });
+                self.launcher.caught = None;
+                if audio.is_some() {
+                    let (out, rx) = rtrb::RingBuffer::new(self.rate as usize * 2 * 20); // (however long the window stalls)
+                    let to = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(f64::INFINITY.to_bits()));
+                    let c = crate::audio::Catching { track, from, to: to.clone(), out };
+                    self.send(Command::Catch(Some(Box::new(c))));
+                    self.launcher.caught = Some(Caught { to, from: rx, sound: vec![], id: None });
+                }
                 self.status = "Recording from the next bar. Press the square again to end it".into();
             }
         }
@@ -289,6 +331,11 @@ impl App {
         while let Ok(t) = p.turned.pop() {
             self.launcher.turned.push(t);
         }
+        if let Some(c) = &mut self.launcher.caught {
+            while let Ok(x) = c.from.pop() {
+                c.sound.push(x);
+            }
+        }
         let run = p.shared.run();
         let Some(t) = self.launcher.taking else { return };
         if !self.playing {
@@ -298,7 +345,10 @@ impl App {
             let end = t.from + ((run - t.from) / bar).ceil().max(1.0) * bar;
             if run > t.from {
                 self.finish_take(t, end);
+                self.keep_caught(t.from, end);
             }
+            self.launcher.caught = None;
+            self.send(Command::Catch(None));
             return;
         }
         let Some(to) = t.to else { return };
@@ -311,6 +361,13 @@ impl App {
         } else if let Some(id) = t.clip
             && run > to + 0.05
         {
+            if self.launcher.caught.is_some() {
+                self.keep_caught(t.from, to);
+                self.launcher.caught = None;
+                self.launcher.taking = None;
+                self.send(Command::Catch(None));
+                return;
+            }
             let c = self.heard_between(t.from, to, "");
             if let Some(x) = self.set.clip_mut(id) {
                 (x.notes, x.moved) = (c.notes, c.moved);
@@ -322,8 +379,63 @@ impl App {
 
     fn finish_take(&mut self, t: Taking, to: f64) -> u64 {
         let name = self.set.track(t.track).map(|t| t.name.clone()).unwrap_or_default();
+        if self.launcher.caught.is_some() {
+            return self.caught_so_far(t, to, &name);
+        }
         let c = self.heard_between(t.from, to, &name);
         self.grid_put(t.track, t.row, c)
+    }
+
+    /// How many samples (two a frame) there are between two beats played.
+    fn samples_between(&self, from: f64, to: f64) -> usize {
+        ((to - from) * 60.0 / self.set.tempo * self.rate).round() as usize * 2
+    }
+
+    /// A clip of the sound caught so far, silent where it isn't yet: it starts over in time, and
+    /// the rest is there before it's reached.
+    fn caught_so_far(&mut self, t: Taking, to: f64, name: &str) -> u64 {
+        let long = self.samples_between(t.from, to);
+        let id = self.set.new_id();
+        let Some(c) = &mut self.launcher.caught else { return 0 };
+        c.id = Some(id);
+        let mut sound = c.sound.clone();
+        sound.resize(long, 0.0);
+        self.pool.sounds.insert(id, std::sync::Arc::new(crate::pool::Audio::new(sound)));
+        self.send_pool();
+        let part = crate::model::AudioPart { sound: id, warp: Some(self.set.tempo), ..Default::default() };
+        let mut clip = blank(name, to - t.from);
+        clip.audio = Some(part);
+        let made = self.grid_put(t.track, t.row, clip);
+        // (its file's named now, and written when it's whole)
+        let stamp = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs());
+        let file = format!("{}-{stamp}-{id}.wav", super::sanitize(name));
+        let path = self.recordings_dir().join(file);
+        let path = match self.path.as_ref().and_then(|p| p.parent()) {
+            Some(b) => path.strip_prefix(b).map(|p| p.to_path_buf()).unwrap_or(path),
+            None => path,
+        };
+        let path = path.to_string_lossy().into_owned();
+        self.set.sounds.push(crate::model::Sound { id, name: format!("{name} take"), path });
+        self.sync();
+        made
+    }
+
+    /// It's all here: the whole of it into the clip, and into a file.
+    fn keep_caught(&mut self, from: f64, to: f64) {
+        let long = self.samples_between(from, to);
+        let Some(Caught { id: Some(id), sound, .. }) = &mut self.launcher.caught else { return };
+        sound.resize(long, 0.0);
+        let (id, sound) = (*id, std::sync::Arc::new(crate::pool::Audio::new(std::mem::take(sound))));
+        self.pool.sounds.insert(id, sound.clone());
+        self.send_pool();
+        // (a path that isn't beside the project is whole already)
+        let base = self.path.as_ref().and_then(|p| p.parent()).map(|p| p.to_path_buf()).unwrap_or_default();
+        if let Some(s) = self.set.sound(id) {
+            let _ = std::fs::create_dir_all(self.recordings_dir());
+            if let Err(e) = crate::pool::write_wav(&base.join(&s.path), &sound.data, self.rate as u32) {
+                self.status = format!("Couldn't save the recording: {e}");
+            }
+        }
     }
 
     /// Make a clip of what was last played, recording or not.
@@ -600,6 +712,32 @@ impl App {
         if scene.is_some() { iced::widget::operation::focus("scene") } else { Task::none() }
     }
 
+    /// The crossfader, if any track's on it.
+    pub(super) fn crossfader(&self) -> Option<Element<'_, Message>> {
+        let on = |side: i8| -> String {
+            let v: Vec<&str> = self.set.tracks.iter().filter(|t| t.side == side).map(|t| t.name.as_str()).collect();
+            match v[..] {
+                [] => "Nothing".into(),
+                [one] => one.into(),
+                _ => format!("{} tracks", v.len()),
+            }
+        };
+        self.set.tracks.iter().any(|t| t.side != 0).then(|| {
+            row![
+                text(on(-1)).size(12).font(SANS).color(MINT()),
+                iced::widget::slider(-1.0..=1.0, self.set.crossfade, Message::Crossfade)
+                    .step(0.01_f32)
+                    .width(140)
+                    .on_release(Message::Released)
+                    .style(fader(VIOLET())),
+                text(on(1)).size(12).font(SANS).color(ROSE()),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into()
+        })
+    }
+
     pub fn clips_view(&self) -> Element<'_, Message> {
         let waits = pick_list(Wait::ALL.to_vec(), Some(self.set.wait), Message::GridWait)
             .text_size(12)
@@ -620,6 +758,7 @@ impl App {
         if self.grid_going() && self.playing {
             tools = tools.push(small("Back to the song", false, AMBER(), Message::GridSong));
         }
+        tools = tools.push(self.crossfader());
         tools = tools.push(small("Keep what I played", false, MINT(), Message::KeepPlayed));
         let empty = self.set.tracks.iter().all(|t| t.slots.is_empty());
         if empty && self.set.tracks.iter().any(|t| !t.clips.is_empty()) {

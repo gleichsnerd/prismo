@@ -242,9 +242,7 @@ impl App {
                 match clips::there(&self.set, track, row) {
                     Some(c) => Message::GridPress(c.id),
                     // an empty one: record there if it's armed, or else stop what's playing
-                    None if self.set.track(track).is_some_and(|t| t.arm && t.kind == Track::Instrument) => {
-                        Message::GridAdd(track, row)
-                    }
+                    None if self.set.track(track).is_some_and(|t| t.arm) => Message::GridAdd(track, row),
                     None => Message::GridStop(Some(track)),
                 }
             }
@@ -383,9 +381,7 @@ impl App {
                     }
                     Some(c) if now == c.id => [0, 255, 60],
                     Some(_) => dim(own, 2),
-                    None if t.arm && t.kind == Track::Instrument && at < self.set.scenes.len().max(clips::LEAST) => {
-                        [40, 0, 4]
-                    }
+                    None if t.arm && at < self.set.scenes.len().max(clips::LEAST) => [40, 0, 4],
                     None => OFF,
                 };
             }

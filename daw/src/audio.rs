@@ -180,6 +180,8 @@ pub enum Command {
     Tape(Option<Box<crate::tape::Tape>>),
     /// the microphone onto this until it's full; None stops
     Take(Option<Arc<crate::tape::Layer>>),
+    /// a track's input from one beat played until another, for a square of the grid; None stops
+    Catch(Option<Box<Catching>>),
     /// one note's expression, for the armed tracks
     Expression(u8, crate::instrument::Expression, f32),
     /// play from `from - count_in` and record from `from`
@@ -676,6 +678,7 @@ pub enum Garbage {
     Sound(Arc<crate::pool::Audio>),
     Tape(Box<crate::tape::Tape>),
     Take(Arc<crate::tape::Layer>),
+    Catch(Box<Catching>),
     Beats(Vec<crate::gear::Beat>),
     Follow(Box<crate::together::Follow>),
 }
@@ -717,6 +720,7 @@ pub struct Player {
     tape: Option<Box<crate::tape::Tape>>,
     deck: crate::tape::Deck,
     take: Option<Arc<crate::tape::Layer>>,
+    catch: Option<Box<Catching>>,
     /// MPE input, and the note each channel is playing
     mpe: bool,
     mpe_key: [Option<u8>; 16],
@@ -837,6 +841,7 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         tape: None,
         deck: crate::tape::Deck::new(rate),
         take: None,
+        catch: None,
         mpe: false,
         mpe_key: [None; 16],
         latency: 0,
@@ -892,7 +897,43 @@ fn pan_gains(g: f32, pan: f32) -> [f32; 2] {
     [g * a.cos() * std::f32::consts::SQRT_2, g * a.sin() * std::f32::consts::SQRT_2]
 }
 
+/// A track's input being recorded into a square of the grid.
+pub struct Catching {
+    pub track: u64,
+    /// beats played: from which, and until which (it's told that once it's known)
+    pub from: f64,
+    pub to: Arc<AtomicU64>,
+    /// stereo frames
+    pub out: Producer<f32>,
+}
+
 impl Player {
+    /// What there is of it in this block, to the frame.
+    fn caught(&mut self, c: &mut Catching, set: &Set, plan: &Plan, run: f64, per_frame: f64, n: usize) {
+        use crate::model::From;
+        let to = f64::from_bits(c.to.load(Ordering::Relaxed));
+        let from = set.track(c.track).map(|t| t.from).unwrap_or_default();
+        let slot = if let From::Track(t) | From::Out(t, _) = from { plan.slot_of(t) } else { None };
+        let slot = slot.filter(|s| *s < MAX_SLOTS);
+        let sound = slot.and_then(|s| match from {
+            From::Out(_, k) => self.strips.get(s)?.out(k as usize),
+            _ => Some(&self.bufs[s][..]),
+        });
+        let frame = |b: f64| (((b - run) / per_frame - 1e-6).ceil().max(0.0) as usize).min(n);
+        let w = self.inputs;
+        for i in frame(c.from)..frame(to) {
+            if c.out.slots() < 2 {
+                break;
+            }
+            let (l, r) = match sound {
+                Some(s) => (s[2 * i], s[2 * i + 1]),
+                None => heard(&self.raw[i * w..(i + 1) * w], from),
+            };
+            let _ = c.out.push(l);
+            let _ = c.out.push(r);
+        }
+    }
+
     fn throw(&mut self, g: Garbage) {
         // a full trash ring means the UI hasn't collected in a long while: drop it here
         // rather than block (it frees, but only in that rare case)
@@ -1353,6 +1394,11 @@ impl Player {
             Command::Take(l) => {
                 if let Some(old) = std::mem::replace(&mut self.take, l) {
                     self.throw(Garbage::Take(old));
+                }
+            }
+            Command::Catch(c) => {
+                if let Some(old) = std::mem::replace(&mut self.catch, c) {
+                    self.throw(Garbage::Catch(old));
                 }
             }
             Command::Grid(g) => self.grid(g),
@@ -2083,6 +2129,12 @@ impl Player {
                 }
             }
         }
+        if let Some(mut c) = self.catch.take() {
+            if self.playing {
+                self.caught(&mut c, &set, &plan, b0 + self.lead, per_frame, n);
+            }
+            self.catch = Some(c);
+        }
         let m = plan.master();
         if m <= MAX_SLOTS {
             out[..n * 2].copy_from_slice(&self.bufs[m][..n * 2]);
@@ -2629,7 +2681,7 @@ impl Job<'_> {
             strip.sends[k] = g;
         }
         // the fader
-        let target = if slot.audible { pan_gains(db(volume), pan) } else { [0.0; 2] };
+        let target = if slot.audible { pan_gains(db(volume) * track.crossed(set.crossfade), pan) } else { [0.0; 2] };
         for c in 0..2 {
             let (from, to) = (strip.gain[c], target[c]);
             for i in 0..n {
@@ -3934,6 +3986,46 @@ mod tests {
         // a second in is a beat and a half
         let (tempo, beat) = (out[96000], out[96001]);
         assert!((beat / tempo - 1.5 / 90.0).abs() < 2e-4, "{tempo} {beat}");
+    }
+
+    #[test]
+    fn a_square_catches_its_bars() {
+        let mut s = one_note_set(Instrument::prism(None), 0.0);
+        s.tracks[0].clips[0].notes[0].length = 4.0;
+        let synth = s.tracks[0].id;
+        let t = s.add_track_of("Voice", Kind::Audio, Instrument::kit());
+        s.track_mut(t).unwrap().from = crate::model::From::Track(synth);
+        let (mut p, mut h) = start(&s);
+        let (out, mut rx) = rtrb::RingBuffer::new(1 << 17);
+        let to = Arc::new(AtomicU64::new(f64::INFINITY.to_bits()));
+        h.send(Command::Catch(Some(Box::new(Catching { track: t, from: 1.0, to: to.clone(), out }))));
+        h.send(Command::Play);
+        let mut all = vec![0f32; 2 * 30000];
+        p.process(&mut all);
+        to.store(2.0f64.to_bits(), Ordering::Relaxed);
+        let mut rest = vec![0f32; 2 * 48000];
+        p.process(&mut rest);
+        all.extend(rest);
+        let mut got = vec![];
+        while let Ok(x) = rx.pop() {
+            got.push(x);
+        }
+        // from the second beat to the third, to the frame (what's heard is only that track)
+        assert_eq!(got.len(), 2 * 24000);
+        let heard = &all[2 * 24000..2 * 48000];
+        let by = rms(heard) / rms(&got);
+        assert!(got.iter().zip(heard).all(|(a, b)| (a * by - b).abs() < 1e-4), "{by}");
+    }
+
+    #[test]
+    fn crossfading() {
+        let mut s = one_note_set(Instrument::prism(None), 0.0);
+        let level = |s: &Set| rms(&bounce(s, &none(), 48000.0, 0.0)[..48000]);
+        let whole = level(&s);
+        for (side, at, want) in [(-1, 0.0, 1.0), (-1, 1.0, 0.0), (1, 1.0, 1.0), (1, -0.5, 0.5), (0, 1.0, 1.0)] {
+            (s.tracks[0].side, s.crossfade) = (side, at);
+            assert!((level(&s) / whole - want).abs() < 0.01, "{side} {at}: {} of {whole}", level(&s));
+        }
     }
 
     #[test]
