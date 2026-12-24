@@ -555,7 +555,9 @@ pub enum Message {
     ExportedProject(Result<PathBuf, String>),
     /// read a DAWproject from another DAW
     ImportProject,
-    ImportedProject(Option<Result<Set, String>>),
+    ImportedProject(Option<Result<(Set, Vec<String>), String>>),
+    /// what didn't come over from another DAW has been read
+    CameRead,
     ImportMidi,
     MidiFile(Option<Vec<u8>>),
     ImportAudio,
@@ -805,6 +807,8 @@ pub struct App {
     pub sample_kind: Option<u8>,
     pub star_tag: Option<String>,
     lost_shown: bool,
+    /// what didn't come over from another DAW's project, to be read
+    came: Option<String>,
     pub all_fx: bool,
     /// who the song keeps time with, and what's been agreed with them
     pub with: With,
@@ -1442,6 +1446,7 @@ impl App {
             sample_kind: None,
             star_tag: None,
             lost_shown: false,
+            came: None,
             all_fx: false,
             with: With::Alone,
             lead: None,
@@ -2240,11 +2245,10 @@ impl App {
                     }
                     "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" => return self.update(Message::AddSample(p)),
                     "mid" | "midi" => return self.update(Message::MidiFile(std::fs::read(&p).ok())),
-                    "json" => return self.update(Message::OpenPath(p)),
-                    _ => {
-                        self.status =
-                            "Prismo can take sound files, folders of them, MIDI files and its own projects".into()
-                    }
+                    "json" | "als" | "dawproject" => return self.update(Message::OpenPath(p)),
+                    _ => self.status =
+                        "Prismo can take sound files, folders of them, MIDI files, Live sets, DAWprojects and its own"
+                            .into(),
                 }
             }
             Message::TogglePlay => {
@@ -3008,6 +3012,10 @@ impl App {
                 for _ in 0..n {
                     let _ = self.update(Message::Redo);
                 }
+            }
+            Message::OpenPath(p) if foreign(&p) => {
+                self.status = "Opening…".into();
+                return Task::perform(async move { Some(bring_in(&p)) }, Message::ImportedProject);
             }
             Message::OpenPath(p) => {
                 self.home = false;
@@ -4996,21 +5004,19 @@ impl App {
             Message::ImportProject => {
                 return Task::perform(
                     async {
-                        let f =
-                            rfd::AsyncFileDialog::new().add_filter("DAWproject", &["dawproject"]).pick_file().await?;
-                        let p = f.path().to_path_buf();
-                        let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                        let into = p.with_file_name(format!("{stem} audio"));
-                        Some(
-                            std::fs::read(&p)
-                                .map_err(|e| e.to_string())
-                                .and_then(|b| crate::dawproject::import(&b, &into)),
-                        )
+                        let f = rfd::AsyncFileDialog::new()
+                            .add_filter("Ableton Live set or DAWproject", &["als", "dawproject"])
+                            .pick_file()
+                            .await?;
+                        Some(bring_in(f.path()))
                     },
                     Message::ImportedProject,
                 );
             }
-            Message::ImportedProject(Some(Ok(s))) => {
+            Message::CameRead => self.came = None,
+            Message::ImportedProject(Some(Ok((s, left)))) => {
+                self.home = false;
+                self.came = crate::als::left_words(&left);
                 self.edit(|x| *x = s);
                 self.path = None;
                 self.dirty = true;
@@ -5018,7 +5024,7 @@ impl App {
                 self.pool.sounds.clear();
                 self.pool.variants.clear();
                 self.after_history();
-                self.status = "Opened the DAWproject; Save as… keeps it as a Prismo set".into();
+                self.status = "Opened. Save keeps it as a Prismo project; the original stays as it was".into();
                 return self.load_sounds();
             }
             Message::ImportedProject(Some(Err(e))) => self.status = format!("Couldn't open it: {e}"),
@@ -6161,6 +6167,19 @@ impl App {
     }
 
     /// The word about missing sounds, till they're found or it's put away.
+    /// What didn't come over from another DAW, until it's been read.
+    fn came_view(&self) -> Option<Element<'_, Message>> {
+        use iced::widget::text;
+        let line = iced::widget::row![
+            text(self.came.as_deref()?).size(13).font(style::SANS).color(style::AMBER()),
+            iced::widget::Space::new().width(Fill),
+            arrange::small("Got it", false, style::VIOLET(), Message::CameRead),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::Center);
+        Some(container(line).padding([6, 12]).width(Fill).style(style::panel).into())
+    }
+
     fn lost_view(&self) -> Option<Element<'_, Message>> {
         use arrange::small;
         use iced::widget::text;
@@ -7107,7 +7126,7 @@ impl App {
         if let Some(s) = self.steps_view() {
             page = page.push(s);
         }
-        page = page.push(self.lost_view()).push(main).push(self.piano_view());
+        page = page.push(self.came_view()).push(self.lost_view()).push(main).push(self.piano_view());
         if self.panel {
             page = page.push(self.panel_view());
         }
@@ -7218,4 +7237,20 @@ fn shortcut(event: keyboard::Event) -> Option<Message> {
     let (keys, held) = keys::pressed(event)?;
     keys::find(&keys).filter(|s| s.repeats || !held)?;
     Some(Message::KeyAsked(keys))
+}
+
+/// Whether it's another DAW's project.
+fn foreign(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als") || e.eq_ignore_ascii_case("dawproject"))
+}
+
+/// Another DAW's project as a set, and what of it couldn't come.
+fn bring_in(p: &Path) -> Result<(Set, Vec<String>), String> {
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("als")) {
+        return crate::als::open(p);
+    }
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let into = p.with_file_name(format!("{stem} audio"));
+    let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
+    Ok((crate::dawproject::import(&bytes, &into)?, vec![]))
 }

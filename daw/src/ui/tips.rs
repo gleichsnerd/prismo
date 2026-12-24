@@ -197,7 +197,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         }
         ImportAudio => ("Bring in a sound file. You can drag files onto the window, too", ""),
         ImportMidi => ("Bring in the notes from a MIDI file", ""),
-        ImportProject => ("Open a DAWproject made in Bitwig, Studio One or Cubase", ""),
+        ImportProject => ("Open an Ableton Live set, or a DAWproject from Bitwig, Studio One or Cubase", ""),
         Mute(_) => ("Mute: silence this track", "M"),
         Cue(_) => ("Hear this track in your headphones, whatever its fader does", ""),
         Solo(_) => ("Solo: hear only this track", "S"),
@@ -316,6 +316,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Side(_, 0) => ("The crossfader leaves it alone", ""),
         Side(..) => ("Put it on this end: slide between the two sides in Clips and the Mixer", ""),
         FindLost => ("Prismo looks through it, and the folders in it, by name", ""),
+        CameRead => ("Put this away", ""),
         LostLater => ("The song opens as it is: those are silent. Opening it again brings this back", ""),
         Star(_) => ("Keep it on the Starred shelf, or take it off", ""),
         StarTag(_) => ("Show only these", ""),

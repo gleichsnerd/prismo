@@ -146,7 +146,7 @@ fn main() -> iced::Result {
         // a set to or from DAWproject, by the files' extensions
         let (Some(input), Some(output)) = (args.get(1), args.get(2)) else {
             eprintln!(
-                "prismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
+                "prismo --convert IN.json|IN.als|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
             );
             std::process::exit(2);
         };
@@ -159,6 +159,11 @@ fn main() -> iced::Result {
                 out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
             ));
             std::fs::read(&inp).map_err(|e| e.to_string()).and_then(|b| prismo_daw::dawproject::import(&b, &into))
+        } else if inp.extension().is_some_and(|e| e == "als") {
+            prismo_daw::als::open(&inp).map(|(s, left)| {
+                left.iter().for_each(|l| eprintln!("couldn't bring over: {l}"));
+                s
+            })
         } else {
             std::fs::read_to_string(&inp).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t))
         };
@@ -180,7 +185,7 @@ fn main() -> iced::Result {
     }
     if args.first().map(String::as_str).is_some_and(|a| a == "-h" || a == "--help") {
         println!(
-            "prismo [SET.json]\nprismo --bounce SET.json OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
+            "prismo [SET.json]\nprismo --bounce SET.json OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.json] [--beats N]\nprismo --write-demo OUT.json\nprismo --convert IN.json|IN.als|IN.dawproject OUT.dawproject|OUT.json\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
         );
         return Ok(());
     }

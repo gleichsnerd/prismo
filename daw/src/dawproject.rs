@@ -29,7 +29,7 @@ fn esc(s: &str) -> String {
 fn db_to_lin(db: f32) -> f32 {
     if db <= -70.0 { 0.0 } else { 10f32.powf(db / 20.0) }
 }
-fn lin_to_db(x: f32) -> f32 {
+pub(crate) fn lin_to_db(x: f32) -> f32 {
     if x <= 1e-4 { -70.0 } else { (20.0 * x.log10()).max(-70.0) }
 }
 
@@ -368,28 +368,33 @@ fn probe(path: &Path) -> (u32, f64) {
 
 /// An XML element, read whole.
 #[derive(Debug, Default)]
-struct El {
-    name: String,
+pub(crate) struct El {
+    pub name: String,
     attrs: Vec<(String, String)>,
-    kids: Vec<El>,
+    pub kids: Vec<El>,
 }
 
 impl El {
-    fn attr(&self, k: &str) -> Option<&str> {
+    pub fn attr(&self, k: &str) -> Option<&str> {
         self.attrs.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str())
     }
-    fn f(&self, k: &str) -> Option<f64> {
+    pub fn f(&self, k: &str) -> Option<f64> {
         self.attr(k)?.trim().parse().ok()
     }
-    fn kid(&self, n: &str) -> Option<&El> {
+    pub fn kid(&self, n: &str) -> Option<&El> {
         self.kids.iter().find(|k| k.name == n)
     }
-    fn all<'a>(&'a self, n: &'a str) -> impl Iterator<Item = &'a El> {
+    pub fn all<'a>(&'a self, n: &'a str) -> impl Iterator<Item = &'a El> {
         self.kids.iter().filter(move |k| k.name == n)
     }
 }
 
 fn parse(xml: &str) -> Result<El, String> {
+    parse_but(xml, &[])
+}
+
+/// The same, leaving out what's in elements of these names: a big file can be mostly those.
+pub(crate) fn parse_but(xml: &str, skip: &[&str]) -> Result<El, String> {
     use quick_xml::events::Event;
     let mut r = quick_xml::Reader::from_str(xml);
     r.config_mut().trim_text(true);
@@ -398,13 +403,21 @@ fn parse(xml: &str) -> Result<El, String> {
         let mut el = El { name: String::from_utf8_lossy(e.name().as_ref()).into_owned(), ..El::default() };
         for a in e.attributes() {
             let a = a.map_err(|e| e.to_string())?;
-            let v = a.unescape_value().map_err(|e| e.to_string())?.into_owned();
+            // (a name can hold what XML can't: it's taken as it stands)
+            let v = match a.unescape_value() {
+                Ok(v) => v.into_owned(),
+                Err(_) => String::from_utf8_lossy(&a.value).into_owned(),
+            };
             el.attrs.push((String::from_utf8_lossy(a.key.as_ref()).into_owned(), v));
         }
         Ok(el)
     };
     loop {
         match r.read_event().map_err(|e| e.to_string())? {
+            Event::Start(e) if skip.iter().any(|s| e.name().as_ref() == s.as_bytes()) => {
+                let end = e.to_end().into_owned();
+                r.read_to_end(end.name()).map_err(|e| e.to_string())?;
+            }
             Event::Start(e) => stack.push(make(&e)?),
             Event::Empty(e) => {
                 let el = make(&e)?;
@@ -422,7 +435,7 @@ fn parse(xml: &str) -> Result<El, String> {
     root.kids.into_iter().next().ok_or_else(|| "no project in it".to_string())
 }
 
-fn color_index(hex: Option<&str>) -> u8 {
+pub(crate) fn color_index(hex: Option<&str>) -> u8 {
     let Some(v) = hex.and_then(|h| u32::from_str_radix(h.trim_start_matches('#'), 16).ok()) else { return 0 };
     let rgb = |c: u32| [(c >> 16) as i32 & 255, (c >> 8) as i32 & 255, c as i32 & 255];
     let a = rgb(v);

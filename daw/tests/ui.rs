@@ -2903,3 +2903,32 @@ fn folders_and_stars() {
     let _ = app.update(Message::DropFolder(dir));
     assert_eq!(app.shelf, Default::default());
 }
+
+#[test]
+fn a_live_set_says_what_it_left_behind() {
+    // (ALS=a real one, to see how it looks)
+    let real = std::env::var_os("ALS").map(std::path::PathBuf::from);
+    let made = std::env::temp_dir().join(format!("prismo-ui-{}.als", std::process::id()));
+    std::fs::write(
+        &made,
+        "<Ableton><LiveSet><Tracks><MidiTrack Id=\"1\"><Name><UserName Value=\"Low end\"/></Name><DeviceChain><DeviceChain><Devices><Operator/></Devices></DeviceChain></DeviceChain></MidiTrack></Tracks></LiveSet></Ableton>",
+    )
+    .unwrap();
+    let read = prismo_daw::als::open(real.as_ref().unwrap_or(&made));
+    let _ = std::fs::remove_file(&made);
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ImportedProject(Some(read)));
+    shot(&app, "live-opened");
+    if real.is_some() {
+        return;
+    }
+    assert_eq!(app.set.tracks[0].name, "Low end");
+    drive(&mut app, |ui| {
+        assert!(ui.find("Couldn't bring over: Operator on Low end").is_ok());
+        ui.click("Got it").unwrap();
+    });
+    drive(&mut app, |ui| assert!(ui.find("Couldn't bring over: Operator on Low end").is_err()));
+    // and undo has the last song back
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks.len(), Set::demo().tracks.len());
+}

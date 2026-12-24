@@ -53,6 +53,15 @@ impl Real {
             }
         }
     }
+    /// Where the control is for it to mean this.
+    pub fn of(self, v: f32) -> f32 {
+        let x = match self {
+            Real::Lin(a, b) => (v - a) / (b - a),
+            Real::Log(a, b) => (v.max(1e-6) / a).ln() / (b / a).ln(),
+            Real::Curve(m) => 0.5 + 0.5 * (v / m).signum() * (v / m).abs().sqrt(),
+        };
+        x.clamp(0.0, 1.0)
+    }
 }
 
 impl ParamSpec {

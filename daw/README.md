@@ -84,6 +84,11 @@ it.
 - **Files**: plain-text sets (JSON) with autosave and saved versions; MIDI
   import and export; stems; export to WAV, FLAC, MP3 or Ogg at a loudness
   target; DAWproject import and export for Bitwig, Studio One and Cubase.
+- **Ableton Live sets** (Live 8 to 12): tracks and groups, both views' clips,
+  notes, warping, tempo, mixer, sends and automation of the faders. Drum Racks
+  and Simplers play their own samples; Reverb, Delay, Compressor, Limiter,
+  EQ Eight and Utility become Prismo's nearest. Live's other instruments and
+  effects, and plugins, aren't brought: Prismo lists them when the set opens.
 - **Hardware and workflow**: choice of output, rate and buffer; MIDI input
   over a wire or Bluetooth, MIDI learn and MPE; undo with named steps; the command palette (Cmd+K) and a sheet of shortcuts (?);
   dark and paper themes; help (F1).
@@ -107,6 +112,7 @@ cargo run --release -- my.json # a set
 cargo run --release -- --bounce examples/first-light.json out.flac --lufs -14
 cargo run --release -- --wish ../wish/examples/night-drive.wish night.wav --beats 64
 cargo run --release -- --convert my.json my.dawproject
+cargo run --release -- --convert "My set.als" my.json
 cargo run --release -- --plugins            # every CLAP and VST3 plugin found
 ```
 
@@ -167,6 +173,7 @@ src/
   clap_host.rs   CLAP hosting, and the face both plugin kinds share
   vst3_host.rs   VST3 hosting
   script.rs      Wish in the DAW: its thread, baking, the song as Wish
+  als.rs         opening Ableton Live sets
   dawproject.rs  DAWproject import and export
   export.rs      WAV, FLAC, MP3, Ogg; loudness
   midi.rs        Standard MIDI Files

@@ -3300,6 +3300,7 @@ dependencies = [
  "cpal",
  "dbus",
  "flacenc",
+ "flate2",
  "futures",
  "hound",
  "iced",

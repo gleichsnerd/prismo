@@ -76,7 +76,7 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Import a MIDI file".into(), "".into(), Message::ImportMidi),
         ("Export a MIDI file".into(), "".into(), Message::ExportMidi),
         ("Export a DAWproject (for other DAWs)".into(), "".into(), Message::ExportProject),
-        ("Open a project from another DAW (DAWproject)".into(), "".into(), Message::ImportProject),
+        ("Open a project from another DAW (Ableton Live set, DAWproject)".into(), "".into(), Message::ImportProject),
         ("Export the song as audio".into(), "".into(), Message::Bounce),
         ("Export each track separately (stems)".into(), "".into(), Message::ExportStems),
         ("Add a synth track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))),
