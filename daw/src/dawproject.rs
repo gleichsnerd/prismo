@@ -320,7 +320,7 @@ fn clip_xml(
                 !c.mute,
                 id("notes")
             ));
-            for n in &c.notes {
+            for n in &c.written_out().notes {
                 x.push_str(&format!(
                     "              <Note time=\"{}\" duration=\"{}\" channel=\"0\" key=\"{}\" vel=\"{}\" rel=\"0.5\"/>\n",
                     n.start, n.length, n.key, n.velocity

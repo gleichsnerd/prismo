@@ -560,14 +560,20 @@ impl App {
             .size(13)
             .font(SANS)
             .padding([2, 6])
-            .width(160)
+            .width(130)
             .style(field);
         let (_, _, bar) = crate::time::bar_of(&self.set, c.start);
         let length = row![
             text("Length").size(10).font(SANS).color(DIM()),
             small("-", false, VIOLET(), Message::ClipBars(-1)),
-            text(format!("{:.0} bars", c.length / bar)).size(12).font(MONO),
+            text(match c.looped {
+                Some(l) => format!("{:.0} bars", (l.end - l.start) / bar),
+                None => format!("{:.0} bars", c.length / bar),
+            })
+            .size(12)
+            .font(MONO),
             small("+", false, VIOLET(), Message::ClipBars(1)),
+            small("Repeat", c.looped.is_some(), MINT(), Message::ClipLoop),
         ]
         .spacing(4)
         .align_y(Alignment::Center);
@@ -751,18 +757,14 @@ impl App {
             ),
             small("Wish", self.clip_wish, VIOLET(), Message::ClipWish),
             colors,
-            text(format!("{} note{}", c.notes.len(), if c.notes.len() == 1 { "" } else { "s" }))
-                .size(11)
-                .font(MONO)
-                .color(DIM()),
             Space::new().width(Fill),
             small("Close", false, VIOLET(), Message::CloseEditor),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
         let pads = matches!(t.instrument, crate::model::Instrument::Kit { .. }).then(crate::instrument::kit_pads);
-        let playhead =
-            (self.playhead >= c.start && self.playhead < c.start + c.length).then(|| self.playhead - c.start);
+        let playhead = (self.playhead >= c.start && self.playhead < c.start + c.length)
+            .then(|| c.content_at(self.playhead - c.start));
         let roll = iced::widget::canvas(roll::Roll {
             clip: c,
             color: col,

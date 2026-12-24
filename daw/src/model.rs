@@ -100,6 +100,95 @@ impl Ctl {
     }
 }
 
+/// The part of a clip that repeats, in beats of what's in the clip.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Looped {
+    pub start: f64,
+    pub end: f64,
+    /// where it sets off from (before the start: what's there is played once)
+    #[serde(default)]
+    pub from: f64,
+}
+
+/// A stretch of what's in a clip, played through once: `from .. to` of it, `at` beats after the
+/// clip starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pass {
+    pub at: f64,
+    pub from: f64,
+    pub to: f64,
+    /// which time round
+    pub round: u32,
+}
+
+impl Clip {
+    /// How much there is in it, in beats: what an editor shows.
+    pub fn extent(&self) -> f64 {
+        match &self.looped {
+            Some(l) => l.end.max(l.from),
+            None => self.length,
+        }
+    }
+
+    /// Its passes that play some of `a .. b` (beats from the clip's start).
+    pub fn passes(&self, a: f64, b: f64) -> impl Iterator<Item = Pass> + use<> {
+        let (length, looped) = (self.length, self.looped.filter(|l| l.end - l.start > 1e-3));
+        let first = looped.map_or(length, |l| if l.from < l.end { l.end - l.from } else { length });
+        let round = looped.map_or(length, |l| l.end - l.start);
+        // the first that reaches `a`
+        let k0 = if a < first { 0 } else { 1 + ((a - first) / round + 1e-9).floor() as u32 };
+        (k0..).map_while(move |k| {
+            let at = if k == 0 { 0.0 } else { first + (k - 1) as f64 * round };
+            if at >= length - 1e-9 || at >= b || (k > 0 && looped.is_none()) {
+                return None;
+            }
+            let from = match looped {
+                Some(l) if k == 0 => l.from,
+                Some(l) => l.start,
+                None => 0.0,
+            };
+            let long = if k == 0 { first } else { round };
+            Some(Pass { at, from, to: from + long.min(length - at), round: k })
+        })
+    }
+
+    /// What's playing `rel` beats after its start, in beats of what's in it.
+    pub fn content_at(&self, rel: f64) -> f64 {
+        match self.passes(rel, rel + 1e-9).next() {
+            Some(p) if rel >= 0.0 => p.from + rel - p.at,
+            _ => rel,
+        }
+    }
+
+    /// The same clip with its repeats written out as notes.
+    pub fn written_out(&self) -> Clip {
+        let mut c = self.clone();
+        if self.looped.is_none() || self.audio.is_some() {
+            return c;
+        }
+        c.looped = None;
+        c.notes.clear();
+        c.moved.iter_mut().for_each(|m| m.points.clear());
+        for p in self.passes(0.0, self.length) {
+            for n in self.notes.iter().filter(|n| n.start >= p.from - 1e-9 && n.start < p.to - 1e-9) {
+                let start = p.at + n.start - p.from;
+                c.notes.push(Note { start, length: n.length.min(p.to - n.start), ..n.clone() });
+            }
+            for (m, out) in self.moved.iter().zip(&mut c.moved) {
+                let mut l = crate::edit::piece(&m.points, p.from, p.to);
+                // (a jump back to the start is a jump, not a slope)
+                let end = (p.to - p.from - 0.002).max(0.0);
+                if let Some(value) = along(&m.points, p.from + end) {
+                    l.retain(|x| x.beat < end);
+                    l.push(Point { beat: end, value });
+                }
+                out.points.extend(l.into_iter().map(|x| Point { beat: x.beat + p.at, ..x }));
+            }
+        }
+        c
+    }
+}
+
 /// One of those, moving through a clip: points over the clip's beats.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Moved {
@@ -171,6 +260,9 @@ pub struct Clip {
     pub length: f64,
     #[serde(default)]
     pub notes: Vec<Note>,
+    /// it goes round a part of itself, for as long as it lasts on the timeline
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looped: Option<Looped>,
     /// the pitch wheel and other controllers, moving with the notes
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<Moved>,
@@ -1011,6 +1103,7 @@ impl Set {
             start,
             length,
             notes: Vec::new(),
+            looped: None,
             moved: Vec::new(),
             audio: None,
             color: None,

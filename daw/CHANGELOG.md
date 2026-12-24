@@ -2,6 +2,9 @@
 
 ## 0.3.0
 
+- Clips that repeat: press Repeat (Shift+L) and drag the clip's right edge to go on for
+  as long as you like. A bar over its notes says which part goes round. Recordings
+  repeat too, and what's recorded over a repeating clip goes into it.
 - The pitch wheel, mod wheel, pressure and other controllers are recorded with the
   notes, play back, and can be drawn in the strip under the notes (its menu says what
   it shows; right-click clears). So are each note's own bends from an MPE keyboard.

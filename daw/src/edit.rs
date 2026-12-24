@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::instrument::Expression;
-use crate::model::{Clip, Kind, Moved, Note, Point, Set, Take, Touch, along};
+use crate::model::{Clip, Kind, Looped, Moved, Note, Point, Set, Take, Touch, along};
 use crate::time;
 use crate::ui::roll::Under;
 
@@ -33,6 +33,21 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
     right.id = id;
     right.start = at;
     right.length = c.length - cut;
+    if let Some(l) = &mut right.looped {
+        // both go round the same thing; the second sets off from where it was cut
+        l.from = c.content_at(cut);
+        if let Some(p) = &mut right.audio {
+            p.fade_in = 0.0;
+        }
+        let t = set.track_mut(track)?;
+        let left = t.clips.iter_mut().find(|x| x.id == clip)?;
+        left.length = cut;
+        if let Some(p) = &mut left.audio {
+            p.fade_out = 0.0;
+        }
+        t.clips.push(right);
+        return Some(id);
+    }
     right.notes = c
         .notes
         .iter()
@@ -85,8 +100,13 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
 pub fn join(set: &mut Set, clips: &[u64]) -> Option<u64> {
     let first = *clips.first()?;
     let track = set.clip(first)?.0.id;
-    let mut parts: Vec<Clip> =
-        set.track(track)?.clips.iter().filter(|c| clips.contains(&c.id) && c.audio.is_none()).cloned().collect();
+    let mut parts: Vec<Clip> = set
+        .track(track)?
+        .clips
+        .iter()
+        .filter(|c| clips.contains(&c.id) && c.audio.is_none())
+        .map(|c| c.written_out())
+        .collect();
     if parts.len() < 2 {
         return None;
     }
@@ -132,6 +152,7 @@ pub fn join(set: &mut Set, clips: &[u64]) -> Option<u64> {
     let c = t.clips.iter_mut().find(|c| c.id == keep)?;
     c.start = start;
     c.length = end - start;
+    c.looped = None;
     c.notes = notes;
     c.moved = moved;
     Some(keep)
@@ -148,9 +169,24 @@ pub fn trim(set: &mut Set, clip: u64, start: f64, length: f64) {
     } else {
         -sound_seconds(set, &Clip { start, ..c.clone() }, c.start)
     };
+    let from = c.content_at(delta.max(0.0));
     let Some(x) = set.clip_mut(clip) else { return };
     x.start = start;
     x.length = length.max(1.0 / 64.0);
+    if let Some(l) = &mut x.looped {
+        l.from = if delta >= 0.0 {
+            from
+        } else {
+            // earlier: what came before, round and round
+            let back = l.from + delta;
+            if back >= l.start || back >= 0.0 && l.from < l.start {
+                back
+            } else {
+                l.start + (back - l.start).rem_euclid((l.end - l.start).max(1e-3))
+            }
+        };
+        return;
+    }
     if delta != 0.0 {
         for n in &mut x.notes {
             n.start -= delta;
@@ -235,6 +271,21 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
     let new = t.id;
     set.tracks.insert(at + 1, t);
     Some(new)
+}
+
+/// Set a clip going round (all of it, to begin with), or stop it: then its repeats stay, as
+/// notes; a recording goes back to being played once.
+pub fn set_looping(set: &mut Set, clip: u64, on: bool) {
+    let Some(c) = set.clip_mut(clip) else { return };
+    match (on, c.looped) {
+        (true, None) => c.looped = Some(Looped { start: 0.0, end: c.length, from: 0.0 }),
+        (false, Some(l)) if c.audio.is_some() => {
+            c.looped = None;
+            c.length = c.length.min(l.end);
+        }
+        (false, Some(_)) => *c = c.written_out(),
+        _ => {}
+    }
 }
 
 /// Copies of clips, laid after the last of them (ids of the copies).
@@ -465,6 +516,7 @@ pub fn draw_under(c: &mut Clip, under: Under, line: &[Point], chosen: &[usize]) 
                 c.moved.push(Moved { ctl, points: vec![Point { beat: 0.0, value: ctl.rest() }] });
                 c.moved.len() - 1
             });
+            let extent = c.extent();
             let l = &mut c.moved[i].points;
             // what's before and after it stays as it was, right up to its ends
             let (v0, v1) = (along(l, a.beat).unwrap_or(ctl.rest()), along(l, b.beat).unwrap_or(ctl.rest()));
@@ -472,7 +524,7 @@ pub fn draw_under(c: &mut Clip, under: Under, line: &[Point], chosen: &[usize]) 
             if a.beat > 0.02 {
                 new.insert(0, Point { beat: a.beat - 0.01, value: v0 });
             }
-            if b.beat + 0.02 < c.length {
+            if b.beat + 0.02 < extent {
                 new.push(Point { beat: b.beat + 0.01, value: v1 });
             } else {
                 l.retain(|x| x.beat < b.beat);
@@ -507,7 +559,7 @@ pub fn wipe_under(c: &mut Clip, under: Under, from: f64, to: f64) {
         Under::Velocity => {}
         Under::Moved(ctl) => {
             let rest = |beat| Point { beat, value: ctl.rest() };
-            let to = to.min(c.length);
+            let to = to.min(c.extent());
             if !c.moved.iter().any(|m| m.ctl == ctl) || to <= from {
                 return;
             }
@@ -530,12 +582,13 @@ pub fn add_moves(set: &mut Set, track: u64, moves: &[Moved]) {
     let Some(t) = set.track_mut(track) else { return };
     for c in t.clips.iter_mut().filter(|c| c.audio.is_none()) {
         for m in moves {
-            let new: Vec<Point> = m
-                .points
-                .iter()
-                .filter(|p| p.beat >= c.start && p.beat < c.start + c.length)
-                .map(|p| Point { beat: p.beat - c.start, ..*p })
-                .collect();
+            let mut new: Vec<Point> = vec![];
+            for p in m.points.iter().filter(|p| p.beat >= c.start && p.beat < c.start + c.length) {
+                let p = Point { beat: c.content_at(p.beat - c.start), ..*p };
+                // going round again: what was done last is what stays
+                new.retain(|x| x.beat < p.beat);
+                new.push(p);
+            }
             if new.is_empty() {
                 continue;
             }
@@ -675,8 +728,10 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
             continue;
         };
         if let Some(c) = set.clip_mut(*id) {
-            let start = (at - a).max(0.0);
-            c.notes.push(Note { start, length: n.length.min(b - a - start), ..n.clone() });
+            let start = c.content_at((at - a).max(0.0));
+            // played round a loop, it's in the loop
+            let end = c.looped.map_or(b - a, |l| l.end);
+            c.notes.push(Note { start, length: n.length.min(end - start), ..n.clone() });
             if !into.contains(id) {
                 into.push(*id);
             }

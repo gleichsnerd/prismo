@@ -1206,18 +1206,25 @@ impl Player {
                 let here = b0.max(clip.start);
                 if here < clip_end {
                     for m in &clip.moved {
-                        if let Some(v) = along(&m.points, here - clip.start)
+                        if let Some(v) = along(&m.points, clip.content_at(here - clip.start))
                             && strip.moves.len() < strip.moves.capacity()
                         {
                             strip.moves.push((m.ctl, v));
                         }
                     }
                 }
-                for (ni, note) in clip.notes.iter().enumerate() {
-                    if note.start >= clip.length {
+                // (a little further on: a note can come early, by its flam)
+                let (lo, hi) = (b0 - clip.start - per_frame, b1 - clip.start + 0.26);
+                for (pass, ni, note) in clip
+                    .passes(lo.max(0.0), hi)
+                    .flat_map(|p| clip.notes.iter().enumerate().map(move |(i, n)| (p, i, n)))
+                {
+                    if note.start < pass.from - 1e-9 || note.start >= pass.to - 1e-9 {
                         continue;
                     }
-                    let s = clip.start + time::swung(set.swing, note.start);
+                    let to_song = clip.start + pass.at - pass.from;
+                    let clip_end = clip_end.min(to_song + pass.to);
+                    let s = to_song + time::swung(set.swing, note.start);
                     if let Some(t) = &note.touch
                         && s < b1
                         && s + note.length > b0
@@ -1236,8 +1243,9 @@ impl Player {
                     if (starts || flams) && strip.events.len() + 1 < strip.events.capacity() {
                         if note.chance < 1.0 {
                             // the same roll for a note each time round, a new one next time
-                            let mut h = (clip.id ^ (ni as u64) << 20 ^ (self.rounds as u64) << 40)
-                                .wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                            let mut h =
+                                (clip.id ^ (ni as u64) << 20 ^ (self.rounds as u64) << 40 ^ (pass.round as u64) << 52)
+                                    .wrapping_mul(0x9E37_79B9_7F4A_7C15);
                             h ^= h >> 31;
                             if (h >> 40) as f32 / (1u64 << 24) as f32 >= note.chance {
                                 continue;
@@ -1735,63 +1743,76 @@ fn play_audio(
             continue;
         }
         let Some(sound) = pool.sounds.get(&part.sound) else { continue };
-        let speed = 2f64.powf(part.transpose as f64 / 12.0);
-        // where in which audio, and how fast through it
-        let elapsed = secs0 - time::seconds(set, clip.start);
-        let (audio, pos0, step) = match part.warp {
-            Some(src) if src > 0.0 => {
-                let length = src / time::tempo_at(set, clip.start);
-                let v = Variant {
-                    sound: part.sound,
-                    length_milli: (length * 1000.0).round() as i64,
-                    cents: (part.transpose * 100.0).round() as i32,
-                };
-                match pool.variants.get(&v) {
-                    Some(a) => (a.as_ref(), (part.offset * v.length() + elapsed) * rate, 1.0),
-                    // not stretched yet: keep time by speed instead (the pitch moves)
-                    None => (sound.as_ref(), (part.offset + elapsed / length) * rate, speed / length),
+        let of = |bpm: f64, beats: f64| beats * 60.0 / bpm;
+        for pass in clip.passes((b0 - clip.start).max(0.0), b1 - clip.start) {
+            let speed = 2f64.powf(part.transpose as f64 / 12.0);
+            // where in which audio, and how fast through it
+            let elapsed = secs0 - time::seconds(set, clip.start + pass.at)
+                + of(time::tempo_at(set, clip.start + pass.at), pass.from);
+            let (audio, pos0, step) = match part.warp {
+                Some(src) if src > 0.0 => {
+                    let length = src / time::tempo_at(set, clip.start);
+                    let v = Variant {
+                        sound: part.sound,
+                        length_milli: (length * 1000.0).round() as i64,
+                        cents: (part.transpose * 100.0).round() as i32,
+                    };
+                    match pool.variants.get(&v) {
+                        Some(a) => (a.as_ref(), (part.offset * v.length() + elapsed) * rate, 1.0),
+                        // not stretched yet: keep time by speed instead (the pitch moves)
+                        None => (sound.as_ref(), (part.offset + elapsed / length) * rate, speed / length),
+                    }
+                }
+                _ => (sound.as_ref(), (part.offset + elapsed * speed) * rate, speed),
+            };
+            let g = db(part.gain);
+            let end = clip.start + clip.length;
+            // where clips on the track overlap, they crossfade (equal power) over the overlap
+            let (mut xin, mut xout) = (0.0f64, 0.0f64);
+            for o in &track.clips {
+                if o.id == clip.id || o.mute || o.audio.is_none() {
+                    continue;
+                }
+                let o_end = o.start + o.length;
+                if o.start < clip.start && o_end > clip.start {
+                    xin = xin.max(o_end.min(end) - clip.start);
+                }
+                if o.start > clip.start && o.start < end {
+                    xout = xout.max(end - o.start);
                 }
             }
-            _ => (sound.as_ref(), (part.offset + elapsed * speed) * rate, speed),
-        };
-        let g = db(part.gain);
-        let end = clip.start + clip.length;
-        // where clips on the track overlap, they crossfade (equal power) over the overlap
-        let (mut xin, mut xout) = (0.0f64, 0.0f64);
-        for o in &track.clips {
-            if o.id == clip.id || o.mute || o.audio.is_none() {
-                continue;
+            // each time round begins and ends without a click
+            let (p0, p1) = (clip.start + pass.at, clip.start + pass.at + pass.to - pass.from);
+            let seam = per_frame * 96.0;
+            for i in 0..n {
+                let b = b0 + i as f64 * per_frame;
+                if b < p0 || b >= p1.min(end) {
+                    continue;
+                }
+                let mut fade = 1.0f32;
+                if pass.at > 0.0 {
+                    fade *= ((b - p0) / seam).min(1.0) as f32;
+                }
+                if p1 < end - 1e-6 {
+                    fade *= ((p1 - b) / seam).min(1.0) as f32;
+                }
+                if part.fade_in > 0.0 && b - clip.start < part.fade_in {
+                    fade *= ((b - clip.start) / part.fade_in) as f32;
+                }
+                if part.fade_out > 0.0 && end - b < part.fade_out {
+                    fade *= ((end - b) / part.fade_out) as f32;
+                }
+                if xin > 0.0 && b - clip.start < xin {
+                    fade *= (((b - clip.start) / xin) as f32 * std::f32::consts::FRAC_PI_2).sin();
+                }
+                if xout > 0.0 && end - b < xout {
+                    fade *= (((end - b) / xout) as f32 * std::f32::consts::FRAC_PI_2).sin();
+                }
+                let pos = pos0 + i as f64 * step;
+                let (l, r) = if part.reverse { audio.at(audio.frames as f64 - 1.0 - pos) } else { audio.at(pos) };
+                buf[2 * i] += l * g * fade;
+                buf[2 * i + 1] += r * g * fade;
             }
-            let o_end = o.start + o.length;
-            if o.start < clip.start && o_end > clip.start {
-                xin = xin.max(o_end.min(end) - clip.start);
-            }
-            if o.start > clip.start && o.start < end {
-                xout = xout.max(end - o.start);
-            }
-        }
-        for i in 0..n {
-            let b = b0 + i as f64 * per_frame;
-            if b < clip.start || b >= end {
-                continue;
-            }
-            let mut fade = 1.0f32;
-            if part.fade_in > 0.0 && b - clip.start < part.fade_in {
-                fade *= ((b - clip.start) / part.fade_in) as f32;
-            }
-            if part.fade_out > 0.0 && end - b < part.fade_out {
-                fade *= ((end - b) / part.fade_out) as f32;
-            }
-            if xin > 0.0 && b - clip.start < xin {
-                fade *= (((b - clip.start) / xin) as f32 * std::f32::consts::FRAC_PI_2).sin();
-            }
-            if xout > 0.0 && end - b < xout {
-                fade *= (((end - b) / xout) as f32 * std::f32::consts::FRAC_PI_2).sin();
-            }
-            let pos = pos0 + i as f64 * step;
-            let (l, r) = if part.reverse { audio.at(audio.frames as f64 - 1.0 - pos) } else { audio.at(pos) };
-            buf[2 * i] += l * g * fade;
-            buf[2 * i + 1] += r * g * fade;
         }
     }
 }
@@ -2779,6 +2800,85 @@ mod tests {
         assert_eq!(step(&mut p), [c, 0]);
         tx.push([0xb0, 64, 0]).unwrap();
         assert_eq!(step(&mut p), [0, 0]);
+    }
+
+    #[test]
+    fn repeating_clips() {
+        use crate::model::{Looped, Moved, Note, Point};
+        let mut s = Set { looping: false, tempo: 120.0, ..Set::default() };
+        let t = s.add_track("Lead", Instrument::sampler("Keys"));
+        let id = s.add_clip(t, 1.0, 8.0).unwrap();
+        let c = s.clip_mut(id).unwrap();
+        c.notes = [(0.0, 60), (1.0, 64), (1.9, 67), (2.5, 72)]
+            .map(|(start, key)| Note { key, start, length: 0.5, ..Default::default() })
+            .to_vec();
+        c.moved = vec![Moved {
+            ctl: Ctl::Bend,
+            points: vec![Point { beat: 0.0, value: 0.0 }, Point { beat: 2.0, value: 1.0 }],
+        }];
+        // sets off at 0.5, then round 0 .. 2: the last note is outside it
+        c.looped = Some(Looped { start: 0.0, end: 2.0, from: 0.5 });
+        let p: Vec<_> = c.passes(0.0, 8.0).map(|p| (p.at, p.from, p.to)).collect();
+        assert_eq!(p, [(0.0, 0.5, 2.0), (1.5, 0.0, 2.0), (3.5, 0.0, 2.0), (5.5, 0.0, 2.0), (7.5, 0.0, 0.5)]);
+        assert_eq!((c.content_at(0.0), c.content_at(1.5), c.content_at(4.0)), (0.5, 0.0, 0.5));
+        assert_eq!(c.passes(3.6, 3.7).count(), 1);
+        let whole = bounce(&s, &none(), 48000.0, 0.0);
+        assert!(whole.iter().any(|x| x.abs() > 0.01));
+        // written out as notes it's the same, and so it is cut in two, and with its start pulled in
+        let same = |s: &Set, from: usize| {
+            let o = bounce(s, &none(), 48000.0, 0.0);
+            let d = whole.iter().zip(&o).skip(from).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+            assert!(d < 0.02, "{d}");
+        };
+        let mut w = s.clone();
+        crate::edit::set_looping(&mut w, id, false);
+        assert_eq!(w.clip(id).unwrap().1.notes.len(), 2 + 3 + 3 + 3 + 1);
+        same(&w, 0);
+        let mut w = s.clone();
+        crate::edit::split(&mut w, id, 5.0).unwrap();
+        assert_eq!(w.tracks[0].clips.len(), 2);
+        same(&w, 0);
+        let mut w = s.clone();
+        crate::edit::trim(&mut w, id, 4.0, 5.0);
+        assert_eq!(w.clip(id).unwrap().1.looped.unwrap().from, 1.5);
+        crate::edit::trim(&mut w, id, 1.0, 8.0);
+        assert_eq!(w.clip(id).unwrap().1.looped.unwrap().from, 0.5);
+        same(&w, 0);
+    }
+
+    #[test]
+    fn a_recording_repeats() {
+        use crate::model::{AudioPart, Looped, Sound};
+        let mut s = Set { looping: false, tempo: 120.0, ..Set::default() };
+        let t = s.add_track("Tape", Instrument::kit());
+        s.track_mut(t).unwrap().kind = Kind::Audio;
+        s.sounds.push(Sound { id: 1, name: "Click".into(), path: String::new() });
+        let id = s.add_clip(t, 0.0, 4.0).unwrap();
+        let c = s.clip_mut(id).unwrap();
+        c.audio = Some(AudioPart {
+            sound: 1,
+            offset: 0.0,
+            gain: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            reverse: false,
+            warp: None,
+            transpose: 0.0,
+        });
+        c.looped = Some(Looped { start: 0.0, end: 1.0, from: 0.0 });
+        // a second of silence with a click a quarter of a second in (half a beat)
+        let mut x = vec![0f32; 2 * 48000];
+        for f in &mut x[2 * 12000..2 * 12100] {
+            *f = 0.5;
+        }
+        let mut pool = Pool { rate: 48000.0, ..Default::default() };
+        pool.sounds.insert(1, Arc::new(crate::pool::Audio::new(x)));
+        let out = bounce(&s, &pool, 48000.0, 0.0);
+        for beat in 0..4 {
+            let at = beat * 24000 + 12050;
+            assert!(out[2 * at].abs() > 0.1, "a click in beat {beat}");
+            assert!(out[2 * (at - 6000)].abs() < 1e-3);
+        }
     }
 
     #[test]

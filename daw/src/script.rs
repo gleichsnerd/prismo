@@ -288,6 +288,7 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
                     ));
                     continue;
                 }
+                let c = &c.written_out();
                 let notes: Vec<String> = c
                     .notes
                     .iter()

@@ -1592,3 +1592,26 @@ fn drawing_under_the_notes() {
     let _ = app.update(Message::WipeUnder { from: 0.0, to: 64.0 });
     assert!(app.set.clip(clip).unwrap().1.moved.is_empty());
 }
+
+#[test]
+fn clips_repeat() {
+    let mut app = App::new(Set::demo(), None, false);
+    let clip = app.set.tracks[1].clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    drive(&mut app, |ui| {
+        ui.click("Repeat").unwrap();
+    });
+    let l = app.set.clip(clip).unwrap().1.looped.unwrap();
+    assert_eq!((l.start, l.end), (0.0, 16.0));
+    // shorter round, longer on the timeline
+    let _ = app.update(Message::ClipBars(-2));
+    let _ = app.update(Message::TrimClip { clip, left: false, start: 0.0, length: 28.0 });
+    let c = app.set.clip(clip).unwrap().1;
+    assert_eq!((c.looped.unwrap().end, c.length), (8.0, 28.0));
+    shot(&app, "repeat");
+    // the end of the bar over the notes, pulled in
+    let y = PANEL_TOP + 40.0;
+    drive(&mut app, |ui| drag(ui, Point::new(1470.0, y), Point::new(770.0, y)));
+    let l = app.set.clip(clip).unwrap().1.looped.unwrap();
+    assert!((l.end - 4.0).abs() < 0.6, "{l:?}");
+}

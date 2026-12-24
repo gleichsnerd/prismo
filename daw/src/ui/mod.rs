@@ -319,6 +319,10 @@ pub enum Message {
     Cut,
     Paste,
     ClipMute,
+    /// the chosen clips (or the open one) go round, or stop
+    ClipLoop,
+    /// the part of the open clip that repeats
+    LoopPart(crate::model::Looped),
     ClipColor(u8),
     RenameClip(String),
     ClipBars(i32),
@@ -1910,7 +1914,7 @@ impl App {
                 self.playhead = b;
                 if self.step.is_some() {
                     if let Some((_, c)) = self.open_clip() {
-                        self.step = Some((b - c.start).clamp(0.0, c.length));
+                        self.step = Some(c.content_at((b - c.start).clamp(0.0, c.length)));
                     }
                 }
                 self.send(Command::Seek(b));
@@ -2007,7 +2011,7 @@ impl App {
                 let Some((t, c)) = self.open_clip().map(|(t, c)| (t.id, c.clone())) else { return Task::none() };
                 self.clip_round = if again { self.clip_round + 1 } else { 0 };
                 let code = self.clip_code.text();
-                match crate::script::clip_notes(&self.set, t, &code, c.length, self.clip_round) {
+                match crate::script::clip_notes(&self.set, t, &code, c.extent(), self.clip_round) {
                     Ok(notes) => {
                         let n = notes.len();
                         self.edit(|s| {
@@ -3606,7 +3610,47 @@ impl App {
                 let (_, _, bar) = time::bar_of(&self.set, self.set.clip(id).map(|(_, c)| c.start).unwrap_or(0.0));
                 self.edit(|s| {
                     if let Some(c) = s.clip_mut(id) {
-                        c.length = (c.length + d as f64 * bar).max(bar);
+                        let by = d as f64 * bar;
+                        match &mut c.looped {
+                            // once round, longer; and on the timeline too if once round was all of it
+                            Some(l) => {
+                                let once = (c.length - (l.end - l.start)).abs() < 1e-6;
+                                l.end = (l.end + by).max(l.start + bar);
+                                if once {
+                                    c.length = l.end - l.start;
+                                }
+                            }
+                            None => c.length = (c.length + by).max(bar),
+                        }
+                    }
+                });
+            }
+            Message::ClipLoop => {
+                let clips =
+                    if self.selected.is_empty() { self.open.into_iter().collect() } else { self.selected.clone() };
+                let on = clips.iter().any(|c| self.set.clip(*c).is_some_and(|(_, c)| c.looped.is_none()));
+                if clips.is_empty() {
+                    self.status = "Choose a clip first".into();
+                    return Task::none();
+                }
+                self.edit(|s| {
+                    for c in &clips {
+                        edit::set_looping(s, *c, on);
+                    }
+                });
+                if on {
+                    self.status = "It repeats: drag its right edge to go on for longer".into();
+                }
+            }
+            Message::LoopPart(l) => {
+                let Some(id) = self.open else { return Task::none() };
+                self.edit(|s| {
+                    if let Some(c) = s.clip_mut(id) {
+                        let once = c.looped.is_some_and(|o| (c.length - (o.end - o.start)).abs() < 1e-6);
+                        c.looped = Some(l);
+                        if once {
+                            c.length = l.end - l.start;
+                        }
                     }
                 });
             }
@@ -3676,7 +3720,7 @@ impl App {
                 let mut new = vec![];
                 self.edit(|s| {
                     if let Some(c) = s.clip_mut(id) {
-                        let len = c.length;
+                        let len = c.extent();
                         for &i in &sel {
                             let Some(n) = c.notes.get(i).cloned() else { continue };
                             let moved = Note {
@@ -3744,7 +3788,7 @@ impl App {
                     let id = self.open;
                     self.edit(|s| {
                         if let Some(c) = id.and_then(|i| s.clip_mut(i))
-                            && step < c.length
+                            && step < c.extent()
                         {
                             c.notes.push(Note { key, start: step, length: g, velocity: 0.8, ..Default::default() });
                         }
@@ -3776,7 +3820,7 @@ impl App {
             Message::Grid(g) => self.grid = g,
             Message::Quantize => self.notes_op(|n, app| edit::quantize(n, app.0, 1.0, false)),
             Message::Legato => {
-                let len = self.open_clip().map(|(_, c)| c.length).unwrap_or(4.0);
+                let len = self.open_clip().map(|(_, c)| c.extent()).unwrap_or(4.0);
                 self.notes_op(|n, _| edit::legato(n, len));
             }
             Message::Transpose(k) => self.notes_op(|n, _| {
@@ -4530,7 +4574,7 @@ impl App {
     /// Puts notes into the open clip from a beat, those that fit, and picks them.
     fn put_notes(&mut self, notes: Vec<Note>, at: f64) {
         let Some(id) = self.open else { return };
-        let Some(length) = self.open_clip().map(|(_, c)| c.length) else { return };
+        let Some(length) = self.open_clip().map(|(_, c)| c.extent()) else { return };
         let fit: Vec<Note> = notes
             .into_iter()
             .map(|n| Note { start: n.start + at, ..n })

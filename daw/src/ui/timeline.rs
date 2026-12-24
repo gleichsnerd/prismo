@@ -835,6 +835,21 @@ fn draw_clip(
         ..Text::default()
     });
     let (top, height) = (r.y + head + 3.0, r.height - head - 6.0);
+    if c.looped.is_some() {
+        // a notch where it goes round again
+        let long = Clip { length: r.width as f64 / l.zoom as f64, notes: vec![], moved: vec![], ..c.clone() };
+        for p in long.passes(0.0, long.length).skip(1) {
+            let x = r.x + (p.at * l.zoom as f64) as f32;
+            f.fill_rectangle(Point::new(x, r.y + 1.0), Size::new(1.0, r.height - 2.0), alpha(color, 0.35 * opacity));
+            let notch = Path::new(|b| {
+                b.move_to(Point::new(x - 4.0, r.y + 1.0));
+                b.line_to(Point::new(x + 5.0, r.y + 1.0));
+                b.line_to(Point::new(x + 0.5, r.y + 6.0));
+                b.close();
+            });
+            f.fill(&notch, alpha(color, 0.8 * opacity));
+        }
+    }
     if let Some(part) = &c.audio {
         // the waveform, from the pool's overview
         let Some(sound) = l.pool.sounds.get(&part.sound) else {
@@ -856,7 +871,11 @@ fn draw_clip(
         let mut x = r.x.max(0.0);
         let end = (r.x + r.width).min(f.width());
         while x < end {
-            let secs = time::seconds(l.set, l.beat(x)) - c0;
+            let secs = if c.looped.is_some() {
+                c.content_at((l.beat(x) - c.start).max(0.0)) * 60.0 / time::tempo_at(l.set, c.start)
+            } else {
+                time::seconds(l.set, l.beat(x)) - c0
+            };
             let src = match part.warp {
                 Some(bpm) if bpm > 0.0 => part.offset + secs * time::tempo_at(l.set, c.start) / bpm,
                 _ => part.offset + secs * speed,
@@ -895,13 +914,17 @@ fn draw_clip(
     let hi = c.notes.iter().map(|n| n.key).max().unwrap_or(60) as f32;
     let span = (hi - lo).max(11.0);
     let row = (height / (span + 1.0)).clamp(2.0, 5.0);
-    let ppb = r.width as f64 / c.length;
-    for n in &c.notes {
-        if n.start >= c.length {
+    let ppb = l.zoom as f64;
+    let shown = r.width as f64 / ppb;
+    // (as long as it's being dragged to)
+    let long = Clip { length: shown, notes: vec![], moved: vec![], ..c.clone() };
+    for (p, n) in long.passes(0.0, shown).flat_map(|p| c.notes.iter().map(move |n| (p, n))) {
+        if n.start < p.from - 1e-9 || n.start >= p.to - 1e-9 {
             continue;
         }
-        let x = r.x + (n.start * ppb) as f32;
-        let len = ((n.length.min(c.length - n.start)) * ppb) as f32;
+        let opacity = if p.round > 0 { opacity * 0.6 } else { opacity };
+        let x = r.x + ((p.at + n.start - p.from) * ppb) as f32;
+        let len = ((n.length.min(p.to - n.start)) * ppb) as f32;
         let y = top + (hi + (span - (hi - lo)) / 2.0 - n.key as f32) / span * (height - row);
         let (at, size) = (Point::new(x, y), Size::new((len - 1.0).max(1.5), row));
         if !paper() {

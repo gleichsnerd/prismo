@@ -82,7 +82,7 @@ pub fn export(set: &Set) -> Vec<u8> {
             c
         };
         let mut ev = vec![(0, 0, meta(0x03, t.name.as_bytes()))];
-        for c in t.clips.iter().filter(|c| !c.mute) {
+        for c in t.clips.iter().filter(|c| !c.mute).map(|c| c.written_out()) {
             for n in c.notes.iter().filter(|n| n.start < c.length) {
                 let s = c.start + n.start;
                 let e = c.start + (n.start + n.length).min(c.length);

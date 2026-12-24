@@ -39,7 +39,7 @@ pub struct State {
 
 impl Grid<'_> {
     fn steps(&self) -> usize {
-        ((self.clip.length / self.step).round() as usize).max(1)
+        ((self.clip.extent() / self.step).round() as usize).max(1)
     }
     fn cell(&self, bounds: Rectangle) -> Size {
         let rows = self.pads.len().max(1) as f32;

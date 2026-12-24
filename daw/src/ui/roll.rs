@@ -16,12 +16,14 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
 use super::Message;
 use super::style::*;
 use crate::instrument::Expression;
-use crate::model::{Clip, Ctl, Point as At, along};
+use crate::model::{Clip, Ctl, Looped, Point as At, along};
 
 pub const KEYS: f32 = 72.0;
 pub const NOTE_ROW: f32 = 14.0;
 pub const VEL: f32 = 64.0;
 const EDGE: f32 = 6.0;
+/// the bar over the notes of a clip that goes round
+const HEAD: f32 = 16.0;
 
 /// What the strip under the notes shows, and draws.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,7 +95,13 @@ pub struct Roll<'a> {
 enum Drag {
     /// a line drawn in the strip, over the clip's beats
     Line(Vec<At>),
-    /// the same, to put it back to rest
+    /// an end of the part that repeats, or all of it
+    Loop {
+        end: Part,
+        grab: f64,
+        now: Looped,
+    },
+    /// a line put back to rest
     Wipe {
         from: f64,
         to: f64,
@@ -126,6 +134,13 @@ enum Drag {
     },
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Start,
+    End,
+    All,
+}
+
 #[derive(Default)]
 pub struct State {
     drag: Option<Drag>,
@@ -150,26 +165,29 @@ impl Roll<'_> {
         (bounds.height - VEL).max(NOTE_ROW * 4.0)
     }
     fn ppb(&self, bounds: Rectangle) -> f64 {
-        ((bounds.width - KEYS) as f64 / self.clip.length).max(1.0)
+        ((bounds.width - KEYS) as f64 / self.clip.extent()).max(1.0)
     }
     fn beat(&self, bounds: Rectangle, x: f32) -> f64 {
-        ((x - KEYS) as f64 / self.ppb(bounds)).clamp(0.0, self.clip.length)
+        ((x - KEYS) as f64 / self.ppb(bounds)).clamp(0.0, self.clip.extent())
     }
     fn x(&self, bounds: Rectangle, b: f64) -> f32 {
         KEYS + (b * self.ppb(bounds)) as f32
     }
+    fn head(&self) -> f32 {
+        if self.clip.looped.is_some() { HEAD } else { 0.0 }
+    }
     fn key(&self, y: f32) -> u8 {
-        (self.top as i32 - (y / NOTE_ROW).floor() as i32).clamp(0, 127) as u8
+        (self.top as i32 - ((y - self.head()) / NOTE_ROW).floor() as i32).clamp(0, 127) as u8
     }
     fn y(&self, key: u8) -> f32 {
-        (self.top as f32 - key as f32) * NOTE_ROW
+        (self.top as f32 - key as f32) * NOTE_ROW + self.head()
     }
     fn hit(&self, bounds: Rectangle, p: Point) -> Option<(usize, bool)> {
-        if p.y >= self.notes_h(bounds) {
+        if p.y >= self.notes_h(bounds) || p.y < self.head() {
             return None;
         }
         self.clip.notes.iter().enumerate().rev().find_map(|(i, n)| {
-            let (x0, x1) = (self.x(bounds, n.start), self.x(bounds, (n.start + n.length).min(self.clip.length)));
+            let (x0, x1) = (self.x(bounds, n.start), self.x(bounds, (n.start + n.length).min(self.clip.extent())));
             let y = self.y(n.key);
             (p.x >= x0 && p.x <= x1 && p.y >= y && p.y < y + NOTE_ROW).then(|| (i, p.x > x1 - EDGE))
         })
@@ -202,6 +220,18 @@ impl Roll<'_> {
 }
 
 impl Roll<'_> {
+    /// What of the bar over the notes is at `x`.
+    fn loop_part(&self, bounds: Rectangle, x: f32) -> Part {
+        let Some(l) = self.clip.looped else { return Part::All };
+        let (x0, x1) = (self.x(bounds, l.start), self.x(bounds, l.end));
+        let near = (x1 - x0) * 0.25;
+        match x {
+            _ if (x - x1).abs() < near.min(12.0) || x > x1 => Part::End,
+            _ if (x - x0).abs() < near.min(12.0) || x < x0 => Part::Start,
+            _ => Part::All,
+        }
+    }
+
     /// The strip under the notes when it holds a line: the clip's, or one for each note.
     fn draw_under(&self, f: &mut Frame, state: &State, bounds: Rectangle) {
         let rest = match self.under {
@@ -239,14 +269,14 @@ impl Roll<'_> {
             Under::Moved(c) => {
                 if let Some(m) = self.clip.moved.iter().find(|m| m.ctl == c) {
                     any = !m.points.is_empty();
-                    line(&m.points, 0.0, self.clip.length);
+                    line(&m.points, 0.0, self.clip.extent());
                 }
             }
             Under::Touch(what) => {
                 for n in &self.clip.notes {
                     if let Some(t) = &n.touch {
                         any |= !t.of(what).is_empty();
-                        line(t.of(what), n.start, (n.start + n.length).min(self.clip.length));
+                        line(t.of(what), n.start, (n.start + n.length).min(self.clip.extent()));
                     }
                 }
             }
@@ -344,6 +374,16 @@ impl canvas::Program<Message> for Roll<'_> {
                     state.drag = Some(Drag::Velocity { index: pick, value: v });
                     return Some(Action::request_redraw().and_capture());
                 }
+                if let Some(now) = self.clip.looped
+                    && p.y < HEAD
+                {
+                    if p.x < KEYS {
+                        return None;
+                    }
+                    let end = self.loop_part(bounds, p.x);
+                    state.drag = Some(Drag::Loop { end, grab: self.beat(bounds, p.x), now });
+                    return Some(Action::request_redraw().and_capture());
+                }
                 let key = self.key(p.y);
                 if p.x < KEYS {
                     state.drag = Some(Drag::Key(key));
@@ -381,8 +421,8 @@ impl canvas::Program<Message> for Roll<'_> {
                     return Some(Action::request_redraw().and_capture());
                 }
                 let start =
-                    self.floor(self.beat(bounds, p.x), free).min(self.clip.length - self.grid.max(0.0625)).max(0.0);
-                let length = state.length.unwrap_or(self.grid.max(0.0625)).min(self.clip.length - start);
+                    self.floor(self.beat(bounds, p.x), free).min(self.clip.extent() - self.grid.max(0.0625)).max(0.0);
+                let length = state.length.unwrap_or(self.grid.max(0.0625)).min(self.clip.extent() - start);
                 state.drag = Some(Drag::New { key, start, length });
                 Some(Action::publish(Message::Audition { key, on: true }).and_capture())
             }
@@ -393,11 +433,11 @@ impl canvas::Program<Message> for Roll<'_> {
                 match drag {
                     Drag::New { start, length, .. } => {
                         let end = if free { self.beat(bounds, p.x) } else { (self.beat(bounds, p.x) / g).ceil() * g };
-                        *length = (end - *start).max(if free { 0.01 } else { g }).min(self.clip.length - *start);
+                        *length = (end - *start).max(if free { 0.01 } else { g }).min(self.clip.extent() - *start);
                     }
                     Drag::Move { grab, key, start, .. } => {
                         let s = self.snap(self.beat(bounds, p.x) - *grab, state.modifiers.alt() && false);
-                        *start = s.clamp(0.0, (self.clip.length - 0.01).max(0.0));
+                        *start = s.clamp(0.0, (self.clip.extent() - 0.01).max(0.0));
                         *key = self.key(p.y.min(notes_h - 1.0));
                     }
                     Drag::Resize { index, length } => {
@@ -416,6 +456,26 @@ impl canvas::Program<Message> for Roll<'_> {
                         let (lo, hi) = (last.min(at.beat), last.max(at.beat));
                         l.retain(|x| x.beat == last || x.beat < lo || x.beat > hi);
                         l.push(at);
+                    }
+                    Drag::Loop { end, grab, now } => {
+                        let was = self.clip.looped?;
+                        let g = if free { 0.0 } else { g.max(0.25) };
+                        let least = g.max(0.25);
+                        // (past the right edge, it gets longer)
+                        let raw = ((p.x - KEYS) as f64 / self.ppb(bounds)).max(0.0);
+                        let b = if g > 0.0 { (raw / g).round() * g } else { raw };
+                        match end {
+                            Part::Start => now.start = b.min(was.end - least).max(0.0),
+                            Part::End => now.end = b.max(was.start + least),
+                            Part::All => {
+                                let by = self.snap(raw - *grab, free).max(-was.start);
+                                (now.start, now.end) = (was.start + by, was.end + by);
+                            }
+                        }
+                        // it sets off from the start, unless it was told otherwise
+                        if was.from == was.start || now.from >= now.end {
+                            now.from = now.start;
+                        }
                     }
                     Drag::Wipe { to, .. } => *to = self.beat(bounds, p.x),
                     Drag::Key(_) => return None,
@@ -441,6 +501,7 @@ impl canvas::Program<Message> for Roll<'_> {
                         Message::DrawUnder(l)
                     }
                     Drag::Wipe { .. } => return None,
+                    Drag::Loop { now, .. } => Message::LoopPart(now),
                     Drag::Key(key) => Message::Audition { key, on: false },
                     Drag::New { key, start, length } => {
                         state.length = Some(length);
@@ -497,7 +558,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 continue;
             }
             let k = k as u8;
-            let y = r as f32 * NOTE_ROW;
+            let y = r as f32 * NOTE_ROW + self.head();
             if y >= notes_h {
                 break;
             }
@@ -551,7 +612,7 @@ impl canvas::Program<Message> for Roll<'_> {
         // the grid
         let ppb = self.ppb(bounds);
         let g = self.grid.max(1.0 / 64.0);
-        let steps = (self.clip.length / g).round() as i64;
+        let steps = (self.clip.extent() / g).round() as i64;
         for s in 0..=steps {
             let b = s as f64 * g;
             let x = self.x(bounds, b).round();
@@ -568,6 +629,33 @@ impl canvas::Program<Message> for Roll<'_> {
         }
         f.fill_rectangle(Point::new(KEYS - 1.0, 0.0), Size::new(1.0, bounds.height), LINE());
 
+        if let Some(l) = self.clip.looped {
+            let l = match &state.drag {
+                Some(Drag::Loop { now, .. }) => *now,
+                _ => l,
+            };
+            let (x0, x1) = (self.x(bounds, l.start), self.x(bounds, l.end));
+            f.fill_rectangle(Point::ORIGIN, Size::new(w, HEAD), BG());
+            f.fill_rectangle(Point::new(0.0, HEAD - 1.0), Size::new(w, 1.0), LINE());
+            f.fill_text(Text {
+                content: "Repeats".into(),
+                position: Point::new(8.0, HEAD / 2.0),
+                color: DIM(),
+                size: 9.0.into(),
+                font: SANS,
+                align_y: alignment::Vertical::Center,
+                ..Text::default()
+            });
+            f.fill_rectangle(Point::new(x0, 4.0), Size::new((x1 - x0).max(2.0), 7.0), alpha(self.color, 0.55));
+            for x in [x0, x1 - 3.0] {
+                f.fill_rectangle(Point::new(x, 2.0), Size::new(3.0, 11.0), TEXT());
+            }
+            // what's outside it isn't played again
+            let dark = alpha(BG(), 0.55);
+            f.fill_rectangle(Point::new(KEYS, HEAD), Size::new((x0 - KEYS).max(0.0), notes_h - HEAD), dark);
+            f.fill_rectangle(Point::new(x1, HEAD), Size::new((w - x1).max(0.0), notes_h - HEAD), dark);
+        }
+
         // the notes
         let (dk, db, copying) = match state.drag {
             Some(Drag::Move { key, start, origin_key, origin_start, copy, .. }) => {
@@ -581,7 +669,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 return;
             }
             let x0 = self.x(bounds, start);
-            let x1 = self.x(bounds, (start + length).min(self.clip.length));
+            let x1 = self.x(bounds, (start + length).min(self.clip.extent()));
             let y = self.y(key as u8);
             if y < -NOTE_ROW || y > notes_h {
                 return;
@@ -602,7 +690,7 @@ impl canvas::Program<Message> for Roll<'_> {
             _ => None,
         };
         for (i, n) in self.clip.notes.iter().enumerate() {
-            if n.start >= self.clip.length {
+            if n.start >= self.clip.extent() {
                 continue;
             }
             let sel = self.selected.contains(&i);
@@ -645,7 +733,7 @@ impl canvas::Program<Message> for Roll<'_> {
             self.draw_under(&mut f, state, bounds);
         }
         for (i, n) in self.clip.notes.iter().enumerate() {
-            if n.start >= self.clip.length || self.under != Under::Velocity {
+            if n.start >= self.clip.extent() || self.under != Under::Velocity {
                 continue;
             }
             let v = match vel_drag {
@@ -693,10 +781,18 @@ impl canvas::Program<Message> for Roll<'_> {
             Some(Drag::Move { .. }) => return Interaction::Grabbing,
             Some(Drag::Resize { .. }) | Some(Drag::New { .. }) => return Interaction::ResizingHorizontally,
             Some(Drag::Velocity { .. }) => return Interaction::ResizingVertically,
+            Some(Drag::Loop { .. }) => return Interaction::ResizingHorizontally,
             Some(Drag::Line(_) | Drag::Wipe { .. }) => return Interaction::Crosshair,
             _ => {}
         }
         let Some(p) = cursor.position_in(bounds) else { return Interaction::default() };
+        if p.y < self.head() {
+            return if self.loop_part(bounds, p.x) == Part::All {
+                Interaction::Grab
+            } else {
+                Interaction::ResizingHorizontally
+            };
+        }
         if p.x < KEYS {
             return Interaction::Pointer;
         }

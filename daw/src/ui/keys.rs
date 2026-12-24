@@ -94,6 +94,7 @@ pub const ALL: &[(&str, &[Short])] = &[
             once(&["Cmd+E"], "Split clips at the playhead", || Message::Split),
             once(&["Cmd+J"], "Join clips", || Message::Join),
             once(&["Shift+M"], "Mute clips", || Message::ClipMute),
+            once(&["Shift+L"], "Repeat clips", || Message::ClipLoop),
             once(&["Q"], "Tidy the notes' timing", || Message::Quantize),
             held(&["Shift+Up"], "Notes up an octave", || Message::Transpose(12)),
             held(&["Shift+Down"], "Notes down an octave", || Message::Transpose(-12)),

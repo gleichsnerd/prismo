@@ -245,6 +245,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         AddPlugin(_, true) => ("Add a new track that plays it", ""),
         AddPlugin(_, false) => ("Add it to the selected track's effects", ""),
         AddDevice(..) => ("Add it to the selected track", ""),
+        ClipLoop => ("Play it round and round. Then drag its right edge to go on for longer", "Shift+L"),
         BluetoothLook(true) => ("Look for MIDI keyboards and controllers over Bluetooth", ""),
         BluetoothLook(false) => ("Stop looking for Bluetooth keyboards", ""),
         BluetoothJoin(_) => ("Play from this one, now and next time", ""),
