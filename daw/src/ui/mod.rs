@@ -3061,6 +3061,7 @@ impl App {
                 });
                 if made != 0 {
                     self.mod_sel = Some(made);
+                    return self.show_motion();
                 }
             }
             Message::ModSelect(m) => self.mod_sel = Some(m),
@@ -4103,6 +4104,7 @@ impl App {
                 };
             }
             Message::ModRoute(track, target) => {
+                let what = target.clone();
                 let sel = self.mod_sel;
                 let mut chosen = 0;
                 self.edit(|s| {
@@ -4115,7 +4117,7 @@ impl App {
                         Some(i) => i,
                         None => {
                             let mut m = Modulator::lfo(fresh);
-                            m.name = "LFO 1".into();
+                            m.name = "Motion 1".into();
                             t.mods.push(m);
                             t.mods.len() - 1
                         }
@@ -4132,6 +4134,12 @@ impl App {
                 if chosen != 0 {
                     self.mod_sel = Some(chosen);
                     self.tab = Tab::Devices;
+                    self.panel = true;
+                    self.track = Some(track);
+                    let what = timeline::target_name(&self.set, track, &what);
+                    self.status =
+                        format!("{what} moves by itself now. How fast and how far are under Motion, on the right");
+                    return self.show_motion();
                 }
             }
             Message::ModDepth(track, m, i, v) => self.gesture(|s| {

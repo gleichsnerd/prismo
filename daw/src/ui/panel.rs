@@ -136,6 +136,11 @@ impl App {
         )
     }
 
+    /// Scrolls the row to its end, where what moves the knobs is.
+    pub(crate) fn show_motion(&self) -> iced::Task<Message> {
+        iced::widget::operation::snap_to("devices", scrollable::RelativeOffset { x: 1.0, y: 0.0 })
+    }
+
     /// Scrolls the row of effects so the newest is in view, with the effects to add beside it.
     pub(crate) fn show_newest(&self, track: u64) -> iced::Task<Message> {
         let Some(t) = self.set.track(track) else { return iced::Task::none() };
@@ -538,7 +543,9 @@ impl App {
             .automation
             .iter()
             .filter(|l| !l.points.is_empty())
-            .filter_map(|l| if let Target::Instrument { id } = &l.target { Some(id.clone()) } else { None })
+            .map(|l| &l.target)
+            .chain(moved(t))
+            .filter_map(|g| if let Target::Instrument { id } = g { Some(id.clone()) } else { None })
             .collect();
         let mut grid = column![].spacing(2);
         for chunk in shown.chunks(10) {
@@ -873,14 +880,16 @@ impl App {
         if self.plugins.contains_key(&id) {
             head = head.push(small("Window", false, MINT(), Message::PluginWindow(id))).push(self.preset_picker(id));
         }
-        let automated: Vec<usize> = t
-            .automation
-            .iter()
-            .filter(|l| !l.points.is_empty())
-            .filter_map(|l| {
-                if let Target::Device { device, param } = l.target { (device == id).then_some(param) } else { None }
-            })
-            .collect();
+        let automated: Vec<usize> =
+            t.automation
+                .iter()
+                .filter(|l| !l.points.is_empty())
+                .map(|l| &l.target)
+                .chain(moved(t))
+                .filter_map(|g| {
+                    if let Target::Device { device, param } = *g { (device == id).then_some(param) } else { None }
+                })
+                .collect();
         let visible: Vec<(usize, &ParamSpec)> = spec.params.iter().enumerate().filter(|(_, p)| !p.hidden).collect();
         if !self.plugins.contains_key(&id) && !visible.is_empty() && d.kind != "looper" {
             head = head.push(self.fx_picker(of, Some(&d.kind), "Presets"));
@@ -3175,18 +3184,30 @@ fn named(name: &str) -> &'static ParamSpec {
     p
 }
 
+/// The controls that something's moving: they're ringed, as those that follow a line are.
+fn moved(t: &Track) -> impl Iterator<Item = &Target> {
+    t.mods.iter().filter(|m| m.on).flat_map(|m| &m.routes).map(|r| &r.target)
+}
+
+/// The rest of what can move a knob: what it's called here, and to `Message::AddModOf`.
+const MORE_MOTION: [(&str, &str); 4] =
+    [("One knob", "Knob"), ("Follow a sound", "Follower"), ("Steps", "Steps"), ("From code", "Wish")];
+
 fn mod_specs() -> &'static [ParamSpec] {
     static S: std::sync::OnceLock<Vec<ParamSpec>> = std::sync::OnceLock::new();
     S.get_or_init(|| {
         vec![
-            ParamSpec::new("rate", "Beats", "beats", 0.0625, 64.0, 4.0).log(),
-            ParamSpec::new("phase", "Phase", "", 0.0, 1.0, 0.0),
-            ParamSpec::new("attack", "Attack", "s", 0.001, 10.0, 0.01).log(),
-            ParamSpec::new("decay", "Decay", "s", 0.001, 10.0, 0.3).log(),
-            ParamSpec::new("sustain", "Sustain", "", 0.0, 1.0, 0.0),
-            ParamSpec::new("release", "Release", "s", 0.001, 10.0, 0.2).log(),
-            ParamSpec::new("gain", "Gain", "dB", -24.0, 24.0, 0.0),
+            ParamSpec::new("rate", "How long", "beats", 0.0625, 64.0, 4.0).log(),
+            ParamSpec::new("phase", "Starts at", "%", 0.0, 1.0, 0.0),
+            ParamSpec::new("attack", "Fade in", "s", 0.001, 10.0, 0.01).log(),
+            ParamSpec::new("decay", "Settle", "s", 0.001, 10.0, 0.3).log(),
+            ParamSpec::new("sustain", "Hold", "%", 0.0, 1.0, 0.0),
+            ParamSpec::new("release", "Fade out", "s", 0.001, 10.0, 0.2).log(),
+            ParamSpec::new("gain", "Strength", "dB", -24.0, 24.0, 0.0),
             ParamSpec::new("knob", "Turn", "%", 0.0, 1.0, 0.0),
+            // (one that follows a sound, by how loud it is)
+            ParamSpec::new("attack", "Rises in", "s", 0.001, 10.0, 0.01).log(),
+            ParamSpec::new("release", "Falls in", "s", 0.001, 10.0, 0.2).log(),
         ]
     })
 }
@@ -3198,14 +3219,15 @@ impl App {
         let col = track_color(t.color);
         let mut head = row![text("Motion").size(11).font(SANS).color(DIM()).width(Fill)].spacing(4);
         head = head
-            .push(small("+ LFO", false, VIOLET(), Message::AddMod(tid, false)))
-            .push(small("+ Envelope", false, VIOLET(), Message::AddMod(tid, true)))
+            .push(small("+ In time", false, VIOLET(), Message::AddMod(tid, false)))
+            .push(small("+ On each note", false, VIOLET(), Message::AddMod(tid, true)))
             .push(
-                pick_list(vec!["Knob", "Follower", "Steps", "Wish"], None::<&str>, move |k| {
-                    Message::AddModOf(tid, k.into())
+                pick_list(MORE_MOTION.map(|m| m.0).to_vec(), None::<&str>, move |k| {
+                    Message::AddModOf(tid, MORE_MOTION.iter().find(|m| m.0 == k).map_or("Knob", |m| m.1).into())
                 })
                 .named("Add more motion")
                 .placeholder("+ more")
+                .width(98)
                 .text_size(11)
                 .padding([4, 6])
                 .style(picker),
@@ -3213,7 +3235,7 @@ impl App {
         let mut body = column![head].spacing(6);
         if t.mods.is_empty() {
             body = body.push(
-                text("These turn knobs for you, over and over (LFO) or each time a note plays (envelope). The quickest way: point at a knob, press its \u{2026} and choose Make it move by itself")
+                text("These turn knobs for you, over and over in time with the song, or each time a note plays. The quickest way: point at a knob, press its \u{2026} and choose Make it move by itself")
                     .size(11)
                     .font(SANS)
                     .color(DIM()),
@@ -3241,8 +3263,8 @@ impl App {
         match sel.source {
             Source::Lfo { wave, beats, phase } => {
                 controls = controls.push(
-                    pick_list(Wave::ALL.map(|w| w.name()).to_vec(), Some(wave.name()), move |n| {
-                        Message::ModWave(tid, mid, Wave::ALL.into_iter().find(|w| w.name() == n).unwrap_or_default())
+                    pick_list(Wave::ALL.map(|w| w.plain()).to_vec(), Some(wave.plain()), move |n| {
+                        Message::ModWave(tid, mid, Wave::ALL.into_iter().find(|w| w.plain() == n).unwrap_or_default())
                     })
                     .named("Shape")
                     .text_size(11)
@@ -3281,8 +3303,9 @@ impl App {
                         .padding([4, 6])
                         .style(picker),
                 );
-                for (k, v) in [(2, attack), (5, release), (6, gain)] {
-                    knobs = knobs.push(self.knob(&specs[k], v, col, false, move |x| Message::ModSet(tid, mid, k, x)));
+                for (k, says, v) in [(2, 8, attack), (5, 9, release), (6, 6, gain)] {
+                    knobs =
+                        knobs.push(self.knob(&specs[says], v, col, false, move |x| Message::ModSet(tid, mid, k, x)));
                 }
             }
             Source::Steps { beats, ref values } => {
@@ -3341,6 +3364,9 @@ impl App {
             .spacing(6),
         );
         let mut routes = column![].spacing(3);
+        if !sel.routes.is_empty() && sel.turned().is_none() {
+            routes = routes.push(text("What it moves, and how far").size(11).font(SANS).color(DIM()));
+        }
         for (i, r) in sel.routes.iter().enumerate() {
             routes = routes.push(
                 row![
@@ -3379,7 +3405,7 @@ impl App {
                 let tg = targets.iter().find(|(x, _)| *x == n).map(|(_, t)| t.clone()).unwrap_or(Target::Volume);
                 Message::ModRoute(tid, tg)
             })
-            .placeholder("Move…")
+            .placeholder(if sel.routes.is_empty() { "Choose what it moves…" } else { "Move something else, too…" })
             .text_size(11)
             .padding([4, 6])
             .style(picker),

@@ -2767,17 +2767,17 @@ fn effects_start_with_a_few() {
         drive(app, |ui| yes = ui.find(s).is_ok());
         yes
     };
-    for (s, few) in [("Reverb", true), ("Echoes", true), ("Vocoder", false), ("+ LFO", false)] {
+    for (s, few) in [("Reverb", true), ("Echoes", true), ("Vocoder", false), ("+ In time", false)] {
         assert_eq!(there(&mut app, s), few, "{s}");
     }
     drive(&mut app, |ui| {
         ui.click("All effects").unwrap();
     });
-    assert!(there(&mut app, "Vocoder") && there(&mut app, "+ LFO"));
+    assert!(there(&mut app, "Vocoder") && there(&mut app, "+ In time"));
     // a knob made to move shows what's moving it, wherever that was asked for
     let _ = app.update(Message::AllFx(false));
     let _ = app.update(Message::AddMod(first, false));
-    assert!(there(&mut app, "+ LFO"));
+    assert!(there(&mut app, "+ In time"));
 }
 
 #[test]
@@ -4557,4 +4557,24 @@ fn browse_knows_what_sounds_are_like() {
         ui.click("Clear the search").unwrap();
     });
     assert!(app.can_hear().len() > 100);
+}
+
+/// Having a knob move by itself says so, shows it on the knob, and is in plain words.
+#[test]
+fn a_knob_that_moves_by_itself_says_so() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::OpenTrack(t));
+    let cut = prismo_daw::model::Target::Instrument { id: "f1_cutoff".into() };
+    let _ = app.update(Message::ModRoute(t, cut));
+    assert!(app.status.starts_with("Brightness moves by itself"), "{}", app.status);
+    shot(&app, "moves-itself");
+    drive(&mut app, |ui| {
+        for w in ["Motion", "Motion 1", "What it moves, and how far"] {
+            ui.find(w).unwrap_or_else(|_| panic!("no {w}"));
+        }
+        for w in ["LFO 1", "Sine", "Phase"] {
+            assert!(ui.find(w).is_err(), "{w}");
+        }
+    });
 }

@@ -64,6 +64,8 @@ const ALSO: &[(&str, &str)] = &[
     ("add chord", "chords harmony"),
     ("move the track", "order reorder arrange"),
     ("rename", "name call title"),
+    ("add motion:", "lfo wobble modulation modulate"),
+    ("add motion on each note", "envelope modulation modulate adsr"),
     ("colour the track", "color"),
     ("help", "tutorial manual learn guide lost"),
     ("first steps", "tutorial learn beginner new"),
@@ -333,8 +335,8 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             all.push(("Surprise me: a sound like this one".into(), "".into(), Message::Surprise(t)));
         }
         all.push(("Freeze the selected track to audio".into(), "".into(), Message::Freeze(t)));
-        all.push(("Add an LFO to the selected track".into(), "".into(), Message::AddMod(t, false)));
-        all.push(("Add an envelope to the selected track".into(), "".into(), Message::AddMod(t, true)));
+        all.push(("Add motion: moves a knob over and over, in time".into(), "".into(), Message::AddMod(t, false)));
+        all.push(("Add motion on each note: moves a knob when one plays".into(), "".into(), Message::AddMod(t, true)));
         for d in crate::devices::all() {
             let what = super::tips::EFFECTS.iter().flat_map(|e| e.1).find(|e| e.0 == d.kind).map(|e| e.1);
             all.push((

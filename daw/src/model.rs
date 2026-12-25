@@ -727,6 +727,16 @@ impl Wave {
             Wave::Random => "Random",
         }
     }
+    /// How it goes, for someone who's never seen one drawn. (The Studio says the same.)
+    pub fn plain(self) -> &'static str {
+        match self {
+            Wave::Sine => "Swing",
+            Wave::Triangle => "Up and down",
+            Wave::Saw => "Rise",
+            Wave::Square => "Switch",
+            Wave::Random => "Jump about",
+        }
+    }
     /// -1 .. 1 at `phase` (cycles); `cycle` numbers the cycle, for Random
     pub fn at(self, phase: f64) -> f32 {
         let x = phase.rem_euclid(1.0) as f32;
@@ -812,7 +822,7 @@ impl Modulator {
     pub fn lfo(id: u64) -> Modulator {
         Modulator {
             id,
-            name: "LFO".into(),
+            name: "Motion".into(),
             source: Source::Lfo { wave: Wave::Sine, beats: 4.0, phase: 0.0 },
             routes: Vec::new(),
             on: true,
@@ -821,7 +831,7 @@ impl Modulator {
     pub fn envelope(id: u64) -> Modulator {
         Modulator {
             id,
-            name: "Envelope".into(),
+            name: "On each note".into(),
             source: Source::Envelope { attack: 0.01, decay: 0.3, sustain: 0.0, release: 0.2 },
             routes: Vec::new(),
             on: true,
@@ -855,7 +865,7 @@ impl Modulator {
     pub fn follower(id: u64) -> Modulator {
         Modulator {
             id,
-            name: "Follower".into(),
+            name: "Follows".into(),
             source: Source::Follower { track: None, attack: 0.01, release: 0.2, gain: 0.0 },
             routes: Vec::new(),
             on: true,
