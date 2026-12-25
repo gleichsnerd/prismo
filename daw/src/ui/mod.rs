@@ -1036,6 +1036,8 @@ pub struct App {
     said: std::time::Instant,
     /// the track whose R was lit by pressing Record, not by hand
     lit: Option<u64>,
+    /// when a keyboard or a controller was last played
+    touched: Option<std::time::Instant>,
     /// sounds being dropped on the window
     dropped: Vec<PathBuf>,
     /// where the hits are in the sound the open clip plays, and which that is
@@ -1804,6 +1806,7 @@ impl App {
             made: None,
             said: std::time::Instant::now(),
             lit: None,
+            touched: None,
             dropped: vec![],
             hits: (0, Vec::new()),
             stale: false,
@@ -7868,6 +7871,10 @@ impl App {
 
     /// A controller message: learning, mappings, and the script's handlers.
     fn midi_in(&mut self, m: [u8; 3]) {
+        // (a clock ticking isn't somebody playing)
+        if m[0] < 0xf0 {
+            self.touched = Some(std::time::Instant::now());
+        }
         if let Some(s) = &self.script {
             let _ = s.tx.send(crate::script::ToScript::Midi(m));
         }
@@ -8447,7 +8454,9 @@ impl App {
     /// from here. (Not under a click, nor with others, nor someone playing along: that may be for more.)
     fn over(&self) -> Option<f64> {
         let kept = self.recording || self.record_soon || self.set.metronome || self.lead.is_some() || self.piano;
-        if !self.playing || kept || self.set.tracks.iter().any(|t| t.arm) {
+        // (someone playing along on a keyboard is given time to breathe)
+        let along = self.touched.is_some_and(|t| t.elapsed() < Duration::from_secs(15));
+        if !self.playing || kept || along || self.set.tracks.iter().any(|t| t.arm) {
             return None;
         }
         let from = self.nothing_after()?;
@@ -9244,6 +9253,10 @@ mod from_the_end {
             hold(&mut app);
             assert_eq!(app.over(), None);
         }
+        let _ = app.update(Message::MidiIn([0x90, 60, 100]));
+        let _ = app.update(Message::Tick);
+        assert!(app.playing, "someone's playing along");
+        app.touched = app.touched.map(|t| t - Duration::from_secs(20));
         let _ = app.update(Message::Tick);
         assert_eq!((app.playing, app.playhead), (false, 0.0), "{}", app.status);
         // and wherever it's put, it's in sight
