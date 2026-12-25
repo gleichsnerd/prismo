@@ -5037,6 +5037,10 @@ impl App {
                 {
                     let _ = self.update(Message::InstParam(track, with.into(), on));
                     self.status = why.into();
+                } else if let Some(why) = crate::params::quiet(&t.instrument, &id)
+                    && t.instrument.at(&id, def) != v
+                {
+                    self.status = why.into();
                 }
                 let Some(t) = self.set.track(track) else { return Task::none() };
                 let index = crate::params::index_of(&t.instrument, &id);

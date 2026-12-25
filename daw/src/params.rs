@@ -390,6 +390,27 @@ pub fn needs(inst: &crate::model::Instrument, id: &str) -> Option<(&'static str,
     }
 }
 
+/// Why turning a control wouldn't be heard, where what it waits on is for whoever's turning it to
+/// choose.
+pub fn quiet(inst: &crate::model::Instrument, id: &str) -> Option<&'static str> {
+    use crate::model::{Instrument, Synth};
+    let holds = || inst.at("env_sustain", 1.0) > 0.99;
+    match (inst, id) {
+        (Instrument::Prism { .. }, "env_decay") if holds() => {
+            Some("To hear that, turn Sustain down: a note stays at full strength now")
+        }
+        (Instrument::Own { synth: Synth::Fm, .. }, "env_decay") if holds() => {
+            Some("To hear that, turn Hold down: a note stays at full strength now")
+        }
+        (Instrument::Own { synth: Synth::Fm, .. }, "bright" | "t2_ratio") => {
+            let still = |from: usize| (1..=4).all(|to| inst.at(&format!("{from}>{to}"), 0.0) < 0.001);
+            let alone = if id == "bright" { (1..=4).all(still) } else { still(2) && inst.at("t2_level", 0.0) < 0.001 };
+            alone.then_some("To hear that, turn Metal up: it's what this changes, and it's at nothing now")
+        }
+        _ => None,
+    }
+}
+
 /// The few controls that change an instrument most, in plain words, for the first page: each is
 /// one of its parameters under another name. Empty for a plugin, whose controls are its own.
 pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {

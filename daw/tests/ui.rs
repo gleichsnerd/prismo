@@ -4424,6 +4424,27 @@ fn no_knob_is_silent() {
     }
 }
 
+/// A blank synth's knobs say what they're waiting for.
+#[test]
+fn a_blank_synth_says_where_to_start() {
+    let mut app = App::new(Set::default(), None, false);
+    let blank = prismo_daw::model::Instrument::own("Four tones, to build on").unwrap();
+    let _ = app.update(Message::AddTrack(Kind::Instrument, blank));
+    let t = app.set.tracks[0].id;
+    for (id, v, word) in [("bright", 1.5, "Metal"), ("t2_ratio", 3.0, "Metal"), ("env_decay", 90.0, "Hold")] {
+        app.status.clear();
+        let _ = app.update(Message::InstParam(t, id.into(), v));
+        assert!(app.status.contains(word), "{id}: {}", app.status);
+    }
+    let _ = app.update(Message::InstParam(t, "2>1".into(), 0.5));
+    let _ = app.update(Message::InstParam(t, "env_sustain".into(), 0.3));
+    app.status.clear();
+    for (id, v) in [("bright", 1.2), ("t2_ratio", 2.0), ("env_decay", 120.0)] {
+        let _ = app.update(Message::InstParam(t, id.into(), v));
+        assert_eq!(app.status, "", "{id}");
+    }
+}
+
 /// An effect's knob that couldn't be heard says why, or is made to be.
 #[test]
 fn effects_say_why_theyre_quiet() {
