@@ -6120,7 +6120,10 @@ impl App {
             Message::GridRelease => self.grid_release(),
             Message::GridScene(r) => self.grid_scene(r),
             Message::GridStop(t) => self.grid_stop(t),
-            Message::GridSong => self.send(Command::Grid(audio::Grid::Song)),
+            Message::GridSong => {
+                self.send(Command::Grid(audio::Grid::Song));
+                self.status = "Every track plays the song again".into();
+            }
             Message::GridChoose(t, r) => self.grid_choose(t, r),
             Message::GridAdd(t, r) => self.grid_add(t, r),
             Message::GridTake(t, r) => self.take_into(t, r),

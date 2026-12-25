@@ -781,6 +781,18 @@ impl App {
                 Position::Top,
             )
         });
+        // the timeline goes by in silence while the grid has its tracks, and the way back is on another page
+        let taken = (self.playing && self.view == View::Arrange && self.grid_going()).then(|| {
+            tip(
+                button(text("Playing from Clips. Back to the song").size(11).font(SANS))
+                    .padding([4, 8])
+                    .style(chip(true, AMBER()))
+                    .on_press(Message::GridSong),
+                "Clips started or stopped on the Clips page play instead of what's here. This hands their tracks back",
+                "",
+                Position::Top,
+            )
+        });
         let (m, s, i) = self.lufs;
         let tab = |label: &'static str, t: Tab| {
             quiet_at(label, self.panel && self.tab == t, BLUE(), Message::SetTab(t), Position::Top)
@@ -802,9 +814,10 @@ impl App {
             row![
                 tabs,
                 // (a small window has room for only one of these)
-                text(if self.size.0 < 1300.0 && (!self.status.is_empty() || hushed.is_some()) { "" } else { hint }).size(11).font(SANS).color(DIM()).width(Fill),
+                text(if self.size.0 < 1300.0 && (!self.status.is_empty() || hushed.is_some() || taken.is_some()) { "" } else { hint }).size(11).font(SANS).color(DIM()).width(Fill),
                 text(self.status.clone()).size(11).font(SANS).color(if bad_news(&self.status) { AMBER() } else { MINT() }),
                 self.just_made().then(|| small_at("Show it", true, MINT(), Message::ShowMade, Position::Top)),
+                taken,
                 hushed,
                 silent,
                 // (how loud it is belongs with mixing, and how hard the computer works only matters near the end of it)
