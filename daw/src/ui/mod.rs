@@ -2692,6 +2692,15 @@ impl App {
                     let _ = self.update(Message::Seek(from));
                     self.status = "From the start: there was nothing left to play".into();
                 }
+                if !self.playing && self.nothing_at_all() {
+                    self.status = if self.set.tracks.is_empty() {
+                        "There's nothing to play yet. Add a track to begin".into()
+                    } else if self.panel && self.tab == Tab::Script {
+                        "There's nothing to play yet. Press Run first, and the code plays".into()
+                    } else {
+                        "There's nothing to play yet. Add a clip to a track, or press Start with… on one".into()
+                    };
+                }
                 self.playing = !self.playing;
                 self.send(if self.playing { Command::Play } else { Command::Stop });
             }
@@ -3647,6 +3656,14 @@ impl App {
                     if let Some(c) = self.set.tracks[0].clips.first().map(|c| c.id) {
                         return self.update(Message::OpenClip(c));
                     }
+                }
+                if name == "live" {
+                    // the code's what it was chosen for: in sight, and ready to be heard
+                    (self.tab, self.panel) = (Tab::Script, true);
+                    let task = self.update(Message::ScriptRun);
+                    self.status =
+                        "Press Play to hear this code. Change it, and press Run to hear what you changed".into();
+                    return task;
                 }
             }
             Message::RestoreAutosave => {
@@ -8392,6 +8409,12 @@ impl App {
         }
     }
 
+    /// Whether there's nothing in the song that could be heard, but the click.
+    fn nothing_at_all(&self) -> bool {
+        let clips = self.set.tracks.iter().all(|t| t.clips.is_empty() && t.slots.is_empty());
+        clips && self.loops.is_empty() && self.set.film.is_none() && !self.set.metronome
+    }
+
     /// The tracks being recorded, by name.
     pub fn taking(&self) -> String {
         let of: Vec<&str> = self.set.tracks.iter().filter(|t| t.arm).map(|t| t.name.as_str()).collect();
@@ -9032,6 +9055,23 @@ mod copies {
         let mut v: Vec<f64> = app.set.tracks[track].clips.iter().map(|c| c.start).collect();
         v.sort_by(f64::total_cmp);
         v
+    }
+
+    /// Whoever asks for live coding is shown code, and it's running.
+    #[test]
+    fn live_coding_starts_with_code() {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::Template("live".into()));
+        assert_eq!((app.tab, app.panel), (Tab::Script, true));
+        assert!(!app.loops.is_empty() && !app.nothing_at_all(), "{:?}", app.script_log);
+        assert!(app.status.starts_with("Press Play to hear this code"), "{}", app.status);
+        assert!(!app.dirty, "nothing to save yet");
+        // and an empty song is known for one (the band's has its click on)
+        for (name, empty) in [("band", false), ("empty", true), ("beat", false), ("demo", false)] {
+            let mut app = App::new(Set::default(), None, false);
+            let _ = app.update(Message::Template(name.into()));
+            assert_eq!(app.nothing_at_all(), empty, "{name}");
+        }
     }
 
     /// Copies go one after another, however often it's asked for, and never unsaid on top of each other.

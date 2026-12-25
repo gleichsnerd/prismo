@@ -1796,7 +1796,10 @@ impl App {
             .font(MONO)
             .color(DIM()),
             Space::new().width(Fill),
-            text("Cmd+Enter runs · Bake writes the loop region into clips").size(11).font(SANS).color(DIM()),
+            text(format!("{} runs it. Bake turns what it plays into clips", super::tips::keys("Cmd+Enter")))
+                .size(11)
+                .font(SANS)
+                .color(DIM()),
             small("Open…", false, VIOLET(), Message::WishOpen),
             small("Save as .wish…", false, VIOLET(), Message::SaveWish(self.editor.text())),
         ]
