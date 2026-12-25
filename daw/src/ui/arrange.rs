@@ -808,7 +808,11 @@ impl App {
             .spacing(14)
             .align_y(Alignment::Center),
         )
-        .padding([5, 12])
+        // (two lines of words fit, and it's no taller for them: nothing above moves as they change)
+        .height(29.6)
+        .align_y(Alignment::Center)
+        .padding([0, 12])
+        .clip(true)
         .width(Fill)
         .style(panel)
         .into()

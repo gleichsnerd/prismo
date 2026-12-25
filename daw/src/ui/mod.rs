@@ -1155,17 +1155,75 @@ pub enum AutoMode {
 fn step_name(m: &Message) -> String {
     let d = format!("{m:?}");
     let head: String = d.chars().take_while(|c| c.is_alphanumeric()).collect();
+    // (as somebody would say it: the rest are their own names, spaced out)
     let nicer = match head.as_str() {
-        "AddMod" | "AddModOf" => "Add modulator",
-        "ModExpr" => "Wish shape",
-        "ModRoute" => "Make a knob move",
-        "ModWave" => "LFO shape",
-        "ModSet" | "ModStep" | "ModDepth" => "Modulator setting",
-        "MidiIn" => "MIDI mapping",
-        "InstParam" => "Instrument knob",
-        "DeviceParam" => "Device knob",
-        "SetInstrument" => "Change instrument",
-        "ScriptBake" => "Bake loops",
+        "AddMod" | "AddModOf" => "Add something that moves a knob",
+        "ModExpr" => "Change a shape written in Wish",
+        "ModRoute" | "KnobRoute" => "Make a knob move",
+        "ModUnroute" | "ModRemove" => "Stop a knob moving",
+        "ModWave" | "ModStep" | "ModStepCount" => "Change how a knob moves",
+        "ModSet" | "ModDepth" | "ModFollow" | "ModOn" => "Change how a knob moves",
+        "MidiIn" => "Tie a controller to a knob",
+        "RemoveMapping" => "Untie a controller",
+        "InstParam" | "DeviceParam" => "Turn a knob",
+        "SetInstrument" => "Change a track's sound",
+        "ScriptBake" => "Turn code into clips",
+        "ScriptRun" => "Run the code",
+        "DeleteSelected" => "Delete what was chosen",
+        "RemoveTrack" => "Delete a track",
+        "AddTrack" => "Add a track",
+        "MoveTrack" => "Move a track",
+        "DuplicateTrack" => "Copy a track",
+        "RenameTrack" => "Rename a track",
+        "TrackColor" | "ClipColor" => "Change a colour",
+        "CreateClip" | "GridAdd" => "Add a clip",
+        "ReadyMade" | "UsePattern" => "Add a ready-made part",
+        "MoveClips" => "Move clips",
+        "TrimClip" => "Change a clip's length",
+        "RenameClip" => "Rename a clip",
+        "ClipMute" => "Silence a clip",
+        "Split" => "Split a clip",
+        "Join" => "Join clips",
+        "Duplicate" => "Copy what was chosen",
+        "Paste" => "Paste",
+        "AddNote" => "Add a note",
+        "DeleteNote" => "Delete a note",
+        "MoveNotes" => "Move notes",
+        "ResizeNotes" => "Change how long notes are",
+        "SetVelocity" => "Change how hard notes are",
+        "Nudge" | "Tap" | "TempoSubmit" => "Change the speed",
+        "AddTempo" => "Change speed part-way",
+        "RemoveTempo" => "Take out a change of speed",
+        "Volume" => "Change a volume",
+        "Pan" => "Move a sound left or right",
+        "Mute" => "Mute or unmute",
+        "Solo" => "Solo or unsolo",
+        "Arm" => "Pick a track to record",
+        "AddDevice" => "Add an effect",
+        "RemoveDevice" => "Take off an effect",
+        "MoveDevice" => "Move an effect",
+        "DeviceOn" => "Switch an effect on or off",
+        "AddSend" | "SendLevel" => "Change what a shared effect gets",
+        "RemoveSend" => "Stop sending to a shared effect",
+        "AddPoint" | "MovePoint" | "BendPoint" | "LaneShape" => "Draw how a knob moves",
+        "RemovePoint" | "ClearLane" => "Rub out how a knob moves",
+        "ToggleLoop" | "SetLoop" | "LoopPart" => "Change the loop",
+        "ToggleMetronome" => "Switch the click on or off",
+        "GridToggle" => "Change a drum step",
+        "Record" | "Stop" => "Record",
+        "UseTake" | "CompTake" => "Choose a take",
+        "New" => "Start a new project",
+        "Template" => "Start from a template",
+        "SetName" => "Rename the project",
+        "InsertBars" => "Add bars",
+        "RemoveBars" => "Take out bars",
+        "RepeatBars" => "Repeat bars",
+        "ImportAudio" | "SoundsLoaded" => "Bring in a sound",
+        "AddScene" => "Add a scene",
+        "SceneDelete" => "Delete a scene",
+        "SceneName" | "SceneRename" => "Rename a scene",
+        "AddMarker" => "Name a part",
+        "RemoveMarker" => "Take off a part's name",
         _ => "",
     };
     if !nicer.is_empty() {
@@ -4536,13 +4594,17 @@ impl App {
                 let sel = self.selected.clone();
                 if !sel.is_empty() {
                     let what = if sel.len() == 1 { "the clip".into() } else { format!("{} clips", sel.len()) };
-                    self.status = format!("Deleted {what}. Undo ({}) brings it back", tips::keys("Cmd+Z"));
+                    let them = if sel.len() == 1 { "it" } else { "them" };
+                    self.status = format!("Deleted {what}. Undo ({}) brings {them} back", tips::keys("Cmd+Z"));
                     self.edit(|s| {
                         for t in &mut s.tracks {
                             t.clips.retain(|c| !sel.contains(&c.id));
                         }
                     });
                     self.after_history();
+                } else {
+                    self.status =
+                        "Nothing's chosen. Click a clip first, or right-click a track's name to delete it".into();
                 }
             }
             Message::Duplicate if self.on_notes() => {
@@ -5111,6 +5173,12 @@ impl App {
 
             // history and files
             Message::Undo => {
+                let what = self.history.names().next().map(|n| n.to_lowercase());
+                self.status = match what.as_deref() {
+                    None => "Nothing to undo".into(),
+                    Some("") => format!("Undone. Redo ({}) does it again", tips::keys("Shift+Cmd+Z")),
+                    Some(w) => format!("Undone: {w}. Redo ({}) does it again", tips::keys("Shift+Cmd+Z")),
+                };
                 if let Some(s) = self.history.undo(&self.set) {
                     self.set = s;
                     self.dirty = true;
@@ -5118,6 +5186,12 @@ impl App {
                 }
             }
             Message::Redo => {
+                let what = self.history.redo_names().next().map(|n| n.to_lowercase());
+                self.status = match what.as_deref() {
+                    None => "Nothing to redo".into(),
+                    Some("") => "Done again".into(),
+                    Some(w) => format!("Done again: {w}"),
+                };
                 if let Some(s) = self.history.redo(&self.set) {
                     self.set = s;
                     self.dirty = true;

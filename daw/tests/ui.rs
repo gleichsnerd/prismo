@@ -3327,3 +3327,31 @@ fn no_page_is_a_dead_end() {
     let _ = app.update(Message::Undo);
     assert!(app.set.tracks.is_empty());
 }
+
+#[test]
+fn mistakes_are_taken_back() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.status, "Nothing to undo");
+    // nothing chosen: it says what to do
+    app.selected.clear();
+    let _ = app.update(Message::DeleteSelected);
+    assert!(app.status.contains("Click a clip first"), "{}", app.status);
+    let was = app.set.clone();
+    let id = app.set.tracks[1].id;
+    let _ = app.update(Message::RemoveTrack(id));
+    assert!(app.status.starts_with("Deleted Bass. Undo"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was);
+    // it no longer offers to bring back what's back
+    assert!(app.status.starts_with("Undone: delete a track.") && !app.status.contains("brings"), "{}", app.status);
+    let _ = app.update(Message::Redo);
+    assert!(app.status.starts_with("Done again: ") && app.set.track(id).is_none());
+    let _ = app.update(Message::Undo);
+    // several at once, and back
+    app.selected = app.set.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).take(2).collect();
+    let _ = app.update(Message::DeleteSelected);
+    assert!(app.status.contains("2 clips") && app.status.contains("brings them back"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was);
+}
