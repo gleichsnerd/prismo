@@ -5353,6 +5353,16 @@ impl App {
                 if copy {
                     self.notes = new;
                 }
+                let hides = self.open_clip().is_some_and(|(_, c)| {
+                    self.notes
+                        .iter()
+                        .filter_map(|i| Some((*i, c.notes.get(*i)?)))
+                        .any(|(i, m)| c.notes.iter().enumerate().any(|(k, n)| k != i && same_place(n, m.key, m.start)))
+                });
+                if hides {
+                    self.status =
+                        format!("It's right on top of another note. Undo ({}) puts it back", tips::keys("Cmd+Z"));
+                }
             }
             Message::ResizeNotes { index, length } => {
                 let Some(id) = self.open else { return Task::none() };
@@ -6631,7 +6641,16 @@ impl App {
     /// Puts notes into the open clip from a beat, those that fit, and picks them.
     fn put_notes(&mut self, notes: Vec<Note>, at: f64) {
         let Some(id) = self.open else { return };
-        let Some(length) = self.open_clip().map(|(_, c)| c.extent()) else { return };
+        let Some((_, c)) = self.open_clip() else { return };
+        let length = c.extent();
+        // where they are already, they go after those instead: two alike in one place look like one, and
+        // are only louder
+        let far = (notes.iter().map(|n| n.start + n.length).fold(0.0, f64::max) - 1e-6).ceil().max(1.0);
+        let there = |at: f64| notes.iter().any(|x| c.notes.iter().any(|n| same_place(n, x.key, x.start + at)));
+        let mut at = at;
+        while at < length && there(at) {
+            at += far;
+        }
         let fit: Vec<Note> = notes
             .into_iter()
             .map(|n| Note { start: n.start + at, ..n })
@@ -8491,6 +8510,11 @@ fn resolve(base: &Path, p: &str) -> PathBuf {
     if p.is_absolute() { p } else { base.join(p) }
 }
 
+/// Whether a note's as good as this one: the same key from the same moment.
+fn same_place(n: &Note, key: u8, start: f64) -> bool {
+    n.key == key && (n.start - start).abs() < 0.02
+}
+
 /// A name for a file somebody will see: as it is, but for what no file can have in its name.
 pub(crate) fn file_safe(s: &str) -> String {
     let s: String = s.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
@@ -8934,5 +8958,44 @@ mod copies {
         let was = app.set.clone();
         let _ = app.update(Message::Paste);
         assert!(app.set == was && app.status.contains("notes go on a synth"), "{}", app.status);
+    }
+}
+
+#[cfg(test)]
+mod note_copies {
+    use super::*;
+
+    /// However often notes are pasted or copied, no two are in one place.
+    #[test]
+    fn notes_do_not_pile_up() {
+        for how in [Message::Paste, Message::Duplicate] {
+            let mut app = App::new(Set::demo(), None, false);
+            let clip = app.set.tracks[3].clips[0].id;
+            let _ = app.update(Message::SelectTrack(app.set.tracks[3].id));
+            let _ = app.update(Message::OpenClip(clip));
+            let _ = app.update(Message::SelectNotes(vec![0, 1]));
+            let _ = app.update(Message::Copy);
+            for _ in 0..6 {
+                let _ = app.update(how.clone());
+                let n = &app.open_clip().unwrap().1.notes;
+                for (i, a) in n.iter().enumerate() {
+                    assert!(!n[i + 1..].iter().any(|b| same_place(b, a.key, a.start)), "{how:?}: {a:?} twice");
+                }
+            }
+            assert!(app.open_clip().unwrap().1.notes.len() > 9, "{how:?}: some were put in");
+            assert!(app.status.contains("No room left"), "{how:?}: {}", app.status);
+        }
+        // dragged onto another, it's said
+        let mut app = App::new(Set::demo(), None, false);
+        let clip = app.set.tracks[3].clips[0].id;
+        let _ = app.update(Message::OpenClip(clip));
+        let (a, b) = {
+            let n = &app.open_clip().unwrap().1.notes;
+            (n[0].clone(), n[1].clone())
+        };
+        let _ = app.update(Message::SelectNotes(vec![0]));
+        let keys = b.key as i32 - a.key as i32;
+        let _ = app.update(Message::MoveNotes { keys, beats: b.start - a.start, copy: false });
+        assert!(app.status.contains("on top of another note"), "{}", app.status);
     }
 }
