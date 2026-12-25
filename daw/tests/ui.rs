@@ -2166,7 +2166,7 @@ fn note_effects_have_cards() {
     assert_eq!(app.set.tracks[0].note_fx.len(), 7);
     shot(&app, "notefx");
     drive(&mut app, |ui| {
-        ui.click("x").unwrap();
+        ui.click("Remove").unwrap();
     });
     assert_eq!(app.set.tracks[0].note_fx.len(), 6);
     assert_eq!(Set::from_json(&app.set.to_json()).unwrap(), app.set);
@@ -3389,4 +3389,34 @@ fn takes_are_chosen_between() {
     assert_eq!(app.status, "Take 2 plays in bar 2");
     let keys: Vec<u8> = app.set.tracks[0].clips.iter().flat_map(|c| c.notes.iter().map(|n| n.key)).collect();
     assert_eq!(keys, [56, 57, 58, 59, 61, 62, 63, 64]);
+}
+
+#[test]
+fn mixing_a_song() {
+    use prismo_daw::ui::View;
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::SetView(View::Mixer));
+    let _ = app.update(Message::SelectTrack(t));
+    let _ = app.update(Message::AddDevice(t, "delay".into()));
+    let _ = app.update(Message::AddDevice(t, "eq".into()));
+    for x in &mut app.set.tracks {
+        x.volume = -6.0;
+    }
+    shot(&app, "mixing-one");
+    // nowhere else to go: it isn't asked
+    drive(&mut app, |ui| {
+        assert!(ui.find("Goes to").is_err());
+        ui.click("x").unwrap();
+    });
+    assert_eq!(app.set.tracks[0].devices.len(), 1);
+    assert!(app.status.contains("Undo brings it back"), "{}", app.status);
+    let _ = app.update(Message::AddTrack(Kind::Group, prismo_daw::model::Instrument::kit()));
+    drive(&mut app, |ui| assert!(ui.find("Goes to").is_ok()));
+    for _ in 0..12 {
+        let _ = app.update(Message::AddDevice(t, "delay".into()));
+    }
+    shot(&app, "mixing-many");
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }

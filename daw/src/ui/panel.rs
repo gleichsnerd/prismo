@@ -175,7 +175,7 @@ impl App {
         if crate::edit::can_move_effect(&t.devices, id, 1) {
             head = head.push(small(">", false, VIOLET(), Message::MoveDevice(id, 1)));
         }
-        head.push(small("x", false, ROSE(), Message::RemoveDevice(id)))
+        head.push(small("Remove", false, ROSE(), Message::RemoveDevice(id)))
     }
 
     /// A split: its parts, how loud each is, and which one's effects are shown after it.
@@ -3603,7 +3603,7 @@ fn note_fx_card<'a>(t: &'a Track, f: &'a crate::notefx::NoteFx) -> Element<'a, M
                 MINT(),
                 Message::NoteFx(track, NoteFx { on: !f.on, ..f.clone() })
             ),
-            small("x", false, ROSE(), Message::RemoveNoteFx(track, f.id)),
+            small("Remove", false, ROSE(), Message::RemoveNoteFx(track, f.id)),
         ]
         .spacing(4)
         .align_y(Alignment::Center)

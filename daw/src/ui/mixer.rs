@@ -49,7 +49,7 @@ impl App {
             .padding([4, 4])
             .width(Fill)
             .style(chip(sel, col))
-            .on_press(Message::SelectTrack(id));
+            .on_press(Message::OpenTrack(id));
         let kind = text(match t.kind {
             Kind::Instrument => t.sound(),
             Kind::Audio => "Audio".into(),
@@ -61,7 +61,9 @@ impl App {
         .font(SANS)
         .color(DIM());
         let mut out_col = column![name, kind].spacing(3).align_x(Alignment::Center);
-        if t.kind != Kind::Master {
+        // (without groups there's nowhere else for it to go)
+        let choice = t.output.is_some() || self.set.tracks.iter().any(|g| g.kind == Kind::Group && g.id != id);
+        if t.kind != Kind::Master && choice {
             let mut outs: Vec<String> = vec!["Master".into()];
             outs.extend(self.set.tracks.iter().filter(|g| g.kind == Kind::Group && g.id != id).map(|g| g.name.clone()));
             let current = t.output.and_then(|g| self.set.track(g)).map(|g| g.name.clone()).or(Some("Master".into()));
@@ -76,14 +78,33 @@ impl App {
         }
         // devices
         let mut devs = column![].spacing(2);
-        for d in t.devices.iter().take(6) {
+        for d in &t.devices {
             let label = crate::devices::spec(&d.kind).map(|s| s.name).unwrap_or("?");
+            let quick = |m| super::tips::about(&m).map_or("", |t| t.0);
             devs = devs.push(
-                button(text(label).size(10).font(SANS))
-                    .padding([1, 4])
-                    .width(Fill)
-                    .style(chip(d.on, col))
-                    .on_press(Message::DeviceOn(d.id)),
+                row![
+                    super::tips::tip(
+                        button(text(label).size(10).font(SANS))
+                            .padding([1, 4])
+                            .width(Fill)
+                            .style(chip(d.on, col))
+                            .on_press(Message::DeviceOn(d.id)),
+                        quick(Message::DeviceOn(d.id)),
+                        "",
+                        iced::widget::tooltip::Position::Bottom,
+                    ),
+                    super::tips::tip(
+                        button(text("x").size(10).font(SANS))
+                            .named(format!("Take off {label}"))
+                            .padding([1, 4])
+                            .style(quiet(false, ROSE()))
+                            .on_press(Message::RemoveDevice(d.id)),
+                        quick(Message::RemoveDevice(d.id)),
+                        "",
+                        iced::widget::tooltip::Position::Bottom,
+                    ),
+                ]
+                .spacing(2),
             );
         }
         let names: Vec<String> = crate::devices::all().iter().map(|d| d.name.to_string()).collect();
@@ -192,13 +213,20 @@ impl App {
                 .spacing(2),
             );
         }
-        body = body
+        // what's over the faders has the same room on every track, however much it is: faders as loud
+        // as each other are as high as each other
+        let body = scrollable(body.width(Fill).align_x(Alignment::Center))
+            .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(3).scroller_width(3)))
+            .height(iced::Length::FillPortion(2));
+        let faders = column![]
+            .spacing(5)
+            .align_x(Alignment::Center)
+            .height(iced::Length::FillPortion(3))
             .push(row![text("Pan").size(10).font(SANS).color(DIM()), pan].spacing(4).align_y(Alignment::Center))
             .push(row![meter, fader_w].spacing(6).height(Fill))
             .push(level)
-            .push(buttons)
-            .push(small("Open", false, VIOLET(), Message::OpenTrack(id)));
-        container(body.align_x(Alignment::Center))
+            .push(buttons);
+        container(column![body, faders].spacing(5).align_x(Alignment::Center))
             .padding(6)
             .width(STRIP)
             .height(Fill)

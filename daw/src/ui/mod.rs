@@ -4426,9 +4426,11 @@ impl App {
                             .retain(|l| !matches!(l.target, Target::Device { device, .. } if gone.contains(&device)));
                     }
                 });
-                if gone.len() > 1 {
-                    self.status = "Removed it and the effects in it. Undo brings them back".into();
-                }
+                self.status = if gone.len() > 1 {
+                    "Removed it and the effects in it. Undo brings them back".into()
+                } else {
+                    "Removed the effect. Undo brings it back".into()
+                };
                 for l in self.shown.values_mut() {
                     l.retain(|t| !matches!(t, Target::Device { device, .. } if gone.contains(device)));
                 }
