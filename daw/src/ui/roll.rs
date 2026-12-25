@@ -21,7 +21,6 @@ use crate::model::{Clip, Ctl, Looped, Point as At, along};
 pub const KEYS: f32 = 72.0;
 pub const NOTE_ROW: f32 = 14.0;
 pub const VEL: f32 = 64.0;
-const EDGE: f32 = 6.0;
 /// the bar over the notes of a clip that goes round
 const HEAD: f32 = 16.0;
 
@@ -204,7 +203,8 @@ impl Roll<'_> {
         self.clip.notes.iter().enumerate().rev().find_map(|(i, n)| {
             let (x0, x1) = (self.x(bounds, n.start), self.x(bounds, (n.start + n.length).min(self.clip.extent())));
             let y = self.y(n.key);
-            (p.x >= x0 && p.x <= x1 && p.y >= y && p.y < y + NOTE_ROW).then(|| (i, p.x > x1 - EDGE))
+            (p.x >= x0 && p.x <= x1 && p.y >= y && p.y < y + NOTE_ROW)
+                .then(|| (i, p.x > x1 - super::timeline::edge(x1 - x0)))
         })
     }
     fn snap(&self, b: f64, free: bool) -> f64 {

@@ -32,7 +32,13 @@ pub const LAST: f32 = 58.0;
 /// The place under the tracks, where more are added.
 pub const ADD: f32 = 88.0;
 pub const LANE: f32 = 52.0;
-const EDGE: f32 = 7.0;
+const EDGE: f32 = 10.0;
+
+/// How much of something this wide is its edge, to stretch it by: never so much that there's nothing
+/// left to move it by.
+pub fn edge(wide: f32) -> f32 {
+    EDGE.min(wide / 3.0)
+}
 
 /// A row of the arrangement: a track, or one of its automation lanes.
 #[derive(Clone, Debug, PartialEq)]
@@ -166,7 +172,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                 }
                 // a marker under the pointer: go there
                 if p.y < 16.0
-                    && let Some(m) = self.set.markers.iter().find(|m| (self.x(m.beat) - p.x).abs() < 6.0)
+                    && let Some(m) = self.set.markers.iter().find(|m| (self.x(m.beat) - p.x).abs() < 9.0)
                 {
                     return Some(Action::publish(Message::Seek(m.beat)).and_capture());
                 }
@@ -424,9 +430,9 @@ impl Lanes<'_> {
         t.clips.iter().rev().find_map(|c| {
             let r = self.clip_rect(row, c.start, c.length);
             r.contains(p).then(|| {
-                let edge = if p.x > r.x + r.width - EDGE {
+                let edge = if p.x > r.x + r.width - edge(r.width) {
                     1
-                } else if p.x < r.x + EDGE.min(r.width / 3.0) {
+                } else if p.x < r.x + edge(r.width) {
                     -1
                 } else {
                     0
@@ -570,9 +576,12 @@ impl canvas::Program<Message> for Lanes<'_> {
                 {
                     let row = &self.rows[ri];
                     let pts = self.lane_points(row);
-                    let near = pts.iter().position(|q| {
-                        (self.x(q.beat) - p.x).abs() < 6.0 && (self.lane_y(row, q.value) - p.y).abs() < 6.0
-                    });
+                    // (the nearest, of those a hand might have meant)
+                    let far =
+                        |q: &crate::model::Point| Point::new(self.x(q.beat), self.lane_y(row, q.value)).distance(p);
+                    let near = (0..pts.len())
+                        .filter(|i| far(&pts[*i]) < 10.0)
+                        .min_by(|a, b| far(&pts[*a]).total_cmp(&far(&pts[*b])));
                     if let Some(i) = near {
                         if double {
                             state.drag = None;

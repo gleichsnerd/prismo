@@ -4771,3 +4771,29 @@ fn slow_double_clicks_count() {
     drive(&mut app, |ui| click(ui, empty));
     assert_eq!(app.set.clip(keys).unwrap().1.notes.len(), n + 1);
 }
+
+/// However short a note or a clip is, there's some of it to move it by, and some to stretch it by.
+#[test]
+fn short_things_can_be_moved() {
+    let mut app = App::new(Set::demo(), None, false);
+    let keys = app.set.tracks[3].clips[0].id;
+    let key = app.set.clip(keys).unwrap().1.notes[0].key;
+    // one short note in a long clip: a few points wide
+    {
+        let c = app.set.clip_mut(keys).unwrap();
+        c.length = 64.0;
+        c.notes.truncate(1);
+        (c.notes[0].start, c.notes[0].length) = (8.0, 0.25);
+    }
+    let _ = app.update(Message::OpenClip(keys));
+    let px = (SIZE.width - 72.0) / 64.0;
+    let y = PANEL_TOP + 33.0 + (app.top as f32 - key as f32 + 0.5) * 14.0;
+    let at = |b: f32| Point::new(72.0 + b * px, y);
+    assert!(0.25 * px < 7.0, "narrower than an edge used to be");
+    drive(&mut app, |ui| drag(ui, at(8.05), at(12.05)));
+    let n = app.set.clip(keys).unwrap().1.notes[0].clone();
+    assert_eq!((n.start, n.length), (12.0, 0.25), "it's moved, not stretched");
+    drive(&mut app, |ui| drag(ui, at(12.23), at(14.23)));
+    let n = app.set.clip(keys).unwrap().1.notes[0].clone();
+    assert!(n.start == 12.0 && n.length > 1.5, "and by its end, it's stretched: {n:?}");
+}
