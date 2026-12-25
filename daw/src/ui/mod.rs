@@ -2359,7 +2359,7 @@ impl App {
     fn write_auto(&mut self, track: u64, target: Target, value: f32) {
         if self.learn_armed {
             let name = timeline::target_name(&self.set, track, &target);
-            self.status = format!("MIDI learn: {name}. Now move a knob on your controller");
+            self.status = format!("{name}: now move the knob on your controller that's to turn it");
             self.learn = Some((track, target.clone()));
         }
         if !(self.auto_mode != AutoMode::Read && self.playing) {
@@ -3937,9 +3937,9 @@ impl App {
                 self.learn_armed = !self.learn_armed;
                 self.learn = None;
                 self.status = if self.learn_armed {
-                    "MIDI learn: move a control here, then a knob on your controller".into()
+                    "Turn a knob here on the screen, then the one on your controller that's to turn it".into()
                 } else {
-                    "MIDI learn off".into()
+                    "Nothing's being tied together any more".into()
                 };
             }
             Message::RemoveMapping(i) => self.edit(|s| {
@@ -8171,7 +8171,7 @@ impl App {
                 s.mappings.push(crate::model::Mapping { channel: ch, cc, track, target });
             });
             self.learn_armed = false;
-            self.status = format!("CC {cc} moves {name}");
+            self.status = format!("That knob turns {name} from now on. Setup lists it, to undo");
             return;
         }
         let maps: Vec<(u64, Target)> = self

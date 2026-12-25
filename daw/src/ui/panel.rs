@@ -2787,7 +2787,7 @@ impl App {
             r = r.push(
                 row![
                     text(format!(
-                        "CC {} ch {} → {} · {}",
+                        "Knob {} (channel {}) turns {} · {}",
                         m.cc,
                         m.channel,
                         self.set.track(m.track).map(|t| t.name.as_str()).unwrap_or("?"),

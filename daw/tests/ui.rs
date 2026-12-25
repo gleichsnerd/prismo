@@ -4519,6 +4519,7 @@ fn find_knows_what_people_ask() {
         ("record my voice", "Add an audio track"),
         ("install plugin", "Look for plugins"),
         ("vst", "Look for plugins"),
+        ("midi learn", "Tie a knob"),
         ("connect keyboard", "Setup"),
         ("save as mp3", "Export the song"),
         ("spotify", "Export the song"),

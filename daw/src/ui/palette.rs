@@ -52,6 +52,7 @@ const ALSO: &[(&str, &str)] = &[
     ("add gate", "noise hiss hum background clean"),
     ("add a marker", "verse chorus bridge intro section part label"),
     ("add a group", "folder bus together"),
+    ("tie a knob", "midi learn map mapping cc assign controller"),
     ("look for plugins", "vst vst3 clap au audio unit install kontakt serum"),
     ("notes into the scale", "key wrong notes"),
     ("humanize", "velocity natural robotic stiff"),
