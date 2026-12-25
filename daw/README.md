@@ -91,6 +91,9 @@ it.
 - **Taking a recording apart**: right-click one, Turn it into, Its parts, for its
   drums, bass, voice and rest on four tracks. No trained model, so it's rougher
   than those that have one, but the four add up to just what was there.
+- **A film beside the timeline**, or in a window of its own, always where the song
+  is. H.264 films need nothing else; with ffmpeg installed it shows nearly any,
+  and can save the film again with your music.
 - **Files**: `.prismo` projects (plain text: JSON inside, so they diff and
   merge) with autosave and saved versions; `.wish` scripts. The Mac app and
   `tools/linux-install.sh` have both open with a double click; MIDI
@@ -185,6 +188,7 @@ src/
   clap_host.rs   CLAP hosting, and the face both plugin kinds share
   vst3_host.rs   VST3 hosting
   script.rs      Wish in the DAW: its thread, baking, the song as Wish
+  film.rs        a film's picture at any moment
   parts.rs       taking a recording apart
   reader.rs      telling a screen reader what's in the window (ui/say.rs says it)
   library.rs     the sound library's recipes, and making it

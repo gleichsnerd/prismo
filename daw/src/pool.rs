@@ -153,7 +153,10 @@ pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
         .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
         .map_err(|e| format!("can't read it: {e}"))?;
     let mut format = probed.format;
-    let track = format.default_track().ok_or("no audio in it")?;
+    // (a film has a picture too, which may be the first thing in it)
+    let track = (format.default_track().into_iter().chain(format.tracks()))
+        .find(|t| t.codec_params.sample_rate.is_some())
+        .ok_or("no audio in it")?;
     let id = track.id;
     let src_rate = track.codec_params.sample_rate.ok_or("no sample rate")? as f64;
     let mut decoder = symphonia::default::get_codecs()

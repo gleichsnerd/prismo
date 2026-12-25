@@ -428,7 +428,7 @@ impl App {
         .id("lanes")
         .on_scroll(|v| Message::LanesScrolled(v.absolute_offset().y))
         .height(Fill);
-        let page = column![row![tools, ruler], body].height(Fill);
+        let page = row![column![row![tools, ruler], body].height(Fill)].push(self.film_view());
         if self.set.tracks.is_empty() {
             return iced::widget::stack![
                 page,
@@ -508,6 +508,7 @@ impl App {
                     add("Group", Kind::Group, Instrument::kit()),
                     add("Shared effect", Kind::Return, Instrument::kit()),
                     small("Sound file…", false, MINT(), Message::ImportAudio),
+                    small("Film…", false, MINT(), Message::FilmPick),
                 ]
                 .spacing(5),
             ]

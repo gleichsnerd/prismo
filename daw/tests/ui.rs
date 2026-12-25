@@ -3099,3 +3099,61 @@ fn a_recording_comes_apart() {
     assert_eq!(app.set.tracks.len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_film_beside_the_timeline() {
+    if !prismo_daw::film::has_ffmpeg() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("prismo-screen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("Scene.mp4");
+    let ok = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "gradients=s=1280x720:d=6:speed=0.05:c0=0x201040:c1=0x20c0d0"])
+        .args(["-f", "lavfi", "-i", "sine=330:duration=6", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .arg(&p)
+        .status();
+    assert!(ok.unwrap().success());
+    let mut app = App::new(Set::demo(), Some(dir.join("song.prismo")), false);
+    app.playhead = 4.0;
+    let _ = app.update(Message::FileDropped(p.clone()));
+    let f = app.set.film.clone().unwrap();
+    assert_eq!((f.path.as_str(), f.start), ("Scene.mp4", 4.0));
+    // (as it's done on a thread of its own)
+    let film = prismo_daw::film::Film::open(&p).unwrap();
+    let _ = app.update(Message::FilmOpened(p.clone(), Ok(prismo_daw::ui::screen::Opened::new(film))));
+    app.playhead = 8.0;
+    let from = std::time::Instant::now();
+    while !app.screen.has_picture() {
+        let _ = app.update(Message::FilmLook);
+        assert!(from.elapsed().as_secs() < 5);
+    }
+    shot(&app, "film");
+    // two seconds and a bit in, at 112 beats a minute
+    drive(&mut app, |ui| {
+        assert!(ui.find("00:00:02:03").is_ok());
+        ui.click("Start it at the playhead").unwrap();
+    });
+    assert_eq!(app.set.film.as_ref().unwrap().start, 8.0);
+    // its own sound, where it begins and at its own pace
+    let a = prismo_daw::pool::load(&p, 48000.0).map(std::sync::Arc::new);
+    let _ = app.update(Message::FilmSound(8.0, p.clone(), a));
+    let c = app.set.tracks.iter().flat_map(|t| &t.clips).find(|c| c.audio.is_some()).unwrap();
+    assert_eq!((c.start, c.audio.as_ref().unwrap().warp), (8.0, None));
+    // it's in the file, and not in one that has none
+    let again = Set::from_json(&app.set.to_json()).unwrap();
+    assert_eq!(again.film, app.set.film);
+    assert!(!Set::demo().to_json().contains("\"film\""));
+    drive(&mut app, |ui| {
+        ui.click("Take it away").unwrap();
+    });
+    assert!(app.set.film.is_none());
+    let _ = app.update(Message::Undo);
+    assert!(app.set.film.is_some());
+    // one that's gone says so
+    app.set.film.as_mut().unwrap().path = "Gone.mp4".into();
+    let _ = app.update(Message::FilmLook);
+    let _ = app.update(Message::FilmOpened(dir.join("Gone.mp4"), Err("no".into())));
+    drive(&mut app, |ui| assert!(ui.find("Choose a film…").is_ok()));
+    let _ = std::fs::remove_dir_all(&dir);
+}

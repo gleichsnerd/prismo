@@ -67,6 +67,7 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Wish: the project's script".into(), "".into(), Message::SetTab(Tab::Script)),
         ("Make Prismo's own sounds: drums, loops, chords".into(), "".into(), Message::MakeLibrary),
         ("Take a recording apart: drums, bass, voice, rest".into(), "".into(), Message::SplitChosen),
+        ("Bring in a film to make music to".into(), "".into(), Message::FilmPick),
         ("Open a Wish script (.wish)".into(), "".into(), Message::WishOpen),
         ("Save the script as a file (.wish)".into(), "".into(), Message::SaveWish(app.editor.text())),
         ("Run the script".into(), "".into(), Message::ScriptRun),

@@ -16,14 +16,14 @@ name = "prismo_daw"
 path = "src/lib.rs"
 
 [dependencies]
-iced = { version = "0.14", features = ["canvas", "advanced", "tokio"] }
+iced = { version = "0.14", features = ["canvas", "advanced", "tokio", "image-without-codecs"] }
 cpal = "0.18"
 rtrb = "0.4"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 rfd = "0.16"
 tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
-symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "flac", "aiff", "mp3", "vorbis", "ogg"] }
+symphonia = { version = "0.5", default-features = false, features = ["wav", "pcm", "flac", "aiff", "mp3", "vorbis", "ogg", "isomp4", "aac"] }
 hound = "3"
 rustfft = "6"
 midir = "0.11"
@@ -35,6 +35,8 @@ wish = { path = "../wish" }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 quick-xml = "0.37"
 flate2 = "1"
+openh264 = "0.9"
+re_mp4 = "0.4"
 accesskit = "0.25"
 vst3 = "0.3"
 memmap2 = "0.9"

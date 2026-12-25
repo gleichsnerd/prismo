@@ -102,7 +102,7 @@ pub fn find(dirs: &[(PathBuf, usize)]) -> Vec<Found> {
 pub fn is_sound(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| ["wav", "flac", "mp3", "ogg", "aif", "aiff"].contains(&e.to_ascii_lowercase().as_str()))
+        .is_some_and(|e| ["wav", "flac", "mp3", "ogg", "aif", "aiff", "m4a"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// What's the user's own.

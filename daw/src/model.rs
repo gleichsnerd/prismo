@@ -1075,6 +1075,15 @@ pub struct MeterChange {
     pub den: u32,
 }
 
+/// A film to make music to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Film {
+    /// its file, from the project's folder or whole
+    pub path: String,
+    /// the beat it begins on
+    pub start: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Marker {
     pub beat: f64,
@@ -1334,6 +1343,9 @@ pub struct Set {
     /// what its keys are tuned to (none: twelve equal steps)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tuning: Option<crate::tuning::Tuning>,
+    /// a film the song's for
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub film: Option<Film>,
     /// controller knobs and faders, learned onto controls
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mappings: Vec<Mapping>,
@@ -1401,6 +1413,7 @@ impl Default for Set {
             snapshots: Vec::new(),
             grooves: Vec::new(),
             tuning: None,
+            film: None,
             mappings: Vec::new(),
         }
     }

@@ -24,6 +24,7 @@ pub mod roll;
 mod round;
 pub mod say;
 pub mod score;
+pub mod screen;
 pub mod stage;
 pub mod studio;
 pub mod style;
@@ -574,6 +575,19 @@ pub enum Message {
     SplitParts(u64),
     PartsMade(u64, Result<Vec<(PathBuf, Arc<Audio>)>, String>),
     PartsStop,
+    /// a film to make music to: choose one, and what's done with it
+    FilmPick,
+    FilmFile(PathBuf),
+    FilmOpened(PathBuf, Result<screen::Opened, String>),
+    FilmLook,
+    FilmBig,
+    FilmWindow,
+    FilmHere,
+    FilmBring,
+    FilmSound(f64, PathBuf, Result<Arc<Audio>, String>),
+    FilmSave,
+    FilmSaved(Option<Result<PathBuf, String>>),
+    FilmGone,
     /// Prismo's own sounds, made or stopped being made
     MakeLibrary,
     StopLibrary,
@@ -841,6 +855,8 @@ pub struct App {
     /// Prismo's own sounds being made; and how many there are still to make
     pub library: Option<Arc<crate::library::Going>>,
     pub library_wants: usize,
+    /// the film, and where it's shown
+    pub screen: screen::Screen,
     /// a recording being taken apart: how much of it is done, in thousandths (past them: stop)
     pub apart: Option<Arc<std::sync::atomic::AtomicU32>>,
     /// what didn't come over from another DAW's project, to be read
@@ -1485,6 +1501,7 @@ impl App {
             star_tag: None,
             lost_shown: false,
             library: None,
+            screen: Default::default(),
             apart: None,
             library_wants: crate::library::wanting(&library_dir()),
             came: None,
@@ -2306,14 +2323,15 @@ impl App {
                 let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
                 self.home = false;
                 match ext.as_str() {
-                    "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" if self.on_keys_page() => {
+                    "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" | "m4a" if self.on_keys_page() => {
                         return self.update(Message::ZonesFromFiles(vec![p], false));
                     }
-                    "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" => return self.update(Message::AddSample(p)),
+                    "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" | "m4a" => return self.update(Message::AddSample(p)),
+                    "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => return self.update(Message::FilmFile(p)),
                     "mid" | "midi" => return self.update(Message::MidiFile(std::fs::read(&p).ok())),
                     "prismo" | "json" | "als" | "dawproject" | "wish" => return self.update(Message::OpenPath(p)),
                     _ => self.status =
-                        "Prismo can take sound files, folders of them, MIDI files, Live sets, DAWprojects and its own"
+                        "Prismo can take sound files, folders of them, films, MIDI files, Live sets, DAWprojects and its own"
                             .into(),
                 }
             }
@@ -2843,6 +2861,50 @@ impl App {
                 self.browse_query.clear();
                 (self.sample_folder, self.sample_kind) = (Some(dir), None);
                 return self.update(Message::BrowseScan);
+            }
+            Message::FilmPick => return self.film_pick(),
+            Message::FilmFile(p) => {
+                self.film_put(p);
+                return self.film_look();
+            }
+            Message::FilmOpened(of, r) => self.film_opened(of, r),
+            Message::FilmLook => return self.film_look(),
+            Message::FilmBig => self.screen.big = !self.screen.big,
+            Message::FilmWindow => return self.film_window(),
+            Message::FilmHere => {
+                let at = self.playhead;
+                self.edit(|s| {
+                    if let Some(f) = &mut s.film {
+                        f.start = at;
+                    }
+                });
+            }
+            Message::FilmBring => return self.film_sound(),
+            Message::FilmSound(start, p, a) => {
+                // (as it is, at the film's own pace)
+                let was = std::mem::replace(&mut self.playhead, start);
+                self.own_sound = true;
+                self.add_audio_files(vec![(p, a)]);
+                self.own_sound = false;
+                self.playhead = was;
+                return self.make_variants();
+            }
+            Message::FilmSave if self.screen.writing => {}
+            Message::FilmSave => return self.film_save(),
+            Message::FilmSaved(done) => {
+                self.screen.writing = false;
+                match done {
+                    Some(Ok(p)) => self.status = format!("Saved {}", p.display()),
+                    Some(Err(e)) => self.status = format!("Couldn't save the film: {e}"),
+                    None => {}
+                }
+            }
+            Message::FilmGone => {
+                self.edit(|s| s.film = None);
+                if let Some(w) = self.screen.window.take() {
+                    return Task::batch([iced::window::close(w), self.film_look()]);
+                }
+                return self.film_look();
             }
             Message::MakeLibrary => {
                 if self.library.is_some() {
@@ -5848,6 +5910,9 @@ impl App {
                 if Some(id) == self.main {
                     return iced::exit();
                 }
+                if Some(id) == self.screen.window {
+                    self.screen.window = None;
+                }
                 if let Some(owner) = self.windows.remove(&id)
                     && let Some(p) = self.plugins.get(&owner)
                 {
@@ -7368,7 +7433,14 @@ impl App {
         } else {
             Subscription::none()
         };
-        let closes = Subscription::batch([closes, making, looking]);
+        // (often enough for a film while it plays, and now and then to find the playhead moved)
+        let film = if self.set.film.is_some() {
+            let often = if self.playing { 16 } else { 80 };
+            iced::time::every(Duration::from_millis(often)).map(|_| Message::FilmLook)
+        } else {
+            Subscription::none()
+        };
+        let closes = Subscription::batch([closes, making, looking, film]);
         if self.player.is_some() || !self.plugins.is_empty() || self.air.radio.is_some() {
             Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {
@@ -7381,10 +7453,16 @@ impl App {
         if Some(id) == self.main || self.main.is_none() {
             return self.view();
         }
+        if Some(id) == self.screen.window {
+            return self.film_picture();
+        }
         container(iced::widget::Space::new()).width(Fill).height(Fill).into()
     }
 
     pub fn title_window(&self, id: iced::window::Id) -> String {
+        if Some(id) == self.screen.window {
+            return format!("{}: the film", self.set.name);
+        }
         match self.windows.get(&id).and_then(|o| self.plugins.get(o)) {
             Some(p) => format!("{} · Prismo", p.info.name),
             None => self.title(),
