@@ -4088,11 +4088,18 @@ impl App {
             Message::FreezeDone(id, name) => {
                 let new = self.track;
                 self.edit(|s| {
+                    let mut sound = None;
                     if let Some(n) = new.and_then(|n| s.track_mut(n)) {
-                        n.name = name;
+                        n.name = name.clone();
                         if let Some(c) = n.clips.first_mut() {
                             c.start = 0.0;
+                            // (its file's called something safer for a file)
+                            c.name = name.clone();
+                            sound = c.audio.as_ref().map(|a| a.sound);
                         }
+                    }
+                    if let Some(x) = s.sounds.iter_mut().find(|x| Some(x.id) == sound) {
+                        x.name = name;
                     }
                     if let Some(t) = s.track_mut(id) {
                         t.mute = true;
@@ -5138,6 +5145,10 @@ impl App {
                     return Task::none();
                 }
                 let order = self.order();
+                if order.is_empty() {
+                    self.status = "Couldn't paste it there: there are no tracks. Add one first".into();
+                    return Task::none();
+                }
                 let base = self.track.and_then(|t| order.iter().position(|x| *x == t)).unwrap_or(0) as i32;
                 let at = self.playhead;
                 let clips = self.clipboard.clone();
@@ -9063,6 +9074,16 @@ mod copies {
         let mut v: Vec<f64> = app.set.tracks[track].clips.iter().map(|c| c.start).collect();
         v.sort_by(f64::total_cmp);
         v
+    }
+
+    #[test]
+    fn pasting_into_nothing() {
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::SelectClip(Some(app.set.tracks[0].clips[0].id)));
+        for m in [Message::Copy, Message::New, Message::Paste] {
+            let _ = app.update(m);
+        }
+        assert!(app.status.contains("no tracks"), "{}", app.status);
     }
 
     /// Whoever asks for live coding is shown code, and it's running.

@@ -350,7 +350,7 @@ fn what_is_come_to_can_be_seen() {
         ))
         .expect("a renderer");
         let mut ui = UserInterface::build(app.view(), size, Cache::new(), &mut renderer);
-        let mut look = |ui: &mut UserInterface<'_, _, _, _>| {
+        let look = |ui: &mut UserInterface<'_, _, _, _>| {
             let mut op = say::look();
             ui.operate(&renderer, &mut black_box(&mut op));
             match op.finish() {

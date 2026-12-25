@@ -882,7 +882,7 @@ where
                 // the next one along
                 Some(Ask::Step(by)) => {
                     let at = all().iter().position(|o| o.to_string() == now).map_or(-1, |i| i as i32);
-                    let to = (at + if by > 0.0 { 1 } else { -1 }).clamp(0, all().len() as i32 - 1);
+                    let to = (at + if by > 0.0 { 1 } else { -1 }).clamp(0, (all().len() as i32 - 1).max(0));
                     Some(
                         all()
                             .get(to as usize)
