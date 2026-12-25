@@ -2,7 +2,6 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! Small drawn controls: a knob for any parameter, and a level meter.
 
-use iced::advanced::mouse::Click;
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text, path::Arc};
 use iced::{Color, Element, Point, Radians, Rectangle, Renderer, Size, Theme, alignment, keyboard};
@@ -19,6 +18,31 @@ pub fn short(label: &str) -> String {
         return label.into();
     }
     format!("{}…", label.chars().take(10).collect::<String>().trim_end())
+}
+
+/// A press of the mouse, and whether it's the second of a double click. As slow as computers let one
+/// be (half a second), and as shaky: many hands aren't quick, and nothing says why nothing opened.
+#[derive(Clone, Copy, Debug)]
+pub struct Click {
+    at: Point,
+    when: std::time::Instant,
+    pub double: bool,
+}
+
+impl Click {
+    pub fn new(at: Point, last: Option<Click>) -> Click {
+        let when = std::time::Instant::now();
+        Click { at, when, double: last.is_some_and(|l| l.then(at, when)) }
+    }
+    /// Whether this and one there and then are a double click. (A third is a first again.)
+    fn then(&self, at: Point, when: std::time::Instant) -> bool {
+        !self.double && self.at.distance(at) < 8.0 && soon(self.when, when)
+    }
+}
+
+/// Whether two presses are close enough in time to be a double click.
+pub fn soon(one: std::time::Instant, two: std::time::Instant) -> bool {
+    two.saturating_duration_since(one) <= std::time::Duration::from_millis(500)
 }
 
 /// A knob for a parameter: drag up and down, or right and left (shift for fine), double-click for its default,
@@ -130,9 +154,9 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
                 if self.dots().is_some_and(|d| d.contains(p)) {
                     return self.menu.clone().map(|m| Action::publish(m).and_capture());
                 }
-                let click = Click::new(p, Button::Left, state.last);
+                let click = Click::new(p, state.last);
                 state.last = Some(click);
-                if matches!(click.kind(), iced::advanced::mouse::click::Kind::Double) {
+                if click.double {
                     // back to its default; the release that follows ends the edit
                     state.drag = Some((p, self.spec.to_norm(self.spec.def), true));
                     return Some(Action::publish((self.on_change)(self.spec.def)).and_capture());
@@ -154,6 +178,10 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                 let (_, _, turned) = state.drag.take()?;
+                // (one that's been turned a little, and is taken hold of again, isn't to go back)
+                if turned {
+                    state.last = None;
+                }
                 Some(match self.still.as_ref().filter(|_| !turned).or(self.on_release.as_ref()) {
                     Some(m) => Action::publish(m.clone()),
                     None => Action::request_redraw(),
@@ -344,5 +372,23 @@ impl<M> canvas::Program<M> for Wave {
             );
         }
         vec![f.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod clicks {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_slow_double_click_is_one() {
+        let one = Click::new(Point::new(10.0, 10.0), None);
+        let (near, far) = (Point::new(15.0, 12.0), Point::new(30.0, 10.0));
+        assert!(!one.double);
+        for (ms, at, is) in [(80, near, true), (450, near, true), (700, near, false), (80, far, false)] {
+            assert_eq!(one.then(at, one.when + Duration::from_millis(ms)), is, "{ms}");
+        }
+        let two = Click { double: true, ..one };
+        assert!(!two.then(near, two.when + Duration::from_millis(80)), "a third is a first");
     }
 }

@@ -8,7 +8,7 @@
 //! The keys on the left play the track; a Kit track names its pads there instead. Notes of the
 //! chosen scale are shaded. Scroll moves up and down the keyboard.
 
-use iced::advanced::mouse::Click;
+use super::widgets::Click;
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
@@ -417,7 +417,7 @@ impl canvas::Program<Message> for Roll<'_> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
-                let click = Click::new(p, Button::Left, state.last);
+                let click = Click::new(p, state.last);
                 state.last = Some(click);
                 // the velocity lane
                 if p.y >= notes_h {
@@ -466,7 +466,7 @@ impl canvas::Program<Message> for Roll<'_> {
                     return Some(Action::publish(Message::Audition { key, on: true }).and_capture());
                 }
                 if let Some((index, edge)) = self.hit(bounds, p) {
-                    if matches!(click.kind(), iced::advanced::mouse::click::Kind::Double) {
+                    if click.double {
                         state.drag = None;
                         return Some(Action::publish(Message::DeleteNote(index)).and_capture());
                     }
@@ -508,6 +508,8 @@ impl canvas::Program<Message> for Roll<'_> {
                 let start =
                     self.floor(self.beat(bounds, p.x), free).min(self.clip.extent() - self.grid.max(0.0625)).max(0.0);
                 let length = state.length.unwrap_or(self.grid.max(0.0625)).min(self.clip.extent() - start);
+                // (a note just made, pressed again to be moved, isn't to be deleted)
+                state.last = None;
                 state.drag = Some(Drag::New { key, start, length });
                 Some(Action::publish(Message::Audition { key, on: true }).and_capture())
             }

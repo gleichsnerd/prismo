@@ -4,7 +4,7 @@
 //! clip that starts when it's pressed, in time with the rest. One clip plays on a track at once.
 //! What's played can be recorded onto the timeline, and what's on the timeline can come here.
 
-use iced::advanced::mouse::Click;
+use super::widgets::Click;
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text};
 use iced::widget::{Space, canvas as canvas_of, column, container, row, scrollable, text};
@@ -1064,9 +1064,9 @@ impl canvas::Program<Message> for Squares<'_> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
-                let click = Click::new(p, Button::Left, hand.last);
+                let click = Click::new(p, hand.last);
                 hand.last = Some(click);
-                let double = matches!(click.kind(), iced::advanced::mouse::click::Kind::Double);
+                let double = click.double;
                 hand.pressed = true;
                 let over = self.over(p)?;
                 if !double

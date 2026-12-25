@@ -3,8 +3,7 @@
 //! A recording against the song's beats: its wave, where its hits are, and the moments pinned to
 //! beats. Double-click a moment to pin it, then drag the pin to the beat it belongs on.
 
-use iced::advanced::mouse::Click;
-use iced::advanced::mouse::click::Kind as Clicks;
+use super::widgets::Click;
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Text};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
@@ -96,10 +95,10 @@ impl canvas::Program<Message> for Warp<'_> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
-                let click = Click::new(p, Button::Left, s.last);
+                let click = Click::new(p, s.last);
                 s.last = Some(click);
                 let pin = self.pin_at(s, w, p.x);
-                if click.kind() == Clicks::Double {
+                if click.double {
                     s.last = None;
                     s.held = None;
                     return Some(Action::publish(match pin {

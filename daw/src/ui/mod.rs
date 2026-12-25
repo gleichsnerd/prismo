@@ -203,6 +203,8 @@ pub enum Message {
     OpenTrack(u64),
     /// type a new name for a track, or (None) be done with it
     Rename(Option<u64>),
+    /// a track's name was pressed: twice is to rename it
+    NamePress(u64),
     /// set the export up for a purpose (see `export::FOR`); show its details
     ExportFor(usize),
     ExportMore,
@@ -1054,6 +1056,8 @@ pub struct App {
     said: std::time::Instant,
     /// the track whose R was lit by pressing Record, not by hand
     lit: Option<u64>,
+    /// the track whose name was last pressed, and when
+    named: Option<(u64, Instant)>,
     /// what's to be done once it's settled whether this song's saved, and that it has been
     leaving: Option<Box<Message>>,
     let_go: bool,
@@ -1852,6 +1856,7 @@ impl App {
             made: None,
             said: std::time::Instant::now(),
             lit: None,
+            named: None,
             leaving: None,
             let_go: false,
             touched: None,
@@ -4452,6 +4457,15 @@ impl App {
             }
             Message::SelectTrack(id) => {
                 self.track = Some(id);
+            }
+            Message::NamePress(id) => {
+                let now = Instant::now();
+                let twice = self.named.take().is_some_and(|(t, at)| t == id && widgets::soon(at, now));
+                if twice {
+                    return self.update(Message::Rename(Some(id)));
+                }
+                self.named = Some((id, now));
+                return self.update(Message::SelectTrack(id));
             }
             Message::RenameTrack(id, name) => self.gesture(|s| {
                 if let Some(t) = s.track_mut(id) {

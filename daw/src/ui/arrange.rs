@@ -541,8 +541,7 @@ impl App {
                     .width(Fill)
                     .clip(true),
             )
-            .on_press(Message::SelectTrack(id))
-            .on_double_click(Message::Rename(Some(id)))
+            .on_press(Message::NamePress(id))
             .on_right_press(Message::TrackMenu(id))
             .into()
         };

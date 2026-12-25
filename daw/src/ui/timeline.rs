@@ -12,7 +12,7 @@
 //! ctrl or cmd+scroll zooms; plain scroll scrolls the tracks. Moves snap to the set's grid
 //! (hold alt to place freely). A drag is drawn as a ghost and becomes one edit when let go.
 
-use iced::advanced::mouse::Click;
+use super::widgets::Click;
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
@@ -155,10 +155,10 @@ impl canvas::Program<Message> for Ruler<'_> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
-                let click = Click::new(p, Button::Left, state.last);
+                let click = Click::new(p, state.last);
                 state.last = Some(click);
                 let b = self.beat(p.x).max(0.0);
-                if matches!(click.kind(), iced::advanced::mouse::click::Kind::Double) {
+                if click.double {
                     state.drag = None;
                     return Some(
                         Action::publish(Message::AddMarker(snap(b, self.set.snap.max(0.25), false))).and_capture(),
@@ -560,9 +560,9 @@ impl canvas::Program<Message> for Lanes<'_> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
-                let click = Click::new(p, Button::Left, state.last);
+                let click = Click::new(p, state.last);
                 state.last = Some(click);
-                let double = matches!(click.kind(), iced::advanced::mouse::click::Kind::Double);
+                let double = click.double;
                 let ri = self.row_at(p.y);
                 // automation lanes
                 if let Some(ri) = ri
@@ -596,6 +596,8 @@ impl canvas::Program<Message> for Lanes<'_> {
                         return Some(Action::request_redraw().and_capture());
                     }
                     let beat = snap(self.beat(p.x), grid, free).max(0.0);
+                    // (one just made, pressed again to be moved, isn't to be taken off)
+                    state.last = None;
                     let m = Message::AddPoint {
                         track: row.track,
                         target: target.clone(),

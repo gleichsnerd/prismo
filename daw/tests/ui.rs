@@ -4737,3 +4737,37 @@ fn the_bottom_bar_fits() {
         }
     }
 }
+
+/// A double click may be a slow one. And what's just been made isn't deleted by taking hold of it.
+#[test]
+fn slow_double_clicks_count() {
+    let twice = |app: &mut App, p: Point, wait: u64| {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        click(&mut ui, p);
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        click(&mut ui, p);
+        for m in ui.into_messages().collect::<Vec<_>>() {
+            let _ = app.update(m);
+        }
+    };
+    let clip = Point::new(500.0, row_y(1));
+    for (wait, opens) in [(380, true), (650, false)] {
+        let mut app = App::new(Set::demo(), None, false);
+        twice(&mut app, clip, wait);
+        assert_eq!(app.open.is_some(), opens, "{wait} ms apart");
+    }
+    // a name
+    let mut app = App::new(Set::demo(), None, false);
+    twice(&mut app, Point::new(40.0, row_y(1) - 22.0), 380);
+    assert_eq!(app.renaming, Some(app.set.tracks[1].id));
+    // a note that's made and pressed again is still there
+    let mut app = App::new(Set::demo(), None, false);
+    let keys = app.set.tracks[3].clips[0].id;
+    let _ = app.update(Message::OpenClip(keys));
+    let n = app.set.clip(keys).unwrap().1.notes.len();
+    let empty = Point::new(1300.0, PANEL_TOP + 60.0);
+    drive(&mut app, |ui| click(ui, empty));
+    assert_eq!(app.set.clip(keys).unwrap().1.notes.len(), n + 1);
+    drive(&mut app, |ui| click(ui, empty));
+    assert_eq!(app.set.clip(keys).unwrap().1.notes.len(), n + 1);
+}
