@@ -658,16 +658,31 @@ impl App {
             body.spacing(5).padding([6, 8]).width(Fill),
         ];
         let bg = if selected { color(0x10141f) } else { PANEL() };
-        iced::widget::mouse_area(container(strip).height(h).width(Fill).style(move |_| {
+        // (dragged, it goes up or down among the others)
+        let carried = self.carry.is_some_and(|c| c.0 == id && c.1);
+        let area = iced::widget::mouse_area(container(strip).height(h).width(Fill).style(move |_| {
             iced::widget::container::Style {
                 background: Some(iced::Background::Color(bg)),
-                border: iced::Border { color: LINE(), width: 1.0, radius: 0.0.into() },
+                border: iced::Border {
+                    color: if carried { TEXT() } else { LINE() },
+                    width: if carried { 1.5 } else { 1.0 },
+                    radius: 0.0.into(),
+                },
                 ..Default::default()
             }
         }))
-        .on_press(Message::SelectTrack(id))
-        .on_right_press(Message::TrackMenu(id))
-        .into()
+        .on_press(Message::TrackHold(id))
+        .on_right_press(Message::TrackMenu(id));
+        if self.carry.is_some() {
+            area.on_enter(Message::TrackOver(id))
+                .on_release(Message::TrackDrop)
+                .interaction(iced::mouse::Interaction::Grabbing)
+                .into()
+        } else if t.kind == Kind::Master {
+            area.into()
+        } else {
+            area.interaction(iced::mouse::Interaction::Grab).into()
+        }
     }
 
     fn lane_header(&self, id: u64, target: &Target) -> Element<'_, Message> {

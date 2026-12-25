@@ -425,6 +425,10 @@ pub enum Message {
     Fold(u64),
     TrackColor(u64, u8),
     MoveTrack(u64, i32),
+    /// a track's header is taken hold of, carried over another, and let go
+    TrackHold(u64),
+    TrackOver(u64),
+    TrackDrop,
     AddSend(u64, String),
     SendLevel(u64, usize, f32),
     SendPre(u64, usize),
@@ -1056,6 +1060,8 @@ pub struct App {
     said: std::time::Instant,
     /// the track whose R was lit by pressing Record, not by hand
     lit: Option<u64>,
+    /// the track that's held by its header, and whether it's been moved
+    pub carry: Option<(u64, bool)>,
     /// the track whose name was last pressed, and when
     named: Option<(u64, Instant)>,
     /// what's to be done once it's settled whether this song's saved, and that it has been
@@ -1107,6 +1113,9 @@ fn loud_or_quiet(a: &Audio) -> Option<&'static str> {
     let most = a.peaks.iter().map(top).fold(0f32, f32::max);
     (most < 0.03).then_some("Recorded, but very quietly. Turn the input up, or move closer")
 }
+
+/// Whether a track's being carried: letting go of it anywhere at all is letting go.
+static CARRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Said while Record waits for the input.
 const OPENING: &str = "Getting the microphone. Allow it if you're asked, and recording starts";
@@ -1292,7 +1301,7 @@ fn step_name(m: &Message) -> String {
         "DeleteSelected" => "Delete what was chosen",
         "RemoveTrack" => "Delete a track",
         "AddTrack" => "Add a track",
-        "MoveTrack" => "Move a track",
+        "MoveTrack" | "TrackOver" => "Move a track",
         "DuplicateTrack" => "Copy a track",
         "RenameTrack" => "Rename a track",
         "TrackColor" | "ClipColor" => "Change a colour",
@@ -1856,6 +1865,7 @@ impl App {
             made: None,
             said: std::time::Instant::now(),
             lit: None,
+            carry: None,
             named: None,
             leaving: None,
             let_go: false,
@@ -4465,7 +4475,7 @@ impl App {
                     return self.update(Message::Rename(Some(id)));
                 }
                 self.named = Some((id, now));
-                return self.update(Message::SelectTrack(id));
+                return self.update(Message::TrackHold(id));
             }
             Message::RenameTrack(id, name) => self.gesture(|s| {
                 if let Some(t) = s.track_mut(id) {
@@ -4909,6 +4919,35 @@ impl App {
                     t.color = c;
                 }
             }),
+            Message::TrackHold(id) => {
+                if self.set.track(id).is_some_and(|t| t.kind != Kind::Master) {
+                    self.carry = Some((id, false));
+                    CARRYING.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                return self.update(Message::SelectTrack(id));
+            }
+            Message::TrackOver(over) => {
+                let Some((id, _)) = self.carry.filter(|c| c.0 != over) else { return Task::none() };
+                let at = |id: u64| self.set.tracks.iter().position(|t| t.id == id);
+                let (Some(i), Some(j)) = (at(id), at(over)) else { return Task::none() };
+                // (the shared effects have a place of their own, under the rest)
+                let shared = |i: usize| self.set.tracks[i].kind == Kind::Return;
+                if shared(i) != shared(j) {
+                    return Task::none();
+                }
+                self.carry = Some((id, true));
+                self.gesture(|s| {
+                    let t = s.tracks.remove(i);
+                    s.tracks.insert(j, t);
+                });
+            }
+            Message::TrackDrop => {
+                CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
+                if self.carry.take().is_some_and(|c| c.1) {
+                    self.step_done();
+                    self.status = format!("Moved. Undo ({}) puts it back", tips::keys("Cmd+Z"));
+                }
+            }
             Message::MoveTrack(id, by) => self.edit(|s| {
                 let Some(i) = s.tracks.iter().position(|t| t.id == id) else { return };
                 let j = (i as i32 + by).clamp(0, s.tracks.len() as i32 - 1) as usize;
@@ -8610,6 +8649,11 @@ impl App {
             iced::window::close_events().map(Message::WindowClosed),
             iced::event::listen_with(|e, _, _| match e {
                 iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::FileDropped(p)),
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+                    if CARRYING.load(std::sync::atomic::Ordering::Relaxed) =>
+                {
+                    Some(Message::TrackDrop)
+                }
                 // a key let go of somewhere else is never heard about
                 iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::PianoOff),
                 iced::Event::Window(iced::window::Event::Focused) => Some(Message::Front(true)),

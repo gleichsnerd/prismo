@@ -4797,3 +4797,38 @@ fn short_things_can_be_moved() {
     let n = app.set.clip(keys).unwrap().1.notes[0].clone();
     assert!(n.start == 12.0 && n.length > 1.5, "and by its end, it's stretched: {n:?}");
 }
+
+/// A track's dragged up or down by its header, as one step; and a click only picks it.
+#[test]
+fn tracks_are_dragged_into_place() {
+    let mut app = App::new(Set::demo(), None, false);
+    let was = app.set.clone();
+    let names = |app: &App| app.set.tracks.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    let head = |lane: usize| Point::new(60.0, row_y(lane) - 22.0);
+    let press_at = |app: &mut App, p: Point| drive(app, |ui| press(ui, p));
+    let over = |app: &mut App, p: Point| {
+        drive(app, |ui| {
+            ui.point_at(p);
+            ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+        })
+    };
+    // a click
+    press_at(&mut app, head(1));
+    drive(&mut app, |ui| release(ui, head(1)));
+    assert!(app.set == was && app.carry.is_none() && app.track == Some(was.tracks[1].id));
+    // the first, down to the third
+    press_at(&mut app, head(0));
+    over(&mut app, head(1));
+    over(&mut app, head(2));
+    shot(&app, "track-carried");
+    drive(&mut app, |ui| release(ui, head(2)));
+    assert_eq!(names(&app), ["Bass", "Drums", "Pad", "Keys"]);
+    assert!(app.carry.is_none() && app.status.starts_with("Moved"), "{}", app.status);
+    // over the master, it stays among the tracks
+    press_at(&mut app, head(0));
+    over(&mut app, head(4));
+    drive(&mut app, |ui| release(ui, head(4)));
+    assert_eq!(names(&app), ["Bass", "Drums", "Pad", "Keys"]);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was, "one step");
+}

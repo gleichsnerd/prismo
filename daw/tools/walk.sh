@@ -3,7 +3,7 @@
 # told to and takes pictures. A sound card that throws everything away stands in for a real one (it
 # takes sound as fast as it comes, so time runs quicker than it should).
 #
-#   cargo build && tools/walk.sh OUT-FOLDER 400,330 shot 354,23 shot
+#   cargo build && tools/walk.sh OUT-FOLDER 400,330 shot 354,23 '60,100>60,300' shot
 #
 # Needs Xvfb, xdotool, ImageMagick and a software Vulkan (lavapipe).
 set -u
@@ -25,6 +25,13 @@ sleep 8
 n=0
 for c in "$@"; do
   case $c in
+    *'>'*) # from one place to another, held
+      xdotool mousemove "${c%%,*}" "$(echo "${c%%>*}" | cut -d, -f2)"; sleep 0.25; xdotool mousedown 1; sleep 0.15
+      a=${c%%>*}; b=${c##*>}
+      for i in 1 2 3 4 5 6 7 8; do
+        xdotool mousemove $((${a%,*} + (${b%,*} - ${a%,*}) * i / 8)) $((${a#*,} + (${b#*,} - ${a#*,}) * i / 8)); sleep 0.06
+      done
+      xdotool mouseup 1; sleep "${WAIT:-0.6}" ;;
     shot) n=$((n + 1)); sleep 1.5; import -window root "$out/$n.png" ;;
     *) xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool click 1; sleep "${WAIT:-0.6}" ;;
   esac
