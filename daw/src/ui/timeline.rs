@@ -435,6 +435,18 @@ impl Lanes<'_> {
             })
         })
     }
+    /// Where a chosen clip's "…" is, as on a track: at the right of what's in sight of it, in a
+    /// view this wide, and clear of the edge that makes it longer. A tiny clip has no room for one.
+    fn dots(&self, r: Rectangle, wide: f32) -> Option<Rectangle> {
+        let (from, to) = (r.x.max(0.0), (r.x + r.width).min(wide));
+        (to - from >= 52.0).then(|| Rectangle::new(Point::new(to - EDGE - 28.0, r.y), Size::new(28.0, 22.0)))
+    }
+    /// The chosen clip whose "…" is under a point, and where its menu goes.
+    fn dots_at(&self, p: Point, wide: f32) -> Option<(u64, Point)> {
+        let (ri, c, _) = self.hit(p)?;
+        let d = self.dots(self.clip_rect(&self.rows[ri], c.start, c.length), wide)?;
+        (self.selected.contains(&c.id) && d.contains(p)).then(|| (c.id, Point::new(d.x, d.y + d.height)))
+    }
     fn lane_y(&self, row: &Row, v: f32) -> f32 {
         let (lo, hi, _) = range(self.set, row.track, row.lane.as_ref().unwrap());
         let n = if hi > lo { (v - lo) / (hi - lo) } else { 0.5 };
@@ -596,6 +608,14 @@ impl canvas::Program<Message> for Lanes<'_> {
                     if double {
                         state.drag = None;
                         return Some(Action::publish(Message::OpenClip(clip.id)).and_capture());
+                    }
+                    if !state.modifiers.shift()
+                        && let Some((id, below)) = self.dots_at(p, bounds.width)
+                    {
+                        state.drag = None;
+                        let at = Point::new(bounds.x + below.x, bounds.y + below.y);
+                        let menu = Menu { at, of: MenuOf::Clip(id) };
+                        return Some(Action::publish(Message::OpenMenu(menu)).and_capture());
                     }
                     let pick = if state.modifiers.shift() {
                         Message::ToggleClip(clip.id)
@@ -897,6 +917,15 @@ impl canvas::Program<Message> for Lanes<'_> {
                 let ghost = sel && moving.is_some_and(|(_, _, copy)| !copy);
                 let r = self.clip_rect(row, start, length);
                 draw_clip(&mut f, self, r, c, t.kind, color, sel, if ghost { 0.3 } else { 1.0 }, t.mute);
+                if sel
+                    && moving.is_none()
+                    && let Some(d) = self.dots(r, w)
+                {
+                    for i in 0..3 {
+                        let at = Point::new(d.center_x() + (i as f32 - 1.0) * 5.5, d.y + 9.0);
+                        f.fill(&Path::circle(at, 1.6), TEXT());
+                    }
+                }
             }
         }
         if let Some((by, rows, _)) = moving {
@@ -944,6 +973,7 @@ impl canvas::Program<Message> for Lanes<'_> {
         }
         let Some(p) = cursor.position_in(bounds) else { return Interaction::default() };
         match self.hit(p) {
+            Some(_) if self.dots_at(p, bounds.width).is_some() => Interaction::Pointer,
             Some((_, _, e)) if e != 0 => Interaction::ResizingHorizontally,
             Some(_) => Interaction::Grab,
             None if self.rows.iter().any(|r| self.add_buttons(r).is_some_and(|b| b.iter().any(|b| b.contains(p)))) => {
@@ -980,7 +1010,7 @@ fn draw_clip(
     let edge = if selected { mix(color, TEXT(), 0.45) } else { alpha(color, 0.6) };
     let edge = Color { a: edge.a * opacity, ..edge };
     f.stroke(&body, Stroke::default().with_width(if selected { 1.5 } else { 1.0 }).with_color(edge));
-    let fits = ((r.width - 12.0) / 6.0).max(0.0) as usize;
+    let fits = ((r.width - if selected { 44.0 } else { 12.0 }) / 6.0).max(0.0) as usize;
     // (others to choose from are said, or nobody would know they're there)
     let called = if c.takes.len() > 1 { format!("{} · {} takes", c.name, c.takes.len()) } else { c.name.clone() };
     let name: String = if called.chars().count() > fits {

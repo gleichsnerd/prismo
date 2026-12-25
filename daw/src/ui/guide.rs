@@ -30,7 +30,7 @@ pub const STEPS: [(&str, &str); 7] = [
     ("Add an effect", "Press one in the Add an effect box below. Delay, lit up there, gives you echoes."),
     (
         "Make it longer",
-        "Right-click a clip and choose Duplicate: a copy goes after it. Do it for each track, or press Show me.",
+        "Click a clip, press the \u{2026} on it and choose Duplicate: a copy goes after it. Do it for each track, or press Show me.",
     ),
     ("Save it", "Press Save. Prismo also keeps a backup every minute."),
 ];

@@ -754,7 +754,9 @@ impl App {
             _ if kind == Some(Kind::Audio) => {
                 "Press the red button to record on the chosen track. R picks out several. Right-click for more."
             }
-            _ => "Double-click a track's row to add a clip there. Right-click a clip or a track for more.",
+            _ => {
+                "Double-click a track's row to add a clip there. For more, click a clip or a track and press its \u{2026}"
+            }
         };
         // no sound is the first thing to put right, so it stays until it is
         let silent: Element<_> = if self.output.is_none() {

@@ -4200,3 +4200,27 @@ fn first_things_first() {
     let names: Vec<&str> = app.set.tracks.iter().map(|t| t.name.as_str()).filter(|n| n.starts_with("Pad")).collect();
     assert_eq!(names, ["Pad", "Pad 2", "Pad 3", "Pad 4"]);
 }
+
+/// What can be done to a clip can be found by looking: a chosen one has a "…", as tracks do.
+#[test]
+fn a_chosen_clip_has_a_menu() {
+    use prismo_daw::ui::guide::{Menu, MenuOf};
+    let mut app = App::new(Set::demo(), None, false);
+    let c = app.set.tracks[0].clips[0].clone();
+    // (at the right of it, clear of the edge)
+    let right = 280.0 + c.length as f32 * app.zoom;
+    let dots = Point::new(right - 21.0, TOP + 12.0);
+    drive(&mut app, |ui| drag(ui, dots, dots));
+    assert!(app.menu.is_none() && app.selected == [c.id], "the first click chooses it");
+    drive(&mut app, |ui| drag(ui, dots, dots));
+    let Some(Menu { of: MenuOf::Clip(id), at }) = app.menu.clone() else { panic!("no menu") };
+    assert!(id == c.id && (at.x - dots.x).abs() < 30.0 && at.y > dots.y && at.y < dots.y + 24.0, "{at:?}");
+    assert_eq!(app.set, Set::demo());
+    shot(&app, "clip-dots");
+    app.menu = None;
+    // one that goes on past what's in sight has it where it can be seen
+    app.zoom = 200.0;
+    let edge = Point::new(SIZE.width - 21.0, TOP + 12.0);
+    drive(&mut app, |ui| drag(ui, edge, edge));
+    assert!(app.menu.is_some());
+}
