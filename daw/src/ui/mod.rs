@@ -1036,6 +1036,9 @@ pub struct App {
     said: std::time::Instant,
     /// the track whose R was lit by pressing Record, not by hand
     lit: Option<u64>,
+    /// what's to be done once it's settled whether this song's saved, and that it has been
+    leaving: Option<Box<Message>>,
+    let_go: bool,
     /// when a keyboard or a controller was last played
     touched: Option<std::time::Instant>,
     /// sounds being dropped on the window
@@ -1806,6 +1809,8 @@ impl App {
             made: None,
             said: std::time::Instant::now(),
             lit: None,
+            leaving: None,
+            let_go: false,
             touched: None,
             dropped: vec![],
             hits: (0, Vec::new()),
@@ -2350,6 +2355,19 @@ impl App {
                 Message::Redo => return Task::none(),
                 _ => {}
             }
+        }
+        // another song in this one's place: it's asked about first, as when Prismo's closed
+        let another = match &message {
+            Message::New | Message::Template(_) | Message::RestoreAutosave | Message::ImportedProject(Some(Ok(_))) => {
+                true
+            }
+            Message::OpenPath(p) => !has_ext(p, "wish") || self.home,
+            _ => false,
+        };
+        if another && self.dirty && !self.let_go {
+            self.leaving = Some(Box::new(message));
+            self.closing = Some(false);
+            return Task::none();
         }
         if self.grid_instead(&message) {
             return Task::none();
@@ -5820,8 +5838,9 @@ impl App {
                 return self.close_if_saved();
             }
             // (no file was chosen: whatever it was for is off)
-            Message::Saved(None) => self.closing = None,
+            Message::Saved(None) => (self.closing, self.leaving) = (None, None),
             Message::Close(Close::Ask) => {
+                self.leaving = None;
                 if self.recording {
                     self.finish_recording();
                     self.recording = false;
@@ -5831,7 +5850,7 @@ impl App {
                 }
                 self.closing = Some(false);
             }
-            Message::Close(Close::Stay) => self.closing = None,
+            Message::Close(Close::Stay) => (self.closing, self.leaving) = (None, None),
             Message::Close(Close::Save) => {
                 self.closing = Some(true);
                 let save = self.update(Message::Save);
@@ -6149,7 +6168,8 @@ impl App {
                 };
             }
             Message::Autosave => {
-                if self.dirty {
+                // (never over the one that's about to be brought back)
+                if self.dirty && !matches!(self.leaving.as_deref(), Some(Message::RestoreAutosave)) {
                     self.capture_states();
                     let p = match &self.path {
                         Some(p) => backup_of(p),
@@ -6894,6 +6914,14 @@ impl App {
     }
 
     fn close_now(&mut self) -> Task<Message> {
+        // it was to make way for another song, not to go
+        if let Some(m) = self.leaving.take() {
+            self.closing = None;
+            self.let_go = true;
+            let task = self.update(*m);
+            self.let_go = false;
+            return task;
+        }
         self.main.map_or_else(iced::exit, iced::window::close)
     }
 
@@ -6904,7 +6932,7 @@ impl App {
         }
         // (with no file yet, there's one being chosen)
         if self.path.is_some() {
-            self.closing = None;
+            (self.closing, self.leaving) = (None, None);
         }
         Task::none()
     }
@@ -6914,15 +6942,19 @@ impl App {
         use iced::widget::{row, text};
         use style::{DIM, MINT, ROSE, SANS, TEXT, VIOLET};
         let b = |w: &'static str, on, c, m| arrange::small(w, on, c, Message::Close(m));
+        let (ask, lose, save) = match self.leaving {
+            Some(_) => (format!("Save {} first?", self.set.name), "Go on without saving", "Save and go on"),
+            None => (format!("Save {} before closing?", self.set.name), "Close without saving", "Save and close"),
+        };
         container(
             column![
-                text(format!("Save {} before closing?", self.set.name)).size(18).font(SANS).color(TEXT()),
+                text(ask).size(18).font(SANS).color(TEXT()),
                 text("What you've changed since the last save would be lost.").size(12).font(SANS).color(DIM()),
                 row![
-                    b("Close without saving", false, ROSE(), Close::Lose),
+                    b(lose, false, ROSE(), Close::Lose),
                     iced::widget::Space::new().width(Fill),
                     b("Cancel", false, VIOLET(), Close::Stay),
-                    b("Save and close", true, MINT(), Close::Save),
+                    b(save, true, MINT(), Close::Save),
                 ]
                 .spacing(8),
             ]
@@ -8903,6 +8935,9 @@ mod takes {
             app.dirty = true;
             let clips = app.set.tracks[0].clips.len();
             let _ = app.update(m.clone());
+            if app.closing.is_some() {
+                let _ = app.update(Message::Close(Close::Lose));
+            }
             assert!(!app.recording, "{m:?}");
             let _ = app.update(Message::Undo);
             assert_eq!(app.set.tracks[0].clips.len(), clips + 1, "{m:?}: undone, it's there with the take");
@@ -9313,5 +9348,63 @@ mod news {
         let _ = app.update(Message::ToggleLoop);
         let _ = app.update(Message::Noop);
         assert!(!app.status.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod making_way {
+    use super::*;
+
+    fn unsaved(path: Option<PathBuf>) -> App {
+        let mut app = App::new(Set::demo(), path, false);
+        let _ = app.update(Message::SetName("My masterpiece".into()));
+        let _ = app.update(Message::Released);
+        app
+    }
+
+    /// A song that isn't saved is asked about before another takes its place, however that's come to.
+    #[test]
+    fn it_asks_first() {
+        let dir = std::env::temp_dir().join(format!("prismo-way-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let other = dir.join("other.prismo");
+        std::fs::write(&other, Set::demo().to_json()).unwrap();
+        for m in [Message::New, Message::Template("beat".into()), Message::OpenPath(other)] {
+            // stay
+            let mine = dir.join("mine.prismo");
+            let mut app = unsaved(Some(mine.clone()));
+            app.home = true;
+            let _ = app.update(m.clone());
+            assert!(app.closing.is_some() && app.set.name == "My masterpiece", "{m:?}");
+            let _ = app.update(Message::Close(Close::Stay));
+            assert!(app.closing.is_none() && app.leaving.is_none() && app.set.name == "My masterpiece");
+            // save, and go on
+            let _ = app.update(m.clone());
+            let _ = app.update(Message::Close(Close::Save));
+            assert!(app.closing.is_none() && app.set.name != "My masterpiece", "{m:?}: {}", app.status);
+            let kept = Set::from_json(&std::fs::read_to_string(&mine).unwrap()).unwrap();
+            assert_eq!(kept.name, "My masterpiece");
+            // go on without: and even so, Undo has it
+            let mut app = unsaved(None);
+            let _ = app.update(m.clone());
+            let _ = app.update(Message::Close(Close::Lose));
+            assert!(app.closing.is_none() && app.set.name != "My masterpiece", "{m:?}");
+            let _ = app.update(Message::Undo);
+            assert_eq!(app.set.name, "My masterpiece", "{m:?}");
+            // with nothing to lose, there's nothing to ask
+            let mut app = App::new(Set::demo(), None, false);
+            let _ = app.update(m.clone());
+            assert!(app.closing.is_none(), "{m:?}");
+        }
+        // the autosave isn't written over by the song it's to replace
+        let mut app = unsaved(None);
+        app.leaving = Some(Box::new(Message::RestoreAutosave));
+        let last = app.last_save;
+        let _ = app.update(Message::Autosave);
+        assert_eq!(app.last_save, last);
+        let _ = app.update(Message::Close(Close::Stay));
+        let _ = app.update(Message::RestoreAutosave);
+        assert!(app.closing.is_some() && app.set.name == "My masterpiece");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

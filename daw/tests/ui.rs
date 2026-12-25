@@ -22,6 +22,14 @@ fn settings() -> Settings {
     }
 }
 
+/// To another song, whatever becomes of this one.
+fn go_on(app: &mut App, m: Message) {
+    let _ = app.update(m);
+    if app.closing.is_some() {
+        let _ = app.update(Message::Close(prismo_daw::ui::Close::Lose));
+    }
+}
+
 /// Run `events` against the app's view, then apply the messages they made.
 fn drive(app: &mut App, events: impl FnOnce(&mut Simulator<'_, Message>)) -> Vec<Message> {
     let messages: Vec<Message> = {
@@ -402,7 +410,7 @@ fn devices_and_the_mixer() {
     let n2 = app.set.tracks.len();
     let _ = app.update(Message::ShowHome);
     shot(&app, "home");
-    let _ = app.update(Message::Template("band".into()));
+    go_on(&mut app, Message::Template("band".into()));
     assert!(
         !app.home && app.set.tracks.iter().filter(|t| t.kind == Kind::Audio).count() == 4 && app.set.tracks.len() != n2
     );
@@ -1492,7 +1500,7 @@ fn loops_come_in_on_the_beat() {
     assert_eq!(clip.length, 8.0);
     assert!((clip.audio.unwrap().warp.unwrap() - 90.0).abs() < 0.1);
     assert!(app.status.contains("stretched"), "{}", app.status);
-    let _ = app.update(Message::New);
+    go_on(&mut app, Message::New);
     let _ = app.update(sound());
     assert_eq!(app.set.tempo, 90.0);
     let _ = app.update(Message::Undo);
@@ -2961,14 +2969,14 @@ fn projects_and_scripts_have_files_of_their_own() {
     // a script goes to the Wish tab, and isn't run till it's asked to be
     let wish = dir.join("Beat.wish");
     std::fs::write(&wish, "tempo(99)\n").unwrap();
-    let _ = app.update(Message::OpenPath(wish.clone()));
+    go_on(&mut app, Message::OpenPath(wish.clone()));
     assert_eq!((app.set.script.as_str(), app.set.tempo, app.tab), ("tempo(99)\n", 112.0, Tab::Script));
     shot(&app, "wish-opened");
     let _ = app.update(Message::Undo);
     assert_eq!(app.set.script, Set::demo().script);
     // and from the start screen it has a project to itself
     app.home = true;
-    let _ = app.update(Message::OpenPath(wish));
+    go_on(&mut app, Message::OpenPath(wish));
     assert_eq!((app.set.name.as_str(), app.set.tracks.len(), app.path.clone()), ("Beat", 0, None));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -2979,7 +2987,7 @@ fn an_opened_song_is_in_sight() {
     // one that starts far along the timeline
     let mut far = Set::demo();
     far.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.start += 185.0);
-    let _ = app.update(Message::ImportedProject(Some(Ok((far, vec![])))));
+    go_on(&mut app, Message::ImportedProject(Some(Ok((far, vec![])))));
     assert_eq!((app.playhead, app.scroll), (184.0, 180.0));
     assert_eq!(app.track, Some(app.set.tracks[0].id));
     shot(&app, "far-opened");
@@ -2990,16 +2998,16 @@ fn an_opened_song_is_in_sight() {
     let clip = grid.tracks[0].clips[0].clone();
     grid.tracks.iter_mut().for_each(|t| t.clips.clear());
     grid.put_in_slot(t, scene, clip);
-    let _ = app.update(Message::ImportedProject(Some(Ok((grid, vec![])))));
+    go_on(&mut app, Message::ImportedProject(Some(Ok((grid, vec![])))));
     assert!(app.view == View::Clips);
     // an ordinary one, from its start
-    let _ = app.update(Message::ImportedProject(Some(Ok((Set::demo(), vec![])))));
+    go_on(&mut app, Message::ImportedProject(Some(Ok((Set::demo(), vec![])))));
     assert_eq!((app.view == View::Arrange, app.playhead, app.scroll), (true, 0.0, 0.0));
     // and one that's a script says so, and runs with one click
     app.home = true;
     let dir = std::env::temp_dir().join(format!("prismo-script-{}.wish", std::process::id()));
     std::fs::write(&dir, "host.add(\"Drums\", \"Kit\")\n").unwrap();
-    let _ = app.update(Message::OpenPath(dir.clone()));
+    go_on(&mut app, Message::OpenPath(dir.clone()));
     let _ = std::fs::remove_file(&dir);
     shot(&app, "script-opened");
     drive(&mut app, |ui| {

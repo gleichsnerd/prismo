@@ -55,6 +55,17 @@ fn key(app: &mut App, k: &str) {
 
 /// Every page there is, with something on each.
 fn pages() -> Vec<(String, App)> {
+    // files of their own, with a song in the recent ones, whatever else has been run here
+    static OWN: std::sync::Once = std::sync::Once::new();
+    OWN.call_once(|| {
+        let dir = std::env::temp_dir().join(format!("prismo-reader-{}", std::process::id()));
+        let song = dir.join("A song of mine.prismo");
+        std::fs::create_dir_all(dir.join("prismo")).unwrap();
+        std::fs::write(&song, Set::demo().to_json()).unwrap();
+        std::fs::write(dir.join("prismo/recent.json"), serde_json::to_string(&[song]).unwrap()).unwrap();
+        // (before anything has read it: every test makes its pages first)
+        unsafe { std::env::set_var("XDG_DATA_HOME", dir) };
+    });
     let mut out = vec![];
     let mut add = |name: &str, f: &dyn Fn(&mut App)| {
         let mut app = App::new(Set::demo(), None, false);
@@ -370,7 +381,9 @@ fn what_is_come_to_can_be_seen() {
             drop(op);
             let is = look(&mut ui).into_iter().find(|x| x.key == n.key).expect("it's still there").bounds;
             went += (is != now.bounds) as usize;
-            if is.x < 0.0 || is.y < 0.0 || is.x + is.width > size.width || is.y + is.height > size.height - 28.0 {
+            // (the start screen has no strip along the bottom)
+            let strip = if app.home { 0.0 } else { 28.0 };
+            if is.x < 0.0 || is.y < 0.0 || is.x + is.width > size.width || is.y + is.height > size.height - strip {
                 hidden.push(format!("{page}: {:?} {is:?}", n.name));
             }
         }

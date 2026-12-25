@@ -2871,9 +2871,13 @@ impl App {
         let known = !super::recent().is_empty();
         let new = column![text("New project").size(14).font(SANS).color(DIM()), starts].spacing(8);
         let mut page = column![text("prismo").size(56).font(LIGHT).color(TEXT())].spacing(28).max_width(1080);
-        // someone who's been here before finds their own work first
-        page = if known { page.push(recent).push(begin).push(new) } else { page.push(begin).push(new).push(recent) };
-        container(scrollable(container(page.push(more)).padding([48, 48]).center_x(Fill)))
+        // someone who's been here before finds their own work first, and how to open the rest of it
+        page = if known {
+            page.push(column![recent, more].spacing(12)).push(begin).push(new)
+        } else {
+            page.push(begin).push(new).push(recent).push(more)
+        };
+        container(scrollable(container(page).padding([48, 48]).center_x(Fill)))
             .width(Fill)
             .height(Fill)
             .style(|_| iced::widget::container::Style {
