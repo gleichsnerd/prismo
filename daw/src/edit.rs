@@ -563,7 +563,7 @@ pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64
     }
     let c = set.add_clip(track, ls, le - ls)?;
     let clip = set.clip_mut(c)?;
-    clip.name = "Takes".into();
+    clip.name = "Recording".into();
     clip.audio = takes.last().cloned();
     clip.takes = takes
         .into_iter()
@@ -1359,7 +1359,7 @@ pub fn comp(set: &mut Set, clip: u64, i: usize, from: f64, to: f64) -> Option<u6
 pub fn add_takes(set: &mut Set, track: u64, passes: &[Vec<(f64, Note)>], start: f64, end: f64) -> Option<u64> {
     let id = set.add_clip(track, start, (end - start).max(0.25))?;
     let c = set.clip_mut(id)?;
-    c.name = "Takes".into();
+    c.name = "Recording".into();
     c.takes = passes
         .iter()
         .enumerate()

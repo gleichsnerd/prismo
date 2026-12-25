@@ -1480,17 +1480,22 @@ impl App {
         if c.takes.is_empty() {
             return None;
         }
-        let mut r = row![text("Takes").size(10).font(SANS).color(DIM())].spacing(4).align_y(Alignment::Center);
+        let word = |w: String| text(w).size(11).font(SANS).color(DIM());
+        let mut r = row![word("Which take plays".into())].spacing(4).align_y(Alignment::Center);
         for (i, t) in c.takes.iter().enumerate() {
             let on = t.notes == c.notes && (t.audio.is_none() || t.audio == c.audio);
             r = r.push(small(&t.name, on, MINT(), Message::UseTake(i)));
         }
-        r = r.push(Space::new().width(16)).push(
-            text(format!("Comp {:.1}–{:.1} from", self.set.loop_start, self.set.loop_end))
-                .size(11)
-                .font(SANS)
-                .color(DIM()),
-        );
+        // a stretch of it can come from another: the one the loop's over, if that's not all of it
+        let (from, to) = (self.set.loop_start.max(c.start), self.set.loop_end.min(c.start + c.length));
+        let all = from <= c.start + 1e-6 && to >= c.start + c.length - 1e-6;
+        r = r.push(Space::new().width(16));
+        if all || to <= from + 1e-6 {
+            return Some(
+                r.push(word("To change only part of it, drag the loop bar at the top over that part".into())).into(),
+            );
+        }
+        r = r.push(word(format!("Only in {}, use", stretch(&self.set, from, to))));
         for (i, t) in c.takes.iter().enumerate() {
             r = r.push(small(&t.name, false, AMBER(), Message::CompTake(i)));
         }
@@ -3334,6 +3339,22 @@ const MORE: &str = "More sounds…";
 /// What picking something in that menu does.
 pub(super) fn pick_sound(track: u64, picked: String) -> Message {
     if picked == MORE { Message::MoreSounds(track) } else { Message::SetInstrument(track, picked) }
+}
+
+/// A stretch of the song in words: "bar 2", "bars 2 to 3", or to the beat if it isn't whole bars.
+pub(super) fn stretch(set: &crate::model::Set, from: f64, to: f64) -> String {
+    use crate::time::bar_of;
+    let (a, a0, _) = bar_of(set, from + 1e-6);
+    let (b, b0, _) = bar_of(set, to + 1e-6);
+    if (from - a0).abs() < 1e-3 && (to - b0).abs() < 1e-3 {
+        // (it goes up to bar b, not through it)
+        return if b == a + 1 { format!("bar {}", a + 1) } else { format!("bars {} to {b}", a + 1) };
+    }
+    let at = |bar, beat: f64| {
+        let n = (beat + 1.0 + 1e-3).floor();
+        format!("bar {} beat {n}", bar + 1)
+    };
+    format!("{} to {}", at(a, from - a0), at(b, to - b0))
 }
 
 /// What there is ready-made for a track.

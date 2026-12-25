@@ -915,10 +915,12 @@ fn draw_clip(
     let edge = Color { a: edge.a * opacity, ..edge };
     f.stroke(&body, Stroke::default().with_width(if selected { 1.5 } else { 1.0 }).with_color(edge));
     let fits = ((r.width - 12.0) / 6.0).max(0.0) as usize;
-    let name: String = if c.name.chars().count() > fits {
-        c.name.chars().take(fits.saturating_sub(1)).chain(std::iter::once('…')).collect()
+    // (others to choose from are said, or nobody would know they're there)
+    let called = if c.takes.len() > 1 { format!("{} · {} takes", c.name, c.takes.len()) } else { c.name.clone() };
+    let name: String = if called.chars().count() > fits {
+        called.chars().take(fits.saturating_sub(1)).chain(std::iter::once('…')).collect()
     } else {
-        c.name.clone()
+        called
     };
     f.fill_text(Text {
         content: name,

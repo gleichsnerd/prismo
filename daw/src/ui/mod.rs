@@ -3510,9 +3510,11 @@ impl App {
                     match part {
                         Some(p) => {
                             self.open = Some(p);
-                            self.status = format!("Take {} plays from {a:.1} to {b:.1}", i + 1);
+                            let to = self.set.clip(p).map_or(b, |(_, c)| c.start + c.length);
+                            let from = self.set.clip(p).map_or(a, |(_, c)| c.start);
+                            self.status = format!("Take {} plays in {}", i + 1, panel::stretch(&self.set, from, to));
                         }
-                        None => self.status = "Put the loop over part of the clip to comp it".into(),
+                        None => self.status = "Drag the loop bar at the top over the part of the clip to change".into(),
                     }
                 }
             }
@@ -7504,6 +7506,7 @@ impl App {
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
         let mut new_sounds = vec![];
         let mut added = None;
+        let mut made: Vec<u64> = vec![];
         self.edit(|s| {
             for (t, notes, note_takes, _) in &played {
                 // over what's there already, every time round adds to it (a beat built up a drum
@@ -7521,10 +7524,10 @@ impl App {
                 }
                 match &note_takes {
                     Some(p) => {
-                        edit::add_takes(s, *t, p, ls, le);
+                        made.extend(edit::add_takes(s, *t, p, ls, le));
                     }
                     None => {
-                        edit::add_recorded(s, *t, &notes);
+                        made.extend(edit::add_recorded(s, *t, &notes));
                     }
                 }
             }
@@ -7541,12 +7544,18 @@ impl App {
                 let name = s.track(*track).map_or("Recording".into(), |t| format!("{} take", t.name));
                 s.sounds.push(Sound { id, name, path: stored });
                 let late = late(s.track(*track).map(|t| t.from).unwrap_or_default());
-                edit::lay_recording(s, *track, id, from, a.frames as f64 / rate, late);
+                made.extend(edit::lay_recording(s, *track, id, from, a.frames as f64 / rate, late));
                 new_sounds.push((id, a.clone()));
             }
         });
         if let Some(a) = added {
             self.status = a;
+        } else if let Some(n) = made.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.takes.len()).max() {
+            self.status = if n > 1 {
+                format!("Recorded {n} takes, and the last one plays. Double-click the clip to choose another")
+            } else {
+                format!("Recorded. To try again, press Undo ({}) and record once more", tips::keys("Cmd+Z"))
+            };
         }
         if !new_sounds.is_empty() {
             self.pool.sounds.extend(new_sounds);

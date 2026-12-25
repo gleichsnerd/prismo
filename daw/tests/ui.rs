@@ -3355,3 +3355,38 @@ fn mistakes_are_taken_back() {
     let _ = app.update(Message::Undo);
     assert_eq!(app.set, was);
 }
+
+#[test]
+fn takes_are_chosen_between() {
+    use prismo_daw::model::{Instrument, Take};
+    let mut app = App::new(Set { loop_end: 8.0, ..Set::default() }, None, false);
+    let t = app.set.add_track("Piano", Instrument::sampler("Grand piano"));
+    let c = app.set.add_clip(t, 0.0, 8.0).unwrap();
+    let n =
+        |key: u8, start: f64| prismo_daw::model::Note { key, start, length: 1.0, velocity: 0.8, ..Default::default() };
+    let take = |k: u8| Take {
+        name: format!("Take {k}"),
+        notes: (0..8).map(|i| n(55 + k + i, i as f64)).collect(),
+        audio: None,
+    };
+    let clip = app.set.clip_mut(c).unwrap();
+    clip.takes = (1..=3).map(take).collect();
+    clip.notes = clip.takes[2].notes.clone();
+    app.track = Some(t);
+    let _ = app.update(Message::OpenClip(c));
+    shot(&app, "takes-three");
+    drive(&mut app, |ui| {
+        // with the loop round all of it, there's only one choice to make
+        assert!(ui.find("Which take plays").is_ok());
+        ui.click("Take 1").unwrap();
+    });
+    assert_eq!(app.set.clip(c).unwrap().1.notes, app.set.clip(c).unwrap().1.takes[0].notes);
+    // over one bar of it, that bar can come from another
+    (app.set.loop_start, app.set.loop_end) = (4.0, 8.0);
+    shot(&app, "takes-part");
+    drive(&mut app, |ui| assert!(ui.find("Only in bar 2, use").is_ok()));
+    let _ = app.update(Message::CompTake(1));
+    assert_eq!(app.status, "Take 2 plays in bar 2");
+    let keys: Vec<u8> = app.set.tracks[0].clips.iter().flat_map(|c| c.notes.iter().map(|n| n.key)).collect();
+    assert_eq!(keys, [56, 57, 58, 59, 61, 62, 63, 64]);
+}
