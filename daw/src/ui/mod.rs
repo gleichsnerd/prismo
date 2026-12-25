@@ -600,6 +600,10 @@ pub enum Message {
     Bounced(Result<(PathBuf, f64), String>),
     /// straight to a 32-bit WAV of the whole song
     BounceWav,
+    /// Where to write what's being exported; none, if that was called off.
+    ExportTo(Option<PathBuf>),
+    /// Show what was just made, in its folder.
+    ShowMade,
     ExportStems,
     StemsDone(Result<(PathBuf, usize), String>),
     ExportMidi,
@@ -1024,6 +1028,8 @@ pub struct App {
     pub warp_text: String,
     /// what's being written in a box, and which: it isn't so until it's done
     draft: Option<(String, String)>,
+    /// a file that was just made, for as long as the status says so
+    made: Option<(String, PathBuf)>,
     /// where the hits are in the sound the open clip plays, and which that is
     pub hits: (u64, Vec<f64>),
     /// something's changed that might need stretching
@@ -1787,6 +1793,7 @@ impl App {
             last_save: Instant::now(),
             warp_text: String::new(),
             draft: None,
+            made: None,
             hits: (0, Vec::new()),
             stale: false,
             plugins: HashMap::new(),
@@ -3032,7 +3039,7 @@ impl App {
                 });
             }
             Message::SaveWish(src) => {
-                let name = format!("{}.wish", self.set.name);
+                let name = format!("{}.wish", file_safe(&self.set.name));
                 return Task::perform(
                     async move {
                         let f = rfd::AsyncFileDialog::new()
@@ -3238,7 +3245,7 @@ impl App {
             Message::FilmSaved(done) => {
                 self.screen.writing = false;
                 match done {
-                    Some(Ok(p)) => self.status = format!("Saved {}", p.display()),
+                    Some(Ok(p)) => self.made_file("Saved the film", p),
                     Some(Err(e)) => self.status = format!("Couldn't save the film: {e}"),
                     None => {}
                 }
@@ -3644,21 +3651,28 @@ impl App {
                 }
             }
             Message::ExportGo => {
+                let Some(o) = &self.export else { return Task::none() };
+                let (kind, ext) = (o.format.name(), o.format.extension());
+                let name = format!("{}.{ext}", file_safe(&self.set.name));
+                return Task::perform(
+                    async move {
+                        let f = rfd::AsyncFileDialog::new().set_file_name(name).add_filter(kind, &[ext]).save_file();
+                        f.await.map(|f| f.path().to_path_buf())
+                    },
+                    Message::ExportTo,
+                );
+            }
+            // (no file was chosen: it's all still there to choose again)
+            Message::ExportTo(None) => {}
+            Message::ExportTo(Some(p)) => {
                 let Some(o) = self.export.take() else { return Task::none() };
+                let path = of_kind(p, o.format.extension());
                 self.capture_states();
                 let set = self.set.clone();
                 let pool = self.pool.clone();
-                let name = format!("{}.{}", self.set.name, o.format.extension());
                 self.status = "Exporting…".into();
                 return Task::perform(
                     async move {
-                        let f = rfd::AsyncFileDialog::new()
-                            .set_file_name(name)
-                            .add_filter(o.format.name(), &[o.format.extension()])
-                            .save_file()
-                            .await;
-                        let Some(f) = f else { return Err(String::new()) };
-                        let path = f.path().to_path_buf();
                         tokio::task::spawn_blocking(move || {
                             let (a, _) = crate::export::render(&set, &pool, &o);
                             let bytes = crate::export::encode(&a, &o)?;
@@ -5674,7 +5688,7 @@ impl App {
                 None => return self.update(Message::SaveAs),
             },
             Message::SaveAs => {
-                let name = format!("{}.prismo", sanitize(&self.set.name));
+                let name = format!("{}.prismo", file_safe(&self.set.name));
                 return Task::perform(
                     async move {
                         rfd::AsyncFileDialog::new()
@@ -5738,7 +5752,7 @@ impl App {
                 self.capture_states();
                 let set = self.set.clone();
                 let pool = self.pool.clone();
-                let name = format!("{}.wav", self.set.name);
+                let name = format!("{}.wav", file_safe(&self.set.name));
                 return Task::perform(
                     async move {
                         let f = rfd::AsyncFileDialog::new()
@@ -5759,10 +5773,17 @@ impl App {
                     Message::Bounced,
                 );
             }
-            Message::Bounced(Ok((p, secs))) => self.status = format!("Bounced {secs:.1} s to {}", p.display()),
+            Message::Bounced(Ok((p, _))) => self.made_file("Exported", p),
+            Message::ShowMade => {
+                if let Some((_, p)) = &self.made
+                    && let Err(e) = show_file(p)
+                {
+                    self.status = format!("Couldn't open its folder: {e}");
+                }
+            }
             Message::Bounced(Err(e)) => {
                 if !e.is_empty() {
-                    self.status = format!("Couldn't bounce: {e}");
+                    self.status = format!("Couldn't export it: {e}");
                 }
             }
             Message::ExportStems => {
@@ -5777,10 +5798,9 @@ impl App {
                         let dir = dir.path().to_path_buf();
                         tokio::task::spawn_blocking(move || {
                             let stems = audio::stems(&set, &pool, 48000.0, 2.0);
-                            for (id, a) in &stems {
-                                let name = set.track(*id).map(|t| t.name.clone()).unwrap_or_default();
-                                let file = dir.join(format!("{} - {}.wav", set.name, sanitize(&name)));
-                                pool::write_wav24(&file, a, 48000)?;
+                            let ids: Vec<u64> = stems.iter().map(|s| s.0).collect();
+                            for ((_, a), name) in stems.iter().zip(stem_names(&set, &ids)) {
+                                pool::write_wav24(&dir.join(name), a, 48000)?;
                             }
                             Ok((dir, stems.len()))
                         })
@@ -5790,17 +5810,20 @@ impl App {
                     Message::StemsDone,
                 );
             }
-            Message::StemsDone(Ok((dir, n))) => self.status = format!("{n} stems in {}", dir.display()),
+            Message::StemsDone(Ok((dir, n))) => {
+                let what = if n == 1 { "Exported a track".into() } else { format!("Exported {n} tracks") };
+                self.made_file(&what, dir);
+            }
             Message::StemsDone(Err(e)) => {
                 if !e.is_empty() {
-                    self.status = format!("Couldn't export stems: {e}");
+                    self.status = format!("Couldn't export the tracks: {e}");
                 }
             }
             Message::ExportProject => {
                 self.capture_states();
                 let set = self.set.clone();
                 let base = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
-                let name = format!("{}.dawproject", self.set.name);
+                let name = format!("{}.dawproject", file_safe(&self.set.name));
                 return Task::perform(
                     async move {
                         let f = rfd::AsyncFileDialog::new()
@@ -5816,10 +5839,10 @@ impl App {
                     Message::ExportedProject,
                 );
             }
-            Message::ExportedProject(Ok(p)) => self.status = format!("Wrote {}", p.display()),
+            Message::ExportedProject(Ok(p)) => self.made_file("Saved a copy", p),
             Message::ExportedProject(Err(e)) => {
                 if !e.is_empty() {
-                    self.status = format!("Couldn't write it: {e}");
+                    self.status = format!("Couldn't save it: {e}");
                 }
             }
             Message::ImportProject => {
@@ -5853,7 +5876,7 @@ impl App {
             Message::ImportedProject(None) => {}
             Message::ExportMidi => {
                 let bytes = crate::midi::export(&self.set);
-                let name = format!("{}.mid", self.set.name);
+                let name = format!("{}.mid", file_safe(&self.set.name));
                 return Task::perform(
                     async move {
                         let f = rfd::AsyncFileDialog::new()
@@ -8256,6 +8279,19 @@ impl App {
         }
     }
 
+    fn made_file(&mut self, what: &str, p: PathBuf) {
+        self.status = match p.parent().and_then(|d| d.file_name()) {
+            Some(d) => format!("{what}: {}, in {}", file_name(&p), d.to_string_lossy()),
+            None => format!("{what}: {}", file_name(&p)),
+        };
+        self.made = Some((self.status.clone(), p));
+    }
+
+    /// Whether there's a file just made to show.
+    pub fn just_made(&self) -> bool {
+        self.made.as_ref().is_some_and(|m| m.0 == self.status)
+    }
+
     /// Whether something's being turned, and isn't a step yet.
     pub fn turning(&self) -> bool {
         self.gesture.is_some()
@@ -8400,6 +8436,67 @@ fn raw_handle(w: &dyn iced::window::Window) -> Option<usize> {
 fn resolve(base: &Path, p: &str) -> PathBuf {
     let p = PathBuf::from(p);
     if p.is_absolute() { p } else { base.join(p) }
+}
+
+/// A name for a file somebody will see: as it is, but for what no file can have in its name.
+pub(crate) fn file_safe(s: &str) -> String {
+    let s: String = s.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
+    match s.trim().trim_matches('.').trim() {
+        "" => "Song".into(),
+        s => s.into(),
+    }
+}
+
+/// The file with the ending of its kind, if it was left off.
+fn of_kind(p: PathBuf, ext: &str) -> PathBuf {
+    if has_ext(&p, ext) {
+        return p;
+    }
+    let name = format!("{}.{ext}", file_name(&p));
+    p.with_file_name(name)
+}
+
+/// A file for each track, no two the same though the tracks may be.
+fn stem_names(set: &Set, ids: &[u64]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for id in ids {
+        let name = set.track(*id).map(|t| t.name.clone()).unwrap_or_default();
+        let name = format!("{} - {}", file_safe(&set.name), file_safe(&name));
+        let mut file = format!("{name}.wav");
+        // (to most disks, big letters and small are the same)
+        for n in 2.. {
+            if !out.iter().any(|o| o.to_lowercase() == file.to_lowercase()) {
+                break;
+            }
+            file = format!("{name} {n}.wav");
+        }
+        out.push(file);
+    }
+    out
+}
+
+/// The computer's own window of files, with this one picked out if it can.
+fn show_file(p: &Path) -> std::io::Result<()> {
+    use std::process::Command;
+    let folder = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
+    let mut c = if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        if p.is_dir() {
+            c.arg(p)
+        } else {
+            c.arg("-R").arg(p)
+        };
+        c
+    } else if cfg!(windows) {
+        let mut c = Command::new("explorer");
+        c.arg(folder);
+        c
+    } else {
+        let mut c = Command::new("xdg-open");
+        c.arg(folder);
+        c
+    };
+    c.spawn().map(|_| ())
 }
 
 pub(crate) fn sanitize(s: &str) -> String {
@@ -8716,5 +8813,36 @@ mod steps {
         let _ = app.update(Message::Released);
         assert_eq!(app.history_names().len(), n + 3);
         assert_eq!(app.history_names()[0], "Turn a knob");
+    }
+}
+
+#[cfg(test)]
+mod files {
+    use super::*;
+
+    #[test]
+    fn names_make_files() {
+        for (name, file) in [
+            ("Don't Stop (é) & 夜", "Don't Stop (é) & 夜"),
+            ("AC/DC: live?", "AC-DC- live-"),
+            ("  .hidden. ", "hidden"),
+            ("...", "Song"),
+            ("", "Song"),
+        ] {
+            assert_eq!(file_safe(name), file);
+        }
+        assert_eq!(of_kind("/a/My song v1.2".into(), "mp3"), PathBuf::from("/a/My song v1.2.mp3"));
+        assert_eq!(of_kind("/a/My song.MP3".into(), "mp3"), PathBuf::from("/a/My song.MP3"));
+        let mut s = Set::demo();
+        s.name = "AC/DC".into();
+        for (t, n) in s.tracks.iter_mut().zip(["Synth", "synth", "Synth", "Kick/Snare"]) {
+            t.name = n.into();
+        }
+        let ids: Vec<u64> = s.tracks.iter().map(|t| t.id).collect();
+        let names = stem_names(&s, &ids);
+        assert_eq!(
+            names[..],
+            ["AC-DC - Synth.wav", "AC-DC - synth 2.wav", "AC-DC - Synth 3.wav", "AC-DC - Kick-Snare.wav"]
+        );
     }
 }

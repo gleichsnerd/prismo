@@ -67,6 +67,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         SaveAs => ("Save a copy under another name", ""),
         Collect => ("Save, and copy every sound the project uses in beside it, so it can move to another computer", ""),
         Bounce | ExportOpen => ("Turn the song into an audio file: WAV, FLAC, MP3 or Ogg", ""),
+        ShowMade => ("Show it in its folder", ""),
         BounceWav => ("Write the whole song to a WAV file", ""),
         ExportStems => ("Write each track to its own WAV file", ""),
         ExportMidi => ("Write the notes to a MIDI file", ""),

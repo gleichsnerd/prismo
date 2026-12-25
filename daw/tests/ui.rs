@@ -4062,3 +4062,42 @@ fn silenced_tracks_are_on_show() {
         assert!(ui.into_messages().any(|m| matches!(m, Message::HearAll)));
     }
 }
+
+/// Exporting to its end: called off, to where it can't go, and to where it can.
+#[test]
+fn exporting_all_the_way() {
+    use iced_test::futures::futures::StreamExt;
+    let dir = std::env::temp_dir().join(format!("prismo-export-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let to = |app: &mut App, p: std::path::PathBuf| {
+        let task = app.update(Message::ExportTo(Some(p)));
+        assert_eq!(app.status, "Exporting…");
+        let all = rt.block_on(iced_test::runtime::task::into_stream(task).expect("work").collect::<Vec<_>>());
+        for a in all {
+            if let iced_test::runtime::Action::Output(m) = a {
+                let _ = app.update(m);
+            }
+        }
+    };
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ExportOpen);
+    let _ = app.update(Message::ExportFor(0));
+    // called off, the choices are still there and nothing says it's at work
+    let _ = app.update(Message::ExportTo(None));
+    assert!(app.export.is_some() && !app.status.contains("Exporting"), "{}", app.status);
+    to(&mut app, dir.join("not there").join("song"));
+    assert!(app.status.starts_with("Couldn't export it: it isn't there"), "{}", app.status);
+    assert!(!app.just_made());
+    let _ = app.update(Message::ExportOpen);
+    let _ = app.update(Message::ExportFor(0));
+    to(&mut app, dir.join("My song"));
+    assert!(app.just_made() && app.status.starts_with("Exported: My song.mp3, in prismo-export"), "{}", app.status);
+    assert!(std::fs::metadata(dir.join("My song.mp3")).unwrap().len() > 10_000);
+    shot(&app, "exported");
+    // the way to it goes when there's something else to say
+    let _ = app.update(Message::ToggleLoop);
+    assert!(!app.just_made());
+    let _ = std::fs::remove_dir_all(&dir);
+}

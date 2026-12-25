@@ -804,6 +804,7 @@ impl App {
                 // (a small window has room for only one of these)
                 text(if self.size.0 < 1300.0 && (!self.status.is_empty() || hushed.is_some()) { "" } else { hint }).size(11).font(SANS).color(DIM()).width(Fill),
                 text(self.status.clone()).size(11).font(SANS).color(if bad_news(&self.status) { AMBER() } else { MINT() }),
+                self.just_made().then(|| small_at("Show it", true, MINT(), Message::ShowMade, Position::Top)),
                 hushed,
                 silent,
                 // (how loud it is belongs with mixing, and how hard the computer works only matters near the end of it)

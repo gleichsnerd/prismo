@@ -10,7 +10,7 @@ use iced::{Alignment, Element, Fill, Task};
 
 use super::arrange::small;
 use super::style::*;
-use super::{App, Message, has_ext, resolve, sanitize};
+use super::{App, Message, has_ext, resolve};
 use crate::film::{Film, Show};
 
 /// A film that's been opened, to hand over.
@@ -150,7 +150,7 @@ impl App {
         let from = self.set.seconds(self.set.film.as_ref().map_or(0.0, |f| f.start));
         let (set, pool, rate) = (self.set.clone(), self.pool.clone(), self.rate as u32);
         let kind = if has_ext(&film, "mp4") || has_ext(&film, "m4v") { "mp4" } else { "mov" };
-        let name = format!("{} with music.{kind}", sanitize(&self.set.name));
+        let name = format!("{} with music.{kind}", super::file_safe(&self.set.name));
         self.screen.writing = true;
         Task::perform(
             async move {
