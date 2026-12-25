@@ -2964,6 +2964,16 @@ impl App {
             .into()
     }
 
+    /// The tracks that are muted, and so won't be in a file, by name.
+    fn left_out(&self) -> Option<String> {
+        if self.hushed().is_some() {
+            return None;
+        }
+        let of: Vec<&str> =
+            self.set.tracks.iter().filter(|t| t.mute && !t.clips.is_empty()).map(|t| t.name.as_str()).collect();
+        (!of.is_empty()).then(|| of.join(", "))
+    }
+
     /// Export: the song or the loop, a format, a loudness, then where.
     pub fn export_view(&self) -> Element<'_, Message> {
         use crate::export::{Format, Range};
@@ -3013,6 +3023,16 @@ impl App {
                     .font(SANS)
                     .color(AMBER())
             }),
+            // (what was only for listening, and would be found out too late)
+            self.hushed().map(|what| {
+                row![
+                    text(format!("{what}, and it'd be the same in the file.")).size(12).font(SANS).color(AMBER()),
+                    small("Hear all", false, AMBER(), Message::HearAll),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+            }),
+            self.left_out().map(|who| text(format!("Left out, being muted: {who}")).size(12).font(SANS).color(DIM())),
             row![
                 label("How much"),
                 small("The whole song", o.range == Range::Song, VIOLET(), Message::ExportRange(false)),

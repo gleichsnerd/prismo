@@ -171,6 +171,11 @@ pub fn render(set: &Set, pool: &Pool, o: &Options) -> (Vec<f32>, f32) {
     (audio, gain_db)
 }
 
+/// Whether it's louder than this format can hold, more than once in passing: its tops are cut off.
+pub fn too_loud(audio: &[f32], o: &Options) -> bool {
+    o.format != Format::WavFloat && audio.iter().filter(|x| x.abs() > 1.001).count() > 20
+}
+
 /// Whole numbers at `bits`, with triangular dither if asked.
 fn quantize(audio: &[f32], bits: u32, dither: bool) -> Vec<i32> {
     let full = (1i64 << (bits - 1)) as f32 - 1.0;
@@ -316,5 +321,20 @@ mod tests {
         let r = hound::WavReader::new(std::io::Cursor::new(bytes)).unwrap();
         assert_eq!(r.spec().bits_per_sample, 24);
         assert_eq!(r.len() as usize, audio.len());
+    }
+
+    /// What's only for listening is in the file, too: that's why it's said before one's made.
+    #[test]
+    fn a_solo_is_in_the_file() {
+        let o = Options { format: Format::Wav24, tail: 0.0, ..Options::default() };
+        let whole = render(&Set::demo(), &Pool::default(), &o).0;
+        let mut s = Set::demo();
+        s.tracks[1].solo = true;
+        let one = render(&s, &Pool::default(), &o).0;
+        let power = |a: &[f32]| a.iter().map(|x| x * x).sum::<f32>();
+        assert!(power(&one) > 0.0 && power(&one) < power(&whole) * 0.8);
+        assert!(!too_loud(&whole, &o));
+        let up: Vec<f32> = whole.iter().map(|x| x * 40.0).collect();
+        assert!(too_loud(&up, &o) && !too_loud(&up, &Options { format: Format::WavFloat, ..o }));
     }
 }

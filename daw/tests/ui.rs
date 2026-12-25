@@ -4645,3 +4645,25 @@ fn playing_a_muted_track_says_so() {
     let _ = app.update(Message::AddTrack(Kind::Audio, prismo_daw::model::Instrument::kit()));
     assert!(keyboard(&mut app).contains("nowhere to go"), "{}", app.status);
 }
+
+/// The export box says what wouldn't be in the file, while there's time to do something about it.
+#[test]
+fn exporting_says_what_is_left_out() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (bass, drums) = (app.set.tracks[1].id, app.set.tracks[2].id);
+    let _ = app.update(Message::Mute(drums));
+    let _ = app.update(Message::ExportOpen);
+    drive(&mut app, |ui| {
+        ui.find("Left out, being muted: Drums").unwrap();
+    });
+    let _ = app.update(Message::Solo(bass));
+    shot(&app, "exporting-solo");
+    drive(&mut app, |ui| {
+        ui.find("Only Bass is heard, and it'd be the same in the file.").unwrap();
+        ui.click("Hear all").unwrap();
+    });
+    assert!(app.export.is_some() && app.hushed().is_none());
+    // one that's too loud to fit says so
+    let _ = app.update(Message::Bounced(Ok(("/tmp/song.wav".into(), true))));
+    assert!(app.status.contains("too loud") && app.just_made(), "{}", app.status);
+}

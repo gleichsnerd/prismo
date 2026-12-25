@@ -610,7 +610,8 @@ pub enum Message {
     SaveAs,
     Saved(Option<PathBuf>),
     Bounce,
-    Bounced(Result<(PathBuf, f64), String>),
+    /// where to, and whether it was too loud to fit
+    Bounced(Result<(PathBuf, bool), String>),
     /// straight to a 32-bit WAV of the whole song
     BounceWav,
     /// Where to write what's being exported; none, if that was called off.
@@ -3906,7 +3907,7 @@ impl App {
                             let (a, _) = crate::export::render(&set, &pool, &o);
                             let bytes = crate::export::encode(&a, &o)?;
                             std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-                            Ok((path, a.len() as f64 / 2.0 / o.rate as f64))
+                            Ok((path, crate::export::too_loud(&a, &o)))
                         })
                         .await
                         .map_err(|e| e.to_string())?
@@ -6084,7 +6085,7 @@ impl App {
                         tokio::task::spawn_blocking(move || {
                             let a = audio::bounce(&set, &pool, 48000.0, 2.0);
                             pool::write_wav(&path, &a, 48000)?;
-                            Ok((path, a.len() as f64 / 96000.0))
+                            Ok((path, false))
                         })
                         .await
                         .map_err(|e| e.to_string())?
@@ -6092,7 +6093,13 @@ impl App {
                     Message::Bounced,
                 );
             }
-            Message::Bounced(Ok((p, _))) => self.made_file("Exported", p),
+            Message::Bounced(Ok((p, loud))) => {
+                self.made_file("Exported", p);
+                if loud && let Some(m) = &mut self.made {
+                    m.0 += ". It's too loud, and may crackle: turn Master down, and export it again";
+                    self.status = m.0.clone();
+                }
+            }
             Message::ShowMade => {
                 if let Some((_, p)) = &self.made
                     && let Err(e) = show_file(p)
@@ -6204,7 +6211,7 @@ impl App {
                             .await;
                         match f {
                             Some(f) => std::fs::write(f.path(), bytes)
-                                .map(|_| (f.path().to_path_buf(), 0.0))
+                                .map(|_| (f.path().to_path_buf(), false))
                                 .map_err(|e| e.to_string()),
                             None => Err(String::new()),
                         }
