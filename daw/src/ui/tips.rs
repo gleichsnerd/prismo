@@ -48,6 +48,7 @@ pub fn tip_for(m: &Message) -> Option<(&'static str, &'static str)> {
 pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
     use Message::*;
     Some(match m {
+        Once(m) => return about(m),
         TogglePlay => ("Play from the playhead (the line across the tracks), or pause", ""),
         Stop => ("Stop. Press again to go back to the start", ""),
         ToStart => ("Back to the start", ""),

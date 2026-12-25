@@ -253,7 +253,7 @@ fn words_are_plain() {
 fn no_button_is_dead() {
     // (at the start and stopped already, and the track that's open)
     let fine = ["Stop", "To the start", "Pad"];
-    let mut dead = vec![];
+    let (mut dead, mut nameless, mut open, mut undone) = (vec![], vec![], vec![], 0);
     let mut been = std::collections::HashSet::new();
     let button = |n: &&Node| n.does() && n.role == Role::Button;
     for p in 0..pages().len() {
@@ -273,11 +273,65 @@ fn no_button_is_dead() {
             for (_, m) in through(&app, say::ask(key, Ask::Press)) {
                 later |= iced_test::runtime::task::into_stream(app.update(m)).is_some();
             }
-            if app.set == was && app.status.is_empty() && !later && look(&app) == before {
+            if app.turning() {
+                open.push(format!("{page}: {:?}", b.name));
+            }
+            let nothing = app.status.is_empty() && !later && look(&app) == before;
+            let word = app.history_names().first().cloned().unwrap_or_default();
+            if app.set != was && word == prismo_daw::ui::NAMELESS {
+                nameless.push(format!("{page}: {:?}", b.name));
+            }
+            if app.set == was && nothing {
                 dead.push(format!("{page}: {:?}", b.name));
+            }
+            // and one Undo has it back (but a song begun afresh, or the code itself, isn't a step)
+            if app.set != was && !word.is_empty() {
+                let _ = app.update(Message::Undo);
+                assert!(app.set == was, "{page}: {:?} isn't undone by one Undo", b.name);
+                undone += 1;
             }
         }
     }
+    assert!(nameless.is_empty(), "Undo has no words for:\n{}", nameless.join("\n"));
+    assert!(open.is_empty(), "Not a step of their own:\n{}", open.join("\n"));
+    assert!(undone > 45, "{undone}");
     assert!(been.len() > 150, "{}", been.len());
     assert!(dead.is_empty(), "{} do nothing:\n{}", dead.len(), dead.join("\n"));
+}
+
+/// What's picked from a list is a step to undo, there and then.
+#[test]
+fn picking_is_a_step() {
+    let mut open = vec![];
+    let mut been = std::collections::HashSet::new();
+    let list = |n: &&Node| n.does() && n.role == Role::Choice;
+    let mut undone = 0;
+    for p in 0..pages().len() {
+        let (page, app) = pages().swap_remove(p);
+        for (i, b) in look(&app).iter().filter(list).enumerate() {
+            if !been.insert(b.name.clone()) {
+                continue;
+            }
+            for by in [1.0, -1.0] {
+                let (_, mut app) = pages().swap_remove(p);
+                let was = app.set.clone();
+                let key = look(&app).iter().filter(list).nth(i).expect("the same again").key;
+                for (_, m) in through(&app, say::ask(key, Ask::Step(by))) {
+                    let _ = app.update(m);
+                }
+                if app.set == was {
+                    continue;
+                }
+                if app.turning() {
+                    open.push(format!("{page}: {:?}", b.name));
+                }
+                let _ = app.update(Message::Undo);
+                assert!(app.set == was, "{page}: {:?} isn't undone by one Undo", b.name);
+                undone += 1;
+            }
+        }
+    }
+    open.dedup();
+    assert!(open.is_empty(), "Not a step of their own:\n{}", open.join("\n"));
+    assert!(undone > 10, "{undone}");
 }

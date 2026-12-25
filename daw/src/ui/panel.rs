@@ -192,7 +192,8 @@ impl App {
         let into = &spec.params[0];
         let choice = |id: u64| {
             pick_list(into.choices.as_slice(), into.choices.get(into.choice(d.params[0])).cloned(), move |c| {
-                Message::DeviceParam(id, 0, into.choices.iter().position(|x| *x == c).unwrap_or(0) as f32)
+                let to = into.choices.iter().position(|x| *x == c).unwrap_or(0) as f32;
+                Message::Once(Box::new(Message::DeviceParam(id, 0, to)))
             })
             .named("Split into")
             .text_size(11)
@@ -420,6 +421,7 @@ impl App {
         // a choice is a menu, and a switch a switch: only what turns is a knob
         if spec.stepped() {
             let now = spec.choice(value);
+            let on = move |v| Message::Once(Box::new(on(v)));
             let choice: Element<'a, Message> = if spec.is_switch() {
                 button(text(spec.choices[now.min(1)].clone()).size(11).font(SANS))
                     .padding([4, 10])

@@ -403,6 +403,8 @@ pub enum Message {
     Volume(u64, f32),
     Pan(u64, f32),
     Released,
+    /// A change that's all there is to it, by a control that's pressed and not held.
+    Once(Box<Message>),
     Output(u64, String),
     Fold(u64),
     TrackColor(u64, u8),
@@ -1200,10 +1202,15 @@ pub enum AutoMode {
 }
 
 /// A message's step in the history, as a person reads it ("Add device", "Volume").
+pub const NAMELESS: &str = "Change the song";
+
 fn step_name(m: &Message) -> String {
+    if let Message::Once(m) = m {
+        return step_name(m);
+    }
     let d = format!("{m:?}");
     let head: String = d.chars().take_while(|c| c.is_alphanumeric()).collect();
-    // (as somebody would say it: the rest are their own names, spaced out)
+    // (as somebody would say it)
     let nicer = match head.as_str() {
         "AddMod" | "AddModOf" => "Add something that moves a knob",
         "ModExpr" => "Change a shape written in Wish",
@@ -1273,21 +1280,98 @@ fn step_name(m: &Message) -> String {
         "SceneName" | "SceneRename" => "Rename a scene",
         "AddMarker" => "Name a part",
         "RemoveMarker" => "Take off a part's name",
-        _ => "",
-    };
-    if !nicer.is_empty() {
-        return nicer.into();
-    }
-    let mut out = String::new();
-    for (i, c) in head.chars().enumerate() {
-        if c.is_uppercase() && i > 0 {
-            out.push(' ');
-            out.extend(c.to_lowercase());
-        } else {
-            out.push(c);
+        "AddLayer" => "Add a layer",
+        "Hears" => "Change what a layer plays",
+        "PlayMade" => "Add a track for a plugin's notes",
+        "AddMeter" | "MeterAt" | "BeatsPerBar" => "Change the beats in a bar",
+        "RemoveMeter" => "Take out a change of beats",
+        "TempoAt" | "TempoSmooth" | "WarpBpm" => "Change the speed",
+        "AddNoteFx" | "NoteFx" => "Change what's done to the notes",
+        "RemoveNoteFx" => "Take off a note effect",
+        "AddTo" | "ImportMidi" | "MidiFile" => "Bring in notes",
+        "BeatsFound" | "PinIn" | "PinTo" => "Line a recording up with the beat",
+        "PinOut" => "Take out a pin",
+        "FollowClip" => "Have the song follow a recording",
+        "Carry" => "Have a clip move a knob",
+        "ClipBars" => "Change a clip's length",
+        "ClipLoop" => "Repeat a clip",
+        "ClipFadeIn" | "ClipFadeOut" => "Fade a clip",
+        "ClipGain" | "Normalize" => "Change how loud a clip is",
+        "ClipReverse" => "Turn a clip backwards",
+        "ClipRun" | "ClipCode" | "ClipWish" => "Write notes with code",
+        "ClipStretch" | "ClipWarp" => "Stretch a clip",
+        "ClipTranspose" => "Move a clip higher or lower",
+        "Collect" => "Copy the sounds beside the song",
+        "CountIn" => "Change the count-in",
+        "Crossfade" | "Side" => "Change the crossfader",
+        "Cue" => "Hear a track in the headphones",
+        "DrawUnder" | "WipeUnder" => "Draw under the notes",
+        "Feel" | "TakeFeel" | "Swing" => "Change the feel",
+        "FilmGone" => "Take the film away",
+        "FilmHere" | "FilmBring" | "FilmOpened" => "Bring in a film",
+        "FilmSound" => "Bring in the film's sound",
+        "FitScale" => "Fit notes to the scale",
+        "Fold" => "Fold or unfold a group",
+        "FreezeDone" | "Freeze" => "Freeze a track",
+        "ToAudio" => "Turn a track into a recording",
+        "GridAccent" | "GridFlam" | "GridChance" => "Change a drum step",
+        "GridWait" | "Launching" => "Change when clips start",
+        "GridFromSong" => "Fill the grid from the song",
+        "GridToSong" => "Put the grid in the song",
+        "GridTake" | "GridMove" | "ClipToGrid" => "Move a clip in the grid",
+        "Humanize" => "Loosen the timing",
+        "Quantize" => "Tidy the timing",
+        "Legato" => "Join the notes up",
+        "Transpose" => "Move notes higher or lower",
+        "Arpeggio" | "Chop" | "Ornament" | "Strum" | "Chord" => "Rework the notes",
+        "Idea" => "Try an idea",
+        "ImportedProject" | "Opened" | "OpenPath" => "Open a project",
+        "Newer" | "RestoreAutosave" => "Go to a later version",
+        "KeepSoundAs" | "KeepSound" => "Save a sound",
+        "Keyboard" => "Choose what plays a track",
+        "LaneOn" | "Automate" | "ShowLane" | "HideLane" => "Change what moves a knob",
+        "ModName" => "Name a knob",
+        "NotesHeard" => "Turn a recording into notes",
+        "Output" => "Choose where a track goes",
+        "PadSound" | "Zone" | "ZonesFromRead" | "KeysFromRead" | "SampleNote" | "SampleHold" | "StudioSample" => {
+            "Change a track's recordings"
         }
-    }
-    out
+        "RecordFrom" => "Choose what a track records",
+        "RenameMarker" => "Rename a part",
+        "SendPre" => "Change what a shared effect gets",
+        "Sidechain" => "Choose what an effect listens to",
+        "SliceEvery" | "SliceTransients" => "Slice a recording",
+        "Snap" | "Grid" => "Change what clips snap to",
+        "SnapshotRecall" | "SnapshotLaunch" => "Go to a saved mix",
+        "SnapshotRemove" => "Delete a saved mix",
+        "SnapshotRename" => "Rename a saved mix",
+        "SnapshotTake" => "Save a mix",
+        "SplitOut" => "Give a drum its own track",
+        "PartsMade" => "Take a recording apart",
+        "Surprise" => "Make a surprise sound",
+        "Together" => "Edit a group as one",
+        "TogglePunch" => "Change where recording happens",
+        "Tuning" | "TuningRead" | "TuningRoot" => "Change the tuning",
+        "UseScript" | "UseWish" | "Lesson" | "WishFile" | "ReplRun" => "Bring in some code",
+        "Undo" | "UndoTo" => "Undo",
+        "UseFx" | "PresetLoad" => "Use a saved effect",
+        "UseInstrument" => "Change a track's sound",
+        "AddPlugin" => "Add a plugin",
+        "AddSample" | "AudioLoaded" => "Bring in a sound",
+        "XyMove" | "XyTarget" => "Change the Stage's box",
+        "StudioSet" | "StudioTurn" | "StudioWave" | "StudioChop" | "StudioCorner" | "StudioBlend" | "StudioMood"
+        | "StudioDot" | "StudioToy" | "StudioTune" | "StudioPiece" => "Change the sound in the Studio",
+        "StudioKeep" | "StudioTape" | "LoopKeep" => "Put it in the song",
+        "Gear" => "Change the gear on a track",
+        "LostFound" => "Find lost sounds",
+        "KeepPlayed" => "Keep what was played",
+        "Cut" => "Cut",
+        "SplitParts" | "SplitChosen" => "Take a recording apart",
+        "ModSelect" => "Change how a knob moves",
+        // (a button that comes to this wants a name of its own: a test says so)
+        _ => NAMELESS,
+    };
+    nicer.into()
 }
 
 /// Sets opened or saved lately, the latest first.
@@ -2053,6 +2137,8 @@ impl App {
 
     /// Change the set as one undoable edit.
     fn edit(&mut self, f: impl FnOnce(&mut Set)) {
+        // (what came before it goes before it)
+        self.step_done();
         let before = self.set.clone();
         f(&mut self.set);
         // a loop round the whole song goes on being round the whole of it as it grows: what's
@@ -2075,8 +2161,21 @@ impl App {
         }
     }
 
+    /// What was being turned is a step of its own by now, whether or not it was let go of.
+    fn step_done(&mut self) {
+        if let Some(before) = self.gesture.take()
+            && before != self.set
+        {
+            self.history.push_named(before, self.gesture_name.clone());
+            self.sync();
+        }
+    }
+
     /// Change the set during a gesture (a knob, a slider): one undo when it's let go.
     fn gesture(&mut self, f: impl FnOnce(&mut Set)) {
+        if self.gesture.is_some() && self.gesture_name != self.doing {
+            self.step_done();
+        }
         if self.gesture.is_none() {
             self.gesture = Some(self.set.clone());
             self.gesture_name = self.doing.clone();
@@ -4486,14 +4585,12 @@ impl App {
                 });
                 self.write_auto(id, Target::Pan, v);
             }
-            Message::Released => {
-                if let Some(before) = self.gesture.take()
-                    && before != self.set
-                {
-                    self.history.push_named(before, self.gesture_name.clone());
-                    self.sync();
-                }
+            Message::Once(m) => {
+                let task = self.update(*m);
+                self.step_done();
+                return task;
             }
+            Message::Released => self.step_done(),
             Message::Output(id, label) => {
                 let to = self.set.tracks.iter().find(|t| t.kind == Kind::Group && t.name == label).map(|t| t.id);
                 self.edit(|s| {
@@ -5471,6 +5568,7 @@ impl App {
 
             // history and files
             Message::Undo => {
+                self.step_done();
                 let what = self.history.names().next().map(|n| n.to_lowercase());
                 self.status = match what.as_deref() {
                     None => "Nothing to undo".into(),
@@ -5484,6 +5582,7 @@ impl App {
                 }
             }
             Message::Redo => {
+                self.step_done();
                 let what = self.history.redo_names().next().map(|n| n.to_lowercase());
                 self.status = match what.as_deref() {
                     None => "Nothing to redo".into(),
@@ -8157,6 +8256,16 @@ impl App {
         }
     }
 
+    /// Whether something's being turned, and isn't a step yet.
+    pub fn turning(&self) -> bool {
+        self.gesture.is_some()
+    }
+
+    /// What there is to undo, the last thing first.
+    pub fn history_names(&self) -> Vec<String> {
+        self.history.names().map(String::from).collect()
+    }
+
     /// What's keeping the song, or most of it, from being heard.
     pub fn hushed(&self) -> Option<String> {
         let plays = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
@@ -8552,5 +8661,60 @@ mod stray {
         assert_eq!(app.hushed().as_deref(), Some("Everything is muted"));
         let _ = app.update(Message::HearAll);
         assert_eq!(app.hushed(), None);
+    }
+}
+
+#[cfg(test)]
+mod steps {
+    use super::*;
+
+    /// What's changed by a switch, a menu or half a name is a step like any other, in its place.
+    #[test]
+    fn undo_goes_back_in_order() {
+        let mut app = App::new(Set::demo(), None, false);
+        let t = app.set.tracks[0].id;
+        let _ = app.update(Message::AddDevice(t, "delay".into()));
+        let d = app.set.tracks[0].devices[0].id;
+        let mut was = vec![app.set.clone()];
+        // (as a switch does it: nothing's let go of after)
+        for m in [
+            Message::DeviceParam(d, 0, 0.9),
+            Message::Nudge(1.0),
+            Message::Volume(t, -20.0),
+            Message::DeviceParam(d, 0, 0.1),
+            Message::Mute(t),
+        ] {
+            let _ = app.update(m);
+            was.push(app.set.clone());
+        }
+        let last = was.pop().unwrap();
+        for (i, w) in was.iter().enumerate().rev() {
+            let _ = app.update(Message::Undo);
+            assert!(app.set == *w, "back to {i}: {}", app.status);
+        }
+        for _ in 0..was.len() {
+            let _ = app.update(Message::Redo);
+        }
+        assert!(app.set == last, "and on again");
+    }
+
+    /// Two switches are two steps, and a knob that's turned is one however far it goes.
+    #[test]
+    fn a_switch_is_a_step() {
+        let mut app = App::new(Set::demo(), None, false);
+        let t = app.set.tracks[0].id;
+        let _ = app.update(Message::AddDevice(t, "delay".into()));
+        let d = app.set.tracks[0].devices[0].id;
+        let n = app.history_names().len();
+        for v in [0.2, 0.9] {
+            let _ = app.update(Message::Once(Box::new(Message::DeviceParam(d, 0, v))));
+        }
+        assert_eq!(app.history_names().len(), n + 2);
+        for v in [0.3, 0.4, 0.5] {
+            let _ = app.update(Message::DeviceParam(d, 0, v));
+        }
+        let _ = app.update(Message::Released);
+        assert_eq!(app.history_names().len(), n + 3);
+        assert_eq!(app.history_names()[0], "Turn a knob");
     }
 }
