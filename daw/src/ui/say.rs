@@ -10,6 +10,7 @@
 
 use std::any::Any;
 use std::borrow::Borrow;
+use std::cell::Cell;
 use std::hash::{Hash, Hasher};
 use std::ops::RangeInclusive;
 use std::rc::Rc;
@@ -342,6 +343,40 @@ enum Tells<'a> {
     Many(String, Several<'a>),
     /// it's a row that goes on sideways, and has nothing to say
     Row,
+    /// it's all there is
+    Whole,
+}
+
+thread_local! {
+    /// Whether a click with Ctrl held is a right click, as Macs have it (but nobody tells iced).
+    pub static CTRL_CLICKS: Cell<bool> = const { Cell::new(cfg!(target_os = "macos")) };
+    /// Whether Ctrl's down, and whether the button that's down began as such a click.
+    static CTRL: Cell<(bool, bool)> = const { Cell::new((false, false)) };
+}
+
+/// The right button's event, if this is the left one's with Ctrl held.
+fn ctrl_click(event: &Event) -> Option<Event> {
+    use iced::mouse::Button::{Left, Right};
+    if !CTRL_CLICKS.get() {
+        return None;
+    }
+    let (held, began) = CTRL.get();
+    match event {
+        Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m)) => {
+            CTRL.set((m.control(), began));
+            None
+        }
+        Event::Mouse(mouse::Event::ButtonPressed(Left)) if held => {
+            CTRL.set((held, true));
+            Some(Event::Mouse(mouse::Event::ButtonPressed(Right)))
+        }
+        // (Ctrl may have been let go of first)
+        Event::Mouse(mouse::Event::ButtonReleased(Left)) if began => {
+            CTRL.set((held, false));
+            Some(Event::Mouse(mouse::Event::ButtonReleased(Right)))
+        }
+        _ => None,
+    }
 }
 
 struct Said<'a> {
@@ -373,6 +408,11 @@ fn said<'a>(inner: impl Into<Element<'a, Message>>, tells: Tells<'a>) -> Element
 /// Things that go together, under a name.
 pub fn group<'a>(name: impl Into<String>, inner: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     said(inner, Tells::Around(Role::Group, name.into()))
+}
+
+/// Everything in a window.
+pub fn whole<'a>(inner: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    said(inner, Tells::Whole)
 }
 
 /// A row that scrolls sideways, and does by an ordinary mouse's wheel, which only goes up and down.
@@ -447,6 +487,8 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let right = matches!(self.tells, Tells::Whole).then(|| ctrl_click(event)).flatten();
+        let event = right.as_ref().unwrap_or(event);
         self.inner.as_widget_mut().update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
         // (what's in it that scrolls up and down has had its turn; a trackpad goes sideways by itself)
         if let (Tells::Row, Event::Mouse(mouse::Event::WheelScrolled { delta })) = (&self.tells, event)
@@ -492,7 +534,7 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, op: &mut dyn Operation) {
         let bounds = layout.bounds();
         match &self.tells {
-            Tells::Row => self.inner.as_widget_mut().operate(tree, layout, renderer, op),
+            Tells::Row | Tells::Whole => self.inner.as_widget_mut().operate(tree, layout, renderer, op),
             Tells::Around(role, name) => {
                 op.custom(None, bounds, &mut Talk::new(*role, name.clone()));
                 op.traverse(&mut |op| self.inner.as_widget_mut().operate(tree, layout, renderer, op));

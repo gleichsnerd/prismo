@@ -7913,6 +7913,10 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        say::whole(self.pages())
+    }
+
+    fn pages(&self) -> Element<'_, Message> {
         self.ringed(self.whole_page())
     }
 

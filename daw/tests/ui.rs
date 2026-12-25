@@ -3860,3 +3860,37 @@ fn a_wheel_only_scrolls() {
     assert!(!is.matches_image(dir.join("row.png")).unwrap(), "it stayed where it was: {before:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// On a Mac, a click with Ctrl held is a right click: on a track, a clip, a knob and a note alike.
+#[test]
+fn ctrl_clicks_open_menus() {
+    use iced::keyboard::{Event as Key, Modifiers};
+    use iced::mouse::{Button, Event as Mouse};
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::OpenTrack(pad));
+    let go = |app: &App, p: Point, by: &[iced::Event]| {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        ui.point_at(p);
+        let _ = ui.simulate(by.to_vec());
+        ui.into_messages().map(|m| format!("{m:?}")).collect::<Vec<_>>()
+    };
+    let mouse = iced::Event::Mouse;
+    let keys = |m| iced::Event::Keyboard(Key::ModifiersChanged(m));
+    let right = [mouse(Mouse::ButtonPressed(Button::Right)), mouse(Mouse::ButtonReleased(Button::Right))];
+    let left = [mouse(Mouse::ButtonPressed(Button::Left)), mouse(Mouse::ButtonReleased(Button::Left))];
+    let ctrl = [keys(Modifiers::CTRL), left[0].clone(), keys(Modifiers::empty()), left[1].clone()];
+    let mut menus = 0;
+    for p in [(40.0, row_y(0) - 20.0), (400.0, row_y(0)), (1000.0, row_y(1)), (110.0, 650.0)] {
+        let p = Point::new(p.0, p.1);
+        prismo_daw::ui::say::CTRL_CLICKS.set(true);
+        let (a, b, c) = (go(&app, p, &right), go(&app, p, &ctrl), go(&app, p, &left));
+        assert_eq!(a, b, "{p:?}");
+        assert_ne!(b, c, "{p:?}: an ordinary click stays one");
+        menus += a.iter().any(|m| m.contains("Menu")) as usize;
+        // elsewhere, Ctrl's for choosing several
+        prismo_daw::ui::say::CTRL_CLICKS.set(false);
+        assert_ne!(go(&app, p, &ctrl), a, "{p:?}");
+    }
+    assert!(menus >= 3, "{menus}");
+}
