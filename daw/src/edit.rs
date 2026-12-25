@@ -613,7 +613,20 @@ pub fn duplicate(set: &mut Set, clips: &[u64]) -> Vec<u64> {
         return vec![];
     }
     let order: Vec<u64> = set.tracks.iter().map(|t| t.id).collect();
-    move_clips(set, clips, hi - lo, 0, &order, true)
+    // straight after, or after whatever's there already
+    let mut by = hi - lo;
+    for _ in 0..10_000 {
+        let there = clips.iter().filter_map(|id| set.clip(*id)).find_map(|(t, c)| {
+            let (from, to) = (c.start + by, c.start + by + c.length);
+            let over = t.clips.iter().find(|x| x.start < to - 1e-6 && from < x.start + x.length - 1e-6)?;
+            Some(over.start + over.length - c.start)
+        });
+        match there {
+            Some(further) => by = further.max(by + 1e-3),
+            None => break,
+        }
+    }
+    move_clips(set, clips, by, 0, &order, true)
 }
 
 /// Snap note starts to a grid by a strength (1: all the way), and their ends too if asked.

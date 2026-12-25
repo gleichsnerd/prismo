@@ -4937,24 +4937,14 @@ impl App {
                 self.selected = ids;
                 let to: Vec<_> = self.selected.iter().filter_map(|id| home(&self.set, *id)).collect();
                 let stayed = from.iter().zip(&to).find(|(a, b)| rows != 0 && a.0 == b.0);
-                let on_another = self.selected.iter().any(|id| {
-                    self.set.clip(*id).is_some_and(|(t, c)| {
-                        let over =
-                            |x: &Clip| x.start < c.start + c.length - 1e-6 && c.start < x.start + x.length - 1e-6;
-                        t.clips.iter().any(|x| !self.selected.contains(&x.id) && over(x))
-                    })
-                });
                 if let Some((_, (_, audio))) = stayed {
                     self.status = if *audio {
                         "Couldn't put it there: a recording goes on an audio track".into()
                     } else {
                         "Couldn't put it there: notes go on a synth, drum or piano track".into()
                     };
-                } else if on_another {
-                    self.status = format!(
-                        "It's on top of another clip, and both play. Undo ({}) puts it back",
-                        tips::keys("Cmd+Z")
-                    );
+                } else {
+                    self.say_if_stacked();
                 }
                 if self.open.is_some_and(|o| !self.selected.contains(&o) && self.set.clip(o).is_none()) {
                     self.open = None;
@@ -5105,23 +5095,39 @@ impl App {
                 let base = self.track.and_then(|t| order.iter().position(|x| *x == t)).unwrap_or(0) as i32;
                 let at = self.playhead;
                 let clips = self.clipboard.clone();
+                let audio = clips.iter().any(|(_, c)| c.audio.is_some());
                 let mut made = vec![];
                 self.edit(|s| {
                     for (row, mut c) in clips {
                         let i = (base + row).clamp(0, order.len() as i32 - 1) as usize;
                         let Some(&tid) = order.get(i) else { continue };
-                        c.id = s.new_id();
                         c.start += at;
                         let fits = s.track(tid).is_some_and(|t| {
                             if c.audio.is_some() { t.kind == Kind::Audio } else { t.kind == Kind::Instrument }
                         });
                         if fits {
+                            c.id = s.new_id();
                             made.push(c.id);
                             s.track_mut(tid).unwrap().clips.push(c);
                         }
                     }
                 });
+                if made.is_empty() {
+                    self.status = if audio {
+                        "Couldn't paste it there: a recording goes on an audio track. Click one first".into()
+                    } else {
+                        "Couldn't paste it there: notes go on a synth, drum or piano track. Click one first".into()
+                    };
+                    return Task::none();
+                }
                 self.selected = made;
+                self.say_if_stacked();
+                // the next goes after it, not on top
+                let ends = self.selected.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.start + c.length);
+                let end = ends.fold(at, f64::max);
+                if !self.playing {
+                    return self.update(Message::Seek(end));
+                }
             }
             Message::ClipMute => {
                 let sel = self.selected.clone();
@@ -8312,6 +8318,20 @@ impl App {
         }
     }
 
+    /// Two clips in one place look like one, and both play: it's said, if that's what's come of it.
+    fn say_if_stacked(&mut self) {
+        let on_another = self.selected.iter().any(|id| {
+            self.set.clip(*id).is_some_and(|(t, c)| {
+                let over = |x: &Clip| x.start < c.start + c.length - 1e-6 && c.start < x.start + x.length - 1e-6;
+                t.clips.iter().any(|x| !self.selected.contains(&x.id) && over(x))
+            })
+        });
+        if on_another {
+            self.status =
+                format!("It's on top of another clip, and both play. Undo ({}) puts it back", tips::keys("Cmd+Z"));
+        }
+    }
+
     fn made_file(&mut self, what: &str, p: PathBuf) {
         self.status = match p.parent().and_then(|d| d.file_name()) {
             Some(d) => format!("{what}: {}, in {}", file_name(&p), d.to_string_lossy()),
@@ -8877,5 +8897,42 @@ mod files {
             names[..],
             ["AC-DC - Synth.wav", "AC-DC - synth 2.wav", "AC-DC - Synth 3.wav", "AC-DC - Kick-Snare.wav"]
         );
+    }
+}
+
+#[cfg(test)]
+mod copies {
+    use super::*;
+
+    fn starts(app: &App, track: usize) -> Vec<f64> {
+        let mut v: Vec<f64> = app.set.tracks[track].clips.iter().map(|c| c.start).collect();
+        v.sort_by(f64::total_cmp);
+        v
+    }
+
+    /// Copies go one after another, however often it's asked for, and never unsaid on top of each other.
+    #[test]
+    fn copies_make_a_row() {
+        let mut app = App::new(Set::demo(), None, false);
+        let clip = app.set.tracks[3].clips[0].id;
+        let _ = app.update(Message::SelectTrack(app.set.tracks[3].id));
+        let _ = app.update(Message::SelectClip(Some(clip)));
+        for m in [Message::Copy, Message::Seek(16.0), Message::Paste, Message::Paste, Message::Paste] {
+            let _ = app.update(m);
+        }
+        assert_eq!(starts(&app, 3), [8.0, 16.0, 24.0, 32.0]);
+        // into a row that's full, it goes to the end
+        let _ = app.update(Message::SelectClip(Some(clip)));
+        let _ = app.update(Message::Duplicate);
+        assert_eq!(starts(&app, 3), [8.0, 16.0, 24.0, 32.0, 40.0]);
+        // on top of one, it's said
+        let _ = app.update(Message::Seek(8.0));
+        let _ = app.update(Message::Paste);
+        assert!(app.status.contains("on top of another"), "{}", app.status);
+        // and where it can't go
+        let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        let was = app.set.clone();
+        let _ = app.update(Message::Paste);
+        assert!(app.set == was && app.status.contains("notes go on a synth"), "{}", app.status);
     }
 }
