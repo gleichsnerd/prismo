@@ -148,7 +148,7 @@ impl App {
         let inst =
             inst + t.note_fx.len() as f32 * (NOTE_FX_W + 8.0) + if t.hears.is_some() { LAYER_W + 8.0 } else { 0.0 };
         let devices: f32 = self.effects_shown(t).iter().map(|d| device_width(&d.kind) + 8.0).sum();
-        let x = (20.0 + inst + devices + EFFECTS_W - self.size.0).max(0.0);
+        let x = (20.0 + inst + devices + self.effects_w() - self.size.0).max(0.0);
         iced::widget::operation::scroll_to("devices", scrollable::AbsoluteOffset { x, y: 0.0 })
     }
 
@@ -301,6 +301,13 @@ impl App {
         card(body, device_width(kind))
     }
 
+    /// How wide the list of effects to add is: a little less in a small window, so that beside an
+    /// instrument it's all there.
+    fn effects_w(&self) -> f32 {
+        let room = self.size.0 - INSTRUMENT_W - 28.0;
+        if self.all_fx { EFFECTS_W } else { room.clamp(EFFECTS_W - 60.0, EFFECTS_W) }
+    }
+
     /// Effects to add, by what they're for.
     fn effects_card<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
         let id = t.id;
@@ -344,7 +351,10 @@ impl App {
                     .style(if lit { chip(true, AMBER()) } else { chip(false, track_color(t.color)) });
                 list = list.push(row![b.on_press(m), note(words)].spacing(10).align_y(Alignment::Center));
             }
-            return card(scrollable(container(list.spacing(6)).padding(iced::Padding::ZERO.right(14))), EFFECTS_W);
+            return card(
+                scrollable(container(list.spacing(6)).padding(iced::Padding::ZERO.right(14))),
+                self.effects_w(),
+            );
         }
         if t.kind == Kind::Instrument {
             let mut r = row![].spacing(4);

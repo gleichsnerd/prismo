@@ -4972,3 +4972,17 @@ fn a_name_is_clicked_to_hear_it() {
     assert!(t.clips.is_empty() && t.slots.len() == 1);
     assert_eq!(app.set.scenes.iter().position(|s| s.id == t.slots[0].scene), Some(3));
 }
+
+/// A sound and the effects to add to it are both in sight, however small the window is.
+#[test]
+fn effects_to_add_are_in_sight() {
+    for w in [1100.0, 1120.0, 1150.0, 1200.0, 1480.0] {
+        let size = iced::Size::new(w, 700.0);
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::Resized(size));
+        let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::Devices));
+        let mut ui = Simulator::with_size(settings(), size, app.view());
+        let b = ui.find("All effects").unwrap().bounds();
+        assert!(b.x + b.width + 30.0 <= w, "{w}: {b:?}");
+    }
+}
