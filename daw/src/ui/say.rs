@@ -18,6 +18,7 @@ use std::rc::Rc;
 use iced::advanced::widget::operation::{Focusable, Outcome};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
+use iced::keyboard::{Event as Pressed, Key as K, key::Named};
 use iced::widget as w;
 use iced::{Element, Event, Length, Pixels, Rectangle, Renderer, Size, Theme, Vector};
 
@@ -384,6 +385,21 @@ struct Said<'a> {
     tells: Tells<'a>,
     /// Enter ends the writing in it
     leaves: bool,
+    /// what it is to be left by a click elsewhere, and by Escape
+    left: Option<Message>,
+    dropped: Option<Message>,
+}
+
+/// Whether what's there has the keys.
+struct Focus(bool);
+
+impl Operation for Focus {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
+        self.0 |= state.is_focused();
+    }
 }
 
 /// Takes the keys from whatever has them, and says whether anything did.
@@ -402,7 +418,7 @@ impl Operation for Leave {
 }
 
 fn said<'a>(inner: impl Into<Element<'a, Message>>, tells: Tells<'a>) -> Element<'a, Message> {
-    Element::new(Said { inner: inner.into(), tells, leaves: false })
+    Element::new(Said { inner: inner.into(), tells, leaves: false, left: None, dropped: None })
 }
 
 /// Things that go together, under a name.
@@ -489,7 +505,23 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
     ) {
         let right = matches!(self.tells, Tells::Whole).then(|| ctrl_click(event)).flatten();
         let event = right.as_ref().unwrap_or(event);
+        let after = match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_)) => self.left.clone(),
+            Event::Keyboard(Pressed::KeyPressed { key: K::Named(Named::Escape), .. }) => self.dropped.clone(),
+            _ => None,
+        };
+        let mut focus = Focus(false);
+        if after.is_some() {
+            self.inner.as_widget_mut().operate(tree, layout, renderer, &mut focus);
+        }
         self.inner.as_widget_mut().update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
+        if let (Some(after), true) = (after, focus.0) {
+            focus.0 = false;
+            self.inner.as_widget_mut().operate(tree, layout, renderer, &mut focus);
+            if !focus.0 {
+                shell.publish(after);
+            }
+        }
         // (what's in it that scrolls up and down has had its turn; a trackpad goes sideways by itself)
         if let (Tells::Row, Event::Mouse(mouse::Event::WheelScrolled { delta })) = (&self.tells, event)
             && let mouse::ScrollDelta::Lines { x: 0.0, y } = *delta
@@ -500,8 +532,7 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
             inner.update(tree, &Event::Mouse(across), layout, cursor, renderer, clipboard, shell, viewport);
         }
         // the space bar after a name's been written is to play, not for the name
-        use iced::keyboard::{Event as Key, Key as K, key::Named};
-        if self.leaves && matches!(event, Event::Keyboard(Key::KeyPressed { key: K::Named(Named::Enter), .. })) {
+        if self.leaves && matches!(event, Event::Keyboard(Pressed::KeyPressed { key: K::Named(Named::Enter), .. })) {
             let mut leave = Leave(false);
             self.inner.as_widget_mut().operate(tree, layout, renderer, &mut leave);
             if leave.0 {
@@ -789,10 +820,19 @@ pub struct TextField<'a> {
     name: String,
     value: String,
     stays: bool,
+    left: Option<Message>,
+    dropped: Option<Message>,
 }
 
 pub fn text_input<'a>(placeholder: &str, value: &str) -> TextField<'a> {
-    TextField { inner: w::text_input(placeholder, value), name: placeholder.into(), value: value.into(), stays: false }
+    TextField {
+        inner: w::text_input(placeholder, value),
+        name: placeholder.into(),
+        value: value.into(),
+        stays: false,
+        left: None,
+        dropped: None,
+    }
 }
 
 impl<'a> TextField<'a> {
@@ -805,6 +845,11 @@ impl<'a> TextField<'a> {
         align_x(v: impl Into<iced::alignment::Horizontal>),
         on_submit(v: Message),
     );
+    /// What it is to click elsewhere while writing here, and to press Escape.
+    pub fn on_leave(mut self, left: Message, dropped: Message) -> Self {
+        (self.left, self.dropped) = (Some(left), Some(dropped));
+        self
+    }
     /// Enter leaves the keys here: there's another line to come.
     pub fn stays(mut self) -> Self {
         self.stays = true;
@@ -826,10 +871,10 @@ impl<'a> TextField<'a> {
 
 impl<'a> From<TextField<'a>> for Element<'a, Message> {
     fn from(t: TextField<'a>) -> Self {
-        let TextField { inner, name, value, stays } = t;
+        let TextField { inner, name, value, stays, left, dropped } = t;
         let tells =
             Tells::One(Box::new(move |_| Talk { value: value.clone(), ..Talk::new(Role::Field, name.clone()) }));
-        Element::new(Said { inner: inner.into(), tells, leaves: !stays })
+        Element::new(Said { inner: inner.into(), tells, leaves: !stays, left, dropped })
     }
 }
 

@@ -3894,3 +3894,68 @@ fn ctrl_clicks_open_menus() {
     }
     assert!(menus >= 3, "{menus}");
 }
+
+/// A number's typed as anyone would: rubbed out, written again, and taken when it's done.
+#[test]
+fn numbers_can_be_typed() {
+    use iced::keyboard::key::Named;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::Seek(8.0));
+    let _ = app.update(Message::AddTempo);
+    let _ = app.update(Message::AddMeter);
+    let _ = app.update(Message::SetTab(Tab::Song));
+    // the page is made anew after each key, as it is in the window
+    let box_at = |app: &App, name: &str| {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        let b = ui.find(name).unwrap_or_else(|_| panic!("no {name}")).bounds();
+        Point::new(b.x - 50.0, b.y + 8.0)
+    };
+    let keys = |app: &mut App, at: Point, ks: &str, end: Option<Named>| {
+        for k in ks.chars() {
+            drive(app, |ui| {
+                click(ui, at);
+                let _ = ui.tap_key(Named::End);
+                if k == '<' {
+                    let _ = ui.tap_key(Named::Backspace);
+                } else {
+                    let _ = ui.typewrite(&k.to_string());
+                }
+            });
+        }
+        drive(app, |ui| {
+            click(ui, at);
+            match end {
+                Some(k) => drop(ui.tap_key(k)),
+                None => click(ui, Point::new(1000.0, 480.0)),
+            }
+        });
+    };
+    let at = box_at(&app, "Gradually");
+    keys(&mut app, at, "<<<<<90", Some(Named::Enter));
+    assert_eq!(app.set.tempo_changes[0].bpm, 90.0);
+    keys(&mut app, at, "<<<<87,5", None);
+    assert_eq!(app.set.tempo_changes[0].bpm, 87.5, "a click elsewhere takes it too");
+    keys(&mut app, at, "<<<<60", Some(Named::Escape));
+    assert_eq!(app.set.tempo_changes[0].bpm, 87.5, "Escape leaves it");
+    keys(&mut app, at, "<<<<fast", Some(Named::Enter));
+    assert!(app.set.tempo_changes[0].bpm == 87.5 && app.status.contains("from 20 to 400"), "{}", app.status);
+    // the song's own, at the top
+    let top = {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        ui.find("112.0").expect("the tempo").bounds().center()
+    };
+    keys(&mut app, top, "<<<<<95", None);
+    assert_eq!((app.set.tempo, app.tempo_text()), (95.0, "95.0"));
+    keys(&mut app, top, "<<<<9999", None);
+    assert_eq!((app.set.tempo, app.tempo_text()), (95.0, "95.0"));
+    keys(&mut app, top, "<<<<70", Some(Named::Escape));
+    assert_eq!((app.set.tempo, app.tempo_text()), (95.0, "95.0"));
+    // a waltz from here on
+    let four = {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        let slash = ui.find("/").expect("the time signature").bounds();
+        Point::new(slash.x - 20.0, slash.y + 8.0)
+    };
+    keys(&mut app, four, "<3", Some(Named::Enter));
+    assert_eq!((app.set.meters[0].num, app.set.meters[0].den), (3, 4), "{}", app.status);
+}

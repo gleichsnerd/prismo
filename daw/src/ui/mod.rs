@@ -216,6 +216,11 @@ pub enum Message {
     TogglePunch,
     CountIn(u32),
     TempoInput(String),
+    /// Something's being written in a box that's only taken when it's done: which box, and what.
+    Draft(String, String),
+    /// It's done, and this is what comes of it; or never mind.
+    Drafted(Box<Message>),
+    DraftDrop,
     TempoSubmit,
     Nudge(f64),
     Tick,
@@ -1011,6 +1016,8 @@ pub struct App {
     focus: u64,
     last_save: Instant,
     pub warp_text: String,
+    /// what's being written in a box, and which: it isn't so until it's done
+    draft: Option<(String, String)>,
     /// where the hits are in the sound the open clip plays, and which that is
     pub hits: (u64, Vec<f64>),
     /// something's changed that might need stretching
@@ -1160,6 +1167,14 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
 }
 
 /// Where a set's sounds and recordings live: beside the set, or in the data folder.
+const NO_TEMPO: &str = "Can't make that out: a tempo is a number from 20 to 400, such as 120";
+
+/// A tempo that's been written, if it's one.
+fn a_tempo(said: &str) -> Option<f64> {
+    let t = said.trim().replace(',', ".").parse::<f64>().ok()?;
+    (20.0..=400.0).contains(&t).then_some(t)
+}
+
 /// The theme last chosen (paper or dark), read at start.
 pub fn load_look() {
     if let Ok(s) = std::fs::read_to_string(data_dir().join("look")) {
@@ -1682,6 +1697,7 @@ impl App {
             focus: u64::MAX,
             last_save: Instant::now(),
             warp_text: String::new(),
+            draft: None,
             hits: (0, Vec::new()),
             stale: false,
             plugins: HashMap::new(),
@@ -2639,10 +2655,25 @@ impl App {
             Message::TogglePunch => self.edit(|s| s.punch = !s.punch),
             Message::CountIn(n) => self.edit(|s| s.count_in = n),
             Message::TempoInput(t) => self.tempo = t,
-            Message::TempoSubmit => match self.tempo.trim().parse::<f64>() {
-                Ok(t) if (20.0..=400.0).contains(&t) => self.edit(|s| s.tempo = t),
-                _ => self.tempo = format!("{:.1}", self.set.tempo),
-            },
+            Message::Draft(k, t) => self.draft = Some((k, t)),
+            Message::Drafted(m) => {
+                self.draft = None;
+                return self.update(*m);
+            }
+            Message::DraftDrop => {
+                self.draft = None;
+                self.tempo = format!("{:.1}", self.set.tempo);
+            }
+            Message::TempoSubmit => {
+                match a_tempo(&self.tempo) {
+                    // (looked at and left, a tempo keeps what's too fine to show)
+                    _ if self.tempo == format!("{:.1}", self.set.tempo) => {}
+                    Some(t) if t != self.set.tempo => self.edit(|s| s.tempo = t),
+                    Some(_) => {}
+                    None => self.status = NO_TEMPO.into(),
+                }
+                self.tempo = format!("{:.1}", self.set.tempo);
+            }
             Message::Nudge(d) => {
                 let t = (self.set.tempo + d).clamp(20.0, 400.0);
                 self.edit(|s| s.tempo = t);
@@ -3873,13 +3904,18 @@ impl App {
                 });
             }
             Message::TempoAt(i, beat, bpm) => {
-                let (Some(b), Ok(t)) = (time::beat_of(&self.set, &beat), bpm.trim().parse::<f64>()) else {
+                let Some(b) = time::beat_of(&self.set, &beat) else {
+                    self.status = "Can't make that out: a place is a bar, such as 5, or a bar and a beat: 5.3".into();
+                    return Task::none();
+                };
+                let Some(t) = a_tempo(&bpm) else {
+                    self.status = NO_TEMPO.into();
                     return Task::none();
                 };
                 self.edit(|s| {
                     if let Some(c) = s.tempo_changes.get_mut(i) {
                         c.beat = b.max(0.0);
-                        c.bpm = t.clamp(20.0, 400.0);
+                        c.bpm = t;
                     }
                     s.tempo_changes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
                 });
@@ -3901,9 +3937,15 @@ impl App {
                 let (Ok(bar), Ok(num), Ok(den)) =
                     (bar.trim().parse::<u32>(), num.trim().parse::<u32>(), den.trim().parse::<u32>())
                 else {
+                    self.status = "Can't make that out: these are whole numbers, such as bar 5, and 3 / 4".into();
                     return Task::none();
                 };
-                if !(1..=32).contains(&num) || ![1, 2, 4, 8, 16].contains(&den) || bar == 0 {
+                if bar == 0 || !(1..=32).contains(&num) {
+                    self.status = "Can't do that: bars begin at 1, and have from 1 to 32 beats".into();
+                    return Task::none();
+                }
+                if ![1, 2, 4, 8, 16].contains(&den) {
+                    self.status = "Can't do that: the second number is 1, 2, 4, 8 or 16".into();
                     return Task::none();
                 }
                 self.edit(|s| {
@@ -4919,14 +4961,13 @@ impl App {
                 self.audio_part(|p| p.warp = warp, false);
                 self.warp_said();
             }
-            Message::WarpBpm(t) => {
-                self.warp_text = t.clone();
-                if let Ok(b) = t.trim().parse::<f64>()
-                    && (20.0..=400.0).contains(&b)
-                {
+            Message::WarpBpm(t) => match a_tempo(&t) {
+                Some(b) => {
+                    self.warp_text = format!("{b:.1}");
                     self.audio_part(|p| p.warp = Some(b), false);
                 }
-            }
+                None => self.status = NO_TEMPO.into(),
+            },
             Message::ClipStretch(how) => self.audio_part(|p| p.stretch = how, false),
             Message::PinIn(at) => {
                 let Some((_, c)) = self.open_clip() else { return Task::none() };
@@ -7908,6 +7949,26 @@ impl App {
     pub fn can_redo(&self) -> bool {
         self.history.can_redo()
     }
+    /// A box for something small that's only taken once it's all written: with Enter, or a click elsewhere.
+    fn written<'a>(
+        &self,
+        which: String,
+        name: &str,
+        now: &str,
+        done: impl Fn(String) -> Message,
+    ) -> say::TextField<'a> {
+        let draft = self.draft.as_ref().filter(|d| d.0 == which).map(|d| d.1.clone());
+        let field = say::text_input("", draft.as_deref().unwrap_or(now)).named(name);
+        let field = field.on_input(move |t| Message::Draft(which.clone(), t));
+        match draft {
+            Some(t) => {
+                let m = Message::Drafted(Box::new(done(t)));
+                field.on_submit(m.clone()).on_leave(m, Message::DraftDrop)
+            }
+            None => field,
+        }
+    }
+
     pub fn tempo_text(&self) -> &str {
         &self.tempo
     }

@@ -258,6 +258,7 @@ impl App {
                     .named("Tempo")
                     .on_input(Message::TempoInput)
                     .on_submit(Message::TempoSubmit)
+                    .on_leave(Message::TempoSubmit, Message::DraftDrop)
                     .font(MONO)
                     .size(13)
                     .width(58)

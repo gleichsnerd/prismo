@@ -1179,9 +1179,7 @@ impl App {
                 stretch = stretch.push(tip(kind, "What's in it, so it's stretched to suit", "", Position::Top));
                 if p.pins.is_empty() {
                     stretch = stretch.push(text("Its tempo").size(11).font(SANS).color(DIM())).push(
-                        text_input("BPM", &self.warp_text)
-                            .named("Its tempo")
-                            .on_input(Message::WarpBpm)
+                        self.written("warp".into(), "Its tempo", &self.warp_text, Message::WarpBpm)
                             .size(12)
                             .width(64)
                             .padding([4, 7])
@@ -1539,20 +1537,20 @@ impl App {
             tempos = tempos.push(
                 row![
                     text("From bar").size(11).font(SANS).color(DIM()),
-                    text_input("", &beat)
-                        .named("From bar")
-                        .on_input(move |v| Message::TempoAt(i, v, t2.clone()))
+                    self.written(format!("tempo bar {i}"), "From bar", &beat, |v| Message::TempoAt(i, v, t2.clone()))
                         .size(12)
                         .width(60)
                         .padding([2, 4])
                         .style(field),
-                    text_input("", &bpm)
-                        .named("Tempo from there")
-                        .on_input(move |v| Message::TempoAt(i, b2.clone(), v))
-                        .size(12)
-                        .width(60)
-                        .padding([2, 4])
-                        .style(field),
+                    self.written(format!("tempo {i}"), "Tempo from there", &bpm, |v| Message::TempoAt(
+                        i,
+                        b2.clone(),
+                        v
+                    ))
+                    .size(12)
+                    .width(60)
+                    .padding([2, 4])
+                    .style(field),
                     text("BPM").size(11).font(SANS).color(DIM()),
                     small("Gradually", c.smooth, MINT(), Message::TempoSmooth(i)),
                     small("x", false, ROSE(), Message::RemoveTempo(i)),
@@ -1590,28 +1588,37 @@ impl App {
             meters = meters.push(
                 row![
                     text("bar").size(11).font(SANS).color(DIM()),
-                    text_input("", &bar)
-                        .named("Bar")
-                        .on_input(move |v| Message::MeterAt(i, v, n1.clone(), d1.clone()))
-                        .size(12)
-                        .width(44)
-                        .padding([2, 4])
-                        .style(field),
-                    text_input("", &num)
-                        .named("Beats in a bar")
-                        .on_input(move |v| Message::MeterAt(i, b1.clone(), v, d2.clone()))
-                        .size(12)
-                        .width(36)
-                        .padding([2, 4])
-                        .style(field),
+                    self.written(format!("meter bar {i}"), "Bar", &bar, |v| Message::MeterAt(
+                        i,
+                        v,
+                        n1.clone(),
+                        d1.clone()
+                    ))
+                    .size(12)
+                    .width(44)
+                    .padding([2, 4])
+                    .style(field),
+                    self.written(format!("meter {i}"), "Beats in a bar", &num, |v| Message::MeterAt(
+                        i,
+                        b1.clone(),
+                        v,
+                        d2.clone()
+                    ))
+                    .size(12)
+                    .width(36)
+                    .padding([2, 4])
+                    .style(field),
                     text("/").size(12),
-                    text_input("", &den)
-                        .named("Kind of beat")
-                        .on_input(move |v| Message::MeterAt(i, b2.clone(), n2.clone(), v))
-                        .size(12)
-                        .width(36)
-                        .padding([2, 4])
-                        .style(field),
+                    self.written(format!("meter of {i}"), "Kind of beat", &den, |v| Message::MeterAt(
+                        i,
+                        b2.clone(),
+                        n2.clone(),
+                        v
+                    ))
+                    .size(12)
+                    .width(36)
+                    .padding([2, 4])
+                    .style(field),
                     small("x", false, ROSE(), Message::RemoveMeter(i)),
                 ]
                 .spacing(6)
