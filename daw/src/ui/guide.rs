@@ -315,15 +315,23 @@ impl App {
             .on_press(Message::MenuDo(what))
             .into()
         };
-        let colors = |of: fn(u64, u8) -> Message, id: u64| -> Element<'a, Message> {
+        let colors = |of: fn(u64, u8) -> Message, id: u64, now: Option<u8>| -> Element<'a, Message> {
             container(
                 row(TRACK().iter().enumerate().map(|(i, k)| {
                     let k = *k;
-                    button(Space::new().width(20).height(14))
+                    let on = now == Some(i as u8);
+                    button(Space::new().width(28).height(22))
+                        .named(TRACK_NAMES[i])
+                        .on(on)
                         .padding(0)
                         .style(move |_, _| button::Style {
                             background: Some(iced::Background::Color(k)),
-                            border: iced::Border { radius: 4.0.into(), ..Default::default() },
+                            // (the one it has is ringed)
+                            border: iced::Border {
+                                color: if on { TEXT() } else { iced::Color::TRANSPARENT },
+                                width: 2.0,
+                                radius: 4.0.into(),
+                            },
                             ..Default::default()
                         })
                         .on_press(Message::MenuDo(vec![of(id, i as u8)]))
@@ -331,7 +339,7 @@ impl App {
                 }))
                 .spacing(8),
             )
-            .padding([7, 10])
+            .padding([3, 10])
             .into()
         };
         // a thin line between kinds of thing
@@ -361,7 +369,7 @@ impl App {
                 items.push(item("Cut", "Cmd+X", false, vec![Message::Cut]));
                 items.push(rule());
                 items.push(page("Turn it into\u{2026}", MenuOf::ClipInto(*id)));
-                items.push(colors(|_, i| Message::ClipColor(i), *id));
+                items.push(colors(|_, i| Message::ClipColor(i), *id, c.color));
                 items.push(item("Delete", "Delete", true, vec![Message::DeleteSelected]));
             }
             MenuOf::ClipInto(id) => {
@@ -489,7 +497,7 @@ impl App {
                         items.push(item("Cut", "Cmd+X", false, vec![pick.clone(), Message::Cut]));
                         let words = if c.looped.is_some() { "Play it once" } else { "Repeat" };
                         items.push(item(words, "Shift+L", false, vec![pick.clone(), Message::ClipLoop]));
-                        items.push(colors(|_, i| Message::ClipColor(i), c.id));
+                        items.push(colors(|_, i| Message::ClipColor(i), c.id, c.color));
                         items.push(item("Delete", "Delete", true, vec![pick, Message::DeleteSelected]));
                     }
                     None => {
@@ -723,7 +731,7 @@ impl App {
                         .padding([4, 10])
                         .into(),
                     );
-                    items.push(colors(Message::TrackColor, id));
+                    items.push(colors(Message::TrackColor, id, self.set.track(id).map(|t| t.color % 6)));
                     items.push(item("Delete the track", "", true, vec![Message::RemoveTrack(id)]));
                 }
             }

@@ -1792,7 +1792,7 @@ fn kinds(inst: &Instrument, page: Page, pad: usize) -> Kinds {
             &[("All of it", 0.0), ("Keep lows", 2.0), ("Keep middle", 4.0), ("Keep highs", 3.0), ("Hollow", 5.0)],
         ),
         (Page::Motion, _) => {
-            let now = studio::moves(inst);
+            let now = if studio::moving(inst) > 0.0 { studio::moves(inst) } else { usize::MAX };
             let mut v: Kinds =
                 studio::MOVES.iter().enumerate().map(|(i, m)| (m.0, i == now, studio::move_this(inst, i))).collect();
             v.extend(of(

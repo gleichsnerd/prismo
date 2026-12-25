@@ -115,6 +115,9 @@ pub fn TRACK() -> [Color; 6] {
 }
 const TRACK_: [Color; 6] = [VIOLET_, BLUE_, AMBER_, ROSE_, MINT_, color!(0x5b8cff)];
 
+/// What they're called.
+pub const TRACK_NAMES: [&str; 6] = ["Violet", "Cyan", "Yellow", "Red", "Green", "Blue"];
+
 // (a weight has to be asked for by name: one that isn't here gets another font altogether)
 pub const SANS: Font = Font { weight: iced::font::Weight::Medium, ..Font::with_name("Space Grotesk") };
 /// The same, lighter, for big words.

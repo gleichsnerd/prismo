@@ -208,7 +208,9 @@ pub fn moves(inst: &Instrument) -> usize {
 pub fn move_this(inst: &Instrument, what: usize) -> Values {
     let was = moves(inst);
     if was == what {
-        return vec![];
+        // (it's the first unless another is: pressed while nothing moves, it's to start it)
+        let still = moving(inst) == 0.0;
+        return if still { set_route(inst, LFO1, MOVES[what].1, 0.3 * MOVES[what].2) } else { vec![] };
     }
     let depth = moving(inst).max(0.3);
     let mut v = set_route(inst, LFO1, MOVES[was].1, 0.0);
@@ -219,7 +221,7 @@ pub fn move_this(inst: &Instrument, what: usize) -> Values {
 }
 
 /// How far Motion goes, 0 .. 1.
-fn moving(inst: &Instrument) -> f32 {
+pub fn moving(inst: &Instrument) -> f32 {
     let (_, to, far) = MOVES[moves(inst)];
     route(inst, LFO1, to).map_or(0.0, |n| (at(inst, &format!("mod{n}_amount")).abs() / far).min(1.0))
 }

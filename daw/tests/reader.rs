@@ -3,10 +3,11 @@
 //! Prismo without a mouse, and without seeing it: every control has a name, Tab gets to all of
 //! them, and what's done that way is what a press would have done.
 
+use iced::Point;
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::operation::{Operation, Outcome, black_box};
 use iced_test::runtime::{UserInterface, user_interface::Cache};
-use prismo_daw::model::{Kind, Set};
+use prismo_daw::model::{Instrument, Kind, Set};
 use prismo_daw::ui::say::{self, Ask, Node, Role};
 use prismo_daw::ui::{App, Message, Tab, View};
 
@@ -121,12 +122,12 @@ fn pages() -> Vec<(String, App)> {
 fn everything_has_a_name() {
     let mut bad = vec![];
     let mut kinds = std::collections::HashMap::new();
-    for (page, app) in pages() {
+    for (page, app) in places().into_iter().map(|(n, make)| (n, make())) {
         let all = look(&app);
         bad.extend(say::nameless().into_iter().map(|n| format!("{page}: {n}")));
         // (the finder's own list and the start screen have few, and the rest have plenty)
         let does = all.iter().filter(|n| n.does()).count();
-        assert!(does >= 5, "{page}: {does} things to do");
+        assert!(does >= 2, "{page}: {does} things to do");
         let mut keys: Vec<u64> = all.iter().map(|n| n.key).collect();
         keys.sort();
         keys.dedup();
@@ -212,7 +213,7 @@ fn a_song_without_a_mouse() {
 #[test]
 fn buttons_are_big_enough() {
     let mut little = vec![];
-    for (page, app) in pages() {
+    for (page, app) in places().into_iter().map(|(n, make)| (n, make())) {
         for n in look(&app) {
             let b = n.bounds;
             // (what's scrolled out of sight has no size)
@@ -246,7 +247,7 @@ fn adding_a_track_is_in_sight() {
 #[test]
 fn words_are_plain() {
     let mut odd = vec![];
-    for (page, app) in pages() {
+    for (page, app) in places().into_iter().map(|(n, make)| (n, make())) {
         for n in look(&app).iter().filter(|n| n.does()) {
             let said = format!("{} {}", n.name, n.about).to_lowercase();
             for w in ["armed", "modulator", "latch", "transient", "comp ", "sidechain", "bypass"] {
@@ -258,6 +259,245 @@ fn words_are_plain() {
     }
     assert!(odd.is_empty(), "{}", odd.join("\n"));
 }
+/// Every page, and then what's further in: each kind of track and clip, every menu, page of the
+/// studio and shelf of Browse. Each is made when it's asked for.
+fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
+    use prismo_daw::ui::guide::{Menu, MenuOf};
+    use prismo_daw::{pool::Audio, studio::Page};
+    let mut out: Vec<(String, Box<dyn Fn() -> App>)> = vec![];
+    for (i, (name, _)) in pages().into_iter().enumerate() {
+        out.push((name, Box::new(move || pages().swap_remove(i).1)));
+    }
+    let mut add = |name: String, f: Box<dyn Fn(&mut App)>| {
+        out.push((
+            name,
+            Box::new(move || {
+                let mut app = App::new(Set::demo(), None, false);
+                app.track = Some(app.set.tracks[0].id);
+                f(&mut app);
+                app
+            }),
+        ));
+    };
+    fn recording(a: &mut App) {
+        let _ = a.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        let sound: Vec<f32> = (0..192_000).map(|i| (i as f32 * 0.03).sin() * 0.3).collect();
+        let _ = a.update(Message::AudioLoaded(vec![("words.wav".into(), Ok(std::sync::Arc::new(Audio::new(sound))))]));
+    }
+    #[cfg(not(target_os = "macos"))]
+    prismo_daw::au_host::sys::install();
+    fn plugins(a: &mut App) {
+        for (id, name, instrument) in [("aumu:Psin:Prsm", "Test sine", true), ("aufx:Gain:Prsm", "Test gain", false)] {
+            a.found.push(prismo_daw::clap_host::Info {
+                path: prismo_daw::au_host::PATH.into(),
+                id: id.into(),
+                name: name.into(),
+                vendor: "Prsm".into(),
+                instrument,
+            });
+        }
+        a.looked = true;
+    }
+    for shelf in ["Instruments", "Beats & tunes", "Plugins", "Samples", "Scripts", "Projects", "Starred"] {
+        add(
+            format!("Browse {shelf}"),
+            Box::new(move |a| {
+                plugins(a);
+                let _ = a.update(Message::SetTab(Tab::Browse));
+                let _ = a.update(Message::BrowseShelf(shelf.into()));
+            }),
+        );
+    }
+    add(
+        "Browse, nothing found".into(),
+        Box::new(|a| {
+            let _ = a.update(Message::SetTab(Tab::Browse));
+            let _ = a.update(Message::BrowseQuery("qqqq".into()));
+        }),
+    );
+    add(
+        "Setup, plugins".into(),
+        Box::new(|a| {
+            plugins(a);
+            let _ = a.update(Message::SetTab(Tab::Setup));
+            let _ = a.update(Message::MoreSetup(true));
+        }),
+    );
+    add(
+        "plugin on a track".into(),
+        Box::new(|a| {
+            plugins(a);
+            let _ = a.update(Message::AddPlugin(1, false));
+            let _ = a.update(Message::AddPlugin(0, false));
+            let _ = a.update(Message::SetTab(Tab::Devices));
+        }),
+    );
+    for (i, name) in ["Pad", "Bass", "Drums", "Keys"].into_iter().enumerate() {
+        for tab in [Tab::Devices, Tab::Editor] {
+            add(
+                format!("{name} {tab:?}"),
+                Box::new(move |a| {
+                    let (t, c) = (a.set.tracks[i].id, a.set.tracks[i].clips[0].id);
+                    let _ = a.update(Message::SelectTrack(t));
+                    let _ = a.update(Message::OpenClip(c));
+                    let _ = a.update(Message::SetTab(tab));
+                }),
+            );
+        }
+        add(
+            format!("menu of {name}"),
+            Box::new(move |a| {
+                let of = MenuOf::Track(a.set.tracks[i].id);
+                let _ = a.update(Message::OpenMenu(Menu { at: Point::new(300.0, 100.0), of }));
+            }),
+        );
+    }
+    add(
+        "Master".into(),
+        Box::new(|a| {
+            let _ = a.update(Message::SelectTrack(a.set.master.id));
+            let _ = a.update(Message::SetTab(Tab::Devices));
+        }),
+    );
+    add(
+        "recording".into(),
+        Box::new(|a| {
+            recording(a);
+            let c = a.set.tracks.last().unwrap().clips[0].id;
+            let _ = a.update(Message::OpenClip(c));
+        }),
+    );
+    add(
+        "recording's track".into(),
+        Box::new(|a| {
+            recording(a);
+            let _ = a.update(Message::SetTab(Tab::Devices));
+        }),
+    );
+    add(
+        "in the grid".into(),
+        Box::new(|a| {
+            let _ = a.update(Message::SetView(View::Clips));
+            let _ = a.update(Message::GridFromSong);
+            let _ = a.update(Message::GridChoose(a.set.tracks[0].id, 0));
+        }),
+    );
+    let menus: [(&str, fn(&mut App) -> MenuOf); 9] = [
+        ("a clip", |a| MenuOf::Clip(a.set.tracks[0].clips[0].id)),
+        ("a drum clip", |a| MenuOf::Clip(a.set.tracks[2].clips[0].id)),
+        ("a recording", |a| {
+            recording(a);
+            MenuOf::Clip(a.set.tracks.last().unwrap().clips[0].id)
+        }),
+        ("a clip, into", |a| MenuOf::ClipInto(a.set.tracks[0].clips[0].id)),
+        ("a recording, into", |a| {
+            recording(a);
+            MenuOf::ClipInto(a.set.tracks.last().unwrap().clips[0].id)
+        }),
+        ("a square", |a| {
+            let _ = a.update(Message::SetView(View::Clips));
+            let _ = a.update(Message::GridFromSong);
+            MenuOf::Square(a.set.tracks[0].id, 0)
+        }),
+        ("a scene", |a| {
+            let _ = a.update(Message::SetView(View::Clips));
+            let _ = a.update(Message::GridFromSong);
+            MenuOf::Scene(0)
+        }),
+        ("the ruler", |_| MenuOf::Time(8.0)),
+        ("an empty place", |a| MenuOf::Lane(a.set.tracks[3].id, 0.0)),
+    ];
+    for (name, of) in menus {
+        add(
+            format!("menu of {name}"),
+            Box::new(move |a| {
+                let of = of(a);
+                let _ = a.update(Message::OpenMenu(Menu { at: Point::new(300.0, 100.0), of }));
+            }),
+        );
+    }
+    use prismo_daw::ui::guide::Tool;
+    for tool in [Tool::Timing, Tool::Feel, Tool::Rhythm, Tool::Pitch, Tool::Chords, Tool::Ideas] {
+        for (i, of) in [(0, "chords"), (2, "drums")] {
+            add(
+                format!("menu of notes, {tool:?}, of {of}"),
+                Box::new(move |a| {
+                    let c = a.set.tracks[i].clips[0].id;
+                    let _ = a.update(Message::OpenClip(c));
+                    let of = MenuOf::Notes(Some(tool));
+                    let _ = a.update(Message::OpenMenu(Menu { at: Point::new(300.0, 100.0), of }));
+                }),
+            );
+        }
+    }
+    add(
+        "menu of the notes".into(),
+        Box::new(|a| {
+            let c = a.set.tracks[0].clips[0].id;
+            let _ = a.update(Message::OpenClip(c));
+            let _ = a.update(Message::OpenMenu(Menu { at: Point::new(300.0, 100.0), of: MenuOf::Notes(None) }));
+        }),
+    );
+    add(
+        "menu of a knob".into(),
+        Box::new(|a| {
+            let of = MenuOf::Knob(a.set.tracks[0].id, prismo_daw::model::Target::Volume, "Volume".into(), -6.0);
+            let _ = a.update(Message::OpenMenu(Menu { at: Point::new(300.0, 100.0), of }));
+        }),
+    );
+    for page in [
+        Page::Wave,
+        Page::Recording,
+        Page::Hit,
+        Page::Light,
+        Page::Shape,
+        Page::Motion,
+        Page::Space,
+        Page::Blend,
+        Page::Body,
+        Page::Tones,
+        Page::Player,
+        Page::Tape,
+        Page::Keys,
+    ] {
+        add(
+            format!("Studio {page:?}"),
+            Box::new(move |a| {
+                let _ = a.update(Message::SetView(View::Studio));
+                let _ = a.update(Message::StudioPage(page));
+            }),
+        );
+    }
+    for (i, d) in prismo_daw::devices::all().iter().enumerate() {
+        add(
+            format!("effect {}", d.name),
+            Box::new(move |a| {
+                let t = a.set.tracks[0].id;
+                a.set.add_device(t, prismo_daw::devices::all()[i].kind);
+                let _ = a.update(Message::SetTab(Tab::Devices));
+            }),
+        );
+    }
+    add(
+        "keys".into(),
+        Box::new(|a| {
+            let _ = a.update(Message::TogglePiano);
+        }),
+    );
+    add(
+        "More tracks".into(),
+        Box::new(|a| {
+            let _ = a.update(Message::MoreTracks(true));
+        }),
+    );
+    add(
+        "empty".into(),
+        Box::new(|a| {
+            *a = App::new(Set::default(), None, false);
+        }),
+    );
+    out
+}
 
 /// No button leaves anybody wondering whether it was pressed: something changes, or it says why not.
 #[test]
@@ -267,15 +507,15 @@ fn no_button_is_dead() {
     let (mut dead, mut nameless, mut open, mut undone) = (vec![], vec![], vec![], 0);
     let mut been = std::collections::HashSet::new();
     let button = |n: &&Node| n.does() && n.role == Role::Button;
-    for p in 0..pages().len() {
-        let (page, app) = pages().swap_remove(p);
+    for (page, make) in places() {
+        let app = make();
         for (i, b) in look(&app).iter().filter(button).enumerate() {
             if b.on == Some(true) || fine.contains(&b.name.as_str()) || !been.insert((b.name.clone(), b.about.clone()))
             {
                 continue;
             }
             // (afresh each time: they're the same but for what's been pressed)
-            let (_, mut app) = pages().swap_remove(p);
+            let mut app = make();
             app.status.clear();
             let before = look(&app);
             let was = app.set.clone();
@@ -306,7 +546,7 @@ fn no_button_is_dead() {
     assert!(nameless.is_empty(), "Undo has no words for:\n{}", nameless.join("\n"));
     assert!(open.is_empty(), "Not a step of their own:\n{}", open.join("\n"));
     assert!(undone > 45, "{undone}");
-    assert!(been.len() > 150, "{}", been.len());
+    assert!(been.len() > 270, "{}", been.len());
     assert!(dead.is_empty(), "{} do nothing:\n{}", dead.len(), dead.join("\n"));
 }
 
@@ -422,7 +662,7 @@ fn every_button_has_its_room() {
         [(2400, 1300), (1100, 700), (1180, 720), (1280, 800), (1366, 768), (1440, 820), (1512, 900), (1728, 1000)]
     {
         let size = iced::Size::new(w as f32, h as f32);
-        for (page, mut app) in pages() {
+        for (page, mut app) in places().into_iter().map(|(n, make)| (n, make())) {
             let _ = app.update(Message::Resized(size));
             // (the bar along the top is made to have less on it; two alike, there's no telling apart)
             let all = look_at(&app, size);

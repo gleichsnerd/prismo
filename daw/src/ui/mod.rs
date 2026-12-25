@@ -1421,6 +1421,7 @@ fn step_name(m: &Message) -> String {
         "PadSound" | "Zone" | "ZonesFromRead" | "KeysFromRead" | "SampleNote" | "SampleHold" | "StudioSample" => {
             "Change a track's recordings"
         }
+        "KeysFromClip" => "Make a recording playable",
         "RecordFrom" => "Choose what a track records",
         "RenameMarker" => "Rename a part",
         "SendPre" => "Change what a shared effect gets",

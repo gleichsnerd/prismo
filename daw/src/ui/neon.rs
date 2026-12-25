@@ -128,16 +128,23 @@ pub fn say(f: &mut Frame, words: impl Into<String>, at: Point, color: Color, siz
 
 /// A word that does something: lit if it's what's chosen.
 pub fn word<'a>(label: impl text::IntoFragment<'a>, on: bool, c: Color, m: Message) -> Element<'a, Message> {
-    word_in(label, if on { c } else { GREY }, m)
+    let on = (on || super::tips::stays(&m)).then_some(on);
+    said(label, if on == Some(true) { c } else { GREY }, on, m)
 }
 
 /// The same in a colour of its own.
 pub fn word_in<'a>(label: impl text::IntoFragment<'a>, c: Color, m: Message) -> Element<'a, Message> {
-    super::tips::explained(
-        button(text(label).size(14).font(SANS).align_x(Alignment::Center)).padding([7, 0]).style(bare(c)),
-        m,
-        tooltip::Position::Bottom,
-    )
+    said(label, c, None, m)
+}
+
+/// It, and whether it's the one that's on, for who can't see its colour.
+fn said<'a>(label: impl text::IntoFragment<'a>, c: Color, on: Option<bool>, m: Message) -> Element<'a, Message> {
+    let b = button(text(label).size(14).font(SANS).align_x(Alignment::Center)).padding([7, 0]).style(bare(c));
+    let b = match on {
+        Some(on) => b.on(on),
+        None => b,
+    };
+    super::tips::explained(b, m, tooltip::Position::Bottom)
 }
 
 fn bare(c: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
