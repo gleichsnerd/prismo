@@ -6568,7 +6568,7 @@ impl App {
             return Task::none();
         };
         let above = 46.0 + timeline::RULER + if self.steps.is_some() { guide::STRIP_H } else { 0.0 };
-        let below = 30.0 + if self.panel { panel::PANEL_H } else { 0.0 };
+        let below = 30.0 + if self.panel { self.panel_h() } else { 0.0 };
         let tall = (self.size.1 - above - below).max(r.h);
         let y = if r.y < self.lanes_y {
             r.y

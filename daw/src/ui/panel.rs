@@ -70,6 +70,11 @@ use iced::widget::tooltip::Position;
 pub const PANEL_H: f32 = 330.0;
 
 impl App {
+    /// How tall it is: less beside the faders in a small window, which need the room more.
+    pub fn panel_h(&self) -> f32 {
+        if self.view == super::View::Mixer && self.size.1 < 800.0 { 220.0 } else { PANEL_H }
+    }
+
     pub fn panel_view(&self) -> Element<'_, Message> {
         let body = match self.tab {
             Tab::Devices => self.devices_tab(),
@@ -89,7 +94,7 @@ impl App {
             Tab::History => "History",
             Tab::Browse => "Browse",
         };
-        super::say::group(name, container(body).height(PANEL_H).width(Fill).style(panel))
+        super::say::group(name, container(body).height(self.panel_h()).width(Fill).style(panel))
     }
 
     fn devices_tab(&self) -> Element<'_, Message> {
@@ -280,7 +285,16 @@ impl App {
         } else {
             body = body.push(text("Press a part to see its effects, on the right").size(11).font(SANS).color(DIM()));
         }
-        card(body, device_width(&d.kind))
+        self.effect_card(body.into(), &d.kind)
+    }
+
+    /// An effect's card. Where the panel's low, it scrolls: nothing on it is out of reach.
+    fn effect_card<'a>(&self, body: Element<'a, Message>, kind: &str) -> Element<'a, Message> {
+        if self.panel_h() < PANEL_H {
+            let room = iced::Padding::ZERO.right(10);
+            return card(scrollable(container(body).padding(room)), device_width(kind) + 10.0);
+        }
+        card(body, device_width(kind))
     }
 
     /// Effects to add, by what they're for.
@@ -978,7 +992,7 @@ impl App {
         if !visible.is_empty() {
             body = body.push(scrollable(grid).height(Length::Fixed((KNOB_H + 2.0) * rows.len().min(3) as f32)));
         }
-        card(body, device_width(&d.kind))
+        self.effect_card(body.into(), &d.kind)
     }
 
     /// Settings to choose from: one's own, then the ready-made.
@@ -2105,7 +2119,7 @@ impl App {
             }
             _ => 0,
         };
-        let y = ((i + between) as f32 * 25.0 - (PANEL_H - 60.0) / 2.0).max(0.0);
+        let y = ((i + between) as f32 * 25.0 - (self.panel_h() - 60.0) / 2.0).max(0.0);
         iced::widget::operation::scroll_to("browse-list", scrollable::AbsoluteOffset { x: 0.0, y })
     }
 

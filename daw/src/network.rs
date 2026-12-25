@@ -407,7 +407,13 @@ mod tests {
         let each = Duration::from_secs_f64(256.0 / 48000.0);
         let mut got = vec![];
         let mut sent = false;
-        for k in 0..750u32 {
+        // (it's asked for every five seconds: asked before the two know each other, it's the second
+        // time that counts)
+        let mut heard = None;
+        for k in 0..2000u32 {
+            if heard.is_some_and(|h| k > h + 700) {
+                break;
+            }
             let t = start + each * k;
             std::thread::sleep(t.saturating_duration_since(Instant::now()));
             let ahead = t + Duration::from_millis(20);
@@ -421,6 +427,9 @@ mod tests {
             let mut y = [0f32; 512];
             hear.read(&mut y, 2, 0, ahead);
             got.extend(y.chunks(2).map(|f| (f[0], f[1])));
+            if heard.is_none() && y.iter().any(|v| *v != 0.0) {
+                heard = Some(k);
+            }
         }
         assert!(sent, "somebody was listening");
         let late = (hear.reader.late * 48000.0) as usize;

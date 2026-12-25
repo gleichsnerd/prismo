@@ -3490,3 +3490,56 @@ fn effects_explain_themselves() {
     let _ = app.update(Message::SetTab(Tab::Devices));
     shot(&app, "words-effects");
 }
+
+#[test]
+fn everything_fits_a_small_window() {
+    use prismo_daw::ui::View;
+    let small = Size::new(1100.0, 700.0);
+    let look = |app: &App, name: &str| {
+        let mut ui = Simulator::with_size(settings(), small, app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/little-{name}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("little-{name}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+    };
+    let fresh = || {
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::Resized(small));
+        let t = app.set.tracks[0].id;
+        let _ = app.update(Message::SelectTrack(t));
+        app
+    };
+    let mut app = fresh();
+    look(&app, "arrange");
+    let c = app.set.tracks[0].clips[0].id;
+    let _ = app.update(Message::OpenClip(c));
+    look(&app, "notes");
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    look(&app, "setup");
+    let _ = app.update(Message::SetTab(Tab::Song));
+    look(&app, "song");
+    let mut app = fresh();
+    let _ = app.update(Message::SetView(View::Mixer));
+    look(&app, "mixer");
+    let t = app.set.tracks[0].id;
+    for k in ["distortion", "eq4"] {
+        let _ = app.update(Message::AddDevice(t, k.into()));
+    }
+    look(&app, "mixer-effects");
+    // each effect's card can be drawn there, whatever it has on it
+    for d in prismo_daw::devices::all() {
+        let mut app = fresh();
+        let _ = app.update(Message::SetView(View::Mixer));
+        let _ = app.update(Message::AddDevice(t, d.kind.into()));
+        let mut ui = Simulator::with_size(settings(), small, app.view());
+        assert!(ui.find("Remove").is_ok(), "{}", d.name);
+    }
+    let mut app = fresh();
+    let _ = app.update(Message::SetView(View::Clips));
+    look(&app, "clips");
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Resized(small));
+    look(&app, "begin");
+    app.home = true;
+    look(&app, "home");
+}
