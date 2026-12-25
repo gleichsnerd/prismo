@@ -11,6 +11,8 @@ cd "$(dirname "$0")/.."
 out=$1; shift; mkdir -p "$out"
 home=$(mktemp -d); mkdir -p "$home/prismo"
 printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$home/asound.conf"
+# (LOOK=paper for light)
+[ -n "${LOOK:-}" ] && echo "$LOOK" > "$home/prismo/look"
 export DISPLAY=:78 PRISMO_SMOOTH=1 ICED_BACKEND=wgpu WGPU_BACKEND=vulkan XDG_DATA_HOME=$home
 export VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}
 export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$home/asound.conf

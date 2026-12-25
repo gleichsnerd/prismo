@@ -598,9 +598,13 @@ pub fn tip<'a>(
     key: &str,
     at: tooltip::Position,
 ) -> Element<'a, Message> {
-    let mut say = row![text(words.into()).size(12).font(SANS).color(TEXT())].spacing(8).align_y(Alignment::Center);
+    let key = keys(key);
+    // (words of more than a line would have it all, and push the keys out of the box)
+    let beside = if key.is_empty() { 0.0 } else { key.chars().count() as f32 * 6.8 + 8.0 };
+    let words = container(text(words.into()).size(12).font(SANS).color(TEXT())).max_width(302.0 - beside);
+    let mut say = row![words].spacing(8).align_y(Alignment::Center);
     if !key.is_empty() {
-        say = say.push(text(keys(key)).size(11).font(MONO).color(AMBER()));
+        say = say.push(text(key).size(11).font(MONO).color(AMBER()));
     }
     let bubble = container(say).padding([5, 9]).max_width(320).style(|_: &Theme| container::Style {
         background: Some(iced::Background::Color(ink(iced::color!(0x1a1e29)))),
