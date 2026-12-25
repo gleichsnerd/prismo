@@ -370,6 +370,7 @@ impl App {
                     items.push(item("Drums, from its beat", "", false, vec![Message::HearNotes(*id, What::Beat)]));
                     items.push(item("Notes, from its tune", "", false, vec![Message::HearNotes(*id, What::Tune)]));
                     items.push(item("Notes, from its chords", "", false, vec![Message::HearNotes(*id, What::Chords)]));
+                    items.push(item("Its parts: drums, bass, voice, rest", "", false, vec![Message::SplitParts(*id)]));
                     items.push(item("A sound to play on the keys", "", false, vec![Message::KeysFromClip(*id)]));
                     items.push(item(
                         "A feel, for other clips to play with",

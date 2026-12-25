@@ -3052,3 +3052,50 @@ fn going_round_shows_where() {
     app.round.at = Some(5);
     shot(&app, "round");
 }
+
+#[test]
+fn a_recording_comes_apart() {
+    let dir = std::env::temp_dir().join(format!("prismo-parts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = App::new(Set::default(), Some(dir.join("song.prismo")), false);
+    let mut x = prismo_daw::audio::bounce(&Set::demo(), &Default::default(), 48000.0, 0.0);
+    // (louder than a file holds, it'd be cut there)
+    x.iter_mut().for_each(|v| *v *= 0.5);
+    let path = dir.join("song.wav");
+    prismo_daw::pool::write_wav(&path, &x, 48000).unwrap();
+    let a = prismo_daw::pool::load(&path, 48000.0).map(std::sync::Arc::new);
+    let _ = app.update(Message::AudioLoaded(vec![(path, a)]));
+    let (track, clip) = (app.set.tracks[0].id, app.set.tracks[0].clips[0].id);
+    app.set.track_mut(track).unwrap().volume = -3.0;
+    // (as it was recorded: stretched, each part is stretched its own way)
+    app.set.clip_mut(clip).unwrap().audio.as_mut().unwrap().warp = None;
+    let was = app.set.clone();
+    app.apart = Some(std::sync::Arc::new(400.into()));
+    shot(&app, "parts-being-made");
+    drive(&mut app, |ui| assert!(ui.find("Taking it apart: 40%").is_ok()));
+    // as it's done when it's been asked for
+    let parts = prismo_daw::parts::split(&x, 48000.0, |_| true).unwrap();
+    let files = parts.into_iter().zip(prismo_daw::parts::NAMES).map(|(x, n)| {
+        let p = dir.join(format!("{n}.wav"));
+        prismo_daw::pool::write_wav24(&p, &x, 48000).unwrap();
+        (p, std::sync::Arc::new(prismo_daw::pool::Audio::new(x)))
+    });
+    let _ = app.update(Message::PartsMade(clip, Ok(files.collect())));
+    let names: Vec<_> = app.set.tracks.iter().map(|t| t.name.clone()).collect();
+    assert_eq!(names[1..], ["song parts", "Drums", "Bass", "Voice", "Rest"]);
+    let c = &app.set.tracks[2].clips[0];
+    let whole = app.set.clip(clip).unwrap().1;
+    assert_eq!((c.start, c.length, whole.mute, c.mute), (whole.start, whole.length, true, false));
+    assert_eq!(app.set.tracks[2].output, Some(app.set.tracks[1].id));
+    // the four together are what was there
+    let play = |s: &Set| prismo_daw::audio::bounce(s, &app.pool, 48000.0, 0.0);
+    let (a, b) = (play(&was), play(&app.set));
+    let off = a.iter().zip(&b).fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+    let at = a.iter().zip(&b).position(|(a, b)| (a - b).abs() == off).unwrap();
+    let many = a.iter().zip(&b).filter(|(a, b)| (**a - **b).abs() > 2e-3).count();
+    assert!(off < 2e-3, "{off} at {} of {}, {many} of them, {} {}", at / 2, a.len() / 2, a[at], b[at]);
+    shot(&app, "parts-made");
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks.len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}

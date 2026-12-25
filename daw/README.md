@@ -88,6 +88,9 @@ it.
 - **Without a mouse, or without seeing it**: F6 has Tab go round every control,
   Enter press it and the arrows turn it. VoiceOver, NVDA and Orca are told what
   each is called, does and is set to (through AccessKit; tried on Linux so far).
+- **Taking a recording apart**: right-click one, Turn it into, Its parts, for its
+  drums, bass, voice and rest on four tracks. No trained model, so it's rougher
+  than those that have one, but the four add up to just what was there.
 - **Files**: `.prismo` projects (plain text: JSON inside, so they diff and
   merge) with autosave and saved versions; `.wish` scripts. The Mac app and
   `tools/linux-install.sh` have both open with a double click; MIDI
@@ -182,6 +185,7 @@ src/
   clap_host.rs   CLAP hosting, and the face both plugin kinds share
   vst3_host.rs   VST3 hosting
   script.rs      Wish in the DAW: its thread, baking, the song as Wish
+  parts.rs       taking a recording apart
   reader.rs      telling a screen reader what's in the window (ui/say.rs says it)
   library.rs     the sound library's recipes, and making it
   opened.rs      files the system asks to have opened (a double click, on macOS)

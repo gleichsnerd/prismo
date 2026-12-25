@@ -323,6 +323,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         StopLibrary => ("Keep what's made so far; the rest can be made later", ""),
         LibraryLook | LibraryMade(_) => ("", ""),
         Seen(_) | Look | RoundTo(_) | Answered(..) | Reader(_) | ReaderReady | Scale(_) | Front(_) => ("", ""),
+        SplitChosen | SplitParts(_) => ("Take the recording apart, onto four tracks", ""),
+        PartsMade(..) | PartsStop => ("Stop taking it apart", ""),
         CameRead => ("Put this away", ""),
         LostLater => ("The song opens as it is: those are silent. Opening it again brings this back", ""),
         Star(_) => ("Keep it on the Starred shelf, or take it off", ""),

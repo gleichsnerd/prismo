@@ -32,6 +32,7 @@ pub mod model;
 pub mod notefx;
 pub mod opened;
 pub mod params;
+pub mod parts;
 pub mod patterns;
 pub mod plan;
 pub mod pool;

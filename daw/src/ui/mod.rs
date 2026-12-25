@@ -569,6 +569,11 @@ pub enum Message {
     ReaderReady,
     Scale(f32),
     Front(bool),
+    /// a recording taken apart: that of the chosen clip, or this one; what came of it; enough of it
+    SplitChosen,
+    SplitParts(u64),
+    PartsMade(u64, Result<Vec<(PathBuf, Arc<Audio>)>, String>),
+    PartsStop,
     /// Prismo's own sounds, made or stopped being made
     MakeLibrary,
     StopLibrary,
@@ -836,6 +841,8 @@ pub struct App {
     /// Prismo's own sounds being made; and how many there are still to make
     pub library: Option<Arc<crate::library::Going>>,
     pub library_wants: usize,
+    /// a recording being taken apart: how much of it is done, in thousandths (past them: stop)
+    pub apart: Option<Arc<std::sync::atomic::AtomicU32>>,
     /// what didn't come over from another DAW's project, to be read
     came: Option<String>,
     pub all_fx: bool,
@@ -1478,6 +1485,7 @@ impl App {
             star_tag: None,
             lost_shown: false,
             library: None,
+            apart: None,
             library_wants: crate::library::wanting(&library_dir()),
             came: None,
             all_fx: false,
@@ -4863,6 +4871,60 @@ impl App {
                 };
             }
             Message::ToAudio(id) => self.to_audio(id),
+            Message::SplitChosen => {
+                let sound = |id: &u64| self.set.clip(*id).is_some_and(|(_, c)| c.audio.is_some());
+                match self.selected.iter().chain(&self.open).copied().find(sound) {
+                    Some(id) => return self.update(Message::SplitParts(id)),
+                    None => self.status = "Choose a clip of a recording first".into(),
+                }
+            }
+            Message::SplitParts(id) => {
+                let part = self.set.clip(id).and_then(|(_, c)| Some((c.name.clone(), c.audio.as_ref()?.sound)));
+                let Some((name, sound)) = part.filter(|_| self.apart.is_none()) else { return Task::none() };
+                let Some(a) = self.pool.sounds.get(&sound).cloned() else {
+                    self.status = "That recording isn't loaded".into();
+                    return Task::none();
+                };
+                let far = Arc::new(std::sync::atomic::AtomicU32::new(0));
+                self.apart = Some(far.clone());
+                self.status = "Taking it apart…".into();
+                let (dir, rate) = (self.recordings_dir(), self.rate);
+                return Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            use std::sync::atomic::Ordering::Relaxed;
+                            // (a word to stop is never written over)
+                            let on = |x: f32| far.fetch_max((x * 1000.0) as u32, Relaxed) <= 1000;
+                            let parts = crate::parts::split(&a.data, rate, on).ok_or("Stopped")?;
+                            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                            let mut out = vec![];
+                            for (x, part) in parts.into_iter().zip(crate::parts::NAMES) {
+                                let path = crate::mine::free_path(&dir, &format!("{name} {}", part.to_lowercase()));
+                                pool::write_wav24(&path, &x, rate as u32)?;
+                                out.push((path, Arc::new(Audio::new(x))));
+                            }
+                            Ok(out)
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()))
+                    },
+                    move |r| Message::PartsMade(id, r),
+                );
+            }
+            Message::PartsStop => {
+                if let Some(a) = &self.apart {
+                    a.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            Message::PartsMade(id, made) => {
+                self.apart = None;
+                match made {
+                    Ok(files) => self.lay_parts(id, files),
+                    Err(e) if e == "Stopped" => self.status = e,
+                    Err(e) => self.status = format!("Couldn't take it apart: {e}"),
+                }
+                return self.make_variants();
+            }
             Message::DrawUnder(line) => {
                 let Some(id) = self.open else { return Task::none() };
                 let under = self.open_clip().map(|(_, c)| self.under_now(c)).unwrap_or_default();
@@ -6327,6 +6389,19 @@ impl App {
     }
 
     /// The word about missing sounds, till they're found or it's put away.
+    /// How far a recording's been taken apart.
+    fn apart_view(&self) -> Option<Element<'_, Message>> {
+        let done = self.apart.as_ref()?.load(std::sync::atomic::Ordering::Relaxed).min(1000);
+        let line = iced::widget::row![
+            iced::widget::text(format!("Taking it apart: {}%", done / 10)).size(13).font(style::SANS).width(170),
+            iced::widget::progress_bar(0.0..=1000.0, done as f32).length(260).girth(4),
+            arrange::small("Stop", false, style::ROSE(), Message::PartsStop),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::Center);
+        Some(container(line).padding([6, 12]).width(Fill).style(style::panel).into())
+    }
+
     /// What didn't come over from another DAW, until it's been read.
     fn came_view(&self) -> Option<Element<'_, Message>> {
         use iced::widget::text;
@@ -6404,6 +6479,54 @@ impl App {
     /// Turn a clip into audio where it is. A recording keeps its place, with its fades, pitch and
     /// stretching made part of it. Notes, played by the track with its effects, go on a track of
     /// their own beneath, and the clip they came from is muted.
+    /// A recording's parts, on tracks of their own in a group under it, which is quiet from now on.
+    fn lay_parts(&mut self, id: u64, files: Vec<(PathBuf, Arc<Audio>)>) {
+        let Some((track, clip)) = self.set.clip(id).map(|(t, c)| (t.clone(), c.clone())) else { return };
+        let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+        let mut sounds = vec![];
+        let mut first = None;
+        self.edit(|s| {
+            let group = s.add_track_of(&format!("{} parts", clip.name), Kind::Group, Instrument::kit());
+            let mut made = vec![group];
+            for ((path, _), name) in files.iter().zip(crate::parts::NAMES) {
+                let stored = base.as_ref().and_then(|b| path.strip_prefix(b).ok()).unwrap_or(path);
+                let sound = s.new_id();
+                s.sounds.push(Sound { id: sound, name: name.into(), path: stored.to_string_lossy().into_owned() });
+                sounds.push(sound);
+                let t = s.add_track_of(name, Kind::Audio, Instrument::kit());
+                made.push(t);
+                let new = s.add_clip(t, clip.start, clip.length);
+                if let Some(c) = new.and_then(|n| s.clip_mut(n)) {
+                    let audio = clip.audio.clone().map(|a| AudioPart { sound, ..a });
+                    *c = crate::model::Clip { id: c.id, name: name.into(), audio, takes: vec![], ..clip.clone() };
+                }
+                if let Some(t) = s.track_mut(t) {
+                    t.output = Some(group);
+                }
+            }
+            // they go on through what the track had, at its level
+            if let Some(g) = s.track_mut(group) {
+                (g.volume, g.pan, g.output) = (track.volume, track.pan, track.output);
+            }
+            if let Some(c) = s.clip_mut(id) {
+                c.mute = true;
+            }
+            // beside where it was
+            let mut moved: Vec<_> = s.tracks.iter().filter(|t| made.contains(&t.id)).cloned().collect();
+            s.tracks.retain(|t| !made.contains(&t.id));
+            moved.sort_by_key(|t| made.iter().position(|m| *m == t.id));
+            let at = s.tracks.iter().position(|t| t.id == track.id).map_or(s.tracks.len(), |i| i + 1);
+            s.tracks.splice(at..at, moved);
+            first = made.get(1).copied();
+        });
+        for (sound, (_, a)) in sounds.into_iter().zip(files) {
+            self.pool.sounds.insert(sound, a);
+        }
+        self.track = first;
+        self.send_pool();
+        self.status = "In four parts, on tracks of their own. The whole recording is muted".into();
+    }
+
     fn to_audio(&mut self, id: u64) {
         let Some((t, c)) = self.set.clip(id) else { return };
         let (track, clip) = (t.clone(), c.clone());
@@ -7234,7 +7357,7 @@ impl App {
                 .with(self.main)
                 .filter_map(|(main, (id, s))| (Some(id) == main).then_some(Message::Resized(s))),
         ]);
-        let making = if self.library.is_some() {
+        let making = if self.library.is_some() || self.apart.is_some() {
             iced::time::every(Duration::from_millis(250)).map(|_| Message::LibraryLook)
         } else {
             Subscription::none()
@@ -7306,7 +7429,12 @@ impl App {
         if let Some(s) = self.steps_view() {
             page = page.push(s);
         }
-        page = page.push(self.came_view()).push(self.lost_view()).push(main).push(self.piano_view());
+        page = page
+            .push(self.apart_view())
+            .push(self.came_view())
+            .push(self.lost_view())
+            .push(main)
+            .push(self.piano_view());
         if self.panel {
             page = page.push(self.panel_view());
         }
