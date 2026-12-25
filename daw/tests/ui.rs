@@ -3660,3 +3660,38 @@ fn find_turns_things_up_and_faster() {
     let _ = app.update(m);
     assert!((app.set.tempo - tempo).abs() < 0.01);
 }
+
+/// Slips of the fingers are forgiven, and Find never comes up empty.
+#[test]
+fn find_forgives_and_never_gives_up() {
+    use prismo_daw::ui::palette::{How, find};
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(t));
+    for (asked, want) in [
+        ("revreb", "Reverb"),
+        ("expotr", "Export"),
+        ("metranome", "Metronome"),
+        ("compresser", "Compressor"),
+        ("recrod", "Record"),
+    ] {
+        let (of, how) = find(&app, asked);
+        assert!(how == How::Near && of.iter().any(|f| f.0.contains(want)), "{asked}: {of:?}");
+    }
+    // what's called that comes before what only mentions it
+    for asked in ["compresser", "compressor"] {
+        assert!(find(&app, asked).0[0].0.starts_with("Add Compressor"), "{asked}");
+    }
+    // most of what was asked
+    let (of, how) = find(&app, "reverb zzzz");
+    assert!(how == How::Near && of[0].0.contains("Reverb"), "{of:?}");
+    // a right spelling isn't guessed at
+    assert_eq!(find(&app, "reverb").1, How::Found);
+    let (of, how) = find(&app, "qqqq");
+    assert!(how == How::Lost && of[0].0.starts_with("First steps"), "{of:?}");
+    let _ = app.update(Message::OpenPalette);
+    let _ = app.update(Message::PaletteQuery("compresser".into()));
+    shot(&app, "find-near");
+    let _ = app.update(Message::PaletteQuery("qqqq".into()));
+    shot(&app, "find-lost");
+}

@@ -2996,8 +2996,19 @@ impl App {
 
     pub fn palette_view(&self) -> Element<'_, Message> {
         let (q, at) = self.palette.clone().unwrap_or_default();
-        let list = super::palette::matches(self, &q);
+        let (list, how) = super::palette::find(self, &q);
         let mut items = column![].spacing(2);
+        let note = match how {
+            super::palette::How::Found => None,
+            super::palette::How::Near => Some("Nothing is called quite that. Did you mean one of these?"),
+            super::palette::How::Lost if self.offer.is_some() => {
+                Some("Nothing here is called that. Try fewer letters.")
+            }
+            super::palette::How::Lost => Some("Nothing is called that. Try another word, or start from one of these:"),
+        };
+        if let Some(n) = note {
+            items = items.push(container(text(n).size(12).font(SANS).color(DIM())).padding([4, 10]));
+        }
         for (i, (name, keys, _)) in list.iter().enumerate().take(super::palette::SHOWN) {
             items = items.push(
                 button(row![

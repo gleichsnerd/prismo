@@ -6008,8 +6008,10 @@ impl App {
             Message::PaletteRun(i) => {
                 let q = self.palette.take().map(|p| p.0).unwrap_or_default();
                 let list = palette::matches(self, &q);
-                if let Some((_, _, m)) = list.into_iter().nth(i) {
-                    return self.update(m);
+                match list.into_iter().nth(i) {
+                    Some((_, _, m)) => return self.update(m),
+                    // nothing to do: what was typed stays, to be changed
+                    None => self.palette = Some((q, 0)),
                 }
             }
             Message::ClosePalette => self.palette = None,

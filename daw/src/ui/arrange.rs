@@ -790,8 +790,9 @@ impl App {
                 text(if self.size.0 < 1300.0 && !self.status.is_empty() { "" } else { hint }).size(11).font(SANS).color(DIM()).width(Fill),
                 text(self.status.clone()).size(11).font(SANS).color(if bad_news(&self.status) { AMBER() } else { MINT() }),
                 silent,
-                tip(
-                    text(if i <= -69.0 { "- LUFS".into() } else { format!("{i:.1} LUFS") })
+                // (how loud it is belongs with mixing, and how hard the computer works only matters near the end of it)
+                (self.view == View::Mixer && i > -69.0).then(|| tip(
+                    text(format!("{i:.1} LUFS"))
                         .size(11)
                         .font(MONO)
                         .color(if s > -9.0 { AMBER() } else { DIM() }),
@@ -800,13 +801,13 @@ impl App {
                     ),
                     "",
                     Position::Top,
-                ),
-                tip(
-                    text(format!("CPU {:.0}%", self.load * 100.0)).size(11).font(MONO).color(DIM()),
+                )),
+                (self.load > 0.6).then(|| tip(
+                    text(format!("Computer {:.0}% busy", self.load * 100.0)).size(11).font(SANS).color(AMBER()),
                     "How hard the sound is working the computer. Near 100% it crackles: freeze a track, or raise the buffer: Setup, More settings",
                     "",
                     Position::Top,
-                ),
+                )),
                 column![
                     progress_bar(0.0..=1.0, super::widgets::meter_norm(ml)).girth(3).length(110),
                     progress_bar(0.0..=1.0, super::widgets::meter_norm(mr)).girth(3).length(110),

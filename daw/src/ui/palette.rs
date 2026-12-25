@@ -66,11 +66,56 @@ const ALSO: &[(&str, &str)] = &[
     ("save", "keep store"),
 ];
 
+/// Whether two words are the same but for a slip of the fingers: one letter wrong, missing, extra or
+/// swapped with the next (two, in a long word). `w` may also be only the start of the other.
+fn slip(w: &str, other: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (w.chars().collect(), other.chars().collect());
+    let allowed = match a.len() {
+        0..=3 => return false,
+        4..=7 => 1,
+        _ => 2,
+    };
+    if a[0] != b.first().copied().unwrap_or(' ') {
+        return false;
+    }
+    let mut rows = vec![(0..=b.len()).collect::<Vec<usize>>()];
+    for i in 1..=a.len() {
+        let mut row = vec![i];
+        for j in 1..=b.len() {
+            let mut d =
+                (rows[i - 1][j] + 1).min(row[j - 1] + 1).min(rows[i - 1][j - 1] + (a[i - 1] != b[j - 1]) as usize);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d = d.min(rows[i - 2][j - 2] + 1);
+            }
+            row.push(d);
+        }
+        rows.push(row);
+    }
+    rows[a.len()].iter().any(|d| *d <= allowed)
+}
+
+/// How what's shown was found.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum How {
+    /// By what was typed.
+    Found,
+    /// By something like it.
+    Near,
+    /// It wasn't: these are places to look instead.
+    Lost,
+}
+
 pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
+    find(app, query).0
+}
+
+pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     if let Some((_, of)) = &app.offer {
         let q = query.trim().to_lowercase();
         let hit = |n: &str| q.is_empty() || n.to_lowercase().contains(&q);
-        return of.iter().filter(|o| hit(&o.0)).map(|(n, m)| (n.clone(), String::new(), m.clone())).collect();
+        let of: Vec<_> = of.iter().filter(|o| hit(&o.0)).map(|(n, m)| (n.clone(), String::new(), m.clone())).collect();
+        let how = if of.is_empty() { How::Lost } else { How::Found };
+        return (of, how);
     }
     let mut all: Vec<(String, String, Message)> = vec![
         ("Play or pause".into(), "".into(), Message::TogglePlay),
@@ -227,32 +272,57 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     } else {
         words.into_iter().filter(|w| !small.contains(w)).collect()
     };
-    // every word must appear; those that start a word in the name rank first
-    let mut scored: Vec<(usize, (String, String, Message))> = all
-        .into_iter()
-        .filter_map(|c| {
-            let n = c.0.to_lowercase();
-            let begins = |s: &str, w: &str| s.split(|ch: char| !ch.is_alphanumeric()).any(|x| x.starts_with(w));
-            let too: String = ALSO.iter().filter(|a| n.starts_with(a.0)).map(|a| a.1).collect::<Vec<_>>().join(" ");
-            // a word it's called by, one that starts a word of its name, or one that's anywhere in it
-            let mut miss = 0;
-            for w in &words {
-                miss += match () {
-                    _ if begins(&n, w) => 0,
-                    _ if begins(&too, w) => 1,
-                    _ if n.contains(w) => 2,
-                    _ => return None,
-                };
-            }
-            Some((miss, c))
-        })
-        .collect();
-    scored.sort_by_key(|(miss, _)| *miss);
-    scored
-        .into_iter()
-        .map(|(_, (n, k, m))| {
-            let k = super::keys::of(&m).unwrap_or(&k);
-            (n, super::tips::keys(k), m)
-        })
-        .collect()
+    // every word must appear, those that start a word in the name first; if there's nothing, words spelled
+    // nearly so; then whatever has most of the words
+    let score = |name: &str, how: How| {
+        let n = name.to_lowercase();
+        let too: String = ALSO.iter().filter(|a| n.starts_with(a.0)).map(|a| a.1).collect::<Vec<_>>().join(" ");
+        let any = |s: &str, f: &dyn Fn(&str) -> bool| s.split(|ch: char| !ch.is_alphanumeric()).any(f);
+        let (mut miss, mut had) = (0, 0);
+        for w in &words {
+            miss += match () {
+                _ if any(&n, &|x| x.starts_with(w)) => 0,
+                _ if any(&too, &|x| x.starts_with(w)) => 1,
+                _ if n.contains(w) => 2,
+                _ if how != How::Found && any(&n, &|x| slip(w, x)) => 3,
+                _ if how != How::Found && any(&too, &|x| slip(w, x)) => 4,
+                _ if how == How::Lost => {
+                    miss += 10;
+                    continue;
+                }
+                _ => return None,
+            };
+            had += 1;
+        }
+        (had > 0 || words.is_empty()).then_some(miss)
+    };
+    for how in [How::Found, How::Near, How::Lost] {
+        let mut scored: Vec<(usize, &(String, String, Message))> =
+            all.iter().filter_map(|c| Some((score(&c.0, how)?, c))).collect();
+        if scored.is_empty() {
+            continue;
+        }
+        // (of two as good, the one it's the name of, not only in what's said about it)
+        let named = |c: &str| {
+            let name = c.split(':').next().unwrap_or(c).to_lowercase();
+            let has = |w: &&&str| {
+                let mut of = name.split(|ch: char| !ch.is_alphanumeric());
+                of.any(|x| x.starts_with(**w) || (how != How::Found && slip(w, x)))
+            };
+            words.iter().filter(has).count()
+        };
+        scored.sort_by_key(|(miss, c)| (*miss, words.len() - named(&c.0)));
+        let of = scored.into_iter().map(|(_, (n, k, m))| {
+            let k = super::keys::of(m).unwrap_or(k);
+            (n.clone(), super::tips::keys(k), m.clone())
+        });
+        // (guesses are few: a long list of them is no help)
+        return if how == How::Found { (of.collect(), how) } else { (of.take(5).collect(), How::Near) };
+    }
+    let ways = ["First steps", "Help:", "Keyboard shortcuts", "Browse sounds"];
+    let of = ways.iter().filter_map(|w| all.iter().find(|c| c.0.starts_with(w)));
+    (
+        of.map(|(n, k, m)| (n.clone(), super::tips::keys(super::keys::of(m).unwrap_or(k)), m.clone())).collect(),
+        How::Lost,
+    )
 }
