@@ -2659,6 +2659,11 @@ impl App {
                     .into(),
                 "How much of it Prismo may use",
             )),
+            more.then(|| line(
+                "Busy",
+                container(text(format!("{:.0}%", self.load * 100.0)).size(12).font(MONO).color(TEXT())).width(170).into(),
+                "How hard the sound is working the computer. Near 100% it crackles: freeze a track, or raise the buffer",
+            )),
         ]
         .spacing(9)
         .into()
@@ -3348,7 +3353,7 @@ impl canvas::Program<Message> for ModShape<'_> {
 }
 
 /// "3 minutes ago", "yesterday"…
-fn ago(secs: u64) -> String {
+pub(super) fn ago(secs: u64) -> String {
     match secs {
         0..60 => "just now".into(),
         60..3600 => format!("{} min ago", secs / 60),

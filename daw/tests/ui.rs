@@ -3695,3 +3695,70 @@ fn find_forgives_and_never_gives_up() {
     let _ = app.update(Message::PaletteQuery("qqqq".into()));
     shot(&app, "find-lost");
 }
+
+/// What goes wrong with files is said in plain words, and a damaged song isn't lost.
+#[test]
+fn trouble_with_files_is_plain() {
+    let d = std::env::temp_dir().join(format!("prismo-trouble-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let whole = Set::demo().to_json();
+    for (name, holds) in [
+        ("cut.prismo", &whole[..3000]),
+        ("words.prismo", "hello"),
+        ("empty.prismo", ""),
+        ("other.prismo", "{\"tracks\": 4}"),
+        ("newer.prismo", "{\"version\": 900}"),
+    ] {
+        std::fs::write(d.join(name), holds).unwrap();
+    }
+    std::fs::write(d.join("binary.prismo"), [0xffu8, 0xfe, 0x00, 0x90]).unwrap();
+    std::fs::write(d.join("words.wav"), "hello").unwrap();
+    let plain = |s: &str| {
+        for w in ["os error", "EOF", " line ", "column", "expected", "invalid", "UTF", "core (", "format", "/tmp"] {
+            assert!(!s.contains(w), "{s}");
+        }
+    };
+    let mut app = App::new(Set::demo(), None, false);
+    let had = app.set.to_json();
+    for (name, says) in [
+        ("cut", "damaged"),
+        ("words", "damaged"),
+        ("empty", "damaged"),
+        ("other", "damaged"),
+        ("newer", "newer Prismo"),
+        ("binary", "isn't a Prismo song"),
+        ("gone", "isn't there any more"),
+    ] {
+        let _ = app.update(Message::OpenPath(d.join(format!("{name}.prismo"))));
+        println!("## {name}: {}", app.status);
+        assert!(app.status.starts_with("Couldn't open") && app.status.contains(says), "{name}: {}", app.status);
+        plain(&app.status);
+        assert_eq!(app.set.to_json(), had, "{name}: what was open stays");
+    }
+    // a sound that isn't one, and several
+    let bad = |n: &str| (d.join(n), prismo_daw::pool::load(&d.join(n), 48000.0).map(std::sync::Arc::new));
+    let _ = app.update(Message::AudioLoaded(vec![bad("words.wav")]));
+    println!("## {}", app.status);
+    assert!(app.status.starts_with("Couldn't bring in words.wav: it isn't a sound"), "{}", app.status);
+    let _ = app.update(Message::AudioLoaded(vec![bad("words.wav"), bad("gone.wav"), bad("gone.mp3")]));
+    assert!(app.status.ends_with("2 more had trouble too"), "{}", app.status);
+    plain(&app.status);
+    // a damaged song with earlier saves opens as the last that can be read
+    let kept = d.join("cut.prismo.versions");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join("1000.prismo"), &whole).unwrap();
+    std::fs::write(kept.join("2000.prismo"), "hello").unwrap();
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::OpenPath(d.join("cut.prismo")));
+    println!("## {}", app.status);
+    assert!(app.status.starts_with("The file was damaged") && app.set.tracks.len() == 4, "{}", app.status);
+    assert_eq!(app.path.as_deref(), Some(d.join("cut.prismo").as_path()));
+    // (the damaged file is as it was until it's saved)
+    assert_eq!(std::fs::read_to_string(d.join("cut.prismo")).unwrap().len(), 3000);
+    shot(&app, "trouble");
+    // and closing asks, for it isn't saved yet
+    let _ = app.update(Message::Close(prismo_daw::ui::Close::Ask));
+    assert!(app.closing.is_some());
+    let _ = std::fs::remove_dir_all(&d);
+}

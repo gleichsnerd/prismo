@@ -33,6 +33,7 @@ pub mod timeline;
 pub mod tips;
 pub mod warp;
 pub mod waves;
+pub mod why;
 pub mod widgets;
 
 pub use bluetooth::Air;
@@ -1320,6 +1321,20 @@ pub fn versions(p: &Path) -> Vec<(PathBuf, u64)> {
     v
 }
 
+/// What went wrong with some files: the first of them, and how many more.
+fn few(failed: &[String]) -> String {
+    match failed {
+        [] => String::new(),
+        [one] => one.clone(),
+        [one, rest @ ..] => format!("{one}. {} more had trouble too", rest.len()),
+    }
+}
+
+/// What a file's called, without where it is.
+fn file_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
+}
+
 /// The set a saved version belongs to.
 fn version_owner(p: &Path) -> Option<PathBuf> {
     let dir = p.parent()?;
@@ -2129,12 +2144,17 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
-        if self.steps.is_none() {
-            return self.act(message);
-        }
-        let name: String = format!("{message:?}").chars().take_while(|c| c.is_alphanumeric()).collect();
+        let name = self
+            .steps
+            .is_some()
+            .then(|| format!("{message:?}").chars().take_while(|c| c.is_alphanumeric()).collect::<String>());
         let task = self.act(message);
-        self.step_on(&name);
+        if let Some(plain) = why::line(&self.status) {
+            self.status = plain;
+        }
+        if let Some(name) = name {
+            self.step_on(&name);
+        }
         task
     }
 
@@ -3316,10 +3336,33 @@ impl App {
             }
             Message::OpenPath(p) => {
                 self.home = false;
-                let text = std::fs::read_to_string(&p).ok();
+                let text = match std::fs::read_to_string(&p) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        self.status = format!("Couldn't open {}: {e}", file_name(&p));
+                        return Task::none();
+                    }
+                };
                 // a saved version opens as the set it belongs to
-                let set_path = version_owner(&p).unwrap_or(p);
-                return self.update(Message::Opened(text.map(|t| (set_path, t))));
+                if let Some(of) = version_owner(&p) {
+                    return self.update(Message::Opened(Some((of, text))));
+                }
+                // a damaged song opens as it was at the last save that can be read
+                if Set::from_json(&text).is_err_and(|e| !e.contains("newer than")) {
+                    let good = versions(&p).into_iter().find_map(|(v, at)| {
+                        std::fs::read_to_string(v).ok().filter(|t| Set::from_json(t).is_ok()).map(|t| (t, at))
+                    });
+                    if let Some((t, at)) = good {
+                        let task = self.update(Message::Opened(Some((p, t))));
+                        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+                        let ago = panel::ago(now.map(|d| d.as_secs()).unwrap_or(at).saturating_sub(at));
+                        self.status =
+                            format!("The file was damaged, so this is the last good save ({ago}). Save to keep it");
+                        self.dirty = true;
+                        return task;
+                    }
+                }
+                return self.update(Message::Opened(Some((p, text))));
             }
             Message::Template(name) => {
                 self.home = false;
@@ -6432,7 +6475,7 @@ impl App {
             Ok(()) => {
                 remember(&p);
                 keep_version(&p, &self.set.to_json());
-                self.status = format!("Saved {}", p.display());
+                self.status = format!("Saved {}", file_name(&p));
                 // (saved, a backup's only something to be confused by)
                 let _ = std::fs::remove_file(match self.path {
                     Some(_) => backup_of(&p),
@@ -7188,12 +7231,12 @@ impl App {
         for (path, a) in files {
             match a {
                 Ok(a) => added.push((path, a)),
-                Err(e) => failed.push(format!("{}: {e}", path.display())),
+                Err(e) => failed.push(format!("Couldn't bring in {}: {}", file_name(&path), why::why(&e))),
             }
         }
         if added.is_empty() {
             if !failed.is_empty() {
-                self.status = failed.join("; ");
+                self.status = few(&failed);
             }
             return;
         }
@@ -7275,7 +7318,7 @@ impl App {
         self.send_pool();
         self.tempo = format!("{:.1}", self.set.tempo);
         self.status = match (failed.is_empty(), said, added.len()) {
-            (false, ..) => failed.join("; "),
+            (false, ..) => few(&failed),
             (_, Some(s), _) => s,
             (_, _, 1) => "Added the sound. It isn't a loop, so it plays at its own speed".into(),
             (_, _, n) => format!("Added {n} sounds"),
