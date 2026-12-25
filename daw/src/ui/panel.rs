@@ -1809,28 +1809,23 @@ impl App {
             .align_y(Alignment::Center),
             row![
                 text("Knob moves").size(12).font(SANS).width(80),
-                small(
-                    match self.auto_mode {
-                        super::AutoMode::Read => "Aren't recorded into the song",
-                        super::AutoMode::Touch => "Are recorded while you hold one",
-                        super::AutoMode::Latch => "Are recorded from a touch until you stop",
-                        super::AutoMode::Write => "All of this track's are recorded",
-                    },
-                    self.auto_mode != super::AutoMode::Read,
-                    AMBER(),
-                    Message::AutoWrite
-                ),
+                pick_list(super::AutoMode::ALL.map(|m| m.words()), Some(self.auto_mode.words()), |w| Message::AutoSet(
+                    super::AutoMode::ALL.into_iter().find(|m| m.words() == w).unwrap_or(super::AutoMode::Read)
+                ))
+                .named("Knob moves")
+                .text_size(12)
+                .padding([4, 7])
+                .style(picker),
             ]
-            .spacing(6)
+            .spacing(8)
             .align_y(Alignment::Center),
             row![
                 text("Record").size(12).font(SANS).width(80),
-                small(
-                    if self.set.punch { "Only inside the loop" } else { "Until you stop" },
-                    self.set.punch,
-                    ROSE(),
-                    Message::TogglePunch
-                ),
+                pick_list(RECORD, Some(RECORD[self.set.punch as usize]), |w| Message::PunchSet(w == RECORD[1]))
+                    .named("Record")
+                    .text_size(12)
+                    .padding([4, 7])
+                    .style(picker),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -3208,6 +3203,9 @@ fn named(name: &str) -> &'static ParamSpec {
 fn moved(t: &Track) -> impl Iterator<Item = &Target> {
     t.mods.iter().filter(|m| m.on).flat_map(|m| &m.routes).map(|r| &r.target)
 }
+
+/// How long a recording goes on.
+const RECORD: [&str; 2] = ["Until you stop", "Only inside the loop"];
 
 /// The rest of what can move a knob: what it's called here, and to `Message::AddModOf`.
 const MORE_MOTION: [(&str, &str); 4] =

@@ -65,7 +65,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Record => ("Record onto the tracks with Rec lit, or the chosen one if none are", ""),
         ToggleLoop => ("Repeat the stretch marked by the bar on the ruler. Drag on the ruler to change it", ""),
         ToggleMetronome => ("Metronome: a click on every beat", ""),
-        TogglePunch => ("Punch in: record only between the loop's start and end", ""),
+        TogglePunch => ("Recording only happens inside the loop (punch in). Press to record until you stop", ""),
+        AutoSet(_) => ("Moving a knob as the song plays is recorded, too. Press to leave them out", ""),
         AutoWrite => {
             ("Whether the song keeps how you move knobs and faders as it plays (automation). Press to change", "")
         }
@@ -79,7 +80,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Bounce | ExportOpen => ("Turn the song into an audio file: WAV, FLAC, MP3 or Ogg", ""),
         ShowMade => ("Show it in its folder", ""),
         BounceWav => ("Write the whole song to a WAV file", ""),
-        ExportStems => ("Write each track to its own WAV file", ""),
+        ExportStems => ("Write each track to its own WAV file, without the effects on Master", ""),
         ExportMidi => ("Write the notes to a MIDI file", ""),
         ExportProject => ("A DAWproject file, which Bitwig, Studio One and Cubase can open", ""),
         ExportFor(_) => ("Set everything for this", ""),

@@ -207,7 +207,7 @@ impl App {
         ]
         .spacing(4);
         let running = self.playing && !self.recording;
-        let mut transport = row![
+        let transport = row![
             tool(Some(Icon::Start), "", false, VIOLET(), Some(Message::ToStart)),
             // (with the first steps under it, what it says about itself would cover what they say)
             tool_as(
@@ -231,29 +231,6 @@ impl App {
             ),
         ]
         .spacing(4);
-        // these two are set in the Song tab; they show here only while they change what happens
-        if self.set.punch {
-            transport = transport.push(b("Punch", Message::TogglePunch, true, ROSE()));
-        }
-        if self.auto_mode != super::AutoMode::Read {
-            transport = transport.push(b(
-                match self.auto_mode {
-                    super::AutoMode::Touch => "Auto: touch",
-                    super::AutoMode::Latch => "Auto: latch",
-                    _ => "Auto: write",
-                },
-                Message::AutoWrite,
-                true,
-                AMBER(),
-            ));
-        }
-        if let Some(crate::together::Lead::Link(l)) = &self.lead_shown() {
-            // (and how many others)
-            const SAYS: [&str; 9] =
-                ["Link", "Link 1", "Link 2", "Link 3", "Link 4", "Link 5", "Link 6", "Link 7", "Link 8+"];
-            let label = SAYS[l.others().min(8)];
-            transport = transport.push(tool(None, label, true, MINT(), Some(Message::KeepTime(super::With::Alone))));
-        }
         let mut tempo = row![
             // (in place of "bpm", where there's not room for both)
             (self.size.0 >= 1460.0 && self.size.0 < 1580.0).then(|| text("Speed").size(12).font(SANS).color(DIM())),
@@ -798,6 +775,26 @@ impl App {
                 Position::Top,
             )
         });
+        // these are set elsewhere, and show only while they change what happens
+        let on = |label, m, c| small_at(label, true, c, m, Position::Top);
+        let mut set = row![];
+        if self.set.punch {
+            set = set.push(on("Records in the loop", Message::TogglePunch, ROSE()));
+        }
+        if self.auto_mode != super::AutoMode::Read {
+            set = set.push(on("Records knobs", Message::AutoSet(super::AutoMode::Read), AMBER()));
+        }
+        if let Some(crate::together::Lead::Link(l)) = &self.lead_shown() {
+            // (and how many others)
+            const SAYS: [&str; 9] =
+                ["Link", "Link 1", "Link 2", "Link 3", "Link 4", "Link 5", "Link 6", "Link 7", "Link 8+"];
+            set = set.push(on(SAYS[l.others().min(8)], Message::KeepTime(super::With::Alone), MINT()));
+        }
+        // (they make way for a message there'd be no room for: that's gone again in a moment)
+        let wide = |chars: usize| chars as f32 * 6.0;
+        let beside = wide(self.hushed().map_or(0, |h| h.len() + 14)) + if self.output.is_none() { 110.0 } else { 0.0 };
+        let tight = (self.size.0 - 700.0 - beside - 300.0) * 2.0 < wide(self.status.chars().count());
+        let set = (self.status.is_empty() || !tight).then(|| set.spacing(4));
         let (m, s, i) = self.lufs;
         let tab = |label: &'static str, t: Tab| {
             quiet_at(label, self.panel && self.tab == t, BLUE(), Message::SetTab(t), Position::Top)
@@ -818,12 +815,20 @@ impl App {
         container(
             row![
                 tabs,
-                // (a small window has room for only one of these)
-                text(if self.size.0 < 1300.0 && (!self.status.is_empty() || hushed.is_some() || taken.is_some()) { "" } else { hint }).size(11).font(SANS).color(DIM()).width(Fill),
-                text(self.status.clone()).size(11).font(SANS).color(if bad_news(&self.status) { AMBER() } else { MINT() }),
+                // one thing at a time: what's just happened, or else what there is to do here. It gives
+                // way to the buttons beside it, which can't be read if they aren't there
+                if self.status.is_empty() {
+                    Element::from(text(hint).size(11).font(SANS).color(DIM()).width(Fill))
+                } else {
+                    let c = if bad_news(&self.status) { AMBER() } else { MINT() };
+                    let said = text(self.status.clone()).size(11).font(SANS).color(c).width(Fill);
+                    // (all of it, where there's not the room)
+                    if tight { tip(said, self.status.clone(), "", Position::Top) } else { said.into() }
+                },
                 self.just_made().then(|| small_at("Show it", true, MINT(), Message::ShowMade, Position::Top)),
                 taken,
                 hushed,
+                set,
                 silent,
                 // (how loud it is belongs with mixing, and how hard the computer works only matters near the end of it)
                 (self.view == View::Mixer && i > -69.0).then(|| tip(

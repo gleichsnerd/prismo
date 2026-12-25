@@ -4385,14 +4385,19 @@ fn sends_in_plain_words() {
 /// However wide the window, the bar along the top has its last button on it.
 #[test]
 fn the_top_bar_fits() {
-    for w in (1100..=1700).step_by(10) {
+    for (w, more) in (1100..=1700).step_by(10).flat_map(|w| [(w, false), (w, true)]) {
         let size = iced::Size::new(w as f32, 800.0);
         let mut app = App::new(Set::demo(), None, false);
         let _ = app.update(Message::Resized(size));
+        // (with the two that are there only while they're on)
+        if more {
+            let _ = app.update(Message::PunchSet(true));
+            let _ = app.update(Message::AutoSet(prismo_daw::ui::AutoMode::Touch));
+        }
         let mut ui = Simulator::with_size(settings(), size, app.view());
-        let help = ui.find("?").unwrap_or_else(|_| panic!("no ? at {w}")).bounds();
+        let help = ui.find("?").unwrap_or_else(|_| panic!("no ? at {w} {more}")).bounds();
         assert!(help.x + help.width <= size.width, "{w}: {help:?}");
-        ui.click("?").unwrap_or_else(|_| panic!("? is off the edge at {w}"));
+        ui.click("?").unwrap_or_else(|_| panic!("? is off the edge at {w} {more}"));
         assert!(ui.into_messages().any(|m| matches!(m, Message::Help(_))), "{w}");
     }
 }
@@ -4690,4 +4695,44 @@ fn tracks_to_files() {
     }
     let _ = app.update(Message::ExportStems);
     assert!(app.status.contains("every track is muted"), "{}", app.status);
+}
+
+/// However much there is to say, the buttons along the bottom are all there.
+#[test]
+fn the_bottom_bar_fits() {
+    for w in [1100.0, 1280.0, 1440.0, 1512.0, 1728.0] {
+        let size = iced::Size::new(w, 800.0);
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::Resized(size));
+        let _ = app.update(Message::Solo(app.set.tracks[1].id));
+        let _ = app.update(Message::PunchSet(true));
+        let _ = app.update(Message::AutoSet(prismo_daw::ui::AutoMode::Touch));
+        app.status =
+            "Something long to say about what's just been done, and what to do about it if it wasn't what you \
+                      meant to do, which goes on for longer than anyone would want it to"
+                .into();
+        // the message can be read, too
+        {
+            let mut ui = Simulator::with_size(settings(), size, app.view());
+            let said = ui.find(app.status.as_str()).unwrap().bounds();
+            assert!(said.width > 150.0, "{w}: {said:?}");
+            ui.click("Only Bass is heard. Hear all").unwrap();
+            assert!(ui.into_messages().any(|m| matches!(m, Message::HearAll)));
+        }
+        app.status.clear();
+        for (b, want) in [
+            ("Only Bass is heard. Hear all", "HearAll"),
+            ("Records in the loop", "TogglePunch"),
+            ("Records knobs", "AutoSet(Read)"),
+            ("No sound. Fix it", ""),
+            ("Hide", "TogglePanel"),
+        ] {
+            let mut ui = Simulator::with_size(settings(), size, app.view());
+            let at = ui.find(b).unwrap_or_else(|_| panic!("no {b} at {w}")).bounds();
+            assert!(at.x + at.width <= w, "{b} at {w}: {at:?}");
+            ui.click(b).unwrap_or_else(|_| panic!("{b} can't be pressed at {w}"));
+            let m: Vec<String> = ui.into_messages().map(|m| format!("{m:?}")).collect();
+            assert!(m.iter().any(|m| m.starts_with(want)), "{b} at {w}: {m:?}");
+        }
+    }
 }

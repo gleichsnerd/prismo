@@ -218,6 +218,7 @@ pub enum Message {
     ToggleLoop,
     ToggleMetronome,
     TogglePunch,
+    PunchSet(bool),
     CountIn(u32),
     TempoInput(String),
     /// Something's being written in a box that's only taken when it's done: which box, and what.
@@ -432,6 +433,7 @@ pub enum Message {
     LaneOn(u64, Target),
     ClearLane(u64, Target),
     AutoWrite,
+    AutoSet(AutoMode),
     AddPoint {
         track: u64,
         target: Target,
@@ -1247,6 +1249,19 @@ pub enum AutoMode {
     Write,
 }
 
+impl AutoMode {
+    pub const ALL: [AutoMode; 4] = [AutoMode::Read, AutoMode::Touch, AutoMode::Latch, AutoMode::Write];
+    /// Whether what's done to the knobs as the song plays is kept in it.
+    pub fn words(self) -> &'static str {
+        match self {
+            AutoMode::Read => "Not recorded",
+            AutoMode::Touch => "Recorded while held",
+            AutoMode::Latch => "Recorded from a touch on",
+            AutoMode::Write => "All of them recorded",
+        }
+    }
+}
+
 /// A message's step in the history, as a person reads it ("Add device", "Volume").
 pub const NAMELESS: &str = "Change the song";
 
@@ -1396,7 +1411,7 @@ fn step_name(m: &Message) -> String {
         "PartsMade" => "Take a recording apart",
         "Surprise" => "Make a surprise sound",
         "Together" => "Edit a group as one",
-        "TogglePunch" => "Change where recording happens",
+        "TogglePunch" | "PunchSet" => "Change where recording happens",
         "Tuning" | "TuningRead" | "TuningRoot" => "Change the tuning",
         "UseScript" | "UseWish" | "Lesson" | "WishFile" | "ReplRun" => "Bring in some code",
         "Undo" | "UndoTo" => "Undo",
@@ -2979,7 +2994,8 @@ impl App {
                 self.edit(|s| s.metronome = !s.metronome);
                 self.status = format!("The click is {}", if self.set.metronome { "on" } else { "off" });
             }
-            Message::TogglePunch => self.edit(|s| s.punch = !s.punch),
+            Message::TogglePunch => return self.update(Message::PunchSet(!self.set.punch)),
+            Message::PunchSet(on) => self.edit(|s| s.punch = on),
             Message::CountIn(n) => self.edit(|s| s.count_in = n),
             Message::TempoInput(t) => self.tempo = t,
             Message::Draft(k, t) => self.draft = Some((k, t)),
@@ -4950,12 +4966,11 @@ impl App {
                 }
             }),
             Message::AutoWrite => {
-                self.auto_mode = match self.auto_mode {
-                    AutoMode::Read => AutoMode::Touch,
-                    AutoMode::Touch => AutoMode::Latch,
-                    AutoMode::Latch => AutoMode::Write,
-                    AutoMode::Write => AutoMode::Read,
-                };
+                let next = if self.auto_mode == AutoMode::Read { AutoMode::Touch } else { AutoMode::Read };
+                return self.update(Message::AutoSet(next));
+            }
+            Message::AutoSet(to) => {
+                self.auto_mode = to;
                 self.latched.clear();
                 self.status = match self.auto_mode {
                     AutoMode::Read => "Knob moves aren't recorded. What's already in the song still plays",
@@ -6155,6 +6170,9 @@ impl App {
                 let mut more = String::new();
                 if let Some(by) = down {
                     more += &format!(". One was too loud, so they're all {by:.1} dB quieter, and still fit together");
+                }
+                if self.set.master.devices.iter().any(|d| d.on) {
+                    more += ". They're without the effects on Master";
                 }
                 if self.set.tracks.iter().any(|t| t.mute && !t.clips.is_empty()) {
                     more += ". Muted tracks were left out";
