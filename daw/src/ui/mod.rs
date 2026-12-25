@@ -2187,6 +2187,27 @@ impl App {
         }
     }
 
+    /// Put another song in this one's place. Undo leads back to this one, and to its file.
+    fn swap_song(&mut self, song: Set, file: Option<PathBuf>) {
+        let was = self.set.clone();
+        self.edit(|s| *s = song);
+        let from = std::mem::replace(&mut self.path, file);
+        if self.set != was {
+            self.history.was_in(from);
+        }
+    }
+
+    /// Undo or redo led to another song: its sounds are to be loaded again, and what was said
+    /// about the other's no longer so.
+    fn back_in_song(&mut self) -> Task<Message> {
+        self.newer = None;
+        self.came = None;
+        self.shown.clear();
+        self.pool.sounds.clear();
+        self.pool.variants.clear();
+        self.load_sounds()
+    }
+
     /// What was being turned is a step of its own by now, whether or not it was let go of.
     fn step_done(&mut self) {
         if let Some(before) = self.gesture.take()
@@ -3676,12 +3697,11 @@ impl App {
                 self.steps = None;
                 let s = template(&name);
                 let unsaved = self.dirty;
-                self.edit(|x| *x = s);
+                self.swap_song(s, None);
                 // undo leads back to unsaved work, but not to a demo nobody touched
                 if !unsaved {
                     self.history = History::default();
                 }
-                self.path = None;
                 self.dirty = false;
                 self.shown.clear();
                 self.pool.sounds.clear();
@@ -3711,8 +3731,7 @@ impl App {
                 if let Ok(t) = std::fs::read_to_string(&p)
                     && let Ok(s) = Set::from_json(&t)
                 {
-                    self.edit(|x| *x = s);
-                    self.path = None;
+                    self.swap_song(s, None);
                     self.dirty = true;
                     self.after_history();
                     self.status = "Restored from the autosave: Save as… to keep it".into();
@@ -5725,6 +5744,9 @@ impl App {
                     self.set = s;
                     self.dirty = true;
                     self.after_history();
+                    if self.history.undid_to(&mut self.path) {
+                        return self.back_in_song();
+                    }
                 }
             }
             Message::Redo => {
@@ -5739,13 +5761,15 @@ impl App {
                     self.set = s;
                     self.dirty = true;
                     self.after_history();
+                    if self.history.redid_to(&mut self.path) {
+                        return self.back_in_song();
+                    }
                 }
             }
             Message::New => {
-                self.edit(|s| *s = Set::default());
+                self.swap_song(Set::default(), None);
                 self.home = false;
                 self.status = format!("A new project. Undo ({}) brings the last one back", tips::keys("Cmd+Z"));
-                self.path = None;
                 self.dirty = false;
                 self.shown.clear();
                 self.after_history();
@@ -5769,8 +5793,7 @@ impl App {
                     let backup = backup_of(&path);
                     self.newer = (when(&backup) > when(&path)).then_some(backup);
                     self.home = false;
-                    self.edit(|x| *x = s);
-                    self.path = Some(path);
+                    self.swap_song(s, Some(path));
                     self.dirty = false;
                     self.shown.clear();
                     self.pool.sounds.clear();
@@ -5803,8 +5826,7 @@ impl App {
                     if self.home {
                         self.home = false;
                         let name = name.clone();
-                        self.edit(|s| *s = Set { name, ..Set::default() });
-                        self.path = None;
+                        self.swap_song(Set { name, script: src.clone(), ..Set::default() }, None);
                         self.shown.clear();
                         self.after_history();
                     }
@@ -5994,8 +6016,7 @@ impl App {
             Message::ImportedProject(Some(Ok((s, left)))) => {
                 self.home = false;
                 self.came = crate::als::left_words(&left);
-                self.edit(|x| *x = s);
-                self.path = None;
+                self.swap_song(s, None);
                 self.dirty = true;
                 self.shown.clear();
                 self.pool.sounds.clear();
@@ -9405,6 +9426,59 @@ mod making_way {
         let _ = app.update(Message::Close(Close::Stay));
         let _ = app.update(Message::RestoreAutosave);
         assert!(app.closing.is_some() && app.set.name == "My masterpiece");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Its sounds come back with it, and none of the other song's under the same number.
+    #[test]
+    fn undo_brings_its_sounds_back() {
+        let mut app = unsaved(None);
+        let _ = app.update(Message::Template("empty".into()));
+        let _ = app.update(Message::Close(Close::Lose));
+        app.pool.sounds.insert(1, Arc::new(pool::Audio::new(vec![0.0; 8])));
+        let _ = app.update(Message::Undo);
+        assert!(app.pool.sounds.is_empty());
+    }
+
+    /// Undo leads back to the song before, and to its file: saving goes there, and never over the other.
+    #[test]
+    fn undo_goes_back_to_its_file() {
+        let dir = std::env::temp_dir().join(format!("prismo-way-back-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mine, other) = (dir.join("mine.prismo"), dir.join("other.prismo"));
+        let theirs = Set { name: "Theirs".into(), ..Set::demo() }.to_json();
+        let name = |p: &PathBuf| Set::from_json(&std::fs::read_to_string(p).unwrap()).unwrap().name;
+        let wish = dir.join("beat.wish");
+        std::fs::write(&wish, "bpm(120)").unwrap();
+        let another = Set { name: "Brought in".into(), ..Set::demo() };
+        for m in [
+            Message::New,
+            Message::Template("beat".into()),
+            Message::OpenPath(other.clone()),
+            Message::OpenPath(wish),
+            Message::ImportedProject(Some(Ok((another, vec![])))),
+        ] {
+            std::fs::write(&other, &theirs).unwrap();
+            let _ = std::fs::remove_file(&mine);
+            let mut app = unsaved(Some(mine.clone()));
+            app.home = true;
+            let _ = app.update(m.clone());
+            let _ = app.update(Message::Close(Close::Lose));
+            let to = app.path.clone();
+            assert_ne!(to, Some(mine.clone()), "{m:?}");
+            let _ = app.update(Message::Undo);
+            assert_eq!((app.set.name.as_str(), &app.path), ("My masterpiece", &Some(mine.clone())), "{m:?}");
+            let _ = app.update(Message::Redo);
+            assert_eq!(app.path, to, "{m:?}: and there again");
+            let _ = app.update(Message::Undo);
+            let _ = app.update(Message::Save);
+            assert_eq!((name(&mine).as_str(), name(&other).as_str()), ("My masterpiece", "Theirs"), "{m:?}");
+        }
+        // a step within a song leaves its file be, even one it was saved to since
+        let mut app = unsaved(None);
+        let _ = app.update(Message::Saved(Some(mine.clone())));
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.path, Some(mine));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

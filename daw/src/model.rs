@@ -1857,6 +1857,18 @@ pub struct History {
     /// what each step did, beside `undo` and `redo`
     undo_names: Vec<String>,
     redo_names: Vec<String>,
+    /// for a step that put another song in this one's place, the file of the one on its other side
+    undo_files: Vec<Option<File>>,
+    redo_files: Vec<Option<File>>,
+}
+
+/// Where a song's kept, if it's been saved.
+type File = Option<std::path::PathBuf>;
+
+fn swap(step: Option<&mut Option<File>>, file: &mut File) -> bool {
+    let Some(Some(other)) = step else { return false };
+    std::mem::swap(other, file);
+    true
 }
 
 impl History {
@@ -1866,18 +1878,36 @@ impl History {
     pub fn push_named(&mut self, before: Set, name: String) {
         self.undo.push(before);
         self.undo_names.push(name);
+        self.undo_files.push(None);
         if self.undo.len() > 500 {
             self.undo.remove(0);
             self.undo_names.remove(0);
+            self.undo_files.remove(0);
         }
         self.redo.clear();
         self.redo_names.clear();
+        self.redo_files.clear();
+    }
+    /// The last step put another song in place of the one kept in `file`.
+    pub fn was_in(&mut self, file: File) {
+        if let Some(f) = self.undo_files.last_mut() {
+            *f = Some(file);
+        }
+    }
+    /// After an undo, whether it led back to another song: `file` is then that one's.
+    pub fn undid_to(&mut self, file: &mut File) -> bool {
+        swap(self.redo_files.last_mut(), file)
+    }
+    /// And after a redo.
+    pub fn redid_to(&mut self, file: &mut File) -> bool {
+        swap(self.undo_files.last_mut(), file)
     }
     pub fn undo(&mut self, now: &Set) -> Option<Set> {
         let s = self.undo.pop()?;
         let n = self.undo_names.pop().unwrap_or_default();
         self.redo.push(now.clone());
         self.redo_names.push(n);
+        self.redo_files.push(self.undo_files.pop().flatten());
         Some(s)
     }
     pub fn redo(&mut self, now: &Set) -> Option<Set> {
@@ -1885,6 +1915,7 @@ impl History {
         let n = self.redo_names.pop().unwrap_or_default();
         self.undo.push(now.clone());
         self.undo_names.push(n);
+        self.undo_files.push(self.redo_files.pop().flatten());
         Some(s)
     }
     /// What the steps did, the latest first.
