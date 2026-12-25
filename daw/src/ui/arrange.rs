@@ -744,7 +744,7 @@ impl App {
             (_, Tab::Editor, true) if self.open_clip().is_some_and(|(_, c)| c.audio.is_some()) => {
                 "Scroll over the wave to zoom in. Double-click a moment to pin it to a beat."
             }
-            (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, right-click to delete it.",
+            (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete it.",
             (_, Tab::Browse, _) if self.panel => "Press Hear to listen, then Add or Use. Type to search.",
             (_, Tab::Song, _) if self.panel => "What goes for the whole song: its speed, its beat and its parts.",
             (_, Tab::Script, _) if self.panel => "Music written as code. Press Run to hear it with the song.",

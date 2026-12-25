@@ -234,6 +234,40 @@ impl Roll<'_> {
     }
 }
 
+/// The key for the top row, of `rows`, to have as many of these keys in sight as can be, with as
+/// much room over them as under.
+pub fn best_top(keys: &[u8], rows: i32) -> u8 {
+    let seen = |top: i32| keys.iter().map(|k| *k as i32).filter(move |k| (top - rows + 1..=top).contains(k));
+    let top = keys.iter().map(|k| *k as i32).max_by_key(|t| (seen(*t).count(), *t)).unwrap_or(69);
+    let (lo, hi) = seen(top).fold((top, top), |(lo, hi), k| (lo.min(k), hi.max(k)));
+    (hi + (rows - (hi - lo + 1)) / 2).clamp(12, 127) as u8
+}
+
+impl Roll<'_> {
+    /// Whole rows in sight.
+    fn rows(&self, bounds: Rectangle) -> i32 {
+        ((self.notes_h(bounds) - self.head()) / NOTE_ROW).floor().max(1.0) as i32
+    }
+    /// Notes out of sight, over the top and under the bottom: how many, what's pressed to go to
+    /// them, and how many rows that is.
+    fn away(&self, bounds: Rectangle) -> [Option<(usize, Rectangle, i32)>; 2] {
+        let (top, rows) = (self.top as i32, self.rows(bounds));
+        let keys = || self.clip.notes.iter().map(|n| n.key as i32);
+        let at = |y| Rectangle::new(Point::new(bounds.width - 142.0, y), Size::new(132.0, 22.0));
+        // (a page at a time, so none's passed over)
+        let page = (rows - 2).max(1);
+        let over = keys().filter(|k| *k > top).count();
+        let under = keys().filter(|k| *k <= top - rows).count();
+        [
+            (over > 0).then(|| (over, at(self.head() + 5.0), (keys().max().unwrap_or(top) - top + 1).min(page))),
+            (under > 0).then(|| {
+                let by = (top - rows + 1) - keys().min().unwrap_or(top) + 1;
+                (under, at(self.notes_h(bounds) - 27.0), -by.min(page))
+            }),
+        ]
+    }
+}
+
 impl Roll<'_> {
     /// What of the bar over the notes is at `x`.
     fn loop_part(&self, bounds: Rectangle, x: f32) -> Part {
@@ -420,6 +454,11 @@ impl canvas::Program<Message> for Roll<'_> {
                     let end = self.loop_part(bounds, p.x);
                     state.drag = Some(Drag::Loop { end, grab: self.beat(bounds, p.x), now });
                     return Some(Action::request_redraw().and_capture());
+                }
+                if let Some((_, _, by)) = self.away(bounds).into_iter().flatten().find(|(_, r, _)| r.contains(p)) {
+                    state.drag = None;
+                    state.last = None;
+                    return Some(Action::publish(Message::RollScroll(by)).and_capture());
                 }
                 let key = self.key(p.y);
                 if p.x < KEYS {
@@ -729,7 +768,8 @@ impl canvas::Program<Message> for Roll<'_> {
             let x0 = self.x(bounds, start);
             let x1 = self.x(bounds, (start + length).min(self.clip.extent()));
             let y = self.y(key as u8);
-            if y < -NOTE_ROW || y > notes_h {
+            // (over the top it would be on the bar that repeats)
+            if key > self.top as i32 || y > notes_h {
                 return;
             }
             let r = Rectangle::new(Point::new(x0 + 0.5, y + 1.0), Size::new((x1 - x0 - 1.0).max(3.0), NOTE_ROW - 2.0));
@@ -860,6 +900,24 @@ impl canvas::Program<Message> for Roll<'_> {
                 ..Text::default()
             });
         }
+        if state.drag.is_none() {
+            for (i, (n, r, _)) in self.away(bounds).into_iter().enumerate().filter_map(|(i, a)| Some((i, a?))) {
+                let pill = Path::rounded_rectangle(r.position(), r.size(), 4.0.into());
+                f.fill(&pill, BG());
+                f.stroke(&pill, Stroke::default().with_width(1.0).with_color(alpha(self.color, 0.7)));
+                let notes = if n == 1 { "note" } else { "notes" };
+                f.fill_text(Text {
+                    content: format!("{n} {notes} {}", ["higher up", "lower down"][i]),
+                    position: r.center(),
+                    color: TEXT(),
+                    size: 12.0.into(),
+                    font: SANS,
+                    align_x: iced::advanced::text::Alignment::Center,
+                    align_y: alignment::Vertical::Center,
+                    ..Text::default()
+                });
+            }
+        }
         vec![f.into_geometry()]
     }
 
@@ -880,7 +938,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 Interaction::ResizingHorizontally
             };
         }
-        if p.x < KEYS {
+        if p.x < KEYS || self.away(bounds).iter().flatten().any(|(_, r, _)| r.contains(p)) {
             return Interaction::Pointer;
         }
         if p.y >= self.notes_h(bounds) {

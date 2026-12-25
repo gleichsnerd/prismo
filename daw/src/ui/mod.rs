@@ -2187,6 +2187,33 @@ impl App {
         }
     }
 
+    /// Whole rows of notes in sight in the note editor.
+    fn roll_rows(&self) -> i32 {
+        // (in the grid, a clip has a row more of controls)
+        let tools = if self.view == View::Clips { 146.0 } else { 116.0 };
+        ((self.panel_h() - tools) / roll::NOTE_ROW).floor().max(4.0) as i32
+    }
+
+    /// How many of the open clip's notes (the chosen ones, if there are any) are in sight.
+    fn notes_seen(&self) -> usize {
+        let (top, rows) = (self.top as i32, self.roll_rows());
+        self.notes_shown().iter().filter(|k| (top - rows + 1..=top).contains(&(**k as i32))).count()
+    }
+
+    fn notes_shown(&self) -> Vec<u8> {
+        let Some((_, c)) = self.open_clip() else { return vec![] };
+        let of = |(i, n): (usize, &Note)| (self.notes.is_empty() || self.notes.contains(&i)).then_some(n.key);
+        c.notes.iter().enumerate().filter_map(of).collect()
+    }
+
+    /// Notes have moved: if fewer are in sight than there were, go where they went.
+    fn follow_notes(&mut self, seen: usize) {
+        let keys = self.notes_shown();
+        if !keys.is_empty() && self.notes_seen() < seen.min(keys.len()) {
+            self.top = roll::best_top(&keys, self.roll_rows());
+        }
+    }
+
     /// Put another song in this one's place. Undo leads back to this one, and to its file.
     fn swap_song(&mut self, song: Set, file: Option<PathBuf>) {
         let was = self.set.clone();
@@ -2598,9 +2625,10 @@ impl App {
                     }
                 });
                 self.notes.clear();
-                // where they can all be seen
-                if let Some(hi) = self.open_clip().and_then(|(_, c)| c.notes.iter().map(|n| n.key).max()) {
-                    self.top = hi.saturating_add(2).min(127);
+                // where they can be seen
+                let keys = self.notes_shown();
+                if !keys.is_empty() {
+                    self.top = roll::best_top(&keys, self.roll_rows());
                 }
                 self.status = "Not this one? Ask again, or Undo to have back what was there".into();
             }
@@ -5001,18 +5029,16 @@ impl App {
                 if let Some((t, clip)) = self.set.clip(c) {
                     self.track = Some(t.id);
                     let low = t.name.to_lowercase().contains("bass") || t.instrument.label().starts_with("Bass");
-                    let mid = if clip.notes.is_empty() {
-                        match t.instrument {
-                            Instrument::Kit { .. } => 42,
-                            _ if low => 40,
-                            _ => 62,
-                        }
-                    } else {
-                        let lo = clip.notes.iter().map(|n| n.key).min().unwrap() as i32;
-                        let hi = clip.notes.iter().map(|n| n.key).max().unwrap() as i32;
-                        ((lo + hi) / 2) as u8
-                    };
-                    self.top = (mid as i32 + 9).clamp(20, 127) as u8;
+                    let mut keys: Vec<u8> = clip.notes.iter().map(|n| n.key).collect();
+                    if keys.is_empty() {
+                        keys.extend(match t.instrument {
+                            Instrument::Kit { .. } => [42, 42],
+                            // (where a first line's shown, to be filled in)
+                            _ if low => [36, 48],
+                            _ => [62, 62],
+                        });
+                    }
+                    self.top = roll::best_top(&keys, self.roll_rows());
                     self.warp_said();
                 }
             }
@@ -5656,11 +5682,13 @@ impl App {
             }
             Message::Transpose(k) => {
                 let whole = self.notes.is_empty();
+                let seen = self.notes_seen();
                 self.notes_op(|n, _| {
                     for x in n {
                         x.key = (x.key as i32 + k).clamp(0, 127) as u8;
                     }
                 });
+                self.follow_notes(seen);
                 if whole && self.open_clip().is_some_and(|(_, c)| !c.notes.is_empty()) {
                     let far = match k.abs() {
                         12 => "an octave".into(),
@@ -5741,9 +5769,11 @@ impl App {
                     Some(w) => format!("Undone: {w}. Redo ({}) does it again", tips::keys("Shift+Cmd+Z")),
                 };
                 if let Some(s) = self.history.undo(&self.set) {
+                    let seen = self.notes_seen();
                     self.set = s;
                     self.dirty = true;
                     self.after_history();
+                    self.follow_notes(seen);
                     if self.history.undid_to(&mut self.path) {
                         return self.back_in_song();
                     }
@@ -5758,9 +5788,11 @@ impl App {
                     Some(w) => format!("Done again: {w}"),
                 };
                 if let Some(s) = self.history.redo(&self.set) {
+                    let seen = self.notes_seen();
                     self.set = s;
                     self.dirty = true;
                     self.after_history();
+                    self.follow_notes(seen);
                     if self.history.redid_to(&mut self.path) {
                         return self.back_in_song();
                     }

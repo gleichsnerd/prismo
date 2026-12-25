@@ -4224,3 +4224,35 @@ fn a_chosen_clip_has_a_menu() {
     drive(&mut app, |ui| drag(ui, edge, edge));
     assert!(app.menu.is_some());
 }
+
+/// Notes that are out of sight say so, and one press goes to them; and the view follows notes
+/// that are moved, there and back.
+#[test]
+fn notes_out_of_sight_say_so() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (t, c) = (app.set.tracks[3].id, app.set.tracks[3].clips[0].id);
+    let _ = app.update(Message::OpenClip(c));
+    let keys = |app: &App| app.set.track(t).unwrap().clips[0].notes.iter().map(|n| n.key).collect::<Vec<_>>();
+    let seen = |app: &App| keys(app).iter().filter(|k| **k <= app.top && **k + 16 > app.top).count();
+    let all = keys(&app).len();
+    assert_eq!(seen(&app), all, "all of them, to begin with");
+    let _ = app.update(Message::Transpose(12));
+    assert_eq!(seen(&app), all);
+    let _ = app.update(Message::Undo);
+    assert_eq!(seen(&app), all);
+    // somewhere else on the keyboard, the way back is there to be pressed
+    for by in [40, -40] {
+        let _ = app.update(Message::RollScroll(by));
+        assert_eq!(seen(&app), 0);
+        shot(&app, if by > 0 { "notes-lower" } else { "notes-higher" });
+        let was = keys(&app);
+        for _ in 0..12 {
+            let y = if by > 0 { SIZE.height - 28.0 - 64.0 - 16.0 } else { PANEL_TOP + 52.0 };
+            let p = Point::new(SIZE.width - 76.0, y);
+            if seen(&app) < all {
+                drive(&mut app, |ui| drag(ui, p, p));
+            }
+        }
+        assert_eq!((seen(&app), keys(&app)), (all, was), "{by}");
+    }
+}
