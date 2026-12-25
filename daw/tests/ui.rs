@@ -3543,3 +3543,27 @@ fn everything_fits_a_small_window() {
     app.home = true;
     look(&app, "home");
 }
+
+#[test]
+fn the_first_steps_with_a_ready_made_line() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ShowHome);
+    drive(&mut app, |ui| {
+        ui.click("Make your first beat").unwrap();
+    });
+    let _ = drive(&mut app, |ui| {
+        ui.click("Show me").unwrap();
+    });
+    app.playing = true;
+    let _ = app.update(Message::Noop);
+    shot(&app, "steps-line-before");
+    let bass = app.set.tracks.iter().find(|t| t.name == "Bass").unwrap().id;
+    let _ = app.update(Message::ReadyMade(bass));
+    shot(&app, "steps-line-after");
+    let s = app.steps.as_ref().unwrap();
+    assert_eq!((s.now(), app.set.length(), app.set.loop_end), (Some(3), 4.0, 4.0));
+    assert!(!s.done[5], "it isn't any longer yet");
+    assert!(!app.status.contains("Press Play"), "it's playing");
+    let line = &app.set.tracks.iter().find(|t| t.name == "Bass").unwrap().clips[0];
+    assert!(line.notes.len() >= 2 && line.notes.iter().all(|n| n.start + n.length <= 4.0 + 1e-6));
+}

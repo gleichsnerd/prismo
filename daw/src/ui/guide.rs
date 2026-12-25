@@ -22,7 +22,10 @@ pub const STEPS: [(&str, &str); 7] = [
         "Click the outlined squares below for a classic one, or any you like. Rows are drums, time runs across.",
     ),
     ("Hear it", "Press Play, or the space bar. Press it again to pause."),
-    ("Add a bass line", "Press Add a clip on the Bass row, then click the outlined notes below, or any you like."),
+    (
+        "Add a bass line",
+        "On the Bass row, press Add a clip and click the outlined notes below. Or press Start with a line.",
+    ),
     ("Change a sound", "Pick another sound from the menu under the track's name, or turn a knob."),
     ("Add an effect", "Press one in the Add an effect box below. Delay, lit up there, gives you echoes."),
     (

@@ -5881,10 +5881,16 @@ impl App {
                 let Some(p) = ALL.iter().find(|p| p.part == part) else { return Task::none() };
                 let (_, bar, _) = time::bar_of(&self.set, self.playhead.max(0.0));
                 let mut made = None;
+                // in the first steps it's as long as the beat it goes with: making the song longer
+                // is a step of its own
+                let most = if self.steps.is_some() { self.set.loop_end - bar } else { f64::MAX };
+                let long = if most >= 1.0 { p.length().min(most) } else { p.length() };
                 self.edit(|s| {
-                    made = s.add_clip(id, bar, p.length());
+                    made = s.add_clip(id, bar, long);
                     if let Some(c) = made.and_then(|c| s.clip_mut(c)) {
                         (c.name, c.notes) = (p.name.into(), p.notes());
+                        c.notes.retain(|n| n.start < long - 1e-6);
+                        c.notes.iter_mut().for_each(|n| n.length = n.length.min(long - n.start));
                     }
                 });
                 if let Some(c) = made
@@ -5895,7 +5901,11 @@ impl App {
                     self.status = "Press its arrow to hear it. Double-click it to change its notes".into();
                 } else if let Some(c) = made {
                     let go = self.update(Message::OpenClip(c));
-                    self.status = "Press Play to hear it. Its notes are below, to change as you like".into();
+                    self.status = if self.playing {
+                        "Its notes are above, to change as you like".into()
+                    } else {
+                        "Press Play to hear it. Its notes are above, to change as you like".into()
+                    };
                     return go;
                 }
             }

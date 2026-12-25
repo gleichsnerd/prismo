@@ -1393,7 +1393,11 @@ impl App {
             scale: self.scale.map(|(r, i)| (r, roll::SCALES[i].1)),
             step: self.step,
             under: self.under_now(c),
-            try_these: if self.helping() && !matches!(t.instrument, crate::model::Instrument::Kit { .. }) {
+            // (till there are as many notes as those: then there's a line, whoever's it is)
+            try_these: if self.helping()
+                && c.notes.len() < roll::FIRST_BASS.len()
+                && !matches!(t.instrument, crate::model::Instrument::Kit { .. })
+            {
                 roll::FIRST_BASS
             } else {
                 &[]
