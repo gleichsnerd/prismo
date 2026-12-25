@@ -1524,6 +1524,9 @@ impl Set {
 
     /// How deep in groups a track sits (0: plays into the master).
     pub fn depth(&self, id: u64) -> usize {
+        if self.track(id).is_some_and(|t| t.kind == Kind::Return) {
+            return 0;
+        }
         let mut d = self.source(id).is_some() as usize;
         let mut at = self.track(id).and_then(|t| t.output);
         while let Some(g) = at {
@@ -1553,7 +1556,9 @@ impl Set {
         let i = self.tracks.iter().position(|t| t.id == of)?;
         let at = i + 1 + self.layers(of).count();
         let id = self.add_track(name, instrument);
-        let mut t = self.tracks.pop()?;
+        // (it isn't the last, if there are shared effects)
+        let new = self.tracks.iter().position(|t| t.id == id)?;
+        let mut t = self.tracks.remove(new);
         t.hears = Some(hears);
         t.output = self.tracks[i].output;
         t.volume = self.tracks[i].volume;
@@ -1592,6 +1597,10 @@ impl Set {
 
     /// Whether a group is folded shut above this track (it's hidden in the arrangement).
     pub fn hidden(&self, id: u64) -> bool {
+        // (a shared effect has its own place, under the rest, whatever it goes to)
+        if self.track(id).is_some_and(|t| t.kind == Kind::Return) {
+            return false;
+        }
         let mut at = self.track(id).and_then(|t| t.output);
         let mut n = 0;
         while let Some(g) = at {
@@ -2023,5 +2032,16 @@ mod tests {
         assert_eq!(t.devices[0].id, d);
         assert_eq!(t.devices[0].params, snap.tracks[1].devices[0].2);
         assert_eq!(s.master.volume, 0.0);
+    }
+
+    /// A layer's a new track, and the shared effects are left as they were.
+    #[test]
+    fn a_layer_beside_a_shared_effect() {
+        let mut s = Set::demo();
+        let fx = s.add_track_of("Reverb", Kind::Return, Instrument::kit());
+        let was = s.track(fx).cloned();
+        let of = s.tracks[0].id;
+        let l = s.add_layer(of, "l", Instrument::kit(), Hears::all_of(of)).unwrap();
+        assert_eq!((s.track(fx).cloned(), s.tracks.len(), s.tracks[1].id), (was, 6, l));
     }
 }

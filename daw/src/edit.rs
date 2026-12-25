@@ -1497,6 +1497,10 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
 /// A track, its layers, and if it's a group all that's in it, in the order they're listed.
 pub fn family(set: &Set, id: u64) -> Vec<u64> {
     let within = |t: &Track| {
+        // (the shared effects have a place of their own, whatever they go to)
+        if t.kind == Kind::Return {
+            return false;
+        }
         let (mut at, mut n) = (t.output, 0);
         while let Some(g) = at {
             if g == id {
@@ -1563,7 +1567,8 @@ pub fn move_track(set: &mut Set, id: u64, over: u64) -> bool {
         }
         let o = &set.tracks[to];
         let into = o.kind == Kind::Group && !o.folded;
-        let beside = o.output;
+        // (a shared effect goes on going where it goes)
+        let beside = if shared(o) { set.tracks[from].output } else { o.output };
         match (from < to, into) {
             (true, true) => replant(set, id, Some(over), |s| place(s, over).map_or(0, |i| i + 1)),
             (true, false) => replant(set, id, beside, |s| past(s, over)),
@@ -1571,6 +1576,15 @@ pub fn move_track(set: &mut Set, id: u64, over: u64) -> bool {
         }
     }
     was != set.tracks.iter().map(|t| (t.id, t.output)).collect::<Vec<_>>()
+}
+
+/// Have a layer stop playing along: it's a track of its own, after the one it was a layer of.
+pub fn free_layer(set: &mut Set, id: u64) {
+    let of = set.source(id).map(|t| (t.id, t.output));
+    set.track_mut(id).into_iter().for_each(|t| t.hears = None);
+    if let Some((of, group)) = of {
+        replant(set, id, group, |s| past(s, of));
+    }
 }
 
 /// Put a track after another and all that's in it, in no group.
@@ -1585,6 +1599,10 @@ pub fn put_in_group(set: &mut Set, id: u64, group: Option<u64>) -> bool {
     let now = set.track(id).and_then(|t| t.output);
     if now == group || set.source(id).is_some() || group.is_some_and(|g| family(set, id).contains(&g)) {
         return false;
+    }
+    if set.track(id).is_some_and(|t| t.kind == Kind::Return) {
+        set.track_mut(id).into_iter().for_each(|t| t.output = group);
+        return true;
     }
     // (out of all of them, if it's in one in another)
     let (mut out, mut n) = (now, 0);

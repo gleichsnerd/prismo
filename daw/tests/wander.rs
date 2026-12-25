@@ -10,9 +10,9 @@ use iced::keyboard::{Event as Key, Modifiers};
 use iced::mouse::{Button, Event as Mouse, ScrollDelta};
 use iced_test::runtime::{UserInterface, user_interface::Cache};
 use iced_test::simulator::Simulator;
-use prismo_daw::model::Set;
+use prismo_daw::model::{Instrument, Kind, Set};
 use prismo_daw::ui::say::{self, Ask, Node, Role};
-use prismo_daw::ui::{App, Message};
+use prismo_daw::ui::{App, Message, View};
 
 fn through<T>(app: &App, mut op: impl Operation<T>) -> T {
     let mut renderer = iced_test::futures::futures::executor::block_on(<iced::Renderer as Headless>::new(
@@ -96,6 +96,141 @@ fn elsewhere(m: &Message) -> bool {
     )
 }
 
+/// A song with some of everything in it.
+fn full() -> App {
+    let mut app = App::new(Set::demo(), None, false);
+    let t: Vec<u64> = app.set.tracks.iter().map(|t| t.id).collect();
+    let sound: Vec<f32> = (0..96_000).map(|i| (i as f32 * 0.03).sin() * 0.3).collect();
+    let sound = std::sync::Arc::new(prismo_daw::pool::Audio::new(sound));
+    for m in [
+        Message::AddLayer(t[1]),
+        Message::AddLayer(t[1]),
+        Message::SelectTrack(t[2]),
+        Message::AddTrack(Kind::Group, Instrument::kit()),
+        Message::AddTrack(Kind::Return, Instrument::kit()),
+        Message::AddTrack(Kind::Audio, Instrument::kit()),
+        Message::AudioLoaded(vec![("words.wav".into(), Ok(sound))]),
+        Message::GridFromSong,
+    ] {
+        let _ = app.update(m);
+    }
+    let to = app.set.tracks.iter().find(|t| t.kind == Kind::Return).unwrap().name.clone();
+    let _ = app.update(Message::AddSend(t[0], to));
+    app
+}
+
+/// Something done to the tracks themselves, which a click at random seldom is.
+fn to_tracks(app: &App, dice: &mut dyn FnMut(usize) -> usize) -> Vec<Message> {
+    use Message::*;
+    let s = &app.set;
+    let Some(a) = s.tracks.get(dice(s.tracks.len())).map(|t| t.id) else { return vec![] };
+    let b = s.tracks[dice(s.tracks.len())].id;
+    let c = if dice(8) == 0 { s.master.id } else { s.tracks[dice(s.tracks.len())].id };
+    let groups: Vec<String> = s.tracks.iter().filter(|t| t.kind == Kind::Group).map(|t| t.name.clone()).collect();
+    let mut into = groups;
+    into.push("Master".into());
+    match dice(12) {
+        0..=3 => vec![TrackHold(a), TrackOver(b), TrackOver(c), TrackDrop],
+        4 => vec![DuplicateTrack(a)],
+        5 => vec![RemoveTrack(a)],
+        6 => vec![Output(a, into.swap_remove(dice(into.len())))],
+        7 => vec![MoveTrack(a, if dice(2) == 0 { 1 } else { -1 })],
+        8 => vec![Fold(a)],
+        9 => vec![AddLayer(a)],
+        10 => vec![SelectTrack(a), AddTrack(Kind::Group, Instrument::kit())],
+        _ => {
+            let what = prismo_daw::preview::Hear::Pattern(dice(prismo_daw::patterns::ALL.len()));
+            vec![
+                PickUp(what),
+                if app.view == View::Clips { DropIn(Some(b), dice(6)) } else { DropOn(Some(b), dice(40) as f64) },
+            ]
+        }
+    }
+}
+
+/// What's always so of a song, whatever's been done to it: what isn't.
+fn amiss(app: &App) -> Vec<String> {
+    let s = &app.set;
+    let mut bad = vec![];
+    let mut say = |x: String| bad.push(x);
+    let place = |id: u64| s.tracks.iter().position(|t| t.id == id);
+    let mut ids = std::collections::HashSet::new();
+    let mut names = |id: u64| ids.insert(id);
+    for t in s.all_tracks() {
+        let devices = t.devices.iter().map(|d| d.id);
+        let clips = t.clips.iter().map(|c| c.id).chain(t.slots.iter().map(|x| x.clip.id));
+        for id in std::iter::once(t.id).chain(devices).chain(clips) {
+            if !names(id) {
+                say(format!("two things called {id}, on {}", t.name));
+            }
+        }
+    }
+    for (i, t) in s.tracks.iter().enumerate() {
+        let n = &t.name;
+        if let Some(g) = t.output {
+            match s.track(g) {
+                Some(x) if x.kind == Kind::Group => {}
+                _ => say(format!("{n} is in a group that isn't there")),
+            }
+            if s.up_from(t.id).count() > 60 {
+                say(format!("{n} is in itself"));
+            }
+        }
+        // what's in a group, and what plays along with a track, is right under it
+        let own = prismo_daw::edit::family(s, t.id);
+        let under: Vec<u64> = s.tracks[i..].iter().take(own.len()).map(|t| t.id).collect();
+        if own != under {
+            say(format!("{n} is parted from what's in it"));
+        }
+        if let Some(h) = t.hears {
+            match s.source(t.id) {
+                Some(of) if of.output != t.output => say(format!("{n} isn't in the group {} is in", of.name)),
+                Some(_) => {}
+                None => say(format!("{n} plays along with {}, which it can't", h.track)),
+            }
+        }
+        if t.kind == Kind::Return && s.tracks[i..].iter().any(|x| x.kind != Kind::Return) {
+            say(format!("{n} isn't under the rest"));
+        }
+        for x in &t.sends {
+            if s.track(x.to).is_none_or(|r| r.kind != Kind::Return) {
+                say(format!("{n} sends to what isn't there"));
+            }
+        }
+        if t.devices.iter().filter_map(|d| d.sidechain).any(|x| place(x).is_none()) {
+            say(format!("an effect on {n} listens to what isn't there"));
+        }
+        for c in t.clips.iter().chain(t.slots.iter().map(|x| &x.clip)) {
+            if c.audio.is_some() != (t.kind == Kind::Audio) {
+                say(format!("{} can't be on {n}", c.name));
+            }
+            if c.audio.as_ref().is_some_and(|a| s.sound(a.sound).is_none()) {
+                say(format!("{} has no sound", c.name));
+            }
+            if !(c.length > 0.0 && c.start >= 0.0 && c.start.is_finite()) {
+                say(format!("{} is at {} for {}", c.name, c.start, c.length));
+            }
+        }
+    }
+    // and what's chosen can be seen
+    if let Some(t) = app.track {
+        if s.track(t).is_none() {
+            say("the chosen track isn't there".into());
+        } else if s.hidden(t) && matches!(app.view, View::Arrange | View::Clips) {
+            say("the chosen track is folded away".into());
+        }
+    }
+    if app.selected.iter().any(|c| s.clip(*c).is_none()) {
+        say("a chosen clip isn't there".into());
+    }
+    match app.open.map(|c| s.clip(c)) {
+        Some(None) => say("the open clip isn't there".into()),
+        Some(Some((_, c))) if app.notes.iter().any(|n| *n >= c.notes.len()) => say("a chosen note isn't there".into()),
+        _ => {}
+    }
+    bad
+}
+
 /// Someone clicking about at random: nothing breaks, and undoing it all leads back to the start.
 #[test]
 fn a_wanderer_breaks_nothing() {
@@ -115,12 +250,18 @@ fn a_wanderer_breaks_nothing() {
             r ^= r << 17;
             (r % n.max(1) as u64) as usize
         };
-        let mut app = App::new(Set::demo(), None, false);
+        // (every other one with some of everything in it)
+        let mut app = if seed % 2 == 0 { App::new(Set::demo(), None, false) } else { full() };
+        assert!(amiss(&app).is_empty(), "{:?}", amiss(&app));
         let keys =
             ["Space", "Escape", "Delete", "Up", "Down", "Left", "Right", "Cmd+D", "Cmd+C", "Cmd+V", "Cmd+Z", "M"];
         let mut trail: Vec<String> = vec![];
         for _ in 0..steps {
-            let what = if dice(2) == 0 {
+            let what = if dice(5) == 0 {
+                let m = to_tracks(&app, &mut dice);
+                trail.push(format!("{m:?}"));
+                m
+            } else if dice(2) == 0 {
                 // the mouse, anywhere at all
                 let size = iced::Size::new(1480.0, 940.0);
                 let mut spot = || Point::new(dice(1480) as f32, dice(940) as f32);
@@ -170,7 +311,10 @@ fn a_wanderer_breaks_nothing() {
             }));
             assert!(done.is_ok(), "seed {seed}, after {}:\n  {last}", trail.len());
             let _ = app.update(Message::Released);
-            if app.set != before && !steps_about {
+            let bad = amiss(&app);
+            assert!(bad.is_empty(), "seed {seed}, after {}: {bad:#?}\n  {last}", trail.len());
+            // (while it records, Undo is for the take)
+            if app.set != before && !steps_about && !app.recording {
                 let (now, n) = (app.set.clone(), app.history_names().len().saturating_sub(had));
                 changed += 1;
                 for _ in 0..n {

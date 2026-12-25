@@ -2445,6 +2445,12 @@ impl App {
         let before = self.status.clone();
         let chosen = self.track;
         let mut task = self.act(message);
+        // what's folded away isn't what's chosen, where it can't be seen (the mixer has them all)
+        if matches!(self.view, View::Arrange | View::Clips)
+            && let Some(t) = self.track.filter(|t| self.set.hidden(*t))
+        {
+            self.track = self.set.up_from(t).find(|t| !self.set.hidden(t.id)).map(|t| t.id);
+        }
         // a track that's just been made is at the bottom, which may be far out of sight
         if self.track != chosen && self.view == View::Arrange && self.track_out_of_sight().is_some() {
             task = Task::batch([task, self.show_track()]);
@@ -4971,10 +4977,6 @@ impl App {
                         t.folded = !t.folded;
                     }
                 });
-                // what's put away isn't what's chosen
-                if self.track.is_some_and(|t| self.set.hidden(t)) {
-                    self.track = Some(id);
-                }
                 self.selected.retain(|c| self.set.clip(*c).is_none_or(|(t, _)| !self.set.hidden(t.id)));
             }
             Message::TrackColor(id, c) => self.edit(|s| {
@@ -6660,6 +6662,11 @@ impl App {
                 // (a layer's button adds beside it, not onto it)
                 let of = self.set.source(of).map_or(of, |s| s.id);
                 let Some(t) = self.set.track(of) else { return Task::none() };
+                if t.kind != Kind::Instrument {
+                    self.status =
+                        "A layer plays the same notes as another track, so it goes on a synth, drum or piano".into();
+                    return Task::none();
+                }
                 let name = format!("{} layer {}", t.name, self.set.layers(of).count() + 1);
                 let mut made = None;
                 let hears = crate::model::Hears::all_of(of);
@@ -6723,6 +6730,11 @@ impl App {
                 self.status = "It plays the notes that plugin makes. Pick its sound here".into();
                 self.panel = true;
                 self.tab = Tab::Devices;
+            }
+            Message::Hears(track, None) => {
+                self.edit(|s| edit::free_layer(s, track));
+                let name = self.set.track(track).map(|t| t.name.clone()).unwrap_or_default();
+                self.status = format!("{name} is a track of its own now. It needs notes of its own to play");
             }
             Message::Hears(track, h) => self.gesture(|s| {
                 if let Some(t) = s.track_mut(track) {

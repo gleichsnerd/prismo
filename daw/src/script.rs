@@ -90,13 +90,22 @@ pub fn tracks(set: &Set) -> Vec<TrackInfo> {
         .collect()
 }
 
+/// The track of this name that plays notes (a recording's, or a group, may be called the same).
+fn player<'a>(set: &'a Set, name: &str) -> Option<&'a crate::model::Track> {
+    set.tracks.iter().find(|t| t.name == name && t.kind == Kind::Instrument)
+}
+
 /// What a loop's event is, for the player (names to ids, parameter ids to indices).
 fn resolve(set: &Set, e: &Event) -> Option<Played> {
     let find = |name: &str| set.tracks.iter().find(|t| t.name == name);
     match e {
-        Event::Note { track, beat, key, velocity, length } => {
-            Some(Played::Note { track: find(track)?.id, beat: *beat, key: *key, velocity: *velocity, length: *length })
-        }
+        Event::Note { track, beat, key, velocity, length } => Some(Played::Note {
+            track: player(set, track)?.id,
+            beat: *beat,
+            key: *key,
+            velocity: *velocity,
+            length: *length,
+        }),
         Event::Param { track, id, value, beat } => {
             let t = find(track)?;
             Some(Played::Param {
@@ -379,7 +388,7 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                 Some(id) => set.track_mut(id).unwrap().instrument.set_value(pid, *v),
                 None => problems.push(format!("no track {n}")),
             },
-            Call::Clip(n, start, length, notes, name) => match id_of(set, n) {
+            Call::Clip(n, start, length, notes, name) => match player(set, n).map(|t| t.id) {
                 Some(id) => {
                     if let Some(c) = set.add_clip(id, *start, length.max(0.25)) {
                         let clip = set.clip_mut(c).unwrap();
@@ -398,7 +407,7 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                             .collect();
                     }
                 }
-                None => problems.push(format!("no track {n}")),
+                None => problems.push(format!("no track called {n} that plays notes")),
             },
             Call::Add(n, label) => {
                 if id_of(set, n).is_none() {
@@ -476,6 +485,16 @@ pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<Strin
     w.seek(from);
     let events = w.tick(from, to);
     log.extend(w.take_log());
+    for e in &events {
+        if let Event::Note { track, .. } = e
+            && player(set, track).is_none()
+        {
+            let said = format!("no track called {track} that plays notes");
+            if !log.contains(&said) {
+                log.push(said);
+            }
+        }
+    }
     let mut by_track: HashMap<u64, Vec<Note>> = HashMap::new();
     for e in &events {
         if let Some(Played::Note { track, beat, key, velocity, length }) = resolve(set, e)
@@ -503,6 +522,19 @@ pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Notes go to a track that plays them, though something else has its name.
+    #[test]
+    fn notes_go_where_theyre_played() {
+        let mut s = Set::default();
+        s.add_track_of("Drums", Kind::Audio, Instrument::kit());
+        let src = "seq.loop(\"d\", {every = 1}, function(t) t:play(\"Drums\", \"c1\") end)";
+        let log = bake(&mut s, src, 0.0, 4.0).unwrap();
+        assert!(s.tracks[0].clips.is_empty() && log.len() == 1 && log[0].contains("Drums"), "{log:?}");
+        s.add_track_of("Drums", Kind::Instrument, Instrument::kit());
+        assert!(bake(&mut s, src, 0.0, 4.0).unwrap().is_empty());
+        assert!(s.tracks[0].clips.is_empty() && s.tracks[1].clips[0].notes.len() == 4);
+    }
 
     #[test]
     fn a_script_builds_and_bakes_a_song() {
