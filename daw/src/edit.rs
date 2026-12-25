@@ -276,13 +276,29 @@ pub fn move_clips(set: &mut Set, clips: &[u64], by: f64, rows: i32, order: &[u64
     moved
 }
 
+/// What a copy's called: the next number after its name that no track has. A copy of "Pad 2" is "Pad 3".
+fn next_name(set: &Set, name: &str) -> String {
+    let stem = match name.rsplit_once(' ') {
+        Some((stem, n)) if n.parse::<u32>().is_ok() && !stem.is_empty() => stem,
+        _ => name,
+    };
+    let mut n = 2;
+    loop {
+        let next = format!("{stem} {n}");
+        if set.tracks.iter().all(|t| t.name != next) {
+            return next;
+        }
+        n += 1;
+    }
+}
+
 /// A copy of a track beside it, with everything on it (the copy's id). What points inside the
 /// track (its automation, its modulators) points inside the copy.
 pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
     let at = set.tracks.iter().position(|t| t.id == id)?;
     let mut t = set.tracks[at].clone();
     t.id = set.new_id();
-    t.name = format!("{} copy", t.name);
+    t.name = next_name(set, &t.name);
     t.arm = false;
     t.solo = false;
     for f in &mut t.note_fx {

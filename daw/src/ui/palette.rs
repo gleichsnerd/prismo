@@ -310,6 +310,25 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         }
         (had > 0 || words.is_empty()).then_some(miss)
     };
+    // with nothing typed yet, what people come for most
+    if words.is_empty() {
+        const FIRST: [&str; 11] = [
+            "Add a drum track",
+            "Add a synth track",
+            "Add a piano",
+            "Add an audio track",
+            "Find a sound",
+            "Record",
+            "Undo",
+            "Save",
+            "Export the song as audio",
+            "First steps",
+            "Keyboard shortcuts",
+        ];
+        let at =
+            |n: &str| FIRST.iter().position(|f| n == *f || f.contains(' ') && n.starts_with(f)).unwrap_or(FIRST.len());
+        all.sort_by_key(|c| at(&c.0));
+    }
     for how in [How::Found, How::Near, How::Lost] {
         let mut scored: Vec<(usize, &(String, String, Message))> =
             all.iter().filter_map(|c| Some((score(&c.0, how)?, c))).collect();

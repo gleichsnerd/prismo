@@ -2303,7 +2303,12 @@ impl App {
             self.status.clear();
         }
         let before = self.status.clone();
-        let task = self.act(message);
+        let chosen = self.track;
+        let mut task = self.act(message);
+        // a track that's just been made is at the bottom, which may be far out of sight
+        if self.track != chosen && self.view == View::Arrange && self.track_out_of_sight().is_some() {
+            task = Task::batch([task, self.show_track()]);
+        }
         if let Some(plain) = why::line(&self.status) {
             self.status = plain;
         }
@@ -7098,21 +7103,19 @@ impl App {
 
     /// Scrolls the tracks so the chosen one's in sight.
     fn show_track(&self) -> Task<Message> {
+        self.track_out_of_sight().map_or(Task::none(), |y| {
+            iced::widget::operation::scroll_to("lanes", iced::widget::scrollable::AbsoluteOffset { x: 0.0, y })
+        })
+    }
+
+    /// Where the tracks are to be scrolled to for the chosen one to be seen, if it can't be.
+    fn track_out_of_sight(&self) -> Option<f32> {
         let rows = self.rows();
-        let Some(r) = rows.iter().find(|r| Some(r.track) == self.track && r.lane.is_none()) else {
-            return Task::none();
-        };
+        let r = rows.iter().find(|r| Some(r.track) == self.track && r.lane.is_none())?;
         let above = 46.0 + timeline::RULER + if self.steps.is_some() { guide::STRIP_H } else { 0.0 };
         let below = 30.0 + if self.panel { self.panel_h() } else { 0.0 };
         let tall = (self.size.1 - above - below).max(r.h);
-        let y = if r.y < self.lanes_y {
-            r.y
-        } else if r.y + r.h > self.lanes_y + tall {
-            r.y + r.h - tall
-        } else {
-            return Task::none();
-        };
-        iced::widget::operation::scroll_to("lanes", iced::widget::scrollable::AbsoluteOffset { x: 0.0, y })
+        if r.y < self.lanes_y { Some(r.y) } else { (r.y + r.h > self.lanes_y + tall).then(|| r.y + r.h - tall) }
     }
 
     /// Stop waiting to record.

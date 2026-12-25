@@ -566,7 +566,7 @@ fn right_click_menus() {
         ui.click("Duplicate the track").unwrap();
     });
     let t = &app.set.tracks[1];
-    assert_eq!(t.name, "Pad copy");
+    assert_eq!(t.name, "Pad 2");
     assert!(t.devices[0].id != d);
     assert_eq!(t.automation[0].target, Target::Device { device: t.devices[0].id, param: 0 });
     let ids: Vec<u64> = app.set.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
@@ -2349,7 +2349,7 @@ fn a_knob_of_ones_own() {
     // a copy of the track has its own
     let _ = app.update(Message::Automate(bass, Target::Knob { knob: m.id }));
     let _ = app.update(Message::DuplicateTrack(bass));
-    let copy = app.set.tracks.iter().find(|t| t.name == "Bass copy").unwrap();
+    let copy = app.set.tracks.iter().find(|t| t.name == "Bass 2").unwrap();
     let id = copy.mods.last().unwrap().id;
     assert_ne!(id, m.id);
     assert!(copy.automation.iter().all(|l| l.target != Target::Knob { knob: m.id }));
@@ -4146,4 +4146,49 @@ fn dropping_several_sounds() {
     go(&mut app, vec![drops[1].clone()]);
     assert_eq!((app.set.tracks.len(), app.set.tracks[4].clips.len()), (6, 1), "not on top of the other");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A track that's made where it can't be seen is brought into sight, and one that can be leaves the view be.
+#[test]
+fn a_new_track_is_shown() {
+    use iced_test::futures::futures::{FutureExt, StreamExt};
+    // (a scroll's asked of the widgets themselves)
+    let moves = |app: &mut App, m: Message| {
+        let Some(mut s) = iced_test::runtime::task::into_stream(app.update(m)) else { return false };
+        let mut any = false;
+        while let Some(Some(a)) = s.next().now_or_never() {
+            any |= matches!(a, iced_test::runtime::Action::Widget(_));
+        }
+        any
+    };
+    let piano = || Message::AddTrack(Kind::Instrument, Instrument::sampler("Grand piano"));
+    let mut app = App::new(Set::demo(), None, false);
+    assert!(!moves(&mut app, piano()), "there's room for a fifth");
+    for _ in 0..6 {
+        let _ = app.update(piano());
+    }
+    assert!(moves(&mut app, piano()), "a twelfth is below");
+    let last = app.track.unwrap();
+    assert!(moves(&mut app, Message::DuplicateTrack(last)));
+    let first = app.set.tracks[0].id;
+    let _ = app.update(Message::LanesScrolled(600.0));
+    assert!(moves(&mut app, Message::SelectTrack(first)));
+}
+
+/// Find opens on what people come for most, and a copy's called by the next number.
+#[test]
+fn first_things_first() {
+    let mut app = App::new(Set::demo(), None, false);
+    let list = prismo_daw::ui::palette::matches(&app, "");
+    assert!(
+        list[0].0.starts_with("Add a drum") && list[7].0 == "Save" && list[8].0.starts_with("Export the song"),
+        "{:?}",
+        list[7].0
+    );
+    assert!(list.iter().take(9).all(|x| !x.0.contains("utomation") && !x.0.contains("Punch")));
+    for _ in 0..3 {
+        let _ = app.update(Message::DuplicateTrack(app.track.unwrap_or(app.set.tracks[0].id)));
+    }
+    let names: Vec<&str> = app.set.tracks.iter().map(|t| t.name.as_str()).filter(|n| n.starts_with("Pad")).collect();
+    assert_eq!(names, ["Pad", "Pad 2", "Pad 3", "Pad 4"]);
 }
