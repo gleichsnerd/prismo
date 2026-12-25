@@ -15,7 +15,8 @@ use std::hash::{Hash, Hasher};
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
-use iced::advanced::widget::operation::{Focusable, Outcome};
+use iced::advanced::widget::operation::scrollable::AbsoluteOffset;
+use iced::advanced::widget::operation::{Focusable, Outcome, Scrollable};
 use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
 use iced::keyboard::{Event as Pressed, Key as K, key::Named};
@@ -125,6 +126,8 @@ pub struct Node {
     pub off: bool,
     pub range: Option<(f32, f32, f32)>,
     pub bounds: Rectangle,
+    /// what it's in that scrolls, by their places among all that do
+    pub scrolls: Vec<u32>,
     /// the group it's in, by its place in the list
     pub group: Option<usize>,
     /// what's typed goes here
@@ -154,12 +157,38 @@ impl Node {
 #[derive(Default)]
 struct Walk {
     inside: bool,
+    /// how far what's being gone through is scrolled, and by which of all there are that scroll
+    shift: Vector,
+    scrolls: Vec<u32>,
+    count: u32,
+    /// one that's just been come to: what's gone through next is what's in it
+    coming: Option<Vector>,
     nodes: Vec<Node>,
     open: Vec<usize>,
     seen: std::collections::HashMap<u64, u32>,
 }
 
 impl Walk {
+    fn comes(&mut self, by: Vector) {
+        self.coming = Some(by);
+        self.count += 1;
+    }
+
+    /// Into something, and whether it's one that scrolls: `leave` takes it back.
+    fn enter(&mut self) -> Option<Vector> {
+        let by = self.coming.take()?;
+        self.scrolls.push(self.count - 1);
+        self.shift = self.shift + by;
+        Some(by)
+    }
+
+    fn leave(&mut self, by: Option<Vector>) {
+        if let Some(by) = by {
+            self.scrolls.pop();
+            self.shift = self.shift - by;
+        }
+    }
+
     /// A control's key: what it is and is called, the groups it's in, and which it is of those
     /// that are the same in all that.
     fn key(&mut self, role: Role, name: &str) -> u64 {
@@ -214,7 +243,8 @@ impl Walk {
             on: t.on,
             off: t.off,
             range: t.range,
-            bounds,
+            bounds: bounds - self.shift,
+            scrolls: self.scrolls.clone(),
             group,
             typing: false,
         });
@@ -253,7 +283,12 @@ pub fn look() -> Look {
 
 impl Operation<Vec<Node>> for Look {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Vec<Node>>)) {
+        let by = self.0.enter();
         operate(self);
+        self.0.leave(by);
+    }
+    fn scrollable(&mut self, _: Option<&Id>, _: Rectangle, _: Rectangle, by: Vector, _: &mut dyn Scrollable) {
+        self.0.comes(by);
     }
     fn text(&mut self, _: Option<&Id>, bounds: Rectangle, text: &str) {
         self.0.text(bounds, text);
@@ -272,6 +307,55 @@ impl Operation<Vec<Node>> for Look {
     }
     fn finish(&self) -> Outcome<Vec<Node>> {
         Outcome::Some(self.0.done())
+    }
+}
+
+/// Scrolls whatever a control's in till it can be seen.
+pub struct Reveal {
+    walk: Walk,
+    at: Rectangle,
+    scrolls: Vec<u32>,
+}
+
+pub fn reveal(n: &Node) -> Reveal {
+    Reveal { walk: Walk::default(), at: n.bounds, scrolls: n.scrolls.clone() }
+}
+
+/// How far to go for `at..at + long` to be in `from..from + wide`, with a little to spare.
+fn further(at: f32, long: f32, from: f32, wide: f32) -> f32 {
+    let spare = 12.0f32.min((wide - long).max(0.0) / 2.0);
+    let (before, after) = (at - spare - from, at + long + spare - from - wide);
+    if before < 0.0 || long > wide { before } else { after.max(0.0) }
+}
+
+impl Operation for Reveal {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        let by = self.walk.enter();
+        operate(self);
+        self.walk.leave(by);
+    }
+    fn scrollable(
+        &mut self,
+        _: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        by: Vector,
+        state: &mut dyn Scrollable,
+    ) {
+        let mut now = by;
+        if self.scrolls.contains(&self.walk.count) {
+            let seen = bounds - self.walk.shift;
+            let go = |was: f32, d: f32, all: f32, part: f32| (was + d).clamp(0.0, (all - part).max(0.0)) - was;
+            let x = further(self.at.x, self.at.width, seen.x, seen.width);
+            let y = further(self.at.y, self.at.height, seen.y, seen.height);
+            let d = Vector::new(go(by.x, x, content.width, bounds.width), go(by.y, y, content.height, bounds.height));
+            if d != Vector::ZERO {
+                state.scroll_by(AbsoluteOffset { x: d.x, y: d.y }, bounds, content);
+                self.at = self.at - d;
+                now = by + d;
+            }
+        }
+        self.walk.comes(now);
     }
 }
 

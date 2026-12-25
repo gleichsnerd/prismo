@@ -3049,6 +3049,7 @@ fn going_round_shows_where() {
         off: false,
         range: Some((-60.0, 6.0, -7.0)),
         bounds: iced::Rectangle::new(Point::new(10.0, 226.0), iced::Size::new(160.0, 18.0)),
+        scrolls: vec![],
         group: None,
         typing: false,
     };

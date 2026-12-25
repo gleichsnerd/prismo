@@ -335,3 +335,51 @@ fn picking_is_a_step() {
     assert!(open.is_empty(), "Not a step of their own:\n{}", open.join("\n"));
     assert!(undone > 10, "{undone}");
 }
+
+/// Going round, the page follows: what's come to can be seen, and it's said to be where it is.
+#[test]
+fn what_is_come_to_can_be_seen() {
+    let size = iced::Size::new(1100.0, 700.0);
+    let (mut went, mut hidden) = (0, vec![]);
+    for (page, mut app) in pages() {
+        let _ = app.update(Message::Resized(size));
+        let mut renderer = iced_test::futures::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            prismo_daw::ui::style::SANS,
+            13.0.into(),
+            Some("tiny-skia"),
+        ))
+        .expect("a renderer");
+        let mut ui = UserInterface::build(app.view(), size, Cache::new(), &mut renderer);
+        let mut look = |ui: &mut UserInterface<'_, _, _, _>| {
+            let mut op = say::look();
+            ui.operate(&renderer, &mut black_box(&mut op));
+            match op.finish() {
+                Outcome::Some(t) => t,
+                _ => vec![],
+            }
+        };
+        let all: Vec<Node> = look(&mut ui);
+        // (each of the hundreds of sounds to hear is like the last)
+        let some = all.iter().filter(|n| n.does() && !n.scrolls.is_empty() && n.role != Role::Item);
+        for n in some.step_by(if all.len() > 400 { 9 } else { 1 }) {
+            // from wherever the page was left
+            let now = look(&mut ui).into_iter().find(|x| x.key == n.key).expect("it's still there");
+            let mut op = say::reveal(&now);
+            let mut op: Box<dyn Operation> = Box::new(op_of(&mut op));
+            ui.operate(&renderer, op.as_mut());
+            drop(op);
+            let is = look(&mut ui).into_iter().find(|x| x.key == n.key).expect("it's still there").bounds;
+            went += (is != now.bounds) as usize;
+            if is.x < 0.0 || is.y < 0.0 || is.x + is.width > size.width || is.y + is.height > size.height - 28.0 {
+                hidden.push(format!("{page}: {:?} {is:?}", n.name));
+            }
+        }
+    }
+    assert!(hidden.is_empty(), "{} out of sight:\n{}", hidden.len(), hidden.join("\n"));
+    assert!(went > 30, "{went}");
+}
+
+/// (a borrowed operation, as one)
+fn op_of(op: &mut say::Reveal) -> impl Operation + '_ {
+    black_box(op)
+}

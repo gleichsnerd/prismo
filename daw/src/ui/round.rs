@@ -114,7 +114,12 @@ impl App {
         self.round.at = Some(key);
         let Some(n) = self.round.now().cloned() else { return Task::none() };
         self.tell(false);
-        if matches!(n.role, Role::Field | Role::Editor) { self.ask(key, Ask::Press) } else { unfocus() }
+        let to = if matches!(n.role, Role::Field | Role::Editor) { self.ask(key, Ask::Press) } else { unfocus() };
+        if n.scrolls.is_empty() {
+            return to;
+        }
+        // (it may be further down the page than can be seen, and then the page is to go there)
+        to.chain(operate(super::say::reveal(&n)).discard()).chain(self.look())
     }
 
     /// What was found when it was looked for.
