@@ -2500,6 +2500,10 @@ impl App {
                     }
                     guide::MenuOf::Scene(_) => m.at = pointer(),
                     guide::MenuOf::Time(_) | guide::MenuOf::Notes(_) => {}
+                    guide::MenuOf::Track(t) if self.view == View::Clips => {
+                        m.at = pointer();
+                        self.track = Some(t);
+                    }
                     guide::MenuOf::Track(t) | guide::MenuOf::Lane(t, _) | guide::MenuOf::Knob(t, ..) => {
                         self.track = Some(t)
                     }

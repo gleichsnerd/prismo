@@ -4256,3 +4256,29 @@ fn notes_out_of_sight_say_so() {
         assert_eq!((seen(&app), keys(&app)), (all, was), "{by}");
     }
 }
+
+/// In the grid, too, what can be done to a clip, a scene or a track is there to be seen.
+#[test]
+fn the_grid_has_menus() {
+    use prismo_daw::ui::guide::MenuOf;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetView(View::Clips));
+    drive(&mut app, |ui| {
+        ui.click("Fill it from the timeline").unwrap();
+    });
+    let bass = app.set.tracks[1].id;
+    drive(&mut app, |ui| click(ui, square(1, 0, false)));
+    let start = square(1, 0, true);
+    let corner = square(1, 0, false);
+    // (a square's left end to its right one, and its top)
+    let clip = Point::new(start.x - 13.0 + 136.0 - 14.0, start.y - 14.0);
+    let scene = Point::new(130.0, corner.y);
+    let track = Point::new(start.x - 13.0 - 3.0 + 142.0 - 54.0, start.y - 23.0 - 19.0);
+    for (p, want) in [(clip, MenuOf::Square(bass, 0)), (scene, MenuOf::Scene(0)), (track, MenuOf::Track(bass))] {
+        app.menu = None;
+        shot(&app, "grid-dots");
+        drive(&mut app, |ui| click(ui, p));
+        assert_eq!(app.menu.as_ref().map(|m| format!("{:?}", m.of)), Some(format!("{want:?}")), "{p:?}");
+    }
+    shot(&app, "grid-dots-menu");
+}

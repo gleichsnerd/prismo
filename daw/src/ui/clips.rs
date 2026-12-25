@@ -1000,6 +1000,32 @@ impl Squares<'_> {
         }
         Some(Over::Square(c, row as usize, x < START))
     }
+    /// Where the "…" is that opens the menu of what's here: on every scene, and on the clip and the
+    /// track that are chosen.
+    fn dots(&self, at: Over) -> Option<Rectangle> {
+        let small = |x, y| Some(Rectangle::new(Point::new(x, y), Size::new(28.0, 22.0)));
+        match at {
+            Over::Scene(r, _) if r < self.set.scenes.len() => {
+                small(SCENES - 34.0, HEAD + r as f32 * ROW + ROW / 2.0 - 11.0)
+            }
+            Over::Square(c, r, _) if self.at == Some((self.cols[c].id, r)) && self.clip(c, r).is_some() => {
+                let q = self.rect(c, r);
+                small(q.x + q.width - 28.0, q.y)
+            }
+            Over::Track(c, _) if self.track == Some(self.cols[c].id) => {
+                small(SCENES + c as f32 * COL + COL - 68.0, HEAD / 2.0 - 13.0)
+            }
+            _ => None,
+        }
+    }
+    fn menu(&self, at: Over) -> Option<MenuOf> {
+        match at {
+            Over::Square(c, r, _) => Some(MenuOf::Square(self.cols[c].id, r)),
+            Over::Scene(r, _) if r < self.set.scenes.len() => Some(MenuOf::Scene(r)),
+            Over::Scene(..) => None,
+            Over::Track(c, _) => Some(MenuOf::Track(self.cols[c].id)),
+        }
+    }
     fn rect(&self, c: usize, r: usize) -> Rectangle {
         square(c, r)
     }
@@ -1033,11 +1059,7 @@ impl canvas::Program<Message> for Squares<'_> {
             Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
                 let p = cursor.position_in(bounds)?;
                 let at = cursor.position()?;
-                let of = match self.over(p)? {
-                    Over::Square(c, r, _) => MenuOf::Square(self.cols[c].id, r),
-                    Over::Scene(r, _) if r < self.set.scenes.len() => MenuOf::Scene(r),
-                    _ => return None,
-                };
+                let of = self.menu(self.over(p)?)?;
                 Some(Action::publish(Message::OpenMenu(Menu { at, of })).and_capture())
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
@@ -1046,7 +1068,15 @@ impl canvas::Program<Message> for Squares<'_> {
                 hand.last = Some(click);
                 let double = matches!(click.kind(), iced::advanced::mouse::click::Kind::Double);
                 hand.pressed = true;
-                let m = match self.over(p)? {
+                let over = self.over(p)?;
+                if !double
+                    && self.dots(over).is_some_and(|d| d.contains(p))
+                    && let Some(of) = self.menu(over)
+                {
+                    let at = cursor.position()?;
+                    return Some(Action::publish(Message::OpenMenu(Menu { at, of })).and_capture());
+                }
+                let m = match over {
                     Over::Scene(r, _) if r >= self.set.scenes.len() => Message::AddScene,
                     Over::Scene(r, false) if double => Message::SceneRename(Some(self.set.scenes[r].id)),
                     Over::Scene(_, false) => return None,
@@ -1109,6 +1139,14 @@ impl canvas::Program<Message> for Squares<'_> {
                 ..Text::default()
             });
         };
+        let dots = |f: &mut Frame, at: Over, c: iced::Color| {
+            let Some(d) = self.dots(at) else { return };
+            let hot = cursor.position_in(bounds).is_some_and(|p| d.contains(p));
+            for i in 0..3 {
+                let at = Point::new(d.center_x() + (i as f32 - 1.0) * 5.0, d.center_y());
+                f.fill(&Path::circle(at, 1.5), if hot { TEXT() } else { c });
+            }
+        };
         let cut = |s: &str, n: usize| -> String {
             if s.chars().count() > n { s.chars().take(n - 1).chain(std::iter::once('…')).collect() } else { s.into() }
         };
@@ -1124,11 +1162,12 @@ impl canvas::Program<Message> for Squares<'_> {
             );
             words(
                 &mut f,
-                cut(&t.name, 13),
+                cut(&t.name, if chosen { 9 } else { 13 }),
                 Point::new(x + 8.0, HEAD / 2.0 - 2.0),
                 if chosen { TEXT() } else { color },
                 13.0,
             );
+            dots(&mut f, Over::Track(c, false), DIM());
             // stop: lit when there's something to stop
             let (on, next, _) = self.now[c];
             let going = on != 0 && on != NOTHING;
@@ -1164,7 +1203,8 @@ impl canvas::Program<Message> for Squares<'_> {
                     if n > 0 {
                         f.fill(&triangle(Point::new(18.0, y), 13.0), c);
                     }
-                    words(&mut f, cut(&s.name, 14), Point::new(36.0, y), c, 13.0);
+                    words(&mut f, cut(&s.name, 11), Point::new(36.0, y), c, 13.0);
+                    dots(&mut f, Over::Scene(r, false), if hot { mix(DIM(), TEXT(), 0.5) } else { alpha(DIM(), 0.7) });
                 }
                 None if r == self.set.scenes.len() => {
                     words(&mut f, "+ Scene".into(), Point::new(36.0, y), if hot { TEXT() } else { DIM() }, 12.0);
@@ -1269,11 +1309,12 @@ impl canvas::Program<Message> for Squares<'_> {
                 let up = if clip.notes.is_empty() && clip.audio.is_none() { mid } else { q.y + 12.0 };
                 words(
                     &mut f,
-                    cut(&clip.name, 15),
+                    cut(&clip.name, if chosen { 11 } else { 15 }),
                     Point::new(q.x + START, up),
                     if playing { TEXT() } else { color },
                     12.0,
                 );
+                dots(&mut f, Over::Square(c, r, false), TEXT());
                 // what's in it, small
                 let (x0, w) = (q.x + START, q.width - START - 8.0);
                 let (y0, h) = (q.y + 22.0, q.height - 28.0);
