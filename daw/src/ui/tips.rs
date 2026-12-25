@@ -220,7 +220,9 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         }
         AddTrack(Kind::Instrument, _) => ("A track played by a synthesizer: basses, pads, leads", ""),
         AddTrack(Kind::Audio, _) => ("A track for recordings: a voice, a guitar, sound files", ""),
-        AddTrack(Kind::Group, _) => ("A folder of tracks with one fader. It takes in the selected track", ""),
+        AddTrack(Kind::Group, _) => {
+            ("A folder of tracks with one fader. It takes in the selected track, and you can drag others in", "")
+        }
         AddTrack(..) => {
             ("One effect shared by many tracks, such as a reverb. Tracks send some of their sound to it", "")
         }

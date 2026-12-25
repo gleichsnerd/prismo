@@ -28,7 +28,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
          or a recording.\n\n\
          Double-click a row to add a clip. Drag a clip to move it, or its edge to make it longer or shorter. \
          Double-click a clip to change what's in it. For more, right-click anything, or press its \u{2026}\n\n\
-         Drag a track by its name to put it higher or lower.\n\n\
+         Drag a track by its name to put it higher or lower, or into a group.\n\n\
          Drag along the ruler at the top to choose a part to go round and round.",
         Some(View::Arrange),
     ),

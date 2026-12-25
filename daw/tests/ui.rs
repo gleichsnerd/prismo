@@ -141,7 +141,7 @@ fn transport_and_tracks() {
         ui.click("Group").unwrap();
     });
     let g = app.set.tracks.iter().find(|t| t.kind == Kind::Group).expect("a group");
-    assert_eq!(app.set.tracks[0].output, Some(g.id), "it took the selected track in");
+    assert!(app.set.tracks[0].id == g.id && app.set.tracks[1].output == Some(g.id), "it took the selected track in");
     for _ in 0..5 {
         let _ = app.update(Message::Undo);
     }
@@ -4824,10 +4824,12 @@ fn tracks_are_dragged_into_place() {
     drive(&mut app, |ui| release(ui, head(2)));
     assert_eq!(names(&app), ["Bass", "Drums", "Pad", "Keys"]);
     assert!(app.carry.is_none() && app.status.starts_with("Moved"), "{}", app.status);
-    // over the master, it stays among the tracks
+    // over the master, it's the last of the tracks
     press_at(&mut app, head(0));
     over(&mut app, head(4));
     drive(&mut app, |ui| release(ui, head(4)));
+    assert_eq!(names(&app), ["Drums", "Pad", "Keys", "Bass"]);
+    let _ = app.update(Message::Undo);
     assert_eq!(names(&app), ["Bass", "Drums", "Pad", "Keys"]);
     let _ = app.update(Message::Undo);
     assert_eq!(app.set, was, "one step");
@@ -5043,4 +5045,55 @@ fn a_drop_is_one_step() {
             }
         }
     }
+}
+
+/// Groups are like folders: tracks are dragged in and out, and one takes its own along.
+#[test]
+fn tracks_are_dragged_into_a_group() {
+    let mut app = App::new(Set::demo(), None, false);
+    let list = |app: &App| {
+        let one =
+            |t: &prismo_daw::model::Track| if t.output.is_some() { format!("({})", t.name) } else { t.name.clone() };
+        app.set.tracks.iter().map(one).collect::<Vec<_>>().join(" ")
+    };
+    let carry = |app: &mut App, from: usize, to: &[usize]| {
+        // (by the name: the buttons are to its right)
+        let head = |lane: usize| Point::new(70.0, row_y(lane) - 22.0);
+        drive(app, |ui| press(ui, head(from)));
+        for l in to {
+            drive(app, |ui| {
+                ui.point_at(head(*l));
+                ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: head(*l) })]);
+            });
+        }
+        let last = head(*to.last().unwrap());
+        drive(app, |ui| release(ui, last));
+    };
+    // a new group's where the chosen track was, with it inside
+    let _ = app.update(Message::SelectTrack(app.set.tracks[1].id));
+    let _ = app.update(Message::AddTrack(Kind::Group, Instrument::kit()));
+    assert_eq!(list(&app), "Pad Group (Bass) Drums Keys");
+    let was = app.set.clone();
+    carry(&mut app, 3, &[2]);
+    assert_eq!(list(&app), "Pad Group (Drums) (Bass) Keys");
+    assert!(app.status.starts_with("Moved into Group"), "{}", app.status);
+    shot(&app, "grouped");
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was, "one step");
+    // the group itself, with what's in it, to the top
+    carry(&mut app, 1, &[0]);
+    assert_eq!(list(&app), "Group (Bass) Pad Drums Keys");
+    // the first in it, out over the top
+    carry(&mut app, 1, &[0]);
+    assert_eq!(list(&app), "Bass Group Pad Drums Keys");
+    // in by the list of where it goes, and the group deleted from round it
+    let (bass, group) = (app.set.tracks[0].id, app.set.tracks[1].id);
+    let _ = app.update(Message::Output(app.set.tracks[4].id, "Group".into()));
+    let _ = app.update(Message::Output(bass, "Group".into()));
+    assert_eq!(list(&app), "Group (Keys) (Bass) Pad Drums");
+    let _ = app.update(Message::MoveTrack(bass, 1));
+    assert_eq!(list(&app), "Group (Keys) Pad Bass Drums");
+    let _ = app.update(Message::RemoveTrack(group));
+    assert_eq!(list(&app), "Keys Pad Bass Drums");
+    assert!(app.status.contains("not the tracks in it"), "{}", app.status);
 }

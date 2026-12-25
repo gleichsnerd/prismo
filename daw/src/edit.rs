@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::instrument::Expression;
 use crate::model::{
     AudioPart, Carried, Clip, Device, Instrument, Kind, Looped, MeterChange, Moved, Note, Pin, Point, Set, Take,
-    TempoChange, Touch, along,
+    TempoChange, Touch, Track, along,
 };
 use crate::time;
 use crate::ui::roll::Under;
@@ -1471,6 +1471,93 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
     into
 }
 
+/// A track, and if it's a group all that's in it, in the order they're listed.
+pub fn family(set: &Set, id: u64) -> Vec<u64> {
+    let within = |t: &Track| {
+        let (mut at, mut n) = (t.output, 0);
+        while let Some(g) = at {
+            if g == id {
+                return true;
+            }
+            (at, n) = (set.track(g).and_then(|t| t.output), n + 1);
+            if n > 64 {
+                break;
+            }
+        }
+        false
+    };
+    set.tracks.iter().filter(|t| t.id == id || within(t)).map(|t| t.id).collect()
+}
+
+/// Take a track out of the list, with all that's in it, and put them back at a place found once
+/// they're gone, in this group or none.
+fn replant(set: &mut Set, id: u64, group: Option<u64>, at: impl FnOnce(&Set) -> usize) {
+    let all = family(set, id);
+    let (mut moved, rest): (Vec<Track>, Vec<Track>) = set.tracks.drain(..).partition(|t| all.contains(&t.id));
+    // (a group comes before what's in it, however they were)
+    moved.sort_by_key(|t| t.id != id);
+    moved[0].output = group;
+    set.tracks = rest;
+    let at = at(set).min(set.tracks.len());
+    set.tracks.splice(at..at, moved);
+}
+
+/// Just past a track and all that's in it.
+fn past(set: &Set, id: u64) -> usize {
+    let all = family(set, id);
+    set.tracks.iter().rposition(|t| all.contains(&t.id)).map_or(set.tracks.len(), |i| i + 1)
+}
+
+/// Move a track to where another is, as it's dragged over it: up to before it, down to after it.
+/// Groups are like folders: what's put among a group's tracks is in it, what's put past them isn't,
+/// and a group brings its own along. Over the master, it's last. Whether anything changed.
+pub fn move_track(set: &mut Set, id: u64, over: u64) -> bool {
+    let place = |s: &Set, id: u64| s.tracks.iter().position(|t| t.id == id);
+    let Some(from) = place(set, id).filter(|_| !family(set, id).contains(&over)) else { return false };
+    let shared = |t: &Track| t.kind == Kind::Return;
+    let was: Vec<(u64, Option<u64>)> = set.tracks.iter().map(|t| (t.id, t.output)).collect();
+    if over == set.master.id {
+        if shared(&set.tracks[from]) {
+            return false;
+        }
+        replant(set, id, None, |s| s.tracks.iter().position(shared).unwrap_or(s.tracks.len()));
+    } else {
+        let Some(to) = place(set, over) else { return false };
+        // (the shared effects have a place of their own, under the rest)
+        if shared(&set.tracks[from]) != shared(&set.tracks[to]) {
+            return false;
+        }
+        let o = &set.tracks[to];
+        let into = o.kind == Kind::Group && !o.folded;
+        let beside = o.output;
+        match (from < to, into) {
+            (true, true) => replant(set, id, Some(over), |s| place(s, over).map_or(0, |i| i + 1)),
+            (true, false) => replant(set, id, beside, |s| past(s, over)),
+            _ => replant(set, id, beside, |s| place(s, over).unwrap_or(0)),
+        }
+    }
+    was != set.tracks.iter().map(|t| (t.id, t.output)).collect::<Vec<_>>()
+}
+
+/// Put a track in a group, after what's in it already; or in none, after the one it was in.
+pub fn put_in_group(set: &mut Set, id: u64, group: Option<u64>) -> bool {
+    let now = set.track(id).and_then(|t| t.output);
+    if now == group || group.is_some_and(|g| family(set, id).contains(&g)) {
+        return false;
+    }
+    // (out of all of them, if it's in one in another)
+    let (mut out, mut n) = (now, 0);
+    while let Some(g) = out.and_then(|g| set.track(g)).and_then(|t| t.output) {
+        (out, n) = (Some(g), n + 1);
+        if n > 64 {
+            break;
+        }
+    }
+    let Some(by) = group.or(out) else { return false };
+    replant(set, id, group, |s| past(s, by));
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1883,5 +1970,57 @@ mod tests {
         assert_eq!(pieces[0], c);
         let starts: Vec<f64> = pieces.iter().map(|p| s.clip(*p).unwrap().1.start).collect();
         assert_eq!(starts, vec![4.0, 6.0, 8.0, 10.0]);
+    }
+
+    /// Groups are folders: what's dragged among a group's tracks is in it, and a group takes its own along.
+    #[test]
+    fn groups_are_like_folders() {
+        let mut s = Set::default();
+        let mut add = |n: &str, k| s.add_track_of(n, k, Instrument::kit());
+        let (a, g, b, c, d) = (
+            add("a", Kind::Instrument),
+            add("g", Kind::Group),
+            add("b", Kind::Instrument),
+            add("c", Kind::Instrument),
+            add("d", Kind::Instrument),
+        );
+        let fx = add("fx", Kind::Return);
+        assert!(put_in_group(&mut s, b, Some(g)) && put_in_group(&mut s, c, Some(g)));
+        let master = s.master.id;
+        // as it's listed: what's in the group in brackets
+        let list = |s: &Set| {
+            let one = |t: &Track| if t.output.is_some() { format!("({})", t.name) } else { t.name.clone() };
+            s.tracks.iter().map(one).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(list(&s), "a g (b) (c) d fx");
+        // down over the group: into it, along it, and out again
+        for (over, then) in
+            [(g, "g (a) (b) (c) d fx"), (b, "g (b) (a) (c) d fx"), (c, "g (b) (c) (a) d fx"), (d, "g (b) (c) d a fx")]
+        {
+            assert!(move_track(&mut s, a, over));
+            assert_eq!(list(&s), then);
+        }
+        // and back up
+        for (over, then) in
+            [(d, "g (b) (c) a d fx"), (c, "g (b) (a) (c) d fx"), (b, "g (a) (b) (c) d fx"), (g, "a g (b) (c) d fx")]
+        {
+            assert!(move_track(&mut s, a, over));
+            assert_eq!(list(&s), then);
+        }
+        // the group, with its own; not into itself; nor among the shared effects
+        assert!(move_track(&mut s, g, d));
+        assert_eq!(list(&s), "a d g (b) (c) fx");
+        assert!(!move_track(&mut s, g, b) && !move_track(&mut s, g, fx) && !put_in_group(&mut s, g, Some(g)));
+        // the last thing there is, out by way of the master
+        assert!(move_track(&mut s, c, master));
+        assert_eq!(list(&s), "a d g (b) c fx");
+        assert!(!move_track(&mut s, c, master), "it's there already");
+        // folded, it's gone past
+        s.track_mut(g).unwrap().folded = true;
+        assert!(move_track(&mut s, d, g));
+        assert_eq!(list(&s), "a g (b) d c fx");
+        // out by the list, it's beside it
+        assert!(put_in_group(&mut s, b, None) && !put_in_group(&mut s, b, None));
+        assert_eq!(list(&s), "a g b d c fx");
     }
 }

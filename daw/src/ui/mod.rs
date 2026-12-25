@@ -4449,10 +4449,12 @@ impl App {
                     // a new group takes the selected track in
                     if kind == Kind::Group
                         && let Some(sel) = selected
-                        && let Some(t) = s.track_mut(sel)
-                        && matches!(t.kind, Kind::Instrument | Kind::Audio | Kind::Group)
+                        && let Some(k) = s.track(sel).map(|t| t.kind)
+                        && matches!(k, Kind::Instrument | Kind::Audio | Kind::Group)
                     {
-                        t.output = Some(made);
+                        // (in the place that had, whatever that was in)
+                        edit::move_track(s, made, sel);
+                        edit::put_in_group(s, sel, Some(made));
                     }
                     if kind == Kind::Return {
                         s.add_device(made, "reverb");
@@ -4466,11 +4468,18 @@ impl App {
             Message::RemoveTrack(id) => {
                 let name = self.set.track(id).map(|t| t.name.clone()).unwrap_or_default();
                 self.status = format!("Deleted {name}. Undo ({}) brings it back", tips::keys("Cmd+Z"));
+                let of = self.set.track(id).and_then(|t| t.output);
+                if self.set.children(id).next().is_some() {
+                    self.status = format!(
+                        "Deleted {name}, but not the tracks in it. Undo ({}) brings it back",
+                        tips::keys("Cmd+Z")
+                    );
+                }
                 self.edit(|s| {
                     s.tracks.retain(|t| t.id != id);
                     for t in &mut s.tracks {
                         if t.output == Some(id) {
-                            t.output = None;
+                            t.output = of;
                         }
                         t.sends.retain(|x| x.to != id);
                         for d in &mut t.devices {
@@ -4921,9 +4930,7 @@ impl App {
             Message::Output(id, label) => {
                 let to = self.set.tracks.iter().find(|t| t.kind == Kind::Group && t.name == label).map(|t| t.id);
                 self.edit(|s| {
-                    if let Some(t) = s.track_mut(id) {
-                        t.output = to.filter(|g| *g != id);
-                    }
+                    edit::put_in_group(s, id, to);
                 });
             }
             Message::Fold(id) => self.edit(|s| {
@@ -4945,18 +4952,17 @@ impl App {
             }
             Message::TrackOver(over) => {
                 let Some((id, _)) = self.carry.filter(|c| c.0 != over) else { return Task::none() };
-                let at = |id: u64| self.set.tracks.iter().position(|t| t.id == id);
-                let (Some(i), Some(j)) = (at(id), at(over)) else { return Task::none() };
-                // (the shared effects have a place of their own, under the rest)
-                let shared = |i: usize| self.set.tracks[i].kind == Kind::Return;
-                if shared(i) != shared(j) {
+                if !edit::move_track(&mut self.set.clone(), id, over) {
                     return Task::none();
                 }
                 self.carry = Some((id, true));
                 self.gesture(|s| {
-                    let t = s.tracks.remove(i);
-                    s.tracks.insert(j, t);
+                    edit::move_track(s, id, over);
                 });
+                self.status = match self.set.track(id).and_then(|t| t.output).and_then(|g| self.set.track(g)) {
+                    Some(g) => format!("In {}", g.name),
+                    None => String::new(),
+                };
             }
             Message::PickUp(h) => {
                 self.holding = Some(h);
@@ -5011,15 +5017,26 @@ impl App {
                 }
                 if self.carry.take().is_some_and(|c| c.1) {
                     self.step_done();
-                    self.status = format!("Moved. Undo ({}) puts it back", tips::keys("Cmd+Z"));
+                    let to = self.track.and_then(|t| self.set.track(t)?.output).and_then(|g| self.set.track(g));
+                    let to = to.map_or(String::new(), |g| format!(" into {}", g.name));
+                    self.status = format!("Moved{to}. Undo ({}) puts it back", tips::keys("Cmd+Z"));
                 }
             }
-            Message::MoveTrack(id, by) => self.edit(|s| {
-                let Some(i) = s.tracks.iter().position(|t| t.id == id) else { return };
-                let j = (i as i32 + by).clamp(0, s.tracks.len() as i32 - 1) as usize;
-                let t = s.tracks.remove(i);
-                s.tracks.insert(j, t);
-            }),
+            Message::MoveTrack(id, by) => {
+                // the one above it, or below all that's in it
+                let own = edit::family(&self.set, id);
+                let others: Vec<u64> = self.order().into_iter().filter(|t| *t == id || !own.contains(t)).collect();
+                let i = others.iter().position(|t| *t == id).map_or(-1, |i| i as i32 + by);
+                let over = usize::try_from(i).ok().and_then(|i| others.get(i)).copied();
+                let over = over.or((by > 0).then_some(self.set.master.id));
+                if let Some(over) = over.filter(|o| edit::move_track(&mut self.set.clone(), id, *o)) {
+                    self.edit(|s| {
+                        edit::move_track(s, id, over);
+                    });
+                } else {
+                    self.status = if by < 0 { "It's at the top already" } else { "It's at the bottom already" }.into();
+                }
+            }
             Message::AddSend(id, label) => {
                 let to = self.set.tracks.iter().find(|t| t.kind == Kind::Return && t.name == label).map(|t| t.id);
                 if let Some(to) = to {
