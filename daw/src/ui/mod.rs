@@ -5731,7 +5731,13 @@ impl App {
                         (c.name, c.notes) = (p.name.into(), p.notes());
                     }
                 });
-                if let Some(c) = made {
+                if let Some(c) = made
+                    && self.view == View::Clips
+                {
+                    self.track = Some(id);
+                    self.into_square(c);
+                    self.status = "Press its arrow to hear it. Double-click it to change its notes".into();
+                } else if let Some(c) = made {
                     let go = self.update(Message::OpenClip(c));
                     self.status = "Press Play to hear it. Its notes are below, to change as you like".into();
                     return go;
@@ -5899,6 +5905,20 @@ impl App {
             }
             Message::ScriptRun => {
                 self.set.script = self.editor.text();
+                // the one there is to try has tracks to play on, or it'd be silent
+                let has = |s: &Set, n: &str| s.tracks.iter().any(|t| t.name == n);
+                let bare = !(has(&self.set, "Drums") && has(&self.set, "Bass"));
+                if self.set.script.trim() == EXAMPLE.trim() && bare {
+                    self.edit(|s| {
+                        if !has(s, "Drums") {
+                            s.add_track("Drums", Instrument::kit());
+                        }
+                        if !has(s, "Bass") {
+                            s.add_track("Bass", Instrument::prism(Some("Reese")));
+                        }
+                    });
+                    self.status = "It plays Drums and Bass, so they've been added. Press Play".into();
+                }
                 let src = self.set.script.clone();
                 match &self.script {
                     Some(s) => {
@@ -7564,6 +7584,10 @@ impl App {
         }
         let main = match self.view {
             View::Arrange => self.arrange_view(),
+            // (none of these has anything to show till there's a track)
+            View::Mixer | View::Stage | View::Clips if self.set.tracks.is_empty() => {
+                container(self.first_track()).center(Fill).into()
+            }
             View::Clips => self.clips_view(),
             View::Studio => self.studio_view(),
             View::Mixer => self.mixer_view(),

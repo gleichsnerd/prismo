@@ -443,7 +443,7 @@ impl App {
     }
 
     /// A project with nothing in it: what to add first.
-    fn first_track(&self) -> Element<'_, Message> {
+    pub(super) fn first_track(&self) -> Element<'_, Message> {
         let choice = |title: &'static str, words: &'static str, m: Message| {
             button(
                 column![text(title).size(15).font(SANS).color(TEXT()), text(words).size(11).font(SANS).color(DIM())]
@@ -720,6 +720,9 @@ impl App {
             _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
             (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
             (View::Studio, ..) => "Turn a dial or drag the picture, and listen. Play with your computer's keys.",
+            (View::Clips, ..) if self.set.tracks.iter().all(|t| t.slots.is_empty()) => {
+                "Click a square to put a clip in it. Clips play round and round, together or one at a time."
+            }
             (View::Clips, ..) => "Press the arrow to start a clip, or the clip to change it.",
             (View::Stage, ..) => "Play your song live: jump between scenes, and drag in the box to change the sound.",
             (View::Score, ..) => "The song as code: change it and run it, or copy it somewhere.",

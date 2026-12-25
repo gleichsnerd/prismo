@@ -801,6 +801,7 @@ impl App {
                 text("Add a track").size(11).font(SANS).color(DIM()),
                 add("Synth", Kind::Instrument, Instrument::prism(Some("Pluck"))),
                 add("Drums", Kind::Instrument, Instrument::kit()),
+                add("Piano", Kind::Instrument, Instrument::sampler("Grand piano")),
                 add("Audio", Kind::Audio, Instrument::kit()),
             ]
             .spacing(5)
@@ -827,17 +828,7 @@ impl App {
         .height(size.height);
         let grid = super::say::many("Clip grid", grid, |a| self.square_words(a));
         let both = scrollable::Direction::Both { vertical: Default::default(), horizontal: Default::default() };
-        let body: Element<_> = if self.set.tracks.is_empty() {
-            container(tips::empty(
-                "No tracks yet",
-                "Add a synth or some drums above. Each gets a column of squares to fill with clips.",
-            ))
-            .padding(30)
-            .height(Fill)
-            .into()
-        } else {
-            scrollable(grid).direction(both).width(Fill).height(Fill).into()
-        };
+        let body: Element<_> = scrollable(grid).direction(both).width(Fill).height(Fill).into();
         column![container(tools).padding([8, 12]).width(Fill).style(panel), body].height(Fill).into()
     }
 
@@ -1009,6 +1000,10 @@ impl Squares<'_> {
     fn rect(&self, c: usize, r: usize) -> Rectangle {
         square(c, r)
     }
+    /// The top square of a track with no clips at all: it says what it's for, and one click does it.
+    fn first(&self, c: usize, r: usize) -> bool {
+        r == 0 && (0..self.rows).all(|r| self.clip(c, r).is_none())
+    }
     fn clip(&self, c: usize, r: usize) -> Option<&Clip> {
         there(self.set, self.cols[c].id, r)
     }
@@ -1064,7 +1059,9 @@ impl canvas::Program<Message> for Squares<'_> {
                                 Message::GridChoose(track, r)
                             }
                             // empty: chosen, then made; or at once by its +
-                            None if start || double || self.cols[c].arm => Message::GridAdd(track, r),
+                            None if start || double || self.cols[c].arm || self.first(c, r) => {
+                                Message::GridAdd(track, r)
+                            }
                             None => Message::GridChoose(track, r),
                         }
                     }
@@ -1221,7 +1218,7 @@ impl canvas::Program<Message> for Squares<'_> {
                         if hot {
                             words(&mut f, "Record here".into(), Point::new(q.x + 28.0, mid), DIM(), 11.0);
                         }
-                    } else if hot || chosen {
+                    } else if hot || chosen || self.first(c, r) {
                         words(&mut f, "+".into(), Point::new(q.x + 9.0, mid), if hot { TEXT() } else { DIM() }, 16.0);
                         words(&mut f, "Add a clip".into(), Point::new(q.x + 28.0, mid), DIM(), 11.0);
                     }

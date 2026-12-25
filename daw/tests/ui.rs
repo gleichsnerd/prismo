@@ -3288,3 +3288,42 @@ fn a_voice_from_nothing() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn no_page_is_a_dead_end() {
+    use prismo_daw::ui::View;
+    for (v, n) in [(View::Clips, "clips"), (View::Mixer, "mixer"), (View::Stage, "stage")] {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::SetView(v));
+        shot(&app, &format!("empty-{n}"));
+        drive(&mut app, |ui| {
+            ui.click("Or sax, harp, organ").unwrap();
+        });
+        // what was asked for is there, on the page it was asked for on
+        assert_eq!((app.set.tracks.len(), app.view), (1, v), "{n}");
+        drive(&mut app, |ui| assert!(ui.find("What would you like to start with?").is_err()));
+        shot(&app, &format!("begun-{n}"));
+    }
+    // on the page of squares, what's added goes into one, and its page knows it's there
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::SetView(View::Clips));
+    let _ = app.update(Message::AddTrack(Kind::Instrument, prismo_daw::model::Instrument::sampler("Harp")));
+    let _ = app.update(Message::SetTab(Tab::Editor));
+    drive(&mut app, |ui| {
+        ui.click("Start with a tune").unwrap();
+    });
+    let t = &app.set.tracks[0];
+    assert_eq!((t.slots.len(), t.clips.len()), (1, 0));
+    assert!(!t.slots[0].clip.notes.is_empty());
+    shot(&app, "squares-filled");
+    // the code there is to try is heard, in a song with nothing in it
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Script));
+    let _ = app.update(Message::ScriptRun);
+    let names = |a: &App| a.set.tracks.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&app), ["Drums", "Bass"]);
+    let _ = app.update(Message::ScriptRun);
+    assert_eq!(app.set.tracks.len(), 2, "once");
+    let _ = app.update(Message::Undo);
+    assert!(app.set.tracks.is_empty());
+}

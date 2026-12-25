@@ -95,7 +95,7 @@ impl App {
     fn devices_tab(&self) -> Element<'_, Message> {
         let Some(t) = self.track.and_then(|id| self.set.track(id)) else {
             return container(if self.set.tracks.is_empty() {
-                super::tips::empty("Nothing here yet", "Add a track above. Its sound and its effects will show here.")
+                super::tips::empty("Nothing here yet", "Once there's a track, its sound and its effects show here.")
             } else {
                 super::tips::empty("No track selected", "Click a track on the left. Its sound and effects show here.")
             })
@@ -1046,7 +1046,9 @@ impl App {
         let Some((t, c)) = self.open_clip() else {
             // what can be done about it, for the track that's chosen
             let t = self.track.and_then(|t| self.set.track(t));
-            if let Some(t) = t.filter(|t| t.kind == Kind::Audio && t.clips.is_empty() && self.set.behind(t).is_none()) {
+            if let Some(t) = t.filter(|t| {
+                t.kind == Kind::Audio && t.clips.is_empty() && t.slots.is_empty() && self.set.behind(t).is_none()
+            }) {
                 let way = |what, on, m, words| {
                     row![small(what, on, ROSE(), m), note(words)].spacing(10).align_y(Alignment::Center)
                 };
@@ -1078,7 +1080,7 @@ impl App {
                 .padding(20)
                 .into();
             };
-            if let Some(c) = t.clips.first() {
+            if let Some(c) = t.clips.first().or(t.slots.first().map(|s| &s.clip)) {
                 return container(
                     column![
                         super::tips::empty("No clip open", "Double-click any clip to see its notes and change them."),
@@ -1090,6 +1092,11 @@ impl App {
                 .into();
             }
             let start = crate::time::bar_of(&self.set, self.playhead.max(0.0)).1;
+            // (on the page of squares, into one of those)
+            let add = match self.view {
+                super::View::Clips => Message::GridAdd(t.id, 0),
+                _ => Message::CreateClip { track: t.id, start },
+            };
             let way = |what, m, words| {
                 row![small(what, false, MINT(), m), note(words)].spacing(10).align_y(Alignment::Center)
             };
@@ -1097,7 +1104,7 @@ impl App {
                 column![
                     text(format!("{} has nothing to play yet", t.name)).size(15).font(SANS).color(TEXT()),
                     way(ready_made(t), Message::ReadyMade(t.id), "Ready-made, to play and change"),
-                    way("+ Add a clip", Message::CreateClip { track: t.id, start }, "Empty, to click notes into"),
+                    way("+ Add a clip", add, "Empty, to click notes into"),
                     way("Play it yourself", Message::TogglePiano, "The letters on your keyboard become its keys"),
                 ]
                 .spacing(12),
