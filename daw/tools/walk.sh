@@ -18,6 +18,8 @@ Xvfb :78 -screen 0 1480x940x24 +extension GLX >/dev/null 2>&1 & screen=$!
 sleep 1
 target/debug/prismo ${SONG:-} >"$out/log.txt" 2>&1 & app=$!
 sleep 8
+# (the window's size, if it's to be another: SIZE="1100 700")
+[ -n "${SIZE:-}" ] && xdotool search --name . windowsize $SIZE 2>/dev/null && sleep 2
 n=0
 for c in "$@"; do
   case $c in

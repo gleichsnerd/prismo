@@ -2705,6 +2705,8 @@ impl App {
                         "There's nothing to play yet. Add a track to begin".into()
                     } else if self.panel && self.tab == Tab::Script {
                         "There's nothing to play yet. Press Run first, and the code plays".into()
+                    } else if self.set.tracks.iter().any(|t| !t.clips.is_empty() || !t.slots.is_empty()) {
+                        "There's nothing to play yet: the clips are empty. Open one and click to add notes".into()
                     } else {
                         "There's nothing to play yet. Add a clip to a track, or press Start with… on one".into()
                     };
@@ -8473,7 +8475,8 @@ impl App {
 
     /// Whether there's nothing in the song that could be heard, but the click.
     fn nothing_at_all(&self) -> bool {
-        let clips = self.set.tracks.iter().all(|t| t.clips.is_empty() && t.slots.is_empty());
+        let bare = |c: &Clip| c.notes.is_empty() && c.audio.is_none();
+        let clips = self.set.tracks.iter().all(|t| t.clips.iter().chain(t.slots.iter().map(|s| &s.clip)).all(bare));
         clips && self.loops.is_empty() && self.set.film.is_none() && !self.set.metronome
     }
 
@@ -9139,7 +9142,7 @@ mod copies {
         assert!(app.status.starts_with("Press Play to hear this code"), "{}", app.status);
         assert!(!app.dirty, "nothing to save yet");
         // and an empty song is known for one (the band's has its click on)
-        for (name, empty) in [("band", false), ("empty", true), ("beat", true), ("demo", false)] {
+        for (name, empty) in [("band", false), ("empty", true), ("beat", true), ("demo", false), ("first", true)] {
             let mut app = App::new(Set::default(), None, false);
             let _ = app.update(Message::Template(name.into()));
             assert_eq!(app.nothing_at_all(), empty, "{name}");
