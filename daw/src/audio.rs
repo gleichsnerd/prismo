@@ -580,8 +580,9 @@ impl Strip {
             leaves: 0,
             inbox: Vec::with_capacity(1024 + 256),
             live: 0,
-            gain: [0.0; 2],
-            sends: [0.0; MAX_SENDS],
+            // (not anywhere yet: a fader doesn't come up from nothing when a song begins)
+            gain: [f32::NAN; 2],
+            sends: [f32::NAN; MAX_SENDS],
             ramps: [(0.0, 0.0); MAX_SENDS],
             sides: std::array::from_fn(|_| vec![]),
             params: vec![0.0; 256],
@@ -2677,13 +2678,14 @@ impl Job<'_> {
         // here with the track; one after it is quiet already.
         for (k, (_, before)) in slot.sends.iter().enumerate().take(MAX_SENDS) {
             let g = if *before && !slot.audible { 0.0 } else { db(send_levels[k]) };
-            strip.ramps[k] = (strip.sends[k], g);
+            strip.ramps[k] = (if strip.sends[k].is_nan() { g } else { strip.sends[k] }, g);
             strip.sends[k] = g;
         }
         // the fader
         let target = if slot.audible { pan_gains(db(volume) * track.crossed(set.crossfade), pan) } else { [0.0; 2] };
         for c in 0..2 {
-            let (from, to) = (strip.gain[c], target[c]);
+            let to = target[c];
+            let from = if strip.gain[c].is_nan() { to } else { strip.gain[c] };
             for i in 0..n {
                 let k = from + (to - from) * (i + 1) as f32 / n as f32;
                 buf[i * 2 + c] *= k;
@@ -3470,6 +3472,23 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sound on the first beat is as loud as the same sound later on, through a group and all.
+    #[test]
+    fn the_first_hit_is_whole() {
+        let mut s = Set::default();
+        let group = s.add_track_of("Group", crate::model::Kind::Group, crate::model::Instrument::kit());
+        let t = s.add_track("Drums", crate::model::Instrument::kit());
+        s.track_mut(t).unwrap().output = Some(group);
+        let c = s.add_clip(t, 0.0, 8.0).unwrap();
+        let kick =
+            |start: f64| crate::model::Note { key: 36, start, length: 0.25, velocity: 1.0, ..Default::default() };
+        s.clip_mut(c).unwrap().notes = vec![kick(0.0), kick(4.0)];
+        let x = bounce(&s, &Default::default(), 48000.0, 0.0);
+        let at = (s.seconds(4.0) * 48000.0).round() as usize * 2;
+        let peak = |from: usize| x[from..from + 480].iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!((peak(0) / peak(at) - 1.0).abs() < 0.05, "{} {}", peak(0), peak(at));
+    }
     use crate::model::{AudioPart, Instrument, Note, Point, Send, Target, TempoChange};
 
     fn rms(x: &[f32]) -> f32 {
