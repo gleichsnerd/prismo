@@ -1088,6 +1088,17 @@ pub struct Heard {
     began: std::time::Instant,
 }
 
+/// What's wrong with how loud a recording is, if anything is.
+fn loud_or_quiet(a: &Audio) -> Option<&'static str> {
+    let top = |p: &(f32, f32)| p.0.abs().max(p.1.abs());
+    // (as loud as can be, more than once: it was louder than that, and its tops are cut off)
+    if a.peaks.iter().filter(|p| top(p) >= 0.999).count() >= 3 {
+        return Some("Recorded, but too loud: it may crackle. Turn the input down, or move back a little");
+    }
+    let most = a.peaks.iter().map(top).fold(0f32, f32::max);
+    (most < 0.03).then_some("Recorded, but very quietly. Turn the input up, or move closer")
+}
+
 /// Said while Record waits for the input.
 const OPENING: &str = "Getting the microphone. Allow it if you're asked, and recording starts";
 
@@ -8421,6 +8432,7 @@ impl App {
         // (a Mac that hasn't let Prismo hear hands it silence, and says nothing)
         let mute = |a: &Audio| a.peaks.iter().all(|(lo, hi)| lo.abs().max(hi.abs()) < 2e-4);
         let silent = !sounds.is_empty() && sounds.iter().all(|(_, _, a)| mute(a));
+        let how_loud = sounds.iter().find_map(|(_, _, a)| loud_or_quiet(a));
         let unplayed = !played.is_empty()
             && sounds.is_empty()
             && played.iter().all(|(_, notes, _, moves)| notes.is_empty() && moves.is_empty());
@@ -8480,6 +8492,9 @@ impl App {
             } else {
                 format!("Recorded. To try again, press Undo ({}) and record once more", tips::keys("Cmd+Z"))
             };
+        }
+        if let (false, Some(how)) = (silent, how_loud) {
+            self.status = format!("{how}. To try again, press Undo ({}) first", tips::keys("Cmd+Z"));
         }
         if silent {
             self.status = if cfg!(target_os = "macos") {
@@ -9160,7 +9175,12 @@ mod takes {
     fn a_silent_microphone_is_said() {
         let dir = std::env::temp_dir().join(format!("prismo-silent-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for (loud, says) in [(0.0f32, "Couldn't hear anything"), (0.2, "Recorded")] {
+        for (loud, says) in [
+            (0.0f32, "Couldn't hear anything"),
+            (0.2, "Recorded. "),
+            (0.01, "Recorded, but very quietly"),
+            (1.2, "Recorded, but too loud"),
+        ] {
             let mut app = App::new(Set::demo(), None, false);
             let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
             let id = app.set.tracks.last().unwrap().id;
@@ -9245,6 +9265,21 @@ mod stray {
                 assert!(app.set == was || said || seen, "{k} says nothing (a note chosen: {note})");
             }
         }
+    }
+
+    #[test]
+    fn a_take_thats_too_quiet_or_too_loud_is_said_to_be() {
+        let of = |v: f32| {
+            let tone = (0..48000).flat_map(|i| [(i as f32 * 0.05).sin() * v; 2]).map(|x| x.clamp(-1.0, 1.0));
+            loud_or_quiet(&Audio::new(tone.collect()))
+        };
+        assert!(of(0.01).unwrap().contains("quietly"));
+        assert_eq!((of(0.1), of(0.9)), (None, None));
+        assert!(of(1.6).unwrap().contains("too loud"));
+        // one loud knock isn't a loud recording
+        let mut knock = vec![0.2f32; 48000];
+        knock[4000] = 1.0;
+        assert_eq!(loud_or_quiet(&Audio::new(knock)), None);
     }
 
     #[test]
