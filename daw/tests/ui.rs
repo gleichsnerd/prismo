@@ -3702,7 +3702,7 @@ fn find_forgives_and_never_gives_up() {
     // a right spelling isn't guessed at
     assert_eq!(find(&app, "reverb").1, How::Found);
     let (of, how) = find(&app, "qqqq");
-    assert!(how == How::Lost && of[0].0.starts_with("First steps"), "{of:?}");
+    assert!(how == How::Lost && of[0].0.contains("in Browse") && of[1].0.starts_with("First steps"), "{of:?}");
     let _ = app.update(Message::OpenPalette);
     let _ = app.update(Message::PaletteQuery("compresser".into()));
     shot(&app, "find-near");
@@ -4477,4 +4477,60 @@ fn effects_say_why_theyre_quiet() {
     assert!(app.status.contains("In time"), "{}", app.status);
     let _ = app.update(Message::Undo);
     assert_eq!(app.set, was, "one step");
+}
+
+/// What someone new would type comes to what they'd want.
+#[test]
+fn find_knows_what_people_ask() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+    let mut lost = vec![];
+    for (asked, want) in [
+        ("make it faster", "Faster"),
+        ("slow down song", "Slower"),
+        ("double speed", "Faster"),
+        ("make drums louder", "Louder: turn Drums up"),
+        ("turn down bass", "Quieter: turn Bass down"),
+        ("change pitch of voice", "Add In tune"),
+        ("fade out", "Change a recording"),
+        ("crossfade", "Change a recording"),
+        ("play backwards", "Change a recording"),
+        ("reverse", "Change a recording"),
+        ("trim", "Change a recording"),
+        ("rename", "Rename the track"),
+        ("change color", "Colour the track"),
+        ("move track", "Move the track"),
+        ("count in", "Swing, count-in"),
+        ("chord", "Add Chord"),
+        ("arpeggiator", "Add Arpeggiator"),
+        ("sidechain", "Add Compressor"),
+        ("automate volume", "Draw changes to the track's volume"),
+        ("stereo", "Add Utility"),
+        ("3/4", "Add a time signature"),
+        ("waltz", "Add a time signature"),
+        ("violin", "New track: Lead · Violin"),
+        ("808", "New track: Drum kit"),
+        ("kick", "New track: Drum kit"),
+        ("record my voice", "Add an audio track"),
+        ("install plugin", "Look for plugins"),
+        ("vst", "Look for plugins"),
+        ("connect keyboard", "Setup"),
+        ("save as mp3", "Export the song"),
+        ("spotify", "Export the song"),
+        ("verse", "Add a marker"),
+        ("quit", "Close Prismo"),
+        ("make my own sound", "Studio"),
+        ("crash recover", "History"),
+    ] {
+        let found = prismo_daw::ui::palette::matches(&app, asked);
+        let top: Vec<String> = found.iter().take(3).map(|f| f.0.clone()).collect();
+        if !top.iter().any(|n| n.starts_with(want)) {
+            lost.push(format!("{asked:?} wants {want:?}: {top:?}"));
+        }
+    }
+    assert!(lost.is_empty(), "{} not found:\n{}", lost.len(), lost.join("\n"));
+    // and what isn't there to do may be the name of a sound
+    let m = prismo_daw::ui::palette::matches(&app, "zither").iter().find(|m| m.0.contains("Browse")).unwrap().2.clone();
+    let _ = app.update(m);
+    assert_eq!((app.tab, app.browse_query.as_str()), (prismo_daw::ui::Tab::Browse, "zither"));
 }

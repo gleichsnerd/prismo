@@ -2681,6 +2681,7 @@ impl App {
                     || self.export.take().is_some()
                     || self.closing.take().is_some()
                 {
+                    self.leaving = None;
                 } else if self.help.take().is_some() {
                 } else if self.home {
                     self.home = false;

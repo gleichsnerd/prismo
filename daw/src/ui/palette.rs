@@ -12,14 +12,20 @@ pub const SHOWN: usize = 14;
 /// The commands matching a query: name, keys, and what it does.
 /// What else people call things, by how the command's name starts.
 const ALSO: &[(&str, &str)] = &[
-    ("export the song", "mp3 wav bounce render share send mixdown finish download"),
-    ("export audio", "mp3 wav bounce render share send mixdown finish download"),
-    ("faster", "speed bpm quicker"),
-    ("slower", "speed bpm slow down"),
+    (
+        "export the song",
+        "mp3 wav bounce render share send mixdown finish download youtube spotify soundcloud email phone save",
+    ),
+    (
+        "export audio",
+        "mp3 wav bounce render share send mixdown finish download youtube spotify soundcloud email phone save",
+    ),
+    ("faster", "speed bpm quicker double up song"),
+    ("slower", "speed bpm slow down half song"),
     ("tap the tempo", "speed bpm"),
     ("tempo,", "speed bpm"),
     ("metronome", "click beat count"),
-    ("add an audio track", "microphone mic sing voice vocals guitar record"),
+    ("add an audio track", "microphone mic sing singing voice vocals guitar record myself"),
     ("record", "microphone mic sing capture"),
     ("take a recording apart", "vocals acapella karaoke stems separate remove"),
     ("delete", "remove erase clear trash rid"),
@@ -33,7 +39,35 @@ const ALSO: &[(&str, &str)] = &[
     ("repeat clips", "again"),
     ("loop on", "repeat again cycle"),
     ("undo", "mistake back wrong oops"),
-    ("history", "mistake back restore earlier"),
+    ("history", "mistake back restore earlier crash recover recovery backup autosave lost everything"),
+    (
+        "change a recording",
+        "fade in out crossfade fades reverse backwards trim crop stretch speed pitch slice chop edit play",
+    ),
+    ("draw changes", "automate automation gradually fade in out ramp curve swell"),
+    ("swing,", "shuffle groove metronome countdown"),
+    ("add utility", "stereo mono left right wide narrow balance"),
+    ("add auto pan", "left right"),
+    ("add dimension", "widen wide stereo"),
+    ("add gate", "noise hiss hum background clean"),
+    ("add a marker", "verse chorus bridge intro section part label"),
+    ("add a group", "folder bus together"),
+    ("look for plugins", "vst vst3 clap au audio unit install kontakt serum"),
+    ("notes into the scale", "key wrong notes"),
+    ("humanize", "velocity natural robotic stiff"),
+    ("clip editor", "piano roll notes velocity edit"),
+    ("studio", "own create design synthesis synthesizer sound"),
+    ("close prismo", "quit exit leave"),
+    ("find a sound", "change instrument different another swap preset"),
+    ("add a time signature", "3/4 6/8 5/4 waltz meter beats bar"),
+    ("tempo,", "3/4 6/8 waltz bpm"),
+    ("add chord", "chords harmony"),
+    ("move the track", "order reorder arrange"),
+    ("rename", "name call title"),
+    ("colour the track", "color"),
+    ("new track: drum kit", "808 909 kick snare hat trap hip hop machine beat"),
+    ("new track: bass · deep sub", "808"),
+    ("new track: pad", "strings violin cello orchestra ambient"),
     ("help", "tutorial manual learn guide lost"),
     ("first steps", "tutorial learn beginner new"),
     ("keyboard shortcuts", "keys hotkeys"),
@@ -41,9 +75,12 @@ const ALSO: &[(&str, &str)] = &[
     ("normal size", "text font smaller zoom ui scale"),
     ("dark colours", "mode theme night black colors"),
     ("light colours", "mode theme day white colors"),
-    ("setup:", "settings preferences options speakers headphones sound no output microphone soundcard device"),
+    (
+        "setup:",
+        "settings preferences options speakers headphones sound no output microphone soundcard device connect keyboard midi usb plug",
+    ),
     ("buffer", "settings preferences crackle latency lag slow glitch"),
-    ("find a bluetooth", "midi wireless"),
+    ("find a bluetooth", "midi wireless connect"),
     ("play notes with the computer", "midi typing piano keys"),
     ("new project", "start over blank empty fresh song"),
     ("open a project", "load file song"),
@@ -60,7 +97,7 @@ const ALSO: &[(&str, &str)] = &[
     ("add reverb", "echo hall room space church"),
     ("add delay", "echo repeat"),
     ("add parametric eq", "equalizer equaliser bass treble tone"),
-    ("add compressor", "punch squash"),
+    ("add compressor", "punch squash sidechain duck ducking pump"),
     ("add distortion", "overdrive fuzz guitar"),
     ("transpose", "pitch higher lower key"),
     ("tidy the timing", "fix snap straighten"),
@@ -173,8 +210,8 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Play in time with others: Ableton Link, MIDI clock".into(), "".into(), Message::MoreSetup(true)),
         ("Tie a knob on a controller to a control".into(), "".into(), Message::MoreSetup(true)),
         ("Wish: the project's script".into(), "".into(), Message::SetTab(Tab::Script)),
-        ("Make Prismo's own sounds: drums, loops, chords".into(), "".into(), Message::MakeLibrary),
-        ("Take a recording apart: drums, bass, voice, rest".into(), "".into(), Message::SplitChosen),
+        ("Make the library's sounds: drums, loops, chords".into(), "".into(), Message::MakeLibrary),
+        ("Take a recording apart: drums, bass, vocals, rest".into(), "".into(), Message::SplitChosen),
         ("Bring in a film to make music to".into(), "".into(), Message::FilmPick),
         ("Open a Wish script (.wish)".into(), "".into(), Message::WishOpen),
         ("Save the script as a file (.wish)".into(), "".into(), Message::SaveWish(app.editor.text())),
@@ -189,6 +226,8 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Open a project".into(), "".into(), Message::Open),
         ("Save".into(), "".into(), Message::Save),
         ("Save as".into(), "".into(), Message::SaveAs),
+        ("Close Prismo".into(), "".into(), Message::Close(super::Close::Ask)),
+        ("Swing, count-in and tuning".into(), "".into(), Message::SetTab(Tab::Song)),
         ("Collect and save".into(), "".into(), Message::Collect),
         ("Import audio".into(), "".into(), Message::ImportAudio),
         ("Import a MIDI file".into(), "".into(), Message::ImportMidi),
@@ -205,7 +244,11 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             Message::AddTrack(Kind::Instrument, Instrument::sampler("Grand piano")),
         ),
         ("Add a sampler track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::sampler("Keys"))),
-        ("Add an audio track".into(), "".into(), Message::AddTrack(Kind::Audio, Instrument::kit())),
+        (
+            "Add an audio track: record a voice or an instrument".into(),
+            "".into(),
+            Message::AddTrack(Kind::Audio, Instrument::kit()),
+        ),
         ("Add a group (takes the selected track)".into(), "".into(), Message::AddTrack(Kind::Group, Instrument::kit())),
         ("Add a shared effect (return) track".into(), "".into(), Message::AddTrack(Kind::Return, Instrument::kit())),
     ];
@@ -227,8 +270,35 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     if let Some(t) = app.track {
         all.push(("Duplicate the track".into(), "".into(), Message::DuplicateTrack(t)));
         all.push(("Delete the track".into(), "".into(), Message::RemoveTrack(t)));
+        let there = |m: Message| Message::MenuDo(vec![Message::SetView(View::Arrange), m]);
+        all.push(("Rename the track".into(), "".into(), there(Message::Rename(Some(t)))));
+        all.push(("Move the track up".into(), "".into(), Message::MoveTrack(t, -1)));
+        all.push(("Move the track down".into(), "".into(), Message::MoveTrack(t, 1)));
+        all.push(("Colour the track".into(), "".into(), there(Message::TrackMenu(t))));
+        for what in ["Volume", "Pan"] {
+            let name = format!("Draw changes to the track's {} over the song", what.to_lowercase());
+            all.push((name, "".into(), there(Message::ShowLane(t, what.into()))));
+        }
+        if app.set.track(t).is_some_and(|t| t.kind == Kind::Instrument) {
+            for d in crate::notefx::Does::all() {
+                let name = format!("Add {}: {}", d.name(), d.words().to_lowercase());
+                all.push((name, "".into(), Message::AddNoteFx(t, d)));
+            }
+        }
     }
-    if let Some(t) = app.track.and_then(|t| app.set.track(t)) {
+    // a recording that's open, or chosen, has all this in its editor
+    if let Some((_, c)) = app.selected.first().copied().or(app.open).and_then(|c| app.set.clip(c))
+        && c.audio.is_some()
+    {
+        let go = Message::MenuDo(vec![Message::OpenClip(c.id)]);
+        all.push(("Change a recording: fades, speed, pitch, loudness, backwards".into(), "".into(), go));
+    } else {
+        let how = "Change a recording (choose one first): fades, speed, pitch, loudness, backwards";
+        all.push((how.into(), "".into(), Message::SetTab(Tab::Editor)));
+    }
+    // the chosen track first, then the others by name
+    let others = app.set.tracks.iter().filter(|t| Some(t.id) != app.track && t.kind != Kind::Master);
+    for t in app.track.and_then(|t| app.set.track(t)).into_iter().chain(others) {
         let by = |d: f32| Message::Volume(t.id, (t.volume + d).clamp(-60.0, 6.0));
         all.push((format!("Louder: turn {} up", t.name), "".into(), by(3.0)));
         all.push((format!("Quieter: turn {} down", t.name), "".into(), by(-3.0)));
@@ -277,10 +347,51 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             ));
         }
     }
+    // the sounds themselves, after everything there is to do
+    if !query.trim().is_empty() {
+        for c in app.choices.iter().filter(|c| !c.starts_with(crate::model::GEAR)) {
+            all.push((format!("New track: {c}"), "".into(), Message::UseInstrument(c.clone(), true)));
+        }
+    }
     let q = query.to_lowercase();
     let words: Vec<&str> = q.split_whitespace().collect();
     // (what's only there to make a sentence of it, if there's more)
-    let small = ["how", "do", "i", "the", "a", "an", "my", "to", "can", "it", "this", "is", "there", "with", "of"];
+    let small = [
+        "how",
+        "do",
+        "i",
+        "the",
+        "a",
+        "an",
+        "my",
+        "to",
+        "can",
+        "it",
+        "this",
+        "is",
+        "there",
+        "with",
+        "of",
+        "in",
+        "on",
+        "for",
+        "me",
+        "and",
+        "or",
+        "at",
+        "some",
+        "please",
+        "want",
+        "need",
+        "make",
+        "get",
+        "set",
+        "put",
+        "turn",
+        "change",
+        "everything",
+        "as",
+    ];
     let words = if words.iter().all(|w| small.contains(w)) {
         words
     } else {
@@ -290,13 +401,18 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     // nearly so; then whatever has most of the words
     let score = |name: &str, how: How| {
         let n = name.to_lowercase();
+        let has = |w: &str| n.split_whitespace().any(|x| x == w);
         let too: String = ALSO.iter().filter(|a| n.starts_with(a.0)).map(|a| a.1).collect::<Vec<_>>().join(" ");
         let any = |s: &str, f: &dyn Fn(&str) -> bool| s.split(|ch: char| !ch.is_alphanumeric()).any(f);
+        // (what it's called, before what's said about it)
+        let called = if n.starts_with("new track: ") { &n } else { n.split(": ").next().unwrap_or(&n) };
         let (mut miss, mut had) = (0, 0);
         for w in &words {
             miss += match () {
-                _ if any(&n, &|x| x.starts_with(w)) => 0,
-                _ if any(&too, &|x| x.starts_with(w)) => 1,
+                _ if any(called, &|x| x.starts_with(w)) => 0,
+                _ if any(&n, &|x| x.starts_with(w)) => 1,
+                _ if has(w) => 0,
+                _ if any(&too, &|x| x.starts_with(w)) || too.split(' ').any(|x| x == *w) => 1,
                 _ if n.contains(w) => 2,
                 _ if how != How::Found && any(&n, &|x| slip(w, x)) => 3,
                 _ if how != How::Found && any(&too, &|x| slip(w, x)) => 4,
@@ -329,6 +445,12 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             |n: &str| FIRST.iter().position(|f| n == *f || f.contains(' ') && n.starts_with(f)).unwrap_or(FIRST.len());
         all.sort_by_key(|c| at(&c.0));
     }
+    // (or it's the name of a sound, a loop or a plugin)
+    let among = || {
+        let q = query.trim().to_string();
+        let go = vec![Message::SetTab(Tab::Browse), Message::BrowseQuery(q.clone())];
+        (format!("Look for “{q}” in Browse"), String::new(), Message::MenuDo(go))
+    };
     for how in [How::Found, How::Near, How::Lost] {
         let mut scored: Vec<(usize, &(String, String, Message))> =
             all.iter().filter_map(|c| Some((score(&c.0, how)?, c))).collect();
@@ -350,12 +472,15 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             (n.clone(), super::tips::keys(k), m.clone())
         });
         // (guesses are few: a long list of them is no help)
-        return if how == How::Found { (of.collect(), how) } else { (of.take(5).collect(), How::Near) };
+        if how == How::Found {
+            return (of.collect(), how);
+        }
+        let mut of: Vec<_> = of.take(5).collect();
+        of.push(among());
+        return (of, How::Near);
     }
     let ways = ["First steps", "Help:", "Keyboard shortcuts", "Browse sounds"];
     let of = ways.iter().filter_map(|w| all.iter().find(|c| c.0.starts_with(w)));
-    (
-        of.map(|(n, k, m)| (n.clone(), super::tips::keys(super::keys::of(m).unwrap_or(k)), m.clone())).collect(),
-        How::Lost,
-    )
+    let of = of.map(|(n, k, m)| (n.clone(), super::tips::keys(super::keys::of(m).unwrap_or(k)), m.clone()));
+    (std::iter::once(among()).chain(of).collect(), How::Lost)
 }
