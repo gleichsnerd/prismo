@@ -5407,6 +5407,7 @@ impl App {
                 if matches!(message, Message::Cut) {
                     return self.update(Message::DeleteSelected);
                 }
+                self.copied(self.note_clipboard.0.len(), "note");
             }
             Message::Copy | Message::Cut | Message::Duplicate if self.in_notes() => {
                 self.status = format!("No notes are chosen. {} chooses them all", tips::keys("Cmd+A"));
@@ -5438,6 +5439,10 @@ impl App {
                         }
                     }
                 });
+                if made.is_empty() {
+                    self.status =
+                        "The playhead isn't over it. Click the ruler where you want the cut, then split".into();
+                }
                 self.selected.extend(made);
             }
             Message::Join => {
@@ -5447,6 +5452,14 @@ impl App {
                 if let Some(k) = kept {
                     self.selected = vec![k];
                     self.after_history();
+                } else {
+                    let sound = |c: &u64| self.set.clip(*c).is_some_and(|(_, c)| c.audio.is_some());
+                    self.status = if self.selected.iter().any(sound) {
+                        "Only clips with notes in them can be joined, not recordings"
+                    } else {
+                        "To join clips, choose two or more on one track first: click one, then Shift-click the rest"
+                    }
+                    .into();
                 }
             }
             Message::Copy | Message::Cut => {
@@ -5475,6 +5488,7 @@ impl App {
                 if matches!(message, Message::Cut) {
                     return self.update(Message::DeleteSelected);
                 }
+                self.copied(self.clipboard.len(), "clip");
             }
             Message::Paste if self.in_notes() && !self.note_clipboard.0.is_empty() => {
                 let (notes, from) = self.note_clipboard.clone();
@@ -5949,6 +5963,9 @@ impl App {
             Message::Legato => {
                 let len = self.open_clip().map(|(_, c)| c.extent()).unwrap_or(4.0);
                 self.notes_op(|n, _| edit::legato(n, len));
+            }
+            Message::Transpose(_) if self.open_clip().is_none_or(|(_, c)| c.notes.is_empty()) => {
+                self.status = "Open a clip with notes in it first".into();
             }
             Message::Transpose(k) => {
                 let whole = self.notes.is_empty();
@@ -6891,6 +6908,9 @@ impl App {
                     return self.update(Message::SelectAllNotes);
                 }
                 self.selected = self.set.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
+                if self.selected.is_empty() {
+                    self.status = "There are no clips to choose yet".into();
+                }
             }
             Message::PaletteQuery(q) => self.palette = Some((q, 0)),
             Message::PaletteRun(i) => {
@@ -7479,8 +7499,13 @@ impl App {
             keys::Act::Fit(m) => match m(self) {
                 Some(m) => m,
                 None => {
-                    if self.track.is_none() && !self.set.tracks.is_empty() {
-                        self.status = "No track is chosen. Click one, or press Down".into();
+                    // (Enter and Shift+Tab aren't about tracks)
+                    if self.track.is_none() && !matches!(keys, "Enter" | "Shift+Tab") {
+                        self.status = if self.set.tracks.is_empty() {
+                            "There are no tracks yet. Add one first".into()
+                        } else {
+                            "No track is chosen. Click one, or press Down".into()
+                        };
                     }
                     return Task::none();
                 }
@@ -7503,6 +7528,12 @@ impl App {
             return Task::batch([task, self.show_track()]);
         }
         task
+    }
+
+    /// Say what's been copied, and what to do with it.
+    fn copied(&mut self, n: usize, what: &str) {
+        let (what, them) = if n == 1 { (format!("the {what}"), "it") } else { (format!("{n} {what}s"), "them") };
+        self.status = format!("Copied {what}. {} puts {them} at the playhead", tips::keys("Cmd+V"));
     }
 
     /// Scrolls the tracks so the chosen one's in sight.

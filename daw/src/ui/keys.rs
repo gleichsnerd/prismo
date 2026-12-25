@@ -107,11 +107,12 @@ pub const ALL: &[(&str, &[Short])] = &[
         "Getting around",
         &[
             once(&["Cmd+1"], "Arrange", || Message::SetView(View::Arrange)),
-            once(&["Cmd+2"], "Mixer", || Message::SetView(View::Mixer)),
-            once(&["Cmd+3"], "Stage", || Message::SetView(View::Stage)),
-            once(&["Cmd+4"], "Code", || Message::SetView(View::Score)),
-            once(&["Cmd+5"], "Studio", || Message::SetView(View::Studio)),
-            once(&["Cmd+6"], "Clips", || Message::SetView(View::Clips)),
+            // (in the order they have along the top)
+            once(&["Cmd+2"], "Clips", || Message::SetView(View::Clips)),
+            once(&["Cmd+3"], "Studio", || Message::SetView(View::Studio)),
+            once(&["Cmd+4"], "Mixer", || Message::SetView(View::Mixer)),
+            once(&["Cmd+5"], "Stage", || Message::SetView(View::Stage)),
+            once(&["Cmd+6"], "Code", || Message::SetView(View::Score)),
             once(&["1"], "Browse", || Message::SetTab(Tab::Browse)),
             once(&["2"], "Sound & effects", || Message::SetTab(Tab::Devices)),
             once(&["3"], "Clip", || Message::SetTab(Tab::Editor)),
@@ -122,7 +123,7 @@ pub const ALL: &[(&str, &[Short])] = &[
             once(&["Tab"], "Show or hide the panel", || Message::TogglePanel),
             once(&["F6"], "Go round everything with Tab and Enter", || Message::Noop),
             fit_held(&["Shift+Tab"], "Back, while going round", |_| None),
-            fit(&["Enter"], "Press it, while going round", |_| None),
+            fit(&["Enter"], "Open the clip, or press what you've gone round to", |a| a.enter_keys()),
             once(&["Cmd+F"], "Find a sound", || Message::FindSound),
             fit_held(&["Cmd++"], "Zoom in", |a| Some(a.zoom_keys(1.25))),
             fit_held(&["Cmd+-"], "Zoom out", |a| Some(a.zoom_keys(0.8))),
@@ -253,6 +254,14 @@ impl App {
             (if by < 0.0 { (n - 1e-6).ceil() - 1.0 } else { (n + 1e-6).floor() + 1.0 }) * step
         };
         Some(Message::Seek(to.max(0.0)))
+    }
+
+    /// Enter: the clip that's chosen, to change what's in it.
+    fn enter_keys(&self) -> Option<Message> {
+        match self.selected[..] {
+            [c] if self.view == View::Arrange && !self.on_notes() => Some(Message::OpenClip(c)),
+            _ => None,
+        }
     }
 
     /// Up and down: the notes picked, or which track.

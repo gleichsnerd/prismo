@@ -8,6 +8,7 @@ use iced::advanced::renderer::Headless;
 use iced::advanced::widget::operation::{Operation, Outcome, black_box};
 use iced_test::runtime::{UserInterface, user_interface::Cache};
 use prismo_daw::model::{Instrument, Kind, Set};
+use prismo_daw::ui::keys::Act;
 use prismo_daw::ui::say::{self, Ask, Node, Role};
 use prismo_daw::ui::{App, Message, Tab, View};
 
@@ -760,4 +761,96 @@ fn a_list_steps_from_where_it_is() {
     assert!(from(&app) != next && from(&app) != was, "and on again");
     ask(&mut app, "", "Records from", Ask::Step(-1.0));
     assert_eq!(from(&app), next);
+}
+
+/// No shortcut leaves anybody wondering either, wherever it's pressed.
+#[test]
+fn no_shortcut_is_dead() {
+    type Place = (&'static str, fn(&mut App));
+    let there: [Place; 9] = [
+        ("Arrange, nothing chosen", |a| {
+            a.track = None;
+            a.selected.clear();
+        }),
+        ("Arrange, a track", |a| a.track = Some(a.set.tracks[1].id)),
+        ("Arrange, a clip", |a| {
+            let c = a.set.tracks[1].clips[0].id;
+            (a.track, a.selected) = (Some(a.set.tracks[1].id), vec![c]);
+        }),
+        ("notes, none chosen", |a| {
+            let _ = a.update(Message::OpenClip(a.set.tracks[0].clips[0].id));
+        }),
+        ("notes, one chosen", |a| {
+            let _ = a.update(Message::OpenClip(a.set.tracks[0].clips[0].id));
+            a.notes = vec![1];
+        }),
+        ("Clips", |a| {
+            let _ = a.update(Message::SetView(View::Clips));
+        }),
+        ("Mixer", |a| {
+            let _ = a.update(Message::SetView(View::Mixer));
+        }),
+        ("Studio", |a| {
+            let _ = a.update(Message::SetView(View::Studio));
+        }),
+        ("empty", |a| *a = App::new(Set::default(), None, false)),
+    ];
+    let mut dead = vec![];
+    for k in prismo_daw::ui::keys::ALL.iter().flat_map(|g| g.1) {
+        for (place, to) in there {
+            let mut app = App::new(Set::demo(), None, false);
+            to(&mut app);
+            let _ = app.update(Message::Noop);
+            app.status.clear();
+            let state = |a: &App| {
+                format!(
+                    "{:?} {:?} {:?} {} {} {} {:?} {:?} {:?} {} {} {}",
+                    a.track,
+                    a.selected,
+                    a.notes,
+                    a.playhead,
+                    a.zoom,
+                    a.scroll,
+                    a.view,
+                    a.tab,
+                    a.open,
+                    a.top,
+                    a.playing,
+                    a.panel
+                )
+            };
+            let (was, before, looked) = (app.set.clone(), state(&app), look(&app));
+            let task = app.update(Message::Key(k.keys[0].into()));
+            let later = iced_test::runtime::task::into_stream(task).is_some();
+            // at the start, the top or where it goes already; or only for going round
+            let fine = match k.keys[0] {
+                "Home" | "Left" | "Shift+Left" | "Up" | "Escape" | "Shift+Tab" => true,
+                "Enter" => !place.ends_with("a clip"),
+                s => {
+                    matches!(k.act, Act::Do(m) if matches!(m(), Message::SetView(_) | Message::SetTab(_)))
+                        && !s.is_empty()
+                }
+            };
+            if fine {
+                continue;
+            }
+            if !later && app.status.is_empty() && app.set == was && state(&app) == before && look(&app) == looked {
+                dead.push(format!("{:<12} {place}  ({})", k.keys[0], k.what));
+            }
+        }
+    }
+    assert!(dead.is_empty(), "{} do nothing:\n{}", dead.len(), dead.join("\n"));
+}
+
+/// The keys for the pages go along the top of the window, in its order; and so do the panel's.
+#[test]
+fn numbers_go_along_the_screen() {
+    let app = App::new(Set::demo(), None, false);
+    let all = look(&app);
+    let x = |name: &str| all.iter().find(|n| n.name == name && n.does()).unwrap_or_else(|| panic!("{name}")).bounds.x;
+    for (first, last) in [("Cmd+", 6), ("", 7)] {
+        let names = (1..=last).map(|n| prismo_daw::ui::keys::find(&format!("{first}{n}")).unwrap().what);
+        let at: Vec<f32> = names.map(x).collect();
+        assert!(at.is_sorted(), "{first}1 to {last}: {at:?}");
+    }
 }
