@@ -3399,7 +3399,11 @@ impl App {
                     }
                 }
                 list.sort_by(|a, b| a.path.cmp(&b.path));
-                self.status = format!("{} sound{} found", list.len(), if list.len() == 1 { "" } else { "s" });
+                self.status = match list.len() {
+                    0 => "No sound files of yours found yet. Add a folder, or make Prismo's own".into(),
+                    1 => "Found one sound".into(),
+                    n => format!("Found {n} sounds"),
+                };
                 self.samples = list;
                 self.pick_samples();
             }
@@ -6504,7 +6508,11 @@ impl App {
             }
             Message::PluginsFound(list) => {
                 self.looked = true;
-                self.status = format!("{} plugin{} found", list.len(), if list.len() == 1 { "" } else { "s" });
+                self.status = match list.len() {
+                    0 => "No plugins found. Prismo looks in the folders listed in Setup".into(),
+                    1 => "Found one plugin".into(),
+                    n => format!("Found {n} plugins"),
+                };
                 self.found = list;
             }
             Message::AddPlugin(i, as_instrument) => {
