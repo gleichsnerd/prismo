@@ -81,14 +81,14 @@ impl App {
                     .named("Left and right moves")
                     .placeholder("Pick a control")
                     .text_size(11)
-                    .padding([1, 6])
+                    .padding([4, 6])
                     .style(picker),
                 text("Up and down").size(11).font(SANS).color(DIM()),
                 pick_list(targets, name_of(&self.xy.1), |n| Message::XyTarget(true, n))
                     .named("Up and down moves")
                     .placeholder("Pick a control")
                     .text_size(11)
-                    .padding([1, 6])
+                    .padding([4, 6])
                     .style(picker),
             ]
             .spacing(6)

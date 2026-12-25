@@ -209,7 +209,9 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Mute(_) => ("Mute: silence this track", "M"),
         Cue(_) => ("Hear this track in your headphones, whatever its fader does", ""),
         Solo(_) => ("Solo: hear only this track", "S"),
-        Arm(_) => ("Arm: this track records when you press Record, and your MIDI keyboard stays on it", "Shift+R"),
+        Arm(_) => {
+            ("Record here: this track records when you press Record, and your MIDI keyboard stays on it", "Shift+R")
+        }
         Fold(_) => ("Show or hide the tracks in this group", ""),
         RemoveTrack(_) => ("Delete the track", ""),
         TrackMenu(_) => ("More for this track: automate, duplicate, freeze, colour, delete", ""),

@@ -196,3 +196,37 @@ fn a_song_without_a_mouse() {
     ask(&mut app, "", "Drums", Ask::Press);
     assert_eq!((app.set.tracks.len(), app.set.tracks[n].kind), (n + 1, Kind::Instrument));
 }
+
+/// No button's too small to press: a finger's width is best, and this is the least.
+#[test]
+fn buttons_are_big_enough() {
+    let mut little = vec![];
+    for (page, app) in pages() {
+        for n in look(&app) {
+            let b = n.bounds;
+            // (what's scrolled out of sight has no size)
+            if n.does()
+                && matches!(n.role, Role::Button | Role::Choice)
+                && b.height > 0.0
+                && (b.height < 21.5 || b.width < 17.0)
+            {
+                little.push(format!("{page}: {:?} {:.0} x {:.0}", n.name, b.width, b.height));
+            }
+        }
+    }
+    little.sort();
+    little.dedup();
+    assert!(little.is_empty(), "{} are small:\n{}", little.len(), little.join("\n"));
+}
+
+/// In the window it opens with, a song of four tracks leaves the way to add another in sight.
+#[test]
+fn adding_a_track_is_in_sight() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetView(View::Arrange));
+    let all = look(&app);
+    let find = |n: &str| all.iter().find(|x| x.name == n).unwrap_or_else(|| panic!("no {n}")).bounds;
+    let (more, tabs) = (find("More…"), find("Browse"));
+    // (what's cut off is seen by how tall it is)
+    assert!(more.height > 21.5 && more.y + more.height < tabs.y, "{more:?}");
+}

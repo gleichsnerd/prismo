@@ -644,11 +644,11 @@ impl App {
                             .named("Draw changes to")
                             .placeholder("Draw changes to…")
                             .text_size(11)
-                            .padding([3, 8])
+                            .padding([4, 8])
                             .width(Fill)
                             .style(picker),
                     )
-                    .padding([2, 6])
+                    .padding([4, 7])
                     .into(),
                 );
                 // (with one keyboard there's nothing to choose)
@@ -673,13 +673,13 @@ impl App {
                                 })
                                 .named("Played by")
                                 .text_size(11)
-                                .padding([3, 8])
+                                .padding([4, 8])
                                 .width(Fill)
                                 .style(picker)
                             ]
                             .spacing(3),
                         )
-                        .padding([2, 6])
+                        .padding([4, 7])
                         .into(),
                     );
                 }
@@ -703,7 +703,7 @@ impl App {
                             .spacing(6)
                             .align_y(Alignment::Center),
                         )
-                        .padding([2, 10])
+                        .padding([4, 10])
                         .into(),
                     );
                     let side = |name, to: i8| {
@@ -720,7 +720,7 @@ impl App {
                             .spacing(4)
                             .align_y(Alignment::Center),
                         )
-                        .padding([2, 10])
+                        .padding([4, 10])
                         .into(),
                     );
                     items.push(colors(Message::TrackColor, id));

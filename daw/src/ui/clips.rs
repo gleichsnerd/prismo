@@ -755,7 +755,7 @@ impl App {
         let waits = pick_list(Wait::ALL.to_vec(), Some(self.set.wait), Message::GridWait)
             .named("Clips start on")
             .text_size(12)
-            .padding([3, 8])
+            .padding([4, 8])
             .style(picker);
         let mut tools = row![
             text("Clips start").size(12).font(SANS).color(DIM()),
@@ -790,7 +790,7 @@ impl App {
                     .on_submit(Message::SceneRename(None))
                     .size(12)
                     .width(160)
-                    .padding([2, 6])
+                    .padding([4, 7])
                     .style(field),
             );
         }
@@ -879,9 +879,9 @@ impl App {
         .named("And then");
         let mut line = row![
             word("Pressing it"),
-            how.text_size(11).padding([2, 6]).style(picker),
+            how.text_size(11).padding([4, 7]).style(picker),
             word("When"),
-            when.text_size(11).padding([2, 6]).style(picker),
+            when.text_size(11).padding([4, 7]).style(picker),
             small(
                 "Carry on",
                 l.carry_on,
@@ -889,7 +889,7 @@ impl App {
                 Message::Launching(clip, Launching { carry_on: !l.carry_on, ..l.clone() })
             ),
             word("Then"),
-            go.text_size(11).padding([2, 6]).style(picker),
+            go.text_size(11).padding([4, 7]).style(picker),
         ]
         .spacing(6)
         .align_y(Alignment::Center);

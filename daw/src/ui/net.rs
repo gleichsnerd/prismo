@@ -179,7 +179,7 @@ impl App {
                     )
                     .named("Let them hear")
                     .text_size(12)
-                    .padding([3, 8])
+                    .padding([4, 8])
                     .width(260)
                     .style(picker)
                     .into(),

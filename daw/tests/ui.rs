@@ -1522,7 +1522,7 @@ fn a_tracks_menu_of_sounds_is_short() {
     let _ = std::fs::remove_file(&file);
     assert!(snap.matches_image(file.with_file_name("menu-sounds.png")).unwrap());
     // the second there is another bass, not whatever's second of all
-    click(&mut ui, Point::new(125.0, row_y(1) + 38.0));
+    click(&mut ui, Point::new(125.0, row_y(1) + 45.0));
     let m: Vec<Message> = ui.into_messages().collect();
     assert!(matches!(&m[..], [Message::SetInstrument(t, l)] if *t == bass && l.starts_with("Bass")), "{m:?}");
     let _ = app.update(Message::MoreSounds(bass));

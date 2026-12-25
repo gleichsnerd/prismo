@@ -70,8 +70,8 @@ impl App {
             out_col = out_col.push(text("Goes to").size(11).font(SANS).color(DIM())).push(
                 pick_list(outs, current, move |n| Message::Output(id, n))
                     .named("Goes to")
-                    .text_size(10)
-                    .padding([1, 4])
+                    .text_size(11)
+                    .padding([4, 5])
                     .width(Fill)
                     .style(picker),
             );
@@ -84,8 +84,9 @@ impl App {
             devs = devs.push(
                 row![
                     super::tips::tip(
-                        button(text(label).size(11).font(SANS))
-                            .padding([1, 4])
+                        button(text(label).size(11).font(SANS).wrapping(iced::widget::text::Wrapping::None))
+                            .clip(true)
+                            .padding([4, 5])
                             .width(Fill)
                             .style(chip(d.on, col))
                             .on_press(Message::DeviceOn(d.id)),
@@ -96,7 +97,7 @@ impl App {
                     super::tips::tip(
                         button(text("x").size(11).font(SANS))
                             .named(format!("Take off {label}"))
-                            .padding([1, 4])
+                            .padding([4, 5])
                             .style(quiet(false, ROSE()))
                             .on_press(Message::RemoveDevice(d.id)),
                         quick(Message::RemoveDevice(d.id)),
@@ -112,8 +113,8 @@ impl App {
             pick_list(names, None::<String>, move |n| Message::AddDevice(id, n))
                 .named("Add an effect")
                 .placeholder("+ effect")
-                .text_size(10)
-                .padding([1, 4])
+                .text_size(11)
+                .padding([4, 5])
                 .width(Fill)
                 .style(picker),
         );
@@ -149,8 +150,8 @@ impl App {
                     pick_list(free, None::<String>, move |n| Message::AddSend(id, n))
                         .named("Send to")
                         .placeholder("+ send")
-                        .text_size(10)
-                        .padding([1, 4])
+                        .text_size(11)
+                        .padding([4, 5])
                         .width(Fill)
                         .style(picker),
                 );

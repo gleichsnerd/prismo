@@ -26,7 +26,11 @@ use crate::pool::Pool;
 use crate::time;
 
 pub const RULER: f32 = 40.0;
-pub const ROW: f32 = 84.0;
+pub const ROW: f32 = 86.0;
+/// The master's: it has no sound to choose.
+pub const LAST: f32 = 58.0;
+/// The place under the tracks, where more are added.
+pub const ADD: f32 = 88.0;
 pub const LANE: f32 = 52.0;
 const EDGE: f32 = 7.0;
 
@@ -48,7 +52,7 @@ pub fn rows(set: &Set, shown: &std::collections::HashMap<u64, Vec<Target>>) -> V
         if set.hidden(t.id) {
             continue;
         }
-        let h = if t.kind == Kind::Master { ROW * 0.6 } else { ROW };
+        let h = if t.kind == Kind::Master { LAST } else { ROW };
         out.push(Row { track: t.id, lane: None, y, h });
         y += h;
         for target in shown.get(&t.id).into_iter().flatten() {
@@ -60,7 +64,7 @@ pub fn rows(set: &Set, shown: &std::collections::HashMap<u64, Vec<Target>>) -> V
 }
 
 pub fn height(rows: &[Row]) -> f32 {
-    rows.last().map(|r| r.y + r.h).unwrap_or(0.0) + 80.0
+    rows.last().map(|r| r.y + r.h).unwrap_or(0.0) + ADD
 }
 
 /// A target's range and default, for drawing and adding points.

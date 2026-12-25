@@ -9,7 +9,7 @@ use iced::{Alignment, Element, Fill, Length};
 use super::panel::pick_sound;
 use super::say::{button, pick_list, slider, text_input};
 use super::style::*;
-use super::timeline::{self, LANE, ROW, RULER};
+use super::timeline::{self, ADD, LANE, LAST, ROW, RULER};
 use super::tips::{Icon, explained, icon, tip, tool, tool_as};
 use super::{App, Message, Tab, View};
 use crate::model::{Instrument, Kind, Set, Target, Track};
@@ -84,14 +84,14 @@ pub fn small_at<'a>(
     m: Message,
     at: Position,
 ) -> Element<'a, Message> {
-    let b = button(text(label).size(11).font(SANS).align_x(Alignment::Center)).padding([2, 6]).style(chip(on, accent));
+    let b = button(text(label).size(11).font(SANS).align_x(Alignment::Center)).padding([4, 7]).style(chip(on, accent));
     let b = if on || super::tips::stays(&m) { b.on(on) } else { b };
     explained(b, m, at)
 }
 
 /// A small word in a row of them: no outline.
 fn quiet_at<'a>(label: &'static str, on: bool, accent: iced::Color, m: Message, at: Position) -> Element<'a, Message> {
-    let b = button(text(label).size(12).font(SANS)).padding([2, 6]).style(quiet(on, accent));
+    let b = button(text(label).size(12).font(SANS)).padding([4, 7]).style(quiet(on, accent));
     let b = if on || super::tips::stays(&m) { b.on(on) } else { b };
     explained(b, m, at)
 }
@@ -180,7 +180,7 @@ impl App {
                     .font(SANS)
                     .size(13)
                     .width(if self.size.0 >= 1560.0 { 130 } else { 96 })
-                    .padding([3, 6])
+                    .padding([4, 6])
                     .style(field),
                 "The project's name. Click to change it",
                 "",
@@ -367,7 +367,7 @@ impl App {
         })
         .named("Snap clips to")
         .text_size(11)
-        .padding([2, 6])
+        .padding([4, 7])
         .style(picker);
         let tools = container(
             row![
@@ -523,8 +523,8 @@ impl App {
             ]
             .spacing(6),
         )
-        .padding([10, 12])
-        .height(80)
+        .padding([7, 12])
+        .height(ADD)
         .into()
     }
 
@@ -533,7 +533,7 @@ impl App {
         let tc = track_color(t.color);
         let selected = self.track == Some(id);
         let depth = self.set.depth(id) as f32;
-        let h = if t.kind == Kind::Master { ROW * 0.6 } else { ROW };
+        let h = if t.kind == Kind::Master { LAST } else { ROW };
         let mut top = row![];
         if t.kind == Kind::Group {
             top = top.push(small(if t.folded { ">" } else { "v" }, false, VIOLET(), Message::Fold(id)));
@@ -580,7 +580,7 @@ impl App {
                     .named("Sound")
                     .text_size(11)
                     .font(SANS)
-                    .padding([2, 6])
+                    .padding([4, 7])
                     .width(Fill)
                     .style(picker)
                     .into()
@@ -608,7 +608,7 @@ impl App {
                     .named("Records from")
                     .text_size(11)
                     .font(SANS)
-                    .padding([2, 6])
+                    .padding([4, 7])
                     .width(Fill)
                     .style(picker)
                     .into()
@@ -625,7 +625,7 @@ impl App {
             .into(),
         };
         let more = explained(
-            button(icon(Icon::More, DIM())).padding([2, 6]).style(quiet(false, VIOLET())),
+            button(icon(Icon::More, DIM())).padding([4, 7]).style(quiet(false, VIOLET())),
             Message::TrackMenu(id),
             Position::Bottom,
         );
@@ -704,9 +704,9 @@ impl App {
                 })
                 .named("Draw a shape")
                 .placeholder("Shape")
-                .text_size(10)
+                .text_size(11)
                 .width(64)
-                .padding([1, 4])
+                .padding([4, 5])
                 .style(picker),
                 small("Clear", false, ROSE(), Message::ClearLane(id, target.clone())),
                 small("Hide", false, VIOLET(), Message::HideLane(id, target.clone())),
@@ -756,7 +756,7 @@ impl App {
         let silent: Element<_> = if self.output.is_none() {
             tip(
                 button(text("No sound. Fix it").size(11).font(SANS))
-                    .padding([2, 8])
+                    .padding([4, 8])
                     .style(chip(true, AMBER()))
                     .on_press(Message::SetTab(Tab::Setup)),
                 "Prismo can't find anything to play through. Setup has the choices",

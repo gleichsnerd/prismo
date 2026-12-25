@@ -334,7 +334,7 @@ fn caps<'a>(keys: &str) -> Element<'a, Message> {
     };
     let mut r = row![].spacing(3);
     for k in rest.iter().flat_map(|r| r.split('+')).map(str::to_string).chain([last]) {
-        r = r.push(container(text(k).size(11).font(MONO).color(AMBER())).padding([2, 6]).style(|_| {
+        r = r.push(container(text(k).size(11).font(MONO).color(AMBER())).padding([4, 7]).style(|_| {
             iced::widget::container::Style {
                 background: Some(iced::Background::Color(LANE_BG())),
                 border: iced::Border { color: LINE(), width: 1.0, radius: 4.0.into() },

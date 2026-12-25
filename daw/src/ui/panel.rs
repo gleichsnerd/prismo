@@ -195,7 +195,7 @@ impl App {
             })
             .named("Split into")
             .text_size(11)
-            .padding([2, 6])
+            .padding([4, 7])
             .style(picker)
         };
         let mut body = column![
@@ -262,7 +262,7 @@ impl App {
             .named("Add an effect")
             .placeholder(format!("Add an effect to {part}…"))
             .text_size(11)
-            .padding([3, 8])
+            .padding([4, 8])
             .menu_height(300)
             .width(Fill)
             .style(picker),
@@ -335,7 +335,7 @@ impl App {
             for (name, words, m) in few {
                 let lit = name == "Delay" && self.pointing_at(4);
                 let b = button(text(name).size(12).font(SANS).width(Fill).align_x(Alignment::Center))
-                    .padding([3, 7])
+                    .padding([4, 7])
                     .width(104)
                     .style(if lit { chip(true, AMBER()) } else { chip(false, track_color(t.color)) });
                 list = list.push(row![b.on_press(m), note(words)].spacing(10).align_y(Alignment::Center));
@@ -347,7 +347,7 @@ impl App {
             for does in crate::notefx::Does::all() {
                 let words = does.words();
                 let b = button(text(does.name()).size(11).font(SANS))
-                    .padding([3, 7])
+                    .padding([4, 7])
                     .style(chip(false, MINT()))
                     .on_press(Message::AddNoteFx(id, does));
                 r = r.push(tip(b, words, "", Position::Top));
@@ -367,7 +367,7 @@ impl App {
                 let Some(d) = crate::devices::spec(kind) else { continue };
                 known.push(kind);
                 let b = button(text(d.name).size(11).font(SANS))
-                    .padding([3, 7])
+                    .padding([4, 7])
                     // (the one the first steps suggest is lit, or it'd have to be found)
                     .style(if *kind == "delay" && self.pointing_at(4) {
                         chip(true, AMBER())
@@ -421,7 +421,7 @@ impl App {
             let now = spec.choice(value);
             let choice: Element<'a, Message> = if spec.is_switch() {
                 button(text(spec.choices[now.min(1)].clone()).size(11).font(SANS))
-                    .padding([3, 10])
+                    .padding([4, 10])
                     .style(chip(now == 1, col))
                     .on_press(on(spec.choice_value(1 - now)))
                     .into()
@@ -431,8 +431,8 @@ impl App {
                     on(spec.choice_value(all.iter().position(|x| *x == c).unwrap_or(0)))
                 })
                 .named(spec.label.clone())
-                .text_size(10)
-                .padding([3, 4])
+                .text_size(11)
+                .padding([4, 4])
                 .width(super::widgets::KNOB_W - 2.0)
                 .handle(iced::widget::pick_list::Handle::Arrow { size: Some(8.0.into()) })
                 .menu_height(260)
@@ -547,13 +547,13 @@ impl App {
             pick_list(self.sound_menu(t), selected, move |c| pick_sound(id, c))
                 .named("Sound")
                 .text_size(12)
-                .padding([2, 6])
+                .padding([4, 7])
                 .style(picker),
             (!few && !all).then(|| tip(
                 pick_list(groups, Some(group.clone()), Message::InstGroup)
                     .named("Which controls")
                     .text_size(12)
-                    .padding([2, 6])
+                    .padding([4, 7])
                     .menu_height(300)
                     .style(picker),
                 "Which part of the instrument these controls belong to",
@@ -563,7 +563,7 @@ impl App {
             (!few && !all).then(|| text_input("Find a control", &self.filter)
                 .on_input(Message::ParamFilter)
                 .size(12)
-                .padding([3, 6])
+                .padding([4, 6])
                 .width(120)
                 .style(field)),
         ]
@@ -771,7 +771,7 @@ impl App {
                         .on_input(Message::KeepName)
                         .on_submit(Message::KeepSoundAs)
                         .size(12)
-                        .padding([3, 6])
+                        .padding([4, 6])
                         .width(220)
                         .style(field),
                 )
@@ -813,7 +813,7 @@ impl App {
                         })
                         .named("Its note")
                         .text_size(11)
-                        .padding([2, 6])
+                        .padding([4, 7])
                         .menu_height(260)
                         .style(picker)
                     ]
@@ -941,7 +941,7 @@ impl App {
                     pick_list(srcs, cur, move |n| Message::Sidechain(id, n))
                         .named("Listens to")
                         .text_size(11)
-                        .padding([1, 6])
+                        .padding([4, 6])
                         .style(picker),
                 ]
                 .spacing(6)
@@ -1021,7 +1021,7 @@ impl App {
             .named("Saved effects")
             .placeholder(words)
             .text_size(11)
-            .padding([1, 6])
+            .padding([4, 6])
             .menu_height(room)
             .width(if kind.is_some() { 84 } else { 128 })
             .style(picker);
@@ -1043,7 +1043,7 @@ impl App {
                 .on_input(Message::KeepFxName)
                 .on_submit(Message::KeepFxAs)
                 .size(12)
-                .padding([3, 6])
+                .padding([4, 6])
                 .width(Fill)
                 .style(field),
             small(if there { "Replace" } else { "Save" }, true, MINT(), Message::KeepFxAs),
@@ -1133,7 +1133,7 @@ impl App {
             .on_submit(Message::Released)
             .size(13)
             .font(SANS)
-            .padding([2, 6])
+            .padding([4, 7])
             .width(130)
             .style(field);
         let (_, _, bar) = crate::time::bar_of(&self.set, c.start);
@@ -1173,7 +1173,7 @@ impl App {
                 let kind = pick_list(crate::model::Stretch::ALL, Some(p.stretch), Message::ClipStretch)
                     .named("Stretched as")
                     .text_size(11)
-                    .padding([2, 6])
+                    .padding([4, 7])
                     .style(picker);
                 stretch = stretch.push(tip(kind, "What's in it, so it's stretched to suit", "", Position::Top));
                 if p.pins.is_empty() {
@@ -1183,7 +1183,7 @@ impl App {
                             .on_input(Message::WarpBpm)
                             .size(12)
                             .width(64)
-                            .padding([2, 6])
+                            .padding([4, 7])
                             .style(field),
                     );
                 }
@@ -1319,7 +1319,7 @@ impl App {
                         .named("Key")
                         .placeholder("Key")
                         .text_size(11)
-                        .padding([2, 6])
+                        .padding([4, 7])
                         .style(picker),
                     "The song's key: its notes are lit in the editor",
                     "",
@@ -1329,7 +1329,7 @@ impl App {
                     pick_list(kinds, kind, Message::ScaleKind)
                         .named("Scale")
                         .text_size(11)
-                        .padding([2, 6])
+                        .padding([4, 7])
                         .style(picker),
                     "Pick a scale, and the notes that belong together light up",
                     "",
@@ -1349,7 +1349,7 @@ impl App {
                     grids.iter().find(|g| n.ends_with(&format!(" {}", g.0))).map(|g| g.1).unwrap_or(0.25)
                 )).named("Grid")
                 .text_size(11)
-                .padding([2, 6])
+                .padding([4, 7])
                 .style(picker),
                 "How finely the bar is divided",
                 "",
@@ -1363,7 +1363,7 @@ impl App {
                 }).named("Strip under the notes")
                     .menu_height(420)
                     .text_size(11)
-                    .padding([2, 6])
+                    .padding([4, 7])
                     .style(picker),
                 "What the strip under the notes shows and draws: how hard they're played, bends, or any of the track's controls",
                 "",
@@ -1486,7 +1486,7 @@ impl App {
                             .font(SANS)
                             .color(DIM()),
                     )
-                    .padding([2, 10]),
+                    .padding([4, 10]),
                 )
                 .into(),
             _ => body.push(roll).into(),
@@ -1575,7 +1575,7 @@ impl App {
                 ))
                 .named("Time signature")
                 .text_size(12)
-                .padding([2, 6])
+                .padding([4, 7])
                 .style(picker),
             ]
             .spacing(8)
@@ -1710,7 +1710,7 @@ impl App {
                 ))
                 .named("Count-in")
                 .text_size(12)
-                .padding([2, 6])
+                .padding([4, 7])
                 .style(picker),
             ]
             .spacing(8)
@@ -1720,7 +1720,7 @@ impl App {
                 pick_list(tunings, Some(tuning), Message::Tuning)
                     .named("Tuning")
                     .text_size(12)
-                    .padding([2, 6])
+                    .padding([4, 7])
                     .width(210)
                     .style(picker),
                 self.set.tuning.as_ref().map(|t| {
@@ -1729,7 +1729,7 @@ impl App {
                     })
                     .named("Tuned from")
                     .text_size(12)
-                    .padding([2, 6])
+                    .padding([4, 7])
                     .style(picker)
                 }),
             ]
@@ -1866,7 +1866,7 @@ impl App {
                 pick_list(all, Some(self.with.clone()), Message::KeepTime)
                     .named("Keep time with")
                     .text_size(12)
-                    .padding([3, 8])
+                    .padding([4, 8])
                     .width(260)
                     .style(picker)
                     .into(),
@@ -1928,7 +1928,7 @@ impl App {
                 pick_list(others, None::<String>, Message::FaderBox)
                     .placeholder("I have a fader box…")
                     .text_size(12)
-                    .padding([3, 8])
+                    .padding([4, 8])
                     .style(picker)
                     .into(),
                 "For any that speaks Mackie Control",
@@ -2010,7 +2010,7 @@ impl App {
                     pick_list(ports, cur, Message::MidiPort)
                         .named("Play from")
                         .text_size(12)
-                        .padding([3, 8])
+                        .padding([4, 8])
                         .width(260)
                         .style(picker),
                     small("Look again", false, VIOLET(), Message::MidiRefresh),
@@ -2158,7 +2158,7 @@ impl App {
                 .id("browse")
                 .on_input(Message::BrowseQuery)
                 .size(12)
-                .padding([3, 8])
+                .padding([4, 8])
                 .width(240)
                 .style(field),
             shelves,
@@ -2256,7 +2256,7 @@ impl App {
             let words = text_input("Tags: dark, for drops", &tags)
                 .on_input(move |t| Message::StarTags(key.clone(), t))
                 .size(11)
-                .padding([1, 6])
+                .padding([4, 6])
                 .width(160)
                 .style(field);
             row![b, words].spacing(4).align_y(Alignment::Center).into()
@@ -2520,7 +2520,7 @@ impl App {
             .placeholder("Outputs on tracks of their own…")
             .text_size(11)
             .font(SANS)
-            .padding([1, 6])
+            .padding([4, 6])
             .style(picker);
         Some(list.into())
     }
@@ -2547,7 +2547,7 @@ impl App {
         })
         .placeholder("Presets")
         .text_size(11)
-        .padding([1, 6])
+        .padding([4, 6])
         .style(picker)
         .into()
     }
@@ -2605,7 +2605,7 @@ impl App {
                     pick_list(outs, cur_out, Message::AudioDevice)
                         .named("Play through")
                         .text_size(12)
-                        .padding([3, 8])
+                        .padding([4, 8])
                         .width(260)
                         .style(picker),
                     small("Look again", false, VIOLET(), Message::AudioLook),
@@ -2620,7 +2620,7 @@ impl App {
                 pick_list(ins, cur_in, Message::AudioInput)
                     .named("Record from")
                     .text_size(12)
-                    .padding([3, 8])
+                    .padding([4, 8])
                     .width(260)
                     .style(picker)
                     .into(),
@@ -2631,7 +2631,7 @@ impl App {
                 pick_list(cues, cur_cue, Message::AudioCue)
                     .named("Headphones")
                     .text_size(12)
-                    .padding([3, 8])
+                    .padding([4, 8])
                     .width(260)
                     .style(picker)
                     .into(),
@@ -2642,7 +2642,7 @@ impl App {
                 pick_list(bufs, cur_buf, Message::AudioBuffer)
                     .named("Buffer")
                     .text_size(12)
-                    .padding([3, 8])
+                    .padding([4, 8])
                     .width(170)
                     .style(picker)
                     .into(),
@@ -2653,7 +2653,7 @@ impl App {
                 pick_list(rates, cur_rate, Message::AudioRate)
                     .named("Sample rate")
                     .text_size(12)
-                    .padding([3, 8])
+                    .padding([4, 8])
                     .width(170)
                     .style(picker)
                     .into(),
@@ -2664,7 +2664,7 @@ impl App {
                 pick_list(cores, cur_cores, Message::AudioCores)
                     .named("Computer cores")
                     .text_size(12)
-                    .padding([3, 8])
+                    .padding([4, 8])
                     .width(170)
                     .style(picker)
                     .into(),
@@ -2938,12 +2938,12 @@ impl App {
                     pick_list(formats, Some(o.format.name()), |n: &str| Message::ExportFormat(n.into()))
                         .named("Format")
                         .text_size(12)
-                        .padding([2, 6])
+                        .padding([4, 7])
                         .style(picker),
                     pick_list(rates, Some(o.rate), Message::ExportRate)
                         .named("Sample rate")
                         .text_size(12)
-                        .padding([2, 6])
+                        .padding([4, 7])
                         .style(picker),
                     small("Dither", o.dither, MINT(), Message::ExportDither),
                 ]
@@ -2956,7 +2956,7 @@ impl App {
                     pick_list(lufs, cur_lufs, Message::ExportLufs)
                         .named("Loudness")
                         .text_size(12)
-                        .padding([2, 6])
+                        .padding([4, 7])
                         .style(picker),
                     text("Turned up or down to this, never clipping").size(11).font(SANS).color(DIM()),
                 ]
@@ -3115,7 +3115,7 @@ impl App {
                 .named("Add more motion")
                 .placeholder("+ more")
                 .text_size(11)
-                .padding([1, 6])
+                .padding([4, 6])
                 .style(picker),
             );
         let mut body = column![head].spacing(6);
@@ -3154,7 +3154,7 @@ impl App {
                     })
                     .named("Shape")
                     .text_size(11)
-                    .padding([1, 6])
+                    .padding([4, 6])
                     .style(picker),
                 );
                 knobs = knobs
@@ -3167,7 +3167,7 @@ impl App {
                         .on_input(move |v| Message::ModName(tid, mid, v))
                         .on_submit(Message::Released)
                         .size(12)
-                        .padding([2, 6])
+                        .padding([4, 7])
                         .width(Fill)
                         .style(field),
                 );
@@ -3186,7 +3186,7 @@ impl App {
                     pick_list(srcs, cur, move |n| Message::ModFollow(tid, mid, n))
                         .named("Follows")
                         .text_size(11)
-                        .padding([1, 6])
+                        .padding([4, 6])
                         .style(picker),
                 );
                 for (k, v) in [(2, attack), (5, release), (6, gain)] {
@@ -3289,7 +3289,7 @@ impl App {
             })
             .placeholder("Move…")
             .text_size(11)
-            .padding([1, 6])
+            .padding([4, 6])
             .style(picker),
         );
         card(body, 330.0)
@@ -3621,7 +3621,7 @@ fn note_fx_card<'a>(t: &'a Track, f: &'a crate::notefx::NoteFx) -> Element<'a, M
         now: Option<T>,
         on: impl Fn(T) -> Message + 'a,
     ) -> Element<'a, Message> {
-        pick_list(all, now, on).text_size(11).padding([2, 6]).width(Fill).style(picker).into()
+        pick_list(all, now, on).text_size(11).padding([4, 7]).width(Fill).style(picker).into()
     }
     let times = move |now: f64, on: Box<dyn Fn(f64) -> Does + 'a>| -> Element<'a, Message> {
         let all: Vec<String> = TIMES.iter().map(|b| beats(*b)).collect();
