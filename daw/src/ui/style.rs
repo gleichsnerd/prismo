@@ -102,6 +102,12 @@ pub fn ink(c: Color) -> Color {
     }
 }
 
+/// Words that matter less than others: as faint as they can be and still be read.
+#[allow(non_snake_case)]
+pub fn FAINT() -> Color {
+    alpha(DIM(), if paper() { 1.0 } else { 0.82 })
+}
+
 /// Track colours, by the index a track keeps.
 #[allow(non_snake_case)]
 pub fn TRACK() -> [Color; 6] {
@@ -277,6 +283,14 @@ mod legible {
                 // (what's asked of small words, by the web's rules for those who see less well)
                 assert!(by >= 4.5, "light: {light}, {n}: {by:.1}");
             }
+            // (as it comes out, over what's behind it)
+            let f = FAINT();
+            let over = |b: Color| {
+                let m = |x: f32, y: f32| x * f.a + y * (1.0 - f.a);
+                contrast(Color::from_rgb(m(f.r, b.r), m(f.g, b.g), m(f.b, b.b)), b)
+            };
+            let by = over(PANEL()).min(over(BG())).min(over(LANE_BG()));
+            assert!(by >= 4.5, "light: {light}, faint: {by:.2}");
         }
         set_paper(false);
     }

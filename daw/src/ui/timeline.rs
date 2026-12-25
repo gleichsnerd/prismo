@@ -854,16 +854,11 @@ impl canvas::Program<Message> for Lanes<'_> {
                 draw_lane(&mut f, self, row, ri, target, color, state);
                 continue;
             }
-            if matches!(t.kind, Kind::Group | Kind::Master | Kind::Return) {
-                let word = match t.kind {
-                    Kind::Group => "group",
-                    Kind::Return => "shared effect: other tracks send sound here",
-                    _ => "master",
-                };
+            if t.kind == Kind::Return {
                 f.fill_text(Text {
-                    content: word.into(),
+                    content: "shared effect: other tracks send sound here".into(),
                     position: Point::new(8.0, row.y + row.h - 18.0),
-                    color: alpha(DIM(), 0.5),
+                    color: FAINT(),
                     size: 10.0.into(),
                     font: SANS,
                     ..Text::default()
@@ -909,7 +904,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 f.fill_text(Text {
                     content: how.into(),
                     position: Point::new(14.0, row.y + row.h / 2.0),
-                    color: alpha(DIM(), if Some(t.id) == self.track { 1.0 } else { 0.65 }),
+                    color: if Some(t.id) == self.track { DIM() } else { FAINT() },
                     size: 12.0.into(),
                     font: SANS,
                     align_y: alignment::Vertical::Center,
@@ -1167,7 +1162,7 @@ fn draw_lane(f: &mut Frame, l: &Lanes, row: &Row, ri: usize, target: &Target, co
     f.fill_text(Text {
         content: target_name(l.set, row.track, target),
         position: Point::new(6.0, row.y + 2.0),
-        color: alpha(c, 0.7),
+        color: c,
         size: 10.0.into(),
         font: SANS,
         ..Text::default()
