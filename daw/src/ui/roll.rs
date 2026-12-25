@@ -161,6 +161,8 @@ pub struct State {
     /// the length the last drawn note had, for the next
     length: Option<f64>,
     modifiers: keyboard::Modifiers,
+    /// Where the button went down, until it's plain that something's being dragged.
+    still: Option<Point>,
 }
 
 const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -353,6 +355,18 @@ impl canvas::Program<Message> for Roll<'_> {
             state.modifiers = *m;
             return None;
         }
+        // never mind (but a key that's sounding is to be let go of)
+        if let Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) = event
+            && *key == keyboard::Key::Named(keyboard::key::Named::Escape)
+            && !matches!(state.drag, None | Some(Drag::Key(_)))
+        {
+            state.drag = None;
+            return Some(Action::request_redraw().and_capture());
+        }
+        if let Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) = event {
+            state.still = cursor.position();
+        }
+        let shaky = |state: &State| matches!(state.drag, Some(Drag::Move { .. } | Drag::Resize { .. }));
         let free = state.modifiers.alt() && !matches!(state.drag, Some(Drag::Move { .. }));
         let notes_h = self.notes_h(bounds);
         match event {
@@ -459,6 +473,14 @@ impl canvas::Program<Message> for Roll<'_> {
                 Some(Action::publish(Message::Audition { key, on: true }).and_capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                // (a hand shakes a little in a click, and that's no reason to move what was played)
+                if let (Some(from), Some(to)) = (state.still, cursor.position())
+                    && shaky(state)
+                    && from.distance(to) < super::timeline::SHAKE
+                {
+                    return None;
+                }
+                state.still = None;
                 let drag = state.drag.as_mut()?;
                 let p = cursor.position_from(bounds.position())?;
                 let g = self.grid.max(0.0625);
@@ -526,6 +548,10 @@ impl canvas::Program<Message> for Roll<'_> {
                 Some(Action::publish(Message::WipeUnder { from: a, to: b }))
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                if state.still.take().is_some() && shaky(state) {
+                    state.drag = None;
+                    return Some(Action::request_redraw());
+                }
                 let drag = state.drag.take()?;
                 Some(Action::publish(match drag {
                     Drag::Line(mut l) => {

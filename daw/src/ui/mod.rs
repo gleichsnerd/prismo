@@ -4702,8 +4702,31 @@ impl App {
                 let order = self.order();
                 let sel = self.selected.clone();
                 let mut ids = vec![];
+                let home = |s: &Set, id: u64| s.clip(id).map(|(t, c)| (t.id, c.audio.is_some()));
+                let from: Vec<_> = sel.iter().filter_map(|id| home(&self.set, *id)).collect();
                 self.edit(|s| ids = edit::move_clips(s, &sel, by, rows, &order, copy));
                 self.selected = ids;
+                let to: Vec<_> = self.selected.iter().filter_map(|id| home(&self.set, *id)).collect();
+                let stayed = from.iter().zip(&to).find(|(a, b)| rows != 0 && a.0 == b.0);
+                let on_another = self.selected.iter().any(|id| {
+                    self.set.clip(*id).is_some_and(|(t, c)| {
+                        let over =
+                            |x: &Clip| x.start < c.start + c.length - 1e-6 && c.start < x.start + x.length - 1e-6;
+                        t.clips.iter().any(|x| !self.selected.contains(&x.id) && over(x))
+                    })
+                });
+                if let Some((_, (_, audio))) = stayed {
+                    self.status = if *audio {
+                        "Couldn't put it there: a recording goes on an audio track".into()
+                    } else {
+                        "Couldn't put it there: notes go on a synth, drum or piano track".into()
+                    };
+                } else if on_another {
+                    self.status = format!(
+                        "It's on top of another clip, and both play. Undo ({}) puts it back",
+                        tips::keys("Cmd+Z")
+                    );
+                }
                 if self.open.is_some_and(|o| !self.selected.contains(&o) && self.set.clip(o).is_none()) {
                     self.open = None;
                 }

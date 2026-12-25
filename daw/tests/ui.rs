@@ -3959,3 +3959,87 @@ fn numbers_can_be_typed() {
     keys(&mut app, four, "<3", Some(Named::Enter));
     assert_eq!((app.set.meters[0].num, app.set.meters[0].den), (3, 4), "{}", app.status);
 }
+
+/// A clumsy hand does no harm: a shake isn't a drag, a drag can be called off, and what can't be is explained.
+#[test]
+fn dragging_forgives() {
+    use iced::keyboard::key::Named;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let keys = app.set.tracks[3].clips[0].id;
+    let start = |app: &App| app.set.clip(keys).unwrap().1.start;
+    let _ = app.update(Message::SelectClip(Some(keys)));
+    let _ = app.update(Message::MoveClips { by: 0.13, rows: 0, copy: false });
+    let was = start(&app);
+    let p = Point::new(beat_x(&app, 10.0), row_y(3));
+    // a click that shakes, on the clip and on its edge
+    drive(&mut app, |ui| drag(ui, p, Point::new(p.x + 2.0, p.y + 1.0)));
+    assert_eq!(start(&app), was);
+    let edge = Point::new(beat_x(&app, was + 8.0) - 3.0, p.y);
+    let long = app.set.clip(keys).unwrap().1.length;
+    drive(&mut app, |ui| drag(ui, edge, Point::new(edge.x - 2.0, p.y)));
+    assert_eq!(app.set.clip(keys).unwrap().1.length, long);
+    // called off
+    let far = Point::new(p.x + 200.0, p.y);
+    drive(&mut app, |ui| {
+        press(ui, p);
+        ui.point_at(far);
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: far })]);
+        let _ = ui.tap_key(Named::Escape);
+        release(ui, far);
+    });
+    assert_eq!(start(&app), was);
+    // and one that's meant goes, even let go of outside the tracks
+    drive(&mut app, |ui| drag(ui, p, far));
+    assert!(start(&app) > was + 1.0);
+    drive(&mut app, |ui| drag(ui, far, Point::new(HEADER - 60.0, p.y)));
+    assert_eq!(start(&app), 0.0);
+    // where it can't go, and where another is already
+    let at = Point::new(beat_x(&app, 2.0), row_y(3));
+    drive(&mut app, |ui| drag(ui, at, Point::new(at.x, row_y(4))));
+    assert!(app.status.contains("notes go on a synth"), "{}", app.status);
+    drive(&mut app, |ui| drag(ui, at, Point::new(at.x, row_y(2))));
+    assert!(app.status.contains("on top of another"), "{}", app.status);
+}
+
+/// Held at the edge, a clip takes the view along, and goes on being where the pointer is.
+#[test]
+fn dragging_goes_past_the_edge() {
+    let mut app = App::new(Set::demo(), None, false);
+    let keys = app.set.tracks[3].clips[0].id;
+    let p = Point::new(beat_x(&app, 9.0), row_y(3));
+    let edge = Point::new(SIZE.width - 6.0, p.y);
+    let went = drive(&mut app, |ui| {
+        press(ui, p);
+        ui.point_at(edge);
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: edge })]);
+        ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now()))]);
+    });
+    assert!(app.scroll > 0.0, "{went:?}");
+    assert_eq!(app.set.clip(keys).unwrap().1.start, 8.0, "not till it's let go of");
+}
+
+/// In the notes too: a click that shakes doesn't put what was played on the grid.
+#[test]
+fn a_shaky_click_leaves_a_note() {
+    let mut app = App::new(Set::demo(), None, false);
+    let clip = app.set.tracks[3].clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    let _ = app.update(Message::SelectNotes(vec![0]));
+    let _ = app.update(Message::MoveNotes { keys: 0, beats: 0.07, copy: false });
+    let notes = |app: &App| app.set.clip(clip).unwrap().1.notes.clone();
+    let was = notes(&app);
+    let (mut picked, mut moved) = (0, 0);
+    for x in (300..900).step_by(12) {
+        for y in (640..880).step_by(7) {
+            let p = Point::new(x as f32, y as f32);
+            let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+            drag(&mut ui, p, Point::new(p.x + 2.0, p.y));
+            let ms: Vec<Message> = ui.into_messages().collect();
+            picked += ms.iter().any(|m| matches!(m, Message::SelectNotes(v) if v.len() == 1)) as usize;
+            moved += ms.iter().any(|m| matches!(m, Message::MoveNotes { .. } | Message::ResizeNotes { .. })) as usize;
+        }
+    }
+    assert!(picked > 5 && moved == 0, "{picked} picked, {moved} moved");
+    assert_eq!(notes(&app), was);
+}

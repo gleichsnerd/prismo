@@ -377,7 +377,12 @@ pub struct LaneState {
     drag: Option<Drag>,
     last: Option<Click>,
     modifiers: keyboard::Modifiers,
+    /// Where the button went down, until it's plain that something's being dragged.
+    still: Option<Point>,
 }
+
+/// How far a hand may shake in a click.
+pub const SHAKE: f32 = 4.0;
 
 impl Lanes<'_> {
     fn beat(&self, x: f32) -> f64 {
@@ -460,6 +465,42 @@ impl Lanes<'_> {
     }
 }
 
+impl Lanes<'_> {
+    /// A clip that's held, where the pointer has it.
+    fn follow(&self, drag: &mut Drag, p: Point, grid: f64, free: bool) -> Option<()> {
+        match drag {
+            Drag::Move { grab, start, row, by, rows, .. } => {
+                let s = snap(self.beat(p.x) - *grab, grid, free).max(0.0);
+                *by = s - *start;
+                let now = self.row_at(p.y).unwrap_or(if p.y < 0.0 { 0 } else { self.rows.len().saturating_sub(1) });
+                // count only track rows
+                let tracks = |i: usize| self.rows[..i].iter().filter(|r| r.lane.is_none()).count() as i32;
+                *rows = tracks(now) - tracks(*row);
+            }
+            Drag::Trim { clip, left, start, length } => {
+                let (_, c) = self.set.clip(*clip)?;
+                let b = snap(self.beat(p.x), grid, free);
+                if *left {
+                    let s = b.clamp(0.0, c.start + c.length - 0.25);
+                    *start = s;
+                    *length = c.start + c.length - s;
+                } else {
+                    *length = (b - c.start).max(0.25);
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
+    /// How far along the view's to go, for a clip held at `x` in something this wide.
+    fn past(&self, x: f32, wide: f32) -> f32 {
+        const EDGE: f32 = 24.0;
+        let over = if x < 0.0 { x } else { (x - (wide - EDGE)).max(0.0) };
+        (over * 0.25).clamp(-16.0, 16.0)
+    }
+}
+
 impl canvas::Program<Message> for Lanes<'_> {
     type State = LaneState;
 
@@ -473,6 +514,24 @@ impl canvas::Program<Message> for Lanes<'_> {
         if let Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
             state.modifiers = *m;
             return None;
+        }
+        // never mind
+        if state.drag.is_some()
+            && matches!(
+                event,
+                Event::Keyboard(keyboard::Event::KeyPressed {
+                    key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                    ..
+                })
+            )
+        {
+            state.drag = None;
+            return Some(Action::request_redraw().and_capture());
+        }
+        // (a drag goes on past the edges, where the pointer's over something else)
+        let cursor = if state.drag.is_some() { cursor.land() } else { cursor };
+        if let Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) = event {
+            state.still = cursor.position();
         }
         let free = state.modifiers.alt();
         let grid = self.set.snap;
@@ -589,30 +648,30 @@ impl canvas::Program<Message> for Lanes<'_> {
                 state.drag = Some(Drag::Box { from: p, to: p });
                 Some(Action::publish(Message::SelectClip(None)).and_capture())
             }
+            // held at the edge of what's in view, a clip takes the view along
+            Event::Window(iced::window::Event::RedrawRequested(_))
+                if state.still.is_none() && matches!(state.drag, Some(Drag::Move { .. } | Drag::Trim { .. })) =>
+            {
+                let p = cursor.position_from(bounds.position())?;
+                self.follow(state.drag.as_mut()?, p, grid, free)?;
+                let by = self.past(p.x, bounds.width);
+                if by == 0.0 || by < 0.0 && self.scroll <= 0.0 {
+                    return None;
+                }
+                Some(Action::publish(Message::Scroll((by / self.zoom) as f64)))
+            }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let drag = state.drag.as_mut()?;
+                if let (Some(from), Some(to)) = (state.still, cursor.position())
+                    && !matches!(drag, Drag::Box { .. })
+                    && from.distance(to) < SHAKE
+                {
+                    return None;
+                }
+                state.still = None;
                 let p = cursor.position_from(bounds.position())?;
                 match drag {
-                    Drag::Move { grab, start, row, by, rows, .. } => {
-                        let s = snap(self.beat(p.x) - *grab, grid, free).max(0.0);
-                        *by = s - *start;
-                        let now =
-                            self.row_at(p.y).unwrap_or(if p.y < 0.0 { 0 } else { self.rows.len().saturating_sub(1) });
-                        // count only track rows
-                        let tracks = |i: usize| self.rows[..i].iter().filter(|r| r.lane.is_none()).count() as i32;
-                        *rows = tracks(now) - tracks(*row);
-                    }
-                    Drag::Trim { clip, left, start, length } => {
-                        let (_, c) = self.set.clip(*clip)?;
-                        let b = snap(self.beat(p.x), grid, free);
-                        if *left {
-                            let s = b.clamp(0.0, c.start + c.length - 0.25);
-                            *start = s;
-                            *length = c.start + c.length - s;
-                        } else {
-                            *length = (b - c.start).max(0.25);
-                        }
-                    }
+                    Drag::Move { .. } | Drag::Trim { .. } => self.follow(drag, p, grid, free)?,
                     Drag::Box { to, .. } => *to = p,
                     Drag::Bend { row, index, bend } => {
                         let r = &self.rows[*row];
@@ -636,6 +695,9 @@ impl canvas::Program<Message> for Lanes<'_> {
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                 let drag = state.drag.take()?;
+                if state.still.take().is_some() && !matches!(drag, Drag::Box { .. }) {
+                    return Some(Action::request_redraw());
+                }
                 let message = match drag {
                     Drag::Move { by, rows, copy, .. } if by != 0.0 || rows != 0 => {
                         Message::MoveClips { by, rows, copy }
