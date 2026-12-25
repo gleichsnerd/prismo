@@ -4604,3 +4604,27 @@ fn a_drawn_control_says_why_it_wont_turn() {
     let _ = app.update(Message::Volume(t, -5.0));
     assert_eq!(app.status, "");
 }
+
+/// Playing a track that can't be heard says why.
+#[test]
+fn playing_a_muted_track_says_so() {
+    use prismo_daw::ui::piano::Press;
+    let mut app = App::new(Set::demo(), None, false);
+    let (pad, bass) = (app.set.tracks[0].id, app.set.tracks[1].id);
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::TogglePiano);
+    let play = |app: &mut App| {
+        app.status.clear();
+        let _ = app.update(Message::Piano(Press::Note(0, true)));
+        let _ = app.update(Message::Piano(Press::Note(0, false)));
+        app.status.clone()
+    };
+    assert_eq!(play(&mut app), "");
+    let _ = app.update(Message::Mute(pad));
+    assert_eq!(play(&mut app), "Pad is muted, so what you play is silent");
+    let _ = app.update(Message::Mute(pad));
+    let _ = app.update(Message::Solo(bass));
+    assert_eq!(play(&mut app), "Only Bass is heard, so what you play is silent");
+    let _ = app.update(Message::HearAll);
+    assert_eq!(play(&mut app), "");
+}

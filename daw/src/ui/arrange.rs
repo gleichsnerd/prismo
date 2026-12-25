@@ -781,7 +781,7 @@ impl App {
                     .padding([4, 8])
                     .style(chip(true, AMBER()))
                     .on_press(Message::HearAll),
-                "S on a track silences the others, and M silences that one. This puts them all back",
+                "Solo on a track silences the others, and Mute silences that one. This puts them all back",
                 "",
                 Position::Top,
             )

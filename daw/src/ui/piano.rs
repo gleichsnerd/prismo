@@ -116,6 +116,20 @@ impl App {
         self.track.and_then(|t| self.set.track(t)).filter(|t| t.kind == Kind::Instrument)
     }
 
+    /// Why playing the chosen track wouldn't be heard.
+    pub(super) fn unheard(&self) -> Option<String> {
+        let t = self.playable()?;
+        let down = |v: f32| v <= -59.5;
+        match () {
+            _ if self.set.master.mute || down(self.set.master.volume) => Some("Master is silenced".into()),
+            _ if t.mute => Some(format!("{} is muted", t.name)),
+            _ if down(t.volume) => Some(format!("{} is turned all the way down", t.name)),
+            // (its group's, or its own)
+            _ if !t.solo && self.set.tracks.iter().any(|x| x.solo) && t.output.is_none() => self.hushed(),
+            _ => None,
+        }
+    }
+
     /// The note the A key plays: a bass is played low, and a kit's first drum is its first key.
     fn lowest(&self) -> i32 {
         let at = match self.playable().map(|t| &t.instrument) {
@@ -154,6 +168,9 @@ impl App {
                 // (with none armed, it's the chosen one that hears)
                 let (track, live) =
                     (t.id, t.arm || !self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Instrument));
+                if let Some(why) = self.unheard() {
+                    self.status = format!("{why}, so what you play is silent");
+                }
                 let Ok(key) = u8::try_from(self.lowest() + n as i32) else { return };
                 let key = key.min(127);
                 self.held.push(Held { n, key, track, live });
@@ -239,7 +256,7 @@ impl App {
             return None;
         }
         let who = match self.playable() {
-            Some(t) => format!("Playing {}", t.name),
+            Some(t) => self.unheard().unwrap_or_else(|| format!("Playing {}", t.name)),
             None => "Choose a synth or drum track to play".into(),
         };
         let drums = self.drums();

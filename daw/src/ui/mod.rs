@@ -2815,6 +2815,11 @@ impl App {
                         "There's nothing to play yet. Add a clip to a track, or press Start with… on one".into()
                     };
                 }
+                if !self.playing
+                    && let Some(why) = self.nothing_here()
+                {
+                    self.status = why.into();
+                }
                 self.playing = !self.playing;
                 self.send(if self.playing { Command::Play } else { Command::Stop });
             }
@@ -4768,16 +4773,24 @@ impl App {
             Message::HearAll => {
                 let plays = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
                 let all = self.set.tracks.iter().filter(plays).all(|t| t.mute);
+                let down = |v: f32| v <= -59.5;
+                let low = self.set.tracks.iter().filter(plays).all(|t| t.mute || down(t.volume));
                 self.edit(|s| {
                     s.master.mute = false;
+                    if down(s.master.volume) {
+                        s.master.volume = 0.0;
+                    }
                     for t in &mut s.tracks {
                         t.solo = false;
                         // (one or two muted were meant to be)
                         t.mute &= !all;
+                        if low && down(t.volume) {
+                            t.volume = 0.0;
+                        }
                     }
                 });
                 self.status = if self.set.tracks.iter().any(|t| t.mute) {
-                    "Heard again, but for the tracks muted with M".into()
+                    "Heard again, but for the tracks that are muted themselves".into()
                 } else {
                     "Every track is heard again".into()
                 };
@@ -8678,6 +8691,25 @@ impl App {
         clips && self.loops.is_empty() && self.set.film.is_none() && !self.set.metronome
     }
 
+    /// Why what's about to play would be silent, in a song that isn't.
+    fn nothing_here(&self) -> Option<&'static str> {
+        if self.view == View::Clips || self.grid_going() || !self.loops.is_empty() || self.set.film.is_some() {
+            return None;
+        }
+        let full = |c: &&Clip| !c.notes.is_empty() || c.audio.is_some();
+        let clips = || self.set.tracks.iter().flat_map(|t| &t.clips).filter(full);
+        clips().next()?;
+        if clips().all(|c| c.mute) {
+            return Some("Every clip is muted. To hear one, click it, press its \u{2026} and choose Unmute");
+        }
+        let (from, to) = (self.set.loop_start, self.set.loop_end);
+        let inside = |c: &Clip| !c.mute && c.start < to - 1e-6 && c.start + c.length > from + 1e-6;
+        // (from before it, there's something to hear on the way)
+        let heard = |c: &Clip| inside(c) || !c.mute && c.start < to && c.start + c.length > self.playhead;
+        (self.set.looping && self.playhead < to && to > from && !clips().any(heard))
+            .then_some("The part that goes round is empty. Press the loop button, next to the red one, to play it all")
+    }
+
     /// The tracks being recorded, by name.
     pub fn taking(&self) -> String {
         let of: Vec<&str> = self.set.tracks.iter().filter(|t| t.arm).map(|t| t.name.as_str()).collect();
@@ -8751,6 +8783,14 @@ impl App {
         }
         if self.set.tracks.iter().filter(plays).count() > 0 && self.set.tracks.iter().filter(plays).all(|t| t.mute) {
             return Some("Every track is muted".into());
+        }
+        const DOWN: f32 = -59.5;
+        if self.set.master.volume <= DOWN {
+            return Some("Master is turned all the way down".into());
+        }
+        let mut up = self.set.tracks.iter().filter(plays).filter(|t| !t.mute).peekable();
+        if up.peek().is_some() && up.all(|t| t.volume <= DOWN) {
+            return Some("Every track is turned all the way down".into());
         }
         // (one that's alone hushes nobody)
         if solos.is_empty() || self.set.tracks.iter().filter(plays).all(|t| t.solo) {
@@ -9224,6 +9264,36 @@ mod stray {
         assert_eq!(app.hushed().as_deref(), Some("Everything is muted"));
         let _ = app.update(Message::HearAll);
         assert_eq!(app.hushed(), None);
+        // turned down, too
+        let _ = app.update(Message::Volume(crate::model::MASTER, -60.0));
+        assert_eq!(app.hushed().as_deref(), Some("Master is turned all the way down"));
+        let _ = app.update(Message::HearAll);
+        assert_eq!((app.hushed(), app.set.master.volume), (None, 0.0));
+        let _ = app.update(Message::Volume(ids[0], -60.0));
+        assert_eq!(app.hushed(), None, "one that's down was meant to be");
+        for i in [1, 2, 3] {
+            let _ = app.update(Message::Volume(ids[i], -60.0));
+        }
+        assert_eq!(app.hushed().as_deref(), Some("Every track is turned all the way down"));
+        let _ = app.update(Message::HearAll);
+        assert!(app.hushed().is_none() && app.set.tracks.iter().all(|t| t.volume > -1.0));
+    }
+
+    /// Play says so when what it's about to play is empty, and says nothing when it isn't.
+    #[test]
+    fn a_silent_part_is_explained() {
+        let mut app = App::new(Set::demo(), None, false);
+        assert_eq!(app.nothing_here(), None);
+        let end = app.set.length();
+        (app.set.looping, app.set.loop_start, app.set.loop_end) = (true, end + 4.0, end + 8.0);
+        app.playhead = end + 4.0;
+        assert!(app.nothing_here().unwrap().contains("loop button"));
+        app.playhead = 0.0;
+        assert_eq!(app.nothing_here(), None, "there's the song before it");
+        app.set.looping = false;
+        app.set.tracks.iter_mut().flat_map(|t| &mut t.clips).for_each(|c| c.mute = true);
+        assert!(app.nothing_here().unwrap().contains("Every clip is muted"));
+        assert_eq!(App::new(Set::default(), None, false).nothing_here(), None, "that's said another way");
     }
 }
 
