@@ -206,6 +206,8 @@ pub enum Message {
     ExportMore,
     /// a file dragged onto the window
     FileDropped(PathBuf),
+    /// Every sound that was dropped together has come.
+    DroppedAll,
     // transport
     TogglePlay,
     Stop,
@@ -1030,6 +1032,8 @@ pub struct App {
     draft: Option<(String, String)>,
     /// a file that was just made, for as long as the status says so
     made: Option<(String, PathBuf)>,
+    /// sounds being dropped on the window
+    dropped: Vec<PathBuf>,
     /// where the hits are in the sound the open clip plays, and which that is
     pub hits: (u64, Vec<f64>),
     /// something's changed that might need stretching
@@ -1794,6 +1798,7 @@ impl App {
             warp_text: String::new(),
             draft: None,
             made: None,
+            dropped: vec![],
             hits: (0, Vec::new()),
             stale: false,
             plugins: HashMap::new(),
@@ -2639,7 +2644,15 @@ impl App {
                     "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" | "m4a" if self.on_keys_page() => {
                         return self.update(Message::ZonesFromFiles(vec![p], false));
                     }
-                    "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" | "m4a" => return self.update(Message::AddSample(p)),
+                    "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" | "m4a" => {
+                        // (several let go of together come one after another: they're to be taken together)
+                        self.dropped.push(p);
+                        if self.dropped.len() > 1 {
+                            return Task::none();
+                        }
+                        let soon = async { tokio::time::sleep(Duration::from_millis(80)).await };
+                        return Task::perform(soon, |_| Message::DroppedAll);
+                    }
                     "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => return self.update(Message::FilmFile(p)),
                     "mid" | "midi" => return self.update(Message::MidiFile(std::fs::read(&p).ok())),
                     "prismo" | "json" | "als" | "dawproject" | "wish" => return self.update(Message::OpenPath(p)),
@@ -3421,6 +3434,17 @@ impl App {
                     }
                     Err(e) => self.status = format!("Couldn't play it: {e}"),
                 }
+            }
+            Message::DroppedAll => {
+                let (files, rate) = (std::mem::take(&mut self.dropped), self.rate);
+                if files.len() > 1 {
+                    self.status = format!("Bringing in {} sounds…", files.len());
+                }
+                let read = move || files.into_iter().map(|p| (p.clone(), pool::load(&p, rate).map(Arc::new))).collect();
+                return Task::perform(
+                    async move { tokio::task::spawn_blocking(read).await.unwrap_or_default() },
+                    Message::AudioLoaded,
+                );
             }
             Message::AddSample(p) => {
                 let rate = self.rate;
@@ -7606,6 +7630,7 @@ impl App {
         let empty = self.set.all_tracks().all(|t| t.clips.is_empty()) && self.set.tempo_changes.is_empty();
         let mut said = None;
         let mut made = vec![];
+        let mut own = 0;
         self.edit(|s| {
             if empty && let Some((bpm, _)) = loops.iter().flatten().next() {
                 s.tempo = (bpm * 10.0).round() / 10.0;
@@ -7621,19 +7646,26 @@ impl App {
                     None => path.to_string_lossy().into_owned(),
                 };
                 s.sounds.push(Sound { id, name: name.clone(), path: stored });
-                let track = match target {
-                    Some(t) => t,
-                    None => {
-                        let t = s.add_track_of(&name, Kind::Audio, Instrument::kit());
-                        target = Some(t);
-                        t
-                    }
-                };
                 let secs = a.frames as f64 / rate;
                 let end = match found {
                     Some((_, beats)) => at + beats,
                     None => time::beat_at(s, time::seconds(s, at) + secs),
                 };
+                // on the chosen track if there's room there, and if not on one of its own: two at once
+                // on a track hide each other
+                let room = |t: &u64| {
+                    let over = |c: &Clip| c.start < end - 1e-6 && at < c.start + c.length - 1e-6;
+                    s.track(*t).is_some_and(|t| !t.clips.iter().any(over))
+                };
+                let track = match target.filter(room) {
+                    Some(t) => t,
+                    None => {
+                        let t = s.add_track_of(&name, Kind::Audio, Instrument::kit());
+                        own += 1;
+                        t
+                    }
+                };
+                target = Some(track);
                 if let Some((bpm, _)) = found {
                     said = Some(match (empty, (bpm - s.tempo).abs() < 0.06) {
                         (true, _) => format!("{name} is a loop at {bpm:.0} BPM, so your song is now too"),
@@ -7671,6 +7703,7 @@ impl App {
         self.tempo = format!("{:.1}", self.set.tempo);
         self.status = match (failed.is_empty(), said, added.len()) {
             (false, ..) => few(&failed),
+            (_, _, n) if n > 1 && own + 1 >= n => format!("Added {n} sounds, each on a track of its own"),
             (_, Some(s), _) => s,
             (_, _, 1) => "Added the sound. It isn't a loop, so it plays at its own speed".into(),
             (_, _, n) => format!("Added {n} sounds"),

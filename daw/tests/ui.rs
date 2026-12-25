@@ -4101,3 +4101,49 @@ fn exporting_all_the_way() {
     assert!(!app.just_made());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Sounds dropped together each have a track of their own, all from the same place, in one step.
+#[test]
+fn dropping_several_sounds() {
+    use iced_test::futures::futures::StreamExt;
+    let dir = std::env::temp_dir().join(format!("prismo-drop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_time().build().unwrap();
+    let names = ["kick", "bass", "vocal", "guitar"];
+    for (i, n) in names.iter().enumerate() {
+        let a: Vec<f32> = (0..96000 * (i + 1)).map(|i| (i as f32 * 0.03).sin() * 0.3).collect();
+        prismo_daw::pool::write_wav24(&dir.join(format!("{n}.wav")), &a, 48000).unwrap();
+    }
+    // as the window has them: all the drops, and then whatever comes of them
+    let go = |app: &mut App, ms: Vec<Message>| {
+        let mut next = ms;
+        while !next.is_empty() {
+            let tasks: Vec<_> = next.drain(..).map(|m| app.update(m)).collect();
+            for s in tasks.into_iter().filter_map(iced_test::runtime::task::into_stream) {
+                for a in rt.block_on(s.collect::<Vec<_>>()) {
+                    if let iced_test::runtime::Action::Output(m) = a {
+                        next.push(m);
+                    }
+                }
+            }
+        }
+    };
+    let drops: Vec<Message> = names.iter().map(|n| Message::FileDropped(dir.join(format!("{n}.wav")))).collect();
+    let mut app = App::new(Set::demo(), None, false);
+    go(&mut app, drops.clone());
+    let of: Vec<(&str, usize, f64)> =
+        app.set.tracks[4..].iter().map(|t| (t.name.as_str(), t.clips.len(), t.clips[0].start)).collect();
+    assert_eq!(of, names.map(|n| (n, 1, 0.0)), "{}", app.status);
+    assert!(app.status.contains("4 sounds, each on a track of its own"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks.len(), 4, "one step");
+    // onto a chosen track that has room, and then hasn't
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    go(&mut app, vec![drops[0].clone()]);
+    assert_eq!((app.set.tracks.len(), app.set.tracks[4].clips.len()), (5, 1));
+    let _ = app.update(Message::SelectTrack(app.set.tracks[4].id));
+    go(&mut app, vec![drops[1].clone()]);
+    assert_eq!((app.set.tracks.len(), app.set.tracks[4].clips.len()), (6, 1), "not on top of the other");
+    let _ = std::fs::remove_dir_all(&dir);
+}
