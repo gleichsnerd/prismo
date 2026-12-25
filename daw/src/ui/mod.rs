@@ -1032,6 +1032,8 @@ pub struct App {
     draft: Option<(String, String)>,
     /// a file that was just made, for as long as the status says so
     made: Option<(String, PathBuf)>,
+    /// when what the status says was said
+    said: std::time::Instant,
     /// the track whose R was lit by pressing Record, not by hand
     lit: Option<u64>,
     /// sounds being dropped on the window
@@ -1800,6 +1802,7 @@ impl App {
             warp_text: String::new(),
             draft: None,
             made: None,
+            said: std::time::Instant::now(),
             lit: None,
             dropped: vec![],
             hits: (0, Vec::new()),
@@ -2292,9 +2295,17 @@ impl App {
             .steps
             .is_some()
             .then(|| format!("{message:?}").chars().take_while(|c| c.is_alphanumeric()).collect::<String>());
+        // (first, so that the same thing said again is new)
+        if self.is_old_news(self.said.elapsed()) {
+            self.status.clear();
+        }
+        let before = self.status.clone();
         let task = self.act(message);
         if let Some(plain) = why::line(&self.status) {
             self.status = plain;
+        }
+        if self.status != before {
+            self.said = std::time::Instant::now();
         }
         if let Some(name) = name {
             self.step_on(&name);
@@ -8411,6 +8422,22 @@ impl App {
         self.made = Some((self.status.clone(), p));
     }
 
+    /// Whether what's said has been there for long enough to be read, and may not be so any more.
+    fn is_old_news(&self, shown: Duration) -> bool {
+        let long = match () {
+            // (what's going on is so till it's done)
+            _ if self.status.is_empty() || self.status.ends_with('…') || self.recording || self.record_soon => {
+                return false;
+            }
+            // (going round without a mouse, how to is said for as long as it takes)
+            _ if self.going_round() => return false,
+            _ if self.just_made() => 60,
+            _ if arrange::bad_news(&self.status) => 20,
+            _ => 8,
+        };
+        shown > Duration::from_secs(long)
+    }
+
     /// Whether there's a file just made to show.
     pub fn just_made(&self) -> bool {
         self.made.as_ref().is_some_and(|m| m.0 == self.status)
@@ -9099,5 +9126,40 @@ mod from_the_end {
         let mut app = App::new(Set::default(), None, false);
         app.playhead = 8.0;
         assert_eq!(app.nothing_after(), None);
+    }
+}
+
+#[cfg(test)]
+mod news {
+    use super::*;
+
+    #[test]
+    fn what_is_said_goes_when_it_has_been_read() {
+        let mut app = App::new(Set::demo(), None, false);
+        let secs = Duration::from_secs;
+        let mut old = |s: &str, after: u64| {
+            app.status = s.into();
+            app.is_old_news(secs(after))
+        };
+        assert!(!old("Its notes are above", 5) && old("Its notes are above", 9));
+        // trouble's there for longer, and what isn't done yet till it is
+        assert!(!old("Couldn't open it: it's damaged", 15) && old("Couldn't open it: it's damaged", 21));
+        assert!(!old("Exporting…", 500));
+        // the next thing that happens takes it down, whatever that is; until then, nothing does
+        app.status = "Its notes are above".into();
+        let _ = app.update(Message::Noop);
+        assert!(!app.status.is_empty());
+        app.said -= secs(9);
+        let _ = app.update(Message::Noop);
+        assert!(app.status.is_empty());
+        // and what's new starts afresh, the same words or not
+        let q = || Message::Paste;
+        let _ = app.update(q());
+        app.said -= secs(30);
+        let _ = app.update(q());
+        assert!(app.status.starts_with("Nothing to paste"), "{}", app.status);
+        let _ = app.update(Message::ToggleLoop);
+        let _ = app.update(Message::Noop);
+        assert!(!app.status.is_empty());
     }
 }

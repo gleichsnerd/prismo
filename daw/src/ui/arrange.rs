@@ -850,7 +850,7 @@ pub fn color(hex: u32) -> iced::Color {
 }
 
 /// Whether a status line says something went wrong.
-fn bad_news(s: &str) -> bool {
+pub(super) fn bad_news(s: &str) -> bool {
     ["Can't", "Couldn't", "The file was damaged", "No ", "It has no", "Nothing", "Save the project first"]
         .iter()
         .any(|w| s.starts_with(w))
