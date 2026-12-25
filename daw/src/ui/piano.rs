@@ -137,7 +137,7 @@ impl App {
         match () {
             _ if self.set.master.mute || down(self.set.master.volume) => Some("Master is silenced".into()),
             _ if self.set.muted(t.id) => {
-                let by = self.set.up_from(t.id).find(|t| t.mute)?;
+                let by = self.set.up_from(t.id).find(|t| t.mute).or(self.set.source(t.id))?;
                 Some(format!("{} is muted", by.name))
             }
             _ if self.set.turned_down(t.id) => {

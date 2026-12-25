@@ -1510,9 +1510,11 @@ impl Set {
         std::iter::successors(self.track(id), |t| t.output.and_then(|g| self.track(g))).take(64)
     }
 
-    /// Whether a track is muted, by itself or by a group it's in.
+    /// Whether a track is muted: itself, a group it's in, or the track it's a layer of.
     pub fn muted(&self, id: u64) -> bool {
-        self.up_from(id).any(|t| t.mute)
+        // (a layer's silent with what it plays along with)
+        let of = self.source(id).filter(|_| !self.track(id).is_some_and(|t| t.hears.is_some_and(|h| h.made)));
+        self.up_from(id).any(|t| t.mute) || of.is_some_and(|s| s.mute)
     }
 
     /// Whether it's turned all the way down, the same way.

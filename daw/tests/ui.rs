@@ -5172,3 +5172,26 @@ fn freezing_keeps_the_sound() {
     }
     assert_eq!(steps, 1);
 }
+
+/// A track's deleted with its layers, which would be silent without it.
+#[test]
+fn layers_go_with_their_track() {
+    let mut app = App::new(Set::demo(), None, false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::AddLayer(bass));
+    let layer = app.set.tracks[2].id;
+    let was = app.set.clone();
+    let _ = app.update(Message::Mute(bass));
+    assert!(app.set.muted(layer));
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::TrackHold(layer));
+    let _ = app.update(Message::TrackOver(app.set.tracks[0].id));
+    assert!(app.status.contains("stays under it") && app.set == was, "{}", app.status);
+    let _ = app.update(Message::TrackDrop);
+    let _ = app.update(Message::RemoveTrack(bass));
+    assert!(app.set.tracks.len() == 3 && app.status.starts_with("Deleted Bass and its layer"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was);
+    let _ = app.update(Message::RemoveTrack(layer));
+    assert!(app.set.tracks.len() == 4 && app.set.track(bass).is_some());
+}

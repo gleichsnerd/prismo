@@ -313,6 +313,7 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
         t.output.iter_mut().for_each(to);
         t.devices.iter_mut().filter_map(|d| d.sidechain.as_mut()).for_each(to);
         t.sends.iter_mut().for_each(|s| to(&mut s.to));
+        t.hears.iter_mut().for_each(|h| to(&mut h.track));
     }
     set.tracks.splice(at..at, copies);
     made.get(&id).copied()
@@ -1493,7 +1494,7 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
     into
 }
 
-/// A track, and if it's a group all that's in it, in the order they're listed.
+/// A track, its layers, and if it's a group all that's in it, in the order they're listed.
 pub fn family(set: &Set, id: u64) -> Vec<u64> {
     let within = |t: &Track| {
         let (mut at, mut n) = (t.output, 0);
@@ -1508,17 +1509,20 @@ pub fn family(set: &Set, id: u64) -> Vec<u64> {
         }
         false
     };
-    set.tracks.iter().filter(|t| t.id == id || within(t)).map(|t| t.id).collect()
+    let own = |t: &Track| t.id == id || within(t);
+    set.tracks.iter().filter(|t| own(t) || set.source(t.id).is_some_and(own)).map(|t| t.id).collect()
 }
 
 /// Take a track out of the list, with all that's in it, and put them back at a place found once
 /// they're gone, in this group or none.
 fn replant(set: &mut Set, id: u64, group: Option<u64>, at: impl FnOnce(&Set) -> usize) {
     let all = family(set, id);
+    let layers: Vec<u64> = set.layers(id).map(|t| t.id).collect();
     let (mut moved, rest): (Vec<Track>, Vec<Track>) = set.tracks.drain(..).partition(|t| all.contains(&t.id));
     // (a group comes before what's in it, however they were)
     moved.sort_by_key(|t| t.id != id);
-    moved[0].output = group;
+    // (and layers go where what they play along with goes)
+    moved.iter_mut().filter(|t| t.id == id || layers.contains(&t.id)).for_each(|t| t.output = group);
     set.tracks = rest;
     let at = at(set).min(set.tracks.len());
     set.tracks.splice(at..at, moved);
@@ -1532,8 +1536,16 @@ fn past(set: &Set, id: u64) -> usize {
 
 /// Move a track to where another is, as it's dragged over it: up to before it, down to after it.
 /// Groups are like folders: what's put among a group's tracks is in it, what's put past them isn't,
-/// and a group brings its own along. Over the master, it's last. Whether anything changed.
+/// and a group brings its own along. Over the master, it's last. A track and its layers are never
+/// parted. Whether anything changed.
 pub fn move_track(set: &mut Set, id: u64, over: u64) -> bool {
+    let of = |s: &Set, id: u64| s.source(id).map(|t| t.id);
+    let over = match (of(set, id), of(set, over)) {
+        // a layer changes places only with the others
+        (Some(a), b) if b != Some(a) => return false,
+        (Some(_), _) => over,
+        (None, b) => b.unwrap_or(over),
+    };
     let place = |s: &Set, id: u64| s.tracks.iter().position(|t| t.id == id);
     let Some(from) = place(set, id).filter(|_| !family(set, id).contains(&over)) else { return false };
     let shared = |t: &Track| t.kind == Kind::Return;
@@ -1571,7 +1583,7 @@ pub fn move_past(set: &mut Set, id: u64, by: u64) {
 /// Put a track in a group, after what's in it already; or in none, after the one it was in.
 pub fn put_in_group(set: &mut Set, id: u64, group: Option<u64>) -> bool {
     let now = set.track(id).and_then(|t| t.output);
-    if now == group || group.is_some_and(|g| family(set, id).contains(&g)) {
+    if now == group || set.source(id).is_some() || group.is_some_and(|g| family(set, id).contains(&g)) {
         return false;
     }
     // (out of all of them, if it's in one in another)
@@ -2071,5 +2083,36 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), all);
+    }
+
+    /// A track's layers go where it goes, and nothing comes between them.
+    #[test]
+    fn layers_stay_with_their_track() {
+        let mut s = Set::demo();
+        let (pad, bass, drums, keys) = (s.tracks[0].id, s.tracks[1].id, s.tracks[2].id, s.tracks[3].id);
+        let hears = crate::model::Hears::all_of(bass);
+        let a = s.add_layer(bass, "a", Instrument::kit(), hears).unwrap();
+        let b = s.add_layer(bass, "b", Instrument::kit(), hears).unwrap();
+        let list = |s: &Set| s.tracks.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(" ");
+        assert_eq!(list(&s), "Pad Bass a b Drums Keys");
+        assert!(move_track(&mut s, bass, drums));
+        assert_eq!(list(&s), "Pad Drums Bass a b Keys");
+        // past all of them, down and up
+        assert!(move_track(&mut s, drums, bass));
+        assert_eq!(list(&s), "Pad Bass a b Drums Keys");
+        assert!(move_track(&mut s, drums, b));
+        assert_eq!(list(&s), "Pad Drums Bass a b Keys");
+        // a layer, among the layers only
+        assert!(move_track(&mut s, b, a) && !move_track(&mut s, b, bass) && !move_track(&mut s, a, keys));
+        assert_eq!(list(&s), "Pad Drums Bass b a Keys");
+        // into a group together, and copied together
+        let g = s.add_track_of("G", Kind::Group, Instrument::kit());
+        assert!(put_in_group(&mut s, bass, Some(g)) && !put_in_group(&mut s, a, None));
+        assert_eq!(list(&s), "Pad Drums Keys G Bass b a");
+        assert!(s.tracks[4..].iter().all(|t| t.output == Some(g)));
+        let n = duplicate_track(&mut s, bass).unwrap();
+        assert_eq!(list(&s), "Pad Drums Keys G Bass b a Bass 2 b 2 a 2");
+        assert_eq!((s.layers(n).count(), s.layers(bass).count()), (2, 2));
+        let _ = pad;
     }
 }

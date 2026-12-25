@@ -4495,8 +4495,15 @@ impl App {
                         tips::keys("Cmd+Z")
                     );
                 }
+                // (with nothing to play along with, its layers would be silent)
+                let layers: Vec<u64> = self.set.layers(id).map(|t| t.id).collect();
+                if !layers.is_empty() {
+                    let its =
+                        if layers.len() == 1 { "its layer".into() } else { format!("its {} layers", layers.len()) };
+                    self.status = format!("Deleted {name} and {its}. Undo ({}) brings them back", tips::keys("Cmd+Z"));
+                }
                 self.edit(|s| {
-                    s.tracks.retain(|t| t.id != id);
+                    s.tracks.retain(|t| t.id != id && !layers.contains(&t.id));
                     for t in &mut s.tracks {
                         if t.output == Some(id) {
                             t.output = of;
@@ -4950,6 +4957,10 @@ impl App {
             Message::Released => self.step_done(),
             Message::Output(id, label) => {
                 let to = self.set.tracks.iter().find(|t| t.kind == Kind::Group && t.name == label).map(|t| t.id);
+                if let Some(s) = self.set.source(id) {
+                    self.status = format!("It's a layer of {}, and goes where that goes", s.name);
+                    return Task::none();
+                }
                 self.edit(|s| {
                     edit::put_in_group(s, id, to);
                 });
@@ -4981,6 +4992,10 @@ impl App {
             Message::TrackOver(over) => {
                 let Some((id, _)) = self.carry.filter(|c| c.0 != over) else { return Task::none() };
                 if !edit::move_track(&mut self.set.clone(), id, over) {
+                    if let Some(s) = self.set.source(id).filter(|s| s.id != over) {
+                        self.status =
+                            format!("It's a layer of {}, and stays under it. Move that, and this goes too", s.name);
+                    }
                     return Task::none();
                 }
                 self.carry = Some((id, true));
