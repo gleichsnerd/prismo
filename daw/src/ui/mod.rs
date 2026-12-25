@@ -2712,6 +2712,7 @@ impl App {
                 }
                 if !self.playing {
                     self.playhead = if self.set.looping { self.set.loop_start } else { 0.0 };
+                    self.follow_playhead();
                     self.send(Command::Seek(self.playhead));
                 }
                 self.playing = false;
@@ -2873,6 +2874,11 @@ impl App {
                 self.tempo = format!("{:.1}", self.set.tempo);
             }
             Message::Tick => {
+                if let Some(from) = self.over() {
+                    let _ = self.act(Message::Stop);
+                    let _ = self.act(Message::Seek(from));
+                    self.status = "That's the end of the song".into();
+                }
                 // done tapping: the tempo's one step to undo
                 if self.taps.last().is_some_and(|t| t.elapsed().as_secs_f64() > 2.0) {
                     self.taps.clear();
@@ -2898,6 +2904,7 @@ impl App {
             }
             Message::Seek(b) => {
                 self.playhead = b;
+                self.follow_playhead();
                 if self.step.is_some() {
                     if let Some((_, c)) = self.open_clip() {
                         self.step = Some(c.content_at((b - c.start).clamp(0.0, c.length)));
@@ -8428,6 +8435,30 @@ impl App {
         }
     }
 
+    /// Scrolls the timeline to the playhead, if it's been put out of sight.
+    fn follow_playhead(&mut self) {
+        let wide = ((self.size.0 - arrange::HEADER) / self.zoom) as f64;
+        if self.playhead < self.scroll || self.playhead > self.scroll + wide {
+            self.scroll = (self.playhead - wide * 0.1).max(0.0);
+        }
+    }
+
+    /// Whether the song's played to its end, and has died away: then it stops, and is ready to start again
+    /// from here. (Not under a click, nor with others, nor someone playing along: that may be for more.)
+    fn over(&self) -> Option<f64> {
+        let kept = self.recording || self.record_soon || self.set.metronome || self.lead.is_some() || self.piano;
+        if !self.playing || kept || self.set.tracks.iter().any(|t| t.arm) {
+            return None;
+        }
+        let from = self.nothing_after()?;
+        let clips = self.set.tracks.iter().flat_map(|t| &t.clips).filter(|c| !c.mute);
+        let end = clips.map(|c| c.start + c.length).fold(0.0, f64::max);
+        let master = self.plan.slots.len().saturating_sub(1);
+        let quiet = self.meters.get(master).is_none_or(|m| m.0.max(m.1) < 1e-3);
+        let (_, _, bar) = time::bar_of(&self.set, end);
+        (quiet && self.playhead > end + bar).then_some(from)
+    }
+
     /// Whether there's nothing in the song that could be heard, but the click.
     fn nothing_at_all(&self) -> bool {
         let clips = self.set.tracks.iter().all(|t| t.clips.is_empty() && t.slots.is_empty());
@@ -9194,6 +9225,36 @@ mod from_the_end {
         assert_eq!(app.nothing_after(), None);
         app.playhead = 50.0;
         assert_eq!(app.nothing_after(), Some(8.0), "back into the loop");
+        // played to its end, it stops, a little after; but not for someone who may go on
+        let mut app = App::new(Set::demo(), None, false);
+        (app.set.looping, app.playing) = (false, true);
+        for (at, over) in [(8.0, None), (17.0, None), (21.0, Some(0.0))] {
+            app.playhead = at;
+            assert_eq!(app.over(), over, "at {at}");
+        }
+        for hold in [
+            |a: &mut App| a.set.metronome = true,
+            |a: &mut App| a.recording = true,
+            |a: &mut App| {
+                a.set.tracks[0].arm = true;
+            },
+        ] {
+            let mut app = App::new(Set::demo(), None, false);
+            (app.set.looping, app.playing, app.playhead) = (false, true, 90.0);
+            hold(&mut app);
+            assert_eq!(app.over(), None);
+        }
+        let _ = app.update(Message::Tick);
+        assert_eq!((app.playing, app.playhead), (false, 0.0), "{}", app.status);
+        // and wherever it's put, it's in sight
+        for (from, to) in [(400.0, 0.0), (0.0, 400.0), (400.0, 90.0)] {
+            app.scroll = from;
+            let _ = app.update(Message::Seek(to));
+            assert!(app.scroll <= to && to < app.scroll + 20.0, "{to} from {from}: {}", app.scroll);
+        }
+        app.scroll = 2.0;
+        let _ = app.update(Message::Seek(6.0));
+        assert_eq!(app.scroll, 2.0, "in sight already, nothing moves");
         // with nothing to play at all, the clock may as well run
         let mut app = App::new(Set::default(), None, false);
         app.playhead = 8.0;
