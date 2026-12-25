@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use crate::model::{Instrument, Note, Set};
 use crate::pool::{Audio, Pool};
 
-/// Something in Browse that can be heard.
+/// Something in Browse that can be heard, or dragged onto the song.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hear {
     /// an instrument, by its label
@@ -16,6 +16,13 @@ pub enum Hear {
     File(PathBuf),
     /// a beat or a tune (patterns::ALL), on whatever it would go on
     Pattern(usize),
+    /// a plugin found (by its place in the list), and whether it's an instrument or an effect
+    /// (heard only by playing it)
+    Plugin {
+        at: usize,
+        name: String,
+        plays: bool,
+    },
 }
 
 impl Hear {
@@ -23,7 +30,8 @@ impl Hear {
     pub fn suits(&self, t: &crate::model::Track) -> bool {
         use crate::model::{Instrument, Kind};
         match self {
-            Hear::Sound(_) => t.kind == Kind::Instrument,
+            Hear::Sound(_) | Hear::Plugin { plays: true, .. } => t.kind == Kind::Instrument,
+            Hear::Plugin { .. } => true,
             Hear::File(_) => t.kind == Kind::Audio,
             Hear::Pattern(i) => {
                 let drums = crate::patterns::ALL.get(*i).is_some_and(|p| p.part == crate::patterns::Part::Drums);
@@ -31,12 +39,21 @@ impl Hear {
             }
         }
     }
+    /// Whether it's for all of a track, rather than for a place on it.
+    pub fn whole(&self) -> bool {
+        matches!(self, Hear::Sound(_) | Hear::Plugin { .. })
+    }
+    /// An effect: it needs a track that's there.
+    pub fn effect(&self) -> bool {
+        matches!(self, Hear::Plugin { plays: false, .. })
+    }
     /// What it's called.
     pub fn name(&self) -> String {
         match self {
             Hear::Sound(s) => s.rsplit(" · ").next().unwrap_or(s).to_string(),
             Hear::File(p) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             Hear::Pattern(i) => crate::patterns::ALL.get(*i).map_or(String::new(), |p| p.name.into()),
+            Hear::Plugin { name, .. } => name.clone(),
         }
     }
     /// What its star's kept by.
@@ -45,6 +62,7 @@ impl Hear {
             Hear::Sound(s) => format!("sound:{s}"),
             Hear::File(p) => format!("file:{}", p.display()),
             Hear::Pattern(i) => format!("pattern:{}", crate::patterns::ALL.get(*i).map_or("", |p| p.name)),
+            Hear::Plugin { name, .. } => format!("plugin:{name}"),
         }
     }
 }

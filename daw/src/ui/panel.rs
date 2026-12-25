@@ -2335,11 +2335,16 @@ impl App {
             row![b, words].spacing(4).align_y(Alignment::Center).into()
         };
         let item =
-            |name: String, kind: &'static str, hear: Option<Hear>, actions: iced::widget::Row<'static, Message>| {
+            |name: String, kind: &'static str, hold: Option<Hear>, actions: iced::widget::Row<'static, Message>| {
+                // (gear and plugins can only be heard by playing them)
+                let hear = hold.clone().filter(|h| match h {
+                    Hear::Plugin { .. } => false,
+                    Hear::Sound(s) => !s.starts_with(crate::model::GEAR),
+                    _ => true,
+                });
                 let actions = actions.push(hear.as_ref().map(|h| star(h.key())));
                 // the one last heard stands out, with its shape beside it
                 let last = self.heard.as_ref().filter(|h| Some(&h.what) == hear.as_ref());
-                let hold = hear.clone();
                 let play: Element<'_, Message> = match hear {
                     Some(h) => {
                         let on = self.hearing(&h);
@@ -2349,10 +2354,11 @@ impl App {
                 };
                 let color = if last.is_some() { AMBER() } else { TEXT() };
                 let said = text(name).size(12).font(SANS).color(color).width(230);
-                // (it can be dragged onto the song)
+                // (it can be dragged onto the song, or clicked to hear it)
                 let said: Element<'_, Message> = match hold {
                     Some(h) => iced::widget::mouse_area(said)
-                        .on_press(Message::PickUp(h))
+                        .on_press(Message::PickUp(h.clone()))
+                        .on_release(Message::PutDown(h))
                         .interaction(iced::mouse::Interaction::Grab)
                         .into(),
                     None => said.into(),
@@ -2391,8 +2397,7 @@ impl App {
                 list = list.push(item(
                     name.to_string(),
                     kind,
-                    // (gear can only be heard by playing it)
-                    (!c.starts_with(crate::model::GEAR)).then(|| Hear::Sound(c.clone())),
+                    Some(Hear::Sound(c.clone())),
                     row![small("New track", false, MINT(), Message::UseInstrument(c.clone(), true))]
                         .push(here_plays.as_ref().map(|t| {
                             small(format!("Use on {t}"), false, VIOLET(), Message::UseInstrument(c.clone(), false))
@@ -2437,10 +2442,16 @@ impl App {
                     r = r.push(small("New track", false, MINT(), Message::AddPlugin(i, true)));
                 }
                 if let Some(t) = if p.instrument { &here_plays } else { &here } {
-                    r = r.push(small(format!("Use on {t}"), false, VIOLET(), Message::AddPlugin(i, false)));
+                    let to = if p.instrument { format!("Use on {t}") } else { format!("Add to {t}") };
+                    r = r.push(small(to, false, VIOLET(), Message::AddPlugin(i, false)));
                 }
                 r = r.push(star(plugin_key(p)));
-                list = list.push(item(format!("{} · {}", p.name, p.vendor), "Plugin", None, r));
+                list = list.push(item(
+                    format!("{} · {}", p.name, p.vendor),
+                    "Plugin",
+                    Some(Hear::Plugin { at: i, name: p.name.clone(), plays: p.instrument }),
+                    r,
+                ));
                 n += 1;
             }
             if self.found.is_empty() && shelf == "Plugins" {

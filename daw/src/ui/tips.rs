@@ -322,7 +322,9 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         UseInstrument(_, true) => ("Add a new track that plays it", ""),
         UseInstrument(_, false) => ("Play the selected track with it", ""),
         AddPlugin(_, true) => ("Add a new track that plays it", ""),
-        AddPlugin(_, false) => ("Add it to the selected track's effects", ""),
+        AddPlugin(_, false) => {
+            ("Put it on the chosen track: an instrument is what it plays, an effect changes its sound", "")
+        }
         AddDevice(..) => ("Add it to the selected track", ""),
         SetView(View::Clips) => ("Clips: a grid of them to start and stop as you like", ""),
         GridPress(_) => ("Start this clip", ""),

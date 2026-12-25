@@ -1023,7 +1023,7 @@ impl Squares<'_> {
         let row = (((p.y - HEAD) / ROW).max(0.0) as usize).min(self.rows - 1);
         let c = ((p.x - SCENES) / COL).floor();
         let c = Some(c as usize).filter(|i| c >= 0.0 && self.cols.get(*i).is_some_and(|t| what.suits(t)));
-        let sound = matches!(what, Hear::Sound(_));
+        let sound = what.whole();
         (c, c.filter(|_| !sound).map_or(row, |c| free(self.set, self.cols[c].id, row)))
     }
     /// Where the "…" is that opens the menu of what's here: on every scene, and on the clip and the
@@ -1403,7 +1403,7 @@ impl canvas::Program<Message> for Squares<'_> {
             let mut q = self.rect(c.unwrap_or(self.cols.len()), r);
             let (x, y) = (q.x + 9.0, q.y + 13.0);
             // (a sound is for the whole track)
-            let sound = matches!(what, Hear::Sound(_));
+            let sound = what.whole();
             if sound {
                 (q.y, q.height) = (HEAD + 3.0, self.rows as f32 * ROW - 6.0);
             }
@@ -1411,7 +1411,9 @@ impl canvas::Program<Message> for Squares<'_> {
             f.fill(&shape, alpha(MINT(), 0.15));
             f.stroke(&shape, Stroke::default().with_width(2.0).with_color(MINT()));
             words(&mut f, cut(&what.name(), 17), Point::new(x, y), TEXT(), 12.0);
-            let then = if c.is_none() {
+            let then = if c.is_none() && what.effect() {
+                "goes on a track"
+            } else if c.is_none() {
                 "on a new track"
             } else if sound {
                 "for this track"

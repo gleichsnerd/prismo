@@ -996,10 +996,10 @@ impl canvas::Program<Message> for Lanes<'_> {
             let (y, tall) = on.map_or((h - ADD, ADD), |(r, _)| (r.y, r.h));
             f.fill_rectangle(Point::new(0.0, y), Size::new(w, tall), alpha(MINT(), 0.1));
             // (a sound is for the whole track: only what has notes or a recording goes somewhere)
-            let sound = matches!(what, crate::preview::Hear::Sound(_));
+            let sound = what.whole();
             let beat = snap(self.beat(p.x), self.set.snap, false).max(0.0);
             let x = match what {
-                crate::preview::Hear::Sound(_) => p.x,
+                crate::preview::Hear::Sound(_) | crate::preview::Hear::Plugin { .. } => p.x,
                 // (a ready-made part starts with a bar)
                 crate::preview::Hear::Pattern(_) => self.x(time::bar_of(self.set, beat).1),
                 crate::preview::Hear::File(_) => self.x(beat),
@@ -1010,6 +1010,8 @@ impl canvas::Program<Message> for Lanes<'_> {
             let name = what.name();
             f.fill_text(Text {
                 content: match on {
+                    None if what.effect() => format!("{name} goes on a track"),
+                    Some((_, t)) if what.effect() => format!("{name} on {}", t.name),
                     Some((_, t)) if sound => format!("{} will play {name}", t.name),
                     Some(_) => name,
                     None => format!("{name}, on a track of its own"),

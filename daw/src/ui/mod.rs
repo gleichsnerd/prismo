@@ -432,6 +432,8 @@ pub enum Message {
     /// something in Browse is taken hold of, and let go of over the song: on a track (or under them
     /// all), at a beat
     PickUp(Hear),
+    /// or it's only clicked: to hear it
+    PutDown(Hear),
     DropOn(Option<u64>, f64),
     /// the same in the grid: on a track, or a new one, in a row
     DropIn(Option<u64>, usize),
@@ -3632,6 +3634,7 @@ impl App {
                                 .get(i)
                                 .map(|p| Arc::new(crate::preview::pattern(p, on, tempo, rate)))
                                 .ok_or_else(|| "it isn't there".into()),
+                            Hear::Plugin { .. } => Err("put it on a track to hear it".into()),
                             Hear::Sound(label) => instrument_from(&label)
                                 .map(|i| Arc::new(crate::preview::sound(i, tempo, rate)))
                                 .ok_or_else(|| "it isn't a sound".into()),
@@ -4957,17 +4960,38 @@ impl App {
                 self.holding = Some(h);
                 CARRYING.store(true, std::sync::atomic::Ordering::Relaxed);
             }
+            Message::PutDown(h) => {
+                // (it wasn't dragged anywhere)
+                CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
+                self.holding = None;
+                return match h {
+                    Hear::Plugin { name, .. } => {
+                        self.status = format!("To hear {name}, put it on a track and play");
+                        Task::none()
+                    }
+                    Hear::Sound(s) if s.starts_with(crate::model::GEAR) => {
+                        self.status = "To hear your own gear, put it on a track and play".into();
+                        Task::none()
+                    }
+                    h => self.update(Message::Hear(Some(h))),
+                };
+            }
             Message::DropIn(track, row) => {
                 // (a sound is for the whole track, so it's in no row)
-                self.launcher.into = self.holding.as_ref().filter(|h| !matches!(h, Hear::Sound(_))).map(|_| row);
+                self.launcher.into = self.holding.as_ref().filter(|h| !h.whole()).map(|_| row);
                 return self.update(Message::DropOn(track, self.playhead.max(0.0)));
             }
             Message::DropOn(track, beat) => {
                 CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
                 let Some(h) = self.holding.take() else { return Task::none() };
                 self.track = track.filter(|t| self.set.track(*t).is_some_and(|t| h.suits(t)));
-                self.drop = Some((self.track, beat));
+                if h.effect() && self.track.is_none() {
+                    self.status = format!("{} is an effect. Let go of it over a track", h.name());
+                    return Task::none();
+                }
+                self.drop = (!h.whole()).then_some((self.track, beat));
                 return self.update(match h {
+                    Hear::Plugin { at, plays, .. } => Message::AddPlugin(at, plays && self.track.is_none()),
                     Hear::Sound(s) => Message::UseInstrument(s, false),
                     Hear::Pattern(i) => Message::UsePattern(i),
                     Hear::File(p) => Message::AddSample(p),
@@ -5106,6 +5130,8 @@ impl App {
             // devices
             Message::AddDevice(track, label) => {
                 let kind = crate::devices::all().iter().find(|d| d.name == label || d.kind == label).map(|d| d.kind);
+                // (a plugin isn't one of ours, but says what it is itself)
+                let kind = kind.or_else(|| crate::devices::spec(&label).map(|d| d.kind));
                 if let Some(kind) = kind {
                     self.edit(|s| {
                         s.add_device(track, kind);
@@ -6897,7 +6923,7 @@ impl App {
             Message::AddPlugin(i, as_instrument) => {
                 let Some(info) = self.found.get(i).cloned() else { return Task::none() };
                 let path = info.path.to_string_lossy().into_owned();
-                if as_instrument {
+                if info.instrument || as_instrument {
                     let inst = Instrument::Plugin {
                         path,
                         id: info.id.clone(),
@@ -6905,7 +6931,19 @@ impl App {
                         state: None,
                         values: vec![],
                     };
-                    return self.update(Message::AddTrack(Kind::Instrument, inst));
+                    // on the chosen track, it's what that plays now
+                    let on = self.track.and_then(|t| self.set.track(t)).filter(|t| t.kind == Kind::Instrument);
+                    let Some(on) = on.filter(|_| !as_instrument).map(|t| t.id) else {
+                        return self.update(Message::AddTrack(Kind::Instrument, inst));
+                    };
+                    self.edit(|s| {
+                        if let Some(t) = s.track_mut(on) {
+                            (t.instrument, t.mine) = (inst, None);
+                        }
+                    });
+                    self.keeping = None;
+                    self.try_sound(on);
+                    return Task::none();
                 }
                 let Some(t) = self.track else {
                     self.status = "Select a track to put it on".into();
@@ -9493,6 +9531,51 @@ mod stray {
 #[cfg(test)]
 mod steps {
     use super::*;
+
+    /// Plugins found go on the chosen track, by a button or dragged: an instrument is what it plays,
+    /// an effect is added to it.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn plugins_go_on_a_track() {
+        crate::au_host::sys::install();
+        let info = |id: &str, name: &str, instrument| crate::clap_host::Info {
+            path: crate::au_host::PATH.into(),
+            id: id.into(),
+            name: name.into(),
+            vendor: "Prsm".into(),
+            instrument,
+        };
+        let mut app = App::new(Set::demo(), None, false);
+        app.found = vec![info("aumu:Psin:Prsm", "Test sine", true), info("aufx:Gain:Prsm", "Test gain", false)];
+        let (t, n) = (app.set.tracks[0].id, app.set.tracks.len());
+        app.track = Some(t);
+        let _ = app.update(Message::AddPlugin(1, false));
+        assert_eq!(app.set.tracks[0].devices.len(), 1, "the effect's there");
+        let _ = app.update(Message::AddPlugin(0, false));
+        assert!(matches!(app.set.tracks[0].instrument, Instrument::Plugin { .. }));
+        assert_eq!((app.set.tracks[0].devices.len(), app.set.tracks.len()), (1, n), "as its sound, not an effect");
+        let _ = app.update(Message::Undo);
+        assert!(!matches!(app.set.tracks[0].instrument, Instrument::Plugin { .. }));
+        let _ = app.update(Message::AddPlugin(0, true));
+        assert_eq!(app.set.tracks.len(), n + 1);
+        // dragged
+        let sine = Hear::Plugin { at: 0, name: "Test sine".into(), plays: true };
+        let gain = Hear::Plugin { at: 1, name: "Test gain".into(), plays: false };
+        let _ = app.update(Message::PickUp(gain.clone()));
+        let _ = app.update(Message::DropOn(Some(app.set.tracks[1].id), 3.0));
+        assert_eq!(app.set.tracks[1].devices.len(), 1);
+        let _ = app.update(Message::PickUp(sine.clone()));
+        let _ = app.update(Message::DropOn(Some(app.set.tracks[1].id), 3.0));
+        assert!(matches!(app.set.tracks[1].instrument, Instrument::Plugin { .. }));
+        let _ = app.update(Message::PickUp(sine));
+        let _ = app.update(Message::DropOn(None, 3.0));
+        assert_eq!(app.set.tracks.len(), n + 2);
+        // an effect on nothing has nothing to change
+        let was = app.set.clone();
+        let _ = app.update(Message::PickUp(gain));
+        let _ = app.update(Message::DropOn(None, 3.0));
+        assert!(app.set == was && app.status.contains("over a track"), "{}", app.status);
+    }
 
     /// What's changed by a switch, a menu or half a name is a step like any other, in its place.
     #[test]

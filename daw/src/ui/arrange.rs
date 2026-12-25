@@ -730,7 +730,7 @@ impl App {
             (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
             (View::Studio, ..) => "Turn a dial or drag the picture, and listen. Play with your computer's keys.",
             (View::Clips, Tab::Browse, _) if self.panel => {
-                "Press Hear to listen, then drag it onto a square or press its button. Type to search."
+                "Click a name to hear it, then drag it onto a square or press its button. Type to search."
             }
             (View::Clips, ..) if self.set.tracks.iter().all(|t| t.slots.is_empty()) => {
                 "Click a square to put a clip in it. Clips play round and round, together or one at a time."
@@ -746,7 +746,7 @@ impl App {
             }
             (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete.",
             (_, Tab::Browse, _) if self.panel => {
-                "Press Hear to listen, then drag it onto the song or press its button. Type to search."
+                "Click a name to hear it, then drag it onto the song or press its button. Type to search."
             }
             (_, Tab::Song, _) if self.panel => "What goes for the whole song: its speed, its beat and its parts.",
             (_, Tab::Script, _) if self.panel => "Music written as code. Press Run to hear it with the song.",

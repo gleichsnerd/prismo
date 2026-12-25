@@ -4944,3 +4944,31 @@ fn sounds_are_dragged_into_the_grid() {
     let _ = app.update(Message::TrackDrop);
     assert!(app.status.contains("drag it up"), "{}", app.status);
 }
+
+/// A name in Browse that's only clicked is heard; a recording goes in the square it's let go over.
+#[test]
+fn a_name_is_clicked_to_hear_it() {
+    use prismo_daw::{preview::Hear, ui::View};
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::Browse));
+    let _ = app.update(Message::BrowseQuery("trap".into()));
+    let was = app.set.clone();
+    let m = drive(&mut app, |ui| {
+        let p = ui.find("Trap").unwrap().bounds();
+        click(ui, Point::new(p.x + 10.0, p.center_y()));
+    });
+    assert!(matches!(m[..], [Message::PickUp(_), Message::PutDown(_)]), "{m:?}");
+    assert!(app.holding.is_none() && app.set == was);
+    assert!(matches!(app.heard.as_ref().map(|h| &h.what), Some(Hear::Pattern(_))));
+    // onto the grid
+    let _ = app.update(Message::SetView(View::Clips));
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let col = app.set.tracks.len() - 1;
+    let sound = std::sync::Arc::new(prismo_daw::pool::Audio::new(vec![0.1; 96000]));
+    let _ = app.update(Message::PickUp(Hear::File("words.wav".into())));
+    drive(&mut app, |ui| release(ui, square(col, 3, false)));
+    let _ = app.update(Message::AudioLoaded(vec![("words.wav".into(), Ok(sound))]));
+    let t = &app.set.tracks[col];
+    assert!(t.clips.is_empty() && t.slots.len() == 1);
+    assert_eq!(app.set.scenes.iter().position(|s| s.id == t.slots[0].scene), Some(3));
+}
