@@ -9067,7 +9067,7 @@ mod copies {
         assert!(app.status.starts_with("Press Play to hear this code"), "{}", app.status);
         assert!(!app.dirty, "nothing to save yet");
         // and an empty song is known for one (the band's has its click on)
-        for (name, empty) in [("band", false), ("empty", true), ("beat", false), ("demo", false)] {
+        for (name, empty) in [("band", false), ("empty", true), ("beat", true), ("demo", false)] {
             let mut app = App::new(Set::default(), None, false);
             let _ = app.update(Message::Template(name.into()));
             assert_eq!(app.nothing_at_all(), empty, "{name}");

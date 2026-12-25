@@ -106,7 +106,7 @@ impl App {
             column![
                 text(format!("Tour · {} of {n}", page + 1)).size(11).font(SANS).color(DIM()),
                 text(title).size(22).font(SANS).color(VIOLET()),
-                text(words).size(14).font(SANS),
+                text(super::tips::keys(words)).size(14).font(SANS),
                 row![
                     (page > 0).then(|| small("Back", false, VIOLET(), Message::Help(Some(page.saturating_sub(1))))),
                     small(
