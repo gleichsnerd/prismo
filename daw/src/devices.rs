@@ -136,16 +136,50 @@ fn meaning(kind: &str, label: &str, p: ParamSpec) -> ParamSpec {
     }
 }
 
+/// Which effect inside a synth this is a knob of, and which of its eight: they're only lettered there.
+pub fn lettered(id: &str) -> Option<(usize, usize)> {
+    let (n, k) = id.strip_prefix("fx")?.split_once('_')?;
+    let k = "abcdefgh".find(k).filter(|_| k.len() == 1)?;
+    Some((n.parse().ok()?, k))
+}
+
+/// The effect a synth has in that place, if it's on: it's one of these, with the same knobs.
+pub fn inside(inst: &crate::model::Instrument, n: usize) -> Option<&'static DeviceSpec> {
+    let kind = inst.at(&format!("fx{n}_type"), 0.0).round() as i32;
+    all().iter().find(|d| kind > 0 && d.engine == Some(kind))
+}
+
+/// What a synth's control is really: a lettered knob is one of its effect's. (None: it does nothing.)
+pub fn really<'a>(inst: &crate::model::Instrument, p: &'a ParamSpec) -> Option<&'a ParamSpec> {
+    match lettered(&p.id) {
+        Some((n, k)) => inside(inst, n)?.params.get(k + 1).filter(|p| !p.hidden),
+        None => Some(p),
+    }
+}
+
 /// What a control shows in place of its value while another decides it: a delay in time with
 /// the song takes its times from the note, and the right side's knob is how far it strays.
 pub fn instead(d: &crate::model::Device, param: usize) -> Option<String> {
-    if d.kind != "delay" || !(1..=2).contains(&param) {
+    in_time(&d.kind, &d.params, param)
+}
+
+/// The same for an effect inside a synth.
+pub fn instead_inside(inst: &crate::model::Instrument, id: &str) -> Option<String> {
+    let (n, k) = lettered(id)?;
+    let d = inside(inst, n)?;
+    let knobs = "abcdefgh".chars().map(|c| inst.at(&format!("fx{n}_{c}"), 0.0));
+    let all: Vec<f32> = std::iter::once(0.0).chain(knobs).collect();
+    in_time(d.kind, &all, k + 1)
+}
+
+fn in_time(kind: &str, params: &[f32], param: usize) -> Option<String> {
+    if kind != "delay" || !(1..=2).contains(&param) {
         return None;
     }
     let s = spec("delay")?;
-    let note = s.params[6].choice(*d.params.get(6)?);
+    let note = s.params[6].choice(*params.get(6)?);
     let name = s.params[6].choices.get(note).filter(|_| note > 0)?;
-    let ratio = 0.5 + d.params.get(2)?;
+    let ratio = 0.5 + params.get(2)?;
     Some(if param == 1 || (ratio - 1.0).abs() < 0.005 { name.clone() } else { format!("x{ratio:.2}") })
 }
 

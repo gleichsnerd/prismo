@@ -421,6 +421,8 @@ pub fn plain(label: &str) -> &str {
         "Freq 1" => "Frequency 1",
         "Freq 2" => "Frequency 2",
         "Q" => "Narrowness",
+        "Wet Low cut" => "Trim lows",
+        "Wet High cut" => "Trim highs",
         "Q 1" => "Narrow 1",
         "Q 2" => "Narrow 2",
         _ => label,
@@ -451,6 +453,66 @@ pub fn plain_choice(c: &str) -> String {
         (Some(n), _) => format!("{n} dotted"),
         (_, Some(n)) => format!("{n} triplet"),
         _ => c.into(),
+    }
+}
+
+/// A group of a synth's controls, as it's shown: what an effect in it is.
+pub fn plain_group(inst: &crate::model::Instrument, g: &str) -> String {
+    match g {
+        "Modulation" => "What moves what".into(),
+        "Global" => "Overall".into(),
+        _ => match g.strip_prefix("Effect ").and_then(|n| n.parse().ok()) {
+            Some(n) => match crate::devices::inside(inst, n) {
+                Some(d) => format!("{g}: {}", d.name),
+                None => format!("{g} (off)"),
+            },
+            None => g.into(),
+        },
+    }
+}
+
+/// What moves something in a synth, or is moved, as it's shown. None: there's nothing there to move.
+pub fn plain_move(inst: &crate::model::Instrument, c: &str) -> Option<String> {
+    if let Some((n, what)) = c.strip_prefix("FX ").and_then(|r| r.split_once(' ')) {
+        let d = crate::devices::inside(inst, n.parse().ok()?)?;
+        let k = "abcdefgh".find(&what.to_lowercase()).filter(|_| what.len() == 1);
+        let knob = match k {
+            Some(k) => plain(&d.params.get(k + 1).filter(|p| !p.hidden)?.label).to_lowercase(),
+            None => what.to_lowercase(),
+        };
+        return Some(format!("{} {knob} (effect {n})", d.name));
+    }
+    let (head, tail) = c.split_once(' ').unwrap_or((c, ""));
+    let tail = tail.to_lowercase();
+    Some(match (head, c) {
+        ("A" | "B" | "C", _) => format!("Oscillator {head} {tail}"),
+        ("F1", _) => format!("Filter 1 {tail}"),
+        ("F2", _) => format!("Filter 2 {tail}"),
+        (_, "Env 1") => "Volume envelope".into(),
+        ("Env", _) => format!("Envelope {tail}"),
+        ("Amp", "Amp") => "Volume".into(),
+        ("Amp", _) => format!("Volume {tail}"),
+        (_, "Velocity") => "How hard it's played".into(),
+        (_, "Key") => "How high it's played".into(),
+        (_, "Note random") => "Chance, for each note".into(),
+        (_, "Note random 2") => "Chance, another".into(),
+        (_, "Alternate") => "Every other note".into(),
+        (_, "One") => "Always".into(),
+        _ => c.into(),
+    })
+}
+
+/// One of a list, by where it is there, as it's shown.
+#[derive(Clone)]
+pub struct Nth(pub usize, pub String);
+impl PartialEq for Nth {
+    fn eq(&self, o: &Nth) -> bool {
+        self.0 == o.0
+    }
+}
+impl std::fmt::Display for Nth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.1)
     }
 }
 

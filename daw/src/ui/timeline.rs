@@ -109,6 +109,13 @@ pub fn target_name(set: &Set, track: u64, t: &Target) -> String {
             })
             .unwrap_or_else(|| "?".into()),
         Target::Instrument { id } => {
+            // (a lettered knob of an effect inside is called what it's called there)
+            if let Some(((n, k), t)) = crate::devices::lettered(id).zip(set.track(track))
+                && let Some(d) = crate::devices::inside(&t.instrument, n)
+                && let Some(p) = d.params.get(k + 1).filter(|p| !p.hidden)
+            {
+                return format!("{} · {}", d.name, super::tips::plain(&p.label));
+            }
             set.track(track).and_then(|tr| crate::params::full_name(&tr.instrument, id)).unwrap_or_else(|| id.clone())
         }
         Target::Knob { knob } => {

@@ -544,11 +544,18 @@ impl App {
             .iter()
             .chain(specs)
             .filter(|p| {
+                // (what an effect that's off would do is nobody's business)
+                let fx = p.group.strip_prefix("Effect ").and_then(|n| n.parse().ok());
+                let off = fx.is_some_and(|n| crate::devices::inside(&t.instrument, n).is_none());
+                if off && !p.id.ends_with("_type") {
+                    return false;
+                }
+                let Some(real) = crate::devices::really(&t.instrument, p) else { return false };
                 if filter.is_empty() {
                     p.group == group
                 } else {
-                    p.label.to_lowercase().contains(&filter)
-                        || super::tips::plain(&p.label).to_lowercase().contains(&filter)
+                    real.label.to_lowercase().contains(&filter)
+                        || super::tips::plain(&real.label).to_lowercase().contains(&filter)
                         || p.id.contains(&filter)
                         || p.group.to_lowercase().contains(&filter)
                 }
@@ -564,15 +571,21 @@ impl App {
             .filter_map(|g| if let Target::Instrument { id } = g { Some(id.clone()) } else { None })
             .collect();
         let mut grid = column![].spacing(2);
-        for chunk in shown.chunks(10) {
+        let moves = group == "Modulation" && filter.is_empty();
+        if moves {
+            grid = grid.push(self.moves(t));
+        }
+        for chunk in shown.chunks(10).filter(|_| !moves) {
             let mut r = row![].spacing(2);
             for p in chunk {
+                let Some(real) = crate::devices::really(&t.instrument, p) else { continue };
                 let pid = p.id.clone();
                 let v = t.instrument.at(&p.id, p.def);
                 let target = Target::Instrument { id: p.id.clone() };
-                let menu = Message::KnobMenu(id, target, super::tips::plain(&p.label).into(), p.def);
+                let menu = Message::KnobMenu(id, target, super::tips::plain(&real.label).into(), p.def);
                 let on = move |x| Message::InstParam(id, pid.clone(), x);
-                r = r.push(self.knob_with(p, v, col, automated.contains(&p.id), None, Some(menu), on));
+                let says = crate::devices::instead_inside(&t.instrument, &p.id);
+                r = r.push(self.knob_with(real, v, col, automated.contains(&p.id), says, Some(menu), on));
             }
             grid = grid.push(r);
         }
@@ -595,12 +608,18 @@ impl App {
                 .padding([4, 7])
                 .style(picker),
             choice.then(|| tip(
-                pick_list(groups, Some(group.clone()), Message::InstGroup)
-                    .named("Which controls")
-                    .text_size(12)
-                    .padding([4, 7])
-                    .menu_height(300)
-                    .style(picker),
+                {
+                    use super::tips::{Nth, plain_group};
+                    let said = |(i, g): (usize, &String)| Nth(i, plain_group(&t.instrument, g));
+                    let all: Vec<Nth> = groups.iter().enumerate().map(said).collect();
+                    let now = groups.iter().position(|g| *g == group).map(|i| all[i].clone());
+                    pick_list(all, now, move |n| Message::InstGroup(groups[n.0].clone()))
+                }
+                .named("Which controls")
+                .text_size(12)
+                .padding([4, 7])
+                .menu_height(300)
+                .style(picker),
                 "Which part of the instrument these controls belong to",
                 "",
                 Position::Top
@@ -663,6 +682,75 @@ impl App {
             );
         }
         card(body, INSTRUMENT_W)
+    }
+
+    /// What moves what inside a synth, a line each: this moves that, by so much. There's always a line
+    /// to spare.
+    fn moves<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
+        use super::tips::{Nth, plain_move};
+        let (id, inst) = (t.id, &t.instrument);
+        let specs = crate::params::instrument(inst);
+        let find = |id: String| specs.iter().find(|p| p.id == id);
+        let word = |s: &'static str| text(s).size(11).font(SANS).color(DIM());
+        let mut list = column![].spacing(5);
+        let mut spare = false;
+        for n in 1.. {
+            let ids = ["source", "dest", "amount", "aux"].map(|w| format!("mod{n}_{w}"));
+            let [Some(from), Some(to), Some(by), Some(aux)] = ids.map(find) else { break };
+            let now = |p: &ParamSpec| p.choice(inst.at(&p.id, p.def));
+            let used = now(from) != 0;
+            if !used && std::mem::replace(&mut spare, true) {
+                continue;
+            }
+            let pick = |p: &'a ParamSpec, name: &'static str, none: &'static str| {
+                let said = |(i, c): (usize, &String)| {
+                    let word = if i == 0 { Some(none.to_string()) } else { plain_move(inst, c) };
+                    // (what's gone since is still said, where it's chosen)
+                    word.or((i == now(p)).then(|| format!("Nothing now ({c})"))).map(|w| Nth(i, w))
+                };
+                let all: Vec<Nth> = p.choices.iter().enumerate().filter_map(said).collect();
+                let here = all.iter().find(|x| x.0 == now(p)).cloned();
+                pick_list(all, here, move |x| {
+                    Message::Once(Box::new(Message::InstParam(id, p.id.clone(), p.choice_value(x.0))))
+                })
+                .named(name)
+                .text_size(11)
+                .padding([4, 7])
+                .menu_height(300)
+                .width(186)
+                .style(picker)
+            };
+            let mut line =
+                row![pick(from, "What moves it", "Choose what moves…")].spacing(8).align_y(Alignment::Center);
+            if used {
+                let v = inst.at(&by.id, by.def);
+                line = line
+                    .push(word("moves"))
+                    .push(pick(to, "What's moved", "Choose what's moved…"))
+                    .push(word("by"))
+                    .push(
+                        slider(-1.0..=1.0, v, move |x| Message::InstParam(id, by.id.clone(), x))
+                            .named("How far")
+                            .shows(super::say::percent)
+                            .step(0.01_f32)
+                            .on_release(Message::Released)
+                            .style(fader(AMBER()))
+                            .width(90),
+                    )
+                    .push(text(super::say::percent(v)).size(11).font(MONO).width(38))
+                    .push(tip(
+                        pick(aux, "Only as much as", "all the time").width(110),
+                        "Something else that says how much of it there is: how hard it's played, say, or the mod wheel",
+                        "",
+                        Position::Top,
+                    ))
+                    .push(small("x", false, ROSE(), {
+                        Message::Once(Box::new(Message::InstParam(id, from.id.clone(), 0.0)))
+                    }));
+            }
+            list = list.push(line);
+        }
+        list.into()
     }
 
     /// How gear's played, and where its sound comes back.

@@ -5195,3 +5195,63 @@ fn layers_go_with_their_track() {
     let _ = app.update(Message::RemoveTrack(layer));
     assert!(app.set.tracks.len() == 4 && app.set.track(bass).is_some());
 }
+
+/// A synth's effects have knobs called what they are, and what moves what is a line each.
+#[test]
+fn a_synths_insides_are_named() {
+    use prismo_daw::ui::Tab;
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(t));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let at = |app: &App, id: &str| app.set.tracks[0].instrument.at(id, -1.0);
+    // an effect that's off shows only what it could be
+    let free = (1..=12).find(|n| at(&app, &format!("fx{n}_type")) <= 0.0).unwrap();
+    let _ = app.update(Message::InstGroup(format!("Effect {free}")));
+    let said = |app: &App| prismo_daw::ui::tips::plain_group(&app.set.tracks[0].instrument, &format!("Effect {free}"));
+    assert_eq!(said(&app), format!("Effect {free} (off)"));
+    let was = app.set.clone();
+    let _ = app.update(Message::Once(Box::new(Message::InstParam(t, format!("fx{free}_type"), 2.0))));
+    assert_eq!(said(&app), format!("Effect {free}: Delay"));
+    shot(&app, "inside-effect");
+    let first = |app: &App| prismo_daw::devices::instead_inside(&app.set.tracks[0].instrument, &format!("fx{free}_a"));
+    assert_eq!(first(&app).as_deref(), Some("1/8D"));
+    // it starts where a delay does, and is one step to undo
+    assert!(
+        (at(&app, &format!("fx{free}_d")) - 0.35).abs() < 0.01
+            || (at(&app, &format!("fx{free}_c")) - 0.35).abs() < 0.01
+    );
+    let to = prismo_daw::model::Target::Instrument { id: format!("fx{free}_a") };
+    assert_eq!(timeline::target_name(&app.set, t, &to), "Delay · Time left");
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was);
+    // moved by something: some, rather than none; and gone, it's all gone
+    let _ = app.update(Message::InstGroup("Modulation".into()));
+    let n = (1..=64).find(|n| at(&app, &format!("mod{n}_source")) <= 0.0).unwrap();
+    let once = |id: String, v: f32| Message::Once(Box::new(Message::InstParam(t, id, v)));
+    let _ = app.update(once(format!("mod{n}_source"), 4.0));
+    let _ = app.update(once(format!("mod{n}_dest"), 17.0));
+    assert!(at(&app, &format!("mod{n}_amount")) > 0.2);
+    shot(&app, "what-moves-what");
+    let _ = app.update(once(format!("mod{n}_source"), 0.0));
+    assert!(at(&app, &format!("mod{n}_amount")) == 0.0 && at(&app, &format!("mod{n}_dest")) == 0.0);
+}
+
+/// The effects inside a synth are numbered as the ones a track can have are: the names are the right ones.
+#[test]
+fn effects_inside_are_the_same_ones() {
+    let mut i = Instrument::prism(None);
+    let kinds = prismo_daw::params::instrument(&i).iter().find(|p| p.id == "fx1_type").unwrap().choices.clone();
+    let mut pairs = vec![];
+    for (n, name) in kinds.iter().enumerate().skip(1) {
+        i.set_value("fx1_type", n as f32);
+        let d = prismo_daw::devices::inside(&i, 1).unwrap_or_else(|| panic!("no {name}"));
+        // (one's shorter than the other, here and there)
+        let start = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphabetic()).take(2).collect::<String>();
+        let same =
+            start(name) == start(d.name) || matches!((name.as_str(), d.name), ("Comp", "Glue") | ("EQ", "Two-band EQ"));
+        pairs.push(format!("{name} = {}", d.name));
+        assert!(same, "{pairs:?}");
+    }
+    assert_eq!(pairs.len(), 15, "{pairs:?}");
+}

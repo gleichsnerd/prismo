@@ -1289,6 +1289,33 @@ impl AutoMode {
 /// A message's step in the history, as a person reads it ("Add device", "Volume").
 pub const NAMELESS: &str = "Change the song";
 
+/// What else a synth's control sets as it's set to this: the knobs of an effect, where they're of use
+/// to begin with; and how much one thing moves another, some rather than none.
+fn goes_with(inst: &Instrument, id: &str, v: f32) -> Vec<(String, f32)> {
+    let Instrument::Prism { .. } = inst else { return vec![] };
+    let was = inst.at(id, 0.0);
+    if let Some(n) = id.strip_prefix("fx").and_then(|r| r.strip_suffix("_type")) {
+        let kind = v.round() as i32;
+        let new =
+            crate::devices::all().iter().find(|d| kind > 0 && kind != was.round() as i32 && d.engine == Some(kind));
+        let knobs = new.into_iter().flat_map(|d| d.params[1..9].iter().enumerate()).filter(|(_, p)| !p.hidden);
+        return knobs.map(|(k, p)| (format!("fx{n}_{}", (b'a' + k as u8) as char), p.def)).collect();
+    }
+    if let Some(n) = id.strip_prefix("mod").and_then(|r| r.strip_suffix("_source"))
+        && v == 0.0
+        && was != 0.0
+    {
+        return vec![(format!("mod{n}_dest"), 0.0), (format!("mod{n}_amount"), 0.0)];
+    }
+    if let Some(n) = id.strip_prefix("mod").and_then(|r| r.strip_suffix("_dest"))
+        && v != 0.0
+        && inst.at(&format!("mod{n}_amount"), 0.0) == 0.0
+    {
+        return vec![(format!("mod{n}_amount"), 0.3)];
+    }
+    vec![]
+}
+
 fn step_name(m: &Message) -> String {
     if let Message::Once(m) = m {
         return step_name(m);
@@ -5277,6 +5304,11 @@ impl App {
                 });
             }
             Message::InstParam(track, id, v) => {
+                let Some(t) = self.set.track(track) else { return Task::none() };
+                // an effect that's been chosen starts out heard, and what moves something moves it
+                for (id, v) in goes_with(&t.instrument, &id, v) {
+                    let _ = self.update(Message::InstParam(track, id, v));
+                }
                 let Some(t) = self.set.track(track) else { return Task::none() };
                 // turned, it's to be heard: what it needs to be is seen to first, in the same step
                 let def = crate::params::index_of(&t.instrument, &id)
