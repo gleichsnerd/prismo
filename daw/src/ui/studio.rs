@@ -10,12 +10,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use iced::widget::{Space, button, column, container, pick_list, row, text};
+use iced::widget::{Space, column, container, row, text};
 use iced::{Alignment, Color, Element, Fill};
 
 use super::neon::*;
 use super::panel::pick_sound;
 use super::pictures::{Lines, Picture};
+use super::say::{button, pick_list};
 use super::style::{LIGHT, SANS, fill};
 use super::waves::{Editor, WaveDo};
 use super::{App, Message};
@@ -1032,6 +1033,7 @@ impl App {
                         all.insert(0, b.names[i].clone());
                     }
                     pick_list(all, Some(b.names[i].clone()), move |n| Message::StudioCorner(i, n))
+                        .named(format!("Corner {}", i + 1))
                         .text_size(14)
                         .padding([4, 6])
                         .width(210)
@@ -1094,6 +1096,7 @@ impl App {
         let size = if narrow { 22.0 } else { 28.0 };
         let mut r = row![
             pick_list(self.sound_menu(t), Some(name.clone()), move |c| pick_sound(id, c))
+                .named("Sound")
                 .text_size(size)
                 .font(LIGHT)
                 .padding([2, 0])
@@ -1104,6 +1107,7 @@ impl App {
                 .menu_style(drop),
             text("on").size(14).font(SANS).color(GREY),
             pick_list(tracks, Some(Named(id, t.name.clone())), |n| Message::SelectTrack(n.0))
+                .named("Track")
                 .text_size(14)
                 .padding([4, 0])
                 .width(wide(&t.name, 14.0).clamp(100.0, 180.0))
@@ -1114,6 +1118,7 @@ impl App {
                 "Drums" => Message::AddTrack(Kind::Instrument, Instrument::kit()),
                 _ => Message::KeysPick,
             })
+            .named("New sound")
             .placeholder("New sound")
             .text_size(14)
             .padding([4, 0])
@@ -1146,6 +1151,7 @@ impl App {
                             let k = (24..=96).find(|k| super::roll::key_name(*k) == n).unwrap_or(60);
                             Message::SampleNote(id, k)
                         })
+                        .named("Its note")
                         .text_size(14)
                         .padding([4, 0])
                         .menu_height(260)
@@ -1395,6 +1401,7 @@ impl App {
                         let k = (0..=127).find(|k| super::roll::key_name(*k) == n).unwrap_or(60);
                         Message::Zone(ZoneDo::Note(i, k))
                     })
+                    .named("Its note")
                     .text_size(14)
                     .padding([4, 0])
                     .menu_height(260)
@@ -1445,6 +1452,7 @@ impl App {
                     None => Message::Noop,
                 }
             })
+            .named("Waves")
             .text_size(14)
             .padding([4, 6])
             .width(150)
@@ -1468,6 +1476,7 @@ impl App {
                     m: fn(&'static str) -> WaveDo| {
             super::tips::tip(
                 pick_list(all, None::<&'static str>, move |s| Message::StudioWave(m(s)))
+                    .named(says)
                     .placeholder(says)
                     .text_size(14)
                     .padding([4, 6])

@@ -7,13 +7,14 @@ use std::time::Instant;
 
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, LineCap, LineDash, LineJoin, Path, Stroke, Text};
-use iced::widget::{Space, button, container, pick_list, row, text, tooltip};
+use iced::widget::{Space, container, row, text, tooltip};
 use iced::{
     Alignment, Background, Border, Color, Element, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector, alignment,
     color,
 };
 
 use super::Message;
+use super::say::{button, pick_list};
 use super::style::{LIGHT, MONO, SANS, alpha};
 use crate::studio::{Dial, Page};
 

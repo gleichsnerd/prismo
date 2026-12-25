@@ -3,10 +3,11 @@
 //! Finding your way without a manual: first steps that watch what you do and tick themselves
 //! off, and the menus a right-click opens.
 
-use iced::widget::{Space, button, column, container, mouse_area, pick_list, pin, row, text, tooltip};
+use iced::widget::{Space, column, container, mouse_area, pin, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Point, Theme};
 
 use super::arrange::small;
+use super::say::{button, pick_list};
 use super::style::*;
 use super::tips::{self, keys};
 use super::{App, Message, Tab};
@@ -636,6 +637,7 @@ impl App {
                 items.push(
                     container(
                         pick_list(lanes, None::<String>, move |n| Message::MenuDo(vec![Message::ShowLane(id, n)]))
+                            .named("Draw changes to")
                             .placeholder("Draw changes to…")
                             .text_size(11)
                             .padding([3, 8])
@@ -665,6 +667,7 @@ impl App {
                                 pick_list(boards, Some(now), move |n| {
                                     Message::MenuDo(vec![Message::Keyboard(id, (n != ANY).then_some(n))])
                                 })
+                                .named("Played by")
                                 .text_size(11)
                                 .padding([3, 8])
                                 .width(Fill)

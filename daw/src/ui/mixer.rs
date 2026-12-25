@@ -3,12 +3,11 @@
 //! The mixer: a strip per track (groups and returns too) and the master, each with its output,
 //! its devices, its sends, pan, a meter beside its fader, and mute, solo and arm.
 
-use iced::widget::{
-    Space, button, canvas, column, container, pick_list, row, scrollable, slider, text, vertical_slider,
-};
+use iced::widget::{Space, canvas, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Fill};
 
 use super::arrange::{color, small};
+use super::say::{button, pick_list, slider, vertical_slider};
 use super::style::*;
 use super::widgets::Meter;
 use super::{App, Message};
@@ -20,7 +19,7 @@ impl App {
     pub fn mixer_view(&self) -> Element<'_, Message> {
         let mut strips = row![].spacing(2);
         for (i, t) in self.set.tracks.iter().enumerate() {
-            strips = strips.push(self.strip(t, i));
+            strips = strips.push(super::say::group(t.name.clone(), self.strip(t, i)));
         }
         let master = self.plan.slots.len().saturating_sub(1);
         let cross = self.crossfader().map(|c| container(c).center_x(Fill).padding(4));
@@ -31,7 +30,7 @@ impl App {
                     .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
                     .width(Fill)
                     .height(Fill),
-                self.strip(&self.set.master, master),
+                super::say::group(self.set.master.name.clone(), self.strip(&self.set.master, master)),
             ]
             .spacing(6),
         ])
@@ -68,6 +67,7 @@ impl App {
             let current = t.output.and_then(|g| self.set.track(g)).map(|g| g.name.clone()).or(Some("Master".into()));
             out_col = out_col.push(text("Goes to").size(10).font(SANS).color(DIM())).push(
                 pick_list(outs, current, move |n| Message::Output(id, n))
+                    .named("Goes to")
                     .text_size(10)
                     .padding([1, 4])
                     .width(Fill)
@@ -89,6 +89,7 @@ impl App {
         let names: Vec<String> = crate::devices::all().iter().map(|d| d.name.to_string()).collect();
         devs = devs.push(
             pick_list(names, None::<String>, move |n| Message::AddDevice(id, n))
+                .named("Add an effect")
                 .placeholder("+ effect")
                 .text_size(10)
                 .padding([1, 4])
@@ -104,6 +105,8 @@ impl App {
                     row![
                         text(to.chars().take(5).collect::<String>()).size(10).font(SANS).color(DIM()).width(30),
                         slider(-60.0..=6.0, s.level, move |v| Message::SendLevel(id, k, v))
+                            .named("Send level")
+                            .shows(super::say::db)
                             .step(0.5_f32)
                             .on_release(Message::Released)
                             .style(fader(BLUE())),
@@ -123,6 +126,7 @@ impl App {
             if !free.is_empty() {
                 sends = sends.push(
                     pick_list(free, None::<String>, move |n| Message::AddSend(id, n))
+                        .named("Send to")
                         .placeholder("+ send")
                         .text_size(10)
                         .padding([1, 4])
@@ -132,12 +136,16 @@ impl App {
             }
         }
         let pan = slider(-1.0..=1.0, t.pan, move |v| Message::Pan(id, v))
+            .named("Pan")
+            .shows(super::say::side)
             .step(0.01_f32)
             .on_release(Message::Released)
             .style(fader(col));
         let (l, r) = self.meters.get(slot).copied().unwrap_or((0.0, 0.0));
         let meter = canvas(Meter { left: l, right: r }).width(12).height(Fill);
         let fader_w = vertical_slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
+            .named("Volume")
+            .shows(super::say::db)
             .step(0.5_f32)
             .on_release(Message::Released)
             .style(fader(col))

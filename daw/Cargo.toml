@@ -35,6 +35,7 @@ wish = { path = "../wish" }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 quick-xml = "0.37"
 flate2 = "1"
+accesskit = "0.25"
 vst3 = "0.3"
 memmap2 = "0.9"
 flacenc = "0.5"
@@ -45,11 +46,19 @@ btleplug = "0.13"
 futures = "0.3"
 uuid = "1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = "0.27"
+
+[target.'cfg(windows)'.dependencies]
+accesskit_windows = "0.35"
+
 [target.'cfg(target_os = "linux")'.dependencies]
+accesskit_unix = "0.24"
 # (btleplug talks to the system over D-Bus: this builds what it needs, so there's nothing to install)
 dbus = { version = "0.9", features = ["vendored"] }
 
 [dev-dependencies]
+accesskit_consumer = "0.39"
 iced_test = "0.14"
 async-trait = "0.1"
 tokio = { version = "1", features = ["test-util"] }

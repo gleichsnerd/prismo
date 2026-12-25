@@ -8,9 +8,10 @@ use std::time::Duration;
 
 use iced::mouse::Cursor;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
-use iced::widget::{button, column, container, row, text, tooltip};
+use iced::widget::{column, container, row, text, tooltip};
 use iced::{Alignment, Color, Element, Point, Rectangle, Renderer, Size, Theme};
 
+use super::say::button;
 use super::style::*;
 use super::{Message, Tab, View};
 use crate::model::Kind;
@@ -55,7 +56,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ToggleMetronome => ("Metronome: a click on every beat", ""),
         TogglePunch => ("Punch in: record only between the loop's start and end", ""),
         AutoWrite => ("Automation: record how you move knobs and faders while the song plays. Press to change", ""),
-        Nudge(_) => ("Slower or faster by one beat a minute", ""),
+        Nudge(by) if *by < 0.0 => ("Slower by one beat a minute", ""),
+        Nudge(_) => ("Faster by one beat a minute", ""),
         Undo => ("Undo", ""),
         Redo => ("Redo", ""),
         Save => ("Save the project", ""),
@@ -320,6 +322,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         MakeLibrary => ("Prismo plays and records them itself: nothing's downloaded", ""),
         StopLibrary => ("Keep what's made so far; the rest can be made later", ""),
         LibraryLook | LibraryMade(_) => ("", ""),
+        Seen(_) | Look | RoundTo(_) | Answered(..) | Reader(_) | ReaderReady | Scale(_) | Front(_) => ("", ""),
         CameRead => ("Put this away", ""),
         LostLater => ("The song opens as it is: those are silent. Opening it again brings this back", ""),
         Star(_) => ("Keep it on the Starred shelf, or take it off", ""),
@@ -534,12 +537,46 @@ pub fn tip<'a>(
     tooltip(what, bubble, at).gap(6).delay(Duration::from_millis(350)).into()
 }
 
+/// Whether a button for this stays on or off, and isn't only pressed.
+pub fn stays(m: &Message) -> bool {
+    use Message::*;
+    matches!(
+        m,
+        Mute(_)
+            | Solo(_)
+            | Arm(_)
+            | ToggleLoop
+            | ToggleMetronome
+            | TogglePunch
+            | TogglePiano
+            | AutoWrite
+            | Record
+            | TogglePlay
+            | SetTab(_)
+            | SetView(_)
+            | TogglePanel
+            | ClipWarp
+            | ClipReverse
+            | LaneOn(..)
+            | DeviceOn(_)
+            | StepInput
+            | ExportDither
+            | BrowseShelf(_)
+            | BrowseGroup(_)
+            | SampleFolder(_)
+            | SampleKind(_)
+            | Star(_)
+            | TempoSmooth(_)
+            | MoreSetup(_)
+    )
+}
+
 /// A button with the tooltip its message has.
-pub fn explained<'a>(b: button::Button<'a, Message>, m: Message, at: tooltip::Position) -> Element<'a, Message> {
+pub fn explained<'a>(b: super::say::Button<'a>, m: Message, at: tooltip::Position) -> Element<'a, Message> {
     let about = tip_for(&m);
     let b = b.on_press(m);
     match about {
-        Some((words, key)) => tip(b, words, key, at),
+        Some((words, key)) => tip(b.about(words), words, key, at),
         None => b.into(),
     }
 }
@@ -559,6 +596,25 @@ pub enum Icon {
     Undo,
     Redo,
     More,
+}
+
+impl Icon {
+    /// What it's called, for those who can't see it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Icon::Start => "To the start",
+            Icon::Play => "Play",
+            Icon::Pause => "Pause",
+            Icon::Stop => "Stop",
+            Icon::Record => "Record",
+            Icon::Loop => "Loop",
+            Icon::Metronome => "Metronome",
+            Icon::Keys => "Keys",
+            Icon::Undo => "Undo",
+            Icon::Redo => "Redo",
+            Icon::More => "More",
+        }
+    }
 }
 
 struct Drawn {
@@ -683,12 +739,19 @@ pub fn tool_as<'a>(
     if !word.is_empty() {
         inside = inside.push(text(word).size(12).font(SANS));
     }
+    let stays = m.as_ref().is_some_and(stays);
     let b = button(container(inside).center_y(16))
         .padding([5, if word.is_empty() { 8 } else { 10 }])
         .style(quiet(on, accent));
+    let b = if stays || on { b.on(on) } else { b };
+    let b = b.named(if word.is_empty() { ic.map_or("", Icon::name) } else { word });
     match m {
         Some(m) if explains => explained(b, m, tooltip::Position::Bottom),
-        Some(m) => b.on_press(m).into(),
+        Some(m) => {
+            let about = tip_for(&m).map_or("", |a| a.0);
+            b.about(about).on_press(m).into()
+        }
+        // (it can't be pressed now, but it's still called something)
         None => b.into(),
     }
 }

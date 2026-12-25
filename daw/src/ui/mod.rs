@@ -21,6 +21,8 @@ pub mod panel;
 pub mod piano;
 pub mod pictures;
 pub mod roll;
+mod round;
+pub mod say;
 pub mod score;
 pub mod stage;
 pub mod studio;
@@ -556,6 +558,17 @@ pub enum Message {
     /// read a DAWproject from another DAW
     ImportProject,
     ImportedProject(Option<Result<(Set, Vec<String>), String>>),
+    /// what a look round the window found; look again; go on to the next control or back
+    Seen(Vec<say::Node>),
+    Look,
+    RoundTo(i32),
+    /// what a control had to say: its name, what was asked, and what's to be done
+    Answered(String, say::Ask, Vec<(String, Message)>),
+    Reader(crate::reader::Heard),
+    /// the window's ready for a reader; how big its dots are; it's in front or not
+    ReaderReady,
+    Scale(f32),
+    Front(bool),
     /// Prismo's own sounds, made or stopped being made
     MakeLibrary,
     StopLibrary,
@@ -801,6 +814,10 @@ pub struct App {
     pub scale: Option<(u8, usize)>,
     pub step: Option<f64>,
     pub palette: Option<(String, usize)>,
+    /// what the finder's to list instead of commands: a list's name, and what's in it
+    pub offer: Option<(String, Vec<(String, Message)>)>,
+    /// going round the window with keys, and what a screen reader's told
+    pub round: round::Round,
     pub wires: keyboards::Wires,
     pub decks: decks::Decks,
     pub more_setup: bool,
@@ -1446,6 +1463,8 @@ impl App {
             scale: None,
             step: None,
             palette: None,
+            offer: None,
+            round: Default::default(),
             wires: keyboards::Wires::load(),
             decks: decks::Decks::load(),
             more_setup: false,
@@ -1591,6 +1610,10 @@ impl App {
     /// Start-up work: read the set's sounds, find MIDI inputs.
     pub fn boot(&mut self) -> Task<Message> {
         let mut tasks = vec![self.load_sounds()];
+        if let Some(id) = self.main {
+            tasks.push(iced::window::scale_factor(id).map(Message::Scale));
+            tasks.push(iced::window::run(id, |w| crate::reader::attach(raw_handle(w))).map(|_| Message::ReaderReady));
+        }
         if self.player.is_some() {
             self.outputs = audio::outputs();
             self.out_channels = audio::channels(self.audio_setup.device.as_deref());
@@ -5478,6 +5501,7 @@ impl App {
 
             // the command palette
             Message::OpenPalette => {
+                self.offer = None;
                 self.palette = Some((String::new(), 0));
                 self.menu = None;
                 self.help = None;
@@ -5486,7 +5510,10 @@ impl App {
             }
             Message::TogglePiano => self.set_piano(!self.piano),
             Message::Piano(p) => self.piano_press(p),
-            Message::PianoOff => self.let_go(),
+            Message::PianoOff => {
+                self.let_go();
+                crate::reader::front(false);
+            }
             Message::MoreSounds(id) => {
                 self.track = Some(id);
                 self.tab = Tab::Browse;
@@ -5568,7 +5595,7 @@ impl App {
             }
             Message::KeyAsked(k) => {
                 // the command finder's own box is always being typed in, and wants its arrows
-                if self.palette.is_some() {
+                if self.palette.is_some() || self.round_key(&k) {
                     return self.update(Message::Key(k));
                 }
                 // with Cmd it's never typing; without, a box may be waiting for just that key
@@ -5582,6 +5609,21 @@ impl App {
                 });
             }
             Message::Key(k) => return self.key(&k),
+            Message::Seen(nodes) => self.seen(nodes),
+            Message::Look => return self.look(),
+            Message::RoundTo(by) => return self.round_to(by),
+            Message::Answered(name, a, v) => return self.answered(name, a, v),
+            Message::Reader(h) => return self.heard_from_reader(h),
+            Message::Front(is) => crate::reader::front(is),
+            Message::Scale(s) => self.round.scale = s,
+            Message::ReaderReady => {
+                // (a window that waited to be seen until this was done)
+                if cfg!(windows)
+                    && let Some(id) = self.main
+                {
+                    return iced::window::set_mode(id, iced::window::Mode::Windowed);
+                }
+            }
             Message::FindSound => {
                 self.tab = Tab::Browse;
                 self.panel = true;
@@ -6020,6 +6062,9 @@ impl App {
 
     /// Does what some keys are for, if that makes sense with what's on screen.
     fn key(&mut self, keys: &str) -> Task<Message> {
+        if let Some(t) = self.go_round(keys) {
+            return t;
+        }
         let Some(s) = keys::find(keys) else { return Task::none() };
         if let Some((q, i)) = self.palette.clone() {
             let last = palette::matches(self, &q).len().min(palette::SHOWN).saturating_sub(1);
@@ -7172,6 +7217,8 @@ impl App {
                 iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::FileDropped(p)),
                 // a key let go of somewhere else is never heard about
                 iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::PianoOff),
+                iced::Event::Window(iced::window::Event::Focused) => Some(Message::Front(true)),
+                iced::Event::Window(iced::window::Event::Rescaled(s)) => Some(Message::Scale(s)),
                 // only remembered: it's no reason to draw everything again
                 iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: p }) => {
                     let bits = (p.x.to_bits() as u64) << 32 | p.y.to_bits() as u64;
@@ -7181,6 +7228,7 @@ impl App {
                 _ => None,
             }),
             Subscription::run(crate::opened::files).map(Message::OpenPath),
+            Subscription::run(crate::reader::heard).map(Message::Reader),
             iced::window::resize_events()
                 .map(|(id, s)| (id, s))
                 .with(self.main)
@@ -7191,7 +7239,13 @@ impl App {
         } else {
             Subscription::none()
         };
-        let closes = Subscription::batch([closes, making]);
+        // (what's in the window is looked over only while there's someone it's for)
+        let looking = if self.going_round() {
+            iced::time::every(Duration::from_millis(150)).map(|_| Message::Look)
+        } else {
+            Subscription::none()
+        };
+        let closes = Subscription::batch([closes, making, looking]);
         if self.player.is_some() || !self.plugins.is_empty() || self.air.radio.is_some() {
             Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {
@@ -7233,6 +7287,10 @@ impl App {
     }
 
     pub fn view(&self) -> Element<'_, Message> {
+        self.ringed(self.whole_page())
+    }
+
+    fn whole_page(&self) -> Element<'_, Message> {
         if self.home && self.help.is_none() {
             return self.home_view();
         }
@@ -7254,16 +7312,19 @@ impl App {
         }
         let page: Element<_> = page.push(self.footer()).into();
         if let Some(p) = self.help {
-            return over(page, self.help_view(p), 70.0);
+            return over(page, "Help", self.help_view(p), 70.0);
         }
         if let Some(m) = &self.menu {
-            return stack![page, self.menu_view(m)].into();
+            return stack![page, say::dialog("Menu", self.menu_view(m))].into();
         }
         if self.export.is_some() {
-            return over(page, self.export_view(), 90.0);
+            return over(page, "Export", self.export_view(), 90.0);
         }
         match &self.palette {
-            Some(_) => over(page, self.palette_view(), 90.0),
+            Some(_) => {
+                let name = self.offer.as_ref().map_or("Find a command", |o| &o.0);
+                over(page, name, self.palette_view(), 90.0)
+            }
             None => page,
         }
     }
@@ -7271,7 +7332,7 @@ impl App {
 
 /// What a new set's script starts as.
 /// A card over the page, which dims behind it; a press outside the card closes it.
-fn over<'a>(page: Element<'a, Message>, card: Element<'a, Message>, top: f32) -> Element<'a, Message> {
+fn over<'a>(page: Element<'a, Message>, name: &str, card: Element<'a, Message>, top: f32) -> Element<'a, Message> {
     let shade = container(iced::widget::Space::new()).width(Fill).height(Fill).style(|_: &Theme| container::Style {
         background: Some(iced::Background::Color(iced::Color { a: 0.55, ..iced::Color::BLACK })),
         ..Default::default()
@@ -7279,7 +7340,7 @@ fn over<'a>(page: Element<'a, Message>, card: Element<'a, Message>, top: f32) ->
     stack![
         page,
         opaque(iced::widget::mouse_area(shade).on_press(Message::Dismiss)),
-        container(opaque(card)).width(Fill).height(Fill).padding([top, 0.0]).center_x(Fill),
+        container(say::dialog(name, opaque(card))).width(Fill).height(Fill).padding([top, 0.0]).center_x(Fill),
     ]
     .into()
 }

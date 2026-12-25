@@ -3,12 +3,11 @@
 //! The arrangement view: the transport across the top, then the track headers beside the
 //! ruler and lanes, and the footer.
 
-use iced::widget::{
-    Space, button, canvas, column, container, pick_list, progress_bar, row, scrollable, slider, text, text_input,
-};
+use iced::widget::{Space, canvas, column, container, progress_bar, row, scrollable, text};
 use iced::{Alignment, Element, Fill, Length};
 
 use super::panel::pick_sound;
+use super::say::{button, pick_list, slider, text_input};
 use super::style::*;
 use super::timeline::{self, LANE, ROW, RULER};
 use super::tips::{Icon, explained, icon, tip, tool, tool_as};
@@ -86,18 +85,27 @@ pub fn small_at<'a>(
     at: Position,
 ) -> Element<'a, Message> {
     let b = button(text(label).size(11).font(SANS).align_x(Alignment::Center)).padding([2, 6]).style(chip(on, accent));
+    let b = if on || super::tips::stays(&m) { b.on(on) } else { b };
     explained(b, m, at)
 }
 
 /// A small word in a row of them: no outline.
 fn quiet_at<'a>(label: &'static str, on: bool, accent: iced::Color, m: Message, at: Position) -> Element<'a, Message> {
     let b = button(text(label).size(12).font(SANS)).padding([2, 6]).style(quiet(on, accent));
+    let b = if on || super::tips::stays(&m) { b.on(on) } else { b };
     explained(b, m, at)
 }
 
 /// An icon that does something, its tooltip left to whoever draws it.
 fn tool_plain<'a>(ic: Icon, m: Message) -> Element<'a, Message> {
-    button(container(icon(ic, TEXT())).center_y(16)).padding([5, 8]).style(quiet(false, VIOLET())).on_press(m).into()
+    let about = super::tips::tip_for(&m).map_or("", |a| a.0);
+    button(container(icon(ic, TEXT())).center_y(16))
+        .padding([5, 8])
+        .style(quiet(false, VIOLET()))
+        .named(ic.name())
+        .about(about)
+        .on_press(m)
+        .into()
 }
 
 /// Something an audio track can record, as it's called.
@@ -246,6 +254,7 @@ impl App {
             b("-", Message::Nudge(-1.0), false, VIOLET()),
             tip(
                 text_input("", self.tempo_text())
+                    .named("Tempo")
                     .on_input(Message::TempoInput)
                     .on_submit(Message::TempoSubmit)
                     .font(MONO)
@@ -306,6 +315,7 @@ impl App {
                         Message::SetView(all.into_iter().find(|a| a.0 == n).map(|a| a.1).unwrap_or(View::Arrange))
                     },
                 )
+                .named("View")
                 .text_size(12)
                 .padding([4, 8])
                 .style(picker),
@@ -354,6 +364,7 @@ impl App {
         let snap = pick_list(grid_names, current, move |n: String| {
             Message::Snap(grids.iter().find(|g| g.0 == n).map(|g| g.1).unwrap_or(1.0))
         })
+        .named("Snap clips to")
         .text_size(11)
         .padding([2, 6])
         .style(picker);
@@ -400,15 +411,23 @@ impl App {
                 continue;
             }
             heads = heads.push(match &r.lane {
-                None => self.track_header(r.track),
-                Some(t) => self.lane_header(r.track, t),
+                None => super::say::group(
+                    self.set.track(r.track).map_or(String::new(), |t| format!("Track {}", t.name)),
+                    self.track_header(r.track),
+                ),
+                Some(t) => {
+                    super::say::group(timeline::target_name(&self.set, r.track, t), self.lane_header(r.track, t))
+                }
             });
         }
         heads = heads.push(self.add_bar());
-        let body = scrollable(row![container(heads).width(HEADER).style(panel), lanes])
-            .id("lanes")
-            .on_scroll(|v| Message::LanesScrolled(v.absolute_offset().y))
-            .height(Fill);
+        let body = scrollable(row![
+            container(heads).width(HEADER).style(panel),
+            super::say::many("Clips", lanes, |a| self.clip_words(a))
+        ])
+        .id("lanes")
+        .on_scroll(|v| Message::LanesScrolled(v.absolute_offset().y))
+        .height(Fill);
         let page = column![row![tools, ruler], body].height(Fill);
         if self.set.tracks.is_empty() {
             return iced::widget::stack![
@@ -512,6 +531,7 @@ impl App {
         // a press on the name picks the track, as anywhere on its header; a double one renames it
         let name: Element<_> = if self.renaming == Some(id) {
             text_input("Name", &t.name)
+                .named("Track name")
                 .id("rename")
                 .on_input(move |s| Message::RenameTrack(id, s))
                 .on_submit(Message::Rename(None))
@@ -547,6 +567,7 @@ impl App {
                 // a plugin isn't among the choices, but it's still what's chosen
                 let selected = Some(t.sound());
                 pick_list(self.sound_menu(t), selected, move |c| pick_sound(id, c))
+                    .named("Sound")
                     .text_size(11)
                     .font(SANS)
                     .padding([2, 6])
@@ -570,6 +591,7 @@ impl App {
                     _ => Choice(now.0, format!("Records: {}", now.1)),
                 };
                 pick_list(all, Some(now), move |c| Message::RecordFrom(id, c.0))
+                    .named("Records from")
                     .text_size(11)
                     .font(SANS)
                     .padding([2, 6])
@@ -604,6 +626,8 @@ impl App {
         let faders = row![
             tip(
                 slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
+                    .named("Volume")
+                    .shows(super::say::db)
                     .step(0.5_f32)
                     .on_release(Message::Released)
                     .style(fader(tc)),
@@ -618,6 +642,8 @@ impl App {
                 .width(34),
             tip(
                 slider(-1.0..=1.0, t.pan, move |v| Message::Pan(id, v))
+                    .named("Pan")
+                    .shows(super::say::side)
                     .step(0.01_f32)
                     .on_release(Message::Released)
                     .style(fader(tc))
@@ -662,6 +688,7 @@ impl App {
                         None => Message::Noop,
                     }
                 })
+                .named("Draw a shape")
                 .placeholder("Shape")
                 .text_size(10)
                 .width(64)

@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! Prismo without a mouse, and without seeing it: every control has a name, Tab gets to all of
+//! them, and what's done that way is what a press would have done.
+
+use iced::advanced::renderer::Headless;
+use iced::advanced::widget::operation::{Operation, Outcome, black_box};
+use iced_test::runtime::{UserInterface, user_interface::Cache};
+use prismo_daw::model::{Kind, Set};
+use prismo_daw::ui::say::{self, Ask, Node, Role};
+use prismo_daw::ui::{App, Message, Tab, View};
+
+fn through<T>(app: &App, mut op: impl Operation<T>) -> T {
+    let mut renderer = iced_test::futures::futures::executor::block_on(<iced::Renderer as Headless>::new(
+        prismo_daw::ui::style::SANS,
+        13.0.into(),
+        Some("tiny-skia"),
+    ))
+    .expect("a renderer");
+    let mut ui = UserInterface::build(app.view(), iced::Size::new(1480.0, 940.0), Cache::new(), &mut renderer);
+    ui.operate(&renderer, &mut black_box(&mut op));
+    match op.finish() {
+        Outcome::Some(t) => t,
+        _ => panic!("it came back with nothing"),
+    }
+}
+
+fn look(app: &App) -> Vec<Node> {
+    through(app, say::look())
+}
+
+/// Ask something of a control by its name, in the group of that name if one's given, and do it.
+fn ask(app: &mut App, group: &str, name: &str, a: Ask) {
+    let all = look(app);
+    let inside = |n: &Node| {
+        let mut g = n.group;
+        while let Some(i) = g {
+            if all[i].name == group {
+                return true;
+            }
+            g = all[i].group;
+        }
+        group.is_empty()
+    };
+    let n = all.iter().find(|n| n.name == name && n.does() && inside(n)).unwrap_or_else(|| panic!("no {name}"));
+    let v = through(app, say::ask(n.key, a));
+    let _ = app.update(Message::Seen(all.clone()));
+    let _ = app.update(Message::Answered(n.name.clone(), a, v));
+}
+
+fn key(app: &mut App, k: &str) {
+    let _ = app.update(Message::Key(k.into()));
+    let _ = app.update(Message::Seen(look(app)));
+}
+
+/// Every page there is, with something on each.
+fn pages() -> Vec<(String, App)> {
+    let mut out = vec![];
+    let mut add = |name: &str, f: &dyn Fn(&mut App)| {
+        let mut app = App::new(Set::demo(), None, false);
+        app.track = Some(app.set.tracks[0].id);
+        f(&mut app);
+        out.push((name.to_string(), app));
+    };
+    add("start", &|a| a.home = true);
+    for v in [View::Arrange, View::Clips, View::Mixer, View::Stage, View::Score, View::Studio] {
+        add(&format!("{v:?}"), &move |a| {
+            let _ = a.update(Message::SetView(v));
+        });
+    }
+    for t in [Tab::Browse, Tab::Devices, Tab::Song, Tab::Script, Tab::Setup, Tab::History] {
+        add(&format!("{t:?}"), &move |a| {
+            let _ = a.update(Message::SetTab(t));
+            if t == Tab::Setup {
+                let _ = a.update(Message::MoreSetup(true));
+            }
+        });
+    }
+    add("clip", &|a| {
+        let c = a.set.tracks[0].clips[0].id;
+        let _ = a.update(Message::OpenClip(c));
+    });
+    add("effects", &|a| {
+        let t = a.set.tracks[0].id;
+        for d in prismo_daw::devices::all() {
+            a.set.add_device(t, d.kind);
+        }
+        let _ = a.update(Message::SetTab(Tab::Devices));
+        let _ = a.update(Message::AddMod(t, false));
+    });
+    add("song's changes", &|a| {
+        let _ = a.update(Message::SetTab(Tab::Song));
+        let _ = a.update(Message::AddMeter);
+        let _ = a.update(Message::SnapshotTake);
+    });
+    add("export", &|a| {
+        let _ = a.update(Message::ExportOpen);
+        let _ = a.update(Message::ExportMore);
+    });
+    add("finder", &|a| {
+        let _ = a.update(Message::OpenPalette);
+    });
+    add("help", &|a| {
+        let _ = a.update(Message::Help(Some(0)));
+    });
+    out
+}
+
+#[test]
+fn everything_has_a_name() {
+    let mut bad = vec![];
+    let mut kinds = std::collections::HashMap::new();
+    for (page, app) in pages() {
+        let all = look(&app);
+        bad.extend(say::nameless().into_iter().map(|n| format!("{page}: {n}")));
+        // (the finder's own list and the start screen have few, and the rest have plenty)
+        let does = all.iter().filter(|n| n.does()).count();
+        assert!(does >= 5, "{page}: {does} things to do");
+        let mut keys: Vec<u64> = all.iter().map(|n| n.key).collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), all.len(), "{page}: two controls can't be told apart");
+        for n in &all {
+            *kinds.entry(n.role).or_insert(0) += 1;
+            if n.does() && n.name.chars().count() < 2 && n.name != "Q" {
+                bad.push(format!("{page}: only called {:?} ({:?}, {})", n.name, n.role, n.about));
+            }
+        }
+        // what a reader's told is a whole tree: the tree's own check says so
+        let told = prismo_daw::reader::tree(&all, all.iter().find(|n| n.does()).map(|n| n.key), "Ready", 2.0);
+        let _ = accesskit_consumer::Tree::new(told, true);
+    }
+    bad.sort();
+    bad.dedup();
+    assert!(bad.is_empty(), "{} without a name:\n{}", bad.len(), bad.join("\n"));
+    for r in [Role::Button, Role::Slider, Role::Choice, Role::Field, Role::Editor, Role::Item, Role::Dialog] {
+        assert!(kinds.contains_key(&r), "{r:?}");
+    }
+}
+
+#[test]
+fn a_song_without_a_mouse() {
+    let mut app = App::new(Set::demo(), None, false);
+    // Tab hides the panel, until F6 has it go round
+    key(&mut app, "F6");
+    assert!(app.round.on);
+    let all = look(&app);
+    let does = all.iter().filter(|n| n.does()).count();
+    let mut been = std::collections::HashSet::new();
+    for _ in 0..does {
+        key(&mut app, "Tab");
+        been.insert(app.round.at.expect("it's somewhere"));
+    }
+    assert_eq!(been.len(), does, "round to every control, and none twice");
+    let at = app.round.at;
+    key(&mut app, "Tab");
+    key(&mut app, "Shift+Tab");
+    assert_eq!(app.round.at, at);
+    key(&mut app, "Escape");
+    assert!(!app.round.on);
+
+    // a fader, a button that stays, and a list, by name
+    let bass = app.set.tracks.iter().position(|t| t.name == "Bass").unwrap();
+    let was = app.set.tracks[bass].volume;
+    ask(&mut app, "Track Bass", "Volume", Ask::Step(-1.0));
+    assert!(app.set.tracks[bass].volume < was);
+    ask(&mut app, "Track Bass", "Volume", Ask::Set(-12.0));
+    assert_eq!(app.set.tracks[bass].volume, -12.0);
+    let mute = look(&app).into_iter().find(|n| n.name.starts_with("Mute")).unwrap();
+    ask(&mut app, "Track Bass", &mute.name, Ask::Press);
+    assert!(app.set.tracks[bass].mute);
+    // a list opens as one that can be searched, and picking from it does what it says
+    ask(&mut app, "Track Bass", "Sound", Ask::Options);
+    assert_eq!(app.offer.as_ref().unwrap().0, "Sound");
+    let dialog = look(&app);
+    assert_eq!((dialog[0].role, dialog[0].name.as_str()), (Role::Dialog, "Sound"));
+    let _ = app.update(Message::PaletteQuery("acid".into()));
+    assert!(look(&app).iter().any(|n| n.role == Role::Item && n.on == Some(true) && n.name.contains("Acid")));
+    let _ = app.update(Message::PaletteRun(0));
+    assert!(app.set.tracks[bass].sound().contains("Acid"), "{}", app.set.tracks[bass].sound());
+    let _ = app.update(Message::OpenPalette);
+    assert!(app.offer.is_none());
+    let _ = app.update(Message::ClosePalette);
+    // a clip is opened, and a note in it chosen and moved
+    ask(&mut app, "Clips", "Line on Bass", Ask::Press);
+    assert_eq!(app.open, Some(app.set.tracks[bass].clips[0].id));
+    let note = look(&app).into_iter().find(|n| n.about.contains("chooses it")).unwrap();
+    ask(&mut app, "Notes", &note.name, Ask::Press);
+    assert_eq!(app.notes.len(), 1);
+    let i = app.notes[0];
+    let before = app.set.tracks[bass].clips[0].notes[i].key;
+    let _ = app.update(Message::Key("Alt+Up".into()));
+    assert_eq!(app.set.tracks[bass].clips[0].notes[i].key, before + 1);
+    // and a new track, from nothing
+    let n = app.set.tracks.len();
+    ask(&mut app, "", "Drums", Ask::Press);
+    assert_eq!((app.set.tracks.len(), app.set.tracks[n].kind), (n + 1, Kind::Instrument));
+}

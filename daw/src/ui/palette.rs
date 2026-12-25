@@ -11,6 +11,11 @@ pub const SHOWN: usize = 14;
 
 /// The commands matching a query: name, keys, and what it does.
 pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
+    if let Some((_, of)) = &app.offer {
+        let q = query.trim().to_lowercase();
+        let hit = |n: &str| q.is_empty() || n.to_lowercase().contains(&q);
+        return of.iter().filter(|o| hit(&o.0)).map(|(n, m)| (n.clone(), String::new(), m.clone())).collect();
+    }
     let mut all: Vec<(String, String, Message)> = vec![
         ("Play or pause".into(), "".into(), Message::TogglePlay),
         ("Stop".into(), "".into(), Message::Stop),

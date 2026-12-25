@@ -6,10 +6,11 @@
 
 use iced::mouse::{self, Button, Cursor};
 use iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke};
-use iced::widget::{button, column, container, pick_list, row, scrollable, text, text_input};
+use iced::widget::{column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Fill, Point, Rectangle, Renderer, Size, Theme};
 
 use super::arrange::small;
+use super::say::{button, pick_list, text_input};
 use super::style::*;
 use super::widgets::meter_norm;
 use super::{App, Message};
@@ -77,12 +78,14 @@ impl App {
                 .color(DIM()),
                 text("Left to right").size(11).font(SANS).color(DIM()),
                 pick_list(targets.clone(), name_of(&self.xy.0), |n| Message::XyTarget(false, n))
+                    .named("Left and right moves")
                     .placeholder("Pick a control")
                     .text_size(11)
                     .padding([1, 6])
                     .style(picker),
                 text("Up and down").size(11).font(SANS).color(DIM()),
                 pick_list(targets, name_of(&self.xy.1), |n| Message::XyTarget(true, n))
+                    .named("Up and down moves")
                     .placeholder("Pick a control")
                     .text_size(11)
                     .padding([1, 6])

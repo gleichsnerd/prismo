@@ -7,12 +7,13 @@
 use iced::advanced::mouse::Click;
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text};
-use iced::widget::{Space, canvas as canvas_of, column, container, pick_list, row, scrollable, text, text_input};
+use iced::widget::{Space, canvas as canvas_of, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Fill, Point, Rectangle, Renderer, Size, Task, Theme, Vector, alignment, keyboard};
 
 use super::arrange::small;
 use super::guide::{Menu, MenuOf};
 use super::neon::mix;
+use super::say::{pick_list, text_input};
 use super::style::*;
 use super::{App, Message, Tab, View, tips};
 use crate::audio::{Command, Grid as Press, Heard, NOTHING, On, Turned};
@@ -63,6 +64,14 @@ pub struct State {
     /// what the tracks turned to while recording
     pub turned: Vec<Turned>,
     naming: Option<u64>,
+}
+
+/// Where a square is in the drawing, by its column and row.
+pub(super) fn square(c: usize, r: usize) -> Rectangle {
+    Rectangle::new(
+        Point::new(SCENES + c as f32 * COL + 3.0, HEAD + r as f32 * ROW + 3.0),
+        Size::new(COL - 6.0, ROW - 6.0),
+    )
 }
 
 /// The tracks that have clips, in the order they're shown.
@@ -725,7 +734,9 @@ impl App {
         self.set.tracks.iter().any(|t| t.side != 0).then(|| {
             row![
                 text(on(-1)).size(12).font(SANS).color(MINT()),
-                iced::widget::slider(-1.0..=1.0, self.set.crossfade, Message::Crossfade)
+                super::say::slider(-1.0..=1.0, self.set.crossfade, Message::Crossfade)
+                    .named("Crossfader")
+                    .shows(super::say::side)
                     .step(0.01_f32)
                     .width(140)
                     .on_release(Message::Released)
@@ -740,6 +751,7 @@ impl App {
 
     pub fn clips_view(&self) -> Element<'_, Message> {
         let waits = pick_list(Wait::ALL.to_vec(), Some(self.set.wait), Message::GridWait)
+            .named("Clips start on")
             .text_size(12)
             .padding([3, 8])
             .style(picker);
@@ -770,6 +782,7 @@ impl App {
         {
             tools = tools.push(
                 text_input("Name", &s.name)
+                    .named("Row name")
                     .id("scene")
                     .on_input(move |n| Message::SceneName(id, n))
                     .on_submit(Message::SceneRename(None))
@@ -810,6 +823,7 @@ impl App {
         })
         .width(size.width)
         .height(size.height);
+        let grid = super::say::many("Clip grid", grid, |a| self.square_words(a));
         let both = scrollable::Direction::Both { vertical: Default::default(), horizontal: Default::default() };
         let body: Element<_> = if self.set.tracks.is_empty() {
             container(tips::empty(
@@ -833,7 +847,8 @@ impl App {
         let a = l.clone();
         let how = pick_list(How::ALL.to_vec(), Some(l.how), move |how| {
             Message::Launching(clip, Launching { how, ..a.clone() })
-        });
+        })
+        .named("Pressing it");
         #[derive(Clone, PartialEq)]
         struct When(Option<Wait>);
         impl std::fmt::Display for When {
@@ -848,7 +863,8 @@ impl App {
         let a = l.clone();
         let when = pick_list(whens, Some(When(l.wait)), move |w| {
             Message::Launching(clip, Launching { wait: w.0, ..a.clone() })
-        });
+        })
+        .named("When it starts");
         #[derive(Clone, PartialEq)]
         struct What(Option<Go>);
         impl std::fmt::Display for What {
@@ -866,7 +882,8 @@ impl App {
         let go = pick_list(whats, Some(What(l.then.map(|t| t.go))), move |g| {
             let then = g.0.map(|go| Then { go, ..a.then.unwrap_or(Then { after: long, go, chance: 1.0 }) });
             Message::Launching(clip, Launching { then, ..a.clone() })
-        });
+        })
+        .named("And then");
         let mut line = row![
             word("Pressing it"),
             how.text_size(11).padding([2, 6]).style(picker),
@@ -988,10 +1005,7 @@ impl Squares<'_> {
         Some(Over::Square(c, row as usize, x < START))
     }
     fn rect(&self, c: usize, r: usize) -> Rectangle {
-        Rectangle::new(
-            Point::new(SCENES + c as f32 * COL + 3.0, HEAD + r as f32 * ROW + 3.0),
-            Size::new(COL - 6.0, ROW - 6.0),
-        )
+        square(c, r)
     }
     fn clip(&self, c: usize, r: usize) -> Option<&Clip> {
         there(self.set, self.cols[c].id, r)

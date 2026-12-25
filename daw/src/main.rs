@@ -234,6 +234,8 @@ fn main() -> iced::Result {
         let (id, open) = iced::window::open(iced::window::Settings {
             size: iced::Size::new(1480.0, 940.0),
             min_size: Some(iced::Size::new(1100.0, 700.0)),
+            // (Windows wants a screen reader's ear put to a window before it's seen: `ReaderReady`)
+            visible: !cfg!(windows),
             ..Default::default()
         });
         app.main = Some(id);

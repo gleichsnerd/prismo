@@ -85,6 +85,9 @@ it.
   and loops in fourteen styles, which Prismo plays and records itself (Browse,
   Samples; or `--library FOLDER`). Nothing's downloaded, and they're free to use
   in anything. All the loops share their notes, so any go together.
+- **Without a mouse, or without seeing it**: F6 has Tab go round every control,
+  Enter press it and the arrows turn it. VoiceOver, NVDA and Orca are told what
+  each is called, does and is set to (through AccessKit; tried on Linux so far).
 - **Files**: `.prismo` projects (plain text: JSON inside, so they diff and
   merge) with autosave and saved versions; `.wish` scripts. The Mac app and
   `tools/linux-install.sh` have both open with a double click; MIDI
@@ -179,6 +182,7 @@ src/
   clap_host.rs   CLAP hosting, and the face both plugin kinds share
   vst3_host.rs   VST3 hosting
   script.rs      Wish in the DAW: its thread, baking, the song as Wish
+  reader.rs      telling a screen reader what's in the window (ui/say.rs says it)
   library.rs     the sound library's recipes, and making it
   opened.rs      files the system asks to have opened (a double click, on macOS)
   als.rs         opening Ableton Live sets

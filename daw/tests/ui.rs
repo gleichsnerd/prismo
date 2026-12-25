@@ -3029,3 +3029,26 @@ fn prismo_makes_sounds_of_its_own() {
     let _ = app.update(Message::LibraryMade(Err("no room left".into())));
     assert!(app.library.is_none() && app.status.contains("no room left"));
 }
+
+#[test]
+fn going_round_shows_where() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    app.round.on = true;
+    let at = prismo_daw::ui::say::Node {
+        key: 5,
+        role: prismo_daw::ui::say::Role::Slider,
+        name: "Volume".into(),
+        about: String::new(),
+        value: "-7.0 decibels".into(),
+        on: None,
+        off: false,
+        range: Some((-60.0, 6.0, -7.0)),
+        bounds: iced::Rectangle::new(Point::new(10.0, 226.0), iced::Size::new(160.0, 18.0)),
+        group: None,
+        typing: false,
+    };
+    let _ = app.update(Message::Seen(vec![at]));
+    app.round.at = Some(5);
+    shot(&app, "round");
+}

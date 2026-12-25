@@ -2,10 +2,11 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! Help: a short tour of Prismo, the keys, and Wish in five lessons you can run.
 
-use iced::widget::{button, column, container, row, scrollable, text};
+use iced::widget::{column, container, row, scrollable, text};
 use iced::{Alignment, Element, Fill};
 
 use super::arrange::small;
+use super::say::button;
 use super::style::*;
 use super::{App, Message, View};
 

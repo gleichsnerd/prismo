@@ -31,7 +31,7 @@ pub struct Knob<'a, M> {
     pub automated: bool,
     /// shown in place of its value, when something else decides it
     pub says: Option<String>,
-    pub on_change: Box<dyn Fn(f32) -> M + 'a>,
+    pub on_change: std::rc::Rc<dyn Fn(f32) -> M + 'a>,
     pub on_release: Option<M>,
 }
 
@@ -44,7 +44,15 @@ pub struct KnobState {
 
 impl<'a, M: Clone + 'a> Knob<'a, M> {
     pub fn new(spec: &'a ParamSpec, value: f32, color: Color, on_change: impl Fn(f32) -> M + 'a) -> Self {
-        Knob { spec, value, color, automated: false, says: None, on_change: Box::new(on_change), on_release: None }
+        Knob {
+            spec,
+            value,
+            color,
+            automated: false,
+            says: None,
+            on_change: std::rc::Rc::new(on_change),
+            on_release: None,
+        }
     }
     pub fn on_release(mut self, m: M) -> Self {
         self.on_release = Some(m);
@@ -58,8 +66,31 @@ impl<'a, M: Clone + 'a> Knob<'a, M> {
         self.says = s;
         self
     }
-    pub fn view(self) -> Element<'a, M> {
-        iced::widget::Canvas::new(self).width(KNOB_W).height(KNOB_H).into()
+}
+
+impl<'a> Knob<'a, super::Message> {
+    pub fn view(self) -> Element<'a, super::Message> {
+        use super::say::{Ask, Role, Talk, says};
+        let (spec, now, says_so) = (self.spec, self.value, self.says.clone());
+        let (set, release) = (self.on_change.clone(), self.on_release.clone());
+        says(iced::widget::Canvas::new(self).width(KNOB_W).height(KNOB_H), move |ask| {
+            let mut t = Talk {
+                value: says_so.clone().unwrap_or_else(|| spec.show(now)),
+                range: Some((spec.min, spec.max, now)),
+                ..Talk::new(Role::Slider, spec.label.clone())
+            };
+            let to = match ask {
+                Some(Ask::Set(v)) => Some(v.clamp(spec.min, spec.max)),
+                Some(Ask::Step(n)) => {
+                    let by = if spec.stepped() { 1.0 / (spec.max - spec.min).max(1.0) } else { 0.02 };
+                    Some(spec.from_norm(spec.to_norm(now) + n * by))
+                }
+                _ => None,
+            };
+            t.answer =
+                to.map(|v| [Some(set(v)), release.clone()].into_iter().flatten().map(|m| (String::new(), m)).collect());
+            t
+        })
     }
 }
 
