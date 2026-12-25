@@ -340,6 +340,8 @@ pub struct Lanes<'a> {
     pub selected: &'a [u64],
     pub track: Option<u64>,
     pub recording: Option<(f64, f64)>,
+    /// what's being dragged here from Browse
+    pub holding: Option<crate::preview::Hear>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -532,6 +534,19 @@ impl canvas::Program<Message> for Lanes<'_> {
         if let Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
             state.modifiers = *m;
             return None;
+        }
+        // something from Browse, let go of over a track, or under them all
+        if self.holding.is_some() {
+            return match event {
+                Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                    let p = cursor.position_in(bounds)?;
+                    let track = self.row_at(p.y).map(|i| self.rows[i].track);
+                    let beat = snap(self.beat(p.x), self.set.snap, state.modifiers.alt()).max(0.0);
+                    Some(Action::publish(Message::DropOn(track, beat)).and_capture())
+                }
+                Event::Mouse(mouse::Event::CursorMoved { .. }) => Some(Action::request_redraw()),
+                _ => None,
+            };
         }
         // never mind
         if state.drag.is_some()
@@ -786,7 +801,14 @@ impl canvas::Program<Message> for Lanes<'_> {
         }
     }
 
-    fn draw(&self, state: &LaneState, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        state: &LaneState,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> Vec<Geometry> {
         let mut f = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
         f.fill_rectangle(Point::ORIGIN, bounds.size(), BG());
@@ -967,6 +989,38 @@ impl canvas::Program<Message> for Lanes<'_> {
             f.fill_rectangle(Point::new(px - 3.0, 0.0), Size::new(7.5, h), alpha(TEXT(), 0.09));
             f.fill_rectangle(Point::new(px, 0.0), Size::new(1.5, h), TEXT());
         }
+        // where what's being dragged here would go
+        if let (Some(what), Some(p)) = (&self.holding, cursor.position_in(bounds)) {
+            let on = self.row_at(p.y).map(|i| &self.rows[i]);
+            let on = on.and_then(|r| Some((r, self.set.track(r.track).filter(|t| what.suits(t))?)));
+            let (y, tall) = on.map_or((h - ADD, ADD), |(r, _)| (r.y, r.h));
+            f.fill_rectangle(Point::new(0.0, y), Size::new(w, tall), alpha(MINT(), 0.1));
+            // (a sound is for the whole track: only what has notes or a recording goes somewhere)
+            let sound = matches!(what, crate::preview::Hear::Sound(_));
+            let beat = snap(self.beat(p.x), self.set.snap, false).max(0.0);
+            let x = match what {
+                crate::preview::Hear::Sound(_) => p.x,
+                // (a ready-made part starts with a bar)
+                crate::preview::Hear::Pattern(_) => self.x(time::bar_of(self.set, beat).1),
+                crate::preview::Hear::File(_) => self.x(beat),
+            };
+            if !sound {
+                f.fill_rectangle(Point::new(x, y), Size::new(2.0, tall), MINT());
+            }
+            let name = what.name();
+            f.fill_text(Text {
+                content: match on {
+                    Some((_, t)) if sound => format!("{} will play {name}", t.name),
+                    Some(_) => name,
+                    None => format!("{name}, on a track of its own"),
+                },
+                position: Point::new(x + 9.0, y + 8.0),
+                color: TEXT(),
+                size: 12.0.into(),
+                font: SANS,
+                ..Text::default()
+            });
+        }
         vec![f.into_geometry()]
     }
 
@@ -978,6 +1032,9 @@ impl canvas::Program<Message> for Lanes<'_> {
             _ => {}
         }
         let Some(p) = cursor.position_in(bounds) else { return Interaction::default() };
+        if self.holding.is_some() {
+            return Interaction::Grabbing;
+        }
         match self.hit(p) {
             Some(_) if self.dots_at(p, bounds.width).is_some() => Interaction::Pointer,
             Some((_, _, e)) if e != 0 => Interaction::ResizingHorizontally,

@@ -2339,6 +2339,7 @@ impl App {
                 let actions = actions.push(hear.as_ref().map(|h| star(h.key())));
                 // the one last heard stands out, with its shape beside it
                 let last = self.heard.as_ref().filter(|h| Some(&h.what) == hear.as_ref());
+                let hold = hear.clone();
                 let play: Element<'_, Message> = match hear {
                     Some(h) => {
                         let on = self.hearing(&h);
@@ -2347,10 +2348,19 @@ impl App {
                     None => Space::new().into(),
                 };
                 let color = if last.is_some() { AMBER() } else { TEXT() };
+                let said = text(name).size(12).font(SANS).color(color).width(230);
+                // (it can be dragged onto the song)
+                let said: Element<'_, Message> = match hold {
+                    Some(h) => iced::widget::mouse_area(said)
+                        .on_press(Message::PickUp(h))
+                        .interaction(iced::mouse::Interaction::Grab)
+                        .into(),
+                    None => said.into(),
+                };
                 row![
                     text(kind).size(11).font(SANS).color(DIM()).width(80),
                     container(play).width(44),
-                    text(name).size(12).font(SANS).color(color).width(230),
+                    said,
                     actions.spacing(4),
                 ]
                 .push(last.and_then(|h| h.audio.clone()).map(|audio| {

@@ -4832,3 +4832,75 @@ fn tracks_are_dragged_into_place() {
     let _ = app.update(Message::Undo);
     assert_eq!(app.set, was, "one step");
 }
+
+/// Sounds, beats and files are dragged from Browse onto the song.
+#[test]
+fn sounds_are_dragged_in() {
+    use prismo_daw::preview::Hear;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::Browse));
+    let at = |lane: usize, beat: f32, app: &App| Point::new(280.0 + beat * app.zoom + 3.0, row_y(lane));
+    let let_go = |app: &mut App, p: Point| {
+        drive(app, |ui| release(ui, p));
+    };
+    // taken hold of by its name
+    let _ = app.update(Message::BrowseQuery("trap".into()));
+    let i = prismo_daw::patterns::ALL.iter().position(|p| p.name == "Trap").unwrap();
+    drive(&mut app, |ui| {
+        let p = ui.find("Trap").unwrap().bounds();
+        press(ui, Point::new(p.x + 10.0, p.center_y()));
+    });
+    assert_eq!(app.holding, Some(Hear::Pattern(i)));
+    // a beat, on the drums, further on
+    let p = at(2, 33.0, &app);
+    let_go(&mut app, p);
+    let drums = &app.set.tracks[2];
+    assert!(
+        drums.clips.len() == 2 && drums.clips[1].start == 32.0,
+        "{:?}",
+        drums.clips.iter().map(|c| c.start).collect::<Vec<_>>()
+    );
+    // a sound, on a track: it plays that now; under them all, it has a track of its own
+    let _ = app.update(Message::PickUp(Hear::Sound("Keys · Church organ".into())));
+    let p = at(0, 2.0, &app);
+    let_go(&mut app, p);
+    assert_eq!(app.set.tracks[0].instrument.label(), "Keys · Church organ");
+    let _ = app.update(Message::PickUp(Hear::Sound("Real · Marimba".into())));
+    let n = app.set.tracks.len();
+    let p = Point::new(700.0, row_y(4) + 60.0);
+    let_go(&mut app, p);
+    assert_eq!((app.set.tracks.len(), app.set.tracks[n].instrument.label().as_str()), (n + 1, "Real · Marimba"));
+    // a bass line on nothing gets a track, though there's a bass already
+    let line = prismo_daw::patterns::ALL.iter().position(|p| p.name == "Walking").unwrap();
+    let _ = app.update(Message::PickUp(Hear::Pattern(line)));
+    let _ = app.update(Message::DropOn(None, 4.0));
+    assert_eq!(app.set.tracks.len(), n + 2);
+    // a beat isn't for a pad: it gets its own drums, where it was let go
+    let pad = app.set.tracks[0].clone();
+    let _ = app.update(Message::PickUp(Hear::Pattern(i)));
+    let p = at(0, 17.0, &app);
+    let_go(&mut app, p);
+    assert_eq!(app.set.tracks[0], pad);
+    assert_eq!((app.set.tracks.len(), app.set.tracks[n + 2].clips[0].start), (n + 3, 16.0));
+    // a recording goes where it was let go, whatever's clicked while it loads; one that can't be
+    // read doesn't leave its place to the next
+    let sound = std::sync::Arc::new(prismo_daw::pool::Audio::new(vec![0.1; 96000]));
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let voice = app.track.unwrap();
+    let _ = app.update(Message::PickUp(Hear::File("words.wav".into())));
+    let _ = app.update(Message::DropOn(Some(voice), 6.0));
+    app.track = None;
+    let _ = app.update(Message::AudioLoaded(vec![("words.wav".into(), Ok(sound.clone()))]));
+    assert_eq!(app.set.track(voice).unwrap().clips.iter().map(|c| c.start).collect::<Vec<_>>(), [6.0]);
+    let _ = app.update(Message::PickUp(Hear::File("gone.wav".into())));
+    let _ = app.update(Message::DropOn(Some(voice), 30.0));
+    let _ = app.update(Message::AudioLoaded(vec![("gone.wav".into(), Err("no such file".into()))]));
+    (app.track, app.playhead) = (Some(voice), 12.0);
+    let _ = app.update(Message::AudioLoaded(vec![("words.wav".into(), Ok(sound))]));
+    assert_eq!(app.set.track(voice).unwrap().clips.last().unwrap().start, 12.0);
+    // let go of nowhere, it says how
+    let _ = app.update(Message::PickUp(Hear::Pattern(i)));
+    let was = app.set.clone();
+    let _ = app.update(Message::TrackDrop);
+    assert!(app.holding.is_none() && app.set == was && app.status.contains("drag it up"), "{}", app.status);
+}

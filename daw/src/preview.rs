@@ -19,6 +19,26 @@ pub enum Hear {
 }
 
 impl Hear {
+    /// Whether a track can take it, dragged there (what it can't gets a track of its own).
+    pub fn suits(&self, t: &crate::model::Track) -> bool {
+        use crate::model::{Instrument, Kind};
+        match self {
+            Hear::Sound(_) => t.kind == Kind::Instrument,
+            Hear::File(_) => t.kind == Kind::Audio,
+            Hear::Pattern(i) => {
+                let drums = crate::patterns::ALL.get(*i).is_some_and(|p| p.part == crate::patterns::Part::Drums);
+                t.kind == Kind::Instrument && matches!(t.instrument, Instrument::Kit { .. }) == drums
+            }
+        }
+    }
+    /// What it's called.
+    pub fn name(&self) -> String {
+        match self {
+            Hear::Sound(s) => s.rsplit(" · ").next().unwrap_or(s).to_string(),
+            Hear::File(p) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+            Hear::Pattern(i) => crate::patterns::ALL.get(*i).map_or(String::new(), |p| p.name.into()),
+        }
+    }
     /// What its star's kept by.
     pub fn key(&self) -> String {
         match self {

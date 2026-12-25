@@ -429,6 +429,10 @@ pub enum Message {
     TrackHold(u64),
     TrackOver(u64),
     TrackDrop,
+    /// something in Browse is taken hold of, and let go of over the song: on a track (or under them
+    /// all), at a beat
+    PickUp(Hear),
+    DropOn(Option<u64>, f64),
     AddSend(u64, String),
     SendLevel(u64, usize, f32),
     SendPre(u64, usize),
@@ -1062,6 +1066,9 @@ pub struct App {
     lit: Option<u64>,
     /// the track that's held by its header, and whether it's been moved
     pub carry: Option<(u64, bool)>,
+    /// what's being dragged from Browse, and where the last such thing was let go
+    pub holding: Option<Hear>,
+    drop: Option<(Option<u64>, f64)>,
     /// the track whose name was last pressed, and when
     named: Option<(u64, Instant)>,
     /// what's to be done once it's settled whether this song's saved, and that it has been
@@ -1866,6 +1873,8 @@ impl App {
             said: std::time::Instant::now(),
             lit: None,
             carry: None,
+            holding: None,
+            drop: None,
             named: None,
             leaving: None,
             let_go: false,
@@ -2954,7 +2963,7 @@ impl App {
                 }
                 let from = if self.set.punch { self.set.loop_start.min(self.playhead) } else { self.playhead };
                 let count = if self.set.count_in > 0 {
-                    let (_, _, len) = time::bar_of(&self.set, from.max(0.0));
+                    let (_, _, len) = time::bar_of(&self.set, self.playhead.max(0.0));
                     self.set.count_in as f64 * len
                 } else {
                     0.0
@@ -3671,6 +3680,7 @@ impl App {
                 );
             }
             Message::UseInstrument(label, new) => {
+                self.drop = None;
                 self.heard = None;
                 self.send(Command::Preview(None));
                 if new || self.track.and_then(|t| self.set.track(t)).is_none_or(|t| t.kind != Kind::Instrument) {
@@ -4941,8 +4951,31 @@ impl App {
                     s.tracks.insert(j, t);
                 });
             }
+            Message::PickUp(h) => {
+                self.holding = Some(h);
+                CARRYING.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Message::DropOn(track, beat) => {
+                CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
+                let Some(h) = self.holding.take() else { return Task::none() };
+                self.track = track.filter(|t| self.set.track(*t).is_some_and(|t| h.suits(t)));
+                self.drop = Some((self.track, beat));
+                return self.update(match h {
+                    Hear::Sound(s) => Message::UseInstrument(s, false),
+                    Hear::Pattern(i) => Message::UsePattern(i),
+                    Hear::File(p) => Message::AddSample(p),
+                });
+            }
             Message::TrackDrop => {
                 CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
+                if self.holding.take().is_some() {
+                    self.status = if self.view == View::Arrange {
+                        "To put it in the song, drag it up onto a track, or press its button"
+                    } else {
+                        "To put it in the song, press its button. In Arrange, you can drag it there"
+                    }
+                    .into();
+                }
                 if self.carry.take().is_some_and(|c| c.1) {
                     self.step_done();
                     self.status = format!("Moved. Undo ({}) puts it back", tips::keys("Cmd+Z"));
@@ -6735,10 +6768,14 @@ impl App {
                 let Some(p) = crate::patterns::ALL.get(i) else { return Task::none() };
                 self.heard = None;
                 self.send(Command::Preview(None));
-                let home = self.pattern_home(p.part);
+                let (home, from) = match self.drop.take() {
+                    // (let go of on a track that can play it, it's for that one)
+                    Some(drop) => drop,
+                    None => (self.pattern_home(p.part), self.playhead),
+                };
                 let inst = instrument_from(p.part.sound()).unwrap_or(Instrument::kit());
                 // on the bar the playhead's in, or after what's there
-                let (_, bar, _) = time::bar_of(&self.set, self.playhead.max(0.0));
+                let (_, bar, _) = time::bar_of(&self.set, from.max(0.0));
                 let mut made = None;
                 self.edit(|s| {
                     let track = home.unwrap_or_else(|| {
@@ -8028,8 +8065,8 @@ impl App {
     }
 
     fn add_audio_files(&mut self, files: Vec<(PathBuf, Result<Arc<Audio>, String>)>) {
-        let at = self.playhead;
-        let mut target = self.track.filter(|t| self.set.track(*t).is_some_and(|x| x.kind == Kind::Audio));
+        let (on, at) = self.drop.take().unwrap_or((self.track, self.playhead));
+        let mut target = on.filter(|t| self.set.track(*t).is_some_and(|x| x.kind == Kind::Audio));
         let mut failed = vec![];
         let mut added = Vec::new();
         for (path, a) in files {

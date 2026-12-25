@@ -384,6 +384,7 @@ impl App {
             selected: &self.selected,
             track: self.track,
             recording: self.recording_span(),
+            holding: self.holding.clone(),
         })
         .width(Fill)
         .height(h);
@@ -741,7 +742,9 @@ impl App {
                 "Scroll over the wave to zoom in. Double-click a moment to pin it to a beat."
             }
             (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete.",
-            (_, Tab::Browse, _) if self.panel => "Press Hear to listen, then Add or Use. Type to search.",
+            (_, Tab::Browse, _) if self.panel => {
+                "Press Hear to listen, then drag it onto the song or press its button. Type to search."
+            }
             (_, Tab::Song, _) if self.panel => "What goes for the whole song: its speed, its beat and its parts.",
             (_, Tab::Script, _) if self.panel => "Music written as code. Press Run to hear it with the song.",
             (_, Tab::History, _) if self.panel => "Go back to before anything you've done, or open an earlier save.",
