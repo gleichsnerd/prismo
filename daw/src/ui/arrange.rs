@@ -770,6 +770,17 @@ impl App {
         } else {
             Space::new().into()
         };
+        let hushed = self.hushed().map(|what| {
+            tip(
+                button(text(format!("{what}. Hear all")).size(11).font(SANS))
+                    .padding([4, 8])
+                    .style(chip(true, AMBER()))
+                    .on_press(Message::HearAll),
+                "S on a track silences the others, and M silences that one. This puts them all back",
+                "",
+                Position::Top,
+            )
+        });
         let (m, s, i) = self.lufs;
         let tab = |label: &'static str, t: Tab| {
             quiet_at(label, self.panel && self.tab == t, BLUE(), Message::SetTab(t), Position::Top)
@@ -791,8 +802,9 @@ impl App {
             row![
                 tabs,
                 // (a small window has room for only one of these)
-                text(if self.size.0 < 1300.0 && !self.status.is_empty() { "" } else { hint }).size(11).font(SANS).color(DIM()).width(Fill),
+                text(if self.size.0 < 1300.0 && (!self.status.is_empty() || hushed.is_some()) { "" } else { hint }).size(11).font(SANS).color(DIM()).width(Fill),
                 text(self.status.clone()).size(11).font(SANS).color(if bad_news(&self.status) { AMBER() } else { MINT() }),
+                hushed,
                 silent,
                 // (how loud it is belongs with mixing, and how hard the computer works only matters near the end of it)
                 (self.view == View::Mixer && i > -69.0).then(|| tip(

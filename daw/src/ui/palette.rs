@@ -27,6 +27,7 @@ const ALSO: &[(&str, &str)] = &[
     ("quieter", "volume level lower softer"),
     ("mute", "silence quiet off"),
     ("unmute", "on"),
+    ("hear every", "unmute unsolo silent sound no all solo mute"),
     ("hear only", "alone isolate"),
     ("duplicate", "copy clone again"),
     ("repeat clips", "again"),
@@ -233,6 +234,9 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         all.push((format!("Quieter: turn {} down", t.name), "".into(), by(-3.0)));
         all.push((format!("{} {}", if t.mute { "Unmute" } else { "Mute" }, t.name), "".into(), Message::Mute(t.id)));
         all.push((format!("Hear only {} (solo)", t.name), "".into(), Message::Solo(t.id)));
+    }
+    if app.hushed().is_some() {
+        all.push(("Hear every track again".into(), "".into(), Message::HearAll));
     }
     all.push(("Faster: a higher tempo".into(), "".into(), Message::Nudge(5.0)));
     all.push(("Slower: a lower tempo".into(), "".into(), Message::Nudge(-5.0)));

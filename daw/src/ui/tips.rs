@@ -216,6 +216,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ImportProject => ("Open an Ableton Live set, or a DAWproject from Bitwig, Studio One or Cubase", ""),
         Mute(_) => ("Mute: silence this track", "M"),
         Cue(_) => ("Hear this track in your headphones, whatever its fader does", ""),
+        HearAll => ("Put back every track that's been silenced", ""),
         Solo(_) => ("Solo: hear only this track", "S"),
         Arm(_) => {
             ("Record here: this track records when you press Record, and your MIDI keyboard stays on it", "Shift+R")

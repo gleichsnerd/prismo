@@ -394,6 +394,8 @@ pub enum Message {
     SetInstrument(u64, String),
     Mute(u64),
     Solo(u64),
+    /// No track holds the others silent any more, nor is all of it muted.
+    HearAll,
     /// a track onto one end of the crossfader (-1 its left, 1 its right), or off it
     Side(u64, i8),
     Crossfade(f32),
@@ -1226,6 +1228,7 @@ fn step_name(m: &Message) -> String {
         "TrimClip" => "Change a clip's length",
         "RenameClip" => "Rename a clip",
         "ClipMute" => "Silence a clip",
+        "HearAll" => "Hear every track",
         "Split" => "Split a clip",
         "Join" => "Join clips",
         "Duplicate" => "Copy what was chosen",
@@ -2676,8 +2679,18 @@ impl App {
                 self.playing = true;
                 self.send(Command::Record { from, count_in: count, tracks });
             }
-            Message::ToggleLoop => self.edit(|s| s.looping = !s.looping),
-            Message::ToggleMetronome => self.edit(|s| s.metronome = !s.metronome),
+            Message::ToggleLoop => {
+                self.edit(|s| s.looping = !s.looping);
+                self.status = if self.set.looping {
+                    "Repeating the part under the bar on the ruler. Drag on the ruler to choose another".into()
+                } else {
+                    "Not repeating: it plays on to the end".into()
+                };
+            }
+            Message::ToggleMetronome => {
+                self.edit(|s| s.metronome = !s.metronome);
+                self.status = format!("The click is {}", if self.set.metronome { "on" } else { "off" });
+            }
             Message::TogglePunch => self.edit(|s| s.punch = !s.punch),
             Message::CountIn(n) => self.edit(|s| s.count_in = n),
             Message::TempoInput(t) => self.tempo = t,
@@ -4372,16 +4385,45 @@ impl App {
                 });
                 self.try_sound(id);
             }
-            Message::Mute(id) => self.edit(|s| {
-                if let Some(t) = s.track_mut(id) {
-                    t.mute = !t.mute;
+            Message::Mute(id) => {
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.mute = !t.mute;
+                    }
+                });
+                if let Some(t) = self.set.track(id) {
+                    self.status = format!("{} is {}", t.name, if t.mute { "muted" } else { "heard again" });
                 }
-            }),
-            Message::Solo(id) => self.edit(|s| {
-                if let Some(t) = s.track_mut(id) {
-                    t.solo = !t.solo;
-                }
-            }),
+            }
+            Message::Solo(id) => {
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.solo = !t.solo;
+                    }
+                });
+                // (who's heard is said for as long as it's so, by `hushed`)
+                self.status = match self.set.track(id) {
+                    Some(t) if !t.solo && self.hushed().is_none() => "Every track is heard again".into(),
+                    _ => String::new(),
+                };
+            }
+            Message::HearAll => {
+                let plays = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
+                let all = self.set.tracks.iter().filter(plays).all(|t| t.mute);
+                self.edit(|s| {
+                    s.master.mute = false;
+                    for t in &mut s.tracks {
+                        t.solo = false;
+                        // (one or two muted were meant to be)
+                        t.mute &= !all;
+                    }
+                });
+                self.status = if self.set.tracks.iter().any(|t| t.mute) {
+                    "Heard again, but for the tracks muted with M".into()
+                } else {
+                    "Every track is heard again".into()
+                };
+            }
             Message::Side(id, side) => {
                 self.edit(|s| {
                     if let Some(t) = s.track_mut(id) {
@@ -4396,11 +4438,20 @@ impl App {
                 }
             }
             Message::Crossfade(v) => self.gesture(|s| s.crossfade = if v.abs() < 0.04 { 0.0 } else { v }),
-            Message::Arm(id) => self.edit(|s| {
-                if let Some(t) = s.track_mut(id) {
-                    t.arm = !t.arm;
+            Message::Arm(id) => {
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.arm = !t.arm;
+                    }
+                });
+                if let Some(t) = self.set.track(id) {
+                    self.status = if t.arm {
+                        format!("{} will record. Press the red button to begin", t.name)
+                    } else {
+                        format!("{} won't record", t.name)
+                    };
                 }
-            }),
+            }
             Message::Volume(id, v) => {
                 self.gesture(|s| {
                     if let Some(t) = s.track_mut(id) {
@@ -4929,6 +4980,14 @@ impl App {
                         }
                     }
                 });
+                let now: Vec<bool> = self.selected.iter().filter_map(|c| Some(self.set.clip(*c)?.1.mute)).collect();
+                self.status = match (now.len(), now.iter().all(|m| *m)) {
+                    (0, _) => "No clip is chosen. Click one first".into(),
+                    (1, true) => "The clip is silent. The same again brings it back".into(),
+                    (1, false) => "The clip is heard again".into(),
+                    (n, true) => format!("{n} clips are silent. The same again brings them back"),
+                    _ => "Those clips are changed over: silent or heard".into(),
+                };
             }
             Message::ClipColor(col) => {
                 let sel = self.selected.clone();
@@ -5299,16 +5358,43 @@ impl App {
                 });
             }
             Message::Grid(g) => self.grid = g,
-            Message::Quantize => self.notes_op(|n, app| edit::quantize(n, app.0, 1.0, false)),
+            Message::Quantize => {
+                let all = |app: &App| app.open_clip().map(|(_, c)| c.notes.clone()).unwrap_or_default();
+                let was = all(self);
+                self.notes_op(|n, app| edit::quantize(n, app.0, 1.0, false));
+                let now = all(self);
+                let moved = now.iter().filter(|n| !was.contains(n)).count();
+                self.status = match moved {
+                    _ if was.is_empty() => "Open a clip with notes in it first".into(),
+                    0 => "Those notes are on the grid already".into(),
+                    1 => format!("Moved a note onto the grid. Undo ({}) puts it back", tips::keys("Cmd+Z")),
+                    n => format!("Moved {n} notes onto the grid. Undo ({}) puts them back", tips::keys("Cmd+Z")),
+                };
+            }
             Message::Legato => {
                 let len = self.open_clip().map(|(_, c)| c.extent()).unwrap_or(4.0);
                 self.notes_op(|n, _| edit::legato(n, len));
             }
-            Message::Transpose(k) => self.notes_op(|n, _| {
-                for x in n {
-                    x.key = (x.key as i32 + k).clamp(0, 127) as u8;
+            Message::Transpose(k) => {
+                let whole = self.notes.is_empty();
+                self.notes_op(|n, _| {
+                    for x in n {
+                        x.key = (x.key as i32 + k).clamp(0, 127) as u8;
+                    }
+                });
+                if whole && self.open_clip().is_some_and(|(_, c)| !c.notes.is_empty()) {
+                    let far = match k.abs() {
+                        12 => "an octave".into(),
+                        1 => "a semitone".into(),
+                        n => format!("{n} semitones"),
+                    };
+                    let way = if k > 0 { "up" } else { "down" };
+                    self.status = format!(
+                        "Every note in the clip went {way} {far}. Undo ({}) puts them back",
+                        tips::keys("Cmd+Z")
+                    );
                 }
-            }),
+            }
             Message::FitScale => {
                 if let Some((root, i)) = self.scale {
                     let mask = roll::SCALES[i].1;
@@ -8039,6 +8125,27 @@ impl App {
         }
     }
 
+    /// What's keeping the song, or most of it, from being heard.
+    pub fn hushed(&self) -> Option<String> {
+        let plays = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
+        let solos: Vec<&str> = self.set.tracks.iter().filter(|t| t.solo).map(|t| t.name.as_str()).collect();
+        if self.set.master.mute {
+            return Some("Everything is muted".into());
+        }
+        if self.set.tracks.iter().filter(plays).count() > 0 && self.set.tracks.iter().filter(plays).all(|t| t.mute) {
+            return Some("Every track is muted".into());
+        }
+        // (one that's alone hushes nobody)
+        if solos.is_empty() || self.set.tracks.iter().filter(plays).all(|t| t.solo) {
+            return None;
+        }
+        Some(match solos[..] {
+            [a] => format!("Only {a} is heard"),
+            [a, b] => format!("Only {a} and {b} are heard"),
+            _ => format!("Only {} tracks are heard", solos.len()),
+        })
+    }
+
     pub fn tempo_text(&self) -> &str {
         &self.tempo
     }
@@ -8360,5 +8467,58 @@ mod takes {
         app.track = app.set.tracks.last().map(|t| t.id);
         app.letters_to_play();
         assert!(!app.piano_on());
+    }
+}
+
+#[cfg(test)]
+mod stray {
+    use super::*;
+
+    /// A key pressed by mistake says what it did, whenever it's the song that it changed.
+    #[test]
+    fn keys_say_what_they_did() {
+        let mut ks: Vec<String> = ('A'..='Z').flat_map(|c| [c.to_string(), format!("Shift+{c}")]).collect();
+        ks.extend(["Delete", "Backspace", "Shift+Up", "Shift+Down", "Alt+Up", "Alt+Down"].map(String::from));
+        for k in ks {
+            for note in [false, true] {
+                let mut app = App::new(Set::demo(), None, false);
+                let (t, c) = (app.set.tracks[1].id, app.set.tracks[1].clips[0].id);
+                let _ = app.update(Message::SelectTrack(t));
+                let _ = app.update(Message::OpenClip(c));
+                let _ = app.update(if note { Message::SelectNotes(vec![0]) } else { Message::SelectClip(Some(c)) });
+                app.status.clear();
+                let was = app.set.clone();
+                let _ = app.update(Message::Key(k.clone()));
+                let said = !app.status.is_empty() || app.hushed().is_some();
+                // (a note that's moved can be seen to have)
+                let seen = note && (k.contains("Up") || k.contains("Down") || k == "Delete" || k == "Backspace");
+                assert!(app.set == was || said || seen, "{k} says nothing (a note chosen: {note})");
+            }
+        }
+    }
+
+    #[test]
+    fn silence_is_explained() {
+        let mut app = App::new(Set::demo(), None, false);
+        let ids: Vec<u64> = app.set.tracks.iter().map(|t| t.id).collect();
+        assert_eq!(app.hushed(), None);
+        let _ = app.update(Message::Mute(ids[2]));
+        assert_eq!(app.hushed(), None, "one that's muted was meant to be");
+        let _ = app.update(Message::Solo(ids[1]));
+        assert_eq!(app.hushed().as_deref(), Some("Only Bass is heard"));
+        let _ = app.update(Message::Solo(ids[0]));
+        assert_eq!(app.hushed().as_deref(), Some("Only Pad and Bass are heard"));
+        let _ = app.update(Message::HearAll);
+        assert_eq!((app.hushed(), app.set.tracks[2].mute), (None, true));
+        for i in [0, 1, 3] {
+            let _ = app.update(Message::Mute(ids[i]));
+        }
+        assert_eq!(app.hushed().as_deref(), Some("Every track is muted"));
+        let _ = app.update(Message::HearAll);
+        assert!(app.hushed().is_none() && app.set.tracks.iter().all(|t| !t.mute));
+        let _ = app.update(Message::Mute(crate::model::MASTER));
+        assert_eq!(app.hushed().as_deref(), Some("Everything is muted"));
+        let _ = app.update(Message::HearAll);
+        assert_eq!(app.hushed(), None);
     }
 }

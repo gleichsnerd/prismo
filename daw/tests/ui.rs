@@ -4043,3 +4043,21 @@ fn a_shaky_click_leaves_a_note() {
     assert!(picked > 5 && moved == 0, "{picked} picked, {moved} moved");
     assert_eq!(notes(&app), was);
 }
+
+/// Who's silenced is on show for as long as they are, in a small window too.
+#[test]
+fn silenced_tracks_are_on_show() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::Solo(app.set.tracks[1].id));
+    shot(&app, "hushed");
+    let _ = app.update(Message::Resized(Size::new(1100.0, 700.0)));
+    {
+        let mut ui = Simulator::with_size(settings(), Size::new(1100.0, 700.0), app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui/little-hushed-tiny-skia.png");
+        let _ = std::fs::remove_file(&file);
+        assert!(snap.matches_image(file.with_file_name("little-hushed.png")).unwrap());
+        let _ = ui.click("Only Bass is heard. Hear all").expect("the notice");
+        assert!(ui.into_messages().any(|m| matches!(m, Message::HearAll)));
+    }
+}
