@@ -801,6 +801,8 @@ where
     inner: w::PickList<'a, T, Shared<L>, V, Message>,
     options: Rc<L>,
     now: String,
+    /// which of them that is (it may be worded another way there)
+    at: Option<usize>,
     pick: Rc<dyn Fn(T) -> Message + 'a>,
     name: String,
 }
@@ -817,12 +819,14 @@ where
 {
     let options = Rc::new(options);
     let now = selected.as_ref().map(|v| v.borrow().to_string()).unwrap_or_default();
+    let at = selected.as_ref().and_then(|v| (*options).borrow().iter().position(|o: &T| o == v.borrow()));
     let pick: Rc<dyn Fn(T) -> Message + 'a> = Rc::new(pick);
     let does = pick.clone();
     PickList {
         inner: w::pick_list(Shared(options.clone()), selected, move |t| does(t)),
         options,
         now,
+        at,
         pick,
         name: String::new(),
     }
@@ -871,7 +875,7 @@ where
     V: Borrow<T> + 'a,
 {
     fn from(p: PickList<'a, T, L, V>) -> Self {
-        let PickList { inner, options, now, pick, name } = p;
+        let PickList { inner, options, now, at: chosen, pick, name } = p;
         says(inner, move |ask| {
             let mut t = Talk { value: now.clone(), ..Talk::new(Role::Choice, name.clone()) };
             let all = || -> &[T] { (*options).borrow() };
@@ -881,7 +885,7 @@ where
                 }
                 // the next one along
                 Some(Ask::Step(by)) => {
-                    let at = all().iter().position(|o| o.to_string() == now).map_or(-1, |i| i as i32);
+                    let at = chosen.map_or(-1, |i| i as i32);
                     let to = (at + if by > 0.0 { 1 } else { -1 }).clamp(0, (all().len() as i32 - 1).max(0));
                     Some(
                         all()

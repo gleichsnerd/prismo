@@ -567,6 +567,9 @@ impl App {
         // (and some have no others)
         let all = !main.is_empty() && specs.is_empty();
         let rest = groups.get(1).cloned();
+        // (nor is one lot of them a choice, or a handful something to search)
+        let choice = !few && !all && groups.len() > 1;
+        let many = choice || !few && !all && specs.len() > 16;
         let head = row![
             container(Space::new()).width(10).height(10).style(fill(col)),
             text(&t.name).size(14).font(SANS).color(TEXT()),
@@ -575,7 +578,7 @@ impl App {
                 .text_size(12)
                 .padding([4, 7])
                 .style(picker),
-            (!few && !all).then(|| tip(
+            choice.then(|| tip(
                 pick_list(groups, Some(group.clone()), Message::InstGroup)
                     .named("Which controls")
                     .text_size(12)
@@ -586,7 +589,7 @@ impl App {
                 "",
                 Position::Top
             )),
-            (!few && !all).then(|| text_input("Find a control", &self.filter)
+            many.then(|| text_input("Find a control", &self.filter)
                 .on_input(Message::ParamFilter)
                 .size(12)
                 .padding([4, 6])

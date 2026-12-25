@@ -689,3 +689,75 @@ fn every_button_has_its_room() {
     assert!(wide.len() > 100, "{}", wide.len());
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// No list, slider or box to type a number in is dead either.
+#[test]
+fn no_list_or_slider_is_dead() {
+    let mut dead = vec![];
+    let mut open = vec![];
+    let mut been = std::collections::HashSet::new();
+    let kind = |n: &&Node| n.does() && matches!(n.role, Role::Choice | Role::Slider);
+    for (page, make) in places() {
+        let app = make();
+        for (i, b) in look(&app).iter().filter(kind).enumerate() {
+            if !been.insert((b.role, b.name.clone(), b.about.clone())) {
+                continue;
+            }
+            // (what there's one of, a computer without a microphone say, is no choice)
+            if b.role == Role::Choice && through(&app, say::ask(b.key, Ask::Options)).len() < 2 {
+                assert_ne!(b.name, "Which controls", "{page}: a choice of one");
+                continue;
+            }
+            let mut any = false;
+            for by in [1.0, -1.0] {
+                let mut app = make();
+                app.status.clear();
+                let before = look(&app);
+                let was = app.set.clone();
+                let key = before.iter().filter(kind).nth(i).expect("the same again").key;
+                let mut later = false;
+                for (_, m) in through(&app, say::ask(key, Ask::Step(by))) {
+                    later |= iced_test::runtime::task::into_stream(app.update(m)).is_some();
+                }
+                any |= later || app.set != was || !app.status.is_empty() || look(&app) != before;
+                if app.set != was {
+                    if app.turning() {
+                        open.push(format!("{page}: {:?}", b.name));
+                    }
+                    let _ = app.update(Message::Undo);
+                    if app.set != was {
+                        open.push(format!("{page}: {:?} isn't undone by one Undo", b.name));
+                    }
+                }
+            }
+            if !any {
+                dead.push(format!("{page}: {:?} {:?} {:?}", b.role, b.name, b.about));
+            }
+        }
+    }
+    assert!(been.len() > 150, "{}", been.len());
+    open.dedup();
+    assert!(
+        dead.is_empty() && open.is_empty(),
+        "{} do nothing:\n{}\n\n{}",
+        dead.len(),
+        dead.join("\n"),
+        open.join("\n")
+    );
+}
+
+/// A list steps on from what's chosen, though it's worded another way there.
+#[test]
+fn a_list_steps_from_where_it_is() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let from = |a: &App| a.set.tracks.last().unwrap().from;
+    let was = from(&app);
+    ask(&mut app, "", "Records from", Ask::Step(1.0));
+    let next = from(&app);
+    assert_ne!(next, was);
+    ask(&mut app, "", "Records from", Ask::Step(1.0));
+    assert!(from(&app) != next && from(&app) != was, "and on again");
+    ask(&mut app, "", "Records from", Ask::Step(-1.0));
+    assert_eq!(from(&app), next);
+}
