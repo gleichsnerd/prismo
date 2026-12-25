@@ -168,6 +168,9 @@ impl App {
     /// Who to keep time with.
     pub(super) fn keep_time(&mut self, with: With) {
         use crate::together::{self, Lead, Link};
+        if self.with != With::Alone {
+            self.status = "Keeping its own time again".into();
+        }
         self.with = With::Alone;
         self.lead = match &with {
             With::Alone => {

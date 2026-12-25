@@ -50,6 +50,8 @@ it.
 - **Controllers**: Launchpad X, Mini MK3, Pro MK3 and MK2, APC mini and mk2, Launchkey MK3,
   nanoKONTROL2, MPK mini, MiniLab 3 and fader boxes that speak Mackie Control work as they're
   plugged in: pads start clips and light up as they do, faders are volumes, knobs the sound.
+- **Sound over the network** with Live and anything else that has Link Audio: they can take
+  in the song or any track, and audio tracks record theirs, put back in time.
 - **In time with others**: Ableton Link, coming in on their bar; or following the beat a
   drum machine or sequencer sends.
 - **Studio**: make a sound with four dials and a living picture, or blend
@@ -179,6 +181,7 @@ src/
   bodies.rs      things that ring: strings, bars, bells, tines
   fm.rs          four tones that bend each other
   surface.rs     controllers: what their buttons mean and how to light them (ui/decks.rs)
+  network.rs     sound over the network, by Link Audio
   together.rs    keeping time with others (Ableton Link is in vendor/, C++)
   gear.rs        notes, knobs and the beat out to gear, each at its moment
   effects.rs     looper, beat repeat, auto pan, tape echo, pitch correction, vocoder, amp

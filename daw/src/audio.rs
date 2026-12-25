@@ -12,6 +12,7 @@
 //! Recording comes back over two more: notes from the MIDI input, and audio from the sound
 //! card's input. The same player renders offline, for bouncing, stems and the tests.
 
+use crate::network::{NETS, Sink, Source as Sound};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -224,12 +225,18 @@ pub enum Command {
     Beats(Vec<crate::gear::Beat>),
     /// somebody to keep time with
     Follow(Option<Box<crate::together::Follow>>),
+    /// somebody's sound from the network, by its place in the set's list (None: no more)
+    Hear(u8, Option<Box<Sound>>),
+    /// a track's sound, or the whole song's (0), to the network (None: no more)
+    Share(u64, Option<Box<Sink>>),
     /// what Wish's loops play, from the script thread
     Script(Consumer<crate::script::Played>),
 }
 
 /// How many inputs of a sound card are heard at most, and how many tracks record at once.
 pub const INPUTS: usize = 16;
+/// How long a sound takes from the microphone to being given to Prismo, in microseconds.
+pub static MICROPHONE: AtomicU32 = AtomicU32::new(0);
 pub const RECORDED: usize = 24;
 
 /// The audio tracks being recorded, in the order their sound comes back.
@@ -256,8 +263,12 @@ impl Recorded {
 /// A frame of what a track records from the sound card, out of all its inputs.
 fn heard(f: &[f32], from: crate::model::From) -> (f32, f32) {
     use crate::model::From;
-    let at = |i: u16| f.get(i as usize).copied().unwrap_or(0.0);
+    // (the card's, then the network's)
+    let card = f.len() - NETS * 2;
+    let at = |i: u16| f[..card].get(i as usize).copied().unwrap_or(0.0);
     match from {
+        From::Net(i) if (i as usize) < NETS => (f[card + i as usize * 2], f[card + i as usize * 2 + 1]),
+        From::Net(_) => (0.0, 0.0),
         From::Main => (at(0), at(1)),
         From::One(i) => (at(i), at(i)),
         From::Pair(i) => (at(i), at(i + 1)),
@@ -369,6 +380,8 @@ pub struct Shared {
     /// each slot's clip from the grid (0: the song, or NOTHING), the one it's to turn to (0: none,
     /// or NOTHING), and how many beats into its clip it is
     grid: Vec<[AtomicU64; 3]>,
+    /// how late what's recorded comes, in seconds: by the sound card, then each from the network
+    late: [AtomicU32; 1 + NETS],
 }
 
 impl Default for Shared {
@@ -384,6 +397,7 @@ impl Default for Shared {
             load: AtomicU32::new(0),
             run: AtomicU64::new(0),
             grid: (0..MAX_SLOTS + 1).map(|_| std::array::from_fn(|_| AtomicU64::new(0))).collect(),
+            late: std::array::from_fn(|_| AtomicU32::new(0)),
         }
     }
 }
@@ -415,6 +429,17 @@ impl Shared {
     }
     pub fn recording(&self) -> bool {
         self.recording.load(Ordering::Relaxed)
+    }
+    /// How long after it's meant a sound to be recorded is here, in seconds.
+    pub fn late(&self, from: crate::model::From) -> f64 {
+        use crate::model::From;
+        let i = match from {
+            From::Main | From::One(_) | From::Pair(_) => 0,
+            From::Net(i) => 1 + i as usize,
+            // (played here: it's never late)
+            From::Track(_) | From::Out(..) => return 0.0,
+        };
+        self.late.get(i).map_or(0.0, |l| load(l) as f64)
     }
     pub fn rec_from(&self) -> f64 {
         f64::from_bits(self.rec_from.load(Ordering::Relaxed))
@@ -682,6 +707,8 @@ pub enum Garbage {
     Catch(Box<Catching>),
     Beats(Vec<crate::gear::Beat>),
     Follow(Box<crate::together::Follow>),
+    Source(Box<Sound>),
+    Sink(Box<Sink>),
 }
 
 pub struct Player {
@@ -749,7 +776,8 @@ pub struct Player {
     audio_out: Producer<f32>,
     tap: Producer<f32>,
     input_in: Option<Consumer<f32>>,
-    /// how many inputs that has, and this block of them all
+    /// how many inputs that has, and with the network's; and this block of them all
+    card: usize,
     inputs: usize,
     raw: Vec<f32>,
     recorded: Recorded,
@@ -761,6 +789,11 @@ pub struct Player {
     beats: Vec<crate::gear::Beat>,
     /// whoever it's keeping time with, and how much faster than the song's own tempo they are
     follow: Option<Box<crate::together::Follow>>,
+    /// what's heard over the network, and what's shared (each a track's, or 0: the whole song)
+    nets: [Option<Box<Sound>>; NETS],
+    sinks: Vec<(u64, Box<Sink>)>,
+    /// when what's played now is heard, if it's in time with others
+    heard_at: Option<std::time::Instant>,
     ratio: f64,
     script_in: Option<Consumer<crate::script::Played>>,
     /// script events waiting for their beat
@@ -864,8 +897,9 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         clock: 0,
         audio_out: ap,
         tap: wp,
-        inputs: input.as_ref().map_or(2, |i| i.1.max(2)),
-        raw: vec![0.0; MAX_BLOCK * input.as_ref().map_or(2, |i| i.1.max(2))],
+        card: input.as_ref().map_or(2, |i| i.1.max(2)),
+        inputs: input.as_ref().map_or(2, |i| i.1.max(2)) + NETS * 2,
+        raw: vec![0.0; MAX_BLOCK * (input.as_ref().map_or(2, |i| i.1.max(2)) + NETS * 2)],
         recorded: Recorded::default(),
         input_in: input.map(|i| i.0),
         midi_in: None,
@@ -873,6 +907,9 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         bluetooth_in: None,
         beats: Vec::new(),
         follow: None,
+        nets: std::array::from_fn(|_| None),
+        sinks: Vec::with_capacity(MAX_SLOTS + 1),
+        heard_at: None,
         ratio: 1.0,
         script_in: None,
         pending: Vec::with_capacity(8192),
@@ -920,7 +957,9 @@ impl Player {
             From::Out(_, k) => self.strips.get(s)?.out(k as usize),
             _ => Some(&self.bufs[s][..]),
         });
-        let frame = |b: f64| (((b - run) / per_frame - 1e-6).ceil().max(0.0) as usize).min(n);
+        // (it comes later than it's meant)
+        let late = self.shared.late(from) * self.rate;
+        let frame = |b: f64| (((b - run) / per_frame + late - 1e-6).ceil().max(0.0) as usize).min(n);
         let w = self.inputs;
         for i in frame(c.from)..frame(to) {
             if c.out.slots() < 2 {
@@ -1445,6 +1484,24 @@ impl Player {
                 }
                 self.ratio = 1.0;
             }
+            Command::Hear(i, s) => {
+                if let Some(at) = self.nets.get_mut(i as usize)
+                    && let Some(old) = std::mem::replace(at, s)
+                {
+                    self.throw(Garbage::Source(old));
+                }
+            }
+            Command::Share(id, s) => {
+                if let Some(i) = self.sinks.iter().position(|x| x.0 == id) {
+                    let old = self.sinks.swap_remove(i);
+                    self.throw(Garbage::Sink(old.1));
+                }
+                match s {
+                    Some(s) if self.sinks.len() < self.sinks.capacity() => self.sinks.push((id, s)),
+                    Some(s) => self.throw(Garbage::Sink(s)),
+                    None => {}
+                }
+            }
             Command::Script(c) => self.script_in = Some(c),
             Command::Midi(c) => self.midi_in = c,
             Command::Bluetooth(c) => self.bluetooth_in = c,
@@ -1591,6 +1648,11 @@ impl Player {
         out.fill(0.0);
         let frames = out.len() / 2;
         let mut done = 0;
+        // from when a beat's played to when what's sung to it is here: out to the speakers, in
+        // from the microphone, and the wait since
+        let waiting = self.input_in.as_ref().map_or(0, |i| i.slots() / self.card).saturating_sub(frames);
+        let card = (crate::gear::SPEAKERS.load(Ordering::Relaxed) + MICROPHONE.load(Ordering::Relaxed)) as f64 / 1e6;
+        store(&self.shared.late[0], (card + (self.latency + waiting) as f64 / self.rate).min(1.0) as f32);
         while done < frames {
             let n = (frames - done).min(MAX_BLOCK);
             let n = self.block(&mut out[done * 2..(done + n) * 2]);
@@ -1736,6 +1798,7 @@ impl Player {
     /// One block of at most MAX_BLOCK frames, cut short at the loop end, a tempo change or
     /// where recording starts. Returns its length.
     fn block(&mut self, out: &mut [f32]) -> usize {
+        self.heard_at = None;
         let Some(mut f) = self.follow.take() else { return self.play_block(out) };
         let b0 = self.beat();
         let (_, start, long) = time::bar_of(&self.set, b0.max(0.0));
@@ -1745,6 +1808,7 @@ impl Player {
         // when what's played now is heard
         let late = crate::gear::SPEAKERS.load(Ordering::Relaxed) as f64 / 1e6 + self.latency as f64 / self.rate;
         let t = f.wall.now(self.rate) + std::time::Duration::from_secs_f64(late);
+        self.heard_at = Some(t);
         let p = f.pace(self.playing, b0, (start, long), time::tempo_at(set, b0), round, t, self.rate);
         self.ratio = p.ratio;
         if let Some(b) = p.jump {
@@ -1761,6 +1825,12 @@ impl Player {
         } else {
             self.play_block(out)
         };
+        for (id, s) in &mut self.sinks {
+            let slot = if *id == 0 { Some(self.plan.master()) } else { self.plan.slot_of(*id) };
+            if let Some(b) = slot.and_then(|s| self.bufs.get(s)) {
+                s.send(&b[..n * 2], t, self.rate);
+            }
+        }
         f.wall.frames += n as u64;
         self.follow = Some(f);
         n
@@ -1833,7 +1903,8 @@ impl Player {
             f >= f0 && f < f1
         };
         let frame_of = |b: f64| (abs(b) - f0).clamp(0, n as i64 - 1) as u32;
-        let rec = self.recording_now();
+        // (not while it waits for somebody else's bar)
+        let rec = self.playing && self.recording_now();
 
         for b in &mut self.beats {
             b.block(self.playing, b0, per_frame, n);
@@ -1845,11 +1916,19 @@ impl Player {
         raw.fill(0.0);
         if let Some(inp) = &mut self.input_in {
             for f in raw.chunks_exact_mut(w) {
-                if inp.slots() < w {
+                if inp.slots() < self.card {
                     break;
                 }
-                for x in f {
+                for x in &mut f[..self.card] {
                     *x = inp.pop().unwrap_or(0.0);
+                }
+            }
+        }
+        if let Some(t) = self.heard_at {
+            for (i, s) in self.nets.iter_mut().enumerate() {
+                if let Some(s) = s {
+                    s.read(raw, w, self.card + i * 2, t);
+                    store(&self.shared.late[1 + i], s.reader.late as f32);
                 }
             }
         }
@@ -3214,7 +3293,10 @@ fn open_input(
     let s = d
         .build_input_stream(
             cfg.into(),
-            move |data: &[f32], _: &cpal::InputCallbackInfo| {
+            move |data: &[f32], info: &cpal::InputCallbackInfo| {
+                let t = info.timestamp();
+                let ago = t.callback.duration_since(t.capture).as_micros().min(500_000) as u32;
+                MICROPHONE.store(ago, Ordering::Relaxed);
                 for f in data.chunks_exact(ch) {
                     let mut all = [0f32; INPUTS];
                     for (a, x) in all.iter_mut().zip(f) {
@@ -3854,6 +3936,7 @@ mod tests {
 
     #[test]
     fn comes_in_on_the_others_bar() {
+        let _turn = crate::together::ALONE.lock().unwrap_or_else(|e| e.into_inner());
         use crate::together::{Follow, Lead, Link};
         use std::time::{Duration, Instant};
         let (Some(ours), Some(theirs)) = (Link::join(100.0), Link::join(100.0)) else { return };
@@ -3884,6 +3967,73 @@ mod tests {
         let (_, phase) = theirs.at(Instant::now() + Duration::from_secs_f64(late), 4.0);
         let off = (last - phase + 2.0).rem_euclid(4.0) - 2.0;
         assert!(off.abs() < 0.06, "{last} when they're {phase} into the bar");
+    }
+
+    #[test]
+    fn one_records_the_other_over_the_network() {
+        let _turn = crate::together::ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        use crate::together::{Follow, Lead, Link};
+        use std::time::{Duration, Instant};
+        let (Some(a), Some(b)) = (Link::join(120.0), Link::join(120.0)) else { return };
+        let (a, b) = (Arc::new(a), Arc::new(b));
+        crate::network::on(&a, true);
+        crate::network::on(&b, true);
+        // one plays a hit on each beat, and shares it
+        let mut s = Set { looping: true, loop_start: 0.0, loop_end: 4.0, tempo: 120.0, ..Set::default() };
+        let t = s.add_track("Kick", Instrument::kit());
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        let hit = |b: i32| Note { key: 37, start: b as f64, length: 0.25, velocity: 1.0, ..Default::default() };
+        s.clip_mut(c).unwrap().notes = (0..4).map(hit).collect();
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Follow(Some(Box::new(Follow::new(Lead::Link(a.clone()), Default::default())))));
+        h.send(Command::Share(t, Some(Box::new(Sink::new(&a, "Kick").unwrap()))));
+        h.send(Command::Play);
+        // the other has an empty track that records it
+        let mut s = Set { looping: false, tempo: 120.0, ..Set::default() };
+        let t = s.add_track_of("Theirs", Kind::Audio, Instrument::kit());
+        (s.track_mut(t).unwrap().arm, s.track_mut(t).unwrap().from) = (true, crate::model::From::Net(0));
+        let (mut q, mut g) = start(&s);
+        g.send(Command::Follow(Some(Box::new(Follow::new(Lead::Link(b.clone()), Default::default())))));
+        let (began, mut frames) = (Instant::now(), 0u64);
+        let mut state = 0;
+        let mut got: Vec<f32> = vec![];
+        while began.elapsed() < Duration::from_millis(9500) {
+            if Instant::now() < began + Duration::from_secs_f64(frames as f64 / 48000.0) {
+                std::thread::sleep(Duration::from_micros(300));
+                continue;
+            }
+            p.process(&mut [0f32; 512]);
+            q.process(&mut [0f32; 512]);
+            frames += 256;
+            if state == 0
+                && frames.is_multiple_of(4800 * 4)
+                && let Some(c) = crate::network::channels(&b).first()
+            {
+                g.send(Command::Hear(0, Some(Box::new(Sound::new(&b, c, 48000.0).unwrap()))));
+                state = 1;
+            }
+            if state == 1 && began.elapsed() > Duration::from_millis(3270) {
+                g.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+                state = 2;
+            }
+            got.extend(std::iter::from_fn(|| g.audio.pop().ok()));
+        }
+        if state == 0 {
+            return; // no network here
+        }
+        // put back by as much as it says it's late, the hits are on the beats
+        let (from, late) = (g.shared.rec_from(), g.shared.late(crate::model::From::Net(0)));
+        let loud: Vec<f32> = got.chunks(2).map(|f| f[0].abs()).collect();
+        let top = loud.iter().cloned().fold(0.0, f32::max);
+        assert!(top > 0.05, "{top}: it was heard");
+        let hits: Vec<f64> = (2000..loud.len())
+            .filter(|i| loud[*i] > top * 0.3 && loud[i - 2000..*i].iter().all(|x| *x < top * 0.3))
+            .map(|i| from + (i as f64 / 48000.0 - late) * 2.0)
+            .collect();
+        assert!(hits.len() >= 5, "{hits:?}");
+        for b in &hits[1..] {
+            assert!((b - b.round()).abs() < 0.01, "{hits:?}, {late} late");
+        }
     }
 
     #[test]

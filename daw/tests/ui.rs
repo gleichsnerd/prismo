@@ -3178,3 +3178,41 @@ fn a_modular_is_played_by_voltage() {
     assert_eq!(prismo_daw::volts::ports(2).count(), 0);
     assert_eq!(prismo_daw::volts::ports(6).last(), Some(prismo_daw::volts::PORTS[1]));
 }
+
+#[test]
+fn others_sounds_are_recorded() {
+    use prismo_daw::model::{From, Instrument};
+    use prismo_daw::ui::{Shares, With};
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.add_track_of("Guest", Kind::Audio, Instrument::kit());
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    let _ = app.update(Message::KeepTime(With::Link));
+    let _ = app.update(Message::Tick);
+    let Some(theirs) = prismo_daw::together::Link::join(120.0).map(std::sync::Arc::new) else { return };
+    prismo_daw::network::on(&theirs, true);
+    let _drums = prismo_daw::network::Sink::new(&theirs, "Drums").unwrap();
+    let began = std::time::Instant::now();
+    while app.net.there.is_empty() {
+        if began.elapsed() > std::time::Duration::from_secs(6) {
+            return; // no network here
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let _ = app.update(Message::Tick);
+    }
+    shot(&app, "network-setup");
+    let choice = app.record_choices(t).into_iter().find(|c| c.1.starts_with("Drums from")).unwrap();
+    let _ = app.update(Message::RecordFrom(t, choice.0));
+    assert_eq!(app.set.track(t).unwrap().from, From::Net(0));
+    assert_eq!(app.set.network[0].what, "Drums");
+    // it's still what it was among the choices, and in the file
+    assert!(app.record_choices(t).iter().any(|c| c.0 == From::Net(0)));
+    let again = Set::from_json(&app.set.to_json()).unwrap();
+    assert_eq!((again.track(t).unwrap().from, again.network), (From::Net(0), app.set.network.clone()));
+    let _ = app.update(Message::ShareSound(Shares::Tracks));
+    let _ = app.update(Message::KeepTime(With::Alone));
+    let _ = app.update(Message::Tick);
+    assert!(app.net.there.is_empty());
+    shot(&app, "network-gone");
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

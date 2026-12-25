@@ -16,6 +16,7 @@ mod keyboards;
 pub mod keys;
 pub mod mixer;
 pub mod neon;
+pub mod net;
 pub mod palette;
 pub mod panel;
 pub mod piano;
@@ -97,6 +98,25 @@ impl std::fmt::Display for With {
             With::Link => f.write_str("Anything with Ableton Link"),
             With::Beat(p) => write!(f, "The beat from {p}"),
         }
+    }
+}
+
+/// What others on the network can hear.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum Shares {
+    #[default]
+    Nothing,
+    Song,
+    Tracks,
+}
+
+impl std::fmt::Display for Shares {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Shares::Nothing => "Nothing",
+            Shares::Song => "The whole song",
+            Shares::Tracks => "The song, and each track on its own",
+        })
     }
 }
 
@@ -311,6 +331,8 @@ pub enum Message {
     Gear(u64, GearDo),
     BeatTo(String, bool),
     KeepTime(With),
+    /// what others on the network can hear
+    ShareSound(Shares),
     /// time a box outside, by its device
     LineUpBox(u64),
     /// turn a control with a knob of one's own (None: a new one)
@@ -868,6 +890,8 @@ pub struct App {
     told: Arc<crate::together::Told>,
     agreed: f64,
     lead_starts: u64,
+    /// sound over the network
+    pub net: net::Net,
     lead_going: bool,
     pub air: Air,
     pub launcher: clips::State,
@@ -1511,6 +1535,7 @@ impl App {
             told: Default::default(),
             agreed: 120.0,
             lead_starts: 0,
+            net: Default::default(),
             lead_going: false,
             air: Air::default(),
             launcher: clips::State::default(),
@@ -1627,6 +1652,7 @@ impl App {
             self.wires_again();
             self.beats_again();
             self.lead_again();
+            self.net.over_again();
             self.status = said;
         }
         self.load_sounds()
@@ -1702,7 +1728,7 @@ impl App {
             matches!(t.instrument, Instrument::Gear { hear: Some(_), .. })
                 || t.devices.iter().any(|d| d.kind == "outside")
         };
-        if self.set.all_tracks().any(|t| t.arm && t.kind == Kind::Audio || comes_back(t))
+        if self.set.all_tracks().any(|t| t.arm && t.kind == Kind::Audio && t.from.of_card() || comes_back(t))
             && let Some(o) = &mut self.output
         {
             o.listen();
@@ -2401,7 +2427,7 @@ impl App {
                         return Task::none();
                     }
                 }
-                if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio)
+                if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio && t.from.of_card())
                     && let Some(o) = &mut self.output
                 {
                     // a take of silence helps nobody
@@ -2763,6 +2789,7 @@ impl App {
                 self.audio_setup.input = (d != "Automatic").then_some(d);
                 return self.reopen_audio();
             }
+            Message::RecordFrom(track, from) if self.net.offered(from).is_some() => self.record_net(track, from),
             Message::RecordFrom(track, from) => self.edit(|s| {
                 if let Some(t) = s.track_mut(track) {
                     t.from = from;
@@ -3474,6 +3501,10 @@ impl App {
                 None => self.status = "There's no sound yet. Choose where to play in Setup".into(),
             },
             Message::KeepTime(w) => self.keep_time(w),
+            Message::ShareSound(s) => {
+                self.net.shares = s;
+                self.net_tick(true);
+            }
             Message::BeatTo(port, on) => self.beat_to(port, on),
             Message::ModName(track, m, name) => self.gesture(|s| {
                 if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
@@ -7081,6 +7112,7 @@ impl App {
 
     fn tick(&mut self) -> Task<Message> {
         let led = self.lead_tick();
+        self.net_tick(false);
         self.keep_writing();
         let mut incoming = Vec::new();
         self.hear_wires(&mut incoming);
@@ -7341,6 +7373,8 @@ impl App {
             }
         }
         let rate = self.rate;
+        let shared = self.player.as_ref().map(|p| p.shared.clone());
+        let late = |f: crate::model::From| shared.as_ref().map_or(0.0, |s| s.late(f));
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
         let mut new_sounds = vec![];
         let mut added = None;
@@ -7380,7 +7414,8 @@ impl App {
                     .unwrap_or_else(|| file.to_string_lossy().into_owned());
                 let name = s.track(*track).map_or("Recording".into(), |t| format!("{} take", t.name));
                 s.sounds.push(Sound { id, name, path: stored });
-                edit::lay_recording(s, *track, id, from, a.frames as f64 / rate);
+                let late = late(s.track(*track).map(|t| t.from).unwrap_or_default());
+                edit::lay_recording(s, *track, id, from, a.frames as f64 / rate, late);
                 new_sounds.push((id, a.clone()));
             }
         });

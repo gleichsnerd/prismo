@@ -54,7 +54,7 @@ fn link() {
         }
     }
     println!("cargo:rerun-if-changed=src/link.cpp");
-    println!("cargo:rerun-if-changed=vendor/link/include/ableton/Link.hpp");
+    println!("cargo:rerun-if-changed=vendor/link/include/ableton/LinkAudio.hpp");
 }
 
 fn main() {

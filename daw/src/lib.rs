@@ -30,6 +30,7 @@ mod mac_window;
 pub mod midi;
 pub mod mine;
 pub mod model;
+pub mod network;
 pub mod notefx;
 pub mod opened;
 pub mod params;

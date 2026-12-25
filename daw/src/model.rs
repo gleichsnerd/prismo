@@ -1106,12 +1106,25 @@ pub enum From {
     Track(u64),
     /// one of the other outputs of another track's plugin (from 0): always heard, armed or not
     Out(u64, u8),
+    /// what somebody on the network shares: which of the set's `network`
+    Net(u8),
 }
 
 impl From {
     fn is_main(&self) -> bool {
         *self == From::Main
     }
+    /// It comes by the sound card.
+    pub fn of_card(&self) -> bool {
+        matches!(self, From::Main | From::One(_) | From::Pair(_))
+    }
+}
+
+/// A sound shared over the network, by the names it has there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shared {
+    pub what: String,
+    pub who: String,
 }
 
 /// Another track's notes, or some of them.
@@ -1346,6 +1359,9 @@ pub struct Set {
     /// a film the song's for
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub film: Option<Film>,
+    /// sounds others share that its tracks record
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub network: Vec<Shared>,
     /// controller knobs and faders, learned onto controls
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mappings: Vec<Mapping>,
@@ -1414,6 +1430,7 @@ impl Default for Set {
             grooves: Vec::new(),
             tuning: None,
             film: None,
+            network: vec![],
             mappings: Vec::new(),
         }
     }

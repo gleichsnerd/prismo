@@ -618,7 +618,7 @@ impl App {
         const ASIS: &str = "As it is";
         let sounds: Vec<String> = std::iter::once(ASIS.into()).chain((1..=128).map(|n: i32| n.to_string())).collect();
         let mut from = vec![Choice(From::Track(0), "Its own speakers".into())];
-        from.extend(self.record_choices(id).into_iter().filter(|c| !matches!(c.0, From::Track(_))));
+        from.extend(self.record_choices(id).into_iter().filter(|c| !matches!(c.0, From::Track(_) | From::Net(_))));
         let now = from.iter().find(|c| c.0 == hear.unwrap_or(From::Track(0))).cloned();
         let list = |w: f32| iced::Padding::from([2.0, 6.0]).left(w);
         let modular = crate::volts::pair(port).is_some();
@@ -664,7 +664,7 @@ impl App {
                         Message::Gear(
                             id,
                             GearDo::Hear(match c.0 {
-                                From::Track(_) => None,
+                                From::Track(_) | From::Net(_) => None,
                                 f => Some(f),
                             }),
                         )
@@ -1789,6 +1789,7 @@ impl App {
                 "",
             ),
             text(says).size(11).font(SANS).color(if self.lead.is_some() { MINT() } else { DIM() }),
+            self.net_view(),
         ]
         .spacing(6)
         .into()

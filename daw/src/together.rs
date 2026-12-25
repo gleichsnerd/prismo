@@ -4,13 +4,13 @@
 //! or after the beat a drum machine or a sequencer sends by MIDI.
 
 use std::collections::VecDeque;
-use std::ffi::c_void;
+use std::ffi::{CString, c_char, c_void};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 unsafe extern "C" {
-    fn prismo_link_new(bpm: f64) -> *mut c_void;
+    fn prismo_link_new(bpm: f64, name: *const c_char) -> *mut c_void;
     fn prismo_link_free(l: *mut c_void);
     fn prismo_link_on(l: *mut c_void, on: bool);
     fn prismo_link_others(l: *mut c_void) -> u64;
@@ -22,7 +22,7 @@ unsafe extern "C" {
 }
 
 /// Ableton Link, joined for as long as this is kept.
-pub struct Link(*mut c_void);
+pub struct Link(pub(crate) *mut c_void);
 
 // (its functions for the window's thread and for the audio thread may be called at once)
 unsafe impl Send for Link {}
@@ -30,7 +30,9 @@ unsafe impl Sync for Link {}
 
 impl Link {
     pub fn join(bpm: f64) -> Option<Link> {
-        let l = unsafe { prismo_link_new(bpm) };
+        // (what others see it as, beside what it shares)
+        let name = CString::new(whose()).unwrap_or_default();
+        let l = unsafe { prismo_link_new(bpm, name.as_ptr()) };
         if l.is_null() {
             return None;
         }
@@ -48,7 +50,7 @@ impl Link {
         unsafe { prismo_link_set_tempo(self.0, bpm) }
     }
     /// A moment by its own clock.
-    fn when(&self, t: Instant) -> i64 {
+    pub(crate) fn when(&self, t: Instant) -> i64 {
         let now = Instant::now();
         let ahead =
             t.saturating_duration_since(now).as_micros() as i64 - now.saturating_duration_since(t).as_micros() as i64;
@@ -64,6 +66,28 @@ impl Link {
     /// Have the bar start where it does here: for when nobody else is playing. (Audio thread.)
     pub fn be(&self, beat: f64, t: Instant, quantum: f64) {
         unsafe { prismo_link_be(self.0, beat, self.when(t), quantum) }
+    }
+}
+
+/// (Tests on the network take turns: there's only the one.)
+#[cfg(test)]
+pub static ALONE: Mutex<()> = Mutex::new(());
+
+/// "Prismo on kitchen": for several on one network.
+fn whose() -> String {
+    let named = |v: &str| std::env::var(v).ok().filter(|s| !s.trim().is_empty());
+    #[cfg(unix)]
+    let here = {
+        let mut b = [0u8; 256];
+        let ok = unsafe { libc::gethostname(b.as_mut_ptr() as *mut _, b.len() - 1) } == 0;
+        let long = String::from_utf8_lossy(&b[..b.iter().position(|x| *x == 0).unwrap_or(0)]).into_owned();
+        ok.then(|| long.split('.').next().unwrap_or_default().to_string()).filter(|s| !s.is_empty())
+    };
+    #[cfg(not(unix))]
+    let here = named("COMPUTERNAME");
+    match here.or_else(|| named("HOSTNAME")) {
+        Some(n) => format!("Prismo on {n}"),
+        None => "Prismo".into(),
     }
 }
 
@@ -320,6 +344,7 @@ mod tests {
 
     #[test]
     fn two_find_each_other() {
+        let _turn = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         // (over the network this computer has with itself, if it has one)
         let (Some(a), Some(b)) = (Link::join(120.0), Link::join(120.0)) else { return };
         let began = Instant::now();

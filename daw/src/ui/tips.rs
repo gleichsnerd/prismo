@@ -166,6 +166,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Gear(_, super::GearDo::Record) => ("Make a track that records it, so it's in the song without the gear", ""),
         KeepTime(super::With::Alone) => ("In time with others by Ableton Link. Press to go on alone", ""),
         KeepTime(_) => ("Keep time with them", ""),
+        ShareSound(_) => ("What others on the network can take in and record", ""),
         BeatTo(_, true) => ("Send it the song's beat, so it keeps time, and starts and stops when the song does", ""),
         BeatTo(_, false) => ("Stop sending it the beat", ""),
         AddTrack(Kind::Instrument, crate::model::Instrument::Gear { .. }) => ("A track whose notes this plays", ""),

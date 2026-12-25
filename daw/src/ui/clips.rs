@@ -246,9 +246,8 @@ impl App {
 
     /// Record what's played into a square, from the next bar; pressed again, until the next one.
     pub(super) fn take_into(&mut self, track: u64, row: usize) {
-        use crate::model::From;
         let audio = self.set.track(track).filter(|t| t.kind == Kind::Audio).map(|t| t.from);
-        if matches!(audio, Some(From::Main | From::One(_) | From::Pair(_)))
+        if audio.is_some_and(|f| f.of_card())
             && let Some(o) = &mut self.output
         {
             // a take of silence helps nobody
@@ -347,6 +346,9 @@ impl App {
         }
         let run = p.shared.run();
         let Some(t) = self.launcher.taking else { return };
+        // (what comes in late is still to come when its time's up)
+        let from = self.set.track(t.track).map(|t| t.from).unwrap_or_default();
+        let late = p.shared.late(from) * self.set.tempo / 60.0;
         if !self.playing {
             // stopped: what there is of it is kept, in whole bars
             self.launcher.taking = None;
@@ -368,7 +370,7 @@ impl App {
             self.send(Command::Grid(Press::Start { track: t.track, clip, now: false, stutter: false }));
             self.launcher.taking = Some(Taking { clip: Some(clip), ..t });
         } else if let Some(id) = t.clip
-            && run > to + 0.05
+            && run > to + 0.05 + late
         {
             if self.launcher.caught.is_some() {
                 self.keep_caught(t.from, to);

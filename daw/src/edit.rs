@@ -525,11 +525,12 @@ pub fn follow_clip(set: &mut Set, clip: u64) -> bool {
 }
 
 /// Put a recording on an audio track where it was made (`from`, for `secs`). One longer than
-/// once round the loop is a clip over the loop, with a take for each time round.
-pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64) -> Option<u64> {
+/// once round the loop is a clip over the loop, with a take for each time round. `late`: how
+/// many seconds after it was meant it was heard, so how far into it `from` is.
+pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64, late: f64) -> Option<u64> {
     let part = |offset: f64| AudioPart {
         sound,
-        offset,
+        offset: offset + late,
         gain: 0.0,
         fade_in: 0.0,
         fade_out: 0.0,
@@ -538,6 +539,8 @@ pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64
         transpose: 0.0,
         ..Default::default()
     };
+    let late = late.clamp(0.0, secs * 0.5);
+    let secs = secs - late;
     let (ls, le) = (set.loop_start, set.loop_end);
     let end = time::beat_at(set, time::seconds(set, from) + secs);
     let first = time::seconds(set, le) - time::seconds(set, from);
@@ -1588,12 +1591,16 @@ mod tests {
     fn a_recording_is_laid_where_it_was_made() {
         let mut s = Set { looping: false, tempo: 120.0, ..Set::default() };
         let t = s.add_track_of("Voice", crate::model::Kind::Audio, crate::model::Instrument::kit());
-        let c = lay_recording(&mut s, t, 1, 2.0, 3.0).unwrap();
+        let c = lay_recording(&mut s, t, 1, 2.0, 3.0, 0.0).unwrap();
         let c = s.clip(c).unwrap().1;
         assert!((c.start, c.length, c.takes.len()) == (2.0, 6.0, 0));
+        // heard a tenth of a second late: that much further into it, and no longer than there is
+        let c = lay_recording(&mut s, t, 1, 10.0, 3.0, 0.1).unwrap();
+        let c = s.clip(c).unwrap().1;
+        assert!((c.length - 5.8).abs() < 1e-6 && (c.audio.as_ref().unwrap().offset - 0.1).abs() < 1e-9);
         // three times round a loop of a bar: three takes, the last one heard
         (s.looping, s.loop_start, s.loop_end) = (true, 8.0, 12.0);
-        let c = lay_recording(&mut s, t, 2, 8.0, 6.0).unwrap();
+        let c = lay_recording(&mut s, t, 2, 8.0, 6.0, 0.0).unwrap();
         let c = s.clip(c).unwrap().1;
         assert!((c.start, c.length, c.takes.len()) == (8.0, 4.0, 3));
         assert_eq!(c.audio.as_ref().unwrap().offset, 4.0);

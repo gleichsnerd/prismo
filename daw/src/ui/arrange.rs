@@ -110,7 +110,7 @@ fn tool_plain<'a>(ic: Icon, m: Message) -> Element<'a, Message> {
 
 /// Something an audio track can record, as it's called.
 #[derive(Clone)]
-pub(super) struct Choice(pub crate::model::From, pub String);
+pub struct Choice(pub crate::model::From, pub String);
 
 impl PartialEq for Choice {
     fn eq(&self, o: &Choice) -> bool {
@@ -126,7 +126,7 @@ impl std::fmt::Display for Choice {
 
 impl App {
     /// What an audio track can record: the inputs, then the other tracks.
-    pub(super) fn record_choices(&self, track: u64) -> Vec<Choice> {
+    pub fn record_choices(&self, track: u64) -> Vec<Choice> {
         use crate::model::From;
         let picked = self.audio_setup.input.as_ref();
         let input = picked.and_then(|n| self.inputs.iter().find(|i| i.0 == *n)).or(self.inputs.first());
@@ -144,6 +144,7 @@ impl App {
         }
         let others = self.set.tracks.iter().filter(|t| t.id != track && t.kind != Kind::Return);
         v.extend(others.map(|t| Choice(From::Track(t.id), format!("The {} track", t.name))));
+        v.extend(self.net_choices().map(|(f, name)| Choice(f, name)));
         v
     }
 
@@ -578,17 +579,21 @@ impl App {
             }
             Kind::Audio => {
                 let all = self.record_choices(id);
-                let now = all.iter().find(|c| c.0 == t.from).cloned().unwrap_or(Choice(
-                    t.from,
-                    match t.from {
-                        crate::model::From::Out(..) => "An output that isn't there",
-                        _ => "An input that isn't there",
-                    }
-                    .into(),
-                ));
+                let now = all.iter().find(|c| c.0 == t.from).cloned().unwrap_or_else(|| {
+                    let gone = match t.from {
+                        crate::model::From::Out(..) => "An output that isn't there".into(),
+                        crate::model::From::Net(i) => match self.set.network.get(i as usize) {
+                            Some(n) => format!("Gone: {} from {}", n.what, n.who),
+                            None => "Something that isn't there".into(),
+                        },
+                        _ => "An input that isn't there".into(),
+                    };
+                    Choice(t.from, gone)
+                });
                 // (on its own, "Microphone" would seem to be what's heard on the track)
                 let now = match now.0 {
                     crate::model::From::Out(..) => now,
+                    _ if now.1.starts_with("Gone: ") => now,
                     _ => Choice(now.0, format!("Records: {}", now.1)),
                 };
                 pick_list(all, Some(now), move |c| Message::RecordFrom(id, c.0))
