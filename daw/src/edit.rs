@@ -1517,6 +1517,50 @@ pub fn family(set: &Set, id: u64) -> Vec<u64> {
     set.tracks.iter().filter(|t| own(t) || set.source(t.id).is_some_and(own)).map(|t| t.id).collect()
 }
 
+/// Put right what earlier versions could leave amiss, as a song's opened: what's in a group is under
+/// it, a track's layers are under that, and the shared effects are under them all, and are only that.
+/// A song that's in order is left as it is.
+pub fn tidy(set: &mut Set) {
+    // a shared effect that was made into a layer by mistake, in place of the track that was to be one
+    let taken: Vec<_> = set.tracks.iter().filter(|t| t.kind == Kind::Return).filter_map(|t| t.hears).collect();
+    for h in taken {
+        let Some(of) = set.track(h.track).map(|t| format!("{} layer ", t.name)) else { continue };
+        let empty = |t: &Track| t.hears.is_none() && t.clips.is_empty() && t.slots.is_empty();
+        let meant = |t: &&mut Track| t.kind == Kind::Instrument && t.name.starts_with(&of) && empty(t);
+        if let Some(t) = set.tracks.iter_mut().find(meant) {
+            t.hears = Some(h);
+        }
+    }
+    for i in 0..set.tracks.len() {
+        let t = &set.tracks[i];
+        let (id, group) = (t.id, t.output);
+        if t.kind == Kind::Return || t.hears.is_some() && set.source(id).is_none() {
+            set.tracks[i].hears = None;
+        }
+        // (in a group that isn't one, or in itself)
+        if group.is_some_and(|g| set.track(g).is_none_or(|g| g.kind != Kind::Group)) || set.up_from(id).count() > 60 {
+            set.tracks[i].output = None;
+        }
+    }
+    for i in 0..set.tracks.len() {
+        if let Some(of) = set.source(set.tracks[i].id) {
+            set.tracks[i].output = of.output;
+        }
+    }
+    let mut order: Vec<u64> = vec![];
+    let own = |t: &&Track| t.kind != Kind::Return && t.output.is_none() && set.source(t.id).is_none();
+    // (the last to be looked at next is on the end)
+    let mut left: Vec<u64> = set.tracks.iter().filter(own).map(|t| t.id).rev().collect();
+    while let Some(id) = left.pop() {
+        order.push(id);
+        order.extend(set.layers(id).map(|t| t.id));
+        let inside = set.children(id).filter(|t| t.kind != Kind::Return && set.source(t.id).is_none());
+        left.extend(inside.map(|t| t.id).collect::<Vec<_>>().into_iter().rev());
+    }
+    order.extend(set.tracks.iter().filter(|t| t.kind == Kind::Return).map(|t| t.id));
+    set.tracks.sort_by_key(|t| order.iter().position(|x| *x == t.id));
+}
+
 /// Take a track out of the list, with all that's in it, and put them back at a place found once
 /// they're gone, in this group or none.
 fn replant(set: &mut Set, id: u64, group: Option<u64>, at: impl FnOnce(&Set) -> usize) {
@@ -2132,5 +2176,40 @@ mod tests {
         assert_eq!(list(&s), "Pad Drums Keys G Bass b a Bass 2 b 2 a 2");
         assert_eq!((s.layers(n).count(), s.layers(bass).count()), (2, 2));
         let _ = pad;
+    }
+
+    /// A song from before is put in order as it's opened, and one that is isn't touched.
+    #[test]
+    fn older_songs_are_put_in_order() {
+        let list = |s: &Set| s.tracks.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(" / ");
+        let mut s = Set::demo();
+        let ids: Vec<u64> = s.tracks.iter().map(|t| t.id).collect();
+        let g = s.add_track_of("G", Kind::Group, Instrument::kit());
+        let fx = s.add_track_of("Reverb", Kind::Return, Instrument::kit());
+        // a group under what's in it, and a layer made of the reverb
+        s.track_mut(ids[0]).unwrap().output = Some(g);
+        s.track_mut(ids[2]).unwrap().output = Some(g);
+        let l = s.add_track("Bass layer 1", Instrument::kit());
+        let hears = crate::model::Hears::all_of(ids[1]);
+        s.track_mut(fx).unwrap().hears = Some(hears);
+        let t = s.tracks.iter().position(|t| t.id == fx).unwrap();
+        let t = s.tracks.remove(t);
+        s.tracks.insert(2, t);
+        assert_eq!(list(&s), "Pad / Bass / Reverb / Drums / Keys / G / Bass layer 1");
+        let s = Set::from_json(&s.to_json()).unwrap();
+        assert_eq!(list(&s), "Bass / Bass layer 1 / Keys / G / Pad / Drums / Reverb");
+        assert!(s.track(fx).unwrap().hears.is_none() && s.track(l).unwrap().hears == Some(hears));
+        assert_eq!(Set::from_json(&s.to_json()).unwrap(), s, "in order already");
+        // in itself, in two that are in each other, and in what isn't there
+        let mut s = Set::default();
+        let (a, b) =
+            (s.add_track_of("a", Kind::Group, Instrument::kit()), s.add_track_of("b", Kind::Group, Instrument::kit()));
+        let c = s.add_track("c", Instrument::kit());
+        s.tracks[0].output = Some(b);
+        s.tracks[1].output = Some(a);
+        s.tracks[2].output = Some(999);
+        tidy(&mut s);
+        assert!(s.tracks.len() == 3 && s.track(c).unwrap().output.is_none());
+        assert!(s.tracks.iter().all(|t| s.up_from(t.id).count() < 60));
     }
 }

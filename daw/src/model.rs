@@ -1812,6 +1812,7 @@ impl Set {
         set.version = FORMAT_VERSION;
         set.master.id = MASTER;
         set.master.kind = Kind::Master;
+        crate::edit::tidy(&mut set);
         Ok(set)
     }
 

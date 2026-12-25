@@ -6426,7 +6426,8 @@ impl App {
                 );
             }
             Message::CameRead => self.came = None,
-            Message::ImportedProject(Some(Ok((s, left)))) => {
+            Message::ImportedProject(Some(Ok((mut s, left)))) => {
+                edit::tidy(&mut s);
                 self.home = false;
                 self.came = crate::als::left_words(&left);
                 self.swap_song(s, None);
