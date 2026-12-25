@@ -2334,6 +2334,21 @@ impl App {
             self.learn = Some((track, target.clone()));
         }
         if !(self.auto_mode != AutoMode::Read && self.playing) {
+            // (it'd go back to its line as soon as the song played, and nobody'd know why)
+            let drawn = |t: &crate::model::Track| {
+                t.automation.iter().any(|l| l.target == target && l.on && !l.points.is_empty())
+            };
+            if self.set.track(track).is_some_and(drawn) {
+                let name = timeline::target_name(&self.set, track, &target);
+                let place = if self.view == View::Arrange { "" } else { " in Arrange" };
+                self.status = format!(
+                    "{name} follows its line when the song plays. To set it by hand, press On beside the line{place}"
+                );
+                let list = self.shown.entry(track).or_default();
+                if !list.contains(&target) {
+                    list.push(target);
+                }
+            }
             return;
         }
         if self.auto_mode == AutoMode::Latch {
@@ -5076,9 +5091,21 @@ impl App {
             Message::Automate(track, target) => {
                 let list = self.shown.entry(track).or_default();
                 if !list.contains(&target) {
-                    list.push(target);
+                    list.push(target.clone());
                 }
                 let _ = self.update(Message::SetView(View::Arrange));
+                self.track = Some(track);
+                let name = timeline::target_name(&self.set, track, &target);
+                self.status =
+                    format!("Click in the row under the track to draw a line: {name} follows it as the song plays");
+                // under a track that's at the bottom, it'd be out of sight
+                if let Some(y) = self.row_out_of_sight(|r| r.track == track && r.lane.as_ref() == Some(&target)) {
+                    self.lanes_y = y;
+                    return iced::widget::operation::scroll_to(
+                        "lanes",
+                        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+                    );
+                }
             }
 
             // clips
@@ -7278,8 +7305,13 @@ impl App {
 
     /// Where the tracks are to be scrolled to for the chosen one to be seen, if it can't be.
     fn track_out_of_sight(&self) -> Option<f32> {
+        self.row_out_of_sight(|r| Some(r.track) == self.track && r.lane.is_none())
+    }
+
+    /// And for any row.
+    fn row_out_of_sight(&self, which: impl Fn(&timeline::Row) -> bool) -> Option<f32> {
         let rows = self.rows();
-        let r = rows.iter().find(|r| Some(r.track) == self.track && r.lane.is_none())?;
+        let r = rows.iter().find(|r| which(r))?;
         let above = 46.0 + timeline::RULER + if self.steps.is_some() { guide::STRIP_H } else { 0.0 };
         let below = 30.0 + if self.panel { self.panel_h() } else { 0.0 };
         let tall = (self.size.1 - above - below).max(r.h);

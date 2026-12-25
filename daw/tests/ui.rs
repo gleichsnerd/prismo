@@ -4578,3 +4578,29 @@ fn a_knob_that_moves_by_itself_says_so() {
         }
     });
 }
+
+/// A control that follows a line says so when it's turned by hand, and the line can be seen.
+#[test]
+fn a_drawn_control_says_why_it_wont_turn() {
+    use prismo_daw::model::Target;
+    let mut app = App::new(Set::demo(), None, false);
+    let last = app.set.tracks.iter().rposition(|t| t.kind == Kind::Instrument).unwrap();
+    let t = app.set.tracks[last].id;
+    let _ = app.update(Message::Volume(t, -8.0));
+    let _ = app.update(Message::Released);
+    assert!(!app.status.contains("line"), "{}", app.status);
+    let _ = app.update(Message::Automate(t, Target::Volume));
+    assert!(app.status.contains("draw a line"), "{}", app.status);
+    let _ = app.update(Message::AddPoint { track: t, target: Target::Volume, beat: 1.0, value: -20.0 });
+    let _ = app.update(Message::Volume(t, -3.0));
+    let _ = app.update(Message::Released);
+    assert!(app.status.starts_with("Volume follows its line"), "{}", app.status);
+    shot(&app, "follows-line");
+    // let go of, it turns
+    drive(&mut app, |ui| {
+        ui.click("On").unwrap();
+    });
+    app.status.clear();
+    let _ = app.update(Message::Volume(t, -5.0));
+    assert_eq!(app.status, "");
+}
