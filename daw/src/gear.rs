@@ -103,6 +103,10 @@ pub fn every_port() -> Vec<String> {
 }
 
 pub fn connect(name: &str) -> Option<Sink> {
+    // (those go by the sound card, not by here)
+    if crate::volts::pair(name).is_some() {
+        return Some(Box::new(|_| true));
+    }
     if let Some(tx) = PRETEND.lock().unwrap().as_ref().and_then(|p| p.get(name)).cloned() {
         return Some(Box::new(move |m| tx.send((Instant::now(), m.to_vec())).is_ok()));
     }
@@ -296,6 +300,8 @@ pub fn main() -> &'static [ParamSpec] {
 /// A synth or a drum machine outside the computer, played as an instrument is.
 pub struct Gear {
     line: Line,
+    /// a modular: it's sent voltages, not messages
+    volts: Option<Box<crate::volts::Volts>>,
     channel: u8,
     /// seconds a message waits, so it's heard with everything else
     wait: f64,
@@ -320,6 +326,8 @@ impl Gear {
     pub fn new(port: &str, channel: u8, program: Option<u8>, back: bool, ms: f32, rate: f32) -> Gear {
         let mut g = Gear {
             line: Line::new(port, rate as f64),
+            volts: crate::volts::pair(port)
+                .map(|p| Box::new(crate::volts::Volts::new(Some(crate::effects::way_out(p)), rate))),
             channel: channel & 15,
             wait: if back { 0.0 } else { ms as f64 / 1000.0 },
             late: if back { (ms.max(0.0) / 1000.0 * rate) as usize } else { 0 },
@@ -330,12 +338,16 @@ impl Gear {
             bend: 8192,
             trip: None,
         };
+        g.behind(0);
         if let Some(p) = program {
             g.say(&[0xc0, p & 127]);
         }
         g
     }
     fn say(&mut self, m: &[u8]) {
+        if self.volts.is_some() {
+            return;
+        }
         let mut b = [0; 3];
         b[..m.len()].copy_from_slice(m);
         b[0] |= self.channel;
@@ -347,8 +359,15 @@ impl Gear {
     /// How late the whole song comes out of the player, in frames.
     pub fn behind(&mut self, frames: usize) {
         self.more = frames;
+        // (by the same sound card as the song, it waits for neither the speakers nor the clock)
+        if let Some(v) = &mut self.volts {
+            v.delay(if self.back { 0 } else { frames + (self.wait * self.line.rate) as usize });
+        }
     }
     pub fn set(&mut self, i: usize, v: f32) {
+        if let Some(x) = &mut self.volts {
+            return x.set(i, v);
+        }
         let v = v.round().clamp(0.0, 127.0) as u8;
         if let (Some(n), Some(had)) = (numbers().get(i), self.knobs.get_mut(i))
             && *had != v
@@ -366,6 +385,9 @@ impl Gear {
     }
     /// (Nearly all gear bends two semitones, till it's told otherwise.)
     pub fn pitch_bend(&mut self, semitones: f32) {
+        if let Some(x) = &mut self.volts {
+            return x.bend(semitones);
+        }
         let v = (8192.0 + semitones / 2.0 * 8192.0).round().clamp(0.0, 16383.0) as u16;
         if v != self.bend {
             self.bend = v;
@@ -378,12 +400,18 @@ impl Gear {
             self.say(&[0x80, k, 0]);
         }
         self.down |= 1 << k;
+        if let Some(x) = &mut self.volts {
+            x.note_on(k, velocity);
+        }
         self.say(&[0x90, k, (velocity * 127.0).round().clamp(1.0, 127.0) as u8]);
     }
     pub fn note_off(&mut self, key: u8) {
         let k = key & 127;
         if self.down >> k & 1 == 1 {
             self.down &= !(1 << k);
+            if let Some(x) = &mut self.volts {
+                x.note_off(k);
+            }
             self.say(&[0x80, k, 0]);
         }
     }
@@ -398,6 +426,9 @@ impl Gear {
         if self.trip.is_none() && trip.asked.swap(false, Relaxed) {
             self.trip = Some(0);
             self.note_on(60, 0.9);
+        }
+        if let Some(x) = &mut self.volts {
+            x.render(frames);
         }
     }
     /// Its sound, come back in: heard, and timed if that's been asked for. (It's called once a

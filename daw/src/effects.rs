@@ -632,6 +632,20 @@ use rtrb::{Consumer, Producer, RingBuffer};
 /// What's on its way out by other outputs than the song's: which pair, and the sound.
 static GOING: Mutex<Vec<(usize, Consumer<f32>)>> = Mutex::new(Vec::new());
 
+/// (Tests that listen to the other outputs take turns: there's one of each.)
+#[cfg(test)]
+pub static LISTENING: Mutex<()> = Mutex::new(());
+
+/// A way out by a pair of other outputs. (On the window's thread.)
+pub fn way_out(pair: usize) -> Producer<f32> {
+    let (tx, rx) = RingBuffer::new(16384 * 2);
+    let mut going = GOING.lock().unwrap_or_else(|e| e.into_inner());
+    // (those nobody sends by any more)
+    going.retain(|g| !g.1.is_abandoned());
+    going.push((pair, rx));
+    tx
+}
+
 /// Put what's going out by other outputs into a sound card's frames. (If the list's being
 /// changed just now it waits for the next lump: this mustn't.)
 pub fn go_out(data: &mut [f32], channels: usize) {
@@ -683,12 +697,7 @@ impl Outside {
         all.insert(device, Arc::downgrade(&self.trip));
         let pair = p.first().map_or(0, |x| x.round() as usize).min(OUTS.len() - 1);
         self.late = (p.get(4).copied().unwrap_or(0.0) / 1000.0 * self.rate) as usize;
-        let (tx, rx) = RingBuffer::new(16384 * 2);
-        let mut going = GOING.lock().unwrap();
-        // (those whose box has gone)
-        going.retain(|g| !g.1.is_abandoned());
-        going.push((pair, rx));
-        self.to = Some((pair, tx));
+        self.to = Some((pair, way_out(pair)));
     }
     /// The pair of inputs, or the one, it comes back by.
     pub fn from(p: &[f32]) -> crate::model::From {
@@ -1498,6 +1507,7 @@ mod tests {
 
     #[test]
     fn a_box_outside_is_lined_up() {
+        let _turn = LISTENING.lock().unwrap_or_else(|e| e.into_inner());
         // a pedal that's half as loud, and three hundred frames away, on outputs 5 and 6
         let mut p = specs().into_iter().find(|d| d.kind == "outside").unwrap().defaults();
         p[0] = 1.0;

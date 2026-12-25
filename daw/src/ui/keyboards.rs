@@ -152,8 +152,11 @@ impl App {
     fn look_for_gear(&mut self) {
         let mut there = crate::gear::ports();
         there.retain(|p| !self.decks.not_gear(p));
+        // a sound card with outputs to spare may be plugged into a modular
+        there.extend(crate::volts::ports(self.out_channels).map(String::from));
         if there != self.wires.gear {
-            let new: Vec<&String> = there.iter().filter(|p| !self.wires.gear.contains(p)).collect();
+            let plugged = |p: &&String| !self.wires.gear.contains(p) && crate::volts::pair(p).is_none();
+            let new: Vec<&String> = there.iter().filter(plugged).collect();
             if let [one] = new[..] {
                 self.status = format!("{one} is here. Play it from a track: Setup, under Your gear");
             }

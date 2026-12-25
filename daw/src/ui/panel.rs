@@ -460,6 +460,8 @@ impl App {
         let specs = crate::params::instrument(&t.instrument);
         let col = track_color(t.color);
         let main = crate::params::main(&t.instrument);
+        // (a few are all main ones: once is enough)
+        let specs = if std::ptr::eq(specs, main) { &[] } else { specs };
         let mut groups: Vec<String> = Vec::new();
         if !main.is_empty() {
             groups.push(crate::params::MAIN.into());
@@ -522,6 +524,8 @@ impl App {
         let selected = Some(t.sound());
         // (its main controls are all most sounds need: the rest, and looking among them, when asked)
         let few = group == crate::params::MAIN && self.filter.is_empty() && specs.len() > main.len();
+        // (and some have no others)
+        let all = !main.is_empty() && specs.is_empty();
         let rest = groups.get(1).cloned();
         let head = row![
             container(Space::new()).width(10).height(10).style(fill(col)),
@@ -531,7 +535,7 @@ impl App {
                 .text_size(12)
                 .padding([2, 6])
                 .style(picker),
-            (!few).then(|| tip(
+            (!few && !all).then(|| tip(
                 pick_list(groups, Some(group.clone()), Message::InstGroup)
                     .named("Which controls")
                     .text_size(12)
@@ -542,7 +546,7 @@ impl App {
                 "",
                 Position::Top
             )),
-            (!few).then(|| text_input("Find a control", &self.filter)
+            (!few && !all).then(|| text_input("Find a control", &self.filter)
                 .on_input(Message::ParamFilter)
                 .size(12)
                 .padding([3, 6])
@@ -568,13 +572,21 @@ impl App {
         if let crate::model::Instrument::Gear { channel, program, hear, ms, port, .. } = &t.instrument {
             head = head.push(self.gear_line(id, (*channel, *program, *hear, *ms), port));
         }
-        let empty = specs.is_empty().then(|| note("It has no controls to show here. Its window has them all"));
+        let empty = (specs.is_empty() && main.is_empty())
+            .then(|| note("It has no controls to show here. Its window has them all"));
         let mut body = column![head, empty, scrollable(grid).height(Fill)].spacing(8);
         if let Some(k) = self.own_knobs(t) {
             body = body.push(k);
         }
         if !matches!(t.instrument, crate::model::Instrument::Plugin { .. }) {
             body = body.push(self.make_it_yours(t));
+        }
+        if let crate::model::Instrument::Gear { port, .. } = &t.instrument
+            && crate::volts::pair(port).is_some()
+        {
+            body = body.push(note(
+                "Left is the note, a volt an octave. If its octaves are too wide or too narrow, turn Card gives till they're right. The sound card's outputs have to be DC coupled. Never plug these outputs into speakers",
+            ));
         }
         if matches!(t.instrument, crate::model::Instrument::Gear { hear: None, .. }) {
             body = body
@@ -609,57 +621,67 @@ impl App {
         from.extend(self.record_choices(id).into_iter().filter(|c| !matches!(c.0, From::Track(_))));
         let now = from.iter().find(|c| c.0 == hear.unwrap_or(From::Track(0))).cloned();
         let list = |w: f32| iced::Padding::from([2.0, 6.0]).left(w);
-        let mut r = row![
-            note("Channel"),
-            tip(
-                pick_list(channels, Some((channel + 1).to_string()), move |n| {
-                    Message::Gear(id, GearDo::Channel(n.parse::<u8>().unwrap_or(1) - 1))
-                })
-                .named("Channel")
-                .text_size(11)
-                .padding(list(6.0))
-                .menu_height(260)
-                .style(picker),
-                "The one it listens on. Most gear starts on 1, and drum machines on 10",
-                "",
-                Position::Top
-            ),
-            note("Sound"),
-            tip(
-                pick_list(sounds, Some(program.map_or(ASIS.into(), |p| (p + 1).to_string())), move |n| {
-                    Message::Gear(id, GearDo::Program(n.parse::<u8>().ok().map(|p| p - 1)))
-                })
-                .named("Its sound")
-                .text_size(11)
-                .padding(list(6.0))
-                .menu_height(260)
-                .style(picker),
-                "Which of its own sounds to put it on, by number",
-                "",
-                Position::Top
-            ),
-            note("Heard from"),
-            tip(
-                pick_list(from, now, move |c| {
-                    Message::Gear(
-                        id,
-                        GearDo::Hear(match c.0 {
-                            From::Track(_) => None,
-                            f => Some(f),
-                        }),
-                    )
-                })
-                .named("Heard from")
-                .text_size(11)
-                .padding(list(6.0))
-                .style(picker),
-                "Plug its sound into your sound card and choose where, to mix it, add effects, and record it",
-                "",
-                Position::Top
-            ),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
+        let modular = crate::volts::pair(port).is_some();
+        let mut r = if modular {
+            row![]
+        } else {
+            row![
+                note("Channel"),
+                tip(
+                    pick_list(channels, Some((channel + 1).to_string()), move |n| {
+                        Message::Gear(id, GearDo::Channel(n.parse::<u8>().unwrap_or(1) - 1))
+                    })
+                    .named("Channel")
+                    .text_size(11)
+                    .padding(list(6.0))
+                    .menu_height(260)
+                    .style(picker),
+                    "The one it listens on. Most gear starts on 1, and drum machines on 10",
+                    "",
+                    Position::Top
+                ),
+                note("Sound"),
+                tip(
+                    pick_list(sounds, Some(program.map_or(ASIS.into(), |p| (p + 1).to_string())), move |n| {
+                        Message::Gear(id, GearDo::Program(n.parse::<u8>().ok().map(|p| p - 1)))
+                    })
+                    .named("Its sound")
+                    .text_size(11)
+                    .padding(list(6.0))
+                    .menu_height(260)
+                    .style(picker),
+                    "Which of its own sounds to put it on, by number",
+                    "",
+                    Position::Top
+                ),
+            ]
+        };
+        r = r.push(
+            row![
+                note("Heard from"),
+                tip(
+                    pick_list(from, now, move |c| {
+                        Message::Gear(
+                            id,
+                            GearDo::Hear(match c.0 {
+                                From::Track(_) => None,
+                                f => Some(f),
+                            }),
+                        )
+                    })
+                    .named("Heard from")
+                    .text_size(11)
+                    .padding(list(6.0))
+                    .style(picker),
+                    "Plug its sound into your sound card and choose where, to mix it, add effects, and record it",
+                    "",
+                    Position::Top
+                ),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+        let mut r = r.spacing(6).align_y(Alignment::Center);
         if hear.is_some() {
             r = r.push(small("Line it up", ms == 0.0, AMBER(), say(GearDo::LineUp))).push(small(
                 "Record it",
@@ -684,9 +706,8 @@ impl App {
                 .push(text(format!("{ms:.0} ms")).size(10).font(MONO).color(DIM()));
         }
         if !self.wires.gear.iter().any(|p| p == port) {
-            r = row![text("Not plugged in").size(11).font(SANS).color(AMBER()), r]
-                .spacing(8)
-                .align_y(Alignment::Center);
+            let gone = if modular { "This sound card has no such outputs" } else { "Not plugged in" };
+            r = row![text(gone).size(11).font(SANS).color(AMBER()), r].spacing(8).align_y(Alignment::Center);
         }
         r.into()
     }
@@ -1790,8 +1811,12 @@ impl App {
                         MINT(),
                         Message::AddTrack(Kind::Instrument, crate::model::Instrument::gear(p))
                     ),
-                    small("Keeps the song's time", on, AMBER(), Message::BeatTo(p.clone(), !on)),
                 ]
+                .push(
+                    crate::volts::pair(p)
+                        .is_none()
+                        .then(|| small("Keeps the song's time", on, AMBER(), Message::BeatTo(p.clone(), !on))),
+                )
                 .spacing(8)
                 .align_y(Alignment::Center),
             );

@@ -431,6 +431,7 @@ pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         Instrument::Sampler { .. } => &all[2],
         Instrument::Own { synth: crate::model::Synth::Bodies, .. } => crate::bodies::main(),
         Instrument::Own { synth: crate::model::Synth::Fm, .. } => crate::fm::main(),
+        Instrument::Gear { port, .. } if crate::volts::pair(port).is_some() => crate::volts::specs(),
         Instrument::Gear { .. } => crate::gear::main(),
         Instrument::Plugin { .. } => &[],
     }
@@ -477,6 +478,7 @@ pub fn instrument(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         crate::model::Instrument::Kit { .. } => kit(),
         crate::model::Instrument::Sampler { .. } => sampler(),
         crate::model::Instrument::Own { synth, .. } => synth.specs(),
+        crate::model::Instrument::Gear { port, .. } if crate::volts::pair(port).is_some() => crate::volts::specs(),
         crate::model::Instrument::Gear { .. } => crate::gear::specs(),
         crate::model::Instrument::Plugin { path, id, .. } => plugin(path, id),
     }

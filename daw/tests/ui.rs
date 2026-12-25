@@ -3157,3 +3157,24 @@ fn a_film_beside_the_timeline() {
     drive(&mut app, |ui| assert!(ui.find("Choose a film…").is_ok()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_modular_is_played_by_voltage() {
+    let mut app = App::new(Set::demo(), None, false);
+    let port = prismo_daw::volts::PORTS[0];
+    app.wires.gear = vec![port.into()];
+    let _ = app.update(Message::AddTrack(Kind::Instrument, prismo_daw::model::Instrument::gear(port)));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    shot(&app, "modular");
+    drive(&mut app, |ui| {
+        assert!(ui.find("Channel").is_err(), "it has no channels");
+        assert!(ui.find("It has no controls to show here. Its window has them all").is_err());
+        assert!(ui.find("Main controls").is_err(), "nor kinds of control to pick from");
+        assert!(ui.find("Heard from").is_ok());
+    });
+    // it goes with the song, and it's written out without it
+    let again = Set::from_json(&app.set.to_json()).unwrap();
+    assert_eq!(again.tracks.last().unwrap().instrument, app.set.tracks.last().unwrap().instrument);
+    assert_eq!(prismo_daw::volts::ports(2).count(), 0);
+    assert_eq!(prismo_daw::volts::ports(6).last(), Some(prismo_daw::volts::PORTS[1]));
+}

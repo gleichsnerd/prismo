@@ -57,6 +57,7 @@ pub mod time;
 pub mod together;
 pub mod tuning;
 pub mod ui;
+pub mod volts;
 pub mod vst3_host;
 pub mod waveform;
 pub mod wire;

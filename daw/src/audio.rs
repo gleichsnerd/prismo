@@ -3934,6 +3934,66 @@ mod tests {
         assert!(got.iter().filter(|m| m[0] == 0xf8).count() >= 23);
     }
 
+    #[test]
+    fn a_modular_is_played() {
+        let _turn = crate::effects::LISTENING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = Set { looping: false, ..Set::default() };
+        let inst = Instrument::gear(crate::volts::PORTS[1]);
+        let t = s.add_track("Modular", inst.clone());
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        for (key, start) in [(72, 0.0), (48, 0.5)] {
+            let n = Note { key, start, length: 0.25, velocity: 1.0, ..Default::default() };
+            s.clip_mut(c).unwrap().notes.push(n);
+        }
+        let k = s.add_track("Kick", Instrument::kit());
+        let c = s.add_clip(k, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().notes.push(Note {
+            key: 36,
+            start: 0.5,
+            length: 0.25,
+            velocity: 1.0,
+            ..Default::default()
+        });
+        assert_eq!(engines(&s, 48000.0).0.len(), 1, "it isn't written out");
+        // as the sound card asks for it, eight outputs at a time
+        let play = |s: &Set| {
+            let (mut p, mut h) = player(48000.0);
+            let (mut instruments, devices) = engines(s, 48000.0);
+            instruments.push((t, Running::new(&inst, 48000.0).unwrap()));
+            let plan = Arc::new(crate::plan::plan(s));
+            h.send(Command::Song { set: Arc::new(s.clone()), plan, instruments, devices, values: vec![] });
+            h.send(Command::Play);
+            let mut card = Vec::new();
+            for _ in 0..100 {
+                let mut two = [0f32; 512];
+                p.process(&mut two);
+                let mut all = [0f32; 256 * 8];
+                for (a, b) in all.chunks_mut(8).zip(two.chunks(2)) {
+                    a[..2].copy_from_slice(b);
+                }
+                crate::effects::go_out(&mut all, 8);
+                card.extend(all.chunks(8).map(|f| <[f32; 8]>::try_from(f).unwrap()));
+            }
+            card
+        };
+        let beat = (48000.0 * 60.0 / s.tempo as f64) as usize;
+        let card = play(&s);
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} {b}");
+        // an octave up is a volt, and it's held: then let go of: then an octave down
+        let volts = |at: usize| (card[at][4] * 10.0, card[at][5] * 10.0);
+        near(volts(beat / 8).0, 1.0);
+        near(volts(beat / 8).1, 5.0);
+        near(volts(beat * 3 / 8).1, 0.0);
+        near(volts(beat * 5 / 8).0, -1.0);
+        near(volts(beat * 5 / 8).1, 5.0);
+        // with the kick that's beside it, and nowhere it shouldn't be
+        let kick = (beat / 4..).find(|i| card[*i][0].abs() > 0.001).unwrap();
+        let gate = (beat * 3 / 8..).find(|i| card[*i][5] > 0.1).unwrap();
+        assert!(kick.abs_diff(gate) < 100, "{kick} {gate}");
+        assert!(card.iter().all(|f| [2, 3, 6, 7].iter().all(|i| f[*i] == 0.0)));
+        assert!(card[..beat / 4].iter().all(|f| f[0].abs() < 1e-4), "a voltage isn't a sound: it's not in the mix");
+    }
+
     /// A track with the tests' plugin of many parts, playing these keys through.
     fn parts_set(keys: &[u8]) -> Option<(Set, u64)> {
         let path = crate::test_plugins::parts()?.to_string_lossy().into_owned();
