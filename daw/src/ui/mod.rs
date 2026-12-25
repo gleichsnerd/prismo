@@ -681,6 +681,8 @@ pub enum Message {
     MidiPort(String),
     /// Setup with what few need, or without
     MoreSetup(bool),
+    /// the rarer kinds of track to add
+    MoreTracks(bool),
     /// put a known controller to work, or leave it a plain one
     UseDeck(String, bool),
     /// a port's a box of faders
@@ -878,6 +880,7 @@ pub struct App {
     pub wires: keyboards::Wires,
     pub decks: decks::Decks,
     pub more_setup: bool,
+    pub more_tracks: bool,
     /// where sounds were that aren't there now, and whether that's being said
     pub lost: Vec<String>,
     /// the user's folders and stars, and the sounds that have been looked for
@@ -1599,6 +1602,7 @@ impl App {
             wires: keyboards::Wires::load(),
             decks: decks::Decks::load(),
             more_setup: false,
+            more_tracks: false,
             lost: vec![],
             shelf: crate::shelf::Shelf::read(&std::fs::read_to_string(data_dir().join("shelf")).unwrap_or_default()),
             scanned: false,
@@ -5797,6 +5801,7 @@ impl App {
             }),
             Message::MidiRefresh => self.look_for_wires(),
             Message::MidiPort(name) => return self.pick_wire(name),
+            Message::MoreTracks(on) => self.more_tracks = on,
             Message::MoreSetup(on) => {
                 self.more_setup = on;
                 self.panel = true;

@@ -126,6 +126,10 @@ fn transport_and_tracks() {
     assert!(matches!(m[..], [Message::Mute(_)]));
     assert!(app.set.tracks[0].mute);
     drive(&mut app, |ui| {
+        assert!(ui.find("Group").is_err(), "not till it's asked for");
+        ui.click("More…").unwrap();
+    });
+    drive(&mut app, |ui| {
         ui.click("Group").unwrap();
     });
     let g = app.set.tracks.iter().find(|t| t.kind == Kind::Group).expect("a group");

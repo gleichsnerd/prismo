@@ -505,12 +505,20 @@ impl App {
                     add("Audio", Kind::Audio, Instrument::kit()),
                 ]
                 .spacing(5),
-                row![
-                    add("Group", Kind::Group, Instrument::kit()),
-                    add("Shared effect", Kind::Return, Instrument::kit()),
-                    small("Sound file…", false, MINT(), Message::ImportAudio),
-                    small("Film…", false, MINT(), Message::FilmPick),
-                ]
+                // (what a first song has no use for waits to be asked for)
+                if self.more_tracks {
+                    row![
+                        add("Group", Kind::Group, Instrument::kit()),
+                        add("Shared effect", Kind::Return, Instrument::kit()),
+                        small("Film…", false, MINT(), Message::FilmPick),
+                        small("Fewer", false, BLUE(), Message::MoreTracks(false)),
+                    ]
+                } else {
+                    row![
+                        small("Sound file…", false, MINT(), Message::ImportAudio),
+                        small("More…", false, BLUE(), Message::MoreTracks(true)),
+                    ]
+                }
                 .spacing(5),
             ]
             .spacing(6),
