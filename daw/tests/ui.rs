@@ -4436,6 +4436,12 @@ fn a_blank_synth_says_where_to_start() {
         let _ = app.update(Message::InstParam(t, id.into(), v));
         assert!(app.status.contains(word), "{id}: {}", app.status);
     }
+    // (heard for itself, the second tone's pitch is)
+    let _ = app.update(Message::InstParam(t, "t2_heard".into(), 0.5));
+    app.status.clear();
+    let _ = app.update(Message::InstParam(t, "t2_ratio".into(), 4.0));
+    assert_eq!(app.status, "");
+    let _ = app.update(Message::InstParam(t, "t2_heard".into(), 0.0));
     let _ = app.update(Message::InstParam(t, "2>1".into(), 0.5));
     let _ = app.update(Message::InstParam(t, "env_sustain".into(), 0.3));
     app.status.clear();

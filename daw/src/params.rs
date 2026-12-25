@@ -404,7 +404,7 @@ pub fn quiet(inst: &crate::model::Instrument, id: &str) -> Option<&'static str> 
         }
         (Instrument::Own { synth: Synth::Fm, .. }, "bright" | "t2_ratio") => {
             let still = |from: usize| (1..=4).all(|to| inst.at(&format!("{from}>{to}"), 0.0) < 0.001);
-            let alone = if id == "bright" { (1..=4).all(still) } else { still(2) && inst.at("t2_level", 0.0) < 0.001 };
+            let alone = if id == "bright" { (1..=4).all(still) } else { still(2) && inst.at("t2_heard", 0.0) < 0.001 };
             alone.then_some("To hear that, turn Metal up: it's what this changes, and it's at nothing now")
         }
         _ => None,
