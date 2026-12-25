@@ -275,13 +275,9 @@ impl App {
             let mut r = row![].spacing(2);
             for i in 5..4 + names.len() {
                 let p = &spec.params[i];
-                let knob = self.knob(p, d.params[i], col, false, move |x| Message::DeviceParam(id, i, x));
-                r = r.push(iced::widget::mouse_area(knob).on_right_press(Message::KnobMenu(
-                    tid,
-                    Target::Device { device: id, param: i },
-                    p.label.clone(),
-                    p.def,
-                )));
+                let menu = Message::KnobMenu(tid, Target::Device { device: id, param: i }, p.label.clone(), p.def);
+                let on = move |x| Message::DeviceParam(id, i, x);
+                r = r.push(self.knob_with(p, d.params[i], col, false, None, Some(menu), on));
             }
             body = body.push(r);
         } else {
@@ -405,17 +401,38 @@ impl App {
         automated: bool,
         on: impl Fn(f32) -> Message + 'a,
     ) -> Element<'a, Message> {
-        self.knob_saying(spec, value, col, automated, None, on)
+        self.knob_with(spec, value, col, automated, None, None, on)
     }
 
-    /// A knob that shows something else in place of its value.
-    fn knob_saying<'a>(
+    /// A knob with a menu, there to be seen or to be right-clicked, and that may show something
+    /// else in place of its value.
+    #[allow(clippy::too_many_arguments)]
+    fn knob_with<'a>(
         &'a self,
         spec: &'a ParamSpec,
         value: f32,
         col: iced::Color,
         automated: bool,
         says: Option<String>,
+        menu: Option<Message>,
+        on: impl Fn(f32) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        let knob = self.knob_bare(spec, value, col, automated, says, menu.clone(), on);
+        match menu {
+            Some(m) => iced::widget::mouse_area(knob).on_right_press(m).into(),
+            None => knob,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn knob_bare<'a>(
+        &'a self,
+        spec: &'a ParamSpec,
+        value: f32,
+        col: iced::Color,
+        automated: bool,
+        says: Option<String>,
+        menu: Option<Message>,
         on: impl Fn(f32) -> Message + 'a,
     ) -> Element<'a, Message> {
         // a choice is a menu, and a switch a switch: only what turns is a knob
@@ -463,10 +480,16 @@ impl App {
             );
         }
         tip(
-            Knob::new(spec, value, col, on).on_release(Message::Released).automated(automated).says(says).view(),
+            Knob::new(spec, value, col, on)
+                .on_release(Message::Released)
+                .still(Message::KnobStill)
+                .menu(menu)
+                .automated(automated)
+                .says(says)
+                .view(),
             match super::tips::control(&spec.label) {
-                Some(w) => format!("{}: {w}. Drag up or down. Right-click for more", spec.label),
-                None => format!("{}. Drag up or down (Shift for fine). Right-click for more", spec.label),
+                Some(w) => format!("{}: {w}. Drag up or down", spec.label),
+                None => format!("{}. Drag up or down (Shift for fine)", spec.label),
             },
             "",
             Position::Top,
@@ -522,18 +545,10 @@ impl App {
             for p in chunk {
                 let pid = p.id.clone();
                 let v = t.instrument.at(&p.id, p.def);
-                r =
-                    r.push(
-                        iced::widget::mouse_area(self.knob(p, v, col, automated.contains(&p.id), move |x| {
-                            Message::InstParam(id, pid.clone(), x)
-                        }))
-                        .on_right_press(Message::KnobMenu(
-                            id,
-                            Target::Instrument { id: p.id.clone() },
-                            p.label.clone(),
-                            p.def,
-                        )),
-                    );
+                let target = Target::Instrument { id: p.id.clone() };
+                let menu = Message::KnobMenu(id, target, p.label.clone(), p.def);
+                let on = move |x| Message::InstParam(id, pid.clone(), x);
+                r = r.push(self.knob_with(p, v, col, automated.contains(&p.id), None, Some(menu), on));
             }
             grid = grid.push(r);
         }
@@ -612,9 +627,12 @@ impl App {
             let all =
                 rest.map(|g| small(format!("All {} controls", specs.len()), false, VIOLET(), Message::InstGroup(g)));
             body = body.push(
-                row![note("These shape the sound most. Right-click one to have it change by itself"), all]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
+                row![
+                    note("These shape the sound most. Point at one and press its \u{2026} to have it change by itself"),
+                    all
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
             );
         }
         card(body, INSTRUMENT_W)
@@ -733,18 +751,21 @@ impl App {
     fn own_knob<'a>(&'a self, t: &Track, m: &'a crate::model::Modulator, col: iced::Color) -> Element<'a, Message> {
         let (tid, mid) = (t.id, m.id);
         let target = Target::Knob { knob: mid };
+        let menu = Message::KnobMenu(tid, target.clone(), m.name.clone(), 0.0);
         let drawn = t.automation.iter().any(|l| l.target == target && !l.points.is_empty());
         let knob = Knob::new(named(&m.name), m.turned().unwrap_or(0.0), col, move |v| Message::ModSet(tid, mid, 7, v))
             .on_release(Message::Released)
+            .still(Message::KnobStill)
+            .menu(Some(menu.clone()))
             .automated(drawn)
             .view();
         let things = match m.routes.len() {
-            0 => "Turns nothing yet: right-click another knob to add it".into(),
+            0 => "Turns nothing yet: point at another knob and press its \u{2026} to add it".into(),
             1 => "Turns one thing".into(),
             n => format!("Turns {n} things at once"),
         };
-        iced::widget::mouse_area(tip(knob, format!("{}: {things}. Right-click for more", m.name), "", Position::Top))
-            .on_right_press(Message::KnobMenu(tid, target, m.name.clone(), 0.0))
+        iced::widget::mouse_area(tip(knob, format!("{}: {things}", m.name), "", Position::Top))
+            .on_right_press(menu)
             .into()
     }
 
@@ -975,20 +996,16 @@ impl App {
             }
             for (i, p) in chunk {
                 let i = *i;
-                let knob = self.knob_saying(
+                let menu = Message::KnobMenu(tid, Target::Device { device: id, param: i }, p.label.clone(), p.def);
+                r = r.push(self.knob_with(
                     p,
                     d.params.get(i).copied().unwrap_or(p.def),
                     col,
                     automated.contains(&i),
                     crate::devices::instead(d, i),
+                    Some(menu),
                     move |x| Message::DeviceParam(id, i, x),
-                );
-                r = r.push(iced::widget::mouse_area(knob).on_right_press(Message::KnobMenu(
-                    tid,
-                    Target::Device { device: id, param: i },
-                    p.label.clone(),
-                    p.def,
-                )));
+                ));
             }
             grid = grid.push(r);
         }
@@ -3145,7 +3162,7 @@ impl App {
         let mut body = column![head].spacing(6);
         if t.mods.is_empty() {
             body = body.push(
-                text("These turn knobs for you, over and over (LFO) or each time a note plays (envelope). The quickest way: right-click a knob and choose Make it move by itself")
+                text("These turn knobs for you, over and over (LFO) or each time a note plays (envelope). The quickest way: point at a knob, press its \u{2026} and choose Make it move by itself")
                     .size(11)
                     .font(SANS)
                     .color(DIM()),
@@ -3257,7 +3274,7 @@ impl App {
                 knobs,
                 if sel.turned().is_some() {
                     let words = if sel.routes.is_empty() {
-                        "Turns nothing yet. Right-click another knob and choose to turn it with this one"
+                        "Turns nothing yet. Point at another knob, press its \u{2026} and choose to turn it with this one"
                     } else {
                         "Turns these. Drag to say how far each goes, and which way"
                     };

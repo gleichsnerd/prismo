@@ -4282,3 +4282,33 @@ fn the_grid_has_menus() {
     }
     shot(&app, "grid-dots-menu");
 }
+
+/// A knob turns whichever way it's pulled, says how when it's only clicked, and has its menu there
+/// to be seen.
+#[test]
+fn a_knob_explains_itself() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::OpenTrack(app.set.tracks[0].id));
+    let was = app.set.clone();
+    let knob = Point::new(130.0, 657.0);
+    let m = drive(&mut app, |ui| drag(ui, knob, knob));
+    assert!(matches!(m[..], [Message::KnobStill]), "{m:?}");
+    assert!(app.set == was && app.status.contains("drag"), "{}", app.status);
+    let at = |app: &App| app.set.tracks[0].instrument.at("f1_cutoff", 0.0);
+    let start = at(&app);
+    assert!(start > 0.0);
+    for (x, y, more) in [(20.0, 0.0, true), (-20.0, 0.0, false), (0.0, -20.0, true), (0.0, 20.0, false)] {
+        drive(&mut app, |ui| drag(ui, knob, Point::new(knob.x + x, knob.y + y)));
+        assert!(app.set != was, "{x},{y}");
+        assert_eq!(at(&app) > start, more, "{x},{y}");
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.set.tracks, was.tracks, "one step");
+    }
+    let dots = Point::new(knob.x + 24.0, knob.y - 16.0);
+    let m = drive(&mut app, |ui| {
+        ui.point_at(dots);
+        click(ui, dots)
+    });
+    assert!(m.iter().any(|m| matches!(m, Message::KnobMenu(..))), "{m:?}");
+    shot(&app, "knob-dots");
+}

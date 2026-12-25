@@ -164,6 +164,8 @@ pub enum Message {
     TrackMenu(u64),
     /// a knob's, where the pointer is
     KnobMenu(u64, Target, String, f32),
+    /// a knob was clicked, and not turned
+    KnobStill,
     /// another page of the menu that's open
     MenuPage(guide::MenuOf),
     /// what can be done to the open clip's notes
@@ -2636,6 +2638,9 @@ impl App {
                 }
                 self.status = "Not this one? Ask again, or Undo to have back what was there".into();
             }
+            Message::KnobStill => {
+                self.status = "To turn a knob, hold it and drag up or down. Double-click puts it back".into();
+            }
             Message::KnobMenu(track, target, name, def) => {
                 self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Knob(track, target, name, def) });
             }
@@ -4057,7 +4062,7 @@ impl App {
                 self.status = if known {
                     format!("{} turns {what} too", chosen.1)
                 } else {
-                    format!("{} turns {what}. Right-click another knob to add it, too", chosen.1)
+                    format!("{} turns {what}. Press the \u{2026} on another knob to add it, too", chosen.1)
                 };
             }
             Message::ModRoute(track, target) => {

@@ -21,7 +21,7 @@ pub fn short(label: &str) -> String {
     format!("{}…", label.chars().take(10).collect::<String>().trim_end())
 }
 
-/// A knob for a parameter: drag up and down (shift for fine), double-click for its default,
+/// A knob for a parameter: drag up and down, or right and left (shift for fine), double-click for its default,
 /// scroll to nudge.
 pub struct Knob<'a, M> {
     pub spec: &'a ParamSpec,
@@ -33,11 +33,16 @@ pub struct Knob<'a, M> {
     pub says: Option<String>,
     pub on_change: std::rc::Rc<dyn Fn(f32) -> M + 'a>,
     pub on_release: Option<M>,
+    /// what else can be done with it: a "…" on it while it's pointed at
+    pub menu: Option<M>,
+    /// clicked, and not turned
+    pub still: Option<M>,
 }
 
 #[derive(Default)]
 pub struct KnobState {
-    drag: Option<(f32, f32)>,
+    /// where it's held, where it was then, and whether it's been turned since
+    drag: Option<(Point, f32, bool)>,
     last: Option<Click>,
     fine: bool,
     /// Cmd or Ctrl is down
@@ -54,11 +59,25 @@ impl<'a, M: Clone + 'a> Knob<'a, M> {
             says: None,
             on_change: std::rc::Rc::new(on_change),
             on_release: None,
+            menu: None,
+            still: None,
         }
     }
     pub fn on_release(mut self, m: M) -> Self {
         self.on_release = Some(m);
         self
+    }
+    pub fn menu(mut self, m: Option<M>) -> Self {
+        self.menu = m;
+        self
+    }
+    pub fn still(mut self, m: M) -> Self {
+        self.still = Some(m);
+        self
+    }
+    /// Where its "…" is, in its top corner.
+    fn dots(&self) -> Option<Rectangle> {
+        self.menu.as_ref().map(|_| Rectangle::new(Point::new(KNOB_W - 24.0, 0.0), Size::new(24.0, 22.0)))
     }
     pub fn automated(mut self, a: bool) -> Self {
         self.automated = a;
@@ -108,25 +127,34 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
+                if self.dots().is_some_and(|d| d.contains(p)) {
+                    return self.menu.clone().map(|m| Action::publish(m).and_capture());
+                }
                 let click = Click::new(p, Button::Left, state.last);
                 state.last = Some(click);
                 if matches!(click.kind(), iced::advanced::mouse::click::Kind::Double) {
                     // back to its default; the release that follows ends the edit
-                    state.drag = Some((p.y, self.spec.to_norm(self.spec.def)));
+                    state.drag = Some((p, self.spec.to_norm(self.spec.def), true));
                     return Some(Action::publish((self.on_change)(self.spec.def)).and_capture());
                 }
-                state.drag = Some((p.y, self.spec.to_norm(self.value)));
+                state.drag = Some((p, self.spec.to_norm(self.value), false));
                 Some(Action::request_redraw().and_capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                let (y0, n0) = state.drag?;
-                let dy = (y0 - (position.y - bounds.y)) / if state.fine { 600.0 } else { 150.0 };
-                let v = self.spec.from_norm(n0 + dy);
+                let (from, n0, turned) = state.drag.as_mut()?;
+                // (some pull a knob up, and some to the right: either's more)
+                let by = (from.y - (position.y - bounds.y)) + ((position.x - bounds.x) - from.x);
+                *turned |= by != 0.0;
+                // (there and back again rounds it a little: a click isn't to change it)
+                if !*turned {
+                    return None;
+                }
+                let v = self.spec.from_norm(*n0 + by / if state.fine { 600.0 } else { 150.0 });
                 (v != self.value).then(|| Action::publish((self.on_change)(v)).and_capture())
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
-                state.drag.take()?;
-                Some(match &self.on_release {
+                let (_, _, turned) = state.drag.take()?;
+                Some(match self.still.as_ref().filter(|_| !turned).or(self.on_release.as_ref()) {
                     Some(m) => Action::publish(m.clone()),
                     None => Action::request_redraw(),
                 })
@@ -190,6 +218,16 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
         let at = |q: f32| Point::new(c.x + q * ang.cos(), c.y + q * ang.sin());
         if hover {
             f.fill(&Path::circle(c, r - 4.0), alpha(TEXT(), 0.08));
+        }
+        if hover
+            && state.drag.is_none()
+            && let Some(d) = self.dots()
+        {
+            let on = cursor.position_in(bounds).is_some_and(|p| d.contains(p));
+            for i in 0..3 {
+                let at = Point::new(d.center_x() + (i as f32 - 1.0) * 4.5, 9.0);
+                f.fill(&Path::circle(at, 1.4), if on { TEXT() } else { DIM() });
+            }
         }
         let hand = Stroke::default().with_width(2.0).with_color(TEXT()).with_line_cap(canvas::LineCap::Round);
         f.stroke(&Path::line(at(r - 10.0), at(r - 1.0)), hand);

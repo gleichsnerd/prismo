@@ -744,7 +744,7 @@ impl App {
             (_, Tab::Editor, true) if self.open_clip().is_some_and(|(_, c)| c.audio.is_some()) => {
                 "Scroll over the wave to zoom in. Double-click a moment to pin it to a beat."
             }
-            (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete it.",
+            (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete.",
             (_, Tab::Browse, _) if self.panel => "Press Hear to listen, then Add or Use. Type to search.",
             (_, Tab::Song, _) if self.panel => "What goes for the whole song: its speed, its beat and its parts.",
             (_, Tab::Script, _) if self.panel => "Music written as code. Press Run to hear it with the song.",
@@ -754,9 +754,7 @@ impl App {
             _ if kind == Some(Kind::Audio) => {
                 "Press the red button to record on the chosen track. R picks out several. Right-click for more."
             }
-            _ => {
-                "Double-click a track's row to add a clip there. For more, click a clip or a track and press its \u{2026}"
-            }
+            _ => "Double-click a row to add a clip. A track and a chosen clip each have a \u{2026} for more",
         };
         // no sound is the first thing to put right, so it stays until it is
         let silent: Element<_> = if self.output.is_none() {
