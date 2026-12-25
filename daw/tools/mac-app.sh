@@ -6,6 +6,17 @@ set -eu
 cd "$(dirname "$0")/.."
 version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
 app=target/Prismo.app
+# say what's missing before the build does, in many more words
+command -v cargo >/dev/null || { echo "Prismo is built with Rust. Get it from https://rustup.rs, open a new Terminal window, and run this again."; exit 1; }
+xcode-select -p >/dev/null 2>&1 || { echo "Apple's command line tools are needed. Run:  xcode-select --install"; echo "and when that's done, run this again."; exit 1; }
+need="$(sed -n 's/^rust-version *= *"1\.\([0-9]*\).*/\1/p' Cargo.toml)"
+have="$(rustc --version | sed 's/^rustc 1\.\([0-9]*\).*/\1/')"
+if [ "$have" -lt "$need" ]; then
+  echo "Prismo needs Rust 1.$need or newer, and this Mac has 1.$have. Run:  rustup update stable"
+  echo "and then run this again."
+  exit 1
+fi
+echo "Building Prismo. The first time takes a while; after that it's quick."
 cargo build --release
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

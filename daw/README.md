@@ -138,7 +138,7 @@ cargo run --release -- --convert "My set.als" my.prismo
 cargo run --release -- --plugins            # every CLAP and VST3 plugin found
 ```
 
-Needs Rust 1.88 or newer and a C and C++ compiler (the engines are compiled in from
+Needs Rust 1.90 or newer and a C and C++ compiler (the engines are compiled in from
 `../engine`, `../sampler` and `../kit`). On Linux, also the ALSA, xkbcommon
 and Wayland development packages (`libasound2-dev libxkbcommon-dev
 libwayland-dev` on Debian and Ubuntu).

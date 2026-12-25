@@ -5,7 +5,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Prismo, the DAW: a timeline for Prism, the Kit and the Sampler"
 authors = ["River Gleichsner <gleichsnerd@gmail.com>"]
-rust-version = "1.88"
+rust-version = "1.90"
 
 [[bin]]
 name = "prismo"
