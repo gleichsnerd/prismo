@@ -105,11 +105,13 @@ impl App {
             }
             let (l, r) = self.meters.get(si).copied().unwrap_or((0.0, 0.0));
             let id = t.id;
-            let mut buttons =
-                row![small("M", t.mute, AMBER(), Message::Mute(id)), small("S", t.solo, MINT(), Message::Solo(id)),]
-                    .spacing(3);
+            let mut buttons = row![
+                small("Mute", t.mute, AMBER(), Message::Mute(id)),
+                small("Solo", t.solo, MINT(), Message::Solo(id)),
+            ]
+            .spacing(3);
             if matches!(t.kind, Kind::Instrument | Kind::Audio) {
-                buttons = buttons.push(small("R", t.arm, ROSE(), Message::Arm(id)));
+                buttons = buttons.push(small("Rec", t.arm, ROSE(), Message::Arm(id)));
             }
             rings = rings.push(
                 column![

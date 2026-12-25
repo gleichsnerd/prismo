@@ -51,7 +51,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
     (
         "Mixer: how loud everything is",
         "Each track has a fader. If you can't hear the singing, turn the others down.\n\n\
-         M silences a track. S silences all the others. “Pan” moves a sound to the left or right.\n\n\
+         Mute silences a track. Solo silences all the others. “Pan” moves a sound to the left or right.\n\n\
          Effects change the sound on its way out: “Reverb” puts it in a room, and “Delay” makes echoes. Add them \
          here, or under “Sound & effects”.",
         Some(View::Mixer),

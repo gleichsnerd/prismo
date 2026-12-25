@@ -232,7 +232,7 @@ impl App {
         let Some(t) = self.set.track(track) else { return };
         if t.kind == Kind::Audio && !t.arm {
             self.grid_choose(track, row);
-            self.status = "Press R on the track to record here, or drop a sound file on the window, or add one from Browse, and it goes in this square".into();
+            self.status = "Press Rec on the track to record here, or drop a sound file on the window, or add one from Browse, and it goes in this square".into();
             return;
         }
         if t.arm {

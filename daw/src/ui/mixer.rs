@@ -57,7 +57,7 @@ impl App {
             Kind::Audio => "Audio".into(),
             Kind::Group => "Group".into(),
             Kind::Return => "Shared effect".into(),
-            Kind::Master => "Master".into(),
+            Kind::Master => "The whole song".into(),
         })
         .size(11)
         .font(SANS)
@@ -176,22 +176,23 @@ impl App {
             .height(Fill);
         let peak = 20.0 * l.max(r).max(1e-6).log10();
         let level = column![
-            text(if t.volume <= -60.0 { "-inf".into() } else { format!("{:+.1}", t.volume) }).size(11).font(MONO),
+            text(if t.volume <= -60.0 { "Silent".into() } else { format!("{:+.1}", t.volume) }).size(11).font(MONO),
             text(if peak < -59.0 { "-".into() } else { format!("{peak:.1}") })
                 .size(11)
                 .font(MONO)
                 .color(if peak > 0.0 { ROSE() } else { DIM() }),
         ]
         .align_x(Alignment::Center);
-        let mut buttons = row![small("M", t.mute, AMBER(), Message::Mute(id))].spacing(3);
+        let mut buttons = row![small("Mute", t.mute, AMBER(), Message::Mute(id))].spacing(3);
         if t.kind != Kind::Master {
-            buttons = buttons.push(small("S", t.solo, MINT(), Message::Solo(id)));
+            buttons = buttons.push(small("Solo", t.solo, MINT(), Message::Solo(id)));
         }
+        let mut also = row![].spacing(3);
         if matches!(t.kind, Kind::Instrument | Kind::Audio) {
-            buttons = buttons.push(small("R", t.arm, ROSE(), Message::Arm(id)));
+            also = also.push(small("Rec", t.arm, ROSE(), Message::Arm(id)));
         }
         if self.can_cue() && t.kind != Kind::Master {
-            buttons = buttons.push(small("H", t.cue, BLUE(), Message::Cue(id)));
+            also = also.push(small("Phones", t.cue, BLUE(), Message::Cue(id)));
         }
         let mut body = column![
             container(Space::new()).height(2).width(Fill).style(lit(col, sel)),
@@ -228,7 +229,9 @@ impl App {
             .push(row![text("Pan").size(11).font(SANS).color(DIM()), pan].spacing(4).align_y(Alignment::Center))
             .push(row![meter, fader_w].spacing(6).height(Fill))
             .push(level)
-            .push(buttons);
+            .push(buttons)
+            // (as tall on every strip, so the faders are)
+            .push(container(also).height(24));
         container(column![body, faders].spacing(5).align_x(Alignment::Center))
             .padding(6)
             .width(STRIP)

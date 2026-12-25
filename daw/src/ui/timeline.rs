@@ -874,7 +874,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 Kind::Audio if Some(t.id) == self.track && !self.set.tracks.iter().any(|t| t.arm) => {
                     "Press the red button above to record here, or drag in a sound file"
                 }
-                Kind::Audio => "Press R on the left to record here, or drag in a sound file",
+                Kind::Audio => "Press Rec on the left to record here, or drag in a sound file",
                 _ => "",
             };
             let buttons =

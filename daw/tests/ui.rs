@@ -129,7 +129,7 @@ fn transport_and_tracks() {
     });
     assert!(!app.playing);
     let m = drive(&mut app, |ui| {
-        ui.click("M").unwrap();
+        ui.click("Mute").unwrap();
     });
     assert!(matches!(m[..], [Message::Mute(_)]));
     assert!(app.set.tracks[0].mute);
@@ -1011,7 +1011,12 @@ fn everyday_jobs_are_in_sight() {
     press(&mut app, &["Repeat it"]);
     assert!(app.set.tracks[0].clips[0].looped.is_some());
     open_menu(&mut app, 0);
-    press(&mut app, &["Mute"]);
+    // (its tracks say Mute, too: it's the one between these two in the menu)
+    drive(&mut app, |ui| {
+        let over = ui.find("Split at the playhead").unwrap().bounds();
+        let under = ui.find("Copy").unwrap().bounds();
+        click(ui, Point::new(under.center_x(), (over.center_y() + under.center_y()) / 2.0));
+    });
     assert!(app.set.tracks[0].clips[0].mute);
     open_menu(&mut app, 0);
     press(&mut app, &["Delete"]);

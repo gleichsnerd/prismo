@@ -2794,18 +2794,23 @@ impl App {
         let mut list = column![
             row![
                 small("Look for plugins", false, VIOLET(), Message::ScanPlugins),
-                text(format!(
-                    "in {}",
-                    crate::clap_host::folders()
-                        .iter()
-                        .chain(crate::vst3_host::folders().iter())
-                        .map(|p| p.display().to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ))
-                .size(11)
-                .font(SANS)
-                .color(DIM()),
+                tip(
+                    text("Instruments and effects from other makers, once you've installed them")
+                        .size(11)
+                        .font(SANS)
+                        .color(DIM()),
+                    format!(
+                        "Prismo looks in {}",
+                        crate::clap_host::folders()
+                            .iter()
+                            .chain(crate::vst3_host::folders().iter())
+                            .map(|p| p.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                    "",
+                    Position::Top,
+                ),
             ]
             .spacing(8)
             .align_y(Alignment::Center)

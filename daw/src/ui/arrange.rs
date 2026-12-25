@@ -568,12 +568,12 @@ impl App {
             .into()
         };
         top = top.push(name);
-        top = top.push(small("M", t.mute, AMBER(), Message::Mute(id)));
+        top = top.push(small("Mute", t.mute, AMBER(), Message::Mute(id)));
         if t.kind != Kind::Master {
-            top = top.push(small("S", t.solo, MINT(), Message::Solo(id)));
+            top = top.push(small("Solo", t.solo, MINT(), Message::Solo(id)));
         }
         if matches!(t.kind, Kind::Instrument | Kind::Audio) {
-            top = top.push(small("R", t.arm, ROSE(), Message::Arm(id)));
+            top = top.push(small("Rec", t.arm, ROSE(), Message::Arm(id)));
         }
         let top = top.spacing(3).align_y(Alignment::Center);
         let second: Element<_> = match t.kind {
@@ -634,7 +634,7 @@ impl App {
             Position::Bottom,
         );
         let second: Element<_> = if t.kind == Kind::Audio {
-            tip(second, "What this track records. Press R, then the red button", "", Position::Top)
+            tip(second, "What this track records. Press Rec, then the red button", "", Position::Top)
         } else if t.kind == Kind::Instrument {
             tip(second, "The sound this track plays. Click to pick another", "", Position::Top)
         } else {
@@ -653,7 +653,7 @@ impl App {
                 "",
                 Position::Bottom,
             ),
-            text(if t.volume <= -60.0 { "-inf".into() } else { format!("{:+.1}", t.volume) })
+            text(if t.volume <= -60.0 { "Silent".into() } else { format!("{:+.1}", t.volume) })
                 .size(11)
                 .font(MONO)
                 .color(DIM())
@@ -755,7 +755,7 @@ impl App {
             (_, Tab::Setup, _) if self.panel => "Where sound comes out and goes in, keyboards, plugins and the look.",
             _ if self.set.tracks.is_empty() => "Add a track to start, or drop a sound file on the window.",
             _ if kind == Some(Kind::Audio) => {
-                "Press the red button to record on the chosen track. R picks out several. Right-click for more."
+                "Press the red button to record on the chosen track. Rec picks out several."
             }
             _ => "Double-click a row to add a clip. A track and a chosen clip each have a \u{2026} for more",
         };
