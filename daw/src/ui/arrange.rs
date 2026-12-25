@@ -729,6 +729,9 @@ impl App {
             _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
             (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
             (View::Studio, ..) => "Turn a dial or drag the picture, and listen. Play with your computer's keys.",
+            (View::Clips, Tab::Browse, _) if self.panel => {
+                "Press Hear to listen, then drag it onto a square or press its button. Type to search."
+            }
             (View::Clips, ..) if self.set.tracks.iter().all(|t| t.slots.is_empty()) => {
                 "Click a square to put a clip in it. Clips play round and round, together or one at a time."
             }

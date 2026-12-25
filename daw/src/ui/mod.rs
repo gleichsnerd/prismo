@@ -433,6 +433,8 @@ pub enum Message {
     /// all), at a beat
     PickUp(Hear),
     DropOn(Option<u64>, f64),
+    /// the same in the grid: on a track, or a new one, in a row
+    DropIn(Option<u64>, usize),
     AddSend(u64, String),
     SendLevel(u64, usize, f32),
     SendPre(u64, usize),
@@ -4955,6 +4957,11 @@ impl App {
                 self.holding = Some(h);
                 CARRYING.store(true, std::sync::atomic::Ordering::Relaxed);
             }
+            Message::DropIn(track, row) => {
+                // (a sound is for the whole track, so it's in no row)
+                self.launcher.into = self.holding.as_ref().filter(|h| !matches!(h, Hear::Sound(_))).map(|_| row);
+                return self.update(Message::DropOn(track, self.playhead.max(0.0)));
+            }
             Message::DropOn(track, beat) => {
                 CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
                 let Some(h) = self.holding.take() else { return Task::none() };
@@ -4969,10 +4976,10 @@ impl App {
             Message::TrackDrop => {
                 CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
                 if self.holding.take().is_some() {
-                    self.status = if self.view == View::Arrange {
+                    self.status = if matches!(self.view, View::Arrange | View::Clips) {
                         "To put it in the song, drag it up onto a track, or press its button"
                     } else {
-                        "To put it in the song, press its button. In Arrange, you can drag it there"
+                        "To put it in the song, press its button. In Arrange and Clips, you can drag it there"
                     }
                     .into();
                 }
@@ -8079,6 +8086,7 @@ impl App {
             if !failed.is_empty() {
                 self.status = few(&failed);
             }
+            self.launcher.into = None;
             return;
         }
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);

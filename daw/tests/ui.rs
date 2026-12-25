@@ -4904,3 +4904,43 @@ fn sounds_are_dragged_in() {
     let _ = app.update(Message::TrackDrop);
     assert!(app.holding.is_none() && app.set == was && app.status.contains("drag it up"), "{}", app.status);
 }
+
+/// And onto the squares of the grid.
+#[test]
+fn sounds_are_dragged_into_the_grid() {
+    use prismo_daw::{preview::Hear, ui::View};
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetView(View::Clips));
+    let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::Browse));
+    let beat = |name: &str| Hear::Pattern(prismo_daw::patterns::ALL.iter().position(|p| p.name == name).unwrap());
+    let put = |app: &mut App, what: Hear, p: Point| {
+        let _ = app.update(Message::PickUp(what));
+        drive(app, |ui| release(ui, p));
+        assert!(app.holding.is_none());
+    };
+    let row_of = |app: &App, t: usize, name: &str| {
+        let slot = app.set.tracks[t].slots.iter().find(|s| s.clip.name == name)?;
+        app.set.scenes.iter().position(|x| x.id == slot.scene)
+    };
+    let song = app.set.tracks[2].clips.clone();
+    put(&mut app, beat("Trap"), square(2, 3, false));
+    assert_eq!(row_of(&app, 2, "Trap"), Some(3));
+    assert!(app.tab == prismo_daw::ui::Tab::Browse, "still there to drag the next from");
+    assert_eq!(app.set.tracks[2].clips, song, "the song itself is as it was");
+    // a full square keeps what it has
+    put(&mut app, beat("Funk"), square(2, 3, false));
+    assert_eq!((row_of(&app, 2, "Trap"), row_of(&app, 2, "Funk")), (Some(3), Some(0)));
+    // over a track that can't play it, or none: a new track, in that row
+    put(&mut app, beat("Reggaeton"), square(0, 2, false));
+    assert_eq!((app.set.tracks.len(), row_of(&app, 4, "Reggaeton")), (5, Some(2)));
+    put(&mut app, beat("Trap"), Point::new(1150.0, square(0, 1, false).y));
+    assert_eq!((app.set.tracks.len(), row_of(&app, 5, "Trap")), (6, Some(1)));
+    // a sound changes what the track plays
+    let _ = app.update(Message::Undo);
+    put(&mut app, Hear::Sound("Keys · Church organ".into()), square(0, 4, false));
+    assert_eq!(app.set.tracks[0].instrument.label(), "Keys · Church organ");
+    // the next thing added isn't sent to that row
+    let _ = app.update(Message::PickUp(beat("Half-time")));
+    let _ = app.update(Message::TrackDrop);
+    assert!(app.status.contains("drag it up"), "{}", app.status);
+}

@@ -19,6 +19,7 @@ use super::{App, Message, Tab, View, tips};
 use crate::audio::{Command, Grid as Press, Heard, NOTHING, On, Turned};
 use crate::edit;
 use crate::model::{Clip, Go, How, Kind, Launching, Looped, Set, Then, Track, Wait};
+use crate::preview::Hear;
 use crate::time;
 
 const SCENES: f32 = 150.0;
@@ -64,6 +65,13 @@ pub struct State {
     /// what the tracks turned to while recording
     pub turned: Vec<Turned>,
     naming: Option<u64>,
+    /// the row something was let go over, until it's there
+    pub into: Option<usize>,
+}
+
+/// The row something let go over a square goes in: that one, or the first with room.
+fn free(set: &Set, track: u64, row: usize) -> usize {
+    std::iter::once(row).chain(0..).find(|r| there(set, track, *r).is_none()).unwrap_or(row)
 }
 
 /// Where a square is in the drawing, by its column and row.
@@ -671,10 +679,8 @@ impl App {
         }
         let Some((t, c)) = self.set.clip(clip) else { return };
         let (track, c) = (t.id, c.clone());
-        let row = match self.launcher.at {
-            Some((t, r)) if t == track && there(&self.set, t, r).is_none() => r,
-            _ => (0..).find(|r| there(&self.set, track, *r).is_none()).unwrap_or(0),
-        };
+        let chosen = self.launcher.at.filter(|a| a.0 == track).map(|a| a.1);
+        let row = free(&self.set, track, self.launcher.into.take().or(chosen).unwrap_or(0));
         // (one step to undo, with the adding of it)
         let scene = scene(&mut self.set, row);
         if let Some(t) = self.set.track_mut(track) {
@@ -682,7 +688,12 @@ impl App {
         }
         self.set.put_in_slot(track, scene, round(c));
         self.sync();
+        let browsing = self.tab == Tab::Browse;
         self.grid_choose(track, row);
+        if browsing {
+            // there may be more to come from there
+            self.tab = Tab::Browse;
+        }
         self.status = "It's in the grid. Press its arrow to start it".into();
     }
 
@@ -812,7 +823,11 @@ impl App {
         );
         let cols = columns(&self.set);
         let rows = (self.set.scenes.len() + 1).max(LEAST);
-        let size = Size::new(SCENES + COL * cols.len() as f32 + 8.0, HEAD + ROW * rows as f32 + 6.0);
+        let mut size = Size::new(SCENES + COL * cols.len() as f32 + 8.0, HEAD + ROW * rows as f32 + 6.0);
+        if self.holding.is_some() {
+            // room for a track of its own, wherever there's nothing yet
+            size.width = (size.width + COL).max(self.window.0);
+        }
         let run = self.player.as_ref().map_or(0.0, |p| p.shared.run());
         let now = cols.iter().map(|t| self.on_grid(t.id)).collect();
         let grid = canvas_of(Squares {
@@ -826,6 +841,7 @@ impl App {
             blink: run.fract() < 0.5,
             playing: self.playing,
             pads: self.on_pads(),
+            holding: self.holding.clone(),
         })
         .width(size.width)
         .height(size.height);
@@ -961,6 +977,8 @@ struct Squares<'a> {
     playing: bool,
     /// the squares there are pads for on a controller: the first column and row, and how many
     pads: Option<(usize, usize, usize, usize)>,
+    /// what's being dragged here from Browse
+    holding: Option<Hear>,
 }
 
 #[derive(Default)]
@@ -999,6 +1017,14 @@ impl Squares<'_> {
             return Some(Over::Track(c, x > COL - 32.0));
         }
         Some(Over::Square(c, row as usize, x < START))
+    }
+    /// Where what's held would go: a track that can take it, or a new one, and the row.
+    fn landing(&self, what: &Hear, p: Point) -> (Option<usize>, usize) {
+        let row = (((p.y - HEAD) / ROW).max(0.0) as usize).min(self.rows - 1);
+        let c = ((p.x - SCENES) / COL).floor();
+        let c = Some(c as usize).filter(|i| c >= 0.0 && self.cols.get(*i).is_some_and(|t| what.suits(t)));
+        let sound = matches!(what, Hear::Sound(_));
+        (c, c.filter(|_| !sound).map_or(row, |c| free(self.set, self.cols[c].id, row)))
     }
     /// Where the "…" is that opens the menu of what's here: on every scene, and on the clip and the
     /// track that are chosen.
@@ -1051,6 +1077,16 @@ impl canvas::Program<Message> for Squares<'_> {
     type State = Hand;
 
     fn update(&self, hand: &mut Hand, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
+        if let Some(what) = &self.holding {
+            return match event {
+                Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                    let (c, row) = self.landing(what, cursor.position_in(bounds)?);
+                    Some(Action::publish(Message::DropIn(c.map(|c| self.cols[c].id), row)).and_capture())
+                }
+                Event::Mouse(mouse::Event::CursorMoved { .. }) => Some(Action::request_redraw()),
+                _ => None,
+            };
+        }
         match event {
             Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => {
                 hand.modifiers = *m;
@@ -1232,10 +1268,19 @@ impl canvas::Program<Message> for Squares<'_> {
                 }
             }
         }
+        // where what's being dragged here would go, and the square its name is written over
+        let coming = self.holding.as_ref().zip(cursor.position_in(bounds)).map(|(what, p)| {
+            let (c, r) = self.landing(what, p);
+            (what, c, r)
+        });
+        let under = coming.map(|(_, c, r)| (c.unwrap_or(self.cols.len()), r));
         // the squares
         for (c, t) in self.cols.iter().enumerate() {
             let (on, next, into) = self.now[c];
             for r in 0..self.rows {
+                if under == Some((c, r)) {
+                    continue;
+                }
                 let q = self.rect(c, r);
                 let shape = Path::rounded_rectangle(q.position(), q.size(), 5.0.into());
                 let chosen = self.at == Some((t.id, r));
@@ -1354,10 +1399,34 @@ impl canvas::Program<Message> for Squares<'_> {
             f.fill(&shape, alpha(MINT(), 0.15));
             f.stroke(&shape, Stroke::default().with_width(2.0).with_color(MINT()));
         }
+        if let Some((what, c, r)) = coming {
+            let mut q = self.rect(c.unwrap_or(self.cols.len()), r);
+            let (x, y) = (q.x + 9.0, q.y + 13.0);
+            // (a sound is for the whole track)
+            let sound = matches!(what, Hear::Sound(_));
+            if sound {
+                (q.y, q.height) = (HEAD + 3.0, self.rows as f32 * ROW - 6.0);
+            }
+            let shape = Path::rounded_rectangle(q.position(), q.size(), 5.0.into());
+            f.fill(&shape, alpha(MINT(), 0.15));
+            f.stroke(&shape, Stroke::default().with_width(2.0).with_color(MINT()));
+            words(&mut f, cut(&what.name(), 17), Point::new(x, y), TEXT(), 12.0);
+            let then = if c.is_none() {
+                "on a new track"
+            } else if sound {
+                "for this track"
+            } else {
+                "goes here"
+            };
+            words(&mut f, then.into(), Point::new(x, y + 15.0), MINT(), 11.0);
+        }
         vec![f.into_geometry()]
     }
 
     fn mouse_interaction(&self, hand: &Hand, bounds: Rectangle, cursor: Cursor) -> Interaction {
+        if self.holding.is_some() && cursor.is_over(bounds) {
+            return Interaction::Grabbing;
+        }
         if hand.drag.is_some_and(|(_, a, b)| (a.x - b.x).abs().max((a.y - b.y).abs()) > 8.0) {
             return Interaction::Grabbing;
         }
