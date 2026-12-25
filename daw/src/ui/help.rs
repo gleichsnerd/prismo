@@ -10,58 +10,73 @@ use super::say::button;
 use super::style::*;
 use super::{App, Message, View};
 
-/// The tour: a page each, with the view it shows.
+/// The tour: a page each, with the view it shows. (What's in “these” is what's written on the screen: a
+/// test holds it to that.)
 pub const TOUR: &[(&str, &str, Option<View>)] = &[
     (
-        "A project, and four ways to look at it",
-        "Everything you make lives in one project: its tracks, clips, devices, mixes and script. Arrange, Mixer, Stage \
-         and Code are ways of looking at the same song, so a change in one shows in all of them. The panel \
-         underneath (Tab shows and hides it) holds the selected track's sound and effects, the open clip, the song's time, \
-         Wish, setup, history and the browser.",
+        "Your song, seen six ways",
+        "The names at the top are six ways of looking at the same song: “Arrange”, “Clips”, “Studio”, “Mixer”, \
+         “Stage” and “Code”. Change something in one, and it's changed in all of them.\n\n\
+         The panel along the bottom shows whatever you're working on: a track's “Sound & effects”, the “Clip” \
+         that's open, or things to add from “Browse”. Press Tab to hide it, and again to have it back.\n\n\
+         Looking for something? Press “Find” and type what you want to do.",
         Some(View::Arrange),
     ),
     (
-        "Arrange",
-        "Tracks run down, time runs across. Double-click a lane for a clip, drag clips to move them, drag their \
-         edges to trim, Cmd+E splits at the playhead. Drag across the ruler to set the loop. Open a clip to edit \
-         its notes in the piano roll, a drum clip as a grid of squares, or an audio clip's gain, fades, warp and slices.",
+        "Arrange: your song from start to end",
+        "Each track is a row, and time runs from left to right. The coloured blocks are clips: they hold the notes, \
+         or a recording.\n\n\
+         Double-click a row to add a clip. Drag a clip to move it, or its edge to make it longer or shorter. \
+         Double-click a clip to change what's in it. Right-click anything for more.\n\n\
+         Drag along the ruler at the top to choose a part to go round and round.",
         Some(View::Arrange),
     ),
     (
-        "Studio",
-        "Where sounds are made. Each page is one side of a sound, with four dials and a picture you can drag: \
-         its wave, how much light gets through, its shape over a note, what moves by itself, and the room it's in. \
-         Blend goes between four sounds. Choose a tune under Play for me to hear it while you turn things, \
-         then Save this sound to use it in any song. Hold to sample makes an instrument of any noise, the Player \
-         plays by itself, and the Tape layers what you play.",
+        "Clips: try things out",
+        "A grid of clips, each going round and round for as long as you like. Press the arrow on one to start it. \
+         Press the arrow at the left of a row to start the whole row together.\n\n\
+         It's for finding out what goes with what, before you've decided how the song goes. “Fill it from the \
+         timeline” copies in the clips you have already.",
+        Some(View::Clips),
+    ),
+    (
+        "Studio: make a sound of your own",
+        "Each page on the left is one side of the sound, with four dials and a picture. Drag the picture, and \
+         listen to what changes.\n\n\
+         Play it with your computer's keyboard. Or choose “A tune” by the keys, and it plays by itself while you \
+         turn things. “Surprise me” finds you another like it.\n\n\
+         When you like it, press “Save this sound”, and you can use it in any song.",
         Some(View::Studio),
     ),
     (
-        "Mixer and effects",
-        "Each track has a strip: its output, effects, sends, pan and fader. Add effects from Sound & effects: Prismo's \
-         effects, an EQ, dynamics, meters, or your CLAP, VST3 and Audio Unit plugins. Any control can be automated (right-click it, Draw its changes) \
-         or moved by an LFO, envelope, follower, steps or a Wish shape (right-click it, Make it move).",
+        "Mixer: how loud everything is",
+        "Each track has a fader. If you can't hear the singing, turn the others down.\n\n\
+         M silences a track. S silences all the others. “Pan” moves a sound to the left or right.\n\n\
+         Effects change the sound on its way out: “Reverb” puts it in a room, and “Delay” makes echoes. Add them \
+         here, or under “Sound & effects”.",
         Some(View::Mixer),
     ),
     (
-        "Stage and Code",
-        "Stage is for playing live: markers become scenes that launch on the next bar, mix snapshots launch the \
-         same way, and the X/Y pad moves two controls at once. Code shows the whole song as a Wish script that \
-         builds it again.",
+        "Stage and Code: for later",
+        "“Stage” is for playing to people: big buttons to jump about in your song, and a box to drag in that \
+         changes the sound as you go.\n\n\
+         “Code” is your whole song written as code, for those who like that. You never need it.",
         Some(View::Stage),
     ),
     (
         "Recording",
-        "Choose a track and press Record (R on several records them together). Instrument tracks record what your MIDI keyboard plays; audio tracks \
-         record the input. Going round the loop keeps every time round as a take: choose one, or comp the best \
-         parts from several. Count-in and punch are in the Song tab.",
+        "Click the track you want, and press the red button. Press it again to stop.\n\n\
+         An audio track records your voice, or anything you plug in. The others record what you play, on a music \
+         keyboard or with the letters on this one.\n\n\
+         If it went wrong, press Cmd+Z and have another go. While a part's going round, every time round is kept, \
+         and you can choose the best one after.",
         Some(View::Arrange),
     ),
     (
-        "Getting it out",
-        "Export writes the song or the loop as WAV, FLAC, MP3 or Ogg, at a loudness you choose. Stems, MIDI and \
-         DAWproject files (for Bitwig, Studio One, Cubase) are in Setup. Every save is also kept as a version in \
-         History, and the project is backed up every minute.",
+        "Saving and sharing",
+        "“Save” keeps your song so you can go on with it. Prismo also makes a backup every minute, and “History” \
+         has your earlier saves.\n\n\
+         “Export” makes a file that anybody can play. Choose what it's for, and Prismo sees to the rest.",
         None,
     ),
 ];
@@ -109,12 +124,11 @@ impl App {
                 text(super::tips::keys(words)).size(14).font(SANS),
                 row![
                     (page > 0).then(|| small("Back", false, VIOLET(), Message::Help(Some(page.saturating_sub(1))))),
-                    small(
-                        if page + 1 < n { "Next" } else { "Wish lessons" },
-                        true,
-                        MINT(),
-                        Message::Help(Some(page + 1))
-                    ),
+                    if page + 1 < n {
+                        small("Next", true, MINT(), Message::Help(Some(page + 1)))
+                    } else {
+                        small("Done", true, MINT(), Message::Help(None))
+                    },
                 ]
                 .spacing(6),
             ]
@@ -176,5 +190,37 @@ impl App {
                 ..Default::default()
             })
             .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the tour calls things is what's written on them.
+    #[test]
+    fn the_tour_says_what_is_there() {
+        let mut all = String::new();
+        for f in std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui")).unwrap().flatten() {
+            if f.file_name() != "help.rs" {
+                all += &std::fs::read_to_string(f.path()).unwrap();
+            }
+        }
+        all += &crate::devices::all().iter().map(|d| format!("\"{}\"", d.name)).collect::<String>();
+        let mut names = 0;
+        for (title, words, _) in TOUR {
+            for name in words.split('“').skip(1).map(|w| w.split('”').next().unwrap()) {
+                assert!(all.contains(&format!("\"{name}\"")), "{title}: nothing's called {name}");
+                names += 1;
+            }
+            for w in ["lane", "comp ", "stems", "LFO", "automat", "X/Y", "snapshot", "transport", "devices"] {
+                assert!(!words.contains(w), "{title}: {w}");
+            }
+        }
+        assert!(names > 20);
+        // each page at the top has its say
+        for v in ["Arrange", "Clips", "Studio", "Mixer", "Stage", "Code"] {
+            assert!(TOUR.iter().any(|t| t.0.contains(v)), "{v}");
+        }
     }
 }
