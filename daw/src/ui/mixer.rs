@@ -125,20 +125,46 @@ impl App {
         if !matches!(t.kind, Kind::Return | Kind::Master) {
             for (k, s) in t.sends.iter().enumerate() {
                 let to = self.set.track(s.to).map(|r| r.name.clone()).unwrap_or_default();
-                sends = sends.push(
-                    row![
-                        text(to.chars().take(5).collect::<String>()).size(11).font(SANS).color(DIM()).width(30),
+                sends = sends
+                    .push(
+                        row![
+                            text(to.clone())
+                                .size(11)
+                                .font(SANS)
+                                .width(Fill)
+                                .wrapping(iced::widget::text::Wrapping::None),
+                            super::tips::tip(
+                                button(text("x").size(11).font(SANS))
+                                    .named(format!("Stop sending to {to}"))
+                                    .padding([4, 5])
+                                    .style(quiet(false, ROSE()))
+                                    .on_press(Message::RemoveSend(id, k)),
+                                "Stop sending",
+                                "",
+                                iced::widget::tooltip::Position::Bottom,
+                            ),
+                        ]
+                        .align_y(Alignment::Center),
+                    )
+                    .push(super::tips::tip(
                         slider(-60.0..=6.0, s.level, move |v| Message::SendLevel(id, k, v))
-                            .named("Send level")
+                            .named(format!("How much goes to {to}"))
                             .shows(super::say::db)
                             .step(0.5_f32)
                             .on_release(Message::Released)
                             .style(fader(BLUE())),
-                        small(if s.pre { "pre" } else { "post" }, s.pre, BLUE(), Message::SendPre(id, k)),
-                    ]
-                    .spacing(2)
-                    .align_y(Alignment::Center),
-                );
+                        if s.level <= -60.0 {
+                            format!("How much of this track goes to {to}. None yet: drag it to the right")
+                        } else {
+                            format!("How much of this track goes to {to}: {:+.1} dB", s.level)
+                        },
+                        "",
+                        iced::widget::tooltip::Position::Bottom,
+                    ));
+                // (few want this: it's there on the track that's chosen, and wherever it's on)
+                if sel || s.pre {
+                    sends = sends.push(small("Own level", s.pre, BLUE(), Message::SendPre(id, k)));
+                }
             }
             let free: Vec<String> = self
                 .set
@@ -151,7 +177,7 @@ impl App {
                 sends = sends.push(
                     pick_list(free, None::<String>, move |n| Message::AddSend(id, n))
                         .named("Send to")
-                        .placeholder("+ send")
+                        .placeholder("Send to…")
                         .text_size(11)
                         .padding([4, 5])
                         .width(Fill)
@@ -203,7 +229,7 @@ impl App {
         .spacing(5);
         // (nothing to send to till there's a shared effect)
         if !matches!(t.kind, Kind::Return | Kind::Master) && self.set.tracks.iter().any(|r| r.kind == Kind::Return) {
-            body = body.push(text("Sends").size(11).font(SANS).color(DIM())).push(sends);
+            body = body.push(text("Shared effects").size(11).font(SANS).color(DIM())).push(sends);
         }
         if t.kind == Kind::Master {
             let (m, s, i) = self.lufs;

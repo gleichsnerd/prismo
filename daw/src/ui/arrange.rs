@@ -159,7 +159,7 @@ impl App {
     pub fn transport(&self) -> Element<'_, Message> {
         let b = |label: &'static str, m: Message, on: bool, accent| tool(None, label, on, accent, Some(m));
         // a narrow window goes without what can be done without
-        let wide = self.size.0 >= 1330.0;
+        let wide = self.size.0 >= 1330.0 && !(1400.0..1460.0).contains(&self.size.0);
         let (bar, beat, six) = time::position(&self.set, self.playhead);
         let pos = format!("{bar:03}.{beat}.{six}");
         let secs = self.set.seconds(self.playhead.max(0.0));
@@ -182,7 +182,7 @@ impl App {
                     .on_submit(Message::Released)
                     .font(SANS)
                     .size(13)
-                    .width(if self.size.0 >= 1560.0 { 130 } else { 96 })
+                    .width(if self.size.0 >= 1580.0 { 130 } else { 96 })
                     .padding([4, 6])
                     .style(field),
                 "The project's name. Click to change it",
@@ -255,6 +255,8 @@ impl App {
             transport = transport.push(tool(None, label, true, MINT(), Some(Message::KeepTime(super::With::Alone))));
         }
         let mut tempo = row![
+            // (in place of "bpm", where there's not room for both)
+            (self.size.0 >= 1460.0 && self.size.0 < 1580.0).then(|| text("Speed").size(12).font(SANS).color(DIM())),
             b("-", Message::Nudge(-1.0), false, VIOLET()),
             tip(
                 text_input("", self.tempo_text())
@@ -277,11 +279,11 @@ impl App {
         .align_y(Alignment::Center);
         // the narrowest window goes without these (tapping is T, and in Find too)
         if self.size.0 >= 1200.0 {
-            if self.size.0 >= 1560.0 {
+            if self.size.0 >= 1580.0 {
                 tempo = tempo.push(text("bpm").size(11).font(SANS).color(DIM()));
             }
-            // (in time with others, there's nothing to tap out)
-            if self.lead_shown().is_none() {
+            // (in time with others, there's nothing to tap out; and "Speed" has its room, where it's tight)
+            if self.lead_shown().is_none() && !(1400.0..1580.0).contains(&self.size.0) {
                 tempo = tempo.push(b("Tap", Message::Tap, !self.taps_empty(), VIOLET()));
             }
             tempo = tempo.push(tip(
@@ -292,7 +294,7 @@ impl App {
             ));
         }
         let mut place = row![text(pos).font(MONO).size(15).color(TEXT())].spacing(10).align_y(Alignment::Center);
-        if self.size.0 >= 1560.0 {
+        if self.size.0 >= 1580.0 {
             place = place.push(text(clock).font(MONO).size(12).color(DIM()));
         }
         let position = tip(

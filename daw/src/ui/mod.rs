@@ -4336,7 +4336,8 @@ impl App {
                 let base = match (&kind, &inst) {
                     (Kind::Audio, _) => "Audio",
                     (Kind::Group, _) => "Group",
-                    (Kind::Return, _) => "Return",
+                    // (it comes with one on it)
+                    (Kind::Return, _) => "Reverb",
                     (_, Instrument::Prism { patch, .. }) => crate::sounds::group(patch.as_deref()),
                     (_, i @ Instrument::Own { .. }) => &i.label().split(" · ").next().unwrap_or("Synth").to_string(),
                     (_, Instrument::Kit { .. }) => "Drums",

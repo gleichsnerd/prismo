@@ -363,7 +363,7 @@ fn devices_and_the_mixer() {
     shot(&app, "paper");
     let _ = app.update(Message::Paper(false));
     let _ = app.update(Message::AddTrack(Kind::Return, Instrument::kit()));
-    let _ = app.update(Message::AddSend(pad, "Return".into()));
+    let _ = app.update(Message::AddSend(pad, "Reverb".into()));
     assert_eq!(app.set.track(pad).unwrap().sends.len(), 1);
     let _ = app.update(Message::SetView(View::Mixer));
     shot(&app, "mixer");
@@ -645,7 +645,7 @@ fn every_button_explains_itself() {
         let _ = app.view();
     }
     let _ = app.update(Message::AddTrack(Kind::Return, Instrument::kit()));
-    let _ = app.update(Message::AddSend(pad, "Return".into()));
+    let _ = app.update(Message::AddSend(pad, "Reverb".into()));
     let _ = app.update(Message::ShowLane(pad, "Volume".into()));
     let _ = app.update(Message::AddMarker(4.0));
     let _ = app.update(Message::SnapshotTake);
@@ -4359,4 +4359,40 @@ fn drums_are_painted() {
     let name = Point::new(10.0 + 85.0, at(0.0, rim).y);
     drive(&mut app, |ui| drag(ui, name, name));
     assert_eq!(app.set.tracks.len(), n + 1);
+}
+
+/// What a track sends to a shared effect says where it goes, and can be stopped.
+#[test]
+fn sends_in_plain_words() {
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::AddTrack(Kind::Return, prismo_daw::model::Instrument::kit()));
+    let _ = app.update(Message::AddSend(pad, "Reverb".into()));
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetView(View::Mixer));
+    shot(&app, "mixer-sends");
+    assert_eq!(app.set.tracks[0].sends.len(), 1);
+    drive(&mut app, |ui| {
+        ui.click("Own level").unwrap();
+    });
+    assert!(app.set.tracks[0].sends[0].pre);
+    drive(&mut app, |ui| {
+        ui.click("x").unwrap();
+    });
+    assert!(app.set.tracks[0].sends.is_empty());
+}
+
+/// However wide the window, the bar along the top has its last button on it.
+#[test]
+fn the_top_bar_fits() {
+    for w in (1100..=1700).step_by(10) {
+        let size = iced::Size::new(w as f32, 800.0);
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::Resized(size));
+        let mut ui = Simulator::with_size(settings(), size, app.view());
+        let help = ui.find("?").unwrap_or_else(|_| panic!("no ? at {w}")).bounds();
+        assert!(help.x + help.width <= size.width, "{w}: {help:?}");
+        ui.click("?").unwrap_or_else(|_| panic!("? is off the edge at {w}"));
+        assert!(ui.into_messages().any(|m| matches!(m, Message::Help(_))), "{w}");
+    }
 }

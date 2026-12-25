@@ -236,7 +236,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Fold(_) => ("Show or hide the tracks in this group", ""),
         RemoveTrack(_) => ("Delete the track", ""),
         TrackMenu(_) => ("More for this track: copy it, colour it, have it change as the song goes, delete it", ""),
-        SendPre(..) => ("Pre: sent before the fader, so turning the track down leaves it. Post: after", ""),
+        SendPre(..) => ("Keep sending as much even when this track's turned down. Otherwise it goes down with it", ""),
         RemoveSend(..) => ("Stop sending", ""),
         LaneOn(..) => ("Follow these points, or ignore them", ""),
         ClearLane(..) => ("Remove every point", ""),
