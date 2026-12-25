@@ -5017,6 +5017,16 @@ impl App {
             }
             Message::InstParam(track, id, v) => {
                 let Some(t) = self.set.track(track) else { return Task::none() };
+                // turned, it's to be heard: what it needs to be is seen to first, in the same step
+                let def = crate::params::index_of(&t.instrument, &id)
+                    .map_or(0.0, |i| crate::params::instrument(&t.instrument)[i].def);
+                if let Some((with, on, why)) = crate::params::needs(&t.instrument, &id)
+                    && t.instrument.at(&id, def) != v
+                {
+                    let _ = self.update(Message::InstParam(track, with.into(), on));
+                    self.status = why.into();
+                }
+                let Some(t) = self.set.track(track) else { return Task::none() };
                 let index = crate::params::index_of(&t.instrument, &id);
                 // the engine hears it now; the set takes it as one edit per gesture
                 if let (Some(i), Some(p)) = (index, &mut self.player) {

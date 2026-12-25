@@ -4396,3 +4396,30 @@ fn the_top_bar_fits() {
         assert!(ui.into_messages().any(|m| matches!(m, Message::Help(_))), "{w}");
     }
 }
+
+/// A knob on a sound's first page is heard when it's turned: what it needs comes on with it, and
+/// goes again with it.
+#[test]
+fn no_knob_is_silent() {
+    for (sound, id, to, with, on) in [
+        (prismo_daw::model::Instrument::sampler("Marimba"), "cutoff", 900.0, "filter", 1.0),
+        (prismo_daw::model::Instrument::prism(None), "a_detune", 40.0, "a_unison", 2.0),
+    ] {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::AddTrack(Kind::Instrument, sound));
+        let was = app.set.clone();
+        let t = app.set.tracks[0].id;
+        let at = |app: &App, id: &str| app.set.track(t).unwrap().instrument.at(id, 0.0);
+        let rest = if id == "cutoff" { 20000.0 } else { 15.0 };
+        // (put where it is, nothing's asked for)
+        let _ = app.update(Message::InstParam(t, id.into(), rest));
+        let _ = app.update(Message::Released);
+        assert!(at(&app, with) < 1.5 && at(&app, with) == was.track(t).unwrap().instrument.at(with, 0.0));
+        let _ = app.update(Message::InstParam(t, id.into(), to));
+        let _ = app.update(Message::Released);
+        assert_eq!((at(&app, id), at(&app, with)), (to, on));
+        assert!(app.status.contains("now"), "{}", app.status);
+        let _ = app.update(Message::Undo);
+        assert_eq!(at(&app, with), was.track(t).unwrap().instrument.at(with, 0.0), "one step");
+    }
+}

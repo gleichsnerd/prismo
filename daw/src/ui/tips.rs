@@ -409,12 +409,12 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
 /// What a control does, from its name: the same words mean the same thing on every effect.
 pub fn control(label: &str) -> Option<&'static str> {
     Some(match label {
-        "Brightness" => "How bright or dark it sounds. Needs a filter switched on",
+        "Brightness" => "How bright or dark it sounds",
         "Cutoff" | "Freq" | "Freq 1" | "Freq 2" => "The pitch at which the filter begins to work",
         "Resonance" => "A ringing peak at the filter's edge",
         "Filter" => "What to take away: a low filter keeps the lows, a high one keeps the highs",
         "Fade in" => "How long a note takes to reach full strength. Low for plucks, high for pads",
-        "Fade out" => "How long a note rings on after it's let go",
+        "Fade out" => "How long a note takes to die away. Low stops it short, high lets it ring on",
         "Attack" => "How quickly it reacts",
         "Release" => "How long it takes to let go",
         "Decay" => "How long it takes to die away",

@@ -374,11 +374,27 @@ pub fn sampler() -> &'static [ParamSpec] {
     })
 }
 
+/// What has to be on for a control to be heard, where it isn't: a filter for how bright it is, and
+/// more than one voice for how far apart they are. What to set, and why, in words.
+pub fn needs(inst: &crate::model::Instrument, id: &str) -> Option<(&'static str, f32, &'static str)> {
+    use crate::model::Instrument;
+    let off = |id: &str| inst.at(id, 0.0) < 0.5;
+    const FILTER: &str = "That needs a filter, so there's one on now";
+    match (inst, id) {
+        (Instrument::Prism { .. }, "f1_cutoff" | "f1_reso") if off("f1_type") => Some(("f1_type", 1.0, FILTER)),
+        (Instrument::Sampler { .. }, "cutoff" | "resonance") if off("filter") => Some(("filter", 1.0, FILTER)),
+        (Instrument::Prism { .. }, "a_detune" | "a_width") if inst.at("a_unison", 1.0) < 1.5 => {
+            Some(("a_unison", 2.0, "That's how far apart its voices are, so there are two now"))
+        }
+        _ => None,
+    }
+}
+
 /// The few controls that change an instrument most, in plain words, for the first page: each is
 /// one of its parameters under another name. Empty for a plugin, whose controls are its own.
 pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
     use crate::model::Instrument;
-    static P: OnceLock<[Vec<ParamSpec>; 3]> = OnceLock::new();
+    static P: OnceLock<[Vec<ParamSpec>; 4]> = OnceLock::new();
     let all = P.get_or_init(|| {
         let pick = |from: &[ParamSpec], list: &[(&str, &str)]| -> Vec<ParamSpec> {
             list.iter()
@@ -390,21 +406,22 @@ pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
                 })
                 .collect()
         };
-        let synth = pick(
-            prism(),
-            &[
+        // (a pluck has died away before it's let go of: how long that takes is what there is to change)
+        let synth = |end| {
+            let list = [
                 ("f1_type", "Filter"),
                 ("f1_cutoff", "Brightness"),
                 ("f1_reso", "Resonance"),
                 ("env_attack", "Fade in"),
-                ("env_release", "Fade out"),
+                (end, "Fade out"),
                 ("a_unison", "Voices"),
                 ("a_detune", "Detune"),
                 ("a_width", "Width"),
                 ("glide", "Glide"),
                 ("level", "Loudness"),
-            ],
-        );
+            ];
+            pick(prism(), &list)
+        };
         let sampler = pick(
             sampler(),
             &[
@@ -423,9 +440,10 @@ pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         for (n, (_, name)) in crate::instrument::kit_pads().iter().enumerate().take(16) {
             drums.extend(pick(kit(), &[(&format!("pad{}.level", n + 1), name)]));
         }
-        [synth, drums, sampler]
+        [synth("env_release"), drums, sampler, synth("env_decay")]
     });
     match inst {
+        Instrument::Prism { .. } if inst.at("env_sustain", 1.0) < 0.02 => &all[3],
         Instrument::Prism { .. } => &all[0],
         Instrument::Kit { .. } => &all[1],
         Instrument::Sampler { .. } => &all[2],
@@ -536,5 +554,30 @@ mod tests {
             once.dedup();
             assert_eq!(once.len(), names.len(), "{}", inst.label());
         }
+    }
+}
+
+#[cfg(test)]
+mod heard {
+    use super::*;
+    use crate::model::Instrument;
+
+    /// What a control needs is said for every sound where it's off, and is what puts it right.
+    #[test]
+    fn what_is_needed_is_enough() {
+        let sounds = crate::sounds::SYNTH.iter().map(|p| Instrument::prism(Some(p.0)));
+        let real = crate::real::INSTRUMENTS.iter().map(|n| Instrument::sampler(n));
+        let mut n = 0;
+        for i in sounds.chain(real) {
+            for p in main(&i) {
+                if let Some((with, on, _)) = needs(&i, &p.id) {
+                    let mut j = i.clone();
+                    j.set_value(with, on);
+                    assert!(needs(&j, &p.id).is_none(), "{} {}", i.label(), p.id);
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 100, "{n}");
     }
 }
