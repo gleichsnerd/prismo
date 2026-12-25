@@ -147,6 +147,7 @@ unsafe extern "C" {
     ) -> c_int;
 
     // Prismo Sampler
+    pub fn prismo_sampler_share_samples(s: *mut prismo_sampler, from: *const prismo_sampler) -> c_int;
     pub fn prismo_sampler_param_count() -> c_int;
     pub fn prismo_sampler_param_info(index: c_int) -> *const prismo_sampler_param;
     pub fn prismo_sampler_param_find(id: *const c_char) -> c_int;
@@ -177,6 +178,17 @@ unsafe extern "C" {
     pub fn prismo_kit_note_off(k: *mut prismo_kit, note: c_int);
     pub fn prismo_kit_cut(k: *mut prismo_kit);
     pub fn prismo_kit_set_by_id(k: *mut prismo_kit, id: *const c_char, value: c_float) -> c_int;
+    pub fn prismo_kit_pad_add_layer(
+        k: *mut prismo_kit,
+        pad: c_int,
+        audio: *const c_float,
+        frames: c_int,
+        channels: c_int,
+        sample_rate: c_float,
+        vel_lo: c_float,
+        vel_hi: c_float,
+        take: c_int,
+    ) -> c_int;
     pub fn prismo_kit_pad_name(k: *const prismo_kit, pad: c_int) -> *const c_char;
     pub fn prismo_kit_pad_note(k: *const prismo_kit, pad: c_int) -> c_int;
     pub fn prismo_kit_param_count() -> c_int;

@@ -5,7 +5,7 @@
 //! only calls note and render functions (none of them allocate).
 
 use std::ffi::CString;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::ffi;
 use crate::model::{self, Ctl};
@@ -126,7 +126,7 @@ impl Running {
                     r.apply(inst, values);
                     Some(r)
                 }
-                model::Instrument::Kit { values, .. } => {
+                model::Instrument::Kit { values, name } => {
                     let k = ffi::prismo_kit_new(rate, block);
                     if k.is_null() {
                         return None;
@@ -141,6 +141,9 @@ impl Running {
                         vibrato: 0.0,
                         rate: rate as f64,
                     };
+                    if let Some(n) = name {
+                        load_kit(k, n);
+                    }
                     r.apply(inst, crate::sounds::values(inst));
                     r.apply(inst, values);
                     Some(r)
@@ -544,10 +547,28 @@ unsafe fn apply_prism_json(p: *mut ffi::prismo, json: &str) {
 
 const RATE: f64 = 48000.0;
 
+/// A sampler that's only there for others to play the recordings in. It's kept for good, and
+/// nothing changes it.
+struct Holds(*mut ffi::prismo_sampler);
+unsafe impl Send for Holds {}
+unsafe impl Sync for Holds {}
+
 struct Made {
-    samples: Vec<Vec<f32>>,
+    /// each one's frames, and how many channels it has, till they're wanted
+    samples: Mutex<Vec<(Vec<f32>, usize)>>,
+    /// the same, made ready to play
+    ready: OnceLock<Holds>,
     zones: Vec<ffi::prismo_sampler_zone>,
     values: Vec<(&'static str, f32)>,
+}
+
+impl Made {
+    fn add(&mut self, x: (Vec<f32>, usize)) {
+        self.samples.get_mut().unwrap_or_else(|e| e.into_inner()).push(x);
+    }
+    fn count(&mut self) -> usize {
+        self.samples.get_mut().unwrap_or_else(|e| e.into_inner()).len()
+    }
 }
 
 struct Noise(u32);
@@ -640,14 +661,14 @@ fn zone(sample: usize) -> ffi::prismo_sampler_zone {
 }
 
 fn make_keys() -> Made {
-    let mut m = Made { samples: vec![], zones: vec![], values: vec![] };
+    let mut m = Made { samples: Mutex::default(), ready: OnceLock::new(), zones: vec![], values: vec![] };
     let len = (2.5 * RATE) as usize;
     for r in 0..5 {
         let root = 36.0 + 12.0 * r as f32;
         for layer in 0..2 {
             for take in 0..2 {
-                m.samples.push(struck(root as f64, if layer == 1 { 0.75 } else { 0.4 }, take, len));
-                let mut z = zone(m.samples.len() - 1);
+                m.add((struck(root as f64, if layer == 1 { 0.75 } else { 0.4 }, take, len), 2));
+                let mut z = zone(m.count() - 1);
                 z.root = root;
                 z.key_lo = if r > 0 { root - 6.0 } else { 0.0 };
                 z.key_hi = if r < 4 { root + 7.0 } else { 127.0 };
@@ -675,8 +696,8 @@ fn make_keys() -> Made {
         t[2 * i] = v;
         t[2 * i + 1] = v;
     }
-    m.samples.push(t);
-    let mut z = zone(m.samples.len() - 1);
+    m.add((t, 2));
+    let mut z = zone(m.count() - 1);
     z.trigger = 1;
     z.key_track = 0.0;
     z.gain_db = -12.0;
@@ -687,12 +708,12 @@ fn make_keys() -> Made {
 }
 
 fn make_choir() -> Made {
-    let mut m = Made { samples: vec![], zones: vec![], values: vec![] };
+    let mut m = Made { samples: Mutex::default(), ready: OnceLock::new(), zones: vec![], values: vec![] };
     let len = (5.0 * RATE) as usize;
     for r in 0..3 {
         let root = 48.0 + 12.0 * r as f32;
-        m.samples.push(choir(root as f64, len));
-        let mut z = zone(m.samples.len() - 1);
+        m.add((choir(root as f64, len), 2));
+        let mut z = zone(m.count() - 1);
         z.root = root;
         z.key_lo = if r > 0 { root - 6.0 } else { 0.0 };
         z.key_hi = if r < 2 { root + 5.0 } else { 127.0 };
@@ -723,7 +744,61 @@ fn factory(name: &str) -> Option<&'static Made> {
     match name {
         "Keys" => Some(KEYS.get_or_init(make_keys)),
         "Choir" => Some(CHOIR.get_or_init(make_choir)),
-        _ => None,
+        _ => real(name),
+    }
+}
+
+/// A real instrument's recordings, read the first time it's asked for and kept.
+fn real(name: &str) -> Option<&'static Made> {
+    static ALL: [OnceLock<Made>; crate::real::INSTRUMENTS.len()] =
+        [const { OnceLock::new() }; crate::real::INSTRUMENTS.len()];
+    let i = crate::real::INSTRUMENTS.iter().position(|n| *n == name)?;
+    Some(ALL[i].get_or_init(|| {
+        let mut m = Made { samples: Mutex::default(), ready: OnceLock::new(), zones: vec![], values: vec![] };
+        let Some(r) = crate::real::instrument(name) else { return m };
+        let files: Vec<&str> = r.zones.iter().map(|z| z.file.as_str()).collect();
+        for (x, sound) in r.zones.iter().zip(crate::real::sounds(&files)) {
+            let Some(sound) = sound else { continue };
+            m.add(sound);
+            let mut z = zone(m.count() - 1);
+            z.root = x.note;
+            (z.key_lo, z.key_hi) = (x.lo as f32, x.hi as f32);
+            z.vel_lo = if x.soft == 0 { 0.0 } else { (x.soft as f32 - 0.5) / 127.0 };
+            z.vel_hi = if x.hard >= 127 { 1.0 } else { (x.hard as f32 + 0.4999) / 127.0 };
+            if let Some([from, to, over]) = x.round {
+                (z.loop_mode, z.loop_start, z.loop_end, z.loop_fade) = (1, from, to, over);
+            }
+            m.zones.push(z);
+        }
+        m.values = r.values.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        m
+    }))
+}
+
+/// Give a kit's pads their recordings.
+unsafe fn load_kit(k: *mut ffi::prismo_kit, name: &str) {
+    type Sounds = Vec<Option<(Vec<f32>, usize)>>;
+    static ALL: Mutex<Vec<(String, Arc<Sounds>)>> = Mutex::new(Vec::new());
+    let Some(real) = crate::real::kit(name) else { return };
+    let layers = || real.pads.iter().enumerate().flat_map(|(i, p)| p.layers.iter().map(move |l| (i, l)));
+    let sounds = {
+        let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+        match all.iter().find(|a| a.0 == name) {
+            Some(a) => a.1.clone(),
+            None => {
+                let files: Vec<&str> = layers().map(|(_, l)| l.file.as_str()).collect();
+                let s = Arc::new(crate::real::sounds(&files));
+                all.push((name.into(), s.clone()));
+                s
+            }
+        }
+    };
+    for ((pad, l), sound) in layers().zip(sounds.iter()) {
+        let Some((x, ch)) = sound else { continue };
+        let (frames, rate) = (ffi_len(x.len() / ch), crate::real::RATE as f32);
+        unsafe {
+            ffi::prismo_kit_pad_add_layer(k, pad as i32, x.as_ptr(), frames, *ch as i32, rate, l.soft, l.hard, l.take)
+        };
     }
 }
 
@@ -795,9 +870,14 @@ fn ffi_len(frames: usize) -> i32 {
 unsafe fn load_factory(s: *mut ffi::prismo_sampler, name: &str) {
     let Some(m) = factory(name) else { return };
     unsafe {
-        for audio in &m.samples {
-            ffi::prismo_sampler_add_sample(s, audio.as_ptr(), (audio.len() / 2) as i32, 2, RATE as f32);
-        }
+        let ready = m.ready.get_or_init(|| {
+            let all = ffi::prismo_sampler_new(RATE as f32, MAX_BLOCK as i32);
+            for (audio, ch) in std::mem::take(&mut *m.samples.lock().unwrap_or_else(|e| e.into_inner())) {
+                ffi::prismo_sampler_add_sample(all, audio.as_ptr(), (audio.len() / ch) as i32, ch as i32, RATE as f32);
+            }
+            Holds(all)
+        });
+        ffi::prismo_sampler_share_samples(s, ready.0);
         for z in &m.zones {
             ffi::prismo_sampler_add_zone(s, z);
         }

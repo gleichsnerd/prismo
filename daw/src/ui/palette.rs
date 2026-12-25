@@ -91,6 +91,11 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         ("Export each track separately (stems)".into(), "".into(), Message::ExportStems),
         ("Add a synth track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))),
         ("Add a drum track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::kit())),
+        (
+            "Add a piano, or another real instrument".into(),
+            "".into(),
+            Message::AddTrack(Kind::Instrument, Instrument::sampler("Grand piano")),
+        ),
         ("Add a sampler track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::sampler("Keys"))),
         ("Add an audio track".into(), "".into(), Message::AddTrack(Kind::Audio, Instrument::kit())),
         ("Add a group (takes the selected track)".into(), "".into(), Message::AddTrack(Kind::Group, Instrument::kit())),

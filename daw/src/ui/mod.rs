@@ -1019,6 +1019,7 @@ const OPENING: &str = "Getting the microphone. Allow it if you're asked, and rec
 pub fn choices() -> Vec<String> {
     use crate::sounds;
     let mut v: Vec<String> = crate::mine::names().into_iter().map(|n| format!("{}{n}", crate::mine::MINE)).collect();
+    v.extend(crate::real::INSTRUMENTS.iter().map(|n| Instrument::sampler(n).label()));
     for g in sounds::GROUPS {
         let own = PRISM_PATCHES.iter().map(|(n, _)| *n).filter(|n| sounds::group(Some(n)) == g);
         let more = sounds::SYNTH.iter().filter(|s| s.0 == g).map(|s| s.1);
@@ -1110,7 +1111,7 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
     if matches!(label, "Kit" | "Drum kit") {
         return Some(Instrument::kit());
     }
-    if let Some(name) = label.strip_prefix("Sampler · ") {
+    if let Some(name) = label.strip_prefix("Sampler · ").or(label.strip_prefix("Real · ")) {
         return Some(Instrument::sampler(name));
     }
     if let Some(name) = label.strip_prefix("Drum kit · ") {
@@ -1260,7 +1261,7 @@ pub fn template(name: &str) -> Set {
             let mut s = Set { name: "My first song".into(), loop_end: 4.0, ..Set::default() };
             let drums = s.add_track("Drums", Instrument::kit());
             s.add_track("Bass", Instrument::prism(Some("Reese")));
-            s.add_track("Keys", Instrument::sampler("Keys"));
+            s.add_track("Piano", Instrument::sampler("Grand piano"));
             // (a bar of it: all of what's looping is there to be filled, so none of it's silent)
             s.add_clip(drums, 0.0, 4.0);
             s
@@ -1269,7 +1270,7 @@ pub fn template(name: &str) -> Set {
             let mut s = Set { name: "Beat".into(), ..Set::default() };
             s.add_track("Drums", Instrument::kit());
             s.add_track("Bass", Instrument::prism(Some("Reese")));
-            s.add_track("Keys", Instrument::sampler("Keys"));
+            s.add_track("Piano", Instrument::sampler("Grand piano"));
             let r = s.add_track_of("Space", Kind::Return, Instrument::kit());
             s.add_device(r, "reverb");
             s
@@ -3770,6 +3771,11 @@ impl App {
                     (_, Instrument::Prism { patch, .. }) => crate::sounds::group(patch.as_deref()),
                     (_, i @ Instrument::Own { .. }) => &i.label().split(" · ").next().unwrap_or("Synth").to_string(),
                     (_, Instrument::Kit { .. }) => "Drums",
+                    (_, Instrument::Sampler { instrument, .. })
+                        if crate::real::INSTRUMENTS.contains(&instrument.as_str()) =>
+                    {
+                        instrument
+                    }
                     (_, Instrument::Sampler { .. }) => "Sampler",
                     (_, Instrument::Plugin { name, .. } | Instrument::Gear { port: name, .. }) => name.as_str(),
                 };

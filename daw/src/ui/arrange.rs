@@ -478,9 +478,9 @@ impl App {
                     Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))
                 ),
                 choice(
-                    "Sampler",
-                    "Piano, strings, samples",
-                    Message::AddTrack(Kind::Instrument, Instrument::sampler("Keys"))
+                    "Piano",
+                    "Or sax, harp, organ",
+                    Message::AddTrack(Kind::Instrument, Instrument::sampler("Grand piano"))
                 ),
                 choice("Record", "A voice or an instrument", Message::AddTrack(Kind::Audio, Instrument::kit())),
             ]
@@ -501,7 +501,7 @@ impl App {
                 row![
                     add("Synth", Kind::Instrument, Instrument::prism(Some("Pluck"))),
                     add("Drums", Kind::Instrument, Instrument::kit()),
-                    add("Sampler", Kind::Instrument, Instrument::sampler("Keys")),
+                    add("Piano", Kind::Instrument, Instrument::sampler("Grand piano")),
                     add("Audio", Kind::Audio, Instrument::kit()),
                 ]
                 .spacing(5),

@@ -76,6 +76,10 @@ int prismo_sampler_add_sample(prismo_sampler *s, const float *audio, int frames,
     return s ? sample_add_memory(s, audio, frames, channels, sample_rate) : -1;
 }
 
+int prismo_sampler_share_samples(prismo_sampler *s, const prismo_sampler *from) {
+    return s && from ? sample_share(s, from) : -1;
+}
+
 int prismo_sampler_set_streams(prismo_sampler *s, const prismo_sampler_streams *st) {
     if (!s) return -1;
     if (!st) {

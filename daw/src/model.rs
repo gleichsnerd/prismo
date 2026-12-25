@@ -553,6 +553,9 @@ impl Instrument {
             Instrument::Kit { name: None, .. } => "Drum kit".into(),
             Instrument::Kit { name: Some(n), .. } => format!("Drum kit · {n}"),
             Instrument::Sampler { instrument, sample: Some(_), .. } => format!("{}{instrument}", crate::mine::MINE),
+            Instrument::Sampler { instrument, .. } if crate::real::INSTRUMENTS.contains(&instrument.as_str()) => {
+                format!("Real · {instrument}")
+            }
             Instrument::Sampler { instrument, .. } => format!("Sampler · {instrument}"),
             Instrument::Own { synth, sound, .. } => {
                 let known = sound.as_deref().and_then(|n| synth.sounds().iter().find(|x| x.1 == n));

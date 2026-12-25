@@ -824,6 +824,40 @@ static void test_levels_offsets_and_render(void) {
     prismo_sampler_free(s);
 }
 
+static void test_sharing(void) {
+    float *a = make_sine(440.0, RATE, 24000), *b = make_sine(1000.0, RATE, 24000);
+    prismo_sampler *from = plain(), *s = plain(), *own = plain();
+    CHECK(prismo_sampler_add_sample(from, a, 24000, 1, 0) == 0);
+    CHECK(prismo_sampler_add_sample(from, b, 24000, 1, 0) == 1);
+    /* after its own, and the same to the bit as a copy */
+    CHECK(prismo_sampler_add_sample(s, a, 24000, 1, 0) == 0);
+    CHECK(prismo_sampler_share_samples(s, from) == 1);
+    CHECK(prismo_sampler_sample_count(s) == 3 && prismo_sampler_sample_frames(s, 2) == 24000);
+    add_zone(s, 2, 60);
+    add_zone(own, prismo_sampler_add_sample(own, b, 24000, 1, 0), 60);
+    prismo_sampler_note_on(s, 75, 1.f);
+    prismo_sampler_note_on(own, 75, 1.f);
+    float *x = play(s, 6000), *y = play(own, 6000);
+    CHECK(rms(x, 6000, 0) > 0.1 && memcmp(x, y, sizeof(float) * 12000) == 0);
+    free(x);
+    free(y);
+    /* gone from the one, they're still the other's */
+    prismo_sampler_clear(s);
+    CHECK(prismo_sampler_sample_count(s) == 0);
+    prismo_sampler_free(s);
+    add_zone(from, 1, 60);
+    prismo_sampler_note_on(from, 60, 1.f);
+    x = play(from, 6000);
+    CHECK(rms(x, 6000, 0) > 0.1);
+    free(x);
+    CHECK(prismo_sampler_share_samples(from, from) == -1);
+    CHECK(prismo_sampler_share_samples(NULL, from) == -1);
+    prismo_sampler_free(from);
+    prismo_sampler_free(own);
+    free(a);
+    free(b);
+}
+
 int main(void) {
     test_lifetime_and_params();
     test_samples_and_zones();
@@ -836,6 +870,7 @@ int main(void) {
     test_polyphony();
     test_release_trigger_and_pedal();
     test_streams();
+    test_sharing();
     test_antialiasing();
     test_glide_and_envelopes();
     test_filter();

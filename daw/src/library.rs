@@ -29,6 +29,8 @@ enum Make {
     Held(&'static str, Vec<u8>, f64, f32),
     /// a cymbal backwards, up to its beginning
     Reversed(Instrument, u8),
+    /// a recording of a real one
+    Real(&'static str),
     /// everything low and loud at once, in a big room
     Impact(Instrument),
     Loop(usize, Piece),
@@ -389,6 +391,9 @@ pub fn items() -> Vec<Item> {
         add(format!("Effects/{called} impact"), Make::Impact(kit(k)));
         add(format!("Effects/{called} reverse sweep"), Make::Reversed(kit(k), 45));
     }
+    for h in crate::real::hits() {
+        add(h.name.clone(), Make::Real(&h.file));
+    }
     for (group, sound, _) in crate::sounds::SYNTH {
         let s: &'static str = sound;
         match *group {
@@ -632,6 +637,11 @@ impl Item {
                 let (s, _) = holding(kit, &[(*key, 1.0)], 0.25);
                 finish(play(&s, 4.0), 0.89)
             }
+            Make::Real(file) => {
+                let (x, ch) = crate::real::sound(file).unwrap_or_default();
+                let x = if ch == 1 { x.iter().flat_map(|v| [*v, *v]).collect() } else { x };
+                finish(x, 0.89)
+            }
             Make::Held(sound, keys, secs, room) => {
                 let v = if keys.len() > 1 { 0.7 } else { 0.9 };
                 let keys: Vec<(u8, f32)> = keys.iter().map(|k| (*k, v)).collect();
@@ -762,9 +772,10 @@ pub struct Going {
     pub stop: AtomicBool,
 }
 
-const ABOUT: &str = "These sounds were made by Prismo, on this computer.\n\n\
+const ABOUT: &str = "These sounds were made by Prismo, on this computer, all but the real drums and bells among\n\
+them: those are from the Versilian Community Sample Library, which its makers gave to everybody.\n\n\
 They're yours to use in anything, sold or not, changed or not. Nobody needs asking or thanking.\n\
-(Prismo's makers give up any rights in them: https://creativecommons.org/publicdomain/zero/1.0/)\n\n\
+(Prismo's makers give up any rights in them, as Versilian Studios did: https://creativecommons.org/publicdomain/zero/1.0/)\n\n\
 Every loop with \"Am\" in its name is in A minor and C major, which share their notes, so any of\n\
 them goes with any other. The number is its tempo: Prismo fits a loop to your song's as it's added.\n";
 

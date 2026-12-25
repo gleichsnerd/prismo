@@ -69,6 +69,12 @@ PRISMO_SAMPLER_API const char *prismo_sampler_version(void);
 PRISMO_SAMPLER_API int prismo_sampler_add_sample(prismo_sampler *s, const float *audio, int frames, int channels,
                                                  float sample_rate);
 
+/* Play another sampler's samples (those in memory) without a copy of them: they're added after
+ * this one's own, in order. Returns the id of the first, or -1. `from` has to outlast this one,
+ * or this one's prismo_sampler_clear, with its samples as they are; neither changes them, so the
+ * two may be on different threads. For many players of one big instrument. */
+PRISMO_SAMPLER_API int prismo_sampler_share_samples(prismo_sampler *s, const prismo_sampler *from);
+
 /* Long samples can stay on disk. The host keeps a few blocks of each stream in
  * memory and hands them over as asked, on the audio thread, so `block` must
  * never wait: return NULL for a block not in yet (it plays as silence) and

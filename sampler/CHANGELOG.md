@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `prismo_sampler_share_samples`: play another sampler's samples without a copy of them.
+- Loading is over twice as fast again: the band-limited copies are built a tap at a time over
+  runs of frames, which compilers turn into vector instructions. The sound is the same.
 - `prismo_sampler_tune`: each key's distance from equal temperament, for other tunings.
 - Sample rates up to 4 MHz (was 1 MHz): plugin hosts and validators ask for odd ones.
 - The public symbols are exported only from shared builds (`PRISMO_SAMPLER_SHARED`).

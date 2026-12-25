@@ -50,6 +50,9 @@ it.
 - **Controllers**: Launchpad X, Mini MK3, Pro MK3 and MK2, APC mini and mk2, Launchkey MK3,
   nanoKONTROL2, MPK mini, MiniLab 3 and fader boxes that speak Mackie Control work as they're
   plugged in: pads start clips and light up as they do, faders are volumes, knobs the sound.
+- **Real instruments**: two pianos, harpsichord, organ, harp, sax, recorder, harmonica, mallets
+  and more, and two kits of real drums, recorded note by note and carried in the program. (They're
+  from the Versilian Community Sample Library, CC0; `tools/recordings.py` makes the pack.)
 - **Sound over the network** with Live and anything else that has Link Audio: they can take
   in the song or any track, and audio tracks record theirs, put back in time.
 - **In time with others**: Ableton Link, coming in on their bar; or following the beat a
@@ -196,6 +199,7 @@ src/
   volts.rs       playing a modular by voltage
   film.rs        a film's picture at any moment
   parts.rs       taking a recording apart
+  real.rs        the real instruments and drums (recordings/)
   reader.rs      telling a screen reader what's in the window (ui/say.rs says it)
   library.rs     the sound library's recipes, and making it
   opened.rs      files the system asks to have opened (a double click, on macOS)

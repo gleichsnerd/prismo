@@ -862,7 +862,27 @@ fn guess(about: &str) -> Instrument {
     if has(&["drum", "kit", "beat", "perc", "808", "909"]) && !has(&["bass"]) {
         return kit();
     }
-    if has(&["piano", "keys", "electric", "rhodes", "organ"]) {
+    for (words, real) in [
+        (&["upright"][..], "Upright piano"),
+        (&["harpsichord", "clav"], "Harpsichord"),
+        (&["organ"], "Pipe organ"),
+        (&["harmonica"], "Harmonica"),
+        (&["harp"], "Harp"),
+        (&["sax"], "Saxophone"),
+        (&["recorder", "flute"], "Recorder"),
+        (&["vibraphone", "vibes"], "Vibraphone"),
+        (&["marimba"], "Marimba"),
+        (&["xylophone"], "Xylophone"),
+        (&["glock", "celesta", "music box"], "Glockenspiel"),
+        (&["kalimba", "mbira"], "Thumb piano"),
+        (&["tubular", "chime"], "Tubular bells"),
+        (&["grand", "acoustic piano"], "Grand piano"),
+    ] {
+        if has(words) {
+            return Instrument::sampler(real);
+        }
+    }
+    if has(&["piano", "keys", "electric", "rhodes"]) {
         return Instrument::sampler("Keys");
     }
     let group = match () {

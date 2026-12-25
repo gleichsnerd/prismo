@@ -432,6 +432,9 @@ pub const SYNTH: &[(&str, &str, &str)] = &[
 
 /// Drum kits, besides the plain one: made of the same drums, tuned and treated.
 pub const KITS: &[(&str, &str)] = &[
+    // (recordings: real.rs)
+    ("Real drums", "all.decay=10 all.tune=0 all.vel_amp=.6 volume=6.5"),
+    ("Real hand drums", "all.decay=10 all.tune=0 all.vel_amp=.6 volume=6.5"),
     (
         "Deep",
         "all.tune=-3 kick.tune=-5 kick.level=2 kick.tone=.35 snare.tune=-4 snare.decay=.5 all.cutoff=9000 all.filter=1 closedhat.level=-3 openhat.level=-3 kick.filter=0 volume=-0.8",

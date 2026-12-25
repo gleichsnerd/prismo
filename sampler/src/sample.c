@@ -38,26 +38,41 @@ static void taps_build(float *taps) {
 }
 
 /* half the rate of `in` (n frames) into a new array of (n + 1) / 2 frames. The filter is
- * symmetric, so each pair of taps either side of the middle shares one multiply. */
+ * symmetric, so each pair of taps either side of the middle shares one multiply. It's done a tap
+ * at a time over a run of outputs, not an output at a time over the taps: the even frames and the
+ * odd ones each lie side by side, so a compiler can do several at once and the sums come out the
+ * same. */
+#define RUN 256
+
+static void add_pair(float *restrict out, const float *restrict a, const float *restrict b, float t) {
+    for (int i = 0; i < RUN; i++) out[i] += t * (a[i] + b[i]);
+}
+
 static float *decimate(const float *taps, const float *in, int n, int *out_n) {
-    int m = (n + 1) / 2;
-    float *out = (float *)malloc(sizeof(float) * (size_t)m);
-    if (!out) return NULL;
-    const int mid = (TAPS - 1) / 2;
-    for (int o = 0; o < m; o++) {
-        int c = 2 * o;
-        float acc = taps[mid] * in[c];
-        if (c - mid >= 0 && c + mid < n) {
-            const float *lo = in + c - mid, *hi = in + c + mid;
-            for (int k = 0; k < mid; k++) acc += taps[k] * (lo[k] + hi[-k]);
-        } else {
-            for (int k = 0; k < mid; k++) {
-                int a = c - mid + k, b = c + mid - k;
-                acc += taps[k] * ((a >= 0 ? in[a] : 0.f) + (b < n ? in[b] : 0.f));
-            }
-        }
-        out[o] = acc;
+    const int m = (n + 1) / 2, mid = (TAPS - 1) / 2, runs = (m + RUN - 1) / RUN;
+    /* even and odd frames, with silence before and after for the filter to reach into */
+    const size_t pad = TAPS, half = (size_t)runs * RUN + 2 * pad;
+    float *out = (float *)malloc(sizeof(float) * (size_t)runs * RUN);
+    float *both = (float *)calloc(half * 2, sizeof(float));
+    if (!out || !both) {
+        free(out);
+        free(both);
+        return NULL;
     }
+    float *part[2] = {both + pad, both + half + pad};
+    for (int i = 0; i < n; i++) part[i & 1][i >> 1] = in[i];
+    for (int r = 0; r < runs; r++) {
+        float *o = out + (size_t)r * RUN;
+        const float *c = part[0] + (size_t)r * RUN;
+        for (int i = 0; i < RUN; i++) o[i] = taps[mid] * c[i];
+        for (int k = 0; k < mid; k++) {
+            /* frames 2 * i - d and 2 * i + d */
+            const int d = mid - k, odd = d & 1;
+            const float *p = part[odd] + (size_t)r * RUN;
+            add_pair(o, p - (d + odd) / 2, p + (d - odd) / 2, taps[k]);
+        }
+    }
+    free(both);
     *out_n = m;
     return out;
 }
@@ -73,6 +88,10 @@ static sample *sample_slot(prismo_sampler *s) {
 }
 
 static void sample_release(sample *sm) {
+    if (sm->shared) {
+        memset(sm, 0, sizeof *sm);
+        return;
+    }
     for (int lv = 0; lv < MIPS; lv++)
         for (int c = 0; c < 2; c++) free(sm->level[lv][c]);
     memset(sm, 0, sizeof *sm);
@@ -111,6 +130,26 @@ int sample_add_memory(prismo_sampler *s, const float *audio, int frames, int cha
 fail:
     sample_release(sm);
     return -1;
+}
+
+int sample_share(prismo_sampler *s, const prismo_sampler *from) {
+    const int first = s->sample_count;
+    if (s == from) return -1;
+    for (int i = 0; i < from->sample_count; i++) {
+        if (from->samples[i].streamed) return -1;
+    }
+    if (first + from->sample_count > PRISMO_SAMPLER_MAX_SAMPLES) return -1;
+    for (int i = 0; i < from->sample_count; i++) {
+        sample *sm = sample_slot(s);
+        if (!sm) {
+            s->sample_count = first;
+            return -1;
+        }
+        *sm = from->samples[i];
+        sm->shared = 1;
+        s->sample_count++;
+    }
+    return first;
 }
 
 int sample_add_stream(prismo_sampler *s, int left, int right, float rate) {

@@ -34,6 +34,7 @@ typedef struct sample {
     /* on streams instead */
     int streamed;
     int stream[2];
+    int shared; /* another sampler's: not to be freed here */
 } sample;
 
 /* A reader caches the stream block it read last, per channel: blocks may only be held for one
@@ -126,6 +127,7 @@ struct prismo_sampler {
 /* sample.c */
 int sample_add_memory(prismo_sampler *s, const float *audio, int frames, int channels, float rate);
 int sample_add_stream(prismo_sampler *s, int left, int right, float rate);
+int sample_share(prismo_sampler *s, const prismo_sampler *from);
 void sample_free_all(prismo_sampler *s);
 /* one frame at `pos` (level-0 frames) from band-limited level `lv`, into l and r */
 void sample_read(prismo_sampler *s, const sample *sm, reader *rd, double pos, int lv, int hq, float *l, float *r);

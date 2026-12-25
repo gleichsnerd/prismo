@@ -2073,7 +2073,7 @@ impl App {
         let mut head = column![head].spacing(6);
         if shelf == "Instruments" {
             let mut kinds = row![].spacing(4);
-            for g in ["All", "Mine"].iter().chain(crate::sounds::GROUPS.iter()) {
+            for g in ["All", "Mine", "Real"].iter().chain(crate::sounds::GROUPS.iter()) {
                 kinds = kinds.push(small(*g, self.browse_group == *g, AMBER(), Message::BrowseGroup(g.to_string())));
             }
             if !self.wires.gear.is_empty() {
@@ -3284,6 +3284,7 @@ fn kind_of(label: &str) -> (&'static str, &str) {
         "Pluck" => "Pluck",
         "Effect" => "Effect",
         "My gear" => "My gear",
+        "Real" => "Real",
         // (the sampler's two)
         "Sampler" if name == "Keys" => "Keys",
         "Sampler" => "Pad",

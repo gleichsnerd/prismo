@@ -3216,3 +3216,20 @@ fn others_sounds_are_recorded() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn real_instruments_are_among_the_sounds() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::SetInstrument(t, "Real · Grand piano".into()));
+    assert_eq!(app.set.track(t).unwrap().instrument, prismo_daw::model::Instrument::sampler("Grand piano"));
+    let _ = app.update(Message::SelectTrack(t));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    shot(&app, "real-piano");
+    app.panel = true;
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let _ = app.update(Message::BrowseShelf("Instruments".into()));
+    let _ = app.update(Message::BrowseGroup("Real".into()));
+    shot(&app, "real-browse");
+    shot(&App::new(Set::default(), None, false), "start-with");
+}
