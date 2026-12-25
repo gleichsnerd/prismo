@@ -421,6 +421,10 @@ pub fn plain(label: &str) -> &str {
         "Freq 1" => "Frequency 1",
         "Freq 2" => "Frequency 2",
         "Q" => "Narrowness",
+        "Curve A" => "Attack curve",
+        "Curve d" => "Decay curve",
+        "Curve r" => "Release curve",
+        "Keytrack" | "Key" => "Key tracking",
         "Wet Low cut" => "Trim lows",
         "Wet High cut" => "Trim highs",
         "Q 1" => "Narrow 1",
@@ -430,7 +434,24 @@ pub fn plain(label: &str) -> &str {
 }
 
 /// And one of its choices.
-pub fn plain_choice(c: &str) -> String {
+pub fn plain_choice(label: &str, c: &str) -> String {
+    match (label, c) {
+        // (what part of the sound an effect is on)
+        ("Place", "Main") => return "All of it".into(),
+        ("Place", "Low") => return "Only lows".into(),
+        ("Place", "Mid") => return "Only middle".into(),
+        ("Place", "High") => return "Only highs".into(),
+        ("Place", "M") => return "Only centre".into(),
+        ("Place", "S") => return "Only sides".into(),
+        ("Route", "F1") => return "Filter 1".into(),
+        ("Route", "F2") => return "Filter 2".into(),
+        ("Route", "Direct") => return "No filter".into(),
+        ("Route", "None") => return "Buses only".into(),
+        ("Route", "Serial") => return "In a row".into(),
+        ("Route", "Parallel") => return "Side by side".into(),
+        ("Follow", "Osc A") => return "Osc. A".into(),
+        _ => {}
+    }
     // (as the studio has them)
     let filter = match c {
         "Low" | "Low 12" | "Low pass 12" => "Keep lows",
@@ -516,13 +537,133 @@ impl std::fmt::Display for Nth {
     }
 }
 
-/// A choice in a list, worded plainly.
+/// A choice in a list, worded plainly: whose it is, and which.
 #[derive(Clone, PartialEq)]
-pub struct Said(pub String);
+pub struct Said(pub String, pub String);
 impl std::fmt::Display for Said {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&plain_choice(&self.0))
+        f.write_str(&plain_choice(&self.0, &self.1))
     }
+}
+
+/// What a control does. One inside an instrument is explained by where it is, for there the same word
+/// can mean another thing.
+pub fn explains(p: &crate::params::ParamSpec) -> Option<&'static str> {
+    inner(&p.group, &p.label).or_else(|| control(&p.label))
+}
+
+/// The controls of the synth's, the sampler's and the drum kit's own pages.
+fn inner(group: &str, label: &str) -> Option<&'static str> {
+    let osc = group.starts_with("Oscillator ");
+    let env = group.starts_with("Envelope ") || group == "Volume envelope" || group == "Amp";
+    let lfo = group.starts_with("LFO ");
+    let filter = group.starts_with("Filter ");
+    Some(match label {
+        "Attack" if env => "How long it takes to rise to full, once a note's played",
+        "Decay" if env => "How long it takes to fall from there to where it's held",
+        "Sustain" if env => "Where it stays for as long as the note's held",
+        "Release" if env => "How long it takes to fall away, once the note's let go",
+        "Hold" if env || group == "Global" => "How long it stays at full before it starts to fall",
+        "Attack curve" | "Curve A" => "The shape of the rise. Up is quick at first, down is slow at first",
+        "Decay curve" | "Curve d" => "The shape of the fall to where it's held. Up drops at once, down lingers",
+        "Release curve" | "Curve r" => "The shape of the last fall. Up drops at once, down lingers",
+        "Rate" if lfo => "How fast it goes round, when Sync is off",
+        "Sync" if lfo => "Goes round in time with the song, once in this long. Off to set the rate yourself",
+        "Shape" if lfo => "The path it follows as it goes round",
+        "Mode" if lfo => "Free runs all the time, Note starts over with each note, Once goes round a single time",
+        "Phase" if lfo => "Where on its way round it starts",
+        "Rise" if lfo => "How long after a note starts it takes to come in fully",
+        "Smooth" if lfo => "Rounds off its corners and jumps",
+        "Type" if osc => "Where its sound comes from: a wavetable, a recording, grains of one, or its spectrum",
+        "Type" if group == "Noise" => "Plain noise, or a recording",
+        "Position" => "Which of its waves is heard, or where in the recording",
+        "Warp" => "How far the wave's bent, in the way Warp mode says. For grains, how long each one is",
+        "Warp mode" => "The way the wave's bent out of shape by Warp",
+        "Warp 2" => "A second bend, on top of the first. For grains, how many there are",
+        "Warp 2 mode" => "The way it's bent by Warp 2",
+        "Warp source" => "Which sound does the bending, for the kinds that take another: FM, AM and Ring",
+        "Octave" => "Up or down by whole octaves",
+        "Semitones" => "Up or down a key at a time",
+        "Fine" => "Up or down by hundredths of a key",
+        "Unison" => "How many copies of it play at once: more is thicker",
+        "Blend" => "How loud the copies are beside the one in the middle. For grains, how scattered they are",
+        "Stack" => "The copies are close together in pitch, or play a chord",
+        "Spread" if osc => "How the copies sit between the furthest two: evenly, or crowded to the middle",
+        "Spread" if filter => "Moves the filter lower on the left and higher on the right, for a wider sound",
+        "Phase" => "Where in its wave a note starts",
+        "Random" => "How much where it starts changes from note to note. At nothing, every note starts the same",
+        "Route" if group == "Global" => "One filter into the other, or the two side by side",
+        "Route" => "Which filter it goes through, if any",
+        "Balance" => "With the filters side by side, how much goes to each: left is all Filter 1, right all Filter 2",
+        "Start" | "Start offset" => "How far into the recording a note starts",
+        "Start random" => "How much where a note starts changes from one to the next",
+        "Loop" => "Goes round part of the recording for as long as a note's held. Bounce goes there and back",
+        "Loop start" => "Where the part that goes round begins",
+        "Loop end" => "Where the part that goes round ends",
+        "Keytrack" => "On, higher keys play higher. Off, every key plays the same pitch",
+        "Key" | "Key tracking" => "How much the filter opens for higher keys, so they're as bright as low ones",
+        "Key low" => "The lowest key it plays on",
+        "Key high" => "The highest key it plays on",
+        "Scan" => "Moves on through the recording by itself: this fast, or backwards",
+        "To bus 1" | "To bus 2" => "How much of it goes straight to that bus, for the effects placed there",
+        "To main" => "How much of the filter's sound goes on to the effects",
+        "Follow" => "Its pitch goes by Oscillator A's octave and semitones, or by the key alone",
+        "Color" => "Dark to the left, bright to the right",
+        "Pitch" if group == "Noise" => "On, a recording plays higher on higher keys",
+        "Variation" => "What it does depends on the filter: which vowel for Formant, how dull the ringing is for Comb",
+        "Drive" if filter => "Pushes the sound into the filter, for warmth and then grit",
+        "Bus 1 send" | "Bus 2 send" => {
+            "How much of the whole sound goes to that bus as well, for the effects placed there"
+        }
+        "Main" => "How much of the sound goes to the main effects itself, beside what goes by the buses",
+        "Bus return" => "Whether the buses come back after the main effects, or go through them too",
+        "Rack drive" => {
+            "Pushes the sound harder into the effects, no louder overall: compressors and distortion do more"
+        }
+        "Split low" => "Where the lows end, for effects placed on only the lows, middle or highs",
+        "Split high" => "Where the highs begin, for effects placed on only the lows, middle or highs",
+        "Split slope" => "How sharply the lows, middle and highs are cut apart",
+        "Drift" => "Lets the pitch wander a little, as old synths do when they warm up",
+        "Rise time" => "How long Rise takes, for what it moves under What moves what",
+        "Rise sync" => "Has Rise take this long in the song's time. Off to set it with Rise time",
+        "Fall time" => "How long Fall takes after a note's let go, for what it moves under What moves what",
+        "Play mode" => {
+            "Poly plays chords. Mono plays one note at a time. Legato is Mono, and joined notes don't start afresh"
+        }
+        "Place" => "Which part of the sound this effect is on",
+        "Low cut" if group.starts_with("Effect ") => "Takes away what's below this as it leaves the effect",
+        "High cut" if group.starts_with("Effect ") => "Takes away what's above this as it leaves the effect",
+        "Wet Low cut" => "Takes the lows out of what the effect adds, and leaves the sound itself alone",
+        "Wet High cut" => "Takes the highs out of what the effect adds, and leaves the sound itself alone",
+        "Quality" => {
+            "How carefully it changes a recording's pitch. High sounds better, Draft is easier on the computer"
+        }
+        "Round robin" => "With several recordings of a note, whether they take turns or come at random",
+        "Filter envelope" => "How far each note opens the filter as it starts, or closes it",
+        "Filter attack" => "How long the filter takes to get there",
+        "Filter decay" => "How long it takes to come back to where it's held",
+        "Filter sustain" => "How much of that stays while a note's held",
+        "Filter release" => "How long it takes to go back once a note's let go",
+        "Velocity to level" => "How much harder playing is louder",
+        "Velocity to start" => "How much harder playing starts further into the recording",
+        "Velocity to cutoff" => "How much harder playing is brighter",
+        "Choke group" => "Drums in the same group cut each other short, as a closed hat does an open one. 0 is none",
+        "Snap" => "The click at the start of the hit",
+        "Mute" => "Silences this drum",
+        "Solo" => "Silences all the other drums",
+        _ if label.starts_with("Macro ") => {
+            "Moves whatever it's set to under What moves what: one knob for several things at once"
+        }
+        _ => return None,
+    })
+}
+
+/// Whether a control does anything here. (The kit has a player of patterns of its own, and sends to go
+/// with it, which are for programs that have none.)
+pub fn does_something(inst: &crate::model::Instrument, id: &str) -> bool {
+    let kit = matches!(inst, crate::model::Instrument::Kit { .. });
+    let idle = ["tempo", "swing", "steps_per_beat"].contains(&id) || id.ends_with(".send_a") || id.ends_with(".send_b");
+    !(kit && idle)
 }
 
 /// What a control does, from its name: the same words mean the same thing on every effect.
@@ -552,9 +693,7 @@ pub fn control(label: &str) -> Option<&'static str> {
         "Pre-delay" => "A gap before the room answers, which keeps the sound itself clear",
         "Time L" => "Time between echoes on the left, when In time is off",
         "Time R" => "Time between echoes on the right. With In time on, how the right differs from the left",
-        "In time" => {
-            "Echoes in time with the song, a note apart (D is dotted, T a triplet). Off to set the times yourself"
-        }
+        "In time" => "Echoes in time with the song, a note apart. Off to set the times yourself",
         "Stages" => "How many hollows the swirl has",
         "Flip" => "Turns the wave upside down, for when two microphones cancel each other out",
         "Shift" => "How far every pitch moves, up or down",
@@ -1012,6 +1151,22 @@ mod tests {
 mod plainly {
     use super::*;
 
+    /// Every control there is says what it does.
+    #[test]
+    fn every_control_explains_itself() {
+        use crate::model::Instrument;
+        let mut bare = vec![];
+        for i in [Instrument::prism(None), Instrument::sampler("Keys"), Instrument::kit()] {
+            for p in crate::params::instrument(&i) {
+                let known = p.group == "Modulation" || crate::devices::lettered(&p.id).is_some();
+                if !known && does_something(&i, &p.id) && explains(p).is_none() {
+                    bare.push(format!("{} / {}", p.group, p.label));
+                }
+            }
+        }
+        assert!(bare.is_empty(), "{bare:?}");
+    }
+
     /// No control or choice is shown in shorthand, and no two choices of one come out the same.
     #[test]
     fn whole_words() {
@@ -1024,7 +1179,7 @@ mod plainly {
             {
                 bad.push(l.to_string());
             }
-            let said: Vec<String> = p.choices.iter().map(|c| plain_choice(c)).collect();
+            let said: Vec<String> = p.choices.iter().map(|c| plain_choice(&p.label, c)).collect();
             bad.extend(said.iter().filter(|c| c.starts_with("1/") && c.ends_with(['T', 'D'])).cloned());
             let mut once = said.clone();
             once.sort();
@@ -1032,6 +1187,9 @@ mod plainly {
             assert_eq!(once.len(), said.len(), "{}: {said:?}", p.label);
         }
         assert!(bad.is_empty(), "{bad:?}");
-        assert_eq!((plain_choice("1/16T").as_str(), plain_choice("Diode").as_str()), ("1/16 triplet", "Diode"));
+        assert_eq!(
+            (plain_choice("In time", "1/16T").as_str(), plain_choice("Mode", "Diode").as_str()),
+            ("1/16 triplet", "Diode")
+        );
     }
 }

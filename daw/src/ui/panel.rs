@@ -461,16 +461,16 @@ impl App {
             let now = spec.choice(value);
             let on = move |v| Message::Once(Box::new(on(v)));
             let choice: Element<'a, Message> = if spec.is_switch() {
-                button(text(super::tips::plain_choice(&spec.choices[now.min(1)])).size(11).font(SANS))
+                button(text(super::tips::plain_choice(&spec.label, &spec.choices[now.min(1)])).size(11).font(SANS))
                     .padding([4, 10])
                     .style(chip(now == 1, col))
                     .on_press(on(spec.choice_value(1 - now)))
                     .into()
             } else {
                 let all = &spec.choices;
-                let said: Vec<_> = all.iter().cloned().map(super::tips::Said).collect();
-                pick_list(said, all.get(now).cloned().map(super::tips::Said), move |c| {
-                    on(spec.choice_value(all.iter().position(|x| *x == c.0).unwrap_or(0)))
+                let said: Vec<_> = all.iter().map(|c| super::tips::Said(spec.label.clone(), c.clone())).collect();
+                pick_list(said, all.get(now).map(|c| super::tips::Said(spec.label.clone(), c.clone())), move |c| {
+                    on(spec.choice_value(all.iter().position(|x| *x == c.1).unwrap_or(0)))
                 })
                 .named(super::tips::plain(&spec.label))
                 .text_size(11)
@@ -492,7 +492,7 @@ impl App {
                 .width(super::widgets::KNOB_W)
                 .height(KNOB_H)
                 .center_x(super::widgets::KNOB_W),
-                match super::tips::control(&spec.label) {
+                match super::tips::explains(spec) {
                     Some(w) => format!("{}: {w}", super::tips::plain(&spec.label)),
                     None => super::tips::plain(&spec.label).into(),
                 },
@@ -508,7 +508,7 @@ impl App {
                 .automated(automated)
                 .says(says)
                 .view(),
-            match super::tips::control(&spec.label) {
+            match super::tips::explains(spec) {
                 Some(w) => format!("{}: {w}. Drag up or down", super::tips::plain(&spec.label)),
                 None => format!("{}. Drag up or down (Shift for fine)", super::tips::plain(&spec.label)),
             },
@@ -547,7 +547,7 @@ impl App {
                 // (what an effect that's off would do is nobody's business)
                 let fx = p.group.strip_prefix("Effect ").and_then(|n| n.parse().ok());
                 let off = fx.is_some_and(|n| crate::devices::inside(&t.instrument, n).is_none());
-                if off && !p.id.ends_with("_type") {
+                if off && !p.id.ends_with("_type") || !super::tips::does_something(&t.instrument, &p.id) {
                     return false;
                 }
                 let Some(real) = crate::devices::really(&t.instrument, p) else { return false };
@@ -670,8 +670,7 @@ impl App {
             body = body
                 .push(note("Effects need its sound: plug it into your sound card, and choose where under Heard from"));
         } else if few {
-            let all =
-                rest.map(|g| small(format!("All {} controls", specs.len()), false, VIOLET(), Message::InstGroup(g)));
+            let all = rest.map(|g| small("All its controls", false, VIOLET(), Message::InstGroup(g)));
             body = body.push(
                 row![
                     note("These shape the sound most. Point at one and press its \u{2026} to have it change by itself"),

@@ -120,7 +120,7 @@ impl<'a> Knob<'a, super::Message> {
         let (set, release) = (self.on_change.clone(), self.on_release.clone());
         says(iced::widget::Canvas::new(self).width(KNOB_W).height(KNOB_H), move |ask| {
             let mut t = Talk {
-                value: super::tips::plain_choice(&says_so.clone().unwrap_or_else(|| spec.show(now))),
+                value: super::tips::plain_choice(&spec.label, &says_so.clone().unwrap_or_else(|| spec.show(now))),
                 range: Some((spec.min, spec.max, now)),
                 ..Talk::new(Role::Slider, super::tips::plain(&spec.label))
             };
@@ -263,7 +263,10 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
         for (content, y, color, font) in [
             (short(super::tips::plain(&self.spec.label)), 52.0, DIM(), SANS),
             (
-                super::tips::plain_choice(&self.says.clone().unwrap_or_else(|| self.spec.show(self.value))),
+                super::tips::plain_choice(
+                    &self.spec.label,
+                    &self.says.clone().unwrap_or_else(|| self.spec.show(self.value)),
+                ),
                 64.0,
                 if state.drag.is_some() {
                     self.color
