@@ -57,7 +57,7 @@ impl App {
             Kind::Return => "Shared effect".into(),
             Kind::Master => "Master".into(),
         })
-        .size(10)
+        .size(11)
         .font(SANS)
         .color(DIM());
         let mut out_col = column![name, kind].spacing(3).align_x(Alignment::Center);
@@ -67,7 +67,7 @@ impl App {
             let mut outs: Vec<String> = vec!["Master".into()];
             outs.extend(self.set.tracks.iter().filter(|g| g.kind == Kind::Group && g.id != id).map(|g| g.name.clone()));
             let current = t.output.and_then(|g| self.set.track(g)).map(|g| g.name.clone()).or(Some("Master".into()));
-            out_col = out_col.push(text("Goes to").size(10).font(SANS).color(DIM())).push(
+            out_col = out_col.push(text("Goes to").size(11).font(SANS).color(DIM())).push(
                 pick_list(outs, current, move |n| Message::Output(id, n))
                     .named("Goes to")
                     .text_size(10)
@@ -84,7 +84,7 @@ impl App {
             devs = devs.push(
                 row![
                     super::tips::tip(
-                        button(text(label).size(10).font(SANS))
+                        button(text(label).size(11).font(SANS))
                             .padding([1, 4])
                             .width(Fill)
                             .style(chip(d.on, col))
@@ -94,7 +94,7 @@ impl App {
                         iced::widget::tooltip::Position::Bottom,
                     ),
                     super::tips::tip(
-                        button(text("x").size(10).font(SANS))
+                        button(text("x").size(11).font(SANS))
                             .named(format!("Take off {label}"))
                             .padding([1, 4])
                             .style(quiet(false, ROSE()))
@@ -124,7 +124,7 @@ impl App {
                 let to = self.set.track(s.to).map(|r| r.name.clone()).unwrap_or_default();
                 sends = sends.push(
                     row![
-                        text(to.chars().take(5).collect::<String>()).size(10).font(SANS).color(DIM()).width(30),
+                        text(to.chars().take(5).collect::<String>()).size(11).font(SANS).color(DIM()).width(30),
                         slider(-60.0..=6.0, s.level, move |v| Message::SendLevel(id, k, v))
                             .named("Send level")
                             .shows(super::say::db)
@@ -175,7 +175,7 @@ impl App {
         let level = column![
             text(if t.volume <= -60.0 { "-inf".into() } else { format!("{:+.1}", t.volume) }).size(11).font(MONO),
             text(if peak < -59.0 { "-".into() } else { format!("{peak:.1}") })
-                .size(10)
+                .size(11)
                 .font(MONO)
                 .color(if peak > 0.0 { ROSE() } else { DIM() }),
         ]
@@ -193,19 +193,19 @@ impl App {
         let mut body = column![
             container(Space::new()).height(2).width(Fill).style(lit(col, sel)),
             out_col,
-            text("Effects").size(10).font(SANS).color(DIM()),
+            text("Effects").size(11).font(SANS).color(DIM()),
             devs,
         ]
         .spacing(5);
         // (nothing to send to till there's a shared effect)
         if !matches!(t.kind, Kind::Return | Kind::Master) && self.set.tracks.iter().any(|r| r.kind == Kind::Return) {
-            body = body.push(text("Sends").size(10).font(SANS).color(DIM())).push(sends);
+            body = body.push(text("Sends").size(11).font(SANS).color(DIM())).push(sends);
         }
         if t.kind == Kind::Master {
             let (m, s, i) = self.lufs;
             body = body.push(
                 column![
-                    text("Loudness").size(10).font(SANS).color(DIM()),
+                    text("Loudness").size(11).font(SANS).color(DIM()),
                     loud("now", m, TEXT()),
                     loud("lately", s, TEXT()),
                     loud("overall", i, MINT()),
@@ -222,7 +222,7 @@ impl App {
             .spacing(5)
             .align_x(Alignment::Center)
             .height(iced::Length::FillPortion(3))
-            .push(row![text("Pan").size(10).font(SANS).color(DIM()), pan].spacing(4).align_y(Alignment::Center))
+            .push(row![text("Pan").size(11).font(SANS).color(DIM()), pan].spacing(4).align_y(Alignment::Center))
             .push(row![meter, fader_w].spacing(6).height(Fill))
             .push(level)
             .push(buttons);
@@ -246,7 +246,7 @@ impl App {
 /// A loudness and which one it is.
 fn loud<'a>(what: &'static str, v: f32, c: iced::Color) -> Element<'a, Message> {
     row![
-        text(what).size(10).font(SANS).color(DIM()).width(40),
+        text(what).size(11).font(SANS).color(DIM()).width(40),
         text(if v <= -69.0 { "-".into() } else { format!("{v:.1}") }).size(11).font(MONO).color(c),
     ]
     .align_y(Alignment::Center)

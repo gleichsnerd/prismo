@@ -19,7 +19,7 @@ use crate::model::{Kind, Target};
 impl App {
     pub fn stage_view(&self) -> Element<'_, Message> {
         // scenes
-        let mut scenes = column![text("Scenes start on the next bar").size(10).font(SANS).color(DIM())].spacing(8);
+        let mut scenes = column![text("Scenes start on the next bar").size(11).font(SANS).color(DIM())].spacing(8);
         if self.set.markers.is_empty() {
             scenes = scenes.push(
                 text("Scenes are places in your song you can jump to while it plays. Move the playhead in Arrange, then add one here.")
@@ -46,7 +46,7 @@ impl App {
             .spacing(6),
         );
         if !self.set.snapshots.is_empty() {
-            scenes = scenes.push(text("Mixes").size(10).font(SANS).color(DIM()));
+            scenes = scenes.push(text("Mixes").size(11).font(SANS).color(DIM()));
             for (i, m) in self.set.snapshots.iter().enumerate() {
                 scenes = scenes.push(
                     button(text(m.name.clone()).size(14).font(SANS))
@@ -73,7 +73,7 @@ impl App {
                     Some(t) => format!("Drag in the box to play with {}", t.name),
                     None => "Pick what the box moves".into(),
                 })
-                .size(10)
+                .size(11)
                 .font(SANS)
                 .color(DIM()),
                 text("Left to right").size(11).font(SANS).color(DIM()),

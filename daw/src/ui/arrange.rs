@@ -371,7 +371,7 @@ impl App {
         .style(picker);
         let tools = container(
             row![
-                text("Snap to").size(10).font(SANS).color(DIM()),
+                text("Snap to").size(11).font(SANS).color(DIM()),
                 tip(snap, "What clips line up with as you move them. Hold Alt to move freely", "", Position::Bottom),
                 Space::new().width(Fill),
                 super::arrange::small("-", false, VIOLET(), Message::Zoom { factor: 0.8, anchor: self.scroll }),
@@ -497,7 +497,7 @@ impl App {
             |label: &'static str, k: Kind, inst: Instrument| small(label, false, VIOLET(), Message::AddTrack(k, inst));
         container(
             column![
-                text("Add a track").size(10).font(SANS).color(DIM()),
+                text("Add a track").size(11).font(SANS).color(DIM()),
                 row![
                     add("Synth", Kind::Instrument, Instrument::prism(Some("Pluck"))),
                     add("Drums", Kind::Instrument, Instrument::kit()),
@@ -650,7 +650,7 @@ impl App {
                 Position::Bottom,
             ),
             text(if t.volume <= -60.0 { "-inf".into() } else { format!("{:+.1}", t.volume) })
-                .size(10)
+                .size(11)
                 .font(MONO)
                 .color(DIM())
                 .width(34),

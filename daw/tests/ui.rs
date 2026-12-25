@@ -3762,3 +3762,19 @@ fn trouble_with_files_is_plain() {
     assert!(app.closing.is_some());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// Everything can be bigger, but never so big that the page doesn't fit its window.
+#[test]
+fn everything_can_be_bigger() {
+    let mut app = App::new(Set::demo(), None, false);
+    app.big = 1.45;
+    let _ = app.update(Message::Resized(Size::new(1480.0, 940.0)));
+    // (this window has room for a third more, not for half)
+    let by = app.scale_window(None);
+    assert!((by - 940.0f32 / 700.0).abs() < 0.01, "{by}");
+    assert!(app.size.0 >= 1099.0 && app.size.1 >= 699.0, "{:?}", app.size);
+    let _ = app.update(Message::Resized(Size::new(2560.0, 1400.0)));
+    assert!((app.scale_window(None) - 1.45).abs() < 0.01);
+    let _ = app.update(Message::Resized(Size::new(1100.0, 700.0)));
+    assert_eq!((app.scale_window(None), app.size), (1.0, (1100.0, 700.0)));
+}

@@ -144,7 +144,12 @@ impl App {
             return;
         }
         self.round.told = told;
-        reader::tell(reader::tree(&self.round.seen, at, &self.status, self.round.scale.max(0.5) as f64));
+        reader::tell(reader::tree(
+            &self.round.seen,
+            at,
+            &self.status,
+            (self.round.scale.max(0.5) * self.scale_window(self.main)) as f64,
+        ));
     }
 
     /// What a control had to say when it was asked.

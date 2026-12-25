@@ -208,7 +208,7 @@ fn main() -> iced::Result {
     let home = args.first().is_none() && std::env::var_os("PRISMO_PLUGIN").is_none();
     // another kind of file is opened by the window, once there is one
     let ours = |p: &str| p.ends_with(".prismo") || p.ends_with(".json");
-    let first = args.first().filter(|p| !ours(p)).map(PathBuf::from);
+    let mut first = args.first().filter(|p| !ours(p)).map(PathBuf::from);
     if let Some(p) = first.as_ref().filter(|p| !p.is_file()) {
         eprintln!("prismo: {}: there's no such file", p.display());
         std::process::exit(1);
@@ -218,9 +218,11 @@ fn main() -> iced::Result {
     let (set, path) = match args.first().filter(|p| ours(p)) {
         Some(p) => match std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t)) {
             Ok(s) => (s, Some(PathBuf::from(p))),
+            // (said in the window, where it can be read)
             Err(e) => {
                 eprintln!("prismo: {p}: {e}");
-                std::process::exit(1);
+                first = Some(PathBuf::from(p));
+                (Set::demo(), None)
             }
         },
         None => (Set::demo(), None),
@@ -231,8 +233,11 @@ fn main() -> iced::Result {
     let boot = move || {
         prismo_daw::opened::listen();
         let mut app = App::new(set.clone(), path.clone(), true);
+        app.load_size();
+        // (iced opens a window as much bigger as what's in it: this one's to be the size it says)
+        let by = app.scale_window(None);
         let (id, open) = iced::window::open(iced::window::Settings {
-            size: iced::Size::new(1480.0, 940.0),
+            size: iced::Size::new(1480.0 / by, 940.0 / by),
             min_size: Some(iced::Size::new(1100.0, 700.0)),
             // (Windows wants a screen reader's ear put to a window before it's seen: `ReaderReady`)
             visible: !cfg!(windows),
@@ -258,6 +263,7 @@ fn main() -> iced::Result {
         .title(App::title_window)
         .subscription(App::subscription)
         .theme(|a: &App, _| a.theme())
+        .scale_factor(|a: &App, id| a.scale_window(Some(id)))
         .default_font(style::SANS)
         .antialiasing(smooth);
     for f in style::FONTS {

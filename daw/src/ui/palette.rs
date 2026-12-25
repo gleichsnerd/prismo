@@ -36,6 +36,8 @@ const ALSO: &[(&str, &str)] = &[
     ("help", "tutorial manual learn guide lost"),
     ("first steps", "tutorial learn beginner new"),
     ("keyboard shortcuts", "keys hotkeys"),
+    ("bigger words", "text font size large zoom read see small tiny glasses ui scale"),
+    ("normal size", "text font smaller zoom ui scale"),
     ("dark colours", "mode theme night black colors"),
     ("light colours", "mode theme day white colors"),
     ("setup:", "settings preferences options speakers headphones sound no output microphone soundcard device"),
@@ -65,6 +67,10 @@ const ALSO: &[(&str, &str)] = &[
     ("mixer", "volume levels faders balance"),
     ("save", "keep store"),
 ];
+
+fn big(app: &App) -> bool {
+    app.big > 1.1
+}
 
 /// Whether two words are the same but for a slip of the fingers: one letter wrong, missing, extra or
 /// swapped with the next (two, in a long word). `w` may also be only the start of the other.
@@ -239,6 +245,10 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     }
     for (i, m) in app.set.markers.iter().enumerate() {
         all.push((format!("Launch {} on the next bar", m.name), "".into(), Message::Launch(i)));
+    }
+    all.push(("Bigger words and buttons".into(), "".into(), Message::Size(if big(app) { 1.45 } else { 1.2 })));
+    if big(app) {
+        all.push(("Normal size words and buttons".into(), "".into(), Message::Size(1.0)));
     }
     all.push(("Light colours".into(), "".into(), Message::Paper(true)));
     all.push(("Dark colours".into(), "".into(), Message::Paper(false)));

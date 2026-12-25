@@ -95,8 +95,10 @@ pub fn ink(c: Color) -> Color {
         let paper = [1.0, 0.985, 0.955];
         Color { r: t * paper[0], g: t * paper[1], b: t * paper[2], a: c.a }
     } else {
-        // an accent: deeper
-        Color { r: r * 0.62, g: g * 0.62, b: b * 0.62, a: c.a }
+        // an accent: deeper, and the brightest (green, blue, amber) as deep as it takes to be read
+        let light = 0.2126 * r.powf(2.2) + 0.7152 * g.powf(2.2) + 0.0722 * b.powf(2.2);
+        let k = (0.13 / light.max(1e-3)).powf(1.0 / 2.2).min(0.62);
+        Color { r: r * k, g: g * k, b: b * k, a: c.a }
     }
 }
 
@@ -244,5 +246,38 @@ pub fn fader(accent: Color) -> impl Fn(&Theme, slider::Status) -> slider::Style 
                 border_color: Color::TRANSPARENT,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod legible {
+    use super::*;
+    fn lum(c: Color) -> f32 {
+        let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+    }
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (a, b) = (lum(a).max(lum(b)), lum(a).min(lum(b)));
+        (a + 0.05) / (b + 0.05)
+    }
+    #[test]
+    fn words_stand_out() {
+        for light in [false, true] {
+            set_paper(light);
+            for (n, c) in [
+                ("text", TEXT()),
+                ("dim", DIM()),
+                ("violet", VIOLET()),
+                ("blue", BLUE()),
+                ("amber", AMBER()),
+                ("rose", ROSE()),
+                ("mint", MINT()),
+            ] {
+                let by = contrast(c, PANEL()).min(contrast(c, BG()));
+                // (what's asked of small words, by the web's rules for those who see less well)
+                assert!(by >= 4.5, "light: {light}, {n}: {by:.1}");
+            }
+        }
+        set_paper(false);
     }
 }

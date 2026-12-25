@@ -362,6 +362,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         RemoveMapping(_) => ("Untie it", ""),
         Mpe(_) => ("For keyboards that sense each finger (Seaboard, LinnStrument, Osmose)", ""),
         Sandbox(_) => ("Run plugins apart from Prismo, so one that crashes can't take your song with it", ""),
+        Size(_) => ("How big the words and buttons are", ""),
         Paper(_) => ("Light or dark", ""),
         AudioLook => ("Look again for sound cards", ""),
         UndoTo(_) => ("Go back to before this", ""),

@@ -189,6 +189,10 @@ pub enum Message {
     Dismiss,
     LanesScrolled(f32),
     Resized(iced::Size),
+    /// The window's being resized: how big it is, whatever size things are in it, has to be asked.
+    Resizing(iced::window::Id),
+    /// How big everything is: 1 is as designed.
+    Size(f32),
     /// the first steps: begin them, or put them away; go to where the current one happens
     FirstSteps(bool),
     ShowMe,
@@ -936,6 +940,9 @@ pub struct App {
     pub steps: Option<guide::Steps>,
     /// the window's size, and how far the lanes are scrolled down
     pub size: (f32, f32),
+    /// The window itself, and how big everything in it was asked to be.
+    window: (f32, f32),
+    pub big: f32,
     lanes_y: f32,
     /// the track whose name is being typed
     pub renaming: Option<u64>,
@@ -1573,6 +1580,8 @@ impl App {
             menu: None,
             steps: None,
             size: (1480.0, 940.0),
+            window: (1480.0, 940.0),
+            big: 1.0,
             lanes_y: 0.0,
             renaming: None,
             studio: Default::default(),
@@ -2440,7 +2449,20 @@ impl App {
             }
             Message::ExportMore => self.export_more = !self.export_more,
             Message::LanesScrolled(y) => self.lanes_y = y,
-            Message::Resized(s) => self.size = (s.width, s.height),
+            Message::Resizing(id) => return iced::window::size(id).map(Message::Resized),
+            Message::Resized(s) => {
+                self.window = (s.width, s.height);
+                self.fit_size();
+            }
+            Message::Size(x) => {
+                self.big = x;
+                self.fit_size();
+                let _ = std::fs::create_dir_all(data_dir());
+                let _ = std::fs::write(data_dir().join("size"), x.to_string());
+                if self.scale_window(self.main) + 0.01 < x {
+                    self.status = "That's as big as fits. Make the window bigger for more".into();
+                }
+            }
             Message::FirstSteps(on) => {
                 self.steps = on.then(|| guide::Steps::new(&self.set));
                 if on {
@@ -7774,6 +7796,26 @@ impl App {
         self.lay_down(end);
     }
 
+    /// How big things in a window are drawn: as asked, but never so big that the page doesn't fit.
+    pub fn scale_window(&self, id: Option<iced::window::Id>) -> f32 {
+        if id != self.main {
+            return 1.0;
+        }
+        self.big.min(self.window.0 / 1100.0).min(self.window.1 / 700.0).max(1.0)
+    }
+
+    fn fit_size(&mut self) {
+        let by = self.scale_window(self.main);
+        self.size = (self.window.0 / by, self.window.1 / by);
+    }
+
+    /// How big everything was last asked to be.
+    pub fn load_size(&mut self) {
+        let said = std::fs::read_to_string(data_dir().join("size")).ok().and_then(|s| s.trim().parse::<f32>().ok());
+        self.big = said.filter(|x| (1.0..=2.0).contains(x)).unwrap_or(1.0);
+        self.fit_size();
+    }
+
     pub fn subscription(&self) -> Subscription<Message> {
         let keys = keyboard::listen().filter_map(shortcut);
         let closes = Subscription::batch([
@@ -7803,7 +7845,7 @@ impl App {
             iced::window::resize_events()
                 .map(|(id, s)| (id, s))
                 .with(self.main)
-                .filter_map(|(main, (id, s))| (Some(id) == main).then_some(Message::Resized(s))),
+                .filter_map(|(main, (id, _))| (Some(id) == main).then_some(Message::Resizing(id))),
         ]);
         let making = if self.library.is_some() || self.apart.is_some() {
             iced::time::every(Duration::from_millis(250)).map(|_| Message::LibraryLook)

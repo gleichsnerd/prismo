@@ -104,7 +104,7 @@ impl App {
         let body: Element<'_, Message> = if page < n {
             let (title, words, _) = TOUR[page];
             column![
-                text(format!("Tour · {} of {n}", page + 1)).size(10).font(SANS).color(DIM()),
+                text(format!("Tour · {} of {n}", page + 1)).size(11).font(SANS).color(DIM()),
                 text(title).size(22).font(SANS).color(VIOLET()),
                 text(words).size(14).font(SANS),
                 row![
@@ -122,7 +122,7 @@ impl App {
             .into()
         } else if page == n {
             let mut c = column![
-                text("Wish in five lessons").size(10).font(SANS).color(DIM()),
+                text("Wish in five lessons").size(11).font(SANS).color(DIM()),
                 text("Each opens in the Wish tab and runs. Press Play to hear it.").size(13).font(SANS),
             ]
             .spacing(10);

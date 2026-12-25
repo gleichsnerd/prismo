@@ -300,7 +300,7 @@ impl App {
             button(
                 row![
                     text(label.to_string()).size(12).font(SANS).color(if danger { ROSE() } else { TEXT() }).width(Fill),
-                    text(keys(key)).size(10).font(MONO).color(DIM()),
+                    text(keys(key)).size(11).font(MONO).color(DIM()),
                 ]
                 .align_y(Alignment::Center),
             )
