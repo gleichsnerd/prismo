@@ -1306,6 +1306,10 @@ impl canvas::Program<Message> for Squares<'_> {
                         if hot {
                             words(&mut f, "Record here".into(), Point::new(q.x + 28.0, mid), DIM(), 11.0);
                         }
+                    } else if let Some(of) = self.set.source(t.id).filter(|_| r == 0 && !hot && !chosen) {
+                        // (a layer has its notes already)
+                        let says = cut(&format!("Plays with {}", of.name), 20);
+                        words(&mut f, says, Point::new(q.x + 9.0, mid), DIM(), 11.0);
                     } else if hot || chosen || self.first(c, r) {
                         words(&mut f, "+".into(), Point::new(q.x + 9.0, mid), if hot { TEXT() } else { DIM() }, 16.0);
                         words(&mut f, "Add a clip".into(), Point::new(q.x + 28.0, mid), DIM(), 11.0);

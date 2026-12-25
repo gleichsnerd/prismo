@@ -411,6 +411,58 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// A control's name as it's shown: whole words for what's shorthand underneath. (What's searched
+/// for elsewhere, as Q is, is in what it says about itself.)
+pub fn plain(label: &str) -> &str {
+    match label {
+        "Time L" => "Time left",
+        "Time R" => "Time right",
+        "Freq" => "Frequency",
+        "Freq 1" => "Frequency 1",
+        "Freq 2" => "Frequency 2",
+        "Q" => "Narrowness",
+        "Q 1" => "Narrow 1",
+        "Q 2" => "Narrow 2",
+        _ => label,
+    }
+}
+
+/// And one of its choices.
+pub fn plain_choice(c: &str) -> String {
+    // (as the studio has them)
+    let filter = match c {
+        "Low" | "Low 12" | "Low pass 12" => "Keep lows",
+        "Low 24" | "Low pass 24" => "Lows, steep",
+        "Low 6" => "Lows, soft",
+        "Low 18" => "Lows, firm",
+        "High" | "High 12" | "High pass 12" => "Keep highs",
+        "High 24" => "Highs, steep",
+        "Band" | "Band pass" => "Keep middle",
+        "Band 24" => "Mid, steep",
+        "Notch" => "Hollow",
+        _ => "",
+    };
+    if !filter.is_empty() {
+        return filter.into();
+    }
+    // a length of note: dotted, it's half as long again, and a triplet's three in the time of two
+    let whole = |n: &str| n.starts_with("1/") && n[2..].chars().all(|c| c.is_ascii_digit());
+    match (c.strip_suffix('D').filter(|n| whole(n)), c.strip_suffix('T').filter(|n| whole(n))) {
+        (Some(n), _) => format!("{n} dotted"),
+        (_, Some(n)) => format!("{n} triplet"),
+        _ => c.into(),
+    }
+}
+
+/// A choice in a list, worded plainly.
+#[derive(Clone, PartialEq)]
+pub struct Said(pub String);
+impl std::fmt::Display for Said {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&plain_choice(&self.0))
+    }
+}
+
 /// What a control does, from its name: the same words mean the same thing on every effect.
 pub fn control(label: &str) -> Option<&'static str> {
     Some(match label {
@@ -891,5 +943,33 @@ mod tests {
             look(&i.label(), crate::params::main(i));
         }
         assert!(bare.is_empty(), "{} with nothing to say: {bare:#?}", bare.len());
+    }
+}
+
+#[cfg(test)]
+mod plainly {
+    use super::*;
+
+    /// No control or choice is shown in shorthand, and no two choices of one come out the same.
+    #[test]
+    fn whole_words() {
+        let mut bad = vec![];
+        let sounds = [crate::model::Instrument::prism(None), crate::model::Instrument::sampler("Keys")];
+        let mains = sounds.iter().flat_map(crate::params::main);
+        for p in crate::devices::all().iter().flat_map(|d| &d.params).chain(mains) {
+            let l = plain(&p.label);
+            if l.chars().count() == 1 || l.starts_with("Freq ") || l == "Freq" || l.ends_with(" L") || l.ends_with(" R")
+            {
+                bad.push(l.to_string());
+            }
+            let said: Vec<String> = p.choices.iter().map(|c| plain_choice(c)).collect();
+            bad.extend(said.iter().filter(|c| c.starts_with("1/") && c.ends_with(['T', 'D'])).cloned());
+            let mut once = said.clone();
+            once.sort();
+            once.dedup();
+            assert_eq!(once.len(), said.len(), "{}: {said:?}", p.label);
+        }
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!((plain_choice("1/16T").as_str(), plain_choice("Diode").as_str()), ("1/16 triplet", "Diode"));
     }
 }

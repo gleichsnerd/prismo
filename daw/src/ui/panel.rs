@@ -281,7 +281,12 @@ impl App {
             let mut r = row![].spacing(2);
             for i in 5..4 + names.len() {
                 let p = &spec.params[i];
-                let menu = Message::KnobMenu(tid, Target::Device { device: id, param: i }, p.label.clone(), p.def);
+                let menu = Message::KnobMenu(
+                    tid,
+                    Target::Device { device: id, param: i },
+                    super::tips::plain(&p.label).into(),
+                    p.def,
+                );
                 let on = move |x| Message::DeviceParam(id, i, x);
                 r = r.push(self.knob_with(p, d.params[i], col, false, None, Some(menu), on));
             }
@@ -456,17 +461,18 @@ impl App {
             let now = spec.choice(value);
             let on = move |v| Message::Once(Box::new(on(v)));
             let choice: Element<'a, Message> = if spec.is_switch() {
-                button(text(spec.choices[now.min(1)].clone()).size(11).font(SANS))
+                button(text(super::tips::plain_choice(&spec.choices[now.min(1)])).size(11).font(SANS))
                     .padding([4, 10])
                     .style(chip(now == 1, col))
                     .on_press(on(spec.choice_value(1 - now)))
                     .into()
             } else {
                 let all = &spec.choices;
-                pick_list(all.as_slice(), all.get(now).cloned(), move |c| {
-                    on(spec.choice_value(all.iter().position(|x| *x == c).unwrap_or(0)))
+                let said: Vec<_> = all.iter().cloned().map(super::tips::Said).collect();
+                pick_list(said, all.get(now).cloned().map(super::tips::Said), move |c| {
+                    on(spec.choice_value(all.iter().position(|x| *x == c.0).unwrap_or(0)))
                 })
-                .named(spec.label.clone())
+                .named(super::tips::plain(&spec.label))
                 .text_size(11)
                 .padding([4, 4])
                 .width(super::widgets::KNOB_W - 2.0)
@@ -475,11 +481,10 @@ impl App {
                 .style(picker)
                 .into()
             };
-            let name = text(super::widgets::short(&spec.label)).size(11).font(SANS).color(if automated {
-                AMBER()
-            } else {
-                DIM()
-            });
+            let name = text(super::widgets::short(super::tips::plain(&spec.label)))
+                .size(11)
+                .font(SANS)
+                .color(if automated { AMBER() } else { DIM() });
             return tip(
                 container(
                     column![container(choice).height(48).center_y(48), name].align_x(Alignment::Center).spacing(3),
@@ -488,8 +493,8 @@ impl App {
                 .height(KNOB_H)
                 .center_x(super::widgets::KNOB_W),
                 match super::tips::control(&spec.label) {
-                    Some(w) => format!("{}: {w}", spec.label),
-                    None => spec.label.clone(),
+                    Some(w) => format!("{}: {w}", super::tips::plain(&spec.label)),
+                    None => super::tips::plain(&spec.label).into(),
                 },
                 "",
                 Position::Top,
@@ -504,8 +509,8 @@ impl App {
                 .says(says)
                 .view(),
             match super::tips::control(&spec.label) {
-                Some(w) => format!("{}: {w}. Drag up or down", spec.label),
-                None => format!("{}. Drag up or down (Shift for fine)", spec.label),
+                Some(w) => format!("{}: {w}. Drag up or down", super::tips::plain(&spec.label)),
+                None => format!("{}. Drag up or down (Shift for fine)", super::tips::plain(&spec.label)),
             },
             "",
             Position::Top,
@@ -543,6 +548,7 @@ impl App {
                     p.group == group
                 } else {
                     p.label.to_lowercase().contains(&filter)
+                        || super::tips::plain(&p.label).to_lowercase().contains(&filter)
                         || p.id.contains(&filter)
                         || p.group.to_lowercase().contains(&filter)
                 }
@@ -564,7 +570,7 @@ impl App {
                 let pid = p.id.clone();
                 let v = t.instrument.at(&p.id, p.def);
                 let target = Target::Instrument { id: p.id.clone() };
-                let menu = Message::KnobMenu(id, target, p.label.clone(), p.def);
+                let menu = Message::KnobMenu(id, target, super::tips::plain(&p.label).into(), p.def);
                 let on = move |x| Message::InstParam(id, pid.clone(), x);
                 r = r.push(self.knob_with(p, v, col, automated.contains(&p.id), None, Some(menu), on));
             }
@@ -1019,7 +1025,12 @@ impl App {
             }
             for (i, p) in chunk {
                 let i = *i;
-                let menu = Message::KnobMenu(tid, Target::Device { device: id, param: i }, p.label.clone(), p.def);
+                let menu = Message::KnobMenu(
+                    tid,
+                    Target::Device { device: id, param: i },
+                    super::tips::plain(&p.label).into(),
+                    p.def,
+                );
                 r = r.push(self.knob_with(
                     p,
                     d.params.get(i).copied().unwrap_or(p.def),

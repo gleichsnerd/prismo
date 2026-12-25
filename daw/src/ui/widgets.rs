@@ -120,9 +120,9 @@ impl<'a> Knob<'a, super::Message> {
         let (set, release) = (self.on_change.clone(), self.on_release.clone());
         says(iced::widget::Canvas::new(self).width(KNOB_W).height(KNOB_H), move |ask| {
             let mut t = Talk {
-                value: says_so.clone().unwrap_or_else(|| spec.show(now)),
+                value: super::tips::plain_choice(&says_so.clone().unwrap_or_else(|| spec.show(now))),
                 range: Some((spec.min, spec.max, now)),
-                ..Talk::new(Role::Slider, spec.label.clone())
+                ..Talk::new(Role::Slider, super::tips::plain(&spec.label))
             };
             let to = match ask {
                 Some(Ask::Set(v)) => Some(v.clamp(spec.min, spec.max)),
@@ -261,9 +261,9 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
         f.stroke(&Path::line(at(r - 10.0), at(r - 1.0)), hand);
         // the name stays while it's turned: that's when it's needed
         for (content, y, color, font) in [
-            (short(&self.spec.label), 52.0, DIM(), SANS),
+            (short(super::tips::plain(&self.spec.label)), 52.0, DIM(), SANS),
             (
-                self.says.clone().unwrap_or_else(|| self.spec.show(self.value)),
+                super::tips::plain_choice(&self.says.clone().unwrap_or_else(|| self.spec.show(self.value))),
                 64.0,
                 if state.drag.is_some() {
                     self.color
