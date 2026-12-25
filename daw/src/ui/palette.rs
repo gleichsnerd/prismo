@@ -10,6 +10,62 @@ use crate::model::{Instrument, Kind};
 pub const SHOWN: usize = 14;
 
 /// The commands matching a query: name, keys, and what it does.
+/// What else people call things, by how the command's name starts.
+const ALSO: &[(&str, &str)] = &[
+    ("export the song", "mp3 wav bounce render share send mixdown finish download"),
+    ("export audio", "mp3 wav bounce render share send mixdown finish download"),
+    ("faster", "speed bpm quicker"),
+    ("slower", "speed bpm slow down"),
+    ("tap the tempo", "speed bpm"),
+    ("tempo,", "speed bpm"),
+    ("metronome", "click beat count"),
+    ("add an audio track", "microphone mic sing voice vocals guitar record"),
+    ("record", "microphone mic sing capture"),
+    ("take a recording apart", "vocals acapella karaoke stems separate remove"),
+    ("delete", "remove erase clear trash rid"),
+    ("louder", "volume level raise boost"),
+    ("quieter", "volume level lower softer"),
+    ("mute", "silence quiet off"),
+    ("unmute", "on"),
+    ("hear only", "alone isolate"),
+    ("duplicate", "copy clone again"),
+    ("repeat clips", "again"),
+    ("loop on", "repeat again cycle"),
+    ("undo", "mistake back wrong oops"),
+    ("history", "mistake back restore earlier"),
+    ("help", "tutorial manual learn guide lost"),
+    ("first steps", "tutorial learn beginner new"),
+    ("keyboard shortcuts", "keys hotkeys"),
+    ("dark colours", "mode theme night black colors"),
+    ("light colours", "mode theme day white colors"),
+    ("setup:", "settings preferences options speakers headphones sound no output microphone soundcard device"),
+    ("buffer", "settings preferences crackle latency lag slow glitch"),
+    ("find a bluetooth", "midi wireless"),
+    ("play notes with the computer", "midi typing piano keys"),
+    ("new project", "start over blank empty fresh song"),
+    ("open a project", "load file song"),
+    ("open a project from another", "import als bitwig cubase logic"),
+    ("split clips", "cut slice chop divide scissors"),
+    ("join clips", "merge glue combine"),
+    ("see the whole song", "zoom out fit"),
+    ("bring in a film", "video movie picture"),
+    ("import audio", "sound file sample wav mp3 bring add"),
+    ("add a piano", "sax harp organ guitar strings keys instrument"),
+    ("add a drum track", "beat kit percussion"),
+    ("add a synth", "instrument bass pad lead"),
+    ("add in tune", "autotune pitch correct voice vocals sing"),
+    ("add reverb", "echo hall room space church"),
+    ("add delay", "echo repeat"),
+    ("add parametric eq", "equalizer equaliser bass treble tone"),
+    ("add compressor", "punch squash"),
+    ("add distortion", "overdrive fuzz guitar"),
+    ("transpose", "pitch higher lower key"),
+    ("tidy the timing", "fix snap straighten"),
+    ("browse sounds", "instruments samples presets library loops"),
+    ("mixer", "volume levels faders balance"),
+    ("save", "keep store"),
+];
+
 pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     if let Some((_, of)) = &app.offer {
         let q = query.trim().to_lowercase();
@@ -120,6 +176,15 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
         all.push(("Duplicate the track".into(), "".into(), Message::DuplicateTrack(t)));
         all.push(("Delete the track".into(), "".into(), Message::RemoveTrack(t)));
     }
+    if let Some(t) = app.track.and_then(|t| app.set.track(t)) {
+        let by = |d: f32| Message::Volume(t.id, (t.volume + d).clamp(-60.0, 6.0));
+        all.push((format!("Louder: turn {} up", t.name), "".into(), by(3.0)));
+        all.push((format!("Quieter: turn {} down", t.name), "".into(), by(-3.0)));
+        all.push((format!("{} {}", if t.mute { "Unmute" } else { "Mute" }, t.name), "".into(), Message::Mute(t.id)));
+        all.push((format!("Hear only {} (solo)", t.name), "".into(), Message::Solo(t.id)));
+    }
+    all.push(("Faster: a higher tempo".into(), "".into(), Message::Nudge(5.0)));
+    all.push(("Slower: a lower tempo".into(), "".into(), Message::Nudge(-5.0)));
     all.push(("Start screen (new, recent, templates)".into(), "".into(), Message::ShowHome));
     all.push(("History: undo steps and saved versions".into(), "".into(), Message::SetTab(super::Tab::History)));
     all.push(("Export audio…".into(), "".into(), Message::ExportOpen));
@@ -155,17 +220,31 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     }
     let q = query.to_lowercase();
     let words: Vec<&str> = q.split_whitespace().collect();
+    // (what's only there to make a sentence of it, if there's more)
+    let small = ["how", "do", "i", "the", "a", "an", "my", "to", "can", "it", "this", "is", "there", "with", "of"];
+    let words = if words.iter().all(|w| small.contains(w)) {
+        words
+    } else {
+        words.into_iter().filter(|w| !small.contains(w)).collect()
+    };
     // every word must appear; those that start a word in the name rank first
     let mut scored: Vec<(usize, (String, String, Message))> = all
         .into_iter()
         .filter_map(|c| {
             let n = c.0.to_lowercase();
-            if !words.iter().all(|w| n.contains(w)) {
-                return None;
+            let begins = |s: &str, w: &str| s.split(|ch: char| !ch.is_alphanumeric()).any(|x| x.starts_with(w));
+            let too: String = ALSO.iter().filter(|a| n.starts_with(a.0)).map(|a| a.1).collect::<Vec<_>>().join(" ");
+            // a word it's called by, one that starts a word of its name, or one that's anywhere in it
+            let mut miss = 0;
+            for w in &words {
+                miss += match () {
+                    _ if begins(&n, w) => 0,
+                    _ if begins(&too, w) => 1,
+                    _ if n.contains(w) => 2,
+                    _ => return None,
+                };
             }
-            let starts =
-                words.iter().filter(|w| n.split(|ch: char| !ch.is_alphanumeric()).any(|x| x.starts_with(*w))).count();
-            Some((words.len() - starts, c))
+            Some((miss, c))
         })
         .collect();
     scored.sort_by_key(|(miss, _)| *miss);

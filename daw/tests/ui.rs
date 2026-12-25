@@ -3571,3 +3571,92 @@ fn the_first_steps_with_a_ready_made_line() {
     let line = &app.set.tracks.iter().find(|t| t.name == "Bass").unwrap().clips[0];
     assert!(line.notes.len() >= 2 && line.notes.iter().all(|n| n.start + n.length <= 4.0 + 1e-6));
 }
+
+/// What somebody new would type, and a word that has to be in the first few things found.
+#[test]
+fn find_knows_everyday_words() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(t));
+    let mut lost = vec![];
+    for (asked, want) in [
+        ("mp3", "xport"),
+        ("share", "xport"),
+        ("echo", "Delay"),
+        ("slow down", "Slower"),
+        ("faster", "Faster"),
+        ("speed", "empo"),
+        ("click", "etronome"),
+        ("record", "ecord"),
+        ("microphone", "udio track"),
+        ("sing", "udio track"),
+        ("piano", "piano"),
+        ("drums", "drum"),
+        ("delete track", "Delete the track"),
+        ("remove", "Delete"),
+        ("louder", "turn Pad up"),
+        ("quieter", "turn Pad down"),
+        ("volume", "turn Pad"),
+        ("repeat", "oop"),
+        ("copy", "Copy"),
+        ("undo", "Undo"),
+        ("oops", "Undo"),
+        ("help", "Help"),
+        ("tutorial", "First steps"),
+        ("dark mode", "Dark"),
+        ("light mode", "Light"),
+        ("headphones", "Setup"),
+        ("no sound", "Setup"),
+        ("speakers", "Setup"),
+        ("settings", "Setup"),
+        ("save", "Save"),
+        ("open", "Open"),
+        ("ableton", "Live"),
+        ("midi keyboard", "eyboard"),
+        ("cut", "Split"),
+        ("room", "Reverb"),
+        ("reverb", "Reverb"),
+        ("mute", "Mute Pad"),
+        ("start over", "New"),
+        ("shortcuts", "Keyboard shortcuts"),
+        ("video", "film"),
+        ("autotune", "In tune"),
+        ("vocals", "udio track"),
+        ("zoom", "whole song"),
+        ("how do i record my voice", "udio track"),
+        ("equalizer", "EQ"),
+        ("crackle", "Buffer"),
+        ("solo", "Hear only"),
+        ("stems", "separately"),
+    ] {
+        let found = prismo_daw::ui::palette::matches(&app, asked);
+        let top: Vec<String> = found.iter().take(5).map(|f| f.0.clone()).collect();
+        if !top.iter().any(|n| n.contains(want)) {
+            lost.push(format!("{asked:?} wants {want:?}: {top:?}"));
+        }
+    }
+    assert!(lost.is_empty(), "{} not found:\n{}", lost.len(), lost.join("\n"));
+}
+
+/// The commands Find gained do what they say.
+#[test]
+fn find_turns_things_up_and_faster() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(t));
+    let (vol, tempo) = (app.set.tracks[0].volume, app.set.tempo);
+    for asked in ["quieter", "faster", "mute pad"] {
+        let m = prismo_daw::ui::palette::matches(&app, asked)[0].2.clone();
+        let _ = app.update(m);
+    }
+    assert!((app.set.tracks[0].volume - (vol - 3.0)).abs() < 0.01);
+    assert!((app.set.tempo - (tempo + 5.0)).abs() < 0.01);
+    assert!(app.set.tracks[0].mute);
+    let quiet = app.set.tracks[0].volume;
+    let m = prismo_daw::ui::palette::matches(&app, "louder")[0].2.clone();
+    let _ = app.update(m);
+    assert!(app.set.tracks[0].volume > quiet);
+    let m = prismo_daw::ui::palette::matches(&app, "slow down")[0].2.clone();
+    let _ = app.update(m);
+    assert!((app.set.tempo - tempo).abs() < 0.01);
+}
