@@ -340,6 +340,8 @@ enum Tells<'a> {
     Around(Role, String),
     /// a drawing with things in it, each with where it is there
     Many(String, Several<'a>),
+    /// it's a row that goes on sideways, and has nothing to say
+    Row,
 }
 
 struct Said<'a> {
@@ -371,6 +373,11 @@ fn said<'a>(inner: impl Into<Element<'a, Message>>, tells: Tells<'a>) -> Element
 /// Things that go together, under a name.
 pub fn group<'a>(name: impl Into<String>, inner: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     said(inner, Tells::Around(Role::Group, name.into()))
+}
+
+/// A row that scrolls sideways, and does by an ordinary mouse's wheel, which only goes up and down.
+pub fn sideways<'a>(inner: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    said(inner, Tells::Row)
 }
 
 /// What's in front of everything else.
@@ -441,6 +448,15 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
         viewport: &Rectangle,
     ) {
         self.inner.as_widget_mut().update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
+        // (what's in it that scrolls up and down has had its turn; a trackpad goes sideways by itself)
+        if let (Tells::Row, Event::Mouse(mouse::Event::WheelScrolled { delta })) = (&self.tells, event)
+            && let mouse::ScrollDelta::Lines { x: 0.0, y } = *delta
+            && !shell.is_event_captured()
+        {
+            let across = mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: y, y: 0.0 } };
+            let inner = self.inner.as_widget_mut();
+            inner.update(tree, &Event::Mouse(across), layout, cursor, renderer, clipboard, shell, viewport);
+        }
         // the space bar after a name's been written is to play, not for the name
         use iced::keyboard::{Event as Key, Key as K, key::Named};
         if self.leaves && matches!(event, Event::Keyboard(Key::KeyPressed { key: K::Named(Named::Enter), .. })) {
@@ -476,6 +492,7 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, op: &mut dyn Operation) {
         let bounds = layout.bounds();
         match &self.tells {
+            Tells::Row => self.inner.as_widget_mut().operate(tree, layout, renderer, op),
             Tells::Around(role, name) => {
                 op.custom(None, bounds, &mut Talk::new(*role, name.clone()));
                 op.traverse(&mut |op| self.inner.as_widget_mut().operate(tree, layout, renderer, op));

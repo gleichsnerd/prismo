@@ -40,6 +40,8 @@ pub struct KnobState {
     drag: Option<(f32, f32)>,
     last: Option<Click>,
     fine: bool,
+    /// Cmd or Ctrl is down
+    held: bool,
 }
 
 impl<'a, M: Clone + 'a> Knob<'a, M> {
@@ -101,6 +103,7 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
         match event {
             Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => {
                 state.fine = m.shift();
+                state.held = m.command() || m.control();
                 None
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
@@ -128,7 +131,8 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
                     None => Action::request_redraw(),
                 })
             }
-            Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+            // (only with Cmd or Ctrl, as for the sliders: who scrolls a page of knobs means to turn none of them)
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if state.held => {
                 cursor.position_in(bounds)?;
                 let d = match delta {
                     mouse::ScrollDelta::Lines { y, .. } => *y * 0.02,

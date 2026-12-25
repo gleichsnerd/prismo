@@ -155,7 +155,9 @@ impl App {
         container(
             column![
                 top,
-                scrollable(rings).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new())),
+                super::say::sideways(
+                    scrollable(rings).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
+                ),
                 prompt
             ]
             .spacing(10),

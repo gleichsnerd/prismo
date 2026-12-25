@@ -126,12 +126,13 @@ impl App {
         if self.all_fx || !t.mods.is_empty() {
             chain = chain.push(self.mod_card(t));
         }
-        scrollable(container(chain).padding(10))
-            .id("devices")
-            .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
-            .width(Fill)
-            .height(Fill)
-            .into()
+        super::say::sideways(
+            scrollable(container(chain).padding(10))
+                .id("devices")
+                .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
+                .width(Fill)
+                .height(Fill),
+        )
     }
 
     /// Scrolls the row of effects so the newest is in view, with the effects to add beside it.

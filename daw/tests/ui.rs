@@ -3824,3 +3824,39 @@ fn a_click_away_finishes_with_a_box() {
         }
     }
 }
+
+/// Scrolling scrolls: no knob turns under it, and a wheel moves a row that goes on sideways.
+#[test]
+fn a_wheel_only_scrolls() {
+    let wheel = |y| {
+        iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y } })
+    };
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::OpenTrack(pad));
+    for kind in ["reverb", "delay", "chorus", "compressor"] {
+        let _ = app.update(Message::AddDevice(pad, kind.into()));
+    }
+    // over every part of the panel, each time afresh: once a row's moving, nothing in it hears the wheel
+    for x in (110..1480).step_by(89) {
+        for y in [600, 650, 700, 760, 820] {
+            let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+            ui.point_at(Point::new(x as f32, y as f32));
+            let _ = ui.simulate([wheel(-1.0)]);
+            let turned: Vec<_> = ui.into_messages().filter(|m| !matches!(m, Message::LanesScrolled(_))).collect();
+            assert!(turned.is_empty(), "{x} {y}: {turned:?}");
+        }
+    }
+    // the row goes along: what's drawn isn't what was
+    let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+    let before = ui.find("Reverb").map(|b| b.bounds());
+    ui.point_at(Point::new(700.0, 780.0));
+    let was = ui.snapshot(&app.theme()).unwrap();
+    let _ = ui.simulate([wheel(-6.0)]);
+    let is = ui.snapshot(&app.theme()).unwrap();
+    let dir = std::env::temp_dir().join(format!("prismo-wheel-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(was.matches_image(dir.join("row.png")).unwrap());
+    assert!(!is.matches_image(dir.join("row.png")).unwrap(), "it stayed where it was: {before:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

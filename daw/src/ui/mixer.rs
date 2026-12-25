@@ -26,10 +26,12 @@ impl App {
         container(column![
             cross,
             row![
-                scrollable(strips)
-                    .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
-                    .width(Fill)
-                    .height(Fill),
+                super::say::sideways(
+                    scrollable(strips)
+                        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
+                        .width(Fill)
+                        .height(Fill)
+                ),
                 super::say::group(self.set.master.name.clone(), self.strip(&self.set.master, master)),
             ]
             .spacing(6),
