@@ -337,4 +337,23 @@ mod tests {
         let up: Vec<f32> = whole.iter().map(|x| x * 40.0).collect();
         assert!(too_loud(&up, &o) && !too_loud(&up, &Options { format: Format::WavFloat, ..o }));
     }
+
+    /// Each track by itself: none that's muted, all of them heard though the song's silenced, and
+    /// turned down together if one's too loud.
+    #[test]
+    fn tracks_by_themselves() {
+        let mut s = Set::demo();
+        s.master.mute = true;
+        s.tracks[2].mute = true;
+        s.tracks[1].solo = true;
+        let mut of = crate::audio::stems(&s, &Pool::default(), 48000.0, 0.0);
+        let peak = |a: &[f32]| a.iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert_eq!(of.len(), 3);
+        assert!(of.iter().all(|s| peak(&s.1) > 0.01));
+        assert_eq!(crate::audio::fit(&mut of), None);
+        of[0].1.iter_mut().for_each(|x| *x *= 100.0);
+        let (a, b) = (peak(&of[0].1), peak(&of[1].1));
+        assert!(crate::audio::fit(&mut of).unwrap() > 0.0);
+        assert!(peak(&of[0].1) <= 0.99 && (peak(&of[0].1) / peak(&of[1].1) / (a / b) - 1.0).abs() < 1e-3);
+    }
 }

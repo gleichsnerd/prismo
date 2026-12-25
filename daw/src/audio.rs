@@ -3077,9 +3077,11 @@ pub fn bounce_on(cores: usize, set: &Set, pool: &Pool, rate: f64, tail_seconds: 
 pub fn stems(set: &Set, pool: &Pool, rate: f64, tail_seconds: f64) -> Vec<(u64, Vec<f32>)> {
     set.tracks
         .iter()
-        .filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio))
+        // (one that's muted would be a file of nothing)
+        .filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio) && !t.mute)
         .map(|t| {
             let mut s = set.clone();
+            s.master.mute = false;
             for x in &mut s.tracks {
                 x.solo = x.id == t.id;
             }
@@ -3089,6 +3091,18 @@ pub fn stems(set: &Set, pool: &Pool, rate: f64, tail_seconds: f64) -> Vec<(u64, 
             (t.id, bounce(&s, pool, rate, tail_seconds))
         })
         .collect()
+}
+
+/// Turn them all down alike if any's louder than a file can hold, so they still add up to the song.
+/// By how much, in dB.
+pub fn fit(stems: &mut [(u64, Vec<f32>)]) -> Option<f32> {
+    let peak = stems.iter().flat_map(|s| &s.1).fold(0f32, |m, x| m.max(x.abs()));
+    if peak <= 1.0 {
+        return None;
+    }
+    let by = 0.98 / peak;
+    stems.iter_mut().flat_map(|s| &mut s.1).for_each(|x| *x *= by);
+    Some(-20.0 * by.log10())
 }
 
 /// 32-bit float WAV bytes for stereo interleaved audio.

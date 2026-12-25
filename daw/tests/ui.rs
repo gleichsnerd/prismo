@@ -4667,3 +4667,27 @@ fn exporting_says_what_is_left_out() {
     let _ = app.update(Message::Bounced(Ok(("/tmp/song.wav".into(), true))));
     assert!(app.status.contains("too loud") && app.just_made(), "{}", app.status);
 }
+
+/// Every track to a file of its own, from choosing the folder on.
+#[test]
+fn tracks_to_files() {
+    let dir = std::env::temp_dir().join(format!("prismo-stems-{}", std::process::id()));
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ExportOpen);
+    let _ = app.update(Message::StemsTo(None));
+    assert!(app.export.is_some() && app.status.is_empty(), "called off, nothing's changed");
+    let _ = app.update(Message::StemsTo(Some(dir.clone())));
+    assert!(app.export.is_none() && app.status.ends_with('\u{2026}'));
+    let drums = app.set.tracks[2].id;
+    let _ = app.update(Message::Mute(drums));
+    let _ = app.update(Message::StemsDone(Ok((dir, 3, Some(4.2)))));
+    assert!(app.status.starts_with("Exported 3 tracks") && app.just_made(), "{}", app.status);
+    assert!(app.status.contains("4.2 dB quieter") && app.status.contains("left out"), "{}", app.status);
+    for t in app.set.tracks.iter().map(|t| t.id).collect::<Vec<_>>() {
+        if t != drums {
+            let _ = app.update(Message::Mute(t));
+        }
+    }
+    let _ = app.update(Message::ExportStems);
+    assert!(app.status.contains("every track is muted"), "{}", app.status);
+}

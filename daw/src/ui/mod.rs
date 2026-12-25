@@ -619,7 +619,9 @@ pub enum Message {
     /// Show what was just made, in its folder.
     ShowMade,
     ExportStems,
-    StemsDone(Result<(PathBuf, usize), String>),
+    StemsTo(Option<PathBuf>),
+    /// where, how many, and by how much they were turned down to fit
+    StemsDone(Result<(PathBuf, usize, Option<f32>), String>),
     ExportMidi,
     /// write the set as a DAWproject, for other DAWs
     ExportProject,
@@ -6113,22 +6115,33 @@ impl App {
                 }
             }
             Message::ExportStems => {
+                let plays = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
+                if self.set.tracks.iter().filter(plays).all(|t| t.mute) {
+                    self.status = "There's nothing to export: every track is muted".into();
+                    return Task::none();
+                }
+                return Task::perform(
+                    async move { rfd::AsyncFileDialog::new().pick_folder().await.map(|d| d.path().to_path_buf()) },
+                    Message::StemsTo,
+                );
+            }
+            Message::StemsTo(None) => {}
+            Message::StemsTo(Some(dir)) => {
+                self.export = None;
                 self.capture_states();
                 let set = self.set.clone();
                 let pool = self.pool.clone();
+                self.status = "Exporting each track…".into();
                 return Task::perform(
                     async move {
-                        let Some(dir) = rfd::AsyncFileDialog::new().pick_folder().await else {
-                            return Err(String::new());
-                        };
-                        let dir = dir.path().to_path_buf();
                         tokio::task::spawn_blocking(move || {
-                            let stems = audio::stems(&set, &pool, 48000.0, 2.0);
+                            let mut stems = audio::stems(&set, &pool, 48000.0, 2.0);
+                            let down = audio::fit(&mut stems);
                             let ids: Vec<u64> = stems.iter().map(|s| s.0).collect();
                             for ((_, a), name) in stems.iter().zip(stem_names(&set, &ids)) {
                                 pool::write_wav24(&dir.join(name), a, 48000)?;
                             }
-                            Ok((dir, stems.len()))
+                            Ok((dir, stems.len(), down))
                         })
                         .await
                         .map_err(|e| e.to_string())?
@@ -6136,9 +6149,20 @@ impl App {
                     Message::StemsDone,
                 );
             }
-            Message::StemsDone(Ok((dir, n))) => {
+            Message::StemsDone(Ok((dir, n, down))) => {
                 let what = if n == 1 { "Exported a track".into() } else { format!("Exported {n} tracks") };
                 self.made_file(&what, dir);
+                let mut more = String::new();
+                if let Some(by) = down {
+                    more += &format!(". One was too loud, so they're all {by:.1} dB quieter, and still fit together");
+                }
+                if self.set.tracks.iter().any(|t| t.mute && !t.clips.is_empty()) {
+                    more += ". Muted tracks were left out";
+                }
+                if let Some(m) = &mut self.made {
+                    m.0 += &more;
+                    self.status = m.0.clone();
+                }
             }
             Message::StemsDone(Err(e)) => {
                 if !e.is_empty() {
