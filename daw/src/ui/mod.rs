@@ -1032,6 +1032,8 @@ pub struct App {
     draft: Option<(String, String)>,
     /// a file that was just made, for as long as the status says so
     made: Option<(String, PathBuf)>,
+    /// the track whose R was lit by pressing Record, not by hand
+    lit: Option<u64>,
     /// sounds being dropped on the window
     dropped: Vec<PathBuf>,
     /// where the hits are in the sound the open clip plays, and which that is
@@ -1798,6 +1800,7 @@ impl App {
             warp_text: String::new(),
             draft: None,
             made: None,
+            lit: None,
             dropped: vec![],
             hits: (0, Vec::new()),
             stale: false,
@@ -2715,6 +2718,8 @@ impl App {
                     self.status = "No sound. Choose where to play above".into();
                     return Task::none();
                 }
+                self.status.clear();
+                self.relight();
                 self.letters_to_play();
                 self.arm_for_piano();
                 self.launcher.turned.clear();
@@ -2729,6 +2734,7 @@ impl App {
                         && self.set.track(id).is_some_and(|t| matches!(t.kind, Kind::Instrument | Kind::Audio))
                     {
                         self.edit(|s| s.track_mut(id).unwrap().arm = true);
+                        self.lit = Some(id);
                     } else {
                         self.status = "Click the track you want to record on, then press Record".into();
                         return Task::none();
@@ -2805,6 +2811,7 @@ impl App {
                 self.recording = true;
                 self.playing = true;
                 self.send(Command::Record { from, count_in: count, tracks });
+                self.status = format!("Recording {}", self.taking());
             }
             Message::ToggleLoop => {
                 self.edit(|s| s.looping = !s.looping);
@@ -4599,6 +4606,7 @@ impl App {
             }
             Message::Crossfade(v) => self.gesture(|s| s.crossfade = if v.abs() < 0.04 { 0.0 } else { v }),
             Message::Arm(id) => {
+                self.lit = None;
                 self.edit(|s| {
                     if let Some(t) = s.track_mut(id) {
                         t.arm = !t.arm;
@@ -8075,6 +8083,7 @@ impl App {
     /// on armed audio tracks, all as one edit.
     fn finish_recording(&mut self) {
         self.tick_audio();
+        self.status.clear();
         let end = self.playhead;
         let (ls, le) = (self.set.loop_start, self.set.loop_end);
         type Played = (u64, Vec<(f64, Note)>, Option<Vec<Vec<(f64, Note)>>>, Vec<crate::model::Moved>);
@@ -8356,6 +8365,28 @@ impl App {
         let round = self.set.looping && self.playhead < self.set.loop_end - 1e-6;
         let start = if self.set.looping && self.set.loop_start < end { self.set.loop_start } else { 0.0 };
         (self.playhead >= end - 1e-6 && !round).then_some(start)
+    }
+
+    /// What was lit for the last take goes to the track that's chosen now. (What's been lit by hand stays.)
+    fn relight(&mut self) {
+        let Some(was) = self.lit else { return };
+        let Some(now) = self.track.filter(|t| *t != was) else { return };
+        let only = self.set.tracks.iter().all(|t| !t.arm || t.id == was);
+        if only && self.set.track(now).is_some_and(|t| matches!(t.kind, Kind::Instrument | Kind::Audio)) {
+            self.lit = None;
+            self.edit(|s| s.tracks.iter_mut().filter(|t| t.id == was).for_each(|t| t.arm = false));
+        }
+    }
+
+    /// The tracks being recorded, by name.
+    pub fn taking(&self) -> String {
+        let of: Vec<&str> = self.set.tracks.iter().filter(|t| t.arm).map(|t| t.name.as_str()).collect();
+        match of[..] {
+            [] => "what's played".into(),
+            [one] => one.into(),
+            [a, b] => format!("{a} and {b}"),
+            _ => format!("{} tracks", of.len()),
+        }
     }
 
     /// Two clips in one place look like one, and both play: it's said, if that's what's come of it.
@@ -8786,6 +8817,24 @@ mod takes {
             assert!(app.status.starts_with(says), "{loud}: {}", app.status);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// It's the chosen track that's recorded, not the last one that was; but R lit by hand is meant.
+    #[test]
+    fn the_light_goes_with_the_choice() {
+        let mut app = App::new(Set::demo(), None, false);
+        let (a, b) = (app.set.tracks[0].id, app.set.tracks[1].id);
+        let lit = |app: &App| app.set.tracks.iter().filter(|t| t.arm).map(|t| t.id).collect::<Vec<_>>();
+        app.set.tracks[0].arm = true;
+        (app.lit, app.track) = (Some(a), Some(a));
+        app.relight();
+        assert_eq!(lit(&app), [a], "again on the same");
+        app.track = Some(b);
+        app.relight();
+        assert!(lit(&app).is_empty(), "free for the one that's chosen");
+        let _ = app.update(Message::Arm(a));
+        app.relight();
+        assert_eq!(lit(&app), [a], "lit by hand");
     }
 
     /// Recording a synth with no keyboard plugged in, the letters play.

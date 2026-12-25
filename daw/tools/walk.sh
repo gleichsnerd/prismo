@@ -1,0 +1,29 @@
+#!/bin/bash
+# Walks through the real app on a Linux machine with no screen and no sound card: clicks where it's
+# told to and takes pictures. A sound card that throws everything away stands in for a real one (it
+# takes sound as fast as it comes, so time runs quicker than it should).
+#
+#   cargo build && tools/walk.sh OUT-FOLDER 400,330 shot 354,23 shot
+#
+# Needs Xvfb, xdotool, ImageMagick and a software Vulkan (lavapipe).
+set -u
+cd "$(dirname "$0")/.."
+out=$1; shift; mkdir -p "$out"
+home=$(mktemp -d); mkdir -p "$home/prismo"
+printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$home/asound.conf"
+export DISPLAY=:78 PRISMO_SMOOTH=1 ICED_BACKEND=wgpu WGPU_BACKEND=vulkan XDG_DATA_HOME=$home
+export VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json}
+export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$home/asound.conf
+Xvfb :78 -screen 0 1480x940x24 +extension GLX >/dev/null 2>&1 & screen=$!
+sleep 1
+target/debug/prismo ${SONG:-} >"$out/log.txt" 2>&1 & app=$!
+sleep 8
+n=0
+for c in "$@"; do
+  case $c in
+    shot) n=$((n + 1)); sleep 1.5; import -window root "$out/$n.png" ;;
+    *) xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool click 1; sleep "${WAIT:-0.6}" ;;
+  esac
+done
+kill $app $screen; wait 2>/dev/null
+rm -rf "$home"
