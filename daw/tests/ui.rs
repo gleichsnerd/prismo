@@ -3420,3 +3420,61 @@ fn mixing_a_song() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn closing_never_loses_work_unasked() {
+    use prismo_daw::ui::Close;
+    let dir = std::env::temp_dir().join(format!("prismo-closing-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("Song.prismo");
+    let mut app = App::new(Set::demo(), None, false);
+    app.set.name = "Song".into();
+    let _ = app.update(Message::Saved(Some(path.clone())));
+    // nothing to lose: nothing to ask
+    let _ = app.update(Message::Close(Close::Ask));
+    assert!(app.closing.is_none());
+    let _ = app.update(Message::RemoveTrack(app.set.tracks[0].id));
+    let _ = app.update(Message::Close(Close::Ask));
+    shot(&app, "closing");
+    drive(&mut app, |ui| {
+        assert!(ui.find("Save Song before closing?").is_ok());
+        ui.click("Cancel").unwrap();
+    });
+    assert!(app.closing.is_none());
+    // Escape is Cancel, and nothing else typed gets through to the song behind
+    let _ = app.update(Message::Close(Close::Ask));
+    let _ = app.update(Message::KeyAsked("Cmd+Z".into()));
+    assert_eq!((app.closing, app.set.tracks.len()), (Some(false), 3));
+    let _ = app.update(Message::KeyAsked("Escape".into()));
+    assert!(app.closing.is_none());
+    let on_disk = || Set::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap().tracks.len();
+    assert_eq!(on_disk(), 4);
+    // the computer stops here, a backup later than the file: opened again, it's offered
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    let _ = app.update(Message::Autosave);
+    let mut next = App::new(Set::default(), None, false);
+    let _ = next.update(Message::OpenPath(path.clone()));
+    assert_eq!(next.set.tracks.len(), 4);
+    shot(&next, "later-version");
+    drive(&mut next, |ui| {
+        ui.click("Open the later one").unwrap();
+    });
+    assert_eq!((next.set.tracks.len(), next.newer.is_none()), (3, true));
+    // saved and closed: it's in the file, and there's no backup left to be asked about
+    let _ = next.update(Message::Close(Close::Ask));
+    drive(&mut next, |ui| {
+        ui.click("Save and close").unwrap();
+    });
+    assert_eq!(on_disk(), 3);
+    let mut last = App::new(Set::default(), None, false);
+    let _ = last.update(Message::OpenPath(path.clone()));
+    assert!(last.newer.is_none());
+    // somewhere it can't be saved: it stays open, and says why
+    let _ = last.update(Message::RemoveTrack(last.set.tracks[0].id));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = last.update(Message::Close(Close::Ask));
+    let _ = last.update(Message::Close(Close::Save));
+    assert!(last.closing.is_none() && last.status.starts_with("Couldn't save"), "{}", last.status);
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

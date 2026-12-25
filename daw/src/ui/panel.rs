@@ -3341,6 +3341,15 @@ pub(super) fn pick_sound(track: u64, picked: String) -> Message {
     if picked == MORE { Message::MoreSounds(track) } else { Message::SetInstrument(track, picked) }
 }
 
+/// What a card in front of the page looks like.
+pub(super) fn before(_: &iced::Theme) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        background: Some(iced::Background::Color(color(0x10131a))),
+        border: iced::Border { color: VIOLET(), width: 1.0, radius: 10.0.into() },
+        ..Default::default()
+    }
+}
+
 /// A stretch of the song in words: "bar 2", "bars 2 to 3", or to the beat if it isn't whole bars.
 pub(super) fn stretch(set: &crate::model::Set, from: f64, to: f64) -> String {
     use crate::time::bar_of;

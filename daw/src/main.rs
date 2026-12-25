@@ -236,6 +236,8 @@ fn main() -> iced::Result {
             min_size: Some(iced::Size::new(1100.0, 700.0)),
             // (Windows wants a screen reader's ear put to a window before it's seen: `ReaderReady`)
             visible: !cfg!(windows),
+            // (it asks first, if something isn't saved)
+            exit_on_close_request: false,
             ..Default::default()
         });
         app.main = Some(id);

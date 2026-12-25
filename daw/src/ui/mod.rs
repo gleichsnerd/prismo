@@ -101,6 +101,17 @@ impl std::fmt::Display for With {
     }
 }
 
+/// Closing, with something that isn't saved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Close {
+    /// the window's been told to close
+    Ask,
+    Save,
+    Lose,
+    /// not after all
+    Stay,
+}
+
 /// What others on the network can hear.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Shares {
@@ -330,6 +341,9 @@ pub enum Message {
     /// gear on a track, and gear that keeps time (on or off)
     Gear(u64, GearDo),
     BeatTo(String, bool),
+    Close(Close),
+    /// the backup that's later than the project: use it, or leave it be
+    Newer(bool),
     KeepTime(With),
     /// what others on the network can hear
     ShareSound(Shares),
@@ -892,6 +906,10 @@ pub struct App {
     told: Arc<crate::together::Told>,
     agreed: f64,
     lead_starts: u64,
+    /// being closed: it's asking first, or (true) it's saving first
+    pub closing: Option<bool>,
+    /// a backup of this project that's later than its own file
+    pub newer: Option<PathBuf>,
     /// sound over the network
     pub net: net::Net,
     lead_going: bool,
@@ -1306,6 +1324,11 @@ fn version_owner(p: &Path) -> Option<PathBuf> {
     Some(dir.with_file_name(name))
 }
 
+/// Where a saved project is backed up as it's worked on.
+fn backup_of(p: &Path) -> PathBuf {
+    p.with_extension("autosave.prismo")
+}
+
 /// When the autosave was written, if there is one.
 pub fn autosave_age() -> Option<std::time::Duration> {
     let m = std::fs::metadata(data_dir().join("autosave.json")).ok()?.modified().ok()?;
@@ -1597,6 +1620,8 @@ impl App {
             agreed: 120.0,
             lead_starts: 0,
             net: Default::default(),
+            closing: None,
+            newer: None,
             lead_going: false,
             air: Air::default(),
             launcher: clips::State::default(),
@@ -1759,6 +1784,8 @@ impl App {
 
     pub fn title(&self) -> String {
         let name = self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned());
+        // (looked at after every change)
+        crate::opened::UNSAVED.store(self.dirty, std::sync::atomic::Ordering::Relaxed);
         format!("{}{} · Prismo", if self.dirty { "• " } else { "" }, name.unwrap_or_else(|| self.set.name.clone()))
     }
 
@@ -2352,6 +2379,7 @@ impl App {
                     || self.menu.take().is_some()
                     || self.palette.take().is_some()
                     || self.export.take().is_some()
+                    || self.closing.take().is_some()
                 {
                 } else if self.help.take().is_some() {
                 } else if self.home {
@@ -5225,6 +5253,10 @@ impl App {
             Message::Opened(Some((path, text))) => match Set::from_json(&text) {
                 Ok(s) => {
                     remember(&path);
+                    let had = self.dirty;
+                    let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+                    let backup = backup_of(&path);
+                    self.newer = (when(&backup) > when(&path)).then_some(backup);
                     self.home = false;
                     self.edit(|x| *x = s);
                     self.path = Some(path);
@@ -5234,7 +5266,11 @@ impl App {
                     self.pool.variants.clear();
                     self.after_history();
                     self.show_start();
-                    self.status = "Opened".into();
+                    self.status = if had {
+                        format!("Opened. Undo ({}) brings back what you had", tips::keys("Cmd+Z"))
+                    } else {
+                        "Opened".into()
+                    };
                     return self.load_sounds();
                 }
                 Err(e) => self.status = format!("Couldn't open it: {e}"),
@@ -5286,8 +5322,50 @@ impl App {
                     Message::Saved,
                 );
             }
-            Message::Saved(Some(p)) => self.write(project_path(p)),
-            Message::Saved(None) => {}
+            Message::Saved(Some(p)) => {
+                self.write(project_path(p));
+                return self.close_if_saved();
+            }
+            // (no file was chosen: whatever it was for is off)
+            Message::Saved(None) => self.closing = None,
+            Message::Close(Close::Ask) => {
+                if self.recording {
+                    self.finish_recording();
+                    self.recording = false;
+                }
+                if !self.dirty {
+                    return self.close_now();
+                }
+                self.closing = Some(false);
+            }
+            Message::Close(Close::Stay) => self.closing = None,
+            Message::Close(Close::Save) => {
+                self.closing = Some(true);
+                let save = self.update(Message::Save);
+                return Task::batch([save, self.close_if_saved()]);
+            }
+            Message::Close(Close::Lose) => {
+                // (one that was never saved is kept aside even so, in case that was a slip)
+                match self.path.clone() {
+                    Some(p) => drop(std::fs::remove_file(backup_of(&p))),
+                    None => drop(self.update(Message::Autosave)),
+                }
+                return self.close_now();
+            }
+            Message::Newer(false) => self.newer = None,
+            Message::Newer(true) => {
+                let Some(p) = self.newer.take() else { return Task::none() };
+                match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t)) {
+                    Ok(s) => {
+                        self.edit(|x| *x = s);
+                        self.dirty = true;
+                        self.after_history();
+                        self.status = "That's how it was last. Save to keep it, or Undo to go back".into();
+                        return self.load_sounds();
+                    }
+                    Err(e) => self.status = format!("Couldn't open the backup: {e}"),
+                }
+            }
             Message::Bounce => {
                 return self.update(Message::ExportOpen);
             }
@@ -5572,7 +5650,7 @@ impl App {
                 if self.dirty {
                     self.capture_states();
                     let p = match &self.path {
-                        Some(p) => p.with_extension("autosave.prismo"),
+                        Some(p) => backup_of(p),
                         None => data_dir().join("autosave.json"),
                     };
                     if let Some(d) = p.parent() {
@@ -6273,6 +6351,64 @@ impl App {
         }
     }
 
+    fn close_now(&mut self) -> Task<Message> {
+        self.main.map_or_else(iced::exit, iced::window::close)
+    }
+
+    /// Closing waits for it to be saved. If it couldn't be, it stays, and the status says why.
+    fn close_if_saved(&mut self) -> Task<Message> {
+        if self.closing == Some(true) && !self.dirty {
+            return self.close_now();
+        }
+        // (with no file yet, there's one being chosen)
+        if self.path.is_some() {
+            self.closing = None;
+        }
+        Task::none()
+    }
+
+    /// The question, when there's something to lose.
+    fn close_view(&self) -> Element<'_, Message> {
+        use iced::widget::{row, text};
+        use style::{DIM, MINT, ROSE, SANS, TEXT, VIOLET};
+        let b = |w: &'static str, on, c, m| arrange::small(w, on, c, Message::Close(m));
+        container(
+            column![
+                text(format!("Save {} before closing?", self.set.name)).size(18).font(SANS).color(TEXT()),
+                text("What you've changed since the last save would be lost.").size(12).font(SANS).color(DIM()),
+                row![
+                    b("Close without saving", false, ROSE(), Close::Lose),
+                    iced::widget::Space::new().width(Fill),
+                    b("Cancel", false, VIOLET(), Close::Stay),
+                    b("Save and close", true, MINT(), Close::Save),
+                ]
+                .spacing(8),
+            ]
+            .spacing(14),
+        )
+        .padding(20)
+        .width(460)
+        .style(panel::before)
+        .into()
+    }
+
+    /// A backup that's later than the project: Prismo or the computer stopped before it was saved.
+    fn newer_view(&self) -> Option<Element<'_, Message>> {
+        use iced::widget::{row, text};
+        use style::{AMBER, DIM, MINT, SANS, VIOLET};
+        self.newer.as_ref()?;
+        let line = row![
+            text("There's a later version of this song").size(13).font(SANS).color(AMBER()),
+            text("Prismo closed last time before it was saved").size(12).font(SANS).color(DIM()),
+            iced::widget::Space::new().width(Fill),
+            arrange::small("Open the later one", true, MINT(), Message::Newer(true)),
+            arrange::small("Keep this one", false, VIOLET(), Message::Newer(false)),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::Center);
+        Some(container(line).padding([6, 12]).width(Fill).style(style::panel).into())
+    }
+
     fn write(&mut self, p: PathBuf) {
         self.capture_states();
         match write_whole(&p, &self.set.to_json()) {
@@ -6280,6 +6416,12 @@ impl App {
                 remember(&p);
                 keep_version(&p, &self.set.to_json());
                 self.status = format!("Saved {}", p.display());
+                // (saved, a backup's only something to be confused by)
+                let _ = std::fs::remove_file(match self.path {
+                    Some(_) => backup_of(&p),
+                    None => data_dir().join("autosave.json"),
+                });
+                self.newer = None;
                 self.path = Some(p);
                 self.dirty = false;
             }
@@ -6365,8 +6507,11 @@ impl App {
             return Task::none();
         }
         // something's in front: only what closes it, or replaces it, gets through
-        let front = self.export.is_some() || self.help.is_some() || self.home;
+        let front = self.export.is_some() || self.help.is_some() || self.home || self.closing.is_some();
         let through = ["Escape", "?", "F1", "Cmd+K", "Cmd+N", "Cmd+O"];
+        if self.closing.is_some() && keys != "Escape" {
+            return Task::none();
+        }
         if front && !through.contains(&keys) {
             return Task::none();
         }
@@ -7587,7 +7732,13 @@ impl App {
                 }
                 _ => None,
             }),
-            Subscription::run(crate::opened::files).map(Message::OpenPath),
+            Subscription::run(crate::opened::asked).map(|a| match a {
+                crate::opened::Asked::Open(p) => Message::OpenPath(p),
+                crate::opened::Asked::Quit => Message::Close(Close::Ask),
+            }),
+            iced::window::close_requests()
+                .with(self.main)
+                .filter_map(|(main, id)| (Some(id) == main).then_some(Message::Close(Close::Ask))),
             Subscription::run(crate::reader::heard).map(Message::Reader),
             iced::window::resize_events()
                 .map(|(id, s)| (id, s))
@@ -7664,6 +7815,13 @@ impl App {
     }
 
     fn whole_page(&self) -> Element<'_, Message> {
+        if self.closing.is_some() {
+            return over(self.page_behind(), "Save before closing?", self.close_view(), 140.0);
+        }
+        self.page_behind()
+    }
+
+    fn page_behind(&self) -> Element<'_, Message> {
         if self.home && self.help.is_none() {
             return self.home_view();
         }
@@ -7687,6 +7845,7 @@ impl App {
             .push(self.apart_view())
             .push(self.came_view())
             .push(self.lost_view())
+            .push(self.newer_view())
             .push(main)
             .push(self.piano_view());
         if self.panel {

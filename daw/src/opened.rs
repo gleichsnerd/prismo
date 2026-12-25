@@ -5,21 +5,33 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
-type Ends = (UnboundedSender<PathBuf>, Option<UnboundedReceiver<PathBuf>>);
+/// What the system asks for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Asked {
+    Open(PathBuf),
+    /// to quit, with something unsaved
+    Quit,
+}
+
+/// Whether there's anything that quitting would lose.
+pub static UNSAVED: AtomicBool = AtomicBool::new(false);
+
+type Ends = (UnboundedSender<Asked>, Option<UnboundedReceiver<Asked>>);
 static ASKED: Mutex<Option<Ends>> = Mutex::new(None);
 
-/// A file to open. (They wait until somebody's listening.)
-pub fn push(p: PathBuf) {
+/// Something's asked for. (They wait until somebody's listening.)
+pub fn push(p: Asked) {
     let mut a = ASKED.lock().unwrap_or_else(|e| e.into_inner());
     let (tx, rx) = unbounded();
     let _ = a.get_or_insert((tx, Some(rx))).0.unbounded_send(p);
 }
 
-/// The files, as they're asked for. For one listener.
-pub fn files() -> UnboundedReceiver<PathBuf> {
+/// All that, as it's asked for. For one listener.
+pub fn asked() -> UnboundedReceiver<Asked> {
     let mut a = ASKED.lock().unwrap_or_else(|e| e.into_inner());
     let (tx, rx) = unbounded();
     let a = a.get_or_insert((tx, Some(rx)));
@@ -65,12 +77,22 @@ mod mac {
                 let s = send!(names, c"objectAtIndex:", i => usize; Id);
                 let path = send!(s, c"fileSystemRepresentation"; *const c_char);
                 if !path.is_null() {
-                    super::push(OsStr::from_bytes(CStr::from_ptr(path).to_bytes()).into());
+                    super::push(super::Asked::Open(OsStr::from_bytes(CStr::from_ptr(path).to_bytes()).into()));
                 }
             }
             // done (0: it went well)
             send!(app, c"replyToOpenOrPrint:", 0 => usize; ());
         }
+    }
+
+    /// applicationShouldTerminate: (Cmd+Q, Quit in the Dock, or shutting down). 1 is yes, 0 no.
+    extern "C" fn should_quit(_: Id, _: Id, _: Id) -> usize {
+        if super::UNSAVED.load(std::sync::atomic::Ordering::Relaxed) {
+            // the window asks, and quits by itself if that's what's wanted
+            super::push(super::Asked::Quit);
+            return 0;
+        }
+        1
     }
 
     /// The window library has a delegate of its own, which it needs: it's taught to do this too.
@@ -81,8 +103,13 @@ mod mac {
             if delegate.is_null() {
                 return;
             }
+            let class = object_getClass(delegate);
+            let quit: extern "C" fn(Id, Id, Id, Id) =
+                std::mem::transmute(should_quit as extern "C" fn(Id, Id, Id) -> usize);
+            let sel = sel_registerName(c"applicationShouldTerminate:".as_ptr());
+            let quits = class_addMethod(class, sel, quit, c"Q@:@".as_ptr());
             let sel = sel_registerName(c"application:openFiles:".as_ptr());
-            if class_addMethod(object_getClass(delegate), sel, open_files, c"v@:@@".as_ptr()) {
+            if class_addMethod(class, sel, open_files, c"v@:@@".as_ptr()) || quits {
                 // (what it can do is noted when it's set)
                 send!(app, c"setDelegate:", delegate => Id; ());
             }
@@ -92,12 +119,16 @@ mod mac {
 
 #[cfg(test)]
 mod tests {
+    use super::Asked::{Open, Quit};
+
     #[test]
-    fn files_wait_to_be_listened_for() {
-        super::push("a.prismo".into());
-        super::push("b.wish".into());
-        let mut rx = super::files();
-        assert_eq!(rx.try_recv().unwrap(), std::path::PathBuf::from("a.prismo"));
-        assert_eq!(rx.try_recv().unwrap(), std::path::PathBuf::from("b.wish"));
+    fn what_is_asked_waits_to_be_listened_for() {
+        super::push(Open("a.prismo".into()));
+        super::push(Open("b.wish".into()));
+        super::push(Quit);
+        let mut rx = super::asked();
+        for want in [Open("a.prismo".into()), Open("b.wish".into()), Quit] {
+            assert_eq!(rx.try_recv().unwrap(), want);
+        }
     }
 }
