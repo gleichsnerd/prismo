@@ -726,6 +726,9 @@ impl App {
     pub fn footer(&self) -> Element<'_, Message> {
         let kind = self.track.and_then(|id| self.set.track(id)).map(|t| t.kind);
         let hint = match (self.view, self.tab, self.panel && self.open.is_some()) {
+            _ if self.recording && self.piano_on() => {
+                "Recording. Play with the letters: A is the first note. The space bar stops."
+            }
             _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
             (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
             (View::Studio, ..) => "Turn a dial or drag the picture, and listen. Play with your computer's keys.",

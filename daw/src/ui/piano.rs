@@ -185,6 +185,18 @@ impl App {
         }
     }
 
+    /// Recording notes with no keyboard plugged in, the letters are what there is to play.
+    pub(super) fn letters_to_play(&mut self) {
+        let other = self.set.tracks.iter().any(|t| t.arm && Some(t.id) != self.track);
+        let moves = self.auto_mode != super::AutoMode::Read;
+        if self.piano || other || moves || self.view == super::View::Clips || self.playable().is_none() {
+            return;
+        }
+        if self.wires.open().next().is_none() {
+            self.set_piano(true);
+        }
+    }
+
     /// Recording by keyboard is onto the track it plays, not one left armed before.
     pub(super) fn arm_for_piano(&mut self) {
         if !self.piano {

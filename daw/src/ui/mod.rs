@@ -2188,6 +2188,31 @@ impl App {
     }
 
     fn act(&mut self, message: Message) -> Task<Message> {
+        if self.recording {
+            match message {
+                // a take that went wrong: it's the take that's to go, not what was done before it
+                Message::Undo => {
+                    let before = self.set.clone();
+                    let _ = self.act(Message::Stop);
+                    if self.set != before {
+                        let _ = self.act(Message::Undo);
+                        self.status = format!(
+                            "Stopped, and that take's gone. Redo ({}) brings it back",
+                            tips::keys("Shift+Cmd+Z")
+                        );
+                    }
+                    return Task::none();
+                }
+                // the song's about to go, or the track: what's been played so far is kept first
+                Message::New
+                | Message::Opened(Some(_))
+                | Message::Template(_)
+                | Message::ImportedProject(Some(Ok(_)))
+                | Message::RemoveTrack(_) => drop(self.act(Message::Stop)),
+                Message::Redo => return Task::none(),
+                _ => {}
+            }
+        }
         if self.grid_instead(&message) {
             return Task::none();
         }
@@ -2560,6 +2585,7 @@ impl App {
                     self.status = "No sound. Choose where to play above".into();
                     return Task::none();
                 }
+                self.letters_to_play();
                 self.arm_for_piano();
                 self.launcher.turned.clear();
                 if self.view == View::Clips && self.set.looping && !self.set.punch {
@@ -7793,6 +7819,12 @@ impl App {
                 let _ = std::fs::remove_file(&file);
             }
         }
+        // (a Mac that hasn't let Prismo hear hands it silence, and says nothing)
+        let mute = |a: &Audio| a.peaks.iter().all(|(lo, hi)| lo.abs().max(hi.abs()) < 2e-4);
+        let silent = !sounds.is_empty() && sounds.iter().all(|(_, _, a)| mute(a));
+        let unplayed = !played.is_empty()
+            && sounds.is_empty()
+            && played.iter().all(|(_, notes, _, moves)| notes.is_empty() && moves.is_empty());
         let rate = self.rate;
         let shared = self.player.as_ref().map(|p| p.shared.clone());
         let late = |f: crate::model::From| shared.as_ref().map_or(0.0, |s| s.late(f));
@@ -7849,6 +7881,21 @@ impl App {
             } else {
                 format!("Recorded. To try again, press Undo ({}) and record once more", tips::keys("Cmd+Z"))
             };
+        }
+        if silent {
+            self.status = if cfg!(target_os = "macos") {
+                "Couldn't hear anything. Is the microphone on, and allowed in System Settings, Privacy, Microphone?"
+            } else {
+                "Couldn't hear anything. Is the microphone on, and the right one chosen in Setup?"
+            }
+            .into();
+        } else if unplayed && self.view != View::Clips {
+            self.status = if self.piano {
+                "Nothing was played. Press Record, then play with the letters: A is the first note"
+            } else {
+                "Nothing was played. Press Record, then play your keyboard, or press Keys to play with the letters"
+            }
+            .into();
         }
         if !new_sounds.is_empty() {
             self.pool.sounds.extend(new_sounds);
@@ -8203,4 +8250,115 @@ fn bring_in(p: &Path) -> Result<(Set, Vec<String>), String> {
 /// Where Prismo's own sounds are kept.
 pub(crate) fn library_dir() -> PathBuf {
     data_dir().join(crate::library::NAME)
+}
+
+#[cfg(test)]
+mod takes {
+    use super::*;
+
+    /// As if it had been recording on a track of this song, these keys having been played.
+    fn recording(track: usize, keys: &[u8]) -> App {
+        let mut app = App::new(Set::demo(), None, false);
+        let id = app.set.tracks[track].id;
+        let _ = app.update(Message::SelectTrack(id));
+        app.set.looping = false;
+        app.set.tracks[track].arm = true;
+        (app.recording, app.playing, app.rec_from, app.playhead) = (true, true, Some(20.0), 28.0);
+        for (i, k) in keys.iter().enumerate() {
+            let at = 20.0 + i as f64;
+            for (beat, on) in [(at, true), (at + 0.5, false)] {
+                let what = audio::Played::Note;
+                app.rec_notes.push(RecNote { beat, pass: 0, key: *k, velocity: 0.8, on, what, who: 0 });
+            }
+        }
+        app
+    }
+
+    #[test]
+    fn nothing_played_is_said() {
+        let mut app = recording(0, &[]);
+        let was = app.set.tracks[0].clips.len();
+        let _ = app.update(Message::Stop);
+        assert!(app.status.contains("Nothing was played") && app.status.contains("Keys"), "{}", app.status);
+        assert_eq!(app.set.tracks[0].clips.len(), was);
+        let mut app = recording(0, &[60, 62]);
+        let _ = app.update(Message::Stop);
+        assert!(app.status.starts_with("Recorded"), "{}", app.status);
+        assert_eq!(app.set.tracks[0].clips.len(), was + 1);
+    }
+
+    #[test]
+    fn undo_takes_away_the_take() {
+        let mut app = recording(0, &[60, 62]);
+        app.edit(|s| s.tempo = 99.0);
+        let clips = app.set.tracks[0].clips.len();
+        let _ = app.update(Message::Undo);
+        assert!(!app.recording && !app.playing);
+        assert_eq!((app.set.tracks[0].clips.len(), app.set.tempo), (clips, 99.0), "only the take: {}", app.status);
+        let _ = app.update(Message::Redo);
+        assert_eq!(app.set.tracks[0].clips.len(), clips + 1);
+        // with nothing played there's nothing to take away
+        let mut app = recording(0, &[]);
+        app.edit(|s| s.tempo = 99.0);
+        let _ = app.update(Message::Undo);
+        assert_eq!((app.recording, app.set.tempo), (false, 99.0));
+    }
+
+    #[test]
+    fn what_was_played_is_kept() {
+        for m in [Message::New, Message::Template("band".into()), Message::RemoveTrack(Set::demo().tracks[0].id)] {
+            let mut app = recording(0, &[60, 62]);
+            app.dirty = true;
+            let clips = app.set.tracks[0].clips.len();
+            let _ = app.update(m.clone());
+            assert!(!app.recording, "{m:?}");
+            let _ = app.update(Message::Undo);
+            assert_eq!(app.set.tracks[0].clips.len(), clips + 1, "{m:?}: undone, it's there with the take");
+        }
+    }
+
+    #[test]
+    fn a_silent_microphone_is_said() {
+        let dir = std::env::temp_dir().join(format!("prismo-silent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (loud, says) in [(0.0f32, "Couldn't hear anything"), (0.2, "Recorded")] {
+            let mut app = App::new(Set::demo(), None, false);
+            let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+            let id = app.set.tracks.last().unwrap().id;
+            app.edit(|s| s.track_mut(id).unwrap().arm = true);
+            let file = dir.join(format!("{loud}.wav"));
+            let spec = hound::WavSpec {
+                channels: 2,
+                sample_rate: app.rate as u32,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            };
+            let mut w = hound::WavWriter::create(&file, spec).unwrap();
+            for i in 0..48000 {
+                w.write_sample((i as f32 * 0.05).sin() * loud).unwrap();
+            }
+            app.rec_files = vec![TakeFile { track: id, file, w: Some(w) }];
+            (app.rec_frames, app.recording, app.playing, app.playhead) = (48000, true, true, 4.0);
+            let _ = app.update(Message::Stop);
+            assert!(app.status.starts_with(says), "{loud}: {}", app.status);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Recording a synth with no keyboard plugged in, the letters play.
+    #[test]
+    fn letters_are_there_to_record_with() {
+        let mut app = App::new(Set::demo(), None, false);
+        let id = app.set.tracks[0].id;
+        let _ = app.update(Message::SelectTrack(id));
+        app.letters_to_play();
+        assert!(app.piano_on());
+        app.set_piano(false);
+        // but not when it's a voice that's recorded
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        app.track = app.set.tracks.last().map(|t| t.id);
+        app.letters_to_play();
+        assert!(!app.piano_on());
+    }
 }
