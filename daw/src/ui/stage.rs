@@ -138,6 +138,7 @@ impl App {
             )
             .on_input(Message::ReplInput)
             .on_submit(Message::ReplRun)
+            .stays()
             .font(MONO)
             .size(13)
             .padding([6, 8])

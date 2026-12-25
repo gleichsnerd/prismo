@@ -345,10 +345,27 @@ enum Tells<'a> {
 struct Said<'a> {
     inner: Element<'a, Message>,
     tells: Tells<'a>,
+    /// Enter ends the writing in it
+    leaves: bool,
+}
+
+/// Takes the keys from whatever has them, and says whether anything did.
+struct Leave(bool);
+
+impl Operation for Leave {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+    fn focusable(&mut self, _: Option<&Id>, _: Rectangle, state: &mut dyn Focusable) {
+        if state.is_focused() {
+            self.0 = true;
+            state.unfocus();
+        }
+    }
 }
 
 fn said<'a>(inner: impl Into<Element<'a, Message>>, tells: Tells<'a>) -> Element<'a, Message> {
-    Element::new(Said { inner: inner.into(), tells })
+    Element::new(Said { inner: inner.into(), tells, leaves: false })
 }
 
 /// Things that go together, under a name.
@@ -424,6 +441,16 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
         viewport: &Rectangle,
     ) {
         self.inner.as_widget_mut().update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
+        // the space bar after a name's been written is to play, not for the name
+        use iced::keyboard::{Event as Key, Key as K, key::Named};
+        if self.leaves && matches!(event, Event::Keyboard(Key::KeyPressed { key: K::Named(Named::Enter), .. })) {
+            let mut leave = Leave(false);
+            self.inner.as_widget_mut().operate(tree, layout, renderer, &mut leave);
+            if leave.0 {
+                shell.capture_event();
+                shell.request_redraw();
+            }
+        }
     }
     fn mouse_interaction(
         &self,
@@ -702,10 +729,11 @@ pub struct TextField<'a> {
     inner: w::TextInput<'a, Message>,
     name: String,
     value: String,
+    stays: bool,
 }
 
 pub fn text_input<'a>(placeholder: &str, value: &str) -> TextField<'a> {
-    TextField { inner: w::text_input(placeholder, value), name: placeholder.into(), value: value.into() }
+    TextField { inner: w::text_input(placeholder, value), name: placeholder.into(), value: value.into(), stays: false }
 }
 
 impl<'a> TextField<'a> {
@@ -718,6 +746,11 @@ impl<'a> TextField<'a> {
         align_x(v: impl Into<iced::alignment::Horizontal>),
         on_submit(v: Message),
     );
+    /// Enter leaves the keys here: there's another line to come.
+    pub fn stays(mut self) -> Self {
+        self.stays = true;
+        self
+    }
     pub fn on_input(mut self, f: impl Fn(String) -> Message + 'a) -> Self {
         self.inner = self.inner.on_input(f);
         self
@@ -734,8 +767,10 @@ impl<'a> TextField<'a> {
 
 impl<'a> From<TextField<'a>> for Element<'a, Message> {
     fn from(t: TextField<'a>) -> Self {
-        let TextField { inner, name, value } = t;
-        says(inner, move |_| Talk { value: value.clone(), ..Talk::new(Role::Field, name.clone()) })
+        let TextField { inner, name, value, stays } = t;
+        let tells =
+            Tells::One(Box::new(move |_| Talk { value: value.clone(), ..Talk::new(Role::Field, name.clone()) }));
+        Element::new(Said { inner: inner.into(), tells, leaves: !stays })
     }
 }
 

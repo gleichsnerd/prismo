@@ -1827,6 +1827,7 @@ impl App {
             text_input("Wish: try  host.tracks()  or  seq.stop()", &self.repl)
                 .on_input(Message::ReplInput)
                 .on_submit(Message::ReplRun)
+                .stays()
                 .font(MONO)
                 .size(13)
                 .padding([5, 8])
@@ -3055,6 +3056,7 @@ impl App {
                 .id("palette")
                 .on_input(Message::PaletteQuery)
                 .on_submit(Message::PaletteRun(at))
+                .stays()
                 .size(15)
                 .padding([8, 10])
                 .style(field),

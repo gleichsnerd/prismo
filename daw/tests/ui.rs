@@ -3778,3 +3778,49 @@ fn everything_can_be_bigger() {
     let _ = app.update(Message::Resized(Size::new(1100.0, 700.0)));
     assert_eq!((app.scale_window(None), app.size), (1.0, (1100.0, 700.0)));
 }
+
+/// Enter's the end of writing: what's pressed next is for the song, not the box.
+#[test]
+fn enter_finishes_with_a_box() {
+    use iced::keyboard::key::Named;
+    let mut app = App::new(Set::demo(), None, false);
+    let went = drive(&mut app, |ui| {
+        ui.click("First light").expect("the song's name");
+        let _ = ui.tap_key(Named::Enter);
+        let _ = ui.typewrite(" x");
+    });
+    assert!(!went.iter().any(|m| matches!(m, Message::SetName(_))), "{went:?}");
+    // the tempo's the same
+    let went = drive(&mut app, |ui| {
+        ui.click("112.0").expect("the tempo");
+        let _ = ui.typewrite("9");
+        let _ = ui.tap_key(Named::Enter);
+        let _ = ui.typewrite(" 7");
+    });
+    assert_eq!(went.iter().filter(|m| matches!(m, Message::TempoInput(_))).count(), 1, "{went:?}");
+}
+
+/// So is a click anywhere else.
+#[test]
+fn a_click_away_finishes_with_a_box() {
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let clip = app.set.tracks[0].clips[0].id;
+    for (tab, view) in [(Tab::Devices, View::Arrange), (Tab::Editor, View::Arrange), (Tab::Browse, View::Mixer)] {
+        let _ = app.update(Message::OpenTrack(pad));
+        let _ = app.update(Message::OpenClip(clip));
+        let _ = app.update(Message::SetView(view));
+        let _ = app.update(Message::SetTab(tab));
+        for y in [90.0, 130.0, 200.0, 400.0, 480.0, 620.0, 660.0, 800.0, 921.0] {
+            for x in [30.0, 140.0, 330.0, 700.0, 1200.0] {
+                let name = app.set.name.clone();
+                let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+                ui.click(name.as_str()).expect("the song's name");
+                click(&mut ui, Point::new(x, y));
+                let _ = ui.typewrite("z");
+                let went: Vec<Message> = ui.into_messages().collect();
+                assert!(!went.iter().any(|m| matches!(m, Message::SetName(_))), "{tab:?} {view:?} {x} {y}: {went:?}");
+            }
+        }
+    }
+}
