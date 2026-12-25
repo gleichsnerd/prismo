@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! The drum grid: a Kit clip as steps, a row per pad. Click a step to set or clear it; shift-click
-//! for an accent, alt-click for a flam; right-click to step its chance down (100, 75, 50, 25%).
+//! The drum grid: a Kit clip as steps, a row per pad. Click a step to set or clear it, or drag along
+//! a row to do so to them all. What a click does is chosen under the grid; or, at once, shift-click
+//! for an accent, alt-click for a flam, and right-click to step its chance down (75, 50, 25, 100%).
 
 use iced::mouse::{self, Button, Cursor};
 use iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke, Text};
@@ -19,7 +20,18 @@ pub const HEAD: f32 = 16.0;
 pub const FIRST: [(&str, &[f64]); 3] =
     [("Kick", &[0.0, 2.0]), ("Snare", &[1.0, 3.0]), ("Closed hat", &[0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5])];
 
+/// What a click on a square makes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hit {
+    #[default]
+    Plain,
+    Loud,
+    Double,
+    Sometimes,
+}
+
 pub struct Grid<'a> {
+    pub hit: Hit,
     pub clip: &'a Clip,
     pub pads: &'a [(u8, String)],
     pub step: f64,
@@ -37,7 +49,14 @@ pub struct Grid<'a> {
 pub struct State {
     modifiers: keyboard::Modifiers,
     over: Option<(u8, usize)>,
+    /// the drum's name that's pointed at
+    name: Option<usize>,
+    /// squares being filled (or cleared) by a drag: the drum, whether filled, and the last of them
+    paint: Option<(u8, bool, usize)>,
 }
+
+/// Where a drum's name has the way to another sound, across.
+const CHANGE: f32 = 62.0;
 
 impl Grid<'_> {
     fn steps(&self) -> usize {
@@ -56,6 +75,9 @@ impl Grid<'_> {
         let col = ((p.x - NAMES) / c.width) as usize;
         let key = self.pads.get(row)?.0;
         (col < self.steps()).then_some((key, col as f64 * self.step))
+    }
+    fn paint(&self, key: u8, from: usize, to: usize, on: bool) -> Message {
+        Message::GridPaint { key, from: from as f64 * self.step, to: to as f64 * self.step, step: self.step, on }
     }
     /// the note on a step, if there is one
     fn note(&self, key: u8, start: f64) -> Option<&crate::model::Note> {
@@ -77,7 +99,35 @@ impl canvas::Program<Message> for Grid<'_> {
             state.modifiers = *m;
             return None;
         }
+        if let Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) = event {
+            state.paint.take()?;
+            return Some(canvas::Action::publish(Message::Released));
+        }
+        if let Event::Mouse(mouse::Event::CursorMoved { position }) = event
+            && let Some((key, on, last)) = state.paint
+        {
+            // (along its own row, however the hand wanders; and none's missed by a quick one)
+            let x = position.x - bounds.x - NAMES;
+            let s = ((x / self.cell(bounds).width).max(0.0) as usize).min(self.steps() - 1);
+            state.over = Some((key, s));
+            if s == last {
+                return None;
+            }
+            state.paint = Some((key, on, s));
+            let from = if s > last { last + 1 } else { s };
+            let to = if s > last { s } else { last - 1 };
+            return Some(canvas::Action::publish(self.paint(key, from, to, on)).and_capture());
+        }
         if let Event::Mouse(mouse::Event::CursorMoved { .. }) = event {
+            let name = cursor
+                .position_in(bounds)
+                .filter(|p| p.x < NAMES && p.y >= HEAD)
+                .map(|p| ((p.y - HEAD) / self.cell(bounds).height) as usize);
+            if name != state.name {
+                state.name = name;
+                state.over = None;
+                return Some(canvas::Action::request_redraw());
+            }
             // the square under the pointer lights up
             let over = cursor
                 .position_in(bounds)
@@ -97,7 +147,11 @@ impl canvas::Program<Message> for Grid<'_> {
             }
             let row = ((p.y - HEAD) / self.cell(bounds).height) as usize;
             let key = self.pads.get(row)?.0;
-            let m = if *b == Button::Right { Message::PadSound(key) } else { Message::Audition { key, on: true } };
+            let m = if *b == Button::Right || p.x >= CHANGE {
+                Message::PadSound(key)
+            } else {
+                Message::Audition { key, on: true }
+            };
             return Some(canvas::Action::publish(m).and_capture());
         }
         let (key, start) = self.at(bounds, p)?;
@@ -105,7 +159,16 @@ impl canvas::Program<Message> for Grid<'_> {
             Button::Right => Message::GridChance(key, start),
             Button::Left if state.modifiers.shift() => Message::GridAccent(key, start),
             Button::Left if state.modifiers.alt() => Message::GridFlam(key, start),
-            Button::Left => Message::GridToggle(key, start, self.step),
+            Button::Left => match self.hit {
+                Hit::Plain => {
+                    let (on, s) = (self.note(key, start).is_none(), (start / self.step).round() as usize);
+                    state.paint = Some((key, on, s));
+                    self.paint(key, s, s, on)
+                }
+                Hit::Loud => Message::GridAccent(key, start),
+                Hit::Double => Message::GridFlam(key, start),
+                Hit::Sometimes => Message::GridChance(key, start),
+            },
             _ => return None,
         };
         Some(canvas::Action::publish(m).and_capture())
@@ -141,6 +204,18 @@ impl canvas::Program<Message> for Grid<'_> {
                 align_y: iced::alignment::Vertical::Center,
                 ..Text::default()
             });
+            if state.name == Some(r) {
+                f.fill_rectangle(Point::new(CHANGE, y), Size::new(NAMES - CHANGE, c.height), PANEL());
+                f.fill_text(Text {
+                    content: "Change".into(),
+                    position: Point::new(CHANGE + 4.0, y + c.height / 2.0),
+                    color: TEXT(),
+                    size: 11.0.into(),
+                    font: SANS,
+                    align_y: iced::alignment::Vertical::Center,
+                    ..Text::default()
+                });
+            }
             for s in 0..steps {
                 let x = NAMES + s as f32 * c.width;
                 let beat_start = s % per_beat == 0;

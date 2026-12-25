@@ -299,7 +299,16 @@ pub enum Message {
     XyTarget(bool, String),
     XyMove(f32, f32),
     /// the drum grid: a step set or cleared (key, start, length), accented, flammed, its chance
-    GridToggle(u8, f64, f64),
+    /// fill (or clear) a drum's squares, from one beat to another
+    GridPaint {
+        key: u8,
+        from: f64,
+        to: f64,
+        step: f64,
+        on: bool,
+    },
+    /// what a click on a square is to make
+    GridHit(grid::Hit),
     GridAccent(u8, f64),
     GridFlam(u8, f64),
     GridChance(u8, f64),
@@ -1012,6 +1021,8 @@ pub struct App {
     pub xy: (Option<(u64, Target)>, Option<(u64, Target)>),
     /// a Kit clip opens as the drum grid (else the piano roll)
     pub drum_grid: bool,
+    /// and what a click there makes
+    pub hit: grid::Hit,
     under: roll::Under,
     /// what the message being handled does, for the history
     doing: String,
@@ -1286,7 +1297,7 @@ fn step_name(m: &Message) -> String {
         "RemovePoint" | "ClearLane" => "Rub out how a knob moves",
         "ToggleLoop" | "SetLoop" | "LoopPart" => "Change the loop",
         "ToggleMetronome" => "Switch the click on or off",
-        "GridToggle" => "Change a drum step",
+        "GridPaint" => "Change a drum step",
         "Record" | "Stop" => "Record",
         "UseTake" | "CompTake" => "Choose a take",
         "New" => "Start a new project",
@@ -1742,6 +1753,7 @@ impl App {
             snap_at: None,
             grid: 0.25,
             drum_grid: true,
+            hit: Default::default(),
             under: Default::default(),
             scale: None,
             step: None,
@@ -3646,20 +3658,28 @@ impl App {
                 self.sync();
             }
             Message::DrumView => self.drum_grid = !self.drum_grid,
-            Message::GridToggle(key, start, len) => {
+            Message::GridHit(h) => self.hit = h,
+            Message::GridPaint { key, from, to, step, on } => {
                 let Some(c) = self.open else { return Task::none() };
-                let mut added = false;
-                self.edit(|s| {
-                    if let Some(cl) = s.clip_mut(c) {
-                        let before = cl.notes.len();
-                        cl.notes.retain(|n| !(n.key == key && (n.start - start).abs() < len * 0.5));
-                        if cl.notes.len() == before {
-                            cl.notes.push(Note { key, start, length: len, velocity: 0.75, ..Default::default() });
-                            added = true;
+                let n = ((to - from) / step).round().max(0.0) as usize;
+                let is = |n: &Note, at: f64| n.key == key && (n.start - at).abs() < step * 0.5;
+                let Some((_, cl)) = self.set.clip(c) else { return Task::none() };
+                let there = |at: f64| cl.notes.iter().any(|n| is(n, at));
+                let todo: Vec<f64> = (0..=n).map(|i| from + i as f64 * step).filter(|at| there(*at) != on).collect();
+                if todo.is_empty() {
+                    return Task::none();
+                }
+                self.gesture(|s| {
+                    let Some(cl) = s.clip_mut(c) else { return };
+                    for at in todo {
+                        if on {
+                            cl.notes.push(Note { key, start: at, length: step, velocity: 0.75, ..Default::default() });
+                        } else {
+                            cl.notes.retain(|n| !is(n, at));
                         }
                     }
                 });
-                if added {
+                if on {
                     self.send_note(key, true);
                 }
             }
@@ -3683,6 +3703,22 @@ impl App {
                         _ => n.chance = if n.chance <= 0.26 { 1.0 } else { n.chance - 0.25 },
                     }
                 });
+                let hit = self
+                    .set
+                    .clip(c)
+                    .and_then(|(_, cl)| cl.notes.iter().find(|n| n.key == key && (n.start - start).abs() < step * 0.5));
+                if let Some(n) = hit {
+                    let words = match message {
+                        Message::GridAccent(..) if n.velocity > 0.95 => "That one's loud".into(),
+                        Message::GridAccent(..) => "That one's as loud as the rest".into(),
+                        Message::GridFlam(..) if n.flam => "That one's a quick double hit".into(),
+                        Message::GridFlam(..) => "That one's a single hit".into(),
+                        _ if n.chance > 0.99 => "That one plays every time".into(),
+                        _ => format!("That one plays about {} times in 4", (n.chance * 4.0).round())
+                            .replace("1 times", "1 time"),
+                    };
+                    self.status = words;
+                }
             }
             Message::UndoTo(n) => {
                 for _ in 0..n {

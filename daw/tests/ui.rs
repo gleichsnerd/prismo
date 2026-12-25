@@ -237,7 +237,7 @@ fn the_drum_grid() {
     let notes = |app: &App| app.set.clip(beat).unwrap().1.notes.clone();
     let n = notes(&app).len();
     // a clap (39) on step 3, accented, flammed, at 75%
-    let _ = app.update(Message::GridToggle(39, 0.5, 0.25));
+    let _ = app.update(Message::GridPaint { key: 39, from: 0.5, to: 0.5, step: 0.25, on: true });
     let _ = app.update(Message::GridAccent(39, 0.5));
     let _ = app.update(Message::GridFlam(39, 0.5));
     let _ = app.update(Message::GridChance(39, 0.5));
@@ -253,7 +253,7 @@ fn the_drum_grid() {
     shot(&app, "clip-wish");
     let _ = app.update(Message::Undo);
     let _ = app.update(Message::ClipWish);
-    let _ = app.update(Message::GridToggle(39, 0.5, 0.25));
+    let _ = app.update(Message::GridPaint { key: 39, from: 0.5, to: 0.5, step: 0.25, on: false });
     assert_eq!(notes(&app).len(), n);
 }
 
@@ -4311,4 +4311,47 @@ fn a_knob_explains_itself() {
     });
     assert!(m.iter().any(|m| matches!(m, Message::KnobMenu(..))), "{m:?}");
     shot(&app, "knob-dots");
+}
+
+/// Drums are painted by dragging along a row, as one step; and what else a click can make is there
+/// to be pressed.
+#[test]
+fn drums_are_painted() {
+    let mut app = App::new(Set::demo(), None, false);
+    let beat = app.set.tracks[2].clips[0].id;
+    let _ = app.update(Message::OpenClip(beat));
+    let was = app.set.clone();
+    let rims = |app: &App| {
+        let c = app.set.clip(beat).unwrap().1;
+        let mut v: Vec<f64> = c.notes.iter().filter(|n| n.key == 37).map(|n| n.start).collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    assert!(rims(&app).is_empty());
+    // the grid: names 110 across, then 64 squares; the rim's the second row
+    let wide = (SIZE.width - 20.0 - 110.0) / 64.0;
+    let at = |s: f32, y: f32| Point::new(10.0 + 110.0 + wide * (s + 0.5), 582.0 + 35.0 + 16.0 + y);
+    let rim = 24.0;
+    drive(&mut app, |ui| drag(ui, at(2.0, rim), at(9.0, rim + 40.0)));
+    assert_eq!(rims(&app), (2..=9).map(|s| s as f64 * 0.25).collect::<Vec<_>>(), "all along the row, and only it");
+    shot(&app, "drums-painted");
+    // back over some, they go; and each drag's one step
+    drive(&mut app, |ui| drag(ui, at(9.0, rim), at(6.0, rim)));
+    assert_eq!(rims(&app).len(), 4);
+    let _ = app.update(Message::Undo);
+    assert_eq!(rims(&app).len(), 8);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was);
+    // a loud one, by its button
+    drive(&mut app, |ui| {
+        ui.click("A loud one").unwrap();
+    });
+    drive(&mut app, |ui| drag(ui, at(4.0, rim), at(4.0, rim)));
+    assert!(app.set.clip(beat).unwrap().1.notes.iter().any(|n| n.key == 37 && n.velocity > 0.95));
+    assert!(app.status.contains("loud"), "{}", app.status);
+    // and another sound for a drum
+    let n = app.set.tracks.len();
+    let name = Point::new(10.0 + 85.0, at(0.0, rim).y);
+    drive(&mut app, |ui| drag(ui, name, name));
+    assert_eq!(app.set.tracks.len(), n + 1);
 }

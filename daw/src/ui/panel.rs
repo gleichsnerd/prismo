@@ -56,6 +56,7 @@ impl App {
 pub const SAME: &str = "With the song";
 
 use super::arrange::{color, small};
+use super::grid::Hit;
 use super::roll;
 use super::say::{button, pick_list, slider, text_input};
 use super::style::*;
@@ -1478,6 +1479,7 @@ impl App {
                 .push(
                     container(
                         iced::widget::canvas(super::grid::Grid {
+                            hit: self.hit,
                             clip: c,
                             pads,
                             step: self.grid,
@@ -1499,10 +1501,20 @@ impl App {
                 )
                 .push(
                     container(
-                        text("Shift-click: louder · Alt-click: a quick double hit · Right-click: plays only some of the time · Right-click a name: another sound for that drum")
-                            .size(11)
-                            .font(SANS)
-                            .color(DIM()),
+                        row![
+                            text("A click makes").size(12).font(SANS).color(DIM()),
+                            small("A hit", self.hit == Hit::Plain, col, Message::GridHit(Hit::Plain)),
+                            small("A loud one", self.hit == Hit::Loud, col, Message::GridHit(Hit::Loud)),
+                            small("A quick double", self.hit == Hit::Double, col, Message::GridHit(Hit::Double)),
+                            small(
+                                "One that plays sometimes",
+                                self.hit == Hit::Sometimes,
+                                col,
+                                Message::GridHit(Hit::Sometimes)
+                            ),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
                     )
                     .padding([4, 10]),
                 )

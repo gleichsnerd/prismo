@@ -51,6 +51,16 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Once(m) => return about(m),
         TogglePlay => ("Play from the playhead (the line across the tracks), or pause", ""),
         Stop => ("Stop. Press again to go back to the start", ""),
+        GridHit(h) => match h {
+            super::grid::Hit::Plain => {
+                ("Click a square for a hit, again to clear it. Drag along a row for several", "")
+            }
+            super::grid::Hit::Loud => ("Make a hit louder, or as it was. Shift-click does it at any time", ""),
+            super::grid::Hit::Double => ("Two hits, one right after the other. Alt-click does it at any time", ""),
+            super::grid::Hit::Sometimes => {
+                ("A hit that's left out now and then: click again for less often. Right-click does it at any time", "")
+            }
+        },
         ToStart => ("Back to the start", ""),
         Record => ("Record onto the tracks with R lit, or the chosen one if none are", ""),
         ToggleLoop => ("Repeat the stretch marked by the bar on the ruler. Drag on the ruler to change it", ""),
