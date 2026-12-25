@@ -2426,7 +2426,7 @@ impl App {
                     {
                         self.edit(|s| s.track_mut(id).unwrap().arm = true);
                     } else {
-                        self.status = "Arm a track to record into".into();
+                        self.status = "Click the track you want to record on, then press Record".into();
                         return Task::none();
                     }
                 }

@@ -737,7 +737,7 @@ impl App {
             (_, Tab::Setup, _) if self.panel => "Where sound comes out and goes in, keyboards, plugins and the look.",
             _ if self.set.tracks.is_empty() => "Add a track to start, or drop a sound file on the window.",
             _ if kind == Some(Kind::Audio) => {
-                "Press R on a track, then the red button, to record. Right-click for more."
+                "Press the red button to record on the chosen track. R picks out several. Right-click for more."
             }
             _ => "Double-click a track's row to add a clip there. Right-click a clip or a track for more.",
         };

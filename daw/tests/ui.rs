@@ -3265,3 +3265,26 @@ fn a_piano_from_nothing() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn a_voice_from_nothing() {
+    let mut app = App::new(Set::default(), None, false);
+    drive(&mut app, |ui| {
+        ui.click("A voice or an instrument").unwrap();
+    });
+    shot(&app, "voice-one");
+    let _ = app.update(Message::SetTab(Tab::Editor));
+    shot(&app, "voice-two");
+    drive(&mut app, |ui| {
+        assert!(ui.find("Record now").is_ok() && ui.find("Bring in a recording you have").is_ok());
+    });
+    let _ = app.update(Message::ExportOpen);
+    shot(&app, "voice-three");
+    let silent = "There's nothing on the timeline yet, so the file would be silent.";
+    drive(&mut app, |ui| assert!(ui.find(silent).is_ok()));
+    let mut full = App::new(Set::demo(), None, false);
+    let _ = full.update(Message::ExportOpen);
+    drive(&mut full, |ui| assert!(ui.find(silent).is_err()));
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

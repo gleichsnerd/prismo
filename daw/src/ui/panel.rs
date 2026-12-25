@@ -1046,6 +1046,30 @@ impl App {
         let Some((t, c)) = self.open_clip() else {
             // what can be done about it, for the track that's chosen
             let t = self.track.and_then(|t| self.set.track(t));
+            if let Some(t) = t.filter(|t| t.kind == Kind::Audio && t.clips.is_empty() && self.set.behind(t).is_none()) {
+                let way = |what, on, m, words| {
+                    row![small(what, on, ROSE(), m), note(words)].spacing(10).align_y(Alignment::Center)
+                };
+                return container(
+                    column![
+                        text(format!("{} has nothing on it yet", t.name)).size(15).font(SANS).color(TEXT()),
+                        way(
+                            "Record now",
+                            false,
+                            Message::Record,
+                            if self.set.count_in > 0 {
+                                "Starts after a count. Press Stop when you're done"
+                            } else {
+                                "Starts at once. Press Stop when you're done"
+                            },
+                        ),
+                        way("Sound file\u{2026}", false, Message::ImportAudio, "Bring in a recording you have"),
+                    ]
+                    .spacing(12),
+                )
+                .padding(20)
+                .into();
+            }
             let Some(t) = t.filter(|t| t.kind == Kind::Instrument && t.hears.is_none()) else {
                 return container(super::tips::empty(
                     "No clip open",
@@ -2837,6 +2861,12 @@ impl App {
             text("Export your song").size(18).font(SANS).color(TEXT()),
             text("What's it for?").size(12).font(SANS).color(DIM()),
             purposes,
+            self.set.all_tracks().all(|t| t.clips.is_empty()).then(|| {
+                text("There's nothing on the timeline yet, so the file would be silent.")
+                    .size(12)
+                    .font(SANS)
+                    .color(AMBER())
+            }),
             row![
                 label("How much"),
                 small("The whole song", o.range == Range::Song, VIOLET(), Message::ExportRange(false)),

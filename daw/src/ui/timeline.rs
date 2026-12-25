@@ -784,6 +784,10 @@ impl canvas::Program<Message> for Lanes<'_> {
             let how = match t.kind {
                 _ if !from.is_empty() => from.as_str(),
                 Kind::Audio if t.arm => "Ready to record: press the red button above",
+                // (the red button readies the chosen track itself, if none is)
+                Kind::Audio if Some(t.id) == self.track && !self.set.tracks.iter().any(|t| t.arm) => {
+                    "Press the red button above to record here, or drag in a sound file"
+                }
                 Kind::Audio => "Press R on the left to record here, or drag in a sound file",
                 _ => "",
             };

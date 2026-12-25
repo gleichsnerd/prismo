@@ -52,7 +52,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
     ),
     (
         "Recording",
-        "Arm a track (R), press Record. Instrument tracks record what your MIDI keyboard plays; audio tracks \
+        "Choose a track and press Record (R on several records them together). Instrument tracks record what your MIDI keyboard plays; audio tracks \
          record the input. Going round the loop keeps every time round as a take: choose one, or comp the best \
          parts from several. Count-in and punch are in the Song tab.",
         Some(View::Arrange),
