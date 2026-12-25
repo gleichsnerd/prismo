@@ -2147,7 +2147,7 @@ impl App {
     fn browse_sounds(&self) -> impl Iterator<Item = &String> {
         let q = self.browse_query.to_lowercase();
         let words = crate::shelf::asked(&q);
-        let hit = move |s: &str| q.is_empty() || s.to_lowercase().contains(&q);
+        let hit = move |s: &str| crate::shelf::like(s, "", &q);
         let group = if self.browse_shelf == "Instruments" { self.browse_group.as_str() } else { "All" };
         self.choices
             .iter()
@@ -2164,7 +2164,7 @@ impl App {
     fn browse_patterns(&self) -> impl Iterator<Item = (usize, &'static crate::patterns::Pattern)> {
         let q = self.browse_query.to_lowercase();
         let hit = move |p: &crate::patterns::Pattern| {
-            format!("{} {} beat tune pattern loop", p.name, p.part.name()).to_lowercase().contains(&q)
+            crate::shelf::like(&format!("{} {}", p.name, p.part.name()), "beat tune pattern loop", &q)
         };
         let words = crate::shelf::asked(&self.browse_query);
         let all = crate::patterns::ALL.iter().enumerate();
@@ -2505,8 +2505,20 @@ impl App {
                 n += 1;
             }
         }
-        if n == 0 && shelf == "All" {
-            list = list.push(text("Nothing matches.").size(12).font(SANS).color(DIM()));
+        if n == 0 && !q.is_empty() {
+            list =
+                list.push(note("Nothing's called that. Try a plainer word: bass, soft, guitar or drums, say.")).push(
+                    row![
+                        small("Clear the search", false, MINT(), Message::BrowseQuery(String::new())),
+                        (shelf != "All").then(|| small(
+                            "Look everywhere",
+                            false,
+                            VIOLET(),
+                            Message::BrowseShelf("All".into())
+                        )),
+                    ]
+                    .spacing(6),
+                );
         }
         container(column![head, scrollable(list.width(Fill)).id("browse-list").height(Fill)].spacing(10))
             .padding(12)

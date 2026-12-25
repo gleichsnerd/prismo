@@ -65,9 +65,6 @@ const ALSO: &[(&str, &str)] = &[
     ("move the track", "order reorder arrange"),
     ("rename", "name call title"),
     ("colour the track", "color"),
-    ("new track: drum kit", "808 909 kick snare hat trap hip hop machine beat"),
-    ("new track: bass · deep sub", "808"),
-    ("new track: pad", "strings violin cello orchestra ambient"),
     ("help", "tutorial manual learn guide lost"),
     ("first steps", "tutorial learn beginner new"),
     ("keyboard shortcuts", "keys hotkeys"),
@@ -404,6 +401,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         let has = |w: &str| n.split_whitespace().any(|x| x == w);
         let too: String = ALSO.iter().filter(|a| n.starts_with(a.0)).map(|a| a.1).collect::<Vec<_>>().join(" ");
         let any = |s: &str, f: &dyn Fn(&str) -> bool| s.split(|ch: char| !ch.is_alphanumeric()).any(f);
+        let too = if n.starts_with("new track: ") { crate::shelf::also(&n) } else { too };
         // (what it's called, before what's said about it)
         let called = if n.starts_with("new track: ") { &n } else { n.split(": ").next().unwrap_or(&n) };
         let (mut miss, mut had) = (0, 0);

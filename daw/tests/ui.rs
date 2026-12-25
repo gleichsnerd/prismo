@@ -4534,3 +4534,27 @@ fn find_knows_what_people_ask() {
     let _ = app.update(m);
     assert_eq!((app.tab, app.browse_query.as_str()), (prismo_daw::ui::Tab::Browse, "zither"));
 }
+
+/// Sounds are found by what they're like, and a search that finds none says what to do.
+#[test]
+fn browse_knows_what_sounds_are_like() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::Browse));
+    for q in
+        ["sad", "scary", "808", "kick", "house beat", "trumpet", "soft piano", "8 bit", "jazz", "pianos", "bass guitar"]
+    {
+        let _ = app.update(Message::BrowseQuery(q.into()));
+        assert!(!app.can_hear().is_empty(), "{q}");
+    }
+    let _ = app.update(Message::BrowseShelf("Instruments".into()));
+    let _ = app.update(Message::BrowseQuery("qqqq".into()));
+    assert!(app.can_hear().is_empty());
+    shot(&app, "nothing-found");
+    drive(&mut app, |ui| {
+        ui.click("Look everywhere").unwrap();
+    });
+    drive(&mut app, |ui| {
+        ui.click("Clear the search").unwrap();
+    });
+    assert!(app.can_hear().len() > 100);
+}

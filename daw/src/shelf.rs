@@ -70,6 +70,120 @@ pub fn asked(q: &str) -> Vec<String> {
     q.to_lowercase().split_whitespace().map(Into::into).collect()
 }
 
+/// What else someone might call a sound or a tune, by what's in its name (small).
+const ALSO: &[(&str, &str)] = &[
+    ("bass \u{b7}", "low deep sub bottom"),
+    ("keys \u{b7}", "keyboard piano"),
+    ("pad \u{b7}", "soft calm ambient dreamy background chill relaxing sad emotional slow atmosphere cinematic long"),
+    ("lead \u{b7}", "melody solo tune loud"),
+    ("pluck \u{b7}", "short"),
+    ("effect \u{b7}", "fx sfx sound noise"),
+    ("drum kit", "drums beats percussion kick snare hat clap machine 808 909"),
+    ("real \u{b7}", "acoustic natural live"),
+    ("to build on", "blank empty plain scratch own"),
+    ("guitar", "acoustic strings"),
+    ("violin", "orchestra orchestral classical strings fiddle"),
+    ("string", "orchestra orchestral classical violin cello viola"),
+    ("double bass", "jazz upright"),
+    ("piano", "classical jazz ballad keyboard"),
+    ("electric keys", "rhodes wurlitzer electric piano"),
+    ("suitcase piano", "rhodes electric jazz"),
+    ("organ", "church hammond"),
+    ("brass", "trumpet horn trombone"),
+    ("saxophone", "sax jazz"),
+    ("flute", "wind"),
+    ("whistle", "flute wind"),
+    ("recorder", "flute wind"),
+    ("ocarina", "flute wind"),
+    ("clarinet", "wind"),
+    ("choir", "vocals singing human people"),
+    ("voices", "vocals singing human people choir"),
+    ("vocal", "singing human voice"),
+    ("game", "8bit 8-bit 8 bit chiptune video arcade nintendo pixel"),
+    ("dark", "scary horror spooky creepy"),
+    ("bowed metal", "scary horror spooky creepy"),
+    ("alarm", "siren scary"),
+    ("angry", "scary horror monster"),
+    ("giant gong", "horror cinematic"),
+    ("dusty piano", "soft lofi old felt sad"),
+    ("felt", "soft"),
+    ("electric bass", "guitar"),
+    ("picked bass", "guitar rock"),
+    ("fuzzy bass", "guitar rock grunge"),
+    ("round bass", "moog warm"),
+    ("smooth lead", "moog"),
+    ("film strings", "epic"),
+    ("brass", "epic"),
+    ("church organ", "epic"),
+    ("deep impact", "epic"),
+    ("heavy", "epic rock metal"),
+    ("bubble", "happy cute weird water"),
+    ("steel drum", "happy"),
+    ("funky", "happy"),
+    ("music box", "happy"),
+    ("toy", "happy"),
+    ("effect \u{b7}", "weird strange"),
+    ("theremin", "weird spooky space"),
+    ("talking", "weird"),
+    ("underwater", "weird water"),
+    ("broken robot", "weird glitch"),
+    ("trance", "edm dance techno club"),
+    ("hyper", "edm dance techno trance club"),
+    ("wide lead", "edm dance trance club saw supersaw"),
+    ("dance piano", "house edm club"),
+    ("deep sub", "808 trap hip hop"),
+    ("rising noise", "riser build up whoosh transition"),
+    ("wind", "whoosh air"),
+    ("deep impact", "boom drop hit cinematic explosion"),
+    ("laser", "space sci-fi scifi gun"),
+    ("robot", "space sci-fi scifi"),
+    ("music box", "cute kids lullaby toy"),
+    ("toy", "cute kids"),
+    ("bell", "chime christmas"),
+    ("glockenspiel", "chime christmas bells"),
+    ("koto", "japanese asian"),
+    ("balafon", "african wood"),
+    ("marimba", "african wood"),
+    ("steel drum", "caribbean island tropical"),
+    ("accordion", "french folk"),
+    ("banjo", "country folk"),
+    ("four on the floor", "house techno dance edm disco club"),
+    ("classic rock", "pop"),
+    ("hip hop", "rap boom bap lofi lo-fi chill slow"),
+    ("trap", "rap hip hop 808"),
+    ("reggaeton", "latin dembow"),
+    ("drum and bass", "dnb jungle fast"),
+    ("half-time", "slow dubstep"),
+    ("funk", "groove soul disco"),
+    ("walking", "jazz blues"),
+];
+
+/// Those that go for this name.
+pub fn also(name: &str) -> String {
+    let n = name.to_lowercase();
+    ALSO.iter().filter(|a| n.contains(a.0)).map(|a| a.1).collect::<Vec<_>>().join(" ")
+}
+
+/// Whether a search is for something of this name: every word that matters is in it, or in what else
+/// it's called, whether there's one or several of them.
+pub fn like(name: &str, more: &str, q: &str) -> bool {
+    let n = name.to_lowercase();
+    let q = q.trim().to_lowercase();
+    if n.contains(&q) {
+        return true;
+    }
+    const SMALL: [&str; 11] =
+        ["a", "an", "the", "some", "of", "for", "with", "sound", "sounds", "instrument", "instruments"];
+    let all: Vec<&str> = q.split_whitespace().collect();
+    let said: Vec<&str> = all.iter().copied().filter(|w| !SMALL.contains(w)).collect();
+    let said = if said.is_empty() { all } else { said };
+    let too = format!("{} {more}", also(&n));
+    said.iter().all(|w| {
+        let one = w.strip_suffix('s').filter(|o| o.len() > 2).unwrap_or(w);
+        n.contains(one) || too.split_whitespace().any(|t| t.starts_with(one))
+    })
+}
+
 /// The sound files in these folders: each with how many folders deep to look.
 pub fn find(dirs: &[(PathBuf, usize)]) -> Vec<Found> {
     let mut out: Vec<Found> = vec![];
@@ -173,6 +287,24 @@ impl Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sounds_by_what_theyre_like() {
+        for (q, name, is) in [
+            ("soft piano", "Keys · Dusty piano", true),
+            ("jazz piano", "Real · Grand piano", true),
+            ("pianos", "Real · Grand piano", true),
+            ("drums", "Drum kit · Tight", true),
+            ("deep bass", "Bass · Round bass", true),
+            ("some scary sounds", "Pad · Dark drone", true),
+            ("trumpet", "Lead · Brass stabs", true),
+            ("house", "Four on the floor Drums", true),
+            ("violin", "Bass · Round bass", false),
+            ("bass", "Bass · Round bass", true),
+        ] {
+            assert_eq!(like(name, "", q), is, "{q}: {name}");
+        }
+    }
 
     #[test]
     fn kinds_by_name() {
