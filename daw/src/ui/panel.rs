@@ -1186,9 +1186,16 @@ impl App {
             let sound = self.set.sound(p.sound).map(|s| s.name.clone()).unwrap_or_default();
             let frames = self.pool.sounds.get(&p.sound).map(|a| a.frames).unwrap_or(0);
             let label = |s| text(s).size(11).font(SANS).color(DIM()).width(70);
+            let said = |s: String| text(s).size(11).font(SANS).width(80);
+            let beats = |b: f64| match b {
+                b if b < 0.01 => "None".to_string(),
+                b if (b - 1.0).abs() < 0.01 => "1 beat".into(),
+                b => format!("{} beats", (b * 100.0).round() / 100.0),
+            };
             let mut stretch = row![
-                label("Stretch"),
-                small(if warp_on { "Follows the song" } else { "Off" }, warp_on, MINT(), Message::ClipWarp),
+                label("Speed"),
+                small("Follow the song", warp_on, MINT(), Message::ClipWarp),
+                (!warp_on).then(|| text("At its own speed now").size(11).font(SANS).color(DIM())),
             ];
             if warp_on {
                 let kind = pick_list(crate::model::Stretch::ALL, Some(p.stretch), Message::ClipStretch)
@@ -1196,7 +1203,13 @@ impl App {
                     .text_size(11)
                     .padding([4, 7])
                     .style(picker);
-                stretch = stretch.push(tip(kind, "What's in it, so it's stretched to suit", "", Position::Top));
+                stretch = stretch.push(text("Stretch it as").size(11).font(SANS).color(DIM()));
+                stretch = stretch.push(tip(
+                    kind,
+                    "What's in it, so it's stretched to suit. As a tape, its pitch moves with its speed",
+                    "",
+                    Position::Top,
+                ));
                 if p.pins.is_empty() {
                     stretch = stretch.push(text("Its tempo").size(11).font(SANS).color(DIM())).push(
                         self.written("warp".into(), "Its tempo", &self.warp_text, Message::WarpBpm)
@@ -1226,10 +1239,14 @@ impl App {
                             .style(fader(col))
                             .width(200),
                     )
-                    .push(text(format!("{:+.0} st", p.transpose)).size(11).font(MONO))
+                    .push(said(match p.transpose.round() as i32 {
+                        0 => "As it was".into(),
+                        n @ (1 | -1) => format!("{n:+} semitone"),
+                        n => format!("{n:+} semitones"),
+                    }))
             };
             let pitch = pitch
-                .push(small("Reverse", p.reverse, AMBER(), Message::ClipReverse))
+                .push(small("Backwards", p.reverse, AMBER(), Message::ClipReverse))
                 .spacing(8)
                 .align_y(Alignment::Center);
             let sounding = self.pool.sounds.get(&p.sound);
@@ -1246,51 +1263,58 @@ impl App {
             .height(104);
             let controls = column![
                 row![
-                    text("Gain").size(11).font(SANS).color(DIM()).width(70),
+                    label("Loudness"),
                     slider(-36.0..=12.0, p.gain, Message::ClipGain)
-                        .named("Gain")
+                        .named("Loudness")
                         .shows(super::say::db)
                         .step(0.1_f32)
                         .on_release(Message::Released)
                         .style(fader(col))
                         .width(200),
-                    text(format!("{:+.1} dB", p.gain)).size(11).font(MONO),
-                    small("Loud as it goes", false, MINT(), Message::Normalize),
-                    small("Slice at hits", false, AMBER(), Message::SliceTransients),
-                    small("Slice by beat", false, AMBER(), Message::SliceEvery(1.0)),
+                    said(if p.gain.abs() < 0.05 { "As it was".into() } else { format!("{:+.1} dB", p.gain) }),
+                    small("As loud as it goes", false, MINT(), Message::Normalize),
+                    Space::new().width(16),
+                    text("Cut it up").size(11).font(SANS).color(DIM()),
+                    small("At each hit", false, AMBER(), Message::SliceTransients),
+                    small("On every beat", false, AMBER(), Message::SliceEvery(1.0)),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
                 row![
-                    text("Fades").size(11).font(SANS).color(DIM()).width(70),
+                    label("Fade in"),
                     slider(0.0..=8.0, p.fade_in as f32, |v| Message::ClipFadeIn(v as f64))
                         .named("Fade in")
                         .shows(|v| format!("{v:.2} beats"))
                         .step(0.0625)
                         .on_release(Message::Released)
                         .style(fader(col))
-                        .width(140),
+                        .width(200),
+                    said(beats(p.fade_in)),
+                    text("Fade out").size(11).font(SANS).color(DIM()),
                     slider(0.0..=8.0, p.fade_out as f32, |v| Message::ClipFadeOut(v as f64))
                         .named("Fade out")
                         .shows(|v| format!("{v:.2} beats"))
                         .step(0.0625)
                         .on_release(Message::Released)
                         .style(fader(col))
-                        .width(140),
-                    text(format!("{:.2} / {:.2} beats", p.fade_in, p.fade_out)).size(11).font(MONO),
+                        .width(200),
+                    said(beats(p.fade_out)),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
                 stretch,
                 pitch,
-                text(format!("{sound} · {:.2} s · starts {:.2} s in", frames as f64 / self.rate, p.offset))
-                    .size(11)
-                    .font(SANS)
-                    .color(DIM()),
+                text(match p.offset {
+                    o if o < 0.01 => format!("From {sound}, {:.1} seconds long", frames as f64 / self.rate),
+                    o => format!("From {sound}, {:.1} seconds long, starting {o:.1} in", frames as f64 / self.rate),
+                })
+                .size(11)
+                .font(SANS)
+                .color(DIM()),
             ]
             .spacing(10);
             let hint = match p.pins.len() {
-                0 => "Double-click the wave to pin a moment to a beat",
+                0 => "Off the beat somewhere? Double-click the wave there, and drag the pin to where it belongs",
                 _ => "Drag a pin to the beat it belongs on. Double-click one to take it out",
             };
             let wave = column![wave, text(hint).size(11).font(SANS).color(DIM())].spacing(4);

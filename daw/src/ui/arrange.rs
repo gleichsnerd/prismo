@@ -150,7 +150,10 @@ impl App {
 
     /// Whether the open clip shows as drum squares.
     pub fn on_drum_grid(&self) -> bool {
-        self.drum_grid && self.open_clip().is_some_and(|(t, _)| matches!(t.instrument, Instrument::Kit { .. }))
+        self.drum_grid
+            && self
+                .open_clip()
+                .is_some_and(|(t, c)| c.audio.is_none() && matches!(t.instrument, Instrument::Kit { .. }))
     }
 
     pub fn transport(&self) -> Element<'_, Message> {

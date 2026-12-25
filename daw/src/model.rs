@@ -325,7 +325,7 @@ impl std::fmt::Display for Stretch {
             Stretch::Any => "Anything",
             Stretch::Beats => "Drums",
             Stretch::Voice => "One voice or line",
-            Stretch::Tape => "Like a tape",
+            Stretch::Tape => "A tape",
         })
     }
 }
