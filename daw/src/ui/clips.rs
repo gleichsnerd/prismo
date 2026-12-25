@@ -826,7 +826,7 @@ impl App {
         let mut size = Size::new(SCENES + COL * cols.len() as f32 + 8.0, HEAD + ROW * rows as f32 + 6.0);
         if self.holding.is_some() {
             // room for a track of its own, wherever there's nothing yet
-            size.width = (size.width + COL).max(self.window.0);
+            size.width = (size.width + COL).max(self.size.0);
         }
         let run = self.player.as_ref().map_or(0.0, |p| p.shared.run());
         let now = cols.iter().map(|t| self.on_grid(t.id)).collect();

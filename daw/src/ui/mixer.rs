@@ -47,7 +47,19 @@ impl App {
         let id = t.id;
         let col = track_color(t.color);
         let sel = self.track == Some(id);
-        let name = button(text(t.name.clone()).size(12).font(SANS).width(Fill).align_x(Alignment::Center))
+        // (held, its name moves it along; only pressed, it opens)
+        let moved = self.carry.is_some_and(|c| c.1);
+        let said = text(t.name.clone()).size(12).font(SANS).width(Fill).align_x(Alignment::Center);
+        let said: Element<'a, Message> = if t.kind == Kind::Master {
+            said.into()
+        } else {
+            iced::widget::mouse_area(said)
+                .on_press(Message::TrackHold(id))
+                .on_release(if moved { Message::TrackDrop } else { Message::OpenTrack(id) })
+                .into()
+        };
+        let name = button(said)
+            .named(t.name.clone())
             .padding([4, 4])
             .width(Fill)
             .style(chip(sel, col))
@@ -258,20 +270,33 @@ impl App {
             .push(buttons)
             // (as tall on every strip, so the faders are)
             .push(container(also).height(24));
-        container(column![body, faders].spacing(5).align_x(Alignment::Center))
+        let carried = moved && self.carry.is_some_and(|c| c.0 == id);
+        let strip = container(column![body, faders].spacing(5).align_x(Alignment::Center))
             .padding(6)
             .width(STRIP)
             .height(Fill)
             .style(move |_| iced::widget::container::Style {
                 background: Some(iced::Background::Color(if sel { color(0x0d111a) } else { PANEL() })),
                 border: iced::Border {
-                    color: if sel { alpha(col, 0.7) } else { LINE() },
-                    width: 1.0,
+                    color: match (carried, sel) {
+                        (true, _) => TEXT(),
+                        (_, true) => alpha(col, 0.7),
+                        _ => LINE(),
+                    },
+                    width: if carried { 1.5 } else { 1.0 },
                     radius: 3.0.into(),
                 },
                 ..Default::default()
-            })
-            .into()
+            });
+        let area = iced::widget::mouse_area(strip).on_right_press(Message::TrackMenu(id));
+        if self.carry.is_some() {
+            return area
+                .on_enter(Message::TrackOver(id))
+                .on_release(Message::TrackDrop)
+                .interaction(iced::mouse::Interaction::Grabbing)
+                .into();
+        }
+        area.into()
     }
 }
 

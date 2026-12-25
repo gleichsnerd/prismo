@@ -727,7 +727,7 @@ impl App {
                 "Recording. Play with the letters: A is the first note. The space bar stops."
             }
             _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
-            (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its sound and effects.",
+            (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its effects, or drag it along.",
             (View::Studio, ..) => "Turn a dial or drag the picture, and listen. Play with your computer's keys.",
             (View::Clips, Tab::Browse, _) if self.panel => {
                 "Click a name to hear it, then drag it onto a square or press its button. Type to search."

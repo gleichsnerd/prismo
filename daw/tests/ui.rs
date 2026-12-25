@@ -4986,3 +4986,61 @@ fn effects_to_add_are_in_sight() {
         assert!(b.x + b.width + 30.0 <= w, "{w}: {b:?}");
     }
 }
+
+/// In the mixer too, by their names; and a name that's only clicked opens its track.
+#[test]
+fn tracks_are_dragged_along_the_mixer() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetView(prismo_daw::ui::View::Mixer));
+    app.panel = false;
+    let was = app.set.clone();
+    let names = |app: &App| app.set.tracks.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+    let mut at = std::collections::HashMap::new();
+    drive(&mut app, |ui| {
+        for n in ["Pad", "Bass", "Drums", "Keys"] {
+            at.insert(n, ui.find(n).unwrap().bounds().center());
+        }
+    });
+    let m = drive(&mut app, |ui| click(ui, at["Drums"]));
+    assert!(matches!(m[..], [Message::TrackHold(_), Message::OpenTrack(_)]), "{m:?}");
+    assert!(app.set == was && app.panel && app.track == Some(was.tracks[2].id) && app.carry.is_none());
+    drive(&mut app, |ui| press(ui, at["Pad"]));
+    for n in ["Bass", "Drums"] {
+        drive(&mut app, |ui| {
+            ui.point_at(at[n]);
+            ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: at[n] })]);
+        });
+    }
+    shot(&app, "strip-carried");
+    drive(&mut app, |ui| release(ui, at["Drums"]));
+    assert_eq!(names(&app), ["Bass", "Drums", "Pad", "Keys"]);
+    assert!(app.carry.is_none() && app.status.starts_with("Moved"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was, "one step");
+}
+
+/// Whatever's let go of from Browse, one Undo has it all back.
+#[test]
+fn a_drop_is_one_step() {
+    use prismo_daw::{preview::Hear, ui::View};
+    let sound = std::sync::Arc::new(prismo_daw::pool::Audio::new(vec![0.1; 96000]));
+    for view in [View::Arrange, View::Clips] {
+        for what in [Hear::Sound("Real · Marimba".into()), Hear::Pattern(0), Hear::File("words.wav".into())] {
+            for on in [Some(0), Some(2), None] {
+                let mut app = App::new(Set::demo(), None, false);
+                let _ = app.update(Message::SetView(view));
+                let was = app.set.clone();
+                let on = on.map(|i: usize| app.set.tracks[i].id);
+                let _ = app.update(Message::PickUp(what.clone()));
+                let _ =
+                    app.update(if view == View::Clips { Message::DropIn(on, 3) } else { Message::DropOn(on, 20.0) });
+                if matches!(what, Hear::File(_)) {
+                    let _ = app.update(Message::AudioLoaded(vec![("words.wav".into(), Ok(sound.clone()))]));
+                }
+                assert_ne!(app.set, was, "{view:?} {what:?} {on:?}");
+                let _ = app.update(Message::Undo);
+                assert!(app.set == was, "{view:?} {what:?} {on:?}: more than one step");
+            }
+        }
+    }
+}

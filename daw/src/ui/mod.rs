@@ -2767,6 +2767,7 @@ impl App {
                 }
             }
             Message::OpenTrack(id) => {
+                self.carry = None;
                 self.track = Some(id);
                 self.tab = Tab::Devices;
                 self.panel = true;
