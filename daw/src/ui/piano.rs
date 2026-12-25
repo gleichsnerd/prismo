@@ -116,9 +116,23 @@ impl App {
         self.track.and_then(|t| self.set.track(t)).filter(|t| t.kind == Kind::Instrument)
     }
 
-    /// Why playing the chosen track wouldn't be heard.
-    pub(super) fn unheard(&self) -> Option<String> {
-        let t = self.playable()?;
+    /// Why what's played on a keyboard wouldn't be heard: it goes to the tracks with Rec lit, or
+    /// to the chosen one if there are none.
+    pub(super) fn keys_unheard(&self) -> Option<String> {
+        let lit = || self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Instrument);
+        if lit().next().is_none() {
+            let Some(t) = self.playable() else {
+                return Some("What you play has nowhere to go: choose a synth or drum track".into());
+            };
+            return self.unheard(t).map(|why| format!("{why}, so what you play is silent"));
+        }
+        // (one that's heard is enough)
+        let why = lit().map(|t| self.unheard(t)).collect::<Option<Vec<_>>>()?.into_iter().next()?;
+        Some(format!("{why}, so what you play is silent"))
+    }
+
+    /// Why this track wouldn't be heard if it was played.
+    fn unheard(&self, t: &crate::model::Track) -> Option<String> {
         let down = |v: f32| v <= -59.5;
         match () {
             _ if self.set.master.mute || down(self.set.master.volume) => Some("Master is silenced".into()),
@@ -168,7 +182,7 @@ impl App {
                 // (with none armed, it's the chosen one that hears)
                 let (track, live) =
                     (t.id, t.arm || !self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Instrument));
-                if let Some(why) = self.unheard() {
+                if let Some(why) = self.unheard(t) {
                     self.status = format!("{why}, so what you play is silent");
                 }
                 let Ok(key) = u8::try_from(self.lowest() + n as i32) else { return };
@@ -256,7 +270,7 @@ impl App {
             return None;
         }
         let who = match self.playable() {
-            Some(t) => self.unheard().unwrap_or_else(|| format!("Playing {}", t.name)),
+            Some(t) => self.unheard(t).unwrap_or_else(|| format!("Playing {}", t.name)),
             None => "Choose a synth or drum track to play".into(),
         };
         let drums = self.drums();

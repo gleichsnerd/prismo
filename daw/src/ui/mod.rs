@@ -8094,6 +8094,12 @@ impl App {
         if let Some(s) = &self.script {
             let _ = s.tx.send(crate::script::ToScript::Midi(m));
         }
+        if m[0] & 0xf0 == 0x90
+            && m[2] > 0
+            && let Some(why) = self.keys_unheard()
+        {
+            self.status = why;
+        }
         if m[0] & 0xf0 != 0xb0 {
             return;
         }

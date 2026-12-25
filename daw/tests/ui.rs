@@ -4627,4 +4627,21 @@ fn playing_a_muted_track_says_so() {
     assert_eq!(play(&mut app), "Only Bass is heard, so what you play is silent");
     let _ = app.update(Message::HearAll);
     assert_eq!(play(&mut app), "");
+    // and on a keyboard that's plugged in
+    let keyboard = |app: &mut App| {
+        app.status.clear();
+        let _ = app.update(Message::MidiIn([0x90, 60, 100]));
+        app.status.clone()
+    };
+    assert_eq!(keyboard(&mut app), "");
+    let _ = app.update(Message::Mute(pad));
+    assert_eq!(keyboard(&mut app), "Pad is muted, so what you play is silent");
+    // (it goes to the one with Rec lit, whichever's chosen)
+    let _ = app.update(Message::Arm(bass));
+    assert_eq!(keyboard(&mut app), "");
+    let _ = app.update(Message::Mute(bass));
+    assert_eq!(keyboard(&mut app), "Bass is muted, so what you play is silent");
+    let _ = app.update(Message::Arm(bass));
+    let _ = app.update(Message::AddTrack(Kind::Audio, prismo_daw::model::Instrument::kit()));
+    assert!(keyboard(&mut app).contains("nowhere to go"), "{}", app.status);
 }
