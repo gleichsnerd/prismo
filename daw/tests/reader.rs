@@ -396,3 +396,56 @@ fn what_is_come_to_can_be_seen() {
 fn op_of(op: &mut say::Reveal) -> impl Operation + '_ {
     black_box(op)
 }
+
+/// Whatever size the window is, every button's all there: none off the edge, none squeezed.
+#[test]
+fn every_button_has_its_room() {
+    let look_at = |app: &App, size: iced::Size| -> Vec<Node> {
+        let mut renderer = iced_test::futures::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            prismo_daw::ui::style::SANS,
+            13.0.into(),
+            Some("tiny-skia"),
+        ))
+        .expect("a renderer");
+        let mut ui = UserInterface::build(app.view(), size, Cache::new(), &mut renderer);
+        let mut op = say::look();
+        ui.operate(&renderer, &mut black_box(&mut op));
+        match op.finish() {
+            Outcome::Some(t) => t,
+            _ => vec![],
+        }
+    };
+    let mut wide = std::collections::HashMap::new();
+    let mut bad = vec![];
+    // (the first is wide enough for anything: what the rest are held to)
+    for (w, h) in
+        [(2400, 1300), (1100, 700), (1180, 720), (1280, 800), (1366, 768), (1440, 820), (1512, 900), (1728, 1000)]
+    {
+        let size = iced::Size::new(w as f32, h as f32);
+        for (page, mut app) in pages() {
+            let _ = app.update(Message::Resized(size));
+            // (the bar along the top is made to have less on it; two alike, there's no telling apart)
+            let all = look_at(&app, size);
+            let once = |n: &Node| all.iter().filter(|o| o.name == n.name).count() == 1;
+            for n in all.iter().filter(|n| n.role == Role::Button && n.bounds.y > 45.0 && once(n)) {
+                let (k, b) = (format!("{page}: {:?}", n.name), n.bounds);
+                if w == 2400 {
+                    wide.insert(k, b);
+                    continue;
+                }
+                let off =
+                    n.scrolls.is_empty() && (b.x + b.width > size.width + 0.5 || b.y + b.height > size.height + 0.5);
+                let tight = wide.get(&k).is_some_and(|o| {
+                    b.height > o.height + 4.0
+                        || b.height < o.height - 3.0
+                        || (b.width < o.width - 1.5 && o.width < 170.0)
+                });
+                if off || tight {
+                    bad.push(format!("{w}x{h} {k}: {:.0}x{:.0}", b.width, b.height));
+                }
+            }
+        }
+    }
+    assert!(wide.len() > 100, "{}", wide.len());
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

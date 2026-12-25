@@ -1728,7 +1728,7 @@ impl App {
                         .on_input(move |v| Message::SnapshotRename(i, v))
                         .on_submit(Message::Released)
                         .size(12)
-                        .width(120)
+                        .width(Fill)
                         .padding([2, 4])
                         .style(field),
                     small("x", false, ROSE(), Message::SnapshotRemove(i)),
@@ -1817,11 +1817,7 @@ impl App {
             row![
                 text("Record").size(12).font(SANS).width(80),
                 small(
-                    if self.set.punch {
-                        "Only inside the loop (punch in)"
-                    } else {
-                        "From where it plays, until you stop"
-                    },
+                    if self.set.punch { "Only inside the loop" } else { "Until you stop" },
                     self.set.punch,
                     ROSE(),
                     Message::TogglePunch
@@ -1839,20 +1835,22 @@ impl App {
             text("Wish").size(11).font(SANS).color(VIOLET()),
             small("Run", false, MINT(), Message::ScriptRun),
             small("Stop loops", false, ROSE(), Message::ScriptStop),
-            small("Bake into clips", false, AMBER(), Message::ScriptBake),
+            small("Turn into clips", false, AMBER(), Message::ScriptBake),
             text(if self.loops.is_empty() {
-                "no loops running".to_string()
+                "Nothing's playing from it".to_string()
             } else {
-                format!("loops: {}", self.loops.join(", "))
+                format!("Playing: {}", self.loops.join(", "))
             })
             .size(11)
-            .font(MONO)
+            .font(SANS)
             .color(DIM()),
-            Space::new().width(Fill),
-            text(format!("{} runs it. Bake turns what it plays into clips", super::tips::keys("Cmd+Enter")))
+            // (what gives way where there's little room is this, and not the buttons)
+            text(format!("{} runs it, too", super::tips::keys("Cmd+Enter")))
                 .size(11)
                 .font(SANS)
-                .color(DIM()),
+                .color(DIM())
+                .width(Fill)
+                .align_x(Alignment::End),
             small("Open…", false, VIOLET(), Message::WishOpen),
             small("Save as .wish…", false, VIOLET(), Message::SaveWish(self.editor.text())),
         ]

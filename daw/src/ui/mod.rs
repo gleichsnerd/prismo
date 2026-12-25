@@ -6772,7 +6772,7 @@ impl App {
                     Some(e) => self.script_log.push(e),
                     None => {
                         self.script_log.extend(log);
-                        self.script_log.push(format!("baked beats {from}–{to} into clips"));
+                        self.script_log.push(format!("What it played is in clips now, from beat {from} to {to}"));
                     }
                 }
             }

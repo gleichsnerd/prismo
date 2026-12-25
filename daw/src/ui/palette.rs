@@ -180,7 +180,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Save the script as a file (.wish)".into(), "".into(), Message::SaveWish(app.editor.text())),
         ("Run the script".into(), "".into(), Message::ScriptRun),
         ("Stop the script's loops".into(), "".into(), Message::ScriptStop),
-        ("Bake the script into clips".into(), "".into(), Message::ScriptBake),
+        ("Turn the script into clips".into(), "".into(), Message::ScriptBake),
         ("Show or hide the panel".into(), "".into(), Message::TogglePanel),
         ("Add a marker at the playhead".into(), "".into(), Message::AddMarker(app.playhead)),
         ("Add a tempo change at the playhead".into(), "".into(), Message::AddTempo),
