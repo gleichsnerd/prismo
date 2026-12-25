@@ -247,3 +247,37 @@ fn words_are_plain() {
     }
     assert!(odd.is_empty(), "{}", odd.join("\n"));
 }
+
+/// No button leaves anybody wondering whether it was pressed: something changes, or it says why not.
+#[test]
+fn no_button_is_dead() {
+    // (at the start and stopped already, and the track that's open)
+    let fine = ["Stop", "To the start", "Pad"];
+    let mut dead = vec![];
+    let mut been = std::collections::HashSet::new();
+    let button = |n: &&Node| n.does() && n.role == Role::Button;
+    for p in 0..pages().len() {
+        let (page, app) = pages().swap_remove(p);
+        for (i, b) in look(&app).iter().filter(button).enumerate() {
+            if b.on == Some(true) || fine.contains(&b.name.as_str()) || !been.insert((b.name.clone(), b.about.clone()))
+            {
+                continue;
+            }
+            // (afresh each time: they're the same but for what's been pressed)
+            let (_, mut app) = pages().swap_remove(p);
+            app.status.clear();
+            let before = look(&app);
+            let was = app.set.clone();
+            let key = before.iter().filter(button).nth(i).expect("the same again").key;
+            let mut later = false;
+            for (_, m) in through(&app, say::ask(key, Ask::Press)) {
+                later |= iced_test::runtime::task::into_stream(app.update(m)).is_some();
+            }
+            if app.set == was && app.status.is_empty() && !later && look(&app) == before {
+                dead.push(format!("{page}: {:?}", b.name));
+            }
+        }
+    }
+    assert!(been.len() > 150, "{}", been.len());
+    assert!(dead.is_empty(), "{} do nothing:\n{}", dead.len(), dead.join("\n"));
+}

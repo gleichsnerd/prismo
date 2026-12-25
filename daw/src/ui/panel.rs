@@ -2026,7 +2026,7 @@ impl App {
                         .padding([4, 8])
                         .width(260)
                         .style(picker),
-                    small("Look again", false, VIOLET(), Message::MidiRefresh),
+                    small("Look again", false, VIOLET(), Message::MidiLook),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center)
@@ -2913,6 +2913,7 @@ impl App {
                 .width(Fill)
                 .height(74)
                 .style(chip(f.is(&o), MINT()))
+                .on(f.is(&o))
                 .on_press(Message::ExportFor(i)),
             );
         }

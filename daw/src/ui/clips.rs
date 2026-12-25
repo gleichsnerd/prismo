@@ -187,6 +187,9 @@ impl App {
             Some(t) => vec![t],
             None => columns(&self.set).iter().map(|t| t.id).collect(),
         };
+        if track.is_none() {
+            self.status = if self.playing { "Every track stops, in time" } else { "Nothing is playing" }.into();
+        }
         for track in all {
             self.send(Command::Grid(Press::Stop { track, now: false }));
         }

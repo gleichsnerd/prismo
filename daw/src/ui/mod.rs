@@ -690,6 +690,8 @@ pub enum Message {
     /// make a clip of what was last played on the keyboard
     KeepPlayed,
     MidiRefresh,
+    /// The same, when asked to: it says what it found.
+    MidiLook,
     MidiPort(String),
     /// Setup with what few need, or without
     MoreSetup(bool),
@@ -1762,7 +1764,7 @@ impl App {
                 self.rate = h.rate;
                 self.output = Some(o);
                 self.player = Some(h);
-                self.status = format!("Audio: {}", self.audio_name());
+                self.status = format!("Playing through {}", self.audio_name());
             }
             Err(e) => self.status = format!("No audio: {e}"),
         }
@@ -2976,6 +2978,17 @@ impl App {
                 self.outputs = audio::outputs();
                 self.out_channels = audio::channels(self.audio_setup.device.as_deref());
                 self.inputs = audio::inputs();
+                if self.output.is_none() && !self.outputs.is_empty() {
+                    // (something's been plugged in: that's what it was for)
+                    return self.reopen_audio();
+                }
+                self.status = match self.outputs.len() {
+                    0 => {
+                        "Couldn't find anything to play through. Plug in headphones or speakers, and look again".into()
+                    }
+                    1 => "Found one thing to play through".into(),
+                    n => format!("Found {n} things to play through. Choose one beside Play through"),
+                };
             }
             Message::AudioCue(d) => {
                 self.audio_setup.cue = (d != panel::SAME).then_some(d);
@@ -4206,11 +4219,15 @@ impl App {
                     Err(e) => format!("Couldn't delete it: {e}"),
                 };
             }
-            Message::Loop(id, ask) => {
-                if let Some(f) = crate::effects::looper(id) {
+            Message::Loop(id, ask) => match crate::effects::looper(id) {
+                Some(f) => {
+                    if ask == crate::effects::Ask::Record {
+                        self.status = "It begins on the next beat, with what's played on this track".into();
+                    }
                     f.ask(ask);
                 }
-            }
+                None => self.status = "No sound, so there's nothing to record. Choose where to play in Setup".into(),
+            },
             Message::LoopKeep(id) => self.loop_to_song(id),
             Message::ForgetSound(name) => {
                 let label = format!("{}{name}", crate::mine::MINE);
@@ -5443,6 +5460,10 @@ impl App {
                 }
             }
             Message::SetTab(t) => {
+                if (t, self.tab, self.panel) == (Tab::Setup, Tab::Setup, true) && self.output.is_none() {
+                    // (that's what "No sound. Fix it" comes to, and it's here that it's fixed)
+                    return self.update(Message::AudioLook);
+                }
                 self.tab = t;
                 self.panel = true;
             }
@@ -6041,6 +6062,15 @@ impl App {
                 }
             }),
             Message::MidiRefresh => self.look_for_wires(),
+            Message::MidiLook => {
+                self.look_for_wires();
+                let there: Vec<&String> = self.wires.ports.iter().filter(|p| !p.contains("Through")).collect();
+                self.status = match there[..] {
+                    [] => "Couldn't find a keyboard. Is it plugged in, and switched on?".into(),
+                    [one] => format!("Found {one}"),
+                    _ => format!("Found {} keyboards and controllers", there.len()),
+                };
+            }
             Message::MidiPort(name) => return self.pick_wire(name),
             Message::MoreTracks(on) => self.more_tracks = on,
             Message::MoreSetup(on) => {
@@ -6359,6 +6389,8 @@ impl App {
                 if let Some(s) = &self.script {
                     let _ = s.tx.send(crate::script::ToScript::Stop);
                 }
+                self.status =
+                    if self.loops.is_empty() { "No loops are playing" } else { "The loops have stopped" }.into();
                 self.loops.clear();
             }
             Message::ScriptBake => {

@@ -108,7 +108,7 @@ impl App {
                 text(title).size(22).font(SANS).color(VIOLET()),
                 text(words).size(14).font(SANS),
                 row![
-                    small("Back", false, VIOLET(), Message::Help(Some(page.saturating_sub(1)))),
+                    (page > 0).then(|| small("Back", false, VIOLET(), Message::Help(Some(page.saturating_sub(1))))),
                     small(
                         if page + 1 < n { "Next" } else { "Wish lessons" },
                         true,

@@ -169,7 +169,7 @@ pub fn page_name<'a>(p: Page, on: bool, m: Message) -> Element<'a, Message> {
         .width(iced::Fill)
         .style(bare(if on { WHITE } else { GREY }));
     // (the open page says what it's for already, over its picture)
-    if on { b.on_press(m).into() } else { super::tips::explained(b, m, tooltip::Position::Right) }
+    if on { b.on(true).on_press(m).into() } else { super::tips::explained(b, m, tooltip::Position::Right) }
 }
 
 /// A list to choose from that looks like the words it says.

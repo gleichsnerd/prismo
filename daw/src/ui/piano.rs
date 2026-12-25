@@ -136,6 +136,10 @@ impl App {
                 if (0..=108).contains(&(base + to * 12)) {
                     self.let_go();
                     self.octave = to;
+                    let name = super::roll::key_name(self.lowest() as u8);
+                    self.status = format!("The A key plays {name} now");
+                } else {
+                    self.status = format!("That's as {} as it goes", if by < 0 { "low" } else { "high" });
                 }
             }
             Press::Note(n, true) => {

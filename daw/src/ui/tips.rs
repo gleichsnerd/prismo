@@ -371,7 +371,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         MoreSetup(false) => ("Only what most people need", ""),
         UseDeck(_, true) => ("Put its pads, faders and lights to work", ""),
         UseDeck(_, false) => ("Leave it alone: it plays notes, like any keyboard", ""),
-        MidiRefresh => ("Look again for MIDI keyboards and controllers", ""),
+        MidiRefresh | MidiLook => ("Look again for MIDI keyboards and controllers", ""),
         Learn => ("Tie a knob on your controller to one on screen: press this, move one, then the other", ""),
         RemoveMapping(_) => ("Untie it", ""),
         Mpe(_) => ("For keyboards that sense each finger (Seaboard, LinnStrument, Osmose)", ""),
