@@ -490,15 +490,54 @@ fn filter_id(inst: &Instrument, pad: usize) -> String {
         _ => "filter".into(),
     }
 }
+/// What has to be so for a dial to be heard, where it isn't: something to move for how fast it
+/// moves, and somewhere to settle to. Turned from nothing, a dial brings it along.
+fn before(inst: &Instrument, page: Page, i: usize) -> Values {
+    let v = |list: &[(&str, f32)]| list.iter().map(|(id, x)| (id.to_string(), *x)).collect::<Values>();
+    let none = |id: &str| at(inst, id).abs() < 0.001;
+    match (page, i, inst) {
+        (Page::Motion, 0 | 2 | 3, _) if moving(inst) < 0.005 => {
+            let (_, to, far) = MOVES[moves(inst)];
+            set_route(inst, LFO1, to, 0.3 * far)
+        }
+        (Page::Shape, 1, Instrument::Sampler { .. }) if at(inst, "amp_sustain") > 0.99 => v(&[("amp_sustain", 0.5)]),
+        (Page::Shape, 1, Instrument::Sampler { .. }) => vec![],
+        (Page::Shape, 1, _) if at(inst, "env_sustain") > 0.99 => v(&[("env_sustain", 0.5)]),
+        (Page::Tones, 0 | 2 | 3, _) => {
+            let mut all = if none("2>1") { v(&[("2>1", 0.3)]) } else { vec![] };
+            if i == 3 && at(inst, "t2_sustain") > 0.99 {
+                all.extend(v(&[("t2_sustain", 0.2)]));
+            }
+            all
+        }
+        // (it opens a filter, which has to be there, and to be closed)
+        (Page::Light, 2 | 3, Instrument::Sampler { .. }) => {
+            let mut all = if filtering(inst, 0) { vec![] } else { v(&[("filter", 2.0), ("cutoff", 700.0)]) };
+            if i == 3 && none("fenv_amount") {
+                all.extend(v(&[("fenv_amount", 3.0)]));
+            }
+            all
+        }
+        _ => vec![],
+    }
+}
 
 /// What turning dial `i` of a page to `x` (0 .. 1) sets.
 pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values {
+    let mut first = before(inst, page, i);
+    let mut then = inst.clone();
+    first.iter().for_each(|(id, x)| then.set_value(id, *x));
+    first.extend(turned(&then, page, pad, i, x));
+    first
+}
+
+fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values {
     let x = x.clamp(0.0, 1.0);
     let set = |id: &str, x: f32| spec(inst, id).map_or(vec![], |p| one(id, p.from_norm(x)));
     // a filter that's off is put on by asking anything of it
     let lit = |mut v: Values| {
         if page == Page::Light && !filtering(inst, pad) && i < 2 {
-            v.push((filter_id(inst, pad), if matches!(inst, Instrument::Kit { .. }) { 1.0 } else { 2.0 }));
+            v.insert(0, (filter_id(inst, pad), if matches!(inst, Instrument::Kit { .. }) { 1.0 } else { 2.0 }));
             if i == 1 {
                 // (and its edge is no use where nobody can hear it)
                 let id = if matches!(inst, Instrument::Prism { .. }) { "f1_cutoff" } else { "cutoff" };
@@ -1136,5 +1175,41 @@ mod tests {
                 assert!((0.05..=1.0).contains(&peak), "{i}: {peak}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod heard {
+    use super::*;
+
+    fn turned_to(i: &Instrument, page: Page, dials: &[(usize, f32)]) -> Instrument {
+        let mut i = i.clone();
+        for (d, x) in dials {
+            for (id, v) in turn(&i, page, 0, *d, *x) {
+                i.set_value(&id, v);
+            }
+        }
+        i
+    }
+
+    /// A dial that waits on another brings it along, and leaves it be where it's already so.
+    #[test]
+    fn dials_bring_what_they_need() {
+        let pad = Instrument::prism(None);
+        let far = |i: &Instrument| dials(i, Page::Motion, 0)[1].at;
+        assert!(far(&pad) < 0.005);
+        for d in [0, 2, 3] {
+            assert!((far(&turned_to(&pad, Page::Motion, &[(d, 0.7)])) - 0.3).abs() < 0.01, "{d}");
+        }
+        assert!((far(&turned_to(&pad, Page::Motion, &[(1, 0.8), (0, 0.7)])) - 0.8).abs() < 0.01);
+        // turned down to nothing, it's still
+        assert!(far(&turned_to(&pad, Page::Motion, &[(0, 0.7), (1, 0.0)])) < 0.005);
+        // the picture's point, dragged along the top, stays at the top
+        let hold = |i: &Instrument| dials(i, Page::Shape, 0)[2].at;
+        let marimba = Instrument::sampler("Marimba");
+        assert!(hold(&marimba) > 0.99 && hold(&turned_to(&marimba, Page::Shape, &[(1, 0.4)])) < 0.6);
+        assert!(hold(&turned_to(&marimba, Page::Shape, &[(1, 0.4), (2, 1.0)])) > 0.99);
+        // a filter to open
+        assert!(!filtering(&marimba, 0) && filtering(&turned_to(&marimba, Page::Light, &[(3, 0.5)]), 0));
     }
 }
