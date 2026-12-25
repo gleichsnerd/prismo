@@ -2672,6 +2672,12 @@ impl App {
                     self.status = "No sound. Choose where to play above".into();
                     return Task::none();
                 }
+                if !self.playing
+                    && let Some(from) = self.nothing_after()
+                {
+                    let _ = self.update(Message::Seek(from));
+                    self.status = "From the start: there was nothing left to play".into();
+                }
                 self.playing = !self.playing;
                 self.send(if self.playing { Command::Play } else { Command::Stop });
             }
@@ -8337,6 +8343,21 @@ impl App {
         }
     }
 
+    /// Where to play from instead, when there's nothing more to hear from where the playhead is: silence
+    /// would look like a fault.
+    fn nothing_after(&self) -> Option<f64> {
+        // (the grid, code and a film go on by themselves)
+        if self.view == View::Clips || self.grid_going() || !self.loops.is_empty() || self.set.film.is_some() {
+            return None;
+        }
+        let clips = self.set.tracks.iter().flat_map(|t| &t.clips).filter(|c| !c.mute);
+        let end = clips.map(|c| c.start + c.length).reduce(f64::max)?;
+        // (in the loop, it comes round again)
+        let round = self.set.looping && self.playhead < self.set.loop_end - 1e-6;
+        let start = if self.set.looping && self.set.loop_start < end { self.set.loop_start } else { 0.0 };
+        (self.playhead >= end - 1e-6 && !round).then_some(start)
+    }
+
     /// Two clips in one place look like one, and both play: it's said, if that's what's come of it.
     fn say_if_stacked(&mut self) {
         let on_another = self.selected.iter().any(|id| {
@@ -8997,5 +9018,37 @@ mod note_copies {
         let keys = b.key as i32 - a.key as i32;
         let _ = app.update(Message::MoveNotes { keys, beats: b.start - a.start, copy: false });
         assert!(app.status.contains("on top of another note"), "{}", app.status);
+    }
+}
+
+#[cfg(test)]
+mod from_the_end {
+    use super::*;
+
+    #[test]
+    fn play_finds_something_to_play() {
+        let mut app = App::new(Set::demo(), None, false);
+        app.set.looping = false;
+        for (at, from) in [(0.0, None), (15.0, None), (16.0, Some(0.0)), (90.0, Some(0.0))] {
+            app.playhead = at;
+            assert_eq!(app.nothing_after(), from, "from {at}");
+        }
+        // what's just been pasted at the end is heard, with all before it
+        let _ = app.update(Message::SelectTrack(app.set.tracks[3].id));
+        let _ = app.update(Message::SelectClip(Some(app.set.tracks[3].clips[0].id)));
+        for m in [Message::Copy, Message::Seek(16.0), Message::Paste] {
+            let _ = app.update(m);
+        }
+        assert_eq!(app.nothing_after(), Some(0.0));
+        // round a loop, silence at its end is only a rest
+        (app.set.looping, app.set.loop_start, app.set.loop_end) = (true, 8.0, 40.0);
+        app.playhead = 30.0;
+        assert_eq!(app.nothing_after(), None);
+        app.playhead = 50.0;
+        assert_eq!(app.nothing_after(), Some(8.0), "back into the loop");
+        // with nothing to play at all, the clock may as well run
+        let mut app = App::new(Set::default(), None, false);
+        app.playhead = 8.0;
+        assert_eq!(app.nothing_after(), None);
     }
 }

@@ -117,7 +117,7 @@ impl App {
     }
 
     /// Is any track playing from the grid?
-    fn grid_going(&self) -> bool {
+    pub(super) fn grid_going(&self) -> bool {
         columns(&self.set).iter().any(|t| self.on_grid(t.id).0 != 0)
     }
 
