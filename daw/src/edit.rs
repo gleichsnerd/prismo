@@ -295,8 +295,32 @@ fn next_name(set: &Set, name: &str) -> String {
 /// A copy of a track beside it, with everything on it (the copy's id). What points inside the
 /// track (its automation, its modulators) points inside the copy.
 pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
-    let at = set.tracks.iter().position(|t| t.id == id)?;
-    let mut t = set.tracks[at].clone();
+    let all = family(set, id);
+    let at = past(set, id);
+    let mut made = std::collections::HashMap::new();
+    let mut copies = vec![];
+    for of in &all {
+        let t = copy_of(set, *of)?;
+        made.insert(*of, t.id);
+        copies.push(t);
+        // (in place already, for the next one's name to be another)
+        set.tracks.push(copies.last()?.clone());
+    }
+    set.tracks.truncate(set.tracks.len() - copies.len());
+    // what's between them is between the copies
+    let to = |x: &mut u64| *x = made.get(x).copied().unwrap_or(*x);
+    for t in &mut copies {
+        t.output.iter_mut().for_each(to);
+        t.devices.iter_mut().filter_map(|d| d.sidechain.as_mut()).for_each(to);
+        t.sends.iter_mut().for_each(|s| to(&mut s.to));
+    }
+    set.tracks.splice(at..at, copies);
+    made.get(&id).copied()
+}
+
+/// One track, as another with ids of its own.
+fn copy_of(set: &mut Set, id: u64) -> Option<Track> {
+    let mut t = set.track(id)?.clone();
     t.id = set.new_id();
     t.name = next_name(set, &t.name);
     t.arm = false;
@@ -334,9 +358,7 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
             *knob = *new;
         }
     }
-    let new = t.id;
-    set.tracks.insert(at + 1, t);
-    Some(new)
+    Some(t)
 }
 
 /// How many effects from `i` go together: a split and all in it, or one.
@@ -1539,6 +1561,13 @@ pub fn move_track(set: &mut Set, id: u64, over: u64) -> bool {
     was != set.tracks.iter().map(|t| (t.id, t.output)).collect::<Vec<_>>()
 }
 
+/// Put a track after another and all that's in it, in no group.
+pub fn move_past(set: &mut Set, id: u64, by: u64) {
+    if set.track(id).is_some() && !family(set, id).contains(&by) {
+        replant(set, id, None, |s| past(s, by));
+    }
+}
+
 /// Put a track in a group, after what's in it already; or in none, after the one it was in.
 pub fn put_in_group(set: &mut Set, id: u64, group: Option<u64>) -> bool {
     let now = set.track(id).and_then(|t| t.output);
@@ -2022,5 +2051,25 @@ mod tests {
         // out by the list, it's beside it
         assert!(put_in_group(&mut s, b, None) && !put_in_group(&mut s, b, None));
         assert_eq!(list(&s), "a g b d c fx");
+    }
+
+    /// A group's copy has copies of all that's in it, by names of their own.
+    #[test]
+    fn a_group_is_copied_whole() {
+        let mut s = Set::demo();
+        let (pad, bass) = (s.tracks[0].id, s.tracks[1].id);
+        let g = s.add_track_of("Band", Kind::Group, Instrument::kit());
+        assert!(put_in_group(&mut s, pad, Some(g)) && put_in_group(&mut s, bass, Some(g)));
+        let n = duplicate_track(&mut s, g).unwrap();
+        let names: Vec<_> = s.tracks.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Drums", "Keys", "Band", "Pad", "Bass", "Band 2", "Pad 2", "Bass 2"]);
+        assert_eq!(s.children(n).map(|t| t.name.as_str()).collect::<Vec<_>>(), ["Pad 2", "Bass 2"]);
+        assert_eq!(s.children(g).count(), 2);
+        assert_eq!(s.tracks[6].clips.len(), s.tracks[3].clips.len());
+        let mut ids: Vec<u64> = s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id).chain([t.id])).collect();
+        let all = ids.len();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), all);
     }
 }

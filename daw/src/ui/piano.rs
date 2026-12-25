@@ -136,8 +136,14 @@ impl App {
         let down = |v: f32| v <= -59.5;
         match () {
             _ if self.set.master.mute || down(self.set.master.volume) => Some("Master is silenced".into()),
-            _ if t.mute => Some(format!("{} is muted", t.name)),
-            _ if down(t.volume) => Some(format!("{} is turned all the way down", t.name)),
+            _ if self.set.muted(t.id) => {
+                let by = self.set.up_from(t.id).find(|t| t.mute)?;
+                Some(format!("{} is muted", by.name))
+            }
+            _ if self.set.turned_down(t.id) => {
+                let by = self.set.up_from(t.id).find(|t| down(t.volume))?;
+                Some(format!("{} is turned all the way down", by.name))
+            }
             // (its group's, or its own)
             _ if !t.solo && self.set.tracks.iter().any(|x| x.solo) && t.output.is_none() => self.hushed(),
             _ => None,

@@ -5097,3 +5097,78 @@ fn tracks_are_dragged_into_a_group() {
     assert_eq!(list(&app), "Keys Pad Bass Drums");
     assert!(app.status.contains("not the tracks in it"), "{}", app.status);
 }
+
+/// A group that's silent is why what's in it is, and one that's folded away isn't holding what's chosen.
+#[test]
+fn a_silent_group_is_the_reason() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+    let _ = app.update(Message::AddTrack(Kind::Group, Instrument::kit()));
+    let g = app.set.tracks[0].id;
+    for t in app.set.tracks.iter().skip(2).map(|t| t.id).collect::<Vec<_>>() {
+        let _ = app.update(Message::Output(t, "Group".into()));
+    }
+    assert_eq!(app.hushed(), None);
+    let _ = app.update(Message::Mute(g));
+    assert_eq!(app.hushed().as_deref(), Some("Every track is muted"));
+    let _ = app.update(Message::HearAll);
+    assert!(app.hushed().is_none() && !app.set.track(g).unwrap().mute);
+    let _ = app.update(Message::Volume(g, -60.0));
+    assert_eq!(app.hushed().as_deref(), Some("Every track is turned all the way down"));
+    let _ = app.update(Message::HearAll);
+    assert_eq!(app.hushed(), None);
+    let pad = app.set.tracks[1].id;
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::Fold(g));
+    assert_eq!(app.track, Some(g));
+}
+
+/// A track frozen sounds as it did, is beside what it was made from, and is one step to undo.
+#[test]
+fn freezing_keeps_the_sound() {
+    use iced_test::futures::futures::StreamExt;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SelectTrack(app.set.tracks[1].id));
+    let _ = app.update(Message::AddTrack(Kind::Group, Instrument::kit()));
+    let bass = app.set.tracks[2].id;
+    let loud = |app: &App| -> Vec<f32> {
+        let mut s = app.set.clone();
+        s.looping = false;
+        prismo_daw::audio::bounce(&s, &app.pool, app.rate, 0.0)
+    };
+    let before = loud(&app);
+    // (an audio track that's chosen has nothing to do with it)
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let audio = app.set.tracks.last().unwrap().clone();
+    let was = app.set.clone();
+    let mut next = vec![Message::Freeze(bass)];
+    while let Some(m) = next.pop() {
+        let task = app.update(m);
+        if let Some(s) = iced_test::runtime::task::into_stream(task) {
+            let all: Vec<_> = iced_test::futures::futures::executor::block_on(s.collect());
+            for a in all.into_iter().rev() {
+                if let iced_test::runtime::Action::Output(m) = a {
+                    next.push(m);
+                }
+            }
+        }
+    }
+    let names: Vec<_> = app.set.tracks.iter().map(|t| (t.name.as_str(), t.mute, t.output.is_some())).collect();
+    assert_eq!(
+        names[..4],
+        [("Pad", false, false), ("Group", false, false), ("Bass", true, true), ("Bass (frozen)", false, false)]
+    );
+    assert!(app.status.starts_with("Bass is a recording now"), "{}", app.status);
+    let after = loud(&app);
+    let n = before.len().min(after.len());
+    let far = before[..n].iter().zip(&after[..n]).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+    let peak = before.iter().fold(0f32, |m, x| m.max(x.abs()));
+    assert_eq!(app.set.track(audio.id), Some(&audio));
+    assert!(far < peak * 0.05, "{far} of {peak}");
+    let mut steps = 0;
+    while app.set != was && steps < 5 {
+        let _ = app.update(Message::Undo);
+        steps += 1;
+    }
+    assert_eq!(steps, 1);
+}

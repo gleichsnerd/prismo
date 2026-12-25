@@ -4280,6 +4280,10 @@ impl App {
                 let Some(t) = self.set.track(id).filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio)) else {
                     return Task::none();
                 };
+                if t.clips.is_empty() {
+                    self.status = format!("{} has nothing on the timeline to freeze", t.name);
+                    return Task::none();
+                }
                 let name = format!("{} (frozen)", t.name);
                 let mut solo = self.set.clone();
                 for x in &mut solo.tracks {
@@ -4299,13 +4303,20 @@ impl App {
                     self.status = format!("Couldn't freeze it: {e}");
                     return Task::none();
                 }
-                return self
-                    .own_audio(vec![(file, Ok(Arc::new(Audio::new(audio))))])
-                    .chain(Task::done(Message::FreezeDone(id, name)));
+                // (on a track of its own, whichever's chosen, and on the timeline, whichever page this is)
+                self.drop = Some((None, 0.0));
+                let view = std::mem::replace(&mut self.view, View::Arrange);
+                let task = self.own_audio(vec![(file, Ok(Arc::new(Audio::new(audio))))]);
+                self.view = view;
+                let done = self.update(Message::FreezeDone(id, name));
+                return Task::batch([task, done]);
             }
             Message::FreezeDone(id, name) => {
                 let new = self.track;
-                self.edit(|s| {
+                let was = self.set.track(id).map(|t| t.name.clone()).unwrap_or_default();
+                // (one step to undo, with the adding of it)
+                let s = &mut self.set;
+                {
                     let mut sound = None;
                     if let Some(n) = new.and_then(|n| s.track_mut(n)) {
                         n.name = name.clone();
@@ -4322,7 +4333,16 @@ impl App {
                     if let Some(t) = s.track_mut(id) {
                         t.mute = true;
                     }
-                });
+                    // beside it; or its group, whose effects it has in it already
+                    let top = s.up_from(id).last().map(|t| t.id);
+                    if let (Some(new), Some(top)) = (new, top) {
+                        edit::move_past(s, new, top);
+                    }
+                }
+                self.sync();
+                self.status = format!(
+                    "{was} is a recording now, and the track itself is muted. To change it, delete this one and unmute that"
+                );
             }
             Message::RemoveMarker(i) => self.edit(|s| {
                 if i < s.markers.len() {
@@ -4852,9 +4872,10 @@ impl App {
             }
             Message::HearAll => {
                 let plays = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
-                let all = self.set.tracks.iter().filter(plays).all(|t| t.mute);
+                let all = self.set.tracks.iter().filter(plays).all(|t| self.set.muted(t.id));
                 let down = |v: f32| v <= -59.5;
-                let low = self.set.tracks.iter().filter(plays).all(|t| t.mute || down(t.volume));
+                let low =
+                    self.set.tracks.iter().filter(plays).all(|t| self.set.muted(t.id) || self.set.turned_down(t.id));
                 self.edit(|s| {
                     s.master.mute = false;
                     if down(s.master.volume) {
@@ -4933,11 +4954,18 @@ impl App {
                     edit::put_in_group(s, id, to);
                 });
             }
-            Message::Fold(id) => self.edit(|s| {
-                if let Some(t) = s.track_mut(id) {
-                    t.folded = !t.folded;
+            Message::Fold(id) => {
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.folded = !t.folded;
+                    }
+                });
+                // what's put away isn't what's chosen
+                if self.track.is_some_and(|t| self.set.hidden(t)) {
+                    self.track = Some(id);
                 }
-            }),
+                self.selected.retain(|c| self.set.clip(*c).is_none_or(|(t, _)| !self.set.hidden(t.id)));
+            }
             Message::TrackColor(id, c) => self.edit(|s| {
                 if let Some(t) = s.track_mut(id) {
                     t.color = c;
@@ -9042,15 +9070,17 @@ impl App {
         if self.set.master.mute {
             return Some("Everything is muted".into());
         }
-        if self.set.tracks.iter().filter(plays).count() > 0 && self.set.tracks.iter().filter(plays).all(|t| t.mute) {
+        if self.set.tracks.iter().filter(plays).count() > 0
+            && self.set.tracks.iter().filter(plays).all(|t| self.set.muted(t.id))
+        {
             return Some("Every track is muted".into());
         }
         const DOWN: f32 = -59.5;
         if self.set.master.volume <= DOWN {
             return Some("Master is turned all the way down".into());
         }
-        let mut up = self.set.tracks.iter().filter(plays).filter(|t| !t.mute).peekable();
-        if up.peek().is_some() && up.all(|t| t.volume <= DOWN) {
+        let mut up = self.set.tracks.iter().filter(plays).filter(|t| !self.set.muted(t.id)).peekable();
+        if up.peek().is_some() && up.all(|t| self.set.turned_down(t.id)) {
             return Some("Every track is turned all the way down".into());
         }
         // (one that's alone hushes nobody)

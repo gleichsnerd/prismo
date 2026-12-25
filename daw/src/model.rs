@@ -1505,6 +1505,21 @@ impl Set {
         self.tracks.iter().filter(move |t| t.output == Some(group))
     }
 
+    /// A track, the group it's in, the one that's in, and so on.
+    pub fn up_from(&self, id: u64) -> impl Iterator<Item = &Track> {
+        std::iter::successors(self.track(id), |t| t.output.and_then(|g| self.track(g))).take(64)
+    }
+
+    /// Whether a track is muted, by itself or by a group it's in.
+    pub fn muted(&self, id: u64) -> bool {
+        self.up_from(id).any(|t| t.mute)
+    }
+
+    /// Whether it's turned all the way down, the same way.
+    pub fn turned_down(&self, id: u64) -> bool {
+        self.up_from(id).any(|t| t.volume <= -59.5)
+    }
+
     /// How deep in groups a track sits (0: plays into the master).
     pub fn depth(&self, id: u64) -> usize {
         let mut d = self.source(id).is_some() as usize;
