@@ -3478,3 +3478,15 @@ fn closing_never_loses_work_unasked() {
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }
+
+#[test]
+fn effects_explain_themselves() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    for k in ["distortion", "filter"] {
+        let _ = app.update(Message::AddDevice(t, k.into()));
+    }
+    let _ = app.update(Message::SelectTrack(t));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    shot(&app, "words-effects");
+}

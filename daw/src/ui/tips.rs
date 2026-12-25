@@ -461,6 +461,43 @@ pub fn control(label: &str) -> Option<&'static str> {
         "Trim highs" => "Takes the hiss above this out of the effect, not the sound itself",
         "Mono below" => "Puts the bass in the middle, where it's strongest",
         "Q" | "Q 1" | "Q 2" => "How narrow a stretch of sound it touches",
+        "A4" => "What the A above middle C is tuned to. Leave it at 440 unless the others you play with don't",
+        "Amount" => "How much it does. At nothing, the sound's as it was",
+        "Amp" => "Which amplifier: clean, rough round the edges, or roaring",
+        "Bass" => "Turn the lows up or down",
+        "Middle" => "Turn the middle up or down: voices and guitars are mostly here",
+        "Treble" => "Turn the highs up or down",
+        "Low" | "Mid" | "High" => "How loud this third of the sound is: the lows, the middle or the highs",
+        "Bias" => "Bends one side of the wave more than the other, for a warmer or a more broken sound",
+        "Filter is" => "Whether the filter works before the grit or after it",
+        "Mode" => "Which kind of it: each sounds different, so try them",
+        "Type" => "Which part it lets through: the lows, a band in the middle, the highs, or all but a band",
+        "Shape" => "The shape it follows. Try them and listen",
+        "Gain 1" | "Gain 2" => "Turn this part of the sound up or down",
+        "Centre" => "The pitch it sweeps around",
+        "Length" => "How long it goes on for",
+        "Kick" | "Snare" | "Clap" | "Rim" | "Closed hat" | "Open hat" | "Pedal hat" | "Low tom" | "Mid tom"
+        | "High tom" | "Crash" | "Ride" | "Cowbell" | "Shaker" | "Boom" | "Snare 2" => "How loud this drum is",
+        "Part 1" | "Part 2" | "Part 3" | "Part 4" => "How loud what goes through this part is",
+        "What it is" => "What's being played: a string, a bar, a bell or a bowl",
+        "Ring" => "How long it sounds after it's struck",
+        "Hardness" => "What it's struck with: soft like felt, or hard like metal",
+        "Where" => "Where along it it's struck. Near the end is thin and bright, the middle round and hollow",
+        "Bow" => "Keeps it sounding while a key's held, as a bow does a string",
+        "Growl" => "Makes it bark when it's played hard",
+        "Hollow" => "How much of a hollow body is round it, like a guitar's",
+        "Stiffness" => "Makes it more like metal: its tones drift out of tune with each other",
+        "Metal" => "How bright and clangy it is",
+        "Colour" => "Which tones make it up. Whole numbers are musical, those between are like bells",
+        "Settle" => "How long it takes to die down to where it holds",
+        "Octave" => "Higher or lower, eight notes at a time",
+        "Chorus" => "How much of the synth's own chorus there is, if it has one",
+        "Reverb" => "How much of the synth's own reverb there is, if it has one",
+        "Right says" => {
+            "What goes out on the right: on while a key's held, a tick as it's struck, how hard, or a shape"
+        }
+        "Held is" => "How many volts mean on. Five suits most modulars",
+        "Card gives" => "The most volts your sound card puts out. Turn it till octaves are in tune",
         _ => return None,
     })
 }
@@ -778,4 +815,37 @@ pub fn empty<'a>(title: &'static str, words: &'static str) -> Element<'a, Messag
     column![text(title).size(15).font(SANS).color(TEXT()), text(words).size(12).font(SANS).color(DIM())]
         .spacing(4)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::model::{Instrument, Synth};
+
+    /// Every knob on every effect, and every main one of every instrument, says what it does.
+    #[test]
+    fn every_knob_is_explained() {
+        let mut bare = std::collections::BTreeMap::<String, Vec<String>>::new();
+        let mut look = |whose: &str, all: &[crate::params::ParamSpec]| {
+            for p in all.iter().filter(|p| !p.label.is_empty() && super::control(&p.label).is_none()) {
+                bare.entry(p.label.clone())
+                    .or_default()
+                    .push(format!("{whose} [{} {}..{} {:?}]", p.unit, p.min, p.max, p.choices));
+            }
+        };
+        for d in crate::devices::all() {
+            look(d.name, &d.params);
+        }
+        let mut insts = vec![
+            Instrument::prism(None),
+            Instrument::kit(),
+            Instrument::sampler("Keys"),
+            Instrument::gear("x"),
+            Instrument::gear(crate::volts::PORTS[0]),
+        ];
+        insts.extend(Synth::ALL.map(|synth| Instrument::Own { synth, sound: None, values: vec![] }));
+        for i in &insts {
+            look(&i.label(), crate::params::main(i));
+        }
+        assert!(bare.is_empty(), "{} with nothing to say: {bare:#?}", bare.len());
+    }
 }
