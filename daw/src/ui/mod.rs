@@ -4995,11 +4995,23 @@ impl App {
                 }
             }),
             Message::DeviceParam(id, p, v) => {
+                let Some((_, d)) = self.set.device(id) else { return Task::none() };
+                let turned = d.params.get(p).is_some_and(|x| *x != v);
+                // a delay that's in time with the song has a time of its own once that's turned
+                let own = turned && d.kind == "delay" && p == 1 && crate::devices::instead(d, p).is_some();
+                if own {
+                    self.status = "The delay's time is its own now. “In time” puts it back with the song".into();
+                } else if turned && let Some(why) = crate::devices::idle(d, p) {
+                    self.status = why;
+                }
                 self.gesture(|s| {
                     if let Some(d) = s.device_mut(id)
                         && p < d.params.len()
                     {
                         d.params[p] = v;
+                        if own {
+                            (d.params[2], d.params[6]) = (v, 0.0);
+                        }
                     }
                 });
                 if let Some((t, _)) = self.set.device(id) {

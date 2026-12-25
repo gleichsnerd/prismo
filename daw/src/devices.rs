@@ -149,6 +149,23 @@ pub fn instead(d: &crate::model::Device, param: usize) -> Option<String> {
     Some(if param == 1 || (ratio - 1.0).abs() < 0.005 { name.clone() } else { format!("x{ratio:.2}") })
 }
 
+/// Why turning a control wouldn't be heard, with the others as they are, in words.
+pub fn idle(d: &crate::model::Device, param: usize) -> Option<String> {
+    let (gain, name) = match (d.kind.as_str(), param) {
+        // (four to a band, after the low cut: its shape, where it is, how much, and how wide)
+        ("eq4", 1..=16) if (param - 1) % 4 != 2 => ((param - 1) / 4 * 4 + 3, "Gain".to_string()),
+        // (three to a band, after the mix)
+        ("eq", 1..=6) if (param - 1) % 3 != 1 => ((param - 1) / 3 * 3 + 2, format!("Gain {}", (param - 1) / 3 + 1)),
+        _ => return None,
+    };
+    let spec = spec(&d.kind)?;
+    // (as it's shown, whatever the control's own numbers are)
+    let shown = spec.params.get(gain)?.show(*d.params.get(gain)?);
+    let number: String = shown.chars().take_while(|c| c.is_ascii_digit() || "+-.".contains(*c)).collect();
+    (number.parse::<f32>().ok()?.abs() < 0.05)
+        .then(|| format!("To hear that, turn its {name} up or down: it's at nothing now"))
+}
+
 /// Where an engine effect's knob is when the effect is added: heard, and not too much.
 fn start(kind: &str, label: &str) -> f32 {
     match (kind, label) {

@@ -4423,3 +4423,31 @@ fn no_knob_is_silent() {
         assert_eq!(at(&app, with), was.track(t).unwrap().instrument.at(with, 0.0), "one step");
     }
 }
+
+/// An effect's knob that couldn't be heard says why, or is made to be.
+#[test]
+fn effects_say_why_theyre_quiet() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    for (kind, freq, gain) in [("eq4", 6, 7), ("eq", 4, 5)] {
+        let d = app.set.add_device(t, kind).unwrap();
+        let spec = prismo_daw::devices::spec(kind).unwrap();
+        assert!(spec.params[freq].label.starts_with("Freq") && spec.params[gain].label.starts_with("Gain"));
+        let _ = app.update(Message::DeviceParam(d, freq, spec.params[freq].from_norm(0.4)));
+        assert!(app.status.contains("Gain"), "{kind}: {}", app.status);
+        app.status.clear();
+        let _ = app.update(Message::DeviceParam(d, gain, spec.params[gain].from_norm(0.8)));
+        let _ = app.update(Message::DeviceParam(d, freq, spec.params[freq].from_norm(0.5)));
+        assert_eq!(app.status, "", "{kind}");
+    }
+    let _ = app.update(Message::Released);
+    let d = app.set.add_device(t, "delay").unwrap();
+    let was = app.set.clone();
+    assert!(prismo_daw::devices::instead(app.set.device(d).unwrap().1, 1).is_some(), "it's added in time");
+    let _ = app.update(Message::DeviceParam(d, 1, 0.7));
+    let _ = app.update(Message::Released);
+    assert!(prismo_daw::devices::instead(app.set.device(d).unwrap().1, 1).is_none());
+    assert!(app.status.contains("In time"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was, "one step");
+}
