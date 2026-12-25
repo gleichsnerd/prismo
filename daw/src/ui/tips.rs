@@ -281,6 +281,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Piano(super::piano::Press::Octave(-1)) => ("An octave lower", ""),
         Piano(super::piano::Press::Octave(_)) => ("An octave higher", ""),
         Tap => ("Tap this in time with the music to set the tempo", ""),
+        ReadyMade(_) => ("A beat or a tune that suits this track, as notes you can change", ""),
         UsePattern(_) => ("Put it in the song at the playhead, as notes you can change", ""),
         BrowseGroup(_) => ("Only sounds of this kind", ""),
         Hear(None) => ("Stop", ""),

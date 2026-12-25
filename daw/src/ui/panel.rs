@@ -1044,10 +1044,40 @@ impl App {
 
     fn editor_tab(&self) -> Element<'_, Message> {
         let Some((t, c)) = self.open_clip() else {
-            return container(super::tips::empty(
-                "No clip open",
-                "Double-click a clip to edit what's in it, or an empty stretch of a track to make one.",
-            ))
+            // what can be done about it, for the track that's chosen
+            let t = self.track.and_then(|t| self.set.track(t));
+            let Some(t) = t.filter(|t| t.kind == Kind::Instrument && t.hears.is_none()) else {
+                return container(super::tips::empty(
+                    "No clip open",
+                    "Double-click a clip to edit what's in it, or an empty stretch of a track to make one.",
+                ))
+                .padding(20)
+                .into();
+            };
+            if let Some(c) = t.clips.first() {
+                return container(
+                    column![
+                        super::tips::empty("No clip open", "Double-click any clip to see its notes and change them."),
+                        small("Open this track's first clip", false, MINT(), Message::OpenClip(c.id)),
+                    ]
+                    .spacing(12),
+                )
+                .padding(20)
+                .into();
+            }
+            let start = crate::time::bar_of(&self.set, self.playhead.max(0.0)).1;
+            let way = |what, m, words| {
+                row![small(what, false, MINT(), m), note(words)].spacing(10).align_y(Alignment::Center)
+            };
+            return container(
+                column![
+                    text(format!("{} has nothing to play yet", t.name)).size(15).font(SANS).color(TEXT()),
+                    way(ready_made(t), Message::ReadyMade(t.id), "Ready-made, to play and change"),
+                    way("+ Add a clip", Message::CreateClip { track: t.id, start }, "Empty, to click notes into"),
+                    way("Play it yourself", Message::TogglePiano, "The letters on your keyboard become its keys"),
+                ]
+                .spacing(12),
+            )
             .padding(20)
             .into();
         };
@@ -3267,6 +3297,15 @@ const MORE: &str = "More sounds…";
 /// What picking something in that menu does.
 pub(super) fn pick_sound(track: u64, picked: String) -> Message {
     if picked == MORE { Message::MoreSounds(track) } else { Message::SetInstrument(track, picked) }
+}
+
+/// What there is ready-made for a track.
+pub(super) fn ready_made(t: &Track) -> &'static str {
+    match &t.instrument {
+        crate::model::Instrument::Kit { .. } => "Start with a beat",
+        i if i.label().starts_with("Bass") => "Start with a line",
+        _ => "Start with a tune",
+    }
 }
 
 /// An instrument's kind as Browse puts it, and its name without that.

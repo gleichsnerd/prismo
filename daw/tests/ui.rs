@@ -3233,3 +3233,35 @@ fn real_instruments_are_among_the_sounds() {
     shot(&app, "real-browse");
     shot(&App::new(Set::default(), None, false), "start-with");
 }
+
+#[test]
+fn a_piano_from_nothing() {
+    let mut app = App::new(Set::default(), None, false);
+    drive(&mut app, |ui| {
+        ui.click("Or sax, harp, organ").unwrap();
+    });
+    assert_eq!(app.set.tracks[0].name, "Grand piano");
+    shot(&app, "path-one");
+    // the Clip page has ways on, and a ready-made part is one press from being heard
+    let _ = app.update(Message::SetTab(Tab::Editor));
+    shot(&app, "path-two");
+    drive(&mut app, |ui| {
+        assert!(ui.find("Play it yourself").is_ok() && ui.find("+ Add a clip").is_ok());
+        ui.click("Start with a tune").unwrap();
+    });
+    let c = &app.set.tracks[0].clips[0];
+    assert!(!c.notes.is_empty() && app.set.tracks.len() == 1);
+    assert!(app.status.contains("Press Play"));
+    shot(&app, "path-three");
+    // each kind of track gets its own kind of part
+    use prismo_daw::model::Instrument;
+    for (inst, part) in [(Instrument::kit(), 36), (Instrument::prism(Some("Reese")), 0)] {
+        let _ = app.update(Message::AddTrack(Kind::Instrument, inst));
+        let id = app.track.unwrap();
+        let _ = app.update(Message::ReadyMade(id));
+        let notes = &app.set.track(id).unwrap().clips[0].notes;
+        assert!(notes.iter().any(|n| part == 0 && n.key < 55 || n.key == part));
+    }
+    #[cfg(debug_assertions)]
+    assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
+}

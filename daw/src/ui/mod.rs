@@ -688,6 +688,8 @@ pub enum Message {
     Tap,
     /// a beat or a tune (patterns::ALL) into the song
     UsePattern(usize),
+    /// a beat or a tune that suits it, onto an empty track, and opened
+    ReadyMade(u64),
     /// what kind of sound Browse lists
     BrowseGroup(String),
     /// every sound, in Browse, for this track
@@ -5709,6 +5711,30 @@ impl App {
                         self.status = format!("{bpm} beats a minute. Keep tapping to get it closer");
                     }
                     None => self.status = "Tap along with the music: four or more, on the beat".into(),
+                }
+            }
+            Message::ReadyMade(id) => {
+                use crate::patterns::{ALL, Part};
+                let Some(t) = self.set.track(id) else { return Task::none() };
+                let part = match &t.instrument {
+                    Instrument::Kit { .. } => Part::Drums,
+                    i if i.label().starts_with("Bass") => Part::Bass,
+                    _ if t.name.starts_with(Part::Melody.name()) => Part::Melody,
+                    _ => Part::Chords,
+                };
+                let Some(p) = ALL.iter().find(|p| p.part == part) else { return Task::none() };
+                let (_, bar, _) = time::bar_of(&self.set, self.playhead.max(0.0));
+                let mut made = None;
+                self.edit(|s| {
+                    made = s.add_clip(id, bar, p.length());
+                    if let Some(c) = made.and_then(|c| s.clip_mut(c)) {
+                        (c.name, c.notes) = (p.name.into(), p.notes());
+                    }
+                });
+                if let Some(c) = made {
+                    let go = self.update(Message::OpenClip(c));
+                    self.status = "Press Play to hear it. Its notes are below, to change as you like".into();
+                    return go;
                 }
             }
             Message::UsePattern(i) => {

@@ -382,15 +382,18 @@ impl Lanes<'_> {
     fn x(&self, beat: f64) -> f32 {
         ((beat - self.scroll) * self.zoom as f64) as f32
     }
-    /// The button on an instrument track with nothing on it.
-    fn add_button(&self, row: &Row) -> Option<Rectangle> {
+    /// The buttons on an instrument track with nothing on it: an empty clip, and one already filled.
+    fn add_buttons(&self, row: &Row) -> Option<[Rectangle; 2]> {
         let t = self.set.track(row.track)?;
         (row.lane.is_none()
             && t.kind == Kind::Instrument
             && t.hears.is_none()
             && t.clips.is_empty()
             && self.recording.is_none())
-        .then(|| Rectangle::new(Point::new(10.0, row.y + row.h / 2.0 - 13.0), Size::new(94.0, 26.0)))
+        .then(|| {
+            let at = |x, w| Rectangle::new(Point::new(x, row.y + row.h / 2.0 - 13.0), Size::new(w, 26.0));
+            [at(10.0, 94.0), at(112.0, 126.0)]
+        })
     }
     fn row_at(&self, y: f32) -> Option<usize> {
         self.rows.iter().position(|r| y >= r.y && y < r.y + r.h)
@@ -554,7 +557,12 @@ impl canvas::Program<Message> for Lanes<'_> {
                 }
                 if let Some(ri) = ri {
                     let row = &self.rows[ri];
-                    if self.add_button(row).is_some_and(|r| r.contains(p)) {
+                    let over = self.add_buttons(row).and_then(|b| b.iter().position(|r| r.contains(p)));
+                    if over == Some(1) {
+                        state.drag = None;
+                        return Some(Action::publish(Message::ReadyMade(row.track)).and_capture());
+                    }
+                    if over == Some(0) {
                         state.drag = None;
                         // at the first bar that's all in view
                         let (_, bar, len) = time::bar_of(self.set, self.scroll.max(0.0));
@@ -779,12 +787,14 @@ impl canvas::Program<Message> for Lanes<'_> {
                 Kind::Audio => "Press R on the left to record here, or drag in a sound file",
                 _ => "",
             };
-            if let Some(r) = self.add_button(row) {
+            let buttons =
+                self.add_buttons(row).into_iter().flatten().zip(["+ Add a clip", super::panel::ready_made(t)]);
+            for (r, word) in buttons {
                 let shape = Path::rounded_rectangle(r.position(), r.size(), 6.0.into());
                 f.fill(&shape, alpha(color, 0.14));
                 f.stroke(&shape, Stroke::default().with_color(alpha(color, 0.6)).with_width(1.0));
                 f.fill_text(Text {
-                    content: "+ Add a clip".into(),
+                    content: word.into(),
                     position: r.center(),
                     color: TEXT(),
                     size: 12.0.into(),
@@ -866,7 +876,9 @@ impl canvas::Program<Message> for Lanes<'_> {
         match self.hit(p) {
             Some((_, _, e)) if e != 0 => Interaction::ResizingHorizontally,
             Some(_) => Interaction::Grab,
-            None if self.rows.iter().any(|r| self.add_button(r).is_some_and(|b| b.contains(p))) => Interaction::Pointer,
+            None if self.rows.iter().any(|r| self.add_buttons(r).is_some_and(|b| b.iter().any(|b| b.contains(p)))) => {
+                Interaction::Pointer
+            }
             None => Interaction::Crosshair,
         }
     }
