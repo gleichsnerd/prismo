@@ -22,7 +22,7 @@ impl App {
         let mut scenes = column![text("Scenes start on the next bar").size(11).font(SANS).color(DIM())].spacing(8);
         if self.set.markers.is_empty() {
             scenes = scenes.push(
-                text("Scenes are places in your song you can jump to while it plays. Move the playhead in Arrange, then add one here.")
+                text("Scenes are places in your song you can jump to while it plays. In Arrange, click on the ruler where one begins, then add it here.")
                     .size(12)
                     .font(SANS)
                     .color(DIM()),

@@ -230,3 +230,20 @@ fn adding_a_track_is_in_sight() {
     // (what's cut off is seen by how tall it is)
     assert!(more.height > 21.5 && more.y + more.height < tabs.y, "{more:?}");
 }
+
+/// What controls say of themselves is in words that need no studio.
+#[test]
+fn words_are_plain() {
+    let mut odd = vec![];
+    for (page, app) in pages() {
+        for n in look(&app).iter().filter(|n| n.does()) {
+            let said = format!("{} {}", n.name, n.about).to_lowercase();
+            for w in ["armed", "modulator", "latch", "transient", "comp ", "sidechain", "bypass"] {
+                if said.contains(w) {
+                    odd.push(format!("{page}: {w} in {said}"));
+                }
+            }
+        }
+    }
+    assert!(odd.is_empty(), "{}", odd.join("\n"));
+}

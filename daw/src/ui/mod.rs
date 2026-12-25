@@ -4455,10 +4455,10 @@ impl App {
                 };
                 self.latched.clear();
                 self.status = match self.auto_mode {
-                    AutoMode::Read => "Automation: read (it plays what's written)",
-                    AutoMode::Touch => "Automation: touch (writes while you hold a control)",
-                    AutoMode::Latch => "Automation: latch (writes from a touch until you stop)",
-                    AutoMode::Write => "Automation: write (the selected track's lanes take its controls as they are)",
+                    AutoMode::Read => "Knob moves aren't recorded. What's already in the song still plays",
+                    AutoMode::Touch => "Knob moves are recorded while you hold one",
+                    AutoMode::Latch => "Knob moves are recorded from when you touch one until you stop",
+                    AutoMode::Write => "All of this track's knobs are recorded as the song plays, moved or not",
                 }
                 .into();
             }

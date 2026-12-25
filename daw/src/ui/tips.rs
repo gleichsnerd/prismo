@@ -48,14 +48,16 @@ pub fn tip_for(m: &Message) -> Option<(&'static str, &'static str)> {
 pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
     use Message::*;
     Some(match m {
-        TogglePlay => ("Play from the playhead, or pause", ""),
+        TogglePlay => ("Play from the playhead (the line across the tracks), or pause", ""),
         Stop => ("Stop. Press again to go back to the start", ""),
         ToStart => ("Back to the start", ""),
-        Record => ("Record onto the tracks armed with R (or the selected one)", ""),
+        Record => ("Record onto the tracks with R lit, or the chosen one if none are", ""),
         ToggleLoop => ("Repeat the stretch marked by the bar on the ruler. Drag on the ruler to change it", ""),
         ToggleMetronome => ("Metronome: a click on every beat", ""),
         TogglePunch => ("Punch in: record only between the loop's start and end", ""),
-        AutoWrite => ("Automation: record how you move knobs and faders while the song plays. Press to change", ""),
+        AutoWrite => {
+            ("Whether the song keeps how you move knobs and faders as it plays (automation). Press to change", "")
+        }
         Nudge(by) if *by < 0.0 => ("Slower by one beat a minute", ""),
         Nudge(_) => ("Faster by one beat a minute", ""),
         Undo => ("Undo", ""),
@@ -77,6 +79,12 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ExportDither => ("A little noise that hides rounding in 16-bit files", ""),
         ExportRate(_) => ("Samples a second. 44100 or 48000 suits nearly everything", ""),
         OpenPalette => ("Find any command by typing what you want to do", ""),
+        Help(None) => ("Close this", ""),
+        Help(Some(p)) if *p == super::help::SHEET => ("Every shortcut, and what it does", ""),
+        Help(Some(p)) if *p + 1 == super::help::SHEET => {
+            ("Learn to make music by writing code, a little at a time", "")
+        }
+        Help(Some(1..)) => ("On or back through the tour", ""),
         Help(_) => ("Help: a short tour, Wish lessons and every shortcut (press ?)", ""),
         FirstSteps(true) => ("Start the first steps again", ""),
         FirstSteps(false) => ("Hide the first steps. Help has them if you want them back", ""),
@@ -214,10 +222,10 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         }
         Fold(_) => ("Show or hide the tracks in this group", ""),
         RemoveTrack(_) => ("Delete the track", ""),
-        TrackMenu(_) => ("More for this track: automate, duplicate, freeze, colour, delete", ""),
+        TrackMenu(_) => ("More for this track: copy it, colour it, have it change as the song goes, delete it", ""),
         SendPre(..) => ("Pre: sent before the fader, so turning the track down leaves it. Post: after", ""),
         RemoveSend(..) => ("Stop sending", ""),
-        LaneOn(..) => ("Follow these automation points, or ignore them", ""),
+        LaneOn(..) => ("Follow these points, or ignore them", ""),
         ClearLane(..) => ("Remove every point", ""),
         HideLane(..) => ("Hide the lane. Its points still play", ""),
         DeviceOn(_) => ("Turn the effect on or off", ""),
@@ -230,9 +238,9 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         AddMod(_, false) => ("LFO: moves a control up and down in time with the song", ""),
         AddMod(_, true) => ("Envelope: moves a control each time a note plays", ""),
         AddModOf(..) => ("Something that moves controls by itself", ""),
-        ModSelect(_) => ("Show this modulator", ""),
-        ModOn(..) => ("Turn the modulator on or off", ""),
-        ModRemove(..) => ("Remove the modulator", ""),
+        ModSelect(_) => ("Show this one, and what it moves", ""),
+        ModOn(..) => ("Let it move things, or hold still", ""),
+        ModRemove(..) => ("Remove it. What it moved stays put", ""),
         ModUnroute(..) => ("Stop moving this control", ""),
         ModStepCount(..) => ("One step fewer, or one more", ""),
         CloseEditor => ("Close the clip", ""),
@@ -263,10 +271,12 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         FollowClip => ("Leave the recording as it is, and make the song's tempo follow it", ""),
         UseTake(_) => ("Hear this one. The others are kept", ""),
         CompTake(_) => ("Take just this stretch from it, and leave the rest as it is", ""),
-        AddTempo => ("Change the tempo from the playhead on", ""),
+        AddTempo => ("Change the speed from here on: where the playhead is, the line across the tracks", ""),
         TempoSmooth(_) => ("Get there little by little from the tempo before, not all at once", ""),
         RemoveTempo(_) => ("Remove the tempo change", ""),
-        AddMeter => ("Change the time signature from the playhead on", ""),
+        AddMeter => {
+            ("Change how many beats are in a bar from here on: where the playhead is, the line across the tracks", "")
+        }
         RemoveMeter(_) => ("Remove the time signature change", ""),
         AddMarker(_) => ("Name this moment, such as Verse or Drop. On Stage, each one is a button", ""),
         RemoveMarker(_) => ("Remove the marker", ""),
@@ -283,6 +293,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         UseScript(_) => ("Copy it into the Wish tab, ready to run", ""),
         Lesson(_) => ("Open it in the Wish tab and run it", ""),
         ScanPlugins | BrowseScan => ("Look again for what's on this computer", ""),
+        BrowseShelf(s) if s == "All" => ("Show everything", ""),
         BrowseShelf(_) => ("Show only these", ""),
         TogglePiano => ("Play notes with your computer's keyboard: the letters become a piano", ""),
         Piano(super::piano::Press::Octave(-1)) => ("An octave lower", ""),

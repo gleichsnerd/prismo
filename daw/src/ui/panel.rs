@@ -1527,7 +1527,7 @@ impl App {
                 small("+ Change here", false, AMBER(), Message::AddTempo)
             ]
             .align_y(Alignment::Center),
-            note("To speed up or slow down part-way: put the playhead there, then press + Change here."),
+            note("To speed up or slow down part-way: click there on the ruler, then press + Change here."),
             text(format!("From the start: {:.1} BPM", self.set.tempo)).size(12).font(SANS),
         ]
         .spacing(6);
@@ -1754,7 +1754,11 @@ impl App {
             row![
                 text("Record").size(12).font(SANS).width(80),
                 small(
-                    if self.set.punch { "Only inside the loop (punch in)" } else { "From the playhead on" },
+                    if self.set.punch {
+                        "Only inside the loop (punch in)"
+                    } else {
+                        "From where it plays, until you stop"
+                    },
                     self.set.punch,
                     ROSE(),
                     Message::TogglePunch
