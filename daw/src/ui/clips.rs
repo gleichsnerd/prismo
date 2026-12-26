@@ -35,7 +35,7 @@ pub(super) const LEAST: usize = 6;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Taking {
     pub(super) track: u64,
-    row: usize,
+    pub(super) row: usize,
     from: f64,
     to: Option<f64>,
     /// the clip, once it's there
@@ -155,6 +155,7 @@ impl App {
     pub(super) fn grid_press(&mut self, clip: u64) {
         let Some((t, slot)) = self.set.slot(clip) else { return };
         let (track, how) = (t.id, slot.launch.how);
+        self.leave_square();
         let stopped = !self.playing;
         if !self.grid_from_stopped() {
             return;
@@ -177,6 +178,7 @@ impl App {
     /// Start a row: its clips start together, and tracks with nothing in it stop.
     pub(super) fn grid_scene(&mut self, row: usize) {
         let Some(scene) = self.set.scenes.get(row).map(|s| s.id) else { return };
+        self.leave_square();
         let stopped = !self.playing;
         if !self.grid_from_stopped() {
             return;
@@ -260,8 +262,21 @@ impl App {
     }
 
     /// Whether something's being recorded into a square.
-    pub(super) fn taking_square(&self) -> bool {
+    pub fn taking_square(&self) -> bool {
         self.launcher.taking.is_some()
+    }
+
+    /// The square that's chosen, if it's empty and something could be recorded into it.
+    pub(super) fn empty_square(&self) -> Option<(u64, usize)> {
+        let takes = |t: &crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
+        self.launcher.at.filter(|(t, r)| self.set.track(*t).is_some_and(takes) && there(&self.set, *t, *r).is_none())
+    }
+
+    /// Clips are being started: it's no longer about an empty square that was chosen before.
+    fn leave_square(&mut self) {
+        if self.empty_square().is_some() {
+            self.launcher.at = None;
+        }
     }
 
     /// The red button, with no clips yet to be started and stopped: it's for playing the first one in.
@@ -283,11 +298,8 @@ impl App {
             .and_then(|(t, c)| {
                 Some((t, (0..self.set.scenes.len()).find(|r| there(&self.set, t, *r).is_some_and(|x| x.id == c))?))
             });
-        // (an audio track has no empty clips: there it's the square itself that's chosen)
-        let sung = self.launcher.at.filter(|(t, r)| {
-            self.set.track(*t).is_some_and(|t| t.kind == Kind::Audio) && there(&self.set, *t, *r).is_none()
-        });
-        let blank = blank.or(sung);
+        // (or the square itself, if it's empty and it's what's chosen)
+        let blank = blank.or(self.empty_square());
         let bare = columns(&self.set).iter().all(|t| t.slots.is_empty());
         // (it may count as going, silent, after a recording that was let go of)
         if blank.is_none() && !bare {

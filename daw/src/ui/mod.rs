@@ -9960,8 +9960,8 @@ impl App {
         self.grid_tick();
         self.lay_down(end);
         if self.view == View::Clips && self.status.is_empty() {
-            self.status = "Nothing was recorded: no clip was started. To play one in, right-click an empty square \
-                           and choose Record here"
+            self.status = "Nothing was recorded: no clip was started. To play one in, click an empty square, then \
+                           press the red button"
                 .into();
         }
     }
@@ -11151,6 +11151,17 @@ mod takes {
         app.playing = true;
         assert!(app.record_in_square() && app.taking_square() && app.track == Some(drums));
         app.launcher.taking = None;
+        // or an empty square that's only been chosen
+        let _ = app.update(Message::GridChoose(drums, 6));
+        assert!(app.record_in_square());
+        assert_eq!(app.launcher.taking.map(|t| (t.track, t.row)), Some((drums, 6)));
+        app.launcher.taking = None;
+        // (but not once clips are being started: then it's that that's to be recorded)
+        let first = app.set.tracks[0].slots[0].clip.id;
+        let _ = app.update(Message::GridPress(first));
+        assert!(app.empty_square().is_none() && !app.record_in_square());
+        let _ = app.update(Message::OpenClip(new));
+        let _ = app.update(Message::GridChoose(drums, 5));
         let _ = app.update(Message::AddNote { key: 36, start: 0.0, length: 0.25 });
         assert!(app.open == Some(new) && !app.record_in_square(), "it has something in it now");
         app.playing = false;

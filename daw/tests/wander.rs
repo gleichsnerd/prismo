@@ -345,7 +345,7 @@ fn a_wanderer_breaks_nothing() {
             let bad = amiss(&app);
             assert!(bad.is_empty(), "seed {seed}, after {}: {bad:#?}\n  {last}", trail.len());
             // (while it records, Undo is for the take)
-            if app.kept() != before && !steps_about && !app.recording {
+            if app.kept() != before && !steps_about && !app.recording && !app.taking_square() {
                 let (now, n) = (app.kept(), app.history_names().len().saturating_sub(had));
                 changed += 1;
                 for _ in 0..n {

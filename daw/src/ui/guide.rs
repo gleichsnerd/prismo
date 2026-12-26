@@ -633,8 +633,8 @@ impl App {
                     None => {
                         if !audio {
                             items.push(item("Add a clip", "Double-click", false, vec![Message::GridAdd(t, r)]));
-                            items.push(item("Record here", "", false, vec![Message::GridTake(t, r)]));
                         }
+                        items.push(item("Record here", "", false, vec![Message::GridTake(t, r)]));
                         if self.has_copied() {
                             items.push(item("Paste", "Cmd+V", false, vec![pick, Message::Paste]));
                         }

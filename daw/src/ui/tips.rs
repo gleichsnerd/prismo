@@ -64,7 +64,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
             }
         },
         ToStart => ("Back to the start", ""),
-        Record => ("Record onto the tracks with Rec lit, or the chosen one if none are", ""),
+        Record => ("Record what you play or sing on the chosen track, or those with Rec lit. Press again to stop", ""),
         ToggleLoop => ("Repeat the stretch marked by the bar on the ruler. Drag on the ruler to change it", ""),
         ToggleMetronome => ("Metronome: a click on every beat", ""),
         TogglePunch => ("Recording only happens inside the loop (punch in). Press to record until you stop", ""),

@@ -759,6 +759,9 @@ impl App {
             {
                 "Click in the clip below to add notes, or press the red button and play them."
             }
+            (View::Clips, ..) if self.empty_square().is_some() => {
+                "Press the red button to record into this square, or double-click it for an empty clip."
+            }
             (View::Clips, ..) if self.grid_going() => {
                 "Like it? Press the red button, and what you start and stop here is laid out as a song in Arrange."
             }

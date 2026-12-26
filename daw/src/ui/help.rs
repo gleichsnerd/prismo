@@ -68,8 +68,10 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
          Press the arrow at the left of a row to start the whole row together.\n\n\
          It's for finding out what goes with what, before you've decided how the song goes. “Fill it from the \
          timeline” copies in your song, a row for each part.\n\n\
-         Like what you're playing? Press the red button, and the rows you start and stop are laid out as a song in \
-         “Arrange”.",
+         To play one in, click an empty square, press the red button, and play. Press it again, and what you played \
+         goes round with the rest.\n\n\
+         Like how it sounds together? With no empty clip open, the red button keeps which clips you start and stop, \
+         and lays it out as a song in “Arrange”.",
         Some(View::Clips),
     ),
     (
