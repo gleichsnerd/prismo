@@ -4530,6 +4530,28 @@ fn find_knows_what_people_ask() {
         ("quit", "Close Prismo"),
         ("make my own sound", "Studio"),
         ("crash recover", "History"),
+        // (said the way it's said, where the words alone would mislead)
+        ("too quiet", "Louder"),
+        ("it's too loud", "Quieter"),
+        ("no sound", "Setup"),
+        ("i can't hear anything", "Setup"),
+        ("it crackles", "Buffer"),
+        ("delay when i play", "Buffer"),
+        ("make it longer", "Make it a song"),
+        ("make a beat", "Ready-made"),
+        ("chord progression", "Ready-made"),
+        ("fade out ending", "Fade out the end"),
+        ("fade in", "Draw changes"),
+        ("add intro", "Make room"),
+        ("move everything later", "Make room"),
+        ("stop looping", "Loop on or off"),
+        ("where is my song saved", "Show where"),
+        ("mute everything else", "Hear only"),
+        ("microphone", "Add an audio track"),
+        ("midi keyboard not working", "Setup"),
+        ("use my own sample", "Import audio"),
+        ("make it sound like a church", "Add Reverb"),
+        ("zoom in", "Zoom in"),
     ] {
         let found = prismo_daw::ui::palette::matches(&app, asked);
         let top: Vec<String> = found.iter().take(3).map(|f| f.0.clone()).collect();
@@ -6014,4 +6036,38 @@ fn a_song_goes_down_to_suit_a_voice() {
     let _ = app.update(Message::ShiftSong(100));
     assert!(app.status.contains("as high as"), "{}", app.status);
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
+/// A song that's to fade away does, and does so once however often it's asked.
+#[test]
+fn the_end_fades_out() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::FadeOut);
+    assert!(app.status.contains("no song"), "{}", app.status);
+    let _ = app.update(Message::Template("demo".into()));
+    let _ = app.update(Message::FadeOut);
+    let line = |a: &App| a.set.master.automation[0].points.clone();
+    let first = line(&app);
+    assert_eq!((first[0].beat, first.last().unwrap().beat), (208.0, 240.0));
+    assert!(app.status.contains("last 8 bars"), "{}", app.status);
+    shot(&app, "fades-out");
+    let _ = app.update(Message::FadeOut);
+    assert_eq!(line(&app), first);
+    // longer, and asked again: the fade's at the new end, and only there
+    let last = app.set.tracks[0].clips.iter().max_by(|a, b| a.start.total_cmp(&b.start)).unwrap().id;
+    app.set.clip_mut(last).unwrap().length += 16.0;
+    let _ = app.update(Message::FadeOut);
+    let now = line(&app);
+    assert_eq!((now.len(), now[0].beat, now.last().unwrap().beat), (3, 224.0, 256.0));
+    // and it's heard
+    let mut s = app.set.clone();
+    s.looping = false;
+    let mut pool = prismo_daw::pool::Pool::default();
+    pool.rate = 48000.0;
+    let out = prismo_daw::audio::bounce(&s, &pool, 48000.0, 0.0);
+    let loud = |beat: f64| {
+        let i = (s.seconds(beat) * 48000.0) as usize * 2;
+        out[i..(i + 48000).min(out.len())].iter().fold(0.0f32, |m, x| m.max(x.abs()))
+    };
+    assert!(loud(222.0) > 0.02 && loud(254.0) < loud(222.0) * 0.1, "{} {}", loud(222.0), loud(254.0));
 }

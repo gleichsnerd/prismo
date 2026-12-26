@@ -117,6 +117,37 @@ fn big(app: &App) -> bool {
     app.big > 1.1
 }
 
+/// What people say when they want something, where the words by themselves would find something else
+/// ("too quiet" isn't asking for quieter): what's said, and how the commands for it begin.
+const ASKED: &[(&[&str], &[&str])] = &[
+    (&["too quiet", "too soft", "not loud enough"], &["louder", "balance"]),
+    (&["too loud"], &["quieter", "balance"]),
+    (&["too slow"], &["faster"]),
+    (&["too fast"], &["slower"]),
+    (
+        &["no sound", "can't hear", "cant hear", "cannot hear", "not hear", "silent", "nothing plays"],
+        &["setup", "hear every", "louder"],
+    ),
+    (&["crackl", "glitch", "stutters", "pops and clicks"], &["buffer"]),
+    (&["delay when", "lag"], &["buffer"]),
+    (&["longer"], &["make it a song", "repeat clips"]),
+    (&["shorter", "take out", "remove part"], &["split clips"]),
+    (&["section", "verse again", "chorus again"], &["name a part", "duplicate"]),
+    (&["make a beat", "add a beat", "drum loop", "add beat"], &["ready-made", "add a drum track"]),
+    (&["chord progression", "add chords", "add melody", "add a melody", "bass line"], &["ready-made"]),
+    (&["fade out", "fade the end", "ending"], &["fade out the end", "change a recording"]),
+    (&["fade in", "volume change", "volume over"], &["draw changes to the track's volume"]),
+    (&["intro", "at the start", "at start", "at the beginning", "everything later", "make room"], &["make room"]),
+    (&["stop loop", "keeps repeating", "keeps looping"], &["loop on or off"]),
+    (&["song saved", "where is my", "where's my", "find my file", "find the file"], &["show where", "open a project"]),
+    (&["mute everything", "mute the rest", "mute others", "hear only", "on its own", "by itself"], &["hear only"]),
+    (&["microphone", "mic "], &["add an audio track", "setup"]),
+    (&["keyboard not", "midi not", "midi keyboard", "piano not"], &["setup", "find a bluetooth"]),
+    (&["own sample", "own sound file", "my sample", "sound file"], &["import audio", "add a sampler"]),
+    (&["background noise", "remove noise", "hiss"], &["add gate"]),
+    (&["church", "cathedral"], &["add reverb", "add hall"]),
+];
+
 /// Whether two words are the same but for a slip of the fingers: one letter wrong, missing, extra or
 /// swapped with the next (two, in a long word). `w` may also be only the start of the other.
 fn slip(w: &str, other: &str) -> bool {
@@ -206,6 +237,16 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Make it a song: lay the loop out from start to end".into(), "".into(), Message::MakeSong),
         ("Balance the tracks: how loud each is".into(), "".into(), Message::Balance),
         ("See the whole song".into(), "".into(), Message::ZoomAll),
+        ("Zoom in".into(), "".into(), Message::Zoom { factor: 1.6, anchor: app.playhead.max(app.scroll) }),
+        ("Zoom out".into(), "".into(), Message::Zoom { factor: 0.625, anchor: app.playhead.max(app.scroll) }),
+        (
+            "Ready-made beats, bass lines, chords and tunes".into(),
+            "".into(),
+            Message::BrowseShelf("Beats & tunes".into()),
+        ),
+        ("Make room at the start: four empty bars, for an intro".into(), "".into(), Message::InsertBars(0.0, 4)),
+        ("Fade out the end of the song".into(), "".into(), Message::FadeOut),
+        ("Show where this song is saved".into(), "".into(), Message::ShowSong),
         ("Find a sound".into(), "".into(), Message::FindSound),
         ("Play notes with the computer keyboard".into(), "".into(), Message::TogglePiano),
         ("Tap the tempo".into(), "".into(), Message::Tap),
@@ -468,7 +509,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     for how in [How::Found, How::Near, How::Lost] {
         let mut scored: Vec<(usize, &(String, String, Message))> =
             all.iter().filter_map(|c| Some((score(&c.0, how)?, c))).collect();
-        if scored.is_empty() {
+        if scored.is_empty() && !ASKED.iter().any(|(said, _)| said.iter().any(|s| q.contains(s))) {
             continue;
         }
         // (of two as good, the one it's the name of, not only in what's said about it)
@@ -486,6 +527,17 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             words.iter().filter(|w| c.split(|ch: char| !ch.is_alphanumeric()).any(|x| x == **w)).count()
         };
         scored.sort_by_key(|(miss, c)| (*miss, words.len() - named(&c.0), words.len() - exact(&c.0)));
+        // what was meant, if it's known, before what the words alone would find
+        let meant: Vec<&(String, String, Message)> = ASKED
+            .iter()
+            .filter(|(said, _)| said.iter().any(|s| q.contains(s)))
+            .flat_map(|(_, are)| are.iter())
+            .flat_map(|a| all.iter().filter(move |c| c.0.to_lowercase().starts_with(a)))
+            .collect();
+        let known = |c: &(String, String, Message)| meant.iter().any(|m| m.0 == c.0);
+        let how = if meant.is_empty() { how } else { How::Found };
+        scored.retain(|(_, c)| !known(c));
+        let scored = meant.iter().map(|c| (0, *c)).chain(scored).collect::<Vec<_>>();
         let of = scored.into_iter().map(|(_, (n, k, m))| {
             let k = super::keys::of(m).unwrap_or(k);
             (n.clone(), super::tips::keys(k), m.clone())

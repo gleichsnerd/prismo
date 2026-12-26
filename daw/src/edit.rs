@@ -94,6 +94,31 @@ pub fn shift_song(set: &mut Set, by: i32) -> bool {
     fits
 }
 
+/// Fade the end of the song to nothing, on Master (in place of the last such fade, if it's been
+/// done before). How many bars that takes.
+pub fn fade_out(set: &mut Set) -> u32 {
+    let end = set.length();
+    let bars = |n: u32| (0..n).fold(end, |at, _| crate::time::bar_of(set, (at - 1e-3).max(0.0)).1);
+    let total = crate::time::bar_of(set, end - 1e-3).0 + 1;
+    let n = if total >= 32 { 8 } else { 4.min(total) };
+    let from = bars(n);
+    let volume = set.master.volume;
+    let l = set.master.lane_mut(&crate::model::Target::Volume);
+    let was = l.points.len();
+    if was >= 3 && l.points[was - 1].value <= -59.9 {
+        l.points.truncate(was - 3);
+    }
+    let start = along(&l.points, from).unwrap_or(volume);
+    l.points.retain(|p| p.beat < from - 1e-6);
+    // (slowly at first, as a hand on a fader would)
+    for (at, down) in [(0.0, 0.0), (0.6, 12.0)] {
+        l.points.push(Point { beat: from + (end - from) * at, value: (start - down).max(-59.0), bend: 0.0 });
+    }
+    l.points.push(Point { beat: end, value: -60.0, bend: 0.0 });
+    l.on = true;
+    n
+}
+
 /// What a track plays in a stretch of the song, as clips that go round: one, if it's notes
 /// (what comes in late still does, and what repeats is there once). Recordings can't be made into
 /// one, so there's one for each different one.

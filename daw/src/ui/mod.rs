@@ -413,6 +413,10 @@ pub enum Message {
     RepeatBars(f64, u32),
     /// the loop there is, laid out as a whole song
     MakeSong,
+    /// the end of the song fades to nothing
+    FadeOut,
+    /// the song's file, in its folder
+    ShowSong,
     TempoAt(usize, String, String),
     RemoveTempo(usize),
     AddMeter,
@@ -1508,6 +1512,7 @@ fn step_name(m: &Message) -> String {
         "Quantize" => "Tidy the timing",
         "Legato" => "Join the notes up",
         "Transpose" => "Move notes higher or lower",
+        "FadeOut" => "Fade out the end",
         "ShiftSong" => "Move the whole song higher or lower",
         "Arpeggio" | "Chop" | "Ornament" | "Strum" | "Chord" => "Rework the notes",
         "Idea" => "Try an idea",
@@ -5444,6 +5449,10 @@ impl App {
                     if !list.contains(&target) {
                         list.push(target);
                     }
+                    // (under the last track, it may be out of sight)
+                    if self.track == Some(id) {
+                        return self.show_track();
+                    }
                 }
             }
             Message::HideLane(id, target) => {
@@ -6378,6 +6387,34 @@ impl App {
                     );
                 }
             }
+            Message::FadeOut => {
+                if self.set.tracks.iter().all(|t| t.clips.is_empty()) {
+                    self.status = "There's no song on the timeline to fade yet".into();
+                    return Task::none();
+                }
+                let bars = edit::fade_out(&mut self.set.clone());
+                self.edit(|s| {
+                    edit::fade_out(s);
+                });
+                let said = format!(
+                    "The last {bars} bars fade out: that's the line under Master. If the song gets longer, do this again"
+                );
+                let master = self.set.master.id;
+                self.view = View::Arrange;
+                self.track = Some(master);
+                let task = self.update(Message::ShowLane(master, "Volume".into()));
+                self.status = said;
+                return task;
+            }
+            Message::ShowSong => match self.path.clone() {
+                None => self.status = "This song hasn't been saved yet. Save asks you where to put it".into(),
+                Some(p) => {
+                    self.status = match show_file(&p) {
+                        Ok(()) => format!("It's {}", p.display()),
+                        Err(e) => format!("Couldn't open its folder: {e}"),
+                    }
+                }
+            },
             Message::ShiftSong(by) => {
                 let seen = self.notes_seen();
                 let mut song = self.set.clone();
@@ -8060,7 +8097,13 @@ impl App {
 
     /// Where the tracks are to be scrolled to for the chosen one to be seen, if it can't be.
     fn track_out_of_sight(&self) -> Option<f32> {
-        self.row_out_of_sight(|r| Some(r.track) == self.track && r.lane.is_none())
+        let rows = self.rows();
+        let mut of = rows.iter().filter(|r| Some(r.track) == self.track);
+        let first = of.next()?;
+        // (with the lines under it, if there's room for them all)
+        let tall = self.lanes_h().max(first.h);
+        let end = of.map(|r| r.y + r.h).filter(|end| end - first.y <= tall).fold(first.y + first.h, f32::max);
+        if first.y < self.lanes_y { Some(first.y) } else { (end > self.lanes_y + tall).then(|| end - tall) }
     }
 
     /// And for any row.
