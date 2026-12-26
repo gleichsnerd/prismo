@@ -1152,6 +1152,8 @@ pub struct App {
     pub carry: Option<(u64, bool)>,
     /// what's being dragged from Browse, and where the last such thing was let go
     pub holding: Option<Hear>,
+    /// what was last clicked in Browse, and when
+    put: Option<(Hear, std::time::Instant)>,
     drop: Option<(Option<u64>, f64)>,
     /// the track whose name was last pressed, and when
     named: Option<(u64, Instant)>,
@@ -2049,6 +2051,7 @@ impl App {
             lit: None,
             carry: None,
             holding: None,
+            put: None,
             drop: None,
             named: None,
             leaving: None,
@@ -5459,6 +5462,19 @@ impl App {
                 // (it wasn't dragged anywhere)
                 CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
                 self.holding = None;
+                // twice, quickly, and it's to be used: as its first button would
+                let now = std::time::Instant::now();
+                let twice = self.put.take().is_some_and(|(w, at)| w == h && widgets::soon(at, now));
+                if twice {
+                    let _ = self.update(Message::Hear(None));
+                    return self.update(match h {
+                        Hear::Sound(s) => Message::UseInstrument(s, true),
+                        Hear::Pattern(i) => Message::UsePattern(i),
+                        Hear::File(p) => Message::AddSample(p),
+                        Hear::Plugin { at, plays, .. } => Message::AddPlugin(at, plays),
+                    });
+                }
+                self.put = Some((h.clone(), now));
                 return match h {
                     Hear::Plugin { name, .. } => {
                         self.status = format!("To hear {name}, put it on a track and play");

@@ -215,7 +215,7 @@ impl App {
                 let first = self.update(Message::SetTab(super::Tab::Browse));
                 let task = self.update(Message::BrowseShelf("Beats & tunes".into()));
                 self.sort_tunes(true);
-                self.status = "Click a name to hear it, then drag it onto the song or press its button".into();
+                self.status = "Click a name to hear it, double-click to add it, or drag it onto the song".into();
                 iced::Task::batch([first, task])
             }
             Next::Sing => {

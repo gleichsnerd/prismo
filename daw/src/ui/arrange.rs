@@ -744,7 +744,7 @@ impl App {
             }
             (View::Studio, ..) => "Turn a dial or drag the picture, and listen. Play with your computer's keys.",
             (View::Clips, Tab::Browse, _) if self.panel => {
-                "Click a name to hear it, then drag it onto a square or press its button. Type to search."
+                "Click a name to hear it, double-click to add it, or drag it onto a square. Type to search."
             }
             (View::Clips, ..) if self.set.tracks.iter().all(|t| t.slots.is_empty()) => {
                 "Click a square to put a clip in it. Clips play round and round, together or one at a time."
@@ -775,7 +775,7 @@ impl App {
                 "Click to add a note, and double-click it to delete it. Drag a box round several to pick them."
             }
             (_, Tab::Browse, _) if self.panel => {
-                "Click a name to hear it, then drag it onto the song or press its button. Type to search."
+                "Click a name to hear it, double-click to add it, or drag it onto the song. Type to search."
             }
             (_, Tab::Song, _) if self.panel => "What goes for the whole song: its speed, its beat and its parts.",
             (_, Tab::Script, _) if self.panel => "Music written as code. Press Run to hear it with the song.",

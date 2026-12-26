@@ -6473,3 +6473,33 @@ fn a_right_click_on_a_drum_hit_is_a_menu() {
     assert!(now(&app).is_none());
     assert_eq!(app.set.clip(beat).unwrap().1.notes.len(), was.clip(beat).unwrap().1.notes.len() - 1);
 }
+
+/// One click on a sound in Browse is to hear it; two, to use it.
+#[test]
+fn a_double_click_in_browse_adds_it() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let _ = app.update(Message::BrowseShelf("Instruments".into()));
+    let click = |app: &mut App, name: &str| {
+        drive(app, |ui| {
+            ui.click(name).unwrap();
+        })
+    };
+    let had = app.set.tracks.len();
+    click(&mut app, "Harp");
+    assert_eq!(app.set.tracks.len(), had, "once is to listen");
+    click(&mut app, "Harpsichord");
+    assert_eq!(app.set.tracks.len(), had, "nor is it two different ones");
+    click(&mut app, "Harpsichord");
+    assert_eq!(app.set.tracks.len(), had + 1);
+    // a third is a first again
+    click(&mut app, "Harpsichord");
+    assert_eq!(app.set.tracks.len(), had + 1);
+    let _ = app.update(Message::BrowseShelf("Beats & tunes".into()));
+    let clips = |a: &App| a.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
+    let was = clips(&app);
+    click(&mut app, "Trap");
+    click(&mut app, "Trap");
+    assert!(clips(&app) > was, "{}", app.status);
+}
