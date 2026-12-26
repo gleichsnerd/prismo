@@ -4987,6 +4987,14 @@ fn effects_to_add_are_in_sight() {
         let mut ui = Simulator::with_size(settings(), size, app.view());
         let b = ui.find("All effects").unwrap().bounds();
         assert!(b.x + b.width + 30.0 <= w, "{w}: {b:?}");
+        // and with an effect, where there's nearly the room for it
+        drop(ui);
+        if w == 1480.0 {
+            let _ = app.update(Message::AddDevice(app.set.tracks[0].id, "delay".into()));
+            let mut ui = Simulator::with_size(settings(), size, app.view());
+            let b = ui.find("Save this set").unwrap().bounds();
+            assert!(b.x + b.width + 30.0 <= w, "with one: {b:?}");
+        }
     }
 }
 
@@ -5291,4 +5299,30 @@ fn the_main_drums_first() {
     assert_eq!(key(&m), rim);
     let m = drive(&mut app, |ui| click(ui, at(&App::new(Set::demo(), None, false), 1, 9)));
     assert_eq!(key(&m), rim, "still there");
+}
+
+/// Once the first steps are done there's somewhere to go from there, each a press away.
+#[test]
+fn what_to_do_next() {
+    use prismo_daw::ui::{Tab, View};
+    let done = || {
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::FirstSteps(true));
+        app.steps.as_mut().unwrap().done.fill(true);
+        app
+    };
+    let press = |name: &str| {
+        let mut app = done();
+        drive(&mut app, |ui| {
+            ui.click(name).unwrap();
+        });
+        app
+    };
+    shot(&done(), "what-next");
+    let app = press("Add a tune");
+    assert!(app.panel && app.tab == Tab::Browse && app.browse_shelf == "Beats & tunes");
+    let app = press("Sing over it");
+    let t = app.set.track(app.track.unwrap()).unwrap();
+    assert!(t.kind == Kind::Audio && app.status.contains("red button"), "{}", app.status);
+    assert!(press("Balance it").view == View::Mixer && press("Share it").export.is_some());
 }

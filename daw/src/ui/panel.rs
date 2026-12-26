@@ -144,11 +144,7 @@ impl App {
     /// Scrolls the row of effects so the newest is in view, with the effects to add beside it.
     pub(crate) fn show_newest(&self, track: u64) -> iced::Task<Message> {
         let Some(t) = self.set.track(track) else { return iced::Task::none() };
-        let inst = if t.kind == Kind::Instrument { INSTRUMENT_W + 8.0 } else { 0.0 };
-        let inst =
-            inst + t.note_fx.len() as f32 * (NOTE_FX_W + 8.0) + if t.hears.is_some() { LAYER_W + 8.0 } else { 0.0 };
-        let devices: f32 = self.effects_shown(t).iter().map(|d| device_width(&d.kind) + 8.0).sum();
-        let x = (20.0 + inst + devices + self.effects_w() - self.size.0).max(0.0);
+        let x = (20.0 + self.before_effects(t) + self.effects_w(t) - self.size.0).max(0.0);
         iced::widget::operation::scroll_to("devices", scrollable::AbsoluteOffset { x, y: 0.0 })
     }
 
@@ -306,11 +302,19 @@ impl App {
         card(body, device_width(kind))
     }
 
-    /// How wide the list of effects to add is: a little less in a small window, so that beside an
-    /// instrument it's all there.
-    fn effects_w(&self) -> f32 {
-        let room = self.size.0 - INSTRUMENT_W - 28.0;
-        if self.all_fx { EFFECTS_W } else { room.clamp(EFFECTS_W - 60.0, EFFECTS_W) }
+    /// How wide the list of effects to add is: a little less in a small window, so that beside what
+    /// comes before it's all there.
+    fn effects_w(&self, t: &Track) -> f32 {
+        let room = self.size.0 - 20.0 - self.before_effects(t);
+        // (where that's not enough it scrolls, and has what it likes)
+        if self.all_fx || room < EFFECTS_W - 60.0 { EFFECTS_W } else { room.min(EFFECTS_W) }
+    }
+
+    /// How much there is before it: the instrument, and the effects there are.
+    fn before_effects(&self, t: &Track) -> f32 {
+        let inst = if t.kind == Kind::Instrument { INSTRUMENT_W + 8.0 } else { 0.0 };
+        let notes = t.note_fx.len() as f32 * (NOTE_FX_W + 8.0) + if t.hears.is_some() { LAYER_W + 8.0 } else { 0.0 };
+        inst + notes + self.effects_shown(t).iter().map(|d| device_width(&d.kind) + 8.0).sum::<f32>()
     }
 
     /// Effects to add, by what they're for.
@@ -358,7 +362,7 @@ impl App {
             }
             return card(
                 scrollable(container(list.spacing(6)).padding(iced::Padding::ZERO.right(14))),
-                self.effects_w(),
+                self.effects_w(t),
             );
         }
         if t.kind == Kind::Instrument {

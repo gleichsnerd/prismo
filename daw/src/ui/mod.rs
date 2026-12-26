@@ -199,6 +199,7 @@ pub enum Message {
     /// the first steps: begin them, or put them away; go to where the current one happens
     FirstSteps(bool),
     ShowMe,
+    NextStep(guide::Next),
     DuplicateTrack(u64),
     /// select a track and show its sound and effects
     OpenTrack(u64),
@@ -2855,6 +2856,7 @@ impl App {
                 }
             }
             Message::ShowMe => return self.show_me(),
+            Message::NextStep(n) => return self.next_step(n),
             Message::DuplicateTrack(id) => {
                 let mut made = None;
                 self.edit(|s| made = edit::duplicate_track(s, id));

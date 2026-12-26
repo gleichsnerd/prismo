@@ -35,6 +35,22 @@ pub const STEPS: [(&str, &str); 7] = [
     ("Save it", "Press Save. Prismo also keeps a backup every minute."),
 ];
 
+/// Where to go from there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    Tune,
+    Sing,
+    Mix,
+    Share,
+}
+
+const NEXT: [(&str, &str, Next); 4] = [
+    ("Add a tune", "Ready-made chords and tunes that go with what you have. Click one to hear it", Next::Tune),
+    ("Sing over it", "A track for your voice, or anything a microphone hears", Next::Sing),
+    ("Balance it", "How loud each track is, on the Mixer", Next::Mix),
+    ("Share it", "Make a file anybody can play", Next::Share),
+];
+
 /// How far the first steps have got.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Steps {
@@ -157,6 +173,35 @@ impl App {
     }
 
     /// Take the user to where the current step happens.
+    pub(super) fn next_step(&mut self, n: Next) -> iced::Task<Message> {
+        match n {
+            Next::Tune => {
+                let _ = self.update(Message::SetView(super::View::Arrange));
+                self.panel = true;
+                self.browse_query.clear();
+                let first = self.update(Message::SetTab(super::Tab::Browse));
+                let task = self.update(Message::BrowseShelf("Beats & tunes".into()));
+                self.status = "Click a name to hear it, then drag it onto the song or press its button".into();
+                iced::Task::batch([first, task])
+            }
+            Next::Sing => {
+                let _ = self.update(Message::SetView(super::View::Arrange));
+                // (one that's there and empty will do)
+                let spare = self.set.tracks.iter().find(|t| t.kind == Kind::Audio && t.clips.is_empty()).map(|t| t.id);
+                let task = match spare {
+                    Some(t) => self.update(Message::SelectTrack(t)),
+                    None => self.update(Message::AddTrack(Kind::Audio, crate::model::Instrument::kit())),
+                };
+                let _ = self.update(Message::ToStart);
+                self.status =
+                    "Put headphones on, press the red button at the top, and sing. Press it again to stop".into();
+                task
+            }
+            Next::Mix => self.update(Message::SetView(super::View::Mixer)),
+            Next::Share => self.update(Message::ExportOpen),
+        }
+    }
+
     pub(super) fn show_me(&mut self) -> iced::Task<Message> {
         let Some(step) = self.steps.as_ref().and_then(|s| s.now()) else { return iced::Task::none() };
         let _ = self.update(Message::SetView(super::View::Arrange));
@@ -251,15 +296,12 @@ impl App {
         }
         let (title, words) = match s.now() {
             Some(i) => STEPS[i],
-            None => (
-                "That's a song under way",
-                "Try the Mixer, play your MIDI keyboard into Record, or Export it to share.",
-            ),
+            None => ("That's a song under way", "What would you like to do next?"),
         };
         let mut line = row![
             dots,
             text(title).size(14).font(SANS).color(if s.now().is_some() { AMBER() } else { MINT() }),
-            text(words).size(12).font(SANS).color(TEXT()).width(Fill),
+            text(words).size(12).font(SANS).color(TEXT()).width(if s.now().is_some() { Fill } else { iced::Shrink }),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
@@ -270,6 +312,19 @@ impl App {
                 _ => "Show me",
             };
             line = line.push(small(word, true, AMBER(), Message::ShowMe));
+        } else {
+            for (word, about, next) in NEXT {
+                line = line.push(tips::tip(
+                    button(text(word).size(11).font(SANS))
+                        .padding([4, 7])
+                        .style(chip(false, MINT()))
+                        .on_press(Message::NextStep(next)),
+                    about,
+                    "",
+                    tooltip::Position::Bottom,
+                ));
+            }
+            line = line.push(Space::new().width(Fill));
         }
         line = line.push(small(
             if s.now().is_some() { "Hide" } else { "Done" },

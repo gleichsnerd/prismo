@@ -492,6 +492,13 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
         }),
     );
     add(
+        "first steps, done".into(),
+        Box::new(|a| {
+            let _ = a.update(Message::FirstSteps(true));
+            a.steps.as_mut().unwrap().done.fill(true);
+        }),
+    );
+    add(
         "empty".into(),
         Box::new(|a| {
             *a = App::new(Set::default(), None, false);
