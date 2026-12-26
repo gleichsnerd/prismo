@@ -369,6 +369,29 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
         }),
     );
     add(
+        "recording with takes".into(),
+        Box::new(|a| {
+            recording(a);
+            let (t, sound) = {
+                let t = a.set.tracks.last().unwrap();
+                (t.id, t.clips[0].audio.as_ref().unwrap().sound)
+            };
+            let c = prismo_daw::edit::lay_recording(&mut a.set, t, sound, 0.0, 21.0, 0.0).unwrap();
+            let _ = a.update(Message::OpenClip(c));
+        }),
+    );
+    add(
+        "notes with takes, and as code".into(),
+        Box::new(|a| {
+            let t = a.set.tracks[0].id;
+            let n = a.set.tracks[0].clips[0].notes[0].clone();
+            let passes = vec![vec![(16.0, n.clone())], vec![(17.0, n)]];
+            let c = prismo_daw::edit::add_takes(&mut a.set, t, &passes, 16.0, 32.0, false).unwrap();
+            let _ = a.update(Message::OpenClip(c));
+            let _ = a.update(Message::ClipWish);
+        }),
+    );
+    add(
         "recording's track".into(),
         Box::new(|a| {
             recording(a);
@@ -665,6 +688,14 @@ fn every_button_has_its_room() {
     };
     let mut wide = std::collections::HashMap::new();
     let mut bad = vec![];
+    // (the bar along the bottom is over whatever doesn't fit above it)
+    const BAR: f32 = 30.0;
+    let mut in_bar = std::collections::HashSet::new();
+    for (_, make) in places().into_iter().take(12) {
+        let app = make();
+        let all = look_at(&app, iced::Size::new(1480.0, 940.0));
+        in_bar.extend(all.into_iter().filter(|n| n.bounds.y >= 940.0 - BAR).map(|n| n.name));
+    }
     // (the first is wide enough for anything: what the rest are held to)
     for (w, h) in
         [(2400, 1300), (1100, 700), (1180, 720), (1280, 800), (1366, 768), (1440, 820), (1512, 900), (1728, 1000)]
@@ -683,6 +714,14 @@ fn every_button_has_its_room() {
                 }
                 let off =
                     n.scrolls.is_empty() && (b.x + b.width > size.width + 0.5 || b.y + b.height > size.height + 0.5);
+                let bar = size.height - BAR;
+                let under = n.scrolls.is_empty()
+                    && b.height > 0.0
+                    && b.y + b.height > bar + 0.5
+                    && !(b.y >= bar && in_bar.contains(&n.name));
+                // (and one with no size at all has been squeezed out, unless it's scrolled away)
+                let gone = n.scrolls.is_empty() && (b.height < 1.0 || b.width < 1.0);
+                let off = off || under || gone;
                 let tight = wide.get(&k).is_some_and(|o| {
                     b.height > o.height + 4.0
                         || b.height < o.height - 3.0
