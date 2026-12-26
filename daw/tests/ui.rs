@@ -6529,3 +6529,37 @@ fn old_words_go_when_the_song_changes() {
         assert!(app.status.starts_with("Deleted the clip"), "{}", app.status);
     }
 }
+
+/// A track's renamed from wherever it's seen: in the mixer on its strip, by its menu or a double click.
+#[test]
+fn a_track_is_renamed_in_the_mixer() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::SetView(View::Mixer));
+    let name = Point::new(180.0, 78.0);
+    drive(&mut app, |ui| click(ui, name));
+    assert_eq!((app.track, app.renaming), (Some(bass), None), "once shows it");
+    // (a while after, so that it isn't the second of two)
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    drive(&mut app, |ui| click(ui, name));
+    assert_eq!(app.renaming, None);
+    drive(&mut app, |ui| click(ui, name));
+    assert_eq!((app.renaming, app.view), (Some(bass), View::Mixer));
+    shot(&app, "mixer-rename");
+    let _ = app.update(Message::RenameTrack(bass, "Low end".into()));
+    let _ = app.update(Message::Rename(None));
+    assert_eq!(app.set.track(bass).unwrap().name, "Low end");
+    // the menu's words go the way the tracks do
+    let _ = app.update(Message::TrackMenu(bass));
+    drive(&mut app, |ui| {
+        assert!(ui.find("Left").is_ok() && ui.find("Up").is_err());
+        ui.click("Rename").unwrap();
+    });
+    assert_eq!((app.renaming, app.view), (Some(bass), View::Mixer));
+    // from the grid, it's where there's somewhere to write it
+    let _ = app.update(Message::Rename(None));
+    let _ = app.update(Message::SetView(View::Clips));
+    let _ = app.update(Message::Rename(Some(bass)));
+    assert_eq!((app.renaming, app.view), (Some(bass), View::Arrange));
+}

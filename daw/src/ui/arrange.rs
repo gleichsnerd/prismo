@@ -737,7 +737,7 @@ impl App {
             }
             _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
             (View::Mixer, ..) => {
-                "Drag a fader, or double-click it to put it back. Click a track's name to see its effects, or drag it along."
+                "Drag a fader, or double-click it to put it back. Click a track's name to see its effects, double-click to rename it, or drag it along."
             }
             (View::Studio, ..) if self.piano_on() && self.key_now().is_some() => {
                 "Turn a dial or drag the picture, and listen. The marked keys go with your song."

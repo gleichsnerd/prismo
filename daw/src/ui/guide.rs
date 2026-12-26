@@ -864,12 +864,15 @@ impl App {
                     if t.kind == Kind::Instrument {
                         items.push(item("Freeze to audio (spares the CPU)", "", false, vec![Message::Freeze(id)]));
                     }
+                    // (the way they're laid out here)
+                    let down = self.view == super::View::Arrange;
+                    let (before, after) = if down { ("Up", "Down") } else { ("Left", "Right") };
                     items.push(
                         container(
                             row![
                                 text("Move it").size(12).font(SANS).width(Fill),
-                                small("Up", false, VIOLET(), Message::MenuDo(vec![Message::MoveTrack(id, -1)])),
-                                small("Down", false, VIOLET(), Message::MenuDo(vec![Message::MoveTrack(id, 1)])),
+                                small(before, false, VIOLET(), Message::MenuDo(vec![Message::MoveTrack(id, -1)])),
+                                small(after, false, VIOLET(), Message::MenuDo(vec![Message::MoveTrack(id, 1)])),
                             ]
                             .spacing(6)
                             .align_y(Alignment::Center),

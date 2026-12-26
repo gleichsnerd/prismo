@@ -60,12 +60,27 @@ impl App {
                 .on_release(if moved { Message::TrackDrop } else { Message::OpenTrack(id) })
                 .into()
         };
-        let name = button(said)
-            .named(t.name.clone())
-            .padding([4, 4])
-            .width(Fill)
-            .style(chip(sel, col))
-            .on_press(Message::OpenTrack(id));
+        let name: Element<'a, Message> = if self.renaming == Some(id) {
+            super::say::text_input("Name", &t.name)
+                .named("Track name")
+                .id("rename")
+                .on_input(move |s| Message::RenameTrack(id, s))
+                .on_submit(Message::Rename(None))
+                .font(SANS)
+                .size(12)
+                .padding([4, 4])
+                .style(field)
+                .width(Fill)
+                .into()
+        } else {
+            button(said)
+                .named(t.name.clone())
+                .padding([4, 4])
+                .width(Fill)
+                .style(chip(sel, col))
+                .on_press(Message::OpenTrack(id))
+                .into()
+        };
         let kind = text(match t.kind {
             Kind::Instrument => t.sound(),
             Kind::Audio => "Audio".into(),

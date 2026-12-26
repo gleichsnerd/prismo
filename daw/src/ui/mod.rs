@@ -1061,6 +1061,9 @@ pub struct App {
     lanes_y: f32,
     /// the track whose name is being typed
     pub renaming: Option<u64>,
+    /// the track whose name was last pressed in the mixer, and when; and whether that was twice, quickly
+    strip_held: Option<(u64, std::time::Instant)>,
+    name_twice: bool,
     /// a note letting a sound just picked be heard: its track, its key, and when it ends
     pub studio: studio::Studio,
     /// a sound being named to keep: its track, and the name so far
@@ -1941,6 +1944,8 @@ impl App {
             big: 1.0,
             lanes_y: 0.0,
             renaming: None,
+            strip_held: None,
+            name_twice: false,
             studio: Default::default(),
             keeping: None,
             shown_part: Default::default(),
@@ -2964,6 +2969,10 @@ impl App {
             }
             Message::TrackMenu(id) => {
                 self.track = Some(id);
+                if self.view != View::Arrange {
+                    self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Track(id) });
+                    return Task::none();
+                }
                 let top = 46.0 + timeline::RULER + if self.steps.is_some() { guide::STRIP_H } else { 0.0 };
                 let y = self.rows().iter().find(|r| r.track == id && r.lane.is_none()).map(|r| r.y).unwrap_or(0.0);
                 self.menu = Some(guide::Menu {
@@ -3004,14 +3013,24 @@ impl App {
                 self.track = Some(id);
                 self.tab = Tab::Devices;
                 self.panel = true;
+                if std::mem::take(&mut self.name_twice) {
+                    return self.update(Message::Rename(Some(id)));
+                }
             }
             Message::Rename(id) => {
                 self.renaming = None;
                 let _ = self.act(Message::Released);
                 if let Some(id) = id {
+                    // (where there's a place to write it)
+                    let mut there = Task::none();
+                    if !matches!(self.view, View::Arrange | View::Mixer) {
+                        self.track = Some(id);
+                        there = self.update(Message::SetView(View::Arrange));
+                    }
                     self.track = Some(id);
                     self.renaming = Some(id);
                     return Task::batch([
+                        there,
                         iced::widget::operation::focus("rename"),
                         iced::widget::operation::select_all("rename"),
                     ]);
@@ -5450,6 +5469,10 @@ impl App {
                 }
             }),
             Message::TrackHold(id) => {
+                let now = std::time::Instant::now();
+                let twice = self.view == View::Mixer
+                    && self.strip_held.take().is_some_and(|(t, at)| t == id && widgets::soon(at, now));
+                (self.name_twice, self.strip_held) = (twice, (!twice).then_some((id, now)));
                 if self.set.track(id).is_some_and(|t| t.kind != Kind::Master) {
                     self.carry = Some((id, false));
                     CARRYING.store(true, std::sync::atomic::Ordering::Relaxed);
