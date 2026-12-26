@@ -34,7 +34,7 @@ pub(super) const LEAST: usize = 6;
 /// A square being recorded into: from which beat played, and until which once that's known.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Taking {
-    track: u64,
+    pub(super) track: u64,
     row: usize,
     from: f64,
     to: Option<f64>,
@@ -267,12 +267,13 @@ impl App {
     /// The red button, with no clips yet to be started and stopped: it's for playing the first one in.
     /// Pressed again, that's its end, and it goes round. Whether that's what it was for.
     pub(super) fn record_in_square(&mut self) -> bool {
-        if self.view != View::Clips {
-            return false;
-        }
+        // (wherever that's looked at from)
         if let Some(t) = self.launcher.taking {
             self.take_into(t.track, t.row, false);
             return true;
+        }
+        if self.view != View::Clips {
+            return false;
         }
         // (or for one that's been made and is open, with nothing in it yet)
         let blank = self
@@ -288,7 +289,8 @@ impl App {
         });
         let blank = blank.or(sung);
         let bare = columns(&self.set).iter().all(|t| t.slots.is_empty());
-        if blank.is_none() && (self.grid_going() || !bare) {
+        // (it may count as going, silent, after a recording that was let go of)
+        if blank.is_none() && !bare {
             return false;
         }
         if let Some((t, _)) = blank {
@@ -313,6 +315,48 @@ impl App {
             self.quiet_click();
         }
         true
+    }
+
+    /// What's being recorded into a square is let go of, and nothing's put there.
+    pub(super) fn drop_take(&mut self) {
+        if self.launcher.taking.take().is_some() {
+            self.quiet_click();
+            self.launcher.caught = None;
+            self.send(Command::Catch(None));
+        }
+    }
+
+    /// While it's recorded into a square: what would spoil that waits, or it's let go of first.
+    pub(super) fn mind_the_take(&mut self, m: &Message) -> bool {
+        let Some(t) = self.launcher.taking else { return false };
+        match m {
+            Message::Undo => {
+                self.drop_take();
+                self.status = "That recording's gone. Press the red button to try again".into();
+                return true;
+            }
+            Message::Redo => return true,
+            Message::Nudge(_)
+            | Message::Tap
+            | Message::TempoSubmit
+            | Message::AddTempo
+            | Message::TempoAt(..)
+            | Message::TempoSmooth(_)
+            | Message::RemoveTempo(_) => {
+                let _ = self.not_yet("change the speed");
+                return true;
+            }
+            Message::BeatsPerBar(_) | Message::AddMeter | Message::MeterAt(..) | Message::RemoveMeter(_) => {
+                let _ = self.not_yet("change the beats in a bar");
+                return true;
+            }
+            Message::New | Message::Opened(Some(_)) | Message::Template(_) | Message::ImportedProject(Some(Ok(_))) => {
+                self.drop_take()
+            }
+            Message::RemoveTrack(id) if *id == t.track => self.drop_take(),
+            _ => {}
+        }
+        false
     }
 
     fn quiet_click(&mut self) {

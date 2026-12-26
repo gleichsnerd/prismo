@@ -2787,6 +2787,9 @@ impl App {
     }
 
     fn act(&mut self, message: Message) -> Task<Message> {
+        if self.mind_the_take(&message) {
+            return Task::none();
+        }
         if self.recording {
             match message {
                 // a take that went wrong: it's the take that's to go, not what was done before it
@@ -11115,6 +11118,24 @@ mod takes {
         app.playing = true;
         assert!(app.record_in_square() && app.taking_square());
         assert!(app.piano_on(), "with letters to play");
+        // what'd spoil it waits, and the letters are for it, whatever's looked at
+        let (synth, tempo) = (app.track, app.set.tempo);
+        let _ = app.update(Message::Nudge(5.0));
+        assert!(app.set.tempo == tempo && app.status.starts_with("Still recording"), "{}", app.status);
+        let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::kit()));
+        assert!(app.track != synth && app.playable().map(|t| t.id) == synth);
+        app.track = synth;
+        // Undo's for the recording, and not for what was done before it
+        let n = app.set.tracks.len();
+        let _ = app.update(Message::Undo);
+        assert!(!app.taking_square() && app.set.tracks.len() == n, "{}", app.status);
+        assert!(app.record_in_square());
+        // from another page, the red button ends it all the same
+        let _ = app.update(Message::SetView(View::Arrange));
+        assert!(app.record_in_square() && app.status.starts_with("Until the next bar"), "{}", app.status);
+        let _ = app.update(Message::SetView(View::Clips));
+        let _ = app.update(Message::Undo);
+        assert!(app.record_in_square());
         assert!(app.status.contains("Press the red button or the square to end it"), "{}", app.status);
         // again, for its end
         assert!(app.record_in_square() && app.status.starts_with("Until the next bar"), "{}", app.status);
