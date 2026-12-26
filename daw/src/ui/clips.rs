@@ -22,8 +22,8 @@ use crate::model::{Clip, Go, How, Kind, Launching, Looped, Marker, Set, Then, Tr
 use crate::preview::Hear;
 use crate::time;
 
-const SCENES: f32 = 150.0;
-const COL: f32 = 142.0;
+pub(super) const SCENES: f32 = 150.0;
+pub(super) const COL: f32 = 142.0;
 const HEAD: f32 = 34.0;
 const ROW: f32 = 46.0;
 /// how much of a square's left end starts it; the rest chooses it
@@ -941,7 +941,7 @@ impl App {
         .height(size.height);
         let grid = super::say::many("Clip grid", grid, |a| self.square_words(a));
         let both = scrollable::Direction::Both { vertical: Default::default(), horizontal: Default::default() };
-        let body: Element<_> = scrollable(grid).direction(both).width(Fill).height(Fill).into();
+        let body: Element<_> = scrollable(grid).id("squares").direction(both).width(Fill).height(Fill).into();
         column![container(tools).padding([8, 12]).width(Fill).style(panel), body].height(Fill).into()
     }
 

@@ -149,11 +149,8 @@ impl App {
         .spacing(4);
 
         let top = row![
-            // (room for the scrollbar, so it doesn't cover the buttons)
-            container(scrollable(container(scenes).padding(iced::Padding::ZERO.right(14.0))))
-                .width(280)
-                .height(Fill)
-                .padding(12),
+            // (beside the buttons, not over them)
+            container(scrollable(scenes).spacing(6)).width(280).height(Fill).padding(12),
             container(pad).width(Fill).height(Fill).padding(12),
         ]
         .spacing(8)
@@ -162,7 +159,8 @@ impl App {
             column![
                 top,
                 super::say::sideways(
-                    scrollable(rings).direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
+                    scrollable(rings)
+                        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().spacing(4)))
                 ),
                 prompt
             ]

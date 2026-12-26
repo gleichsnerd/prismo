@@ -6483,6 +6483,7 @@ impl App {
             }
             Message::Scroll(d) => self.scroll = (self.scroll + d).max(0.0),
             Message::SetView(v) => {
+                let new = self.view != v;
                 match (self.view == View::Studio, v == View::Studio) {
                     (true, false) => self.leave_studio(),
                     (false, true) => self.enter_studio(),
@@ -6491,6 +6492,9 @@ impl App {
                 self.view = v;
                 if v == View::Stage && self.xy == (None, None) {
                     self.xy = self.pad_to_start();
+                }
+                if new {
+                    return self.show_chosen();
                 }
             }
             Message::SetTab(t) => {
@@ -8086,6 +8090,36 @@ impl App {
         let called = self.set.markers.get(i).map(|m| m.name.as_str()).unwrap_or_default();
         self.status = format!("{called} starts here. Type what to call it, such as Verse");
         Task::batch([iced::widget::operation::focus(part_box(i)), iced::widget::operation::select_all(part_box(i))])
+    }
+
+    /// How far along (or down) a screen that's just been gone to has to be, for the track that's chosen
+    /// to be in sight: what's in the panel below is about that one.
+    pub fn chosen_at(&self) -> Option<f32> {
+        let id = self.track?;
+        let (left, wide, room) = match self.view {
+            View::Mixer => {
+                let i = self.set.tracks.iter().position(|t| t.id == id)?;
+                let each = mixer::STRIP + 2.0;
+                (i as f32 * each, mixer::STRIP, self.size.0 - each - 22.0)
+            }
+            View::Clips => {
+                let i = clips::columns(&self.set).iter().position(|t| t.id == id)?;
+                (clips::SCENES + i as f32 * clips::COL, clips::COL, self.size.0)
+            }
+            View::Arrange => return Some(self.track_out_of_sight().unwrap_or(self.lanes_y)),
+            _ => return None,
+        };
+        Some((left + wide - room).max(0.0))
+    }
+
+    fn show_chosen(&self) -> Task<Message> {
+        use iced::widget::{operation::scroll_to, scrollable::AbsoluteOffset};
+        match (self.view, self.chosen_at()) {
+            (View::Mixer, Some(x)) => scroll_to("strips", AbsoluteOffset { x, y: 0.0 }),
+            (View::Clips, Some(x)) => scroll_to("squares", AbsoluteOffset { x, y: 0.0 }),
+            (View::Arrange, Some(y)) => scroll_to("lanes", AbsoluteOffset { x: 0.0, y }),
+            _ => Task::none(),
+        }
     }
 
     /// Scrolls the tracks so the chosen one's in sight.

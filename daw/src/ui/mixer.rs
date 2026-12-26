@@ -13,7 +13,7 @@ use super::widgets::Meter;
 use super::{App, Message};
 use crate::model::{Kind, Track};
 
-const STRIP: f32 = 112.0;
+pub(super) const STRIP: f32 = 112.0;
 
 impl App {
     pub fn mixer_view(&self) -> Element<'_, Message> {
@@ -28,7 +28,9 @@ impl App {
             row![
                 super::say::sideways(
                     scrollable(strips)
-                        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
+                        .id("strips")
+                        // (under them, not over what's at the bottom of each)
+                        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().spacing(4)))
                         .width(Fill)
                         .height(Fill)
                 ),

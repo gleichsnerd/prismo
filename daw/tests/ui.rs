@@ -6071,3 +6071,30 @@ fn the_end_fades_out() {
     };
     assert!(loud(222.0) > 0.02 && loud(254.0) < loud(222.0) * 0.1, "{} {}", loud(222.0), loud(254.0));
 }
+
+/// With more tracks than fit, the one that's chosen is in sight on whichever screen's gone to, and
+/// nothing's under a scrollbar.
+#[test]
+fn many_tracks_stay_in_reach() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let first = app.track.unwrap();
+    for _ in 0..11 {
+        let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck"))));
+    }
+    for v in [View::Mixer, View::Clips] {
+        let _ = app.update(Message::SetView(v));
+        assert!(app.chosen_at().unwrap() > 300.0, "{v:?}: {:?}", app.chosen_at());
+    }
+    let last = app.track;
+    app.track = Some(first);
+    for v in [View::Mixer, View::Clips] {
+        let _ = app.update(Message::SetView(v));
+        assert_eq!(app.chosen_at(), Some(0.0), "{v:?}");
+    }
+    app.track = last;
+    let _ = app.update(Message::SetView(View::Stage));
+    shot(&app, "stage-of-many");
+    let _ = app.update(Message::SetView(View::Mixer));
+    shot(&app, "mixer-of-many");
+}
