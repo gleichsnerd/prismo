@@ -33,14 +33,15 @@ impl DeviceSpec {
 }
 
 /// The engine's effects: its type number, kind, name, the knobs it uses (A-H) and the
-/// default mix.
+/// default mix. (That's set so adding one doesn't make a track jump in loudness: see the test
+/// `effects_dont_jump_out`.)
 const ENGINE: &[(i32, &str, &str, &[&str], f32)] = &[
-    (1, "reverb", "Reverb", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low cut"], 0.3),
+    (1, "reverb", "Reverb", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low cut"], 0.13),
     (15, "hall", "Hall", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low damping", "Bloom"], 0.3),
     (2, "delay", "Delay", &["Time L", "Time R", "Feedback", "Tone", "Mode", "In time"], 0.3),
     (3, "chorus", "Chorus", &["Rate", "Depth", "Delay", "Feedback", "Tone", "Width"], 0.5),
     (4, "flanger", "Flanger", &["Rate", "Depth", "Feedback", "Delay", "Stereo"], 0.5),
-    (5, "phaser", "Phaser", &["Rate", "Depth", "Feedback", "Centre", "Stages", "Stereo"], 0.5),
+    (5, "phaser", "Phaser", &["Rate", "Depth", "Feedback", "Centre", "Stages", "Stereo"], 0.4),
     (6, "comp", "Glue", &["Threshold", "Ratio", "Attack", "Release", "Makeup", "Knee"], 1.0),
     (7, "multiband", "Multiband", &["Depth", "Threshold", "Low", "Mid", "High", "Upward"], 1.0),
     (8, "eq", "Two-band EQ", &["Freq 1", "Gain 1", "Q 1", "Freq 2", "Gain 2", "Q 2"], 1.0),
@@ -52,10 +53,10 @@ const ENGINE: &[(i32, &str, &str, &[&str], f32)] = &[
         1.0,
     ),
     (10, "filter", "Filter", &["Type", "Cutoff", "Resonance", "Drive"], 1.0),
-    (11, "dimension", "Dimension", &["Size", "Rate", "Depth", "", "Width"], 0.5),
-    (12, "freqshift", "Frequency shifter", &["Shift", "Feedback", "Stereo"], 0.5),
+    (11, "dimension", "Dimension", &["Size", "Rate", "Depth", "", "Width"], 0.13),
+    (12, "freqshift", "Frequency shifter", &["Shift", "Feedback", "Stereo"], 0.35),
     (13, "utility", "Utility", &["Gain", "Width", "Pan", "Mono below", "Flip"], 1.0),
-    (14, "convolve", "Convolution", &["Length", "", "Low cut", "High cut", "Width"], 0.3),
+    (14, "convolve", "Convolution", &["Length", "", "Low cut", "High cut", "Width"], 0.19),
 ];
 
 fn family(kind: &str) -> &'static str {
@@ -219,7 +220,7 @@ fn start(kind: &str, label: &str) -> f32 {
         ("distortion", "Drive") => 0.333,
         ("distortion", "Mode" | "Low cut" | "Filter") => 0.0,
         ("distortion", "Tone") => 1.0,
-        ("distortion", "Output") => 0.667, // 0 dB
+        ("distortion", "Output") => 22.0 / 36.0, // -2 dB
         ("filter", "Type" | "Drive") => 0.0,
         ("filter", "Cutoff") => 0.667, // 2 kHz
         ("filter", "Resonance") => 0.2,
@@ -339,7 +340,7 @@ mod meaning_tests {
         };
         assert_eq!((new("comp", "Ratio"), new("comp", "Makeup")), ("4:1".into(), "0 dB".into()));
         assert_eq!((new("comp", "Threshold"), new("comp", "Attack")), ("-18.0 dB".into(), "10 ms".into()));
-        assert_eq!((new("distortion", "Output"), new("phaser", "Stages")), ("0 dB".into(), "6".into()));
+        assert_eq!((new("distortion", "Output"), new("phaser", "Stages")), ("-2.0 dB".into(), "6".into()));
         // a choice picked is the choice shown, on every effect
         for d in super::all() {
             for p in d.params.iter().filter(|p| p.stepped()) {

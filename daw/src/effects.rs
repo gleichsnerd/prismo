@@ -233,7 +233,7 @@ pub fn specs() -> Vec<DeviceSpec> {
                 p("middle", "Middle", "dB", -12.0, 12.0, 0.0),
                 p("treble", "Treble", "dB", -12.0, 12.0, 0.0),
                 choice("speaker", "Speaker", &["None", "Small", "Big", "Bass"], 2.0),
-                p("output", "Output", "dB", -24.0, 12.0, 0.0),
+                p("output", "Output", "dB", -24.0, 12.0, -9.0),
             ],
             false,
         ),
@@ -1594,7 +1594,9 @@ mod tests {
     fn an_amp_grows_and_its_speaker_is_dull() {
         let harmonics = |set: &[(&str, f32)]| {
             let mut io = sine(200.0, 0.2, 0.5);
-            run("amp", set, &mut io, None);
+            // (at full output, whatever it starts at)
+            let set: Vec<_> = set.iter().copied().chain([("output", 0.0)]).collect();
+            run("amp", &set, &mut io, None);
             let y: Vec<f32> = io[24000..].chunks(2).map(|f| f[0]).collect();
             let of = |hz: f32| {
                 let (mut a, mut b) = (0.0, 0.0);

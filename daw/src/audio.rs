@@ -4531,6 +4531,72 @@ mod tests {
         }
     }
 
+    /// Adding an effect, or trying its ready-made settings or a whole set, doesn't make a track
+    /// jump out: on a voice and on a chord, it's not much louder than it was. (The ones that are
+    /// for making things louder do.)
+    #[test]
+    fn effects_dont_jump_out() {
+        // something like a voice: a buzz at a singing pitch through three formants, in words
+        let sr = 48000.0f32;
+        let (mut turn, mut at) = (0.0f32, [[0f32; 2]; 3]);
+        let voice: Vec<f32> = (0..48000 * 4)
+            .flat_map(|i| {
+                let s = i as f32 / sr;
+                turn = (turn + 180.0 * 2f32.powf((s * 0.7).sin() / 3.0) / sr).fract();
+                let x = (1.0 - 2.0 * turn) * 0.2;
+                let mut y = 0.0;
+                for (a, (hz, q, g)) in at.iter_mut().zip([(600.0, 8.0, 1.0), (1200.0, 10.0, 0.5), (2700.0, 12.0, 0.3)])
+                {
+                    let w = 2.0 * (std::f32::consts::PI * hz / sr).sin();
+                    a[1] += w * (x - a[0] - a[1] / q);
+                    a[0] += w * a[1];
+                    y += a[1] * g / q * 2.0;
+                }
+                let y = y * ((s * 2.2 * std::f32::consts::TAU).sin() * 0.5 + 0.5);
+                [y, y]
+            })
+            .collect();
+        let mut pool = none();
+        pool.rate = 48000.0;
+        pool.sounds.insert(1, Arc::new(crate::pool::Audio::new(voice)));
+        let mut sung = Set { tempo: 120.0, looping: false, ..Set::default() };
+        let t = sung.add_track_of("Voice", Kind::Audio, Instrument::kit());
+        let c = sung.add_clip(t, 0.0, 8.0).unwrap();
+        sung.clip_mut(c).unwrap().audio = Some(AudioPart { sound: 1, ..Default::default() });
+        let mut pad = Set::demo();
+        pad.looping = false;
+        pad.tracks.truncate(1);
+        pad.tracks[0].devices.clear();
+        pad.tracks[0].sends.clear();
+        let loud = |s: &Set, ds: &[crate::model::Device]| {
+            let mut s = s.clone();
+            s.tracks[0].devices = ds.iter().map(|d| crate::model::Device { id: s.new_id(), ..d.clone() }).collect();
+            crate::export::loudness(&bounce(&s, &pool, 48000.0, 0.0), 48000)
+        };
+        let mut all: Vec<(String, Vec<crate::model::Device>)> = vec![];
+        for (n, ..) in crate::presets::CHAINS.iter().filter(|c| c.0 != "Finished song") {
+            all.push((n.to_string(), crate::presets::get(None, n).unwrap()));
+        }
+        for d in crate::devices::all().iter().filter(|d| !["split", "outside", "looper", "limiter"].contains(&d.kind)) {
+            let mut s = Set::default();
+            let id = s.add_track_of("x", Kind::Audio, Instrument::kit());
+            s.add_device(id, d.kind);
+            all.push((d.name.to_string(), s.track(id).unwrap().devices.clone()));
+            for n in crate::presets::ready(d.kind) {
+                all.push((format!("{} / {n}", d.name), crate::presets::get(Some(d.kind), n).unwrap()));
+            }
+        }
+        let dry = [loud(&sung, &[]), loud(&pad, &[])];
+        let mut bad = vec![];
+        for (name, ds) in all {
+            let more = [loud(&sung, &ds) - dry[0], loud(&pad, &ds) - dry[1]];
+            if more[0] + more[1] > 8.0 || more[0].max(more[1]) > 6.0 {
+                bad.push(format!("{name}: {more:+.1?} dB"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
     #[test]
     fn overlapping_clips_crossfade() {
         let mut pool = none();

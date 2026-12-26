@@ -29,18 +29,21 @@ pub const READY: &[(&str, &[(&str, Set)])] = &[
     (
         "reverb",
         &[
-            ("Small room", &[("Size", N(0.2)), ("Decay", N(0.5)), ("Pre-delay", N(3.0)), ("Mix", N(0.2))]),
+            ("Small room", &[("Size", N(0.2)), ("Decay", N(0.5)), ("Pre-delay", N(3.0)), ("Mix", N(0.13))]),
             ("Bright plate", &[("Size", N(0.45)), ("Decay", N(1.8)), ("Damping", N(0.15)), ("Low cut", N(250.0))]),
             ("Behind a voice", &[("Decay", N(1.6)), ("Pre-delay", N(60.0)), ("Low cut", N(300.0)), ("Mix", N(0.18))]),
-            ("Endless", &[("Size", N(1.0)), ("Decay", N(18.0)), ("Damping", N(0.3)), ("Mix", N(0.5))]),
+            ("Endless", &[("Size", N(1.0)), ("Decay", N(18.0)), ("Damping", N(0.3)), ("Mix", N(0.1))]),
         ],
     ),
     (
         "hall",
         &[
             ("Concert hall", &[("Size", N(0.6)), ("Decay", N(2.4)), ("Pre-delay", N(25.0)), ("Mix", N(0.25))]),
-            ("Cathedral", &[("Size", N(1.0)), ("Decay", N(7.0)), ("Pre-delay", N(50.0)), ("Damping", N(0.6))]),
-            ("Rising cloud", &[("Size", N(1.0)), ("Decay", N(10.0)), ("Bloom", N(500.0)), ("Mix", N(0.6))]),
+            (
+                "Cathedral",
+                &[("Size", N(1.0)), ("Decay", N(7.0)), ("Pre-delay", N(50.0)), ("Damping", N(0.6)), ("Mix", N(0.2))],
+            ),
+            ("Rising cloud", &[("Size", N(1.0)), ("Decay", N(10.0)), ("Bloom", N(500.0)), ("Mix", N(0.14))]),
         ],
     ),
     (
@@ -71,16 +74,25 @@ pub const READY: &[(&str, &[(&str, Set)])] = &[
     (
         "flanger",
         &[
-            ("Slow jet", &[("Rate", N(0.08)), ("Depth", N(4.0)), ("Feedback", N(0.7))]),
-            ("Metal pipe", &[("Rate", N(0.03)), ("Depth", N(0.5)), ("Delay", N(4.0)), ("Feedback", N(0.92))]),
+            ("Slow jet", &[("Rate", N(0.08)), ("Depth", N(4.0)), ("Feedback", N(0.7)), ("Mix", N(0.28))]),
+            (
+                "Metal pipe",
+                &[("Rate", N(0.03)), ("Depth", N(0.5)), ("Delay", N(4.0)), ("Feedback", N(0.92)), ("Mix", N(0.18))],
+            ),
         ],
     ),
     (
         "phaser",
         &[
-            ("Slow swirl", &[("Rate", N(0.12)), ("Depth", N(0.7)), ("Stages", S("6")), ("Feedback", N(0.5))]),
-            ("Fast bubbles", &[("Rate", N(4.0)), ("Depth", N(0.6)), ("Stages", S("4"))]),
-            ("Deep", &[("Rate", N(0.06)), ("Depth", N(1.0)), ("Stages", S("16")), ("Feedback", N(0.7))]),
+            (
+                "Slow swirl",
+                &[("Rate", N(0.12)), ("Depth", N(0.7)), ("Stages", S("6")), ("Feedback", N(0.5)), ("Mix", N(0.32))],
+            ),
+            ("Fast bubbles", &[("Rate", N(4.0)), ("Depth", N(0.6)), ("Stages", S("4")), ("Mix", N(0.33))]),
+            (
+                "Deep",
+                &[("Rate", N(0.06)), ("Depth", N(1.0)), ("Stages", S("16")), ("Feedback", N(0.7)), ("Mix", N(0.33))],
+            ),
         ],
     ),
     (
@@ -126,10 +138,10 @@ pub const READY: &[(&str, &[(&str, Set)])] = &[
     (
         "distortion",
         &[
-            ("A little warmth", &[("Mode", S("Tube")), ("Drive", N(6.0)), ("Tone", N(12000.0))]),
+            ("A little warmth", &[("Mode", S("Tube")), ("Drive", N(6.0)), ("Tone", N(12000.0)), ("Output", N(0.0))]),
             ("Fuzz", &[("Mode", S("Hard")), ("Drive", N(30.0)), ("Tone", N(4500.0)), ("Output", N(-8.0))]),
             ("Broken computer", &[("Mode", S("Bits")), ("Drive", N(18.0)), ("Output", N(-4.0))]),
-            ("Folded", &[("Mode", S("Sine fold")), ("Drive", N(14.0)), ("Output", N(-3.0))]),
+            ("Folded", &[("Mode", S("Sine fold")), ("Drive", N(14.0)), ("Output", N(-5.5))]),
         ],
     ),
     (
@@ -152,11 +164,23 @@ pub const READY: &[(&str, &[(&str, Set)])] = &[
     (
         "amp",
         &[
-            ("Clean", &[("Amp", S("Clean")), ("Drive", N(0.35)), ("Treble", N(2.0))]),
-            ("On the edge", &[("Amp", S("Crunch")), ("Drive", N(0.25)), ("Speaker", S("Small"))]),
-            ("Loud and heavy", &[("Amp", S("Lead")), ("Drive", N(0.6)), ("Middle", N(-3.0)), ("Bass", N(3.0))]),
-            ("Bass guitar", &[("Amp", S("Clean")), ("Drive", N(0.6)), ("Speaker", S("Bass"))]),
-            ("Tiny radio", &[("Amp", S("Crunch")), ("Drive", N(0.7)), ("Bass", N(-12.0)), ("Speaker", S("Small"))]),
+            ("Clean", &[("Amp", S("Clean")), ("Drive", N(0.35)), ("Treble", N(2.0)), ("Output", N(0.0))]),
+            ("On the edge", &[("Amp", S("Crunch")), ("Drive", N(0.25)), ("Speaker", S("Small")), ("Output", N(-7.5))]),
+            (
+                "Loud and heavy",
+                &[("Amp", S("Lead")), ("Drive", N(0.6)), ("Middle", N(-3.0)), ("Bass", N(3.0)), ("Output", N(-12.0))],
+            ),
+            ("Bass guitar", &[("Amp", S("Clean")), ("Drive", N(0.6)), ("Speaker", S("Bass")), ("Output", N(-1.5))]),
+            (
+                "Tiny radio",
+                &[
+                    ("Amp", S("Crunch")),
+                    ("Drive", N(0.7)),
+                    ("Bass", N(-12.0)),
+                    ("Speaker", S("Small")),
+                    ("Output", N(-14.0)),
+                ],
+            ),
         ],
     ),
     (
@@ -263,7 +287,7 @@ pub const CHAINS: &[(&str, &str, &[(&str, Set)])] = &[
                     ("Ratio", N(4.0)),
                     ("Attack", N(30.0)),
                     ("Release", N(80.0)),
-                    ("Makeup", N(3.0)),
+                    ("Makeup", N(1.5)),
                 ],
             ),
             ("reverb", &[("Size", N(0.25)), ("Decay", N(0.6)), ("Low cut", N(250.0)), ("Mix", N(0.14))]),
@@ -273,7 +297,7 @@ pub const CHAINS: &[(&str, &str, &[(&str, Set)])] = &[
         "Worn cassette",
         "Soft, dusty and a little out of tune",
         &[
-            ("distortion", &[("Mode", S("Tube")), ("Drive", N(8.0)), ("Tone", N(5500.0))]),
+            ("distortion", &[("Mode", S("Tube")), ("Drive", N(8.0)), ("Tone", N(5500.0)), ("Output", N(-2.0))]),
             ("chorus", &[("Rate", N(0.5)), ("Depth", N(2.5)), ("Mix", N(0.5))]),
             ("eq4", &[("Low cut", N(60.0)), ("High cut", N(7000.0))]),
         ],
@@ -282,9 +306,18 @@ pub const CHAINS: &[(&str, &str, &[(&str, Set)])] = &[
         "Deep space",
         "Turns anything into a slow, wide cloud",
         &[
-            ("chorus", &[("Rate", N(0.3)), ("Depth", N(4.0)), ("Width", N(2.0))]),
-            ("delay", &[("In time", S("1/4")), ("Mode", S("Ping-pong")), ("Feedback", N(0.6)), ("Tone", N(3000.0))]),
-            ("hall", &[("Size", N(1.0)), ("Decay", N(10.0)), ("Bloom", N(400.0)), ("Mix", N(0.5))]),
+            ("chorus", &[("Rate", N(0.3)), ("Depth", N(4.0)), ("Width", N(2.0)), ("Mix", N(0.35))]),
+            (
+                "delay",
+                &[
+                    ("In time", S("1/4")),
+                    ("Mode", S("Ping-pong")),
+                    ("Feedback", N(0.6)),
+                    ("Tone", N(3000.0)),
+                    ("Mix", N(0.18)),
+                ],
+            ),
+            ("hall", &[("Size", N(1.0)), ("Decay", N(10.0)), ("Bloom", N(400.0)), ("Mix", N(0.1))]),
         ],
     ),
     (
@@ -292,9 +325,9 @@ pub const CHAINS: &[(&str, &str, &[(&str, Set)])] = &[
         "Plug one in, or make a synth sound like one",
         &[
             ("gate", &[("Threshold", N(-55.0)), ("Hold", N(80.0)), ("Release", N(200.0))]),
-            ("amp", &[("Amp", S("Crunch")), ("Drive", N(0.55))]),
+            ("amp", &[("Amp", S("Crunch")), ("Drive", N(0.55)), ("Output", N(-10.0))]),
             ("tape", &[("Echo every", S("1/8D")), ("Feedback", N(0.25)), ("Mix", N(0.18))]),
-            ("reverb", &[("Decay", N(1.2)), ("Mix", N(0.15))]),
+            ("reverb", &[("Decay", N(1.2)), ("Mix", N(0.1))]),
         ],
     ),
     (

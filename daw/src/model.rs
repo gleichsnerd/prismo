@@ -1737,15 +1737,15 @@ impl Set {
         let spec = crate::devices::spec(kind)?;
         let id = self.new_id();
         let t = self.track_mut(track)?;
-        t.devices.push(Device {
-            id,
-            kind: kind.into(),
-            params: spec.defaults(),
-            on: true,
-            sidechain: None,
-            state: None,
-            part: None,
-        });
+        let mut params = spec.defaults();
+        // (where it's shared, each track says how much of it it wants: there's more there to have)
+        if t.kind == Kind::Return
+            && spec.family == "Space"
+            && let Some(mix) = spec.params.iter().position(|p| p.label == "Mix")
+        {
+            params[mix] = params[mix].max(0.3);
+        }
+        t.devices.push(Device { id, kind: kind.into(), params, on: true, sidechain: None, state: None, part: None });
         Some(id)
     }
 
