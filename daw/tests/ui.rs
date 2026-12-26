@@ -2093,8 +2093,11 @@ fn a_grid_to_play_from() {
     drive(&mut app, |ui| click(ui, square(1, 0, false)));
     assert_eq!(app.open, Some(bass));
     shot(&app, "clips");
-    // an empty square: chosen, and its + makes a clip that repeats
-    drive(&mut app, |ui| click(ui, square(1, 2, true)));
+    // an empty square: a click anywhere on it makes a clip that repeats
+    drive(&mut app, |ui| click(ui, square(1, 1, true)));
+    assert_eq!(app.set.tracks[1].slots.len(), 2);
+    let _ = app.update(Message::Undo);
+    drive(&mut app, |ui| click(ui, square(1, 2, false)));
     assert_eq!(app.set.tracks[1].slots.len(), 2);
     assert!(app.set.scenes.len() >= 3 && app.open_clip().unwrap().1.looped.is_some());
     // moved to another track, copied, deleted, and back
@@ -2117,6 +2120,15 @@ fn a_grid_to_play_from() {
     let on_timeline = app.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
     let _ = app.update(Message::ClipToGrid(app.set.tracks[2].clips[0].id));
     assert_eq!(app.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>(), on_timeline);
+    // a beat goes into an empty clip that's been made for it, if that's what's chosen
+    let drums = app.set.tracks[2].id;
+    let _ = app.update(Message::GridAdd(drums, 6));
+    let (n, blank) = (app.set.tracks[2].slots.len(), app.open.unwrap());
+    let beat = prismo_daw::patterns::ALL.iter().position(|p| p.part.name() == "Drums").unwrap();
+    let _ = app.update(Message::UsePattern(beat));
+    let (t, c) = app.open_clip().unwrap();
+    assert!(t.id == drums && t.slots.len() == n && !c.notes.is_empty(), "filled, and no other made: {}", app.status);
+    assert!(app.set.clip(blank).is_none());
     let _ = app.update(Message::GridToSong(bass));
     assert!(app.view == View::Arrange && app.set.tracks[1].clips.len() == 2);
     // it all saves

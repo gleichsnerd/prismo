@@ -39,6 +39,7 @@
 - Play over a clip again and Only the new, at the bottom, has it be instead of what was there,
   which is kept as a take.
 - In a small window, a clip's come-and-go tools have a line of their own, so none is squeezed.
+- One click on any empty square of the Clips page adds a clip there, as it says.
 - On the Clips page with no clips yet, the red button records what you play into a square: it used to
   record nothing, and say it was still recording afterwards. With a new, empty clip open, or an
   empty square chosen, it's played into that one, while the others go round. Undo lets go of what's being recorded there.

@@ -849,7 +849,10 @@ impl App {
         let Some((t, c)) = self.set.clip(clip) else { return };
         let (track, c) = (t.id, c.clone());
         let chosen = self.launcher.at.filter(|a| a.0 == track).map(|a| a.1);
-        let row = free(&self.set, track, self.launcher.into.take().or(chosen).unwrap_or(0));
+        let to = self.launcher.into.take().or(chosen).unwrap_or(0);
+        // (one with nothing in it yet is there to be filled)
+        let blank = there(&self.set, track, to).is_some_and(|c| c.notes.is_empty() && c.audio.is_none());
+        let row = if blank { to } else { free(&self.set, track, to) };
         // (one step to undo, with the adding of it)
         let scene = scene(&mut self.set, row);
         if let Some(t) = self.set.track_mut(track) {
@@ -1354,11 +1357,8 @@ impl canvas::Program<Message> for Squares<'_> {
                                 hand.drag = Some((clip.id, p, p));
                                 Message::GridChoose(track, r)
                             }
-                            // empty: chosen, then made; or at once by its +
-                            None if start || double || self.cols[c].arm || self.first(c, r) => {
-                                Message::GridAdd(track, r)
-                            }
-                            None => Message::GridChoose(track, r),
+                            // (it says "Add a clip", so it does)
+                            None => Message::GridAdd(track, r),
                         }
                     }
                 };
