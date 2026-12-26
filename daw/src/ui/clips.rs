@@ -539,17 +539,46 @@ impl App {
         self.status = format!("Kept what you played: {n} note{}", if n == 1 { "" } else { "s" });
     }
 
-    /// Put clips from the timeline into the grid: a row for each place in the song where some
-    /// start.
+    /// Put the song into the grid: a row for each of its parts, or if they've no names, for each
+    /// place where some clips start.
     pub(super) fn grid_from_song(&mut self) {
+        let tracks: Vec<u64> = columns(&self.set).iter().map(|t| t.id).collect();
         let mut starts: Vec<f64> = columns(&self.set).iter().flat_map(|t| t.clips.iter().map(|c| c.start)).collect();
         starts.sort_by(f64::total_cmp);
         starts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-        starts.truncate(32);
-        if starts.is_empty() {
+        let Some(begins) = starts.first().copied() else {
             self.status = "There's nothing on the timeline yet. Press a square to add a clip".into();
             return;
+        };
+        let mut parts = edit::parts(&self.set);
+        if let Some(named) = parts.first().map(|p| p.0).filter(|n| begins < n - 1e-6) {
+            // (what comes before the first name)
+            parts.insert(0, (0.0, named, String::new()));
         }
+        // each row's name, and what's in it
+        let mut rows: Vec<(String, Vec<(u64, Clip)>)> = vec![];
+        for (from, to, name) in &parts {
+            let mut all: Vec<_> = tracks.iter().map(|t| (*t, edit::as_loops(&self.set, *t, *from, *to))).collect();
+            for n in 1.. {
+                let row: Vec<_> =
+                    all.iter_mut().filter(|(_, c)| !c.is_empty()).map(|(t, c)| (*t, c.remove(0))).collect();
+                if row.is_empty() {
+                    break;
+                }
+                // (a second one's for the recordings there wasn't room for)
+                let name = if n == 1 || name.is_empty() { name.clone() } else { format!("{name} {n}") };
+                rows.push((name, row));
+            }
+        }
+        let by_part = !parts.is_empty();
+        if !by_part {
+            for at in &starts {
+                let here = |c: &&Clip| (c.start - at).abs() < 1e-6;
+                let of = |t: &&Track| t.clips.iter().find(here).map(|c| (t.id, c.clone()));
+                rows.push((String::new(), columns(&self.set).iter().filter_map(of).collect()));
+            }
+        }
+        rows.truncate(32);
         let first = self
             .set
             .scenes
@@ -557,22 +586,22 @@ impl App {
             .rposition(|x| self.set.tracks.iter().any(|t| t.slots.iter().any(|s| s.scene == x.id)));
         let first = first.map_or(0, |i| i + 1);
         self.edit(|s| {
-            for (i, at) in starts.iter().enumerate() {
+            for (i, (name, row)) in rows.into_iter().enumerate() {
                 let sc = scene(s, first + i);
-                if let Some(m) = s.markers.iter().find(|m| (m.beat - at).abs() < 1e-6).map(|m| m.name.clone()) {
-                    s.scenes[first + i].name = m;
+                if !name.is_empty() {
+                    s.scenes[first + i].name = name;
                 }
-                let found: Vec<(u64, Clip)> = columns(s)
-                    .iter()
-                    .filter_map(|t| t.clips.iter().find(|c| (c.start - at).abs() < 1e-6).map(|c| (t.id, c.clone())))
-                    .collect();
-                for (t, c) in found {
+                for (t, c) in row {
                     let id = s.new_id();
                     s.put_in_slot(t, sc, Clip { id, ..round(c) });
                 }
             }
         });
-        self.status = "Your song's clips are here now. Press one to start it".into();
+        self.status = if by_part {
+            "Each part of your song is a row. Press the arrow by its name to play it".into()
+        } else {
+            "Your song's clips are here now. Press one to start it".into()
+        };
     }
 
     /// A clip from the timeline into the first empty square of its track.

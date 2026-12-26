@@ -5818,3 +5818,47 @@ fn parts_are_named_when_theyre_made() {
         prismo_daw::ui::palette::matches(&app, "").into_iter().filter(|f| odd(&f.0)).map(|f| f.0).collect();
     assert!(found.is_empty(), "{found:?}");
 }
+
+/// The song in the grid is a row for each part of it, each with all that's played there.
+#[test]
+fn a_song_fills_the_grid_part_by_part() {
+    use prismo_daw::ui::View;
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let song = app.set.clone();
+    let _ = app.update(Message::SetView(View::Clips));
+    let _ = app.update(Message::GridFromSong);
+    let rows: Vec<&str> = app.set.scenes.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(rows, ["Start", "Build", "Main", "Break", "Main again", "End"]);
+    shot(&app, "grid-of-the-demo");
+    // started and left to go round, a row plays the very notes the song does there
+    for (from, to, name) in prismo_daw::edit::parts(&song) {
+        let scene = app.set.scenes.iter().find(|s| s.name == name).unwrap().id;
+        for t in &song.tracks {
+            let when = |x: f64| (x * 1000.0).round() as i64;
+            let mut wanted: Vec<_> = t
+                .clips
+                .iter()
+                .flat_map(|c| {
+                    let c = c.written_out();
+                    c.notes.iter().map(|n| (c.start + n.start, n.key)).collect::<Vec<_>>()
+                })
+                .filter(|(at, _)| *at >= from - 1e-6 && *at < to - 1e-6)
+                .map(|(at, key)| (when(at - from), key))
+                .collect();
+            let slot = app.set.track(t.id).unwrap().slots.iter().find(|s| s.scene == scene);
+            let mut got: Vec<_> = slot
+                .map(|s| prismo_daw::model::Clip { length: to - from, ..s.clip.clone() }.written_out())
+                .iter()
+                .flat_map(|c| c.notes.iter().map(|n| (when(n.start), n.key)))
+                .collect();
+            wanted.sort();
+            got.sort();
+            assert_eq!(got, wanted, "{} in {name}", t.name);
+            // what repeats is there once
+            if t.name == "Keys" && name == "Main" {
+                assert_eq!(slot.unwrap().clip.looped.unwrap().end, 16.0);
+            }
+        }
+    }
+}

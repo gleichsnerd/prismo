@@ -54,6 +54,93 @@ pub fn parts(set: &Set) -> Vec<(f64, f64, String)> {
     m.into_iter().zip(ends).filter(|(m, end)| *end > m.0 + 1e-6).map(|(m, end)| (m.0, end, m.1)).collect()
 }
 
+/// What a track plays in a stretch of the song, as clips that go round: one, if it's notes
+/// (what comes in late still does, and what repeats is there once). Recordings can't be made into
+/// one, so there's one for each different one.
+pub fn as_loops(set: &Set, track: u64, from: f64, to: f64) -> Vec<Clip> {
+    let mut s = set.clone();
+    for at in [from, to] {
+        let over = |c: &&Clip| c.start < at - 1e-6 && c.start + c.length > at + 1e-6;
+        let over: Vec<u64> = s.track(track).iter().flat_map(|t| t.clips.iter().filter(over)).map(|c| c.id).collect();
+        for c in over {
+            split(&mut s, c, at);
+        }
+    }
+    let Some(t) = s.track(track) else { return vec![] };
+    let inside = |c: &&Clip| !c.mute && c.start > from - 1e-6 && c.start < to - 1e-6;
+    let mut found: Vec<Clip> = t.clips.iter().filter(inside).cloned().collect();
+    found.sort_by(|a, b| a.start.total_cmp(&b.start));
+    if found.iter().any(|c| c.audio.is_some()) {
+        let mut each: Vec<Clip> = vec![];
+        for c in found {
+            if !each.iter().any(|x| same_inside(x, &c)) {
+                each.push(c);
+            }
+        }
+        return each;
+    }
+    let Some(first) = found.first().cloned() else { return vec![] };
+    let last = found.iter().map(|c| c.start + c.length).fold(from, f64::max);
+    if found.len() == 1 && first.looped.is_some() && first.start < from + 1e-6 && last > to - 1e-6 {
+        return found;
+    }
+    // quiet before the first and after the last, so that it's as long as the part is
+    let alone = found.len() == 1;
+    let mut quiet = |start: f64, end: f64| {
+        if end > start + 1e-6 {
+            let id = s.new_id();
+            found.push(Clip {
+                id,
+                start,
+                length: end - start,
+                looped: None,
+                notes: vec![],
+                moved: vec![],
+                carries: vec![],
+                ..first.clone()
+            });
+        }
+    };
+    quiet(from, first.start);
+    quiet(last, to);
+    let ids: Vec<u64> = found.iter().map(|c| c.id).collect();
+    if let Some(t) = s.track_mut(track) {
+        t.clips = found;
+    }
+    let made = if ids.len() > 1 { join(&mut s, &ids) } else { ids.first().copied() };
+    let Some(mut c) = made.and_then(|id| s.clip(id)).map(|(_, c)| c.clone()) else { return vec![] };
+    if !alone {
+        // (what was chosen from, or written by, belongs to one of them)
+        (c.takes, c.script) = (vec![], None);
+    }
+    if let Some(short) = goes_round_in(&c, crate::time::bar_of(set, from).2) {
+        c.notes.retain(|n| n.start < short - 1e-6);
+        c.length = short;
+    }
+    vec![c]
+}
+
+/// The fewest whole bars that a clip is over and over, if it's fewer than it lasts.
+fn goes_round_in(c: &Clip, bar: f64) -> Option<f64> {
+    let bars = (c.length / bar).round();
+    if (bars * bar - c.length).abs() > 1e-6 || c.looped.is_some() || !(c.moved.is_empty() && c.carries.is_empty()) {
+        return None;
+    }
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let same = |a: &Note, b: &Note, by: f64| {
+        near(a.start + by, b.start)
+            && near(a.length, b.length)
+            && Note { start: b.start, length: b.length, ..a.clone() } == *b
+    };
+    (1..bars as u32).filter(|n| bars as u32 % n == 0).map(|n| n as f64 * bar).find(|long| {
+        let times = (c.length / long).round() as usize;
+        let one: Vec<&Note> = c.notes.iter().filter(|n| n.start < long - 1e-6).collect();
+        one.len() * times == c.notes.len()
+            && one.iter().all(|n| n.start + n.length < long + 1e-6)
+            && (1..times).all(|k| one.iter().all(|a| c.notes.iter().any(|b| same(a, b, k as f64 * long))))
+    })
+}
+
 /// How far a clip could go on for: to the end of the part of the song it starts in, or to the next
 /// clip on its track. With the part's name, if that's further than it goes now.
 pub fn to_fill(set: &Set, clip: u64) -> Option<(f64, String)> {
