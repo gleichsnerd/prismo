@@ -5611,3 +5611,33 @@ fn a_tune_fills_a_part() {
     let _ = app.update(Message::UsePattern(tune));
     assert!(app.status.contains("Double-click it"), "{}", app.status);
 }
+
+/// The notes that go with the rest of the song are lit without having to know its key.
+#[test]
+fn the_songs_key_is_known() {
+    let mut app = App::new(Set::demo(), None, false);
+    let tune = app.set.tracks[3].clips[0].id;
+    let _ = app.update(Message::OpenClip(tune));
+    assert_eq!(app.key_now(), Some((9, 1)), "A minor");
+    shot(&app, "songs-key");
+    let hint = "Click to add a note: the lighter rows go with your song. Drag to move it, double-click to delete.";
+    drive(&mut app, |ui| assert!(ui.find(hint).is_ok()));
+    // up two, all but the tune: that's what it's to go with
+    for t in 0..2 {
+        app.set.tracks[t].clips[0].notes.iter_mut().for_each(|n| n.key += 2);
+    }
+    assert_eq!(app.key_now(), Some((11, 1)));
+    let _ = app.update(Message::Idea(prismo_daw::edit::Idea::Tune));
+    let b_minor = [11, 1, 2, 4, 6, 7, 9];
+    assert!(app.set.clip(tune).unwrap().1.notes.iter().all(|n| b_minor.contains(&(n.key % 12))));
+    // a scale of one's own starts where the song does; any notes is any notes
+    let _ = app.update(Message::ScaleKind("Dorian".into()));
+    assert_eq!(app.key_now(), Some((11, 2)));
+    let _ = app.update(Message::ScaleKind("Any notes".into()));
+    assert_eq!(app.key_now(), None);
+    let _ = app.update(Message::ScaleKind("In B minor".into()));
+    assert_eq!(app.key_now(), Some((11, 1)));
+    // nothing else to go by: nothing's lit
+    app.set.tracks.retain(|t| t.clips.iter().any(|c| c.id == tune));
+    assert_eq!(app.key_now(), None);
+}

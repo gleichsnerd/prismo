@@ -1515,10 +1515,14 @@ impl App {
         let roots: Vec<String> =
             ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].iter().map(|s| s.to_string()).collect();
         // (the key matters once there's a scale: they're one choice till then)
-        let mut kinds: Vec<String> = vec!["Any notes".into()];
+        let song =
+            self.song_key().map(|(r, i)| format!("In {} {}", roots[r as usize], roll::SCALES[i].0.to_lowercase()));
+        let mut kinds: Vec<String> = song.iter().cloned().collect();
+        kinds.push("Any notes".into());
         kinds.extend(roll::SCALES.iter().map(|s| s.0.to_string()));
         let root = self.scale.map(|s| roots[s.0 as usize].clone());
-        let kind = Some(self.scale.map(|s| roll::SCALES[s.1].0.to_string()).unwrap_or("Any notes".into()));
+        let own = song.filter(|_| !self.any_notes).unwrap_or("Any notes".into());
+        let kind = Some(self.scale.map(|s| roll::SCALES[s.1].0.to_string()).unwrap_or(own));
         let drums = self.on_drum_grid();
         // (what can be done to the notes is a menu of its own, by kind)
         let change = small("Change the notes\u{2026}", false, MINT(), Message::NotesMenu);
@@ -1558,7 +1562,7 @@ impl App {
                         .text_size(11)
                         .padding([4, 7])
                         .style(picker),
-                    "Pick a scale, and the notes that belong together light up",
+                    "Which notes are lit: those that go with the rest of your song, or a scale you pick",
                     "",
                     Position::Top
                 ),
@@ -1618,7 +1622,7 @@ impl App {
             beats_per_bar: self.set.beats_per_bar,
             playhead,
             grid: self.grid,
-            scale: self.scale.map(|(r, i)| (r, roll::SCALES[i].1)),
+            scale: self.key_now().map(|(r, i)| (r, roll::SCALES[i].1)),
             step: self.step,
             under: self.under_now(c),
             // (till there are as many notes as those: then there's a line, whoever's it is)

@@ -132,16 +132,23 @@ impl Harmony {
     /// What a song has at a beat: its key, and the chords over the four bars from there (or over
     /// its first, if there's nothing there to go with). None if it has no notes to tell by.
     pub fn of(set: &Set, at: f64) -> Option<Harmony> {
+        Harmony::of_all_but(set, at, None)
+    }
+
+    /// The same, going by everything but one clip: what that one's to go with.
+    pub fn of_all_but(set: &Set, at: f64, skip: Option<u64>) -> Option<Harmony> {
         let tracks: Vec<_> = set
             .tracks
             .iter()
             .filter(|t| t.kind == Kind::Instrument && !matches!(t.instrument, Instrument::Kit { .. }))
             .filter(|t| !t.name.to_lowercase().contains("drum"))
             .collect();
-        let mut clips: Vec<&Clip> = tracks.iter().flat_map(|t| &t.clips).filter(|c| !c.mute).collect();
+        let mut clips: Vec<&Clip> =
+            tracks.iter().flat_map(|t| &t.clips).filter(|c| !c.mute && Some(c.id) != skip).collect();
         // (none on the timeline: what's first on each track of the grid)
         if clips.iter().all(|c| c.notes.is_empty()) {
-            clips = tracks.iter().filter_map(|t| t.slots.first().map(|s| &s.clip)).collect();
+            clips =
+                tracks.iter().filter_map(|t| t.slots.first().map(|s| &s.clip)).filter(|c| Some(c.id) != skip).collect();
         }
         let end = clips.iter().map(|c| c.start + c.length.min(1e6)).fold(0.0, f64::max);
         let (all, _) = heard(&clips, 0.0, end);
@@ -192,6 +199,16 @@ impl Harmony {
             now.unwrap_or(usual[i])
         });
         Some(Harmony { scale, chords })
+    }
+
+    /// Whether it's the minor key with those notes that it's in, going by where its chords set off.
+    pub fn minor(&self) -> bool {
+        self.chords[0] == 5 || self.chords[0] != 0 && self.chords.contains(&5) && !self.chords.contains(&0)
+    }
+
+    /// The first note of its key (0 is C).
+    pub fn first(&self) -> u8 {
+        if self.minor() { (self.scale + 9) % 12 } else { self.scale }
     }
 
     /// The key so many steps of the scale above the first in an octave.
@@ -352,6 +369,7 @@ mod tests {
         let h = Harmony::of(&s, 0.0).unwrap();
         let roots = |h: &Harmony| h.chords.map(|c| h.key(c as i32) % 12);
         assert_eq!((h.scale, roots(&h)), (7, [4, 0, 7, 2]));
+        assert!(h.minor() && h.first() == 4);
         assert_eq!(Harmony::of(&s, 64.0), Some(h));
         let s = song(&[&[41, 48, 57], &[], &[46, 53, 62], &[]]);
         assert_eq!(roots(&Harmony::of(&s, 0.0).unwrap()), [5, 5, 10, 10]);

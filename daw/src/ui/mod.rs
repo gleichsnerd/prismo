@@ -961,7 +961,9 @@ pub struct App {
     /// a snapshot waiting for a bar line: which, and the beat
     snap_at: Option<(usize, f64, f64)>,
     pub grid: f64,
+    /// the key picked for the notes editor (none: the song's own, unless it's to be any notes)
     pub scale: Option<(u8, usize)>,
+    pub any_notes: bool,
     pub step: Option<f64>,
     pub palette: Option<(String, usize)>,
     /// what the finder's to list instead of commands: a list's name, and what's in it
@@ -1891,6 +1893,7 @@ impl App {
             drums_hit: Default::default(),
             under: Default::default(),
             scale: None,
+            any_notes: false,
             step: None,
             palette: None,
             offer: None,
@@ -2773,7 +2776,7 @@ impl App {
                 );
             }
             Message::Tuning(name) => {
-                let root = self.set.tuning.as_ref().map(|t| t.root).or(self.scale.map(|s| s.0)).unwrap_or(0);
+                let root = self.set.tuning.as_ref().map(|t| t.root).or(self.key_now().map(|s| s.0)).unwrap_or(0);
                 let kept = self.set.tuning.clone().filter(|t| t.name == name);
                 let new = kept.or(crate::tuning::Tuning::built_in(&name)).map(|t| crate::tuning::Tuning { root, ..t });
                 self.edit(|s| s.tuning = new);
@@ -2792,17 +2795,17 @@ impl App {
             Message::Arpeggio => self.notes_made(edit::arpeggio),
             Message::Chop(step) => self.notes_made(|n, _| edit::chop(n, step)),
             Message::Ornament => {
-                let scale = self.scale.map(|(r, i)| (r, &roll::SCALES[i].1));
+                let scale = self.key_now().map(|(r, i)| (r, &roll::SCALES[i].1));
                 self.notes_made(|n, _| edit::ornament(n, scale));
             }
             Message::Idea(what) => {
                 let Some((_, c)) = self.open_clip() else { return Task::none() };
                 let (id, long) = (c.id, c.extent());
                 // the song's key if it has one, and A minor if it hasn't
-                let (root, kind) = self.scale.unwrap_or((9, 1));
+                let (root, kind) = self.scale.or(self.song_key()).unwrap_or((9, 1));
                 self.ideas += 1;
                 let notes = edit::idea(what, long, root, &roll::SCALES[kind].1, self.ideas);
-                if what != edit::Idea::Beat {
+                if what != edit::Idea::Beat && self.song_key().is_none() {
                     self.scale = Some((root, kind));
                 }
                 self.edit(|s| {
@@ -6229,7 +6232,7 @@ impl App {
                 }
             }
             Message::FitScale => {
-                if let Some((root, i)) = self.scale {
+                if let Some((root, i)) = self.key_now() {
                     let mask = roll::SCALES[i].1;
                     self.notes_op(|n, _| edit::fit_scale(n, root, &mask));
                 }
@@ -6249,8 +6252,18 @@ impl App {
                 }
             }
             Message::ScaleKind(k) => {
-                self.scale =
-                    roll::SCALES.iter().position(|(n, _)| *n == k).map(|i| (self.scale.map(|s| s.0).unwrap_or(0), i));
+                // (one like the song's starts on the note the song's does)
+                let song = self.song_key();
+                let kind = roll::SCALES.iter().position(|(n, _)| *n == k);
+                self.scale = kind.map(|i| {
+                    let relative = song.map(|(root, own)| match (own, i) {
+                        (0, 1) => (root + 9) % 12,
+                        (1, 0) => (root + 3) % 12,
+                        _ => root,
+                    });
+                    (self.scale.map(|s| s.0).or(relative).unwrap_or(0), i)
+                });
+                self.any_notes = k == "Any notes";
             }
             Message::StepInput => {
                 self.step = if self.step.is_some() { None } else { Some(0.0) };
@@ -7478,6 +7491,18 @@ impl App {
                 c.notes.extend(f(&picked, grid));
             }
         });
+    }
+
+    /// The key of what the open clip plays along with, if there's anything to tell by.
+    pub fn song_key(&self) -> Option<(u8, usize)> {
+        // (named for where the song sets off from, wherever in it this is)
+        let h = Harmony::of_all_but(&self.set, 0.0, self.open)?;
+        Some((h.first(), h.minor() as usize))
+    }
+
+    /// The key whose notes are lit: the one picked, or the song's.
+    pub fn key_now(&self) -> Option<(u8, usize)> {
+        self.scale.or_else(|| self.song_key().filter(|_| !self.any_notes))
     }
 
     /// The clips being edited together: those chosen, if the open one's among them, that have
