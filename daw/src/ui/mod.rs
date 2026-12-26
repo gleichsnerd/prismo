@@ -3051,6 +3051,10 @@ impl App {
                 self.recording = false;
                 self.clicking = false;
                 self.send(Command::Stop);
+                if let Some(b) = self.launcher.began.take() {
+                    let _ = self.update(Message::Seek(b));
+                    self.scroll = (b - 4.0).max(0.0);
+                }
             }
             Message::ToStart => {
                 self.playhead = 0.0;
@@ -6580,6 +6584,7 @@ impl App {
                 if self.recording {
                     self.finish_recording();
                     self.recording = false;
+                    self.launcher.began = None;
                 }
                 if !self.dirty {
                     return self.close_now();

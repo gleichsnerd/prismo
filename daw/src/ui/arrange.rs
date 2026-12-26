@@ -746,6 +746,9 @@ impl App {
             (View::Clips, ..) if self.set.tracks.iter().all(|t| t.slots.is_empty()) => {
                 "Click a square to put a clip in it. Clips play round and round, together or one at a time."
             }
+            (View::Clips, ..) if self.grid_going() => {
+                "Like it? Press the red button, and what you start and stop here is laid out as a song in Arrange."
+            }
             (View::Clips, ..) => "Press the arrow to start a clip, or the clip to change it. Its \u{2026} has more.",
             (View::Stage, ..) => {
                 "Play your song live: jump between its parts, and drag in the box to change the sound."

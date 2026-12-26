@@ -18,7 +18,7 @@ use super::style::*;
 use super::{App, Message, Tab, View, tips};
 use crate::audio::{Command, Grid as Press, Heard, NOTHING, On, Turned};
 use crate::edit;
-use crate::model::{Clip, Go, How, Kind, Launching, Looped, Set, Then, Track, Wait};
+use crate::model::{Clip, Go, How, Kind, Launching, Looped, Marker, Set, Then, Track, Wait};
 use crate::preview::Hear;
 use crate::time;
 
@@ -64,6 +64,8 @@ pub struct State {
     pub heard: std::collections::VecDeque<Heard>,
     /// what the tracks turned to while recording
     pub turned: Vec<Turned>,
+    /// where what was just laid on the timeline begins, to go to once it's all stopped
+    pub began: Option<f64>,
     naming: Option<u64>,
     /// the row something was let go over, until it's there
     pub into: Option<usize>,
@@ -738,7 +740,24 @@ impl App {
         if !turned.iter().any(|t| tracks.contains(&t.track)) {
             return;
         }
+        let began = turned.iter().map(|t| t.beat).fold(f64::INFINITY, f64::min);
+        let over = |c: &Clip| c.start < end - 1e-6 && c.start + c.length > began + 1e-6;
+        let was_there = columns(&self.set)
+            .iter()
+            .any(|t| turned.iter().any(|x| x.track == t.id && x.on != On::Song) && t.clips.iter().any(over));
+        let rows = self.rows_played(&turned);
         self.edit(|s| {
+            // whole rows are parts of the song, by their names, in place of the parts there were
+            if !rows.is_empty() {
+                let after = edit::parts(s).into_iter().find(|p| p.0 < end - 1e-6 && p.1 > end + 1e-6).map(|p| p.2);
+                let goes_on = !s.markers.iter().any(|m| (m.beat - end).abs() < 1e-6);
+                s.markers.retain(|m| m.beat < began - 1e-6 || m.beat >= end - 1e-6);
+                s.markers.extend(rows.into_iter().map(|(beat, name)| Marker { beat, name }));
+                if let Some(name) = after.filter(|_| goes_on) {
+                    s.markers.push(Marker { beat: end, name });
+                }
+                s.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+            }
             for track in tracks {
                 let mine: Vec<&Turned> = turned.iter().filter(|t| t.track == track).collect();
                 for (i, t) in mine.iter().enumerate() {
@@ -763,7 +782,48 @@ impl App {
                 }
             }
         });
-        self.status = "What you played is on the timeline now".into();
+        // (there to be looked at in Arrange, and heard with Play)
+        self.launcher.began = Some(began);
+        self.status = if was_there {
+            format!(
+                "What you played is in Arrange now, in place of what was there. Undo ({}) puts that back",
+                tips::keys("Cmd+Z")
+            )
+        } else {
+            "What you played is a song now. It's in Arrange".into()
+        };
+    }
+
+    /// When whole rows of the grid began, of all that was played, and what they're called.
+    fn rows_played(&self, turned: &[Turned]) -> Vec<(f64, String)> {
+        let tracks: Vec<u64> = columns(&self.set).iter().map(|t| t.id).collect();
+        let mut times: Vec<f64> = turned.iter().map(|t| t.beat).collect();
+        times.sort_by(f64::total_cmp);
+        times.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+        let mut rows: Vec<(f64, String)> = vec![];
+        for at in times {
+            let on = |track: u64| turned.iter().rfind(|t| t.track == track && t.beat < at + 0.01).map(|t| t.on);
+            let row = self.set.scenes.iter().find(|x| {
+                let mut any = false;
+                tracks.iter().all(|t| {
+                    let slot = self.set.track(*t).and_then(|t| t.slots.iter().find(|s| s.scene == x.id));
+                    any |= slot.is_some();
+                    match (slot, on(*t)) {
+                        (Some(s), Some(On::Clip { clip, .. })) => s.clip.id == clip,
+                        (None, Some(On::Nothing)) => true,
+                        // (nothing on it anywhere, so it makes no difference)
+                        (None, None | Some(On::Song)) => self.set.track(*t).is_some_and(|t| t.clips.is_empty()),
+                        _ => false,
+                    }
+                }) && any
+            });
+            if let Some(x) = row
+                && rows.last().is_none_or(|(_, n)| *n != x.name)
+            {
+                rows.push((at, x.name.clone()));
+            }
+        }
+        rows
     }
 
     pub(super) fn grid_rename(&mut self, scene: Option<u64>) -> Task<Message> {

@@ -5911,3 +5911,42 @@ fn recordings_fill_the_grid_too() {
     let _ = app.update(Message::GridFromSong);
     assert!(app.status.contains("starts with its row"), "{}", app.status);
 }
+
+/// Rows played while recording are the parts of the song they make.
+#[test]
+fn rows_that_are_played_become_a_song() {
+    use prismo_daw::audio::{On, Turned};
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let _ = app.update(Message::SetView(View::Clips));
+    let _ = app.update(Message::GridFromSong);
+    let row = |app: &App, name: &str, beat: f64| -> Vec<Turned> {
+        let scene = app.set.scenes.iter().find(|s| s.name == name).unwrap().id;
+        let tracks = app.set.tracks.iter().filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio));
+        let on = |t: &prismo_daw::model::Track| match t.slots.iter().find(|s| s.scene == scene) {
+            Some(s) => On::Clip { clip: s.clip.id, since: beat },
+            None => On::Nothing,
+        };
+        tracks.map(|t| Turned { beat, track: t.id, on: on(t), into: 0.0 }).collect()
+    };
+    let named = |app: &App| app.set.markers.iter().map(|m| (m.beat, m.name.clone())).collect::<Vec<_>>();
+    let was = app.set.clone();
+    app.launcher.turned = [row(&app, "Break", 0.0), row(&app, "Main", 16.0), row(&app, "Main", 32.0)].concat();
+    app.lay_down(56.0);
+    let now = named(&app);
+    let begins: Vec<(f64, &str)> = now.iter().map(|(b, n)| (*b, n.as_str())).collect();
+    // (the old Main began at 48 and went on past where the playing stopped)
+    assert_eq!(begins[..3], [(0.0, "Break"), (16.0, "Main"), (56.0, "Main")], "{begins:?}");
+    assert_eq!(begins[3], (112.0, "Break"));
+    assert!(app.status.contains("in place of what was there"), "{}", app.status);
+    // once it's stopped, it's there to be seen and heard from where it begins
+    (app.playing, app.playhead, app.scroll) = (true, 56.0, 40.0);
+    let _ = app.update(Message::Stop);
+    assert!(app.playhead == 0.0 && app.scroll == 0.0);
+    let _ = app.update(Message::Undo);
+    assert_eq!((&app.set.markers, &app.set.tracks), (&was.markers, &was.tracks), "one step back");
+    // one track from the grid, with the song going on under it, leaves the parts as they are
+    app.launcher.turned = row(&app, "Break", 16.0).into_iter().take(1).collect();
+    app.lay_down(32.0);
+    assert_eq!(app.set.markers, was.markers);
+}
