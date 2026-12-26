@@ -120,6 +120,8 @@ fn big(app: &App) -> bool {
 /// What people say when they want something, where the words by themselves would find something else
 /// ("too quiet" isn't asking for quieter): what's said, and how the commands for it begin.
 const ASKED: &[(&[&str], &[&str])] = &[
+    (&["first bar"], &["take out the first bar"]),
+    (&["delete a section", "remove a section", "remove bars"], &["take out"]),
     (&["too quiet", "too soft", "not loud enough"], &["louder", "balance"]),
     (&["too loud"], &["quieter", "balance"]),
     (&["too slow"], &["faster"]),
@@ -146,6 +148,40 @@ const ASKED: &[(&[&str], &[&str])] = &[
     (&["own sample", "own sound file", "my sample", "sound file"], &["import audio", "add a sampler"]),
     (&["background noise", "remove noise", "hiss"], &["add gate"]),
     (&["church", "cathedral"], &["add reverb", "add hall"]),
+    (
+        &["muddy", "boomy", "harsh", "tinny", "too much bass", "more bass", "more treble", "brighter"],
+        &["add parametric eq"],
+    ),
+    (
+        &["voice sound", "my voice", "clean up", "vocals sound", "clearer", "podcast", "pop filter"],
+        &["clear voice", "add parametric eq", "add gate"],
+    ),
+    (&["breath"], &["add gate", "split clips"]),
+    (&["too much echo", "too much reverb", "remove echo", "remove reverb", "dry"], &["sound and effects"]),
+    (&["mistake", "cut out", "remove a bit"], &["split clips", "delete"]),
+    (&["add bass", "add a bass"], &["new track: bass", "ready-made beats"]),
+    (&["hi hat", "hihat", "hi-hat"], &["add a drum track", "ready-made beats"]),
+    (&["drum roll", "triplet"], &["tidy the timing", "clip editor"]),
+    (&["half time", "double time"], &["slower", "faster", "tap the tempo"]),
+    (&["what key", "which key"], &["tempo, key", "change the song's key"]),
+    (&["what chords", "which chords"], &["clip editor", "tempo, key"]),
+    (&["change instrument", "change the instrument", "different sound", "swap"], &["find a sound", "browse sounds"]),
+    (&["another track", "other track"], &["copy", "paste"]),
+    (
+        &["old record", "vinyl", "sound old", "lofi", "lo-fi", "cassette"],
+        &["worn cassette", "add tape echo", "new track: keys · dusty"],
+    ),
+    (&["tune my", "tune a guitar", "guitar tuner"], &["add tuner"]),
+    (&["practice", "practise", "play along"], &["loop on or off", "slower"]),
+    (&["without changing pitch"], &["slower", "faster"]),
+    (&["chipmunk", "deep voice", "deeper voice"], &["change a recording"]),
+    (
+        &["master", "professional", "polish", "finish", "radio ready"],
+        &["make the whole song sound finished", "balance"],
+    ),
+    (&["cpu", "slow computer", "computer is slow"], &["freeze", "buffer"]),
+    (&["close panel", "more room", "bigger timeline"], &["show or hide the panel"]),
+    (&["how do i start", "where do i start", "get started", "beginner"], &["first steps", "help:"]),
 ];
 
 /// Whether two words are the same but for a slip of the fingers: one letter wrong, missing, extra or
@@ -245,6 +281,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             Message::BrowseShelf("Beats & tunes".into()),
         ),
         ("Make room at the start: four empty bars, for an intro".into(), "".into(), Message::InsertBars(0.0, 4)),
+        ("Take out the first bar, on every track".into(), "".into(), Message::RemoveBars(0.0, 1)),
         ("Fade out the end of the song".into(), "".into(), Message::FadeOut),
         ("Show where this song is saved".into(), "".into(), Message::ShowSong),
         ("Find a sound".into(), "".into(), Message::FindSound),
@@ -253,7 +290,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Keyboard shortcuts".into(), "".into(), Message::Help(Some(super::help::SHEET))),
         ("Sound and effects of the track".into(), "".into(), Message::SetTab(Tab::Devices)),
         ("Clip editor".into(), "".into(), Message::SetTab(Tab::Editor)),
-        ("Tempo, time signatures and parts of the song".into(), "".into(), Message::SetTab(Tab::Song)),
+        ("Tempo, key, time signatures and parts of the song".into(), "".into(), Message::SetTab(Tab::Song)),
         ("Setup: audio and MIDI input".into(), "".into(), Message::SetTab(Tab::Setup)),
         ("Buffer, sample rate and computer cores".into(), "".into(), Message::MoreSetup(true)),
         ("Headphones apart from the song".into(), "".into(), Message::MoreSetup(true)),
@@ -359,6 +396,16 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         all.push(("Hear every track again".into(), "".into(), Message::HearAll));
     }
     all.push(("Faster: a higher tempo".into(), "".into(), Message::Nudge(5.0)));
+    // the sets of effects made ready for a voice, and for the whole song
+    let sung = |t: &&crate::model::Track| t.kind == Kind::Audio;
+    let voice = app.track.and_then(|t| app.set.track(t)).filter(sung).or(app.set.tracks.iter().find(sung));
+    for (t, set) in voice.iter().flat_map(|t| App::ready_for(t).iter().map(move |s| (t, *s))) {
+        let go = vec![Message::SelectTrack(t.id), Message::UseFx(super::FxOf::All(t.id), set.into())];
+        all.push((format!("{set}: ready-made effects for {}", t.name), "".into(), Message::MenuDo(go)));
+    }
+    let master = app.set.master.id;
+    let go = vec![Message::SelectTrack(master), Message::UseFx(super::FxOf::All(master), "Finished song".into())];
+    all.push(("Make the whole song sound finished: held together, and loud".into(), "".into(), Message::MenuDo(go)));
     if app.song_key().is_some() {
         all.push(("Change the song's key: lower".into(), "".into(), Message::ShiftSong(-1)));
         all.push(("Change the song's key: higher".into(), "".into(), Message::ShiftSong(1)));
@@ -536,7 +583,13 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             .iter()
             .filter(|(said, _)| said.iter().any(|s| q.contains(s)))
             .flat_map(|(_, are)| are.iter())
-            .flat_map(|a| all.iter().filter(move |c| c.0.to_lowercase().starts_with(a)))
+            .flat_map(|a| {
+                let mut of: Vec<_> = all.iter().filter(|c| c.0.to_lowercase().starts_with(a)).collect();
+                // (of several alike, the one for the track that was named)
+                let names = |n: &str| words.iter().any(|w| w.len() > 3 && n.contains(w.trim_end_matches('s')));
+                of.sort_by_key(|c| !names(&c.0.to_lowercase()));
+                of
+            })
             .collect();
         let known = |c: &(String, String, Message)| meant.iter().any(|m| m.0 == c.0);
         let how = if meant.is_empty() { how } else { How::Found };

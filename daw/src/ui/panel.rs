@@ -322,7 +322,7 @@ impl App {
     }
 
     /// The sets of effects that suit what's on a track, where there's room to say what each does.
-    fn ready_for(t: &Track) -> &'static [&'static str] {
+    pub(super) fn ready_for(t: &Track) -> &'static [&'static str] {
         match t.kind {
             Kind::Audio => &[
                 "Clear voice",

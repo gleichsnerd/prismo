@@ -4552,6 +4552,21 @@ fn find_knows_what_people_ask() {
         ("use my own sample", "Import audio"),
         ("make it sound like a church", "Add Reverb"),
         ("zoom in", "Zoom in"),
+        ("muddy", "Add Parametric EQ"),
+        ("remove the first bar", "Take out the first bar"),
+        ("too much echo", "Sound and effects"),
+        ("cut out a mistake", "Split clips"),
+        ("add bass", "New track: Bass"),
+        ("add hi hats", "Add a drum track"),
+        ("what key is this", "Tempo, key"),
+        ("change instrument", "Find a sound"),
+        ("tune my guitar", "Add Tuner"),
+        ("slow down without changing pitch", "Slower"),
+        ("make it professional", "Make the whole song sound finished"),
+        ("master", "Make the whole song sound finished"),
+        ("cpu", "Freeze"),
+        ("how do i start", "First steps"),
+        ("bass is too quiet", "Louder: turn Bass"),
     ] {
         let found = prismo_daw::ui::palette::matches(&app, asked);
         let top: Vec<String> = found.iter().take(3).map(|f| f.0.clone()).collect();
@@ -6242,4 +6257,25 @@ fn a_new_song_promises_only_what_it_can() {
     assert!(app.status.contains("brings the last one back") && app.set.tracks.is_empty(), "{}", app.status);
     let _ = app.update(Message::Undo);
     assert_eq!(app.set.tracks.len(), 5);
+}
+
+/// What's wrong with a voice, or a song that isn't finished, is put right from Find.
+#[test]
+fn find_puts_a_voice_right() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let voice = app.track.unwrap();
+    app.set.track_mut(voice).unwrap().name = "Vocals".into();
+    let first = |app: &App, q: &str| prismo_daw::ui::palette::matches(app, q)[0].clone();
+    assert_eq!(first(&app, "vocals too quiet").0, "Louder: turn Vocals up");
+    let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+    let f = first(&app, "my voice sounds bad");
+    assert_eq!(f.0, "Clear voice: ready-made effects for Vocals");
+    let _ = app.update(f.2);
+    assert!(app.track == Some(voice) && app.set.track(voice).unwrap().devices.len() == 3);
+    let _ = app.update(first(&app, "make it sound professional").2);
+    assert_eq!(app.set.master.devices.len(), 2);
+    let f = first(&app, "delete a section");
+    assert!(f.0.starts_with("Take out"), "{}", f.0);
 }
