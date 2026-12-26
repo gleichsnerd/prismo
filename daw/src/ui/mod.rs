@@ -1154,6 +1154,9 @@ pub struct App {
     pub holding: Option<Hear>,
     /// what was last clicked in Browse, and when
     put: Option<(Hear, std::time::Instant)>,
+    /// how many changes have been made to the song, and how deep in one message another's being done
+    edits: u64,
+    within: u32,
     drop: Option<(Option<u64>, f64)>,
     /// the track whose name was last pressed, and when
     named: Option<(u64, Instant)>,
@@ -2052,6 +2055,8 @@ impl App {
             carry: None,
             holding: None,
             put: None,
+            edits: 0,
+            within: 0,
             drop: None,
             named: None,
             leaving: None,
@@ -2436,6 +2441,7 @@ impl App {
         if self.set != before {
             self.history.push_named(before, self.doing.clone());
             self.dirty = true;
+            self.edits += 1;
             self.sync();
         }
     }
@@ -2625,9 +2631,18 @@ impl App {
         if self.is_old_news(self.said.elapsed()) {
             self.status.clear();
         }
-        let before = self.status.clone();
-        let chosen = self.track;
+        // (what's still going on, or was made and can be shown, is so whatever else is done)
+        let stays = self.recording || self.status.ends_with('…') || self.just_made();
+        let before = if self.within == 0 && !stays { std::mem::take(&mut self.status) } else { self.status.clone() };
+        let (edits, chosen) = (self.edits, self.track);
+        self.within += 1;
         let mut task = self.act(message);
+        self.within -= 1;
+        let spoke = self.within == 0 && !stays && !self.status.is_empty();
+        // what was said before stands till something else is, or till the song's been changed since
+        if self.within == 0 && self.status.is_empty() && self.edits == edits {
+            self.status.clone_from(&before);
+        }
         // what's folded away isn't what's chosen, where it can't be seen (the mixer has them all)
         if matches!(self.view, View::Arrange | View::Clips)
             && let Some(t) = self.track.filter(|t| self.set.hidden(*t))
@@ -2641,7 +2656,7 @@ impl App {
         if let Some(plain) = why::line(&self.status) {
             self.status = plain;
         }
-        if self.status != before {
+        if spoke || self.status != before {
             self.said = std::time::Instant::now();
         }
         if let Some(name) = name {
@@ -3951,6 +3966,11 @@ impl App {
                 if new || self.track.and_then(|t| self.set.track(t)).is_none_or(|t| t.kind != Kind::Instrument) {
                     if let Some(i) = instrument_from(&label) {
                         let task = self.update(Message::AddTrack(Kind::Instrument, i));
+                        let called = self.track.and_then(|t| self.set.track(t)).map(|t| t.name.clone());
+                        self.status = format!(
+                            "{} is on a new track. To play it, press “Keys” at the top",
+                            called.unwrap_or_default()
+                        );
                         if let Some(n) = label.strip_prefix(crate::mine::MINE)
                             && let Some(t) = self.track.and_then(|t| self.set.track_mut(t))
                         {

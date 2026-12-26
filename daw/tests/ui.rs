@@ -6503,3 +6503,29 @@ fn a_double_click_in_browse_adds_it() {
     click(&mut app, "Trap");
     assert!(clips(&app) > was, "{}", app.status);
 }
+
+/// What was said about something earlier doesn't stay as if it were about what's just been done.
+#[test]
+fn old_words_go_when_the_song_changes() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let first = app.status.clone();
+    assert!(first.contains("Press Play"), "{first}");
+    // looking about changes nothing, so it's still so
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let _ = app.update(Message::Tick);
+    assert_eq!(app.status, first);
+    let _ = app.update(Message::UseInstrument("Real · Grand piano".into(), true));
+    assert!(app.status.starts_with("Grand piano is on a new track"), "{}", app.status);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::Mute(pad));
+    assert!(!app.status.contains("Grand piano"), "{}", app.status);
+    // the same thing done twice is said twice
+    let clip = |a: &App| a.set.tracks[3].clips[0].id;
+    for _ in 0..2 {
+        let c = clip(&app);
+        let _ = app.update(Message::SelectClip(Some(c)));
+        let _ = app.update(Message::DeleteSelected);
+        assert!(app.status.starts_with("Deleted the clip"), "{}", app.status);
+    }
+}
