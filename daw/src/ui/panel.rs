@@ -1622,13 +1622,13 @@ impl App {
             );
         }
         match pads {
-            Some(pads) if self.drum_grid => body
+            Some(_) if self.drum_grid => body
                 .push(
                     container(
                         iced::widget::canvas(super::grid::Grid {
                             hit: self.hit,
                             clip: c,
-                            pads,
+                            pads: self.drums_shown(t),
                             step: self.grid,
                             color: col,
                             beats_per_bar: self.set.beats_per_bar,
@@ -1658,6 +1658,13 @@ impl App {
                                 self.hit == Hit::Sometimes,
                                 col,
                                 Message::GridHit(Hit::Sometimes)
+                            ),
+                            Space::new().width(Fill),
+                            small(
+                                if self.all_drums { "Fewer drums" } else { "All 16 drums" },
+                                false,
+                                VIOLET(),
+                                Message::AllDrums(!self.all_drums)
                             ),
                         ]
                         .spacing(6)

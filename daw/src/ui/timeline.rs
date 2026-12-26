@@ -1002,7 +1002,8 @@ impl canvas::Program<Message> for Lanes<'_> {
         if let (Some(what), Some(p)) = (&self.holding, cursor.position_in(bounds)) {
             let on = self.row_at(p.y).map(|i| &self.rows[i]);
             let on = on.and_then(|r| Some((r, self.set.track(r.track).filter(|t| what.suits(t))?)));
-            let (y, tall) = on.map_or((h - ADD, ADD), |(r, _)| (r.y, r.h));
+            let (y, tall) = on
+                .map_or_else(|| self.rows.last().map_or((0.0, h), |r| (r.y + r.h, h - r.y - r.h)), |(r, _)| (r.y, r.h));
             f.fill_rectangle(Point::new(0.0, y), Size::new(w, tall), alpha(MINT(), 0.1));
             // (a sound is for the whole track: only what has notes or a recording goes somewhere)
             let sound = what.whole();

@@ -20,6 +20,9 @@ pub const HEAD: f32 = 16.0;
 pub const FIRST: [(&str, &[f64]); 3] =
     [("Kick", &[0.0, 2.0]), ("Snare", &[1.0, 3.0]), ("Closed hat", &[0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5])];
 
+/// The drums most beats are made of: the rest are there when they're asked for, or used.
+pub const MAIN: [&str; 8] = ["Kick", "Snare", "Clap", "Closed hat", "Open hat", "Low tom", "High tom", "Crash"];
+
 /// What a click on a square makes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Hit {
@@ -33,7 +36,7 @@ pub enum Hit {
 pub struct Grid<'a> {
     pub hit: Hit,
     pub clip: &'a Clip,
-    pub pads: &'a [(u8, String)],
+    pub pads: Vec<(u8, String)>,
     pub step: f64,
     pub color: Color,
     pub beats_per_bar: u32,
@@ -64,7 +67,7 @@ impl Grid<'_> {
     }
     fn cell(&self, bounds: Rectangle) -> Size {
         let rows = self.pads.len().max(1) as f32;
-        Size::new((bounds.width - NAMES) / self.steps() as f32, ((bounds.height - HEAD) / rows).min(26.0))
+        Size::new((bounds.width - NAMES) / self.steps() as f32, ((bounds.height - HEAD) / rows).min(32.0))
     }
     fn at(&self, bounds: Rectangle, p: Point) -> Option<(u8, f64)> {
         if p.x < NAMES || p.y < HEAD {

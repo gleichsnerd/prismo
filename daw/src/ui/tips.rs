@@ -49,6 +49,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Once(m) => return about(m),
         TogglePlay => ("Play from the playhead (the line across the tracks), or pause", ""),
         Stop => ("Stop. Press again to go back to the start", ""),
+        AllDrums(true) => ("Show the whole kit: toms, cymbals, a cowbell and more", ""),
+        AllDrums(false) => ("Show the main drums, and any others you're using", ""),
         GridHit(h) => match h {
             super::grid::Hit::Plain => {
                 ("Click a square for a hit, again to clear it. Drag along a row for several", "")

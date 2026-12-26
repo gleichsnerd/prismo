@@ -4323,6 +4323,7 @@ fn a_knob_explains_itself() {
 #[test]
 fn drums_are_painted() {
     let mut app = App::new(Set::demo(), None, false);
+    app.all_drums = true;
     let beat = app.set.tracks[2].clips[0].id;
     let _ = app.update(Message::OpenClip(beat));
     let was = app.set.clone();
@@ -5254,4 +5255,40 @@ fn effects_inside_are_the_same_ones() {
         assert!(same, "{pairs:?}");
     }
     assert_eq!(pairs.len(), 15, "{pairs:?}");
+}
+
+/// The drum grid has the main drums, at a size to click; the rest come when asked for, or once used.
+#[test]
+fn the_main_drums_first() {
+    let mut app = App::new(Set::demo(), None, false);
+    let drums = app.set.tracks[2].clips[0].id;
+    let _ = app.update(Message::OpenClip(drums));
+    shot(&app, "main-drums");
+    // the second row's the snare's, and nowhere near as thin as with all sixteen
+    let at = |app: &App, row: usize, of: usize| {
+        let _ = app;
+        let tall = ((SIZE.height - 28.0 - 32.0 - (PANEL_TOP + 35.0 + 16.0)) / of as f32).min(32.0);
+        assert!(tall > 15.0 || of == 16, "{tall}");
+        Point::new(10.0 + 110.0 + 20.0, PANEL_TOP + 35.0 + 16.0 + tall * (row as f32 + 0.5))
+    };
+    let key = |m: &[Message]| match m {
+        [Message::GridPaint { key, .. }, ..] => *key,
+        m => panic!("{m:?}"),
+    };
+    let m = drive(&mut app, |ui| click(ui, at(&App::new(Set::demo(), None, false), 1, 8)));
+    assert_eq!(key(&m), 38, "the snare");
+    drive(&mut app, |ui| {
+        ui.click("All 16 drums").unwrap();
+    });
+    assert!(app.all_drums);
+    shot(&app, "all-drums");
+    // one that's been used stays, with the others put away, and while it's being taken out again
+    let rim = 37;
+    let _ = app.update(Message::GridPaint { key: rim, from: 0.0, to: 0.0, step: 0.25, on: true });
+    let _ = app.update(Message::AllDrums(false));
+    drive(&mut app, |ui| assert!(ui.find("All 16 drums").is_ok()));
+    let m = drive(&mut app, |ui| click(ui, at(&App::new(Set::demo(), None, false), 1, 9)));
+    assert_eq!(key(&m), rim);
+    let m = drive(&mut app, |ui| click(ui, at(&App::new(Set::demo(), None, false), 1, 9)));
+    assert_eq!(key(&m), rim, "still there");
 }

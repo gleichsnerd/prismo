@@ -313,6 +313,8 @@ pub enum Message {
     },
     /// what a click on a square is to make
     GridHit(grid::Hit),
+    /// every drum of the kit, or the ones there's most use for
+    AllDrums(bool),
     GridAccent(u8, f64),
     GridFlam(u8, f64),
     GridChance(u8, f64),
@@ -1043,6 +1045,9 @@ pub struct App {
     pub drum_grid: bool,
     /// and what a click there makes
     pub hit: grid::Hit,
+    pub all_drums: bool,
+    /// drums that have been touched since the clip was opened: they stay where they are
+    drums_hit: (Option<u64>, Vec<u8>),
     under: roll::Under,
     /// what the message being handled does, for the history
     doing: String,
@@ -1836,6 +1841,8 @@ impl App {
             grid: 0.25,
             drum_grid: true,
             hit: Default::default(),
+            all_drums: false,
+            drums_hit: Default::default(),
             under: Default::default(),
             scale: None,
             step: None,
@@ -3777,7 +3784,12 @@ impl App {
             }
             Message::DrumView => self.drum_grid = !self.drum_grid,
             Message::GridHit(h) => self.hit = h,
+            Message::AllDrums(on) => self.all_drums = on,
             Message::GridPaint { key, from, to, step, on } => {
+                if self.drums_hit.0 != self.open {
+                    self.drums_hit = (self.open, vec![]);
+                }
+                self.drums_hit.1.push(key);
                 let Some(c) = self.open else { return Task::none() };
                 let n = ((to - from) / step).round().max(0.0) as usize;
                 let is = |n: &Note, at: f64| n.key == key && (n.start - at).abs() < step * 0.5;
@@ -7659,10 +7671,29 @@ impl App {
     fn row_out_of_sight(&self, which: impl Fn(&timeline::Row) -> bool) -> Option<f32> {
         let rows = self.rows();
         let r = rows.iter().find(|r| which(r))?;
+        let tall = self.lanes_h().max(r.h);
+        if r.y < self.lanes_y { Some(r.y) } else { (r.y + r.h > self.lanes_y + tall).then(|| r.y + r.h - tall) }
+    }
+
+    /// The drums there are rows for: the ones most beats are made of, and whatever else this track uses.
+    fn drums_shown(&self, t: &crate::model::Track) -> Vec<(u8, String)> {
+        let clips = t.clips.iter().chain(t.slots.iter().map(|s| &s.clip));
+        let used: HashSet<u8> = clips.flat_map(|c| c.notes.iter().map(|n| n.key)).collect();
+        let own = |key: u8| {
+            self.set.layers(t.id).any(|l| l.hears.is_some_and(|h| h.instead && (h.low..=h.high).contains(&key)))
+        };
+        let touched = |key: &u8| self.drums_hit.0 == self.open && self.drums_hit.1.contains(key);
+        let shows = |(key, name): &&(u8, String)| {
+            self.all_drums || grid::MAIN.contains(&name.as_str()) || used.contains(key) || own(*key) || touched(key)
+        };
+        crate::instrument::kit_pads().iter().filter(shows).cloned().collect()
+    }
+
+    /// How much of the window the tracks have, down.
+    pub(super) fn lanes_h(&self) -> f32 {
         let above = 46.0 + timeline::RULER + if self.steps.is_some() { guide::STRIP_H } else { 0.0 };
         let below = 30.0 + if self.panel { self.panel_h() } else { 0.0 };
-        let tall = (self.size.1 - above - below).max(r.h);
-        if r.y < self.lanes_y { Some(r.y) } else { (r.y + r.h > self.lanes_y + tall).then(|| r.y + r.h - tall) }
+        self.size.1 - above - below
     }
 
     /// Stop waiting to record.

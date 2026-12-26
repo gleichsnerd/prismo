@@ -340,7 +340,8 @@ impl App {
 
     pub fn arrange_view(&self) -> Element<'_, Message> {
         let rows = self.rows();
-        let h = timeline::height(&rows);
+        // (down to the panel, however few tracks there are)
+        let h = timeline::height(&rows).max(self.lanes_h());
         // the ruler row: the grid and zoom controls over the headers
         let grids: &[(&str, f64)] = &[("Bar", 4.0), ("Beat", 1.0), ("1/8", 0.5), ("1/16", 0.25), ("Off", 0.0)];
         let grid_names: Vec<String> = grids.iter().map(|g| g.0.to_string()).collect();
@@ -407,7 +408,7 @@ impl App {
         }
         heads = heads.push(self.add_bar());
         let body = scrollable(row![
-            container(heads).width(HEADER).style(panel),
+            container(heads).width(HEADER).height(h).style(panel),
             super::say::many("Clips", lanes, |a| self.clip_words(a))
         ])
         .id("lanes")
