@@ -11,6 +11,9 @@
   the parts of a song.
 - Fade out the end of the song, make room for an intro, zoom in and out, and show where the
   song is saved: all in Find, which knows more of what people mean ("too quiet").
+- Loop a clip while you work on it (Loop it, or Shift+Space): it goes round as you change
+  it, with the rest or alone, and follows whichever clip you open. The song's own loop comes
+  back after.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have
   the gap closed too.
 - Bar lines pull: clips, loops and the playhead land on the bar they were meant for, and

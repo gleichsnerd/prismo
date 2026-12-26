@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! A clip going round and round while it's worked on, with the rest of the song or by itself. It
+//! follows the clip that's open, however long that gets. The song's own loop, and who's heard, are put
+//! by meanwhile: they come back after, and are what's saved and what Undo goes back to.
+
+use iced::Task;
+
+use super::{App, Message};
+use crate::audio::Command;
+use crate::edit;
+use crate::model::Set;
+
+/// What goes round, and what's to be put back when it's done.
+pub struct Looping {
+    clip: u64,
+    /// the song's own loop
+    was: (f64, f64, bool),
+    /// that was round the whole song (so it's to be, however long the song is by then)
+    whole: bool,
+    /// only its track's heard: and who was solo before
+    alone: Option<Vec<(u64, bool)>>,
+}
+
+impl Looping {
+    /// The song as it is without this.
+    fn put_back(&self, s: &mut Set) {
+        let end = if self.whole { s.length().max(self.was.1) } else { self.was.1 };
+        (s.loop_start, s.loop_end, s.looping) = (self.was.0, end, self.was.2);
+        for (id, solo) in self.alone.iter().flatten() {
+            if let Some(t) = s.track_mut(*id) {
+                t.solo = *solo;
+            }
+        }
+    }
+}
+
+impl App {
+    /// The clip going round, if one is, and whether it's all that's heard.
+    pub fn clip_loops(&self) -> Option<(u64, bool)> {
+        self.looping.as_ref().map(|l| (l.clip, l.alone.is_some()))
+    }
+
+    /// The song as it's to be kept: not as it is while a clip goes round.
+    pub(super) fn to_keep(&self, mut s: Set) -> Set {
+        if let Some(l) = &self.looping {
+            l.put_back(&mut s);
+        }
+        s
+    }
+
+    /// The song as it'd be saved now.
+    pub fn kept(&self) -> Set {
+        self.to_keep(self.set.clone())
+    }
+
+    /// Whether a clip has a place in the song to go round. (In the grid, clips do anyway.)
+    pub(super) fn can_loop(&self, clip: u64) -> bool {
+        self.set.tracks.iter().any(|t| t.clips.iter().any(|c| c.id == clip))
+    }
+
+    /// Start a clip going round, or stop.
+    pub(super) fn loop_clip(&mut self) -> Task<Message> {
+        if self.looping.is_some() {
+            self.end_loop();
+            self.status = "Your song's own loop is back".into();
+            return Task::none();
+        }
+        let Some(clip) = self.open.or(self.selected.first().copied()).filter(|c| self.can_loop(*c)) else {
+            self.status = "Choose a clip in Arrange first".into();
+            return Task::none();
+        };
+        let mut task = Task::none();
+        if self.open != Some(clip) {
+            task = self.update(Message::OpenClip(clip));
+        }
+        self.step_done();
+        let s = &self.set;
+        self.looping = Some(Looping {
+            clip,
+            was: (s.loop_start, s.loop_end, s.looping),
+            whole: s.loop_start < 1e-6 && s.loop_end >= s.length() - 1e-6,
+            alone: None,
+        });
+        self.keep_looping();
+        if !self.playing {
+            let _ = self.update(Message::Seek(self.set.loop_start));
+            let _ = self.update(Message::TogglePlay);
+        }
+        if self.playing {
+            self.status = "It goes round while you change it. Space stops and starts it".into();
+        }
+        task
+    }
+
+    /// Hear only the track of the clip that goes round, or the rest with it again.
+    pub(super) fn loop_alone(&mut self) {
+        let Some(l) = &mut self.looping else { return };
+        match l.alone.take() {
+            Some(solo) => {
+                for (id, on) in solo {
+                    if let Some(t) = self.set.track_mut(id) {
+                        t.solo = on;
+                    }
+                }
+                self.sync();
+                self.status = "The rest plays along again".into();
+            }
+            None => {
+                l.alone = Some(self.set.tracks.iter().map(|t| (t.id, t.solo)).collect());
+                self.keep_looping();
+            }
+        }
+    }
+
+    /// The song's own loop, and who's heard, as they were.
+    pub(super) fn end_loop(&mut self) {
+        if let Some(l) = self.looping.take() {
+            l.put_back(&mut self.set);
+            self.sync();
+        }
+    }
+
+    /// What goes round is the clip that's open, as long as it is now.
+    pub(super) fn keep_looping(&mut self) {
+        let Some(l) = &self.looping else { return };
+        let Some(open) = self.open.filter(|c| self.can_loop(*c)) else {
+            return self.end_loop();
+        };
+        let (another, alone) = (open != l.clip, l.alone.is_some());
+        let Some((t, c)) = self.set.clip(open) else { return };
+        // (once round what repeats is enough)
+        let once = c.looped.map_or(c.length, |l| l.end - l.from).min(c.length).max(0.25);
+        let (track, from, to) = (t.id, c.start, c.start + once);
+        if let Some(l) = &mut self.looping {
+            l.clip = open;
+        }
+        // (this is asked all the time, so nothing's done unless something's changed)
+        let around = (self.set.loop_start, self.set.loop_end, self.set.looping) == (from, to, true);
+        let heard = if alone { edit::family(&self.set, track) } else { vec![] };
+        let right = !alone || self.set.tracks.iter().all(|t| t.solo == heard.contains(&t.id));
+        if !around || !right {
+            (self.set.loop_start, self.set.loop_end, self.set.looping) = (from, to, true);
+            if alone {
+                self.set.tracks.iter_mut().for_each(|t| t.solo = heard.contains(&t.id));
+            }
+            self.sync();
+        }
+        // it's to be heard from its start, if where it's playing is somewhere else (a count-in comes
+        // before it)
+        let away = another || self.playhead < from - 0.01 || self.playhead > to + 0.5;
+        if self.playing && away && !self.recording {
+            self.playhead = from;
+            self.send(Command::Seek(from));
+        }
+    }
+}

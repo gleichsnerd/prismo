@@ -15,6 +15,7 @@ pub mod guide;
 pub mod help;
 mod keyboards;
 pub mod keys;
+mod looping;
 pub mod mixer;
 pub mod neon;
 pub mod net;
@@ -189,6 +190,10 @@ pub enum Message {
     Idea(edit::Idea),
     MenuDo(Vec<Message>),
     CloseMenu,
+    /// the clip that's open goes round and round while it's worked on, or stops; and only its track's
+    /// heard, or the rest with it
+    LoopClip,
+    LoopAlone,
     /// Escape: close whatever is on top
     Dismiss,
     LanesScrolled(f32),
@@ -1061,6 +1066,8 @@ pub struct App {
     lanes_y: f32,
     /// the track whose name is being typed
     pub renaming: Option<u64>,
+    /// a clip that goes round and round while it's worked on
+    looping: Option<looping::Looping>,
     /// the track whose name was last pressed in the mixer, and when; and whether that was twice, quickly
     strip_held: Option<(u64, std::time::Instant)>,
     name_twice: bool,
@@ -1944,6 +1951,7 @@ impl App {
             big: 1.0,
             lanes_y: 0.0,
             renaming: None,
+            looping: None,
             strip_held: None,
             name_twice: false,
             studio: Default::default(),
@@ -2444,7 +2452,7 @@ impl App {
             self.set.loop_end = is;
         }
         if self.set != before {
-            self.history.push_named(before, self.doing.clone());
+            self.history.push_named(self.to_keep(before), self.doing.clone());
             self.dirty = true;
             self.edits += 1;
             self.sync();
@@ -2480,6 +2488,7 @@ impl App {
 
     /// Put another song in this one's place. Undo leads back to this one, and to its file.
     fn swap_song(&mut self, song: Set, file: Option<PathBuf>) {
+        self.end_loop();
         let was = self.set.clone();
         self.edit(|s| *s = song);
         let from = std::mem::replace(&mut self.path, file);
@@ -2504,7 +2513,7 @@ impl App {
         if let Some(before) = self.gesture.take()
             && before != self.set
         {
-            self.history.push_named(before, self.gesture_name.clone());
+            self.history.push_named(self.to_keep(before), self.gesture_name.clone());
             self.sync();
         }
     }
@@ -2644,6 +2653,9 @@ impl App {
         let mut task = self.act(message);
         self.within -= 1;
         let spoke = self.within == 0 && !stays && !self.status.is_empty();
+        if self.within == 0 {
+            self.keep_looping();
+        }
         // what was said before stands till something else is, or till the song's been changed since
         if self.within == 0 && self.status.is_empty() && self.edits == edits {
             self.status.clone_from(&before);
@@ -2715,6 +2727,24 @@ impl App {
         }
         if self.grid_instead(&message) {
             return Task::none();
+        }
+        // what's about the song's own loop, or all of the song, isn't about a clip that's going round
+        if let Some((_, alone)) = self.clip_loops() {
+            match &message {
+                Message::ToggleLoop => return self.loop_clip(),
+                Message::HearAll if alone => {
+                    self.loop_alone();
+                    return Task::none();
+                }
+                Message::Solo(_) if alone => self.loop_alone(),
+                Message::SetLoop(..)
+                | Message::MakeSong
+                | Message::GridFromSong
+                | Message::ExportOpen
+                | Message::Bounce
+                | Message::ExportStems => self.end_loop(),
+                _ => {}
+            }
         }
         if self.out_of_sight(&message) {
             self.status = match self.view {
@@ -3162,6 +3192,12 @@ impl App {
                     let _ = self.update(Message::Seek(b));
                     self.scroll = (b - 4.0).max(0.0);
                 }
+            }
+            Message::LoopClip => return self.loop_clip(),
+            Message::LoopAlone => self.loop_alone(),
+            Message::ToStart if self.looping.is_some() => {
+                self.playhead = self.set.loop_start;
+                self.send(Command::Seek(self.playhead));
             }
             Message::ToStart => {
                 self.playhead = 0.0;
@@ -6728,7 +6764,7 @@ impl App {
                     Some("") => format!("Undone. Redo ({}) does it again", tips::keys("Shift+Cmd+Z")),
                     Some(w) => format!("Undone: {w}. Redo ({}) does it again", tips::keys("Shift+Cmd+Z")),
                 };
-                if let Some(s) = self.history.undo(&self.set) {
+                if let Some(s) = self.history.undo(&self.to_keep(self.set.clone())) {
                     let seen = self.notes_seen();
                     self.set = s;
                     self.dirty = true;
@@ -6747,7 +6783,7 @@ impl App {
                     Some("") => "Done again".into(),
                     Some(w) => format!("Done again: {w}"),
                 };
-                if let Some(s) = self.history.redo(&self.set) {
+                if let Some(s) = self.history.redo(&self.to_keep(self.set.clone())) {
                     let seen = self.notes_seen();
                     self.set = s;
                     self.dirty = true;
@@ -7233,7 +7269,7 @@ impl App {
                     if let Some(d) = p.parent() {
                         let _ = std::fs::create_dir_all(d);
                     }
-                    if std::fs::write(&p, self.set.to_json()).is_ok() {
+                    if std::fs::write(&p, self.to_keep(self.set.clone()).to_json()).is_ok() {
                         self.last_save = Instant::now();
                     }
                 }
@@ -8135,10 +8171,11 @@ impl App {
 
     fn write(&mut self, p: PathBuf) {
         self.capture_states();
-        match write_whole(&p, &self.set.to_json()) {
+        let song = self.to_keep(self.set.clone()).to_json();
+        match write_whole(&p, &song) {
             Ok(()) => {
                 remember(&p);
-                keep_version(&p, &self.set.to_json());
+                keep_version(&p, &song);
                 self.status = format!("Saved {}", file_name(&p));
                 // (saved, a backup's only something to be confused by)
                 let _ = std::fs::remove_file(match self.path {

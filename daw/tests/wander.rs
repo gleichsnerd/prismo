@@ -126,7 +126,9 @@ fn to_song(app: &App, dice: &mut dyn FnMut(usize) -> usize) -> Vec<Message> {
         app.set.tracks.iter().flat_map(|t| &t.clips).map(|c| (c.id, c.notes.len())).collect();
     let clip = clips.get(dice(clips.len())).copied();
     let part = dice(app.set.markers.len());
-    match (dice(13), clip) {
+    match (dice(15), clip) {
+        (13, Some((c, _))) => vec![OpenClip(c), LoopClip],
+        (14, _) => vec![LoopAlone],
         (6, _) if app.set.length() < 1500.0 => vec![PartTwice(part)],
         (7, _) => vec![PartLater(part, part)],
         (8, _) => vec![PartOut(part)],
@@ -329,7 +331,8 @@ fn a_wanderer_breaks_nothing() {
                     .any(|w| s.starts_with(w))
             });
             let _ = app.update(Message::Released);
-            let (before, had) = (app.set.clone(), app.history_names().len());
+            // (without a clip that goes round while it's worked on: that's no part of the song)
+            let (before, had) = (app.kept(), app.history_names().len());
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 for m in what.into_iter().filter(|m| !elsewhere(m)) {
                     let _ = app.update(m);
@@ -342,17 +345,17 @@ fn a_wanderer_breaks_nothing() {
             let bad = amiss(&app);
             assert!(bad.is_empty(), "seed {seed}, after {}: {bad:#?}\n  {last}", trail.len());
             // (while it records, Undo is for the take)
-            if app.set != before && !steps_about && !app.recording {
-                let (now, n) = (app.set.clone(), app.history_names().len().saturating_sub(had));
+            if app.kept() != before && !steps_about && !app.recording {
+                let (now, n) = (app.kept(), app.history_names().len().saturating_sub(had));
                 changed += 1;
                 for _ in 0..n {
                     let _ = app.update(Message::Undo);
                 }
-                assert!(n > 0 && app.set == before, "seed {seed}: {n} steps don't undo it:\n  {last}");
+                assert!(n > 0 && app.kept() == before, "seed {seed}: {n} steps don't undo it:\n  {last}");
                 for _ in 0..n {
                     let _ = app.update(Message::Redo);
                 }
-                assert!(app.set == now, "seed {seed}: nor redo it:\n  {last}");
+                assert!(app.kept() == now, "seed {seed}: nor redo it:\n  {last}");
             }
             // what's saved can always be opened again, and saved the same (waves drawn by hand are packed
             // small, so it's what's written that's to match)

@@ -4545,6 +4545,7 @@ fn find_knows_what_people_ask() {
         ("add intro", "Make room"),
         ("move everything later", "Make room"),
         ("stop looping", "Loop on or off"),
+        ("loop a clip", "Loop this clip"),
         ("where is my song saved", "Show where"),
         ("mute everything else", "Hear only"),
         ("microphone", "Add an audio track"),
@@ -6590,4 +6591,75 @@ fn a_clip_out_of_sight_is_left_alone() {
     let _ = app.update(Message::SetView(View::Mixer));
     let _ = app.update(Message::ClipMute);
     assert!(app.set.clip(c).unwrap().1.mute);
+}
+
+/// The clip that's open goes round while it's worked on, by itself if that's wanted, and the song's
+/// own loop is as it was after.
+#[test]
+fn a_clip_loops_while_its_worked_on() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let _ = app.update(Message::SetLoop(48.0, 112.0));
+    let _ = app.update(Message::ToggleLoop);
+    let own = |a: &App| (a.set.loop_start, a.set.loop_end, a.set.looping);
+    let was = own(&app);
+    assert_eq!(was, (48.0, 112.0, false));
+    let (keys, tune) = (app.set.tracks[3].clips[0].clone(), app.set.tracks[4].clips[0].clone());
+    let _ = app.update(Message::OpenClip(tune.id));
+    drive(&mut app, |ui| {
+        ui.click("Loop it").unwrap();
+    });
+    // (with no sound here, that's shown how to put right)
+    let _ = app.update(Message::SetTab(Tab::Editor));
+    // (it repeats every four bars: once round is what's worked on)
+    assert_eq!(own(&app), (tune.start, tune.start + 16.0, true));
+    assert_eq!(app.playhead, tune.start);
+    shot(&app, "clip-looping");
+    // what's changed is undone, and the loop isn't
+    let _ = app.update(Message::AddNote { key: 70, start: 1.0, length: 0.5 });
+    let notes = |a: &App| a.set.clip(tune.id).unwrap().1.notes.len();
+    let had = notes(&app);
+    let _ = app.update(Message::Undo);
+    assert_eq!((notes(&app), own(&app)), (had - 1, (tune.start, tune.start + 16.0, true)));
+    // longer, and it goes round all of it
+    let _ = app.update(Message::ClipBars(1));
+    assert!(app.set.loop_end > tune.start + 16.0, "{:?}", own(&app));
+    // by itself, and then another's opened: it's that one, by itself
+    drive(&mut app, |ui| {
+        ui.click("Alone").unwrap();
+    });
+    let solo = |a: &App| a.set.tracks.iter().map(|t| t.solo).collect::<Vec<_>>();
+    assert_eq!(solo(&app), [false, false, false, false, true]);
+    let _ = app.update(Message::OpenClip(keys.id));
+    assert_eq!(own(&app), (keys.start, keys.start + keys.length, true));
+    assert_eq!(solo(&app), [false, false, false, true, false]);
+    // what's saved is the song as it is without this
+    let dir = std::env::temp_dir().join(format!("prismo-loop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("song.prismo");
+    let _ = app.update(Message::Saved(Some(file.clone())));
+    let saved = Set::from_json(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!((saved.loop_start, saved.loop_end, saved.looping), was);
+    assert!(saved.tracks.iter().all(|t| !t.solo));
+    let _ = std::fs::remove_dir_all(&dir);
+    // stopped, all's as it was; and so it is when what's open is closed
+    drive(&mut app, |ui| {
+        ui.click("Stop looping").unwrap();
+    });
+    assert_eq!((own(&app), solo(&app)), (was, vec![false; 5]));
+    let _ = app.update(Message::LoopClip);
+    assert_ne!(own(&app), was);
+    let _ = app.update(Message::CloseEditor);
+    assert_eq!((own(&app), app.clip_loops()), (was, None));
+    // choosing a loop on the ruler is choosing that instead
+    let _ = app.update(Message::OpenClip(keys.id));
+    let _ = app.update(Message::LoopClip);
+    let _ = app.update(Message::SetLoop(0.0, 16.0));
+    assert_eq!((own(&app), app.clip_loops()), ((0.0, 16.0, true), None));
+    // and from a chosen clip, with nothing open
+    let _ = app.update(Message::CloseEditor);
+    let _ = app.update(Message::SelectClip(Some(keys.id)));
+    let _ = app.update(Message::LoopClip);
+    assert_eq!((app.open, app.clip_loops()), (Some(keys.id), Some((keys.id, false))));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }

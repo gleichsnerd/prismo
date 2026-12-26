@@ -54,6 +54,7 @@ pub const ALL: &[(&str, &[Short])] = &[
             once(&["R"], "Record", || Message::Record),
             once(&["Shift+K"], "Keep what I just played", || Message::KeepPlayed),
             once(&["L"], "Loop on or off", || Message::ToggleLoop),
+            once(&["Shift+Space"], "Loop the clip you're working on", || Message::LoopClip),
             once(&["C"], "Click (metronome) on or off", || Message::ToggleMetronome),
             once(&["T"], "Tap the tempo", || Message::Tap),
             once(&["Shift+Cmd+K"], "Play notes with the letters", || Message::TogglePiano),

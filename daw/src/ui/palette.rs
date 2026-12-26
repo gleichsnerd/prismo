@@ -140,6 +140,10 @@ const ASKED: &[(&[&str], &[&str])] = &[
     (&["fade out", "fade the end", "ending"], &["fade out the end", "change a recording"]),
     (&["fade in", "volume change", "volume over"], &["draw changes to the track's volume"]),
     (&["intro", "at the start", "at start", "at the beginning", "everything later", "make room"], &["make room"]),
+    (
+        &["loop this", "loop a clip", "loop the clip", "loop clip", "keep playing", "round and round"],
+        &["loop this clip"],
+    ),
     (&["stop loop", "keeps repeating", "keeps looping"], &["loop on or off"]),
     (&["song saved", "where is my", "where's my", "find my file", "find the file"], &["show where", "open a project"]),
     (&["mute everything", "mute the rest", "mute others", "hear only", "on its own", "by itself"], &["hear only"]),
@@ -241,6 +245,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Record".into(), "".into(), Message::Record),
         ("Go to the start".into(), "".into(), Message::ToStart),
         ("Loop on or off".into(), "".into(), Message::ToggleLoop),
+        ("Loop this clip while you work on it".into(), "".into(), Message::LoopClip),
         ("Record only inside the loop, or until you stop (punch in)".into(), "".into(), Message::TogglePunch),
         ("Metronome on or off".into(), "".into(), Message::ToggleMetronome),
         ("Record knob moves as the song plays, or not (automation)".into(), "".into(), Message::AutoWrite),
@@ -340,7 +345,11 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Add a shared effect (return) track".into(), "".into(), Message::AddTrack(Kind::Return, Instrument::kit())),
     ];
     if let Some((_, c)) = app.selected.first().and_then(|c| app.set.clip(*c)) {
-        all.push(("Loop round the chosen clip".into(), "".into(), Message::SetLoop(c.start, c.start + c.length)));
+        all.push((
+            "Set the song's loop round the chosen clip".into(),
+            "".into(),
+            Message::SetLoop(c.start, c.start + c.length),
+        ));
     }
     all.push(("Find a Bluetooth keyboard".into(), "".into(), Message::BluetoothLook(true)));
     all.push(("Look for plugins".into(), "".into(), Message::ScanPlugins));

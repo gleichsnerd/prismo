@@ -1331,6 +1331,8 @@ impl App {
             .into();
         };
         let col = c.color.map(track_color).unwrap_or(track_color(t.color));
+        // (in a small window the tools are close together)
+        let close = self.size.0 < 1240.0;
         let name = text_input("", &c.name)
             .named("Clip name")
             .on_input(Message::RenameClip)
@@ -1338,11 +1340,20 @@ impl App {
             .size(13)
             .font(SANS)
             .padding([4, 7])
-            .width(130)
+            .width(if close { 104 } else { 130 })
             .style(field);
         let (_, _, bar) = crate::time::bar_of(&self.set, c.start);
+        // round and round while it's worked on (in the grid it goes round by itself)
+        let on = self.clip_loops();
+        let around = self.can_loop(c.id).then(|| {
+            row![
+                small(if on.is_some() { "Stop looping" } else { "Loop it" }, on.is_some(), MINT(), Message::LoopClip),
+                on.map(|(_, alone)| small("Alone", alone, MINT(), Message::LoopAlone)),
+            ]
+            .spacing(4)
+        });
         let length = row![
-            text("Length").size(11).font(SANS).color(DIM()),
+            (!close).then(|| text("Length").size(11).font(SANS).color(DIM())),
             small("-", false, VIOLET(), Message::ClipBars(-1)),
             text(match c.looped {
                 Some(l) => bars((l.end - l.start) / bar),
@@ -1366,6 +1377,7 @@ impl App {
             let tools = row![
                 container(Space::new()).width(10).height(10).style(fill(col)),
                 name,
+                around,
                 length,
                 behind,
                 Space::new().width(Fill),
@@ -1587,6 +1599,7 @@ impl App {
         let tools = row![
             container(Space::new()).width(10).height(10).style(fill(col)),
             name,
+            around,
             length,
             tip(
                 pick_list(gnames, gcur, move |n| Message::Grid(

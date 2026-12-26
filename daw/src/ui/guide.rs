@@ -452,6 +452,11 @@ impl App {
             MenuOf::Clip(id) => {
                 let Some((_, c)) = self.set.clip(*id) else { return Space::new().into() };
                 items.push(item("Open", "Double-click", false, vec![Message::OpenClip(*id)]));
+                if self.can_loop(*id) {
+                    let words =
+                        if self.clip_loops().is_some() { "Stop looping" } else { "Loop it while you work on it" };
+                    items.push(item(words, "Shift+Space", false, vec![Message::OpenClip(*id), Message::LoopClip]));
+                }
                 items.push(rule());
                 items.push(item("Duplicate", "Cmd+D", false, vec![Message::Duplicate]));
                 let words = if c.looped.is_some() { "Stop repeating it" } else { "Repeat it" };
