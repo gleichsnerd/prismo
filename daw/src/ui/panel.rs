@@ -1350,12 +1350,19 @@ impl App {
         ]
         .spacing(4)
         .align_y(Alignment::Center);
+        // its copies elsewhere stay as they were, till they're asked to follow
+        let behind = match self.behind_it().len() {
+            0 => None,
+            1 => Some(small("Change the other one to match", true, MINT(), Message::MatchTwins)),
+            n => Some(small(format!("Change the other {n} to match"), true, MINT(), Message::MatchTwins)),
+        };
         if let Some(p) = &c.audio {
             let warp_on = p.warp.is_some();
             let tools = row![
                 container(Space::new()).width(10).height(10).style(fill(col)),
                 name,
                 length,
+                behind,
                 Space::new().width(Fill),
                 small("Close", false, VIOLET(), Message::CloseEditor),
             ]
@@ -1593,6 +1600,7 @@ impl App {
             self.step.map(|_| small("Step by step", true, MINT(), Message::StepInput)),
             self.clip_wish.then(|| small("As code", true, VIOLET(), Message::ClipWish)),
             with,
+            behind,
             Space::new().width(Fill),
             small("Close", false, VIOLET(), Message::CloseEditor),
         ]

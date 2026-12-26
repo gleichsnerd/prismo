@@ -5521,3 +5521,25 @@ fn a_loop_made_a_song() {
     let _ = app.update(Message::Undo);
     assert_eq!(app.set, was);
 }
+
+/// Changing a clip that's there several times offers to change the rest, and only then.
+#[test]
+fn copies_can_follow() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::MakeSong);
+    let beats: Vec<u64> = app.set.tracks[2].clips.iter().map(|c| c.id).collect();
+    let _ = app.update(Message::OpenClip(beats[1]));
+    drive(&mut app, |ui| assert!(ui.find("Change the other 2 to match").is_err(), "nothing's been changed"));
+    let _ = app.update(Message::DeleteNote(0));
+    shot(&app, "copies-changed");
+    let n = app.set.clip(beats[1]).unwrap().1.notes.len();
+    assert_eq!(app.set.clip(beats[0]).unwrap().1.notes.len(), n + 1);
+    drive(&mut app, |ui| {
+        ui.click("Change the other 2 to match").unwrap();
+    });
+    assert!(beats.iter().all(|c| app.set.clip(*c).unwrap().1.notes.len() == n));
+    assert_eq!(app.status, "The other 2 are the same now");
+    drive(&mut app, |ui| assert!(ui.find("Change the other 2 to match").is_err()));
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.clip(beats[0]).unwrap().1.notes.len(), n + 1);
+}

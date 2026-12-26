@@ -362,6 +362,8 @@ pub enum Message {
     UseTake(usize),
     /// the open clip plays take n between the loop points
     CompTake(usize),
+    /// the open clip's copies are changed to what it is now
+    MatchTwins,
     /// the part of the open recording to take from another (song beats), or none
     MarkPart(Option<(f64, f64)>),
     /// the paper (light) theme on or off
@@ -909,6 +911,8 @@ pub struct App {
     pub playing: bool,
     pub recording: bool,
     rec_notes: Vec<RecNote>,
+    /// the clip that was opened, and those that were the same as it then
+    twins: (u64, Vec<u64>),
     /// the part marked in a recording's wave, and the clip it's in
     part: Option<(u64, (f64, f64))>,
     /// the take being recorded, written to its file as it comes (long takes never sit in
@@ -1424,6 +1428,7 @@ fn step_name(m: &Message) -> String {
         "RemoveBars" => "Take out bars",
         "RepeatBars" => "Repeat bars",
         "MakeSong" => "Make it a song",
+        "MatchTwins" => "Change copies to match",
         "ImportAudio" | "SoundsLoaded" => "Bring in a sound",
         "AddScene" => "Add a scene",
         "SceneDelete" => "Delete a scene",
@@ -1828,6 +1833,7 @@ impl App {
             view: View::Arrange,
             tab: Tab::Devices,
             part: None,
+            twins: (0, vec![]),
             panel: true,
             track: None,
             selected: Vec::new(),
@@ -4174,6 +4180,15 @@ impl App {
                     self.status = name.map_or(String::new(), |n| format!("{n} plays now{hear}"));
                 }
             }
+            Message::MatchTwins => {
+                let (Some(c), others) = (self.open, self.behind_it()) else { return Task::none() };
+                let n = others.len();
+                self.edit(|s| edit::match_to(s, c, &others));
+                self.status = match n {
+                    1 => "The other one's the same now".into(),
+                    n => format!("The other {n} are the same now"),
+                };
+            }
             Message::MarkPart(part) => self.part = self.open.zip(part),
             Message::CompTake(i) => {
                 if let Some(c) = self.open {
@@ -5497,6 +5512,10 @@ impl App {
                 // (one of several chosen is opened with the rest behind it)
                 if !self.selected.contains(&c) {
                     self.selected = vec![c];
+                }
+                // (one that's open already may have been changed since)
+                if self.open != Some(c) || self.twins.0 != c {
+                    self.twins = (c, edit::twins(&self.set, c));
                 }
                 self.open = Some(c);
                 self.notes.clear();

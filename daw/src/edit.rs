@@ -46,6 +46,47 @@ pub fn alongside(set: &Set, clip: u64) -> Vec<u64> {
     v
 }
 
+/// Whether two clips play the same thing, for however long.
+fn same_inside(a: &Clip, b: &Clip) -> bool {
+    (a.extent() - b.extent()).abs() < 1e-6
+        && a.notes == b.notes
+        && a.audio == b.audio
+        && a.moved == b.moved
+        && a.carries == b.carries
+        && a.groove == b.groove
+}
+
+/// The clips on its track that play the same as one does: its copies.
+pub fn twins(set: &Set, clip: u64) -> Vec<u64> {
+    let Some((t, c)) = set.clip(clip) else { return vec![] };
+    t.clips.iter().filter(|x| x.id != clip && same_inside(x, c)).map(|x| x.id).collect()
+}
+
+/// Which of these don't play the same as a clip does (any more).
+pub fn unlike(set: &Set, clip: u64, others: &[u64]) -> Vec<u64> {
+    let Some((t, c)) = set.clip(clip) else { return vec![] };
+    let there = |id: &u64| t.clips.iter().find(|x| x.id == *id).is_some_and(|x| !same_inside(x, c));
+    others.iter().copied().filter(there).collect()
+}
+
+/// Put what's in a clip into others, each where it is and for as long as it lasts.
+pub fn match_to(set: &mut Set, clip: u64, others: &[u64]) {
+    let Some(c) = set.clip(clip).map(|(_, c)| c.clone()) else { return };
+    for id in others {
+        let Some(x) = set.clip_mut(*id) else { continue };
+        let of = c.clone();
+        (x.notes, x.audio, x.takes, x.script) = (of.notes, of.audio, of.takes, of.script);
+        (x.moved, x.carries, x.groove) = (of.moved, of.carries, of.groove);
+        match (&mut x.looped, of.looped) {
+            (Some(l), Some(new)) => (l.start, l.end) = (new.start, new.end),
+            // (one that goes round goes round all of it)
+            (Some(l), None) => (l.start, l.end) = (0.0, of.length),
+            // (once through: as long as that is now)
+            (None, _) => x.length = x.length.min(c.extent()),
+        }
+    }
+}
+
 /// Split a clip at a beat inside it: the clip keeps what's before, a new clip after. Returns the
 /// new clip's id.
 pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
@@ -2157,6 +2198,24 @@ mod tests {
                 assert!((1.0..4.5).contains(&mins), "{bars}: {mins}");
             }
         }
+    }
+
+    /// A clip's copies are found however long they go round, and changed to match.
+    #[test]
+    fn copies_are_changed_together() {
+        let mut s = Set::demo();
+        make_song(&mut s).unwrap();
+        let beats: Vec<u64> = s.tracks[2].clips.iter().map(|c| c.id).collect();
+        let (a, others) = (beats[1], [beats[0], beats[2]]);
+        assert_eq!(twins(&s, a), others);
+        assert!(unlike(&s, a, &others).is_empty());
+        let places = |s: &Set| s.tracks[2].clips.iter().map(|c| (c.start, c.length)).collect::<Vec<_>>();
+        let was = places(&s);
+        s.clip_mut(a).unwrap().notes.truncate(3);
+        assert_eq!(unlike(&s, a, &others), others);
+        match_to(&mut s, a, &others);
+        assert!(unlike(&s, a, &others).is_empty() && places(&s) == was);
+        assert!(s.tracks[2].clips.iter().all(|c| c.notes.len() == 3));
     }
 
     /// Backwards plays the piece that was there, not another part of the recording; twice is as it

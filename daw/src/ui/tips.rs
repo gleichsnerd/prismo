@@ -231,6 +231,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ImportProject => ("Open an Ableton Live set, or a DAWproject from Bitwig, Studio One or Cubase", ""),
         Mute(_) => ("Mute: silence this track", "M"),
         Cue(_) => ("Hear this track in your headphones, whatever its fader does", ""),
+        MatchTwins => ("The same clip is on this track elsewhere. This gives those the changes you've made here", ""),
         MakeSong => ("Brings the parts of your loop in and out over a few minutes. Undo takes it back", ""),
         TurnDown => ("Turn Master down by just enough for it all to fit", ""),
         HearAll => ("Put back every track that's been silenced", ""),

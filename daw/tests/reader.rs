@@ -369,6 +369,26 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
         }),
     );
     add(
+        "changed one of several copies".into(),
+        Box::new(|a| {
+            let _ = a.update(Message::MakeSong);
+            // (one with a scale to choose from as well: there's the most beside it)
+            let c = a.set.tracks[1].clips[1].id;
+            let _ = a.update(Message::OpenClip(c));
+            let _ = a.update(Message::DeleteNote(0));
+            assert_eq!(a.behind_it().len(), 2);
+        }),
+    );
+    add(
+        "changed a beat of several".into(),
+        Box::new(|a| {
+            let _ = a.update(Message::MakeSong);
+            let c = a.set.tracks[2].clips[1].id;
+            let _ = a.update(Message::OpenClip(c));
+            let _ = a.update(Message::DeleteNote(0));
+        }),
+    );
+    add(
         "recording with takes".into(),
         Box::new(|a| {
             recording(a);

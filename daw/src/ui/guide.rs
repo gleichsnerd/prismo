@@ -178,6 +178,14 @@ impl App {
         self.steps.as_ref().is_some_and(|s| s.now() == Some(step))
     }
 
+    /// The open clip's copies that were the same as it when it was opened, and aren't now.
+    pub fn behind_it(&self) -> Vec<u64> {
+        match self.open {
+            Some(c) if c == self.twins.0 => crate::edit::unlike(&self.set, c, &self.twins.1),
+            _ => vec![],
+        }
+    }
+
     /// Whether what's there is a loop of several parts that could be laid out as a song.
     pub(super) fn a_loop(&self) -> bool {
         let playing = self.set.tracks.iter().filter(|t| !t.clips.is_empty()).count();
