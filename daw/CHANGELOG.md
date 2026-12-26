@@ -25,6 +25,10 @@
 - A stray click no longer spoils a recording: the playhead, the loop, the speed and what's
   being recorded stay as they are till you stop.
 - A clip that loops in silence says why: its track's muted, turned down, or another's solo.
+- The first recording in an empty song goes on for as long as you play: it used to go round the
+  first four bars and keep only the last of them. Times round with nothing played aren't takes.
+- Record with no tracks says how to begin; with one, it's recorded on. Stopped, the playhead is back
+  where the recording starts, for Play to play it.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have

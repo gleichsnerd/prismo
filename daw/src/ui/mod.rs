@@ -2695,6 +2695,26 @@ impl App {
         !self.clipboard.is_empty()
     }
 
+    /// Whether there's a track to record on. With only one it could be, it needn't be chosen first;
+    /// with none, there's nothing to click, and what to do about that is said.
+    fn somewhere_to_record(&mut self) -> bool {
+        let takes = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
+        let could: Vec<u64> = self.set.tracks.iter().filter(takes).map(|t| t.id).collect();
+        let chosen = self.track.is_some_and(|t| could.contains(&t));
+        match could[..] {
+            [] => {
+                let first = if self.view == View::Arrange { "Choose" } else { "In Arrange, choose" };
+                self.status = format!(
+                    "There's no track to record on yet. {first} Record for a voice, or Piano to play with the letters"
+                );
+                return false;
+            }
+            [one] if !chosen && self.view != View::Clips => self.track = Some(one),
+            _ => {}
+        }
+        true
+    }
+
     /// Something that has to wait till the recording's done.
     fn not_yet(&mut self, what: &str) -> Task<Message> {
         self.tempo = format!("{:.1}", self.set.tempo);
@@ -3237,8 +3257,13 @@ impl App {
             Message::Stop => {
                 self.call_off();
                 self.latched.clear();
+                let mut took = None;
                 if self.recording {
                     self.finish_recording();
+                    // what's been made of it, if that's something new (a layer's heard as it goes round)
+                    let new = self.played.iter().filter(|_| self.fresh.is_empty()).flat_map(|p| &p.0);
+                    let starts = new.filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.start);
+                    took = starts.reduce(f64::min);
                 }
                 if !self.playing {
                     self.playhead = if self.set.looping { self.set.loop_start } else { 0.0 };
@@ -3249,6 +3274,14 @@ impl App {
                 self.recording = false;
                 self.clicking = false;
                 self.send(Command::Stop);
+                if self.view != View::Clips
+                    && let Some(b) = took
+                {
+                    // (Play is for hearing what's just been recorded)
+                    self.playhead = b;
+                    self.follow_playhead();
+                    self.send(Command::Seek(b));
+                }
                 if let Some(b) = self.launcher.began.take() {
                     let _ = self.update(Message::Seek(b));
                     self.scroll = (b - 4.0).max(0.0);
@@ -3282,6 +3315,9 @@ impl App {
                 }
                 self.status.clear();
                 self.relight();
+                if !self.somewhere_to_record() {
+                    return Task::none();
+                }
                 self.letters_to_play();
                 self.arm_for_piano();
                 self.launcher.turned.clear();
@@ -3322,8 +3358,7 @@ impl App {
                 }
                 // the loop a new project comes with would cut a first take short
                 let new = Set::default();
-                if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio)
-                    && !self.set.punch
+                if !self.set.punch
                     && self.set.looping
                     && (self.set.loop_start, self.set.loop_end) == (new.loop_start, new.loop_end)
                     && self.set.all_tracks().all(|t| t.clips.is_empty())
@@ -9648,7 +9683,10 @@ impl App {
                 let takes = (self.set.looping && passes > 1)
                     .then(|| (0..passes).map(|p| edit::pair_notes(&of(p), le)).collect::<Vec<_>>());
                 // (stopped part-way round, there's only part of the last)
-                let heard = passes - 1 - usize::from(cut(passes));
+                let notes_in =
+                    |p: &usize| all.iter().any(|n| n.pass as usize == *p && n.what == audio::Played::Note && n.on);
+                let before = (0..passes - 1).rev().find(notes_in);
+                let heard = before.filter(|_| cut(passes)).unwrap_or(passes - 1);
                 let moves = edit::recorded_moves(&if takes.is_some() { of(heard) } else { all.clone() });
                 (t.id, edit::pair_notes(&all, end), takes, moves)
             })
@@ -9768,7 +9806,7 @@ impl App {
             } else if n > 1 {
                 format!("Recorded {n} takes, and the last one plays. Double-click the clip to choose another")
             } else {
-                format!("Recorded. To try again, press Undo ({}) and record once more", tips::keys("Cmd+Z"))
+                format!("Recorded. Press Play to hear it, or Undo ({}) to try again", tips::keys("Cmd+Z"))
             };
         }
         if let (false, Some(how)) = (silent, how_loud) {
@@ -10762,6 +10800,39 @@ mod takes {
     }
 
     /// Recording a synth with no keyboard plugged in, the letters play.
+    /// Stopped, it's back where the recording starts, and in sight, for Play to play it.
+    #[test]
+    fn play_plays_what_was_recorded() {
+        let mut app = recording(0, &[60, 62]);
+        app.scroll = 40.0;
+        let _ = app.update(Message::Stop);
+        let start = app.set.tracks[0].clips.last().unwrap().start;
+        assert_eq!(app.playhead, start);
+        assert!(app.scroll <= start, "in sight: {}", app.scroll);
+        assert!(app.status.contains("Press Play to hear it"), "{}", app.status);
+        // with nothing played, it stays
+        let mut app = recording(0, &[]);
+        let _ = app.update(Message::Stop);
+        assert_eq!(app.playhead, 28.0);
+    }
+
+    #[test]
+    fn there_is_somewhere_to_record() {
+        let mut app = App::new(Set::default(), None, false);
+        assert!(!app.somewhere_to_record());
+        assert!(app.status.starts_with("There's no track to record on yet. Choose Record"), "{}", app.status);
+        let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        let one = app.track;
+        app.track = app.set.all_tracks().find(|t| t.kind == Kind::Master).map(|t| t.id);
+        assert_ne!(app.track, one);
+        assert!(app.somewhere_to_record());
+        assert_eq!(app.track, one, "it's the only one it could be");
+        // of two, it's for you to say
+        let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        app.track = None;
+        assert!(app.somewhere_to_record() && app.track.is_none());
+    }
+
     #[test]
     fn letters_are_there_to_record_with() {
         let mut app = App::new(Set::demo(), None, false);

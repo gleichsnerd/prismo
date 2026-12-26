@@ -1965,7 +1965,8 @@ fn take_name(k: usize, part: bool) -> String {
 }
 
 /// Recorded notes from several times round the loop: one clip over the loop, each time round a
-/// take, the last one playing; or the one before, if that was cut short. Returns the clip's id.
+/// take, the last one playing; or the one before, if there is one and that was cut short. Returns
+/// the clip's id.
 pub fn add_takes(
     set: &mut Set,
     track: u64,
@@ -1974,24 +1975,31 @@ pub fn add_takes(
     end: f64,
     cut: bool,
 ) -> Option<u64> {
+    // (a time round with nothing played in it was only waiting: it's no take)
+    let mut takes: Vec<Take> = vec![];
+    for (k, p) in passes.iter().enumerate() {
+        let notes: Vec<Note> = p
+            .iter()
+            .filter(|(s, _)| *s >= start - 1e-6 && *s < end)
+            .map(|(s, n)| Note { start: s - start, length: n.length.min(end - s), ..n.clone() })
+            .collect();
+        if !notes.is_empty() {
+            let name = take_name(takes.len(), cut && k + 1 == passes.len());
+            takes.push(Take { name, notes, audio: None });
+        }
+    }
+    let part = takes.last()?.name.ends_with("(part)");
     let id = set.add_clip(track, start, (end - start).max(0.25))?;
     let c = set.clip_mut(id)?;
     c.name = "Recording".into();
-    c.takes = passes
-        .iter()
-        .enumerate()
-        .map(|(k, p)| Take {
-            name: take_name(k, cut && k + 1 == passes.len()),
-            notes: p
-                .iter()
-                .filter(|(s, _)| *s >= start - 1e-6 && *s < end)
-                .map(|(s, n)| Note { start: s - start, length: n.length.min(end - s), ..n.clone() })
-                .collect(),
-            audio: None,
-        })
-        .collect();
-    let last = c.takes.len().checked_sub(1)?;
-    use_take(set, id, if cut { last.saturating_sub(1) } else { last });
+    if takes.len() == 1 {
+        // there's nothing to choose between
+        c.notes = takes.remove(0).notes;
+        return Some(id);
+    }
+    c.takes = takes;
+    let last = c.takes.len() - 1;
+    use_take(set, id, if part { last - 1 } else { last });
     Some(id)
 }
 
@@ -2605,6 +2613,27 @@ mod tests {
 
     /// What's played by hand is put where it was meant to be, whatever its rhythm; what's in time
     /// already isn't touched.
+    #[test]
+    fn waiting_is_no_take() {
+        let mut s = Set::default();
+        let t = s.add_track("Keys", Instrument::prism(None));
+        let played = |key: u8| vec![(1.0, Note { key, length: 0.5, ..Note::default() })];
+        let mut takes = |passes: &[Vec<(f64, Note)>], cut: bool| {
+            let c = add_takes(&mut s, t, passes, 0.0, 4.0, cut)?;
+            let (_, c) = s.clip(c)?;
+            Some((c.takes.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), c.notes.first().map(|n| n.key)))
+        };
+        // a round to get ready, and then it's played, and stopped before the end of that
+        assert_eq!(takes(&[vec![], played(60)], true), Some((vec![], Some(60))));
+        assert_eq!(takes(&[vec![], played(60)], false), Some((vec![], Some(60))));
+        // a rest between two is no take either, and the whole one's what's heard
+        let names = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let three = [vec![], played(60), vec![], played(62)];
+        assert_eq!(takes(&three, true), Some((names(&["Take 1", "Take 2 (part)"]), Some(60))));
+        assert_eq!(takes(&three, false), Some((names(&["Take 1", "Take 2"]), Some(62))));
+        assert_eq!(takes(&[vec![], vec![]], false), None);
+    }
+
     #[test]
     fn early_for_the_end_is_the_start() {
         let at = |start: f64| Note { key: 60, start, length: 0.05, ..Note::default() };
