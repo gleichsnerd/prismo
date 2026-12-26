@@ -4392,6 +4392,11 @@ impl App {
                     if close { " and closed the gap" } else { ", and the rest stays in time" },
                     tips::keys("Cmd+Z")
                 );
+                // (a moment before it, so that Play lets how it sounds now be heard)
+                if !self.playing {
+                    let from = time::beat_at(&self.set, (self.set.seconds(a) - 2.0).max(0.0));
+                    let _ = self.update(Message::Seek(from));
+                }
             }
             Message::CompTake(i) => {
                 if let Some(c) = self.open {

@@ -6317,6 +6317,7 @@ fn a_mistake_is_taken_out_of_a_recording() {
     assert!(near(&pieces(&app), &want), "{:?} and not {want:?}", pieces(&app));
     assert!(app.status.contains("the rest stays in time"), "{}", app.status);
     assert!((app.open_clip().unwrap().1.start - b).abs() < 1e-6, "on to what's after");
+    assert!((app.playhead - (a - 4.0)).abs() < 1e-6, "two seconds before it: {}", app.playhead);
     let _ = app.update(Message::Undo);
     let _ = app.update(Message::OpenClip(c));
     let _ = app.update(Message::MarkPart(Some((a, b))));

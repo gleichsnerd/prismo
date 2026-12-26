@@ -4544,6 +4544,33 @@ mod tests {
             .fold(0.0, f32::max)
     }
 
+    /// A word taken out of a recording leaves no click, whether or not the gap's closed.
+    #[test]
+    fn whats_cut_out_leaves_no_click() {
+        let v: Vec<f32> = (0..48000 * 8)
+            .flat_map(|i| {
+                let x = 0.5 * (i as f32 * 110.0 * std::f32::consts::TAU / 48000.0).cos();
+                [x, x]
+            })
+            .collect();
+        let mut pool = none();
+        pool.rate = 48000.0;
+        pool.sounds.insert(1, Arc::new(crate::pool::Audio::new(v)));
+        let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+        let t = s.add_track_of("Voice", Kind::Audio, Instrument::kit());
+        let c = crate::edit::lay_recording(&mut s, t, 1, 0.0, 8.0, 0.0).unwrap();
+        // (its own beginning and end are as they were recorded)
+        let inside = |out: &[f32], to: f64| clicks(&out[48000..(to * 96000.0) as usize]);
+        let was = inside(&bounce(&s, &pool, 48000.0, 0.0), 7.5);
+        for close in [false, true] {
+            // (at moments that are nowhere near each other in the wave)
+            let mut s = s.clone();
+            crate::edit::cut_out(&mut s, c, 5.0071, 6.3137, close).unwrap();
+            let now = inside(&bounce(&s, &pool, 48000.0, 0.0), 6.5);
+            assert!(now < was * 3.0 + 2e-3, "closed: {close}, {now} when it was {was}");
+        }
+    }
+
     #[test]
     fn cut_edges_and_joined_takes_dont_click() {
         let tone = |hz: f32| -> Vec<f32> {
