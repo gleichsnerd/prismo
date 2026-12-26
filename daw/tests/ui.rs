@@ -6336,3 +6336,30 @@ fn a_mistake_is_taken_out_of_a_recording() {
     assert!(now.windows(2).all(|w| (w[0].0 + w[0].1 - w[1].0).abs() < 1e-6), "no gaps: {now:?}");
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
+
+/// A double click puts a fader back, as it does a knob; a single one still moves it.
+#[test]
+fn a_double_click_puts_a_fader_back() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let pad = |a: &App| (a.set.tracks[0].volume, a.set.tracks[0].pan);
+    let (fader, pan) = (Point::new(60.0, 155.0), Point::new(232.0, 155.0));
+    drive(&mut app, |ui| click(ui, fader));
+    let one = pad(&app).0;
+    assert!(one < -20.0, "{one}");
+    drive(&mut app, |ui| {
+        click(ui, fader);
+        click(ui, fader);
+    });
+    assert_eq!(pad(&app).0, prismo_daw::model::ROOM);
+    drive(&mut app, |ui| click(ui, pan));
+    assert!(pad(&app).1 < -0.2);
+    drive(&mut app, |ui| {
+        click(ui, pan);
+        click(ui, pan);
+    });
+    assert_eq!(pad(&app).1, 0.0);
+    // (and it's let go of: what's undone is that, not a drag that never ended)
+    let _ = app.update(Message::Undo);
+    assert!(pad(&app).1 != 0.0);
+}

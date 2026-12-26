@@ -984,6 +984,89 @@ struct Dial<'a> {
     release: Option<Message>,
     name: String,
     shows: Box<dyn Fn(f32) -> String + 'a>,
+    /// where a double click puts it back to
+    rest: Option<f32>,
+}
+
+/// A slider that a double click puts back to where it rests, as it does a knob.
+struct Twice<'a> {
+    inner: Element<'a, Message>,
+    back: Vec<Message>,
+}
+
+impl Widget<Message, Theme, Renderer> for Twice<'_> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Option<super::widgets::Click>>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(None::<super::widgets::Click>)
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.inner)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.inner));
+    }
+    fn size(&self) -> Size<Length> {
+        self.inner.as_widget().size()
+    }
+    fn size_hint(&self) -> Size<Length> {
+        self.inner.as_widget().size_hint()
+    }
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        self.inner.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.inner.as_widget().draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+    }
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        self.inner.as_widget_mut().operate(&mut tree.children[0], layout, renderer, operation);
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event
+            && let Some(p) = cursor.position_over(layout.bounds())
+        {
+            let last = tree.state.downcast_mut::<Option<super::widgets::Click>>();
+            let click = super::widgets::Click::new(p, *last);
+            *last = Some(click);
+            if click.double {
+                self.back.iter().for_each(|m| shell.publish(m.clone()));
+                shell.capture_event();
+                return;
+            }
+        }
+        let inner = self.inner.as_widget_mut();
+        inner.update(&mut tree.children[0], event, layout, cursor, renderer, clipboard, shell, viewport);
+    }
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.inner.as_widget().mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+    }
 }
 
 impl<'a> Dial<'a> {
@@ -997,9 +1080,18 @@ impl<'a> Dial<'a> {
             release: None,
             name: String::new(),
             shows: Box::new(|v| format!("{v:.2}")),
+            // (one that goes as far either way rests in the middle)
+            rest: (range.0 == -range.1).then_some(0.0),
         }
     }
     fn over(self, inner: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+        let inner = match self.rest {
+            Some(v) => {
+                let back = [Some((self.set)(v)), self.release.clone()].into_iter().flatten().collect();
+                Element::new(Twice { inner: inner.into(), back })
+            }
+            None => inner.into(),
+        };
         says(inner, move |ask| {
             let mut t = Talk {
                 value: (self.shows)(self.now),
@@ -1050,6 +1142,11 @@ macro_rules! sliders {
             }
             pub fn named(mut self, n: impl Into<String>) -> Self {
                 self.dial.name = n.into();
+                self
+            }
+            /// Where a double click puts it back to.
+            pub fn rests(mut self, at: f32) -> Self {
+                self.dial.rest = Some(at);
                 self
             }
             /// How its value's said.

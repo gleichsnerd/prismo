@@ -1457,6 +1457,7 @@ impl App {
                 row![
                     label("Loudness"),
                     slider(-36.0..=12.0, p.gain, Message::ClipGain)
+                        .rests(0.0)
                         .named("Loudness")
                         .shows(super::say::db)
                         .step(0.1_f32)
@@ -1475,6 +1476,7 @@ impl App {
                 row![
                     label("Fade in"),
                     slider(0.0..=8.0, p.fade_in as f32, |v| Message::ClipFadeIn(v as f64))
+                        .rests(0.0)
                         .named("Fade in")
                         .shows(|v| format!("{v:.2} beats"))
                         .step(0.0625)
@@ -1484,6 +1486,7 @@ impl App {
                     said(beats(p.fade_in)),
                     text("Fade out").size(11).font(SANS).color(DIM()),
                     slider(0.0..=8.0, p.fade_out as f32, |v| Message::ClipFadeOut(v as f64))
+                        .rests(0.0)
                         .named("Fade out")
                         .shows(|v| format!("{v:.2} beats"))
                         .step(0.0625)
@@ -2030,6 +2033,7 @@ impl App {
             row![
                 text("Swing").size(12).font(SANS).width(80),
                 slider(0.0..=1.0, self.set.swing, Message::Swing)
+                    .rests(0.0)
                     .named("Swing")
                     .shows(super::say::percent)
                     .step(0.01_f32)

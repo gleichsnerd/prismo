@@ -631,6 +631,7 @@ impl App {
         let faders = row![
             tip(
                 slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
+                    .rests(t.usual_volume())
                     .named("Volume")
                     .shows(super::say::db)
                     .step(0.5_f32)
@@ -735,7 +736,9 @@ impl App {
                 "Recording. Play with the letters: A is the first note. The space bar stops."
             }
             _ if self.recording => "Recording. Press the red button again, or the space bar, to stop.",
-            (View::Mixer, ..) => "Drag a fader up or down. Click a track's name to see its effects, or drag it along.",
+            (View::Mixer, ..) => {
+                "Drag a fader, or double-click it to put it back. Click a track's name to see its effects, or drag it along."
+            }
             (View::Studio, ..) if self.piano_on() && self.key_now().is_some() => {
                 "Turn a dial or drag the picture, and listen. The marked keys go with your song."
             }

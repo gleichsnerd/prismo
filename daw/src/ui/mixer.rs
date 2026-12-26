@@ -208,6 +208,7 @@ impl App {
         let (l, r) = self.meters.get(slot).copied().unwrap_or((0.0, 0.0));
         let meter = canvas(Meter { left: l, right: r }).width(12).height(Fill);
         let fader_w = vertical_slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
+            .rests(t.usual_volume())
             .named("Volume")
             .shows(super::say::db)
             .step(0.5_f32)

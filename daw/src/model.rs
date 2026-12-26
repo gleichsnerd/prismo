@@ -1085,6 +1085,10 @@ impl Track {
         self.automation.push(Lane { target: t.clone(), points: vec![], on: true });
         self.automation.last_mut().unwrap()
     }
+    /// How loud a new one of its kind is.
+    pub fn usual_volume(&self) -> f32 {
+        if self.kind == Kind::Instrument { ROOM } else { 0.0 }
+    }
     pub fn plays_notes(&self) -> bool {
         self.kind == Kind::Instrument
     }
