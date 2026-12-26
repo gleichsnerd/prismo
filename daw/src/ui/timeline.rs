@@ -168,6 +168,8 @@ pub struct RulerState {
     drag: Option<(f64, f64)>,
     /// a part's flag that's held: which, where it was taken hold of, and where it'd go
     flag: Option<(usize, f32, Option<f64>)>,
+    /// the pointer's where parts are named
+    over: bool,
     last: Option<Click>,
 }
 
@@ -241,6 +243,12 @@ impl canvas::Program<Message> for Ruler<'_> {
                     None => Message::Seek(self.set.markers.get(i)?.beat),
                 }))
             }
+            // (what's said about the place pointed at goes along with the pointer, and away with it)
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if state.drag.is_none() => {
+                let over = cursor.position_in(bounds).is_some_and(|p| p.y < 16.0);
+                let was = std::mem::replace(&mut state.over, over);
+                (over || was).then(Action::request_redraw)
+            }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 let d = state.drag.as_mut()?;
                 d.1 = self.beat(position.x - bounds.x).max(0.0);
@@ -265,7 +273,14 @@ impl canvas::Program<Message> for Ruler<'_> {
         }
     }
 
-    fn draw(&self, state: &RulerState, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        state: &RulerState,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> Vec<Geometry> {
         let mut f = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
         f.fill_rectangle(Point::ORIGIN, bounds.size(), color_of(0x080a0e));
@@ -318,6 +333,29 @@ impl canvas::Program<Message> for Ruler<'_> {
         let a = if self.set.looping || self.set.punch { 0.9 } else { 0.4 };
         f.fill_rectangle(Point::new(la, h - 27.0), Size::new(lb - la, 3.0), alpha(lc, a));
         // markers, tempo and meter changes
+        // pointed at where there's no part's name, what there is to do there (where it'd be, and clear of
+        // the names beside it)
+        let free = cursor.position_in(bounds).filter(|p| p.y < 16.0 && state.drag.is_none() && state.flag.is_none());
+        if let Some(p) = free.filter(|p| self.flag_at(*p).is_none()) {
+            let at = time::nearest_bar(self.set, self.beat(p.x));
+            let x = self.x(at);
+            let taken = self.set.markers.iter().any(|m| (m.beat - at).abs() < 1e-3);
+            let next = self.set.markers.iter().map(|m| self.x(m.beat)).filter(|m| *m > x + 1.0).fold(w, f32::min);
+            let room = next - x - 14.0;
+            let says = ["Double-click to name a part", "Double-click", "+"].into_iter();
+            let says = says.map(|t| (t, 5.6 * t.len() as f32)).find(|(_, long)| *long < room);
+            if let (false, Some((says, _))) = (taken, says) {
+                f.fill_rectangle(Point::new(x, 2.0), Size::new(1.5, 12.0), alpha(MINT(), 0.6));
+                f.fill_text(Text {
+                    content: says.into(),
+                    position: Point::new(x + 6.0, -1.0),
+                    color: alpha(MINT(), 0.7),
+                    size: 10.0.into(),
+                    font: SANS,
+                    ..Text::default()
+                });
+            }
+        }
         for (i, m) in self.set.markers.iter().enumerate() {
             let held = state.flag.filter(|f| f.0 == i).and_then(|f| f.2);
             let x = self.x(held.unwrap_or(m.beat));
