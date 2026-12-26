@@ -3124,7 +3124,7 @@ impl App {
             ),
             big(
                 "Hear the demo song",
-                "Open a finished piece, press Play, and take it apart.",
+                "Two minutes of music made in Prismo. Press Play, and take it apart.",
                 false,
                 Message::Template("demo".into())
             ),

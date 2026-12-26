@@ -1217,6 +1217,7 @@ pub fn insert_bars(set: &mut Set, beat: f64, bars: u32) {
 /// Take bars out, on every track: from the one a beat falls in, so many of them. What's after
 /// closes up.
 pub fn remove_bars(set: &mut Set, beat: f64, bars: u32) {
+    let was_long = set.length();
     let (bar, from, _) = time::bar_of(set, beat.max(0.0));
     let to = time::bar_start(set, bar + bars);
     let len = to - from;
@@ -1255,7 +1256,15 @@ pub fn remove_bars(set: &mut Set, beat: f64, bars: u32) {
         set.meters.push(MeterChange { bar, num: after.0, den: after.1 });
         set.meters.sort_by_key(|m| m.bar);
     }
+    // (a part that only lost its beginning still has its name)
+    let left = set.markers.iter().filter(|m| m.beat >= from - 1e-6 && m.beat < to - 1e-6);
+    let left = left.max_by(|a, b| a.beat.total_cmp(&b.beat)).cloned();
+    let goes_on = to < was_long - 1e-6 && !set.markers.iter().any(|m| (m.beat - to).abs() < 1e-6);
     set.markers.retain(|m| m.beat < from - 1e-6 || m.beat >= to - 1e-6);
+    if let Some(m) = left.filter(|_| goes_on) {
+        set.markers.push(crate::model::Marker { beat: from, ..m });
+        set.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    }
     set.markers.iter_mut().filter(|m| m.beat >= to - 1e-6).for_each(|m| m.beat -= len);
     let back = |b: f64| if b >= to { b - len } else { b.min(from) };
     let (a, b) = (back(set.loop_start), back(set.loop_end));
@@ -2047,11 +2056,11 @@ mod tests {
         assert_eq!(heard(&s), heard(&was));
         assert_eq!((&s.meters, &s.markers, &s.tempo_changes), (&was.meters, &was.markers, &was.tempo_changes));
         assert!((v(&s, 13.0) - v(&was, 13.0)).abs() < 1e-3);
-        // out from where the waltz and the new tempo begin: what's after keeps both
+        // out from where the waltz and the new tempo begin: what's after keeps both, and its name
         remove_bars(&mut s, 16.0, 2);
         assert_eq!((time::meter_at_bar(&s, 4), time::tempo_at(&s, 16.0)), ((3, 4), 140.0));
         assert_eq!(heard(&s).iter().find(|n| n.0 == 40 + 22), Some(&(62, 16.0)));
-        assert!(s.markers.is_empty());
+        assert_eq!((s.markers.len(), s.markers[0].beat), (1, 16.0));
     }
 
     #[test]
@@ -2344,6 +2353,21 @@ mod tests {
         let new = in_time(&clip(&[0.1, 0.9, 2.1, 3.95])).unwrap();
         assert_eq!(new[3].start, 3.95);
         assert!(in_time(&clip(&[0.1, 1.1])).is_none(), "two notes don't say");
+    }
+
+    /// Bars taken out of the beginning of a part leave it its name; all of it, and that's gone too.
+    #[test]
+    fn a_part_keeps_its_name() {
+        let mut s = Set::demo();
+        make_song(&mut s).unwrap();
+        let names = |s: &Set| s.markers.iter().map(|m| (m.name.clone(), m.beat / 4.0)).collect::<Vec<_>>();
+        remove_bars(&mut s, 0.0, 4);
+        assert_eq!(names(&s)[..2], [("Start".to_string(), 0.0), ("Build".to_string(), 4.0)]);
+        // from the middle of one to the middle of the next: the second's begins where they meet
+        remove_bars(&mut s, 2.0 * 4.0, 4);
+        assert_eq!(names(&s)[..3], [("Start".to_string(), 0.0), ("Build".into(), 2.0), ("Main".into(), 8.0)]);
+        remove_bars(&mut s, 2.0 * 4.0, 6);
+        assert_eq!(names(&s)[..2], [("Start".to_string(), 0.0), ("Main".to_string(), 2.0)]);
     }
 
     /// Backwards plays the piece that was there, not another part of the recording; twice is as it

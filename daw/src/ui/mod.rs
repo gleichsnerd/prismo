@@ -1643,10 +1643,39 @@ pub fn autosave_age() -> Option<std::time::Duration> {
     m.elapsed().ok()
 }
 
+/// The demo as a whole song: the four bars laid out from start to end, and a second tune that
+/// comes in for the last of it.
+fn demo_song() -> Set {
+    use crate::patterns::ALL;
+    let mut s = Set::demo();
+    if edit::make_song(&mut s).is_err() {
+        return s;
+    }
+    // (a shorter wait for the drums)
+    edit::remove_bars(&mut s, 0.0, 4);
+    let last = s.markers.iter().find(|m| m.name == "Main again").map(|m| m.beat);
+    if let (Some(at), Some(p)) = (last, ALL.iter().find(|p| p.name == "Falling tune")) {
+        let notes = p.notes(Harmony::of(&s, at));
+        let t = s.add_player("Music box", Instrument::prism(Some("Music box")));
+        if let Some(c) = s.add_clip(t, at, p.length()).and_then(|c| s.clip_mut(c)) {
+            (c.name, c.notes) = (p.name.into(), notes);
+            let c = c.id;
+            edit::fill_part(&mut s, c);
+        }
+        if let Some(d) = crate::presets::get(Some("hall"), "Concert hall").and_then(|d| d.into_iter().next()) {
+            let d = crate::model::Device { id: s.new_id(), ..d };
+            s.track_mut(t).into_iter().for_each(|t| t.devices.push(d.clone()));
+        }
+    }
+    // (as "Balance it" has them)
+    s.tracks.iter_mut().zip([-7.5, -3.0, -6.0, -3.0, -3.5]).for_each(|(t, v)| t.volume = v);
+    s
+}
+
 /// A set to start from.
 pub fn template(name: &str) -> Set {
     match name {
-        "demo" => Set::demo(),
+        "demo" => demo_song(),
         // what the first steps start from: a drum clip waiting to be filled, looping
         "first" => {
             let mut s = Set { name: "My first song".into(), loop_end: 4.0, ..Set::default() };
@@ -4020,6 +4049,10 @@ impl App {
                     if let Some(c) = self.set.tracks[0].clips.first().map(|c| c.id) {
                         return self.update(Message::OpenClip(c));
                     }
+                }
+                if name == "demo" {
+                    let _ = self.update(Message::ZoomAll);
+                    self.status = "Press Play. The parts of the song are named along the top".into();
                 }
                 if name == "live" {
                     // the code's what it was chosen for: in sight, and ready to be heard
@@ -10293,6 +10326,11 @@ mod copies {
         assert!(app.status.starts_with("Press Play to hear this code"), "{}", app.status);
         assert!(!app.dirty, "nothing to save yet");
         // and an empty song is known for one (the band's has its click on)
+        // (the demo's a whole song, its parts named)
+        let demo = template("demo");
+        assert!(demo.seconds(demo.length()) > 110.0 && !demo.looping, "{}", demo.seconds(demo.length()));
+        let parts: Vec<&str> = demo.markers.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(parts, ["Start", "Build", "Main", "Break", "Main again", "End"]);
         for (name, empty) in [("band", false), ("empty", true), ("beat", true), ("demo", false), ("first", true)] {
             let mut app = App::new(Set::default(), None, false);
             let _ = app.update(Message::Template(name.into()));
