@@ -3277,22 +3277,26 @@ impl App {
                 .align_y(Alignment::Center)
             }),
             self.left_out().map(|who| text(format!("Left out, being muted: {who}")).size(12).font(SANS).color(DIM())),
-            row![
-                label("How much"),
-                small("The whole song", o.range == Range::Song, VIOLET(), Message::ExportRange(false)),
-                small(
-                    format!(
-                        "Only the loop (bars {} to {})",
-                        bar(self.set.loop_start),
-                        bar((self.set.loop_end - 1e-6).max(self.set.loop_start))
-                    ),
-                    o.range == Range::Loop,
-                    VIOLET(),
-                    Message::ExportRange(true)
-                ),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center),
+            // (asked only when it makes a difference: the loop may be all there is)
+            (self.set.loop_start > 1e-6 || self.set.loop_end < self.set.length() - 1e-6 || o.range == Range::Loop)
+                .then(|| {
+                    row![
+                        label("How much"),
+                        small("The whole song", o.range == Range::Song, VIOLET(), Message::ExportRange(false)),
+                        small(
+                            format!(
+                                "Only the loop (bars {} to {})",
+                                bar(self.set.loop_start),
+                                bar((self.set.loop_end - 1e-6).max(self.set.loop_start))
+                            ),
+                            o.range == Range::Loop,
+                            VIOLET(),
+                            Message::ExportRange(true)
+                        ),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center)
+                }),
         ]
         .spacing(12);
         if self.export_more {

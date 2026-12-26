@@ -5950,3 +5950,19 @@ fn rows_that_are_played_become_a_song() {
     app.lay_down(32.0);
     assert_eq!(app.set.markers, was.markers);
 }
+
+/// How much to export is only asked when there's more than one answer.
+#[test]
+fn exporting_asks_only_what_matters() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let _ = app.update(Message::ExportOpen);
+    drive(&mut app, |ui| {
+        assert!(ui.find("Send it to someone").is_ok() && ui.find("How much").is_err());
+    });
+    let _ = app.update(Message::SetLoop(48.0, 112.0));
+    drive(&mut app, |ui| {
+        assert!(ui.find("Only the loop (bars 13 to 28)").is_ok());
+    });
+    shot(&app, "export-a-loop");
+}
