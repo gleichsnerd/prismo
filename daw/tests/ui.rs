@@ -5622,7 +5622,7 @@ fn the_songs_key_is_known() {
     let _ = app.update(Message::OpenClip(tune));
     assert_eq!(app.key_now(), Some((9, 1)), "A minor");
     shot(&app, "songs-key");
-    let hint = "Click to add a note: the lighter rows go with your song. Drag to move it, double-click to delete.";
+    let hint = "Click to add a note: the coloured rows go with your song. Drag to move it, double-click to delete.";
     drive(&mut app, |ui| assert!(ui.find(hint).is_ok()));
     // up two, all but the tune: that's what it's to go with
     for t in 0..2 {

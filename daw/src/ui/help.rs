@@ -36,7 +36,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         "Notes: a tune of your own",
         "Double-click a clip to see its notes: higher is a higher note, and further right is later. Click to add \
          one, drag it about, and double-click it to take it out.\n\n\
-         Not sure which will sound right? The lighter rows go with the rest of your song. The keys marked on the \
+         Not sure which will sound right? The coloured rows go with the rest of your song. The keys marked on the \
          piano do too: press “Keys” at the top, and play with the letters.\n\n\
          Or start from something ready-made. “Beats & tunes” in “Browse” has some that follow your own chords.",
         Some(View::Arrange),

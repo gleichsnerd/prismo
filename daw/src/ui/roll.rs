@@ -14,6 +14,7 @@ use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, T
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
 
 use super::Message;
+use super::neon::mix;
 use super::style::*;
 use crate::instrument::Expression;
 use crate::model::{Clip, Ctl, Looped, Point as At, along};
@@ -667,7 +668,8 @@ impl canvas::Program<Message> for Roll<'_> {
             let shade = if self.pads.is_some() {
                 if pad.is_some() { LANE_ALT() } else { BG() }
             } else if self.scale.is_some() {
-                if in_scale { color_hex(0x141824) } else { BG() }
+                // (in the track's colour, as the piano's keys are marked: that's so in any look)
+                if in_scale { mix(BG(), self.color, 0.11) } else { BG() }
             } else if black(k) {
                 BG()
             } else {
