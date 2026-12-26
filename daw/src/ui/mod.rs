@@ -2719,6 +2719,12 @@ impl App {
                 | Message::ImportedProject(Some(Ok(_)))
                 | Message::RemoveTrack(_) => drop(self.act(Message::Stop)),
                 Message::Redo => return Task::none(),
+                // (what's recorded is one stretch from where it began: jumping about in the middle of it
+                // would put the rest in the wrong place)
+                Message::Seek(_) | Message::ToStart => {
+                    self.status = "Still recording. Press the red button first, then go where you like".into();
+                    return Task::none();
+                }
                 _ => {}
             }
         }
@@ -10467,6 +10473,13 @@ mod takes {
         hit(&mut app, 0, start + 2.0, true);
         hit(&mut app, 0, start + 2.5, false);
         assert_eq!(count(&app), was + 2, "seen as it's played");
+        // a click somewhere else, or a key, doesn't take it out of the loop
+        let at = app.playhead;
+        for m in [Message::Seek(200.0), Message::Key("Home".into()), Message::Key("Shift+Right".into())] {
+            let _ = app.update(m);
+            assert_eq!((app.playhead, app.recording, app.clip_loops().is_some()), (at, true, true));
+            assert!(app.status.starts_with("Still recording"), "{}", app.status);
+        }
         // held past the end of the loop, it ends there
         let end = app.set.loop_end;
         hit(&mut app, 1, end - 0.5, true);

@@ -22,6 +22,7 @@
   you're no longer looking at.
 - Click somewhere else in the song while a clip loops and it plays from there: it used to jump
   straight back.
+- A stray click on the ruler no longer moves the playhead while you record.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have
