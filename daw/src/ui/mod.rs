@@ -1234,6 +1234,13 @@ static CARRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// What's said during a count, after how many.
 const THEN_PLAY: &str = "clicks, then play";
 
+/// Whether a sound was recorded here, by the name its file was given (its track, and when): what's
+/// been brought in is for playing with.
+fn was_recorded(s: &Sound) -> bool {
+    let stem = Path::new(&s.path).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    s.name.ends_with(" take") && stem.split('-').any(|p| p.len() >= 10 && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// While it records, and what comes in is silence.
 const NO_SOUND_IN: &str = "Can't hear anything yet";
 
@@ -9765,6 +9772,7 @@ impl App {
         let mut added = None;
         let mut made: Vec<u64> = vec![];
         let mut fresh = std::mem::take(&mut self.fresh);
+        let mut over = (0, 0);
         self.edit(|s| {
             for (t, notes, note_takes, _) in &played {
                 if notes.is_empty() {
@@ -9813,7 +9821,22 @@ impl App {
                 let name = s.track(*track).map_or("Recording".into(), |t| format!("{} take", t.name));
                 s.sounds.push(Sound { id, name, path: stored });
                 let late = late(s.track(*track).map(|t| t.from).unwrap_or_default());
-                made.extend(edit::lay_recording(s, *track, id, from, a.frames as f64 / rate, late));
+                let mut new = edit::lay_recording(s, *track, id, from, a.frames as f64 / rate, late);
+                if let Some(c) = new.filter(|_| !mute(a)) {
+                    let sounds = s.sounds.clone();
+                    let ours = |id: u64| sounds.iter().any(|x| x.id == id && was_recorded(x));
+                    let (gone, kept) = edit::record_over(s, c, ours);
+                    over = (over.0 + gone, over.1 + kept);
+                } else if let Some(c) = new
+                    && let Some((a, b)) = s.clip(c).map(|(_, c)| (c.start, c.start + c.length))
+                    && let Some(t) = s.track_mut(*track)
+                    && t.clips.iter().any(|x| x.id != c && x.start < b && x.start + x.length > a)
+                {
+                    // (silence would only hide what's there)
+                    t.clips.retain(|x| x.id != c);
+                    new = None;
+                }
+                made.extend(new);
                 new_sounds.push((id, a.clone()));
             }
         });
@@ -9832,7 +9855,11 @@ impl App {
                 .iter()
                 .filter_map(|c| self.set.clip(*c))
                 .any(|(_, c)| c.takes.last().is_some_and(|t| t.name.ends_with("(part)")));
-            self.status = if n > 1 && part {
+            self.status = if over.1 > 0 {
+                "This one plays now. Double-click the clip to go back to the one before".into()
+            } else if over.0 > 0 {
+                format!("Recorded in place of what was there. Undo ({}) brings that back", tips::keys("Cmd+Z"))
+            } else if n > 1 && part {
                 format!("Recorded {n} takes. The last whole one plays: double-click the clip to choose another")
             } else if n > 1 {
                 format!("Recorded {n} takes, and the last one plays. Double-click the clip to choose another")
@@ -10816,6 +10843,63 @@ mod takes {
         let _ = app.update(Message::Tick);
         assert!(app.status.starts_with("Recording"), "{}", app.status);
         app.rec_files.clear();
+    }
+
+    /// Recorded again in the same place, the new one's heard, and the one before can be gone back to;
+    /// but silence takes nobody's place, nor does singing to something brought in.
+    #[test]
+    fn again_is_instead() {
+        let dir = std::env::temp_dir().join(format!("prismo-again-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sing = |app: &mut App, id: u64, name: &str, loud: f32| {
+            app.set.track_mut(id).unwrap().arm = true;
+            let file = dir.join(name);
+            let spec = hound::WavSpec {
+                channels: 2,
+                sample_rate: app.rate as u32,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            };
+            let mut w = hound::WavWriter::create(&file, spec).unwrap();
+            for i in 0..app.rate as usize * 4 {
+                w.write_sample((i as f32 * 0.05).sin() * loud).unwrap();
+            }
+            app.rec_files = vec![TakeFile { track: id, file, w: Some(w), wave: vec![], coming: (0.0, 0) }];
+            (app.rec_frames, app.recording, app.playing) = (app.rate as usize * 4, true, true);
+            (app.rec_audio_from, app.playhead) = (0.0, 4.0);
+            let _ = app.update(Message::Stop);
+        };
+        let song = || {
+            let mut app = App::new(Set { looping: false, ..Set::default() }, None, false);
+            let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+            let id = app.track.unwrap();
+            (app, id)
+        };
+        let clips = |app: &App| app.set.tracks[0].clips.iter().map(|c| c.takes.len()).collect::<Vec<_>>();
+        let (mut app, id) = song();
+        sing(&mut app, id, "Song-Audio-1766700001.wav", 0.2);
+        assert_eq!(clips(&app), [0]);
+        sing(&mut app, id, "Song-Audio-1766700002.wav", 0.2);
+        assert_eq!(clips(&app), [2], "{}", app.status);
+        assert!(app.status.starts_with("This one plays now"), "{}", app.status);
+        assert_eq!(app.set.tracks[0].clips[0].playing(), Some(1));
+        // the one before's a click away, or an Undo
+        let _ = app.update(Message::OpenClip(app.set.tracks[0].clips[0].id));
+        let _ = app.update(Message::UseTake(0));
+        assert_eq!(app.set.tracks[0].clips[0].playing(), Some(0));
+        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::Undo);
+        assert_eq!(clips(&app), [0]);
+        // the microphone was off
+        sing(&mut app, id, "Song-Audio-1766700003.wav", 0.0);
+        assert_eq!(clips(&app), [0], "what was good is there still, with nothing over it");
+        assert!(app.status.starts_with("Couldn't hear anything"), "{}", app.status);
+        // something to sing to
+        let (mut app, id) = song();
+        sing(&mut app, id, "backing.wav", 0.2);
+        sing(&mut app, id, "Song-Audio-1766700004.wav", 0.2);
+        assert_eq!(clips(&app), [0, 0]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// What's being recorded is seen as it comes, this time round the loop and no more.

@@ -869,6 +869,50 @@ pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64
     Some(c)
 }
 
+/// Something's been recorded again: this clip takes the place of the recordings it's over, and they're
+/// takes of it, to go back to. (One that began later than it can't be, and goes.) `ours` says which
+/// sounds are recordings: what else is there was put there to be played with. How many went, and how
+/// many of those can be gone back to.
+pub fn record_over(set: &mut Set, clip: u64, ours: impl Fn(u64) -> bool) -> (usize, usize) {
+    let Some((track, new)) = set.clip(clip).map(|(t, c)| (t.id, c.clone())) else { return (0, 0) };
+    let (from, to) = (new.start, new.start + new.length);
+    let over = |c: &&Clip| {
+        // (a hair's overlap is only where one ends and the next begins; and what's silenced is let be)
+        let shared = to.min(c.start + c.length) - from.max(c.start);
+        c.id != clip && !c.mute && shared > 0.25 && c.audio.as_ref().is_some_and(|a| ours(a.sound))
+    };
+    let old: Vec<u64> = set.track(track).map_or(vec![], |t| t.clips.iter().filter(over).map(|c| c.id).collect());
+    let mut takes: Vec<Take> = vec![];
+    let (mut gone, mut kept) = (0, 0);
+    for c in old {
+        split(set, c, to);
+        let mid = split(set, c, from).unwrap_or(c);
+        let Some((_, m)) = set.clip(mid) else { continue };
+        gone += 1;
+        if m.start <= from + 1e-6 {
+            kept += 1;
+            match m.takes.is_empty() {
+                true => takes.push(Take { name: String::new(), notes: vec![], audio: m.audio.clone() }),
+                false => takes.extend(m.takes.iter().cloned()),
+            }
+        }
+        if let Some(t) = set.track_mut(track) {
+            t.clips.retain(|x| x.id != mid);
+        }
+    }
+    if let Some(c) = set.clip_mut(clip).filter(|_| !takes.is_empty()) {
+        match c.takes.is_empty() {
+            true => takes.push(Take { name: String::new(), notes: vec![], audio: c.audio.clone() }),
+            false => takes.append(&mut c.takes),
+        }
+        for (k, t) in takes.iter_mut().enumerate() {
+            t.name = take_name(k, t.name.ends_with("(part)"));
+        }
+        c.takes = takes;
+    }
+    (gone, kept)
+}
+
 /// Leave nothing on a track between two beats: clips there are cut, and what's inside goes.
 pub fn clear(set: &mut Set, track: u64, from: f64, to: f64) {
     for at in [from, to] {
@@ -2613,6 +2657,50 @@ mod tests {
 
     /// What's played by hand is put where it was meant to be, whatever its rhythm; what's in time
     /// already isn't touched.
+    #[test]
+    fn recorded_again_it_takes_the_others_place() {
+        // (at 120, two beats a second)
+        let song = || {
+            let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+            let t = s.add_track_of("Voice", crate::model::Kind::Audio, Instrument::kit());
+            (s, t)
+        };
+        let clips = |s: &Set, t: u64| {
+            let mut v: Vec<_> = s.track(t).unwrap().clips.iter().collect();
+            v.sort_by(|a, b| a.start.total_cmp(&b.start));
+            v.iter().map(|c| (c.start, c.length, c.audio.as_ref().unwrap().sound)).collect::<Vec<_>>()
+        };
+        // the same place again, and a third time
+        let (mut s, t) = song();
+        lay_recording(&mut s, t, 1, 0.0, 8.0, 0.0);
+        let b = lay_recording(&mut s, t, 2, 0.0, 8.0, 0.0).unwrap();
+        assert_eq!(record_over(&mut s, b, |_| true), (1, 1));
+        let c = lay_recording(&mut s, t, 3, 0.0, 8.0, 0.0).unwrap();
+        assert_eq!(record_over(&mut s, c, |_| true), (1, 1));
+        assert_eq!(clips(&s, t), [(0.0, 16.0, 3)]);
+        let takes = s.clip(c).unwrap().1.takes.clone();
+        let of: Vec<_> = takes.iter().map(|t| (t.name.as_str(), t.audio.as_ref().unwrap().sound)).collect();
+        assert_eq!(of, [("Take 1", 1), ("Take 2", 2), ("Take 3", 3)]);
+        use_take(&mut s, c, 0);
+        assert_eq!(clips(&s, t), [(0.0, 16.0, 1)]);
+        // a line in the middle: before and after are the first still, and its take's from that moment
+        let (mut s, t) = song();
+        lay_recording(&mut s, t, 1, 0.0, 8.0, 0.0);
+        let b = lay_recording(&mut s, t, 2, 4.0, 2.0, 0.0).unwrap();
+        assert_eq!(record_over(&mut s, b, |_| true), (1, 1));
+        assert_eq!(clips(&s, t), [(0.0, 4.0, 1), (4.0, 4.0, 2), (8.0, 8.0, 1)]);
+        assert_eq!(s.clip(b).unwrap().1.takes[0].audio.as_ref().unwrap().offset, 2.0);
+        // what was brought in to sing to stays, and so does what's silenced
+        for ours in [false, true] {
+            let (mut s, t) = song();
+            let a = lay_recording(&mut s, t, 1, 0.0, 8.0, 0.0).unwrap();
+            s.clip_mut(a).unwrap().mute = ours;
+            let b = lay_recording(&mut s, t, 2, 0.0, 8.0, 0.0).unwrap();
+            assert_eq!(record_over(&mut s, b, |_| ours), (0, 0));
+            assert_eq!(s.track(t).unwrap().clips.len(), 2);
+        }
+    }
+
     #[test]
     fn waiting_is_no_take() {
         let mut s = Set::default();

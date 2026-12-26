@@ -30,6 +30,8 @@
 - Record with no tracks says how to begin; with one, it's recorded on. Stopped, the playhead is back
   where the recording starts, for Play to play it.
 - A silent microphone is said a few seconds in, not once you've finished.
+- Record over a recording and the new one plays, with the old one kept as a take: both used to
+  play at once. What you've dragged in to sing to is left alone.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have
