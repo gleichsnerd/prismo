@@ -2324,6 +2324,8 @@ impl Player {
                 self.rounds = self.rounds.wrapping_add(1);
                 if self.recording_now() {
                     self.pass += 1;
+                    // (begun part-way round, it's all of it from now on)
+                    self.record = self.record.map(|r| r.min(set.loop_start));
                 }
                 self.release(Some((set.loop_end, set.loop_start)));
                 self.pending.retain(|e| e.beat() < set.loop_end);
@@ -5643,6 +5645,34 @@ mod tests {
         let a = h.notes.pop().unwrap();
         let b = h.notes.pop().unwrap();
         assert_eq!((a.key, a.pass, b.key, b.pass), (60, 0, 62, 1));
+    }
+
+    /// Begun in the middle of a loop, the next time round is recorded from the loop's start: what's
+    /// played there, and what's sung, with nothing missing in between.
+    #[test]
+    fn begun_part_way_round_the_rest_is_recorded_too() {
+        let mut s = Set { tempo: 120.0, looping: true, loop_start: 0.0, loop_end: 4.0, ..Set::default() };
+        let t = s.add_track("Keys", Instrument::sampler("Keys"));
+        s.track_mut(t).unwrap().arm = true;
+        let v = s.add_track_of("Voice", Kind::Audio, Instrument::kit());
+        s.track_mut(v).unwrap().arm = true;
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Record { from: 3.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        // a beat, to the end of the loop, and one more
+        let mut frames = 0;
+        let mut out = vec![0f32; 2 * 480];
+        for _ in 0..100 {
+            p.process(&mut out);
+            while h.audio.pop().is_ok() {
+                frames += 1;
+            }
+        }
+        h.send(Command::Live { key: 62, velocity: 0.9, on: true });
+        p.process(&mut out);
+        let n = h.notes.pop().expect("played before where it began, the second time round");
+        assert_eq!((n.key, n.pass), (62, 1));
+        assert!((n.beat - 1.0).abs() < 0.05, "{}", n.beat);
+        assert_eq!(frames / 2, 48000, "all of it, one after another");
     }
 
     #[test]

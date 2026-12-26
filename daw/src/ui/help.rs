@@ -37,7 +37,8 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         "Double-click a clip to see its notes: higher is a higher note, and further right is later. Click to add \
          one, drag it about, and double-click it to take it out. Drag a box round several to move them together.\n\n\
          To hear it as you go, press “Loop it”: the clip plays round and round while you change it, and “Alone” leaves \
-         out the rest. “Stop looping” when you're done.\n\n\
+         out the rest. Press the red button, and what you play is added each time round; Undo takes off the last layer. \
+         “Stop looping” when you're done.\n\n\
          Not sure which will sound right? The coloured rows go with the rest of your song. The keys marked on the \
          piano do too: press “Keys” at the top, and play with the letters.\n\n\
          Or start from something ready-made. “Beats & tunes” in “Browse” has some that follow your own chords.",

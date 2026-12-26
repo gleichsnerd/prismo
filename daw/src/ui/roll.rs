@@ -100,6 +100,8 @@ pub struct Roll<'a> {
     pub under_name: String,
     /// notes to outline, for someone who doesn't know where to begin
     pub try_these: &'a [(u8, f64)],
+    /// it's being played into
+    pub recording: bool,
     /// clips edited along with it: each, its colour, and how far after this one it starts
     pub others: Vec<(&'a Clip, Color, f64)>,
 }
@@ -914,7 +916,12 @@ impl canvas::Program<Message> for Roll<'_> {
         }
         if self.clip.notes.is_empty() && self.try_these.is_empty() {
             f.fill_text(Text {
-                content: "Click to add a note. Drag as you click to make it longer.".into(),
+                content: if self.recording {
+                    "Play something: it shows here as you go."
+                } else {
+                    "Click to add a note. Drag as you click to make it longer."
+                }
+                .into(),
                 position: Point::new(KEYS + (w - KEYS) / 2.0, notes_h / 2.0),
                 color: DIM(),
                 size: 13.0.into(),

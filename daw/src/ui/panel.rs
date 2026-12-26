@@ -1647,6 +1647,7 @@ impl App {
             pads,
             beats_per_bar: self.set.beats_per_bar,
             playhead,
+            recording: self.recording && t.arm,
             grid: self.grid,
             scale: self.key_now().map(|(r, i)| (r, roll::SCALES[i].1)),
             step: self.step,

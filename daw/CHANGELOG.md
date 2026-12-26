@@ -13,7 +13,10 @@
   song is saved: all in Find, which knows more of what people mean ("too quiet").
 - Loop a clip while you work on it (Loop it, or Shift+Space): it goes round as you change
   it, with the rest or alone, and follows whichever clip you open. The song's own loop comes
-  back after.
+  back after. Record while it goes round and each note stays as you play it, a layer at a
+  time; Undo takes off the last layer and keeps recording.
+- Recording begun part-way round a loop records all of it from the next time round: what was
+  played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have
   the gap closed too.
 - Bar lines pull: clips, loops and the playhead land on the bar they were meant for, and

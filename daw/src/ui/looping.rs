@@ -27,10 +27,9 @@ impl Looping {
     fn put_back(&self, s: &mut Set) {
         let end = if self.whole { s.length().max(self.was.1) } else { self.was.1 };
         (s.loop_start, s.loop_end, s.looping) = (self.was.0, end, self.was.2);
-        for (id, solo) in self.alone.iter().flatten() {
-            if let Some(t) = s.track_mut(*id) {
-                t.solo = *solo;
-            }
+        if let Some(was) = &self.alone {
+            // (a track that's been made since was never solo)
+            s.tracks.iter_mut().for_each(|t| t.solo = was.contains(&(t.id, true)));
         }
     }
 }
@@ -97,12 +96,8 @@ impl App {
     pub(super) fn loop_alone(&mut self) {
         let Some(l) = &mut self.looping else { return };
         match l.alone.take() {
-            Some(solo) => {
-                for (id, on) in solo {
-                    if let Some(t) = self.set.track_mut(id) {
-                        t.solo = on;
-                    }
-                }
+            Some(was) => {
+                self.set.tracks.iter_mut().for_each(|t| t.solo = was.contains(&(t.id, true)));
                 self.sync();
                 self.status = "The rest plays along again".into();
             }
@@ -152,6 +147,30 @@ impl App {
         if self.playing && away && !self.recording {
             self.playhead = from;
             self.send(Command::Seek(from));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A track made while only one's heard isn't left solo, whether it's saved then or later.
+    #[test]
+    fn a_track_made_meanwhile_isnt_left_solo() {
+        for stop in [Message::LoopAlone, Message::LoopClip] {
+            let mut app = App::new(Set::demo(), None, false);
+            let (t, c) = (app.set.tracks[0].id, app.set.tracks[0].clips[0].id);
+            let _ = app.update(Message::OpenClip(c));
+            let _ = app.update(Message::LoopClip);
+            let _ = app.update(Message::LoopAlone);
+            let _ = app.update(Message::DuplicateTrack(t));
+            let copy = app.set.tracks.iter().find(|x| x.id != t && x.name.starts_with("Pad")).unwrap().clips[0].id;
+            let _ = app.update(Message::OpenClip(copy));
+            assert_eq!(app.set.tracks.iter().filter(|t| t.solo).count(), 1);
+            assert!(app.kept().tracks.iter().all(|t| !t.solo));
+            let _ = app.update(stop);
+            assert!(app.set.tracks.iter().all(|t| !t.solo));
         }
     }
 }

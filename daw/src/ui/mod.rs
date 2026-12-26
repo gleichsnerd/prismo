@@ -15,6 +15,7 @@ pub mod guide;
 pub mod help;
 mod keyboards;
 pub mod keys;
+mod layers;
 mod looping;
 pub mod mixer;
 pub mod neon;
@@ -957,6 +958,8 @@ pub struct App {
     rec_frames: usize,
     /// how often it's been round the loop
     rec_rounds: usize,
+    /// what it's put in clips that go round, as it was played
+    layers: layers::Layers,
     rec_from: Option<f64>,
     rec_audio_from: f64,
     pub meters: Vec<(f32, f32)>,
@@ -1927,6 +1930,7 @@ impl App {
             rec_files: Vec::new(),
             rec_frames: 0,
             rec_rounds: 0,
+            layers: Default::default(),
             rec_from: None,
             rec_audio_from: 0.0,
             meters: vec![(0.0, 0.0); audio::MAX_SLOTS + 1],
@@ -2690,6 +2694,7 @@ impl App {
         if self.recording {
             match message {
                 // a take that went wrong: it's the take that's to go, not what was done before it
+                Message::Undo if self.unlay() => return Task::none(),
                 Message::Undo => {
                     let before = self.set.clone();
                     let _ = self.act(Message::Stop);
@@ -3278,6 +3283,7 @@ impl App {
                 self.rec_files.clear();
                 self.rec_frames = 0;
                 self.rec_rounds = 0;
+                self.layers = Default::default();
                 let tracks = audio::Recorded::of(&self.set);
                 if !tracks.ids().is_empty() {
                     let dir = self.recordings_dir();
@@ -3323,7 +3329,7 @@ impl App {
                 }
                 self.status = match click {
                     true => format!("{} {THEN_PLAY}", count.round()),
-                    false => format!("Recording {}. Press the red button again to stop", self.taking()),
+                    false => self.recording_line(),
                 };
             }
             Message::ToggleLoop => {
@@ -9324,6 +9330,7 @@ impl App {
             self.status = format!("{} crashed and was started again", restarted.join(", "));
         }
         self.tick_audio();
+        self.lay_played(false);
         tasks.push(led);
         Task::batch(tasks)
     }
@@ -9377,7 +9384,7 @@ impl App {
         }
         // the count's over
         if self.recording && self.rec_from.is_some_and(|f| self.playhead >= f) && self.status.ends_with(THEN_PLAY) {
-            self.status = format!("Recording {}. Press the red button again to stop", self.taking());
+            self.status = self.recording_line();
         }
         // what the script thread says
         let mut calls = vec![];
@@ -9509,6 +9516,8 @@ impl App {
     fn finish_recording(&mut self) {
         self.clicking = false;
         self.tick_audio();
+        self.lay_played(true);
+        let laid = self.laid();
         self.status.clear();
         let end = self.playhead;
         let (ls, le) = (self.set.loop_start, self.set.loop_end);
@@ -9566,7 +9575,8 @@ impl App {
         let mute = |a: &Audio| a.peaks.iter().all(|(lo, hi)| lo.abs().max(hi.abs()) < 2e-4);
         let silent = !sounds.is_empty() && sounds.iter().all(|(_, _, a)| mute(a));
         let how_loud = sounds.iter().find_map(|(_, _, a)| loud_or_quiet(a));
-        let unplayed = !played.is_empty()
+        let unplayed = laid.is_none()
+            && !played.is_empty()
             && sounds.is_empty()
             && played.iter().all(|(_, notes, _, moves)| notes.is_empty() && moves.is_empty());
         let rate = self.rate;
@@ -9578,6 +9588,9 @@ impl App {
         let mut made: Vec<u64> = vec![];
         self.edit(|s| {
             for (t, notes, note_takes, _) in &played {
+                if notes.is_empty() {
+                    continue;
+                }
                 // over what's there already, every time round adds to it (a beat built up a drum
                 // at a time); on an empty stretch, each time round is a take to choose from
                 let there = s.track(*t).is_some_and(|t| {
@@ -9617,8 +9630,8 @@ impl App {
                 new_sounds.push((id, a.clone()));
             }
         });
-        self.played = Some((made.clone(), std::time::Instant::now())).filter(|_| added.is_none());
-        if let Some(a) = added {
+        self.played = Some((made.clone(), std::time::Instant::now())).filter(|_| added.is_none() && laid.is_none());
+        if let Some(a) = laid.clone().or(added) {
             self.status = a;
         } else if let Some(n) = made.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.takes.len()).max() {
             let part = made
@@ -10323,6 +10336,55 @@ mod takes {
             }
         }
         app
+    }
+
+    /// Round a clip that loops, what's played is in it at once, and Undo takes off a round at a time.
+    #[test]
+    fn layers_over_a_clip_that_goes_round() {
+        let mut app = App::new(Set::demo(), None, false);
+        let (t, start) = (app.set.tracks[0].id, app.set.tracks[0].clips[0].start);
+        let c = app.set.tracks[0].clips[0].id;
+        let _ = app.update(Message::OpenClip(c));
+        app.playing = true;
+        let _ = app.update(Message::LoopClip);
+        app.set.track_mut(t).unwrap().arm = true;
+        (app.recording, app.rec_from, app.playhead) = (true, Some(start), start + 3.0);
+        let own = app.kept();
+        let count = |app: &App| app.set.clip(c).unwrap().1.notes.len();
+        let was = count(&app);
+        let hit = |app: &mut App, pass: u32, beat: f64, on: bool| {
+            let what = audio::Played::Note;
+            app.rec_notes.push(RecNote { beat, pass, key: 61, velocity: 0.8, on, what, who: 0 });
+            let _ = app.update(Message::Tick);
+        };
+        hit(&mut app, 0, start + 1.0, true);
+        assert_eq!(count(&app), was, "it's not over yet");
+        hit(&mut app, 0, start + 1.5, false);
+        hit(&mut app, 0, start + 2.0, true);
+        hit(&mut app, 0, start + 2.5, false);
+        assert_eq!(count(&app), was + 2, "seen as it's played");
+        // held past the end of the loop, it ends there
+        let end = app.set.loop_end;
+        hit(&mut app, 1, end - 0.5, true);
+        hit(&mut app, 2, start + 0.25, false);
+        let n = app.set.clip(c).unwrap().1.notes.iter().rfind(|n| n.key == 61).unwrap().clone();
+        assert_eq!((n.start + start, n.length), (end - 0.5, 0.5));
+        // the last time round goes, and it's still recording
+        let _ = app.update(Message::Undo);
+        assert_eq!((count(&app), app.recording), (was + 2, true), "{}", app.status);
+        hit(&mut app, 2, start + 1.0, true);
+        hit(&mut app, 2, start + 1.5, false);
+        // held when it's stopped, it's kept
+        hit(&mut app, 3, start + 2.0, true);
+        let _ = app.update(Message::Stop);
+        assert_eq!(count(&app), was + 4);
+        assert!(app.status.starts_with("Added 3 layers"), "{}", app.status);
+        assert_eq!(app.set.tracks[0].clips.len(), own.tracks[0].clips.len());
+        for left in [3, 2, 0] {
+            let _ = app.update(Message::Undo);
+            assert_eq!(count(&app), was + left);
+        }
+        assert_eq!(app.kept(), own);
     }
 
     #[test]
