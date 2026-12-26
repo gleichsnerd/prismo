@@ -32,6 +32,8 @@
 - A silent microphone is said a few seconds in, not once you've finished.
 - Record over a recording and the new one plays, with the old one kept as a take: both used to
   play at once. What you've dragged in to sing to is left alone.
+- Press record on a track with something you've brought in, and it's recorded on a new track
+  beside it, not on top.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have

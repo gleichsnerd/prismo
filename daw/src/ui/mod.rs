@@ -2752,6 +2752,19 @@ impl App {
         }
     }
 
+    /// To sing to something that's been brought in, there's to be a track beside it: on its own, the
+    /// one would lie on top of the other. (Not if its Rec was pressed: then that's what's wanted.)
+    fn beside_the_backing(&mut self) {
+        let backing = |c: &Clip| {
+            let brought = |id: u64| self.set.sounds.iter().any(|s| s.id == id && !was_recorded(s));
+            !c.mute && c.start + c.length > self.playhead + 0.25 && c.audio.as_ref().is_some_and(|a| brought(a.sound))
+        };
+        let on = self.track.and_then(|t| self.set.track(t));
+        if on.is_some_and(|t| t.kind == Kind::Audio && t.from.of_card() && t.clips.iter().any(backing)) {
+            let _ = self.act_first(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        }
+    }
+
     /// Something that has to wait till the recording's done.
     fn not_yet(&mut self, what: &str) -> Task<Message> {
         self.tempo = format!("{:.1}", self.set.tempo);
@@ -3364,6 +3377,7 @@ impl App {
                 }
                 // (in the grid, what's launched is worth recording by itself)
                 if !self.set.tracks.iter().any(|t| t.arm) && self.view != View::Clips {
+                    self.beside_the_backing();
                     // arm the selected track, as most DAWs do
                     if let Some(id) = self.track
                         && self.set.track(id).is_some_and(|t| matches!(t.kind, Kind::Instrument | Kind::Audio))
@@ -10900,6 +10914,27 @@ mod takes {
         sing(&mut app, id, "Song-Audio-1766700004.wav", 0.2);
         assert_eq!(clips(&app), [0, 0]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What's been brought in to sing to isn't sung on top of; another take of one's own is.
+    #[test]
+    fn a_backing_track_has_one_beside_it() {
+        for (path, name, beside) in
+            [("/x/band.wav", "band", true), ("/x/Song-Audio-1766700001.wav", "Audio take", false)]
+        {
+            let mut app = App::new(Set { looping: false, ..Set::default() }, None, false);
+            let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+            let first = app.track.unwrap();
+            app.set.sounds.push(Sound { id: 7001, name: name.into(), path: path.into() });
+            edit::lay_recording(&mut app.set, first, 7001, 0.0, 8.0, 0.0);
+            app.beside_the_backing();
+            assert_eq!((app.set.tracks.len(), app.track != Some(first)), (1 + beside as usize, beside), "{name}");
+            // after it's over, there's nothing to be on top of
+            let n = app.set.tracks.len();
+            (app.track, app.playhead) = (Some(first), 100.0);
+            app.beside_the_backing();
+            assert_eq!(app.set.tracks.len(), n);
+        }
     }
 
     /// What's being recorded is seen as it comes, this time round the loop and no more.
