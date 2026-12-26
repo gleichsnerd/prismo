@@ -1606,6 +1606,20 @@ impl App {
             .align_y(Alignment::Center)
             .into()
         };
+        // what comes and goes: in a small window, it's a line of its own, for the rest to stay as they were
+        // (the first two are in the menu, and here while they're on, to be seen and turned off)
+        let some = self.step.is_some() || self.clip_wish || with.is_some() || behind.is_some();
+        let extra = some.then(|| {
+            row![
+                self.step.map(|_| small("Step by step", true, MINT(), Message::StepInput)),
+                self.clip_wish.then(|| small("As code", true, VIOLET(), Message::ClipWish)),
+                with,
+                behind,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+        });
+        let (beside, under) = if self.size.0 < 1400.0 { (None, extra) } else { (extra, None) };
         let tools = row![
             container(Space::new()).width(10).height(10).style(fill(col)),
             name,
@@ -1636,11 +1650,7 @@ impl App {
                 "",
                 Position::Top
             ),
-            // (these are in the menu, and here while they're on, to be seen and turned off)
-            self.step.map(|_| small("Step by step", true, MINT(), Message::StepInput)),
-            self.clip_wish.then(|| small("As code", true, VIOLET(), Message::ClipWish)),
-            with,
-            behind,
+            beside,
             Space::new().width(Fill),
             small("Close", false, VIOLET(), Message::CloseEditor),
         ]
@@ -1695,6 +1705,9 @@ impl App {
             tools
         };
         let mut body = column![container(tools).padding([6, 10])];
+        if let Some(u) = under {
+            body = body.push(container(u).padding(iced::Padding::ZERO.horizontal(10).bottom(6)));
+        }
         if let Some(l) = self.launch_line(c.id) {
             body = body.push(l);
         }

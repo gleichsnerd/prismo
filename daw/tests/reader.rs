@@ -309,6 +309,23 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
             }),
         );
     }
+    // everything a clip's tools can have beside them: it loops, it has copies that differ, and all that's
+    // in the menu's on
+    for (track, name) in [(1, "notes"), (2, "drums")] {
+        add(
+            format!("Clip of {name}, all at once"),
+            Box::new(move |a| {
+                let c = a.set.tracks[track].clips[0].id;
+                let _ = a.update(Message::SelectClip(Some(c)));
+                let _ = a.update(Message::Duplicate);
+                let _ = a.update(Message::OpenClip(c));
+                let _ = a.update(Message::AddNote { key: 38, start: 0.5, length: 0.25 });
+                a.playing = true;
+                let _ = a.update(Message::LoopClip);
+                let _ = a.update(Message::StepInput);
+            }),
+        );
+    }
     add(
         "Browse, nothing found".into(),
         Box::new(|a| {
@@ -569,7 +586,7 @@ fn no_button_is_dead() {
             let mut app = make();
             app.status.clear();
             let before = look(&app);
-            let was = app.set.clone();
+            let (was, kept) = (app.set.clone(), app.kept());
             let key = before.iter().filter(button).nth(i).expect("the same again").key;
             let mut later = false;
             for (_, m) in through(&app, say::ask(key, Ask::Press)) {
@@ -586,10 +603,11 @@ fn no_button_is_dead() {
             if app.set == was && nothing {
                 dead.push(format!("{page}: {:?}", b.name));
             }
-            // and one Undo has it back (but a song begun afresh, or the code itself, isn't a step)
-            if app.set != was && !word.is_empty() {
+            // and one Undo has it back (but a song begun afresh, or the code itself, isn't a step, nor
+            // is what's only so while a clip goes round)
+            if app.kept() != kept && !word.is_empty() {
                 let _ = app.update(Message::Undo);
-                assert!(app.set == was, "{page}: {:?} isn't undone by one Undo", b.name);
+                assert!(app.kept() == kept, "{page}: {:?} isn't undone by one Undo", b.name);
                 undone += 1;
             }
         }

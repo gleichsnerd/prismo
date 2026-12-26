@@ -38,6 +38,7 @@
   beside it, not on top.
 - Play over a clip again and Only the new, at the bottom, has it be instead of what was there,
   which is kept as a take.
+- In a small window, a clip's come-and-go tools have a line of their own, so none is squeezed.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have
