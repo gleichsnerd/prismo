@@ -913,6 +913,23 @@ pub fn record_over(set: &mut Set, clip: u64, ours: impl Fn(u64) -> bool) -> (usi
     (gone, kept)
 }
 
+/// What's just been played over a clip's notes is instead of them, and they're a take to go back to.
+pub fn instead(set: &mut Set, clip: u64, new: &[Note]) {
+    let Some(c) = set.clip_mut(clip) else { return };
+    let mut old = c.notes.clone();
+    for n in new {
+        if let Some(i) = old.iter().rposition(|o| o == n) {
+            old.remove(i);
+        }
+    }
+    let take = |k: usize, notes: Vec<Note>| Take { name: take_name(k, false), notes, audio: None };
+    if !c.takes.iter().any(|t| t.notes == old) {
+        c.takes.push(take(c.takes.len(), old));
+    }
+    c.takes.push(take(c.takes.len(), new.to_vec()));
+    c.notes = new.to_vec();
+}
+
 /// Leave nothing on a track between two beats: clips there are cut, and what's inside goes.
 pub fn clear(set: &mut Set, track: u64, from: f64, to: f64) {
     for at in [from, to] {

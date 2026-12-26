@@ -378,6 +378,8 @@ pub enum Message {
     Balanced(Vec<(u64, f32)>),
     /// what's just been played in is put in time
     InTime,
+    /// what's just been played over a clip's notes is to be instead of them
+    OnlyNew,
     /// the part of the open recording to take from another (song beats), or none
     MarkPart(Option<(f64, f64)>),
     /// take what's marked out of a recording, closing the gap or not
@@ -1161,6 +1163,8 @@ pub struct App {
     played: Option<(Vec<u64>, std::time::Instant)>,
     /// the notes of it that went in clips there were already, each with the clip
     fresh: Vec<(u64, Note)>,
+    /// whether they were laid down as a clip went round
+    fresh_laid: bool,
     /// when what the status says was said
     said: std::time::Instant,
     /// the track whose R was lit by pressing Record, not by hand
@@ -1519,6 +1523,7 @@ fn step_name(m: &Message) -> String {
         "MakeSong" => "Make it a song",
         "Balanced" => "Balance the tracks",
         "InTime" => "Tidy what was played",
+        "OnlyNew" => "Keep only what was just played",
         "FillPart" => "Repeat a clip through its part",
         "MatchTwins" => "Change copies to match",
         "ImportAudio" | "SoundsLoaded" => "Bring in a sound",
@@ -2091,6 +2096,7 @@ impl App {
             no_click: false,
             played: None,
             fresh: vec![],
+            fresh_laid: false,
             said: std::time::Instant::now(),
             lit: None,
             carry: None,
@@ -3309,11 +3315,16 @@ impl App {
                 self.latched.clear();
                 let mut took = None;
                 if self.recording {
+                    let began = self.rec_from;
                     self.finish_recording();
-                    // what's been made of it, if that's something new (a layer's heard as it goes round)
-                    let new = self.played.iter().filter(|_| self.fresh.is_empty()).flat_map(|p| &p.0);
-                    let starts = new.filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.start);
-                    took = starts.reduce(f64::min);
+                    // back to where it starts, or if it was played over something, where that was
+                    // begun (a layer's heard as it goes round)
+                    let new = self.played.iter().flat_map(|p| &p.0).filter_map(|c| self.set.clip(*c));
+                    took = match (self.fresh_laid, self.fresh.is_empty()) {
+                        (true, _) => None,
+                        (_, true) => new.map(|(_, c)| c.start).reduce(f64::min),
+                        _ => began,
+                    };
                 }
                 if !self.playing {
                     self.playhead = if self.set.looping { self.set.loop_start } else { 0.0 };
@@ -4579,8 +4590,25 @@ impl App {
                     self.status = format!("It plays to the end of {p}. Drag its right edge for less or more");
                 }
             }
+            Message::OnlyNew => {
+                let over = self.played_over();
+                self.edit(|s| over.iter().for_each(|(c, new)| edit::instead(s, *c, new)));
+                self.status = "Only what you just played now. The clip has what was there as another take".into();
+            }
             Message::InTime => {
                 let loose: Vec<_> = self.loose().into_iter().filter_map(|c| Some((c, self.tidied(c)?))).collect();
+                // (which were just played is known still, where they are now)
+                let mut fresh = vec![];
+                for (c, new) in &loose {
+                    let Some((_, was)) = self.set.clip(*c) else { continue };
+                    let mut left: Vec<&Note> = self.fresh.iter().filter(|f| f.0 == *c).map(|f| &f.1).collect();
+                    for (a, b) in was.notes.iter().zip(new) {
+                        if let Some(k) = left.iter().position(|n| *n == a) {
+                            left.swap_remove(k);
+                            fresh.push((*c, b.clone()));
+                        }
+                    }
+                }
                 self.edit(|s| {
                     for (c, new) in loose {
                         let Some(c) = s.clip_mut(c) else { continue };
@@ -4590,7 +4618,10 @@ impl App {
                         c.takes.iter_mut().filter(|t| t.notes == was).for_each(|t| t.notes = now.clone());
                     }
                 });
-                self.played = None;
+                if fresh.is_empty() {
+                    self.played = None;
+                }
+                self.fresh = fresh;
                 self.status =
                     format!("It's on the beat now. Undo ({}) puts it back as you played it", tips::keys("Cmd+Z"));
             }
@@ -9862,6 +9893,7 @@ impl App {
         }
         self.played = Some((lately, std::time::Instant::now()));
         self.fresh = fresh;
+        self.fresh_laid = laid.is_some();
         if let Some(a) = laid.clone().or(added) {
             self.status = a;
         } else if let Some(n) = made.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.takes.len()).max() {
@@ -10202,6 +10234,29 @@ impl App {
             _ if fresh.is_empty() => edit::in_time(c),
             _ => edit::in_time_over(c, &fresh),
         }
+    }
+
+    /// The clips that had notes in them already when they were just played over, with what's new: it may
+    /// have been another try. (Going round and round, it's for adding to.)
+    pub fn played_over(&self) -> Vec<(u64, Vec<Note>)> {
+        let lately = self.played.as_ref().is_some_and(|p| !self.recording && p.1.elapsed().as_secs() < 90);
+        if !lately || self.fresh_laid {
+            return vec![];
+        }
+        let mut out: Vec<(u64, Vec<Note>)> = vec![];
+        for (id, n) in &self.fresh {
+            let Some((_, c)) = self.set.clip(*id) else { continue };
+            // (moved or taken back since, it's no longer just been played)
+            if !c.notes.contains(n) {
+                continue;
+            }
+            match out.iter_mut().find(|o| o.0 == *id) {
+                Some(o) => o.1.push(n.clone()),
+                None => out.push((*id, vec![n.clone()])),
+            }
+        }
+        out.retain(|(id, new)| self.set.clip(*id).is_some_and(|(_, c)| c.notes.len() > new.len()));
+        out
     }
 
     /// What's just been played in, if it's out of time.
@@ -10764,6 +10819,41 @@ mod takes {
             assert_eq!(app.set.clip(c).unwrap().1.notes, own);
             assert!(app.loose().is_empty());
         }
+    }
+
+    /// Played again over the last try, it's added to it; and one press has it be instead.
+    #[test]
+    fn another_try_can_be_instead() {
+        let mut app = recording(0, &[60, 62]);
+        let _ = app.update(Message::Stop);
+        assert!(app.played_over().is_empty(), "it was empty there");
+        let c = app.set.tracks[0].clips.last().unwrap().id;
+        let keys = |app: &App| app.set.clip(c).unwrap().1.notes.iter().map(|n| n.key).collect::<Vec<_>>();
+        (app.recording, app.playing, app.rec_from, app.playhead) = (true, true, Some(20.0), 28.0);
+        for (i, k) in [70, 71, 72].iter().enumerate() {
+            let at = 20.0 + i as f64;
+            for (beat, on) in [(at, true), (at + 0.5, false)] {
+                let what = audio::Played::Note;
+                app.rec_notes.push(RecNote { beat, pass: 0, key: *k, velocity: 0.8, on, what, who: 0 });
+            }
+        }
+        let _ = app.update(Message::Stop);
+        assert_eq!(keys(&app), [60, 62, 70, 71, 72], "{}", app.status);
+        assert_eq!(app.played_over().len(), 1);
+        assert_eq!(app.playhead, 20.0, "where it was begun, to hear it or try again");
+        // put in time first, which is new is known still
+        app.set.clip_mut(c).unwrap().notes.iter_mut().skip(2).for_each(|n| n.start += 0.06);
+        app.fresh.iter_mut().for_each(|f| f.1.start += 0.06);
+        assert_eq!(app.loose(), [c]);
+        let _ = app.update(Message::InTime);
+        assert!(app.loose().is_empty() && app.played_over().len() == 1);
+        let _ = app.update(Message::OnlyNew);
+        assert_eq!(keys(&app), [70, 71, 72]);
+        assert!(app.played_over().is_empty(), "it's done");
+        let takes = &app.set.clip(c).unwrap().1.takes;
+        assert_eq!((takes.len(), takes[0].notes.len(), app.set.clip(c).unwrap().1.playing()), (2, 2, Some(1)));
+        let _ = app.update(Message::Undo);
+        assert_eq!(keys(&app), [60, 62, 70, 71, 72]);
     }
 
     #[test]
