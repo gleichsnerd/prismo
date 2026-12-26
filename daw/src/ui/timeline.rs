@@ -1101,7 +1101,13 @@ fn draw_clip(
     f.stroke(&body, Stroke::default().with_width(if selected { 1.5 } else { 1.0 }).with_color(edge));
     let fits = ((r.width - if selected { 44.0 } else { 12.0 }) / 6.0).max(0.0) as usize;
     // (others to choose from are said, or nobody would know they're there)
-    let called = if c.takes.len() > 1 { format!("{} · {} takes", c.name, c.takes.len()) } else { c.name.clone() };
+    let called = match (c.takes.len(), c.playing()) {
+        (0 | 1, _) => c.name.clone(),
+        // (which one is what tells the pieces of a recording apart, so there's room for it first)
+        (n, Some(i)) if c.name == "Recording" => format!("Take {} of {n}", i + 1),
+        (n, Some(i)) => format!("{} · Take {} of {n}", c.name, i + 1),
+        (n, None) => format!("{} · {n} takes", c.name),
+    };
     let name: String = if called.chars().count() > fits {
         called.chars().take(fits.saturating_sub(1)).chain(std::iter::once('…')).collect()
     } else {

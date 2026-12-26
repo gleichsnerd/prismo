@@ -130,6 +130,14 @@ impl Clip {
         }
     }
 
+    /// Which of its takes plays, if it's still as it was recorded (however loud or faded it's been
+    /// made since).
+    pub fn playing(&self) -> Option<usize> {
+        let from = |a: &Option<AudioPart>| a.as_ref().map(|a| (a.sound, (a.offset * 1e4).round() as i64));
+        let same = |t: &Take| t.notes == self.notes && (t.audio.is_none() || from(&t.audio) == from(&self.audio));
+        self.takes.iter().position(same)
+    }
+
     /// Its passes that play some of `a .. b` (beats from the clip's start).
     pub fn passes(&self, a: f64, b: f64) -> impl Iterator<Item = Pass> + use<> {
         self.passes_for(self.length, a, b)

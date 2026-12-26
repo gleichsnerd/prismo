@@ -362,6 +362,8 @@ pub enum Message {
     UseTake(usize),
     /// the open clip plays take n between the loop points
     CompTake(usize),
+    /// the part of the open recording to take from another (song beats), or none
+    MarkPart(Option<(f64, f64)>),
     /// the paper (light) theme on or off
     Paper(bool),
     ModSelect(u64),
@@ -893,6 +895,8 @@ pub struct App {
     pub playing: bool,
     pub recording: bool,
     rec_notes: Vec<RecNote>,
+    /// the part marked in a recording's wave, and the clip it's in
+    part: Option<(u64, (f64, f64))>,
     /// the take being recorded, written to its file as it comes (long takes never sit in
     /// memory): the file, its writer, the frames so far
     /// a file for each audio track being recorded
@@ -1803,6 +1807,7 @@ impl App {
             load: 0.0,
             view: View::Arrange,
             tab: Tab::Devices,
+            part: None,
             panel: true,
             track: None,
             selected: Vec::new(),
@@ -4138,23 +4143,32 @@ impl App {
                     self.status = name.map_or(String::new(), |n| format!("{n} plays now{hear}"));
                 }
             }
+            Message::MarkPart(part) => self.part = self.open.zip(part),
             Message::CompTake(i) => {
                 if let Some(c) = self.open {
-                    let (a, b) = (self.set.loop_start, self.set.loop_end);
+                    let (a, b) = match self.set.clip(c) {
+                        Some((_, c)) => self.part_of(c),
+                        None => return Task::none(),
+                    };
                     let mut part = None;
+                    let mut parts = vec![];
                     self.edit(|s| {
                         for c in edit::alongside(s, c).into_iter().rev() {
                             part = edit::comp(s, c, i, a, b);
+                            parts.extend(part);
                         }
                     });
                     match part {
                         Some(p) => {
+                            // (what's chosen is what's open: Delete is for that)
                             self.open = Some(p);
+                            self.selected = parts;
+                            self.part = None;
                             let to = self.set.clip(p).map_or(b, |(_, c)| c.start + c.length);
                             let from = self.set.clip(p).map_or(a, |(_, c)| c.start);
                             self.status = format!("Take {} plays in {}", i + 1, panel::stretch(&self.set, from, to));
                         }
-                        None => self.status = "Drag the loop bar at the top over the part of the clip to change".into(),
+                        None => self.status = "Drag across the part of the clip to change first".into(),
                     }
                 }
             }

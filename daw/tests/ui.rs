@@ -5339,7 +5339,7 @@ fn takes_of_a_recording() {
     app.pool.sounds.insert(id, std::sync::Arc::new(prismo_daw::pool::Audio::new(x)));
     let c = prismo_daw::edit::lay_recording(&mut app.set, t, id, 0.0, 21.0, 0.0).unwrap();
     let _ = app.update(Message::OpenClip(c));
-    shot(&app, "takes");
+    shot(&app, "voice-all");
     for size in [SIZE, iced::Size::new(1100.0, 700.0)] {
         let _ = app.update(Message::Resized(size));
         let mut ui = Simulator::with_size(settings(), size, app.view());
@@ -5355,4 +5355,33 @@ fn takes_of_a_recording() {
     });
     assert!(part(&app).offset != was.offset && part(&app).gain == -6.0);
     assert!(app.status.starts_with("Take 1 plays now"), "{}", app.status);
+    // dragged across the wave, one bar of it is another's, and that's the piece that's chosen
+    let y = {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        ui.find("Which take plays").unwrap().bounds().y + 80.0
+    };
+    let (from, to) = (iced::Point::new(12.0 + 364.0, y), iced::Point::new(12.0 + 728.0, y));
+    drive(&mut app, |ui| {
+        use iced::mouse::{Button, Event as M};
+        ui.point_at(from);
+        ui.simulate([iced::Event::Mouse(M::ButtonPressed(Button::Left))]);
+        ui.point_at(to);
+        ui.simulate([
+            iced::Event::Mouse(M::CursorMoved { position: to }),
+            iced::Event::Mouse(M::ButtonReleased(Button::Left)),
+        ]);
+    });
+    let over = (app.set.loop_start, app.set.loop_end);
+    shot(&app, "voice-part");
+    drive(&mut app, |ui| assert!(ui.find("Only in bar 2, use").is_ok()));
+    let _ = app.update(Message::CompTake(1));
+    assert_eq!((app.set.loop_start, app.set.loop_end), over, "the loop's left alone");
+    shot(&app, "voice-pieces");
+    let clips = &app.set.track(t).unwrap().clips;
+    let mut plays: Vec<_> = clips.iter().map(|c| (c.start, c.playing())).collect();
+    plays.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(plays, [(0.0, Some(0)), (4.0, Some(1)), (8.0, Some(0))]);
+    let _ = app.update(Message::DeleteSelected);
+    let left: Vec<_> = app.set.track(t).unwrap().clips.iter().map(|c| c.start).collect();
+    assert_eq!(left, [0.0, 8.0], "Delete is for the piece that's open");
 }

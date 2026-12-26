@@ -743,6 +743,11 @@ impl App {
             (_, Tab::Editor, true) if self.on_drum_grid() => {
                 "Click a square for a hit, or drag along a row for several. Click a drum's name to hear it."
             }
+            (_, Tab::Editor, true)
+                if self.open_clip().is_some_and(|(_, c)| c.audio.is_some() && !c.takes.is_empty()) =>
+            {
+                "Pick the take that plays. For only part of it, drag across that part of the wave first."
+            }
             (_, Tab::Editor, true) if self.open_clip().is_some_and(|(_, c)| c.audio.is_some()) => {
                 "Scroll over the wave to zoom in. Double-click a moment to pin it to a beat."
             }

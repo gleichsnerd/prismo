@@ -28,6 +28,8 @@ pub struct Warp<'a> {
     pub hits: &'a [f64],
     pub rate: f64,
     pub color: Color,
+    /// the part another take can be put in (song beats), if it has takes: dragged across the wave
+    pub marked: Option<(f64, f64)>,
 }
 
 #[derive(Default)]
@@ -36,6 +38,8 @@ pub struct State {
     view: Option<(f64, f64)>,
     /// the pin held, and the beat it's at now
     held: Option<(usize, f64)>,
+    /// the part being marked: the beat it's dragged from, and to
+    mark: Option<(f64, f64)>,
     last: Option<Click>,
 }
 
@@ -58,6 +62,18 @@ impl Warp<'_> {
             edit::move_pin(&mut p, i, beat);
         }
         p
+    }
+    /// The line nearest an x, as a beat of the song, inside the clip.
+    fn line(&self, s: &State, w: f32, x: f32) -> f64 {
+        let g = self.grid(s, w);
+        let at = ((self.clip.start + self.beat(s, w, x)) / g).round() * g;
+        at.clamp(self.clip.start, self.clip.start + self.clip.length)
+    }
+    /// The part marked: as it's being dragged, or as it was left. Not if it's all of it.
+    fn part(&self, s: &State) -> Option<(f64, f64)> {
+        let (a, b) = s.mark.map(|(a, b)| (a.min(b), a.max(b))).or(self.marked)?;
+        let all = a <= self.clip.start + 1e-6 && b >= self.clip.start + self.clip.length - 1e-6;
+        (b > a + 1e-6 && !all).then_some((a, b))
     }
     /// Beats between the lines drawn: as fine as there's room for.
     fn grid(&self, s: &State, w: f32) -> f64 {
@@ -101,12 +117,17 @@ impl canvas::Program<Message> for Warp<'_> {
                 if click.double {
                     s.last = None;
                     s.held = None;
+                    s.mark = None;
                     return Some(Action::publish(match pin {
                         Some(i) => Message::PinOut(i),
                         None => Message::PinIn(self.moment(s, w, p.x)),
                     }));
                 }
                 s.held = pin.map(|i| (i, self.part.pins[i].beat));
+                // (one that goes round and round has the same part several times over)
+                s.mark = (pin.is_none() && self.marked.is_some() && self.clip.looped.is_none())
+                    .then(|| self.line(s, w, p.x))
+                    .map(|b| (b, b));
                 Some(Action::request_redraw().and_capture())
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
@@ -114,6 +135,10 @@ impl canvas::Program<Message> for Warp<'_> {
                 Some(Action::publish(Message::PinOut(self.pin_at(s, w, p.x)?)).and_capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                if let Some((a, _)) = s.mark {
+                    s.mark = Some((a, self.line(s, w, position.x - bounds.x)));
+                    return Some(Action::request_redraw().and_capture());
+                }
                 let (i, _) = s.held?;
                 // a beat of the clip, onto a line when it's near one
                 let mut b = self.beat(s, w, position.x - bounds.x);
@@ -128,6 +153,12 @@ impl canvas::Program<Message> for Warp<'_> {
                 Some(Action::request_redraw().and_capture())
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                if s.mark.is_some() {
+                    // (a click takes the mark away)
+                    let part = s.mark.filter(|(a, b)| a != b).map(|(a, b)| (a.min(b), a.max(b)));
+                    s.mark = None;
+                    return Some(Action::publish(Message::MarkPart(part)));
+                }
                 let (i, beat) = s.held.take()?;
                 if (beat - self.part.pins.get(i)?.beat).abs() < 1e-6 {
                     return Some(Action::request_redraw());
@@ -207,6 +238,14 @@ impl canvas::Program<Message> for Warp<'_> {
                 f.fill_rectangle(Point::new(x as f32, y0), Size::new(1.0, (y1 - y0).max(1.0)), alpha(self.color, 0.85));
             }
         }
+        // the part marked
+        if let Some((a, b)) = self.part(s) {
+            let (x0, x1) = (self.x(s, w, a - self.clip.start), self.x(s, w, b - self.clip.start));
+            f.fill_rectangle(Point::new(x0, TOP), Size::new(x1 - x0, h - TOP), alpha(AMBER(), 0.16));
+            for x in [x0, x1 - 1.5] {
+                f.fill_rectangle(Point::new(x, TOP), Size::new(1.5, h - TOP), AMBER());
+            }
+        }
         // its hits, and the pins
         let at = |t: f64| self.x(s, w, stretch::content_of(self.set, self.clip, &part, t));
         for t in self.hits {
@@ -233,7 +272,7 @@ impl canvas::Program<Message> for Warp<'_> {
             f.fill(&head, c);
         }
         // where one would go
-        if let (None, None, Some(p)) = (s.held, over, cursor.position_in(bounds)) {
+        if let (None, None, None, Some(p)) = (s.held, s.mark, over, cursor.position_in(bounds)) {
             let x = at(self.moment(s, w, p.x));
             f.fill_rectangle(Point::new(x - 0.5, 0.0), Size::new(1.0, h), alpha(AMBER(), 0.35));
         }

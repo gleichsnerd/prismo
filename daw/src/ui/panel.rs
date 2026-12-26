@@ -1385,6 +1385,7 @@ impl App {
                 hits: if self.hits.0 == p.sound { &self.hits.1 } else { &[] },
                 rate: self.rate,
                 color: col,
+                marked: (!c.takes.is_empty()).then(|| self.part_of(c)),
             })
             .width(Fill)
             .height(104);
@@ -1679,7 +1680,17 @@ impl App {
         }
     }
 
-    /// A clip's takes: which plays, and comping the loop's stretch from one.
+    /// The part of a clip another take can be put in, in the song's beats: what's marked in its
+    /// wave, or else what the loop's over.
+    pub(super) fn part_of(&self, c: &crate::model::Clip) -> (f64, f64) {
+        let (a, b) = match self.part {
+            Some((id, p)) if id == c.id => p,
+            _ => (self.set.loop_start, self.set.loop_end),
+        };
+        (a.max(c.start), b.min(c.start + c.length))
+    }
+
+    /// A clip's takes: which plays, and taking only a stretch from one.
     fn takes_row<'a>(&'a self, c: &'a crate::model::Clip) -> Option<Element<'a, Message>> {
         if c.takes.is_empty() {
             return None;
@@ -1687,19 +1698,22 @@ impl App {
         let word = |w: String| text(w).size(11).font(SANS).color(DIM());
         let mut r = row![word("Which take plays".into())].spacing(4).align_y(Alignment::Center);
         for (i, t) in c.takes.iter().enumerate() {
-            // (however loud or faded it's been made since)
-            let from =
-                |a: &Option<crate::model::AudioPart>| a.as_ref().map(|a| (a.sound, (a.offset * 1e4).round() as i64));
-            let on = t.notes == c.notes && (t.audio.is_none() || from(&t.audio) == from(&c.audio));
-            r = r.push(small(&t.name, on, MINT(), Message::UseTake(i)));
+            r = r.push(small(&t.name, c.playing() == Some(i), MINT(), Message::UseTake(i)));
         }
-        // a stretch of it can come from another: the one the loop's over, if that's not all of it
-        let (from, to) = (self.set.loop_start.max(c.start), self.set.loop_end.min(c.start + c.length));
+        // a stretch of it can come from another: the one marked, if that's not all of it
+        let (from, to) = self.part_of(c);
         let all = from <= c.start + 1e-6 && to >= c.start + c.length - 1e-6;
         r = r.push(Space::new().width(16));
         if all || to <= from + 1e-6 {
             return Some(
-                r.push(word("To change only part of it, drag the loop bar at the top over that part".into())).into(),
+                r.push(word(
+                    match c.audio {
+                        Some(_) => "To change only part of it, drag across that part of the wave",
+                        None => "To change only part of it, drag the loop bar at the top over that part",
+                    }
+                    .into(),
+                ))
+                .into(),
             );
         }
         r = r.push(word(format!("Only in {}, use", stretch(&self.set, from, to))));
