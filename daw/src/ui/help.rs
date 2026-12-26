@@ -108,8 +108,9 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
          done before you sing.\n\n\
          A little out of time? Press “Tidy what I played” at the bottom when you've finished.\n\n\
          One cough or wrong word? Double-click the recording, drag across it in the wave, and press Delete.\n\n\
-         If it all went wrong, press Cmd+Z and have another go. While a part's going round, every time round is kept, \
-         and you can choose the best one after.",
+         Another go? You're back where you began, so press the red button again. Sing it again and the new one \
+         plays, with the last one kept: double-click it to choose. Play it again and it's added to what's there, \
+         until you press “Only the new”.",
         Some(View::Arrange),
     ),
     (

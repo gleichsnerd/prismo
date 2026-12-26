@@ -26,7 +26,7 @@ const ALSO: &[(&str, &str)] = &[
     ("tempo,", "speed bpm"),
     ("metronome", "click beat count"),
     ("add an audio track", "microphone mic sing singing voice vocals guitar record myself"),
-    ("record", "microphone mic sing capture"),
+    ("record", "microphone mic sing capture again retake redo retry"),
     ("take a recording apart", "vocals acapella karaoke stems separate remove"),
     ("delete", "remove erase clear trash rid"),
     ("louder", "volume level raise boost"),
