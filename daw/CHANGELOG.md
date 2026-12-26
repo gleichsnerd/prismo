@@ -18,6 +18,8 @@
   just played onto the beat.
 - Select all, with a clip just opened, chooses its notes, or all of a recording: it used to choose every clip in the
   song, for Delete to take away. Cut, Copy and new tracks made elsewhere say what they did.
+- Choosing another track lets go of the clip that was chosen, so Delete isn't for something
+  you're no longer looking at.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have

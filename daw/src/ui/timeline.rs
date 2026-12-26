@@ -768,7 +768,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                     let pick = if state.modifiers.shift() {
                         Message::ToggleClip(clip.id)
                     } else if self.selected.contains(&clip.id) {
-                        Message::SelectTrack(self.rows[ri].track)
+                        Message::HoldClips(self.rows[ri].track)
                     } else {
                         Message::SelectClip(Some(clip.id))
                     };

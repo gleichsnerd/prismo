@@ -443,6 +443,8 @@ pub enum Message {
     AddTrack(Kind, Instrument),
     RemoveTrack(u64),
     SelectTrack(u64),
+    /// one of the clips that are chosen has been taken hold of, on this track: the rest go with it
+    HoldClips(u64),
     RenameTrack(u64, String),
     SetInstrument(u64, String),
     Mute(u64),
@@ -2773,6 +2775,7 @@ impl App {
             | Message::SelectClip(_)
             | Message::ToggleClip(_)
             | Message::SelectTrack(_)
+            | Message::HoldClips(_)
             | Message::OpenClip(_) => self.on_notes = false,
             _ => {}
         }
@@ -5071,8 +5074,13 @@ impl App {
                 });
                 self.after_history();
             }
+            Message::HoldClips(id) => self.track = Some(id),
             Message::SelectTrack(id) => {
                 self.track = Some(id);
+                // (clips on others are let go of: with this one lit, Delete would take away something
+                // that isn't what's being looked at)
+                let set = &self.set;
+                self.selected.retain(|c| set.clip(*c).is_some_and(|(t, _)| t.id == id));
             }
             Message::NamePress(id) => {
                 let now = Instant::now();

@@ -6748,3 +6748,45 @@ fn everything_is_what_is_in_front_of_you() {
         key(&mut app, "Cmd+Z");
     }
 }
+
+/// With another track chosen, by its name or the arrows, Delete isn't for the clip that was chosen
+/// before it.
+#[test]
+fn another_track_lets_go_of_the_clip() {
+    let mut app = App::new(Set::demo(), None, false);
+    let key = |app: &mut App, k: &str| drop(app.update(Message::Key(k.into())));
+    let (keys, pad) = (app.set.tracks[3].id, app.set.tracks[0].id);
+    let c = app.set.tracks[3].clips[0].id;
+    for by_name in [true, false] {
+        let _ = app.update(Message::SelectTrack(keys));
+        let _ = app.update(Message::SelectClip(Some(c)));
+        // its own track's name changes nothing
+        let _ = app.update(Message::TrackHold(keys));
+        assert_eq!(app.selected, [c]);
+        if by_name {
+            let _ = app.update(Message::TrackHold(pad));
+        } else {
+            key(&mut app, "Up");
+        }
+        key(&mut app, "Delete");
+        assert!(app.set.clip(c).is_some() && app.status.starts_with("Nothing's chosen"), "{}", app.status);
+        // but what's been copied can be pasted there
+        let _ = app.update(Message::SelectClip(Some(c)));
+        key(&mut app, "Cmd+C");
+        let _ = app.update(Message::TrackHold(pad));
+        let n = app.set.tracks[0].clips.len();
+        key(&mut app, "Cmd+V");
+        assert_eq!(app.set.tracks[0].clips.len(), n + 1);
+    }
+    // several, on different tracks, are still dragged together by any of them
+    let mut app = App::new(Set::demo(), None, false);
+    app.set.looping = false;
+    let two: Vec<u64> = [0, 1].map(|i| app.set.tracks[i].clips[0].id).to_vec();
+    let at = |app: &App| two.iter().map(|c| app.set.clip(*c).unwrap().1.start).collect::<Vec<_>>();
+    let was = at(&app);
+    let _ = app.update(Message::SelectClip(Some(two[0])));
+    let _ = app.update(Message::ToggleClip(two[1]));
+    let (from, to) = (Point::new(beat_x(&app, 2.0), row_y(0)), Point::new(beat_x(&app, 6.0), row_y(0)));
+    drive(&mut app, |ui| drag(ui, from, to));
+    assert_eq!(at(&app), was.iter().map(|b| b + 4.0).collect::<Vec<_>>(), "both");
+}
