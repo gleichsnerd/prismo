@@ -226,6 +226,24 @@ pub const CHAINS: &[(&str, &str, &[(&str, Set)])] = &[
         ],
     ),
     (
+        "Voice in a hall",
+        "A slow song, with a big room behind it",
+        &[
+            ("eq4", &[("Low cut", N(100.0)), ("Gain 2", N(-3.0)), ("Freq 3", N(3500.0)), ("Gain 3", N(2.0))]),
+            ("compressor", &[("Threshold", N(-24.0)), ("Ratio", N(3.0)), ("Attack", N(10.0)), ("Makeup", N(4.0))]),
+            ("hall", &[("Size", N(0.7)), ("Decay", N(3.5)), ("Mix", N(0.25))]),
+        ],
+    ),
+    (
+        "Voice with echo",
+        "The ends of lines come back, in time with the song",
+        &[
+            ("eq4", &[("Low cut", N(100.0)), ("Gain 2", N(-3.0)), ("Freq 3", N(3500.0)), ("Gain 3", N(3.0))]),
+            ("compressor", &[("Threshold", N(-24.0)), ("Ratio", N(4.0)), ("Attack", N(6.0)), ("Makeup", N(5.0))]),
+            ("delay", &[("In time", S("1/4")), ("Feedback", N(0.3)), ("Tone", N(3000.0)), ("Mix", N(0.2))]),
+        ],
+    ),
+    (
         "Old telephone",
         "Small and far away",
         &[
@@ -307,7 +325,7 @@ pub const CHAINS: &[(&str, &str, &[(&str, Set)])] = &[
     ),
     (
         "Finished song",
-        "For the master: held together, and loud without breaking",
+        "For the whole song: held together, and loud without breaking",
         &[
             ("comp", &[("Threshold", N(-14.0)), ("Ratio", N(2.0)), ("Attack", N(30.0)), ("Makeup", N(1.0))]),
             ("limiter", &[("Gain", N(3.0)), ("Ceiling", N(-1.0))]),

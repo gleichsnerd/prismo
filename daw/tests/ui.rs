@@ -5409,3 +5409,57 @@ fn backwards() {
     let _ = app.update(Message::ClipReverse);
     assert!(!part(&app).reverse && (part(&app).offset - (9.0 - secs)).abs() < 0.01, "{:?}", part(&app));
 }
+
+/// A voice's ready-made effects are there to be tried, one after another, and taken off again.
+#[test]
+fn a_voice_made_to_sound_better() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let t = app.track.unwrap();
+    let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::Devices));
+    shot(&app, "ready-made");
+    let kinds = |app: &App| app.set.track(t).unwrap().devices.iter().map(|d| d.kind.clone()).collect::<Vec<_>>();
+    for (press, has) in [
+        ("Clear voice", vec!["eq4", "compressor", "reverb"]),
+        ("Voice in a hall", vec!["eq4", "compressor", "hall"]),
+        ("None", vec![]),
+        ("Voice with echo", vec!["eq4", "compressor", "delay"]),
+    ] {
+        drive(&mut app, |ui| {
+            ui.click(press).unwrap();
+        });
+        assert_eq!(kinds(&app), has, "{press}");
+    }
+    shot(&app, "ready-trying");
+    // with one more of one's own, it's theirs, and they're out of the way
+    let _ = app.update(Message::AddDevice(t, "filter".into()));
+    drive(&mut app, |ui| assert!(ui.find("Clear voice").is_err()));
+    // the master has its own; instruments have them in a list
+    let _ = app.update(Message::SelectTrack(prismo_daw::model::MASTER));
+    shot(&app, "ready-master");
+    drive(&mut app, |ui| assert!(ui.find("Finished song").is_ok() && ui.find("Clear voice").is_err()));
+}
+
+/// Between two others, with all its buttons, an effect's name still has its room.
+#[test]
+fn effects_names_have_room() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let t = app.track.unwrap();
+    let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::Devices));
+    let mut bad = vec![];
+    for d in prismo_daw::devices::all().iter().filter(|d| !["split", "outside", "looper"].contains(&d.kind)) {
+        app.set.track_mut(t).unwrap().devices.clear();
+        for kind in ["utility", d.kind, "utility"] {
+            app.set.add_device(t, kind);
+        }
+        let mut ui = Simulator::with_size(settings(), iced::Size::new(3000.0, 940.0), app.view());
+        // (where it's cut or wrapped it's taller than a line, or it's hard against the button)
+        let long = d.name.chars().count() as f32 * 6.6;
+        let b = ui.find(d.name).unwrap().bounds();
+        if b.height > 20.0 || b.width < long {
+            bad.push(format!("{}: {b:?}", d.name));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

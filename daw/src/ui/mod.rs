@@ -1019,6 +1019,7 @@ pub struct App {
     pub keeping_fx: Option<(FxOf, String)>,
     /// the chain last chosen, its track and its effects: another takes its place
     chain_put: Option<(u64, Vec<u64>)>,
+    chain_name: String,
     /// a kept sound that was asked to be deleted once
     forgetting: Option<String>,
     taste: Option<(u64, u8, std::time::Instant)>,
@@ -1827,6 +1828,7 @@ impl App {
             shown_part: Default::default(),
             keeping_fx: None,
             chain_put: None,
+            chain_name: String::new(),
             forgetting: None,
             taste: None,
             record_soon: false,
@@ -8251,7 +8253,8 @@ impl App {
                 Task::none()
             }
             FxOf::All(track) => {
-                let Some(new) = crate::presets::get(None, name) else {
+                let none = (name == "None").then(Vec::new);
+                let Some(new) = none.or_else(|| crate::presets::get(None, name)) else {
                     self.status = format!("Couldn't find {name}");
                     return Task::none();
                 };
@@ -8270,7 +8273,16 @@ impl App {
                         .retain(|l| !matches!(l.target, Target::Device { device, .. } if old.contains(&device)));
                 });
                 self.chain_put = Some((track, ids));
+                self.chain_name = name.into();
+                if name == "None" {
+                    self.status = "Its effects are gone: it sounds as it was recorded".into();
+                    return Task::none();
+                }
                 self.status = format!("{name}. Choose another to try that instead");
+                // (the others stay in sight, to be tried)
+                if self.set.track(track).is_some_and(|t| self.ready_shown(t)) {
+                    return Task::none();
+                }
                 self.show_newest(track)
             }
         }

@@ -118,6 +118,9 @@ impl App {
             }
             chain = chain.push(self.instrument_card(t));
         }
+        if let Some(c) = self.ready_card(t) {
+            chain = chain.push(c);
+        }
         for d in self.effects_shown(t) {
             chain = chain.push(if d.kind == "split" { self.split_card(t, d) } else { self.device_card(t, d) });
         }
@@ -314,7 +317,51 @@ impl App {
     fn before_effects(&self, t: &Track) -> f32 {
         let inst = if t.kind == Kind::Instrument { INSTRUMENT_W + 8.0 } else { 0.0 };
         let notes = t.note_fx.len() as f32 * (NOTE_FX_W + 8.0) + if t.hears.is_some() { LAYER_W + 8.0 } else { 0.0 };
-        inst + notes + self.effects_shown(t).iter().map(|d| device_width(&d.kind) + 8.0).sum::<f32>()
+        let ready = if self.ready_shown(t) { READY_W + 8.0 } else { 0.0 };
+        inst + notes + ready + self.effects_shown(t).iter().map(|d| device_width(&d.kind) + 8.0).sum::<f32>()
+    }
+
+    /// The sets of effects that suit what's on a track, where there's room to say what each does.
+    fn ready_for(t: &Track) -> &'static [&'static str] {
+        match t.kind {
+            Kind::Audio => &[
+                "Clear voice",
+                "Voice in a hall",
+                "Voice with echo",
+                "Old telephone",
+                "Electric guitar",
+                "Worn cassette",
+            ],
+            Kind::Master => &["Finished song"],
+            _ => &[],
+        }
+    }
+
+    /// Whether they're on show: till it has effects of its own, and while one's being tried.
+    pub(super) fn ready_shown(&self, t: &Track) -> bool {
+        let trying = |d: &Device| self.chain_put.as_ref().is_some_and(|p| p.0 == t.id && p.1.contains(&d.id));
+        !Self::ready_for(t).is_empty() && !self.all_fx && t.devices.iter().all(trying)
+    }
+
+    /// Whole sets of effects to try, one after another.
+    fn ready_card<'a>(&'a self, t: &'a Track) -> Option<Element<'a, Message>> {
+        if !self.ready_shown(t) {
+            return None;
+        }
+        let of = super::FxOf::All(t.id);
+        let now = if t.devices.is_empty() { "" } else { self.chain_name.as_str() };
+        let mut list = column![container(note("Ready-made: press one, and listen")).padding([4, 0])].spacing(6);
+        let none = (!t.devices.is_empty()).then_some(("None", "As it was, with no effects"));
+        let sets = crate::presets::CHAINS.iter().filter(|c| Self::ready_for(t).contains(&c.0)).map(|c| (c.0, c.1));
+        for (name, words) in sets.chain(none) {
+            let b = button(text(name).size(12).font(SANS).width(Fill).align_x(Alignment::Center))
+                .padding([4, 7])
+                .width(124)
+                .style(chip(now == name, track_color(t.color)))
+                .on_press(Message::UseFx(of, name.into()));
+            list = list.push(row![b.on(now == name), note(words)].spacing(10).align_y(Alignment::Center));
+        }
+        Some(card(scrollable(container(list).padding(iced::Padding::ZERO.right(14))), READY_W))
     }
 
     /// Effects to add, by what they're for.
@@ -323,7 +370,11 @@ impl App {
         let of = super::FxOf::All(id);
         let mut head = row![
             text("Add an effect").size(11).font(SANS).color(DIM()).width(Fill),
-            self.all_fx.then(|| self.fx_picker(of, None, "or a whole set…")),
+            (self.all_fx || t.devices.is_empty() && !self.ready_shown(t)).then(|| self.fx_picker(
+                of,
+                None,
+                "Ready-made sets…"
+            )),
             small(if self.all_fx { "Fewer" } else { "All effects" }, false, VIOLET(), Message::AllFx(!self.all_fx)),
         ]
         .spacing(6)
@@ -3748,6 +3799,7 @@ fn note<'a>(s: &'a str) -> Element<'a, Message> {
 
 const INSTRUMENT_W: f32 = 10.0 * (super::widgets::KNOB_W + 2.0) + 20.0;
 const EFFECTS_W: f32 = 340.0;
+const READY_W: f32 = 400.0;
 
 /// How wide an effect's card is: four knobs, or five for one with many.
 /// A looper's buttons, what it's doing, and how far round it is.
@@ -3806,7 +3858,10 @@ fn device_width(kind: &str) -> f32 {
         return 330.0;
     }
     let shown = crate::devices::spec(kind).map(|s| s.params.iter().filter(|p| !p.hidden).count()).unwrap_or(0);
-    (if shown > 8 { 5.0 } else { 4.0 }) * (super::widgets::KNOB_W + 2.0) + 20.0
+    let knobs = (if shown > 8 { 5.0 } else { 4.0 }) * (super::widgets::KNOB_W + 2.0) + 20.0;
+    // (and room for its name beside all its buttons)
+    let name = crate::devices::spec(kind).map_or(0, |s| s.name.chars().count());
+    knobs.max(name as f32 * 7.8 + 262.0)
 }
 
 const NOTE_FX_W: f32 = 176.0;
