@@ -4495,6 +4495,45 @@ mod tests {
         }
     }
 
+    /// What's sung to a song stays with it when the song's made faster or slower, and till then it's
+    /// the very sound that was recorded.
+    #[test]
+    fn whats_sung_keeps_up_with_the_song() {
+        // a hit on every beat at 120, as it was heard
+        let mut v = vec![0f32; 48000 * 2 * 8];
+        for beat in 0..16 {
+            for i in 0..2400 {
+                let x = (i as f32 * 0.09).sin() * (1.0 - i as f32 / 2400.0);
+                let at = (beat * 24000 + i) * 2;
+                (v[at], v[at + 1]) = (x, x);
+            }
+        }
+        let mut pool = none();
+        pool.rate = 48000.0;
+        pool.sounds.insert(1, Arc::new(crate::pool::Audio::new(v.clone())));
+        let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+        let t = s.add_track_of("Voice", Kind::Audio, Instrument::kit());
+        crate::edit::lay_recording(&mut s, t, 1, 0.0, 8.0, 0.0).unwrap();
+        let out = bounce(&s, &pool, 48000.0, 0.0);
+        let top = v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let gain = out.iter().fold(0.0f32, |m, x| m.max(x.abs())) / top;
+        let off = out.iter().zip(&v).map(|(a, b)| (a - b * gain).abs()).fold(0.0, f32::max);
+        assert!(off < 1e-4, "{off}");
+        for bpm in [100.0, 132.0] {
+            s.tempo = bpm;
+            fill_variants(&s, &mut pool);
+            let out = bounce(&s, &pool, 48000.0, 0.0);
+            let loud = |beat: f64| {
+                let i = (beat * 60.0 / bpm * 48000.0) as usize * 2;
+                out[i..i + 4000].iter().fold(0.0f32, |m, x| m.max(x.abs()))
+            };
+            for beat in 1..15 {
+                let (on, between) = (loud(beat as f64), loud(beat as f64 + 0.5));
+                assert!(on > 0.2 && between < on * 0.25, "{bpm}, beat {beat}: {on} {between}");
+            }
+        }
+    }
+
     /// The biggest step from one frame to the next, over what a low, steady note has.
     fn clicks(out: &[f32]) -> f32 {
         out.chunks_exact(2)

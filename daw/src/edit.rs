@@ -785,6 +785,10 @@ pub fn follow_clip(set: &mut Set, clip: u64) -> bool {
 /// once round the loop is a clip over the loop, with a take for each time round. `late`: how
 /// many seconds after it was meant it was heard, so how far into it `from` is.
 pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64, late: f64) -> Option<u64> {
+    // It was played to the song, so it stays with the song if that's made faster or slower. (At this
+    // speed, it's played just as it is.)
+    let done = time::beat_at(set, time::seconds(set, from) + secs);
+    let warp = time::steady(set, from, done).then(|| time::tempo_at(set, from));
     let part = |offset: f64| AudioPart {
         sound,
         offset: offset + late,
@@ -792,7 +796,7 @@ pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64
         fade_in: 0.0,
         fade_out: 0.0,
         reverse: false,
-        warp: None,
+        warp,
         transpose: 0.0,
         ..Default::default()
     };
