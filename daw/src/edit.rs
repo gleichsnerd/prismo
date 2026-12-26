@@ -94,6 +94,32 @@ pub fn shift_song(set: &mut Set, by: i32) -> bool {
     fits
 }
 
+/// The recordings there are to go up or down with the song: singing and playing, not drums.
+fn sung(set: &mut Set) -> impl Iterator<Item = (f64, &mut AudioPart)> {
+    let drums = |n: &str| ["drum", "beat", "perc", "kick", "snare", "clap", "hat"].iter().any(|d| n.contains(d));
+    let tracks = set.tracks.iter_mut().filter(move |t| !drums(&t.name.to_lowercase()));
+    let clips = tracks.flat_map(|t| t.clips.iter_mut().chain(t.slots.iter_mut().map(|s| &mut s.clip)));
+    clips.filter(move |c| !drums(&c.name.to_lowercase())).flat_map(|c| {
+        let at = c.start;
+        c.audio.iter_mut().chain(c.takes.iter_mut().filter_map(|t| t.audio.as_mut())).map(move |a| (at, a))
+    })
+}
+
+/// Whether there are any.
+pub fn has_sung(set: &Set) -> bool {
+    sung(&mut set.clone()).next().is_some()
+}
+
+/// Move what's been sung and played to the song up or down by semitones, no faster or slower.
+pub fn shift_sung(set: &mut Set, by: i32) {
+    let was = Set { tempo_changes: set.tempo_changes.clone(), tempo: set.tempo, ..Set::default() };
+    for (at, a) in sung(set) {
+        a.transpose = (a.transpose + by as f32).clamp(-24.0, 24.0);
+        // (at its own speed, it'd go faster or slower with its pitch, as a tape does)
+        a.warp = a.warp.or(Some(time::tempo_at(&was, at)));
+    }
+}
+
 /// Fade the end of the song to nothing, on Master (in place of the last such fade, if it's been
 /// done before). How many bars that takes.
 pub fn fade_out(set: &mut Set) -> u32 {

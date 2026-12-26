@@ -627,6 +627,8 @@ pub enum Message {
     Transpose(i32),
     /// the whole song higher or lower, by semitones
     ShiftSong(i32),
+    /// what's been recorded, by as much as the song's been moved without it
+    ShiftSung,
     FitScale,
     Chord(String),
     Humanize,
@@ -974,6 +976,8 @@ pub struct App {
     pub grid: f64,
     /// the key picked for the notes editor (none: the song's own, unless it's to be any notes)
     pub scale: Option<(u8, usize)>,
+    /// how many semitones the song's been moved without what's been recorded to it
+    pub unsung: i32,
     pub any_notes: bool,
     pub step: Option<f64>,
     pub palette: Option<(String, usize)>,
@@ -1513,6 +1517,7 @@ fn step_name(m: &Message) -> String {
         "Legato" => "Join the notes up",
         "Transpose" => "Move notes higher or lower",
         "FadeOut" => "Fade out the end",
+        "ShiftSung" => "Move the recordings to the song's key",
         "ShiftSong" => "Move the whole song higher or lower",
         "Arpeggio" | "Chop" | "Ornament" | "Strum" | "Chord" => "Rework the notes",
         "Idea" => "Try an idea",
@@ -1952,6 +1957,7 @@ impl App {
             drums_hit: Default::default(),
             under: Default::default(),
             scale: None,
+            unsung: 0,
             any_notes: false,
             step: None,
             palette: None,
@@ -2496,6 +2502,7 @@ impl App {
     }
 
     fn after_history(&mut self) {
+        self.unsung = 0;
         self.selected.retain(|c| self.set.clip(*c).is_some());
         if self.open.is_some_and(|c| self.set.clip(c).is_none()) {
             self.open = None;
@@ -6431,10 +6438,20 @@ impl App {
                     self.follow_notes(seen);
                     let way = if by > 0 { "higher" } else { "lower" };
                     let key = self.song_key_name().map(|k| format!(", in {k}")).unwrap_or_default();
-                    let sung = self.set.tracks.iter().any(|t| t.clips.iter().any(|c| c.audio.is_some()));
-                    let but = if sung { ". Recordings stay as they were" } else { "" };
+                    let but = if edit::has_sung(&self.set) {
+                        self.unsung += by;
+                        (self.tab, self.panel) = (Tab::Song, true);
+                        if self.unsung == 0 { "" } else { ". “Recordings too” moves your singing with it" }
+                    } else {
+                        ""
+                    };
                     self.status = format!("The whole song's a little {way} now{key}{but}");
                 }
+            }
+            Message::ShiftSung => {
+                let by = std::mem::take(&mut self.unsung);
+                self.edit(|s| edit::shift_sung(s, by));
+                self.status = "The recordings are in the song's key now, at the same speed".into();
             }
             Message::FitScale => {
                 if let Some((root, i)) = self.key_now() {

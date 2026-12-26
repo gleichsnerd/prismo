@@ -6098,3 +6098,38 @@ fn many_tracks_stay_in_reach() {
     let _ = app.update(Message::SetView(View::Mixer));
     shot(&app, "mixer-of-many");
 }
+
+/// What's been sung can go along when the song changes key: as far, and no faster.
+#[test]
+fn singing_goes_along_to_a_new_key() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let _ = app.update(Message::ShiftSong(-1));
+    assert_eq!(app.unsung, 0, "nothing's been sung");
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let (voice, id) = (app.track.unwrap(), 9001);
+    let c = prismo_daw::edit::lay_recording(&mut app.set, voice, id, 0.0, 20.0, 0.0).unwrap();
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let loops = app.track.unwrap();
+    let d = prismo_daw::edit::lay_recording(&mut app.set, loops, 9002, 0.0, 20.0, 0.0).unwrap();
+    app.set.track_mut(loops).unwrap().name = "Drum loop".into();
+    app.set.clip_mut(c).unwrap().audio.as_mut().unwrap().warp = None;
+    let _ = app.update(Message::ShiftSong(-1));
+    let _ = app.update(Message::ShiftSong(-1));
+    assert!(app.tab == Tab::Song && app.panel && app.status.contains("Recordings too"), "{}", app.status);
+    shot(&app, "key-and-recordings");
+    drive(&mut app, |ui| {
+        ui.click("Recordings too").unwrap();
+    });
+    let part = |a: &App, c: u64| a.set.clip(c).unwrap().1.audio.clone().unwrap();
+    assert_eq!((part(&app, c).transpose, part(&app, c).warp), (-2.0, Some(app.set.tempo)));
+    assert_eq!(part(&app, d).transpose, 0.0);
+    drive(&mut app, |ui| assert!(ui.find("Recordings too").is_err()));
+    let _ = app.update(Message::Undo);
+    assert_eq!(part(&app, c).transpose, 0.0);
+    // there and back again leaves nothing to bring along
+    let _ = app.update(Message::ShiftSong(1));
+    let _ = app.update(Message::ShiftSong(-1));
+    assert_eq!(app.unsung, 0);
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}

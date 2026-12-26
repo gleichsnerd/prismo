@@ -1989,6 +1989,9 @@ impl App {
                 .spacing(4)
                 .align_y(Alignment::Center)
             }),
+            (self.unsung != 0).then(|| {
+                row![Space::new().width(80), small("Recordings too", true, MINT(), Message::ShiftSung)].spacing(4)
+            }),
             row![
                 text("Swing").size(12).font(SANS).width(80),
                 slider(0.0..=1.0, self.set.swing, Message::Swing)
