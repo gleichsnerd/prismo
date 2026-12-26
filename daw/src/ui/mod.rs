@@ -865,7 +865,13 @@ struct TakeFile {
     track: u64,
     file: PathBuf,
     w: Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>,
+    /// how loud it's been, WAVES times a second, to be seen as it comes; and the one that's coming
+    wave: Vec<f32>,
+    coming: (f32, usize),
 }
+
+/// How many times a second what's being recorded is measured, for its picture.
+const WAVES: usize = 50;
 
 pub struct App {
     pub set: Set,
@@ -892,6 +898,8 @@ pub struct App {
     /// a file for each audio track being recorded
     rec_files: Vec<TakeFile>,
     rec_frames: usize,
+    /// how often it's been round the loop
+    rec_rounds: usize,
     rec_from: Option<f64>,
     rec_audio_from: f64,
     pub meters: Vec<(f32, f32)>,
@@ -1787,6 +1795,7 @@ impl App {
             rec_notes: Vec::new(),
             rec_files: Vec::new(),
             rec_frames: 0,
+            rec_rounds: 0,
             rec_from: None,
             rec_audio_from: 0.0,
             meters: vec![(0.0, 0.0); audio::MAX_SLOTS + 1],
@@ -3020,6 +3029,7 @@ impl App {
                 self.rec_notes.clear();
                 self.rec_files.clear();
                 self.rec_frames = 0;
+                self.rec_rounds = 0;
                 let tracks = audio::Recorded::of(&self.set);
                 if !tracks.ids().is_empty() {
                     let dir = self.recordings_dir();
@@ -3040,7 +3050,13 @@ impl App {
                         let file =
                             dir.join(format!("{}-{}-{stamp}{more}.wav", sanitize(&self.set.name), sanitize(&name)));
                         match hound::WavWriter::create(&file, spec) {
-                            Ok(w) => self.rec_files.push(TakeFile { track: *id, file, w: Some(w) }),
+                            Ok(w) => self.rec_files.push(TakeFile {
+                                track: *id,
+                                file,
+                                w: Some(w),
+                                wave: vec![],
+                                coming: (0.0, 0),
+                            }),
                             Err(e) => {
                                 self.rec_files.clear();
                                 self.status = format!("Can't record to disk: {e}");
@@ -3053,7 +3069,7 @@ impl App {
                 self.recording = true;
                 self.playing = true;
                 self.send(Command::Record { from, count_in: count, tracks });
-                self.status = format!("Recording {}", self.taking());
+                self.status = format!("Recording {}. Press the red button again to stop", self.taking());
             }
             Message::ToggleLoop => {
                 self.edit(|s| s.looping = !s.looping);
@@ -8581,7 +8597,10 @@ impl App {
         let focus = self.playable().map_or(u64::MAX, |t| t.id);
         let Some(p) = &mut self.player else { return };
         p.collect();
-        self.playhead = p.shared.beat();
+        let was = std::mem::replace(&mut self.playhead, p.shared.beat());
+        if self.recording && self.playhead < was - 0.01 {
+            self.rec_rounds += 1;
+        }
         if !self.recording {
             self.playing = p.shared.playing();
         }
@@ -8604,6 +8623,11 @@ impl App {
                 let i = self.rec_frames / 2 % self.rec_files.len();
                 if let Some(w) = &mut self.rec_files[i].w {
                     let _ = w.write_sample(x);
+                }
+                let (f, each) = (&mut self.rec_files[i], self.rate as usize * 2 / WAVES);
+                f.coming = (f.coming.0.max(x.abs()), f.coming.1 + 1);
+                if f.coming.1 >= each {
+                    f.wave.push(std::mem::take(&mut f.coming).0);
                 }
                 self.rec_frames += 1;
             }
@@ -8740,6 +8764,8 @@ impl App {
         self.status.clear();
         let end = self.playhead;
         let (ls, le) = (self.set.loop_start, self.set.loop_end);
+        let rounds = self.rec_rounds;
+        let cut = |passes: usize| passes > 1 && passes == rounds + 1 && end < le - (le - ls) * 0.03;
         type Played = (u64, Vec<(f64, Note)>, Option<Vec<Vec<(f64, Note)>>>, Vec<crate::model::Moved>);
         // each armed track has what was played on the keyboard that plays it
         let played: Vec<Played> = self
@@ -8755,7 +8781,9 @@ impl App {
                 let of = |p: usize| all.iter().filter(|n| n.pass as usize == p).cloned().collect::<Vec<_>>();
                 let takes = (self.set.looping && passes > 1)
                     .then(|| (0..passes).map(|p| edit::pair_notes(&of(p), le)).collect::<Vec<_>>());
-                let moves = edit::recorded_moves(&if takes.is_some() { of(passes - 1) } else { all.clone() });
+                // (stopped part-way round, there's only part of the last)
+                let heard = passes - 1 - usize::from(cut(passes));
+                let moves = edit::recorded_moves(&if takes.is_some() { of(heard) } else { all.clone() });
                 (t.id, edit::pair_notes(&all, end), takes, moves)
             })
             .collect();
@@ -8763,7 +8791,7 @@ impl App {
         let frames = std::mem::take(&mut self.rec_frames) / 2 / taken.len().max(1);
         let from = self.rec_audio_from;
         let mut sounds = vec![];
-        for TakeFile { track, file, w } in taken {
+        for TakeFile { track, file, w, .. } in taken {
             let Some(mut w) = w else { continue };
             // whole frames only, or the file can't be finished
             if w.len() % 2 == 1 {
@@ -8817,7 +8845,7 @@ impl App {
                 }
                 match &note_takes {
                     Some(p) => {
-                        made.extend(edit::add_takes(s, *t, p, ls, le));
+                        made.extend(edit::add_takes(s, *t, p, ls, le, cut(p.len())));
                     }
                     None => {
                         made.extend(edit::add_recorded(s, *t, &notes));
@@ -8844,7 +8872,13 @@ impl App {
         if let Some(a) = added {
             self.status = a;
         } else if let Some(n) = made.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.takes.len()).max() {
-            self.status = if n > 1 {
+            let part = made
+                .iter()
+                .filter_map(|c| self.set.clip(*c))
+                .any(|(_, c)| c.takes.last().is_some_and(|t| t.name.ends_with("(part)")));
+            self.status = if n > 1 && part {
+                format!("Recorded {n} takes. The last whole one plays: double-click the clip to choose another")
+            } else if n > 1 {
                 format!("Recorded {n} takes, and the last one plays. Double-click the clip to choose another")
             } else {
                 format!("Recorded. To try again, press Undo ({}) and record once more", tips::keys("Cmd+Z"))
@@ -8985,8 +9019,18 @@ impl App {
         style::theme()
     }
 
+    /// The pictures of what's being recorded: how loud each has been, this time round, up to now.
+    pub(super) fn recording_waves(&self) -> Vec<(u64, &[f32])> {
+        let Some((from, to)) = self.recording_span() else { return vec![] };
+        let secs = time::seconds(&self.set, to) - time::seconds(&self.set, from);
+        let n = (secs.max(0.0) * WAVES as f64) as usize;
+        self.rec_files.iter().map(|f| (f.track, &f.wave[f.wave.len().saturating_sub(n)..])).collect()
+    }
+
     pub fn recording_span(&self) -> Option<(f64, f64)> {
-        if self.recording { self.rec_from.map(|f| (f, self.playhead.max(f))) } else { None }
+        // (been round once, it's from the start of the loop)
+        let from = if self.rec_rounds > 0 { Some(self.set.loop_start) } else { self.rec_from };
+        if self.recording { from.map(|f| (f, self.playhead.max(f))) } else { None }
     }
 
     pub fn can_undo(&self) -> bool {
@@ -9560,12 +9604,28 @@ mod takes {
             for i in 0..48000 {
                 w.write_sample((i as f32 * 0.05).sin() * loud).unwrap();
             }
-            app.rec_files = vec![TakeFile { track: id, file, w: Some(w) }];
+            app.rec_files = vec![TakeFile { track: id, file, w: Some(w), wave: vec![], coming: (0.0, 0) }];
             (app.rec_frames, app.recording, app.playing, app.playhead) = (48000, true, true, 4.0);
             let _ = app.update(Message::Stop);
             assert!(app.status.starts_with(says), "{loud}: {}", app.status);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What's being recorded is seen as it comes, this time round the loop and no more.
+    #[test]
+    fn a_recording_is_seen_as_it_comes() {
+        let mut app = App::new(Set { looping: true, loop_end: 4.0, tempo: 120.0, ..Set::default() }, None, false);
+        let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        let track = app.track.unwrap();
+        app.rec_files = vec![TakeFile { track, file: PathBuf::new(), w: None, wave: vec![0.5; 170], coming: (0.0, 0) }];
+        (app.recording, app.rec_from, app.playhead) = (true, Some(2.0), 3.0);
+        let seen = |app: &App| app.recording_waves().first().map(|w| w.1.len());
+        assert_eq!((app.recording_span(), seen(&app)), (Some((2.0, 3.0)), Some(25)), "half a second");
+        (app.rec_rounds, app.playhead) = (1, 1.0);
+        assert_eq!((app.recording_span(), seen(&app)), (Some((0.0, 1.0)), Some(25)));
+        app.recording = false;
+        assert!(app.recording_waves().is_empty());
     }
 
     /// It's the chosen track that's recorded, not the last one that was; but R lit by hand is meant.

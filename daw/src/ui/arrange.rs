@@ -385,6 +385,7 @@ impl App {
             selected: &self.selected,
             track: self.track,
             recording: self.recording_span(),
+            waves: self.recording_waves(),
             holding: self.holding.clone(),
         })
         .width(Fill)

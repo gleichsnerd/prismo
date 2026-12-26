@@ -595,19 +595,26 @@ pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64
     if from <= ls + 1e-6 {
         takes.push(part(0.0));
     }
+    // (stopped part-way round, the last isn't whole: the one before it is what's heard)
+    let mut whole = takes.len().checked_sub(1);
     let mut at = first;
     while secs - at > round * 0.25 {
+        if secs - at > round * 0.97 {
+            whole = Some(takes.len());
+        }
         takes.push(part(at));
         at += round;
     }
+    let cut = whole.is_none_or(|w| w + 1 < takes.len());
     let c = set.add_clip(track, ls, le - ls)?;
     let clip = set.clip_mut(c)?;
     clip.name = "Recording".into();
-    clip.audio = takes.last().cloned();
+    clip.audio = whole.and_then(|w| takes.get(w)).or(takes.last()).cloned();
+    let last = takes.len();
     clip.takes = takes
         .into_iter()
         .enumerate()
-        .map(|(k, a)| Take { name: format!("Take {}", k + 1), notes: vec![], audio: Some(a) })
+        .map(|(k, a)| Take { name: take_name(k, cut && k + 1 == last), notes: vec![], audio: Some(a) })
         .collect();
     Some(c)
 }
@@ -1406,9 +1413,21 @@ pub fn comp(set: &mut Set, clip: u64, i: usize, from: f64, to: f64) -> Option<u6
     Some(mid)
 }
 
+/// What a take's called, and whether there's only part of it.
+fn take_name(k: usize, part: bool) -> String {
+    format!("Take {}{}", k + 1, if part { " (part)" } else { "" })
+}
+
 /// Recorded notes from several times round the loop: one clip over the loop, each time round a
-/// take, the last one playing. Returns the clip's id.
-pub fn add_takes(set: &mut Set, track: u64, passes: &[Vec<(f64, Note)>], start: f64, end: f64) -> Option<u64> {
+/// take, the last one playing; or the one before, if that was cut short. Returns the clip's id.
+pub fn add_takes(
+    set: &mut Set,
+    track: u64,
+    passes: &[Vec<(f64, Note)>],
+    start: f64,
+    end: f64,
+    cut: bool,
+) -> Option<u64> {
     let id = set.add_clip(track, start, (end - start).max(0.25))?;
     let c = set.clip_mut(id)?;
     c.name = "Recording".into();
@@ -1416,7 +1435,7 @@ pub fn add_takes(set: &mut Set, track: u64, passes: &[Vec<(f64, Note)>], start: 
         .iter()
         .enumerate()
         .map(|(k, p)| Take {
-            name: format!("Take {}", k + 1),
+            name: take_name(k, cut && k + 1 == passes.len()),
             notes: p
                 .iter()
                 .filter(|(s, _)| *s >= start - 1e-6 && *s < end)
@@ -1426,7 +1445,7 @@ pub fn add_takes(set: &mut Set, track: u64, passes: &[Vec<(f64, Note)>], start: 
         })
         .collect();
     let last = c.takes.len().checked_sub(1)?;
-    use_take(set, id, last);
+    use_take(set, id, if cut { last.saturating_sub(1) } else { last });
     Some(id)
 }
 
@@ -1823,6 +1842,11 @@ mod tests {
         let c = s.clip(c).unwrap().1;
         assert!((c.start, c.length, c.takes.len()) == (8.0, 4.0, 3));
         assert_eq!(c.audio.as_ref().unwrap().offset, 4.0);
+        // stopped half-way round the third: it's there, and the second is what's heard
+        let c = lay_recording(&mut s, t, 2, 8.0, 5.0, 0.0).unwrap();
+        let c = s.clip(c).unwrap().1;
+        assert_eq!((c.takes.len(), c.takes[2].name.as_str(), c.takes[1].name.as_str()), (3, "Take 3 (part)", "Take 2"));
+        assert_eq!(c.audio.as_ref().unwrap().offset, 2.0);
     }
 
     #[test]
@@ -2008,7 +2032,7 @@ mod tests {
         let n = |k: u8, at: f64| (at, Note { key: k, start: 0.0, length: 0.5, velocity: 0.8, ..Default::default() });
         // three times round a loop over beats 4-8
         let passes = vec![vec![n(60, 4.0), n(61, 6.0)], vec![n(62, 4.0), n(63, 6.0)], vec![n(64, 4.0), n(65, 6.0)]];
-        let c = add_takes(&mut s, t, &passes, 4.0, 8.0).unwrap();
+        let c = add_takes(&mut s, t, &passes, 4.0, 8.0, false).unwrap();
         let clip = s.clip(c).unwrap().1.clone();
         assert_eq!(clip.takes.len(), 3);
         assert_eq!(clip.notes.iter().map(|n| n.key).collect::<Vec<_>>(), vec![64, 65], "the last plays");

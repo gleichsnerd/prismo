@@ -349,6 +349,8 @@ pub struct Lanes<'a> {
     pub selected: &'a [u64],
     pub track: Option<u64>,
     pub recording: Option<(f64, f64)>,
+    /// how loud what's being recorded has been, by track, a fiftieth of a second each, up to now
+    pub waves: Vec<(u64, &'a [f32])>,
     /// what's being dragged here from Browse
     pub holding: Option<crate::preview::Hear>,
 }
@@ -990,6 +992,18 @@ impl canvas::Program<Message> for Lanes<'_> {
                         Size::new((x1 - x0).max(1.0), row.h - 6.0),
                         alpha(ROSE(), 0.25),
                     );
+                    // (what's heard, as it comes: a straight line is a microphone that hears nothing)
+                    let Some((_, wave)) = self.waves.iter().find(|w| w.0 == row.track) else { continue };
+                    let each = self.zoom as f64 * self.set.tempo / 60.0 / 50.0;
+                    let (mid, tall) = (row.y + row.h / 2.0, row.h / 2.0 - 8.0);
+                    for (i, v) in wave.iter().rev().enumerate() {
+                        let x = x1 - (i as f64 * each) as f32;
+                        if x < 0.0 {
+                            break;
+                        }
+                        let up = (v.sqrt() * tall).clamp(0.75, tall);
+                        f.fill_rectangle(Point::new(x, mid - up), Size::new((each as f32).max(1.0), up * 2.0), ROSE());
+                    }
                 }
             }
         }
