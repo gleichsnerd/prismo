@@ -348,7 +348,7 @@ pub fn add_to(set: &mut Set, imp: &Imported, at: f64) -> Vec<u64> {
         }
         let inst =
             if *ch == 9 { crate::model::Instrument::kit() } else { crate::model::Instrument::prism(Some("Pluck")) };
-        let t = set.add_track(name, inst);
+        let t = set.add_player(name, inst);
         let end = notes.iter().map(|n| n.start + n.length).fold(0.0, f64::max);
         let (_, e0, len) = time::bar_of(set, end);
         let length = if (end - e0).abs() < 1e-9 { e0 } else { e0 + len };

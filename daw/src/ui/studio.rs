@@ -1302,7 +1302,7 @@ impl App {
                     *r = Recorded { zones, ..r.clone() };
                 }
                 let mut id = 0;
-                self.edit(|s| id = s.add_track_of(&name, Kind::Instrument, inst));
+                self.edit(|s| id = s.add_player(&name, inst));
                 self.track = Some(id);
                 if self.view != super::View::Studio {
                     let _ = self.update(Message::SetView(super::View::Studio));

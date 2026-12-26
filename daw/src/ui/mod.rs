@@ -418,6 +418,8 @@ pub enum Message {
     Solo(u64),
     /// No track holds the others silent any more, nor is all of it muted.
     HearAll,
+    /// the song's too loud to play cleanly: Master's turned down by as much
+    TurnDown,
     /// a track onto one end of the crossfader (-1 its left, 1 its right), or off it
     Side(u64, i8),
     Crossfade(f32),
@@ -875,6 +877,16 @@ struct TakeFile {
 /// How many times a second what's being recorded is measured, for its picture.
 const WAVES: usize = 50;
 
+/// How the song's been too loud.
+#[derive(Clone, Copy)]
+struct Over {
+    peak: f32,
+    times: u32,
+    last: std::time::Instant,
+    /// where Master was
+    volume: f32,
+}
+
 pub struct App {
     pub set: Set,
     history: History,
@@ -908,6 +920,8 @@ pub struct App {
     rec_audio_from: f64,
     pub meters: Vec<(f32, f32)>,
     pub lufs: (f32, f32, f32),
+    /// the song's been too loud: how, since Master was last turned
+    over: Option<Over>,
     pub load: f32,
     pub view: View,
     pub tab: Tab,
@@ -1370,6 +1384,7 @@ fn step_name(m: &Message) -> String {
         "RenameClip" => "Rename a clip",
         "ClipMute" => "Silence a clip",
         "HearAll" => "Hear every track",
+        "TurnDown" => "Turn the song down",
         "Split" => "Split a clip",
         "Join" => "Join clips",
         "Duplicate" => "Copy what was chosen",
@@ -1604,18 +1619,18 @@ pub fn template(name: &str) -> Set {
         // what the first steps start from: a drum clip waiting to be filled, looping
         "first" => {
             let mut s = Set { name: "My first song".into(), loop_end: 4.0, ..Set::default() };
-            let drums = s.add_track("Drums", Instrument::kit());
-            s.add_track("Bass", Instrument::prism(Some("Reese")));
-            s.add_track("Piano", Instrument::sampler("Grand piano"));
+            let drums = s.add_player("Drums", Instrument::kit());
+            s.add_player("Bass", Instrument::prism(Some("Reese")));
+            s.add_player("Piano", Instrument::sampler("Grand piano"));
             // (a bar of it: all of what's looping is there to be filled, so none of it's silent)
             s.add_clip(drums, 0.0, 4.0);
             s
         }
         "beat" => {
             let mut s = Set { name: "Beat".into(), ..Set::default() };
-            s.add_track("Drums", Instrument::kit());
-            s.add_track("Bass", Instrument::prism(Some("Reese")));
-            s.add_track("Piano", Instrument::sampler("Grand piano"));
+            s.add_player("Drums", Instrument::kit());
+            s.add_player("Bass", Instrument::prism(Some("Reese")));
+            s.add_player("Piano", Instrument::sampler("Grand piano"));
             let r = s.add_track_of("Space", Kind::Return, Instrument::kit());
             s.add_device(r, "reverb");
             s
@@ -1635,8 +1650,8 @@ pub fn template(name: &str) -> Set {
         }
         "live" => {
             let mut s = Set { name: "Live coding".into(), ..Set::default() };
-            s.add_track("Drums", Instrument::kit());
-            s.add_track("Bass", Instrument::prism(Some("Reese")));
+            s.add_player("Drums", Instrument::kit());
+            s.add_player("Bass", Instrument::prism(Some("Reese")));
             s.script = EXAMPLE.into();
             s
         }
@@ -1805,6 +1820,7 @@ impl App {
             rec_audio_from: 0.0,
             meters: vec![(0.0, 0.0); audio::MAX_SLOTS + 1],
             lufs: (-70.0, -70.0, -70.0),
+            over: None,
             load: 0.0,
             view: View::Arrange,
             tab: Tab::Devices,
@@ -4558,7 +4574,10 @@ impl App {
                 let mut made = 0;
                 let selected = self.track;
                 self.edit(|s| {
-                    made = s.add_track_of(&name, kind, inst);
+                    made = match kind {
+                        Kind::Instrument => s.add_player(&name, inst),
+                        _ => s.add_track_of(&name, kind, inst),
+                    };
                     // a new group takes the selected track in
                     if kind == Kind::Group
                         && let Some(sel) = selected
@@ -4969,6 +4988,13 @@ impl App {
                     Some(t) if !t.solo && self.hushed().is_none() => "Every track is heard again".into(),
                     _ => String::new(),
                 };
+            }
+            Message::TurnDown => {
+                let Some(by) = self.too_loud() else { return Task::none() };
+                self.edit(|s| s.master.volume = (s.master.volume - by).max(-60.0));
+                self.over = None;
+                self.status =
+                    format!("Master is {by} dB lower, so it fits. If it's too quiet now, turn your speakers up");
             }
             Message::HearAll => {
                 let plays = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
@@ -7178,10 +7204,10 @@ impl App {
                 if self.set.script.trim() == EXAMPLE.trim() && bare {
                     self.edit(|s| {
                         if !has(s, "Drums") {
-                            s.add_track("Drums", Instrument::kit());
+                            s.add_player("Drums", Instrument::kit());
                         }
                         if !has(s, "Bass") {
-                            s.add_track("Bass", Instrument::prism(Some("Reese")));
+                            s.add_player("Bass", Instrument::prism(Some("Reese")));
                         }
                     });
                     self.status = "It plays Drums and Bass, so they've been added. Press Play".into();
@@ -7803,7 +7829,7 @@ impl App {
         let inst = crate::mine::from_recording(name, &path, note);
         let title = format!("{name} keys");
         let mut made = 0;
-        self.edit(|s| made = s.add_track_of(&title, Kind::Instrument, inst));
+        self.edit(|s| made = s.add_player(&title, inst));
         self.track = Some(made);
         if self.view != View::Studio {
             self.tab = Tab::Devices;
@@ -8647,8 +8673,12 @@ impl App {
         if !self.recording {
             self.playing = p.shared.playing();
         }
+        let mut loudest = 0.0f32;
         for i in 0..self.plan.slots.len().min(self.meters.len()) {
             let (l, r) = p.shared.take_meter(i);
+            if i + 1 == self.plan.slots.len() {
+                loudest = l.max(r);
+            }
             let m = &mut self.meters[i];
             *m = (l.max(m.0 * 0.85), r.max(m.1 * 0.85));
         }
@@ -8674,6 +8704,9 @@ impl App {
                 }
                 self.rec_frames += 1;
             }
+        }
+        if self.playing {
+            self.peaked(loudest);
         }
         // what the script thread says
         let mut calls = vec![];
@@ -9245,6 +9278,27 @@ impl App {
     }
 
     /// What's keeping the song, or most of it, from being heard.
+    /// How loud the song's just got, coming out of Master (1 is as loud as there is).
+    pub fn peaked(&mut self, peak: f32) {
+        let now = std::time::Instant::now();
+        // (since it was turned, or for a while, it's been all right)
+        let volume = self.set.master.volume;
+        if self.over.is_some_and(|o| o.volume != volume || (now - o.last).as_secs_f32() > 12.0) {
+            self.over = None;
+        }
+        if peak > 1.0 {
+            let o = self.over.get_or_insert(Over { peak, times: 0, last: now, volume });
+            (o.peak, o.times, o.last) = (o.peak.max(peak), o.times + 1, now);
+        }
+    }
+
+    /// How much Master has to come down for the song to fit (dB), if it's been too loud. Once or
+    /// twice isn't heard.
+    pub fn too_loud(&self) -> Option<f32> {
+        let o = self.over.filter(|o| o.times >= 3 && o.volume == self.set.master.volume)?;
+        Some((20.0 * o.peak.log10() * 2.0).ceil() / 2.0 + 0.5)
+    }
+
     pub fn hushed(&self) -> Option<String> {
         let plays = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
         let solos: Vec<&str> = self.set.tracks.iter().filter(|t| t.solo).map(|t| t.name.as_str()).collect();

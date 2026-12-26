@@ -12,6 +12,10 @@ use crate::instrument::Expression;
 
 pub const FORMAT_VERSION: u32 = 3;
 
+/// Where a new track that plays an instrument starts (dB): several together leave room, where at
+/// full volume four are already too loud.
+pub const ROOM: f32 = -6.0;
+
 fn yes() -> bool {
     true
 }
@@ -1747,6 +1751,15 @@ impl Set {
         }
         t.devices.push(Device { id, kind: kind.into(), params, on: true, sidechain: None, state: None, part: None });
         Some(id)
+    }
+
+    /// A new track for an instrument, that leaves room for others.
+    pub fn add_player(&mut self, name: &str, inst: Instrument) -> u64 {
+        let id = self.add_track_of(name, Kind::Instrument, inst);
+        if let Some(t) = self.track_mut(id) {
+            t.volume = ROOM;
+        }
+        id
     }
 
     /// An effect at the end of one part of a split.

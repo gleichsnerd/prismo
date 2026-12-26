@@ -5463,3 +5463,39 @@ fn effects_names_have_room() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// A song that's too loud says so while it plays, and one press makes it fit.
+#[test]
+fn too_loud_is_said_and_put_right() {
+    let mut app = App::new(Set::demo(), None, false);
+    app.peaked(1.3);
+    drive(&mut app, |ui| assert!(ui.find("Too loud, so it crackles. Turn it down").is_err(), "once isn't heard"));
+    for peak in [1.2, 0.4, 1.5, 1.1] {
+        app.peaked(peak);
+    }
+    shot(&app, "too-loud");
+    let was = app.set.master.volume;
+    drive(&mut app, |ui| {
+        ui.click("Too loud, so it crackles. Turn it down").unwrap();
+    });
+    // 1.5 is 3.5 dB over
+    let by = was - app.set.master.volume;
+    assert!((3.6..=4.6).contains(&by), "{by}");
+    assert!(1.5 * 10f32.powf(-by / 20.0) < 1.0);
+    drive(&mut app, |ui| assert!(ui.find("Too loud, so it crackles. Turn it down").is_err()));
+    // turned down by hand, it's settled as well
+    (0..5).for_each(|_| app.peaked(1.4));
+    assert!(app.too_loud().is_some());
+    let _ = app.update(Message::Volume(prismo_daw::model::MASTER, -20.0));
+    assert!(app.too_loud().is_none());
+}
+
+/// Tracks added one after another leave room for each other.
+#[test]
+fn new_tracks_leave_room() {
+    let mut app = App::new(prismo_daw::ui::template("beat"), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Warm pad"))));
+    for t in app.set.tracks.iter().filter(|t| t.kind == Kind::Instrument) {
+        assert_eq!(t.volume, prismo_daw::model::ROOM, "{}", t.name);
+    }
+}

@@ -790,6 +790,18 @@ impl App {
                 Position::Top,
             )
         });
+        // more than fits comes out as crackling, and whoever hears it can't tell what from
+        let loud = self.too_loud().map(|_| {
+            tip(
+                button(text("Too loud, so it crackles. Turn it down").size(11).font(SANS))
+                    .padding([4, 8])
+                    .style(chip(true, AMBER()))
+                    .on_press(Message::TurnDown),
+                "All the tracks together are more than fits. This turns Master down by just enough",
+                "",
+                Position::Top,
+            )
+        });
         // the timeline goes by in silence while the grid has its tracks, and the way back is on another page
         let taken = (self.playing && self.view == View::Arrange && self.grid_going()).then(|| {
             tip(
@@ -819,7 +831,9 @@ impl App {
         }
         // (they make way for a message there'd be no room for: that's gone again in a moment)
         let wide = |chars: usize| chars as f32 * 6.0;
-        let beside = wide(self.hushed().map_or(0, |h| h.len() + 14)) + if self.output.is_none() { 110.0 } else { 0.0 };
+        let beside = wide(self.hushed().map_or(0, |h| h.len() + 14))
+            + if self.output.is_none() { 110.0 } else { 0.0 }
+            + if self.too_loud().is_some() { 250.0 } else { 0.0 };
         let tight = (self.size.0 - 700.0 - beside - 300.0) * 2.0 < wide(self.status.chars().count());
         let set = (self.status.is_empty() || !tight).then(|| set.spacing(4));
         let (m, s, i) = self.lufs;
@@ -855,6 +869,7 @@ impl App {
                 self.just_made().then(|| small_at("Show it", true, MINT(), Message::ShowMade, Position::Top)),
                 taken,
                 hushed,
+                loud,
                 set,
                 silent,
                 // (how loud it is belongs with mixing, and how hard the computer works only matters near the end of it)
