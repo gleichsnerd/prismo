@@ -2716,6 +2716,14 @@ impl App {
         if self.grid_instead(&message) {
             return Task::none();
         }
+        if self.out_of_sight(&message) {
+            self.status = match self.view {
+                View::Mixer => "The clip you chose is in Arrange. To take an effect off, press the x beside it",
+                _ => "The clip you chose is in Arrange. Go there to change it",
+            }
+            .into();
+            return Task::none();
+        }
         match &message {
             Message::SelectNotes(_)
             | Message::ToggleNote(_)
@@ -8207,6 +8215,17 @@ impl App {
     /// Whether it's the open clip's notes that were touched last, and they're on screen.
     pub fn in_notes(&self) -> bool {
         self.on_notes && self.tab == Tab::Editor && self.panel && self.open.is_some()
+    }
+
+    /// Whether this is for the clips that are chosen on the timeline, and they can't be seen from here:
+    /// whoever presses Delete in the mixer has something else in mind.
+    fn out_of_sight(&self, m: &Message) -> bool {
+        use Message::*;
+        let for_clips =
+            matches!(m, DeleteSelected | Cut | Duplicate | ClipMute | ClipLoop | Split | Join | MoveClips { .. });
+        // (one that's open is there to be seen below)
+        let below = self.panel && self.tab == Tab::Editor && self.open.is_some_and(|o| self.selected.contains(&o));
+        for_clips && self.view != View::Arrange && !self.selected.is_empty() && !below && !self.on_notes()
     }
 
     /// Does what some keys are for, if that makes sense with what's on screen.

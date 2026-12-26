@@ -6563,3 +6563,31 @@ fn a_track_is_renamed_in_the_mixer() {
     let _ = app.update(Message::Rename(Some(bass)));
     assert_eq!((app.renaming, app.view), (Some(bass), View::Arrange));
 }
+
+/// A clip chosen on the timeline isn't changed from where it can't be seen.
+#[test]
+fn a_clip_out_of_sight_is_left_alone() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let c = app.set.tracks[3].clips[0].id;
+    let _ = app.update(Message::SelectClip(Some(c)));
+    let was = app.set.clone();
+    for v in [View::Mixer, View::Studio, View::Stage, View::Score, View::Clips] {
+        let _ = app.update(Message::SetView(v));
+        for m in [Message::DeleteSelected, Message::Cut, Message::Duplicate, Message::ClipMute] {
+            let _ = app.update(m.clone());
+            assert_eq!(app.set, was, "{v:?} {m:?}");
+            assert!(app.status.contains("is in Arrange"), "{v:?} {m:?}: {}", app.status);
+        }
+    }
+    // it's still the one that's chosen, back where it is
+    let _ = app.update(Message::SetView(View::Arrange));
+    let _ = app.update(Message::DeleteSelected);
+    assert!(app.set.clip(c).is_none());
+    let _ = app.update(Message::Undo);
+    // and open below, it can be seen, and changed
+    let _ = app.update(Message::OpenClip(c));
+    let _ = app.update(Message::SetView(View::Mixer));
+    let _ = app.update(Message::ClipMute);
+    assert!(app.set.clip(c).unwrap().1.mute);
+}
