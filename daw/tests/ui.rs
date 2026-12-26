@@ -5660,6 +5660,11 @@ fn keys_that_suit_are_marked() {
     }
     assert!(said(&app));
     shot(&app, "keys-marked");
+    let tall = {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        ui.find(words).unwrap().bounds().height
+    };
+    assert!(tall < 18.0, "on one line: {tall}");
     let _ = app.update(Message::SelectTrack(drums));
     assert!(!said(&app));
     let _ = app.update(Message::SelectTrack(pad));

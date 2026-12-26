@@ -367,6 +367,8 @@ pub enum Message {
     FillPart(u64),
     /// the open clip's copies are changed to what it is now
     MatchTwins,
+    /// what's just been played in is put in time
+    InTime,
     /// the part of the open recording to take from another (song beats), or none
     MarkPart(Option<(f64, f64)>),
     /// the paper (light) theme on or off
@@ -1109,6 +1111,8 @@ pub struct App {
     draft: Option<(String, String)>,
     /// a file that was just made, for as long as the status says so
     made: Option<(String, PathBuf)>,
+    /// what's just been played in, and when
+    played: Option<(Vec<u64>, std::time::Instant)>,
     /// when what the status says was said
     said: std::time::Instant,
     /// the track whose R was lit by pressing Record, not by hand
@@ -1433,6 +1437,7 @@ fn step_name(m: &Message) -> String {
         "RemoveBars" => "Take out bars",
         "RepeatBars" => "Repeat bars",
         "MakeSong" => "Make it a song",
+        "InTime" => "Tidy the timing",
         "FillPart" => "Repeat a clip through its part",
         "MatchTwins" => "Change copies to match",
         "ImportAudio" | "SoundsLoaded" => "Bring in a sound",
@@ -1959,6 +1964,7 @@ impl App {
             warp_text: String::new(),
             draft: None,
             made: None,
+            played: None,
             said: std::time::Instant::now(),
             lit: None,
             carry: None,
@@ -4194,6 +4200,22 @@ impl App {
                 if let Some(p) = part {
                     self.status = format!("It plays to the end of {p}. Drag its right edge for less or more");
                 }
+            }
+            Message::InTime => {
+                let loose = self.loose();
+                self.edit(|s| {
+                    for c in loose {
+                        let Some(c) = s.clip_mut(c) else { continue };
+                        let Some(new) = edit::in_time(c) else { continue };
+                        // (the take it is, as well, or none would seem to be playing)
+                        let was = std::mem::replace(&mut c.notes, new);
+                        let now = &c.notes;
+                        c.takes.iter_mut().filter(|t| t.notes == was).for_each(|t| t.notes = now.clone());
+                    }
+                });
+                self.played = None;
+                self.status =
+                    format!("It's on the beat now. Undo ({}) puts it back as you played it", tips::keys("Cmd+Z"));
             }
             Message::MatchTwins => {
                 let (Some(c), others) = (self.open, self.behind_it()) else { return Task::none() };
@@ -9053,6 +9075,7 @@ impl App {
                 new_sounds.push((id, a.clone()));
             }
         });
+        self.played = Some((made.clone(), std::time::Instant::now())).filter(|_| added.is_none());
         if let Some(a) = added {
             self.status = a;
         } else if let Some(n) = made.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.takes.len()).max() {
@@ -9368,6 +9391,13 @@ impl App {
             _ => 8,
         };
         shown > Duration::from_secs(long)
+    }
+
+    /// What's just been played in, if it's out of time.
+    pub fn loose(&self) -> Vec<u64> {
+        let lately = self.played.as_ref().filter(|p| !self.recording && p.1.elapsed().as_secs() < 90);
+        let out = |c: &&u64| self.set.clip(**c).is_some_and(|(_, c)| c.audio.is_none() && edit::in_time(c).is_some());
+        lately.map_or(vec![], |p| p.0.iter().filter(out).copied().collect())
     }
 
     /// Whether there's a file just made to show.
@@ -9749,6 +9779,27 @@ mod takes {
         let _ = app.update(Message::Stop);
         assert!(app.status.starts_with("Recorded"), "{}", app.status);
         assert_eq!(app.set.tracks[0].clips.len(), was + 1);
+    }
+
+    /// Played a little out of time, it can be put right at once; played well, nothing's offered.
+    #[test]
+    fn loose_playing_can_be_tidied() {
+        let mut app = recording(0, &[60, 62, 64, 65]);
+        let _ = app.update(Message::Stop);
+        assert!(app.loose().is_empty());
+        let mut app = recording(0, &[60, 62, 64, 65]);
+        for (i, n) in app.rec_notes.iter_mut().enumerate() {
+            n.beat += [0.07, 0.07, -0.05, -0.05, 0.08, 0.08, 0.04, 0.04][i];
+        }
+        let _ = app.update(Message::Stop);
+        let c = app.loose()[0];
+        let was = app.set.clip(c).unwrap().1.notes.clone();
+        let _ = app.update(Message::InTime);
+        let starts: Vec<f64> = app.set.clip(c).unwrap().1.notes.iter().map(|n| n.start).collect();
+        assert!(starts.iter().all(|s| (s - s.round()).abs() < 1e-6), "{starts:?}");
+        assert!(app.loose().is_empty() && app.status.contains("on the beat"));
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.set.clip(c).unwrap().1.notes, was);
     }
 
     #[test]

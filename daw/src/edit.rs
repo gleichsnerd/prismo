@@ -760,6 +760,41 @@ pub fn quantize(notes: &mut [Note], grid: f64, strength: f64, ends: bool) {
     }
 }
 
+/// The grid notes were most likely meant to be on. Eighths, if every one of them's near one (a
+/// quicker one among them, or a triplet, isn't); or sixteenths or triplets, whichever they're nearer;
+/// or finer, if on those some that came apart would land together.
+fn meant(notes: &[Note]) -> f64 {
+    let slot = |n: &Note, g: f64| (n.start / g).round();
+    let off = |g: f64| notes.iter().map(move |n| (n.start - slot(n, g) * g).abs());
+    let together = |a: &Note, b: &Note, g: f64| (a.start - b.start).abs() > 0.09 && slot(a, g) == slot(b, g);
+    let apart = |g: f64| !notes.iter().enumerate().any(|(i, a)| notes[..i].iter().any(|b| together(a, b, g)));
+    if off(0.5).all(|x| x < 0.12) && apart(0.5) {
+        return 0.5;
+    }
+    // (loose playing can look like either: triplets are rarer, so they've to be clearly nearer)
+    let nearer = |a: f64, b: f64| if off(b).sum::<f64>() < off(a).sum::<f64>() * 0.85 { b } else { a };
+    let g = nearer(0.25, 1.0 / 3.0);
+    if apart(g) { g } else { nearer(0.125, 1.0 / 6.0) }
+}
+
+/// What was played, in time, if it's far enough out for that to be worth offering.
+pub fn in_time(c: &Clip) -> Option<Vec<Note>> {
+    if c.notes.len() < 3 {
+        return None;
+    }
+    let grid = meant(&c.notes);
+    let mut new = c.notes.clone();
+    quantize(&mut new, grid, 1.0, false);
+    for (n, was) in new.iter_mut().zip(&c.notes) {
+        // (one that was early for what comes after the clip would be lost there)
+        if n.start >= c.length - 1e-6 {
+            *n = was.clone();
+        }
+    }
+    let off = new.iter().zip(&c.notes).map(|(a, b)| (a.start - b.start).abs()).sum::<f64>() / new.len() as f64;
+    (off > 0.025).then_some(new)
+}
+
 /// Move notes into a scale (each up to the nearest key in it, ties downward).
 pub fn fit_scale(notes: &mut [Note], root: u8, mask: &[bool; 12]) {
     for n in notes {
@@ -2265,6 +2300,50 @@ mod tests {
         // a song with no parts has none to fill
         s.markers.clear();
         assert!(parts(&s).is_empty() && to_fill(&s, b).is_none());
+    }
+
+    /// What's played by hand is put where it was meant to be, whatever its rhythm; what's in time
+    /// already isn't touched.
+    #[test]
+    fn played_notes_are_put_in_time() {
+        let clip = |at: &[f64]| Clip {
+            id: 1,
+            name: "Recorded".into(),
+            start: 0.0,
+            length: 4.0,
+            notes: at.iter().map(|s| Note { key: 60, start: *s, length: 0.2, ..Default::default() }).collect(),
+            looped: None,
+            moved: vec![],
+            carries: vec![],
+            groove: None,
+            audio: None,
+            color: None,
+            mute: false,
+            takes: vec![],
+            script: None,
+        };
+        let sway = [0.06, -0.05, 0.04, 0.07, -0.04, -0.06, 0.05, 0.03, -0.07];
+        let rhythms: [&[f64]; 6] = [
+            &[0.0, 1.0, 2.0, 3.0],
+            &[0.0, 0.5, 1.0, 1.5, 2.5, 3.0, 3.5],
+            &[0.0, 0.75, 1.0, 1.25, 2.0, 2.75, 3.25],
+            &[0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0, 4.0 / 3.0, 5.0 / 3.0, 2.0, 3.0],
+            &[1.0, 1.0, 1.0, 2.5, 2.5, 2.5],
+            // (one quick note among slow ones)
+            &[0.0, 0.5, 1.0, 1.5, 1.75, 2.0, 2.5, 3.0],
+        ];
+        for meant in rhythms {
+            let played: Vec<f64> = meant.iter().zip(sway).map(|(m, s)| (m + s * 0.8f64).max(0.0)).collect();
+            let new = in_time(&clip(&played)).unwrap_or_else(|| panic!("{meant:?}"));
+            for (n, m) in new.iter().zip(meant) {
+                assert!((n.start - m).abs() < 1e-6, "{meant:?}: {played:?} to {}", n.start);
+            }
+            assert!(in_time(&clip(meant)).is_none(), "{meant:?} is in time");
+        }
+        // early for the bar after, it stays, or it'd not be heard
+        let new = in_time(&clip(&[0.1, 0.9, 2.1, 3.95])).unwrap();
+        assert_eq!(new[3].start, 3.95);
+        assert!(in_time(&clip(&[0.1, 1.1])).is_none(), "two notes don't say");
     }
 
     /// Backwards plays the piece that was there, not another part of the recording; twice is as it

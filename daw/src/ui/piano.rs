@@ -309,7 +309,8 @@ impl App {
                 .spacing(6),
         ]
         .spacing(6)
-        .width(if fits.is_some() { 370 } else { 300 });
+        // (wide enough for the longest of those: the keys stay where they are as the words change)
+        .width(340);
         let keys = surface(Keys {
             lowest: self.lowest(),
             held: self.held.iter().map(|h| h.n).collect(),
