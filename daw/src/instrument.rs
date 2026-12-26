@@ -120,8 +120,13 @@ impl Running {
                         vibrato: 0.0,
                         rate: rate as f64,
                     };
-                    if !PRISM_PATCHES.iter().any(|(n, _)| Some(*n) == patch.as_deref()) {
-                        r.apply(inst, crate::sounds::values(inst));
+                    let sound = crate::sounds::values(inst);
+                    if PRISM_PATCHES.iter().any(|(n, _)| Some(*n) == patch.as_deref()) {
+                        // (it's all there but how loud it's to be beside the others)
+                        let level: Vec<_> = sound.iter().filter(|v| v.0 == "out_gain").cloned().collect();
+                        r.apply(inst, &level);
+                    } else {
+                        r.apply(inst, sound);
                     }
                     r.apply(inst, values);
                     Some(r)

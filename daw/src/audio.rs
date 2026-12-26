@@ -4597,6 +4597,71 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
+    /// A track that plays one sound: a chord, or a line if it's a bass.
+    fn plays(inst: Instrument) -> Set {
+        let bass = inst.label().starts_with("Bass");
+        let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+        let t = s.add_track("x", inst);
+        s.track_mut(t).unwrap().volume = 0.0;
+        let c = s.add_clip(t, 0.0, 8.0).unwrap();
+        let note = |start: f64, length: f64, key: u8| crate::model::Note {
+            key,
+            start,
+            length,
+            velocity: 0.8,
+            ..Default::default()
+        };
+        let bar = |b: f64| match bass {
+            true => [36, 36, 43, 34].iter().enumerate().map(|(k, n)| note(b + k as f64 * 0.5, 0.45, *n)).collect(),
+            false => [60, 64, 67].iter().map(|n| note(b, 1.8, *n)).collect::<Vec<_>>(),
+        };
+        s.clip_mut(c).unwrap().notes = (0..4).flat_map(|b| bar(b as f64 * 2.0)).collect();
+        s
+    }
+
+    fn how_loud(s: &Set) -> f32 {
+        crate::export::loudness(&bounce(s, &none(), 48000.0, 0.0), 48000)
+    }
+
+    /// Trying one sound after another isn't a shock. (Effects are as quiet as they like, and what's
+    /// struck is short: those only mustn't be too loud.)
+    #[test]
+    fn sounds_are_as_loud_as_each_other() {
+        let synth = crate::sounds::SYNTH.iter().map(|s| Instrument::prism(Some(s.1)));
+        let more = crate::instrument::PRISM_PATCHES.iter().map(|p| Instrument::prism(Some(p.0)));
+        let own = crate::model::Synth::ALL.into_iter().flat_map(|y| y.sounds());
+        let own = own.filter_map(|s| Instrument::own(s.1));
+        let mut bad = vec![];
+        for i in synth.chain(more).chain(own) {
+            let (label, loud) = (i.label(), how_loud(&plays(i)));
+            let (least, most) = match label.split(" · ").next().unwrap() {
+                // (their outputs are about as low as they go)
+                _ if label.ends_with("Glacier") || label.ends_with("Starlight") => (-21.5, -12.5),
+                "Effect" => (-40.0, -13.5),
+                "Pluck" => (-22.5, -14.0),
+                "Bass" => (-22.5, -16.0),
+                _ => (-21.5, -14.0),
+            };
+            if !(least..=most).contains(&loud) {
+                bad.push(format!("{label}: {loud:.1}"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// A song from before the sounds were levelled is as loud as it was.
+    #[test]
+    fn older_songs_keep_their_loudness() {
+        for (name, moved) in [("Glass choir", -7.5), ("Reese", 6.0), ("Wobble", 6.0)] {
+            let s = plays(Instrument::prism(Some(name)));
+            let now = how_loud(&s);
+            let old = s.to_json().replacen("\"version\": 3", "\"version\": 2", 1);
+            let old = Set::from_json(&old).unwrap();
+            assert!((now - how_loud(&old) - moved).abs() < 0.2, "{name}");
+            assert_eq!(Set::from_json(&old.to_json()).unwrap(), old, "only once");
+        }
+    }
+
     #[test]
     fn overlapping_clips_crossfade() {
         let mut pool = none();

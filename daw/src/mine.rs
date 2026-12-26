@@ -25,6 +25,9 @@ struct Kept {
     /// knobs of one's own that turn it
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     knobs: Vec<Modulator>,
+    /// kept since the built-in sounds were made as loud as each other
+    #[serde(default)]
+    levelled: bool,
 }
 
 static ELSEWHERE: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -76,7 +79,7 @@ pub fn keep(name: &str, inst: &Instrument, mods: &[Modulator]) -> Result<(), Str
         k.routes.retain(|r| matches!(r.target, Target::Instrument { .. }));
     }
     knobs.retain(|k| !k.routes.is_empty());
-    let text = serde_json::to_string_pretty(&Kept { name: name.into(), instrument: inst, knobs })
+    let text = serde_json::to_string_pretty(&Kept { name: name.into(), instrument: inst, knobs, levelled: true })
         .map_err(|e| e.to_string())?;
     // all of it or none: a full disk mustn't spoil the one that was there
     let part = file(name).with_extension("part");
@@ -84,7 +87,11 @@ pub fn keep(name: &str, inst: &Instrument, mods: &[Modulator]) -> Result<(), Str
 }
 
 fn read(p: &Path) -> Option<Kept> {
-    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+    let mut k: Kept = serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()?;
+    if !k.levelled {
+        crate::sounds::as_loud_as_before(&mut k.instrument);
+    }
+    Some(k)
 }
 
 pub fn get(name: &str) -> Option<Instrument> {

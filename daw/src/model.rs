@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::instrument::Expression;
 
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 fn yes() -> bool {
     true
@@ -1845,6 +1845,10 @@ impl Set {
             return Err(format!("this set is format {version}, newer than this Prismo reads ({FORMAT_VERSION})"));
         }
         let mut set: Set = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        if version < 3 {
+            // (the built-in sounds were made as loud as each other: a song from before keeps its own)
+            set.tracks.iter_mut().for_each(|t| crate::sounds::as_loud_as_before(&mut t.instrument));
+        }
         set.version = FORMAT_VERSION;
         set.master.id = MASTER;
         set.master.kind = Kind::Master;
@@ -1859,7 +1863,7 @@ impl Set {
         let bass = s.add_track("Bass", Instrument::prism(Some("Reese")));
         let drums = s.add_track("Drums", Instrument::kit());
         let keys = s.add_track("Keys", Instrument::sampler("Keys"));
-        for (t, db) in s.tracks.iter_mut().zip([-9.0, -7.0, -5.0, -6.0]) {
+        for (t, db) in s.tracks.iter_mut().zip([-7.0, -13.0, -5.0, -6.0]) {
             t.volume = db;
         }
         let chords: [[u8; 3]; 4] = [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 55, 59]];

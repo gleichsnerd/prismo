@@ -528,6 +528,99 @@ fn read(line: &str, kit: bool) -> Vec<(String, f32)> {
 type Values = HashMap<String, f32>;
 
 /// The same for the DAW's own synths.
+/// How much each is turned up or down (dB) so that, played one after another, none is a shock
+/// beside the rest: measured, as the test `sounds_are_as_loud_as_each_other` does.
+const LEVEL: &[(&str, f32)] = &[
+    ("Deep sub", 3.0),
+    ("Double bass", -4.5),
+    ("Electric bass", -5.5),
+    ("Gliding sub", 2.0),
+    ("Growl machine", -2.0),
+    ("Reese", 6.0),
+    ("Hollow bass", 2.5),
+    ("Metal bass", 3.0),
+    ("Picked bass", -2.5),
+    ("Round bass", 2.0),
+    ("Solid bass", 2.5),
+    ("Talking bass", 1.5),
+    ("Wobble", 6.0),
+    ("Angry machine", -4.0),
+    ("Giant gong", -2.0),
+    ("Comb bell", 6.0),
+    ("Church bell", -2.5),
+    ("Church organ", -2.0),
+    ("Crystal keys", -6.0),
+    ("Dance piano", 1.5),
+    ("Dusty piano", 2.0),
+    ("Electric keys", 2.0),
+    ("Game console", 1.0),
+    ("Glockenspiel", 3.0),
+    ("Hammered dulcimer", 5.0),
+    ("Metal organ", -6.5),
+    ("Soft organ", -2.0),
+    ("Suitcase piano", -1.5),
+    ("Tubular bells", -2.5),
+    ("Upright strings", 1.5),
+    ("Vibraphone", 3.5),
+    ("Bright lead", -2.5),
+    ("Harmonica", -2.0),
+    ("Hyper lead", -2.0),
+    ("Vocal lead", -3.5),
+    ("Wide saws", -1.5),
+    ("Wire lead", -4.5),
+    ("Bowed metal", -6.0),
+    ("Bowed strings", 5.0),
+    ("Dark drone", -2.0),
+    ("Frozen lake", -4.5),
+    ("Glass choir", -7.5),
+    ("Glass pad", -2.0),
+    ("Singing bowls", -4.0),
+    ("Slow sweep", -1.5),
+    ("Banjo", 1.0),
+    ("Clay pots", 2.0),
+    ("Harp", 2.5),
+    ("Nylon guitar", 2.0),
+    ("Pluck", 4.0),
+    ("Steel drum", 2.0),
+    ("Thumb piano", 1.0),
+];
+
+/// The same for a sound by its name.
+fn level(name: &str) -> f32 {
+    LEVEL.iter().find(|l| l.0 == name).map_or(0.0, |l| l.1)
+}
+
+/// The control that sets how loud an instrument is after everything else (dB).
+fn loudness_of(inst: &Instrument) -> Option<(&'static str, &str)> {
+    match inst {
+        Instrument::Prism { patch: Some(p), .. } => Some(("out_gain", p)),
+        Instrument::Own { sound: Some(s), .. } => Some(("volume", s)),
+        _ => None,
+    }
+}
+
+/// Keeps an instrument from before they were levelled as loud as it was.
+pub fn as_loud_as_before(inst: &mut Instrument) {
+    let Some((id, name)) = loudness_of(inst) else { return };
+    let by = level(name);
+    if by != 0.0 && inst.value(id).is_none() {
+        let was = resting(inst, id).unwrap_or(0.0) - by;
+        inst.set_value(id, was);
+    }
+}
+
+/// A sound's settings, with its level.
+fn levelled(id: &str, name: &str, mut v: Vec<(String, f32)>) -> Vec<(String, f32)> {
+    let by = level(name);
+    if by != 0.0 {
+        match v.iter_mut().find(|x| x.0 == id) {
+            Some(x) => x.1 += by,
+            None => v.push((id.into(), by)),
+        }
+    }
+    v
+}
+
 fn own() -> &'static HashMap<String, (Vec<(String, f32)>, Values)> {
     static OWN: OnceLock<HashMap<String, (Vec<(String, f32)>, Values)>> = OnceLock::new();
     OWN.get_or_init(|| {
@@ -538,6 +631,7 @@ fn own() -> &'static HashMap<String, (Vec<(String, f32)>, Values)> {
                 .filter_map(|w| w.split_once('='))
                 .filter_map(|(id, v)| Some((id.to_string(), v.parse().ok()?)))
                 .collect();
+            let v = levelled("volume", name, v);
             (name.to_string(), (v.clone(), v.into_iter().collect()))
         })
         .collect()
@@ -549,6 +643,7 @@ fn all() -> &'static HashMap<(bool, String), (Vec<(String, f32)>, Values)> {
     ALL.get_or_init(|| {
         let mut all = HashMap::new();
         let mut add = |kit: bool, name: &str, v: Vec<(String, f32)>| {
+            let v = if kit { v } else { levelled("out_gain", name, v) };
             let map = v.iter().cloned().collect();
             all.insert((kit, name.to_string()), (v, map));
         };
@@ -610,6 +705,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_level_is_for_a_sound() {
+        for (name, _) in LEVEL {
+            let known = SYNTH.iter().any(|s| s.1 == *name)
+                || crate::instrument::PRISM_PATCHES.iter().any(|p| p.0 == *name)
+                || Instrument::own(name).is_some();
+            assert!(known, "{name}");
+        }
+    }
+
+    #[test]
     fn every_sound_sets_real_controls() {
         let check = |i: &Instrument, name: &str| {
             assert!(!values(i).is_empty(), "{name}");
@@ -629,7 +734,9 @@ mod tests {
                 assert!(GROUPS.contains(g) && seen.insert(n), "{n}");
                 let i = Instrument::own(n).unwrap();
                 check(&i, n);
-                assert_eq!(values(&i).len(), line.split_whitespace().count(), "{n}");
+                // (every word of it's understood; and there's its level, if it doesn't set its own)
+                let more = (level(n) != 0.0 && !line.contains("volume=")) as usize;
+                assert_eq!(values(&i).len(), line.split_whitespace().count() + more, "{n}");
             }
         }
         for (n, line) in KITS {
