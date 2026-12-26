@@ -4526,6 +4526,11 @@ impl App {
                 self.open = next;
                 self.selected = next.into_iter().collect();
                 self.after_history();
+                if next.is_none() {
+                    // (that was all of it)
+                    self.status = format!("Deleted the clip. Undo ({}) brings it back", tips::keys("Cmd+Z"));
+                    return Task::none();
+                }
                 self.status = format!(
                     "Took it out{}. Undo ({}) puts it back",
                     if close { " and closed the gap" } else { ", and the rest stays in time" },
@@ -7696,6 +7701,14 @@ impl App {
                         1 => "The clip's one note is chosen".into(),
                         n => format!("All {n} notes are chosen. For every clip, click an empty place above first"),
                     };
+                    return task;
+                }
+                // (a recording that's open is marked from end to end)
+                let sung = self.open_clip().filter(|(_, c)| c.audio.is_some() && shown && just);
+                if let Some((from, to)) = sung.map(|(_, c)| (c.start, c.start + c.length)) {
+                    let task = self.update(Message::MarkPart(Some((from, to))));
+                    self.status =
+                        "All of the recording is chosen. For every clip, click an empty place above first".into();
                     return task;
                 }
                 self.selected = self.set.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();

@@ -16,7 +16,7 @@
   back after. Record while it goes round and each note stays as you play it, a layer at a
   time; Undo takes off the last layer and keeps recording. Tidy what I played moves only what you
   just played onto the beat.
-- Select all, with a clip just opened, chooses its notes: it used to choose every clip in the
+- Select all, with a clip just opened, chooses its notes, or all of a recording: it used to choose every clip in the
   song, for Delete to take away. Cut, Copy and new tracks made elsewhere say what they did.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.

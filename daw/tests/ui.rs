@@ -6731,4 +6731,20 @@ fn everything_is_what_is_in_front_of_you() {
     let _ = app.update(Message::SelectClip(None));
     key(&mut app, "Cmd+A");
     assert_eq!((app.selected.len(), app.status.as_str()), (all, &*format!("All {all} clips in the song are chosen")));
+    // a recording that's open is all of what's in front of you, too
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let t = app.track.unwrap();
+    app.set.looping = false;
+    let sung = prismo_daw::edit::lay_recording(&mut app.set, t, 7001, 0.0, 20.0, 0.0).unwrap();
+    for k in ["Delete", "Cmd+X"] {
+        let _ = app.update(Message::OpenClip(sung));
+        key(&mut app, "Cmd+A");
+        assert!(app.status.starts_with("All of the recording is chosen") && app.part.is_some(), "{}", app.status);
+        shot(&app, "recording-all-chosen");
+        key(&mut app, k);
+        assert_eq!((clips(&app), app.set.clip(sung).is_none()), (all, true), "only that goes");
+        let says = if k == "Delete" { "Deleted the clip. " } else { "Cut the clip. " };
+        assert!(app.status.starts_with(says), "{}", app.status);
+        key(&mut app, "Cmd+Z");
+    }
 }
