@@ -133,7 +133,9 @@ impl App {
     /// What goes round is the clip that's open, as long as it is now.
     pub(super) fn keep_looping(&mut self) {
         let Some(l) = &self.looping else { return };
-        let Some(open) = self.open.filter(|c| self.can_loop(*c)) else {
+        // (while it's recorded into, it's that one, whatever's looked at meanwhile)
+        let which = if self.recording { Some(l.clip) } else { self.open };
+        let Some(open) = which.filter(|c| self.can_loop(*c)) else {
             return self.end_loop();
         };
         let (another, alone) = (open != l.clip, l.alone.is_some());

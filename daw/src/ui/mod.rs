@@ -2695,6 +2695,13 @@ impl App {
         !self.clipboard.is_empty()
     }
 
+    /// Something that has to wait till the recording's done.
+    fn not_yet(&mut self, what: &str) -> Task<Message> {
+        self.tempo = format!("{:.1}", self.set.tempo);
+        self.status = format!("Still recording. Press the red button first, then {what}");
+        Task::none()
+    }
+
     fn act(&mut self, message: Message) -> Task<Message> {
         if self.recording {
             match message {
@@ -2717,13 +2724,35 @@ impl App {
                 | Message::Opened(Some(_))
                 | Message::Template(_)
                 | Message::ImportedProject(Some(Ok(_)))
+                | Message::ExportOpen
+                | Message::Bounce
+                | Message::ExportStems
                 | Message::RemoveTrack(_) => drop(self.act(Message::Stop)),
                 Message::Redo => return Task::none(),
                 // (what's recorded is one stretch from where it began: jumping about in the middle of it
                 // would put the rest in the wrong place)
-                Message::Seek(_) | Message::ToStart => {
-                    self.status = "Still recording. Press the red button first, then go where you like".into();
-                    return Task::none();
+                Message::Seek(_) | Message::ToStart => return self.not_yet("go where you like"),
+                // (nor can what it's played to change under it, or whether it's kept)
+                Message::ToggleLoop
+                | Message::SetLoop(..)
+                | Message::LoopClip
+                | Message::PunchSet(_)
+                | Message::TogglePunch => return self.not_yet("change the loop"),
+                Message::Nudge(_)
+                | Message::Tap
+                | Message::TempoSubmit
+                | Message::AddTempo
+                | Message::TempoAt(..)
+                | Message::TempoSmooth(_)
+                | Message::RemoveTempo(_) => return self.not_yet("change the speed"),
+                Message::BeatsPerBar(_) | Message::AddMeter | Message::MeterAt(..) | Message::RemoveMeter(_) => {
+                    return self.not_yet("change the beats in a bar");
+                }
+                Message::Arm(_) => return self.not_yet("choose what records"),
+                Message::DeleteSelected | Message::Cut
+                    if !self.on_notes() && self.clip_loops().is_some_and(|l| self.selected.contains(&l.0)) =>
+                {
+                    return self.not_yet("take the clip away");
                 }
                 _ => {}
             }
@@ -10502,6 +10531,50 @@ mod takes {
             assert_eq!(count(&app), was + left);
         }
         assert_eq!(app.kept(), own);
+    }
+
+    /// Nothing that's pressed while it records loses what's played, or moves what it's played to.
+    #[test]
+    fn a_recording_is_not_disturbed() {
+        let others: Vec<fn(&App) -> Message> = vec![
+            |a| Message::OpenClip(a.set.tracks[1].clips[0].id),
+            |_| Message::CloseEditor,
+            |_| Message::ToggleLoop,
+            |_| Message::LoopClip,
+            |_| Message::SetLoop(0.0, 4.0),
+            |_| Message::Nudge(5.0),
+            |a| Message::Arm(a.set.tracks[0].id),
+            |_| Message::DeleteSelected,
+            |a| Message::SelectTrack(a.set.tracks[1].id),
+            |_| Message::SetView(View::Mixer),
+        ];
+        for (i, other) in others.into_iter().enumerate() {
+            let mut app = App::new(Set::demo(), None, false);
+            let (t, c) = (app.set.tracks[0].id, app.set.tracks[0].clips[0].id);
+            let _ = app.update(Message::OpenClip(c));
+            app.playing = true;
+            let _ = app.update(Message::LoopClip);
+            app.set.track_mut(t).unwrap().arm = true;
+            (app.recording, app.rec_from, app.playhead) = (true, Some(0.0), 3.0);
+            let loop_of = |a: &App| (a.set.loop_start, a.set.loop_end, a.set.looping, a.set.tempo);
+            let (was, notes) = (loop_of(&app), app.set.clip(c).unwrap().1.notes.len());
+            let m = other(&app);
+            let _ = app.update(m);
+            assert_eq!((loop_of(&app), app.clip_loops()), (was, Some((c, false))), "{i}");
+            assert_eq!(app.playable().map(|t| t.id), Some(t), "{i}: the letters are for what records");
+            for (beat, on) in [(1.0, true), (1.5, false)] {
+                let what = audio::Played::Note;
+                app.rec_notes.push(RecNote { beat, pass: 0, key: 61, velocity: 0.8, on, what, who: 0 });
+            }
+            let _ = app.update(Message::Tick);
+            let _ = app.update(Message::Stop);
+            assert_eq!(app.set.clip(c).unwrap().1.notes.len(), notes + 1, "{i}");
+        }
+        // to export it, it's stopped, with what's been played kept
+        let mut app = recording(0, &[60, 62]);
+        let was = app.set.tracks[0].clips.len();
+        let _ = app.update(Message::ExportOpen);
+        assert_eq!((app.recording, app.set.tracks[0].clips.len()), (false, was + 1));
     }
 
     #[test]

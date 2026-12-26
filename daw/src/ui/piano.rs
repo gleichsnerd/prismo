@@ -111,8 +111,16 @@ impl App {
         }
     }
 
-    /// The chosen track, if notes make it sound.
+    /// The track that's played by hand: the chosen one, if notes make it sound; or while it records,
+    /// one that's recorded, whatever else is looked at meanwhile.
     pub(super) fn playable(&self) -> Option<&crate::model::Track> {
+        let lit = |t: &&crate::model::Track| t.arm && t.kind == Kind::Instrument;
+        if self.recording
+            && !self.track.and_then(|t| self.set.track(t)).is_some_and(|t| lit(&t))
+            && let Some(t) = self.set.tracks.iter().find(lit)
+        {
+            return Some(t);
+        }
         self.track.and_then(|t| self.set.track(t)).filter(|t| t.kind == Kind::Instrument)
     }
 
