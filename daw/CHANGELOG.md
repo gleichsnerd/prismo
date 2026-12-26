@@ -21,6 +21,7 @@
 - Choosing another track lets go of the clip that was chosen, so Delete isn't for something
   you're no longer looking at.
 - Loop only part of a clip: pick the notes in it, or drag across a recording, and Loop this part.
+  For drums, drag along the numbers over the grid.
 - Click somewhere else in the song while a clip loops and it plays from there: it used to jump
   straight back.
 - A stray click no longer spoils a recording: the playhead, the loop, the speed and what's

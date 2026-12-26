@@ -763,7 +763,7 @@ impl App {
             }
             (View::Score, ..) => "The song as code: change it and run it, or copy it somewhere.",
             (_, Tab::Editor, true) if self.on_drum_grid() => {
-                "Click a square for a hit, or drag along a row for several. Click a drum's name to hear it."
+                "Click a square for a hit, or drag along a row for several. Drag along the numbers to loop just those beats."
             }
             (_, Tab::Editor, true)
                 if self.open_clip().is_some_and(|(_, c)| c.audio.is_some() && !c.takes.is_empty()) =>

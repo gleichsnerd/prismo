@@ -107,11 +107,38 @@ impl App {
         if self.open != Some(clip) {
             task = self.update(Message::OpenClip(clip));
         }
+        let part = self.part_to_loop().filter(|p| p.0 == clip).map(|p| p.1);
+        self.begin_round(clip, part);
+        task
+    }
+
+    /// Have only some of the open clip go round, from one beat of what it holds to another: it's
+    /// started if it wasn't going, and moved there if it was.
+    pub(super) fn loop_part(&mut self, from: f64, to: f64) {
+        let Some((_, c)) = self.open_clip().filter(|(_, c)| self.can_loop(c.id)) else { return };
+        let (clip, skip) = (c.id, c.looped.map_or(0.0, |l| l.from));
+        let once = c.looped.map_or(c.length, |l| l.end - l.from).min(c.length);
+        let (a, b) = ((from - skip).max(0.0), (to - skip).min(once));
+        if b - a < 0.25 {
+            return;
+        }
+        let part = (b - a < once - 1e-6).then_some((a, b));
+        match &mut self.looping {
+            Some(l) if l.clip == clip => {
+                l.part = part;
+                self.keep_looping();
+                self.say_it_loops();
+            }
+            _ => self.begin_round(clip, part),
+        }
+    }
+
+    fn begin_round(&mut self, clip: u64, part: Option<(f64, f64)>) {
         self.step_done();
         let s = &self.set;
         self.looping = Some(Looping {
             clip,
-            part: self.part_to_loop().filter(|p| p.0 == clip).map(|p| p.1),
+            part,
             was: (s.loop_start, s.loop_end, s.looping),
             whole: s.loop_start < 1e-6 && s.loop_end >= s.length() - 1e-6,
             alone: None,
@@ -121,6 +148,10 @@ impl App {
             let _ = self.update(Message::Seek(self.set.loop_start));
             let _ = self.update(Message::TogglePlay);
         }
+        self.say_it_loops();
+    }
+
+    fn say_it_loops(&mut self) {
         if self.playing {
             self.status =
                 self.loops_unheard().unwrap_or_else(|| match self.looping.as_ref().is_some_and(|l| l.part.is_some()) {
@@ -128,7 +159,6 @@ impl App {
                     false => "It goes round while you change it. Space stops and starts it".into(),
                 });
         }
-        task
     }
 
     /// Why the clip that goes round can't be heard, and what to do about it.
@@ -302,6 +332,41 @@ mod tests {
         let _ = app.update(Message::MarkPart(Some((42.0, 45.5))));
         let _ = app.update(Message::LoopClip);
         assert_eq!((app.set.loop_start, app.set.loop_end), (42.0, 45.5));
+    }
+
+    /// Played while only a part goes round, it's put where it was played, there.
+    #[test]
+    fn layers_go_in_the_part() {
+        use crate::audio::{Played, RecNote};
+        let mut app = App::new(Set::demo(), None, false);
+        let (t, c) = (app.set.tracks[2].id, app.set.tracks[2].clips[0].clone());
+        let _ = app.update(Message::OpenClip(c.id));
+        app.playing = true;
+        let _ = app.update(Message::LoopBeats(4.0, 8.0));
+        assert_eq!((app.set.loop_start, app.set.loop_end), (c.start + 4.0, c.start + 8.0));
+        // moved along, and to all of it, and back
+        let _ = app.update(Message::LoopBeats(8.0, 12.0));
+        assert_eq!((app.set.loop_start, app.set.loop_end), (c.start + 8.0, c.start + 12.0));
+        let _ = app.update(Message::LoopBeats(0.0, c.length));
+        assert_eq!((app.set.loop_end, app.goes_round(&c)), (c.start + c.length, None));
+        let _ = app.update(Message::LoopBeats(4.0, 8.0));
+        app.set.track_mut(t).unwrap().arm = true;
+        (app.recording, app.rec_from, app.playhead) = (true, Some(c.start + 4.0), c.start + 6.0);
+        for (pass, at) in [(0, 5.0), (1, 6.5)] {
+            for (beat, on) in [(at, true), (at + 0.25, false)] {
+                let beat = c.start + beat;
+                app.rec_notes.push(RecNote { beat, pass, key: 51, velocity: 0.8, on, what: Played::Note, who: 0 });
+            }
+        }
+        let _ = app.update(Message::Tick);
+        // (it stays there till it's stopped)
+        let _ = app.update(Message::LoopBeats(0.0, 4.0));
+        assert_eq!(app.set.loop_start, c.start + 4.0);
+        let _ = app.update(Message::Stop);
+        let new =
+            |a: &App| a.set.clip(c.id).unwrap().1.notes[c.notes.len()..].iter().map(|n| n.start).collect::<Vec<_>>();
+        assert_eq!(new(&app), [5.0, 6.5], "{}", app.status);
+        assert!(app.status.starts_with("Added 2 layers"), "{}", app.status);
     }
 
     /// A track made while only one's heard isn't left solo, whether it's saved then or later.

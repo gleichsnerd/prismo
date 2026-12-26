@@ -1744,6 +1744,7 @@ impl App {
                                 .flat_map(|(h, n)| (h.low..=h.high.min(127)).map(move |k| (k, n.clone())))
                                 .collect(),
                             first: self.helping(),
+                            can_round: self.can_loop(c.id),
                             round: self.goes_round(c),
                         })
                         .width(Fill)

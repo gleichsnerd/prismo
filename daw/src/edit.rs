@@ -1041,8 +1041,9 @@ pub fn in_time(c: &Clip) -> Option<Vec<Note>> {
 }
 
 /// The same for notes played over a clip that has others: they stay where they are. What was early
-/// for the clip's end was meant for its start, as it goes round.
-pub fn in_time_over(c: &Clip, played: &[Note]) -> Option<Vec<Note>> {
+/// for the clip's end was meant for its start, as it goes round; or for the start of the `part` of it
+/// that did.
+pub fn in_time_over(c: &Clip, played: &[Note], part: Option<(f64, f64)>) -> Option<Vec<Note>> {
     let mut left = played.to_vec();
     let mut which = vec![];
     for (i, n) in c.notes.iter().enumerate() {
@@ -1061,8 +1062,10 @@ pub fn in_time_over(c: &Clip, played: &[Note]) -> Option<Vec<Note>> {
     let off = new.iter().zip(&its).map(|(a, b)| (a.start - b.start).abs()).sum::<f64>() / its.len() as f64;
     let mut all = c.notes.clone();
     for (i, mut n) in which.into_iter().zip(new) {
-        if n.start >= end - 1e-6 {
-            n.start = from;
+        // (it's what crosses over that end that does: anything after it was never in there)
+        let round = part.filter(|p| c.notes[i].start < p.1).unwrap_or((from, end));
+        if n.start >= round.1 - 1e-6 {
+            n.start = round.0;
         }
         all[i] = n;
     }
@@ -2747,9 +2750,13 @@ mod tests {
         let id = s.add_clip(t, 0.0, 4.0).unwrap();
         let c = s.clip_mut(id).unwrap();
         c.notes = [0.3, 1.05, 2.06, 3.94].map(at).to_vec();
-        let new = in_time_over(c, &c.notes[1..]).unwrap();
+        let new = in_time_over(c, &c.notes[1..], None).unwrap();
         assert_eq!(new.iter().map(|n| n.start).collect::<Vec<_>>(), [0.3, 1.0, 2.0, 0.0]);
-        assert!(in_time_over(c, &c.notes[2..]).is_none(), "two notes don't say");
+        assert!(in_time_over(c, &c.notes[2..], None).is_none(), "two notes don't say");
+        // only a part going round, it's that part's
+        c.notes = [1.05, 2.06, 2.94].map(at).to_vec();
+        let new = in_time_over(c, &c.notes, Some((1.0, 3.0))).unwrap();
+        assert_eq!(new.iter().map(|n| n.start).collect::<Vec<_>>(), [1.0, 2.0, 1.0]);
     }
 
     #[test]

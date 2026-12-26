@@ -6826,3 +6826,23 @@ fn playing_from_elsewhere_leaves_the_loop() {
         assert!(app.status.contains("stopped looping"), "{}", app.status);
     }
 }
+
+/// Dragged along the numbers over the drums, those beats go round; clicked, it's that number's bar.
+#[test]
+fn drums_loop_by_their_numbers() {
+    let mut app = App::new(Set::demo(), None, false);
+    let c = app.set.tracks[2].clips[0].clone();
+    let _ = app.update(Message::OpenClip(c.id));
+    app.playing = true;
+    let around = |a: &App| (a.set.loop_start - c.start, a.set.loop_end - c.start);
+    // (sixteen beats across the grid)
+    let at = |beat: f32| Point::new(116.0 + (SIZE.width - 116.0) / 16.0 * (beat + 0.5), PANEL_TOP + 46.0);
+    let was = app.set.clip(c.id).unwrap().1.notes.len();
+    drive(&mut app, |ui| drag(ui, at(5.0), at(6.0)));
+    assert_eq!(around(&app), (5.0, 7.0), "{}", app.status);
+    drive(&mut app, |ui| drag(ui, at(3.0), at(1.0)));
+    assert_eq!(around(&app), (1.0, 4.0));
+    drive(&mut app, |ui| click(ui, at(9.0)));
+    assert_eq!(around(&app), (8.0, 12.0), "its bar");
+    assert_eq!(app.set.clip(c.id).unwrap().1.notes.len(), was, "and no drum's hit");
+}

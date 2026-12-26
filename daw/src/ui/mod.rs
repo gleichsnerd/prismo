@@ -195,6 +195,8 @@ pub enum Message {
     /// heard, or the rest with it
     LoopClip,
     LoopAlone,
+    /// only from one beat of what the open clip holds to another
+    LoopBeats(f64, f64),
     /// Escape: close whatever is on top
     Dismiss,
     LanesScrolled(f32),
@@ -2812,6 +2814,7 @@ impl App {
                 Message::ToggleLoop
                 | Message::SetLoop(..)
                 | Message::LoopClip
+                | Message::LoopBeats(..)
                 | Message::PunchSet(_)
                 | Message::TogglePunch => return self.not_yet("change the loop"),
                 Message::Nudge(_)
@@ -3350,6 +3353,7 @@ impl App {
             }
             Message::LoopClip => return self.loop_clip(),
             Message::LoopAlone => self.loop_alone(),
+            Message::LoopBeats(a, b) => self.loop_part(a, b),
             Message::ToStart if self.looping.is_some() => {
                 self.playhead = self.set.loop_start;
                 self.send(Command::Seek(self.playhead));
@@ -10232,7 +10236,7 @@ impl App {
         match () {
             _ if c.audio.is_some() => None,
             _ if fresh.is_empty() => edit::in_time(c),
-            _ => edit::in_time_over(c, &fresh),
+            _ => edit::in_time_over(c, &fresh, self.goes_round(c)),
         }
     }
 

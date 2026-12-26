@@ -48,6 +48,8 @@ pub struct Grid<'a> {
     pub first: bool,
     /// only this much of it goes round
     pub round: Option<(f64, f64)>,
+    /// it can be made to, by the numbers at the top
+    pub can_round: bool,
 }
 
 #[derive(Default)]
@@ -58,6 +60,8 @@ pub struct State {
     name: Option<usize>,
     /// squares being filled (or cleared) by a drag: the drum, whether filled, and the last of them
     paint: Option<(u8, bool, usize)>,
+    /// beats being picked along the numbers: where that began, and where it is
+    count: Option<(usize, usize)>,
 }
 
 /// Where a drum's name has the way to another sound, across.
@@ -70,6 +74,12 @@ impl Grid<'_> {
     fn cell(&self, bounds: Rectangle) -> Size {
         let rows = self.pads.len().max(1) as f32;
         Size::new((bounds.width - NAMES) / self.steps() as f32, ((bounds.height - HEAD) / rows).min(32.0))
+    }
+    /// Which beat's number is there, or nearest.
+    fn number(&self, bounds: Rectangle, x: f32) -> usize {
+        let beat = ((x - NAMES) / self.cell(bounds).width) as f64 * self.step;
+        let last = (self.clip.extent() - 1e-6).max(0.0) as usize;
+        (beat.max(0.0) as usize).min(last)
     }
     fn at(&self, bounds: Rectangle, p: Point) -> Option<(u8, f64)> {
         if p.x < NAMES || p.y < HEAD {
@@ -103,6 +113,21 @@ impl canvas::Program<Message> for Grid<'_> {
         if let Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
             state.modifiers = *m;
             return None;
+        }
+        if let Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) = event
+            && let Some((a, b)) = state.count.take()
+        {
+            // (one that's only clicked is for its bar)
+            let bar = self.beats_per_bar.max(1) as usize;
+            let (from, to) = if a == b { (a / bar * bar, (a / bar + 1) * bar) } else { (a.min(b), a.max(b) + 1) };
+            return Some(canvas::Action::publish(Message::LoopBeats(from as f64, to as f64)).and_capture());
+        }
+        if let Event::Mouse(mouse::Event::CursorMoved { position }) = event
+            && let Some((a, was)) = state.count
+        {
+            let b = self.number(bounds, position.x - bounds.x);
+            state.count = Some((a, b));
+            return (b != was).then(|| canvas::Action::request_redraw().and_capture());
         }
         if let Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) = event {
             state.paint.take()?;
@@ -146,6 +171,11 @@ impl canvas::Program<Message> for Grid<'_> {
         }
         let Event::Mouse(mouse::Event::ButtonPressed(b)) = event else { return None };
         let p = cursor.position_in(bounds)?;
+        if self.can_round && *b == Button::Left && p.x >= NAMES && p.y < HEAD {
+            let n = self.number(bounds, p.x);
+            state.count = Some((n, n));
+            return Some(canvas::Action::request_redraw().and_capture());
+        }
         if p.x < NAMES {
             if p.y < HEAD {
                 return None;
@@ -188,6 +218,11 @@ impl canvas::Program<Message> for Grid<'_> {
         let steps = self.steps();
         let per_beat = (1.0 / self.step).round().max(1.0) as usize;
         let per_bar = per_beat * self.beats_per_bar.max(1) as usize;
+        if let Some((a, b)) = state.count {
+            let x = |beat: usize| NAMES + (beat as f64 / self.step) as f32 * c.width;
+            let (from, to) = (x(a.min(b)), x(a.max(b) + 1).min(bounds.width));
+            f.fill_rectangle(Point::new(from, 0.0), Size::new(to - from, HEAD - 2.0), alpha(MINT(), 0.35));
+        }
         // the count: 1 2 3 4
         for s in (0..steps).step_by(per_beat) {
             f.fill_text(Text {
