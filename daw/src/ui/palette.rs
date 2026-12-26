@@ -50,6 +50,10 @@ const ALSO: &[(&str, &str)] = &[
     ("add auto pan", "left right"),
     ("add dimension", "widen wide stereo"),
     ("add gate", "noise hiss hum background clean"),
+    (
+        "make it a song",
+        "arrange arrangement structure layout longer extend loop finish verse chorus intro outro build drop",
+    ),
     ("add a marker", "verse chorus bridge intro section part label"),
     ("add a group", "folder bus together"),
     ("tie a knob", "midi learn map mapping cc assign controller"),
@@ -196,6 +200,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Keep what I just played".into(), "".into(), Message::KeepPlayed),
         ("Stage: play live".into(), "".into(), Message::SetView(View::Stage)),
         ("Code: the song as Wish".into(), "".into(), Message::SetView(View::Score)),
+        ("Make it a song: lay the loop out from start to end".into(), "".into(), Message::MakeSong),
         ("See the whole song".into(), "".into(), Message::ZoomAll),
         ("Find a sound".into(), "".into(), Message::FindSound),
         ("Play notes with the computer keyboard".into(), "".into(), Message::TogglePiano),

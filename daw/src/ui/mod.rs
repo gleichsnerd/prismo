@@ -401,6 +401,8 @@ pub enum Message {
     InsertBars(f64, u32),
     RemoveBars(f64, u32),
     RepeatBars(f64, u32),
+    /// the loop there is, laid out as a whole song
+    MakeSong,
     TempoAt(usize, String, String),
     RemoveTempo(usize),
     AddMeter,
@@ -1421,6 +1423,7 @@ fn step_name(m: &Message) -> String {
         "InsertBars" => "Add bars",
         "RemoveBars" => "Take out bars",
         "RepeatBars" => "Repeat bars",
+        "MakeSong" => "Make it a song",
         "ImportAudio" | "SoundsLoaded" => "Bring in a sound",
         "AddScene" => "Add a scene",
         "SceneDelete" => "Delete a scene",
@@ -4481,6 +4484,27 @@ impl App {
             Message::RepeatBars(at, n) => {
                 self.edit(|s| edit::repeat_bars(s, at, n));
                 self.status = "Those bars play twice now".into();
+            }
+            Message::MakeSong => {
+                let mut s = self.set.clone();
+                match edit::make_song(&mut s) {
+                    Ok(parts) => {
+                        self.edit(|x| *x = s);
+                        self.selected.clear();
+                        (self.open, self.part) = (None, None);
+                        let _ = self.update(Message::SetView(View::Arrange));
+                        let _ = self.update(Message::ToStart);
+                        let _ = self.update(Message::ZoomAll);
+                        let long = self.set.seconds(self.set.length()).round() as u64;
+                        self.status = format!(
+                            "Your song has {} parts and lasts {}:{:02}. Press Play, then move things about, or Undo",
+                            parts.len(),
+                            long / 60,
+                            long % 60
+                        );
+                    }
+                    Err(why) => self.status = why.into(),
+                }
             }
             Message::AddTempo => {
                 // on the beat: it's where changes are said to be

@@ -38,13 +38,19 @@ pub const STEPS: [(&str, &str); 7] = [
 /// Where to go from there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
+    Song,
     Tune,
     Sing,
     Mix,
     Share,
 }
 
-const NEXT: [(&str, &str, Next); 4] = [
+const NEXT: [(&str, &str, Next); 5] = [
+    (
+        "Make it a song",
+        "Your loop laid out with a start, a main part, a break and an end, to change as you like",
+        Next::Song,
+    ),
     ("Add a tune", "Ready-made chords and tunes that go with what you have. Click one to hear it", Next::Tune),
     ("Sing over it", "A track for your voice, or anything a microphone hears", Next::Sing),
     ("Balance it", "How loud each track is, on the Mixer", Next::Mix),
@@ -172,9 +178,17 @@ impl App {
         self.steps.as_ref().is_some_and(|s| s.now() == Some(step))
     }
 
+    /// Whether what's there is a loop of several parts that could be laid out as a song.
+    pub(super) fn a_loop(&self) -> bool {
+        let playing = self.set.tracks.iter().filter(|t| !t.clips.is_empty()).count();
+        let bars = crate::time::bar_of(&self.set, (self.set.length() - 1e-6).max(0.0)).0 as usize + 1;
+        playing > 1 && bars <= crate::edit::LOOP_BARS
+    }
+
     /// Take the user to where the current step happens.
     pub(super) fn next_step(&mut self, n: Next) -> iced::Task<Message> {
         match n {
+            Next::Song => self.update(Message::MakeSong),
             Next::Tune => {
                 let _ = self.update(Message::SetView(super::View::Arrange));
                 self.panel = true;
@@ -609,6 +623,9 @@ impl App {
                 let marked = (self.set.looping && *beat >= a && *beat < b && last > first)
                     .then(|| (crate::time::bar_start(&self.set, first), last - first + 1));
                 let bar = bar + 1;
+                if self.a_loop() {
+                    items.push(item("Make it a song", "", false, vec![Message::MakeSong]));
+                }
                 if let Some((at, n)) = marked {
                     let which = format!("Play bars {} to {} twice", first + 1, last + 1);
                     items.push(item(&which, "", false, vec![Message::RepeatBars(at, n)]));

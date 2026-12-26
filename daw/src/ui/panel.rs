@@ -1886,7 +1886,15 @@ impl App {
                 small("+ Mark here", false, MINT(), Message::AddMarker(self.playhead))
             ]
             .align_y(Alignment::Center),
-            note("Name the verse or the chorus, and jump to it here or on the Stage.")
+            note("Name the verse or the chorus, and jump to it here or on the Stage."),
+            self.a_loop().then(|| {
+                row![
+                    small("Make it a song", false, MINT(), Message::MakeSong),
+                    note("Lays your loop out with a start, a main part, a break and an end."),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+            }),
         ]
         .spacing(6);
         for (i, m) in self.set.markers.iter().enumerate() {

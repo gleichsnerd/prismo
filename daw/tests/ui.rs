@@ -5499,3 +5499,25 @@ fn new_tracks_leave_room() {
         assert_eq!(t.volume, prismo_daw::model::ROOM, "{}", t.name);
     }
 }
+
+/// From a loop to a song in one press, and back with one Undo.
+#[test]
+fn a_loop_made_a_song() {
+    let mut app = App::new(Set::demo(), None, false);
+    let was = app.set.clone();
+    let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::Song));
+    shot(&app, "loop-song-before");
+    drive(&mut app, |ui| {
+        ui.click("Make it a song").unwrap();
+    });
+    assert_eq!(app.set.markers.len(), 6);
+    assert!(app.status.starts_with("Your song has 6 parts and lasts 2:17"), "{}", app.status);
+    shot(&app, "loop-song-after");
+    // it's not a loop any more, so it isn't offered
+    drive(&mut app, |ui| assert!(ui.find("Make it a song").is_err()));
+    let now = app.set.clone();
+    let _ = app.update(Message::MakeSong);
+    assert!(app.set == now && app.status.contains("already"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was);
+}

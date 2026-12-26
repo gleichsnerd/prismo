@@ -1195,6 +1195,128 @@ pub fn repeat_bars(set: &mut Set, beat: f64, bars: u32) {
     }
 }
 
+/// The longest thing that's still a loop to make a song of, in bars.
+pub const LOOP_BARS: usize = 16;
+
+/// What a track's for in a song, as near as can be told.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Role {
+    Drums,
+    Bass,
+    /// what the rest stands on: chords, mostly
+    Bed,
+    /// what's listened to: a tune, or a voice
+    Tune,
+}
+
+fn role(t: &crate::model::Track) -> Role {
+    let name = format!("{} {}", t.name, t.instrument.label()).to_lowercase();
+    let is = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    if t.kind == Kind::Audio {
+        // (its instrument's of no account)
+        let name = t.name.to_lowercase();
+        return match () {
+            _ if ["drum", "beat", "perc"].iter().any(|w| name.contains(w)) => Role::Drums,
+            _ if name.contains("bass") => Role::Bass,
+            _ => Role::Tune,
+        };
+    }
+    if matches!(t.instrument, Instrument::Kit { .. }) || is(&["drum", "perc"]) {
+        return Role::Drums;
+    }
+    let notes: Vec<&Note> = t.clips.iter().flat_map(|c| &c.notes).collect();
+    let many = notes.len().max(1) as f64;
+    if is(&["bass"]) || !notes.is_empty() && notes.iter().map(|n| n.key as f64).sum::<f64>() / many < 47.0 {
+        return Role::Bass;
+    }
+    // (several at a time are chords)
+    let at_once = |c: &Clip, n: &Note| c.notes.iter().filter(|o| (o.start - n.start).abs() < 0.05).count();
+    let thick: usize = t.clips.iter().flat_map(|c| c.notes.iter().map(|n| at_once(c, n))).sum();
+    if thick as f64 / many > 1.8 || is(&["pad", "chord"]) { Role::Bed } else { Role::Tune }
+}
+
+/// A loop made into a song: laid out with a start, a build, the whole of it, a break and an end,
+/// each marked, by bringing its tracks in and out. What the parts were called, or why not.
+pub fn make_song(set: &mut Set) -> Result<Vec<String>, &'static str> {
+    let plays = |t: &&crate::model::Track| !t.clips.is_empty();
+    let first = set.tracks.iter().flat_map(|t| &t.clips).map(|c| c.start).reduce(f64::min);
+    let Some(first) = first else { return Err("There's nothing on the timeline to make a song of yet") };
+    let from = time::bar_of(set, first.max(0.0)).0;
+    let end = set.tracks.iter().flat_map(|t| &t.clips).map(|c| c.start + c.length).fold(0.0, f64::max);
+    let bars = time::bar_of(set, (end - 1e-6).max(0.0)).0 + 1 - from;
+    if bars as usize > LOOP_BARS {
+        return Err("It's long enough to be a song already. Right-click the numbers along the top to repeat bars");
+    }
+    let mut roles: Vec<(u64, Role)> = set.tracks.iter().filter(plays).map(|t| (t.id, role(t))).collect();
+    if roles.len() < 2 {
+        return Err("Add another part first. A song's made by bringing parts in and out, and there's only one");
+    }
+    // something has to be there from the start
+    for spare in [Role::Tune, Role::Bass, Role::Drums] {
+        if !roles.iter().any(|r| r.1 == Role::Bed)
+            && let Some(r) = roles.iter_mut().find(|r| r.1 == spare)
+        {
+            r.1 = Role::Bed;
+        }
+    }
+    let has = |r: Role| roles.iter().any(|x| x.1 == r);
+    use Role::*;
+    // (with no tune to hold back, the bass is)
+    let build: &[Role] = if has(Tune) { &[Bed, Drums, Bass] } else { &[Bed, Drums] };
+    let pause: &[Role] = if has(Tune) { &[Bed, Tune] } else { &[Bed, Bass] };
+    let all: &[Role] = &[Bed, Drums, Bass, Tune];
+    let who = |of: &[Role]| roles.iter().filter(|r| of.contains(&r.1)).map(|r| r.0).collect::<Vec<u64>>();
+    // about eight bars each, and the main part twice that
+    let some = ((8.0 / bars as f64).round() as usize).max(1);
+    let most = if bars > 8 { some } else { some * 2 };
+    let mut parts = vec![("Start", some, who(&[Bed]))];
+    if who(build).len() < roles.len() && who(build).len() > who(&[Bed]).len() {
+        parts.push(("Build", some, who(build)));
+    }
+    parts.push(("Main", most, who(all)));
+    parts.push(("Break", some, who(pause)));
+    parts.push(("Main again", most, who(all)));
+    parts.push(("End", some, who(&[Bed])));
+
+    if from > 0 {
+        remove_bars(set, 0.0, from);
+    }
+    let long = time::bar_start(set, bars);
+    let once: Vec<(u64, Vec<Clip>)> = set.tracks.iter().map(|t| (t.id, t.clips.clone())).collect();
+    // (this has the knobs' moves, the tempo and the rest go round with it)
+    let times: usize = parts.iter().map(|p| p.1).sum();
+    for _ in 1..times {
+        repeat_bars(set, 0.0, bars);
+    }
+    set.markers.clear();
+    set.tracks.iter_mut().for_each(|t| t.clips.clear());
+    let mut at = 0.0;
+    for (name, times, who) in &parts {
+        set.markers.push(crate::model::Marker { beat: at, name: name.to_string() });
+        for (id, clips) in once.iter().filter(|o| who.contains(&o.0)) {
+            // one that's all of the loop goes round and round, as one; several are laid out again
+            let whole = matches!(&clips[..], [c] if c.start < 1e-6 && (c.length - long).abs() < 1e-6);
+            for k in 0..if whole { 1 } else { *times } {
+                for c in clips {
+                    let mut new = Clip { id: set.new_id(), start: at + k as f64 * long + c.start, ..c.clone() };
+                    if whole {
+                        new.length = long * *times as f64;
+                        if *times > 1 && new.looped.is_none() {
+                            new.looped = Some(crate::model::Looped { start: 0.0, end: long, from: 0.0 });
+                        }
+                    }
+                    if let Some(t) = set.track_mut(*id) {
+                        t.clips.push(new);
+                    }
+                }
+            }
+        }
+        at += long * *times as f64;
+    }
+    (set.looping, set.loop_start, set.loop_end) = (false, 0.0, at);
+    Ok(parts.iter().map(|p| p.0.to_string()).collect())
+}
+
 /// The part of a line from `from` to `to`, its beats counted from `from`.
 pub fn piece(p: &[Point], from: f64, to: f64) -> Vec<Point> {
     let mut all = p.to_vec();
@@ -1958,6 +2080,83 @@ mod tests {
         let (_, x) = s.clip(j).unwrap();
         assert_eq!((x.start, x.length, x.notes.len()), (4.0, 8.0, 3));
         assert_eq!(x.notes[2].start, 6.0);
+    }
+
+    /// A loop becomes a song: parts come in and go out, everything in it is from the loop, and it
+    /// sounds in its main part as the loop did.
+    #[test]
+    fn a_loop_becomes_a_song() {
+        let mut s = Set::demo();
+        let was = s.clone();
+        let parts = make_song(&mut s).unwrap();
+        assert_eq!(parts, ["Start", "Build", "Main", "Break", "Main again", "End"]);
+        assert_eq!(s.length(), 64.0 * 4.0);
+        let playing = |s: &Set, beat: f64| -> Vec<String> {
+            let on = |t: &&crate::model::Track| t.clips.iter().any(|c| c.start <= beat && beat < c.start + c.length);
+            s.tracks.iter().filter(on).map(|t| t.name.clone()).collect()
+        };
+        // (the tune comes in half-way round)
+        let at = |n: &str| s.markers.iter().find(|m| m.name == n).unwrap().beat + 9.0;
+        assert_eq!(playing(&s, at("Start")), ["Pad"]);
+        assert_eq!(playing(&s, at("Build")), ["Pad", "Bass", "Drums"]);
+        assert_eq!(playing(&s, at("Main")), ["Pad", "Bass", "Drums", "Keys"]);
+        assert_eq!(playing(&s, at("Break")), ["Pad", "Keys"]);
+        assert_eq!(playing(&s, at("End")), ["Pad"]);
+        // one clip to a part, where the loop was one
+        assert_eq!(s.tracks[2].clips.len(), 3);
+        let mut ids: Vec<u64> = s.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), s.tracks.iter().map(|t| t.clips.len()).sum::<usize>());
+        // the same as it was, in the middle of it
+        let from = at("Main") - 9.0;
+        for (a, b) in was.tracks.iter().zip(&s.tracks) {
+            let heard = |t: &crate::model::Track, from: f64| {
+                let mut v: Vec<(i64, u8)> = vec![];
+                for c in &t.clips {
+                    for p in c.passes(0.0, c.length) {
+                        for n in c.notes.iter().filter(|n| n.start >= p.from && n.start < p.to) {
+                            v.push((((c.start + p.at + n.start - p.from - from) * 1000.0).round() as i64, n.key));
+                        }
+                    }
+                }
+                v.retain(|n| (0..16000).contains(&n.0));
+                v.sort();
+                v
+            };
+            assert_eq!(heard(a, 0.0), heard(b, from), "{}", a.name);
+        }
+        assert!(make_song(&mut s).is_err(), "it's a song already");
+        assert_eq!(Set::from_json(&s.to_json()).unwrap(), s);
+    }
+
+    /// Whatever's in it: only one part's not enough, and with no chords something else starts.
+    #[test]
+    fn songs_of_any_loop() {
+        assert!(make_song(&mut Set::default()).is_err());
+        let demo = Set::demo();
+        for mask in 1u32..16 {
+            for (bars, from) in [(1.0, 0.0), (2.0, 8.0), (3.0, 4.0), (4.0, 0.0), (8.0, 0.0), (16.0, 0.0)] {
+                let mut s = demo.clone();
+                for (i, t) in s.tracks.iter_mut().enumerate() {
+                    t.clips.retain(|_| mask & (1 << i) != 0);
+                    for c in &mut t.clips {
+                        (c.start, c.length) = (from, bars * 4.0);
+                    }
+                }
+                let made = make_song(&mut s);
+                assert_eq!(made.is_ok(), mask.count_ones() > 1, "{mask:b} {bars}");
+                if made.is_err() {
+                    continue;
+                }
+                for (m, next) in s.markers.iter().zip(s.markers.iter().skip(1).map(|m| m.beat).chain([s.length()])) {
+                    let here = s.tracks.iter().filter(|t| t.clips.iter().any(|c| c.start == m.beat)).count();
+                    assert!(here > 0 && next > m.beat, "{mask:b} {bars} {}", m.name);
+                }
+                let mins = s.seconds(s.length()) / 60.0;
+                assert!((1.0..4.5).contains(&mins), "{bars}: {mins}");
+            }
+        }
     }
 
     /// Backwards plays the piece that was there, not another part of the recording; twice is as it
