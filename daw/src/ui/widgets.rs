@@ -14,10 +14,10 @@ pub const KNOB_H: f32 = 76.0;
 
 /// A control's name, cut to fit under it.
 pub fn short(label: &str) -> String {
-    if label.chars().count() <= 11 {
+    if label.chars().count() <= 12 {
         return label.into();
     }
-    format!("{}…", label.chars().take(10).collect::<String>().trim_end())
+    format!("{}…", label.chars().take(11).collect::<String>().trim_end())
 }
 
 /// A press of the mouse, and whether it's the second of a double click. As slow as computers let one

@@ -575,7 +575,7 @@ impl App {
         if moves {
             grid = grid.push(self.moves(t));
         }
-        for chunk in shown.chunks(10).filter(|_| !moves) {
+        for chunk in shown.chunks(if shown.len() > 20 { 9 } else { 10 }).filter(|_| !moves) {
             let mut r = row![].spacing(2);
             for p in chunk {
                 let Some(real) = crate::devices::really(&t.instrument, p) else { continue };
@@ -652,6 +652,9 @@ impl App {
         }
         let empty = (specs.is_empty() && main.is_empty())
             .then(|| note("It has no controls to show here. Its window has them all"));
+        // (the scroll bar has room of its own beside them)
+        let room = if shown.len() > 20 { 14.0 } else { 0.0 };
+        let grid = container(grid).padding(iced::Padding::ZERO.right(room));
         let mut body = column![head, empty, scrollable(grid).height(Fill)].spacing(8);
         if let Some(k) = self.own_knobs(t) {
             body = body.push(k);

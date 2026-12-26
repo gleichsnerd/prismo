@@ -7,6 +7,7 @@
 
 pub mod arrange;
 mod bluetooth;
+mod bubble;
 pub mod clips;
 pub mod decks;
 pub mod grid;

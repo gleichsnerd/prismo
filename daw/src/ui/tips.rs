@@ -4,8 +4,6 @@
 //! (`about`), so a button can't be added without one being looked for: in debug builds the ones
 //! that have none are noted (`missing`), and a test fails on them.
 
-use std::time::Duration;
-
 use iced::mouse::Cursor;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::widget::{column, container, row, text, tooltip};
@@ -449,6 +447,9 @@ pub fn plain_choice(label: &str, c: &str) -> String {
         ("Route", "None") => return "Buses only".into(),
         ("Route", "Serial") => return "In a row".into(),
         ("Route", "Parallel") => return "Side by side".into(),
+        ("Warp source", "A" | "B" | "C") => return format!("Osc. {c}"),
+        ("Warp source", "F1") => return "Filter 1".into(),
+        ("Warp source", "F2") => return "Filter 2".into(),
         ("Follow", "Osc A") => return "Osc. A".into(),
         _ => {}
     }
@@ -884,7 +885,7 @@ pub fn tip<'a>(
         border: iced::Border { color: ink(iced::color!(0x343a4c)), width: 1.0, radius: 6.0.into() },
         ..Default::default()
     });
-    tooltip(what, bubble, at).gap(6).delay(Duration::from_millis(350)).into()
+    super::bubble::bubble(what, bubble, at)
 }
 
 /// Whether a button for this stays on or off, and isn't only pressed.
