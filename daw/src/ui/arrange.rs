@@ -754,6 +754,11 @@ impl App {
             (View::Clips, ..) if self.set.tracks.iter().all(|t| t.slots.is_empty()) => {
                 "Click a square to put a clip in it, or press the red button and play one in. Clips go round and round."
             }
+            (View::Clips, Tab::Editor, true)
+                if self.open_clip().is_some_and(|(_, c)| c.notes.is_empty() && c.audio.is_none()) =>
+            {
+                "Click in the clip below to add notes, or press the red button and play them."
+            }
             (View::Clips, ..) if self.grid_going() => {
                 "Like it? Press the red button, and what you start and stop here is laid out as a song in Arrange."
             }

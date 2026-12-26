@@ -11114,7 +11114,7 @@ mod takes {
         let _ = app.update(Message::SetView(View::Clips));
         app.playing = true;
         assert!(app.record_in_square() && app.taking_square());
-        assert!(app.piano_on() && app.clicking, "with letters to play, and clicks to keep time");
+        assert!(app.piano_on(), "with letters to play");
         assert!(app.status.contains("Press the red button or the square to end it"), "{}", app.status);
         // again, for its end
         assert!(app.record_in_square() && app.status.starts_with("Until the next bar"), "{}", app.status);
@@ -11123,6 +11123,16 @@ mod takes {
         let _ = app.update(Message::SetView(View::Clips));
         let _ = app.update(Message::GridFromSong);
         assert!(!app.record_in_square());
+        // but with a new one open and nothing in it, that's to be played in
+        let drums = app.set.tracks[2].id;
+        let _ = app.update(Message::GridAdd(drums, 5));
+        let new = app.open.unwrap();
+        app.playing = true;
+        assert!(app.record_in_square() && app.taking_square() && app.track == Some(drums));
+        app.launcher.taking = None;
+        let _ = app.update(Message::AddNote { key: 36, start: 0.0, length: 0.25 });
+        assert!(app.open == Some(new) && !app.record_in_square(), "it has something in it now");
+        app.playing = false;
         assert!(app.recording_line().starts_with("Recording which clips"), "{}", app.recording_line());
         // and if none is, nothing's said to be recording any more
         (app.recording, app.playing) = (true, true);

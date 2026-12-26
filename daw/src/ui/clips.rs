@@ -33,7 +33,7 @@ pub(super) const LEAST: usize = 6;
 
 /// A square being recorded into: from which beat played, and until which once that's known.
 #[derive(Clone, Copy, Debug)]
-struct Taking {
+pub(super) struct Taking {
     track: u64,
     row: usize,
     from: f64,
@@ -57,7 +57,7 @@ pub struct State {
     pub at: Option<(u64, usize)>,
     /// a clip that plays only while it's held, and its track
     holding: Option<u64>,
-    taking: Option<Taking>,
+    pub(super) taking: Option<Taking>,
     /// what's to be recorded into once the microphone's there: a square, and whether with a bar to get ready
     pub(super) soon: Option<(u64, usize, bool)>,
     /// the sound of it, on an audio track
@@ -244,7 +244,7 @@ impl App {
         let Some(t) = self.set.track(track) else { return };
         if t.kind == Kind::Audio && !t.arm {
             self.grid_choose(track, row);
-            self.status = "Press Rec on the track to record here, or drop a sound file on the window, or add one from Browse, and it goes in this square".into();
+            self.status = "Press the red button to record here. Or drop a sound file on the window, or add one from Browse, and it goes in this square".into();
             return;
         }
         if t.arm {
@@ -274,8 +274,25 @@ impl App {
             self.take_into(t.track, t.row, false);
             return true;
         }
-        if self.grid_going() || !columns(&self.set).iter().all(|t| t.slots.is_empty()) {
+        // (or for one that's been made and is open, with nothing in it yet)
+        let blank = self
+            .open_clip()
+            .filter(|(_, c)| self.panel && self.tab == Tab::Editor && c.notes.is_empty() && c.audio.is_none())
+            .map(|(t, c)| (t.id, c.id))
+            .and_then(|(t, c)| {
+                Some((t, (0..self.set.scenes.len()).find(|r| there(&self.set, t, *r).is_some_and(|x| x.id == c))?))
+            });
+        // (an audio track has no empty clips: there it's the square itself that's chosen)
+        let sung = self.launcher.at.filter(|(t, r)| {
+            self.set.track(*t).is_some_and(|t| t.kind == Kind::Audio) && there(&self.set, *t, *r).is_none()
+        });
+        let blank = blank.or(sung);
+        let bare = columns(&self.set).iter().all(|t| t.slots.is_empty());
+        if blank.is_none() && (self.grid_going() || !bare) {
             return false;
+        }
+        if let Some((t, _)) = blank {
+            self.track = Some(t);
         }
         let takes = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
         let Some((id, kind)) = self.track.and_then(|t| self.set.track(t)).filter(takes).map(|t| (t.id, t.kind.clone()))
@@ -287,11 +304,11 @@ impl App {
             self.set_piano(true);
         }
         // (with nothing to keep time to, there are clicks)
-        if kind == Kind::Instrument && !self.set.metronome && !self.no_click && self.lead.is_none() {
+        if kind == Kind::Instrument && !self.playing && !self.set.metronome && !self.no_click && self.lead.is_none() {
             self.clicking = true;
             self.send(Command::Click(true));
         }
-        self.take_into(id, 0, true);
+        self.take_into(id, blank.map_or(0, |b| b.1), true);
         if !self.taking_square() {
             self.quiet_click();
         }
