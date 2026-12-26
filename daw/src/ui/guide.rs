@@ -654,6 +654,12 @@ impl App {
                 let marked = (self.set.looping && *beat >= a && *beat < b && last > first)
                     .then(|| (crate::time::bar_start(&self.set, first), last - first + 1));
                 let bar = bar + 1;
+                let part = self.set.markers.iter().position(|m| (m.beat - *beat).abs() < 1e-6);
+                if let Some(i) = part {
+                    let name = &self.set.markers[i].name;
+                    items.push(item(&format!("Rename {name}"), "Double-click", false, vec![Message::AddMarker(*beat)]));
+                    items.push(item(&format!("Take off the name {name}"), "", true, vec![Message::RemoveMarker(i)]));
+                }
                 if self.a_loop() {
                     items.push(item("Make it a song", "", false, vec![Message::MakeSong]));
                 }
@@ -670,12 +676,14 @@ impl App {
                     false,
                     vec![Message::Seek(start), Message::AddTempo, Message::SetTab(Tab::Song)],
                 ));
-                items.push(item(
-                    "Name a part from here",
-                    "Double-click",
-                    false,
-                    vec![Message::AddMarker(crate::time::nearest_bar(&self.set, *beat))],
-                ));
+                if part.is_none() {
+                    items.push(item(
+                        "Name a part from here",
+                        "Double-click",
+                        false,
+                        vec![Message::AddMarker(crate::time::nearest_bar(&self.set, *beat))],
+                    ));
+                }
                 items.push(item(&format!("Take out bar {bar}"), "", true, vec![Message::RemoveBars(start, 1)]));
                 if let Some((at, n)) = marked {
                     let which = format!("Take out bars {} to {}", first + 1, last + 1);

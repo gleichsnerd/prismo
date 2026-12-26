@@ -166,10 +166,21 @@ pub struct Ruler<'a> {
 #[derive(Default)]
 pub struct RulerState {
     drag: Option<(f64, f64)>,
+    /// a part's flag that's held: which, where it was taken hold of, and where it'd go
+    flag: Option<(usize, f32, Option<f64>)>,
     last: Option<Click>,
 }
 
 impl Ruler<'_> {
+    /// The part whose flag, or name beside it, is here.
+    fn flag_at(&self, p: Point) -> Option<usize> {
+        let over = |m: &crate::model::Marker| {
+            let x = self.x(m.beat);
+            p.x > x - 6.0 && p.x < x + 14.0 + 6.0 * m.name.chars().count() as f32
+        };
+        // (the last of them's the one on top)
+        (p.y < 16.0).then(|| self.set.markers.iter().rposition(over)).flatten()
+    }
     fn beat(&self, x: f32) -> f64 {
         self.scroll + (x / self.zoom) as f64
     }
@@ -191,7 +202,8 @@ impl canvas::Program<Message> for Ruler<'_> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
                 let p = cursor.position_in(bounds)?;
-                let menu = Menu { at: cursor.position()?, of: MenuOf::Time(self.beat(p.x).max(0.0)) };
+                let at = self.flag_at(p).map_or(self.beat(p.x).max(0.0), |i| self.set.markers[i].beat);
+                let menu = Menu { at: cursor.position()?, of: MenuOf::Time(at) };
                 Some(Action::publish(Message::OpenMenu(menu)).and_capture())
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
@@ -200,19 +212,34 @@ impl canvas::Program<Message> for Ruler<'_> {
                 state.last = Some(click);
                 let b = self.beat(p.x).max(0.0);
                 if click.double {
-                    state.drag = None;
-                    return Some(
-                        Action::publish(Message::AddMarker(crate::time::nearest_bar(self.set, b))).and_capture(),
-                    );
+                    (state.drag, state.flag) = (None, None);
+                    let at = self.flag_at(p).map_or(time::nearest_bar(self.set, b), |i| self.set.markers[i].beat);
+                    return Some(Action::publish(Message::AddMarker(at)).and_capture());
                 }
-                // a marker under the pointer: go there
-                if p.y < 16.0
-                    && let Some(m) = self.set.markers.iter().find(|m| (self.x(m.beat) - p.x).abs() < 9.0)
-                {
-                    return Some(Action::publish(Message::Seek(m.beat)).and_capture());
+                // a part's flag: go there, or drag it to where the part should begin
+                if let Some(i) = self.flag_at(p) {
+                    state.flag = Some((i, p.x, None));
+                    return Some(Action::request_redraw().and_capture());
                 }
                 state.drag = Some((b, b));
                 Some(Action::request_redraw().and_capture())
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) if state.flag.is_some() => {
+                let (i, from, to) = state.flag.as_mut()?;
+                let x = position.x - bounds.x;
+                if to.is_some() || (x - *from).abs() >= SHAKE {
+                    let was = self.set.markers.get(*i)?.beat;
+                    let b = was + ((x - *from) / self.zoom) as f64;
+                    *to = Some(land(self.set, b.max(0.0), self.zoom, self.set.snap.max(0.25), None).max(0.0));
+                }
+                Some(Action::request_redraw())
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) if state.flag.is_some() => {
+                let (i, _, to) = state.flag.take()?;
+                Some(Action::publish(match to {
+                    Some(b) => Message::MoveMarker(i, b),
+                    None => Message::Seek(self.set.markers.get(i)?.beat),
+                }))
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 let d = state.drag.as_mut()?;
@@ -291,8 +318,9 @@ impl canvas::Program<Message> for Ruler<'_> {
         let a = if self.set.looping || self.set.punch { 0.9 } else { 0.4 };
         f.fill_rectangle(Point::new(la, h - 27.0), Size::new(lb - la, 3.0), alpha(lc, a));
         // markers, tempo and meter changes
-        for m in &self.set.markers {
-            let x = self.x(m.beat);
+        for (i, m) in self.set.markers.iter().enumerate() {
+            let held = state.flag.filter(|f| f.0 == i).and_then(|f| f.2);
+            let x = self.x(held.unwrap_or(m.beat));
             if x < -100.0 || x > w {
                 continue;
             }
@@ -361,7 +389,13 @@ impl canvas::Program<Message> for Ruler<'_> {
         vec![f.into_geometry()]
     }
 
-    fn mouse_interaction(&self, _: &RulerState, bounds: Rectangle, cursor: Cursor) -> Interaction {
+    fn mouse_interaction(&self, state: &RulerState, bounds: Rectangle, cursor: Cursor) -> Interaction {
+        if state.flag.is_some_and(|f| f.2.is_some()) {
+            return Interaction::Grabbing;
+        }
+        if cursor.position_in(bounds).is_some_and(|p| self.flag_at(p).is_some()) {
+            return Interaction::Grab;
+        }
         if cursor.is_over(bounds) { Interaction::Pointer } else { Interaction::default() }
     }
 }

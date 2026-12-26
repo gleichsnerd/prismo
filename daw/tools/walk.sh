@@ -34,6 +34,8 @@ for c in "$@"; do
       xdotool mouseup 1; sleep "${WAIT:-0.6}" ;;
     shot) n=$((n + 1)); sleep 1.5; import -window root "$out/$n.png" ;;
     2:*) c="${c#2:}"; xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool click --repeat 2 --delay 90 1; sleep "${WAIT:-0.6}" ;;
+    r:*) c="${c#r:}"; xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool click 3; sleep "${WAIT:-0.6}" ;;
+    key:*) xdotool windowfocus "$(xdotool search --name "[Pp]rismo" | tail -1)"; xdotool key "${c#key:}"; sleep "${WAIT:-0.6}" ;;
     say:*) # (nothing gives a window the keys where there is no desktop)
       xdotool windowfocus "$(xdotool search --name "[Pp]rismo" | tail -1)"; sleep 0.2; xdotool type --delay 60 "${c#say:}"; sleep "${WAIT:-0.6}" ;;
     *) xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool click 1; sleep "${WAIT:-0.6}" ;;

@@ -404,6 +404,8 @@ pub enum Message {
     FreezeDone(u64, String),
     RemoveMarker(usize),
     RenameMarker(usize, String),
+    /// a part begins somewhere else
+    MoveMarker(usize, f64),
     AddTempo,
     /// whether a tempo change comes little by little
     TempoSmooth(usize),
@@ -1533,6 +1535,7 @@ fn step_name(m: &Message) -> String {
         "KeysFromClip" => "Make a recording playable",
         "RecordFrom" => "Choose what a track records",
         "RenameMarker" => "Rename a part",
+        "MoveMarker" => "Move where a part begins",
         "SendPre" => "Change what a shared effect gets",
         "Sidechain" => "Choose what an effect listens to",
         "SliceEvery" | "SliceTransients" => "Slice a recording",
@@ -4648,6 +4651,22 @@ impl App {
                     s.markers.remove(i);
                 }
             }),
+            Message::MoveMarker(i, b) => {
+                let Some(m) = self.set.markers.get(i).cloned() else { return Task::none() };
+                if (m.beat - b).abs() < 1e-6 {
+                    return Task::none();
+                }
+                if let Some(o) = self.set.markers.iter().find(|o| (o.beat - b).abs() < 1e-3) {
+                    self.status = format!("{} begins there already", o.name);
+                    return Task::none();
+                }
+                self.edit(|s| {
+                    s.markers[i].beat = b;
+                    s.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+                });
+                let bar = time::bar_of(&self.set, b).0 + 1;
+                self.status = format!("{} begins at bar {bar} now. The music stays where it is", m.name);
+            }
             Message::RenameMarker(i, name) => self.gesture(|s| {
                 if let Some(m) = s.markers.get_mut(i) {
                     m.name = name;

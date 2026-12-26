@@ -6143,3 +6143,27 @@ fn singing_goes_along_to_a_new_key() {
     assert!(!prismo_daw::edit::left_behind_key(&app.set));
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
+
+/// A part's flag can be pressed, to go there, or dragged to where the part should begin.
+#[test]
+fn a_parts_flag_moves() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let at = |app: &App, beat: f64| Point::new(HEADER + ((beat - app.scroll) * app.zoom as f64) as f32 + 4.0, 53.0);
+    let begins = |app: &App, name: &str| app.set.markers.iter().find(|m| m.name == name).unwrap().beat;
+    let main = begins(&app, "Main");
+    let (from, to) = (at(&app, main), at(&app, main + 16.0));
+    drive(&mut app, |ui| click(ui, from));
+    assert_eq!((app.playhead, begins(&app, "Main")), (main, main));
+    drive(&mut app, |ui| drag(ui, from, to));
+    assert_eq!(begins(&app, "Main"), main + 16.0);
+    assert!(app.status.contains("begins at bar 17"), "{}", app.status);
+    let clips: Vec<f64> = app.set.tracks[1].clips.iter().map(|c| c.start).collect();
+    assert!(clips.contains(&main), "the music stays: {clips:?}");
+    // not on top of another; past another, they stay in order
+    let _ = app.update(Message::MoveMarker(2, begins(&app, "Break")));
+    assert!(app.status.contains("Break begins there already"), "{}", app.status);
+    let _ = app.update(Message::MoveMarker(2, 124.0));
+    let names: Vec<&str> = app.set.markers.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names[..4], ["Start", "Build", "Break", "Main"]);
+}
