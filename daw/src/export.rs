@@ -137,6 +137,90 @@ pub fn loudness(audio: &[f32], rate: u32) -> f32 {
     l.integrated()
 }
 
+/// The loudest an export that's brought to a level gets (dB), and the most its peaks are held down
+/// by to get it there: more, if it's asked to be really loud.
+const CEILING: f32 = -1.0;
+fn most_held(lufs: f32) -> f32 {
+    if lufs > -12.0 { 16.0 } else { 8.0 }
+}
+
+/// The highest a side of some stereo audio gets between one frame and the next: what's played back
+/// goes higher in between than any of the numbers do.
+fn between(audio: &[f32], frame: usize, side: usize) -> f32 {
+    use std::sync::OnceLock;
+    const REACH: usize = 6;
+    static TAPS: OnceLock<[[f32; 2 * REACH]; 3]> = OnceLock::new();
+    let taps = TAPS.get_or_init(|| {
+        std::array::from_fn(|k| {
+            let at = (k + 1) as f32 / 4.0 + (REACH - 1) as f32;
+            std::array::from_fn(|i| {
+                let x = (i as f32 - at) * std::f32::consts::PI;
+                (x.sin() / x) * (x / (2.0 * REACH as f32)).cos().powi(2)
+            })
+        })
+    });
+    let first = (frame + 1).saturating_sub(REACH);
+    let Some(near) = audio.get(first * 2..(first + 2 * REACH) * 2).filter(|_| frame + 1 >= REACH) else { return 0.0 };
+    let one = |t: &[f32; 2 * REACH]| t.iter().zip(near.chunks(2)).map(|(t, f)| t * f[side]).sum::<f32>().abs();
+    taps.iter().map(one).fold(0.0, f32::max)
+}
+
+/// How high audio gets at each frame, and on the way to the next.
+fn tops(audio: &[f32], over: f32) -> Vec<f32> {
+    let own = |f: &[f32]| f.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let mut v: Vec<f32> = audio.chunks(2).map(own).collect();
+    for i in 0..v.len().saturating_sub(1) {
+        // (only where it's loud enough to matter)
+        if v[i].max(v[i + 1]) > over * 0.6 {
+            let b = between(audio, i, 0).max(between(audio, i, 1));
+            v[i] = v[i].max(b);
+            v[i + 1] = v[i + 1].max(b);
+        }
+    }
+    v
+}
+
+/// Audio turned up by so much, with the moments that would be over the ceiling held down: from
+/// just before they come, and let go of gently, so it isn't heard. (In stereo: both sides alike.)
+fn raised(audio: &[f32], gain_db: f32, rate: u32) -> Vec<f32> {
+    let (gain, top) = (10f32.powf(gain_db / 20.0), 10f32.powf(CEILING / 20.0));
+    let mut out: Vec<f32> = audio.iter().map(|x| x * gain).collect();
+    // how far each moment has to come down
+    let need: Vec<f32> = tops(&out, top).into_iter().map(|t| (top / t.max(top)).min(1.0)).collect();
+    if need.iter().all(|n| *n >= 1.0) {
+        return out;
+    }
+    let ahead = (rate as usize * 4 / 1000).max(1);
+    let back = 1.0 - (-1.0 / (0.12 * rate as f32)).exp();
+    // the least of what's coming (a queue of those that might be), eased back up after
+    let mut least: std::collections::VecDeque<usize> = Default::default();
+    let mut held = Vec::with_capacity(need.len());
+    let (mut now, mut next) = (1.0f32, 0);
+    for i in 0..need.len() {
+        while next < need.len() && next <= i + ahead {
+            while least.back().is_some_and(|b| need[*b] >= need[next]) {
+                least.pop_back();
+            }
+            least.push_back(next);
+            next += 1;
+        }
+        while least.front().is_some_and(|f| *f < i) {
+            least.pop_front();
+        }
+        let low = least.front().map_or(1.0, |f| need[*f]);
+        now = low.min(now + (1.0 - now) * back);
+        held.push(now);
+    }
+    // evened out over the time it looks ahead: each of these is low enough for the moment it's for
+    let mut sum = held[0] as f64 * (ahead + 1) as f64;
+    for (i, f) in out.chunks_mut(2).enumerate() {
+        sum += held[i] as f64 - held[i.saturating_sub(ahead + 1)] as f64;
+        let g = (sum / (ahead + 1) as f64) as f32;
+        f.iter_mut().for_each(|x| *x *= g);
+    }
+    out
+}
+
 /// Render the set as the options say: the audio and what was done to it (gain in dB).
 pub fn render(set: &Set, pool: &Pool, o: &Options) -> (Vec<f32>, f32) {
     let rate = o.rate as f64;
@@ -160,12 +244,19 @@ pub fn render(set: &Set, pool: &Pool, o: &Options) -> (Vec<f32>, f32) {
         let now = loudness(&audio, o.rate);
         if now > -69.0 {
             let peak = audio.iter().fold(0f32, |m, x| m.max(x.abs())).max(1e-9);
-            let room = -1.0 - 20.0 * peak.log10();
-            gain_db = (target - now).min(room);
-            let g = 10f32.powf(gain_db / 20.0);
-            for x in &mut audio {
-                *x *= g;
+            let (room, held) = (CEILING - 20.0 * peak.log10(), most_held(target));
+            gain_db = (target - now).min(room + held);
+            let mut out = raised(&audio, gain_db, o.rate);
+            // (what's held down makes it a little quieter: that's made up for)
+            for _ in 0..8 {
+                let short = target - loudness(&out, o.rate);
+                if gain_db <= room || short.abs() < 0.1 || (short > 0.0 && gain_db >= room + held) {
+                    break;
+                }
+                gain_db = (gain_db + short * 1.3).min(room + held);
+                out = raised(&audio, gain_db, o.rate);
             }
+            audio = out;
         }
     }
     (audio, gain_db)
@@ -298,10 +389,7 @@ mod tests {
         assert!((secs - want).abs() < 0.05, "{secs} vs {want}");
         let l = loudness(&audio, 48000);
         let peak = audio.iter().fold(0f32, |m, x| m.max(x.abs()));
-        assert!(
-            (l - -14.0).abs() < 0.5 || (peak - 10f32.powf(-1.0 / 20.0)).abs() < 0.01,
-            "{l} LUFS, peak {peak}, {gain} dB"
-        );
+        assert!((l - -14.0).abs() < 0.3 && peak <= 0.8925, "{l} LUFS, peak {peak}, {gain} dB");
         for f in Format::ALL {
             o.format = f;
             let bytes = encode(&audio, &o).unwrap_or_else(|e| panic!("{}: {e}", f.name()));
@@ -321,6 +409,49 @@ mod tests {
         let r = hound::WavReader::new(std::io::Cursor::new(bytes)).unwrap();
         assert_eq!(r.spec().bits_per_sample, 24);
         assert_eq!(r.len() as usize, audio.len());
+    }
+
+    /// An export's as loud as it says it'll be, whatever the song's peaks, and never over the top.
+    #[test]
+    fn it_is_as_loud_as_it_says() {
+        for (pad, bass) in [("Glass pad", "Reese"), ("Warm pad", "Round bass"), ("Velvet", "Deep sub")] {
+            for volume in [-6.0, -15.0, 3.0] {
+                let mut s = Set::demo();
+                s.tracks[0].instrument = crate::model::Instrument::prism(Some(pad));
+                s.tracks[1].instrument = crate::model::Instrument::prism(Some(bass));
+                s.tracks.iter_mut().for_each(|t| t.volume = volume);
+                for lufs in [-9.0, -14.0, -16.0, -23.0] {
+                    let o = Options { lufs: Some(lufs), ..Options::default() };
+                    let (a, _) = render(&s, &Pool::default(), &o);
+                    let (l, peak) = (loudness(&a, 48000), a.iter().fold(0f32, |m, x| m.max(x.abs())));
+                    assert!((l - lufs).abs() < 0.3 && peak <= 0.8925, "{pad} {volume} {lufs}: {l} {peak}");
+                    let high = tops(&a, 0.89).into_iter().fold(0f32, f32::max);
+                    assert!(high < 0.905, "between the numbers, too: {high}");
+                }
+            }
+        }
+    }
+
+    /// Only the moments that are too loud are touched, and smoothly.
+    #[test]
+    fn peaks_are_held_down_without_a_click() {
+        // a quiet low note with one loud burst in it
+        let x: Vec<f32> = (0..96000)
+            .flat_map(|i| {
+                let loud = if (48000..50000).contains(&i) { 2.0 } else { 0.4 };
+                let v = loud * (i as f32 * 110.0 * std::f32::consts::TAU / 48000.0).sin();
+                [v, v * 0.5]
+            })
+            .collect();
+        let y = raised(&x, 0.0, 48000);
+        assert!(y.iter().all(|v| v.abs() <= 0.8925));
+        assert_eq!(x[..2 * 47000], y[..2 * 47000], "well before it, nothing's changed");
+        // how much it was turned down never jumps, and it's the same on both sides
+        let g: Vec<f32> =
+            x.chunks(2).zip(y.chunks(2)).filter(|(a, _)| a[0].abs() > 0.05).map(|(a, b)| b[0] / a[0]).collect();
+        assert!(g.windows(2).all(|w| (w[1] - w[0]).abs() < 0.05));
+        assert!(x.chunks(2).zip(y.chunks(2)).all(|(a, b)| (b[0] * a[1] - b[1] * a[0]).abs() < 1e-5));
+        assert!(g.last().unwrap() > &0.97, "and it's let go of again");
     }
 
     /// What's only for listening is in the file, too: that's why it's said before one's made.

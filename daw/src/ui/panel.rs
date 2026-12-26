@@ -3285,7 +3285,10 @@ impl App {
                         .text_size(12)
                         .padding([4, 7])
                         .style(picker),
-                    text("Turned up or down to this, never clipping").size(11).font(SANS).color(DIM()),
+                    text("Turned up or down to this. The loudest moments are held, so it never crackles")
+                        .size(11)
+                        .font(SANS)
+                        .color(DIM()),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
