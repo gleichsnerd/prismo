@@ -1900,7 +1900,7 @@ impl App {
         let mut markers = column![
             row![
                 text("Parts of the song").size(11).font(SANS).color(DIM()).width(Fill),
-                small("+ Mark here", false, MINT(), Message::AddMarker(self.playhead))
+                small("+ Name a part here", false, MINT(), Message::AddMarker(self.playhead))
             ]
             .align_y(Alignment::Center),
             note("Name the verse or the chorus, and jump to it here or on the Stage."),
@@ -1919,10 +1919,11 @@ impl App {
             markers = markers.push(
                 row![
                     small("Go", false, MINT(), Message::Seek(m.beat)),
-                    small("Launch", false, AMBER(), Message::Launch(i)),
+                    small("On the bar", false, AMBER(), Message::Launch(i)),
                     text(format!("{bar}.{beat}")).size(11).font(MONO).color(DIM()).width(40),
                     text_input("", &m.name)
-                        .named("Marker name")
+                        .named("Part name")
+                        .id(super::part_box(i))
                         .on_input(move |v| Message::RenameMarker(i, v))
                         .on_submit(Message::Released)
                         .size(12)
@@ -1946,7 +1947,7 @@ impl App {
         for (i, m) in self.set.snapshots.iter().enumerate() {
             markers = markers.push(
                 row![
-                    small("Recall", false, VIOLET(), Message::SnapshotRecall(i)),
+                    small("Go", false, VIOLET(), Message::SnapshotRecall(i)),
                     small("On the bar", false, AMBER(), Message::SnapshotLaunch(i)),
                     text_input("", &m.name)
                         .named("Mix name")

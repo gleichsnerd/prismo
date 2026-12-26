@@ -148,6 +148,12 @@ fn bar_beats(num: u32, den: u32) -> f64 {
     num as f64 * 4.0 / den as f64
 }
 
+/// Where the bar nearest to this moment begins.
+pub fn nearest_bar(set: &Set, beat: f64) -> f64 {
+    let (_, start, len) = bar_of(set, beat.max(0.0));
+    if beat - start > len / 2.0 { start + len } else { start }
+}
+
 /// Where bar `bar` (counted from 0) starts, in beats.
 pub fn bar_start(set: &Set, bar: u32) -> f64 {
     let changes = sorted(set);

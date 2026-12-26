@@ -176,7 +176,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                 if click.double {
                     state.drag = None;
                     return Some(
-                        Action::publish(Message::AddMarker(snap(b, self.set.snap.max(0.25), false))).and_capture(),
+                        Action::publish(Message::AddMarker(crate::time::nearest_bar(self.set, b))).and_capture(),
                     );
                 }
                 // a marker under the pointer: go there

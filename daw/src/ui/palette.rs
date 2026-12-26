@@ -55,7 +55,7 @@ const ALSO: &[(&str, &str)] = &[
         "arrange arrangement structure layout longer extend loop finish verse chorus intro outro build drop",
     ),
     ("balance the tracks", "mix level levels volume loud quiet automatic mixdown"),
-    ("add a marker", "verse chorus bridge intro section part label"),
+    ("name a part", "verse chorus bridge intro section marker label scene"),
     ("add a group", "folder bus together"),
     ("tie a knob", "midi learn map mapping cc assign controller"),
     ("look for plugins", "vst vst3 clap au audio unit install kontakt serum"),
@@ -210,7 +210,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Keyboard shortcuts".into(), "".into(), Message::Help(Some(super::help::SHEET))),
         ("Sound and effects of the track".into(), "".into(), Message::SetTab(Tab::Devices)),
         ("Clip editor".into(), "".into(), Message::SetTab(Tab::Editor)),
-        ("Tempo, time signatures and markers".into(), "".into(), Message::SetTab(Tab::Song)),
+        ("Tempo, time signatures and parts of the song".into(), "".into(), Message::SetTab(Tab::Song)),
         ("Setup: audio and MIDI input".into(), "".into(), Message::SetTab(Tab::Setup)),
         ("Buffer, sample rate and computer cores".into(), "".into(), Message::MoreSetup(true)),
         ("Headphones apart from the song".into(), "".into(), Message::MoreSetup(true)),
@@ -226,7 +226,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Stop the script's loops".into(), "".into(), Message::ScriptStop),
         ("Turn the script into clips".into(), "".into(), Message::ScriptBake),
         ("Show or hide the panel".into(), "".into(), Message::TogglePanel),
-        ("Add a marker at the playhead".into(), "".into(), Message::AddMarker(app.playhead)),
+        ("Name a part at the playhead".into(), "".into(), Message::AddMarker(app.playhead)),
         ("Add a tempo change at the playhead".into(), "".into(), Message::AddTempo),
         ("Add a time signature change".into(), "".into(), Message::AddMeter),
         ("New project".into(), "".into(), Message::New),
@@ -270,7 +270,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         }
         all.push((format!("Add {} ({}) to the track", p.name, p.vendor), "".into(), Message::AddPlugin(i, false)));
     }
-    all.push(("Take a mix snapshot".into(), "".into(), Message::SnapshotTake));
+    all.push(("Save this mix, to come back to".into(), "".into(), Message::SnapshotTake));
     all.push(("Help: the tour and Wish lessons".into(), "".into(), Message::Help(Some(0))));
     all.push(("First steps: a guided start".into(), "".into(), Message::FirstSteps(true)));
     all.push(("Browse sounds, instruments and plugins".into(), "".into(), Message::SetTab(super::Tab::Browse)));
@@ -321,11 +321,11 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     all.push(("History: undo steps and saved versions".into(), "".into(), Message::SetTab(super::Tab::History)));
     all.push(("Export audio…".into(), "".into(), Message::ExportOpen));
     for (i, m) in app.set.snapshots.iter().enumerate() {
-        all.push((format!("Recall {}", m.name), "".into(), Message::SnapshotRecall(i)));
-        all.push((format!("Launch {} on the next bar", m.name), "".into(), Message::SnapshotLaunch(i)));
+        all.push((format!("Go to {}", m.name), "".into(), Message::SnapshotRecall(i)));
+        all.push((format!("Go to {} on the next bar", m.name), "".into(), Message::SnapshotLaunch(i)));
     }
     for (i, m) in app.set.markers.iter().enumerate() {
-        all.push((format!("Launch {} on the next bar", m.name), "".into(), Message::Launch(i)));
+        all.push((format!("Go to {} on the next bar", m.name), "".into(), Message::Launch(i)));
     }
     all.push(("Bigger words and buttons".into(), "".into(), Message::Size(if big(app) { 1.45 } else { 1.2 })));
     if big(app) {

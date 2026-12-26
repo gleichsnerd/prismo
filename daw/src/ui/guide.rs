@@ -637,11 +637,16 @@ impl App {
                     false,
                     vec![Message::Seek(beat.floor()), Message::ImportAudio],
                 ));
-                items.push(item("Put a marker here", "", false, vec![Message::AddMarker(beat.floor())]));
+                items.push(item(
+                    "Name a part from here",
+                    "",
+                    false,
+                    vec![Message::AddMarker(crate::time::nearest_bar(&self.set, *beat))],
+                ));
                 items.push(item("Track options\u{2026}", "", false, vec![Message::TrackMenu(*id)]));
             }
             MenuOf::Time(beat) => {
-                let (bar, start, len) = crate::time::bar_of(&self.set, *beat);
+                let (bar, start, _) = crate::time::bar_of(&self.set, *beat);
                 // the bars marked on the ruler, if it's one of several
                 let (a, b) = (self.set.loop_start, self.set.loop_end);
                 let first = crate::time::bar_of(&self.set, a).0;
@@ -666,10 +671,10 @@ impl App {
                     vec![Message::Seek(start), Message::AddTempo, Message::SetTab(Tab::Song)],
                 ));
                 items.push(item(
-                    "Put a marker here",
+                    "Name a part from here",
                     "Double-click",
                     false,
-                    vec![Message::AddMarker(if *beat - start > len / 2.0 { beat.round() } else { start })],
+                    vec![Message::AddMarker(crate::time::nearest_bar(&self.set, *beat))],
                 ));
                 items.push(item(&format!("Take out bar {bar}"), "", true, vec![Message::RemoveBars(start, 1)]));
                 if let Some((at, n)) = marked {

@@ -36,7 +36,7 @@ impl App {
                     .spacing(6)
                     .align_y(Alignment::Center);
             if let Some(m) = marker {
-                head = head.push(small("Launch", false, AMBER(), Message::Launch(m)));
+                head = head.push(small("Go on the next bar", false, AMBER(), Message::Launch(m)));
             }
             let lines = body.lines().count();
             doc = doc.push(

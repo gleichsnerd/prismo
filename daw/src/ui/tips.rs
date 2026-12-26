@@ -165,7 +165,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         SetView(View::Score) => ("Code: the whole song written as code", ""),
         SetTab(Tab::Devices) => ("The selected track's instrument and its effects", ""),
         SetTab(Tab::Editor) => ("The notes or the sound inside the clip you've opened", ""),
-        SetTab(Tab::Song) => ("Tempo and time signature changes, markers, swing, recording", ""),
+        SetTab(Tab::Song) => ("Tempo and time signature changes, parts of the song, swing, recording", ""),
         SetTab(Tab::Script) => ("Wish: make music by writing code", ""),
         SetTab(Tab::Setup) => ("Sound card, MIDI keyboard, plugins, look", ""),
         SetTab(Tab::History) => ("Everything you've done, to step back through, and earlier saves", ""),
@@ -300,7 +300,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         }
         RemoveMeter(_) => ("Remove the time signature change", ""),
         AddMarker(_) => ("Name this moment, such as Verse or Drop. On Stage, each one is a button", ""),
-        RemoveMarker(_) => ("Remove the marker", ""),
+        RemoveMarker(_) => ("Take this name off. The music stays", ""),
         Seek(_) => ("Go there", ""),
         Launch(_) => ("Jump here when the next bar starts", ""),
         SnapshotTake => ("Remember every fader, pan and mute as they are now", ""),

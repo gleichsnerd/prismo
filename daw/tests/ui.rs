@@ -4526,7 +4526,7 @@ fn find_knows_what_people_ask() {
         ("connect keyboard", "Setup"),
         ("save as mp3", "Export the song"),
         ("spotify", "Export the song"),
-        ("verse", "Add a marker"),
+        ("verse", "Name a part"),
         ("quit", "Close Prismo"),
         ("make my own sound", "Studio"),
         ("crash recover", "History"),
@@ -5779,4 +5779,42 @@ fn whats_missing_is_first() {
     assert_eq!(first(&app), Part::Drums);
     let _ = app.update(Message::NextStep(prismo_daw::ui::guide::Next::Tune));
     assert_eq!(first(&app), Part::Chords);
+}
+
+/// A part of the song is called a part wherever it's met, and is there to be named once it's made.
+#[test]
+fn parts_are_named_when_theyre_made() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::AddMarker(16.0));
+    assert!(app.status.contains("Type what to call it"), "{}", app.status);
+    let named = |app: &App| app.set.markers.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+    assert!(named(&app).iter().any(|n| n == "Part 1"), "{:?}", named(&app));
+    shot(&app, "naming-a-part");
+    let i = named(&app).iter().position(|n| n == "Part 1").unwrap();
+    let _ = app.update(Message::RenameMarker(i, "Verse".into()));
+    let _ = app.update(Message::Released);
+    let _ = app.update(Message::AddMarker(32.0));
+    let _ = app.update(Message::AddMarker(48.0));
+    let all = named(&app);
+    let one_each: std::collections::HashSet<_> = all.iter().collect();
+    assert_eq!(one_each.len(), all.len(), "{all:?}");
+    // where there's one already, that's the one to name
+    let _ = app.update(Message::AddMarker(16.0));
+    assert_eq!(named(&app), all);
+    assert!(app.status.starts_with("Verse starts here"), "{}", app.status);
+    // and pointing somewhere near the start of a bar means the bar
+    assert_eq!([0.4, 5.9, 6.1].map(|b| prismo_daw::time::nearest_bar(&app.set, b)), [0.0, 4.0, 8.0]);
+    // stopped, it starts there and then; playing, it waits for the bar
+    let _ = app.update(Message::Launch(i));
+    assert_eq!(app.status, "Playing from Verse");
+    let _ = app.update(Message::Launch(i));
+    assert_eq!(app.status, "Verse on the next bar");
+    // and the keys aren't taken away from playing
+    let _ = app.update(Message::AddMarker(64.0));
+    assert!(app.status.contains("Name it in Song"), "{}", app.status);
+    // nobody's shown the old words
+    let odd = |n: &str| ["marker", "snapshot", "launch"].iter().any(|w| n.to_lowercase().contains(w));
+    let found: Vec<_> =
+        prismo_daw::ui::palette::matches(&app, "").into_iter().filter(|f| odd(&f.0)).map(|f| f.0).collect();
+    assert!(found.is_empty(), "{found:?}");
 }

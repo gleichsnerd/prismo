@@ -1307,6 +1307,11 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
 /// Where a set's sounds and recordings live: beside the set, or in the data folder.
 const NO_TEMPO: &str = "Can't make that out: a tempo is a number from 20 to 400, such as 120";
 
+/// The box a part of the song's named in.
+fn part_box(i: usize) -> iced::widget::Id {
+    iced::widget::Id::from(format!("part-{i}"))
+}
+
 /// A tempo that's been written, if it's one.
 fn a_tempo(said: &str) -> Option<f64> {
     let t = said.trim().replace(',', ".").parse::<f64>().ok()?;
@@ -3267,11 +3272,23 @@ impl App {
             Message::Snap(g) => self.edit(|s| s.snap = g),
             Message::Swing(v) => self.gesture(|s| s.swing = v),
             Message::AddMarker(b) => {
-                let n = self.set.markers.len() + 1;
+                // (one that's here already is there to be renamed, not to have another put on top of it)
+                if let Some(i) = self.set.markers.iter().position(|m| (m.beat - b).abs() < 1e-3) {
+                    return self.name_part(i);
+                }
+                let taken = |n: &str| self.set.markers.iter().any(|m| m.name == n);
+                let name = (1..).map(|n| format!("Part {n}")).find(|n| !taken(n)).unwrap_or_default();
+                let called = name.clone();
                 self.edit(|s| {
-                    s.markers.push(Marker { beat: b, name: format!("Marker {n}") });
+                    s.markers.push(Marker { beat: b, name });
                     s.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
                 });
+                if self.playing {
+                    // (keys are for playing with then, not for typing names)
+                    self.status = format!("{called} starts here. Name it in Song, below");
+                } else if let Some(i) = self.set.markers.iter().position(|m| m.name == called) {
+                    return self.name_part(i);
+                }
             }
             Message::AddMod(track, env) => {
                 return self.update(Message::AddModOf(track, if env { "Envelope" } else { "LFO" }.into()));
@@ -4220,7 +4237,7 @@ impl App {
             Message::SnapshotRecall(i) => {
                 if let Some(snap) = self.set.snapshots.get(i).cloned() {
                     self.edit(|s| s.recall(&snap));
-                    self.status = format!("{} recalled", snap.name);
+                    self.status = format!("Back to {}", snap.name);
                 }
             }
             Message::SnapshotLaunch(i) => {
@@ -4528,12 +4545,14 @@ impl App {
             Message::Launch(i) => {
                 if let Some(m) = self.set.markers.get(i).cloned() {
                     let b = m.beat;
-                    if !self.playing {
+                    let going = self.playing;
+                    if !going {
                         self.playing = true;
                         self.playhead = b;
                     }
                     self.send(Command::Launch(b));
-                    self.status = format!("{} on the next bar", m.name);
+                    self.status =
+                        if going { format!("{} on the next bar", m.name) } else { format!("Playing from {}", m.name) };
                 }
             }
             Message::Freeze(id) => {
@@ -7987,6 +8006,14 @@ impl App {
     fn copied(&mut self, n: usize, what: &str) {
         let (what, them) = if n == 1 { (format!("the {what}"), "it") } else { (format!("{n} {what}s"), "them") };
         self.status = format!("Copied {what}. {} puts {them} at the playhead", tips::keys("Cmd+V"));
+    }
+
+    /// Has a part of the song ready to be named.
+    fn name_part(&mut self, i: usize) -> Task<Message> {
+        (self.tab, self.panel) = (Tab::Song, true);
+        let called = self.set.markers.get(i).map(|m| m.name.as_str()).unwrap_or_default();
+        self.status = format!("{called} starts here. Type what to call it, such as Verse");
+        Task::batch([iced::widget::operation::focus(part_box(i)), iced::widget::operation::select_all(part_box(i))])
     }
 
     /// Scrolls the tracks so the chosen one's in sight.

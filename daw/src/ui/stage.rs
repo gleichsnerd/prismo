@@ -19,10 +19,10 @@ use crate::model::{Kind, Target};
 impl App {
     pub fn stage_view(&self) -> Element<'_, Message> {
         // scenes
-        let mut scenes = column![text("Scenes start on the next bar").size(11).font(SANS).color(DIM())].spacing(8);
+        let mut scenes = column![text("Go to a part, on the next bar").size(11).font(SANS).color(DIM())].spacing(8);
         if self.set.markers.is_empty() {
             scenes = scenes.push(
-                text("Scenes are places in your song you can jump to while it plays. In Arrange, click on the ruler where one begins, then add it here.")
+                text("Parts are places in your song you can jump to while it plays, such as the verse. In Arrange, double-click along the top where one begins.")
                     .size(12)
                     .font(SANS)
                     .color(DIM()),
@@ -32,7 +32,7 @@ impl App {
             let on = self.current_scene() == Some(i);
             scenes = scenes.push(
                 button(text(m.name.clone()).size(16).font(SANS))
-                    .padding([14, 16])
+                    .padding([10, 16])
                     .width(Fill)
                     .style(chip(on, AMBER()))
                     .on_press(Message::Launch(i)),
@@ -40,7 +40,7 @@ impl App {
         }
         scenes = scenes.push(
             row![
-                small("+ Scene at the playhead", false, AMBER(), Message::AddMarker(self.playhead.max(0.0))),
+                small("+ Part at the playhead", false, AMBER(), Message::AddMarker(self.playhead.max(0.0))),
                 small("+ Save this mix", false, VIOLET(), Message::SnapshotTake),
             ]
             .spacing(6),
@@ -149,7 +149,11 @@ impl App {
         .spacing(4);
 
         let top = row![
-            container(scrollable(scenes)).width(280).height(Fill).padding(12),
+            // (room for the scrollbar, so it doesn't cover the buttons)
+            container(scrollable(container(scenes).padding(iced::Padding::ZERO.right(14.0))))
+                .width(280)
+                .height(Fill)
+                .padding(12),
             container(pad).width(Fill).height(Fill).padding(12),
         ]
         .spacing(8)
