@@ -5641,3 +5641,29 @@ fn the_songs_key_is_known() {
     app.set.tracks.retain(|t| t.clips.iter().any(|c| c.id == tune));
     assert_eq!(app.key_now(), None);
 }
+
+/// The keys that go with the song are marked, and said to be; not on drums, nor with no song.
+#[test]
+fn keys_that_suit_are_marked() {
+    let words = "Press the letters. The marked ones suit your song. R records.";
+    let said = |app: &App| {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        ui.find(words).is_ok()
+    };
+    let mut app = App::new(Set::demo(), None, false);
+    let (pad, drums) = (app.set.tracks[0].id, app.set.tracks[2].id);
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::TogglePiano);
+    // (another key than C's, or they'd be the white ones)
+    for t in &mut app.set.tracks {
+        t.clips.iter_mut().flat_map(|c| &mut c.notes).for_each(|n| n.key += 2);
+    }
+    assert!(said(&app));
+    shot(&app, "keys-marked");
+    let _ = app.update(Message::SelectTrack(drums));
+    assert!(!said(&app));
+    let _ = app.update(Message::SelectTrack(pad));
+    app.set.tracks.iter_mut().for_each(|t| t.clips.clear());
+    assert!(!said(&app));
+    let _ = app.update(Message::TogglePiano);
+}

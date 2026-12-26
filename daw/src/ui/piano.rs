@@ -208,6 +208,11 @@ impl App {
         }
     }
 
+    /// What's marked on the keys: the notes that go with the song.
+    fn fits(&self, hue: iced::Color) -> Option<((u8, [bool; 12]), iced::Color)> {
+        self.key_now().map(|(root, i)| ((root, super::roll::SCALES[i].1), hue))
+    }
+
     fn drums(&self) -> bool {
         self.playable().is_some_and(|t| matches!(t.instrument, Instrument::Kit { .. }))
     }
@@ -264,8 +269,13 @@ impl App {
         let octave =
             |label: &'static str, by| (!drums).then(|| word(label, false, GREY, Message::Piano(Press::Octave(by))));
         let side = iced::widget::column![].push(octave("Higher (X)", 1)).push(octave("Lower (Z)", -1)).width(84);
-        let keys =
-            Keys { lowest: self.lowest(), held: self.held.iter().map(|h| h.n).collect(), drums, neon: Some(hue) };
+        let keys = Keys {
+            lowest: self.lowest(),
+            held: self.held.iter().map(|h| h.n).collect(),
+            drums,
+            neon: Some(hue),
+            fits: self.fits(hue),
+        };
         let keys = container(surface(keys).width(Fill).height(Fill)).max_width(760).width(Fill);
         Some(row![keys].push((!drums).then_some(side)).spacing(16).width(Fill).align_y(Alignment::Center).into())
     }
@@ -283,7 +293,13 @@ impl App {
         let octave = |label: &'static str, by| {
             (!drums).then(|| small(label, false, VIOLET(), Message::Piano(Press::Octave(by))))
         };
-        let names = if drums { "Each key is a drum." } else { "Press the letters, or click the keys." };
+        let hue = self.playable().map_or(MINT(), |t| track_color(t.color));
+        let fits = self.fits(hue);
+        let names = match (drums, fits) {
+            (true, _) => "Each key is a drum.",
+            (_, Some(_)) => "Press the letters. The marked ones suit your song.",
+            _ => "Press the letters, or click the keys.",
+        };
         let side = iced::widget::column![
             text(who).size(13).font(SANS).color(TEXT()),
             text(format!("{names} R records.")).size(11).font(SANS).color(DIM()),
@@ -293,11 +309,16 @@ impl App {
                 .spacing(6),
         ]
         .spacing(6)
-        .width(300);
-        let keys =
-            surface(Keys { lowest: self.lowest(), held: self.held.iter().map(|h| h.n).collect(), drums, neon: None })
-                .width(WHITE as f32 * 54.0)
-                .height(Fill);
+        .width(if fits.is_some() { 370 } else { 300 });
+        let keys = surface(Keys {
+            lowest: self.lowest(),
+            held: self.held.iter().map(|h| h.n).collect(),
+            drums,
+            neon: None,
+            fits,
+        })
+        .width(WHITE as f32 * 54.0)
+        .height(Fill);
         Some(
             container(row![side, keys].spacing(16).align_y(Alignment::Center))
                 .padding([8, 14])
@@ -326,9 +347,19 @@ struct Keys {
     drums: bool,
     /// drawn as lines, in this colour
     neon: Option<iced::Color>,
+    /// the key whose notes are marked, and in what colour
+    fits: Option<((u8, [bool; 12]), iced::Color)>,
 }
 
 impl Keys {
+    /// A bar along the end of a key that goes with the song.
+    fn mark(&self, f: &mut Frame, n: u8, r: Rectangle) {
+        let Some(((root, mask), hue)) = self.fits else { return };
+        if !self.drums && mask[(self.lowest + n as i32 - root as i32).rem_euclid(12) as usize] {
+            let at = Point::new(r.x + 5.0, r.y + r.height - 4.0);
+            f.fill_rectangle(at, Size::new(r.width - 10.0, 2.5), hue);
+        }
+    }
     fn rect(&self, n: u8, bounds: Rectangle) -> Rectangle {
         let w = bounds.width / WHITE as f32;
         let (black, white) = place(n);
@@ -356,7 +387,9 @@ impl Keys {
         let mid = r.x + r.width / 2.0;
         let ink = if held { WHITE } else { GREY };
         say(f, LETTERS[n as usize].1, Point::new(mid, r.height - if black { 13.0 } else { 26.0 }), ink, 13.0, 0);
-        if held {
+        if !held {
+            self.mark(f, n, r);
+        } else {
             let y = r.height - 5.0;
             let bar = Path::line(Point::new(r.x + 7.0, y), Point::new(r.x + r.width - 7.0, y));
             trace(f, &bar, hue, 2.0, 1.0);
@@ -436,6 +469,7 @@ impl canvas::Program<Message> for Keys {
                 },
             );
             f.stroke(&shape, Stroke::default().with_color(color(0x3a3f4e)).with_width(1.0));
+            self.mark(&mut f, n, r);
             let ink = if black && !held { plain(0xd9dbe4) } else { plain(0x14161d) };
             let write = |f: &mut Frame, content: String, y: f32, size: f32, color| {
                 f.fill_text(Text {
