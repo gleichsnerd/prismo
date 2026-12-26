@@ -6105,7 +6105,7 @@ fn singing_goes_along_to_a_new_key() {
     let mut app = App::new(Set::default(), None, false);
     let _ = app.update(Message::Template("demo".into()));
     let _ = app.update(Message::ShiftSong(-1));
-    assert_eq!(app.unsung, 0, "nothing's been sung");
+    assert_eq!(app.set.unsung, 0, "nothing's been sung");
     let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
     let (voice, id) = (app.track.unwrap(), 9001);
     let c = prismo_daw::edit::lay_recording(&mut app.set, voice, id, 0.0, 20.0, 0.0).unwrap();
@@ -6126,10 +6126,15 @@ fn singing_goes_along_to_a_new_key() {
     assert_eq!(part(&app, d).transpose, 0.0);
     drive(&mut app, |ui| assert!(ui.find("Recordings too").is_err()));
     let _ = app.update(Message::Undo);
-    assert_eq!(part(&app, c).transpose, 0.0);
+    assert_eq!((part(&app, c).transpose, app.set.unsung), (0.0, -2));
+    // one of the two taken back, and it's still one out; and so it is when it's opened again
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.unsung, -1);
+    assert_eq!(Set::from_json(&app.set.to_json()).unwrap().unsung, -1);
+    let _ = app.update(Message::Undo);
     // there and back again leaves nothing to bring along
     let _ = app.update(Message::ShiftSong(1));
     let _ = app.update(Message::ShiftSong(-1));
-    assert_eq!(app.unsung, 0);
+    assert_eq!(app.set.unsung, 0);
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
