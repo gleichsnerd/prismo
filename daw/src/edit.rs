@@ -1393,8 +1393,17 @@ pub fn use_take(set: &mut Set, clip: u64, i: usize) {
         && let Some(t) = c.takes.get(i).cloned()
     {
         c.notes = t.notes;
-        if t.audio.is_some() {
-            c.audio = t.audio;
+        if let Some(new) = t.audio {
+            // (what's been done to the one before is meant for this one, too)
+            let was = c.audio.take().unwrap_or_else(|| new.clone());
+            c.audio = Some(AudioPart {
+                gain: was.gain,
+                fade_in: was.fade_in,
+                fade_out: was.fade_out,
+                reverse: was.reverse,
+                transpose: was.transpose,
+                ..new
+            });
         }
     }
 }

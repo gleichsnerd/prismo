@@ -5326,3 +5326,33 @@ fn what_to_do_next() {
     assert!(t.kind == Kind::Audio && app.status.contains("red button"), "{}", app.status);
     assert!(press("Balance it").view == View::Mixer && press("Share it").export.is_some());
 }
+
+/// A recording's takes are in sight as it's opened, and what's been done to one goes for the next.
+#[test]
+fn takes_of_a_recording() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let t = app.track.unwrap();
+    let id = app.set.new_id();
+    app.set.sounds.push(prismo_daw::model::Sound { id, name: "Voice".into(), path: "v.wav".into() });
+    let x: Vec<f32> = (0..48000 * 2 * 22).map(|i| (i as f32 * 0.01).sin() * 0.3).collect();
+    app.pool.sounds.insert(id, std::sync::Arc::new(prismo_daw::pool::Audio::new(x)));
+    let c = prismo_daw::edit::lay_recording(&mut app.set, t, id, 0.0, 21.0, 0.0).unwrap();
+    let _ = app.update(Message::OpenClip(c));
+    shot(&app, "takes");
+    for size in [SIZE, iced::Size::new(1100.0, 700.0)] {
+        let _ = app.update(Message::Resized(size));
+        let mut ui = Simulator::with_size(settings(), size, app.view());
+        let b = ui.find("Take 1").unwrap().bounds();
+        assert!(b.y + b.height < size.height - 60.0, "{size:?}: {b:?}");
+    }
+    let part = |app: &App| app.set.clip(c).unwrap().1.audio.clone().unwrap();
+    let was = part(&app);
+    let _ = app.update(Message::ClipGain(-6.0));
+    let _ = app.update(Message::Released);
+    drive(&mut app, |ui| {
+        ui.click("Take 1").unwrap();
+    });
+    assert!(part(&app).offset != was.offset && part(&app).gain == -6.0);
+    assert!(app.status.starts_with("Take 1 plays now"), "{}", app.status);
+}

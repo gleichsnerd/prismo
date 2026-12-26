@@ -1445,11 +1445,9 @@ impl App {
                 _ => "Drag a pin to the beat it belongs on. Double-click one to take it out",
             };
             let wave = column![wave, text(hint).size(11).font(SANS).color(DIM())].spacing(4);
-            let mut col_ = column![tools, wave, controls].spacing(10);
-            if let Some(tk) = self.takes_row(c) {
-                col_ = col_.push(tk);
-            }
-            return container(col_).padding(12).into();
+            // (which take it is comes before anything done to it; and in a low window the rest scrolls)
+            let controls = scrollable(controls.width(Fill)).height(Fill);
+            return container(column![tools, self.takes_row(c), wave, controls].spacing(10)).padding(12).into();
         }
         let grids: &[(&str, f64)] =
             &[("1/4", 1.0), ("1/8", 0.5), ("1/8T", 1.0 / 3.0), ("1/16", 0.25), ("1/16T", 1.0 / 6.0), ("1/32", 0.125)];
@@ -1689,7 +1687,10 @@ impl App {
         let word = |w: String| text(w).size(11).font(SANS).color(DIM());
         let mut r = row![word("Which take plays".into())].spacing(4).align_y(Alignment::Center);
         for (i, t) in c.takes.iter().enumerate() {
-            let on = t.notes == c.notes && (t.audio.is_none() || t.audio == c.audio);
+            // (however loud or faded it's been made since)
+            let from =
+                |a: &Option<crate::model::AudioPart>| a.as_ref().map(|a| (a.sound, (a.offset * 1e4).round() as i64));
+            let on = t.notes == c.notes && (t.audio.is_none() || from(&t.audio) == from(&c.audio));
             r = r.push(small(&t.name, on, MINT(), Message::UseTake(i)));
         }
         // a stretch of it can come from another: the one the loop's over, if that's not all of it

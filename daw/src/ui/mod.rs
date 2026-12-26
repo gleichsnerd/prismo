@@ -4133,6 +4133,9 @@ impl App {
                             edit::use_take(s, c, i);
                         }
                     });
+                    let name = self.set.clip(c).and_then(|(_, c)| c.takes.get(i)).map(|t| t.name.clone());
+                    let hear = if self.playing { "" } else { ". Press Play to hear it" };
+                    self.status = name.map_or(String::new(), |n| format!("{n} plays now{hear}"));
                 }
             }
             Message::CompTake(i) => {
