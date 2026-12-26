@@ -306,7 +306,12 @@ impl App {
             self.set_piano(true);
         }
         // (with nothing to keep time to, there are clicks)
-        if kind == Kind::Instrument && !self.playing && !self.set.metronome && !self.no_click && self.lead.is_none() {
+        if kind == Kind::Instrument
+            && (!self.playing || bare && self.set.tracks.iter().all(|t| t.clips.is_empty()))
+            && !self.set.metronome
+            && !self.no_click
+            && self.lead.is_none()
+        {
             self.clicking = true;
             self.send(Command::Click(true));
         }

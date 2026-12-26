@@ -11117,7 +11117,7 @@ mod takes {
         let _ = app.update(Message::SetView(View::Clips));
         app.playing = true;
         assert!(app.record_in_square() && app.taking_square());
-        assert!(app.piano_on(), "with letters to play");
+        assert!(app.piano_on() && app.clicking, "with letters to play, and clicks to keep time");
         // what'd spoil it waits, and the letters are for it, whatever's looked at
         let (synth, tempo) = (app.track, app.set.tempo);
         let _ = app.update(Message::Nudge(5.0));
@@ -11128,8 +11128,8 @@ mod takes {
         // Undo's for the recording, and not for what was done before it
         let n = app.set.tracks.len();
         let _ = app.update(Message::Undo);
-        assert!(!app.taking_square() && app.set.tracks.len() == n, "{}", app.status);
-        assert!(app.record_in_square());
+        assert!(!app.taking_square() && !app.clicking && app.set.tracks.len() == n, "{}", app.status);
+        assert!(app.record_in_square() && app.clicking);
         // from another page, the red button ends it all the same
         let _ = app.update(Message::SetView(View::Arrange));
         assert!(app.record_in_square() && app.status.starts_with("Until the next bar"), "{}", app.status);
