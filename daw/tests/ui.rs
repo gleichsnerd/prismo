@@ -6274,8 +6274,14 @@ fn find_puts_a_voice_right() {
     assert_eq!(f.0, "Clear voice: ready-made effects for Vocals");
     let _ = app.update(f.2);
     assert!(app.track == Some(voice) && app.set.track(voice).unwrap().devices.len() == 3);
+    app.panel = false;
     let _ = app.update(first(&app, "make it sound professional").2);
-    assert_eq!(app.set.master.devices.len(), 2);
+    assert!(app.set.master.devices.len() == 2 && app.panel && app.tab == Tab::Devices);
+    assert!(app.status.starts_with("Finished song is on Master") && app.status.contains("None"), "{}", app.status);
+    drive(&mut app, |ui| {
+        ui.click("None").unwrap();
+    });
+    assert!(app.set.master.devices.is_empty() && app.status.contains("The song sounds as it was"), "{}", app.status);
     let f = first(&app, "delete a section");
     assert!(f.0.starts_with("Take out"), "{}", f.0);
 }

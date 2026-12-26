@@ -8769,12 +8769,20 @@ impl App {
                 self.chain_put = Some((track, ids));
                 self.chain_name = name.into();
                 if name == "None" {
-                    self.status = "Its effects are gone: it sounds as it was recorded".into();
+                    let whole = track == self.set.master.id;
+                    let was = if whole { "The song sounds as it was" } else { "It sounds as it was recorded" };
+                    self.status = format!("Those effects are gone. {was}");
                     return Task::none();
                 }
-                self.status = format!("{name}. Choose another to try that instead");
+                let on = self.set.track(track).map(|t| t.name.clone()).unwrap_or_default();
+                let shown = self.set.track(track).is_some_and(|t| self.ready_shown(t));
+                self.status = if shown {
+                    format!("{name} is on {on}. Press Play to hear it, and “None” to take it off")
+                } else {
+                    format!("{name} is on {on}. Undo ({}) takes it off", tips::keys("Cmd+Z"))
+                };
                 // (the others stay in sight, to be tried)
-                if self.set.track(track).is_some_and(|t| self.ready_shown(t)) {
+                if shown {
                     return Task::none();
                 }
                 self.show_newest(track)

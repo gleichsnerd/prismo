@@ -400,11 +400,19 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     let sung = |t: &&crate::model::Track| t.kind == Kind::Audio;
     let voice = app.track.and_then(|t| app.set.track(t)).filter(sung).or(app.set.tracks.iter().find(sung));
     for (t, set) in voice.iter().flat_map(|t| App::ready_for(t).iter().map(move |s| (t, *s))) {
-        let go = vec![Message::SelectTrack(t.id), Message::UseFx(super::FxOf::All(t.id), set.into())];
+        let go = vec![
+            Message::SetTab(Tab::Devices),
+            Message::SelectTrack(t.id),
+            Message::UseFx(super::FxOf::All(t.id), set.into()),
+        ];
         all.push((format!("{set}: ready-made effects for {}", t.name), "".into(), Message::MenuDo(go)));
     }
     let master = app.set.master.id;
-    let go = vec![Message::SelectTrack(master), Message::UseFx(super::FxOf::All(master), "Finished song".into())];
+    let go = vec![
+        Message::SetTab(Tab::Devices),
+        Message::SelectTrack(master),
+        Message::UseFx(super::FxOf::All(master), "Finished song".into()),
+    ];
     all.push(("Make the whole song sound finished: held together, and loud".into(), "".into(), Message::MenuDo(go)));
     if app.song_key().is_some() {
         all.push(("Change the song's key: lower".into(), "".into(), Message::ShiftSong(-1)));
