@@ -29,6 +29,7 @@
   first four bars and keep only the last of them. Times round with nothing played aren't takes.
 - Record with no tracks says how to begin; with one, it's recorded on. Stopped, the playhead is back
   where the recording starts, for Play to play it.
+- A silent microphone is said a few seconds in, not once you've finished.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have

@@ -1233,6 +1233,18 @@ static CARRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// Said while Record waits for the input.
 /// What's said during a count, after how many.
 const THEN_PLAY: &str = "clicks, then play";
+
+/// While it records, and what comes in is silence.
+const NO_SOUND_IN: &str = "Can't hear anything yet";
+
+/// What to look at when a microphone gives silence.
+fn mic_help() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Is the microphone on, and allowed in System Settings, Privacy, Microphone?"
+    } else {
+        "Is the microphone on, and the right one chosen in Setup?"
+    }
+}
 const OPENING: &str = "Getting the microphone. Allow it if you're asked, and recording starts";
 
 /// The instrument choices a track's picker lists.
@@ -2713,6 +2725,24 @@ impl App {
             _ => {}
         }
         true
+    }
+
+    /// Nothing at all from the microphone for a few seconds is said while there's still time to do
+    /// something about it, and no longer than it's so. (A live one's never quite silent.)
+    fn heed_silence(&mut self) {
+        let hears = |f: &&TakeFile| self.set.track(f.track).is_some_and(|t| t.from.of_card());
+        let mut sung = self.rec_files.iter().filter(hears).peekable();
+        if !self.recording || sung.peek().is_none() {
+            return;
+        }
+        let long = self.rec_files.iter().filter(hears).any(|f| f.wave.len() >= WAVES * 3);
+        let silent = sung.all(|f| f.wave.iter().all(|v| *v < 2e-4));
+        let said = self.status.starts_with(NO_SOUND_IN);
+        if long && silent && !said {
+            self.status = format!("{NO_SOUND_IN}. {}", mic_help());
+        } else if !silent && said {
+            self.status = self.recording_line();
+        }
     }
 
     /// Something that has to wait till the recording's done.
@@ -9475,6 +9505,7 @@ impl App {
         }
         self.tick_audio();
         self.lay_played(false);
+        self.heed_silence();
         tasks.push(led);
         Task::batch(tasks)
     }
@@ -9813,12 +9844,7 @@ impl App {
             self.status = format!("{how}. To try again, press Undo ({}) first", tips::keys("Cmd+Z"));
         }
         if silent {
-            self.status = if cfg!(target_os = "macos") {
-                "Couldn't hear anything. Is the microphone on, and allowed in System Settings, Privacy, Microphone?"
-            } else {
-                "Couldn't hear anything. Is the microphone on, and the right one chosen in Setup?"
-            }
-            .into();
+            self.status = format!("Couldn't hear anything. {}", mic_help());
         } else if unplayed && self.view != View::Clips {
             self.status = if self.piano {
                 "Nothing was played. Press Record, then play with the letters: A is the first note"
@@ -10763,6 +10789,33 @@ mod takes {
             assert!(app.status.starts_with(says), "{loud}: {}", app.status);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A microphone that's off is said while it's recording, not after a whole song's been sung to it.
+    #[test]
+    fn silence_is_said_while_it_records() {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        let track = app.track.unwrap();
+        app.set.track_mut(track).unwrap().arm = true;
+        let take = |wave| TakeFile { track, file: PathBuf::new(), w: None, wave, coming: (0.0, 0) };
+        (app.recording, app.playing, app.rec_from, app.playhead) = (true, true, Some(0.0), 2.0);
+        app.status = app.recording_line();
+        app.rec_files = vec![take(vec![0.0; WAVES])];
+        let _ = app.update(Message::Tick);
+        assert!(app.status.starts_with("Recording"), "it's early yet: {}", app.status);
+        app.rec_files[0].wave = vec![0.0; WAVES * 4];
+        let _ = app.update(Message::Tick);
+        assert!(app.status.starts_with(NO_SOUND_IN) && arrange::bad_news(&app.status), "{}", app.status);
+        // it's switched on
+        app.rec_files[0].wave.push(0.1);
+        let _ = app.update(Message::Tick);
+        assert!(app.status.starts_with("Recording"), "{}", app.status);
+        // a rest in the middle's only a rest
+        app.rec_files[0].wave.extend([0.0; WAVES * 10]);
+        let _ = app.update(Message::Tick);
+        assert!(app.status.starts_with("Recording"), "{}", app.status);
+        app.rec_files.clear();
     }
 
     /// What's being recorded is seen as it comes, this time round the loop and no more.
