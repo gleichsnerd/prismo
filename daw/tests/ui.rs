@@ -5559,3 +5559,22 @@ fn copies_can_follow() {
     let _ = app.update(Message::DeleteNote(0));
     assert_eq!(app.behind_it(), [beats[0]]);
 }
+
+/// What's offered after the first steps: a song's made of a loop, so not of what is one already.
+#[test]
+fn what_comes_next() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::FirstSteps(true));
+    app.steps.as_mut().unwrap().done.fill(true);
+    let at = |app: &App, words: &str| {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        ui.find(words).ok().map(|t| t.bounds().x)
+    };
+    assert!(at(&app, "Add a tune") < at(&app, "Make it a song"));
+    assert!(at(&app, "Make it a song") < at(&app, "Share it"));
+    drive(&mut app, |ui| {
+        ui.click("Make it a song").unwrap();
+    });
+    shot(&app, "what-next-song");
+    assert!(at(&app, "Make it a song").is_none() && at(&app, "Share it").is_some());
+}

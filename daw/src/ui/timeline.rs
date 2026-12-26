@@ -1113,6 +1113,7 @@ fn draw_clip(
     } else {
         called
     };
+    let named = r.x + 5.0 + name.chars().count() as f32 * 6.2;
     f.fill_text(Text {
         content: name,
         position: Point::new(r.x + 5.0, r.y + 1.5),
@@ -1127,7 +1128,13 @@ fn draw_clip(
         let long = Clip { length: r.width as f64 / l.zoom as f64, notes: vec![], moved: vec![], ..c.clone() };
         for p in long.passes(0.0, long.length).skip(1) {
             let x = r.x + (p.at * l.zoom as f64) as f32;
-            f.fill_rectangle(Point::new(x, r.y + 1.0), Size::new(1.0, r.height - 2.0), alpha(color, 0.35 * opacity));
+            // (never through its name)
+            let under = if x - 5.0 < named { head } else { 1.0 };
+            let line = Size::new(1.0, r.height - 1.0 - under);
+            f.fill_rectangle(Point::new(x, r.y + under), line, alpha(color, 0.35 * opacity));
+            if x - 5.0 < named {
+                continue;
+            }
             let notch = Path::new(|b| {
                 b.move_to(Point::new(x - 4.0, r.y + 1.0));
                 b.line_to(Point::new(x + 5.0, r.y + 1.0));

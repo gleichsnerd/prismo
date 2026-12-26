@@ -46,12 +46,12 @@ pub enum Next {
 }
 
 const NEXT: [(&str, &str, Next); 5] = [
+    ("Add a tune", "Ready-made chords and tunes that go with what you have. Click one to hear it", Next::Tune),
     (
         "Make it a song",
         "Your loop laid out with a start, a main part, a break and an end, to change as you like",
         Next::Song,
     ),
-    ("Add a tune", "Ready-made chords and tunes that go with what you have. Click one to hear it", Next::Tune),
     ("Sing over it", "A track for your voice, or anything a microphone hears", Next::Sing),
     ("Balance it", "How loud each track is, on the Mixer", Next::Mix),
     ("Share it", "Make a file anybody can play", Next::Share),
@@ -344,7 +344,8 @@ impl App {
             };
             line = line.push(small(word, true, AMBER(), Message::ShowMe));
         } else {
-            for (word, about, next) in NEXT {
+            // (what's been laid out as a song isn't a loop to make one of)
+            for (word, about, next) in NEXT.into_iter().filter(|n| n.2 != Next::Song || self.a_loop()) {
                 line = line.push(tips::tip(
                     button(text(word).size(11).font(SANS))
                         .padding([4, 7])
