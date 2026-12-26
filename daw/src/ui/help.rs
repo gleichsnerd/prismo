@@ -33,6 +33,24 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         Some(View::Arrange),
     ),
     (
+        "Notes: a tune of your own",
+        "Double-click a clip to see its notes: higher is a higher note, and further right is later. Click to add \
+         one, drag it about, and double-click it to take it out.\n\n\
+         Not sure which will sound right? The lighter rows go with the rest of your song. The keys marked on the \
+         piano do too: press “Keys” at the top, and play with the letters.\n\n\
+         Or start from something ready-made. “Beats & tunes” in “Browse” has some that follow your own chords.",
+        Some(View::Arrange),
+    ),
+    (
+        "From a few bars to a song",
+        "Most songs start as a few bars going round. When you've two parts or more that go well together, open \
+         “Song” at the bottom and press “Make it a song”.\n\n\
+         It brings your parts in and out over a few minutes, with a start, a main part, a break and an end. It's \
+         only somewhere to begin: move things, take them out, or press Cmd+Z to have your loop back.\n\n\
+         When you change a clip that's there several times, Prismo offers to change the others to match.",
+        Some(View::Arrange),
+    ),
+    (
         "Clips: try things out",
         "A grid of clips, each going round and round for as long as you like. Press the arrow on one to start it. \
          Press the arrow at the left of a row to start the whole row together.\n\n\
@@ -54,7 +72,8 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         "Each track has a fader. If you can't hear the singing, turn the others down.\n\n\
          Mute silences a track. Solo silences all the others. “Pan” moves a sound to the left or right.\n\n\
          Effects change the sound on its way out: “Reverb” puts it in a room, and “Delay” makes echoes. Add them \
-         here, or under “Sound & effects”.",
+         here, or under “Sound & effects”.\n\n\
+         When it's all too loud together it crackles. Prismo says so at the bottom, with a button that puts it right.",
         Some(View::Mixer),
     ),
     (
@@ -68,7 +87,9 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         "Recording",
         "Click the track you want, and press the red button. Press it again to stop.\n\n\
          An audio track records your voice, or anything you plug in. The others record what you play, on a music \
-         keyboard or with the letters on this one.\n\n\
+         keyboard or with the letters on this one. With nothing else to play along to, there are a few clicks \
+         first, and they go on while you play.\n\n\
+         A little out of time? Press “Tidy the timing” at the bottom when you've finished.\n\n\
          If it went wrong, press Cmd+Z and have another go. While a part's going round, every time round is kept, \
          and you can choose the best one after.",
         Some(View::Arrange),

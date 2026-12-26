@@ -19,10 +19,12 @@ it.
   crossfade; groups that fold; snap; takes recorded round the loop, chosen or
   comped; bars put in, taken out or repeated on every track; a group's tracks
   edited as one; automation that bends, on a track or inside a clip; a clip turned
-  into audio where it is, or a whole track frozen.
+  into audio where it is, or a whole track frozen; a loop laid out as a song, start to
+  end, in one press; a clip's copies changed to match it.
 - **Clips**: a grid to play live from, with scenes, launch timing, clips that lead to
   others, recording into squares, and performances recorded onto the timeline.
-- **MIDI editing**: several clips at once; a keyboard given to a track; other tunings
+- **MIDI editing**: the song's key worked out, and its notes lit; ready-made tunes, chords
+  and bass lines over the song's own chords; loose playing put in time; several clips at once; a keyboard given to a track; other tunings
   (some built in, or any Scala file); the piano roll (velocity, scales and chords, quantize,
   humanize, legato, strum, arpeggios, ornaments, ideas to start from, step input),
   a feel for each clip (Prismo's own, or taken from a clip or a recording), the drum grid (accents, flams, chance per hit),
@@ -80,7 +82,7 @@ it.
   delay compensation, scanning each file in its own process (a crashing plugin
   goes on a blocked list).
 - **Mixing**: sends pre and post, groups, returns, sidechains, mute, solo,
-  meters and LUFS; automation with read, touch, latch and write, and shapes
+  meters and LUFS; exports brought to a loudness, and a song that's too loud said to be; automation with read, touch, latch and write, and shapes
   drawn into lanes; mix snapshots that launch like sections.
 - **Modulation**: LFOs, envelopes, followers, step sequences and Wish shapes on
   any control.
