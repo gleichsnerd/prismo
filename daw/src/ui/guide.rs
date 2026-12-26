@@ -498,6 +498,11 @@ impl App {
                     (_, n) => format!("All the notes, in {n} clips"),
                 };
                 items.push(container(text(some).size(11).font(SANS).color(DIM())).padding([4, 10]).into());
+                if !self.notes.is_empty() && !self.on_drum_grid() {
+                    items.push(item("Duplicate", "Cmd+D", false, vec![Message::Duplicate]));
+                    items.push(item("Delete", "Delete", true, vec![Message::DeleteSelected]));
+                    items.push(rule());
+                }
                 let mut tools = vec![Tool::Timing, Tool::Feel, Tool::Rhythm, Tool::Pitch, Tool::Chords, Tool::Ideas];
                 if self.on_drum_grid() {
                     tools.retain(|t| !matches!(t, Tool::Pitch | Tool::Chords));

@@ -415,9 +415,12 @@ impl canvas::Program<Message> for Roll<'_> {
                     state.drag = Some(Drag::Wipe { from: b, to: b });
                     return Some(Action::request_redraw().and_capture());
                 }
-                let (index, _) = (p.x >= KEYS && p.y < notes_h).then(|| self.hit(bounds, p)).flatten()?;
+                if p.x < KEYS || p.y >= notes_h {
+                    return None;
+                }
+                // what can be done to the note, or to them all, as a right-click says anywhere
                 state.drag = None;
-                Some(Action::publish(Message::DeleteNote(index)).and_capture())
+                Some(Action::publish(Message::NoteMenu(self.hit(bounds, p).map(|(i, _)| i))).and_capture())
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;

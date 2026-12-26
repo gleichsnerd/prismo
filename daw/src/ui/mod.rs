@@ -636,6 +636,8 @@ pub enum Message {
     Transpose(i32),
     /// the whole song higher or lower, by semitones
     ShiftSong(i32),
+    /// the menu of a note, or of them all
+    NoteMenu(Option<usize>),
     /// what's been recorded, by as much as the song's been moved without it
     ShiftSung,
     FitScale,
@@ -2783,6 +2785,15 @@ impl App {
                 if let Some(m) = &mut self.menu {
                     m.of = of;
                 }
+            }
+            Message::NoteMenu(at) => {
+                match at {
+                    Some(i) if !self.notes.contains(&i) => self.notes = vec![i],
+                    None => self.notes.clear(),
+                    _ => {}
+                }
+                self.on_notes = true;
+                self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Notes(None) });
             }
             Message::NotesMenu => {
                 self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Notes(None) });

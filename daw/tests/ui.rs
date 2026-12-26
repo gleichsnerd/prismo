@@ -6407,3 +6407,35 @@ fn a_box_round_notes_picks_them() {
     assert_eq!(notes(&app), had + 1);
     assert!(app.set.clip(tune).unwrap().1.notes[had].length > 2.0);
 }
+
+/// A right-click on a note says what can be done to it, and takes nothing away by itself.
+#[test]
+fn a_right_click_on_a_note_is_a_menu() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let tune = app.set.tracks[4].clips[0].id;
+    let _ = app.update(Message::OpenClip(tune));
+    let notes = |a: &App| a.set.clip(tune).unwrap().1.notes.len();
+    let had = notes(&app);
+    let right = |ui: &mut Simulator<Message>, at: Point| {
+        ui.point_at(at);
+        ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
+    };
+    drive(&mut app, |ui| right(ui, Point::new(330.0, 808.0)));
+    assert_eq!((notes(&app), app.notes.len()), (had, 1), "it's chosen, and still there");
+    shot(&app, "note-menu");
+    drive(&mut app, |ui| {
+        ui.click("Delete").unwrap();
+    });
+    assert_eq!(notes(&app), had - 1);
+    let _ = app.update(Message::Undo);
+    // one of several is all of them
+    let _ = app.update(Message::SelectNotes(vec![3, 4, 5]));
+    let _ = app.update(Message::NoteMenu(Some(4)));
+    assert_eq!(app.notes, [3, 4, 5]);
+    // and where there's no note, it's about them all
+    let _ = app.update(Message::CloseMenu);
+    drive(&mut app, |ui| right(ui, Point::new(700.0, 700.0)));
+    assert!(app.notes.is_empty());
+    drive(&mut app, |ui| assert!(ui.find("All the notes").is_ok()));
+}
