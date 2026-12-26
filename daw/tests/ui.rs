@@ -5588,7 +5588,7 @@ fn a_tune_fills_a_part() {
     let main = app.set.markers[2].beat;
     let _ = app.update(Message::Seek(main + 5.0));
     let _ = app.update(Message::UsePattern(tune));
-    assert!(app.status.contains("all through Main"), "{}", app.status);
+    assert!(app.status.contains("over your chords, all through Main"), "{}", app.status);
     shot(&app, "tune-in-part");
     let made = |app: &App| {
         let t = app.set.track(app.track.unwrap()).unwrap();
@@ -5599,6 +5599,13 @@ fn a_tune_fills_a_part() {
     // once more, and it's in the next that's free
     let _ = app.update(Message::UsePattern(tune));
     assert!(made(&app).len() == first.len() + 1 && !app.status.contains("through Main."), "{}", app.status);
+    // each bar of it's over the chord that's there: A minor, F, G, E minor
+    let c = &app.set.track(app.track.unwrap()).unwrap().clips[0];
+    for (bar, chord) in [[9, 0, 4], [5, 9, 0], [7, 11, 2], [4, 7, 11]].iter().enumerate() {
+        let on = |n: &&prismo_daw::model::Note| (n.start / 4.0) as usize == bar;
+        let fit = c.notes.iter().filter(on).filter(|n| chord.contains(&(n.key % 12))).count();
+        assert_eq!(fit, c.notes.iter().filter(on).count(), "bar {bar}");
+    }
     // a plain loop has no parts: it goes where it did
     let mut app = App::new(Set::demo(), None, false);
     let _ = app.update(Message::UsePattern(tune));

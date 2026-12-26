@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! Beats and tunes to start from: drum beats, and bass lines, chords and melodies over one
-//! round of chords (A minor, F, C, G), so any of them fit any others. They go in as ordinary
-//! notes, to change like any.
+//! round of chords, so any of them fit any others: the song's own, where it has some, or A minor,
+//! F, C and G. They go in as ordinary notes, to change like any.
 
-use crate::model::Note;
+use crate::model::{Clip, Instrument, Kind, Note, Set};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -91,17 +91,127 @@ pub const ALL: &[Pattern] = &[
     p(Part::Melody, "Busy tune", "0.1.0 1.1.2 2.2.4 4.1.7 5.1.4 6.2.2 8.1.4 9.1.7 10.2.9 12.4.7"),
 ];
 
-/// The chords, a bar each: the root in the middle octave, and its notes near each other.
-const CHORDS: [(u8, [u8; 4]); 4] =
-    [(57, [57, 60, 64, 69]), (53, [57, 60, 65, 69]), (48, [55, 60, 64, 67]), (55, [55, 59, 62, 67])];
-/// Steps up the C major scale.
+/// Steps up a major scale.
 const SCALE: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
 
-/// So many white keys above one.
-fn above(root: u8, steps: i32) -> u8 {
-    let from = root as i32 / 12 * 7 + SCALE.iter().position(|s| *s == root as i32 % 12).unwrap_or(0) as i32;
-    let to = from + steps;
-    (to.div_euclid(7) * 12 + SCALE[to.rem_euclid(7) as usize]) as u8
+/// The key a tune's in, and the four chords it goes over, a bar each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Harmony {
+    /// the major scale whose notes it has, by its first (0 is C). A minor key's are its relative's
+    pub scale: u8,
+    /// the chords' roots, as steps up that scale
+    pub chords: [u8; 4],
+}
+
+impl Default for Harmony {
+    /// A minor, F, C, G.
+    fn default() -> Self {
+        Harmony { scale: 0, chords: [5, 3, 0, 4] }
+    }
+}
+
+/// How much of each of the twelve notes there is between two beats, and how low each gets.
+fn heard(clips: &[&Clip], from: f64, to: f64) -> ([f64; 12], Option<u8>) {
+    let (mut much, mut low) = ([0.0; 12], None::<u8>);
+    for c in clips {
+        for pass in c.passes(from - c.start, to - c.start) {
+            for n in c.notes.iter().filter(|n| n.start >= pass.from - 1e-6 && n.start < pass.to - 1e-6) {
+                let a = c.start + pass.at + n.start - pass.from;
+                let long = (a + n.length).min(to) - a.max(from);
+                if long > 1e-3 {
+                    much[n.key as usize % 12] += long;
+                    low = Some(low.map_or(n.key, |l| l.min(n.key)));
+                }
+            }
+        }
+    }
+    (much, low)
+}
+
+impl Harmony {
+    /// What a song has at a beat: its key, and the chords over the four bars from there (or over
+    /// its first, if there's nothing there to go with). None if it has no notes to tell by.
+    pub fn of(set: &Set, at: f64) -> Option<Harmony> {
+        let tracks: Vec<_> = set
+            .tracks
+            .iter()
+            .filter(|t| t.kind == Kind::Instrument && !matches!(t.instrument, Instrument::Kit { .. }))
+            .filter(|t| !t.name.to_lowercase().contains("drum"))
+            .collect();
+        let mut clips: Vec<&Clip> = tracks.iter().flat_map(|t| &t.clips).filter(|c| !c.mute).collect();
+        // (none on the timeline: what's first on each track of the grid)
+        if clips.iter().all(|c| c.notes.is_empty()) {
+            clips = tracks.iter().filter_map(|t| t.slots.first().map(|s| &s.clip)).collect();
+        }
+        let end = clips.iter().map(|c| c.start + c.length.min(1e6)).fold(0.0, f64::max);
+        let (all, _) = heard(&clips, 0.0, end);
+        let total: f64 = all.iter().sum();
+        if total <= 0.0 {
+            return None;
+        }
+        // The scale with the most of it. Where several have as much, the one whose main notes are the
+        // most used: how much each step matters in a major key, and in its relative minor.
+        const MAJOR: [f64; 7] = [6.4, 3.5, 4.4, 4.1, 5.2, 3.7, 2.9];
+        const MINOR: [f64; 7] = [5.4, 3.5, 4.8, 4.0, 3.3, 6.3, 2.7];
+        let scale = (0..12u8)
+            .map(|k| {
+                let of = |step: usize| all[(k as usize + SCALE[step] as usize) % 12] / total;
+                let inside: f64 = (0..7).map(of).sum();
+                let main = |w: [f64; 7]| (0..7).map(|i| of(i) * w[i]).sum::<f64>();
+                (k, inside * 100.0 + main(MAJOR).max(main(MINOR)))
+            })
+            // (the first of those that are the same)
+            .fold((0, f64::MIN), |best, x| if x.1 > best.1 + 1e-9 { x } else { best })
+            .0;
+        let first = clips.iter().filter(|c| !c.notes.is_empty()).map(|c| c.start).fold(f64::MAX, f64::min);
+        let chord = |from: f64| {
+            let (much, low) = heard(&clips, from, from + 4.0);
+            let sum: f64 = much.iter().sum();
+            // (a passing note isn't a chord)
+            (sum > 0.4).then(|| {
+                let note = |step: usize| (scale as usize + SCALE[step % 7] as usize) % 12;
+                let fits = |s: usize| {
+                    let deep = low.is_some_and(|l| l as usize % 12 == note(s)) as u8 as f64;
+                    // (the one with a flat fifth's hardly ever what's meant)
+                    let odd = if s == 6 { 0.25 } else { 0.0 };
+                    (much[note(s)] * 1.1 + much[note(s + 2)] + much[note(s + 4)]) / sum + deep * 0.3 - odd
+                };
+                (0..7).fold((0, f64::MIN), |b, s| if fits(s) > b.1 + 1e-9 { (s, fits(s)) } else { b }).0 as u8
+            })
+        };
+        let usual = Harmony::default().chords;
+        let mut chords: [Option<u8>; 4] = std::array::from_fn(|i| chord(at + i as f64 * 4.0));
+        if chords.iter().all(Option::is_none) {
+            chords = std::array::from_fn(|i| chord(first + i as f64 * 4.0));
+        }
+        // a bar with nothing in it goes on with the chord before; a loop goes round
+        let last = chords.iter().rev().flatten().next().copied();
+        let mut now = last;
+        let chords = std::array::from_fn(|i| {
+            now = chords[i].or(now);
+            now.unwrap_or(usual[i])
+        });
+        Some(Harmony { scale, chords })
+    }
+
+    /// The key so many steps of the scale above the first in an octave.
+    fn key(&self, step: i32) -> i32 {
+        step.div_euclid(7) * 12 + SCALE[step.rem_euclid(7) as usize] + self.scale as i32
+    }
+
+    /// A chord's root, in the octave from middle C down, as steps of the scale.
+    fn root(&self, chord: u8) -> i32 {
+        let at = |o: i32| chord as i32 + o * 7;
+        (0..9).map(at).find(|s| self.key(*s) >= 48).unwrap_or(28)
+    }
+
+    /// A chord's notes, near each other and near middle C.
+    fn chord(&self, chord: u8) -> [u8; 4] {
+        let root = self.root(chord) - 14;
+        let all = (0..12).map(|i| self.key(root + i / 3 * 7 + [0, 2, 4][i as usize % 3]));
+        let mut near = all.filter(|k| *k >= 55);
+        std::array::from_fn(|_| near.next().unwrap_or(60) as u8)
+    }
 }
 
 impl Pattern {
@@ -110,7 +220,9 @@ impl Pattern {
         if self.part == Part::Drums { 8.0 } else { 16.0 }
     }
 
-    pub fn notes(&self) -> Vec<Note> {
+    /// Its notes, over the chords it's to go with (or the usual ones).
+    pub fn notes(&self, with: Option<Harmony>) -> Vec<Note> {
+        let with = with.unwrap_or_default();
         let note = |key: u8, at: f64, long: f64, velocity: f32| Note {
             key,
             start: at / 4.0,
@@ -137,15 +249,21 @@ impl Pattern {
             return out;
         }
         let bars: Vec<&str> = self.text.split('|').collect();
-        for (bar, (root, chord)) in CHORDS.iter().enumerate() {
+        for (bar, chord) in with.chords.iter().enumerate() {
+            let (root, chord) = (with.root(*chord), with.chord(*chord));
             for w in bars[bar % bars.len()].split_whitespace() {
                 let n: Vec<i32> = w.split('.').map(|x| x.parse().expect("step.length.which")).collect();
                 let (at, long, which) = ((bar as i32 * 16 + n[0]) as f64, n[1] as f64 - 0.1, n[2]);
                 // a little weight on the beat
                 let v = if n[0] % 8 == 0 { 0.85 } else { 0.72 };
                 match self.part {
-                    Part::Bass => out.push(note(above(root - if *root > 50 { 12 } else { 0 }, which), at, long, v)),
-                    Part::Melody => out.push(note(above(*root, which + 7).min(88), at, long, v)),
+                    Part::Bass => out.push(note(
+                        with.key(root + which - if with.key(root) > 50 { 7 } else { 0 }) as u8,
+                        at,
+                        long,
+                        v,
+                    )),
+                    Part::Melody => out.push(note(with.key(root + which + 7).min(88) as u8, at, long, v)),
                     _ if which == 0 => out.extend(chord.iter().map(|k| note(*k, at, long, v - 0.1))),
                     _ => out.push(note(chord[which as usize - 1], at, long, v)),
                 }
@@ -159,6 +277,86 @@ impl Pattern {
 mod tests {
     use super::*;
 
+    fn song(bars: &[&[u8]]) -> Set {
+        let mut s = Set::default();
+        let t = s.add_track("Chords", Instrument::prism(None));
+        let c = s.add_clip(t, 0.0, bars.len() as f64 * 4.0).unwrap();
+        for (i, keys) in bars.iter().enumerate() {
+            let start = i as f64 * 4.0;
+            s.clip_mut(c).unwrap().notes.extend(keys.iter().map(|k| Note {
+                key: *k,
+                start,
+                length: 3.9,
+                ..Default::default()
+            }));
+        }
+        s
+    }
+
+    /// On its own a tune's over A minor, F, C and G, as they always were.
+    #[test]
+    fn the_usual_chords() {
+        let h = Harmony::default();
+        assert_eq!(h.chords.map(|c| h.key(h.root(c))), [57, 53, 48, 55]);
+        let all = [[57, 60, 64, 69], [57, 60, 65, 69], [55, 60, 64, 67], [55, 59, 62, 67]];
+        assert_eq!(h.chords.map(|c| h.chord(c)), all);
+        assert_eq!(Harmony::of(&Set::default(), 0.0), None);
+        // and a song of just those is heard to be
+        let s = song(&[&[57, 60, 64], &[53, 57, 60], &[48, 52, 55], &[55, 59, 62]]);
+        assert_eq!(Harmony::of(&s, 0.0), Some(h));
+    }
+
+    /// Whatever key and chords a song has, what's added is of its notes, over its chords.
+    #[test]
+    fn tunes_go_with_the_song() {
+        let rounds: [&[[i32; 3]]; 4] = [
+            // I V vi IV, and i VI III VII, and ii V I I, and i iv v i
+            &[[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12]],
+            &[[9, 12, 16], [5, 9, 12], [0, 4, 7], [7, 11, 14]],
+            &[[2, 5, 9], [7, 11, 14], [0, 4, 7], [0, 4, 7]],
+            &[[9, 12, 16], [2, 5, 9], [4, 7, 11], [9, 12, 16]],
+        ];
+        for round in rounds {
+            for up in 0..12 {
+                let bars: Vec<Vec<u8>> =
+                    round.iter().map(|c| c.iter().map(|k| (k + 48 + up) as u8).collect()).collect();
+                let s = song(&bars.iter().map(|b| &b[..]).collect::<Vec<_>>());
+                let h = Harmony::of(&s, 0.0).unwrap();
+                for (bar, chord) in h.chords.iter().enumerate() {
+                    assert_eq!((h.key(*chord as i32) % 12) as u8, bars[bar][0] % 12, "{round:?} up {up}, bar {bar}");
+                }
+                let major: Vec<u8> = SCALE.iter().map(|x| ((x + up) % 12) as u8).collect();
+                for p in ALL.iter().filter(|p| p.part != Part::Drums) {
+                    for n in p.notes(Some(h)) {
+                        // (four chords may leave one note of the scale open)
+                        let bar = &bars[(n.start / 4.0) as usize];
+                        let near = major.contains(&(n.key % 12)) || bar.iter().any(|b| b % 12 == n.key % 12);
+                        assert!(near, "{} up {up}: {}", p.name, n.key);
+                        if p.part != Part::Melody && n.start % 4.0 < 0.01 {
+                            assert!(bar.iter().any(|b| b % 12 == n.key % 12), "{}: on the chord", p.name);
+                        }
+                        let range = if p.part == Part::Bass { 28..=62 } else { 47..=88 };
+                        assert!(range.contains(&n.key), "{} up {up}: {}", p.name, n.key);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A bass line's enough to go by; a gap goes on with what was before; past the end, it's the
+    /// loop again.
+    #[test]
+    fn a_little_is_enough() {
+        // E, C, G, D: E minor
+        let s = song(&[&[40, 47], &[36, 43], &[43, 50], &[38, 45]]);
+        let h = Harmony::of(&s, 0.0).unwrap();
+        let roots = |h: &Harmony| h.chords.map(|c| h.key(c as i32) % 12);
+        assert_eq!((h.scale, roots(&h)), (7, [4, 0, 7, 2]));
+        assert_eq!(Harmony::of(&s, 64.0), Some(h));
+        let s = song(&[&[41, 48, 57], &[], &[46, 53, 62], &[]]);
+        assert_eq!(roots(&Harmony::of(&s, 0.0).unwrap()), [5, 5, 10, 10]);
+    }
+
     /// Any of each kind, all at once, at the levels they start with.
     #[test]
     fn a_band_of_them_doesnt_clip() {
@@ -171,7 +369,7 @@ mod tests {
                 let t = s.add_track(part.name(), crate::ui::instrument_from(part.sound()).unwrap());
                 s.track_mut(t).unwrap().volume = part.level();
                 let c = s.add_clip(t, 0.0, p.length()).unwrap();
-                s.clip_mut(c).unwrap().notes = p.notes();
+                s.clip_mut(c).unwrap().notes = p.notes(None);
             }
             let out = crate::audio::bounce(&s, &Default::default(), 48000.0, 0.5);
             let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
@@ -183,7 +381,7 @@ mod tests {
     fn patterns_are_in_key_and_in_their_bars() {
         let pads: Vec<u8> = crate::instrument::kit_pads().iter().map(|p| p.0).collect();
         for p in ALL {
-            let notes = p.notes();
+            let notes = p.notes(None);
             assert!(!notes.is_empty());
             for n in &notes {
                 assert!(n.start + n.length <= p.length() + 1e-6, "{}", p.name);
@@ -201,6 +399,8 @@ mod tests {
             }
             assert!(crate::ui::instrument_from(p.part.sound()).is_some());
         }
-        assert_eq!((above(57, 1), above(57, 7), above(59, 1)), (59, 69, 60));
+        let h = Harmony::default();
+        let above = |chord: u8, steps: i32| h.key(h.root(chord) + steps);
+        assert_eq!((above(5, 1), above(5, 7), above(6, 1)), (59, 69, 60));
     }
 }

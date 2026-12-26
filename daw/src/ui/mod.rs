@@ -54,6 +54,7 @@ use crate::model::{
     AudioPart, Clip, History, Instrument, Kind, Marker, MeterChange, Modulator, Note, Point, Route, Send, Set, Sound,
     Source, Target, TempoChange,
 };
+use crate::patterns::Harmony;
 use crate::plan::{self, Plan};
 use crate::pool::{self, Audio, Pool, Variant};
 use crate::preview::Hear;
@@ -3720,7 +3721,8 @@ impl App {
                     Some(Heard { what: what.clone(), audio: None, loading: true, began: std::time::Instant::now() });
                 let (rate, tempo) = (self.rate, self.set.tempo);
                 let make = what.clone();
-                // a tune is heard on what it'd go on
+                // a tune is heard on what it'd go on, over the chords it'd go with
+                let with = Harmony::of(&self.set, time::bar_of(&self.set, self.playhead.max(0.0)).1);
                 let on = match what {
                     Hear::Pattern(i) => {
                         let part = crate::patterns::ALL[i.min(crate::patterns::ALL.len() - 1)].part;
@@ -3738,7 +3740,7 @@ impl App {
                             Hear::File(p) => pool::load(&p, rate).map_err(|e| e.to_string()).map(Arc::new),
                             Hear::Pattern(i) => crate::patterns::ALL
                                 .get(i)
-                                .map(|p| Arc::new(crate::preview::pattern(p, on, tempo, rate)))
+                                .map(|p| Arc::new(crate::preview::pattern(p, on, with, tempo, rate)))
                                 .ok_or_else(|| "it isn't there".into()),
                             Hear::Plugin { .. } => Err("put it on a track to hear it".into()),
                             Hear::Sound(label) => instrument_from(&label)
@@ -7038,6 +7040,7 @@ impl App {
                 let Some(p) = ALL.iter().find(|p| p.part == part) else { return Task::none() };
                 let (_, bar, _) = time::bar_of(&self.set, self.playhead.max(0.0));
                 let mut made = None;
+                let with = Harmony::of(&self.set, bar);
                 // in the first steps it's as long as the beat it goes with: making the song longer
                 // is a step of its own
                 let most = if self.steps.is_some() { self.set.loop_end - bar } else { f64::MAX };
@@ -7045,7 +7048,7 @@ impl App {
                 self.edit(|s| {
                     made = s.add_clip(id, bar, long);
                     if let Some(c) = made.and_then(|c| s.clip_mut(c)) {
-                        (c.name, c.notes) = (p.name.into(), p.notes());
+                        (c.name, c.notes) = (p.name.into(), p.notes(with));
                         c.notes.retain(|n| n.start < long - 1e-6);
                         c.notes.iter_mut().for_each(|n| n.length = n.length.min(long - n.start));
                     }
@@ -7087,6 +7090,7 @@ impl App {
                 };
                 let part = parts.into_iter().find(|p| p.1 > from + 1e-6 && free(p.0, p.1));
                 let bar = part.as_ref().map_or(bar, |p| p.0);
+                let mut follows = false;
                 let mut made = None;
                 self.edit(|s| {
                     let track = home.unwrap_or_else(|| {
@@ -7104,9 +7108,11 @@ impl App {
                             at = clips.iter().map(|c| c.start + c.length).fold(at, f64::max);
                         }
                     }
+                    let with = Harmony::of(s, at);
+                    follows = with.is_some() && p.part != crate::patterns::Part::Drums;
                     if let Some(c) = s.add_clip(track, at, p.length()).and_then(|c| s.clip_mut(c)) {
                         c.name = p.name.into();
-                        c.notes = p.notes();
+                        c.notes = p.notes(with);
                         made = Some((track, c.id));
                     }
                     if let (Some((_, c)), Some(_)) = (made, &part) {
@@ -7122,12 +7128,13 @@ impl App {
                     self.track = Some(t);
                     self.selected = std::iter::once(c).collect();
                     let name = self.set.track(t).map(|t| t.name.clone()).unwrap_or_default();
+                    // (what's good to know, or it'd seem luck that it fits)
+                    let over = if follows { ", over your chords" } else { "" };
                     self.status = match part {
-                        Some((.., part)) => format!(
-                            "{} is on {name}, all through {part}. Drag it to another part, or its right edge for less",
-                            p.name
-                        ),
-                        None => format!("{} is on {name}. Double-click it to change its notes", p.name),
+                        Some((.., part)) => {
+                            format!("{} is on {name}{over}, all through {part}. Drag its right edge for less", p.name)
+                        }
+                        None => format!("{} is on {name}{over}. Double-click it to change its notes", p.name),
                     };
                 }
             }

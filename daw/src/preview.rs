@@ -118,11 +118,17 @@ fn phrase(inst: Instrument, tempo: f64) -> Set {
 }
 
 /// A beat or a tune, played by an instrument.
-pub fn pattern(p: &crate::patterns::Pattern, inst: Instrument, tempo: f64, rate: f64) -> Audio {
+pub fn pattern(
+    p: &crate::patterns::Pattern,
+    inst: Instrument,
+    with: Option<crate::patterns::Harmony>,
+    tempo: f64,
+    rate: f64,
+) -> Audio {
     let mut s = Set { tempo, ..Set::default() };
     let t = s.add_track("Preview", inst);
     if let Some(clip) = s.add_clip(t, 0.0, p.length()).and_then(|c| s.clip_mut(c)) {
-        clip.notes = p.notes();
+        clip.notes = p.notes(with);
     }
     render(&s, rate)
 }
