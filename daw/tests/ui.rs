@@ -6439,3 +6439,37 @@ fn a_right_click_on_a_note_is_a_menu() {
     assert!(app.notes.is_empty());
     drive(&mut app, |ui| assert!(ui.find("All the notes").is_ok()));
 }
+
+/// A right-click on a drum hit says what can be done to it, and changes nothing by itself.
+#[test]
+fn a_right_click_on_a_drum_hit_is_a_menu() {
+    let mut app = App::new(Set::demo(), None, false);
+    let beat = app.set.tracks[2].clips[0].id;
+    let _ = app.update(Message::OpenClip(beat));
+    let was = app.set.clone();
+    let kick = was.clip(beat).unwrap().1.notes.iter().find(|n| n.key == 36).unwrap().clone();
+    let now = |a: &App| {
+        let notes = &a.set.clip(beat).unwrap().1.notes;
+        notes.iter().find(|n| n.key == 36 && n.start == kick.start).cloned()
+    };
+    // (the first square of the first row)
+    drive(&mut app, |ui| {
+        ui.point_at(Point::new(12.0 + 110.0 + 8.0, PANEL_TOP + 70.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))]);
+    });
+    assert_eq!(app.set, was, "nothing's changed yet");
+    let _ = app.update(Message::HitMenu(Some((36, kick.start))));
+    shot(&app, "drum-hit-menu");
+    drive(&mut app, |ui| {
+        assert!(ui.find("Plays every time  \u{2713}").is_ok());
+        ui.click("Half the time").unwrap();
+    });
+    assert_eq!(now(&app).unwrap().chance, 0.5);
+    assert!(app.status.contains("half the time"), "{}", app.status);
+    let _ = app.update(Message::HitMenu(Some((36, kick.start))));
+    drive(&mut app, |ui| {
+        ui.click("Take it out").unwrap();
+    });
+    assert!(now(&app).is_none());
+    assert_eq!(app.set.clip(beat).unwrap().1.notes.len(), was.clip(beat).unwrap().1.notes.len() - 1);
+}

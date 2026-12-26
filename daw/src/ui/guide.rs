@@ -128,6 +128,8 @@ pub enum MenuOf {
     Track(u64),
     /// what can be done to the open clip's notes, and a kind of it
     Notes(Option<Tool>),
+    /// a hit in the drum squares: which drum, and when
+    Hit(u8, f64),
     /// a square of the clip grid: its track and row
     Square(u64, usize),
     /// a row of it
@@ -489,6 +491,29 @@ impl App {
                     items.push(item("Audio", "", false, vec![Message::ToAudio(*id)]));
                 }
                 items.push(item("A square in the clip grid", "", false, vec![Message::ClipToGrid(*id)]));
+            }
+            MenuOf::Hit(key, start) => {
+                let (key, start) = (*key, *start);
+                let hit = self.open_clip().and_then(|(_, c)| {
+                    c.notes.iter().find(|n| n.key == key && (n.start - start).abs() < 1e-6).cloned()
+                });
+                let Some(n) = hit else { return Space::new().into() };
+                let mark = |name: &str, on: bool| if on { format!("{name}  \u{2713}") } else { name.to_string() };
+                items.push(container(text("This hit").size(11).font(SANS).color(DIM())).padding([4, 10]).into());
+                let loud = n.velocity > 0.95;
+                items.push(item(&mark("Louder", loud), "", false, vec![Message::GridAccent(key, start)]));
+                items.push(item(&mark("A quick double", n.flam), "", false, vec![Message::GridFlam(key, start)]));
+                items.push(rule());
+                let now = (n.chance * 4.0).round() as u8;
+                for (of4, name) in
+                    [(4, "Plays every time"), (3, "3 times in 4"), (2, "Half the time"), (1, "1 time in 4")]
+                {
+                    items.push(item(&mark(name, now == of4), "", false, vec![Message::HitPlays(key, start, of4)]));
+                }
+                items.push(rule());
+                let step = self.grid;
+                let gone = Message::GridPaint { key, from: start, to: start, step, on: false };
+                items.push(item("Take it out", "", true, vec![gone]));
             }
             MenuOf::Notes(None) => {
                 let clips = self.edited().len();

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! The drum grid: a Kit clip as steps, a row per pad. Click a step to set or clear it, or drag along
 //! a row to do so to them all. What a click does is chosen under the grid; or, at once, shift-click
-//! for an accent, alt-click for a flam, and right-click to step its chance down (75, 50, 25, 100%).
+//! for an accent, alt-click for a flam. A right-click on a hit has a menu of all that.
 
 use iced::mouse::{self, Button, Cursor};
 use iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke, Text};
@@ -159,7 +159,10 @@ impl canvas::Program<Message> for Grid<'_> {
         }
         let (key, start) = self.at(bounds, p)?;
         let m = match b {
-            Button::Right => Message::GridChance(key, start),
+            Button::Right => {
+                let start = self.note(key, start).map(|n| n.start);
+                Message::HitMenu(start.map(|s| (key, s)))
+            }
             Button::Left if state.modifiers.shift() => Message::GridAccent(key, start),
             Button::Left if state.modifiers.alt() => Message::GridFlam(key, start),
             Button::Left => match self.hit {

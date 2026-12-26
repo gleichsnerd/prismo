@@ -638,6 +638,9 @@ pub enum Message {
     ShiftSong(i32),
     /// the menu of a note, or of them all
     NoteMenu(Option<usize>),
+    /// the menu of a hit in the drum squares, or of them all; and how many times in four it plays
+    HitMenu(Option<(u8, f64)>),
+    HitPlays(u8, f64, u8),
     /// what's been recorded, by as much as the song's been moved without it
     ShiftSung,
     FitScale,
@@ -1462,6 +1465,7 @@ fn step_name(m: &Message) -> String {
         "RemovePoint" | "ClearLane" => "Rub out how a knob moves",
         "ToggleLoop" | "SetLoop" | "LoopPart" => "Change the loop",
         "ToggleMetronome" => "Switch the click on or off",
+        "HitPlays" => "Change how often a hit plays",
         "GridPaint" => "Change a drum step",
         "Record" | "Stop" => "Record",
         "UseTake" | "CompTake" => "Choose a take",
@@ -2768,7 +2772,7 @@ impl App {
                         self.grid_choose(t, r);
                     }
                     guide::MenuOf::Scene(_) => m.at = pointer(),
-                    guide::MenuOf::Time(_) | guide::MenuOf::Notes(_) => {}
+                    guide::MenuOf::Time(_) | guide::MenuOf::Notes(_) | guide::MenuOf::Hit(..) => {}
                     guide::MenuOf::Track(t) if self.view == View::Clips => {
                         m.at = pointer();
                         self.track = Some(t);
@@ -2785,6 +2789,26 @@ impl App {
                 if let Some(m) = &mut self.menu {
                     m.of = of;
                 }
+            }
+            Message::HitMenu(at) => {
+                self.notes.clear();
+                let of = at.map_or(guide::MenuOf::Notes(None), |(key, start)| guide::MenuOf::Hit(key, start));
+                self.menu = Some(guide::Menu { at: pointer(), of });
+            }
+            Message::HitPlays(key, start, of4) => {
+                let Some(c) = self.open else { return Task::none() };
+                self.edit(|s| {
+                    let notes = s.clip_mut(c).map(|c| c.notes.iter_mut()).into_iter().flatten();
+                    for n in notes.filter(|n| n.key == key && (n.start - start).abs() < 1e-6) {
+                        n.chance = of4 as f32 / 4.0;
+                    }
+                });
+                self.status = match of4 {
+                    4 => "That one plays every time".into(),
+                    2 => "That one plays about half the time, by chance".into(),
+                    1 => "That one plays about 1 time in 4, by chance".into(),
+                    n => format!("That one plays about {n} times in 4, by chance"),
+                };
             }
             Message::NoteMenu(at) => {
                 match at {
