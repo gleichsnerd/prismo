@@ -77,13 +77,13 @@ pub struct Options {
     pub lufs: Option<f32>,
     /// triangular dither when the bits are cut
     pub dither: bool,
-    /// seconds of tail after the end
+    /// the most seconds it's let ring on for after the end
     pub tail: f64,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { format: Format::Wav24, range: Range::Song, rate: 48000, lufs: None, dither: true, tail: 2.0 }
+        Options { format: Format::Wav24, range: Range::Song, rate: 48000, lufs: None, dither: true, tail: RINGS }
     }
 }
 
@@ -221,6 +221,30 @@ fn raised(audio: &[f32], gain_db: f32, rate: u32) -> Vec<f32> {
     out
 }
 
+/// The longest a song's let ring on after its last note, in seconds.
+pub const RINGS: f64 = 15.0;
+
+/// Ends songs that have been let ring on: a moment after they've died away, all at once so that
+/// they still line up. What's going on even then (some echoes never stop) fades.
+pub fn end(songs: &mut [&mut Vec<f32>], rate: f64, tail: f64) {
+    const QUIET: f32 = 0.0004; // -68 dB
+    let frames = songs.iter().map(|s| s.len() / 2).max().unwrap_or(0);
+    let over = frames.saturating_sub((tail * rate) as usize);
+    let last = songs.iter().filter_map(|s| s.iter().rposition(|x| x.abs() > QUIET)).max().map_or(0, |i| i / 2);
+    let to = (last + (0.3 * rate) as usize).max(over + (tail.min(0.5) * rate) as usize).min(frames);
+    let fade = ((tail / 4.0).min(4.0) * rate) as usize;
+    for s in songs {
+        s.truncate(to * 2);
+        if last + 2 >= frames && fade > 0 {
+            let from = ((to - fade.min(to)) * 2).min(s.len());
+            for (i, f) in s[from..].chunks_mut(2).enumerate() {
+                let left = 1.0 - i as f32 / fade as f32;
+                f.iter_mut().for_each(|x| *x *= left * left);
+            }
+        }
+    }
+}
+
 /// Render the set as the options say: the audio and what was done to it (gain in dB).
 pub fn render(set: &Set, pool: &Pool, o: &Options) -> (Vec<f32>, f32) {
     let rate = o.rate as f64;
@@ -239,6 +263,7 @@ pub fn render(set: &Set, pool: &Pool, o: &Options) -> (Vec<f32>, f32) {
             all[(a * 2).min(all.len())..(b * 2).min(all.len())].to_vec()
         }
     };
+    end(&mut [&mut audio], rate, o.tail);
     let mut gain_db = 0.0;
     if let Some(target) = o.lufs {
         let now = loudness(&audio, o.rate);
@@ -430,6 +455,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A song ends when it's died away, not in the middle of its last echo.
+    #[test]
+    fn it_rings_out() {
+        let ends = |fx: Option<&str>| {
+            let mut s = Set::demo();
+            if let Some(ds) = fx.and_then(|n| crate::presets::get(None, n)) {
+                let ds = ds.into_iter().map(|d| crate::model::Device { id: s.new_id(), ..d }).collect();
+                s.tracks[0].devices = ds;
+            }
+            let (a, _) = render(&s, &Pool::default(), &Options::default());
+            let last = a[a.len() - 960..].iter().fold(0f32, |m, x| m.max(x.abs()));
+            assert!(last < 0.001, "{fx:?}: {last}");
+            a.len() as f64 / 96000.0 - s.seconds(s.length())
+        };
+        let (dry, wet) = (ends(None), ends(Some("Deep space")));
+        assert!((0.5..3.0).contains(&dry), "no long silence after: {dry}");
+        assert!((5.0..=15.01).contains(&wet), "{wet}");
+        // tracks apart end together
+        let (mut a, mut b) = (vec![0.5f32; 96000 * 4], vec![0.0; 96000 * 4]);
+        a[96000 * 3..].fill(0.0);
+        end(&mut [&mut a, &mut b], 48000.0, 3.0);
+        assert!(a.len() == b.len() && a.len() < 96000 * 4 && a[96000 * 3 - 1] == 0.5);
     }
 
     /// Only the moments that are too loud are touched, and smoothly.

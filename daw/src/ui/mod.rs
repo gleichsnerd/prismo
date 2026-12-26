@@ -4401,7 +4401,8 @@ impl App {
                 }
                 solo.master.devices.clear();
                 solo.master.volume = 0.0;
-                let audio = audio::bounce(&solo, &self.pool, self.rate, 2.0);
+                let mut audio = audio::bounce(&solo, &self.pool, self.rate, crate::export::RINGS);
+                crate::export::end(&mut [&mut audio], self.rate, crate::export::RINGS);
                 let dir = match &self.path {
                     Some(p) => p.parent().map(|d| d.join("Frozen")).unwrap_or_else(|| data_dir().join("frozen")),
                     None => data_dir().join("frozen"),
@@ -6422,7 +6423,8 @@ impl App {
                         let Some(f) = f else { return Err(String::new()) };
                         let path = f.path().to_path_buf();
                         tokio::task::spawn_blocking(move || {
-                            let a = audio::bounce(&set, &pool, 48000.0, 2.0);
+                            let mut a = audio::bounce(&set, &pool, 48000.0, crate::export::RINGS);
+                            crate::export::end(&mut [&mut a], 48000.0, crate::export::RINGS);
                             pool::write_wav(&path, &a, 48000)?;
                             Ok((path, false))
                         })
@@ -6472,7 +6474,9 @@ impl App {
                 return Task::perform(
                     async move {
                         tokio::task::spawn_blocking(move || {
-                            let mut stems = audio::stems(&set, &pool, 48000.0, 2.0);
+                            let mut stems = audio::stems(&set, &pool, 48000.0, crate::export::RINGS);
+                            let mut all: Vec<_> = stems.iter_mut().map(|s| &mut s.1).collect();
+                            crate::export::end(&mut all, 48000.0, crate::export::RINGS);
                             let down = audio::fit(&mut stems);
                             let ids: Vec<u64> = stems.iter().map(|s| s.0).collect();
                             for ((_, a), name) in stems.iter().zip(stem_names(&set, &ids)) {
