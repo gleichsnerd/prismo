@@ -2637,7 +2637,12 @@ impl App {
                 let to = self.pattern_home(p.part).and_then(|t| self.set.track(t)).map(|t| t.name.clone());
                 let to = match to {
                     Some(t) => format!("Add to {t}"),
-                    None => format!("Add a {} track", p.part.name().to_lowercase()),
+                    None => match p.part {
+                        crate::patterns::Part::Drums => "Add a drum track".into(),
+                        crate::patterns::Part::Bass => "Add a bass track".into(),
+                        crate::patterns::Part::Chords => "Add a chord track".into(),
+                        crate::patterns::Part::Melody => "Add a melody track".into(),
+                    },
                 };
                 list = list.push(item(
                     p.name.to_string(),
