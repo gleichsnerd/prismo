@@ -5862,3 +5862,52 @@ fn a_song_fills_the_grid_part_by_part() {
         }
     }
 }
+
+/// Singing over the song comes along: each part has the piece of the recording that's sung there.
+#[test]
+fn recordings_fill_the_grid_too() {
+    use prismo_daw::model::{AudioPart, Clip};
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::prism(None)));
+    let voice = app.track.unwrap();
+    let mut s = app.set.clone();
+    let sung = |s: &mut Set, start: f64, length: f64, sound: u64| Clip {
+        id: s.new_id(),
+        name: "Voice".into(),
+        start,
+        length,
+        audio: Some(AudioPart { sound, ..AudioPart::default() }),
+        ..s.tracks[0].clips[0].clone()
+    };
+    // one take right through Build and Main, two lines in Main again
+    let clips = [sung(&mut s, 16.0, 96.0, 7001), sung(&mut s, 144.0, 32.0, 7002), sung(&mut s, 176.0, 32.0, 7003)];
+    s.track_mut(voice).unwrap().clips.extend(clips.map(|c| Clip { notes: vec![], looped: None, ..c }));
+    app.set = s;
+    let _ = app.update(Message::GridFromSong);
+    let rows: Vec<&str> = app.set.scenes.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(rows, ["Start", "Build", "Main", "Break", "Main again", "Main again 2", "End"]);
+    let at = |track: u64, row: usize| {
+        let scene = app.set.scenes[row].id;
+        app.set.track(track).unwrap().slots.iter().find(|x| x.scene == scene).map(|x| x.clip.clone())
+    };
+    let heard = |row: usize| at(voice, row).and_then(|c| c.audio).map(|a| (a.sound, a.offset));
+    assert_eq!((heard(0), heard(3), heard(6)), (None, None, None));
+    assert_eq!(heard(1), Some((7001, 0.0)));
+    // Main has it from where Main begins: eight bars in
+    let (sound, from) = heard(2).unwrap();
+    let secs = 32.0 * 60.0 / app.set.tempo;
+    assert!(sound == 7001 && (from - secs).abs() < 0.01, "{from} and not {secs}");
+    assert_eq!((heard(4).unwrap().0, heard(5).unwrap().0), (7002, 7003));
+    assert!(app.status.ends_with("to play it"), "{}", app.status);
+    // and the second line has the band behind it
+    for t in app.set.tracks.iter().filter(|t| t.id != voice) {
+        assert_eq!(at(t.id, 4).map(|c| c.notes), at(t.id, 5).map(|c| c.notes), "{}", t.name);
+    }
+    // one that comes in partway can't wait here, and that's said
+    let first = app.set.track(voice).unwrap().clips[1].id;
+    app.set.clip_mut(first).unwrap().start = 148.0;
+    app.set.clip_mut(first).unwrap().length = 28.0;
+    let _ = app.update(Message::GridFromSong);
+    assert!(app.status.contains("starts with its row"), "{}", app.status);
+}

@@ -557,16 +557,16 @@ impl App {
         }
         // each row's name, and what's in it
         let mut rows: Vec<(String, Vec<(u64, Clip)>)> = vec![];
+        // (a recording can't have quiet put before it, as notes can)
+        let mut early = None;
         for (from, to, name) in &parts {
-            let mut all: Vec<_> = tracks.iter().map(|t| (*t, edit::as_loops(&self.set, *t, *from, *to))).collect();
-            for n in 1.. {
-                let row: Vec<_> =
-                    all.iter_mut().filter(|(_, c)| !c.is_empty()).map(|(t, c)| (*t, c.remove(0))).collect();
-                if row.is_empty() {
-                    break;
-                }
-                // (a second one's for the recordings there wasn't room for)
-                let name = if n == 1 || name.is_empty() { name.clone() } else { format!("{name} {n}") };
+            let all: Vec<_> = tracks.iter().map(|t| (*t, edit::as_loops(&self.set, *t, *from, *to))).collect();
+            let late = |c: &Clip| c.audio.is_some() && c.start > from + 0.01;
+            early = early.or(all.iter().find(|(_, c)| c.first().is_some_and(late)).map(|(t, _)| *t));
+            // a row more for each recording there wasn't room for, with all the rest playing on
+            for n in 0..all.iter().map(|(_, c)| c.len()).max().unwrap_or(0) {
+                let row = all.iter().filter_map(|(t, c)| c.get(n).or(c.last()).map(|c| (*t, c.clone()))).collect();
+                let name = if n == 0 || name.is_empty() { name.clone() } else { format!("{name} {}", n + 1) };
                 rows.push((name, row));
             }
         }
@@ -597,7 +597,12 @@ impl App {
                 }
             }
         });
-        self.status = if by_part {
+        self.status = if let Some(t) = early.and_then(|t| self.set.track(t)) {
+            format!(
+                "Each part of your song is a row. {} starts with its row, not partway in as it does in the song",
+                t.name
+            )
+        } else if by_part {
             "Each part of your song is a row. Press the arrow by its name to play it".into()
         } else {
             "Your song's clips are here now. Press one to start it".into()
