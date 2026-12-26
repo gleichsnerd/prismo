@@ -362,6 +362,8 @@ pub enum Message {
     UseTake(usize),
     /// the open clip plays take n between the loop points
     CompTake(usize),
+    /// a clip goes round to the end of the part of the song it's in
+    FillPart(u64),
     /// the open clip's copies are changed to what it is now
     MatchTwins,
     /// the part of the open recording to take from another (song beats), or none
@@ -1428,6 +1430,7 @@ fn step_name(m: &Message) -> String {
         "RemoveBars" => "Take out bars",
         "RepeatBars" => "Repeat bars",
         "MakeSong" => "Make it a song",
+        "FillPart" => "Repeat a clip through its part",
         "MatchTwins" => "Change copies to match",
         "ImportAudio" | "SoundsLoaded" => "Bring in a sound",
         "AddScene" => "Add a scene",
@@ -4178,6 +4181,13 @@ impl App {
                     let name = self.set.clip(c).and_then(|(_, c)| c.takes.get(i)).map(|t| t.name.clone());
                     let hear = if self.playing { "" } else { ". Press Play to hear it" };
                     self.status = name.map_or(String::new(), |n| format!("{n} plays now{hear}"));
+                }
+            }
+            Message::FillPart(c) => {
+                let mut part = None;
+                self.edit(|s| part = edit::fill_part(s, c));
+                if let Some(p) = part {
+                    self.status = format!("It plays to the end of {p}. Drag its right edge for less or more");
                 }
             }
             Message::MatchTwins => {
@@ -7060,6 +7070,7 @@ impl App {
                 let Some(p) = crate::patterns::ALL.get(i) else { return Task::none() };
                 self.heard = None;
                 self.send(Command::Preview(None));
+                let placed = self.drop.is_some();
                 let (home, from) = match self.drop.take() {
                     // (let go of on a track that can play it, it's for that one)
                     Some(drop) => drop,
@@ -7068,6 +7079,14 @@ impl App {
                 let inst = instrument_from(p.part.sound()).unwrap_or(Instrument::kit());
                 // on the bar the playhead's in, or after what's there
                 let (_, bar, _) = time::bar_of(&self.set, from.max(0.0));
+                // a song with parts has it all through one: the playhead's, or the next with room
+                let parts = if placed || self.view == View::Clips { vec![] } else { edit::parts(&self.set) };
+                let free = |a: f64, b: f64| {
+                    let t = home.and_then(|t| self.set.track(t));
+                    t.is_none_or(|t| !t.clips.iter().any(|c| c.start < b - 1e-6 && c.start + c.length > a + 1e-6))
+                };
+                let part = parts.into_iter().find(|p| p.1 > from + 1e-6 && free(p.0, p.1));
+                let bar = part.as_ref().map_or(bar, |p| p.0);
                 let mut made = None;
                 self.edit(|s| {
                     let track = home.unwrap_or_else(|| {
@@ -7090,6 +7109,9 @@ impl App {
                         c.notes = p.notes();
                         made = Some((track, c.id));
                     }
+                    if let (Some((_, c)), Some(_)) = (made, &part) {
+                        edit::fill_part(s, c);
+                    }
                 });
                 if let Some((t, c)) = made
                     && self.view == View::Clips
@@ -7100,7 +7122,13 @@ impl App {
                     self.track = Some(t);
                     self.selected = std::iter::once(c).collect();
                     let name = self.set.track(t).map(|t| t.name.clone()).unwrap_or_default();
-                    self.status = format!("{} is on {name}. Double-click it to change its notes", p.name);
+                    self.status = match part {
+                        Some((.., part)) => format!(
+                            "{} is on {name}, all through {part}. Drag it to another part, or its right edge for less",
+                            p.name
+                        ),
+                        None => format!("{} is on {name}. Double-click it to change its notes", p.name),
+                    };
                 }
             }
             Message::KeyAsked(k) => {
@@ -7668,9 +7696,12 @@ impl App {
     }
 
     /// The track a beat or a tune would go on: the chosen one if it suits, or the first that's
-    /// for just that. None makes one.
+    /// for just that. None makes one. (There's always one chosen, so it's not to be made much of: a
+    /// tune's to be heard along with what that plays, not after it.)
     pub fn pattern_home(&self, part: crate::patterns::Part) -> Option<u64> {
         use crate::patterns::Part;
+        let bar = time::bar_of(&self.set, self.playhead.max(0.0)).1;
+        let busy = |t: &crate::model::Track| t.clips.iter().any(|c| c.start + c.length > bar + 1e-6);
         let suits = |t: &&crate::model::Track, chosen: bool| {
             let label = t.instrument.label();
             let (kit, bass) = (matches!(t.instrument, Instrument::Kit { .. }), label.starts_with("Bass"));
@@ -7682,7 +7713,7 @@ impl App {
                     Part::Chords | Part::Melody => {
                         let other = if part == Part::Chords { Part::Melody } else { Part::Chords };
                         let taken = t.name.starts_with(other.name());
-                        !kit && !bass && !taken && (chosen || t.name.starts_with(part.name()))
+                        !kit && !bass && !taken && (chosen && !busy(t) || t.name.starts_with(part.name()))
                     }
                 }
         };

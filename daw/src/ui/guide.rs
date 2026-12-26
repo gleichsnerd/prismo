@@ -450,6 +450,10 @@ impl App {
                 items.push(item("Duplicate", "Cmd+D", false, vec![Message::Duplicate]));
                 let words = if c.looped.is_some() { "Stop repeating it" } else { "Repeat it" };
                 items.push(item(words, "Shift+L", false, vec![Message::ClipLoop]));
+                if let Some((_, part)) = crate::edit::to_fill(&self.set, *id) {
+                    let part: String = part.chars().take(14).collect();
+                    items.push(item(&format!("Repeat to the end of {part}"), "", false, vec![Message::FillPart(*id)]));
+                }
                 items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
                 items.push(item(if c.mute { "Unmute" } else { "Mute" }, "Shift+M", false, vec![Message::ClipMute]));
                 items.push(item("Copy", "Cmd+C", false, vec![Message::Copy]));

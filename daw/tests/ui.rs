@@ -5578,3 +5578,29 @@ fn what_comes_next() {
     shot(&app, "what-next-song");
     assert!(at(&app, "Make it a song").is_none() && at(&app, "Share it").is_some());
 }
+
+/// A tune added to a song that has parts plays all through one, where there's room for it.
+#[test]
+fn a_tune_fills_a_part() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::MakeSong);
+    let tune = prismo_daw::patterns::ALL.iter().position(|p| p.part == prismo_daw::patterns::Part::Melody).unwrap();
+    let main = app.set.markers[2].beat;
+    let _ = app.update(Message::Seek(main + 5.0));
+    let _ = app.update(Message::UsePattern(tune));
+    assert!(app.status.contains("all through Main"), "{}", app.status);
+    shot(&app, "tune-in-part");
+    let made = |app: &App| {
+        let t = app.set.track(app.track.unwrap()).unwrap();
+        t.clips.iter().map(|c| (c.start, c.length)).collect::<Vec<_>>()
+    };
+    let first = made(&app);
+    assert!(first.contains(&(main, 64.0)), "{first:?}");
+    // once more, and it's in the next that's free
+    let _ = app.update(Message::UsePattern(tune));
+    assert!(made(&app).len() == first.len() + 1 && !app.status.contains("through Main."), "{}", app.status);
+    // a plain loop has no parts: it goes where it did
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::UsePattern(tune));
+    assert!(app.status.contains("Double-click it"), "{}", app.status);
+}

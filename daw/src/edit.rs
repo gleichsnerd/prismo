@@ -46,6 +46,31 @@ pub fn alongside(set: &Set, clip: u64) -> Vec<u64> {
     v
 }
 
+/// The parts of a song, by its markers: where each begins and ends, and what it's called.
+pub fn parts(set: &Set) -> Vec<(f64, f64, String)> {
+    let mut m: Vec<_> = set.markers.iter().map(|m| (m.beat, m.name.clone())).collect();
+    m.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let ends: Vec<f64> = m.iter().skip(1).map(|m| m.0).chain([set.length()]).collect();
+    m.into_iter().zip(ends).filter(|(m, end)| *end > m.0 + 1e-6).map(|(m, end)| (m.0, end, m.1)).collect()
+}
+
+/// How far a clip could go on for: to the end of the part of the song it starts in, or to the next
+/// clip on its track. With the part's name, if that's further than it goes now.
+pub fn to_fill(set: &Set, clip: u64) -> Option<(f64, String)> {
+    let (t, c) = set.clip(clip)?;
+    let (_, end, name) = parts(set).into_iter().find(|p| p.0 <= c.start + 1e-6 && c.start < p.1 - 1e-6)?;
+    let next = t.clips.iter().map(|x| x.start).filter(|x| *x > c.start + 1e-6).fold(end, f64::min);
+    (next > c.start + c.length + 1e-6).then(|| (next - c.start, name))
+}
+
+/// Repeat a clip to the end of the part of the song it's in. The part's name, if it wasn't already.
+pub fn fill_part(set: &mut Set, clip: u64) -> Option<String> {
+    let (length, name) = to_fill(set, clip)?;
+    set_looping(set, clip, true);
+    set.clip_mut(clip)?.length = length;
+    Some(name)
+}
+
 /// Whether two clips play the same thing, for however long.
 pub fn same_inside(a: &Clip, b: &Clip) -> bool {
     (a.extent() - b.extent()).abs() < 1e-6
@@ -2218,6 +2243,28 @@ mod tests {
         match_to(&mut s, a, &others);
         assert!(left_behind(&s, a, &was, &others).is_empty() && places(&s) == laid);
         assert!(s.tracks[2].clips.iter().all(|c| c.notes.len() == 3));
+    }
+
+    #[test]
+    fn a_clip_fills_its_part() {
+        let mut s = Set::demo();
+        make_song(&mut s).unwrap();
+        let (from, to, _) = parts(&s)[2].clone();
+        assert_eq!((from, to), (64.0, 128.0));
+        let t = s.add_track("Tune", Instrument::kit());
+        let a = s.add_clip(t, from + 16.0, 8.0).unwrap();
+        assert_eq!(fill_part(&mut s, a).as_deref(), Some("Main"));
+        let c = s.clip(a).unwrap().1;
+        assert_eq!((c.start, c.length, c.looped.unwrap().end), (80.0, 48.0, 8.0));
+        assert!(to_fill(&s, a).is_none(), "it's full");
+        // up to what's next, if that's sooner
+        let b = s.add_clip(t, 0.0, 4.0).unwrap();
+        s.add_clip(t, 12.0, 4.0).unwrap();
+        fill_part(&mut s, b);
+        assert_eq!(s.clip(b).unwrap().1.length, 12.0);
+        // a song with no parts has none to fill
+        s.markers.clear();
+        assert!(parts(&s).is_empty() && to_fill(&s, b).is_none());
     }
 
     /// Backwards plays the piece that was there, not another part of the recording; twice is as it
