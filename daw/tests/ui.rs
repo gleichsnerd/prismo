@@ -6230,3 +6230,16 @@ fn parts_are_moved_music_and_all() {
     });
     assert_eq!(app.status, "Main comes after Break now");
 }
+
+/// A new song says the last can be brought back only if there was one.
+#[test]
+fn a_new_song_promises_only_what_it_can() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::New);
+    assert_eq!(app.status, "A new song. Choose what to start with");
+    let _ = app.update(Message::Template("demo".into()));
+    let _ = app.update(Message::New);
+    assert!(app.status.contains("brings the last one back") && app.set.tracks.is_empty(), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks.len(), 5);
+}

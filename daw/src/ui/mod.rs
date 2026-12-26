@@ -6616,9 +6616,15 @@ impl App {
                 }
             }
             Message::New => {
+                // (there's nothing to bring back if the last had nothing in it)
+                let had = self.set != Set::default();
                 self.swap_song(Set::default(), None);
                 self.home = false;
-                self.status = format!("A new project. Undo ({}) brings the last one back", tips::keys("Cmd+Z"));
+                self.status = if had {
+                    format!("A new song. Undo ({}) brings the last one back", tips::keys("Cmd+Z"))
+                } else {
+                    "A new song. Choose what to start with".into()
+                };
                 self.dirty = false;
                 self.shown.clear();
                 self.after_history();
