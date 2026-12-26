@@ -69,7 +69,8 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
     ),
     (
         "Mixer: how loud everything is",
-        "Each track has a fader. If you can't hear the singing, turn the others down.\n\n\
+        "Each track has a fader. If you can't hear the singing, turn the others down. “Balance it”, under Master, \
+         sets them all for you to start from.\n\n\
          Mute silences a track. Solo silences all the others. “Pan” moves a sound to the left or right.\n\n\
          Effects change the sound on its way out: “Reverb” puts it in a room, and “Delay” makes echoes. Add them \
          here, or under “Sound & effects”.\n\n\

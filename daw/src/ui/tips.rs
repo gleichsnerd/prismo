@@ -233,6 +233,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Cue(_) => ("Hear this track in your headphones, whatever its fader does", ""),
         MatchTwins => ("The same clip is on this track elsewhere. This gives those the changes you've made here", ""),
         InTime => ("What you've just played, moved onto the beat. The notes and how hard you played them stay", ""),
+        Balance => ("Listens to each track, and sets its fader for what it is: drums, bass, chords or a tune", ""),
         MakeSong => ("Brings the parts of your loop in and out over a few minutes. Undo takes it back", ""),
         TurnDown => ("Turn Master down by just enough for it all to fit", ""),
         HearAll => ("Put back every track that's been silenced", ""),

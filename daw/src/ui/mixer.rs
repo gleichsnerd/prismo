@@ -254,6 +254,7 @@ impl App {
                 ]
                 .spacing(2),
             );
+            body = body.push(super::arrange::small("Balance it", false, MINT(), Message::Balance));
         }
         // what's over the faders has the same room on every track, however much it is: faders as loud
         // as each other are as high as each other

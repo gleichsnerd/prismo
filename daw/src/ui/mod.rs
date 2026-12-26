@@ -367,6 +367,9 @@ pub enum Message {
     FillPart(u64),
     /// the open clip's copies are changed to what it is now
     MatchTwins,
+    /// each track's listened to and turned to where it belongs; and where that is
+    Balance,
+    Balanced(Vec<(u64, f32)>),
     /// what's just been played in is put in time
     InTime,
     /// the part of the open recording to take from another (song beats), or none
@@ -1442,6 +1445,7 @@ fn step_name(m: &Message) -> String {
         "RemoveBars" => "Take out bars",
         "RepeatBars" => "Repeat bars",
         "MakeSong" => "Make it a song",
+        "Balanced" => "Balance the tracks",
         "InTime" => "Tidy the timing",
         "FillPart" => "Repeat a clip through its part",
         "MatchTwins" => "Change copies to match",
@@ -4235,6 +4239,42 @@ impl App {
                 self.played = None;
                 self.status =
                     format!("It's on the beat now. Undo ({}) puts it back as you played it", tips::keys("Cmd+Z"));
+            }
+            Message::Balance => {
+                self.capture_states();
+                let (set, pool, rate) = (self.set.clone(), self.pool.clone(), self.rate as u32);
+                self.status = "Listening to each track…".into();
+                return Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || crate::balance::balance(&set, &pool, rate))
+                            .await
+                            .unwrap_or_default()
+                    },
+                    Message::Balanced,
+                );
+            }
+            Message::Balanced(to) => {
+                if to.is_empty() {
+                    self.status = "There's nothing on the timeline to balance yet".into();
+                    return Task::none();
+                }
+                let far = |(id, v): &(u64, f32)| self.set.track(*id).is_some_and(|t| (t.volume - v).abs() > 0.6);
+                if !to.iter().any(far) {
+                    self.status = "It's well balanced as it is".into();
+                    return Task::none();
+                }
+                self.edit(|s| {
+                    for (id, v) in &to {
+                        if let Some(t) = s.track_mut(*id) {
+                            t.volume = *v;
+                        }
+                    }
+                });
+                self.over = None;
+                self.status = format!(
+                    "Drums and tune in front, chords underneath. Drag a fader to change it, or Undo ({})",
+                    tips::keys("Cmd+Z")
+                );
             }
             Message::MatchTwins => {
                 let (Some(c), others) = (self.open, self.behind_it()) else { return Task::none() };

@@ -53,7 +53,7 @@ const NEXT: [(&str, &str, Next); 5] = [
         Next::Song,
     ),
     ("Sing over it", "A track for your voice, or anything a microphone hears", Next::Sing),
-    ("Balance it", "How loud each track is, on the Mixer", Next::Mix),
+    ("Balance it", "Sets how loud each track is beside the others, to start from", Next::Mix),
     ("Share it", "Make a file anybody can play", Next::Share),
 ];
 
@@ -228,7 +228,10 @@ impl App {
                     "Put headphones on, press the red button at the top, and sing. Press it again to stop".into();
                 task
             }
-            Next::Mix => self.update(Message::SetView(super::View::Mixer)),
+            Next::Mix => {
+                let there = self.update(Message::SetView(super::View::Mixer));
+                iced::Task::batch([there, self.update(Message::Balance)])
+            }
             Next::Share => self.update(Message::ExportOpen),
         }
     }

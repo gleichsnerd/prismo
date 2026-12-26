@@ -7,6 +7,7 @@
 pub mod als;
 pub mod au_host;
 pub mod audio;
+pub mod balance;
 pub mod bluetooth;
 pub mod bodies;
 pub mod clap_host;

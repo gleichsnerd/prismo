@@ -5718,3 +5718,26 @@ fn freezing_a_layer() {
     assert_eq!(order[..3], [pad, layers[0], layers[1]]);
     assert!(app.set.tracks[3].name.ends_with("(frozen)"), "{}", app.set.tracks[3].name);
 }
+
+/// The faders are set for what each track's for, in one step, once they've been listened to.
+#[test]
+fn balanced_in_one_press() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetView(View::Mixer));
+    let was: Vec<f32> = app.set.tracks.iter().map(|t| t.volume).collect();
+    drive(&mut app, |ui| {
+        ui.click("Balance it").unwrap();
+    });
+    assert!(app.status.starts_with("Listening"), "{}", app.status);
+    let to = prismo_daw::balance::balance(&app.set, &app.pool, 48000);
+    let _ = app.update(Message::Balanced(to.clone()));
+    assert!(to.iter().all(|(id, v)| app.set.track(*id).unwrap().volume == *v));
+    assert!(app.status.contains("in front"), "{}", app.status);
+    shot(&app, "balanced");
+    let _ = app.update(Message::Balanced(to));
+    assert!(app.status.contains("well balanced"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks.iter().map(|t| t.volume).collect::<Vec<_>>(), was);
+    let _ = app.update(Message::Balanced(vec![]));
+    assert!(app.status.contains("nothing on the timeline"));
+}

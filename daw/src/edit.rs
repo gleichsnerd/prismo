@@ -1302,7 +1302,7 @@ pub const LOOP_BARS: usize = 16;
 
 /// What a track's for in a song, as near as can be told.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Role {
+pub enum Role {
     Drums,
     Bass,
     /// what the rest stands on: chords, mostly
@@ -1311,7 +1311,7 @@ enum Role {
     Tune,
 }
 
-fn role(t: &crate::model::Track) -> Role {
+pub fn role(t: &crate::model::Track) -> Role {
     let name = format!("{} {}", t.name, t.instrument.label()).to_lowercase();
     let is = |words: &[&str]| words.iter().any(|w| name.contains(w));
     if t.kind == Kind::Audio {
