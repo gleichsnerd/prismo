@@ -39,6 +39,8 @@
 - Play over a clip again and Only the new, at the bottom, has it be instead of what was there,
   which is kept as a take.
 - In a small window, a clip's come-and-go tools have a line of their own, so none is squeezed.
+- On the Clips page with no clips yet, the red button records what you play into a square: it used to
+  record nothing, and say it was still recording afterwards.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have

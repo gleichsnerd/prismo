@@ -159,6 +159,9 @@ impl App {
     }
 
     pub(super) fn recording_line(&self) -> String {
+        if self.view == View::Clips && !self.set.tracks.iter().any(|t| t.arm) {
+            return "Recording which clips you start and stop. Press the red button again to end it".into();
+        }
         let more = if self.layered().is_empty() { "" } else { ": each time round adds to it" };
         format!("Recording {}{more}. Press the red button again to stop", self.taking())
     }

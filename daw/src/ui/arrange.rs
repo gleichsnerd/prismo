@@ -224,7 +224,7 @@ impl App {
                 Some(Message::TogglePlay),
             ),
             tool(Some(Icon::Stop), "", false, VIOLET(), Some(Message::Stop)),
-            tool(Some(Icon::Record), "", self.recording, ROSE(), Some(Message::Record)),
+            tool(Some(Icon::Record), "", self.recording || self.taking_square(), ROSE(), Some(Message::Record)),
             tool(Some(Icon::Loop), "", self.set.looping, VIOLET(), Some(Message::ToggleLoop)),
             tool(
                 Some(Icon::Metronome),
@@ -752,7 +752,7 @@ impl App {
                 "Click a name to hear it, double-click to add it, or drag it onto a square. Type to search."
             }
             (View::Clips, ..) if self.set.tracks.iter().all(|t| t.slots.is_empty()) => {
-                "Click a square to put a clip in it. Clips play round and round, together or one at a time."
+                "Click a square to put a clip in it, or press the red button and play one in. Clips go round and round."
             }
             (View::Clips, ..) if self.grid_going() => {
                 "Like it? Press the red button, and what you start and stop here is laid out as a song in Arrange."

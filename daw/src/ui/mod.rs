@@ -1165,6 +1165,8 @@ pub struct App {
     played: Option<(Vec<u64>, std::time::Instant)>,
     /// the notes of it that went in clips there were already, each with the clip
     fresh: Vec<(u64, Note)>,
+    /// when it was asked to play, till it does
+    asked: Option<std::time::Instant>,
     /// whether they were laid down as a clip went round
     fresh_laid: bool,
     /// when what the status says was said
@@ -2098,6 +2100,7 @@ impl App {
             no_click: false,
             played: None,
             fresh: vec![],
+            asked: None,
             fresh_laid: false,
             said: std::time::Instant::now(),
             lit: None,
@@ -2730,13 +2733,16 @@ impl App {
         let chosen = self.track.is_some_and(|t| could.contains(&t));
         match could[..] {
             [] => {
-                let first = if self.view == View::Arrange { "Choose" } else { "In Arrange, choose" };
+                let first = match self.view {
+                    View::Arrange | View::Clips => "Choose Record",
+                    _ => "In Arrange, choose Record",
+                };
                 self.status = format!(
-                    "There's no track to record on yet. {first} Record for a voice, or Piano to play with the letters"
+                    "There's no track to record on yet. {first} for a voice, or Piano to play with the letters"
                 );
                 return false;
             }
-            [one] if !chosen && self.view != View::Clips => self.track = Some(one),
+            [one] if !chosen => self.track = Some(one),
             _ => {}
         }
         true
@@ -3311,6 +3317,7 @@ impl App {
                     self.status = why.into();
                 }
                 self.playing = !self.playing;
+                self.asked = self.playing.then(std::time::Instant::now);
                 self.send(if self.playing { Command::Play } else { Command::Stop });
             }
             Message::Stop => {
@@ -3335,6 +3342,7 @@ impl App {
                     self.send(Command::Seek(self.playhead));
                 }
                 self.playing = false;
+                self.asked = None;
                 self.recording = false;
                 self.clicking = false;
                 self.send(Command::Stop);
@@ -3380,7 +3388,7 @@ impl App {
                 }
                 self.status.clear();
                 self.relight();
-                if !self.somewhere_to_record() {
+                if !self.somewhere_to_record() || self.record_in_square() {
                     return Task::none();
                 }
                 self.letters_to_play();
@@ -3553,9 +3561,12 @@ impl App {
                     && let Some(o) = &self.output
                     && matches!(o.input(), audio::InputState::Open(_) | audio::InputState::Failed(_))
                 {
+                    let square = self.launcher.soon.take();
                     self.call_off();
                     // (unless what it was for has been let go of)
-                    if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio) {
+                    if let Some((t, row, ready)) = square {
+                        self.take_into(t, row, ready);
+                    } else if self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio) {
                         let _ = self.update(Message::Record);
                     }
                 }
@@ -7487,7 +7498,7 @@ impl App {
             }
             Message::GridChoose(t, r) => self.grid_choose(t, r),
             Message::GridAdd(t, r) => self.grid_add(t, r),
-            Message::GridTake(t, r) => self.take_into(t, r),
+            Message::GridTake(t, r) => self.take_into(t, r, false),
             Message::GridMove { clip, track, row, copy } => self.grid_move(clip, track, row, copy),
             Message::GridWait(w) => self.edit(|s| s.wait = w),
             Message::Launching(c, l) => self.edit(|s| {
@@ -8670,6 +8681,7 @@ impl App {
 
     /// Stop waiting to record.
     fn call_off(&mut self) {
+        self.launcher.soon = None;
         if std::mem::take(&mut self.record_soon) && self.status == OPENING {
             self.status.clear();
         }
@@ -9576,7 +9588,13 @@ impl App {
             self.rec_rounds += 1;
         }
         if !self.recording {
-            self.playing = p.shared.playing();
+            // (just asked to play, it may not have begun: that's not to be taken for having stopped)
+            let now = p.shared.playing();
+            let begun = now || self.asked.is_none_or(|t| t.elapsed() > Duration::from_millis(400));
+            if begun {
+                self.asked = None;
+                self.playing = now;
+            }
         }
         let mut loudest = 0.0f32;
         for i in 0..self.plan.slots.len().min(self.meters.len()) {
@@ -9938,6 +9956,11 @@ impl App {
         self.rec_from = None;
         self.grid_tick();
         self.lay_down(end);
+        if self.view == View::Clips && self.status.is_empty() {
+            self.status = "Nothing was recorded: no clip was started. To play one in, right-click an empty square \
+                           and choose Record here"
+                .into();
+        }
     }
 
     /// How big things in a window are drawn: as asked, but never so big that the page doesn't fit.
@@ -11080,6 +11103,32 @@ mod takes {
         let mut app = recording(0, &[]);
         let _ = app.update(Message::Stop);
         assert_eq!(app.playhead, 28.0);
+    }
+
+    /// On the Clips page with nothing on it, the red button's for playing the first clip in.
+    #[test]
+    fn the_first_clip_is_played_in() {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(None)));
+        assert!(!app.record_in_square(), "not in Arrange");
+        let _ = app.update(Message::SetView(View::Clips));
+        app.playing = true;
+        assert!(app.record_in_square() && app.taking_square());
+        assert!(app.piano_on() && app.clicking, "with letters to play, and clicks to keep time");
+        assert!(app.status.contains("Press the red button or the square to end it"), "{}", app.status);
+        // again, for its end
+        assert!(app.record_in_square() && app.status.starts_with("Until the next bar"), "{}", app.status);
+        // with clips to start, it's for recording that
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::SetView(View::Clips));
+        let _ = app.update(Message::GridFromSong);
+        assert!(!app.record_in_square());
+        assert!(app.recording_line().starts_with("Recording which clips"), "{}", app.recording_line());
+        // and if none is, nothing's said to be recording any more
+        (app.recording, app.playing) = (true, true);
+        app.status = app.recording_line();
+        let _ = app.update(Message::Stop);
+        assert!(app.status.starts_with("Nothing was recorded: no clip was started"), "{}", app.status);
     }
 
     #[test]

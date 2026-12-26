@@ -58,6 +58,8 @@ pub struct State {
     /// a clip that plays only while it's held, and its track
     holding: Option<u64>,
     taking: Option<Taking>,
+    /// what's to be recorded into once the microphone's there: a square, and whether with a bar to get ready
+    pub(super) soon: Option<(u64, usize, bool)>,
     /// the sound of it, on an audio track
     caught: Option<Caught>,
     /// what's been played lately on the keyboards
@@ -246,7 +248,7 @@ impl App {
             return;
         }
         if t.arm {
-            self.take_into(track, row);
+            self.take_into(track, row, false);
             return;
         }
         let bar = time::bar_of(&self.set, 0.0).2;
@@ -257,8 +259,55 @@ impl App {
         self.tab = Tab::Editor;
     }
 
-    /// Record what's played into a square, from the next bar; pressed again, until the next one.
-    pub(super) fn take_into(&mut self, track: u64, row: usize) {
+    /// Whether something's being recorded into a square.
+    pub(super) fn taking_square(&self) -> bool {
+        self.launcher.taking.is_some()
+    }
+
+    /// The red button, with no clips yet to be started and stopped: it's for playing the first one in.
+    /// Pressed again, that's its end, and it goes round. Whether that's what it was for.
+    pub(super) fn record_in_square(&mut self) -> bool {
+        if self.view != View::Clips {
+            return false;
+        }
+        if let Some(t) = self.launcher.taking {
+            self.take_into(t.track, t.row, false);
+            return true;
+        }
+        if self.grid_going() || !columns(&self.set).iter().all(|t| t.slots.is_empty()) {
+            return false;
+        }
+        let takes = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
+        let Some((id, kind)) = self.track.and_then(|t| self.set.track(t)).filter(takes).map(|t| (t.id, t.kind.clone()))
+        else {
+            self.status = "Click the name of the track you want to record on, then press Record".into();
+            return true;
+        };
+        if kind == Kind::Instrument && !self.piano_on() && self.wires.open().next().is_none() {
+            self.set_piano(true);
+        }
+        // (with nothing to keep time to, there are clicks)
+        if kind == Kind::Instrument && !self.set.metronome && !self.no_click && self.lead.is_none() {
+            self.clicking = true;
+            self.send(Command::Click(true));
+        }
+        self.take_into(id, 0, true);
+        if !self.taking_square() {
+            self.quiet_click();
+        }
+        true
+    }
+
+    fn quiet_click(&mut self) {
+        if std::mem::take(&mut self.clicking) {
+            self.send(Command::Click(false));
+        }
+    }
+
+    /// Record what's played into a square, from the next bar; pressed again, until the next one. From
+    /// a stop there can be a bar to get ready in.
+    pub(super) fn take_into(&mut self, track: u64, row: usize, ready: bool) {
+        let ready = ready && !self.playing;
         let audio = self.set.track(track).filter(|t| t.kind == Kind::Audio).map(|t| t.from);
         if audio.is_some_and(|f| f.of_card())
             && let Some(o) = &mut self.output
@@ -272,7 +321,10 @@ impl App {
                     return;
                 }
                 _ => {
-                    self.status = "Getting the microphone ready. Press the square again in a moment".into();
+                    // (it begins by itself, once it's there)
+                    self.launcher.soon = Some((track, row, ready));
+                    self.record_soon = true;
+                    self.status = super::OPENING.into();
                     return;
                 }
             }
@@ -300,7 +352,7 @@ impl App {
                     self.send(Command::Grid(Press::Stop { track, now: false }));
                 }
                 // pressed a hair late for a bar, it's that bar that was meant
-                let from = if run % bar < 0.15 { run - run % bar } else { next(run) };
+                let from = if run % bar < 0.15 { run - run % bar } else { next(run) } + if ready { bar } else { 0.0 };
                 self.launcher.taking = Some(Taking { track, row, from, to: None, clip: None });
                 self.launcher.caught = None;
                 if audio.is_some() {
@@ -310,7 +362,8 @@ impl App {
                     self.send(Command::Catch(Some(Box::new(c))));
                     self.launcher.caught = Some(Caught { to, from: rx, sound: vec![], id: None });
                 }
-                self.status = "Recording from the next bar. Press the square again to end it".into();
+                self.status =
+                    "Play from the next bar. Press the red button or the square to end it, and it repeats".into();
             }
         }
     }
@@ -365,6 +418,7 @@ impl App {
         if !self.playing {
             // stopped: what there is of it is kept, in whole bars
             self.launcher.taking = None;
+            self.quiet_click();
             let bar = time::bar_of(&self.set, 0.0).2;
             let end = t.from + ((run - t.from) / bar).ceil().max(1.0) * bar;
             if run > t.from {
@@ -380,6 +434,7 @@ impl App {
         // more with what was played in the meantime
         if t.clip.is_none() && run > to - 0.5 {
             let clip = self.finish_take(t, to);
+            self.quiet_click();
             self.send(Command::Grid(Press::Start { track: t.track, clip, now: false, stutter: false }));
             self.launcher.taking = Some(Taking { clip: Some(clip), ..t });
         } else if let Some(id) = t.clip
