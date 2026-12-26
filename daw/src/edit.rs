@@ -89,6 +89,7 @@ pub fn shift_song(set: &mut Set, by: i32) -> bool {
         }
     }
     if fits {
+        sung(&mut s).for_each(|(_, a)| a.behind += by);
         *set = s;
     }
     fits
@@ -105,16 +106,17 @@ fn sung(set: &mut Set) -> impl Iterator<Item = (f64, &mut AudioPart)> {
     })
 }
 
-/// Whether there are any.
-pub fn has_sung(set: &Set) -> bool {
-    sung(&mut set.clone()).next().is_some()
+/// Whether any of it's in another key than the song, which has been moved without it.
+pub fn left_behind_key(set: &Set) -> bool {
+    sung(&mut set.clone()).any(|(_, a)| a.behind != 0)
 }
 
-/// Move what's been sung and played to the song up or down by semitones, no faster or slower.
-pub fn shift_sung(set: &mut Set, by: i32) {
+/// Move what's been sung and played to the song to the key the song's in now, each by as much as it's
+/// out, and no faster or slower.
+pub fn shift_sung(set: &mut Set) {
     let was = Set { tempo_changes: set.tempo_changes.clone(), tempo: set.tempo, ..Set::default() };
-    for (at, a) in sung(set) {
-        a.transpose = (a.transpose + by as f32).clamp(-24.0, 24.0);
+    for (at, a) in sung(set).filter(|(_, a)| a.behind != 0) {
+        a.transpose = (a.transpose + std::mem::take(&mut a.behind) as f32).clamp(-24.0, 24.0);
         // (at its own speed, it'd go faster or slower with its pitch, as a tape does)
         a.warp = a.warp.or(Some(time::tempo_at(&was, at)));
     }

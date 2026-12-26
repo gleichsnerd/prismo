@@ -6427,10 +6427,6 @@ impl App {
                     let end = if by > 0 { "high" } else { "low" };
                     self.status = format!("Some of the song's as {end} as notes go");
                 } else {
-                    let sung = edit::has_sung(&song);
-                    if sung {
-                        song.unsung += by;
-                    }
                     self.edit(|s| *s = song);
                     if let Some((root, _)) = &mut self.scale {
                         *root = (*root as i32 + by).rem_euclid(12) as u8;
@@ -6438,9 +6434,9 @@ impl App {
                     self.follow_notes(seen);
                     let way = if by > 0 { "higher" } else { "lower" };
                     let key = self.song_key_name().map(|k| format!(", in {k}")).unwrap_or_default();
-                    let but = if sung {
+                    let but = if edit::left_behind_key(&self.set) {
                         (self.tab, self.panel) = (Tab::Song, true);
-                        if self.set.unsung == 0 { "" } else { ". “Recordings too” moves your singing with it" }
+                        ". “Recordings too” moves your singing with it"
                     } else {
                         ""
                     };
@@ -6448,10 +6444,7 @@ impl App {
                 }
             }
             Message::ShiftSung => {
-                self.edit(|s| {
-                    let by = std::mem::take(&mut s.unsung);
-                    edit::shift_sung(s, by);
-                });
+                self.edit(edit::shift_sung);
                 self.status = "The recordings are in the song's key now, at the same speed".into();
             }
             Message::FitScale => {

@@ -1989,7 +1989,7 @@ impl App {
                 .spacing(4)
                 .align_y(Alignment::Center)
             }),
-            (self.set.unsung != 0 && crate::edit::has_sung(&self.set)).then(|| {
+            crate::edit::left_behind_key(&self.set).then(|| {
                 row![Space::new().width(80), small("Recordings too", true, MINT(), Message::ShiftSung)].spacing(4)
             }),
             row![

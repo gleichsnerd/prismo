@@ -291,6 +291,9 @@ pub struct AudioPart {
     /// right once how long the sound is is known (`Set::settle`).
     #[serde(default, rename = "reverse", skip_serializing_if = "std::ops::Not::not")]
     pub from_end: bool,
+    /// how many semitones the song's been moved since this was sung to it, without it
+    #[serde(default, skip_serializing_if = "is_none_at_all")]
+    pub behind: i32,
     /// Warp: the sound's own tempo. Played at the set's tempo, stretched (pitch kept). None:
     /// it plays at its own speed, whatever the tempo.
     #[serde(default)]
@@ -1378,9 +1381,6 @@ pub struct Set {
     /// the grid edits snap to, in beats (0: off)
     #[serde(default = "one")]
     pub snap: f64,
-    /// how many semitones it's been moved without what's been recorded to it
-    #[serde(default, skip_serializing_if = "is_none_at_all")]
-    pub unsung: i32,
     /// the set's Wish script
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub script: String,
@@ -1462,7 +1462,6 @@ impl Default for Set {
             sounds: Vec::new(),
             next_id: 1,
             snap: 1.0,
-            unsung: 0,
             script: String::new(),
             snapshots: Vec::new(),
             grooves: Vec::new(),
