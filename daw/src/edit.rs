@@ -47,7 +47,7 @@ pub fn alongside(set: &Set, clip: u64) -> Vec<u64> {
 }
 
 /// Whether two clips play the same thing, for however long.
-fn same_inside(a: &Clip, b: &Clip) -> bool {
+pub fn same_inside(a: &Clip, b: &Clip) -> bool {
     (a.extent() - b.extent()).abs() < 1e-6
         && a.notes == b.notes
         && a.audio == b.audio
@@ -62,10 +62,11 @@ pub fn twins(set: &Set, clip: u64) -> Vec<u64> {
     t.clips.iter().filter(|x| x.id != clip && same_inside(x, c)).map(|x| x.id).collect()
 }
 
-/// Which of these don't play the same as a clip does (any more).
-pub fn unlike(set: &Set, clip: u64, others: &[u64]) -> Vec<u64> {
+/// Which of these are as a clip used to be, and not as it is now.
+pub fn left_behind(set: &Set, clip: u64, was: &[Clip], others: &[u64]) -> Vec<u64> {
     let Some((t, c)) = set.clip(clip) else { return vec![] };
-    let there = |id: &u64| t.clips.iter().find(|x| x.id == *id).is_some_and(|x| !same_inside(x, c));
+    let old = |x: &Clip| !same_inside(x, c) && was.iter().any(|w| same_inside(x, w));
+    let there = |id: &u64| t.clips.iter().any(|x| x.id == *id && old(x));
     others.iter().copied().filter(there).collect()
 }
 
@@ -2208,13 +2209,14 @@ mod tests {
         let beats: Vec<u64> = s.tracks[2].clips.iter().map(|c| c.id).collect();
         let (a, others) = (beats[1], [beats[0], beats[2]]);
         assert_eq!(twins(&s, a), others);
-        assert!(unlike(&s, a, &others).is_empty());
+        let was = [s.clip(a).unwrap().1.clone()];
+        assert!(left_behind(&s, a, &was, &others).is_empty());
         let places = |s: &Set| s.tracks[2].clips.iter().map(|c| (c.start, c.length)).collect::<Vec<_>>();
-        let was = places(&s);
+        let laid = places(&s);
         s.clip_mut(a).unwrap().notes.truncate(3);
-        assert_eq!(unlike(&s, a, &others), others);
+        assert_eq!(left_behind(&s, a, &was, &others), others);
         match_to(&mut s, a, &others);
-        assert!(unlike(&s, a, &others).is_empty() && places(&s) == was);
+        assert!(left_behind(&s, a, &was, &others).is_empty() && places(&s) == laid);
         assert!(s.tracks[2].clips.iter().all(|c| c.notes.len() == 3));
     }
 

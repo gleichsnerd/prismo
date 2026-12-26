@@ -5542,4 +5542,20 @@ fn copies_can_follow() {
     drive(&mut app, |ui| assert!(ui.find("Change the other 2 to match").is_err()));
     let _ = app.update(Message::Undo);
     assert_eq!(app.set.clip(beats[0]).unwrap().1.notes.len(), n + 1);
+    // off to another clip and back, it's still offered; there, where nothing's changed, it isn't
+    let _ = app.update(Message::OpenClip(beats[0]));
+    assert!(app.behind_it().is_empty());
+    let _ = app.update(Message::OpenClip(beats[1]));
+    assert_eq!(app.behind_it(), [beats[0], beats[2]]);
+    // one that's been made different since is meant to be
+    let _ = app.update(Message::OpenClip(beats[2]));
+    (0..3).for_each(|_| drop(app.update(Message::DeleteNote(0))));
+    let _ = app.update(Message::OpenClip(beats[1]));
+    assert_eq!(app.behind_it(), [beats[0]]);
+    drive(&mut app, |ui| {
+        ui.click("Change the other one to match").unwrap();
+    });
+    // and changed once more, the one that followed can follow again
+    let _ = app.update(Message::DeleteNote(0));
+    assert_eq!(app.behind_it(), [beats[0]]);
 }

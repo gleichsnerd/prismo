@@ -911,8 +911,8 @@ pub struct App {
     pub playing: bool,
     pub recording: bool,
     rec_notes: Vec<RecNote>,
-    /// the clip that was opened, and those that were the same as it then
-    twins: (u64, Vec<u64>),
+    /// clips that have been opened: how each was, and those that were the same as it then
+    twins: std::collections::HashMap<u64, (Vec<crate::model::Clip>, Vec<u64>)>,
     /// the part marked in a recording's wave, and the clip it's in
     part: Option<(u64, (f64, f64))>,
     /// the take being recorded, written to its file as it comes (long takes never sit in
@@ -1833,7 +1833,7 @@ impl App {
             view: View::Arrange,
             tab: Tab::Devices,
             part: None,
-            twins: (0, vec![]),
+            twins: Default::default(),
             panel: true,
             track: None,
             selected: Vec::new(),
@@ -4184,6 +4184,7 @@ impl App {
                 let (Some(c), others) = (self.open, self.behind_it()) else { return Task::none() };
                 let n = others.len();
                 self.edit(|s| edit::match_to(s, c, &others));
+                self.know_twins(c);
                 self.status = match n {
                     1 => "The other one's the same now".into(),
                     n => format!("The other {n} are the same now"),
@@ -5513,10 +5514,7 @@ impl App {
                 if !self.selected.contains(&c) {
                     self.selected = vec![c];
                 }
-                // (one that's open already may have been changed since)
-                if self.open != Some(c) || self.twins.0 != c {
-                    self.twins = (c, edit::twins(&self.set, c));
-                }
+                self.know_twins(c);
                 self.open = Some(c);
                 self.notes.clear();
                 self.tab = Tab::Editor;

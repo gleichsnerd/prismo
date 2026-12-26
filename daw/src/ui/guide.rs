@@ -178,12 +178,21 @@ impl App {
         self.steps.as_ref().is_some_and(|s| s.now() == Some(step))
     }
 
-    /// The open clip's copies that were the same as it when it was opened, and aren't now.
+    /// The open clip's copies that are still as it was. (Not one that's been made different.)
     pub fn behind_it(&self) -> Vec<u64> {
-        match self.open {
-            Some(c) if c == self.twins.0 => crate::edit::unlike(&self.set, c, &self.twins.1),
-            _ => vec![],
+        let known = self.open.and_then(|c| Some((c, self.twins.get(&c)?)));
+        known.map_or(vec![], |(c, (was, others))| crate::edit::left_behind(&self.set, c, was, others))
+    }
+
+    /// Remembers which clips are the same as one, and how they are.
+    pub(super) fn know_twins(&mut self, c: u64) {
+        let now = crate::edit::twins(&self.set, c);
+        let Some((_, clip)) = self.set.clip(c).filter(|_| !now.is_empty()) else { return };
+        let (was, others) = self.twins.entry(c).or_default();
+        if !was.iter().any(|w| crate::edit::same_inside(w, clip)) {
+            was.push(clip.clone());
         }
+        others.extend(now.into_iter().filter(|x| !others.contains(x)).collect::<Vec<_>>());
     }
 
     /// Whether what's there is a loop of several parts that could be laid out as a song.
