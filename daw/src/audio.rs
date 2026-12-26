@@ -5675,6 +5675,36 @@ mod tests {
         assert_eq!(frames / 2, 48000, "all of it, one after another");
     }
 
+    /// A note put in a clip while it's being recorded over is heard the next time round, on its
+    /// beat, and not again in the round it was played in.
+    #[test]
+    fn a_layer_is_heard_the_next_time_round() {
+        let mut s = Set { tempo: 120.0, looping: true, loop_start: 0.0, loop_end: 4.0, ..Set::default() };
+        let t = s.add_track("Drums", Instrument::kit());
+        s.track_mut(t).unwrap().arm = true;
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        // to beat 2 (a second), and then there's a note on beat 1
+        let mut out = vec![0f32; 2 * 480];
+        for _ in 0..100 {
+            p.process(&mut out);
+        }
+        crate::edit::overdub(&mut s, t, &[(1.0, crate::model::Note { key: 36, length: 0.25, ..Default::default() })]);
+        assert_eq!(s.clip(c).unwrap().1.notes.len(), 1);
+        let plan = Arc::new(crate::plan::plan(&s));
+        h.send(Command::Song { set: Arc::new(s.clone()), plan, instruments: vec![], devices: vec![], values: vec![] });
+        let mut heard = None;
+        for i in 0..200 {
+            p.process(&mut out);
+            if heard.is_none() && out.iter().any(|x| x.abs() > 1e-3) {
+                heard = Some(2.0 + i as f64 * 0.02);
+            }
+        }
+        let at = heard.expect("heard");
+        assert!((at - 5.0).abs() < 0.05, "{at}: a beat into the next time round");
+    }
+
     #[test]
     fn loudness_reads_the_master() {
         let (mut p, mut h) = start(&Set::demo());

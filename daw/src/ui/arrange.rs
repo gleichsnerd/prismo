@@ -206,16 +206,21 @@ impl App {
             undo(Icon::Redo, Message::Redo, self.history.redo_names().next(), "Shift+Cmd+Z", "Redo"),
         ]
         .spacing(4);
-        let running = self.playing && !self.recording;
+        // (it says what pressing it does: while it records, that's to stop)
+        let (icon, does, lit) = match (self.recording, self.playing) {
+            (true, _) => (Icon::Stop, "Stop", ROSE()),
+            (_, true) => (Icon::Pause, "Pause", MINT()),
+            _ => (Icon::Play, "Play", AMBER()),
+        };
         let transport = row![
             tool(Some(Icon::Start), "", false, VIOLET(), Some(Message::ToStart)),
             // (with the first steps under it, what it says about itself would cover what they say)
             tool_as(
                 self.steps.is_none(),
-                Some(if running { Icon::Pause } else { Icon::Play }),
-                if running { "Pause" } else { "Play" },
-                running || self.pointing_at(1),
-                if running { MINT() } else { AMBER() },
+                Some(icon),
+                does,
+                self.playing || self.recording || self.pointing_at(1),
+                lit,
                 Some(Message::TogglePlay),
             ),
             tool(Some(Icon::Stop), "", false, VIOLET(), Some(Message::Stop)),

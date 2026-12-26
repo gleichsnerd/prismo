@@ -10359,6 +10359,9 @@ mod takes {
         };
         hit(&mut app, 0, start + 1.0, true);
         assert_eq!(count(&app), was, "it's not over yet");
+        let mut ui = iced_test::simulator(app.view());
+        assert!(ui.find("Stop").is_ok() && ui.find("Play").is_err() && ui.find("Pause").is_err());
+        drop(ui);
         hit(&mut app, 0, start + 1.5, false);
         hit(&mut app, 0, start + 2.0, true);
         hit(&mut app, 0, start + 2.5, false);

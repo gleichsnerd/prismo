@@ -47,7 +47,9 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
     use Message::*;
     Some(match m {
         Once(m) => return about(m),
-        TogglePlay => ("Play from the playhead (the line across the tracks), or pause", ""),
+        TogglePlay => {
+            ("Play from the playhead (the line across the tracks), or pause. While it records, this stops it", "")
+        }
         Stop => ("Stop. Press again to go back to the start", ""),
         AllDrums(true) => ("Show the whole kit: toms, cymbals, a cowbell and more", ""),
         AllDrums(false) => ("Show the main drums, and any others you're using", ""),
