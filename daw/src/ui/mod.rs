@@ -10166,6 +10166,13 @@ impl App {
         if solos.is_empty() || self.set.tracks.iter().filter(plays).all(|t| t.solo) {
             return None;
         }
+        // (nor is one that's alone heard, if it's muted as well)
+        if self.set.tracks.iter().filter(|t| t.solo).all(|t| self.set.muted(t.id)) {
+            return Some(match solos[..] {
+                [a] => format!("Only {a} is on, and it's muted"),
+                _ => "Only muted tracks are on".into(),
+            });
+        }
         Some(match solos[..] {
             [a] => format!("Only {a} is heard"),
             [a, b] => format!("Only {a} and {b} are heard"),
@@ -10543,6 +10550,7 @@ mod takes {
             |_| Message::LoopClip,
             |_| Message::SetLoop(0.0, 4.0),
             |_| Message::Nudge(5.0),
+            |_| Message::BeatsPerBar(3),
             |a| Message::Arm(a.set.tracks[0].id),
             |_| Message::DeleteSelected,
             |a| Message::SelectTrack(a.set.tracks[1].id),
@@ -10556,7 +10564,7 @@ mod takes {
             let _ = app.update(Message::LoopClip);
             app.set.track_mut(t).unwrap().arm = true;
             (app.recording, app.rec_from, app.playhead) = (true, Some(0.0), 3.0);
-            let loop_of = |a: &App| (a.set.loop_start, a.set.loop_end, a.set.looping, a.set.tempo);
+            let loop_of = |a: &App| (a.set.loop_start, a.set.loop_end, a.set.looping, a.set.tempo, a.set.beats_per_bar);
             let (was, notes) = (loop_of(&app), app.set.clip(c).unwrap().1.notes.len());
             let m = other(&app);
             let _ = app.update(m);

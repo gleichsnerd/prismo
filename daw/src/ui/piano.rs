@@ -140,7 +140,7 @@ impl App {
     }
 
     /// Why this track wouldn't be heard if it was played.
-    fn unheard(&self, t: &crate::model::Track) -> Option<String> {
+    pub(super) fn unheard(&self, t: &crate::model::Track) -> Option<String> {
         let down = |v: f32| v <= -59.5;
         match () {
             _ if self.set.master.mute || down(self.set.master.volume) => Some("Master is silenced".into()),

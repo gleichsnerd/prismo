@@ -87,9 +87,20 @@ impl App {
             let _ = self.update(Message::TogglePlay);
         }
         if self.playing {
-            self.status = "It goes round while you change it. Space stops and starts it".into();
+            self.status = self
+                .loops_unheard()
+                .unwrap_or_else(|| "It goes round while you change it. Space stops and starts it".into());
         }
         task
+    }
+
+    /// Why the clip that goes round can't be heard, and what to do about it.
+    fn loops_unheard(&self) -> Option<String> {
+        let (t, c) = self.set.clip(self.looping.as_ref()?.clip)?;
+        if c.mute {
+            return Some("It goes round, but it's muted. Press its \u{2026} and choose Unmute to hear it".into());
+        }
+        self.unheard(t).map(|why| format!("It goes round, but you won't hear it: {}", why))
     }
 
     /// Hear only the track of the clip that goes round, or the rest with it again.
@@ -104,6 +115,9 @@ impl App {
             None => {
                 l.alone = Some(self.set.tracks.iter().map(|t| (t.id, t.solo)).collect());
                 self.keep_looping();
+                if let Some(why) = self.loops_unheard() {
+                    self.status = why;
+                }
             }
         }
     }
@@ -170,6 +184,34 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A clip that goes round in silence says why, with the rest and alone.
+    #[test]
+    fn silence_is_explained() {
+        for (hush, says) in [
+            ((|s: &mut Set| s.tracks[0].mute = true) as fn(&mut Set), "Pad is muted"),
+            (|s| s.tracks[0].clips[0].mute = true, "it's muted. Press its"),
+            (|s| s.tracks[0].volume = -60.0, "Pad is turned all the way down"),
+            (|s| s.tracks[1].solo = true, "Only Bass is heard"),
+        ] {
+            let mut app = App::new(Set::demo(), None, false);
+            hush(&mut app.set);
+            app.playing = true;
+            let _ = app.update(Message::OpenClip(app.set.tracks[0].clips[0].id));
+            let _ = app.update(Message::LoopClip);
+            assert!(app.status.contains(says), "{}", app.status);
+            app.status.clear();
+            let _ = app.update(Message::LoopAlone);
+            // (alone, somebody else's solo is no matter)
+            assert_eq!(app.status.contains(says), !says.starts_with("Only"), "{}", app.status);
+        }
+        let mut app = App::new(Set::demo(), None, false);
+        app.set.tracks[0].mute = true;
+        app.set.tracks[0].solo = true;
+        assert_eq!(app.hushed().as_deref(), Some("Only Pad is on, and it's muted"));
+        app.set.tracks[0].mute = false;
+        assert_eq!(app.hushed().as_deref(), Some("Only Pad is heard"));
+    }
 
     /// A track made while only one's heard isn't left solo, whether it's saved then or later.
     #[test]
