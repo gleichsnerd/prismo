@@ -226,6 +226,10 @@ impl App {
             buttons = buttons.push(small("Solo", t.solo, MINT(), Message::Solo(id)));
         }
         let mut also = row![].spacing(3);
+        if t.kind == Kind::Master {
+            // (here it's in sight however small the window)
+            also = also.push(small("Balance it", false, MINT(), Message::Balance));
+        }
         if matches!(t.kind, Kind::Instrument | Kind::Audio) {
             also = also.push(small("Rec", t.arm, ROSE(), Message::Arm(id)));
         }
@@ -254,7 +258,6 @@ impl App {
                 ]
                 .spacing(2),
             );
-            body = body.push(super::arrange::small("Balance it", false, MINT(), Message::Balance));
         }
         // what's over the faders has the same room on every track, however much it is: faders as loud
         // as each other are as high as each other

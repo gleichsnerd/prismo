@@ -5729,6 +5729,16 @@ fn balanced_in_one_press() {
         ui.click("Balance it").unwrap();
     });
     assert!(app.status.starts_with("Listening"), "{}", app.status);
+    // in the smallest window it's in sight as well, with the faders
+    let small = iced::Size::new(1100.0, 700.0);
+    let _ = app.update(Message::Resized(small));
+    {
+        let mut ui = Simulator::with_size(settings(), small, app.view());
+        let (b, mute) = (ui.find("Balance it").unwrap().bounds(), ui.find("Mute").unwrap().bounds());
+        assert!(b.y > mute.y && b.y < 450.0, "{b:?} {mute:?}");
+        let _ = ui.snapshot(&app.theme()).unwrap().matches_image("target/ui/balance-small");
+    }
+    let _ = app.update(Message::Resized(SIZE));
     let to = prismo_daw::balance::balance(&app.set, &app.pool, 48000);
     let _ = app.update(Message::Balanced(to.clone()));
     assert!(to.iter().all(|(id, v)| app.set.track(*id).unwrap().volume == *v));

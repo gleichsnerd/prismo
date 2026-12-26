@@ -369,7 +369,12 @@ impl App {
         let id = t.id;
         let of = super::FxOf::All(id);
         let mut head = row![
-            text("Add an effect").size(11).font(SANS).color(DIM()).width(Fill),
+            // (short, where there's a list beside it)
+            text(if t.devices.is_empty() && !self.ready_shown(t) { "Effects" } else { "Add an effect" })
+                .size(11)
+                .font(SANS)
+                .color(DIM())
+                .width(Fill),
             (self.all_fx || t.devices.is_empty() && !self.ready_shown(t)).then(|| self.fx_picker(
                 of,
                 None,
