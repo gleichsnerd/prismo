@@ -51,11 +51,22 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         Some(View::Arrange),
     ),
     (
+        "The parts of your song",
+        "The green flags along the top are the parts of your song. Double-click up there to name one, such as Verse, \
+         and drag its flag if it should begin somewhere else.\n\n\
+         Right-click a flag for more: play that part twice, move it earlier or later, or take it out. The music \
+         goes with it.\n\n\
+         A song needn't stop dead, either. Press “Find”, type fade out, and the end dies away.",
+        Some(View::Arrange),
+    ),
+    (
         "Clips: try things out",
         "A grid of clips, each going round and round for as long as you like. Press the arrow on one to start it. \
          Press the arrow at the left of a row to start the whole row together.\n\n\
          It's for finding out what goes with what, before you've decided how the song goes. “Fill it from the \
-         timeline” copies in the clips you have already.",
+         timeline” copies in your song, a row for each part.\n\n\
+         Like what you're playing? Press the red button, and the rows you start and stop are laid out as a song in \
+         “Arrange”.",
         Some(View::Clips),
     ),
     (
@@ -90,6 +101,8 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
          An audio track records your voice, or anything you plug in. The others record what you play, on a music \
          keyboard or with the letters on this one. With nothing else to play along to, there are a few clicks \
          first, and they go on while you play.\n\n\
+         Too high to sing? Open “Song” at the bottom, and “Lower” moves the whole song down to suit you. It's best \
+         done before you sing.\n\n\
          A little out of time? Press “Tidy the timing” at the bottom when you've finished.\n\n\
          If it went wrong, press Cmd+Z and have another go. While a part's going round, every time round is kept, \
          and you can choose the best one after.",

@@ -2,6 +2,17 @@
 
 ## 0.3.0
 
+- The parts of a song: double-click along the top to name one, drag its flag to where it
+  begins, and right-click it to play it twice, move it earlier or later, or take it out,
+  music and all. They're called parts everywhere now.
+- The whole song higher or lower in one press (Key, in Song), and what's been sung to it
+  too, if you like. What you record keeps up when the song's made faster or slower.
+- The grid is filled from the song part by part, and rows played while recording become
+  the parts of a song.
+- Fade out the end of the song, make room for an intro, zoom in and out, and show where the
+  song is saved: all in Find, which knows more of what people mean ("too quiet").
+- Bar lines pull: clips, loops and the playhead land on the bar they were meant for, and
+  "Bar" means a bar however many beats are in it.
 - Layers: + Layer, under a sound's knobs, adds another sound that plays the same notes.
   It's a track of its own, with its own effects and fader, and can take only some of
   the keys, or only what's played softly or hard. Mute and solo go for both.

@@ -9,12 +9,14 @@ it.
 **Status: 0.3.0.** What's here:
 
 - **Five views of one set.** *Arrange* (tracks, clips, automation lanes),
-  *Mixer* (a strip per track, group, return and the master), *Stage* (scenes
-  that launch on the bar, an X/Y pad, level rings, a Wish prompt), *Code* (the
+  *Mixer* (a strip per track, group, return and the master), *Stage* (the parts of
+  the song to jump between, an X/Y pad, level rings, a Wish prompt), *Code* (the
   song as a Wish document that builds it again), and a start screen with
   templates, recent sets and the autosave.
 - **Transport and time**: play, record, loop, click, count-in, punch, tempo and
-  time-signature changes (tempo slides too), markers, swing; sections launch on the next bar.
+  time-signature changes (tempo slides too), swing; the parts of a song named, dragged,
+  played twice, moved and taken out whole, and gone to on the next bar; the whole song
+  higher or lower, and what's been sung with it.
 - **Arrangement**: clips that split, join, trim, duplicate, fade and
   crossfade; groups that fold; snap; takes recorded round the loop, chosen or
   comped; bars put in, taken out or repeated on every track; a group's tracks
