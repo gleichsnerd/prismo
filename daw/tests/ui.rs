@@ -5385,3 +5385,27 @@ fn takes_of_a_recording() {
     let left: Vec<_> = app.set.track(t).unwrap().clips.iter().map(|c| c.start).collect();
     assert_eq!(left, [0.0, 8.0], "Delete is for the piece that's open");
 }
+
+/// A song from before, with something backwards in it, is brought up to date as its sounds come
+/// in; and the Backwards button turns round what's in the clip.
+#[test]
+fn backwards() {
+    let mut set = Set::demo();
+    let t = set.add_track_of("Voice", Kind::Audio, Instrument::kit());
+    let id = set.new_id();
+    set.sounds.push(prismo_daw::model::Sound { id, name: "Voice".into(), path: "v.wav".into() });
+    let c = set.add_clip(t, 0.0, 4.0).unwrap();
+    let old = prismo_daw::model::AudioPart { sound: id, offset: 1.0, from_end: true, ..Default::default() };
+    set.clip_mut(c).unwrap().audio = Some(old);
+    let set = Set::from_json(&set.to_json()).unwrap();
+    let mut app = App::new(set, None, false);
+    let x = (0..48000 * 2 * 10).map(|i| (i as f32 * 0.01).sin() * i as f32 / 960000.0).collect();
+    let _ = app.update(Message::SoundsLoaded(vec![(id, Ok(std::sync::Arc::new(prismo_daw::pool::Audio::new(x))))]));
+    let part = |app: &App| app.set.clip(c).unwrap().1.audio.clone().unwrap();
+    assert!(part(&app).reverse && !part(&app).from_end && (part(&app).offset - 9.0).abs() < 0.01, "{:?}", part(&app));
+    let _ = app.update(Message::OpenClip(c));
+    shot(&app, "backwards");
+    let secs = 4.0 * 60.0 / app.set.tempo;
+    let _ = app.update(Message::ClipReverse);
+    assert!(!part(&app).reverse && (part(&app).offset - (9.0 - secs)).abs() < 0.01, "{:?}", part(&app));
+}

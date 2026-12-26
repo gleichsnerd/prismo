@@ -2835,6 +2835,29 @@ struct Span {
     rate: f64,
 }
 
+/// Whether one clip carries straight on from another: a recording cut in two, and left so.
+fn carries_on(set: &Set, a: (&crate::model::Clip, f64, f64), b: (&crate::model::Clip, f64, f64)) -> bool {
+    let (Some(p), Some(q)) = (&a.0.audio, &b.0.audio) else { return false };
+    let alike = p.sound == q.sound
+        && (p.gain, p.reverse, p.warp, p.transpose) == (q.gain, q.reverse, q.warp, q.transpose)
+        && p.stretch == q.stretch
+        && p.pins == q.pins;
+    alike
+        && match (&a.0.looped, &b.0.looped) {
+            (None, None) => (stretch::sound_at(set, a.0, p, a.2) - q.offset).abs() < 1e-5,
+            (Some(l), Some(m)) => {
+                (l.start, l.end, p.offset) == (m.start, m.end, q.offset)
+                    && ((a.0.content_at(a.2) - m.from).abs() < 1e-6 || (l.end - m.from).abs() < 1e-6)
+            }
+            _ => false,
+        }
+}
+
+/// How long the ends of a cut recording are softened over, in frames; and how long one take gives
+/// way to another.
+const SEAM: f64 = 96.0;
+const TAKE_SEAM: f64 = 480.0;
+
 /// Mix a track's audio clips for one block into `buf`.
 #[allow(clippy::too_many_arguments)]
 fn play_audio<'a>(
@@ -2849,23 +2872,49 @@ fn play_audio<'a>(
     let secs0 = time::seconds(set, b0);
     for (clip, start, length) in clips.clone() {
         let Some(part) = &clip.audio else { continue };
-        if start >= b1 || start + length <= b0 {
+        if start >= b1 || start + length + TAKE_SEAM * per_frame <= b0 {
             continue;
         }
         let Some(sound) = pool.sounds.get(&part.sound) else { continue };
+        // Its edges. Where it's been cut it begins and ends without a click, unless the clip beside
+        // it carries straight on. From one take to another, the first sounds on for a moment under
+        // the second.
+        let end = start + length;
+        let takes = |c: &crate::model::Clip| c.takes.len() > 1 && c.looped.is_none();
+        let seam = per_frame * SEAM;
+        let (mut soft_in, mut soft_out, mut tail) = (seam, seam, 0.0);
+        if (start - b0).abs() < (n as f64 + TAKE_SEAM) * per_frame {
+            let from = if part.reverse { sound.frames as f64 / rate - part.offset } else { part.offset };
+            let before = clips.clone().find(|o| o.0.audio.is_some() && (o.1 + o.2 - start).abs() < 1e-6);
+            match before {
+                Some(o) if carries_on(set, o, (clip, start, length)) => soft_in = 0.0,
+                Some(o) if takes(o.0) && takes(clip) => soft_in = per_frame * TAKE_SEAM,
+                // (a sound from its very beginning starts as it was made to)
+                _ if from < 1e-4 => soft_in = 0.0,
+                _ => {}
+            }
+        }
+        if (end - b0).abs() < (n as f64 + TAKE_SEAM) * per_frame {
+            let after = clips.clone().find(|o| o.0.audio.is_some() && (o.1 - end).abs() < 1e-6);
+            match after {
+                Some(o) if carries_on(set, (clip, start, length), o) => soft_out = 0.0,
+                Some(o) if takes(o.0) && takes(clip) => tail = per_frame * TAKE_SEAM,
+                _ => {}
+            }
+        }
+        if end + tail <= b0 {
+            continue;
+        }
+        let quarter = |x: f64| (x.clamp(0.0, 1.0) as f32 * std::f32::consts::FRAC_PI_2).sin();
         let of = |bpm: f64, beats: f64| beats * 60.0 / bpm;
-        for pass in clip.passes_for(length, (b0 - start).max(0.0), b1 - start) {
+        for pass in clip.passes_for(length + tail, (b0 - start).max(0.0), b1 - start) {
             // where in which audio, and how fast through it
             let into = pass.from + b0 - (start + pass.at);
-            let total = sound.frames as f64 / rate;
             let (audio, pos0, step): (&crate::pool::Audio, f64, f64) = if part.warp.is_some() {
                 // counted in the sound's own beats, so it's in time whatever the tempo does
                 let own = |b: f64| {
-                    if part.reverse {
-                        stretch::beat_of(part, total - part.offset) - b
-                    } else {
-                        stretch::beat_of(part, part.offset) + b
-                    }
+                    let first = stretch::beat_of(part, part.offset);
+                    if part.reverse { first - b } else { first + b }
                 };
                 let way = |f: &dyn Fn(f64) -> f64| {
                     let (a, b) = (f(into) * rate, f(into + n as f64 * per_frame) * rate);
@@ -2903,15 +2952,13 @@ fn play_audio<'a>(
                 let speed = 2f64.powf(part.transpose as f64 / 12.0);
                 let elapsed =
                     time_between(set, start + pass.at, b0, secs0) + of(time::tempo_at(set, start + pass.at), pass.from);
-                let pos = (part.offset + elapsed * speed) * rate;
                 if part.reverse {
-                    (sound.as_ref(), sound.frames as f64 - 1.0 - pos, -speed)
+                    (sound.as_ref(), (part.offset - elapsed * speed) * rate - 1.0, -speed)
                 } else {
-                    (sound.as_ref(), pos, speed)
+                    (sound.as_ref(), (part.offset + elapsed * speed) * rate, speed)
                 }
             };
             let g = db(part.gain);
-            let end = start + length;
             // where clips on the track overlap, they crossfade (equal power) over the overlap
             let (mut xin, mut xout) = (0.0f64, 0.0f64);
             for (o, o_start, o_length) in clips.clone() {
@@ -2928,10 +2975,9 @@ fn play_audio<'a>(
             }
             // each time round begins and ends without a click
             let (p0, p1) = (start + pass.at, start + pass.at + pass.to - pass.from);
-            let seam = per_frame * 96.0;
             for i in 0..n {
                 let b = b0 + i as f64 * per_frame;
-                if b < p0 || b >= p1.min(end) {
+                if b < p0 || b >= p1.min(end + tail) {
                     continue;
                 }
                 let mut fade = 1.0f32;
@@ -2952,6 +2998,16 @@ fn play_audio<'a>(
                 }
                 if xout > 0.0 && end - b < xout {
                     fade *= (((end - b) / xout) as f32 * std::f32::consts::FRAC_PI_2).sin();
+                }
+                if soft_in > 0.0 && part.fade_in <= 0.0 && xin <= 0.0 && b - start < soft_in {
+                    fade *= quarter((b - start) / soft_in);
+                }
+                if tail > 0.0 {
+                    if b >= end {
+                        fade *= quarter(1.0 - (b - end) / tail);
+                    }
+                } else if soft_out > 0.0 && part.fade_out <= 0.0 && xout <= 0.0 && end - b < soft_out {
+                    fade *= quarter((end - b) / soft_out);
                 }
                 let (l, r) = audio.at(pos0 + i as f64 * step);
                 buf[2 * i] += l * g * fade;
@@ -4384,6 +4440,95 @@ mod tests {
         s.track_mut(pad).unwrap().devices[0].sidechain = Some(kick);
         let ducked = rms(&bounce(&s, &none(), 48000.0, 0.0));
         assert!(ducked < plain * 0.8, "{ducked} vs {plain}");
+    }
+
+    #[test]
+    fn a_cut_recording_sounds_the_same() {
+        let v: Vec<f32> = (0..48000 * 8)
+            .flat_map(|i| {
+                let t = i as f32 / 48000.0;
+                let x = 0.3 * ((200.0 + 20.0 * t) * t * std::f32::consts::TAU).sin();
+                [x, x]
+            })
+            .collect();
+        for (name, reverse, warp, transpose, looped) in [
+            ("plain", false, None, 0.0, false),
+            ("up 3", false, None, 3.0, false),
+            ("back", true, None, 0.0, false),
+            ("back up 3", true, None, 3.0, false),
+            ("warp", false, Some(100.0), 0.0, false),
+            ("warp back", true, Some(100.0), 0.0, false),
+            ("loop", false, None, 0.0, true),
+            ("loop back", true, None, 0.0, true),
+            ("loop warp", false, Some(100.0), 0.0, true),
+        ] {
+            let mut pool = none();
+            pool.rate = 48000.0;
+            pool.sounds.insert(1, Arc::new(crate::pool::Audio::new(v.clone())));
+            let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+            let t = s.add_track_of("Audio", Kind::Audio, Instrument::kit());
+            let a = s.add_clip(t, 0.0, 8.0).unwrap();
+            let c = s.clip_mut(a).unwrap();
+            c.audio = Some(AudioPart { sound: 1, offset: 0.5, reverse, warp, transpose, ..Default::default() });
+            if looped {
+                c.looped = Some(crate::model::Looped { start: 0.0, end: 3.0, from: 0.0 });
+            }
+            fill_variants(&s, &mut pool);
+            let whole = bounce(&s, &pool, 48000.0, 0.0);
+            crate::edit::split(&mut s, a, 3.37);
+            fill_variants(&s, &mut pool);
+            let cut = bounce(&s, &pool, 48000.0, 0.0);
+            let worst = whole.iter().zip(&cut).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(worst < 1e-5, "{name}: {worst}");
+        }
+    }
+
+    /// The biggest step from one frame to the next, over what a low, steady note has.
+    fn clicks(out: &[f32]) -> f32 {
+        out.chunks_exact(2)
+            .map(|f| f[0])
+            .collect::<Vec<_>>()
+            .windows(3)
+            .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn cut_edges_and_joined_takes_dont_click() {
+        let tone = |hz: f32| -> Vec<f32> {
+            (0..48000 * 8)
+                .flat_map(|i| {
+                    let x = 0.5 * (i as f32 * hz * std::f32::consts::TAU / 48000.0).cos();
+                    [x, x]
+                })
+                .collect()
+        };
+        let mut pool = none();
+        pool.sounds.insert(1, Arc::new(crate::pool::Audio::new(tone(110.0))));
+        let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+        let t = s.add_track_of("Audio", Kind::Audio, Instrument::kit());
+        let take = |offset| AudioPart { sound: 1, offset, ..Default::default() };
+        let a = s.add_clip(t, 1.0, 4.0).unwrap();
+        s.clip_mut(a).unwrap().audio = Some(take(1.0));
+        // on its own, cut out of the middle of a note
+        let alone = clicks(&bounce(&s, &pool, 48000.0, 0.5));
+        assert!(alone < 0.02, "{alone}");
+        // from one take to another and back
+        let c = s.clip_mut(a).unwrap();
+        c.takes = [1.0, 3.0021]
+            .iter()
+            .map(|o| crate::model::Take { name: "Take".into(), notes: vec![], audio: Some(take(*o)) })
+            .collect();
+        crate::edit::comp(&mut s, a, 1, 2.0, 3.0).unwrap();
+        let out = bounce(&s, &pool, 48000.0, 0.5);
+        let joined = clicks(&out);
+        assert!(joined < 0.02, "{joined}");
+        // and it never drops away in between
+        for beat in [2.0, 3.0] {
+            let at = (beat * 24000.0) as usize;
+            let loud = |k: usize| out[2 * k..2 * (k + 440)].iter().fold(0f32, |m, x| m.max(x.abs()));
+            assert!(loud(at - 200) > 0.3, "{}", loud(at - 200));
+        }
     }
 
     #[test]

@@ -1163,10 +1163,7 @@ fn draw_clip(
             let into = (l.beat(x) - c.start).max(0.0);
             let into = if c.looped.is_some() { c.content_at(into) } else { into };
             let src = crate::stretch::sound_at(l.set, c, part, into);
-            let mut frame = (src * rate) as i64;
-            if part.reverse {
-                frame = sound.frames as i64 - 1 - frame;
-            }
+            let frame = (src * rate) as i64;
             if let Some((lo, hi)) = sound.peaks.get((frame.max(0) as usize) / crate::pool::PEAK) {
                 let y0 = mid - (hi * g).clamp(-1.0, 1.0) * height / 2.0;
                 let y1 = mid - (lo * g).clamp(-1.0, 1.0) * height / 2.0;

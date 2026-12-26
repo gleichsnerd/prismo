@@ -39,21 +39,23 @@ pub fn secs_of(part: &AudioPart, beat: f64) -> f64 {
     at + (beat - b) / slope
 }
 
-/// Where in its sound a clip is, so many beats of its content in (played forwards), in seconds.
+/// Where in its sound a clip is, so many beats of its content in, in seconds.
 pub fn sound_at(set: &Set, clip: &Clip, part: &AudioPart, content: f64) -> f64 {
+    let way = if part.reverse { -1.0 } else { 1.0 };
     if part.warp.is_some() {
-        return secs_of(part, beat_of(part, part.offset) + content);
+        return secs_of(part, beat_of(part, part.offset) + content * way);
     }
     let secs = time::seconds(set, clip.start + content) - time::seconds(set, clip.start);
-    part.offset + secs * 2f64.powf(part.transpose as f64 / 12.0)
+    part.offset + way * secs * 2f64.powf(part.transpose as f64 / 12.0)
 }
 
-/// How many beats into a clip's content a moment of its sound comes (played forwards).
+/// How many beats into a clip's content a moment of its sound comes.
 pub fn content_of(set: &Set, clip: &Clip, part: &AudioPart, secs: f64) -> f64 {
+    let way = if part.reverse { -1.0 } else { 1.0 };
     if part.warp.is_some() {
-        return beat_of(part, secs) - beat_of(part, part.offset);
+        return way * (beat_of(part, secs) - beat_of(part, part.offset));
     }
-    let on = (secs - part.offset) / 2f64.powf(part.transpose as f64 / 12.0);
+    let on = way * (secs - part.offset) / 2f64.powf(part.transpose as f64 / 12.0);
     time::beat_at(set, time::seconds(set, clip.start) + on) - clip.start
 }
 

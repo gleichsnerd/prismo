@@ -149,7 +149,7 @@ impl canvas::Program<Message> for Warp<'_> {
                     b = line - self.clip.start;
                 }
                 let first = stretch::beat_of(self.part, self.part.offset);
-                s.held = Some((i, first + b));
+                s.held = Some((i, if self.part.reverse { first - b } else { first + b }));
                 Some(Action::request_redraw().and_capture())
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
@@ -230,6 +230,7 @@ impl canvas::Program<Message> for Warp<'_> {
             let secs = |x: f32| stretch::sound_at(self.set, self.clip, &part, self.beat(s, w, x));
             for x in 0..w as usize {
                 let (a, b) = (secs(x as f32), secs(x as f32 + 1.0));
+                let (a, b) = (a.min(b), a.max(b));
                 let at = |t: f64| (t.max(0.0) * self.rate) as usize / crate::pool::PEAK;
                 let Some(some) = sound.peaks.get(at(a)..(at(b) + 1).min(sound.peaks.len())) else { continue };
                 let (lo, hi) = some.iter().fold((0f32, 0f32), |m, p| (m.0.min(p.0), m.1.max(p.1)));

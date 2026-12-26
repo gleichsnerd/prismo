@@ -82,12 +82,11 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
         .collect();
     lines_in(&mut right).for_each(|p| *p = piece(p, cut, c.length));
     if let (Some(rp), Some(_)) = (right.audio.as_mut(), c.audio.as_ref()) {
-        let offset = if rp.reverse { 0.0 } else { sound_seconds(set, &c, at) };
-        rp.offset += offset;
+        rp.offset += sound_seconds(set, &c, at);
         rp.fade_in = 0.0;
     }
     // its takes, cut the same way
-    let shift = c.audio.as_ref().map(|a| if a.reverse { 0.0 } else { sound_seconds(set, &c, at) }).unwrap_or(0.0);
+    let shift = sound_seconds(set, &c, at);
     for t in &mut right.takes {
         t.notes =
             t.notes.iter().filter(|n| n.start >= cut).map(|n| Note { start: n.start - cut, ..n.clone() }).collect();
@@ -232,9 +231,7 @@ pub fn trim(set: &mut Set, clip: u64, start: f64, length: f64) {
         }
         x.notes.retain(|n| n.start >= -1e-9);
         lines_in(x).for_each(|p| *p = piece(p, delta, f64::MAX));
-        if let Some(p) = &mut x.audio
-            && !p.reverse
-        {
+        if let Some(p) = &mut x.audio {
             p.offset = (p.offset + audio_shift).max(0.0);
         }
     }
@@ -425,7 +422,9 @@ pub fn heard_track(
     let notes: Vec<Note> = heard
         .iter()
         .filter_map(|h| {
-            let (a, b) = (at(h.at).max(0.0), at(h.at + h.length).min(long));
+            // (backwards, a note begins where it ended)
+            let (a, b) = (at(h.at), at(h.at + h.length));
+            let (a, b) = (a.min(b).max(0.0), a.max(b).min(long));
             let fits = a < long - 1e-3 && b > a;
             fits.then(|| Note {
                 key: h.key,
@@ -520,7 +519,7 @@ pub fn pin_beats(set: &mut Set, clip: u64, found: &crate::tempo::Beats) -> bool 
     let (_, bar_start, len) = time::bar_of(set, start);
     let bars = ((start - own - bar_start) / len - 1e-6).ceil();
     let to = bar_start + bars * len + own;
-    let long = (crate::stretch::beat_of(&part, ends) - own).max(0.25);
+    let long = (crate::stretch::beat_of(&part, ends) - own).abs().max(0.25);
     let Some(c) = set.track_mut(track).and_then(|t| t.clips.iter_mut().find(|c| c.id == clip)) else {
         return false;
     };
@@ -535,7 +534,7 @@ pub fn pin_beats(set: &mut Set, clip: u64, found: &crate::tempo::Beats) -> bool 
 /// after. The clip then plays just as it was recorded.
 pub fn follow_clip(set: &mut Set, clip: u64) -> bool {
     let Some((_, c)) = set.clip(clip) else { return false };
-    let Some(part) = c.audio.as_ref().filter(|p| p.pins.len() > 1) else { return false };
+    let Some(part) = c.audio.as_ref().filter(|p| p.pins.len() > 1 && !p.reverse) else { return false };
     let own = crate::stretch::beat_of(part, part.offset);
     let (from, to) = (c.start, c.start + c.length);
     let mut steps: Vec<TempoChange> = vec![];
@@ -1387,6 +1386,20 @@ pub fn onsets(audio: &[f32], rate: f64) -> Vec<f64> {
     out
 }
 
+/// Turn a recording round: what's in the clip plays from its end to its start. Twice is as it was.
+pub fn turn(set: &mut Set, clip: u64) {
+    let Some(c) = set.clip(clip).map(|c| c.1.clone()) else { return };
+    let Some(p) = &c.audio else { return };
+    let along = crate::stretch::sound_at(set, &c, p, c.extent()) - p.offset;
+    let Some(c) = set.clip_mut(clip) else { return };
+    // (its takes with it: another chosen later goes the same way)
+    let takes = c.takes.iter_mut().filter_map(|t| t.audio.as_mut());
+    for p in takes.chain(c.audio.as_mut()) {
+        p.offset += along;
+        p.reverse = !p.reverse;
+    }
+}
+
 /// Play a clip's take `i` (the whole clip).
 pub fn use_take(set: &mut Set, clip: u64, i: usize) {
     if let Some(c) = set.clip_mut(clip)
@@ -1400,7 +1413,6 @@ pub fn use_take(set: &mut Set, clip: u64, i: usize) {
                 gain: was.gain,
                 fade_in: was.fade_in,
                 fade_out: was.fade_out,
-                reverse: was.reverse,
                 transpose: was.transpose,
                 ..new
             });
@@ -1946,6 +1958,32 @@ mod tests {
         let (_, x) = s.clip(j).unwrap();
         assert_eq!((x.start, x.length, x.notes.len()), (4.0, 8.0, 3));
         assert_eq!(x.notes[2].start, 6.0);
+    }
+
+    /// Backwards plays the piece that was there, not another part of the recording; twice is as it
+    /// was; and an older song's backwards clips play as they did.
+    #[test]
+    fn turned_round() {
+        let mut s = Set { tempo: 120.0, ..Set::default() };
+        let t = s.add_track_of("Audio", Kind::Audio, Instrument::kit());
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().audio = Some(AudioPart { sound: 1, offset: 3.0, ..Default::default() });
+        let was = s.clone();
+        turn(&mut s, c);
+        let p = s.clip(c).unwrap().1.audio.clone().unwrap();
+        assert!(p.reverse && (p.offset - 5.0).abs() < 1e-9, "from where it ended: {}", p.offset);
+        assert_eq!(Set::from_json(&s.to_json()).unwrap(), s);
+        turn(&mut s, c);
+        assert_eq!(s, was);
+        // (as it was written before: from the end of the sound)
+        let mut v: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
+        let part = v["tracks"][0]["clips"][0]["audio"].as_object_mut().unwrap();
+        part.insert("reverse".into(), true.into());
+        part.insert("offset".into(), 1.0.into());
+        let mut old = Set::from_json(&v.to_string()).unwrap();
+        old.settle(|_| Some(10.0));
+        let p = old.clip(c).unwrap().1.audio.clone().unwrap();
+        assert!(p.reverse && !p.from_end && p.offset == 9.0, "{p:?}");
     }
 
     #[test]

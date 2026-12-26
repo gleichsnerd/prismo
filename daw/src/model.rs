@@ -270,7 +270,8 @@ fn is_one(x: &f32) -> bool {
 pub struct AudioPart {
     /// the sound, by id in `Set::sounds`
     pub sound: u64,
-    /// where in the sound the clip starts, in seconds
+    /// where in the sound the clip starts, in seconds: the moment it plays from, whichever way it
+    /// goes from there
     #[serde(default)]
     pub offset: f64,
     #[serde(default)]
@@ -280,8 +281,12 @@ pub struct AudioPart {
     pub fade_in: f64,
     #[serde(default)]
     pub fade_out: f64,
-    #[serde(default)]
+    #[serde(default, rename = "backwards", skip_serializing_if = "std::ops::Not::not")]
     pub reverse: bool,
+    /// in a song from before that: backwards, with the offset counted from the sound's end. Put
+    /// right once how long the sound is is known (`Set::settle`).
+    #[serde(default, rename = "reverse", skip_serializing_if = "std::ops::Not::not")]
+    pub from_end: bool,
     /// Warp: the sound's own tempo. Played at the set's tempo, stretched (pitch kept). None:
     /// it plays at its own speed, whatever the tempo.
     #[serde(default)]
@@ -1806,6 +1811,29 @@ impl Set {
 
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a set always serializes")
+    }
+
+    /// Backwards clips from older songs, brought up to date, given how long sounds are in seconds.
+    pub fn settle(&mut self, long: impl Fn(u64) -> Option<f64>) {
+        fn all(s: &mut Set) -> impl Iterator<Item = &mut Clip> {
+            s.tracks.iter_mut().flat_map(|t| t.clips.iter_mut().chain(t.slots.iter_mut().map(|s| &mut s.clip)))
+        }
+        let old = |c: &Clip| c.audio.as_ref().is_some_and(|p| p.from_end);
+        if !all(self).any(|c| old(c)) {
+            return;
+        }
+        let was = self.clone();
+        for c in all(self).filter(|c| old(c)) {
+            let now = c.clone();
+            let Some(p) = c.audio.as_mut() else { continue };
+            let Some(total) = long(p.sound) else { continue };
+            (p.from_end, p.reverse, p.offset) = (false, true, total - p.offset);
+            // its takes were kept the way they were sung
+            let used = p.offset - crate::stretch::sound_at(&was, &now, p, now.extent());
+            for t in c.takes.iter_mut().filter_map(|t| t.audio.as_mut()).filter(|t| !t.reverse) {
+                (t.reverse, t.offset) = (true, t.offset + used);
+            }
+        }
     }
 
     /// A set from JSON: newer sets than this build reads are refused, not misread; older ones

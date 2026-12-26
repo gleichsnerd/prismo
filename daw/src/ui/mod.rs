@@ -2279,6 +2279,14 @@ impl App {
     }
 
     fn send_pool(&mut self) {
+        // (how long a sound is was needed to bring what's backwards in an older song up to date)
+        let (pool, rate) = (&self.pool, self.rate);
+        let long = |id| pool.sounds.get(&id).map(|a| a.frames as f64 / rate);
+        let old = |c: &crate::model::Clip| c.audio.as_ref().is_some_and(|p| p.from_end && long(p.sound).is_some());
+        if self.set.tracks.iter().any(|t| t.clips.iter().any(old) || t.slots.iter().any(|s| old(&s.clip))) {
+            self.set.settle(long);
+            self.sync();
+        }
         let p = Arc::new(self.pool.clone());
         self.send(Command::Pool(p));
     }
@@ -3451,13 +3459,15 @@ impl App {
                 let (id, start, length) = (c.id, c.start, c.length);
                 // the stretch of the sound the clip plays
                 let to_beat = |t: f64| start + crate::stretch::content_of(&self.set, c, &part, t);
-                let a = (part.offset * self.rate) as usize;
-                let b = (crate::stretch::sound_at(&self.set, c, &part, c.extent()) * self.rate) as usize;
+                let ends = crate::stretch::sound_at(&self.set, c, &part, c.extent());
+                let from = part.offset.min(ends).max(0.0);
+                let a = (from * self.rate) as usize;
+                let b = (part.offset.max(ends) * self.rate) as usize;
                 let lo = (a * 2).min(sound.data.len());
                 let hi = (b * 2).min(sound.data.len());
                 let cuts: Vec<f64> = edit::onsets(&sound.data[lo..hi], self.rate)
                     .into_iter()
-                    .map(|t| to_beat(part.offset + t))
+                    .map(|t| to_beat(from + t))
                     .filter(|b| *b > start + 1e-3 && *b < start + length - 1e-3)
                     .collect();
                 let mut n = 0;
@@ -4805,7 +4815,7 @@ impl App {
                 };
                 // the part of it the clip plays, a little over
                 let to = crate::stretch::sound_at(&self.set, c, part, c.extent());
-                let (from, to) = (part.offset.max(0.0), to + 0.05);
+                let (from, to) = (part.offset.min(to).max(0.0), part.offset.max(to) + 0.05);
                 let rate = self.rate;
                 self.status = "Listening…".into();
                 return Task::perform(
@@ -4841,9 +4851,9 @@ impl App {
                     return Task::none();
                 };
                 // what the clip plays of it
-                let secs = crate::stretch::sound_at(&self.set, c, part, c.length) - part.offset;
-                let from = ((part.offset.max(0.0) * self.rate) as usize).min(a.frames);
-                let to = (from + (secs * self.rate) as usize).min(a.frames);
+                let ends = crate::stretch::sound_at(&self.set, c, part, c.length);
+                let from = ((part.offset.min(ends).max(0.0) * self.rate) as usize).min(a.frames);
+                let to = ((part.offset.max(ends) * self.rate) as usize).min(a.frames);
                 let mut cut = a.data[from * 2..to * 2].to_vec();
                 if part.reverse {
                     cut = cut.chunks_exact(2).rev().flatten().copied().collect();
@@ -5781,7 +5791,11 @@ impl App {
             Message::ClipGain(g) => self.audio_part(|p| p.gain = g, true),
             Message::ClipFadeIn(v) => self.audio_part(|p| p.fade_in = v, true),
             Message::ClipFadeOut(v) => self.audio_part(|p| p.fade_out = v, true),
-            Message::ClipReverse => self.audio_part(|p| p.reverse = !p.reverse, false),
+            Message::ClipReverse => {
+                if let Some(c) = self.open {
+                    self.edit(|s| edit::turn(s, c));
+                }
+            }
             Message::ClipTranspose(t) => self.audio_part(|p| p.transpose = t, true),
             Message::ClipWarp => {
                 let tempo = self.set.tempo;

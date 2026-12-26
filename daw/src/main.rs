@@ -38,6 +38,7 @@ fn main() -> iced::Result {
                         Err(e) => eprintln!("prismo: {}: {e}", p.display()),
                     }
                 }
+                set.settle(|id| pool.sounds.get(&id).map(|a| a.frames as f64 / pool.rate));
                 // the format by the file's extension (.wav is 32-bit float); --lufs N to bring it there
                 use prismo_daw::export::{Format, Options};
                 let format = match std::path::Path::new(output).extension().and_then(|e| e.to_str()) {
