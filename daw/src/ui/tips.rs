@@ -268,6 +268,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ClipBars(_) => ("Make the clip shorter or longer by a bar", ""),
         Quantize => ("Move notes onto the grid, to tidy the timing", ""),
         Legato => ("Stretch each note to reach the next", ""),
+        ShiftSong(n) if *n > 0 => ("The whole song a semitone higher, to suit a voice. Drums stay as they are", ""),
+        ShiftSong(_) => ("The whole song a semitone lower, to suit a voice. Drums stay as they are", ""),
         Transpose(12) => ("Up an octave", ""),
         Transpose(-12) => ("Down an octave", ""),
         Transpose(n) if *n > 0 => ("Up a semitone", ""),

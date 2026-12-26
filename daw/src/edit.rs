@@ -54,6 +54,46 @@ pub fn parts(set: &Set) -> Vec<(f64, f64, String)> {
     m.into_iter().zip(ends).filter(|(m, end)| *end > m.0 + 1e-6).map(|(m, end)| (m.0, end, m.1)).collect()
 }
 
+/// Whether a track's notes are a tune, to go up or down with the song, and not drums or the pieces of
+/// a recording, where each key's a sound of its own.
+fn has_tune(t: &crate::model::Track) -> bool {
+    use crate::model::Instrument;
+    t.kind == crate::model::Kind::Instrument
+        && !t.name.to_lowercase().contains("drum")
+        && match &t.instrument {
+            Instrument::Kit { .. } => false,
+            Instrument::Sampler { sample: Some(r), .. } => r.chops.is_empty(),
+            _ => true,
+        }
+}
+
+/// Move the whole song up or down by semitones: every tune, wherever it's kept. False, and nothing
+/// moved, if some note would go off the end of the keys.
+pub fn shift_song(set: &mut Set, by: i32) -> bool {
+    let mut s = set.clone();
+    let mut fits = true;
+    for t in s.tracks.iter_mut().filter(|t| has_tune(t)) {
+        for f in &mut t.note_fx {
+            // (or it'd be put back into the scale it was in)
+            if let crate::notefx::Does::Scale { root, .. } = &mut f.does {
+                *root = (*root as i32 + by).rem_euclid(12) as u8;
+            }
+        }
+        let clips = t.clips.iter_mut().chain(t.slots.iter_mut().map(|s| &mut s.clip));
+        for c in clips {
+            for n in c.notes.iter_mut().chain(c.takes.iter_mut().flat_map(|t| &mut t.notes)) {
+                let key = n.key as i32 + by;
+                fits &= (0..=127).contains(&key);
+                n.key = key.clamp(0, 127) as u8;
+            }
+        }
+    }
+    if fits {
+        *set = s;
+    }
+    fits
+}
+
 /// What a track plays in a stretch of the song, as clips that go round: one, if it's notes
 /// (what comes in late still does, and what repeats is there once). Recordings can't be made into
 /// one, so there's one for each different one.

@@ -621,6 +621,8 @@ pub enum Message {
     Quantize,
     Legato,
     Transpose(i32),
+    /// the whole song higher or lower, by semitones
+    ShiftSong(i32),
     FitScale,
     Chord(String),
     Humanize,
@@ -1506,6 +1508,7 @@ fn step_name(m: &Message) -> String {
         "Quantize" => "Tidy the timing",
         "Legato" => "Join the notes up",
         "Transpose" => "Move notes higher or lower",
+        "ShiftSong" => "Move the whole song higher or lower",
         "Arpeggio" | "Chop" | "Ornament" | "Strum" | "Chord" => "Rework the notes",
         "Idea" => "Try an idea",
         "ImportedProject" | "Opened" | "OpenPath" => "Open a project",
@@ -6375,6 +6378,27 @@ impl App {
                     );
                 }
             }
+            Message::ShiftSong(by) => {
+                let seen = self.notes_seen();
+                let mut song = self.set.clone();
+                if self.song_key().is_none() {
+                    self.status = "There are no notes in the song to move yet".into();
+                } else if !edit::shift_song(&mut song, by) {
+                    let end = if by > 0 { "high" } else { "low" };
+                    self.status = format!("Some of the song's as {end} as notes go");
+                } else {
+                    self.edit(|s| *s = song);
+                    if let Some((root, _)) = &mut self.scale {
+                        *root = (*root as i32 + by).rem_euclid(12) as u8;
+                    }
+                    self.follow_notes(seen);
+                    let way = if by > 0 { "higher" } else { "lower" };
+                    let key = self.song_key_name().map(|k| format!(", in {k}")).unwrap_or_default();
+                    let sung = self.set.tracks.iter().any(|t| t.clips.iter().any(|c| c.audio.is_some()));
+                    let but = if sung { ". Recordings stay as they were" } else { "" };
+                    self.status = format!("The whole song's a little {way} now{key}{but}");
+                }
+            }
             Message::FitScale => {
                 if let Some((root, i)) = self.key_now() {
                     let mask = roll::SCALES[i].1;
@@ -7671,6 +7695,12 @@ impl App {
         // (named for where the song sets off from, wherever in it this is)
         let h = Harmony::of_all_but(&self.set, 0.0, self.open)?;
         Some((h.first(), h.minor() as usize))
+    }
+
+    /// The same, as it's said.
+    pub fn song_key_name(&self) -> Option<String> {
+        let (root, scale) = Harmony::of(&self.set, 0.0).map(|h| (h.first(), h.minor() as usize))?;
+        Some(format!("{} {}", roll::NAMES[root as usize % 12], roll::SCALES[scale].0.to_lowercase()))
     }
 
     /// The key whose notes are lit: the one picked, or the song's.

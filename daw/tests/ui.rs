@@ -5966,3 +5966,52 @@ fn exporting_asks_only_what_matters() {
     });
     shot(&app, "export-a-loop");
 }
+
+/// Too high to sing? The whole song goes lower, in one press.
+#[test]
+fn a_song_goes_down_to_suit_a_voice() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    for asked in ["too high", "change key", "transpose"] {
+        let found = prismo_daw::ui::palette::matches(&app, asked);
+        assert!(found.iter().take(4).any(|f| f.0 == "Change the song's key: lower"), "{asked}: {:?}", found.first());
+    }
+    let _ = app.update(Message::SetView(View::Clips));
+    let _ = app.update(Message::GridFromSong);
+    let _ = app.update(Message::SetView(View::Arrange));
+    let _ = app.update(Message::SetTab(Tab::Song));
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::AddNoteFx(pad, prismo_daw::notefx::Does::Scale { root: 0, scale: 1 }));
+    let _ = app.update(Message::SetTab(Tab::Song));
+    let was = app.set.clone();
+    let key = app.song_key_name().unwrap();
+    shot(&app, "song-key");
+    drive(&mut app, |ui| {
+        ui.click("Lower").unwrap();
+    });
+    drive(&mut app, |ui| {
+        ui.click("Lower").unwrap();
+    });
+    assert_ne!(app.song_key_name().unwrap(), key);
+    assert!(app.status.contains(&app.song_key_name().unwrap()), "{}", app.status);
+    for (t, w) in app.set.tracks.iter().zip(&was.tracks) {
+        let by = if matches!(t.instrument, Instrument::Kit { .. }) { 0 } else { 2 };
+        let keys = |t: &prismo_daw::model::Track| -> Vec<u8> {
+            let clips = t.clips.iter().chain(t.slots.iter().map(|s| &s.clip));
+            clips.flat_map(|c| c.notes.iter().map(|n| n.key)).collect()
+        };
+        assert_eq!(keys(t), keys(w).iter().map(|k| k - by).collect::<Vec<_>>(), "{}", t.name);
+    }
+    let scale = |a: &App| a.set.tracks[0].note_fx[0].does.clone();
+    assert_eq!(scale(&app), prismo_daw::notefx::Does::Scale { root: 10, scale: 1 });
+    // up again is where it was; and it stops where there are no more keys, all of it together
+    let _ = app.update(Message::ShiftSong(2));
+    assert_eq!(app.set.tracks, was.tracks);
+    for _ in 0..20 {
+        let _ = app.update(Message::ShiftSong(-12));
+    }
+    assert!(app.status.contains("as low as"), "{}", app.status);
+    let _ = app.update(Message::ShiftSong(100));
+    assert!(app.status.contains("as high as"), "{}", app.status);
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}

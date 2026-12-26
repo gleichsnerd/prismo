@@ -165,7 +165,7 @@ pub struct State {
     still: Option<Point>,
 }
 
-const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+pub const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 pub fn key_name(k: u8) -> String {
     format!("{}{}", NAMES[k as usize % 12], k as i32 / 12 - 2)

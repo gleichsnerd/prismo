@@ -1979,6 +1979,16 @@ impl App {
         tunings.push(super::SCALA.into());
         let feel = column![
             text("Feel and recording").size(11).font(SANS).color(DIM()),
+            self.song_key_name().map(|key| {
+                row![
+                    text("Key").size(12).font(SANS).width(80),
+                    small("Lower", false, MINT(), Message::ShiftSong(-1)),
+                    text(key).size(12).font(SANS).width(56).align_x(Alignment::Center),
+                    small("Higher", false, MINT(), Message::ShiftSong(1)),
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center)
+            }),
             row![
                 text("Swing").size(12).font(SANS).width(80),
                 slider(0.0..=1.0, self.set.swing, Message::Swing)

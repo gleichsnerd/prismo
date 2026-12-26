@@ -105,6 +105,8 @@ const ALSO: &[(&str, &str)] = &[
     ("add compressor", "punch squash sidechain duck ducking pump"),
     ("add distortion", "overdrive fuzz guitar"),
     ("transpose", "pitch higher lower key"),
+    ("change the song's key: lower", "whole transpose too high sing voice down semitone pitch"),
+    ("change the song's key: higher", "whole transpose too low sing voice up semitone pitch"),
     ("tidy the timing", "fix snap straighten"),
     ("browse sounds", "instruments samples presets library loops"),
     ("mixer", "volume levels faders balance"),
@@ -316,6 +318,10 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         all.push(("Hear every track again".into(), "".into(), Message::HearAll));
     }
     all.push(("Faster: a higher tempo".into(), "".into(), Message::Nudge(5.0)));
+    if app.song_key().is_some() {
+        all.push(("Change the song's key: lower".into(), "".into(), Message::ShiftSong(-1)));
+        all.push(("Change the song's key: higher".into(), "".into(), Message::ShiftSong(1)));
+    }
     all.push(("Slower: a lower tempo".into(), "".into(), Message::Nudge(-5.0)));
     all.push(("Start screen (new, recent, templates)".into(), "".into(), Message::ShowHome));
     all.push(("History: undo steps and saved versions".into(), "".into(), Message::SetTab(super::Tab::History)));
@@ -474,7 +480,12 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             };
             words.iter().filter(has).count()
         };
-        scored.sort_by_key(|(miss, c)| (*miss, words.len() - named(&c.0)));
+        // (and of those, the one with the very word: a key before a keyboard)
+        let exact = |c: &str| {
+            let c = c.to_lowercase();
+            words.iter().filter(|w| c.split(|ch: char| !ch.is_alphanumeric()).any(|x| x == **w)).count()
+        };
+        scored.sort_by_key(|(miss, c)| (*miss, words.len() - named(&c.0), words.len() - exact(&c.0)));
         let of = scored.into_iter().map(|(_, (n, k, m))| {
             let k = super::keys::of(m).unwrap_or(k);
             (n.clone(), super::tips::keys(k), m.clone())
