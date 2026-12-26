@@ -6,7 +6,7 @@
 
 use iced::Task;
 
-use super::{App, Message};
+use super::{App, Message, tips};
 use crate::audio::Command;
 use crate::edit;
 use crate::model::Set;
@@ -106,6 +106,20 @@ impl App {
                 self.keep_looping();
             }
         }
+    }
+
+    /// A place in the song has been chosen to play from: where that really is. Somewhere in the clip,
+    /// it's that moment of what goes round; anywhere else, the clip's been left, and stops going round.
+    pub(super) fn looped_from(&mut self, beat: f64) -> f64 {
+        let Some(l) = self.looping.as_ref().filter(|_| !self.recording) else { return beat };
+        let (from, to) = (self.set.loop_start, self.set.loop_end);
+        let Some((_, c)) = self.set.clip(l.clip) else { return beat };
+        if (c.start - 1e-6..c.start + c.length - 1e-6).contains(&beat) {
+            return from + (beat - from).max(0.0) % (to - from);
+        }
+        self.end_loop();
+        self.status = format!("From here: the clip's stopped looping. {} loops it again", tips::keys("Shift+Space"));
+        beat
     }
 
     /// The song's own loop, and who's heard, as they were.

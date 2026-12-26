@@ -20,6 +20,8 @@
   song, for Delete to take away. Cut, Copy and new tracks made elsewhere say what they did.
 - Choosing another track lets go of the clip that was chosen, so Delete isn't for something
   you're no longer looking at.
+- Click somewhere else in the song while a clip loops and it plays from there: it used to jump
+  straight back.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have

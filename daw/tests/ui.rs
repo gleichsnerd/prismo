@@ -6790,3 +6790,39 @@ fn another_track_lets_go_of_the_clip() {
     drive(&mut app, |ui| drag(ui, from, to));
     assert_eq!(at(&app), was.iter().map(|b| b + 4.0).collect::<Vec<_>>(), "both");
 }
+
+/// With a clip going round, choosing somewhere else to play from is leaving it; somewhere in it
+/// isn't.
+#[test]
+fn playing_from_elsewhere_leaves_the_loop() {
+    let mut app = App::new(Set::demo(), None, false);
+    let id = app.set.tracks[3].clips[0].id;
+    let _ = app.update(Message::SelectClip(Some(id)));
+    let _ = app.update(Message::ClipLoop);
+    app.set.clip_mut(id).unwrap().length *= 3.0;
+    let c = app.set.clip(id).unwrap().1.clone();
+    let own = (app.set.loop_start, app.set.loop_end, app.set.looping);
+    let now = |a: &App| (a.set.loop_start, a.set.loop_end, a.set.looping);
+    let _ = app.update(Message::OpenClip(c.id));
+    app.playing = true;
+    let _ = app.update(Message::LoopClip);
+    let round = app.set.loop_end - app.set.loop_start;
+    assert!(c.length > round, "it repeats");
+    // the same moment of another time round
+    let _ = app.update(Message::Seek(c.start + round * 2.0 + 3.0));
+    assert_eq!((app.playhead, app.clip_loops().is_some()), (c.start + 3.0, true));
+    // the start of what goes round, by its button
+    let _ = app.update(Message::ToStart);
+    assert_eq!((app.playhead, app.clip_loops().is_some()), (c.start, true));
+    for by_key in [false, true] {
+        if by_key {
+            let _ = app.update(Message::LoopClip);
+            let _ = app.update(Message::Key("Cmd+Right".into()));
+        } else {
+            let _ = app.update(Message::Seek(2.0));
+            assert_eq!(app.playhead, 2.0);
+        }
+        assert_eq!((now(&app), app.clip_loops()), (own, None));
+        assert!(app.status.contains("stopped looping"), "{}", app.status);
+    }
+}

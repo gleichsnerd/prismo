@@ -2756,6 +2756,11 @@ impl App {
                 _ => {}
             }
         }
+        // (asked for just now, that is, and not in the course of something else)
+        let message = match message {
+            Message::Seek(b) if self.within == 1 => Message::Seek(self.looped_from(b)),
+            m => m,
+        };
         if self.out_of_sight(&message) {
             self.status = match self.view {
                 View::Mixer => "The clip you chose is in Arrange. To take an effect off, press the x beside it",
@@ -8390,6 +8395,10 @@ impl App {
         };
         let (seeks, picks) = (matches!(m, Message::Seek(_)), matches!(m, Message::SelectTrack(_)));
         let hears = matches!(m, Message::Hear(Some(_)));
+        let m = match m {
+            Message::Seek(b) => Message::Seek(self.looped_from(b)),
+            m => m,
+        };
         let task = self.update(m);
         if seeks {
             // keep the playhead in sight
