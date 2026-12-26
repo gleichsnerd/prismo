@@ -3117,6 +3117,16 @@ impl App {
                 let mut made = None;
                 self.edit(|s| made = edit::duplicate_track(s, id));
                 self.track = made.or(self.track);
+                let called =
+                    |t: Option<u64>| t.and_then(|t| self.set.track(t)).map(|t| t.name.clone()).unwrap_or_default();
+                if made.is_some() {
+                    self.status = format!(
+                        "{} is a copy of {}. Undo ({}) takes it away",
+                        called(made),
+                        called(Some(id)),
+                        tips::keys("Cmd+Z")
+                    );
+                }
             }
             Message::FileDropped(p) => {
                 if p.is_dir() {
@@ -5019,6 +5029,9 @@ impl App {
                     }
                 });
                 self.track = Some(made);
+                if !matches!(self.view, View::Arrange | View::Mixer | View::Clips) {
+                    self.status = format!("{name} is a new track. It's in Arrange, with the others");
+                }
             }
             Message::RemoveTrack(id) => {
                 let name = self.set.track(id).map(|t| t.name.clone()).unwrap_or_default();
@@ -6043,10 +6056,10 @@ impl App {
             Message::Copy | Message::Cut if self.on_notes() => {
                 let from = self.notes_span().0;
                 self.note_clipboard = (self.picked_notes(from), from);
-                if matches!(message, Message::Cut) {
-                    return self.update(Message::DeleteSelected);
-                }
-                self.copied(self.note_clipboard.0.len(), "note");
+                let cut = matches!(message, Message::Cut);
+                let task = if cut { self.update(Message::DeleteSelected) } else { Task::none() };
+                self.copied(self.note_clipboard.0.len(), "note", cut);
+                return task;
             }
             Message::Copy | Message::Cut | Message::Duplicate if self.in_notes() => {
                 self.status = format!("No notes are chosen. {} chooses them all", tips::keys("Cmd+A"));
@@ -6124,22 +6137,28 @@ impl App {
                         (row, Clip { start: c.start - lo, ..c.clone() })
                     })
                     .collect();
-                if matches!(message, Message::Cut) {
-                    return self.update(Message::DeleteSelected);
+                let (cut, whole) = (matches!(message, Message::Cut), self.selected.clone());
+                let task = if cut { self.update(Message::DeleteSelected) } else { Task::none() };
+                // (a stretch marked in a recording is what goes, and that says so itself)
+                if !cut || whole.iter().all(|c| self.set.clip(*c).is_none()) {
+                    self.copied(self.clipboard.len(), "clip", cut);
                 }
-                self.copied(self.clipboard.len(), "clip");
+                return task;
             }
             Message::Paste if self.in_notes() && !self.note_clipboard.0.is_empty() => {
                 let (notes, from) = self.note_clipboard.clone();
                 let Some((_, c)) = self.open_clip() else { return Task::none() };
-                let at = self.playhead - c.start;
-                // at the playhead; but never right on top of the ones they came from
-                let on_top = c
-                    .notes
-                    .iter()
-                    .any(|n| notes.iter().any(|x| x.key == n.key && (x.start + at - n.start).abs() < 1e-6));
                 let long = notes.iter().map(|n| n.start + n.length).fold(0.0, f64::max);
-                let at = if at >= 0.0 && at < c.length && !on_top { at } else { from + (long - 1e-6).ceil().max(1.0) };
+                let on_top = |at: f64| {
+                    notes
+                        .iter()
+                        .any(|x| c.notes.iter().any(|n| x.key == n.key && (x.start + at - n.start).abs() < 1e-6))
+                };
+                // at the playhead (in whichever repeat that is); from anywhere else, back where they came
+                // from; but never right on top of the ones that are there
+                let over = (0.0..c.length).contains(&(self.playhead - c.start));
+                let at = if over { c.content_at(self.playhead - c.start) } else { from };
+                let at = if on_top(at) { from + (long - 1e-6).ceil().max(1.0) } else { at };
                 self.put_notes(notes, at);
             }
             Message::Paste => {
@@ -7665,13 +7684,26 @@ impl App {
                 self.scroll = 0.0;
             }
             Message::SelectAll => {
-                if self.in_notes() {
-                    return self.update(Message::SelectAllNotes);
+                // a clip that's just been opened is what's in front of you: all of it is its notes, and
+                // not all of the song (which would be gone with the next key, if that's Delete)
+                let shown = self.panel && self.tab == Tab::Editor;
+                let just = self.open.is_some_and(|o| self.selected[..] == [o]);
+                let notes = self.open_clip().filter(|(_, c)| c.audio.is_none()).map(|(_, c)| c.notes.len());
+                if let Some(n) = notes.filter(|_| self.in_notes() || shown && just) {
+                    let task = self.update(Message::SelectAllNotes);
+                    self.status = match n {
+                        0 => "There are no notes in this clip yet".into(),
+                        1 => "The clip's one note is chosen".into(),
+                        n => format!("All {n} notes are chosen. For every clip, click an empty place above first"),
+                    };
+                    return task;
                 }
                 self.selected = self.set.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
-                if self.selected.is_empty() {
-                    self.status = "There are no clips to choose yet".into();
-                }
+                self.status = match self.selected.len() {
+                    0 => "There are no clips to choose yet".into(),
+                    1 => "The song's one clip is chosen".into(),
+                    n => format!("All {n} clips in the song are chosen"),
+                };
             }
             Message::PaletteQuery(q) => self.palette = Some((q, 0)),
             Message::PaletteRun(i) => {
@@ -7903,6 +7935,7 @@ impl App {
         while at < length && there(at) {
             at += far;
         }
+        let all = notes.len();
         let fit: Vec<Note> = notes
             .into_iter()
             .map(|n| Note { start: n.start + at, ..n })
@@ -7921,6 +7954,10 @@ impl App {
             }
         });
         self.notes = picked;
+        if self.notes.len() < all {
+            let n = self.notes.len();
+            self.status = format!("Only {n} of {all} notes fit before the clip ends. Make it longer, then paste again");
+        }
     }
 
     fn notes_op(&mut self, f: impl Fn(&mut [Note], (f64,))) {
@@ -8350,9 +8387,14 @@ impl App {
     }
 
     /// Say what's been copied, and what to do with it.
-    fn copied(&mut self, n: usize, what: &str) {
+    fn copied(&mut self, n: usize, what: &str, cut: bool) {
+        // (notes go in the clip that's open, wherever the playhead is)
+        let outside = |c: &Clip| !(0.0..c.length).contains(&(self.playhead - c.start));
+        let back = cut && what == "note" && self.open_clip().is_some_and(|(_, c)| outside(c));
+        let to = if back { "back" } else { "at the playhead" };
         let (what, them) = if n == 1 { (format!("the {what}"), "it") } else { (format!("{n} {what}s"), "them") };
-        self.status = format!("Copied {what}. {} puts {them} at the playhead", tips::keys("Cmd+V"));
+        self.status =
+            format!("{} {what}. {} puts {them} {to}", if cut { "Cut" } else { "Copied" }, tips::keys("Cmd+V"));
     }
 
     /// Has a part of the song ready to be named.

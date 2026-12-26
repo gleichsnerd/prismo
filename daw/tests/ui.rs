@@ -6663,3 +6663,72 @@ fn a_clip_loops_while_its_worked_on() {
     assert_eq!((app.open, app.clip_loops()), (Some(keys.id), Some((keys.id, false))));
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
+
+/// Keys say what they did: what's cut isn't gone, and a track that's made may not be in sight.
+#[test]
+fn keys_say_what_they_did() {
+    use prismo_daw::ui::View;
+    let mut app = App::new(Set::demo(), None, false);
+    let key = |app: &mut App, k: &str| drop(app.update(Message::Key(k.into())));
+    let (t, c) = (app.set.tracks[3].id, app.set.tracks[3].clips[0].id);
+    let _ = app.update(Message::SelectTrack(t));
+    let _ = app.update(Message::SelectClip(Some(c)));
+    key(&mut app, "Cmd+X");
+    assert!(app.status.starts_with("Cut the clip. ") && app.set.clip(c).is_none(), "{}", app.status);
+    key(&mut app, "Cmd+V");
+    assert_eq!(app.set.tracks[3].clips.len(), 1);
+    // notes, too
+    let c = app.set.tracks[3].clips[0].id;
+    let _ = app.update(Message::OpenClip(c));
+    let n = app.set.clip(c).unwrap().1.notes.len();
+    key(&mut app, "Cmd+A");
+    key(&mut app, "Cmd+X");
+    assert!(app.status.starts_with(&format!("Cut {n} notes. ")), "{}", app.status);
+    key(&mut app, "Cmd+V");
+    assert_eq!(app.set.clip(c).unwrap().1.notes.len(), n);
+    // near the end, some don't fit, and that's said
+    let (start, long) = app.set.clip(c).map(|(_, c)| (c.start, c.length)).unwrap();
+    key(&mut app, "Cmd+A");
+    key(&mut app, "Cmd+C");
+    let _ = app.update(Message::Seek(start + long - 1.0));
+    key(&mut app, "Cmd+V");
+    assert!(app.status.starts_with("Only ") && app.status.contains(&format!("of {n} notes fit")), "{}", app.status);
+    let name = app.set.tracks[3].name.clone();
+    key(&mut app, "Shift+Cmd+D");
+    assert!(app.status.starts_with(&format!("{name} 2 is a copy of {name}. ")), "{}", app.status);
+    // where tracks are listed, one more is seen; elsewhere it's said
+    for (view, says) in [(View::Arrange, false), (View::Mixer, false), (View::Studio, true), (View::Stage, true)] {
+        let _ = app.update(Message::SetView(view));
+        key(&mut app, "Cmd+T");
+        assert_eq!(app.status.contains("is a new track. It's in Arrange"), says, "{view:?}: {}", app.status);
+    }
+}
+
+/// With a clip just opened, everything is its notes; the song's clips are what's chosen from the
+/// timeline.
+#[test]
+fn everything_is_what_is_in_front_of_you() {
+    let mut app = App::new(Set::demo(), None, false);
+    let key = |app: &mut App, k: &str| drop(app.update(Message::Key(k.into())));
+    let clips = |app: &App| app.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
+    let (c, all) = (app.set.tracks[0].clips[0].id, clips(&app));
+    let _ = app.update(Message::OpenClip(c));
+    key(&mut app, "Cmd+A");
+    assert!(app.status.starts_with("All ") && app.status.contains("notes are chosen"), "{}", app.status);
+    key(&mut app, "Delete");
+    assert_eq!(clips(&app), all);
+    assert!(app.set.clip(c).unwrap().1.notes.is_empty());
+    key(&mut app, "Cmd+A");
+    assert_eq!(app.status, "There are no notes in this clip yet");
+    key(&mut app, "Cmd+Z");
+    // just opened, Delete's for the clip still
+    let _ = app.update(Message::OpenClip(c));
+    key(&mut app, "Delete");
+    assert_eq!(clips(&app), all - 1);
+    key(&mut app, "Cmd+Z");
+    // from the timeline, it's all the clips
+    let _ = app.update(Message::OpenClip(c));
+    let _ = app.update(Message::SelectClip(None));
+    key(&mut app, "Cmd+A");
+    assert_eq!((app.selected.len(), app.status.as_str()), (all, &*format!("All {all} clips in the song are chosen")));
+}

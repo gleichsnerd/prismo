@@ -91,7 +91,7 @@ pub const ALL: &[(&str, &[Short])] = &[
             once(&["Cmd+X"], "Cut", || Message::Cut),
             once(&["Cmd+V"], "Paste at the playhead", || Message::Paste),
             held(&["Cmd+D"], "Duplicate", || Message::Duplicate),
-            once(&["Cmd+A"], "Select everything", || Message::SelectAll),
+            once(&["Cmd+A"], "Select all the notes, or all the clips", || Message::SelectAll),
             once(&["Delete", "Backspace"], "Delete", || Message::DeleteSelected),
             once(&["Cmd+E"], "Split clips at the playhead", || Message::Split),
             once(&["Cmd+J"], "Join clips", || Message::Join),
