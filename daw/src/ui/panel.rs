@@ -2382,7 +2382,9 @@ impl App {
             crate::shelf::like(&format!("{} {}", p.name, p.part.name()), "beat tune pattern loop", &q)
         };
         let words = crate::shelf::asked(&self.browse_query);
-        let all = crate::patterns::ALL.iter().enumerate();
+        let mut all: Vec<_> = crate::patterns::ALL.iter().enumerate().collect();
+        all.sort_by_key(|(_, p)| self.tunes_first.iter().position(|x| *x == p.part));
+        let all = all.into_iter();
         all.filter(move |(i, p)| hit(p) || self.shelf.tagged(&Hear::Pattern(*i).key(), &words))
             .filter(|(i, _)| self.on_shelf(&Hear::Pattern(*i).key()))
     }
@@ -2462,7 +2464,11 @@ impl App {
             head = head.push(kinds);
         }
         if shelf == "Beats & tunes" {
-            head = head.push(note("The bass lines, chords and melodies all fit together, over any beat."));
+            head = head.push(note(if crate::patterns::Harmony::of(&self.set, 0.0).is_some() {
+                "Bass lines, chords and melodies follow the chords your song has. Any of them goes with any beat."
+            } else {
+                "The bass lines, chords and melodies all fit together, over any beat."
+            }));
         }
         if starred {
             let tags = self.shelf.all_tags();

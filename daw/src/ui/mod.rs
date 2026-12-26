@@ -1082,6 +1082,9 @@ pub struct App {
     /// the browser: what's searched for, which shelf, the sound files found
     pub browse_query: String,
     pub browse_shelf: String,
+    /// beats and tunes in the order they're listed: what the song hasn't got first, as it was when
+    /// the list was opened (so it doesn't move about as they're added)
+    tunes_first: [crate::patterns::Part; 4],
     pub samples: Vec<crate::shelf::Found>,
     /// the Stage's X/Y pad: what X and Y move
     pub xy: (Option<(u64, Target)>, Option<(u64, Target)>),
@@ -1956,6 +1959,7 @@ impl App {
             out_channels: 2,
             browse_query: String::new(),
             browse_shelf: "All".into(),
+            tunes_first: crate::patterns::Part::ALL,
             samples: Vec::new(),
             xy: (None, None),
             doing: String::new(),
@@ -3692,6 +3696,7 @@ impl App {
             Message::BrowseShelf(s) => {
                 let scan = (s == "Samples" || s == "Starred") && !self.scanned;
                 self.browse_shelf = s;
+                self.sort_tunes(false);
                 self.pick_samples();
                 if scan {
                     return self.update(Message::BrowseScan);
@@ -6376,6 +6381,9 @@ impl App {
                     // (that's what "No sound. Fix it" comes to, and it's here that it's fixed)
                     return self.update(Message::AudioLook);
                 }
+                if t == Tab::Browse && !(self.tab == t && self.panel) {
+                    self.sort_tunes(false);
+                }
                 self.tab = t;
                 self.panel = true;
             }
@@ -7574,6 +7582,31 @@ impl App {
                 c.notes.extend(f(&picked, grid));
             }
         });
+    }
+
+    /// Lists what the song hasn't got before what it has, the tunes at the very top if it's one of
+    /// those that's wanted.
+    pub(crate) fn sort_tunes(&mut self, tune: bool) {
+        use crate::edit::Role;
+        use crate::patterns::Part;
+        let has: Vec<Role> = self
+            .set
+            .tracks
+            .iter()
+            .filter(|t| t.clips.iter().chain(t.slots.iter().map(|s| &s.clip)).any(|c| !c.notes.is_empty()))
+            .map(edit::role)
+            .collect();
+        let place = |p: &Part| {
+            let (role, tuneful) = match p {
+                Part::Drums => (Role::Drums, false),
+                Part::Bass => (Role::Bass, false),
+                Part::Chords => (Role::Bed, true),
+                Part::Melody => (Role::Tune, true),
+            };
+            (tune && !tuneful, has.contains(&role))
+        };
+        self.tunes_first = Part::ALL;
+        self.tunes_first.sort_by_key(place);
     }
 
     /// The key of what the open clip plays along with, if there's anything to tell by.

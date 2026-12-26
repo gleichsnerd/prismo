@@ -5741,3 +5741,32 @@ fn balanced_in_one_press() {
     let _ = app.update(Message::Balanced(vec![]));
     assert!(app.status.contains("nothing on the timeline"));
 }
+
+/// What the song hasn't got is listed first; the tunes, if a tune's what was asked for. It stays so
+/// while things are added.
+#[test]
+fn whats_missing_is_first() {
+    use prismo_daw::patterns::Part;
+    let mut set = Set::demo();
+    set.tracks.truncate(3);
+    let mut app = App::new(set, None, false);
+    let _ = app.update(Message::BrowseShelf("Beats & tunes".into()));
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let first = |app: &App| match app.can_hear()[0] {
+        prismo_daw::preview::Hear::Pattern(i) => prismo_daw::patterns::ALL[i].part,
+        ref h => panic!("{h:?}"),
+    };
+    assert_eq!(first(&app), Part::Melody, "there are drums, a bass and chords");
+    let tune = prismo_daw::patterns::ALL.iter().position(|p| p.part == Part::Melody).unwrap();
+    let _ = app.update(Message::UsePattern(tune));
+    assert_eq!(first(&app), Part::Melody, "it doesn't move about");
+    let _ = app.update(Message::BrowseShelf("Instruments".into()));
+    let _ = app.update(Message::BrowseShelf("Beats & tunes".into()));
+    assert_eq!(first(&app), Part::Drums, "there's one of each");
+    // an empty song starts with a beat; but a tune asked for is a tune
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::BrowseShelf("Beats & tunes".into()));
+    assert_eq!(first(&app), Part::Drums);
+    let _ = app.update(Message::NextStep(prismo_daw::ui::guide::Next::Tune));
+    assert_eq!(first(&app), Part::Chords);
+}

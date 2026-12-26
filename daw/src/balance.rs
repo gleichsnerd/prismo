@@ -10,7 +10,7 @@ use crate::pool::Pool;
 use crate::time;
 
 /// How much of each track's listened to, in beats, from where it first plays.
-const LISTEN: f64 = 64.0;
+const LISTEN: f64 = 32.0;
 
 /// How loud a track is to be by itself (LUFS), so that together they're a song with room left.
 fn place(role: Role) -> f32 {
@@ -41,6 +41,9 @@ fn loudness(set: &Set, pool: &Pool, id: u64, rate: u32) -> Option<f32> {
     s.meters.clear();
     s.master.devices.clear();
     s.master.automation.clear();
+    // (only what it goes through is there to be worked out)
+    let through: Vec<u64> = with.iter().flat_map(|x| set.up_from(*x)).map(|t| t.id).collect();
+    s.tracks.retain(|t| through.contains(&t.id) || t.kind == Kind::Return);
     for t in &mut s.tracks {
         t.solo = with.contains(&t.id);
         if !t.solo {
@@ -60,11 +63,22 @@ fn loudness(set: &Set, pool: &Pool, id: u64, rate: u32) -> Option<f32> {
 pub fn balance(set: &Set, pool: &Pool, rate: u32) -> Vec<(u64, f32)> {
     let ours: Vec<(&Track, Role)> =
         set.tracks.iter().filter(|t| ours(set, t)).map(|t| (t, crate::edit::role(t))).collect();
+    // (as many at a time as there are cores to listen with, but one, which plays)
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).max(1);
+    let heard: Vec<Option<f32>> = ours
+        .chunks(cores)
+        .flat_map(|some| {
+            std::thread::scope(|s| {
+                let all: Vec<_> = some.iter().map(|(t, _)| s.spawn(|| loudness(set, pool, t.id, rate))).collect();
+                all.into_iter().map(|h| h.join().unwrap_or(None)).collect::<Vec<_>>()
+            })
+        })
+        .collect();
     let mut out = vec![];
-    for (t, role) in &ours {
+    for ((t, role), now) in ours.iter().zip(heard) {
         // (several for one thing share its place)
         let beside = ours.iter().filter(|o| o.1 == *role).count() as f32;
-        let Some(now) = loudness(set, pool, t.id, rate) else { continue };
+        let Some(now) = now else { continue };
         let by = place(*role) - 7.0 * beside.log10() - now;
         for x in set.layers(t.id).chain([*t]) {
             out.push((x.id, ((x.volume + by) * 2.0).round() / 2.0));

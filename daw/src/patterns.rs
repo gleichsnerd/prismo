@@ -15,6 +15,7 @@ pub enum Part {
 }
 
 impl Part {
+    pub const ALL: [Part; 4] = [Part::Drums, Part::Bass, Part::Chords, Part::Melody];
     pub fn name(self) -> &'static str {
         match self {
             Part::Drums => "Drums",
