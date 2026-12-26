@@ -4519,7 +4519,9 @@ impl App {
                         t.mute = true;
                     }
                     // beside it; or its group, whose effects it has in it already
-                    let top = s.up_from(id).last().map(|t| t.id);
+                    // (a layer's is beside what it plays along with, not in among its other layers)
+                    let of = s.source(id).map_or(id, |t| t.id);
+                    let top = s.up_from(of).last().map(|t| t.id);
                     if let (Some(new), Some(top)) = (new, top) {
                         edit::move_past(s, new, top);
                     }

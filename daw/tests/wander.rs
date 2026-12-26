@@ -119,6 +119,23 @@ fn full() -> App {
     app
 }
 
+/// Something done to the song as a whole, or to clips that are there several times.
+fn to_song(app: &App, dice: &mut dyn FnMut(usize) -> usize) -> Vec<Message> {
+    use Message::*;
+    let clips: Vec<(u64, usize)> =
+        app.set.tracks.iter().flat_map(|t| &t.clips).map(|c| (c.id, c.notes.len())).collect();
+    let clip = clips.get(dice(clips.len())).copied();
+    match (dice(6), clip) {
+        (0, _) => vec![MakeSong],
+        (1, _) => vec![UsePattern(dice(prismo_daw::patterns::ALL.len()))],
+        (2, Some((c, _))) => vec![FillPart(c)],
+        (3, Some((c, n))) if n > 0 => vec![OpenClip(c), DeleteNote(dice(n)), MatchTwins],
+        (4, Some((c, _))) => vec![OpenClip(c), ClipReverse, Idea(prismo_daw::edit::Idea::Tune)],
+        (_, Some((c, _))) => vec![OpenClip(c), Split, MatchTwins, ClipBars(if dice(2) == 0 { 1 } else { -1 })],
+        _ => vec![MakeSong],
+    }
+}
+
 /// Something done to the tracks themselves, which a click at random seldom is.
 fn to_tracks(app: &App, dice: &mut dyn FnMut(usize) -> usize) -> Vec<Message> {
     use Message::*;
@@ -240,7 +257,7 @@ fn a_wanderer_breaks_nothing() {
     let steps: usize = std::env::var("STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(150);
     let seeds: u64 = std::env::var("SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
     let first: u64 = std::env::var("FIRST").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
-    let mut changed = 0;
+    let (mut changed, mut songs) = (0, 0);
     for seed in first..first + seeds {
         let _ = std::fs::remove_dir_all(&own);
         let mut r = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -257,7 +274,11 @@ fn a_wanderer_breaks_nothing() {
             ["Space", "Escape", "Delete", "Up", "Down", "Left", "Right", "Cmd+D", "Cmd+C", "Cmd+V", "Cmd+Z", "M"];
         let mut trail: Vec<String> = vec![];
         for _ in 0..steps {
-            let what = if dice(5) == 0 {
+            let what = if dice(12) == 0 {
+                let m = to_song(&app, &mut dice);
+                trail.push(format!("{m:?}"));
+                m
+            } else if dice(5) == 0 {
                 let m = to_tracks(&app, &mut dice);
                 trail.push(format!("{m:?}"));
                 m
@@ -279,10 +300,7 @@ fn a_wanderer_breaks_nothing() {
                 let does: Vec<&Node> = all.iter().filter(|n| n.does()).collect();
                 let Some(n) = does.get(dice(does.len())) else { continue };
                 // (they'd open windows of the computer's own, or make hundreds of files)
-                if n.name.ends_with('…')
-                    || ["Save", "Look for plugins", "Look again"].contains(&n.name.as_str())
-                    || n.name.starts_with("Make ")
-                {
+                if n.name.ends_with('…') || ["Save", "Look for plugins", "Look again"].contains(&n.name.as_str()) {
                     continue;
                 }
                 let how = match n.role {
@@ -293,6 +311,7 @@ fn a_wanderer_breaks_nothing() {
                 trail.push(format!("{:?} {:?} {how:?}", n.role, n.name));
                 through(&app, say::ask(n.key, how)).into_iter().map(|m| m.1).collect()
             };
+            let song = what.iter().any(|m| matches!(m, Message::MakeSong));
             let last = trail[trail.len().saturating_sub(12)..].join("\n  ");
             // (stepping about in what's been done isn't something done, and a song begun afresh has no before)
             let steps_about = what.iter().any(|m| {
@@ -310,6 +329,7 @@ fn a_wanderer_breaks_nothing() {
                 let _ = look(&app);
             }));
             assert!(done.is_ok(), "seed {seed}, after {}:\n  {last}", trail.len());
+            songs += (song && app.status.starts_with("Your song has")) as u32;
             let _ = app.update(Message::Released);
             let bad = amiss(&app);
             assert!(bad.is_empty(), "seed {seed}, after {}: {bad:#?}\n  {last}", trail.len());
@@ -343,6 +363,7 @@ fn a_wanderer_breaks_nothing() {
         }
     }
     let _ = std::fs::remove_dir_all(&own);
-    println!("{changed} changes to the song");
+    println!("{changed} changes to the song, {songs} loops made into songs");
+    assert!(songs as u64 >= seeds * steps as u64 / 2000, "{songs}");
     assert!(changed as u64 > seeds * steps as u64 / 20, "{changed}");
 }

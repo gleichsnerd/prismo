@@ -5701,3 +5701,20 @@ fn a_click_when_theres_nothing_else() {
     app.set.track_mut(voice).unwrap().arm = true;
     assert!(!app.needs_click(8.0));
 }
+
+/// A layer that's frozen goes beside the sound it's a layer of, not in among its other layers.
+#[test]
+fn freezing_a_layer() {
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::AddLayer(pad));
+    let _ = app.update(Message::AddLayer(pad));
+    let layers: Vec<u64> = app.set.layers(pad).map(|t| t.id).collect();
+    // (one that has something of its own to freeze)
+    let c = app.set.add_clip(layers[0], 0.0, 4.0).unwrap();
+    app.set.clip_mut(c).unwrap().notes.push(prismo_daw::model::Note { key: 60, length: 1.0, ..Default::default() });
+    let _ = app.update(Message::Freeze(layers[0]));
+    let order: Vec<u64> = app.set.tracks.iter().map(|t| t.id).collect();
+    assert_eq!(order[..3], [pad, layers[0], layers[1]]);
+    assert!(app.set.tracks[3].name.ends_with("(frozen)"), "{}", app.set.tracks[3].name);
+}
