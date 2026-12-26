@@ -128,6 +128,32 @@ fn snap(b: f64, grid: f64, free: bool) -> f64 {
     if free || grid <= 0.0 { b } else { (b / grid).round() * grid }
 }
 
+/// How near a bar line something has to be let go of to land on it, in pixels.
+const PULL: f64 = 8.0;
+
+/// Where something let go of at this beat lands: on the start of a bar if that's near enough to have
+/// been meant, or else on the grid. (From afar a beat's too small to aim at, and what's a beat out
+/// is out of time.) What starts partway through a bar (`was`) may do so in another, too.
+fn land(set: &Set, b: f64, zoom: f32, grid: f64, was: Option<f64>) -> f64 {
+    if set.snap <= 0.0 || grid <= 0.0 {
+        return snap(b, grid, false);
+    }
+    let bar = time::nearest_bar(set, b);
+    if set.snap >= 4.0 && was.is_none() {
+        // (a bar, however many beats it has)
+        return bar;
+    }
+    let same = was.map(|w| {
+        let into = w - time::bar_of(set, w).1;
+        time::nearest_bar(set, b - into) + into
+    });
+    let near = [Some(bar), same].into_iter().flatten().min_by(|x, y| (x - b).abs().total_cmp(&(y - b).abs()));
+    match near {
+        Some(x) if (x - b).abs() * zoom as f64 <= PULL || set.snap >= 4.0 => x,
+        _ => snap(b, grid, false),
+    }
+}
+
 // ---- the ruler -----------------------------------------------------------------------------
 
 pub struct Ruler<'a> {
@@ -197,10 +223,15 @@ impl canvas::Program<Message> for Ruler<'_> {
                 let (from, to) = state.drag.take()?;
                 let grid = self.set.snap.max(0.25);
                 Some(Action::publish(if (to - from).abs() * (self.zoom as f64) < 4.0 {
-                    Message::Seek(snap(from, 0.25, false))
+                    Message::Seek(land(self.set, from, self.zoom, 0.25, None))
                 } else {
-                    let (a, b) = (snap(from.min(to), grid, false), snap(from.max(to), grid, false));
-                    if b > a { Message::SetLoop(a, b) } else { Message::Seek(snap(from, 0.25, false)) }
+                    let at = |b: f64| land(self.set, b, self.zoom, grid, None);
+                    let (a, b) = (at(from.min(to)), at(from.max(to)));
+                    if b > a {
+                        Message::SetLoop(a, b)
+                    } else {
+                        Message::Seek(land(self.set, from, self.zoom, 0.25, None))
+                    }
                 }))
             }
             _ => None,
@@ -501,7 +532,8 @@ impl Lanes<'_> {
     fn follow(&self, drag: &mut Drag, p: Point, grid: f64, free: bool) -> Option<()> {
         match drag {
             Drag::Move { grab, start, row, by, rows, .. } => {
-                let s = snap(self.beat(p.x) - *grab, grid, free).max(0.0);
+                let to = self.beat(p.x) - *grab;
+                let s = if free { to } else { land(self.set, to, self.zoom, grid, Some(*start)) }.max(0.0);
                 *by = s - *start;
                 let now = self.row_at(p.y).unwrap_or(if p.y < 0.0 { 0 } else { self.rows.len().saturating_sub(1) });
                 // count only track rows
@@ -510,7 +542,8 @@ impl Lanes<'_> {
             }
             Drag::Trim { clip, left, start, length } => {
                 let (_, c) = self.set.clip(*clip)?;
-                let b = snap(self.beat(p.x), grid, free);
+                let b = self.beat(p.x);
+                let b = if free { b } else { land(self.set, b, self.zoom, grid, None) };
                 if *left {
                     let s = b.clamp(0.0, c.start + c.length - 0.25);
                     *start = s;
@@ -522,6 +555,12 @@ impl Lanes<'_> {
             _ => {}
         }
         Some(())
+    }
+
+    /// Where something let go of at `x` goes.
+    fn dropped(&self, x: f32, free: bool) -> f64 {
+        let b = self.beat(x);
+        if free { b } else { land(self.set, b, self.zoom, self.set.snap, None) }.max(0.0)
     }
 
     /// How far along the view's to go, for a clip held at `x` in something this wide.
@@ -552,7 +591,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                     let p = cursor.position_in(bounds)?;
                     let track = self.row_at(p.y).map(|i| self.rows[i].track);
-                    let beat = snap(self.beat(p.x), self.set.snap, state.modifiers.alt()).max(0.0);
+                    let beat = self.dropped(p.x, state.modifiers.alt());
                     Some(Action::publish(Message::DropOn(track, beat)).and_capture())
                 }
                 Event::Mouse(mouse::Event::CursorMoved { .. }) => Some(Action::request_redraw()),
@@ -763,7 +802,14 @@ impl canvas::Program<Message> for Lanes<'_> {
                     Drag::Trim { clip, left, start, length } => Message::TrimClip { clip, left, start, length },
                     Drag::Box { from, to } => {
                         if (from.x - to.x).abs() < 3.0 && (from.y - to.y).abs() < 3.0 {
-                            return Some(Action::publish(Message::Seek(snap(self.beat(from.x), 0.25, free).max(0.0))));
+                            return Some(Action::publish(Message::Seek(
+                                if free {
+                                    self.beat(from.x)
+                                } else {
+                                    land(self.set, self.beat(from.x), self.zoom, 0.25, None)
+                                }
+                                .max(0.0),
+                            )));
                         }
                         let (b0, b1) = (self.beat(from.x.min(to.x)), self.beat(from.x.max(to.x)));
                         let (y0, y1) = (from.y.min(to.y), from.y.max(to.y));
@@ -1021,7 +1067,7 @@ impl canvas::Program<Message> for Lanes<'_> {
             f.fill_rectangle(Point::new(0.0, y), Size::new(w, tall), alpha(MINT(), 0.1));
             // (a sound is for the whole track: only what has notes or a recording goes somewhere)
             let sound = what.whole();
-            let beat = snap(self.beat(p.x), self.set.snap, false).max(0.0);
+            let beat = self.dropped(p.x, false);
             let x = match what {
                 crate::preview::Hear::Sound(_) | crate::preview::Hear::Plugin { .. } => p.x,
                 // (a ready-made part starts with a bar)
@@ -1302,3 +1348,27 @@ fn color_of(hex: u32) -> Color {
 
 #[allow(unused)]
 const _ALIGN: alignment::Horizontal = alignment::Horizontal::Left;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn things_land_on_the_bar_they_were_meant_for() {
+        let mut s = Set { snap: 1.0, ..Set::default() };
+        // from afar (a beat is 4 pixels), a bar whatever's aimed at
+        let far = |s: &Set, b| land(s, b, 4.0, s.snap, None);
+        assert_eq!([15.2, 17.1, 18.3].map(|b| far(&s, b)), [16.0, 16.0, 20.0]);
+        // close up, any beat; and the bar when it's right beside it
+        let near = |s: &Set, b| land(s, b, 40.0, s.snap, None);
+        assert_eq!([15.2, 16.15, 17.1, 18.3].map(|b| near(&s, b)), [15.0, 16.0, 17.0, 18.0]);
+        // what starts on the last beat of a bar can go on doing so
+        assert_eq!([18.8, 20.1].map(|b| land(&s, b, 4.0, s.snap, Some(3.0))), [19.0, 20.0]);
+        // three beats in a bar: "Bar" means those
+        (s.beats_per_bar, s.snap) = (3, 4.0);
+        assert_eq!([2.8, 5.0, 8.0].map(|b| near(&s, b)), [3.0, 6.0, 9.0]);
+        // and with it off, just there
+        s.snap = 0.0;
+        assert_eq!(far(&s, 15.2), 15.2);
+    }
+}
