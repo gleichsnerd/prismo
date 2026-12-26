@@ -437,34 +437,35 @@ pub fn plain(label: &str) -> &str {
 pub fn plain_choice(label: &str, c: &str) -> String {
     match (label, c) {
         // (what part of the sound an effect is on)
-        ("Place", "Main") => return "All of it".into(),
-        ("Place", "Low") => return "Only lows".into(),
-        ("Place", "Mid") => return "Only middle".into(),
-        ("Place", "High") => return "Only highs".into(),
-        ("Place", "M") => return "Only centre".into(),
-        ("Place", "S") => return "Only sides".into(),
+        ("Place", "Main") => return "Everything".into(),
+        ("Place", "Low") => return "The lows".into(),
+        ("Place", "Mid") => return "The middle".into(),
+        ("Place", "High") => return "The highs".into(),
+        ("Place", "M") => return "The centre".into(),
+        ("Place", "S") => return "The sides".into(),
         ("Route", "F1") => return "Filter 1".into(),
         ("Route", "F2") => return "Filter 2".into(),
         ("Route", "Direct") => return "No filter".into(),
         ("Route", "None") => return "Buses only".into(),
         ("Route", "Serial") => return "In a row".into(),
-        ("Route", "Parallel") => return "Side by side".into(),
+        ("Round robin", "Random, never twice") => return "No repeats".into(),
         ("Warp source", "A" | "B" | "C") => return format!("Osc. {c}"),
         ("Warp source", "F1") => return "Filter 1".into(),
         ("Warp source", "F2") => return "Filter 2".into(),
         ("Follow", "Osc A") => return "Osc. A".into(),
         _ => {}
     }
-    // (as the studio has them)
+    // (as the studio has them; the same words are other things elsewhere)
     let filter = match c {
+        _ if !["Type", "Filter"].contains(&label) => "",
         "Low" | "Low 12" | "Low pass 12" => "Keep lows",
-        "Low 24" | "Low pass 24" => "Lows, steep",
-        "Low 6" => "Lows, soft",
-        "Low 18" => "Lows, firm",
+        "Low 24" | "Low pass 24" => "Just lows",
+        "Low 6" => "Soft lows",
+        "Low 18" => "Firm lows",
         "High" | "High 12" | "High pass 12" => "Keep highs",
-        "High 24" => "Highs, steep",
-        "Band" | "Band pass" => "Keep middle",
-        "Band 24" => "Mid, steep",
+        "High 24" => "Just highs",
+        "Band" | "Band pass" => "Keep mid",
+        "Band 24" => "Just mid",
         "Notch" => "Hollow",
         _ => "",
     };
@@ -538,6 +539,15 @@ impl std::fmt::Display for Nth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.1)
     }
+}
+
+/// How wide the words of a choice can be, beside its arrow.
+#[cfg(test)]
+const WORDS_W: f32 = super::widgets::KNOB_W - 16.0;
+
+/// Whether a control has a choice too long for its box at the usual size.
+pub fn small_words(p: &crate::params::ParamSpec) -> bool {
+    p.choices.iter().any(|c| plain_choice(&p.label, c).chars().count() > 8)
 }
 
 /// A choice in a list, worded plainly: whose it is, and which.
@@ -1194,5 +1204,54 @@ mod plainly {
             (plain_choice("In time", "1/16T").as_str(), plain_choice("Mode", "Diode").as_str()),
             ("1/16 triplet", "Diode")
         );
+    }
+}
+
+#[cfg(test)]
+mod fits {
+    use super::*;
+    use iced::advanced::text::{Alignment as Side, LineHeight, Paragraph as _, Shaping, Text, Wrapping};
+
+    /// Every choice can be read in the box it's in, once it's chosen.
+    #[test]
+    fn choices_fit_their_boxes() {
+        use crate::model::Instrument;
+        type Para = <iced::Renderer as iced::advanced::text::Renderer>::Paragraph;
+        for f in super::super::style::FONTS {
+            iced::advanced::graphics::text::font_system().write().unwrap().load_font(f.into());
+        }
+        let wide = |s: &str| {
+            Para::with_text(Text {
+                content: s,
+                bounds: Size::INFINITE,
+                size: 11.0.into(),
+                line_height: LineHeight::default(),
+                font: SANS,
+                align_x: Side::Left,
+                align_y: iced::alignment::Vertical::Top,
+                shaping: Shaping::Basic,
+                wrapping: Wrapping::None,
+            })
+            .min_width()
+        };
+        let sounds = [Instrument::prism(None), Instrument::sampler("Keys"), Instrument::kit()];
+        let theirs = sounds.iter().flat_map(|i| crate::params::instrument(i).iter().chain(crate::params::main(i)));
+        let mut long = std::collections::BTreeSet::new();
+        // (a split has a wider one, and what does nothing has none)
+        let effects = crate::devices::all().iter().filter(|d| d.kind != "split").flat_map(|d| &d.params);
+        let shown = |p: &&crate::params::ParamSpec| p.group != "Modulation" && p.id != "steps_per_beat";
+        for p in effects.chain(theirs).filter(shown) {
+            let longest = p.choices.iter().map(|c| wide(&plain_choice(&p.label, c))).fold(0.0, f32::max);
+            // (as wide as that, they're drawn a size smaller)
+            assert!(small_words(p) || longest <= WORDS_W, "{}: {longest}", p.label);
+            for c in &p.choices {
+                let said = plain_choice(&p.label, c);
+                let w = wide(&said);
+                if w > WORDS_W * 1.1 {
+                    long.insert(format!("{}: {said} ({w:.0})", p.label));
+                }
+            }
+        }
+        assert!(long.is_empty(), "{long:#?}");
     }
 }
