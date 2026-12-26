@@ -125,7 +125,15 @@ fn to_song(app: &App, dice: &mut dyn FnMut(usize) -> usize) -> Vec<Message> {
     let clips: Vec<(u64, usize)> =
         app.set.tracks.iter().flat_map(|t| &t.clips).map(|c| (c.id, c.notes.len())).collect();
     let clip = clips.get(dice(clips.len())).copied();
-    match (dice(6), clip) {
+    let part = dice(app.set.markers.len());
+    match (dice(13), clip) {
+        (6, _) if app.set.length() < 1500.0 => vec![PartTwice(part)],
+        (7, _) => vec![PartLater(part, part)],
+        (8, _) => vec![PartOut(part)],
+        (9, _) => vec![MoveMarker(part, dice(40) as f64 * 4.0)],
+        (10, _) => vec![ShiftSong(dice(5) as i32 - 2), ShiftSung],
+        (11, _) => vec![FadeOut],
+        (12, _) => vec![AddMarker(dice(40) as f64 * 4.0)],
         (0, _) => vec![MakeSong],
         (1, _) => vec![UsePattern(dice(prismo_daw::patterns::ALL.len()))],
         (2, Some((c, _))) => vec![FillPart(c)],

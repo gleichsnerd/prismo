@@ -406,6 +406,11 @@ pub enum Message {
     RenameMarker(usize, String),
     /// a part begins somewhere else
     MoveMarker(usize, f64),
+    /// a part, music and all: played again, taken out, or changing places with the next (with whose
+    /// menu it was)
+    PartTwice(usize),
+    PartOut(usize),
+    PartLater(usize, usize),
     AddTempo,
     /// whether a tempo change comes little by little
     TempoSmooth(usize),
@@ -1535,6 +1540,9 @@ fn step_name(m: &Message) -> String {
         "KeysFromClip" => "Make a recording playable",
         "RecordFrom" => "Choose what a track records",
         "RenameMarker" => "Rename a part",
+        "PartTwice" => "Play a part twice",
+        "PartOut" => "Take out a part",
+        "PartLater" => "Move a part",
         "MoveMarker" => "Move where a part begins",
         "SendPre" => "Change what a shared effect gets",
         "Sidechain" => "Choose what an effect listens to",
@@ -2509,6 +2517,8 @@ impl App {
         if let Some((_, c)) = self.open_clip() {
             let n = c.notes.len();
             self.notes.retain(|i| *i < n);
+        } else {
+            self.notes.clear();
         }
         if self.track.is_some_and(|t| self.set.track(t).is_none()) {
             self.track = self.set.tracks.first().map(|t| t.id);
@@ -4651,6 +4661,29 @@ impl App {
                     s.markers.remove(i);
                 }
             }),
+            Message::PartTwice(i) => {
+                let Some(name) = self.set.markers.get(i).map(|m| m.name.clone()) else { return Task::none() };
+                self.edit(|s| edit::part_twice(s, i));
+                self.after_history();
+                self.status = format!("{name} plays twice now, and all after it is later");
+            }
+            Message::PartOut(i) => {
+                let Some(name) = self.set.markers.get(i).map(|m| m.name.clone()) else { return Task::none() };
+                if let Some((from, n)) = edit::part_bars(&self.set, i) {
+                    self.edit(|s| edit::remove_bars(s, from, n));
+                    self.after_history();
+                    self.status = format!("Took out {name}. Undo ({}) puts it back", tips::keys("Cmd+Z"));
+                }
+            }
+            Message::PartLater(i, of) => {
+                let name = |k: usize| self.set.markers.get(k).map(|m| m.name.clone());
+                let (Some(a), Some(b)) = (name(of), name(if of == i { i + 1 } else { i })) else {
+                    return Task::none();
+                };
+                self.edit(|s| edit::part_later(s, i));
+                self.after_history();
+                self.status = format!("{a} comes {} {b} now", if of == i { "after" } else { "before" });
+            }
             Message::MoveMarker(i, b) => {
                 let Some(m) = self.set.markers.get(i).cloned() else { return Task::none() };
                 if (m.beat - b).abs() < 1e-6 {
@@ -4679,6 +4712,7 @@ impl App {
             }),
             Message::InsertBars(at, n) => {
                 self.edit(|s| edit::insert_bars(s, at, n));
+                self.after_history();
                 self.status = "Made room on every track".into();
             }
             Message::RemoveBars(at, n) => {
@@ -4688,6 +4722,8 @@ impl App {
             }
             Message::RepeatBars(at, n) => {
                 self.edit(|s| edit::repeat_bars(s, at, n));
+                // (the open clip may have been cut, with fewer notes left in it)
+                self.after_history();
                 self.status = "Those bars play twice now".into();
             }
             Message::MakeSong => {

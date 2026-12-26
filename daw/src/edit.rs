@@ -1457,17 +1457,25 @@ pub fn remove_bars(set: &mut Set, beat: f64, bars: u32) {
 
 /// Play bars again: a copy of them straight after, on every track, and what followed after that.
 pub fn repeat_bars(set: &mut Set, beat: f64, bars: u32) {
+    let bar = time::bar_of(set, beat.max(0.0)).0;
+    let to = time::bar_start(set, bar + bars);
+    copy_bars(set, beat, bars, to);
+}
+
+/// Put what's in some bars in again further on: right after them, or at a later bar.
+fn copy_bars(set: &mut Set, beat: f64, bars: u32, dest: f64) {
     let (bar, from, _) = time::bar_of(set, beat.max(0.0));
     let to = time::bar_start(set, bar + bars);
-    let len = to - from;
+    let by = dest - from;
     cut_clips(set, from);
     cut_clips(set, to);
+    cut_clips(set, dest);
     let was = set.clone();
-    insert_bars(set, to, bars);
+    insert_bars(set, dest, bars);
     let ids: Vec<u64> = set.tracks.iter().map(|t| t.id).collect();
     for (id, old) in ids.into_iter().zip(&was.tracks) {
         for c in old.clips.iter().filter(|c| c.start >= from - 1e-6 && c.start < to - 1e-6) {
-            let copy = Clip { id: set.new_id(), start: c.start + len, ..c.clone() };
+            let copy = Clip { id: set.new_id(), start: c.start + by, ..c.clone() };
             if let Some(t) = set.track_mut(id) {
                 t.clips.push(copy);
             }
@@ -1477,17 +1485,67 @@ pub fn repeat_bars(set: &mut Set, beat: f64, bars: u32) {
     let before: Vec<Vec<Point>> = lines(&mut old).map(|p| p.clone()).collect();
     for (p, mut b) in lines(set).zip(before) {
         // (one that stays where it is does so already)
-        if !b.iter().any(|x| x.beat > from && x.beat < to) && along(&b, from) == along(&b, to) {
+        if !b.iter().any(|x| x.beat > from && x.beat < to)
+            && along(&b, from) == along(&b, to)
+            && along(&b, from) == along(&b, dest)
+        {
             continue;
         }
         cut_line(&mut b, from);
         cut_line(&mut b, to);
         let again = b.iter().filter(|x| x.beat >= from - 1e-9 && x.beat <= to + 1e-9);
         // (after the ones already at its ends)
-        p.extend(again.map(|x| Point { beat: x.beat + len, ..*x }));
+        p.extend(again.map(|x| Point { beat: x.beat + by, ..*x }));
         p.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         p.dedup_by(|a, b| (a.beat - b.beat).abs() < 1e-9 && a.value == b.value);
     }
+}
+
+/// The bars a part of the song lasts for: where it starts, and how many. (None, if it doesn't begin and
+/// end with a bar.)
+pub fn part_bars(set: &Set, marker: usize) -> Option<(f64, u32)> {
+    let m = set.markers.get(marker)?;
+    let (from, to, _) = parts(set).into_iter().find(|p| (p.0 - m.beat).abs() < 1e-6)?;
+    let (a, start, _) = time::bar_of(set, from + 1e-6);
+    // (the last goes on to the end of the bar the music ends in)
+    let (b, end, _) = time::bar_of(set, to - 1e-6);
+    let whole = end < to && (start - from).abs() < 1e-3;
+    let next = time::bar_start(set, b + 1);
+    let last = !set.markers.iter().any(|x| x.beat > from + 1e-6);
+    (whole && (last || (next - to).abs() < 1e-3)).then_some((start, b + 1 - a))
+}
+
+/// Whether a part can change places with the one after it.
+pub fn can_go_later(set: &Set, marker: usize) -> bool {
+    // (where the speed or the beat changes, they'd be other bars there)
+    set.tempo_changes.is_empty()
+        && set.meters.is_empty()
+        && part_bars(set, marker).is_some()
+        && part_bars(set, marker + 1).is_some()
+}
+
+/// Play a part of the song twice, the second time by the same name.
+pub fn part_twice(set: &mut Set, marker: usize) {
+    let Some((from, n)) = part_bars(set, marker) else { return };
+    let to = time::bar_start(set, time::bar_of(set, from + 1e-6).0 + n);
+    let name = set.markers[marker].name.clone();
+    repeat_bars(set, from, n);
+    set.markers.push(crate::model::Marker { beat: to, name });
+    set.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+}
+
+/// Have a part of the song change places with the one after it, music and all.
+pub fn part_later(set: &mut Set, marker: usize) {
+    if !can_go_later(set, marker) {
+        return;
+    }
+    let (Some((from, n)), Some((next, m))) = (part_bars(set, marker), part_bars(set, marker + 1)) else { return };
+    let dest = time::bar_start(set, time::bar_of(set, next + 1e-6).0 + m);
+    let name = set.markers[marker].name.clone();
+    copy_bars(set, from, n, dest);
+    set.markers.push(crate::model::Marker { beat: dest, name });
+    set.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    remove_bars(set, from, n);
 }
 
 /// The longest thing that's still a loop to make a song of, in bars.

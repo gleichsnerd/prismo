@@ -132,7 +132,7 @@ const ASKED: &[(&[&str], &[&str])] = &[
     (&["delay when", "lag"], &["buffer"]),
     (&["longer"], &["make it a song", "repeat clips"]),
     (&["shorter", "take out", "remove part"], &["split clips"]),
-    (&["section", "verse again", "chorus again"], &["name a part", "duplicate"]),
+    (&["section", "verse again", "chorus again", "chorus twice", "repeat the"], &["name a part", "duplicate"]),
     (&["make a beat", "add a beat", "drum loop", "add beat"], &["ready-made", "add a drum track"]),
     (&["chord progression", "add chords", "add melody", "add a melody", "bass line"], &["ready-made"]),
     (&["fade out", "fade the end", "ending"], &["fade out the end", "change a recording"]),
@@ -372,6 +372,10 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         all.push((format!("Go to {} on the next bar", m.name), "".into(), Message::SnapshotLaunch(i)));
     }
     for (i, m) in app.set.markers.iter().enumerate() {
+        if crate::edit::part_bars(&app.set, i).is_some() {
+            all.push((format!("Play {} twice", m.name), "".into(), Message::PartTwice(i)));
+            all.push((format!("Take out {}, music and all", m.name), "".into(), Message::PartOut(i)));
+        }
         all.push((format!("Go to {} on the next bar", m.name), "".into(), Message::Launch(i)));
     }
     all.push(("Bigger words and buttons".into(), "".into(), Message::Size(if big(app) { 1.45 } else { 1.2 })));

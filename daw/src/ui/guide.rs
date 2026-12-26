@@ -656,38 +656,60 @@ impl App {
                 let bar = bar + 1;
                 let part = self.set.markers.iter().position(|m| (m.beat - *beat).abs() < 1e-6);
                 if let Some(i) = part {
+                    // a part: what's done to it, not to the bar it begins with
                     let name = &self.set.markers[i].name;
                     items.push(item(&format!("Rename {name}"), "Double-click", false, vec![Message::AddMarker(*beat)]));
-                    items.push(item(&format!("Take off the name {name}"), "", true, vec![Message::RemoveMarker(i)]));
-                }
-                if self.a_loop() {
-                    items.push(item("Make it a song", "", false, vec![Message::MakeSong]));
-                }
-                if let Some((at, n)) = marked {
-                    let which = format!("Play bars {} to {} twice", first + 1, last + 1);
-                    items.push(item(&which, "", false, vec![Message::RepeatBars(at, n)]));
-                }
-                items.push(item(&format!("Play bar {bar} twice"), "", false, vec![Message::RepeatBars(start, 1)]));
-                items.push(item("Put an empty bar before it", "", false, vec![Message::InsertBars(start, 1)]));
-                items.push(item("Put four before it", "", false, vec![Message::InsertBars(start, 4)]));
-                items.push(item(
-                    "Change the speed here",
-                    "",
-                    false,
-                    vec![Message::Seek(start), Message::AddTempo, Message::SetTab(Tab::Song)],
-                ));
-                if part.is_none() {
+                    let whole = crate::edit::part_bars(&self.set, i).is_some();
+                    if whole {
+                        items.push(item(&format!("Play {name} twice"), "", false, vec![Message::PartTwice(i)]));
+                    }
+                    if i > 0 && crate::edit::can_go_later(&self.set, i - 1) {
+                        let to = format!("Move {name} earlier");
+                        items.push(item(&to, "", false, vec![Message::PartLater(i - 1, i)]));
+                    }
+                    if crate::edit::can_go_later(&self.set, i) {
+                        items.push(item(&format!("Move {name} later"), "", false, vec![Message::PartLater(i, i)]));
+                    }
+                    items.push(item("Put an empty bar before it", "", false, vec![Message::InsertBars(start, 1)]));
+                    items.push(item("Put four before it", "", false, vec![Message::InsertBars(start, 4)]));
+                    items.push(item(
+                        "Change the speed here",
+                        "",
+                        false,
+                        vec![Message::Seek(start), Message::AddTempo, Message::SetTab(Tab::Song)],
+                    ));
+                    if whole {
+                        items.push(item(&format!("Take out {name}"), "", true, vec![Message::PartOut(i)]));
+                    }
+                    items.push(item("Only take off its name", "", true, vec![Message::RemoveMarker(i)]));
+                } else {
+                    if self.a_loop() {
+                        items.push(item("Make it a song", "", false, vec![Message::MakeSong]));
+                    }
+                    if let Some((at, n)) = marked {
+                        let which = format!("Play bars {} to {} twice", first + 1, last + 1);
+                        items.push(item(&which, "", false, vec![Message::RepeatBars(at, n)]));
+                    }
+                    items.push(item(&format!("Play bar {bar} twice"), "", false, vec![Message::RepeatBars(start, 1)]));
+                    items.push(item("Put an empty bar before it", "", false, vec![Message::InsertBars(start, 1)]));
+                    items.push(item("Put four before it", "", false, vec![Message::InsertBars(start, 4)]));
+                    items.push(item(
+                        "Change the speed here",
+                        "",
+                        false,
+                        vec![Message::Seek(start), Message::AddTempo, Message::SetTab(Tab::Song)],
+                    ));
                     items.push(item(
                         "Name a part from here",
                         "Double-click",
                         false,
                         vec![Message::AddMarker(crate::time::nearest_bar(&self.set, *beat))],
                     ));
-                }
-                items.push(item(&format!("Take out bar {bar}"), "", true, vec![Message::RemoveBars(start, 1)]));
-                if let Some((at, n)) = marked {
-                    let which = format!("Take out bars {} to {}", first + 1, last + 1);
-                    items.push(item(&which, "", true, vec![Message::RemoveBars(at, n)]));
+                    items.push(item(&format!("Take out bar {bar}"), "", true, vec![Message::RemoveBars(start, 1)]));
+                    if let Some((at, n)) = marked {
+                        let which = format!("Take out bars {} to {}", first + 1, last + 1);
+                        items.push(item(&which, "", true, vec![Message::RemoveBars(at, n)]));
+                    }
                 }
             }
             MenuOf::Knob(id, target, name, def) => {

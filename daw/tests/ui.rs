@@ -6167,3 +6167,66 @@ fn a_parts_flag_moves() {
     let names: Vec<&str> = app.set.markers.iter().map(|m| m.name.as_str()).collect();
     assert_eq!(names[..4], ["Start", "Build", "Break", "Main"]);
 }
+
+/// Parts of the song are played again, moved and taken out whole: what's heard is those parts, in
+/// their new order, and nothing else.
+#[test]
+fn parts_are_moved_music_and_all() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    // what's heard in each part of the song, by the names of the parts as they come
+    type Heard = Vec<(usize, i64, u8, i64)>;
+    let heard = |s: &Set| -> Vec<(String, i64, Heard)> {
+        let mut all = vec![];
+        for (from, to, name) in prismo_daw::edit::parts(s) {
+            let mut notes: Heard = vec![];
+            for (i, t) in s.tracks.iter().enumerate() {
+                for c in &t.clips {
+                    for n in c.written_out().notes {
+                        let at = c.start + n.start;
+                        if at >= from - 1e-6 && at < to - 1e-6 {
+                            let long = n.length.min(to - at);
+                            notes.push((i, ((at - from) * 1e3).round() as i64, n.key, (long * 1e3).round() as i64));
+                        }
+                    }
+                }
+            }
+            notes.sort();
+            all.push((name, (to - from).round() as i64, notes));
+        }
+        all
+    };
+    let was = heard(&app.set);
+    let in_order = |is: &[usize]| is.iter().map(|i| was[*i].clone()).collect::<Vec<_>>();
+    // Start, Build, Main, Break, Main again, End
+    let _ = app.update(Message::PartTwice(2));
+    assert_eq!(heard(&app.set), in_order(&[0, 1, 2, 2, 3, 4, 5]));
+    assert!(app.status.contains("Main plays twice"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::PartLater(2, 2));
+    assert_eq!(heard(&app.set), in_order(&[0, 1, 3, 2, 4, 5]));
+    assert_eq!(app.status, "Main comes after Break now");
+    let _ = app.update(Message::PartLater(4, 5));
+    assert_eq!(heard(&app.set), in_order(&[0, 1, 3, 2, 5, 4]));
+    assert_eq!(app.status, "End comes before Main again now");
+    let _ = app.update(Message::PartOut(0));
+    assert_eq!(heard(&app.set), in_order(&[1, 3, 2, 5, 4]));
+    let _ = app.update(Message::PartOut(4));
+    assert_eq!(heard(&app.set), in_order(&[1, 3, 2, 5]));
+    for _ in 0..4 {
+        let _ = app.update(Message::Undo);
+    }
+    assert_eq!(heard(&app.set), was);
+    // the menu says so by name
+    let at = app.set.markers[2].beat;
+    let menu = prismo_daw::ui::guide::Menu { at: Point::new(620.0, 52.0), of: prismo_daw::ui::guide::MenuOf::Time(at) };
+    let _ = app.update(Message::OpenMenu(menu));
+    shot(&app, "menu-of-a-part");
+    drive(&mut app, |ui| {
+        for said in ["Rename Main", "Play Main twice", "Move Main earlier", "Take out Main"] {
+            assert!(ui.find(said).is_ok(), "{said}");
+        }
+        ui.click("Move Main later").unwrap();
+    });
+    assert_eq!(app.status, "Main comes after Break now");
+}
