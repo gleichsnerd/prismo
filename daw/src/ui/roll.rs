@@ -102,6 +102,8 @@ pub struct Roll<'a> {
     pub try_these: &'a [(u8, f64)],
     /// it's being played into
     pub recording: bool,
+    /// only this much of it goes round
+    pub round: Option<(f64, f64)>,
     /// clips edited along with it: each, its colour, and how far after this one it starts
     pub others: Vec<(&'a Clip, Color, f64)>,
 }
@@ -894,6 +896,11 @@ impl canvas::Program<Message> for Roll<'_> {
         if let Some(b) = self.step {
             let x = self.x(bounds, b).round();
             f.fill_rectangle(Point::new(x, 0.0), Size::new(2.0, notes_h), alpha(MINT(), 0.8));
+        }
+        if let Some((a, b)) = self.round {
+            let (a, b) = (self.x(bounds, a).max(KEYS), self.x(bounds, b).min(w));
+            f.fill_rectangle(Point::new(KEYS, 0.0), Size::new(a - KEYS, notes_h), alpha(BG(), 0.65));
+            f.fill_rectangle(Point::new(b, 0.0), Size::new((w - b).max(0.0), notes_h), alpha(BG(), 0.65));
         }
         if let Some(b) = self.playhead {
             let x = self.x(bounds, b).round();

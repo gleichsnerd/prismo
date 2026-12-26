@@ -46,6 +46,8 @@ pub struct Grid<'a> {
     pub other: Vec<(u8, String)>,
     /// outline a first beat to fill in
     pub first: bool,
+    /// only this much of it goes round
+    pub round: Option<(f64, f64)>,
 }
 
 #[derive(Default)]
@@ -268,6 +270,12 @@ impl canvas::Program<Message> for Grid<'_> {
                     }
                 }
             }
+        }
+        if let Some((a, b)) = self.round {
+            let at = |b: f64| (NAMES + (b / self.step) as f32 * c.width).clamp(NAMES, bounds.width);
+            let tall = c.height * self.pads.len() as f32;
+            f.fill_rectangle(Point::new(NAMES, HEAD), Size::new(at(a) - NAMES, tall), alpha(BG(), 0.65));
+            f.fill_rectangle(Point::new(at(b), HEAD), Size::new(bounds.width - at(b), tall), alpha(BG(), 0.65));
         }
         if let Some(ph) = self.playhead {
             let x = NAMES + (ph / self.step) as f32 * c.width;

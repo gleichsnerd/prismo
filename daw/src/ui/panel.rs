@@ -1347,7 +1347,17 @@ impl App {
         let on = self.clip_loops();
         let around = self.can_loop(c.id).then(|| {
             row![
-                small(if on.is_some() { "Stop looping" } else { "Loop it" }, on.is_some(), MINT(), Message::LoopClip),
+                small(
+                    match on {
+                        Some(_) => "Stop looping",
+                        // (what's picked, if something is)
+                        None if self.part_to_loop().is_some() => "Loop this part",
+                        None => "Loop it",
+                    },
+                    on.is_some(),
+                    MINT(),
+                    Message::LoopClip
+                ),
                 on.map(|(_, alone)| small("Alone", alone, MINT(), Message::LoopAlone)),
             ]
             .spacing(4)
@@ -1648,6 +1658,7 @@ impl App {
             beats_per_bar: self.set.beats_per_bar,
             playhead,
             recording: self.recording && t.arm,
+            round: self.goes_round(c),
             grid: self.grid,
             scale: self.key_now().map(|(r, i)| (r, roll::SCALES[i].1)),
             step: self.step,
@@ -1733,6 +1744,7 @@ impl App {
                                 .flat_map(|(h, n)| (h.low..=h.high.min(127)).map(move |k| (k, n.clone())))
                                 .collect(),
                             first: self.helping(),
+                            round: self.goes_round(c),
                         })
                         .width(Fill)
                         .height(Fill),
