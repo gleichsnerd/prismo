@@ -35,6 +35,7 @@ for c in "$@"; do
     shot) n=$((n + 1)); sleep 1.5; import -window root "$out/$n.png" ;;
     2:*) c="${c#2:}"; xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool click --repeat 2 --delay 90 1; sleep "${WAIT:-0.6}" ;;
     at:*) c="${c#at:}"; xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.3 ;;
+    zoom:*) c="${c#zoom:}"; xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool keydown ctrl; for i in 1 2 3 4 5; do xdotool click 4; sleep 0.05; done; xdotool keyup ctrl; sleep "${WAIT:-0.6}" ;;
     r:*) c="${c#r:}"; xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool click 3; sleep "${WAIT:-0.6}" ;;
     key:*) xdotool windowfocus "$(xdotool search --name "[Pp]rismo" | tail -1)"; xdotool key "${c#key:}"; sleep "${WAIT:-0.6}" ;;
     say:*) # (nothing gives a window the keys where there is no desktop)

@@ -6363,3 +6363,22 @@ fn a_double_click_puts_a_fader_back() {
     let _ = app.update(Message::Undo);
     assert!(pad(&app).1 != 0.0);
 }
+
+/// A clip that's dragged to another track takes what's shown below along with it.
+#[test]
+fn the_track_follows_a_clip_thats_moved() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let id = |a: &App, name: &str| a.set.tracks.iter().find(|t| t.name == name).unwrap().id;
+    let (keys, music_box) = (id(&app, "Keys"), id(&app, "Music box"));
+    let tune = app.set.track(music_box).unwrap().clips[0].id;
+    let _ = app.update(Message::SelectClip(Some(tune)));
+    assert_eq!(app.track, Some(music_box));
+    let _ = app.update(Message::MoveClips { by: 0.0, rows: -1, copy: false });
+    assert_eq!((app.track, app.set.clip(tune).unwrap().0.id), (Some(keys), keys));
+    // along its own track, or where it can't go, it's as it was
+    let _ = app.update(Message::MoveClips { by: 4.0, rows: 0, copy: false });
+    assert_eq!(app.track, Some(keys));
+    let _ = app.update(Message::MoveClips { by: 0.0, rows: -1, copy: true });
+    assert_eq!(app.track, Some(app.set.clip(app.selected[0]).unwrap().0.id));
+}

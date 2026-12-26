@@ -5819,6 +5819,11 @@ impl App {
                 self.edit(|s| ids = edit::move_clips(s, &sel, by, rows, &order, copy));
                 self.selected = ids;
                 let to: Vec<_> = self.selected.iter().filter_map(|id| home(&self.set, *id)).collect();
+                // (what's below is about the track the clip's on now)
+                let gone = from.iter().zip(&to).find(|(a, _)| Some(a.0) == self.track).or(from.iter().zip(&to).next());
+                if let Some((_, (t, _))) = gone.filter(|_| rows != 0) {
+                    self.track = Some(*t);
+                }
                 let stayed = from.iter().zip(&to).find(|(a, b)| rows != 0 && a.0 == b.0);
                 if let Some((_, (_, audio))) = stayed {
                     self.status = if *audio {
