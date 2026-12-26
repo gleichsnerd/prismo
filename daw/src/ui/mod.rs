@@ -1111,6 +1111,9 @@ pub struct App {
     draft: Option<(String, String)>,
     /// a file that was just made, for as long as the status says so
     made: Option<(String, PathBuf)>,
+    /// this take has a click of its own; and none's wanted, it's been turned off
+    pub clicking: bool,
+    no_click: bool,
     /// what's just been played in, and when
     played: Option<(Vec<u64>, std::time::Instant)>,
     /// when what the status says was said
@@ -1178,6 +1181,8 @@ fn loud_or_quiet(a: &Audio) -> Option<&'static str> {
 static CARRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Said while Record waits for the input.
+/// What's said during a count, after how many.
+const THEN_PLAY: &str = "clicks, then play";
 const OPENING: &str = "Getting the microphone. Allow it if you're asked, and recording starts";
 
 /// The instrument choices a track's picker lists.
@@ -1964,6 +1969,8 @@ impl App {
             warp_text: String::new(),
             draft: None,
             made: None,
+            clicking: false,
+            no_click: false,
             played: None,
             said: std::time::Instant::now(),
             lit: None,
@@ -3000,6 +3007,7 @@ impl App {
                 }
                 self.playing = false;
                 self.recording = false;
+                self.clicking = false;
                 self.send(Command::Stop);
             }
             Message::ToStart => {
@@ -3073,12 +3081,10 @@ impl App {
                     self.edit(|s| s.looping = false);
                 }
                 let from = if self.set.punch { self.set.loop_start.min(self.playhead) } else { self.playhead };
-                let count = if self.set.count_in > 0 {
-                    let (_, _, len) = time::bar_of(&self.set, self.playhead.max(0.0));
-                    self.set.count_in as f64 * len
-                } else {
-                    0.0
-                };
+                // with nothing to keep time to, there's a bar's count, and a click
+                let click = self.needs_click(from);
+                let bars = if click { self.set.count_in.max(1) } else { self.set.count_in };
+                let count = bars as f64 * time::bar_of(&self.set, from.max(0.0)).2;
                 self.rec_notes.clear();
                 self.rec_files.clear();
                 self.rec_frames = 0;
@@ -3122,7 +3128,14 @@ impl App {
                 self.recording = true;
                 self.playing = true;
                 self.send(Command::Record { from, count_in: count, tracks });
-                self.status = format!("Recording {}. Press the red button again to stop", self.taking());
+                self.clicking = click;
+                if click {
+                    self.send(Command::Click(true));
+                }
+                self.status = match click {
+                    true => format!("{} {THEN_PLAY}", count.round()),
+                    false => format!("Recording {}. Press the red button again to stop", self.taking()),
+                };
             }
             Message::ToggleLoop => {
                 self.edit(|s| s.looping = !s.looping);
@@ -3131,6 +3144,12 @@ impl App {
                 } else {
                     "Not repeating: it plays on to the end".into()
                 };
+            }
+            Message::ToggleMetronome if self.clicking => {
+                // (and it isn't to come back by itself)
+                (self.clicking, self.no_click) = (false, true);
+                self.send(Command::Click(false));
+                self.status = "The click is off".into();
             }
             Message::ToggleMetronome => {
                 self.edit(|s| s.metronome = !s.metronome);
@@ -8838,6 +8857,10 @@ impl App {
         if self.playing {
             self.peaked(loudest);
         }
+        // the count's over
+        if self.recording && self.rec_from.is_some_and(|f| self.playhead >= f) && self.status.ends_with(THEN_PLAY) {
+            self.status = format!("Recording {}. Press the red button again to stop", self.taking());
+        }
         // what the script thread says
         let mut calls = vec![];
         if let Some(s) = &self.script {
@@ -8966,6 +8989,7 @@ impl App {
     /// End a recording: notes into clips on armed instrument tracks, audio into a file and clips
     /// on armed audio tracks, all as one edit.
     fn finish_recording(&mut self) {
+        self.clicking = false;
         self.tick_audio();
         self.status.clear();
         let end = self.playhead;
@@ -9316,6 +9340,21 @@ impl App {
         let quiet = self.meters.get(master).is_none_or(|m| m.0.max(m.1) < 1e-3);
         let (_, _, bar) = time::bar_of(&self.set, end);
         (quiet && self.playhead > end + bar).then_some(from)
+    }
+
+    /// Whether notes recorded from here would have nothing to keep time to: no click, and nothing
+    /// that plays in the next few bars. (Not for a microphone, which would hear it.)
+    pub fn needs_click(&self, from: f64) -> bool {
+        if self.set.metronome || self.no_click || self.view == View::Clips || self.lead.is_some() {
+            return false;
+        }
+        let armed = |k: Kind| self.set.tracks.iter().any(|t| t.arm && t.kind == k);
+        let to = if self.set.looping && self.set.loop_end > from { self.set.loop_end } else { from + 16.0 };
+        let plays = |c: &Clip| {
+            !c.mute && (!c.notes.is_empty() || c.audio.is_some()) && c.start < to && c.start + c.length > from + 1e-6
+        };
+        let heard = self.set.tracks.iter().any(|t| !self.set.muted(t.id) && t.clips.iter().any(plays));
+        armed(Kind::Instrument) && !armed(Kind::Audio) && !heard && self.loops.is_empty() && self.set.film.is_none()
     }
 
     /// Whether there's nothing in the song that could be heard, but the click.

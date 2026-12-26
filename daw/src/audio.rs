@@ -192,6 +192,8 @@ pub enum Command {
         /// the audio tracks to record
         tracks: Recorded,
     },
+    /// the click for as long as this take goes on, whatever the song has it as
+    Click(bool),
     /// sound a note on a track now (the piano roll's keys), and let it go
     NoteOn {
         track: u64,
@@ -728,6 +730,8 @@ pub struct Player {
     playing: bool,
     /// recording from this beat (count-in before it)
     record: Option<f64>,
+    /// the click goes on past the count, for this take
+    click: bool,
     /// where to jump at the next bar line
     launch: Option<f64>,
     /// times round the loop while recording
@@ -864,6 +868,7 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         playing: false,
         record: None,
         launch: None,
+        click: false,
         pass: 0,
         rounds: 0,
         preview: None,
@@ -1321,6 +1326,7 @@ impl Player {
             Command::Stop => {
                 self.playing = false;
                 self.record = None;
+                self.click = false;
                 self.rec_started = false;
                 self.release_all();
                 // the song has the tracks back
@@ -1359,6 +1365,7 @@ impl Player {
                     let _ = self.turned_out.push(Turned { beat: from, track: s.id, on: s.on, into });
                 }
             }
+            Command::Click(on) => self.click = on,
             Command::NoteOn { track, key, velocity } => {
                 let fx = through(&self.set, track);
                 if let Some(s) = self.strips.iter_mut().find(|s| s.id == track) {
@@ -1536,6 +1543,11 @@ impl Player {
         let mut note = RecNote { beat: self.beat(), pass: self.pass, key, velocity, on, what, who: self.who };
         if any && self.recording_now() {
             let _ = self.notes_out.push(note);
+        } else if any && let Some(from) = self.record.filter(|f| (0.0..0.3).contains(&(f - note.beat))) {
+            // (the first note's often a little early: it's meant for the beat it was early for)
+            if !self.set.punch || from >= self.set.loop_start {
+                let _ = self.notes_out.push(RecNote { beat: from, ..note });
+            }
         }
         note.beat = if self.playing { self.run() } else { self.clock as f64 / self.rate };
         let _ = self.heard_out.push(Heard { note, playing: self.playing });
@@ -2260,7 +2272,7 @@ impl Player {
 
         // the click (always during a count-in)
         let counting = self.record.is_some_and(|r| b0 < r);
-        if self.playing && (set.metronome || counting) {
+        if self.playing && (set.metronome || self.click || counting) {
             let step = time::click_step(&set, b0.max(0.0));
             let mut next = ((b0 - 1e-9) / step).ceil() * step;
             for i in 0..n {
@@ -4763,6 +4775,46 @@ mod tests {
         assert_eq!(n.key, 62);
         assert!(n.beat >= 4.0);
         assert!(rms(&big) > 0.0, "the click counts in and the note plays");
+    }
+
+    /// The first note's often played a hair before the count's done. It's kept, on the beat.
+    #[test]
+    fn an_early_first_note_is_kept() {
+        let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+        let t = s.add_track("Keys", Instrument::sampler("Keys"));
+        s.track_mut(t).unwrap().arm = true;
+        let (mut p, mut h) = start(&s);
+        h.send(Command::Record { from: 4.0, count_in: 4.0, tracks: Recorded::of(&s) });
+        // to a tenth of a beat before it
+        let mut out = vec![0f32; 2 * (24000.0 * 3.9) as usize];
+        p.process(&mut out);
+        h.send(Command::Live { key: 60, velocity: 0.9, on: true });
+        p.process(&mut out[..2 * 9600]);
+        h.send(Command::Live { key: 60, velocity: 0.0, on: false });
+        p.process(&mut out[..2 * 512]);
+        let (on, off) = (h.notes.pop().unwrap(), h.notes.pop().unwrap());
+        assert!(on.on && on.beat == 4.0 && !off.on && off.beat > 4.2, "{on:?} {off:?}");
+    }
+
+    /// With nothing to play along to there's a click, for that take only.
+    #[test]
+    fn a_take_can_have_a_click() {
+        let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+        s.add_track("Keys", Instrument::sampler("Keys"));
+        let (mut p, mut h) = start(&s);
+        let mut beat = vec![0f32; 2 * 24000];
+        let mut hear = |p: &mut Player| {
+            p.process(&mut beat);
+            rms(&beat)
+        };
+        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        assert_eq!(hear(&mut p), 0.0);
+        h.send(Command::Click(true));
+        assert!(hear(&mut p) > 0.001);
+        h.send(Command::Stop);
+        h.send(Command::Play);
+        hear(&mut p);
+        assert_eq!(hear(&mut p), 0.0, "not after it");
     }
 
     #[test]

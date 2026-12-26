@@ -5672,3 +5672,30 @@ fn keys_that_suit_are_marked() {
     assert!(!said(&app));
     let _ = app.update(Message::TogglePiano);
 }
+
+/// Notes recorded with nothing to keep time to get a click, and not otherwise.
+#[test]
+fn a_click_when_theres_nothing_else() {
+    let mut app = App::new(prismo_daw::ui::template("beat"), None, false);
+    let (drums, bass) = (app.set.tracks[0].id, app.set.tracks[1].id);
+    assert!(!app.needs_click(0.0), "nothing's to be recorded");
+    app.set.track_mut(bass).unwrap().arm = true;
+    assert!(app.needs_click(0.0));
+    // a beat to play to is enough; but not one that's muted, or over by then
+    let c = app.set.add_clip(drums, 0.0, 4.0).unwrap();
+    assert!(app.needs_click(0.0), "it's empty");
+    app.set.clip_mut(c).unwrap().notes.push(Default::default());
+    assert!(!app.needs_click(0.0));
+    app.set.track_mut(drums).unwrap().mute = true;
+    assert!(app.needs_click(0.0));
+    app.set.track_mut(drums).unwrap().mute = false;
+    app.set.looping = false;
+    assert!(app.needs_click(8.0));
+    // the song's own click will do; and a microphone would hear one
+    app.set.metronome = true;
+    assert!(!app.needs_click(8.0));
+    app.set.metronome = false;
+    let voice = app.set.add_track_of("Voice", Kind::Audio, Instrument::kit());
+    app.set.track_mut(voice).unwrap().arm = true;
+    assert!(!app.needs_click(8.0));
+}

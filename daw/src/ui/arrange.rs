@@ -221,7 +221,13 @@ impl App {
             tool(Some(Icon::Stop), "", false, VIOLET(), Some(Message::Stop)),
             tool(Some(Icon::Record), "", self.recording, ROSE(), Some(Message::Record)),
             tool(Some(Icon::Loop), "", self.set.looping, VIOLET(), Some(Message::ToggleLoop)),
-            tool(Some(Icon::Metronome), "", self.set.metronome, AMBER(), Some(Message::ToggleMetronome)),
+            tool(
+                Some(Icon::Metronome),
+                "",
+                self.set.metronome || self.clicking,
+                AMBER(),
+                Some(Message::ToggleMetronome)
+            ),
             tool(
                 Some(Icon::Keys),
                 if wide { "Keys" } else { "" },
