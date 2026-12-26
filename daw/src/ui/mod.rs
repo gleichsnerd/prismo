@@ -374,6 +374,8 @@ pub enum Message {
     InTime,
     /// the part of the open recording to take from another (song beats), or none
     MarkPart(Option<(f64, f64)>),
+    /// take what's marked out of a recording, closing the gap or not
+    CutMarked(bool),
     /// the paper (light) theme on or off
     Paper(bool),
     ModSelect(u64),
@@ -937,7 +939,7 @@ pub struct App {
     /// clips that have been opened: how each was, and those that were the same as it then
     twins: std::collections::HashMap<u64, (Vec<crate::model::Clip>, Vec<u64>)>,
     /// the part marked in a recording's wave, and the clip it's in
-    part: Option<(u64, (f64, f64))>,
+    pub part: Option<(u64, (f64, f64))>,
     /// the take being recorded, written to its file as it comes (long takes never sit in
     /// memory): the file, its writer, the frames so far
     /// a file for each audio track being recorded
@@ -1540,6 +1542,7 @@ fn step_name(m: &Message) -> String {
         "KeysFromClip" => "Make a recording playable",
         "RecordFrom" => "Choose what a track records",
         "RenameMarker" => "Rename a part",
+        "CutMarked" => "Take out part of a recording",
         "PartTwice" => "Play a part twice",
         "PartOut" => "Take out a part",
         "PartLater" => "Move a part",
@@ -4370,6 +4373,26 @@ impl App {
                 };
             }
             Message::MarkPart(part) => self.part = self.open.zip(part),
+            Message::CutMarked(close) => {
+                let Some((id, (a, b))) = self.part.take().filter(|p| self.open == Some(p.0)) else {
+                    return Task::none();
+                };
+                let mut next = None;
+                self.edit(|s| {
+                    // (what's edited with it, too: the one that's open last)
+                    for c in edit::alongside(s, id).into_iter().rev() {
+                        next = edit::cut_out(s, c, a, b, close);
+                    }
+                });
+                self.open = next;
+                self.selected = next.into_iter().collect();
+                self.after_history();
+                self.status = format!(
+                    "Took it out{}. Undo ({}) puts it back",
+                    if close { " and closed the gap" } else { ", and the rest stays in time" },
+                    tips::keys("Cmd+Z")
+                );
+            }
             Message::CompTake(i) => {
                 if let Some(c) = self.open {
                     let (a, b) = match self.set.clip(c) {
@@ -5810,6 +5833,14 @@ impl App {
                     edit::trim(s, c, start, length);
                 }
             }),
+            // (what's marked in a recording is what's meant, not all of it)
+            Message::DeleteSelected
+                if self.tab == Tab::Editor
+                    && self.panel
+                    && self.open_clip().is_some_and(|(_, c)| self.marked_in(c).is_some()) =>
+            {
+                return self.update(Message::CutMarked(false));
+            }
             Message::DeleteSelected => {
                 if self.tab == Tab::Editor && self.panel && self.open.is_some() && !self.notes.is_empty() {
                     let (id, mut del) = (self.open.unwrap(), self.notes.clone());

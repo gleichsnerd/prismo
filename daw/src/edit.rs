@@ -1534,6 +1534,27 @@ pub fn part_twice(set: &mut Set, marker: usize) {
     set.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
 }
 
+/// Take a stretch out of a recording. What comes after stays where it is, in time with the song; or
+/// it (and the rest of that recording, if it's been cut already) moves up to close the gap. The
+/// piece after it, or before, to go on with.
+pub fn cut_out(set: &mut Set, clip: u64, from: f64, to: f64, close: bool) -> Option<u64> {
+    let (track, c) = set.clip(clip).map(|(t, c)| (t.id, c.clone()))?;
+    let sound = c.audio.as_ref()?.sound;
+    let (from, to) = (from.max(c.start), to.min(c.start + c.length));
+    if to <= from + 1e-6 {
+        return None;
+    }
+    let after = split(set, clip, to);
+    let gone = split(set, clip, from).unwrap_or(clip);
+    let t = set.track_mut(track)?;
+    t.clips.retain(|x| x.id != gone);
+    if close {
+        let its = |x: &&mut Clip| x.start > to - 1e-6 && x.audio.as_ref().is_some_and(|a| a.sound == sound);
+        t.clips.iter_mut().filter(its).for_each(|x| x.start -= to - from);
+    }
+    after.or((gone != clip).then_some(clip))
+}
+
 /// Have a part of the song change places with the one after it, music and all.
 pub fn part_later(set: &mut Set, marker: usize) {
     if !can_go_later(set, marker) {

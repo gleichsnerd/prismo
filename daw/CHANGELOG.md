@@ -11,6 +11,8 @@
   the parts of a song.
 - Fade out the end of the song, make room for an intro, zoom in and out, and show where the
   song is saved: all in Find, which knows more of what people mean ("too quiet").
+- Take a mistake out of a recording: drag across it in the wave and press Delete, or have
+  the gap closed too.
 - Bar lines pull: clips, loops and the playhead land on the bar they were meant for, and
   "Bar" means a bar however many beats are in it.
 - Layers: + Layer, under a sound's knobs, adds another sound that plays the same notes.

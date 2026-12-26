@@ -1448,7 +1448,8 @@ impl App {
                 hits: if self.hits.0 == p.sound { &self.hits.1 } else { &[] },
                 rate: self.rate,
                 color: col,
-                marked: (!c.takes.is_empty()).then(|| self.part_of(c)),
+                marked: if c.takes.is_empty() { self.marked_in(c) } else { Some(self.part_of(c)) },
+                takes: !c.takes.is_empty(),
             })
             .width(Fill)
             .height(104);
@@ -1511,7 +1512,11 @@ impl App {
             let wave = column![wave, text(hint).size(11).font(SANS).color(DIM())].spacing(4);
             // (which take it is comes before anything done to it; and in a low window the rest scrolls)
             let controls = scrollable(controls.width(Fill)).height(Fill);
-            return container(column![tools, self.takes_row(c), wave, controls].spacing(10)).padding(12).into();
+            return container(
+                column![tools, self.takes_row(c).or_else(|| self.cut_row(c)), wave, controls].spacing(10),
+            )
+            .padding(12)
+            .into();
         }
         let grids: &[(&str, f64)] =
             &[("1/4", 1.0), ("1/8", 0.5), ("1/8T", 1.0 / 3.0), ("1/16", 0.25), ("1/16T", 1.0 / 6.0), ("1/32", 0.125)];
@@ -1746,6 +1751,36 @@ impl App {
                 .into(),
             _ => body.push(roll).into(),
         }
+    }
+
+    /// What's marked in a recording's wave.
+    pub(super) fn marked_in(&self, c: &crate::model::Clip) -> Option<(f64, f64)> {
+        self.part.filter(|p| p.0 == c.id).map(|p| p.1)
+    }
+
+    /// What can be done with a stretch of a recording: a cough, or a line gone wrong.
+    fn cut_row<'a>(&'a self, c: &'a crate::model::Clip) -> Option<Element<'a, Message>> {
+        if c.audio.is_none() || c.looped.is_some() {
+            return None;
+        }
+        let word = |w: String| text(w).size(11).font(SANS).color(DIM());
+        let Some((a, b)) = self.marked_in(c) else {
+            // (as high as the buttons, so that the wave stays put as it's marked)
+            let how = word("To take out a mistake, drag across it in the wave".into());
+            return Some(container(how).center_y(Length::Fixed(24.0)).into());
+        };
+        let secs = self.set.seconds(b) - self.set.seconds(a);
+        Some(
+            row![
+                word(format!("{secs:.1} seconds marked")),
+                small("Take it out", true, MINT(), Message::CutMarked(false)),
+                small("Take it out and close the gap", false, MINT(), Message::CutMarked(true)),
+            ]
+            .spacing(8)
+            .height(24)
+            .align_y(Alignment::Center)
+            .into(),
+        )
     }
 
     /// The part of a clip another take can be put in, in the song's beats: what's marked in its

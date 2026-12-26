@@ -30,6 +30,9 @@ pub struct Warp<'a> {
     pub color: Color,
     /// the part another take can be put in (song beats), if it has takes: dragged across the wave
     pub marked: Option<(f64, f64)>,
+    /// there are takes to choose between, which change over in time with the song; or else what's
+    /// marked is to be taken out, wherever it is
+    pub takes: bool,
 }
 
 #[derive(Default)]
@@ -65,8 +68,9 @@ impl Warp<'_> {
     }
     /// The line nearest an x, as a beat of the song, inside the clip.
     fn line(&self, s: &State, w: f32, x: f32) -> f64 {
+        let at = self.clip.start + self.beat(s, w, x);
         let g = self.grid(s, w);
-        let at = ((self.clip.start + self.beat(s, w, x)) / g).round() * g;
+        let at = if self.takes { (at / g).round() * g } else { at };
         at.clamp(self.clip.start, self.clip.start + self.clip.length)
     }
     /// The part marked: as it's being dragged, or as it was left. Not if it's all of it.
@@ -125,9 +129,7 @@ impl canvas::Program<Message> for Warp<'_> {
                 }
                 s.held = pin.map(|i| (i, self.part.pins[i].beat));
                 // (one that goes round and round has the same part several times over)
-                s.mark = (pin.is_none() && self.marked.is_some() && self.clip.looped.is_none())
-                    .then(|| self.line(s, w, p.x))
-                    .map(|b| (b, b));
+                s.mark = (pin.is_none() && self.clip.looped.is_none()).then(|| self.line(s, w, p.x)).map(|b| (b, b));
                 Some(Action::request_redraw().and_capture())
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
@@ -155,7 +157,11 @@ impl canvas::Program<Message> for Warp<'_> {
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                 if s.mark.is_some() {
                     // (a click takes the mark away)
-                    let part = s.mark.filter(|(a, b)| a != b).map(|(a, b)| (a.min(b), a.max(b)));
+                    let px = w as f64 / self.view(s).1;
+                    let part = s
+                        .mark
+                        .filter(|(a, b)| (a - b).abs() * px >= super::timeline::SHAKE as f64)
+                        .map(|(a, b)| (a.min(b), a.max(b)));
                     s.mark = None;
                     return Some(Action::publish(Message::MarkPart(part)));
                 }

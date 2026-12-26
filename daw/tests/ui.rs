@@ -4555,7 +4555,7 @@ fn find_knows_what_people_ask() {
         ("muddy", "Add Parametric EQ"),
         ("remove the first bar", "Take out the first bar"),
         ("too much echo", "Sound and effects"),
-        ("cut out a mistake", "Split clips"),
+        ("cut out a mistake", "Change a recording"),
         ("add bass", "New track: Bass"),
         ("add hi hats", "Add a drum track"),
         ("what key is this", "Tempo, key"),
@@ -6284,4 +6284,54 @@ fn find_puts_a_voice_right() {
     assert!(app.set.master.devices.is_empty() && app.status.contains("The song sounds as it was"), "{}", app.status);
     let f = first(&app, "delete a section");
     assert!(f.0.starts_with("Take out"), "{}", f.0);
+}
+
+/// A mistake in a recording is dragged across and taken out, with the rest where it was, or moved up.
+#[test]
+fn a_mistake_is_taken_out_of_a_recording() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let t = app.track.unwrap();
+    (app.set.tempo, app.set.looping) = (120.0, false);
+    let c = prismo_daw::edit::lay_recording(&mut app.set, t, 7001, 0.0, 20.0, 0.0).unwrap();
+    let _ = app.update(Message::OpenClip(c));
+    shot(&app, "recording-to-cut");
+    let y = PANEL_TOP + 110.0;
+    drive(&mut app, |ui| drag(ui, Point::new(400.0, y), Point::new(560.0, y)));
+    let (_, (a, b)) = app.part.expect("something's marked");
+    assert!(a > 5.0 && b > a + 2.0 && b < 25.0, "{a} {b}");
+    shot(&app, "recording-marked");
+    // where each piece is, and from what moment in the recording it plays
+    let pieces = |app: &App| -> Vec<(f64, f64, f64)> {
+        let mut v: Vec<_> = app.set.track(t).unwrap().clips.iter().collect();
+        v.sort_by(|a, b| a.start.total_cmp(&b.start));
+        v.iter().map(|c| (c.start, c.length, c.audio.as_ref().unwrap().offset)).collect()
+    };
+    let near = |a: &[(f64, f64, f64)], b: &[(f64, f64, f64)]| {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(x, y)| (x.0 - y.0).abs() + (x.1 - y.1).abs() + (x.2 - y.2).abs() < 1e-6)
+    };
+    // Delete takes out what's marked, and only that
+    let _ = app.update(Message::DeleteSelected);
+    let want = [(0.0, a, 0.0), (b, 40.0 - b, b / 2.0)];
+    assert!(near(&pieces(&app), &want), "{:?} and not {want:?}", pieces(&app));
+    assert!(app.status.contains("the rest stays in time"), "{}", app.status);
+    assert!((app.open_clip().unwrap().1.start - b).abs() < 1e-6, "on to what's after");
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::OpenClip(c));
+    let _ = app.update(Message::MarkPart(Some((a, b))));
+    drive(&mut app, |ui| {
+        ui.click("Take it out and close the gap").unwrap();
+    });
+    let want = [(0.0, a, 0.0), (a, 40.0 - b, b / 2.0)];
+    assert!(near(&pieces(&app), &want), "{:?} and not {want:?}", pieces(&app));
+    // another, earlier: what's been cut already comes along too
+    let _ = app.update(Message::OpenClip(c));
+    let _ = app.update(Message::MarkPart(Some((1.0, 2.0))));
+    let _ = app.update(Message::CutMarked(true));
+    let now = pieces(&app);
+    let end = now.last().map(|p| p.0 + p.1).unwrap();
+    assert!(now.len() == 3 && (end - (40.0 - (b - a) - 1.0)).abs() < 1e-6, "{now:?}");
+    assert!(now.windows(2).all(|w| (w[0].0 + w[0].1 - w[1].0).abs() < 1e-6), "no gaps: {now:?}");
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }

@@ -763,7 +763,7 @@ impl App {
                 "Pick the take that plays. For only part of it, drag across that part of the wave first."
             }
             (_, Tab::Editor, true) if self.open_clip().is_some_and(|(_, c)| c.audio.is_some()) => {
-                "Scroll over the wave to zoom in. Double-click a moment to pin it to a beat."
+                "Drag across part of the wave to take it out. Scroll to zoom in. Double-click a moment to pin it to a beat."
             }
             (_, Tab::Editor, true) if self.key_now().is_some() => {
                 "Click to add a note: the coloured rows go with your song. Drag to move it, double-click to delete."

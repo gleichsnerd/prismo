@@ -158,7 +158,7 @@ const ASKED: &[(&[&str], &[&str])] = &[
     ),
     (&["breath"], &["add gate", "split clips"]),
     (&["too much echo", "too much reverb", "remove echo", "remove reverb", "dry"], &["sound and effects"]),
-    (&["mistake", "cut out", "remove a bit"], &["split clips", "delete"]),
+    (&["mistake", "cut out", "remove a bit"], &["change a recording", "split clips"]),
     (&["add bass", "add a bass"], &["new track: bass", "ready-made beats"]),
     (&["hi hat", "hihat", "hi-hat"], &["add a drum track", "ready-made beats"]),
     (&["drum roll", "triplet"], &["tidy the timing", "clip editor"]),
