@@ -861,7 +861,7 @@ impl App {
         let beside = wide(self.hushed().map_or(0, |h| h.len() + 14))
             + if self.output.is_none() { 110.0 } else { 0.0 }
             + if self.too_loud().is_some() { 250.0 } else { 0.0 }
-            + if self.loose().is_empty() { 0.0 } else { 120.0 };
+            + if self.loose().is_empty() { 0.0 } else { 135.0 };
         let tight = (self.size.0 - 700.0 - beside - 300.0) * 2.0 < wide(self.status.chars().count());
         let set = (self.status.is_empty() || !tight).then(|| set.spacing(4));
         let (m, s, i) = self.lufs;
@@ -894,7 +894,7 @@ impl App {
                     // (all of it, where there's not the room)
                     if tight { tip(said, self.status.clone(), "", Position::Top) } else { said.into() }
                 },
-                (!self.loose().is_empty()).then(|| small_at("Tidy the timing", true, MINT(), Message::InTime, Position::Top)),
+                (!self.loose().is_empty()).then(|| small_at("Tidy what I played", true, MINT(), Message::InTime, Position::Top)),
                 self.just_made().then(|| small_at("Show it", true, MINT(), Message::ShowMade, Position::Top)),
                 taken,
                 hushed,

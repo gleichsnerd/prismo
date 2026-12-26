@@ -106,7 +106,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
          first, and they go on while you play.\n\n\
          Too high to sing? Open “Song” at the bottom, and “Lower” moves the whole song down to suit you. It's best \
          done before you sing.\n\n\
-         A little out of time? Press “Tidy the timing” at the bottom when you've finished.\n\n\
+         A little out of time? Press “Tidy what I played” at the bottom when you've finished.\n\n\
          One cough or wrong word? Double-click the recording, drag across it in the wave, and press Delete.\n\n\
          If it all went wrong, press Cmd+Z and have another go. While a part's going round, every time round is kept, \
          and you can choose the best one after.",

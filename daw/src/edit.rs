@@ -979,6 +979,35 @@ pub fn in_time(c: &Clip) -> Option<Vec<Note>> {
     (off > 0.025).then_some(new)
 }
 
+/// The same for notes played over a clip that has others: they stay where they are. What was early
+/// for the clip's end was meant for its start, as it goes round.
+pub fn in_time_over(c: &Clip, played: &[Note]) -> Option<Vec<Note>> {
+    let mut left = played.to_vec();
+    let mut which = vec![];
+    for (i, n) in c.notes.iter().enumerate() {
+        if let Some(k) = left.iter().position(|p| p == n) {
+            left.swap_remove(k);
+            which.push(i);
+        }
+    }
+    let (from, end) = c.looped.map_or((0.0, c.length), |l| (l.from, l.end));
+    let its: Vec<Note> = which.iter().map(|i| c.notes[*i].clone()).collect();
+    if its.len() < 3 {
+        return None;
+    }
+    let mut new = its.clone();
+    quantize(&mut new, meant(&its), 1.0, false);
+    let off = new.iter().zip(&its).map(|(a, b)| (a.start - b.start).abs()).sum::<f64>() / its.len() as f64;
+    let mut all = c.notes.clone();
+    for (i, mut n) in which.into_iter().zip(new) {
+        if n.start >= end - 1e-6 {
+            n.start = from;
+        }
+        all[i] = n;
+    }
+    (off > 0.025).then_some(all)
+}
+
 /// Move notes into a scale (each up to the nearest key in it, ties downward).
 pub fn fit_scale(notes: &mut [Note], root: u8, mask: &[bool; 12]) {
     for n in notes {
@@ -2576,6 +2605,19 @@ mod tests {
 
     /// What's played by hand is put where it was meant to be, whatever its rhythm; what's in time
     /// already isn't touched.
+    #[test]
+    fn early_for_the_end_is_the_start() {
+        let at = |start: f64| Note { key: 60, start, length: 0.05, ..Note::default() };
+        let mut s = Set::default();
+        let t = s.add_track("Keys", Instrument::prism(None));
+        let id = s.add_clip(t, 0.0, 4.0).unwrap();
+        let c = s.clip_mut(id).unwrap();
+        c.notes = [0.3, 1.05, 2.06, 3.94].map(at).to_vec();
+        let new = in_time_over(c, &c.notes[1..]).unwrap();
+        assert_eq!(new.iter().map(|n| n.start).collect::<Vec<_>>(), [0.3, 1.0, 2.0, 0.0]);
+        assert!(in_time_over(c, &c.notes[2..]).is_none(), "two notes don't say");
+    }
+
     #[test]
     fn played_notes_are_put_in_time() {
         let clip = |at: &[f64]| Clip {

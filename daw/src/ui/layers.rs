@@ -11,8 +11,9 @@ use crate::model::{Kind, Note};
 /// What's been put in clips by the recording that's going on.
 #[derive(Default)]
 pub struct Layers {
-    /// how many notes, and into what
-    notes: usize,
+    /// the notes, each with the clip it went in
+    pub(super) fresh: Vec<(u64, Note)>,
+    /// what the last of those is called
     name: String,
     /// how many times round had something played
     rounds: usize,
@@ -115,9 +116,10 @@ impl App {
             self.layers.rounds += 1;
         }
         self.layers.last = Some((pass, self.edits));
-        self.layers.notes += 1;
         if let Some((_, c)) = into.first().and_then(|c| self.set.clip(*c)) {
             self.layers.name = c.name.clone();
+            let n = c.notes.last().cloned();
+            self.layers.fresh.extend(into.first().copied().zip(n));
         }
         if into.first() == self.open.as_ref() && self.notes_seen() < seen {
             self.follow_notes(seen);
@@ -145,8 +147,9 @@ impl App {
     /// What there is to say of it, when it's over.
     pub(super) fn laid(&mut self) -> Option<String> {
         let l = std::mem::take(&mut self.layers);
+        self.fresh = l.fresh;
         (l.rounds > 0).then(|| {
-            let what = if l.notes == 1 { "a note" } else { "what you played" };
+            let what = if self.fresh.len() == 1 { "a note" } else { "what you played" };
             let undo = tips::keys("Cmd+Z");
             match l.rounds {
                 1 => format!("Added {what} to {}. Undo ({undo}) takes it out", l.name),
