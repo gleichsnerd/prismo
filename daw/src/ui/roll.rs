@@ -163,6 +163,9 @@ pub struct State {
     modifiers: keyboard::Modifiers,
     /// Where the button went down, until it's plain that something's being dragged.
     still: Option<Point>,
+    /// where a note's being drawn from. Drawn sideways it's a longer note; down or up over other
+    /// rows, a box round the notes there.
+    drawn: Option<(Point, u8, f64)>,
 }
 
 pub const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -512,6 +515,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 // (a note just made, pressed again to be moved, isn't to be deleted)
                 state.last = None;
                 state.drag = Some(Drag::New { key, start, length });
+                state.drawn = Some((p, key, start));
                 Some(Action::publish(Message::Audition { key, on: true }).and_capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
@@ -523,9 +527,21 @@ impl canvas::Program<Message> for Roll<'_> {
                     return None;
                 }
                 state.still = None;
-                let drag = state.drag.as_mut()?;
                 let p = cursor.position_from(bounds.position())?;
                 let g = self.grid.max(0.0625);
+                if let (Some((from, key, start)), Some(drag)) = (state.drawn, state.drag.as_mut()) {
+                    let across = (p.y - from.y).abs() >= 2.0 * NOTE_ROW;
+                    match drag {
+                        Drag::New { .. } if across => {
+                            *drag = Drag::Box { from, to: p };
+                            // (it isn't a note, so it's not to go on sounding)
+                            return Some(Action::publish(Message::Audition { key, on: false }));
+                        }
+                        Drag::Box { .. } if !across => *drag = Drag::New { key, start, length: g },
+                        _ => {}
+                    }
+                }
+                let drag = state.drag.as_mut()?;
                 match drag {
                     Drag::New { start, length, .. } => {
                         let end = if free { self.beat(bounds, p.x) } else { (self.beat(bounds, p.x) / g).ceil() * g };
@@ -590,6 +606,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 Some(Action::publish(Message::WipeUnder { from: a, to: b }))
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                state.drawn = None;
                 if state.still.take().is_some() && shaky(state) {
                     state.drag = None;
                     return Some(Action::request_redraw());

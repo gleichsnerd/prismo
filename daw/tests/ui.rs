@@ -5659,7 +5659,7 @@ fn the_songs_key_is_known() {
     let _ = app.update(Message::OpenClip(tune));
     assert_eq!(app.key_now(), Some((9, 1)), "A minor");
     shot(&app, "songs-key");
-    let hint = "Click to add a note: the coloured rows go with your song. Drag to move it, double-click to delete.";
+    let hint = "Click to add a note: the coloured rows go with your song. Double-click one to delete it. Drag a box to pick several.";
     drive(&mut app, |ui| assert!(ui.find(hint).is_ok()));
     // up two, all but the tune: that's what it's to go with
     for t in 0..2 {
@@ -6381,4 +6381,29 @@ fn the_track_follows_a_clip_thats_moved() {
     assert_eq!(app.track, Some(keys));
     let _ = app.update(Message::MoveClips { by: 0.0, rows: -1, copy: true });
     assert_eq!(app.track, Some(app.set.clip(app.selected[0]).unwrap().0.id));
+}
+
+/// Dragging sideways in the notes draws a long one; dragging over several rows is a box round what's
+/// there.
+#[test]
+fn a_box_round_notes_picks_them() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("demo".into()));
+    let tune = app.set.tracks[4].clips[0].id;
+    let _ = app.update(Message::OpenClip(tune));
+    let notes = |a: &App| a.set.clip(tune).unwrap().1.notes.len();
+    let had = notes(&app);
+    let (from, to) = (Point::new(420.0, 700.0), Point::new(760.0, 830.0));
+    drive(&mut app, |ui| drag(ui, from, to));
+    assert_eq!(notes(&app), had, "nothing's drawn");
+    assert!(app.notes.len() >= 2, "{:?}", app.notes);
+    let picked = app.notes.clone();
+    shot(&app, "notes-boxed");
+    // (from the bottom up, it's the same ones)
+    drive(&mut app, |ui| drag(ui, to, from));
+    assert_eq!((notes(&app), &app.notes), (had, &picked));
+    // sideways, with a hand that isn't quite steady, it's a note
+    drive(&mut app, |ui| drag(ui, from, Point::new(700.0, 712.0)));
+    assert_eq!(notes(&app), had + 1);
+    assert!(app.set.clip(tune).unwrap().1.notes[had].length > 2.0);
 }

@@ -769,9 +769,11 @@ impl App {
                 "Drag across part of the wave to take it out. Scroll to zoom in. Double-click a moment to pin it to a beat."
             }
             (_, Tab::Editor, true) if self.key_now().is_some() => {
-                "Click to add a note: the coloured rows go with your song. Drag to move it, double-click to delete."
+                "Click to add a note: the coloured rows go with your song. Double-click one to delete it. Drag a box to pick several."
             }
-            (_, Tab::Editor, true) => "Click to add a note, drag to move or stretch it, double-click to delete.",
+            (_, Tab::Editor, true) => {
+                "Click to add a note, and double-click it to delete it. Drag a box round several to pick them."
+            }
             (_, Tab::Browse, _) if self.panel => {
                 "Click a name to hear it, then drag it onto the song or press its button. Type to search."
             }
