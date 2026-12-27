@@ -48,7 +48,7 @@ happened, and the view is drawn again from `App` after each one.
 | `tips.rs`, `say.rs` | what each control is and does, for tooltips and for screen readers |
 | `keys.rs` | every shortcut |
 
-The rest are named for what they help with: `recording.rs`, `playing.rs`, `naming.rs`, `files.rs`.
+The rest are named for what they help with: `recording.rs`, `unfinished.rs` (a take's file, and getting back one that was cut off), `playing.rs`, `naming.rs`, `files.rs`.
 
 ### From a click to a change
 

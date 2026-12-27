@@ -4,16 +4,6 @@
 
 use super::*;
 
-/// A track being recorded, and the file its sound goes to.
-pub(super) struct TakeFile {
-    pub(super) track: u64,
-    pub(super) file: PathBuf,
-    pub(super) w: Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>,
-    /// How loud it's been, WAVES times a second, to be seen as it comes; and the one that's coming.
-    pub(super) wave: Vec<f32>,
-    pub(super) coming: (f32, usize),
-}
-
 /// Sets opened or saved lately, the latest first.
 pub fn recent() -> Vec<PathBuf> {
     std::fs::read_to_string(data_dir().join("recent.json"))

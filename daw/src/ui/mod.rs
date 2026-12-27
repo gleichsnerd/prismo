@@ -50,6 +50,7 @@ mod templates;
 pub mod timeline;
 pub mod tips;
 mod top_bar;
+mod unfinished;
 mod update;
 pub mod warp;
 pub mod waves;
@@ -73,6 +74,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 pub use templates::*;
+use unfinished::*;
 pub use windows::*;
 
 use iced::widget::{container, opaque, stack};
