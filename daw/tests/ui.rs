@@ -4572,6 +4572,24 @@ fn numbers_can_be_typed() {
     assert_eq!((app.set.meters[0].num, app.set.meters[0].den), (3, 4), "{}", app.status);
 }
 
+/// Hold something, take it to a place, and have a picture taken there before it's let go of.
+fn drag_seen(app: &mut App, from: Point, to: Point, name: &str) {
+    let pic = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/{name}-tiny-skia.png"));
+    let _ = std::fs::create_dir_all(pic.parent().unwrap());
+    let _ = std::fs::remove_file(&pic);
+    let theme = app.theme();
+    drive(app, |ui| {
+        press(ui, from);
+        for p in [Point::new((from.x + to.x) / 2.0, to.y), to] {
+            ui.point_at(p);
+            ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+        }
+        let snap = ui.snapshot(&theme).unwrap();
+        assert!(snap.matches_image(pic.with_file_name(format!("{name}.png"))).unwrap());
+        release(ui, to);
+    });
+}
+
 /// While a clip's dragged, where it would start is said; and if that's out of step, so is what to do.
 #[test]
 fn a_dragged_clip_says_where() {
@@ -4581,28 +4599,54 @@ fn a_dragged_clip_says_where() {
     let start = app.set.clip(keys).unwrap().1.start;
     assert_eq!(start % 4.0, 0.0);
     let at = |app: &App, b: f64| Point::new(beat_x(app, b), row_y(3));
-    let pic = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui/dragged-tiny-skia.png");
-    let _ = std::fs::create_dir_all(pic.parent().unwrap());
-    let theme = app.theme();
-    let (from, to, bar) = (at(&app, start + 2.0), at(&app, start + 11.0), at(&app, start + 13.0));
-    drive(&mut app, |ui| {
-        press(ui, from);
-        for p in [bar, to] {
-            ui.point_at(p);
-            ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
-        }
-        let snap = ui.snapshot(&theme).unwrap();
-        let _ = std::fs::remove_file(&pic);
-        assert!(snap.matches_image(pic.with_file_name("dragged.png")).unwrap());
-        release(ui, to);
-    });
+    let (from, to) = (at(&app, start + 2.0), at(&app, start + 11.0));
+    drag_seen(&mut app, from, to, "dragged-off");
     assert_eq!(app.set.clip(keys).unwrap().1.start, start + 9.0);
     assert!(app.status.starts_with("It starts at beat 2 of bar"), "{}", app.status);
     // back in step there's nothing to say
     let (a, b) = (at(&app, start + 11.0), at(&app, start + 10.0));
     app.status.clear();
-    drive(&mut app, |ui| drag(ui, a, b));
+    drag_seen(&mut app, a, b, "dragged-on");
     assert_eq!((app.set.clip(keys).unwrap().1.start, app.status.as_str()), (start + 8.0, ""));
+    // stretched, it's how long it is
+    let edge = Point::new(beat_x(&app, start + 16.0) - 3.0, row_y(3));
+    let to = at(&app, start + 18.0);
+    drag_seen(&mut app, edge, to, "stretched");
+    let c = app.set.clip(keys).unwrap().1;
+    assert_eq!((c.start, c.length), (start + 8.0, 10.0));
+    let long = |a, b| timeline::how_long(&app.set, a, b);
+    assert_eq!(long(16.0, 10.0), "2 bars and 2 beats long");
+    assert_eq!(
+        (long(0.0, 4.0), long(0.0, 1.0), long(0.0, 5.5)),
+        ("1 bar long".into(), "1 beat long".into(), "1 bar and 1.5 beats long".into())
+    );
+}
+
+/// A clip made longer is filled by Repeat with what was in it, not with that and the silence after.
+#[test]
+fn repeat_fills_whats_stretched() {
+    let mut app = App::new(Set::demo(), None, false);
+    let c = app.set.tracks[2].clips[0].clone();
+    let _ = app.update(Message::OpenClip(c.id));
+    let heard = |app: &App| app.set.clip(c.id).unwrap().1.written_out().notes.len();
+    // a little, a little more, and by a button
+    for length in [c.length + 4.0, c.length * 2.0 - 4.0] {
+        let _ = app.update(Message::TrimClip { clip: c.id, left: false, start: c.start, length });
+        assert!(app.status.starts_with("The new part's empty"), "{}", app.status);
+    }
+    let _ = app.update(Message::ClipBars(1));
+    assert_eq!((app.set.clip(c.id).unwrap().1.length, heard(&app)), (c.length * 2.0, c.notes.len()));
+    let long = app.set.clone();
+    drive(&mut app, |ui| drop(ui.click("Repeat").unwrap()));
+    assert_eq!(heard(&app), c.notes.len() * 2);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, long);
+    // cut back to what it was, or shorter, there's nothing to fill
+    app.status.clear();
+    let _ = app.update(Message::TrimClip { clip: c.id, left: false, start: c.start, length: c.length });
+    assert_eq!(app.status, "");
+    let _ = app.update(Message::ClipLoop);
+    assert_eq!(app.set.clip(c.id).unwrap().1.looped.unwrap().end, c.length);
 }
 
 /// A clumsy hand does no harm: a shake isn't a drag, a drag can be called off, and what can't be is explained.

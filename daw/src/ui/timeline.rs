@@ -167,6 +167,19 @@ pub fn place(set: &Set, beat: f64) -> (String, bool) {
     (said, false)
 }
 
+/// How long something is that starts at a beat, as it's said: in bars, and beats over.
+pub fn how_long(set: &Set, start: f64, length: f64) -> String {
+    let (_, _, bar) = time::bar_of(set, start + 1e-6);
+    let bars = ((length + 1e-4) / bar).floor();
+    let over = ((length - bars * bar).max(0.0) * 100.0).round() / 100.0;
+    let many = |n: f64, one: &str| if n == 1.0 { format!("1 {one}") } else { format!("{n} {one}s") };
+    match (bars > 0.0, over > 0.0) {
+        (true, false) => format!("{} long", many(bars, "bar")),
+        (true, true) => format!("{} and {} long", many(bars, "bar"), many(over, "beat")),
+        _ => format!("{} long", many(over, "beat")),
+    }
+}
+
 // ---- the ruler -----------------------------------------------------------------------------
 
 pub struct Ruler<'a> {
@@ -1122,15 +1135,25 @@ impl canvas::Program<Message> for Lanes<'_> {
                 }
             }
         }
-        // (and where the one that's held would start)
-        if let (Some(Drag::Move { start, row, by, rows, .. }), Some(_)) = (&state.drag, moving) {
-            let (said, on) = place(self.set, start + by);
+        // (and where the one that's held would start, or how long the one that's stretched would be)
+        let tag = match (&state.drag, moving) {
+            (Some(Drag::Move { start, row, by, rows, .. }), Some(_)) => {
+                let (said, on) = place(self.set, start + by);
+                let from = self.rows[..*row].iter().filter(|r| r.lane.is_none()).count() as i32;
+                let r = track_rows[(from + rows).clamp(0, track_rows.len() as i32 - 1) as usize];
+                Some((r, start + by, format!("Starts at {said}"), on))
+            }
+            (Some(Drag::Trim { clip, left, start, length }), _) if state.still.is_none() => {
+                let edge = if *left { *start } else { start + length };
+                let row = self.set.clip(*clip).and_then(|(t, _)| track_rows.iter().find(|r| r.track == t.id));
+                row.map(|r| (*r, edge, how_long(self.set, *start, *length), place(self.set, edge).1))
+            }
+            _ => None,
+        };
+        if let Some((r, beat, said, on)) = tag {
             let color = if on { MINT() } else { AMBER() };
-            let x = self.x(start + by);
+            let x = self.x(beat);
             f.fill_rectangle(Point::new(x - 1.0, 0.0), Size::new(2.0, h), alpha(color, 0.8));
-            let from = self.rows[..*row].iter().filter(|r| r.lane.is_none()).count() as i32;
-            let r = track_rows[(from + rows).clamp(0, track_rows.len() as i32 - 1) as usize];
-            let said = format!("Starts at {said}");
             let size = Size::new(said.chars().count() as f32 * 5.8 + 14.0, 20.0);
             let at = Point::new(x.min(w - size.width - 4.0).max(4.0), r.y + r.h - 26.0);
             let tag = Path::rounded_rectangle(at, size, 4.0.into());

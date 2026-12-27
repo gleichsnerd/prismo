@@ -1013,6 +1013,8 @@ pub struct App {
     clipboard: Vec<(i32, Clip)>,
     /// where in the song what's copied began: so its copy's as much in step
     copied_from: Began,
+    /// a clip made longer than what's in it: which, how long it was, and how long it is
+    stretched: Option<(u64, f64, f64)>,
     /// notes copied, from the first one's start, and where that was
     note_clipboard: (Vec<Note>, f64),
     pub zoom: f32,
@@ -2119,6 +2121,7 @@ impl App {
             notes: Vec::new(),
             clipboard: Vec::new(),
             copied_from: Began::Anywhere,
+            stretched: None,
             note_clipboard: (Vec::new(), 0.0),
             menu: None,
             steps: None,
@@ -6573,11 +6576,17 @@ impl App {
                     self.open = None;
                 }
             }
-            Message::TrimClip { clip, start, length, .. } => self.edit(|s| {
-                for c in edit::alongside(s, clip) {
-                    edit::trim(s, c, start, length);
+            Message::TrimClip { clip, start, length, left } => {
+                let was = self.set.clip(clip).map(|(_, c)| c.length);
+                self.edit(|s| {
+                    for c in edit::alongside(s, clip) {
+                        edit::trim(s, c, start, length);
+                    }
+                });
+                if let Some(was) = was.filter(|_| !left) {
+                    self.was_stretched(clip, was);
                 }
-            }),
+            }
             // (what's marked in a recording is what's meant, not all of it)
             Message::DeleteSelected
                 if self.tab == Tab::Editor
@@ -6887,6 +6896,7 @@ impl App {
             Message::ClipBars(d) => {
                 let Some(id) = self.open else { return Task::none() };
                 let (_, _, bar) = time::bar_of(&self.set, self.set.clip(id).map(|(_, c)| c.start).unwrap_or(0.0));
+                let was = self.set.clip(id).map_or(0.0, |(_, c)| c.length);
                 self.edit(|s| {
                     if let Some(c) = s.clip_mut(id) {
                         let by = d as f64 * bar;
@@ -6903,6 +6913,7 @@ impl App {
                         }
                     }
                 });
+                self.was_stretched(id, was);
             }
             Message::ClipLoop => {
                 let clips =
@@ -6912,12 +6923,24 @@ impl App {
                     self.status = "Choose a clip first".into();
                     return Task::none();
                 }
+                // (one that's been made longer goes round what there was, or it'd be round silence too)
+                let long = |(c, _, now): &(u64, f64, f64)| {
+                    self.set.clip(*c).is_some_and(|(_, x)| (x.length - now).abs() < 1e-6 && x.looped.is_none())
+                };
+                let fill = self.stretched.take().filter(|x| on && clips.contains(&x.0) && long(x));
                 self.edit(|s| {
                     for c in &clips {
                         edit::set_looping(s, *c, on);
                     }
+                    if let Some((c, once, _)) = fill
+                        && let Some(l) = s.clip_mut(c).and_then(|c| c.looped.as_mut())
+                    {
+                        l.end = once;
+                    }
                 });
-                if on {
+                if fill.is_some() {
+                    self.status = "It repeats, to fill the new part. Drag its right edge to go on for longer".into();
+                } else if on {
                     self.status = "It repeats: drag its right edge to go on for longer".into();
                 }
             }
@@ -10890,6 +10913,20 @@ impl App {
     }
 
     /// Two clips in one place look like one, and both play: it's said, if that's what's come of it.
+    /// A clip's end has been moved from where it was: if there's now a part with nothing in it, say how
+    /// to fill it.
+    fn was_stretched(&mut self, clip: u64, was: f64) {
+        let before = self.stretched.take().filter(|x| x.0 == clip && (x.2 - was).abs() < 1e-6);
+        let once = before.map_or(was, |x| x.1);
+        let Some((_, c)) = self.set.clip(clip) else { return };
+        let bare = !c.notes.is_empty() && c.audio.is_none() && !c.notes.iter().any(|n| n.start > once - 1e-6);
+        if c.looped.is_none() && bare && c.length > once + 1e-6 {
+            self.stretched = Some((clip, once, c.length));
+            self.status =
+                format!("The new part's empty. Repeat ({}) fills it with more of the same", tips::keys("Shift+L"));
+        }
+    }
+
     /// Go no further along the timeline than it takes to see the chosen clips, with some of what's
     /// around them. (While it plays, it's the playhead that's followed.)
     fn see_chosen(&mut self) {
