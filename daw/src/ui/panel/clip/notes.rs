@@ -40,11 +40,12 @@ impl App {
             self.length_buttons(clip),
             self.grid_list(),
             self.pitch_tools(),
-            self.strip_list(track, clip),
+            // The squares have no strip under them.
+            (!self.on_drum_grid()).then(|| self.strip_list(track, clip)),
             beside,
             Space::new().width(Fill),
-            small("Close", false, VIOLET(), Message::CloseEditor),
             drum_view,
+            small("Close", false, VIOLET(), Message::CloseEditor),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -66,7 +67,8 @@ impl App {
     // ---- the tools
 
     fn grid_list(&self) -> Element<'_, Message> {
-        let name = |g: &(&str, f64)| format!("Snap to {}", g.0);
+        let squares = self.on_drum_grid();
+        let name = move |g: &(&str, f64)| if squares { format!("{} squares", g.0) } else { format!("Snap to {}", g.0) };
         let now = GRIDS.iter().find(|g| (g.1 - self.grid).abs() < 1e-9).map(name);
         let choose = move |n: String| Message::Grid(GRIDS.iter().find(|g| name(g) == n).map_or(0.25, |g| g.1));
         let list = pick_list(GRIDS.iter().map(name).collect::<Vec<_>>(), now, choose)
@@ -74,7 +76,12 @@ impl App {
             .text_size(11)
             .padding([4, 7])
             .style(picker);
-        tip(list, "How finely the bar is divided", "", Position::Top)
+        let about = if squares {
+            "How long each square is: 1/16 makes sixteen to a bar"
+        } else {
+            "How finely the bar is divided"
+        };
+        tip(list, about, "", Position::Top)
     }
 
     /// What can be done to the notes, which is a menu of its own, and the key they're in.

@@ -956,3 +956,17 @@ fn numbers_go_along_the_screen() {
         assert!(at.is_sorted(), "{first}1 to {last}: {at:?}");
     }
 }
+
+/// The drum page has nothing on it that's about the piano roll: no list for a strip that isn't there.
+#[test]
+fn the_drum_page_has_only_whats_for_drums() {
+    let mut app = App::new(Set::demo(), None, false);
+    let clip = app.set.tracks.iter().find(|t| t.name == "Drums").unwrap().clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    let value = |app: &App, name: &str| look(app).into_iter().find(|n| n.name == name).map(|n| n.value);
+    assert_eq!(value(&app, "Grid").as_deref(), Some("1/16 squares"));
+    assert_eq!(value(&app, "Strip under the notes"), None);
+    ask(&mut app, "", "Piano roll", Ask::Press);
+    assert_eq!(value(&app, "Grid").as_deref(), Some("Snap to 1/16"));
+    assert_eq!(value(&app, "Strip under the notes").as_deref(), Some("How hard"));
+}
