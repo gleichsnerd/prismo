@@ -93,6 +93,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ExportRange(true) => ("Only the looped stretch", ""),
         ExportDither => ("A little noise that hides rounding in 16-bit files", ""),
         ExportRate(_) => ("Samples a second. 44100 or 48000 suits nearly everything", ""),
+        FullScreen => ("All of the screen for Prismo, or back to a window", ""),
         OpenPalette => ("Find any command by typing what you want to do", ""),
         Help(None) => ("Close this", ""),
         Help(Some(p)) if *p == super::help::SHEET => ("Every shortcut, and what it does", ""),

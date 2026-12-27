@@ -828,6 +828,8 @@ pub enum Message {
     /// pick up the keyboard that was connected last time
     BluetoothWake,
     // the command palette
+    /// all of the screen, or a window again
+    FullScreen,
     OpenPalette,
     /// letters are notes, or shortcuts again
     TogglePiano,
@@ -8303,6 +8305,16 @@ impl App {
             }
 
             // the command palette
+            Message::FullScreen => {
+                self.status = format!("{} goes between full screen and a window", tips::keys("F11"));
+                let Some(id) = self.main else { return Task::none() };
+                // (the system has ways of its own in and out of it, so the window's asked how it is)
+                return iced::window::mode(id).then(move |now| {
+                    use iced::window::Mode;
+                    let to = if now == Mode::Fullscreen { Mode::Windowed } else { Mode::Fullscreen };
+                    iced::window::set_mode(id, to)
+                });
+            }
             Message::OpenPalette => {
                 self.offer = None;
                 // (from the start page, with no song under way: what's asked for is for a new one, and not for the
@@ -8559,7 +8571,7 @@ impl App {
                 match list.into_iter().nth(i) {
                     Some((_, _, m)) => {
                         // (what's about how things look can be done where you are)
-                        self.home &= matches!(m, Message::Size(_) | Message::Paper(_));
+                        self.home &= matches!(m, Message::Size(_) | Message::Paper(_) | Message::FullScreen);
                         return self.update(m);
                     }
                     // nothing to do: what was typed stays, to be changed
@@ -9271,7 +9283,7 @@ impl App {
         }
         // something's in front: only what closes it, or replaces it, gets through
         let front = self.export.is_some() || self.help.is_some() || self.home || self.closing.is_some();
-        let through = ["Escape", "?", "F1", "Cmd+K", "Cmd+N", "Cmd+O", "Cmd+Q"];
+        let through = ["Escape", "?", "F1", "F11", "Cmd+K", "Cmd+N", "Cmd+O", "Cmd+Q"];
         if self.closing.is_some() && keys != "Escape" {
             return Task::none();
         }

@@ -18,6 +18,8 @@ export VK_ICD_FILENAMES=${VK_ICD_FILENAMES:-/usr/share/vulkan/icd.d/lvp_icd.json
 export ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:$home/asound.conf
 Xvfb :78 -screen 0 1480x940x24 +extension GLX >/dev/null 2>&1 & screen=$!
 sleep 1
+# (a desktop for what needs one, full screen say: DESKTOP=openbox)
+[ -n "${DESKTOP:-}" ] && { $DESKTOP >/dev/null 2>&1 & desk=$!; sleep 1; }
 target/debug/prismo ${SONG:-} >"$out/log.txt" 2>&1 & app=$!
 sleep 8
 # (the window's size, if it's to be another: SIZE="1100 700")
@@ -45,5 +47,5 @@ for c in "$@"; do
     *) xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool click 1; sleep "${WAIT:-0.6}" ;;
   esac
 done
-kill $app $screen; wait 2>/dev/null
+kill $app ${desk:-} $screen; wait 2>/dev/null
 rm -rf "$home"

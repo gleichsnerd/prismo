@@ -148,6 +148,7 @@ pub const ALL: &[(&str, &[Short])] = &[
     (
         "Help",
         &[
+            once(&["F11"], "Full screen, or back to a window", || Message::FullScreen),
             once(&["Cmd+K"], "Find any command", || Message::OpenPalette),
             once(&["?"], "These shortcuts", || Message::Help(Some(super::help::SHEET))),
             once(&["F1"], "The tour and Wish lessons", || Message::Help(Some(0))),

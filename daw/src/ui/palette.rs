@@ -125,6 +125,52 @@ const ASKED: &[(&[&str], &[&str])] = &[
     (&["delete a section", "remove a section", "remove bars"], &["take out"]),
     (&["too quiet", "too soft", "not loud enough"], &["louder", "balance"]),
     (&["too loud"], &["quieter", "balance"]),
+    (
+        &["robotic", "sounds like a robot", "too perfect", "mechanical", "stiff"],
+        &["humanize", "swing,", "add velocity"],
+    ),
+    (&["groovier", "more groove", "groovy"], &["swing,", "humanize", "ready-made"]),
+    (&["boring", "too simple", "add interest"], &["surprise me", "next sound", "ready-made beats", "add motion:"]),
+    (&["too short"], &["make it a song", "repeat clips"]),
+    (
+        &["sound bigger", "sound huge", "fuller", "too thin"],
+        &["add hall", "add dimension", "add multiband", "make the whole song"],
+    ),
+    (
+        &["warmer", "sound warm", "darker", "less bright", "softer sound"],
+        &["add filter", "add tape echo", "add parametric"],
+    ),
+    (&["punchier", "more punch", "punchy", "hit harder"], &["add compressor", "add multiband", "add distortion"]),
+    (&["pumping", "pump"], &["add compressor", "add auto pan"]),
+    (&["telephone", "phone call", "megaphone", "walkie"], &["add filter", "add distortion"]),
+    (&["clicking noise", "popping", "buzzing"], &["buffer", "metronome", "add gate"]),
+    (&["delay in sound", "sound is late", "sound is delayed", "sounds late"], &["buffer"]),
+    (&["mp3", "wav file"], &["export the song", "import audio"]),
+    (&["=sing", "sing on", "sing over", "rap over"], &["add an audio track", "record"]),
+    (&["share", "send it", "ringtone", "upload", "youtube", "spotify", "soundcloud"], &["export the song"]),
+    (&["sheet music", "print", "score", "notation"], &["export a midi"]),
+    (&["lost my", "find my song", "disappeared"], &["open a project", "history", "show where"]),
+    (&["old song", "last song", "my songs"], &["open a project", "start screen"]),
+    (&["another song"], &["copy", "paste", "open a project"]),
+    (&["drum fill"], &["ready-made beats", "split clips"]),
+    (&["note louder", "note quieter", "louder note", "one note"], &["clip editor", "add velocity"]),
+    (&["mute a note", "silence a note"], &["clip editor"]),
+    (&["chop"], &["split clips", "change a recording"]),
+    (
+        &["volume slowly", "slowly louder", "gradually", "get louder", "gets louder"],
+        &["draw changes to the track's volume"],
+    ),
+    (
+        &["left ear", "right ear", "to the left", "to the right", "one side"],
+        &["add utility", "draw changes to the track's pan", "add auto pan"],
+    ),
+    (&["soundfont", "sf2", "kontakt"], &["add a sampler", "look for plugins", "add a piano"]),
+    (
+        &["beat drop", "the drop", "build up", "buildup"],
+        &["make it a song", "new track: effect · rising", "leave a bar empty"],
+    ),
+    (&["move everything", "move the song", "move all"], &["select everything", "make room at the start"]),
+    (&["pitch up", "pitch down"], &["change a recording", "add pitch", "transpose"]),
     (&["too slow"], &["faster"]),
     (&["too fast"], &["slower"]),
     (
@@ -146,7 +192,7 @@ const ASKED: &[(&[&str], &[&str])] = &[
         &["loop this clip"],
     ),
     (&["stop loop", "keeps repeating", "keeps looping"], &["loop on or off"]),
-    (&["song saved", "where is my", "where's my", "find my file", "find the file"], &["show where", "open a project"]),
+    (&["song saved", "where's my", "find my file", "find the file"], &["show where", "open a project"]),
     (&["mute everything", "mute the rest", "mute others", "hear only", "on its own", "by itself"], &["hear only"]),
     (&["microphone", "mic "], &["add an audio track", "setup"]),
     (&["keyboard not", "midi not", "midi keyboard", "piano not"], &["setup", "find a bluetooth"]),
@@ -336,6 +382,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Make it a song: lay the loop out from start to end".into(), "".into(), Message::MakeSong),
         ("Balance the tracks: how loud each is".into(), "".into(), Message::Balance),
         ("See the whole song".into(), "".into(), Message::ZoomAll),
+        ("Full screen, or back to a window".into(), "".into(), Message::FullScreen),
         ("Zoom in".into(), "".into(), Message::Zoom { factor: 1.6, anchor: app.playhead.max(app.scroll) }),
         ("Zoom out".into(), "".into(), Message::Zoom { factor: 0.625, anchor: app.playhead.max(app.scroll) }),
         (
@@ -756,6 +803,42 @@ mod tests {
             assert!(could.first().is_some_and(|c| c.0.starts_with(name)), "{q}: {could:?}");
         }
         assert!(instead(&app, "qqqq").is_empty());
+    }
+
+    /// What people say when something's not as they'd like, and what's for it.
+    #[test]
+    fn complaints_are_understood() {
+        let app = App::new(Set::demo(), None, false);
+        for (q, name) in [
+            ("sounds robotic", "Humanize"),
+            ("make it groovier", "Swing"),
+            ("song too short", "Make it a song"),
+            ("make it sound bigger", "Add Hall"),
+            ("warmer", "Add Filter"),
+            ("punchier", "Add Compressor"),
+            ("telephone", "Add Filter"),
+            ("delay in sound", "Buffer"),
+            ("share with a friend", "Export the song"),
+            ("ringtone", "Export the song"),
+            ("mp3", "Export the song"),
+            ("sing", "Add an audio track"),
+            ("full screen", "Full screen"),
+            ("sheet music", "Export a MIDI"),
+            ("lost my song", "Open a project"),
+            ("volume slowly up", "Draw changes to the track's volume"),
+            ("left ear", "Add Utility"),
+            ("chop up", "Split clips"),
+            ("move everything", "Select everything"),
+            ("too quiet", "Louder"),
+            ("mute the drums", "Mute Drums"),
+        ] {
+            let (l, how) = find(&app, q);
+            assert!(
+                how == How::Found && l[0].0.starts_with(name),
+                "{q}: {how:?} {:?}",
+                l.iter().take(3).collect::<Vec<_>>()
+            );
+        }
     }
 
     /// One way to say each thing: two that do the same leave you wondering which is right.
