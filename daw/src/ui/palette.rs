@@ -431,7 +431,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     // the chosen track first, then the others by name
     let others = app.set.tracks.iter().filter(|t| Some(t.id) != app.track && t.kind != Kind::Master);
     for t in app.track.and_then(|t| app.set.track(t)).into_iter().chain(others) {
-        let by = |d: f32| Message::Volume(t.id, (t.volume + d).clamp(-60.0, 6.0));
+        let by = |d: f32| Message::Louder(t.id, d);
         all.push((format!("Louder: turn {} up", t.name), "".into(), by(3.0)));
         all.push((format!("Quieter: turn {} down", t.name), "".into(), by(-3.0)));
         all.push((format!("{} {}", if t.mute { "Unmute" } else { "Mute" }, t.name), "".into(), Message::Mute(t.id)));
@@ -504,7 +504,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             };
             let mix = spec.params.iter().position(|p| p.label == "Mix");
             if let Some((p, now)) = mix.and_then(|p| Some((p, *d.params.get(p)?))).filter(|(_, now)| *now > 0.02) {
-                let less = Message::MenuDo(vec![Message::DeviceParam(d.id, p, now * 0.6), Message::Released]);
+                let less = Message::LessOf(d.id, p, now * 0.6);
                 all.push((format!("Less {}: turn it down, on this track", spec.name), "".into(), less));
             }
             let off = format!("Take off {}: remove the effect from this track", spec.name);

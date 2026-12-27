@@ -2834,10 +2834,19 @@ fn echo_on_and_off_by_asking() {
     let was = mix(&app);
     ask(&mut app, "too much echo", "Less Delay");
     assert!(mix(&app) < was);
+    assert_eq!(app.status, "Less Delay: Mix is 18% now, and was 30%. Do it again for less still, or Undo");
     let _ = app.update(Message::Undo);
     assert_eq!(mix(&app), was);
     ask(&mut app, "remove echo", "Take off Delay");
     assert_eq!(app.set.tracks[0].devices, had);
+    // and a track that's too loud says what was done about it
+    let _ = app.update(Message::Volume(app.set.tracks[2].id, -6.0));
+    let _ = app.update(Message::Released);
+    let name = app.set.tracks[2].name.to_lowercase();
+    ask(&mut app, &format!("{name} too loud"), "Quieter");
+    assert!(app.status.ends_with("went from -6 to -9 dB. Do it again to go quieter still, or Undo"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks[2].volume, -6.0);
 }
 
 /// Not that beat? There's another, and another, till it's changed by hand.

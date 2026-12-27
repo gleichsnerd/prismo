@@ -382,6 +382,10 @@ pub enum Message {
     InTime,
     /// what's just been played over a clip's notes is to be instead of them
     OnlyNew,
+    /// a track, louder or quieter by so many decibels
+    Louder(u64, f32),
+    /// an effect's Mix, turned to that
+    LessOf(u64, usize, f32),
     /// another ready-made beat or tune, in place of the one just begun with
     AnotherOne,
     /// the part of the open recording to take from another (song beats), or none
@@ -1528,6 +1532,8 @@ fn step_name(m: &Message) -> String {
         "Balanced" => "Balance the tracks",
         "InTime" => "Tidy what was played",
         "OnlyNew" => "Keep only what was just played",
+        "Louder" => "Change the volume",
+        "LessOf" => "Turn down an effect",
         "AnotherOne" => "Try another beat or tune",
         "FillPart" => "Repeat a clip through its part",
         "MatchTwins" => "Change copies to match",
@@ -4723,6 +4729,35 @@ impl App {
                 let hear = if self.playing { "" } else { "Press Play to hear it. " };
                 self.status = format!("{}. {hear}Undo goes back to the one before", p.name);
                 return go;
+            }
+            Message::Louder(id, by) => {
+                let Some(t) = self.set.track(id) else { return Task::none() };
+                let (name, was) = (t.name.clone(), t.volume);
+                let to = (was + by).clamp(-60.0, 6.0);
+                let how = if by > 0.0 { "louder" } else { "quieter" };
+                if to == was {
+                    self.status = format!("{name} can't go any {how} than this");
+                    return Task::none();
+                }
+                self.edit(|s| {
+                    if let Some(t) = s.track_mut(id) {
+                        t.volume = to;
+                    }
+                });
+                self.status =
+                    format!("{name} went from {was:.0} to {to:.0} dB. Do it again to go {how} still, or Undo");
+            }
+            Message::LessOf(id, p, to) => {
+                let Some((_, d)) = self.set.device(id) else { return Task::none() };
+                let name = crate::devices::spec(&d.kind).map_or("The effect", |s| s.name);
+                let was = d.params.get(p).copied().unwrap_or_default();
+                let _ = self.update(Message::DeviceParam(id, p, to));
+                self.step_done();
+                self.status = format!(
+                    "Less {name}: Mix is {:.0}% now, and was {:.0}%. Do it again for less still, or Undo",
+                    to * 100.0,
+                    was * 100.0
+                );
             }
             Message::OnlyNew => {
                 let over = self.played_over();
