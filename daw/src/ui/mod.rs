@@ -174,6 +174,9 @@ pub enum Message {
     MenuPage(guide::MenuOf),
     /// what can be done to the open clip's notes
     NotesMenu,
+    /// where how hard each note's played is changed; and where a recording is
+    HowHard,
+    FindRecording,
     /// the feel the open clip plays with; one taken from a clip (the open one's, if it's none)
     Feel(Option<String>),
     /// the keyboard that plays a track
@@ -6296,6 +6299,13 @@ impl App {
                     if !list.contains(&target) {
                         list.push(target);
                     }
+                    if let Some(t) = self.set.track(id) {
+                        self.status = format!(
+                            "Click the {} line under {} to add a point, then drag it up or down",
+                            label.to_lowercase(),
+                            t.name
+                        );
+                    }
                     // (under the last track, it may be out of sight)
                     if self.track == Some(id) {
                         return self.show_track();
@@ -7351,9 +7361,42 @@ impl App {
                     n => format!("Moved {n} notes onto the grid. Undo ({}) puts them back", tips::keys("Cmd+Z")),
                 };
             }
+            Message::Legato | Message::FitScale | Message::Humanize if !self.has_notes() => {
+                self.status = "Open a clip with notes in it first".into();
+            }
+            Message::HowHard => {
+                if !self.has_notes() {
+                    self.status = "Open a clip with notes in it first".into();
+                    return Task::none();
+                }
+                (self.tab, self.panel, self.under) = (Tab::Editor, true, roll::Under::Velocity);
+                self.status = if self.on_drum_grid() {
+                    "Pick “A loud one” below, then click a hit. Again, and it's as it was".into()
+                } else {
+                    "Each line at the bottom is how hard a note's played. Drag one up for louder, down for softer"
+                        .into()
+                };
+            }
+            Message::FindRecording => {
+                let of = |t: &crate::model::Track| t.clips.iter().find(|c| c.audio.is_some()).map(|c| c.id);
+                let mine = self.track.and_then(|t| self.set.track(t)).and_then(of);
+                match mine.or_else(|| self.set.tracks.iter().find_map(of)) {
+                    Some(c) => {
+                        let task = self.update(Message::OpenClip(c));
+                        self.status = "This is the recording: its fades, speed, pitch and more are below".into();
+                        return task;
+                    }
+                    None => {
+                        self.status =
+                            "There are no recordings in this song yet. Record one, or drop a sound file here".into();
+                    }
+                }
+            }
             Message::Legato => {
                 let len = self.open_clip().map(|(_, c)| c.extent()).unwrap_or(4.0);
                 self.notes_op(|n, _| edit::legato(n, len));
+                self.status =
+                    self.notes_said("lasts till the next now, with no gaps", "last till the next now, with no gaps");
             }
             Message::Transpose(_) if self.open_clip().is_none_or(|(_, c)| c.notes.is_empty()) => {
                 self.status = "Open a clip with notes in it first".into();
@@ -7440,10 +7483,25 @@ impl App {
             Message::FitScale => {
                 if let Some((root, i)) = self.key_now() {
                     let mask = roll::SCALES[i].1;
+                    let was = self.set.clone();
                     self.notes_op(|n, _| edit::fit_scale(n, root, &mask));
+                    let key = format!("{} {}", roll::NAMES[root as usize], roll::SCALES[i].0.to_lowercase());
+                    self.status = if self.set == was {
+                        format!("They're all in {key} already")
+                    } else {
+                        format!("What wasn't in {key} is now. Undo ({}) puts it back", tips::keys("Cmd+Z"))
+                    };
+                } else {
+                    self.status = "Choose a key first: where it says Any notes, above them".into();
                 }
             }
-            Message::Humanize => self.notes_op(|n, _| edit::humanize(n, 0.02, 0.08)),
+            Message::Humanize => {
+                self.notes_op(|n, _| edit::humanize(n, 0.02, 0.08));
+                self.status = self.notes_said(
+                    "is a touch looser now, as if played by hand",
+                    "are a touch looser now, as if played by hand",
+                );
+            }
             Message::Chord(name) => {
                 let Some(iv) = roll::CHORDS.iter().find(|(n, _)| *n == name).map(|(_, i)| *i) else {
                     return Task::none();
@@ -7500,7 +7558,16 @@ impl App {
                 self.any_notes = k == "Any notes";
             }
             Message::StepInput => {
+                if self.step.is_none() && self.open_clip().is_none() {
+                    self.status = "Open a clip first: that's where the notes go".into();
+                    return Task::none();
+                }
                 self.step = if self.step.is_some() { None } else { Some(0.0) };
+                self.status = if self.step.is_some() {
+                    "Play a key and its note goes in, then the line moves on for the next. The same again stops".into()
+                } else {
+                    "Keys only play again now".into()
+                };
             }
 
             // view
@@ -8571,6 +8638,20 @@ impl App {
                 match list.into_iter().nth(i) {
                     Some((_, _, m)) => {
                         // (what's about how things look can be done where you are)
+                        // (what's for notes finds some, where it's plain whose: nobody'd guess to open them first)
+                        let for_notes = matches!(
+                            m,
+                            Message::Quantize
+                                | Message::Humanize
+                                | Message::Legato
+                                | Message::FitScale
+                                | Message::Transpose(_)
+                                | Message::HowHard
+                                | Message::StepInput
+                        );
+                        if for_notes && !self.has_notes() && !self.home {
+                            self.open_some_notes();
+                        }
                         self.home &= matches!(m, Message::Size(_) | Message::Paper(_) | Message::FullScreen);
                         return self.update(m);
                     }
@@ -9461,6 +9542,31 @@ impl App {
             let key = if low || matches!(t.instrument, Instrument::Kit { .. }) { 36 } else { 60 };
             self.sound_note(id, key);
         }
+    }
+
+    fn has_notes(&self) -> bool {
+        self.open_clip().is_some_and(|(_, c)| c.audio.is_none() && !c.notes.is_empty())
+    }
+
+    /// Open the clip of notes on the chosen track: the one the playhead's in, or else its first.
+    fn open_some_notes(&mut self) {
+        let Some(t) = self.track.and_then(|t| self.set.track(t)) else { return };
+        let with = |c: &&Clip| c.audio.is_none() && !c.notes.is_empty();
+        let here = |c: &&Clip| (c.start..c.start + c.length).contains(&self.playhead);
+        let c = t.clips.iter().filter(with).find(here).or(t.clips.iter().find(with)).map(|c| c.id);
+        if let Some(c) = c {
+            let _ = self.act(Message::OpenClip(c));
+        }
+    }
+
+    /// What's been done to the notes chosen, or to them all if none are.
+    fn notes_said(&self, one: &str, many: &str) -> String {
+        let which = match self.notes.len() {
+            0 => format!("Every note in the clip {one}"),
+            1 => format!("The note {one}"),
+            n => format!("Those {n} notes {many}"),
+        };
+        format!("{which}. Undo ({}) puts it back", tips::keys("Cmd+Z"))
     }
 
     /// The layer that plays instead of one of a kit's drums, if there is one.

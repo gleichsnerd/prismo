@@ -4758,6 +4758,43 @@ fn a_waltz() {
     assert_eq!(app.set.tracks[1].clips[0].length, 16.0);
 }
 
+/// What's found is done, or says what it needs: nothing that's picked just does nothing. What's for notes
+/// opens the chosen track's.
+#[test]
+fn whats_found_does_something() {
+    let ask = |q: &str, open: bool| {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::Template("beat".into()));
+        let _ = app.update(Message::ReadyMade(app.set.tracks[1].id));
+        if !open {
+            let _ = app.update(Message::SelectClip(None));
+            let _ = app.update(Message::CloseEditor);
+        }
+        app.status.clear();
+        let was = app.set.clone();
+        let _ = app.update(Message::OpenPalette);
+        let _ = app.update(Message::PaletteQuery(q.into()));
+        let _ = app.update(Message::PaletteRun(0));
+        (app.status.clone(), app.set != was, app.open)
+    };
+    for open in [true, false] {
+        for q in ["sounds robotic", "legato", "transpose", "quantize"] {
+            let (said, changed, clip) = ask(q, open);
+            assert!(!said.is_empty() && changed && clip.is_some(), "{q} {open}: {said}");
+        }
+        for (q, says) in [
+            ("note louder", "Each line at the bottom"),
+            ("volume slowly up", "Click the volume line under Bass"),
+            ("play backwards", "There are no recordings"),
+            ("step input", "Play a key"),
+            ("notes into the scale", ""),
+        ] {
+            let (said, _, _) = ask(q, open);
+            assert!(!said.is_empty() && said.starts_with(says), "{q} {open}: {said}");
+        }
+    }
+}
+
 /// A clumsy hand does no harm: a shake isn't a drag, a drag can be called off, and what can't be is explained.
 #[test]
 fn dragging_forgives() {

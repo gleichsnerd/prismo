@@ -53,6 +53,7 @@
   goes round: there used to be silence for half of it.
 - Find understands more of what people say: "sounds robotic", "warmer", "ringtone", "lost my song".
 - Full screen, by F11 or from Find.
+- What you pick in Find opens the notes it needs, and always says what it did or what to do next.
 - Next sound: after picking a sound, one press tries the one after it, while the song goes on.
 - Change the beats in a bar and ready-made music goes with it; what you add after fits, and in 3/4 there are waltzes. Press 4/4 at the top to get there.
 - Change one drum: point at its name in the squares and press Change for the same drum from any other kit. Knobs of the plain kit now start from where each drum really is.

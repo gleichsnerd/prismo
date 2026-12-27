@@ -153,7 +153,7 @@ const ASKED: &[(&[&str], &[&str])] = &[
     (&["old song", "last song", "my songs"], &["open a project", "start screen"]),
     (&["another song"], &["copy", "paste", "open a project"]),
     (&["drum fill"], &["ready-made beats", "split clips"]),
-    (&["note louder", "note quieter", "louder note", "one note"], &["clip editor", "add velocity"]),
+    (&["note louder", "note quieter", "louder note", "one note"], &["how hard each", "add velocity"]),
     (&["mute a note", "silence a note"], &["clip editor"]),
     (&["chop"], &["split clips", "change a recording"]),
     (
@@ -400,6 +400,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Keyboard shortcuts".into(), "".into(), Message::Help(Some(super::help::SHEET))),
         ("Sound and effects of the track".into(), "".into(), Message::SetTab(Tab::Devices)),
         ("Clip editor".into(), "".into(), Message::SetTab(Tab::Editor)),
+        ("How hard each note's played: louder or softer".into(), "".into(), Message::HowHard),
         ("Tempo, key, time signatures and parts of the song".into(), "".into(), Message::SetTab(Tab::Song)),
         ("Setup: audio and MIDI input".into(), "".into(), Message::SetTab(Tab::Setup)),
         ("Buffer, sample rate and computer cores".into(), "".into(), Message::MoreSetup(true)),
@@ -503,7 +504,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         all.push(("Change a recording: fades, speed, pitch, loudness, backwards".into(), "".into(), go));
     } else {
         let how = "Change a recording (choose one first): fades, speed, pitch, loudness, backwards";
-        all.push((how.into(), "".into(), Message::SetTab(Tab::Editor)));
+        all.push((how.into(), "".into(), Message::FindRecording));
     }
     // the chosen track first, then the others by name
     let others = app.set.tracks.iter().filter(|t| Some(t.id) != app.track && t.kind != Kind::Master);
@@ -827,6 +828,8 @@ mod tests {
             ("lost my song", "Open a project"),
             ("volume slowly up", "Draw changes to the track's volume"),
             ("left ear", "Add Utility"),
+            ("note louder", "How hard each"),
+            ("louder", "Louder: turn"),
             ("chop up", "Split clips"),
             ("move everything", "Select everything"),
             ("too quiet", "Louder"),
