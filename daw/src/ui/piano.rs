@@ -5,6 +5,7 @@
 //! hand or by mouse, and records.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use iced::keyboard::{self, key::Code, key::Physical};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text};
@@ -28,6 +29,8 @@ const WHITE: usize = 10;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Press {
     Note(u8, bool),
+    /// a note that was only tapped has been heard now
+    Heard(u8, Instant),
     Octave(i32),
 }
 
@@ -86,7 +89,14 @@ pub struct Held {
     track: u64,
     /// played as a MIDI keyboard's would be (so it's recorded)
     live: bool,
+    since: Instant,
+    /// let go of already, but too soon to have been heard: it's ended when it has been
+    up: bool,
 }
+
+/// The least a note lasts. (A tap on a trackpad is over as it begins, and would be no more than a tick, or, of a
+/// soft sound, nothing.)
+const LEAST: Duration = Duration::from_millis(100);
 
 impl App {
     pub fn piano_on(&self) -> bool {
@@ -174,7 +184,8 @@ impl App {
         at + self.octave * 12
     }
 
-    pub(super) fn piano_press(&mut self, p: Press) {
+    pub(super) fn piano_press(&mut self, p: Press) -> iced::Task<Message> {
+        let none = iced::Task::none;
         match p {
             Press::Octave(_) if self.drums() => {}
             Press::Octave(by) => {
@@ -191,12 +202,17 @@ impl App {
             }
             Press::Note(n, true) => {
                 // (held down, a key goes on being pressed)
-                if self.held.iter().any(|h| h.n == n) {
-                    return;
+                if self.held.iter().any(|h| h.n == n && !h.up) {
+                    return none();
+                }
+                // (tapped again before the last had its time)
+                if let Some(i) = self.held.iter().position(|h| h.n == n) {
+                    let h = self.held.remove(i);
+                    self.stop_note(h);
                 }
                 let Some(t) = self.playable() else {
                     self.status = "Choose a synth or drum track to play".into();
-                    return;
+                    return none();
                 };
                 // (with none armed, it's the chosen one that hears)
                 let (track, live) =
@@ -204,9 +220,9 @@ impl App {
                 if let Some(why) = self.unheard(t) {
                     self.status = format!("{why}, so what you play is silent");
                 }
-                let Ok(key) = u8::try_from(self.lowest() + n as i32) else { return };
+                let Ok(key) = u8::try_from(self.lowest() + n as i32) else { return none() };
                 let key = key.min(127);
-                self.held.push(Held { n, key, track, live });
+                self.held.push(Held { n, key, track, live, since: Instant::now(), up: false });
                 self.touched = Some(std::time::Instant::now());
                 self.send(match live {
                     true => Command::Live { key, velocity: 0.8, on: true },
@@ -214,12 +230,26 @@ impl App {
                 });
             }
             Press::Note(n, false) => {
-                if let Some(i) = self.held.iter().position(|h| h.n == n) {
+                if let Some(i) = self.held.iter().position(|h| h.n == n && !h.up) {
+                    let since = self.held[i].since;
+                    let left = LEAST.saturating_sub(since.elapsed());
+                    if !left.is_zero() {
+                        self.held[i].up = true;
+                        let then = async move { tokio::time::sleep(left).await };
+                        return iced::Task::perform(then, move |_| Message::Piano(Press::Heard(n, since)));
+                    }
+                    let h = self.held.remove(i);
+                    self.stop_note(h);
+                }
+            }
+            Press::Heard(n, since) => {
+                if let Some(i) = self.held.iter().position(|h| h.n == n && h.up && h.since == since) {
                     let h = self.held.remove(i);
                     self.stop_note(h);
                 }
             }
         }
+        none()
     }
 
     /// What's marked on the keys: the notes that go with the song.

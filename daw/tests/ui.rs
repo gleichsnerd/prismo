@@ -1472,6 +1472,50 @@ fn letters_are_notes() {
     assert_eq!(stroke(Code::KeyS, true), None);
 }
 
+/// A key that's only tapped sounds for long enough to be heard, and then stops; one that's held stops when it's
+/// let go of.
+#[test]
+fn a_tap_is_heard() {
+    use futures::StreamExt;
+    use prismo_daw::ui::piano::Press;
+    use std::time::{Duration, Instant};
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+    let _ = app.update(Message::TogglePiano);
+    let press = |app: &mut App, on: bool| app.update(Message::Piano(Press::Note(0, on)));
+    let _ = press(&mut app, true);
+    let began = Instant::now();
+    let first = press(&mut app, false);
+    assert_eq!(app.notes_held().len(), 1, "it's hardly begun");
+    // what's to come of it: that note's end, when it's had its time
+    let comes = |task| {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let mut s = iced_test::runtime::task::into_stream(task).expect("something to come");
+            loop {
+                match s.next().await.expect("a message") {
+                    iced_test::runtime::Action::Output(m) => return m,
+                    _ => continue,
+                }
+            }
+        })
+    };
+    let end = comes(first);
+    assert!(began.elapsed() >= Duration::from_millis(95), "{:?}", began.elapsed());
+    // tapped again meanwhile, it's a new note: the first one's end isn't the end of it
+    let _ = press(&mut app, true);
+    let _ = app.update(end);
+    assert_eq!(app.notes_held().len(), 1);
+    let second = press(&mut app, false);
+    let end = comes(second);
+    let _ = app.update(end);
+    assert!(app.notes_held().is_empty());
+    // held, there's nothing to wait for
+    let _ = press(&mut app, true);
+    std::thread::sleep(Duration::from_millis(120));
+    let _ = press(&mut app, false);
+    assert!(app.notes_held().is_empty());
+}
+
 /// Beats and tunes land where they belong, one after another, as notes.
 #[test]
 fn beats_and_tunes() {

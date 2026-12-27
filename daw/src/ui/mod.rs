@@ -7976,7 +7976,7 @@ impl App {
                 return iced::widget::operation::focus("palette");
             }
             Message::TogglePiano => self.set_piano(!self.piano),
-            Message::Piano(p) => self.piano_press(p),
+            Message::Piano(p) => return self.piano_press(p),
             Message::PianoOff => {
                 self.let_go();
                 crate::reader::front(false);
@@ -12208,14 +12208,14 @@ mod from_the_end {
         (app.set.looping, app.playing, app.playhead) = (false, true, 90.0);
         assert!(app.over().is_some());
         // but playing with the letters does, for as long as that goes on
-        app.piano_press(piano::Press::Note(0, true));
-        app.piano_press(piano::Press::Note(0, false));
+        let _ = app.piano_press(piano::Press::Note(0, true));
+        let _ = app.piano_press(piano::Press::Note(0, false));
         assert_eq!(app.over(), None);
         app.touched = app.touched.map(|t| t - Duration::from_secs(20));
         assert!(app.over().is_some());
         // (and what was played for the recording isn't playing along with it)
-        app.piano_press(piano::Press::Note(0, true));
-        app.piano_press(piano::Press::Note(0, false));
+        let _ = app.piano_press(piano::Press::Note(0, true));
+        let _ = app.piano_press(piano::Press::Note(0, false));
         let _ = app.update(Message::TogglePlay);
         assert!(app.touched.is_none());
         // and wherever it's put, it's in sight
