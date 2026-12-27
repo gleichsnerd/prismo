@@ -160,6 +160,7 @@ const ASKED: &[(&[&str], &[&str])] = &[
         &["voice sound", "my voice", "clean up", "vocals sound", "clearer", "podcast", "pop filter"],
         &["clear voice", "add parametric eq", "add gate"],
     ),
+    (&["silence", "gap", "drop out", "for a bar", "go quiet", "break"], &["leave a bar empty", "split clips"]),
     (&["breath"], &["add gate", "split clips"]),
     // (which of these there are goes by what's on the track)
     (
@@ -301,6 +302,11 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Undo".into(), "".into(), Message::Undo),
         ("Redo".into(), "".into(), Message::Redo),
         ("Split clips at the playhead".into(), "".into(), Message::Split),
+        (
+            "Leave a bar empty: the one at the playhead, in what's chosen".into(),
+            "".into(),
+            Message::EmptyBar(app.playhead),
+        ),
         ("Join clips".into(), "".into(), Message::Join),
         ("Duplicate".into(), "".into(), Message::Duplicate),
         ("Copy".into(), "".into(), Message::Copy),

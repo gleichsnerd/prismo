@@ -580,6 +580,9 @@ pub enum Message {
     DeleteSelected,
     Duplicate,
     Split,
+    /// split what's chosen at a beat; take out what of it is in the bar that beat's in
+    SplitAt(f64),
+    EmptyBar(f64),
     Join,
     Copy,
     Cut,
@@ -1515,7 +1518,8 @@ fn step_name(m: &Message) -> String {
         "ClipMute" => "Silence a clip",
         "HearAll" => "Hear every track",
         "TurnDown" => "Turn the song down",
-        "Split" => "Split a clip",
+        "Split" | "SplitAt" => "Split a clip",
+        "EmptyBar" => "Leave a bar empty",
         "Join" => "Join clips",
         "Duplicate" => "Copy what was chosen",
         "Paste" => "Paste",
@@ -3129,8 +3133,8 @@ impl App {
                     m.at.y -= self.lanes_y;
                 }
                 match m.of {
-                    guide::MenuOf::ClipInto(_) => {}
-                    guide::MenuOf::Clip(c) => {
+                    guide::MenuOf::ClipInto(..) => {}
+                    guide::MenuOf::Clip(c, _) => {
                         if !self.selected.contains(&c) {
                             self.selected = vec![c];
                         }
@@ -6640,8 +6644,26 @@ impl App {
                     self.selected = ids;
                 }
             }
-            Message::Split => {
-                let at = self.playhead;
+            Message::EmptyBar(beat) => {
+                let (bar, from, long) = crate::time::bar_of(&self.set, beat);
+                let sel = self.selected.clone();
+                if sel.is_empty() {
+                    self.status = "Choose a clip first: that's what goes quiet for a bar".into();
+                    return Task::none();
+                }
+                let mut left = vec![];
+                let was = self.set.clone();
+                self.edit(|s| left = sel.iter().flat_map(|c| edit::empty(s, *c, from, from + long)).collect());
+                if self.set == was {
+                    self.status = format!("There's nothing of it in bar {} to take out", bar + 1);
+                    return Task::none();
+                }
+                self.selected = left;
+                self.after_history();
+                self.status = format!("Bar {} is empty there now, and what's after it stays where it was", bar + 1);
+            }
+            Message::Split | Message::SplitAt(_) => {
+                let at = if let Message::SplitAt(b) = message { b } else { self.playhead };
                 let sel = self.selected.clone();
                 let mut made = vec![];
                 self.edit(|s| {

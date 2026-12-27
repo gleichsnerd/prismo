@@ -1692,6 +1692,22 @@ pub fn cut_out(set: &mut Set, clip: u64, from: f64, to: f64, close: bool) -> Opt
     after.or((gone != clip).then_some(clip))
 }
 
+/// Take out what a clip has between two beats, leaving a gap. Gives what's left of it.
+pub fn empty(set: &mut Set, clip: u64, from: f64, to: f64) -> Vec<u64> {
+    let Some((track, start, end)) = set.clip(clip).map(|(t, c)| (t.id, c.start, c.start + c.length)) else {
+        return vec![];
+    };
+    if to <= start + 1e-6 || from >= end - 1e-6 {
+        return vec![clip];
+    }
+    let after = split(set, clip, to);
+    let gone = split(set, clip, from).unwrap_or(clip);
+    if let Some(t) = set.track_mut(track) {
+        t.clips.retain(|x| x.id != gone);
+    }
+    (gone != clip).then_some(clip).into_iter().chain(after).collect()
+}
+
 /// Have a part of the song change places with the one after it, music and all.
 pub fn part_later(set: &mut Set, marker: usize) {
     if !can_go_later(set, marker) {

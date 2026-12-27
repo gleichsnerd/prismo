@@ -1698,6 +1698,11 @@ impl Set {
         }
     }
 
+    /// The line of the timeline's grid nearest a beat (the beat itself, if it's off).
+    pub fn near(&self, beat: f64) -> f64 {
+        if self.snap <= 0.0 { beat } else { (beat / self.snap).round() * self.snap }
+    }
+
     /// The mix as it is now.
     pub fn snapshot(&self, name: &str) -> Snapshot {
         Snapshot {

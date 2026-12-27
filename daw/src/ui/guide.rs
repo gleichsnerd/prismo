@@ -125,9 +125,10 @@ impl Tool {
 /// What a right-click menu is for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuOf {
-    Clip(u64),
+    /// a clip, and the beat of the song that was pointed at in it
+    Clip(u64, Option<f64>),
     /// what a clip can be made into
-    ClipInto(u64),
+    ClipInto(u64, Option<f64>),
     Track(u64),
     /// what can be done to the open clip's notes, and a kind of it
     Notes(Option<Tool>),
@@ -466,7 +467,7 @@ impl App {
                 .into()
         };
         match &m.of {
-            MenuOf::Clip(id) => {
+            MenuOf::Clip(id, at) => {
                 let Some((_, c)) = self.set.clip(*id) else { return Space::new().into() };
                 items.push(item("Open", "Double-click", false, vec![Message::OpenClip(*id)]));
                 if self.can_loop(*id) {
@@ -481,18 +482,32 @@ impl App {
                     let part: String = part.chars().take(14).collect();
                     items.push(item(&format!("Repeat to the end of {part}"), "", false, vec![Message::FillPart(*id)]));
                 }
-                items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
+                let inside = |b: f64| b > c.start + 1e-6 && b < c.start + c.length - 1e-6;
+                if let Some(b) = at.map(|b| self.set.near(b)).filter(|b| inside(*b)) {
+                    items.push(item("Split here", "", false, vec![Message::SplitAt(b)]));
+                }
+                // (it's of use only where the playhead's over it, unless there's no other way)
+                if at.is_none() || inside(self.playhead) {
+                    items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
+                }
+                if let Some(b) = at {
+                    let (bar, from, long) = crate::time::bar_of(&self.set, *b);
+                    if c.start < from - 1e-6 || c.start + c.length > from + long + 1e-6 {
+                        let words = format!("Leave bar {} empty", bar + 1);
+                        items.push(item(&words, "", false, vec![Message::EmptyBar(*b)]));
+                    }
+                }
                 items.push(item(if c.mute { "Unmute" } else { "Mute" }, "Shift+M", false, vec![Message::ClipMute]));
                 items.push(item("Copy", "Cmd+C", false, vec![Message::Copy]));
                 items.push(item("Cut", "Cmd+X", false, vec![Message::Cut]));
                 items.push(rule());
-                items.push(page("Turn it into\u{2026}", MenuOf::ClipInto(*id)));
+                items.push(page("Turn it into\u{2026}", MenuOf::ClipInto(*id, *at)));
                 items.push(colors(|_, i| Message::ClipColor(i), *id, c.color));
                 items.push(item("Delete", "Delete", true, vec![Message::DeleteSelected]));
             }
-            MenuOf::ClipInto(id) => {
+            MenuOf::ClipInto(id, at) => {
                 let Some((_, c)) = self.set.clip(*id) else { return Space::new().into() };
-                items.push(page("\u{2190} Turn it into", MenuOf::Clip(*id)));
+                items.push(page("\u{2190} Turn it into", MenuOf::Clip(*id, *at)));
                 items.push(rule());
                 use crate::hear::What;
                 if c.audio.is_some() {

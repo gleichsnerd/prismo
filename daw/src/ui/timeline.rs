@@ -695,7 +695,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 let p = cursor.position_in(bounds)?;
                 let at = cursor.position()?;
                 let of = match (self.hit(p), self.row_at(p.y).map(|i| &self.rows[i])) {
-                    (Some((_, c, _)), _) => MenuOf::Clip(c.id),
+                    (Some((_, c, _)), _) => MenuOf::Clip(c.id, Some(self.beat(p.x))),
                     (_, Some(r)) if r.lane.is_none() => MenuOf::Lane(r.track, self.beat(p.x).max(0.0)),
                     _ => return None,
                 };
@@ -762,7 +762,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                     {
                         state.drag = None;
                         let at = Point::new(bounds.x + below.x, bounds.y + below.y);
-                        let menu = Menu { at, of: MenuOf::Clip(id) };
+                        let menu = Menu { at, of: MenuOf::Clip(id, None) };
                         return Some(Action::publish(Message::OpenMenu(menu)).and_capture());
                     }
                     let pick = if state.modifiers.shift() {

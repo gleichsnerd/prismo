@@ -938,6 +938,11 @@ impl<'a> TextField<'a> {
         (self.left, self.dropped) = (Some(left), Some(dropped));
         self
     }
+    /// What Escape is while writing here, if it's to do more than let go of the keys.
+    pub fn on_escape(mut self, m: Message) -> Self {
+        self.dropped = Some(m);
+        self
+    }
     /// Enter leaves the keys here: there's another line to come.
     pub fn stays(mut self) -> Self {
         self.stays = true;

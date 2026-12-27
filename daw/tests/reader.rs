@@ -444,16 +444,16 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
         }),
     );
     let menus: [(&str, fn(&mut App) -> MenuOf); 9] = [
-        ("a clip", |a| MenuOf::Clip(a.set.tracks[0].clips[0].id)),
-        ("a drum clip", |a| MenuOf::Clip(a.set.tracks[2].clips[0].id)),
+        ("a clip", |a| MenuOf::Clip(a.set.tracks[0].clips[0].id, Some(2.0))),
+        ("a drum clip", |a| MenuOf::Clip(a.set.tracks[2].clips[0].id, Some(2.0))),
         ("a recording", |a| {
             recording(a);
-            MenuOf::Clip(a.set.tracks.last().unwrap().clips[0].id)
+            MenuOf::Clip(a.set.tracks.last().unwrap().clips[0].id, Some(2.0))
         }),
-        ("a clip, into", |a| MenuOf::ClipInto(a.set.tracks[0].clips[0].id)),
+        ("a clip, into", |a| MenuOf::ClipInto(a.set.tracks[0].clips[0].id, Some(2.0))),
         ("a recording, into", |a| {
             recording(a);
-            MenuOf::ClipInto(a.set.tracks.last().unwrap().clips[0].id)
+            MenuOf::ClipInto(a.set.tracks.last().unwrap().clips[0].id, Some(2.0))
         }),
         ("a square", |a| {
             let _ = a.update(Message::SetView(View::Clips));

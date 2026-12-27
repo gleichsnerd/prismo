@@ -554,6 +554,7 @@ impl App {
                 .id("rename")
                 .on_input(move |s| Message::RenameTrack(id, s))
                 .on_submit(Message::Rename(None))
+                .on_escape(Message::Rename(None))
                 .font(SANS)
                 .size(13)
                 .padding([2, 4])

@@ -1015,7 +1015,7 @@ fn everyday_jobs_are_in_sight() {
     open_menu(&mut app, 0);
     // (its tracks say Mute, too: it's the one between these two in the menu)
     drive(&mut app, |ui| {
-        let over = ui.find("Split at the playhead").unwrap().bounds();
+        let over = ui.find("Leave bar 1 empty").unwrap().bounds();
         let under = ui.find("Copy").unwrap().bounds();
         click(ui, Point::new(under.center_x(), (over.center_y() + under.center_y()) / 2.0));
     });
@@ -1055,7 +1055,7 @@ fn menus_stay_short() {
         drive(app, |ui| there = ui.find(w).is_ok());
         there
     };
-    for w in ["Open", "Duplicate", "Repeat it", "Split at the playhead", "Mute", "Copy", "Cut", "Delete"] {
+    for w in ["Open", "Duplicate", "Repeat it", "Split here", "Leave bar 1 empty", "Mute", "Copy", "Cut", "Delete"] {
         assert!(has(&mut app, w), "{w}");
     }
     assert!(!has(&mut app, "Drums, from its beat"));
@@ -4812,7 +4812,7 @@ fn a_chosen_clip_has_a_menu() {
     drive(&mut app, |ui| drag(ui, dots, dots));
     assert!(app.menu.is_none() && app.selected == [c.id], "the first click chooses it");
     drive(&mut app, |ui| drag(ui, dots, dots));
-    let Some(Menu { of: MenuOf::Clip(id), at }) = app.menu.clone() else { panic!("no menu") };
+    let Some(Menu { of: MenuOf::Clip(id, None), at }) = app.menu.clone() else { panic!("no menu") };
     assert!(id == c.id && (at.x - dots.x).abs() < 30.0 && at.y > dots.y && at.y < dots.y + 24.0, "{at:?}");
     assert_eq!(app.set, Set::demo());
     shot(&app, "clip-dots");
@@ -4822,6 +4822,63 @@ fn a_chosen_clip_has_a_menu() {
     let edge = Point::new(SIZE.width - 21.0, TOP + 12.0);
     drive(&mut app, |ui| drag(ui, edge, edge));
     assert!(app.menu.is_some());
+}
+
+/// Where a clip's pointed at, it can be cut there, or the bar there left empty.
+#[test]
+fn a_bar_is_left_empty() {
+    use prismo_daw::ui::guide::MenuOf;
+    let mut app = App::new(Set::demo(), None, false);
+    let track = app.set.tracks[0].id;
+    let c = app.set.tracks[0].clips[0].clone();
+    assert!(c.start == 0.0 && c.length >= 12.0);
+    let spot = Point::new(280.0 + 5.4 * app.zoom, TOP + 30.0);
+    let menu = |app: &mut App, does: &str| {
+        drive(app, |ui| {
+            ui.point_at(spot);
+            for e in
+                [mouse::Event::ButtonPressed(mouse::Button::Right), mouse::Event::ButtonReleased(mouse::Button::Right)]
+            {
+                let _ = ui.simulate([iced::Event::Mouse(e)]);
+            }
+        });
+        assert!(matches!(app.menu.as_ref().unwrap().of, MenuOf::Clip(_, Some(b)) if (b - 5.4).abs() < 0.1));
+        drive(app, |ui| drop(ui.click(does).unwrap()));
+    };
+    let spans = |app: &App| {
+        let mut all: Vec<_> = app.set.track(track).unwrap().clips.iter().map(|c| (c.start, c.length)).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        all
+    };
+    menu(&mut app, "Leave bar 2 empty");
+    assert_eq!(spans(&app), [(0.0, 4.0), (8.0, c.length - 8.0)], "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, Set::demo());
+    menu(&mut app, "Split here");
+    assert_eq!(spans(&app), [(0.0, 5.0), (5.0, c.length - 5.0)]);
+    // with nothing chosen, or nothing there, it says so
+    let _ = app.update(Message::EmptyBar(400.0));
+    assert!(app.status.contains("nothing of it in bar 101"), "{}", app.status);
+    let _ = app.update(Message::SelectClip(None));
+    let _ = app.update(Message::EmptyBar(0.0));
+    assert!(app.status.starts_with("Choose a clip first"), "{}", app.status);
+}
+
+/// One press of Escape puts Find away, though it's being written in.
+#[test]
+fn one_escape_is_enough() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::OpenPalette);
+    drive(&mut app, |ui| {
+        ui.click(iced_test::selector::id("palette")).unwrap();
+        ui.typewrite("sil");
+    });
+    assert_eq!(app.palette.as_ref().unwrap().0, "sil");
+    drive(&mut app, |ui| {
+        ui.click(iced_test::selector::id("palette")).unwrap();
+        ui.tap_key(iced::keyboard::key::Named::Escape);
+    });
+    assert!(app.palette.is_none());
 }
 
 /// Notes that are out of sight say so, and one press goes to them; and the view follows notes
