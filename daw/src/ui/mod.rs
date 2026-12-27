@@ -3321,6 +3321,8 @@ impl App {
                 }
                 self.playing = !self.playing;
                 self.asked = self.playing.then(std::time::Instant::now);
+                // (what was played before this isn't playing along with it)
+                self.touched = None;
                 self.send(if self.playing { Command::Play } else { Command::Stop });
             }
             Message::Stop => {
@@ -10158,10 +10160,12 @@ impl App {
     /// Whether the song's played to its end, and has died away: then it stops, and is ready to start again
     /// from here. (Not under a click, nor with others, nor someone playing along: that may be for more.)
     fn over(&self) -> Option<f64> {
-        let kept = self.recording || self.record_soon || self.set.metronome || self.lead.is_some() || self.piano;
-        // (someone playing along on a keyboard is given time to breathe)
+        let kept = self.recording || self.record_soon || self.set.metronome || self.lead.is_some();
+        // (someone playing along, on a keyboard or with the letters, is given time to breathe)
         let along = self.touched.is_some_and(|t| t.elapsed() < Duration::from_secs(15));
-        if !self.playing || kept || along || self.set.tracks.iter().any(|t| t.arm) {
+        // (a light that recording left on isn't one that was put on for more)
+        let ready = self.set.tracks.iter().any(|t| t.arm && Some(t.id) != self.lit);
+        if !self.playing || kept || along || ready {
             return None;
         }
         let from = self.nothing_after()?;
@@ -11607,6 +11611,26 @@ mod from_the_end {
         app.touched = app.touched.map(|t| t - Duration::from_secs(20));
         let _ = app.update(Message::Tick);
         assert_eq!((app.playing, app.playhead), (false, 0.0), "{}", app.status);
+        // what recording leaves on doesn't keep it from stopping: the letters, and the track's light
+        let mut app = App::new(Set::demo(), None, false);
+        let id = app.set.tracks[0].id;
+        let _ = app.update(Message::SelectTrack(id));
+        app.set_piano(true);
+        app.arm_for_piano();
+        assert!(app.set.tracks[0].arm && app.piano_on());
+        (app.set.looping, app.playing, app.playhead) = (false, true, 90.0);
+        assert!(app.over().is_some());
+        // but playing with the letters does, for as long as that goes on
+        app.piano_press(piano::Press::Note(0, true));
+        app.piano_press(piano::Press::Note(0, false));
+        assert_eq!(app.over(), None);
+        app.touched = app.touched.map(|t| t - Duration::from_secs(20));
+        assert!(app.over().is_some());
+        // (and what was played for the recording isn't playing along with it)
+        app.piano_press(piano::Press::Note(0, true));
+        app.piano_press(piano::Press::Note(0, false));
+        let _ = app.update(Message::TogglePlay);
+        assert!(app.touched.is_none());
         // and wherever it's put, it's in sight
         for (from, to) in [(400.0, 0.0), (0.0, 400.0), (400.0, 90.0)] {
             app.scroll = from;

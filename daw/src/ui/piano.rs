@@ -207,6 +207,7 @@ impl App {
                 let Ok(key) = u8::try_from(self.lowest() + n as i32) else { return };
                 let key = key.min(127);
                 self.held.push(Held { n, key, track, live });
+                self.touched = Some(std::time::Instant::now());
                 self.send(match live {
                     true => Command::Live { key, velocity: 0.8, on: true },
                     false => Command::NoteOn { track, key, velocity: 0.8 },
@@ -270,6 +271,7 @@ impl App {
                 }
             }
         });
+        self.lit = Some(id);
     }
 
     /// The keys in the Studio: outlines, lit in the page's colour as they're played.
