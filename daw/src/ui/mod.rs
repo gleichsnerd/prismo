@@ -2763,6 +2763,8 @@ impl App {
         let stays = self.recording || self.status.ends_with('…') || self.just_made();
         let before = if self.within == 0 && !stays { std::mem::take(&mut self.status) } else { self.status.clone() };
         let (edits, chosen) = (self.edits, self.track);
+        // (a note's just been picked: there's what to do with that one to say)
+        let picks = matches!(&message, Message::SelectNotes(n) if !n.is_empty() && *n != self.notes);
         self.within += 1;
         let mut task = self.act(message);
         self.within -= 1;
@@ -2771,7 +2773,7 @@ impl App {
             self.keep_looping();
         }
         // what was said before stands till something else is, or till the song's been changed since
-        if self.within == 0 && self.status.is_empty() && self.edits == edits {
+        if self.within == 0 && self.status.is_empty() && self.edits == edits && !picks {
             self.status.clone_from(&before);
         }
         // what's folded away isn't what's chosen, where it can't be seen (the mixer has them all)

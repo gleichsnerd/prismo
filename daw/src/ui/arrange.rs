@@ -734,6 +734,29 @@ impl App {
         .into()
     }
 
+    /// What the chosen notes are, and what's to be done with them.
+    fn about_notes(&self) -> Option<String> {
+        if self.recording
+            || self.on_drum_grid()
+            || !self.on_notes()
+            || !matches!(self.view, View::Arrange | View::Clips)
+        {
+            return None;
+        }
+        let (_, c) = self.open_clip()?;
+        Some(match self.notes[..] {
+            [] => return None,
+            [one] => format!(
+                "This note's {}. Drag it to move it, or its end to make it longer. The arrow keys move it too, and Delete takes it out.",
+                super::roll::key_name(c.notes.get(one)?.key)
+            ),
+            _ => format!(
+                "{} notes picked. Drag one to move them all. The arrow keys move them too, and Delete takes them out.",
+                self.notes.len()
+            ),
+        })
+    }
+
     pub fn footer(&self) -> Element<'_, Message> {
         let kind = self.track.and_then(|id| self.set.track(id)).map(|t| t.kind);
         let hint = match (self.view, self.tab, self.panel && self.open.is_some()) {
@@ -800,6 +823,8 @@ impl App {
             }
             _ => "Double-click a row to add a clip. A track and a chosen clip each have a \u{2026} for more",
         };
+        // with a note in hand, it's about that one
+        let hint = self.about_notes().unwrap_or_else(|| hint.into());
         // no sound is the first thing to put right, so it stays until it is
         let silent: Element<_> = if self.output.is_none() {
             tip(

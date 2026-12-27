@@ -2882,6 +2882,41 @@ fn another_beat_or_tune() {
     }
 }
 
+/// With a note chosen, what's said at the bottom is about that note.
+#[test]
+fn a_note_in_hand() {
+    use prismo_daw::model::Instrument;
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::sampler("Grand piano")));
+    let _ = app.update(Message::ReadyMade(app.track.unwrap()));
+    let says = |app: &mut App, what: &str| {
+        app.status.clear();
+        let mut there = false;
+        drive(app, |ui| there = ui.find(what).is_ok());
+        there
+    };
+    let one = |note: &str| {
+        format!(
+            "This note's {note}. Drag it to move it, or its end to make it longer. The arrow keys move it too, and Delete takes it out."
+        )
+    };
+    let _ = app.update(Message::SelectNotes(vec![0]));
+    let key = |app: &App| prismo_daw::ui::roll::key_name(app.set.tracks[0].clips[0].notes[0].key);
+    let was = key(&app);
+    assert_eq!(app.status, "", "what was said before isn't in the way");
+    assert!(says(&mut app, &one(&was)));
+    shot(&app, "note-in-hand");
+    // and it's true: up goes up, and Delete's for the note, not the clip
+    let _ = app.update(Message::MoveNotes { keys: 1, beats: 0.0, copy: false });
+    let _ = app.update(Message::SelectNotes(vec![0, 1]));
+    let many = "2 notes picked. Drag one to move them all. The arrow keys move them too, and Delete takes them out.";
+    assert!(says(&mut app, many));
+    let had = app.set.tracks[0].clips[0].notes.len();
+    let _ = app.update(Message::DeleteSelected);
+    assert_eq!(app.set.tracks[0].clips[0].notes.len(), had - 2);
+    assert!(!says(&mut app, many));
+}
+
 #[test]
 fn a_crossfader_when_its_wanted() {
     use prismo_daw::ui::View;
