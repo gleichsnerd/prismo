@@ -64,7 +64,7 @@ the screen and the line at the bottom of the window say most of it.
 **Playing**
 
 - [ ] The letters play with no delay worth noticing. So does a USB or Bluetooth keyboard.
-- [ ] Double-click a clip, *Loop it*, then the red button. What you play is there the next time round,
+- [ ] Double-click a clip, *Loop while I work*, then the red button. What you play is there the next time round,
       and in time.
 - [ ] Press the red button while the song's playing. It records from there and doesn't jump.
 - [ ] On *Clips*, play a clip in with the red button, then another while the first goes round.

@@ -254,7 +254,7 @@ impl App {
         let (_, clip) = self.set.clip(id)?;
         rows.keyed("Open", "Double-click", [Message::OpenClip(id)]);
         if self.can_loop(id) {
-            let words = if self.clip_loops().is_some() { "Stop looping" } else { "Loop it" };
+            let words = if self.clip_loops().is_some() { "Stop looping" } else { "Loop while I work" };
             rows.keyed(words, "Shift+Space", [Message::OpenClip(id), Message::LoopClip]);
         }
         rows.rule();

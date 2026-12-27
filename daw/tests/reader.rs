@@ -285,6 +285,17 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
         let sound: Vec<f32> = (0..192_000).map(|i| (i as f32 * 0.03).sin() * 0.3).collect();
         let _ = a.update(Message::AudioLoaded(vec![("words.wav".into(), Ok(std::sync::Arc::new(Audio::new(sound))))]));
     }
+    // Everything there can be over the notes at once.
+    add(
+        "a clip with a key picked, going round".into(),
+        Box::new(|a| {
+            let c = a.set.tracks[0].clips[0].id;
+            for m in [Message::OpenClip(c), Message::ScaleKind("Minor pentatonic".into()), Message::LoopClip] {
+                let _ = a.update(m);
+            }
+            assert!(a.clip_loops().is_some() && a.scale.is_some());
+        }),
+    );
     #[cfg(not(target_os = "macos"))]
     prismo_daw::au_host::sys::install();
     fn plugins(a: &mut App) {

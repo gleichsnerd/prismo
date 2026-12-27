@@ -1053,7 +1053,7 @@ fn a_clip_loops_while_its_worked_on() {
     let (keys, tune) = (app.set.tracks[3].clips[0].clone(), app.set.tracks[4].clips[0].clone());
     let _ = app.update(Message::OpenClip(tune.id));
     drive(&mut app, |ui| {
-        ui.click("Loop it").unwrap();
+        ui.click("Loop while I work").unwrap();
     });
     // With no sound here, that's shown how to put right.
     let _ = app.update(Message::SetTab(Tab::Editor));

@@ -109,7 +109,7 @@ impl App {
         let words = match on {
             Some(_) => "Stop looping",
             None if self.part_to_loop().is_some() => "Loop this part",
-            None => "Loop it",
+            None => "Loop while I work",
         };
         let alone = on.map(|(_, alone)| small("Alone", alone, MINT(), Message::LoopAlone));
         Some(row![small(words, on.is_some(), MINT(), Message::LoopClip), alone].spacing(4).into())

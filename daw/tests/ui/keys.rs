@@ -362,7 +362,7 @@ fn escape_gives_the_name_back() {
             spot = match (id, what) {
                 (Some(id), _) => ui.find(iced_test::selector::id(id)).ok().map(|b| b.bounds().center()),
                 (_, "Project name") => Some(Point::new(120.0, 23.0)),
-                _ => Some(Point::new(80.0, ui.find("Loop it").unwrap().bounds().center_y())),
+                _ => Some(Point::new(80.0, ui.find("Loop while I work").unwrap().bounds().center_y())),
             };
         });
         let spot = spot.unwrap();

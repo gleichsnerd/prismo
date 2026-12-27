@@ -373,7 +373,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         NoteFx(..) => ("Change what it does to the notes, or turn it off and on", ""),
         RemoveNoteFx(..) => ("Take this note effect off", ""),
         AddNoteFx(_, d) => (d.words(), ""),
-        ClipLoop => ("Play it round and round. Then drag its right edge to go on for longer", "Shift+L"),
+        ClipLoop => ("Make it repeat along the song: then drag its right edge, for as long as you like", "Shift+L"),
         BluetoothLook(true) => ("Look for MIDI keyboards and controllers over Bluetooth", ""),
         BluetoothLook(false) => ("Stop looking for Bluetooth keyboards", ""),
         BluetoothJoin(_) => ("Play from this one, now and next time", ""),

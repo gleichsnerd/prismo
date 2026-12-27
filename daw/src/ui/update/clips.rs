@@ -357,7 +357,7 @@ impl App {
             && let Some((t, _)) = self.set.clip(c)
         {
             self.track = Some(t.id);
-            // What's open below is the one that's chosen: Loop it, and the rest there, would be
+            // What's open below is the one that's chosen: looping, and the rest there, would be
             // for another clip than the one lit up.
             let below = self.panel && self.tab == Tab::Editor && self.open != Some(c);
             // One that's going round to be built up goes on: this one may only want muting.

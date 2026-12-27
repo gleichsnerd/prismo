@@ -73,8 +73,13 @@ impl App {
     // ---- the tools
 
     fn grid_list(&self) -> Element<'_, Message> {
-        let squares = self.on_drum_grid();
-        let name = move |g: &(&str, f64)| if squares { format!("{} squares", g.0) } else { format!("Snap to {}", g.0) };
+        let (squares, close) = (self.on_drum_grid(), self.tools_are_close());
+        let name = move |g: &(&str, f64)| match (squares, close) {
+            (true, _) => format!("{} squares", g.0),
+            // The words make way for the buttons after them.
+            (_, true) => g.0.to_string(),
+            _ => format!("Snap to {}", g.0),
+        };
         let now = GRIDS.iter().find(|g| (g.1 - self.grid).abs() < 1e-9).map(name);
         let choose = move |n: String| Message::Grid(GRIDS.iter().find(|g| name(g) == n).map_or(0.25, |g| g.1));
         let list = pick_list(GRIDS.iter().map(name).collect::<Vec<_>>(), now, choose)
