@@ -1357,12 +1357,21 @@ fn draw_clip(
         let g = 10f32.powf(part.gain / 20.0);
         let mut x = r.x.max(0.0);
         let end = (r.x + r.width).min(f.width());
-        while x < end {
+        // (all there is between one dot and the next, or a short hit would be there at one zoom and not at
+        // another)
+        let slice = |x: f32| {
             let into = (l.beat(x) - c.start).max(0.0);
             let into = if c.looped.is_some() { c.content_at(into) } else { into };
-            let src = crate::stretch::sound_at(l.set, c, part, into);
-            let frame = (src * rate) as i64;
-            if let Some((lo, hi)) = sound.peaks.get((frame.max(0) as usize) / crate::pool::PEAK) {
+            (crate::stretch::sound_at(l.set, c, part, into) * rate).max(0.0) as usize / crate::pool::PEAK
+        };
+        let mut next = slice(x);
+        while x < end {
+            let at = next;
+            next = slice(x + 1.0);
+            // (where it goes round again, or is turned about, the next is before it)
+            let to = if next > at && next - at < 4096 { next } else { at + 1 };
+            if let Some(some) = sound.peaks.get(at..to.min(sound.peaks.len())).filter(|s| !s.is_empty()) {
+                let (lo, hi) = some.iter().fold((0f32, 0f32), |m, p| (m.0.min(p.0), m.1.max(p.1)));
                 let y0 = mid - (hi * g).clamp(-1.0, 1.0) * height / 2.0;
                 let y1 = mid - (lo * g).clamp(-1.0, 1.0) * height / 2.0;
                 f.fill_rectangle(Point::new(x, y0), Size::new(1.0, (y1 - y0).max(1.0)), alpha(color, 0.9 * opacity));

@@ -79,6 +79,12 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleTypeRole</key><string>Viewer</string>
 <key>LSHandlerRank</key><string>Alternate</string>
 </dict>
+<dict>
+<key>CFBundleTypeName</key><string>Sound or MIDI file</string>
+<key>LSItemContentTypes</key><array><string>public.audio</string><string>public.midi-audio</string></array>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+</dict>
 </array>
 </dict></plist>
 PLIST

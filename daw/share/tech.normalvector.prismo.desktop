@@ -6,4 +6,4 @@ Exec=prismo %f
 Icon=tech.normalvector.prismo
 Terminal=false
 Categories=AudioVideo;Audio;Midi;Sequencer;
-MimeType=application/x-prismo-project;text/x-wish;
+MimeType=application/x-prismo-project;text/x-wish;audio/x-wav;audio/wav;audio/flac;audio/mpeg;audio/ogg;audio/x-aiff;audio/midi;

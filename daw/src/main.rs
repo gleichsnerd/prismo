@@ -201,7 +201,7 @@ fn main() -> iced::Result {
     }
     if args.first().map(String::as_str).is_some_and(|a| a == "-h" || a == "--help") {
         println!(
-            "prismo [SONG.prismo|SONG.wish|SET.als|SONG.dawproject]\nprismo --bounce SONG.prismo OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]\nprismo --library FOLDER\nprismo --write-demo OUT.prismo\nprismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
+            "prismo [SONG.prismo|SONG.wish|SET.als|SONG.dawproject|SOUND.wav|NOTES.mid]\nprismo --bounce SONG.prismo OUT.wav|.flac|.mp3|.ogg [--lufs N]\nprismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]\nprismo --library FOLDER\nprismo --write-demo OUT.prismo\nprismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
         );
         return Ok(());
     }
@@ -214,8 +214,9 @@ fn main() -> iced::Result {
         eprintln!("prismo: {}: there's no such file", p.display());
         std::process::exit(1);
     }
-    // (a script has a project to itself, as from the start screen)
-    let home = home || first.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e == "wish"));
+    // (a script has a project to itself, as from the start screen, and so has a sound)
+    let own = |p: &PathBuf| p.extension().is_some_and(|e| e == "wish") || prismo_daw::ui::for_a_song(p);
+    let home = home || first.as_ref().is_some_and(own);
     let (set, path) = match args.first().filter(|p| ours(p)) {
         Some(p) => match std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t)) {
             Ok(s) => (s, Some(PathBuf::from(p))),

@@ -4795,6 +4795,20 @@ fn whats_found_does_something() {
     }
 }
 
+/// A sound opened with Prismo has a song of its own; into a song that's going, it's added.
+#[test]
+fn a_sound_is_opened() {
+    let p = std::path::PathBuf::from("/nowhere/My voice.wav");
+    let mut app = App::new(Set::demo(), None, false);
+    app.home = true;
+    let _ = app.update(Message::OpenPath(p.clone()));
+    assert!(!app.home && app.set.tracks.is_empty() && app.closing.is_none(), "not the demo");
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetName("Mine".into()));
+    let _ = app.update(Message::OpenPath(p));
+    assert!(app.set.tracks.len() == 4 && app.closing.is_none(), "nothing's lost, so nothing's asked");
+}
+
 /// A clumsy hand does no harm: a shake isn't a drag, a drag can be called off, and what can't be is explained.
 #[test]
 fn dragging_forgives() {

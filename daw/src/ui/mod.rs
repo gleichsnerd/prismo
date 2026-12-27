@@ -3071,7 +3071,7 @@ impl App {
             Message::New | Message::Template(_) | Message::RestoreAutosave | Message::ImportedProject(Some(Ok(_))) => {
                 true
             }
-            Message::OpenPath(p) => !has_ext(p, "wish") || self.home,
+            Message::OpenPath(p) => !(has_ext(p, "wish") || for_a_song(p)) || self.home,
             _ => false,
         };
         if another && self.dirty && !self.let_go {
@@ -4612,6 +4612,14 @@ impl App {
                 }
             }
             Message::OpenPath(p) if has_ext(&p, "wish") => return self.update(Message::WishFile(p)),
+            // a sound, a film or some notes: they go in the song that's open, or in one of their own
+            Message::OpenPath(p) if for_a_song(&p) => {
+                if self.home {
+                    let _ = self.act(Message::New);
+                    self.status.clear();
+                }
+                return self.update(Message::FileDropped(p));
+            }
             Message::OpenPath(p) if foreign(&p) => {
                 self.status = "Opening…".into();
                 return Task::perform(async move { Some(bring_in(&p)) }, Message::ImportedProject);
@@ -11604,6 +11612,13 @@ fn shortcut(event: keyboard::Event) -> Option<Message> {
     let (keys, held) = keys::pressed(event)?;
     keys::find(&keys).filter(|s| s.repeats || !held)?;
     Some(Message::KeyAsked(keys))
+}
+
+/// Whether it's something to put in a song, and not a song.
+pub fn for_a_song(p: &Path) -> bool {
+    const ALL: [&str; 15] =
+        ["wav", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "mp4", "mov", "m4v", "mkv", "webm", "avi", "mid", "midi"];
+    ALL.iter().any(|e| has_ext(p, e))
 }
 
 /// Whether it's another DAW's project.
