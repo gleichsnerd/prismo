@@ -1189,6 +1189,8 @@ pub struct App {
     asked: Option<std::time::Instant>,
     /// whether they were laid down as a clip went round
     fresh_laid: bool,
+    /// whether the panel's to come back when the Stage is left
+    off_stage: Option<bool>,
     /// the track that was clicked last, if nothing's been changed since (by how many edits there'd been): it's
     /// what Delete is for
     in_hand: Option<(u64, u64)>,
@@ -2215,6 +2217,7 @@ impl App {
             fresh: vec![],
             asked: None,
             fresh_laid: false,
+            off_stage: None,
             in_hand: None,
             ready: None,
             said: std::time::Instant::now(),
@@ -7290,12 +7293,20 @@ impl App {
             Message::Scroll(d) => self.scroll = (self.scroll + d).max(0.0),
             Message::SetView(v) => {
                 let new = self.view != v;
+                if new && self.off_stage.take() == Some(true) {
+                    self.panel = true;
+                }
                 match (self.view == View::Studio, v == View::Studio) {
                     (true, false) => self.leave_studio(),
                     (false, true) => self.enter_studio(),
                     _ => {}
                 }
                 self.view = v;
+                // (in a short window there isn't room for the panel as well as something to play with)
+                if new && v == View::Stage && self.size.1 < 800.0 {
+                    self.off_stage = Some(self.panel);
+                    self.panel = false;
+                }
                 if v == View::Stage && self.xy == (None, None) {
                     self.xy = self.pad_to_start();
                 }
@@ -8026,6 +8037,14 @@ impl App {
             // the command palette
             Message::OpenPalette => {
                 self.offer = None;
+                // (from the start page, with no song under way: what's asked for is for a new one, and not for the
+                // demo that's there to be seen behind the tour)
+                if self.home && !self.under_way() {
+                    self.swap_song(Set::default(), None);
+                    self.history = History::default();
+                    (self.dirty, self.track, self.open) = (false, None, None);
+                    self.after_history();
+                }
                 self.palette = Some((String::new(), 0));
                 self.menu = None;
                 self.help = None;
@@ -8269,7 +8288,11 @@ impl App {
                 let q = self.palette.take().map(|p| p.0).unwrap_or_default();
                 let list = palette::matches(self, &q);
                 match list.into_iter().nth(i) {
-                    Some((_, _, m)) => return self.update(m),
+                    Some((_, _, m)) => {
+                        // (what's about how things look can be done where you are)
+                        self.home &= matches!(m, Message::Size(_) | Message::Paper(_));
+                        return self.update(m);
+                    }
                     // nothing to do: what was typed stays, to be changed
                     None => self.palette = Some((q, 0)),
                 }
@@ -10859,6 +10882,11 @@ impl App {
         })
     }
 
+    /// Whether there's a song to go back to from the start page.
+    pub(crate) fn under_way(&self) -> bool {
+        self.dirty || self.path.is_some() || self.history.can_undo()
+    }
+
     pub fn tempo_text(&self) -> &str {
         &self.tempo
     }
@@ -10880,7 +10908,10 @@ impl App {
 
     fn page_behind(&self) -> Element<'_, Message> {
         if self.home && self.help.is_none() {
-            return self.home_view();
+            return match &self.palette {
+                Some(_) => over(self.home_view(), "Find a command", self.palette_view(), 90.0),
+                None => self.home_view(),
+            };
         }
         let main = match self.view {
             View::Arrange => self.arrange_view(),

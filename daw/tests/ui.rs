@@ -3299,6 +3299,63 @@ fn history_says_what_to() {
     assert_eq!(app.status, line.replace("Undone", "Done again"));
 }
 
+/// The start page: its words can be made bigger there, and Find opens over it, to be seen.
+#[test]
+fn finding_from_the_start_page() {
+    let mut app = App::new(Set::demo(), None, false);
+    app.home = true;
+    for (press, big) in [("Bigger words", 1.2), ("Bigger still", 1.45), ("Normal size words", 1.0)] {
+        drive(&mut app, |ui| {
+            ui.click(press).unwrap();
+        });
+        assert_eq!((app.big, app.home), (big, true));
+    }
+    key(&mut app, "Cmd+K");
+    let _ = app.update(Message::PaletteQuery("bigger words".into()));
+    shot(&app, "home-find");
+    drive(&mut app, |ui| {
+        ui.click("Bigger words and buttons").unwrap();
+    });
+    assert!(app.home && app.big == 1.2 && app.palette.is_none());
+    let _ = app.update(Message::Size(1.0));
+    // anything else is for a new song, and goes to it
+    key(&mut app, "Cmd+K");
+    let _ = app.update(Message::PaletteQuery("add a drum track".into()));
+    let _ = app.update(Message::PaletteRun(0));
+    assert!(!app.home && app.set.tracks.len() == 1, "{:?}", app.set.tracks.len());
+    // but with one under way, for that
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::Mute(app.set.tracks[0].id));
+    app.home = true;
+    key(&mut app, "Cmd+K");
+    let _ = app.update(Message::PaletteQuery("add a drum track".into()));
+    let _ = app.update(Message::PaletteRun(0));
+    assert_eq!(app.set.tracks.len(), 5);
+}
+
+/// In a short window the Stage has room to play in: the panel's put away there, and is back after.
+#[test]
+fn room_on_the_stage() {
+    for (high, stays) in [(620.0, false), (940.0, true)] {
+        let mut app = App::new(Set::demo(), None, false);
+        app.size = (1100.0, high);
+        app.panel = true;
+        let _ = app.update(Message::SetView(View::Stage));
+        assert_eq!(app.panel, stays, "{high}");
+        if !stays {
+            shot(&app, "stage-short");
+        }
+        // it can be had all the same
+        let _ = app.update(Message::SetTab(Tab::Devices));
+        assert!(app.panel);
+        let _ = app.update(Message::TogglePanel);
+        for next in [View::Studio, View::Stage, View::Arrange] {
+            let _ = app.update(Message::SetView(next));
+        }
+        assert_eq!(app.panel, !stays, "as it was before");
+    }
+}
+
 /// Delete, with a track just clicked: an empty one goes; one with music on it doesn't, and it says what to do.
 #[test]
 fn delete_for_a_track() {

@@ -51,6 +51,8 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- In a short window, or with bigger words, the Stage puts the panel away while you're there.
+- Find opens over the start page (it was there, but not to be seen), which has a button for bigger words too.
 - History, Undo and Redo say which track, or which clip, each step was for.
 - A shared effect's row says who goes through it, or how to; and Find can send a track there.
 - The start page's Beat opens with a beat, and not with empty tracks.

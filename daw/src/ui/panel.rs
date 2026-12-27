@@ -3285,8 +3285,15 @@ impl App {
             ));
         }
         more = more.push(small("Take the tour", false, VIOLET(), Message::Help(Some(0))));
+        // (for whoever can't read the rest of this, here where it'd be needed first)
+        let (says, size) = match self.big {
+            x if x < 1.1 => ("Bigger words", 1.2),
+            x if x < 1.3 => ("Bigger still", 1.45),
+            _ => ("Normal size words", 1.0),
+        };
+        more = more.push(small(says, false, VIOLET(), Message::Size(size)));
         // only once there's something to go back to
-        if self.dirty || self.path.is_some() || self.history.can_undo() {
+        if self.under_way() {
             more = more.push(Space::new().width(Fill)).push(small(
                 "Back to the project",
                 false,
