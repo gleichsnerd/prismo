@@ -4,6 +4,7 @@
 #   make test       build and run the C tests, then the Python ones
 #   make examples   build/render_chord, which writes chord.wav
 #   make bench      time a heavy patch on one thread (tools/bench.c)
+#   make race       play under ThreadSanitizer (tools/race.c)
 #   make golden     GOLDEN=file: hash renders of many scenarios (save once, then check)
 #   make docs       regenerate docs/parameters.md from the engine
 #   make python     copy the library and factory content into python/prismo_engine
@@ -25,7 +26,7 @@ SRCS := $(wildcard src/*.c src/*/*.c)
 OBJS := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRCS))
 HDRS := include/prismo_engine.h $(wildcard src/*.h src/*/*.h)
 
-.PHONY: all lib test examples bench golden docs python install clean
+.PHONY: all lib test examples bench race golden docs python install clean
 
 all: lib
 
@@ -58,6 +59,13 @@ $(BUILD)/bench: tools/bench.c $(BUILD)/libprismo_engine.a
 
 bench: $(BUILD)/bench
 	$(BUILD)/bench
+
+# the engine built again from its sources, with the sanitizer in it
+$(BUILD)/race: tools/race.c $(SRCS) $(HDRS) | $(BUILD)
+	$(CC) -std=c11 -O1 -g -fsanitize=thread -Wall -Iinclude -Isrc $< $(SRCS) -o $@ $(LDLIBS)
+
+race: $(BUILD)/race
+	$(BUILD)/race
 
 GOLDEN ?= $(BUILD)/golden.txt
 golden: lib

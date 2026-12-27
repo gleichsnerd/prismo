@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 River Gleichsner and the Prismo contributors
-"""Small WAV reading and writing, with no dependencies.
+"""Small WAV reading and writing, with no dependencies (FLAC, AIFF, OGG and MP3 are read too, where the
+soundfile package is installed).
 
 Reads PCM (8, 16, 24, 32-bit) and IEEE float (32, 64-bit) files, mono or
 multichannel, into interleaved floats; writes 32-bit float WAVs. Also finds
@@ -37,7 +38,7 @@ class Audio:
 def read(path) -> Audio:
     data = Path(path).read_bytes()
     if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
-        raise ValueError(f"{path}: not a WAV file")
+        return _other(path)
     fmt = None
     body = None
     cycle = None
@@ -68,12 +69,28 @@ def read(path) -> Audio:
         out = array("f", (v / 2147483648.0 for v in array("i", body[: len(body) // 4 * 4])))
     elif tag == 1 and bits == 24:
         n = len(body) // 3
-        out = array("f", (int.from_bytes(body[3 * i:3 * i + 3], "little", signed=True) / 8388608.0 for i in range(n)))
+        wide = bytearray(4 * n)     # each 24-bit value as the top of a 32-bit one
+        for k in range(3):
+            wide[k + 1::4] = body[k:3 * n:3]
+        out = array("f", (v / 2147483648.0 for v in array("i", bytes(wide))))
     elif tag == 1 and bits == 8:
         out = array("f", ((b - 128) / 128.0 for b in body))
     else:
         raise ValueError(f"{path}: unsupported WAV format (tag {tag}, {bits} bits)")
     return Audio(out, channels, rate, cycle)
+
+
+def _other(path) -> Audio:
+    """A file that isn't a WAV, by way of soundfile."""
+    try:
+        import soundfile
+    except ImportError:
+        raise ValueError(f"{path}: not a WAV file (pip install soundfile reads FLAC, AIFF, OGG and MP3)") from None
+    try:
+        data, rate = soundfile.read(str(path), dtype="float32", always_2d=True)
+    except (RuntimeError, OSError) as exc:
+        raise ValueError(f"{path}: {exc}") from None
+    return Audio(array("f", data.tobytes()), data.shape[1], int(rate), None)
 
 
 def write(path, samples, sample_rate: int, channels: int = 2) -> None:

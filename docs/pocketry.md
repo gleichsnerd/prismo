@@ -1,10 +1,10 @@
 # Pocketry and the engine
 
 [Pocketry](https://github.com/gleichsnerd/pocketry), the handheld synth
-framework, was the engine's first home and still ships it as its Prism
-instrument. It keeps a copy of `engine/` in its own `prismo-engine/` folder
+framework, was the engine's first home and still ships it, in the layer that
+plays Prismo's engines and effects, `pocketry.prismo`. It keeps a copy of `engine/` in its own `prismo-engine/` folder
 and builds it into its Prism module, a small adapter
-(`native/src/instruments/prism.c`) that plays the engine through its public
+(`native/src/prismo/prism.c`) that plays the engine through its public
 API, so a Pocketry checkout needs nothing from here.
 
 **This repo is the source of truth.** Change the engine here, then, from a
@@ -15,7 +15,7 @@ tools/sync_prismo_engine.sh                 # the newest main
 tools/sync_prismo_engine.sh engine-v1.1.0   # or a tag or commit
 ```
 
-The script copies `engine/` over `prismo-engine/` (deleting what's gone),
+The script copies `engine/` (less the preset converters) over `prismo-engine/` (deleting what's gone),
 rebuilds, runs Pocketry's engine tests, and commits the result as
 "Sync prismo-engine from prismo@<commit>". The engine knows nothing of
 Pocketry: the adapter translates Pocketry's parameters, events, data messages

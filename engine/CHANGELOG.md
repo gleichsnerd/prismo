@@ -4,6 +4,11 @@
 
 - A limiter for the end of a mix: `prismo_limiter_new`, `prismo_limiter_process` and friends.
   It was the DAW's own; now the DAW and the handheld app share it.
+- Preset converters for Serum 2, theRiser and AIR Iona, and `serum_compare` to measure them, moved here
+  from Pocketry (`tools/`, [docs/converting.md](docs/converting.md)).
+- Python: `load_patch` also loads a patch's multisamples, noise, drawn LFO shapes and impulse responses.
+  Noise recorded in stereo plays in stereo, and FLAC, AIFF, OGG and MP3 are read where `soundfile` is installed.
+- `make race` plays the engine under ThreadSanitizer, and `tools/bench_patches.py` times whole folders of patches.
 - Faster: `make bench` takes about two thirds of the time, and patches with a hall reverb
   save the most. The hall, the 12 and 24 dB, band, notch and formant filters, wavetable reads
   and unison's copies are worked out four samples at a time or kept from one block to the next.

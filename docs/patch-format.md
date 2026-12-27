@@ -30,7 +30,14 @@ a synth patch (`"prism"`), a kit (`"kit"`) and a sampler instrument (`"sampler"`
 | `name` | A display name. |
 | `values` | Parameters by id, as listed in [engine/docs/parameters.md](../engine/docs/parameters.md). Anything left out is at its default. Stepped parameters are stored as their number, so a patch doesn't change meaning if a label is renamed. |
 | `wavetables` | Optional: a table for oscillator `a`, `b` or `c` (see below). An oscillator not named plays the built-in table. |
-| `samples` | Optional: a sample for oscillator `a`, `b` or `c`, played across every key when that oscillator's type is SAMPLE, GRANULAR or SPECTRAL (see below). |
+| `samples` | Optional: a sample for oscillator `a`, `b` or `c`, played when that oscillator's type is SAMPLE, GRANULAR or SPECTRAL (see below). |
+| `noise` | Optional: a WAV for the noise source, played when its type is SAMPLE, by a path relative to the patch. |
+| `lfo_shapes` | Optional: drawn shapes, by LFO number (`"1"` to `"10"`): each a list of points from -1 to 1 spread over one cycle, played when that LFO's shape is DRAWN. |
+| `irs` | Optional: impulse responses, by effect slot (`"1"` to `"12"`): each a WAV by a path relative to the patch, played when that slot's effect is CONVOLVE. |
+| `converted_from` | Optional: what a converter made this patch from, and its notes on what didn't come across. |
+
+The Python bindings, the converters and Pocketry read `noise`, `lfo_shapes`, `irs` and lists of zones. The
+plugins and the DAW skip them so far.
 
 A **wavetable** is one of:
 
@@ -45,7 +52,10 @@ A **sample** is one of:
 
 - a WAV file: `"piano-c4.wav"` or `{"file": "piano-c4.wav", "root": 60}`;
 - audio carried in the patch: `{"root": 60, ...}` plus the carried audio keys,
-  mono or stereo.
+  mono or stereo;
+- a list of zones, for a multisample:
+  `[{"path": "samples/C3.wav", "root": 48, "lo": 0, "hi": 54, "vlo": 0, "vhi": 1}, ...]`, each a WAV with the
+  keys (`lo` to `hi`) and velocities (`vlo` to `vhi`, 0-1) it plays.
 
 `root` is the MIDI note the sample sounds at its own speed (default 60).
 
@@ -127,8 +137,7 @@ Sound kept inside a patch, so it never depends on a file staying where it was
 - **Ids never change meaning.** A parameter that has to work differently gets
   a new id; the old one keeps being read (and mapped) for as long as patches
   using it exist.
-- **New keys are additive.** Drawn LFO shapes and impulse responses will join
-  as optional keys like `wavetables`, when the first tool needs them.
+- **New keys are additive**, and optional like `wavetables`.
 - Writers may store only the values that differ from the default. The plugins
   store every value, so a saved project keeps its sound even if a later
   release changes a default.
