@@ -9949,7 +9949,9 @@ impl App {
         }
         self.played = Some((lately, std::time::Instant::now()));
         self.fresh = fresh;
-        self.fresh_laid = laid.is_some();
+        // (with a clip looped to be built up, adding is what's meant; if it's only that the song goes
+        // round, it may be another try)
+        self.fresh_laid = laid.is_some() && self.looping.is_some();
         if let Some(a) = laid.clone().or(added) {
             self.status = a;
         } else if let Some(n) = made.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.takes.len()).max() {
@@ -10946,6 +10948,38 @@ mod takes {
         assert_eq!((takes.len(), takes[0].notes.len(), app.set.clip(c).unwrap().1.playing()), (2, 2, Some(1)));
         let _ = app.update(Message::Undo);
         assert_eq!(keys(&app), [60, 62, 70, 71, 72]);
+    }
+
+    /// In a song that goes round, playing over the last try adds to it as it goes; and one press has it
+    /// be instead, unless it's a clip that's looped to be built up.
+    #[test]
+    fn another_try_round_the_loop() {
+        for built_up in [false, true] {
+            let mut app = App::new(Set::demo(), None, false);
+            let (t, c) = (app.set.tracks[0].id, app.set.tracks[0].clips[0].id);
+            (app.set.loop_start, app.set.loop_end, app.set.looping) = (0.0, 16.0, true);
+            app.set.track_mut(t).unwrap().arm = true;
+            if built_up {
+                let _ = app.update(Message::OpenClip(c));
+                app.playing = true;
+                let _ = app.update(Message::LoopClip);
+            }
+            let had = app.set.clip(c).unwrap().1.notes.len();
+            (app.recording, app.playing, app.rec_from, app.playhead) = (true, true, Some(0.0), 9.0);
+            for (pass, at) in [(0, 1.0), (1, 2.0)] {
+                for (beat, on) in [(at, true), (at + 0.5, false)] {
+                    let what = audio::Played::Note;
+                    app.rec_notes.push(RecNote { beat, pass, key: 90, velocity: 0.8, on, what, who: 0 });
+                }
+            }
+            let _ = app.update(Message::Stop);
+            assert_eq!(app.set.clip(c).unwrap().1.notes.len(), had + 2, "{}", app.status);
+            assert_eq!((app.played_over().is_empty(), app.playhead == 0.0), (built_up, !built_up));
+            if !built_up {
+                let _ = app.update(Message::OnlyNew);
+                assert_eq!(app.set.clip(c).unwrap().1.notes.len(), 2);
+            }
+        }
     }
 
     /// Getting ready to record isn't a step of its own: one Undo's for the recording, and the next for

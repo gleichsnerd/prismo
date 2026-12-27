@@ -51,6 +51,7 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- Only the new is offered when it's the song that goes round, too.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have
