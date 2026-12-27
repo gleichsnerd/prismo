@@ -6,7 +6,7 @@
 
 use iced::Task;
 
-use super::{App, Message, tips};
+use super::{App, Message, View, tips};
 use crate::audio::Command;
 use crate::edit;
 use crate::model::Set;
@@ -99,8 +99,21 @@ impl App {
             self.status = "Your song's own loop is back".into();
             return Task::none();
         }
-        let Some(clip) = self.open.or(self.selected.first().copied()).filter(|c| self.can_loop(*c)) else {
-            self.status = "Choose a clip in Arrange first".into();
+        // (in the grid, a clip that's started goes round by itself)
+        let chosen = self.open.or(self.selected.first().copied());
+        if self.view == View::Clips {
+            match chosen.filter(|c| self.set.slot(*c).is_some()) {
+                Some(c) => self.grid_or_stop(c),
+                None => self.status = "Choose a clip first, to have it go round".into(),
+            }
+            return Task::none();
+        }
+        let Some(clip) = chosen.filter(|c| self.can_loop(*c)) else {
+            self.status = match self.view {
+                View::Arrange => "Choose a clip first, to have it go round",
+                _ => "Choose a clip in Arrange first",
+            }
+            .into();
             return Task::none();
         };
         let mut task = Task::none();
@@ -367,6 +380,23 @@ mod tests {
             |a: &App| a.set.clip(c.id).unwrap().1.notes[c.notes.len()..].iter().map(|n| n.start).collect::<Vec<_>>();
         assert_eq!(new(&app), [5.0, 6.5], "{}", app.status);
         assert!(app.status.starts_with("Added 2 layers"), "{}", app.status);
+    }
+
+    /// Chosen in the grid, the same keys start a clip there and say so; with none chosen, that's said.
+    #[test]
+    fn in_the_grid_it_is_started() {
+        let mut app = App::new(Set::demo(), None, false);
+        let keys = |app: &mut App| drop(app.update(Message::Key("Shift+Space".into())));
+        let _ = app.update(Message::SetView(View::Clips));
+        keys(&mut app);
+        assert_eq!(app.status, "Choose a clip first, to have it go round");
+        let _ = app.update(Message::GridFromSong);
+        let c = app.set.tracks[1].slots[0].clip.id;
+        let _ = app.update(Message::OpenClip(c));
+        app.playing = true;
+        keys(&mut app);
+        assert!(app.status.starts_with("It starts in time with the rest"), "{}", app.status);
+        assert_eq!(app.clip_loops(), None, "and the song's own loop is as it was");
     }
 
     /// A track made while only one's heard isn't left solo, whether it's saved then or later.

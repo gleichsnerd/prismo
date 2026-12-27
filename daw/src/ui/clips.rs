@@ -169,6 +169,22 @@ impl App {
         self.grid_play();
     }
 
+    /// Start a clip, or stop it if it's going.
+    pub(super) fn grid_or_stop(&mut self, clip: u64) {
+        let Some(track) = self.set.slot(clip).map(|(t, _)| t.id) else { return };
+        if self.on_grid(track).0 == clip {
+            self.send(Command::Grid(Press::Stop { track, now: false }));
+            self.status = "It stops in time with the rest".into();
+            return;
+        }
+        let when = if self.playing { "It starts in time with the rest, and goes round" } else { "It goes round" };
+        self.grid_press(clip);
+        self.launcher.holding = None;
+        if self.playing {
+            self.status = format!("{when}. {} stops it", tips::keys("Shift+Space"));
+        }
+    }
+
     pub(super) fn grid_release(&mut self) {
         if let Some(track) = self.launcher.holding.take() {
             self.send(Command::Grid(Press::Stop { track, now: false }));
