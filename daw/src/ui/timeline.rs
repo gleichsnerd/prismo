@@ -12,7 +12,7 @@
 //! ctrl or cmd+scroll zooms; plain scroll scrolls the tracks. Moves snap to the set's grid
 //! (hold alt to place freely). A drag is drawn as a ghost and becomes one edit when let go.
 
-use super::widgets::Click;
+use super::widgets::{Click, draw_box};
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
@@ -21,8 +21,9 @@ use super::Message;
 use super::menus::{Menu, MenuOf};
 use super::neon::mix;
 use super::style::*;
-use crate::model::{Clip, Kind, Set, Target};
+use crate::model::{Clip, Kind, Set, Target, Track};
 use crate::pool::Pool;
+use crate::preview::Hear;
 use crate::time;
 
 pub const RULER: f32 = 40.0;
@@ -481,7 +482,7 @@ pub struct Lanes<'a> {
     /// How loud what's being recorded has been, by track, a fiftieth of a second each, up to now.
     pub waves: Vec<(u64, &'a [f32])>,
     /// What's being dragged here from Browse.
-    pub holding: Option<crate::preview::Hear>,
+    pub holding: Option<Hear>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -667,6 +668,496 @@ impl Lanes<'_> {
         let over = if x < 0.0 { x } else { (x - (wide - EDGE)).max(0.0) };
         (over * 0.25).clamp(-16.0, 16.0)
     }
+
+    // ---- the mouse
+
+    /// A press on an automation lane: on a point, on the middle of a line to bend it, or for a new one.
+    fn press_lane(
+        &self,
+        state: &mut LaneState,
+        ri: usize,
+        target: &Target,
+        p: Point,
+        double: bool,
+    ) -> Option<Action<Message>> {
+        let (free, grid) = (state.modifiers.alt(), self.set.snap);
+        let row = &self.rows[ri];
+        let pts = self.lane_points(row);
+        // The nearest, of those a hand might have meant.
+        let far = |q: &crate::model::Point| Point::new(self.x(q.beat), self.lane_y(row, q.value)).distance(p);
+        let near =
+            (0..pts.len()).filter(|i| far(&pts[*i]) < 10.0).min_by(|a, b| far(&pts[*a]).total_cmp(&far(&pts[*b])));
+        if let Some(i) = near {
+            if double {
+                state.drag = None;
+                let m = Message::RemovePoint { track: row.track, target: target.clone(), index: i };
+                return Some(Action::publish(m).and_capture());
+            }
+            state.drag = Some(Drag::Point { row: ri, index: i, beat: pts[i].beat, value: pts[i].value });
+            return Some(Action::request_redraw().and_capture());
+        }
+        let bend = (0..pts.len())
+            .find(|i| self.bender(row, pts, *i).is_some_and(|q| (q.x - p.x).abs() < 8.0 && (q.y - p.y).abs() < 8.0));
+        if let Some(i) = bend {
+            if double {
+                state.drag = None;
+                let m = Message::BendPoint { track: row.track, target: target.clone(), index: i, bend: 0.0 };
+                return Some(Action::publish(m).and_capture());
+            }
+            state.drag = Some(Drag::Bend { row: ri, index: i, bend: pts[i].bend });
+            return Some(Action::request_redraw().and_capture());
+        }
+        let beat = snap(self.beat(p.x), grid, free).max(0.0);
+        // One just made, pressed again to be moved, isn't to be taken off.
+        state.last = None;
+        let m = Message::AddPoint { track: row.track, target: target.clone(), beat, value: self.lane_value(row, p.y) };
+        Some(Action::publish(m).and_capture())
+    }
+
+    /// `edge`: which end of the clip, if it's one of them: -1 or 1.
+    fn press_clip(
+        &self,
+        state: &mut LaneState,
+        (ri, clip, edge): (usize, &Clip, i8),
+        p: Point,
+        bounds: Rectangle,
+        double: bool,
+    ) -> Option<Action<Message>> {
+        if double {
+            state.drag = None;
+            return Some(Action::publish(Message::OpenClip(clip.id)).and_capture());
+        }
+        if !state.modifiers.shift()
+            && let Some((id, below)) = self.dots_at(p, bounds.width)
+        {
+            state.drag = None;
+            let at = Point::new(bounds.x + below.x, bounds.y + below.y);
+            let menu = Menu { at, of: MenuOf::Clip(id, None) };
+            return Some(Action::publish(Message::OpenMenu(menu)).and_capture());
+        }
+        let pick = if state.modifiers.shift() {
+            Message::ToggleClip(clip.id)
+        } else if self.selected.contains(&clip.id) {
+            Message::HoldClips(self.rows[ri].track)
+        } else {
+            Message::SelectClip(Some(clip.id))
+        };
+        state.drag = Some(if edge != 0 {
+            Drag::Trim { clip: clip.id, left: edge < 0, start: clip.start, length: clip.length }
+        } else {
+            Drag::Move {
+                grab: self.beat(p.x) - clip.start,
+                start: clip.start,
+                row: ri,
+                by: 0.0,
+                rows: 0,
+                copy: state.modifiers.alt(),
+            }
+        });
+        Some(Action::publish(pick).and_capture())
+    }
+
+    fn press_empty(&self, state: &mut LaneState, row: &Row, p: Point, double: bool) -> Option<Action<Message>> {
+        let over = self.add_buttons(row).and_then(|b| b.iter().position(|r| r.contains(p)));
+        if over == Some(1) {
+            state.drag = None;
+            return Some(Action::publish(Message::ReadyMade(row.track)).and_capture());
+        }
+        if over == Some(0) {
+            state.drag = None;
+            // At the first bar that's all in view.
+            let (_, bar, len) = time::bar_of(self.set, self.scroll.max(0.0));
+            let start = if self.scroll > bar + 1e-6 { bar + len } else { bar };
+            return Some(Action::publish(Message::CreateClip { track: row.track, start }).and_capture());
+        }
+        if double {
+            let t = self.set.track(row.track)?;
+            if t.kind == Kind::Instrument {
+                let (_, start, _) = time::bar_of(self.set, self.beat(p.x).max(0.0));
+                return Some(Action::publish(Message::CreateClip { track: row.track, start }).and_capture());
+            }
+            return None;
+        }
+        state.drag = Some(Drag::Box { from: p, to: p });
+        Some(Action::publish(Message::SelectTrack(row.track)).and_capture())
+    }
+
+    /// How much a line between two points bends, for it to go through this height halfway along.
+    fn bend_to(&self, row: usize, index: usize, y: f32) -> Option<f32> {
+        let r = &self.rows[row];
+        let pts = self.lane_points(r);
+        let (a, b) = (pts.get(index)?, pts.get(index + 1)?);
+        let (y0, y1) = (self.lane_y(r, a.value), self.lane_y(r, b.value));
+        // How far along it should be, halfway through.
+        let t = ((y - y0) / (y1 - y0)).clamp(0.05, 0.95);
+        let bend = (2.0 * (1.0 / t - 1.0).ln() / 6.0).clamp(-1.0, 1.0);
+        Some(if bend.abs() < 0.04 { 0.0 } else { bend })
+    }
+
+    fn let_go(&self, state: &mut LaneState) -> Option<Action<Message>> {
+        let free = state.modifiers.alt();
+        let drag = state.drag.take()?;
+        if state.still.take().is_some() && !matches!(drag, Drag::Box { .. }) {
+            return Some(Action::request_redraw());
+        }
+        let message = match drag {
+            Drag::Move { by, rows, copy, .. } if by != 0.0 || rows != 0 => Message::MoveClips { by, rows, copy },
+            Drag::Move { .. } => return Some(Action::request_redraw()),
+            Drag::Trim { clip, left, start, length } => Message::TrimClip { clip, left, start, length },
+            Drag::Box { from, to } => {
+                if (from.x - to.x).abs() < 3.0 && (from.y - to.y).abs() < 3.0 {
+                    return Some(Action::publish(Message::Seek(
+                        if free { self.beat(from.x) } else { land(self.set, self.beat(from.x), self.zoom, 0.25, None) }
+                            .max(0.0),
+                    )));
+                }
+                let (b0, b1) = (self.beat(from.x.min(to.x)), self.beat(from.x.max(to.x)));
+                let (y0, y1) = (from.y.min(to.y), from.y.max(to.y));
+                let ids = self
+                    .rows
+                    .iter()
+                    .filter(|r| r.lane.is_none() && r.y + r.h > y0 && r.y < y1)
+                    .filter_map(|r| self.set.track(r.track))
+                    .flat_map(|t| t.clips.iter().filter(|c| c.start < b1 && c.start + c.length > b0).map(|c| c.id))
+                    .collect();
+                Message::SelectClips(ids)
+            }
+            Drag::Bend { row, index, bend } => {
+                let r = &self.rows[row];
+                if self.lane_points(r).get(index).is_none_or(|p| p.bend == bend) {
+                    return Some(Action::request_redraw());
+                }
+                Message::BendPoint { track: r.track, target: r.lane.clone().unwrap(), index, bend }
+            }
+            Drag::Point { row, index, beat, value } => {
+                let r = &self.rows[row];
+                Message::MovePoint { track: r.track, target: r.lane.clone().unwrap(), index, beat, value }
+            }
+        };
+        Some(Action::publish(message))
+    }
+
+    fn wheel(&self, state: &LaneState, p: Point, delta: &mouse::ScrollDelta) -> Option<Action<Message>> {
+        let (dx, dy) = match delta {
+            mouse::ScrollDelta::Lines { x, y } => (x * 40.0, y * 40.0),
+            mouse::ScrollDelta::Pixels { x, y } => (*x, *y),
+        };
+        if state.modifiers.command() || state.modifiers.control() {
+            let anchor = self.beat(p.x);
+            Some(Action::publish(Message::Zoom { factor: (dy / 200.0).exp(), anchor }).and_capture())
+        } else if state.modifiers.shift() || dx.abs() > dy.abs() {
+            let d = if dx.abs() > dy.abs() { -dx } else { -dy };
+            Some(Action::publish(Message::Scroll((d / self.zoom) as f64)).and_capture())
+        } else {
+            None
+        }
+    }
+
+    // ---- drawing, from the back
+
+    fn draw_rows(&self, f: &mut Frame, size: Size) {
+        let (w, h) = (size.width, size.height);
+        for (i, row) in self.rows.iter().enumerate() {
+            let shade = if row.lane.is_some() {
+                color_of(0x080a0f)
+            } else if Some(row.track) == self.track {
+                color_of(0x0c1019)
+            } else if i % 2 == 0 {
+                LANE_BG()
+            } else {
+                LANE_ALT()
+            };
+            f.fill_rectangle(Point::new(0.0, row.y), Size::new(w, row.h), shade);
+            f.fill_rectangle(Point::new(0.0, row.y + row.h - 1.0), Size::new(w, 1.0), LINE());
+        }
+        let (la, lb) = (self.x(self.set.loop_start), self.x(self.set.loop_end));
+        if self.set.looping || self.set.punch {
+            f.fill_rectangle(
+                Point::new(la, 0.0),
+                Size::new(lb - la, h),
+                alpha(if self.set.punch { ROSE() } else { VIOLET() }, 0.035),
+            );
+        }
+    }
+
+    /// Bars strong, beats faint, and a line where each part begins.
+    fn draw_grid(&self, f: &mut Frame, size: Size) {
+        let (w, h) = (size.width, size.height);
+        let (first, ..) = time::bar_of(self.set, self.scroll.max(0.0));
+        let mut bar = first;
+        loop {
+            let b = time::bar_start(self.set, bar);
+            let x = self.x(b).round();
+            if x > w {
+                break;
+            }
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE());
+            if self.zoom >= 12.0 {
+                let (num, _) = time::meter_at_bar(self.set, bar);
+                let (_, _, len) = time::bar_of(self.set, b);
+                for k in 1..num {
+                    let xb = self.x(b + k as f64 * len / num as f64).round();
+                    f.fill_rectangle(Point::new(xb, 0.0), Size::new(1.0, h), alpha(LINE(), 0.45));
+                }
+            }
+            bar += 1;
+            if bar > first + 4000 {
+                break;
+            }
+        }
+        for m in &self.set.markers {
+            f.fill_rectangle(Point::new(self.x(m.beat), 0.0), Size::new(1.0, h), alpha(MINT(), 0.25));
+        }
+    }
+
+    /// On a shared effect: whose sound comes here; or how any's to.
+    fn draw_who_shares(&self, f: &mut Frame, row: &Row, t: &Track) {
+        // Whose sound comes here; or how any's to.
+        let from: Vec<&str> =
+            self.set.tracks.iter().filter(|x| x.sends.iter().any(|s| s.to == t.id)).map(|x| x.name.as_str()).collect();
+        let says = match from[..] {
+            [] => "Any track can go through this too: in the Mixer, press Send to\u{2026} on it".to_string(),
+            [one] => format!("{one} goes through this too"),
+            [one, two] => format!("{one} and {two} go through this too"),
+            _ => format!("{} tracks go through this too", from.len()),
+        };
+        f.fill_text(Text {
+            content: says,
+            position: Point::new(8.0, row.y + row.h - 18.0),
+            color: FAINT(),
+            size: 10.0.into(),
+            font: SANS,
+            ..Text::default()
+        });
+    }
+
+    /// An empty track says how to fill it.
+    fn draw_how_to_fill(&self, f: &mut Frame, row: &Row, t: &Track) {
+        let color = track_color(t.color);
+        let from = match (self.set.behind(t).and_then(|id| self.set.track(id)), self.set.source(t.id)) {
+            (Some(s), _) if t.kind == Kind::Audio => {
+                format!("Plays one of the outputs of the plugin on {}. Mix it here", s.name)
+            }
+            (Some(s), _) => format!("Plays the notes the plugin on {} makes", s.name),
+            (_, Some(s)) => format!("Plays what {} plays", s.name),
+            _ => String::new(),
+        };
+        let how = match t.kind {
+            _ if !from.is_empty() => from.as_str(),
+            Kind::Audio if t.arm => "Ready to record: press the red button above",
+            // The red button readies the chosen track itself, if none is.
+            Kind::Audio if Some(t.id) == self.track && !self.set.tracks.iter().any(|t| t.arm) => {
+                "Press the red button above to record here, or drag in a sound file"
+            }
+            Kind::Audio => "Press Rec on the left to record here, or drag in a sound file",
+            _ => "",
+        };
+        let buttons = self.add_buttons(row).into_iter().flatten().zip(["+ Add a clip", super::panel::ready_made(t)]);
+        for (r, word) in buttons {
+            let shape = Path::rounded_rectangle(r.position(), r.size(), 6.0.into());
+            f.fill(&shape, alpha(color, 0.14));
+            f.stroke(&shape, Stroke::default().with_color(alpha(color, 0.6)).with_width(1.0));
+            f.fill_text(Text {
+                content: word.into(),
+                position: r.center(),
+                color: TEXT(),
+                size: 12.0.into(),
+                font: SANS,
+                align_x: alignment::Horizontal::Center.into(),
+                align_y: alignment::Vertical::Center,
+                ..Text::default()
+            });
+        }
+        if t.clips.is_empty() && !how.is_empty() && self.recording.is_none() {
+            f.fill_text(Text {
+                content: how.into(),
+                position: Point::new(14.0, row.y + row.h / 2.0),
+                color: if Some(t.id) == self.track { DIM() } else { FAINT() },
+                size: 12.0.into(),
+                font: SANS,
+                align_y: alignment::Vertical::Center,
+                ..Text::default()
+            });
+        }
+    }
+
+    fn draw_clips(&self, f: &mut Frame, state: &LaneState, row: &Row, t: &Track, w: f32) {
+        let color = track_color(t.color);
+        let moving = state.moving();
+        for c in &t.clips {
+            let sel = self.selected.contains(&c.id);
+            let (mut start, mut length) = (c.start, c.length);
+            if let Some(Drag::Trim { clip, start: s, length: l, .. }) = state.drag
+                && clip == c.id
+            {
+                start = s;
+                length = l;
+            }
+            let ghost = sel && moving.is_some_and(|(_, _, copy)| !copy);
+            let r = self.clip_rect(row, start, length);
+            draw_clip(f, self, r, c, t.kind, color, sel, if ghost { 0.3 } else { 1.0 }, t.mute);
+            if sel
+                && moving.is_none()
+                && let Some(d) = self.dots(r, w)
+            {
+                for i in 0..3 {
+                    let at = Point::new(d.center_x() + (i as f32 - 1.0) * 5.5, d.y + 9.0);
+                    f.fill(&Path::circle(at, 1.6), TEXT());
+                }
+            }
+        }
+    }
+
+    /// The rows of the tracks themselves, without their automation.
+    fn track_rows(&self) -> Vec<&Row> {
+        self.rows.iter().filter(|r| r.lane.is_none()).collect()
+    }
+
+    /// The clips that are being moved, where they'd go.
+    fn draw_carried(&self, f: &mut Frame, by: f64, rows: i32) {
+        let track_rows = self.track_rows();
+        for t in &self.set.tracks {
+            let Some(from) = track_rows.iter().position(|r| r.track == t.id) else { continue };
+            let to = (from as i32 + rows).clamp(0, track_rows.len() as i32 - 1) as usize;
+            for c in t.clips.iter().filter(|c| self.selected.contains(&c.id)) {
+                let r = self.clip_rect(track_rows[to], c.start + by, c.length);
+                draw_clip(f, self, r, c, t.kind, track_color(t.color), true, 0.9, false);
+            }
+        }
+    }
+
+    /// Where the clip that's held would start, or how long the one that's stretched would be.
+    fn label(&self, state: &LaneState) -> Option<Label<'_>> {
+        let track_rows = self.track_rows();
+        match (&state.drag, state.moving()) {
+            (Some(Drag::Move { start, row, by, rows, .. }), Some(_)) => {
+                let (said, on) = place(self.set, start + by);
+                let from = self.rows[..*row].iter().filter(|r| r.lane.is_none()).count() as i32;
+                let r = track_rows[(from + rows).clamp(0, track_rows.len() as i32 - 1) as usize];
+                Some(Label { row: r, beat: start + by, words: format!("Starts at {said}"), on_the_beat: on })
+            }
+            (Some(Drag::Trim { clip, left, start, length }), _) if state.still.is_none() => {
+                let edge = if *left { *start } else { start + length };
+                let row = self.set.clip(*clip).and_then(|(t, _)| track_rows.iter().find(|r| r.track == t.id));
+                row.map(|r| Label {
+                    row: r,
+                    beat: edge,
+                    words: how_long(self.set, *start, *length),
+                    on_the_beat: place(self.set, edge).1,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn draw_label(&self, f: &mut Frame, size: Size, label: Label) {
+        let (w, h) = (size.width, size.height);
+        let color = if label.on_the_beat { MINT() } else { AMBER() };
+        let x = self.x(label.beat);
+        f.fill_rectangle(Point::new(x - 1.0, 0.0), Size::new(2.0, h), alpha(color, 0.8));
+        let size = Size::new(label.words.chars().count() as f32 * 5.8 + 14.0, 20.0);
+        let at = Point::new(x.min(w - size.width - 4.0).max(4.0), label.row.y + label.row.h - 26.0);
+        let tag = Path::rounded_rectangle(at, size, 4.0.into());
+        f.fill(&tag, BG());
+        f.stroke(&tag, Stroke::default().with_width(1.0).with_color(color));
+        f.fill_text(Text {
+            content: label.words,
+            position: Point::new(at.x + 7.0, at.y + 3.5),
+            color: TEXT(),
+            size: 11.0.into(),
+            font: SANS,
+            ..Text::default()
+        });
+    }
+
+    fn draw_recording(&self, f: &mut Frame, from: f64, to: f64) {
+        let (x0, x1) = (self.x(from), self.x(to));
+        for row in self.rows.iter().filter(|r| r.lane.is_none()) {
+            if self.set.track(row.track).is_some_and(|t| t.arm) {
+                f.fill_rectangle(
+                    Point::new(x0, row.y + 3.0),
+                    Size::new((x1 - x0).max(1.0), row.h - 6.0),
+                    alpha(ROSE(), 0.25),
+                );
+                // What's heard, as it comes: a straight line is a microphone that hears nothing.
+                let Some((_, wave)) = self.waves.iter().find(|w| w.0 == row.track) else { continue };
+                let each = self.zoom as f64 * self.set.tempo / 60.0 / 50.0;
+                let (mid, tall) = (row.y + row.h / 2.0, row.h / 2.0 - 8.0);
+                for (i, v) in wave.iter().rev().enumerate() {
+                    let x = x1 - (i as f64 * each) as f32;
+                    if x < 0.0 {
+                        break;
+                    }
+                    let up = (v.sqrt() * tall).clamp(0.75, tall);
+                    f.fill_rectangle(Point::new(x, mid - up), Size::new((each as f32).max(1.0), up * 2.0), ROSE());
+                }
+            }
+        }
+    }
+
+    fn draw_playhead(&self, f: &mut Frame, size: Size) {
+        let (w, h) = (size.width, size.height);
+        let px = self.x(self.playhead).round();
+        if px >= -1.0 && px <= w {
+            f.fill_rectangle(Point::new(px - 3.0, 0.0), Size::new(7.5, h), alpha(TEXT(), 0.09));
+            f.fill_rectangle(Point::new(px, 0.0), Size::new(1.5, h), TEXT());
+        }
+    }
+
+    /// Where what's being dragged here would go.
+    fn draw_held(&self, f: &mut Frame, size: Size, what: &Hear, p: Point) {
+        let (w, h) = (size.width, size.height);
+        let on = self.row_at(p.y).map(|i| &self.rows[i]);
+        let on = on.and_then(|r| Some((r, self.set.track(r.track).filter(|t| what.suits(t))?)));
+        let (y, tall) =
+            on.map_or_else(|| self.rows.last().map_or((0.0, h), |r| (r.y + r.h, h - r.y - r.h)), |(r, _)| (r.y, r.h));
+        f.fill_rectangle(Point::new(0.0, y), Size::new(w, tall), alpha(MINT(), 0.1));
+        // A sound is for the whole track: only what has notes or a recording goes somewhere.
+        let sound = what.whole();
+        let beat = self.dropped(p.x, false);
+        let x = match what {
+            Hear::Sound(_) | Hear::Plugin { .. } => p.x,
+            // A ready-made part starts with a bar.
+            Hear::Pattern(_) => self.x(time::bar_of(self.set, beat).1),
+            Hear::File(_) => self.x(beat),
+        };
+        if !sound {
+            f.fill_rectangle(Point::new(x, y), Size::new(2.0, tall), MINT());
+        }
+        let name = what.name();
+        f.fill_text(Text {
+            content: match on {
+                None if what.effect() => format!("{name} goes on a track"),
+                Some((_, t)) if what.effect() => format!("{name} on {}", t.name),
+                Some((_, t)) if sound => format!("{} will play {name}", t.name),
+                Some(_) => name,
+                None => format!("{name}, on a track of its own"),
+            },
+            position: Point::new(x + 9.0, y + 8.0),
+            color: TEXT(),
+            size: 12.0.into(),
+            font: SANS,
+            ..Text::default()
+        });
+    }
+}
+
+impl LaneState {
+    /// How far the chosen clips have been moved, along and down, and whether they're to be copied.
+    fn moving(&self) -> Option<(f64, i32, bool)> {
+        match self.drag {
+            Some(Drag::Move { by, rows, copy, .. }) if by != 0.0 || rows != 0 => Some((by, rows, copy)),
+            _ => None,
+        }
+    }
+}
+
+/// What's said beside a clip as it's dragged.
+struct Label<'a> {
+    row: &'a Row,
+    beat: f64,
+    words: String,
+    on_the_beat: bool,
 }
 
 impl canvas::Program<Message> for Lanes<'_> {
@@ -737,107 +1228,13 @@ impl canvas::Program<Message> for Lanes<'_> {
                 if let Some(ri) = ri
                     && let Some(target) = &self.rows[ri].lane
                 {
-                    let row = &self.rows[ri];
-                    let pts = self.lane_points(row);
-                    // The nearest, of those a hand might have meant.
-                    let far =
-                        |q: &crate::model::Point| Point::new(self.x(q.beat), self.lane_y(row, q.value)).distance(p);
-                    let near = (0..pts.len())
-                        .filter(|i| far(&pts[*i]) < 10.0)
-                        .min_by(|a, b| far(&pts[*a]).total_cmp(&far(&pts[*b])));
-                    if let Some(i) = near {
-                        if double {
-                            state.drag = None;
-                            let m = Message::RemovePoint { track: row.track, target: target.clone(), index: i };
-                            return Some(Action::publish(m).and_capture());
-                        }
-                        state.drag = Some(Drag::Point { row: ri, index: i, beat: pts[i].beat, value: pts[i].value });
-                        return Some(Action::request_redraw().and_capture());
-                    }
-                    let bend = (0..pts.len()).find(|i| {
-                        self.bender(row, pts, *i).is_some_and(|q| (q.x - p.x).abs() < 8.0 && (q.y - p.y).abs() < 8.0)
-                    });
-                    if let Some(i) = bend {
-                        if double {
-                            state.drag = None;
-                            let m =
-                                Message::BendPoint { track: row.track, target: target.clone(), index: i, bend: 0.0 };
-                            return Some(Action::publish(m).and_capture());
-                        }
-                        state.drag = Some(Drag::Bend { row: ri, index: i, bend: pts[i].bend });
-                        return Some(Action::request_redraw().and_capture());
-                    }
-                    let beat = snap(self.beat(p.x), grid, free).max(0.0);
-                    // One just made, pressed again to be moved, isn't to be taken off.
-                    state.last = None;
-                    let m = Message::AddPoint {
-                        track: row.track,
-                        target: target.clone(),
-                        beat,
-                        value: self.lane_value(row, p.y),
-                    };
-                    return Some(Action::publish(m).and_capture());
+                    return self.press_lane(state, ri, target, p, double);
                 }
                 if let Some((ri, clip, edge)) = self.hit(p) {
-                    if double {
-                        state.drag = None;
-                        return Some(Action::publish(Message::OpenClip(clip.id)).and_capture());
-                    }
-                    if !state.modifiers.shift()
-                        && let Some((id, below)) = self.dots_at(p, bounds.width)
-                    {
-                        state.drag = None;
-                        let at = Point::new(bounds.x + below.x, bounds.y + below.y);
-                        let menu = Menu { at, of: MenuOf::Clip(id, None) };
-                        return Some(Action::publish(Message::OpenMenu(menu)).and_capture());
-                    }
-                    let pick = if state.modifiers.shift() {
-                        Message::ToggleClip(clip.id)
-                    } else if self.selected.contains(&clip.id) {
-                        Message::HoldClips(self.rows[ri].track)
-                    } else {
-                        Message::SelectClip(Some(clip.id))
-                    };
-                    state.drag = Some(if edge != 0 {
-                        Drag::Trim { clip: clip.id, left: edge < 0, start: clip.start, length: clip.length }
-                    } else {
-                        Drag::Move {
-                            grab: self.beat(p.x) - clip.start,
-                            start: clip.start,
-                            row: ri,
-                            by: 0.0,
-                            rows: 0,
-                            copy: state.modifiers.alt(),
-                        }
-                    });
-                    return Some(Action::publish(pick).and_capture());
+                    return self.press_clip(state, (ri, clip, edge), p, bounds, double);
                 }
                 if let Some(ri) = ri {
-                    let row = &self.rows[ri];
-                    let over = self.add_buttons(row).and_then(|b| b.iter().position(|r| r.contains(p)));
-                    if over == Some(1) {
-                        state.drag = None;
-                        return Some(Action::publish(Message::ReadyMade(row.track)).and_capture());
-                    }
-                    if over == Some(0) {
-                        state.drag = None;
-                        // At the first bar that's all in view.
-                        let (_, bar, len) = time::bar_of(self.set, self.scroll.max(0.0));
-                        let start = if self.scroll > bar + 1e-6 { bar + len } else { bar };
-                        return Some(Action::publish(Message::CreateClip { track: row.track, start }).and_capture());
-                    }
-                    if double {
-                        let t = self.set.track(row.track)?;
-                        if t.kind == Kind::Instrument {
-                            let (_, start, _) = time::bar_of(self.set, self.beat(p.x).max(0.0));
-                            return Some(
-                                Action::publish(Message::CreateClip { track: row.track, start }).and_capture(),
-                            );
-                        }
-                        return None;
-                    }
-                    state.drag = Some(Drag::Box { from: p, to: p });
-                    return Some(Action::publish(Message::SelectTrack(row.track)).and_capture());
+                    return self.press_empty(state, &self.rows[ri], p, double);
                 }
                 state.drag = Some(Drag::Box { from: p, to: p });
                 Some(Action::publish(Message::SelectClip(None)).and_capture())
@@ -868,16 +1265,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                     Drag::Move { .. } | Drag::Trim { .. } => self.follow(drag, p, grid, free)?,
                     Drag::Box { to, .. } => *to = p,
                     Drag::Bend { row, index, bend } => {
-                        let r = &self.rows[*row];
-                        let pts = self.lane_points(r);
-                        let (a, b) = (pts.get(*index)?, pts.get(*index + 1)?);
-                        let (y0, y1) = (self.lane_y(r, a.value), self.lane_y(r, b.value));
-                        // How far along it should be, halfway through.
-                        let t = ((p.y - y0) / (y1 - y0)).clamp(0.05, 0.95);
-                        *bend = (2.0 * (1.0 / t - 1.0).ln() / 6.0).clamp(-1.0, 1.0);
-                        if bend.abs() < 0.04 {
-                            *bend = 0.0;
-                        }
+                        *bend = self.bend_to(*row, *index, p.y)?;
                     }
                     Drag::Point { row, beat, value, .. } => {
                         let r = &self.rows[*row];
@@ -887,70 +1275,9 @@ impl canvas::Program<Message> for Lanes<'_> {
                 }
                 Some(Action::request_redraw())
             }
-            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
-                let drag = state.drag.take()?;
-                if state.still.take().is_some() && !matches!(drag, Drag::Box { .. }) {
-                    return Some(Action::request_redraw());
-                }
-                let message = match drag {
-                    Drag::Move { by, rows, copy, .. } if by != 0.0 || rows != 0 => {
-                        Message::MoveClips { by, rows, copy }
-                    }
-                    Drag::Move { .. } => return Some(Action::request_redraw()),
-                    Drag::Trim { clip, left, start, length } => Message::TrimClip { clip, left, start, length },
-                    Drag::Box { from, to } => {
-                        if (from.x - to.x).abs() < 3.0 && (from.y - to.y).abs() < 3.0 {
-                            return Some(Action::publish(Message::Seek(
-                                if free {
-                                    self.beat(from.x)
-                                } else {
-                                    land(self.set, self.beat(from.x), self.zoom, 0.25, None)
-                                }
-                                .max(0.0),
-                            )));
-                        }
-                        let (b0, b1) = (self.beat(from.x.min(to.x)), self.beat(from.x.max(to.x)));
-                        let (y0, y1) = (from.y.min(to.y), from.y.max(to.y));
-                        let ids = self
-                            .rows
-                            .iter()
-                            .filter(|r| r.lane.is_none() && r.y + r.h > y0 && r.y < y1)
-                            .filter_map(|r| self.set.track(r.track))
-                            .flat_map(|t| {
-                                t.clips.iter().filter(|c| c.start < b1 && c.start + c.length > b0).map(|c| c.id)
-                            })
-                            .collect();
-                        Message::SelectClips(ids)
-                    }
-                    Drag::Bend { row, index, bend } => {
-                        let r = &self.rows[row];
-                        if self.lane_points(r).get(index).is_none_or(|p| p.bend == bend) {
-                            return Some(Action::request_redraw());
-                        }
-                        Message::BendPoint { track: r.track, target: r.lane.clone().unwrap(), index, bend }
-                    }
-                    Drag::Point { row, index, beat, value } => {
-                        let r = &self.rows[row];
-                        Message::MovePoint { track: r.track, target: r.lane.clone().unwrap(), index, beat, value }
-                    }
-                };
-                Some(Action::publish(message))
-            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => self.let_go(state),
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
-                let p = cursor.position_in(bounds)?;
-                let (dx, dy) = match delta {
-                    mouse::ScrollDelta::Lines { x, y } => (x * 40.0, y * 40.0),
-                    mouse::ScrollDelta::Pixels { x, y } => (*x, *y),
-                };
-                if state.modifiers.command() || state.modifiers.control() {
-                    let anchor = self.beat(p.x);
-                    Some(Action::publish(Message::Zoom { factor: (dy / 200.0).exp(), anchor }).and_capture())
-                } else if state.modifiers.shift() || dx.abs() > dy.abs() {
-                    let d = if dx.abs() > dy.abs() { -dx } else { -dy };
-                    Some(Action::publish(Message::Scroll((d / self.zoom) as f64)).and_capture())
-                } else {
-                    None
-                }
+                self.wheel(state, cursor.position_in(bounds)?, delta)
             }
             _ => None,
         }
@@ -964,281 +1291,44 @@ impl canvas::Program<Message> for Lanes<'_> {
         bounds: Rectangle,
         cursor: Cursor,
     ) -> Vec<Geometry> {
-        let mut f = Frame::new(renderer, bounds.size());
-        let (w, h) = (bounds.width, bounds.height);
-        f.fill_rectangle(Point::ORIGIN, bounds.size(), BG());
+        let mut frame = Frame::new(renderer, bounds.size());
+        let (f, size) = (&mut frame, bounds.size());
+        f.fill_rectangle(Point::ORIGIN, size, BG());
+        self.draw_rows(f, size);
+        self.draw_grid(f, size);
         for (i, row) in self.rows.iter().enumerate() {
-            let shade = if row.lane.is_some() {
-                color_of(0x080a0f)
-            } else if Some(row.track) == self.track {
-                color_of(0x0c1019)
-            } else if i % 2 == 0 {
-                super::style::LANE_BG()
-            } else {
-                LANE_ALT()
-            };
-            f.fill_rectangle(Point::new(0.0, row.y), Size::new(w, row.h), shade);
-            f.fill_rectangle(Point::new(0.0, row.y + row.h - 1.0), Size::new(w, 1.0), LINE());
-        }
-        let (la, lb) = (self.x(self.set.loop_start), self.x(self.set.loop_end));
-        if self.set.looping || self.set.punch {
-            f.fill_rectangle(
-                Point::new(la, 0.0),
-                Size::new(lb - la, h),
-                alpha(if self.set.punch { ROSE() } else { VIOLET() }, 0.035),
-            );
-        }
-        // The grid: bars strong, beats faint.
-        let (first, ..) = time::bar_of(self.set, self.scroll.max(0.0));
-        let mut bar = first;
-        loop {
-            let b = time::bar_start(self.set, bar);
-            let x = self.x(b).round();
-            if x > w {
-                break;
-            }
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE());
-            if self.zoom >= 12.0 {
-                let (num, _) = time::meter_at_bar(self.set, bar);
-                let (_, _, len) = time::bar_of(self.set, b);
-                for k in 1..num {
-                    let xb = self.x(b + k as f64 * len / num as f64).round();
-                    f.fill_rectangle(Point::new(xb, 0.0), Size::new(1.0, h), alpha(LINE(), 0.45));
-                }
-            }
-            bar += 1;
-            if bar > first + 4000 {
-                break;
-            }
-        }
-        for m in &self.set.markers {
-            f.fill_rectangle(Point::new(self.x(m.beat), 0.0), Size::new(1.0, h), alpha(MINT(), 0.25));
-        }
-
-        let moving = match state.drag {
-            Some(Drag::Move { by, rows, copy, .. }) if by != 0.0 || rows != 0 => Some((by, rows, copy)),
-            _ => None,
-        };
-        let track_rows: Vec<&Row> = self.rows.iter().filter(|r| r.lane.is_none()).collect();
-        for (ri, row) in self.rows.iter().enumerate() {
             // A clip being moved can come from a row that's out of sight.
-            if moving.is_none() && (row.y > self.seen.1 || row.y + row.h < self.seen.0) {
+            let in_sight = row.y <= self.seen.1 && row.y + row.h >= self.seen.0;
+            let Some(track) = self.set.track(row.track).filter(|_| in_sight || state.moving().is_some()) else {
                 continue;
-            }
-            let Some(t) = self.set.track(row.track) else { continue };
-            let color = track_color(t.color);
+            };
             if let Some(target) = &row.lane {
-                draw_lane(&mut f, self, row, ri, target, color, state);
+                draw_lane(f, self, row, i, target, track_color(track.color), state);
                 continue;
             }
-            if t.kind == Kind::Return {
-                // Whose sound comes here; or how any's to.
-                let from: Vec<&str> = self
-                    .set
-                    .tracks
-                    .iter()
-                    .filter(|x| x.sends.iter().any(|s| s.to == t.id))
-                    .map(|x| x.name.as_str())
-                    .collect();
-                let says = match from[..] {
-                    [] => "Any track can go through this too: in the Mixer, press Send to\u{2026} on it".to_string(),
-                    [one] => format!("{one} goes through this too"),
-                    [one, two] => format!("{one} and {two} go through this too"),
-                    _ => format!("{} tracks go through this too", from.len()),
-                };
-                f.fill_text(Text {
-                    content: says,
-                    position: Point::new(8.0, row.y + row.h - 18.0),
-                    color: FAINT(),
-                    size: 10.0.into(),
-                    font: SANS,
-                    ..Text::default()
-                });
+            if track.kind == Kind::Return {
+                self.draw_who_shares(f, row, track);
             }
-            // An empty track says how to fill it.
-            let from = match (self.set.behind(t).and_then(|id| self.set.track(id)), self.set.source(t.id)) {
-                (Some(s), _) if t.kind == Kind::Audio => {
-                    format!("Plays one of the outputs of the plugin on {}. Mix it here", s.name)
-                }
-                (Some(s), _) => format!("Plays the notes the plugin on {} makes", s.name),
-                (_, Some(s)) => format!("Plays what {} plays", s.name),
-                _ => String::new(),
-            };
-            let how = match t.kind {
-                _ if !from.is_empty() => from.as_str(),
-                Kind::Audio if t.arm => "Ready to record: press the red button above",
-                // The red button readies the chosen track itself, if none is.
-                Kind::Audio if Some(t.id) == self.track && !self.set.tracks.iter().any(|t| t.arm) => {
-                    "Press the red button above to record here, or drag in a sound file"
-                }
-                Kind::Audio => "Press Rec on the left to record here, or drag in a sound file",
-                _ => "",
-            };
-            let buttons =
-                self.add_buttons(row).into_iter().flatten().zip(["+ Add a clip", super::panel::ready_made(t)]);
-            for (r, word) in buttons {
-                let shape = Path::rounded_rectangle(r.position(), r.size(), 6.0.into());
-                f.fill(&shape, alpha(color, 0.14));
-                f.stroke(&shape, Stroke::default().with_color(alpha(color, 0.6)).with_width(1.0));
-                f.fill_text(Text {
-                    content: word.into(),
-                    position: r.center(),
-                    color: TEXT(),
-                    size: 12.0.into(),
-                    font: SANS,
-                    align_x: alignment::Horizontal::Center.into(),
-                    align_y: alignment::Vertical::Center,
-                    ..Text::default()
-                });
-            }
-            if t.clips.is_empty() && !how.is_empty() && self.recording.is_none() {
-                f.fill_text(Text {
-                    content: how.into(),
-                    position: Point::new(14.0, row.y + row.h / 2.0),
-                    color: if Some(t.id) == self.track { DIM() } else { FAINT() },
-                    size: 12.0.into(),
-                    font: SANS,
-                    align_y: alignment::Vertical::Center,
-                    ..Text::default()
-                });
-            }
-            for c in &t.clips {
-                let sel = self.selected.contains(&c.id);
-                let (mut start, mut length) = (c.start, c.length);
-                if let Some(Drag::Trim { clip, start: s, length: l, .. }) = state.drag
-                    && clip == c.id
-                {
-                    start = s;
-                    length = l;
-                }
-                let ghost = sel && moving.is_some_and(|(_, _, copy)| !copy);
-                let r = self.clip_rect(row, start, length);
-                draw_clip(&mut f, self, r, c, t.kind, color, sel, if ghost { 0.3 } else { 1.0 }, t.mute);
-                if sel
-                    && moving.is_none()
-                    && let Some(d) = self.dots(r, w)
-                {
-                    for i in 0..3 {
-                        let at = Point::new(d.center_x() + (i as f32 - 1.0) * 5.5, d.y + 9.0);
-                        f.fill(&Path::circle(at, 1.6), TEXT());
-                    }
-                }
-            }
+            self.draw_how_to_fill(f, row, track);
+            self.draw_clips(f, state, row, track, size.width);
         }
-        if let Some((by, rows, _)) = moving {
-            for t in &self.set.tracks {
-                let Some(from) = track_rows.iter().position(|r| r.track == t.id) else { continue };
-                let to = (from as i32 + rows).clamp(0, track_rows.len() as i32 - 1) as usize;
-                for c in t.clips.iter().filter(|c| self.selected.contains(&c.id)) {
-                    let r = self.clip_rect(track_rows[to], c.start + by, c.length);
-                    draw_clip(&mut f, self, r, c, t.kind, track_color(t.color), true, 0.9, false);
-                }
-            }
+        if let Some((by, rows, _)) = state.moving() {
+            self.draw_carried(f, by, rows);
         }
-        // And where the one that's held would start, or how long the one that's stretched would be.
-        let tag = match (&state.drag, moving) {
-            (Some(Drag::Move { start, row, by, rows, .. }), Some(_)) => {
-                let (said, on) = place(self.set, start + by);
-                let from = self.rows[..*row].iter().filter(|r| r.lane.is_none()).count() as i32;
-                let r = track_rows[(from + rows).clamp(0, track_rows.len() as i32 - 1) as usize];
-                Some((r, start + by, format!("Starts at {said}"), on))
-            }
-            (Some(Drag::Trim { clip, left, start, length }), _) if state.still.is_none() => {
-                let edge = if *left { *start } else { start + length };
-                let row = self.set.clip(*clip).and_then(|(t, _)| track_rows.iter().find(|r| r.track == t.id));
-                row.map(|r| (*r, edge, how_long(self.set, *start, *length), place(self.set, edge).1))
-            }
-            _ => None,
-        };
-        if let Some((r, beat, said, on)) = tag {
-            let color = if on { MINT() } else { AMBER() };
-            let x = self.x(beat);
-            f.fill_rectangle(Point::new(x - 1.0, 0.0), Size::new(2.0, h), alpha(color, 0.8));
-            let size = Size::new(said.chars().count() as f32 * 5.8 + 14.0, 20.0);
-            let at = Point::new(x.min(w - size.width - 4.0).max(4.0), r.y + r.h - 26.0);
-            let tag = Path::rounded_rectangle(at, size, 4.0.into());
-            f.fill(&tag, BG());
-            f.stroke(&tag, Stroke::default().with_width(1.0).with_color(color));
-            f.fill_text(Text {
-                content: said,
-                position: Point::new(at.x + 7.0, at.y + 3.5),
-                color: TEXT(),
-                size: 11.0.into(),
-                font: SANS,
-                ..Text::default()
-            });
+        if let Some(label) = self.label(state) {
+            self.draw_label(f, size, label);
         }
         if let Some(Drag::Box { from, to }) = state.drag {
-            let pos = Point::new(from.x.min(to.x), from.y.min(to.y));
-            let size = Size::new((from.x - to.x).abs(), (from.y - to.y).abs());
-            f.fill_rectangle(pos, size, alpha(VIOLET(), 0.08));
-            f.stroke(&Path::rectangle(pos, size), Stroke::default().with_width(1.0).with_color(alpha(VIOLET(), 0.6)));
+            draw_box(f, from, to);
         }
         if let Some((from, to)) = self.recording {
-            let (x0, x1) = (self.x(from), self.x(to));
-            for row in self.rows.iter().filter(|r| r.lane.is_none()) {
-                if self.set.track(row.track).is_some_and(|t| t.arm) {
-                    f.fill_rectangle(
-                        Point::new(x0, row.y + 3.0),
-                        Size::new((x1 - x0).max(1.0), row.h - 6.0),
-                        alpha(ROSE(), 0.25),
-                    );
-                    // What's heard, as it comes: a straight line is a microphone that hears nothing.
-                    let Some((_, wave)) = self.waves.iter().find(|w| w.0 == row.track) else { continue };
-                    let each = self.zoom as f64 * self.set.tempo / 60.0 / 50.0;
-                    let (mid, tall) = (row.y + row.h / 2.0, row.h / 2.0 - 8.0);
-                    for (i, v) in wave.iter().rev().enumerate() {
-                        let x = x1 - (i as f64 * each) as f32;
-                        if x < 0.0 {
-                            break;
-                        }
-                        let up = (v.sqrt() * tall).clamp(0.75, tall);
-                        f.fill_rectangle(Point::new(x, mid - up), Size::new((each as f32).max(1.0), up * 2.0), ROSE());
-                    }
-                }
-            }
+            self.draw_recording(f, from, to);
         }
-        let px = self.x(self.playhead).round();
-        if px >= -1.0 && px <= w {
-            f.fill_rectangle(Point::new(px - 3.0, 0.0), Size::new(7.5, h), alpha(TEXT(), 0.09));
-            f.fill_rectangle(Point::new(px, 0.0), Size::new(1.5, h), TEXT());
-        }
-        // Where what's being dragged here would go.
+        self.draw_playhead(f, size);
         if let (Some(what), Some(p)) = (&self.holding, cursor.position_in(bounds)) {
-            let on = self.row_at(p.y).map(|i| &self.rows[i]);
-            let on = on.and_then(|r| Some((r, self.set.track(r.track).filter(|t| what.suits(t))?)));
-            let (y, tall) = on
-                .map_or_else(|| self.rows.last().map_or((0.0, h), |r| (r.y + r.h, h - r.y - r.h)), |(r, _)| (r.y, r.h));
-            f.fill_rectangle(Point::new(0.0, y), Size::new(w, tall), alpha(MINT(), 0.1));
-            // A sound is for the whole track: only what has notes or a recording goes somewhere.
-            let sound = what.whole();
-            let beat = self.dropped(p.x, false);
-            let x = match what {
-                crate::preview::Hear::Sound(_) | crate::preview::Hear::Plugin { .. } => p.x,
-                // A ready-made part starts with a bar.
-                crate::preview::Hear::Pattern(_) => self.x(time::bar_of(self.set, beat).1),
-                crate::preview::Hear::File(_) => self.x(beat),
-            };
-            if !sound {
-                f.fill_rectangle(Point::new(x, y), Size::new(2.0, tall), MINT());
-            }
-            let name = what.name();
-            f.fill_text(Text {
-                content: match on {
-                    None if what.effect() => format!("{name} goes on a track"),
-                    Some((_, t)) if what.effect() => format!("{name} on {}", t.name),
-                    Some((_, t)) if sound => format!("{} will play {name}", t.name),
-                    Some(_) => name,
-                    None => format!("{name}, on a track of its own"),
-                },
-                position: Point::new(x + 9.0, y + 8.0),
-                color: TEXT(),
-                size: 12.0.into(),
-                font: SANS,
-                ..Text::default()
-            });
+            self.draw_held(f, size, what, p);
         }
-        vec![f.into_geometry()]
+        vec![frame.into_geometry()]
     }
 
     fn mouse_interaction(&self, state: &LaneState, bounds: Rectangle, cursor: Cursor) -> Interaction {

@@ -8,7 +8,7 @@
 //! The keys on the left play the track; a Kit track names its pads there instead. Notes of the
 //! chosen scale are shaded. Scroll moves up and down the keyboard.
 
-use super::widgets::Click;
+use super::widgets::{Click, draw_box};
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
@@ -17,7 +17,7 @@ use super::Message;
 use super::neon::mix;
 use super::style::*;
 use crate::instrument::Expression;
-use crate::model::{Clip, Ctl, Looped, Point as At, along};
+use crate::model::{Clip, Ctl, Looped, Note, Point as At, along};
 
 pub const KEYS: f32 = 72.0;
 pub const NOTE_ROW: f32 = 14.0;
@@ -289,6 +289,589 @@ impl Roll<'_> {
         }
     }
 
+    // ---- the mouse
+
+    fn right_press(&self, state: &mut State, bounds: Rectangle, p: Point) -> Option<Action<Message>> {
+        let notes_h = self.notes_h(bounds);
+        if p.y >= notes_h && p.x >= KEYS && self.under != Under::Velocity {
+            let b = self.beat(bounds, p.x);
+            state.drag = Some(Drag::Wipe { from: b, to: b });
+            return Some(Action::request_redraw().and_capture());
+        }
+        if p.x < KEYS || p.y >= notes_h {
+            return None;
+        }
+        // What can be done to the note, or to them all, as a right-click says anywhere.
+        state.drag = None;
+        Some(Action::publish(Message::NoteMenu(self.hit(bounds, p).map(|(i, _)| i))).and_capture())
+    }
+
+    fn press(&self, state: &mut State, bounds: Rectangle, p: Point) -> Option<Action<Message>> {
+        let notes_h = self.notes_h(bounds);
+        let click = Click::new(p, state.last);
+        state.last = Some(click);
+        if p.y >= notes_h {
+            return self.press_strip(state, bounds, p);
+        }
+        if let Some(now) = self.clip.looped
+            && p.y < HEAD
+        {
+            if p.x < KEYS {
+                return None;
+            }
+            let end = self.loop_part(bounds, p.x);
+            state.drag = Some(Drag::Loop { end, grab: self.beat(bounds, p.x), now });
+            return Some(Action::request_redraw().and_capture());
+        }
+        if let Some((_, _, by)) = self.away(bounds).into_iter().flatten().find(|(_, r, _)| r.contains(p)) {
+            state.drag = None;
+            state.last = None;
+            return Some(Action::publish(Message::RollScroll(by)).and_capture());
+        }
+        let key = self.key(p.y);
+        if p.x < KEYS {
+            state.drag = Some(Drag::Key(key));
+            return Some(Action::publish(Message::Audition { key, on: true }).and_capture());
+        }
+        if let Some((index, edge)) = self.hit(bounds, p) {
+            return self.press_note(state, bounds, p, (index, edge), click.double);
+        }
+        // Another clip's note, behind: that's the one to edit now.
+        let b = self.beat(bounds, p.x);
+        let there = |(c, _, by): &&(&Clip, Color, f64)| {
+            c.notes.iter().any(|n| n.key == key && b >= n.start + by && b < n.start + by + n.length)
+        };
+        if let Some((c, ..)) = self.others.iter().find(there) {
+            state.drag = None;
+            return Some(Action::publish(Message::OpenClip(c.id)).and_capture());
+        }
+        if state.modifiers.shift() {
+            state.drag = Some(Drag::Box { from: p, to: p });
+            return Some(Action::request_redraw().and_capture());
+        }
+        self.begin_note(state, bounds, p)
+    }
+
+    fn press_strip(&self, state: &mut State, bounds: Rectangle, p: Point) -> Option<Action<Message>> {
+        if p.x < KEYS {
+            return None;
+        }
+        if self.under != Under::Velocity {
+            state.drag = Some(Drag::Line(vec![self.under_at(bounds, p)]));
+            return Some(Action::request_redraw().and_capture());
+        }
+        let b = self.beat(bounds, p.x);
+        // The nearest note starting before the pointer (selected ones first).
+        let pick = self
+            .clip
+            .notes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.start <= b + 0.05 && n.start + n.length.max(0.1) >= b - 0.05)
+            .min_by(|a, b2| {
+                let s = |i: usize| if self.selected.contains(&i) { 0 } else { 1 };
+                s(a.0).cmp(&s(b2.0)).then((b - a.1.start).abs().total_cmp(&(b - b2.1.start).abs()))
+            })
+            .map(|(i, _)| i)?;
+        let v = self.vel_at(bounds, p.y);
+        state.drag = Some(Drag::Velocity { index: pick, value: v });
+        Some(Action::request_redraw().and_capture())
+    }
+
+    /// `edge`: on the end of it, to make it longer.
+    fn press_note(
+        &self,
+        state: &mut State,
+        bounds: Rectangle,
+        p: Point,
+        (index, edge): (usize, bool),
+        double: bool,
+    ) -> Option<Action<Message>> {
+        if double {
+            state.drag = None;
+            return Some(Action::publish(Message::DeleteNote(index)).and_capture());
+        }
+        let n = &self.clip.notes[index];
+        state.drag = Some(if edge {
+            Drag::Resize { index, length: n.length }
+        } else {
+            Drag::Move {
+                grab: self.beat(bounds, p.x) - n.start,
+                key: n.key,
+                start: n.start,
+                origin_key: n.key,
+                origin_start: n.start,
+                copy: state.modifiers.alt(),
+            }
+        });
+        let pick = if state.modifiers.shift() {
+            Message::ToggleNote(index)
+        } else if self.selected.contains(&index) {
+            Message::Noop
+        } else {
+            Message::SelectNotes(vec![index])
+        };
+        Some(Action::publish(pick).and_capture())
+    }
+
+    fn begin_note(&self, state: &mut State, bounds: Rectangle, p: Point) -> Option<Action<Message>> {
+        let (key, free) = (self.key(p.y), state.modifiers.alt());
+        let start = self.floor(self.beat(bounds, p.x), free).min(self.clip.extent() - self.grid.max(0.0625)).max(0.0);
+        let length = state.length.unwrap_or(self.grid.max(0.0625)).min(self.clip.extent() - start);
+        // A note just made, pressed again to be moved, isn't to be deleted.
+        state.last = None;
+        state.drag = Some(Drag::New { key, start, length });
+        state.drawn = Some((p, key, start));
+        Some(Action::publish(Message::Audition { key, on: true }).and_capture())
+    }
+
+    /// The pointer's moved, with something held.
+    fn pull(&self, state: &mut State, bounds: Rectangle, p: Point) -> Option<Action<Message>> {
+        let free = state.modifiers.alt();
+        let g = self.grid.max(0.0625);
+        if let (Some((from, key, start)), Some(drag)) = (state.drawn, state.drag.as_mut()) {
+            let across = (p.y - from.y).abs() >= 2.0 * NOTE_ROW;
+            match drag {
+                Drag::New { .. } if across => {
+                    *drag = Drag::Box { from, to: p };
+                    // It isn't a note, so it's not to go on sounding.
+                    return Some(Action::publish(Message::Audition { key, on: false }));
+                }
+                Drag::Box { .. } if !across => *drag = Drag::New { key, start, length: g },
+                _ => {}
+            }
+        }
+        match state.drag.as_mut()? {
+            Drag::New { start, length, .. } => {
+                let end = if free { self.beat(bounds, p.x) } else { (self.beat(bounds, p.x) / g).ceil() * g };
+                *length = (end - *start).max(if free { 0.01 } else { g }).min(self.clip.extent() - *start);
+            }
+            Drag::Move { grab, key, start, .. } => {
+                let s = self.snap(self.beat(bounds, p.x) - *grab, false);
+                *start = s.clamp(0.0, (self.clip.extent() - 0.01).max(0.0));
+                *key = self.key(p.y.min(self.notes_h(bounds) - 1.0));
+            }
+            Drag::Resize { index, length } => {
+                let n = &self.clip.notes[*index];
+                let end = self.snap(self.beat(bounds, p.x), free);
+                *length = (end - n.start).max(if free { 0.01 } else { g });
+            }
+            Drag::Box { to, .. } => *to = p,
+            Drag::Velocity { value, .. } => {
+                *value = self.vel_at(bounds, p.y);
+            }
+            Drag::Line(l) => {
+                let at = self.under_at(bounds, p);
+                // Going back over it draws it again.
+                let last = l.last().map_or(at.beat, |x| x.beat);
+                let (lo, hi) = (last.min(at.beat), last.max(at.beat));
+                l.retain(|x| x.beat == last || x.beat < lo || x.beat > hi);
+                l.push(at);
+            }
+            Drag::Loop { end, grab, now } => *now = self.pull_loop(bounds, p.x, *end, *grab, *now, free)?,
+            Drag::Wipe { to, .. } => *to = self.beat(bounds, p.x),
+            Drag::Key(_) => return None,
+        }
+        Some(Action::request_redraw())
+    }
+
+    /// The part that repeats, with an end of it or all of it taken to `x`.
+    fn pull_loop(
+        &self,
+        bounds: Rectangle,
+        x: f32,
+        end: Part,
+        grab: f64,
+        mut now: Looped,
+        free: bool,
+    ) -> Option<Looped> {
+        let was = self.clip.looped?;
+        let g = if free { 0.0 } else { self.grid.max(0.25) };
+        let least = g.max(0.25);
+        // Past the right edge, it gets longer.
+        let raw = ((x - KEYS) as f64 / self.ppb(bounds)).max(0.0);
+        let b = if g > 0.0 { (raw / g).round() * g } else { raw };
+        match end {
+            Part::Start => now.start = b.min(was.end - least).max(0.0),
+            Part::End => now.end = b.max(was.start + least),
+            Part::All => {
+                let by = self.snap(raw - grab, free).max(-was.start);
+                (now.start, now.end) = (was.start + by, was.end + by);
+            }
+        }
+        // It sets off from the start, unless it was told otherwise.
+        if was.from == was.start || now.from >= now.end {
+            now.from = now.start;
+        }
+        Some(now)
+    }
+
+    fn let_go(&self, state: &mut State, bounds: Rectangle) -> Option<Action<Message>> {
+        state.drawn = None;
+        if state.still.take().is_some() && state.can_be_shaken() {
+            state.drag = None;
+            return Some(Action::request_redraw());
+        }
+        let drag = state.drag.take()?;
+        Some(Action::publish(match drag {
+            Drag::Line(mut l) => {
+                l.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+                Message::DrawUnder(l)
+            }
+            Drag::Wipe { .. } => return None,
+            Drag::Loop { now, .. } => Message::LoopPart(now),
+            Drag::Key(key) => Message::Audition { key, on: false },
+            Drag::New { key, start, length } => {
+                state.length = Some(length);
+                Message::AddNote { key, start, length }
+            }
+            Drag::Move { key, start, origin_key, origin_start, copy, .. } => {
+                if key == origin_key && start == origin_start {
+                    return Some(Action::request_redraw());
+                }
+                Message::MoveNotes { keys: key as i32 - origin_key as i32, beats: start - origin_start, copy }
+            }
+            Drag::Resize { index, length } => {
+                state.length = Some(length);
+                Message::ResizeNotes { index, length }
+            }
+            Drag::Box { from, to } => {
+                let (b0, b1) = (self.beat(bounds, from.x.min(to.x)), self.beat(bounds, from.x.max(to.x)));
+                let (k0, k1) = (self.key(from.y.max(to.y)), self.key(from.y.min(to.y)));
+                let ids = self
+                    .clip
+                    .notes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| n.key >= k0 && n.key <= k1 && n.start < b1 && n.start + n.length > b0)
+                    .map(|(i, _)| i)
+                    .collect();
+                Message::SelectNotes(ids)
+            }
+            Drag::Velocity { index, value } => Message::SetVelocity { index, value },
+        }))
+    }
+
+    /// How hard, at this height in the strip.
+    fn vel_at(&self, bounds: Rectangle, y: f32) -> f32 {
+        1.0 - ((y - self.notes_h(bounds) - 6.0) / (VEL - 10.0)).clamp(0.0, 1.0)
+    }
+
+    // ---- drawing, from the back
+
+    /// The keys down the side, and a row for each.
+    fn draw_keys(&self, f: &mut Frame, bounds: Rectangle) {
+        let w = bounds.width;
+        let notes_h = self.notes_h(bounds);
+        let rows = (notes_h / NOTE_ROW).ceil() as i32 + 1;
+        for r in 0..rows {
+            let k = self.top as i32 - r;
+            if !(0..=127).contains(&k) {
+                continue;
+            }
+            let k = k as u8;
+            let y = r as f32 * NOTE_ROW + self.head();
+            if y >= notes_h {
+                break;
+            }
+            let pad = self.pads.and_then(|p| p.iter().find(|(n, _)| *n == k));
+            let in_scale =
+                self.scale.is_some_and(|(root, mask)| mask[((k as i32 - root as i32).rem_euclid(12)) as usize]);
+            let shade = if self.pads.is_some() {
+                if pad.is_some() { LANE_ALT() } else { BG() }
+            } else if self.scale.is_some() {
+                // In the track's colour, as the piano's keys are marked: that's so in any look.
+                if in_scale { mix(BG(), self.color, 0.11) } else { BG() }
+            } else if black(k) {
+                BG()
+            } else {
+                LANE_ALT()
+            };
+            f.fill_rectangle(Point::new(KEYS, y), Size::new(w - KEYS, NOTE_ROW), shade);
+            if k.is_multiple_of(12) || k % 12 == 5 {
+                f.fill_rectangle(Point::new(KEYS, y + NOTE_ROW - 1.0), Size::new(w - KEYS, 1.0), LINE());
+            }
+            let (keycol, label) = match pad {
+                Some((_, name)) => (LANE_ALT(), Some(name.clone())),
+                None if self.pads.is_some() => (BG(), None),
+                None => (
+                    // Piano keys are black and white in any theme.
+                    if black(k) { iced::color!(0x14161d) } else { iced::color!(0xdedbe6) },
+                    k.is_multiple_of(12).then(|| key_name(k)),
+                ),
+            };
+            f.fill_rectangle(Point::new(0.0, y), Size::new(KEYS - 1.0, NOTE_ROW - 1.0), keycol);
+            if in_scale && self.pads.is_none() {
+                f.fill_rectangle(
+                    Point::new(KEYS - 4.0, y + 2.0),
+                    Size::new(3.0, NOTE_ROW - 5.0),
+                    alpha(self.color, 0.8),
+                );
+            }
+            if let Some(label) = label {
+                f.fill_text(Text {
+                    content: label,
+                    position: Point::new(KEYS - 8.0, y + NOTE_ROW / 2.0),
+                    color: if pad.is_some() { TEXT() } else { iced::color!(0x06070a) },
+                    size: 10.0.into(),
+                    font: MONO,
+                    align_x: alignment::Horizontal::Right.into(),
+                    align_y: alignment::Vertical::Center,
+                    ..Text::default()
+                });
+            }
+        }
+    }
+
+    /// A line for each bar and beat, and for the steps between if there's room.
+    fn draw_grid(&self, f: &mut Frame, bounds: Rectangle) {
+        let notes_h = self.notes_h(bounds);
+        let ppb = self.ppb(bounds);
+        let g = self.grid.max(1.0 / 64.0);
+        let steps = (self.clip.extent() / g).round() as i64;
+        for s in 0..=steps {
+            let b = s as f64 * g;
+            let x = self.x(bounds, b).round();
+            let c = if (b % self.beats_per_bar as f64).abs() < 1e-9 {
+                alpha(DIM(), 0.55)
+            } else if b.fract().abs() < 1e-9 {
+                LINE()
+            } else if ppb * g >= 8.0 {
+                alpha(LINE(), 0.4)
+            } else {
+                continue;
+            };
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, notes_h), c);
+        }
+        f.fill_rectangle(Point::new(KEYS - 1.0, 0.0), Size::new(1.0, bounds.height), LINE());
+    }
+
+    /// The bar over a clip that repeats.
+    fn draw_repeat(&self, f: &mut Frame, bounds: Rectangle, looped: Looped) {
+        let w = bounds.width;
+        let notes_h = self.notes_h(bounds);
+        let (x0, x1) = (self.x(bounds, looped.start), self.x(bounds, looped.end));
+        f.fill_rectangle(Point::ORIGIN, Size::new(w, HEAD), BG());
+        f.fill_rectangle(Point::new(0.0, HEAD - 1.0), Size::new(w, 1.0), LINE());
+        f.fill_text(Text {
+            content: "Repeats".into(),
+            position: Point::new(8.0, HEAD / 2.0),
+            color: DIM(),
+            size: 9.0.into(),
+            font: SANS,
+            align_y: alignment::Vertical::Center,
+            ..Text::default()
+        });
+        f.fill_rectangle(Point::new(x0, 4.0), Size::new((x1 - x0).max(2.0), 7.0), alpha(self.color, 0.55));
+        for x in [x0, x1 - 3.0] {
+            f.fill_rectangle(Point::new(x, 2.0), Size::new(3.0, 11.0), TEXT());
+        }
+        // What's outside it isn't played again.
+        let dark = alpha(BG(), 0.55);
+        f.fill_rectangle(Point::new(KEYS, HEAD), Size::new((x0 - KEYS).max(0.0), notes_h - HEAD), dark);
+        f.fill_rectangle(Point::new(x1, HEAD), Size::new((w - x1).max(0.0), notes_h - HEAD), dark);
+    }
+
+    /// The notes of the clips that are open along with it.
+    fn draw_others(&self, f: &mut Frame, bounds: Rectangle) {
+        let w = bounds.width;
+        let notes_h = self.notes_h(bounds);
+        for (c, color, by) in &self.others {
+            for n in c.notes.iter().filter(|n| n.start < c.extent()) {
+                let row = self.top as i32 - n.key as i32;
+                let y = row as f32 * NOTE_ROW + self.head();
+                let (x0, x1) = (self.x(bounds, n.start + by).max(KEYS), self.x(bounds, n.start + by + n.length));
+                if row < 0 || y + NOTE_ROW > notes_h || x1 <= KEYS || x0 >= w {
+                    continue;
+                }
+                let size = Size::new((x1 - x0 - 1.0).max(2.0), NOTE_ROW - 2.0);
+                let p = Path::rounded_rectangle(Point::new(x0 + 0.5, y + 1.0), size, 3.0.into());
+                f.fill(&p, alpha(*color, 0.16));
+                f.stroke(&p, Stroke::default().with_width(1.0).with_color(alpha(*color, 0.45)));
+            }
+        }
+    }
+
+    /// The clip's own, as they'll be if they're let go of here.
+    fn draw_notes(&self, f: &mut Frame, state: &State, bounds: Rectangle) {
+        let (dk, db, copying) = match state.drag {
+            Some(Drag::Move { key, start, origin_key, origin_start, copy, .. }) => {
+                (key as i32 - origin_key as i32, start - origin_start, copy)
+            }
+            _ => (0, 0.0, false),
+        };
+        let moving = dk != 0 || db != 0.0;
+        let resize = match state.drag {
+            Some(Drag::Resize { index, length }) => Some((self.clip.notes[index].length, length)),
+            _ => None,
+        };
+        for (i, n) in self.clip.notes.iter().enumerate() {
+            if n.start >= self.clip.extent() {
+                continue;
+            }
+            let sel = self.selected.contains(&i);
+            let ghost = sel && moving && !copying;
+            let len = match resize {
+                Some((from, to)) if sel => (n.length + to - from).max(0.01),
+                _ => n.length,
+            };
+            self.draw_note(f, bounds, &Note { length: len, ..n.clone() }, sel, if ghost { 0.3 } else { 1.0 });
+        }
+        if moving {
+            for (i, n) in self.clip.notes.iter().enumerate() {
+                if self.selected.contains(&i) {
+                    let Ok(key) = u8::try_from(n.key as i32 + dk) else { continue };
+                    self.draw_note(f, bounds, &Note { key, start: (n.start + db).max(0.0), ..n.clone() }, true, 1.0);
+                }
+            }
+        }
+        if let Some(Drag::New { key, start, length }) = state.drag {
+            self.draw_note(f, bounds, &Note { key, start, length, velocity: 0.8, ..Default::default() }, true, 1.0);
+        }
+    }
+
+    fn draw_note(&self, f: &mut Frame, bounds: Rectangle, note: &Note, selected: bool, opacity: f32) {
+        let x0 = self.x(bounds, note.start);
+        let x1 = self.x(bounds, (note.start + note.length).min(self.clip.extent()));
+        // Over the top it would be on the bar that repeats.
+        if note.key > self.top.min(127) || self.y(note.key) > self.notes_h(bounds) {
+            return;
+        }
+        let at = Point::new(x0 + 0.5, self.y(note.key) + 1.0);
+        let p = Path::rounded_rectangle(at, Size::new((x1 - x0 - 1.0).max(3.0), NOTE_ROW - 2.0), 3.0.into());
+        f.fill(&p, alpha(self.color, (0.45 + 0.55 * note.velocity) * opacity));
+        if selected {
+            f.stroke(&p, Stroke::default().with_width(1.5).with_color(TEXT()));
+        }
+    }
+
+    /// The strip under the notes.
+    fn draw_strip(&self, f: &mut Frame, state: &State, bounds: Rectangle) {
+        let w = bounds.width;
+        let notes_h = self.notes_h(bounds);
+        f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, VEL), BG());
+        f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, 1.0), LINE());
+        f.fill_text(Text {
+            content: self.under_name.clone(),
+            position: Point::new(8.0, notes_h + 8.0),
+            color: DIM(),
+            size: 9.0.into(),
+            font: SANS,
+            ..Text::default()
+        });
+        if self.under == Under::Velocity {
+            self.draw_velocities(f, state, bounds);
+        } else {
+            self.draw_under(f, state, bounds);
+        }
+    }
+
+    fn draw_velocities(&self, f: &mut Frame, state: &State, bounds: Rectangle) {
+        let notes_h = self.notes_h(bounds);
+        let vel_drag = match state.drag {
+            Some(Drag::Velocity { index, value }) => Some((index, value)),
+            _ => None,
+        };
+        for (i, n) in self.clip.notes.iter().enumerate() {
+            if n.start >= self.clip.extent() {
+                continue;
+            }
+            let v = match vel_drag {
+                Some((k, v)) if k == i || (self.selected.contains(&k) && self.selected.contains(&i)) => {
+                    if k == i {
+                        v
+                    } else {
+                        (n.velocity + v - self.clip.notes[k].velocity).clamp(0.0, 1.0)
+                    }
+                }
+                _ => n.velocity,
+            };
+            let x = self.x(bounds, n.start);
+            let y = self.vel_y(bounds, v);
+            let c = if self.selected.contains(&i) { TEXT() } else { self.color };
+            f.fill_rectangle(Point::new(x, y), Size::new(2.0, notes_h + VEL - 4.0 - y), alpha(c, 0.8));
+            f.fill(&Path::circle(Point::new(x + 1.0, y), 3.0), c);
+        }
+    }
+
+    /// Where the next step goes, the part that goes round, and where the song is.
+    fn draw_places(&self, f: &mut Frame, bounds: Rectangle) {
+        let w = bounds.width;
+        let notes_h = self.notes_h(bounds);
+        if let Some(b) = self.step {
+            let x = self.x(bounds, b).round();
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(2.0, notes_h), alpha(MINT(), 0.8));
+        }
+        if let Some((a, b)) = self.round {
+            let (a, b) = (self.x(bounds, a).max(KEYS), self.x(bounds, b).min(w));
+            f.fill_rectangle(Point::new(KEYS, 0.0), Size::new(a - KEYS, notes_h), alpha(BG(), 0.65));
+            f.fill_rectangle(Point::new(b, 0.0), Size::new((w - b).max(0.0), notes_h), alpha(BG(), 0.65));
+        }
+        if let Some(b) = self.playhead {
+            let x = self.x(bounds, b).round();
+            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, bounds.height), TEXT());
+        }
+    }
+
+    fn draw_try_these(&self, f: &mut Frame, bounds: Rectangle) {
+        let notes_h = self.notes_h(bounds);
+        for (key, start) in self.try_these {
+            if self.clip.notes.iter().any(|n| n.key == *key && (n.start - start).abs() < 0.01) {
+                continue;
+            }
+            let row = self.top as i32 - *key as i32;
+            let y = row as f32 * NOTE_ROW + self.head();
+            if row < 0 || y + NOTE_ROW > notes_h {
+                continue;
+            }
+            let (x0, x1) = (self.x(bounds, *start), self.x(bounds, start + 0.25));
+            let r = Rectangle::new(Point::new(x0 + 0.5, y + 1.0), Size::new(x1 - x0 - 1.0, NOTE_ROW - 2.0));
+            let p = Path::rounded_rectangle(r.position(), r.size(), 3.0.into());
+            f.fill(&p, alpha(AMBER(), 0.12));
+            f.stroke(&p, Stroke::default().with_width(1.5).with_color(AMBER()));
+        }
+    }
+
+    fn draw_how_to_begin(&self, f: &mut Frame, bounds: Rectangle) {
+        let w = bounds.width;
+        let notes_h = self.notes_h(bounds);
+        f.fill_text(Text {
+            content: if self.recording {
+                "Play something: it shows here as you go."
+            } else {
+                "Click to add a note. Drag as you click to make it longer."
+            }
+            .into(),
+            position: Point::new(KEYS + (w - KEYS) / 2.0, notes_h / 2.0),
+            color: DIM(),
+            size: 13.0.into(),
+            font: SANS,
+            align_x: iced::advanced::text::Alignment::Center,
+            align_y: alignment::Vertical::Center,
+            ..Text::default()
+        });
+    }
+
+    /// How many notes are out of sight, above and below.
+    fn draw_away(&self, f: &mut Frame, bounds: Rectangle) {
+        for (i, (n, r, _)) in self.away(bounds).into_iter().enumerate().filter_map(|(i, a)| Some((i, a?))) {
+            let pill = Path::rounded_rectangle(r.position(), r.size(), 4.0.into());
+            f.fill(&pill, BG());
+            f.stroke(&pill, Stroke::default().with_width(1.0).with_color(alpha(self.color, 0.7)));
+            let notes = if n == 1 { "note" } else { "notes" };
+            f.fill_text(Text {
+                content: format!("{n} {notes} {}", ["higher up", "lower down"][i]),
+                position: r.center(),
+                color: TEXT(),
+                size: 12.0.into(),
+                font: SANS,
+                align_x: iced::advanced::text::Alignment::Center,
+                align_y: alignment::Vertical::Center,
+                ..Text::default()
+            });
+        }
+    }
+
     /// The strip under the notes when it holds a line: the clip's, or one for each note.
     fn draw_under(&self, f: &mut Frame, state: &State, bounds: Rectangle) {
         let rest = match self.under {
@@ -389,217 +972,47 @@ impl Roll<'_> {
     }
 }
 
+impl State {
+    /// Whether what's held only moves once the hand means it to.
+    fn can_be_shaken(&self) -> bool {
+        matches!(self.drag, Some(Drag::Move { .. } | Drag::Resize { .. }))
+    }
+}
+
 impl canvas::Program<Message> for Roll<'_> {
     type State = State;
 
     fn update(&self, state: &mut State, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
-        if let Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
-            state.modifiers = *m;
-            return None;
-        }
-        // Never mind (but a key that's sounding is to be let go of).
-        if let Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) = event
-            && *key == keyboard::Key::Named(keyboard::key::Named::Escape)
-            && !matches!(state.drag, None | Some(Drag::Key(_)))
-        {
-            state.drag = None;
-            return Some(Action::request_redraw().and_capture());
-        }
-        if let Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) = event {
-            state.still = cursor.position();
-        }
-        let shaky = |state: &State| matches!(state.drag, Some(Drag::Move { .. } | Drag::Resize { .. }));
-        let free = state.modifiers.alt() && !matches!(state.drag, Some(Drag::Move { .. }));
-        let notes_h = self.notes_h(bounds);
         match event {
-            Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
-                let p = cursor.position_in(bounds)?;
-                if p.y >= notes_h && p.x >= KEYS && self.under != Under::Velocity {
-                    let b = self.beat(bounds, p.x);
-                    state.drag = Some(Drag::Wipe { from: b, to: b });
-                    return Some(Action::request_redraw().and_capture());
-                }
-                if p.x < KEYS || p.y >= notes_h {
-                    return None;
-                }
-                // What can be done to the note, or to them all, as a right-click says anywhere.
+            Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => {
+                state.modifiers = *m;
+                None
+            }
+            // Escape gives up a drag. A key that's sounding is still to be let go of.
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                ..
+            }) if !matches!(state.drag, None | Some(Drag::Key(_))) => {
                 state.drag = None;
-                Some(Action::publish(Message::NoteMenu(self.hit(bounds, p).map(|(i, _)| i))).and_capture())
+                Some(Action::request_redraw().and_capture())
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
+                self.right_press(state, bounds, cursor.position_in(bounds)?)
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
-                let p = cursor.position_in(bounds)?;
-                let click = Click::new(p, state.last);
-                state.last = Some(click);
-                // The velocity lane
-                if p.y >= notes_h {
-                    if p.x < KEYS {
-                        return None;
-                    }
-                    if self.under != Under::Velocity {
-                        state.drag = Some(Drag::Line(vec![self.under_at(bounds, p)]));
-                        return Some(Action::request_redraw().and_capture());
-                    }
-                    let b = self.beat(bounds, p.x);
-                    // The nearest note starting before the pointer (selected ones first).
-                    let pick = self
-                        .clip
-                        .notes
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, n)| n.start <= b + 0.05 && n.start + n.length.max(0.1) >= b - 0.05)
-                        .min_by(|a, b2| {
-                            let s = |i: usize| if self.selected.contains(&i) { 0 } else { 1 };
-                            s(a.0).cmp(&s(b2.0)).then((b - a.1.start).abs().total_cmp(&(b - b2.1.start).abs()))
-                        })
-                        .map(|(i, _)| i)?;
-                    let v = 1.0 - ((p.y - notes_h - 6.0) / (VEL - 10.0)).clamp(0.0, 1.0);
-                    state.drag = Some(Drag::Velocity { index: pick, value: v });
-                    return Some(Action::request_redraw().and_capture());
-                }
-                if let Some(now) = self.clip.looped
-                    && p.y < HEAD
-                {
-                    if p.x < KEYS {
-                        return None;
-                    }
-                    let end = self.loop_part(bounds, p.x);
-                    state.drag = Some(Drag::Loop { end, grab: self.beat(bounds, p.x), now });
-                    return Some(Action::request_redraw().and_capture());
-                }
-                if let Some((_, _, by)) = self.away(bounds).into_iter().flatten().find(|(_, r, _)| r.contains(p)) {
-                    state.drag = None;
-                    state.last = None;
-                    return Some(Action::publish(Message::RollScroll(by)).and_capture());
-                }
-                let key = self.key(p.y);
-                if p.x < KEYS {
-                    state.drag = Some(Drag::Key(key));
-                    return Some(Action::publish(Message::Audition { key, on: true }).and_capture());
-                }
-                if let Some((index, edge)) = self.hit(bounds, p) {
-                    if click.double {
-                        state.drag = None;
-                        return Some(Action::publish(Message::DeleteNote(index)).and_capture());
-                    }
-                    let n = &self.clip.notes[index];
-                    state.drag = Some(if edge {
-                        Drag::Resize { index, length: n.length }
-                    } else {
-                        Drag::Move {
-                            grab: self.beat(bounds, p.x) - n.start,
-                            key: n.key,
-                            start: n.start,
-                            origin_key: n.key,
-                            origin_start: n.start,
-                            copy: state.modifiers.alt(),
-                        }
-                    });
-                    let pick = if state.modifiers.shift() {
-                        Message::ToggleNote(index)
-                    } else if self.selected.contains(&index) {
-                        Message::Noop
-                    } else {
-                        Message::SelectNotes(vec![index])
-                    };
-                    return Some(Action::publish(pick).and_capture());
-                }
-                // Another clip's note, behind: that's the one to edit now.
-                let b = self.beat(bounds, p.x);
-                let there = |(c, _, by): &&(&Clip, Color, f64)| {
-                    c.notes.iter().any(|n| n.key == key && b >= n.start + by && b < n.start + by + n.length)
-                };
-                if let Some((c, ..)) = self.others.iter().find(there) {
-                    state.drag = None;
-                    return Some(Action::publish(Message::OpenClip(c.id)).and_capture());
-                }
-                if state.modifiers.shift() {
-                    state.drag = Some(Drag::Box { from: p, to: p });
-                    return Some(Action::request_redraw().and_capture());
-                }
-                let start =
-                    self.floor(self.beat(bounds, p.x), free).min(self.clip.extent() - self.grid.max(0.0625)).max(0.0);
-                let length = state.length.unwrap_or(self.grid.max(0.0625)).min(self.clip.extent() - start);
-                // A note just made, pressed again to be moved, isn't to be deleted.
-                state.last = None;
-                state.drag = Some(Drag::New { key, start, length });
-                state.drawn = Some((p, key, start));
-                Some(Action::publish(Message::Audition { key, on: true }).and_capture())
+                state.still = cursor.position();
+                self.press(state, bounds, cursor.position_in(bounds)?)
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 // A hand shakes a little in a click, and that's no reason to move what was played.
                 if let (Some(from), Some(to)) = (state.still, cursor.position())
-                    && shaky(state)
+                    && state.can_be_shaken()
                     && from.distance(to) < super::timeline::SHAKE
                 {
                     return None;
                 }
                 state.still = None;
-                let p = cursor.position_from(bounds.position())?;
-                let g = self.grid.max(0.0625);
-                if let (Some((from, key, start)), Some(drag)) = (state.drawn, state.drag.as_mut()) {
-                    let across = (p.y - from.y).abs() >= 2.0 * NOTE_ROW;
-                    match drag {
-                        Drag::New { .. } if across => {
-                            *drag = Drag::Box { from, to: p };
-                            // It isn't a note, so it's not to go on sounding.
-                            return Some(Action::publish(Message::Audition { key, on: false }));
-                        }
-                        Drag::Box { .. } if !across => *drag = Drag::New { key, start, length: g },
-                        _ => {}
-                    }
-                }
-                let drag = state.drag.as_mut()?;
-                match drag {
-                    Drag::New { start, length, .. } => {
-                        let end = if free { self.beat(bounds, p.x) } else { (self.beat(bounds, p.x) / g).ceil() * g };
-                        *length = (end - *start).max(if free { 0.01 } else { g }).min(self.clip.extent() - *start);
-                    }
-                    Drag::Move { grab, key, start, .. } => {
-                        let s = self.snap(self.beat(bounds, p.x) - *grab, state.modifiers.alt() && false);
-                        *start = s.clamp(0.0, (self.clip.extent() - 0.01).max(0.0));
-                        *key = self.key(p.y.min(notes_h - 1.0));
-                    }
-                    Drag::Resize { index, length } => {
-                        let n = &self.clip.notes[*index];
-                        let end = self.snap(self.beat(bounds, p.x), free);
-                        *length = (end - n.start).max(if free { 0.01 } else { g });
-                    }
-                    Drag::Box { to, .. } => *to = p,
-                    Drag::Velocity { value, .. } => {
-                        *value = 1.0 - ((p.y - notes_h - 6.0) / (VEL - 10.0)).clamp(0.0, 1.0);
-                    }
-                    Drag::Line(l) => {
-                        let at = self.under_at(bounds, p);
-                        // Going back over it draws it again.
-                        let last = l.last().map_or(at.beat, |x| x.beat);
-                        let (lo, hi) = (last.min(at.beat), last.max(at.beat));
-                        l.retain(|x| x.beat == last || x.beat < lo || x.beat > hi);
-                        l.push(at);
-                    }
-                    Drag::Loop { end, grab, now } => {
-                        let was = self.clip.looped?;
-                        let g = if free { 0.0 } else { g.max(0.25) };
-                        let least = g.max(0.25);
-                        // Past the right edge, it gets longer.
-                        let raw = ((p.x - KEYS) as f64 / self.ppb(bounds)).max(0.0);
-                        let b = if g > 0.0 { (raw / g).round() * g } else { raw };
-                        match end {
-                            Part::Start => now.start = b.min(was.end - least).max(0.0),
-                            Part::End => now.end = b.max(was.start + least),
-                            Part::All => {
-                                let by = self.snap(raw - *grab, free).max(-was.start);
-                                (now.start, now.end) = (was.start + by, was.end + by);
-                            }
-                        }
-                        // It sets off from the start, unless it was told otherwise.
-                        if was.from == was.start || now.from >= now.end {
-                            now.from = now.start;
-                        }
-                    }
-                    Drag::Wipe { to, .. } => *to = self.beat(bounds, p.x),
-                    Drag::Key(_) => return None,
-                }
-                Some(Action::request_redraw())
+                self.pull(state, bounds, cursor.position_from(bounds.position())?)
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Right)) => {
                 let Some(Drag::Wipe { from, to }) = state.drag else { return None };
@@ -612,51 +1025,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 };
                 Some(Action::publish(Message::WipeUnder { from: a, to: b }))
             }
-            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
-                state.drawn = None;
-                if state.still.take().is_some() && shaky(state) {
-                    state.drag = None;
-                    return Some(Action::request_redraw());
-                }
-                let drag = state.drag.take()?;
-                Some(Action::publish(match drag {
-                    Drag::Line(mut l) => {
-                        l.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-                        Message::DrawUnder(l)
-                    }
-                    Drag::Wipe { .. } => return None,
-                    Drag::Loop { now, .. } => Message::LoopPart(now),
-                    Drag::Key(key) => Message::Audition { key, on: false },
-                    Drag::New { key, start, length } => {
-                        state.length = Some(length);
-                        Message::AddNote { key, start, length }
-                    }
-                    Drag::Move { key, start, origin_key, origin_start, copy, .. } => {
-                        if key == origin_key && start == origin_start {
-                            return Some(Action::request_redraw());
-                        }
-                        Message::MoveNotes { keys: key as i32 - origin_key as i32, beats: start - origin_start, copy }
-                    }
-                    Drag::Resize { index, length } => {
-                        state.length = Some(length);
-                        Message::ResizeNotes { index, length }
-                    }
-                    Drag::Box { from, to } => {
-                        let (b0, b1) = (self.beat(bounds, from.x.min(to.x)), self.beat(bounds, from.x.max(to.x)));
-                        let (k0, k1) = (self.key(from.y.max(to.y)), self.key(from.y.min(to.y)));
-                        let ids = self
-                            .clip
-                            .notes
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, n)| n.key >= k0 && n.key <= k1 && n.start < b1 && n.start + n.length > b0)
-                            .map(|(i, _)| i)
-                            .collect();
-                        Message::SelectNotes(ids)
-                    }
-                    Drag::Velocity { index, value } => Message::SetVelocity { index, value },
-                }))
-            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => self.let_go(state, bounds),
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 cursor.position_in(bounds)?;
                 let rows = match delta {
@@ -670,293 +1039,30 @@ impl canvas::Program<Message> for Roll<'_> {
     }
 
     fn draw(&self, state: &State, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: Cursor) -> Vec<Geometry> {
-        let mut f = Frame::new(renderer, bounds.size());
-        let w = bounds.width;
-        let notes_h = self.notes_h(bounds);
+        let mut frame = Frame::new(renderer, bounds.size());
+        let f = &mut frame;
         f.fill_rectangle(Point::ORIGIN, bounds.size(), LANE_BG());
-        let rows = (notes_h / NOTE_ROW).ceil() as i32 + 1;
-
-        for r in 0..rows {
-            let k = self.top as i32 - r;
-            if !(0..=127).contains(&k) {
-                continue;
-            }
-            let k = k as u8;
-            let y = r as f32 * NOTE_ROW + self.head();
-            if y >= notes_h {
-                break;
-            }
-            let pad = self.pads.and_then(|p| p.iter().find(|(n, _)| *n == k));
-            let in_scale =
-                self.scale.is_some_and(|(root, mask)| mask[((k as i32 - root as i32).rem_euclid(12)) as usize]);
-            let shade = if self.pads.is_some() {
-                if pad.is_some() { LANE_ALT() } else { BG() }
-            } else if self.scale.is_some() {
-                // In the track's colour, as the piano's keys are marked: that's so in any look.
-                if in_scale { mix(BG(), self.color, 0.11) } else { BG() }
-            } else if black(k) {
-                BG()
-            } else {
-                LANE_ALT()
-            };
-            f.fill_rectangle(Point::new(KEYS, y), Size::new(w - KEYS, NOTE_ROW), shade);
-            if k.is_multiple_of(12) || k % 12 == 5 {
-                f.fill_rectangle(Point::new(KEYS, y + NOTE_ROW - 1.0), Size::new(w - KEYS, 1.0), LINE());
-            }
-            let (keycol, label) = match pad {
-                Some((_, name)) => (LANE_ALT(), Some(name.clone())),
-                None if self.pads.is_some() => (BG(), None),
-                None => (
-                    // Piano keys are black and white in any theme.
-                    if black(k) { iced::color!(0x14161d) } else { iced::color!(0xdedbe6) },
-                    k.is_multiple_of(12).then(|| key_name(k)),
-                ),
-            };
-            f.fill_rectangle(Point::new(0.0, y), Size::new(KEYS - 1.0, NOTE_ROW - 1.0), keycol);
-            if in_scale && self.pads.is_none() {
-                f.fill_rectangle(
-                    Point::new(KEYS - 4.0, y + 2.0),
-                    Size::new(3.0, NOTE_ROW - 5.0),
-                    alpha(self.color, 0.8),
-                );
-            }
-            if let Some(label) = label {
-                f.fill_text(Text {
-                    content: label,
-                    position: Point::new(KEYS - 8.0, y + NOTE_ROW / 2.0),
-                    color: if pad.is_some() { TEXT() } else { iced::color!(0x06070a) },
-                    size: 10.0.into(),
-                    font: MONO,
-                    align_x: alignment::Horizontal::Right.into(),
-                    align_y: alignment::Vertical::Center,
-                    ..Text::default()
-                });
-            }
+        self.draw_keys(f, bounds);
+        self.draw_grid(f, bounds);
+        if let Some(looped) = self.clip.looped {
+            let looped = if let Some(Drag::Loop { now, .. }) = &state.drag { *now } else { looped };
+            self.draw_repeat(f, bounds, looped);
         }
-
-        // The grid
-        let ppb = self.ppb(bounds);
-        let g = self.grid.max(1.0 / 64.0);
-        let steps = (self.clip.extent() / g).round() as i64;
-        for s in 0..=steps {
-            let b = s as f64 * g;
-            let x = self.x(bounds, b).round();
-            let c = if (b % self.beats_per_bar as f64).abs() < 1e-9 {
-                alpha(DIM(), 0.55)
-            } else if b.fract().abs() < 1e-9 {
-                LINE()
-            } else if ppb * g >= 8.0 {
-                alpha(LINE(), 0.4)
-            } else {
-                continue;
-            };
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, notes_h), c);
-        }
-        f.fill_rectangle(Point::new(KEYS - 1.0, 0.0), Size::new(1.0, bounds.height), LINE());
-
-        if let Some(l) = self.clip.looped {
-            let l = match &state.drag {
-                Some(Drag::Loop { now, .. }) => *now,
-                _ => l,
-            };
-            let (x0, x1) = (self.x(bounds, l.start), self.x(bounds, l.end));
-            f.fill_rectangle(Point::ORIGIN, Size::new(w, HEAD), BG());
-            f.fill_rectangle(Point::new(0.0, HEAD - 1.0), Size::new(w, 1.0), LINE());
-            f.fill_text(Text {
-                content: "Repeats".into(),
-                position: Point::new(8.0, HEAD / 2.0),
-                color: DIM(),
-                size: 9.0.into(),
-                font: SANS,
-                align_y: alignment::Vertical::Center,
-                ..Text::default()
-            });
-            f.fill_rectangle(Point::new(x0, 4.0), Size::new((x1 - x0).max(2.0), 7.0), alpha(self.color, 0.55));
-            for x in [x0, x1 - 3.0] {
-                f.fill_rectangle(Point::new(x, 2.0), Size::new(3.0, 11.0), TEXT());
-            }
-            // What's outside it isn't played again.
-            let dark = alpha(BG(), 0.55);
-            f.fill_rectangle(Point::new(KEYS, HEAD), Size::new((x0 - KEYS).max(0.0), notes_h - HEAD), dark);
-            f.fill_rectangle(Point::new(x1, HEAD), Size::new((w - x1).max(0.0), notes_h - HEAD), dark);
-        }
-
-        // The notes
-        let (dk, db, copying) = match state.drag {
-            Some(Drag::Move { key, start, origin_key, origin_start, copy, .. }) => {
-                (key as i32 - origin_key as i32, start - origin_start, copy)
-            }
-            _ => (0, 0.0, false),
-        };
-        let moving = dk != 0 || db != 0.0;
-        let note = |f: &mut Frame, key: i32, start: f64, length: f64, velocity: f32, selected: bool, opacity: f32| {
-            if !(0..=127).contains(&key) {
-                return;
-            }
-            let x0 = self.x(bounds, start);
-            let x1 = self.x(bounds, (start + length).min(self.clip.extent()));
-            let y = self.y(key as u8);
-            // Over the top it would be on the bar that repeats.
-            if key > self.top as i32 || y > notes_h {
-                return;
-            }
-            let r = Rectangle::new(Point::new(x0 + 0.5, y + 1.0), Size::new((x1 - x0 - 1.0).max(3.0), NOTE_ROW - 2.0));
-            let p = Path::rounded_rectangle(r.position(), r.size(), 3.0.into());
-            f.fill(&p, alpha(self.color, (0.45 + 0.55 * velocity) * opacity));
-            if selected {
-                f.stroke(&p, Stroke::default().with_width(1.5).with_color(TEXT()));
-            }
-        };
-        for (c, color, by) in &self.others {
-            for n in c.notes.iter().filter(|n| n.start < c.extent()) {
-                let row = self.top as i32 - n.key as i32;
-                let y = row as f32 * NOTE_ROW + self.head();
-                let (x0, x1) = (self.x(bounds, n.start + by).max(KEYS), self.x(bounds, n.start + by + n.length));
-                if row < 0 || y + NOTE_ROW > notes_h || x1 <= KEYS || x0 >= w {
-                    continue;
-                }
-                let size = Size::new((x1 - x0 - 1.0).max(2.0), NOTE_ROW - 2.0);
-                let p = Path::rounded_rectangle(Point::new(x0 + 0.5, y + 1.0), size, 3.0.into());
-                f.fill(&p, alpha(*color, 0.16));
-                f.stroke(&p, Stroke::default().with_width(1.0).with_color(alpha(*color, 0.45)));
-            }
-        }
-        let resize = match state.drag {
-            Some(Drag::Resize { index, length }) => Some((self.clip.notes[index].length, length)),
-            _ => None,
-        };
-        let vel_drag = match state.drag {
-            Some(Drag::Velocity { index, value }) => Some((index, value)),
-            _ => None,
-        };
-        for (i, n) in self.clip.notes.iter().enumerate() {
-            if n.start >= self.clip.extent() {
-                continue;
-            }
-            let sel = self.selected.contains(&i);
-            let ghost = sel && moving && !copying;
-            let len = match resize {
-                Some((from, to)) if sel => (n.length + to - from).max(0.01),
-                _ => n.length,
-            };
-            note(&mut f, n.key as i32, n.start, len, n.velocity, sel, if ghost { 0.3 } else { 1.0 });
-        }
-        if moving {
-            for (i, n) in self.clip.notes.iter().enumerate() {
-                if self.selected.contains(&i) {
-                    note(&mut f, n.key as i32 + dk, (n.start + db).max(0.0), n.length, n.velocity, true, 1.0);
-                }
-            }
-        }
-        if let Some(Drag::New { key, start, length }) = state.drag {
-            note(&mut f, key as i32, start, length, 0.8, true, 1.0);
-        }
+        self.draw_others(f, bounds);
+        self.draw_notes(f, state, bounds);
         if let Some(Drag::Box { from, to }) = state.drag {
-            let pos = Point::new(from.x.min(to.x), from.y.min(to.y));
-            let size = Size::new((from.x - to.x).abs(), (from.y - to.y).abs());
-            f.fill_rectangle(pos, size, alpha(VIOLET(), 0.08));
-            f.stroke(&Path::rectangle(pos, size), Stroke::default().with_width(1.0).with_color(alpha(VIOLET(), 0.6)));
+            draw_box(f, from, to);
         }
-
-        // Velocities
-        f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, VEL), BG());
-        f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, 1.0), LINE());
-        f.fill_text(Text {
-            content: self.under_name.clone(),
-            position: Point::new(8.0, notes_h + 8.0),
-            color: DIM(),
-            size: 9.0.into(),
-            font: SANS,
-            ..Text::default()
-        });
-        if self.under != Under::Velocity {
-            self.draw_under(&mut f, state, bounds);
-        }
-        for (i, n) in self.clip.notes.iter().enumerate() {
-            if n.start >= self.clip.extent() || self.under != Under::Velocity {
-                continue;
-            }
-            let v = match vel_drag {
-                Some((k, v)) if k == i || (self.selected.contains(&k) && self.selected.contains(&i)) => {
-                    if k == i {
-                        v
-                    } else {
-                        (n.velocity + v - self.clip.notes[k].velocity).clamp(0.0, 1.0)
-                    }
-                }
-                _ => n.velocity,
-            };
-            let x = self.x(bounds, n.start);
-            let y = self.vel_y(bounds, v);
-            let c = if self.selected.contains(&i) { TEXT() } else { self.color };
-            f.fill_rectangle(Point::new(x, y), Size::new(2.0, notes_h + VEL - 4.0 - y), alpha(c, 0.8));
-            f.fill(&Path::circle(Point::new(x + 1.0, y), 3.0), c);
-        }
-
-        if let Some(b) = self.step {
-            let x = self.x(bounds, b).round();
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(2.0, notes_h), alpha(MINT(), 0.8));
-        }
-        if let Some((a, b)) = self.round {
-            let (a, b) = (self.x(bounds, a).max(KEYS), self.x(bounds, b).min(w));
-            f.fill_rectangle(Point::new(KEYS, 0.0), Size::new(a - KEYS, notes_h), alpha(BG(), 0.65));
-            f.fill_rectangle(Point::new(b, 0.0), Size::new((w - b).max(0.0), notes_h), alpha(BG(), 0.65));
-        }
-        if let Some(b) = self.playhead {
-            let x = self.x(bounds, b).round();
-            f.fill_rectangle(Point::new(x, 0.0), Size::new(1.5, bounds.height), TEXT());
-        }
-        for (key, start) in self.try_these {
-            if self.clip.notes.iter().any(|n| n.key == *key && (n.start - start).abs() < 0.01) {
-                continue;
-            }
-            let row = self.top as i32 - *key as i32;
-            let y = row as f32 * NOTE_ROW + if self.clip.looped.is_some() { HEAD } else { 0.0 };
-            if row < 0 || y + NOTE_ROW > notes_h {
-                continue;
-            }
-            let (x0, x1) = (self.x(bounds, *start), self.x(bounds, start + 0.25));
-            let r = Rectangle::new(Point::new(x0 + 0.5, y + 1.0), Size::new(x1 - x0 - 1.0, NOTE_ROW - 2.0));
-            let p = Path::rounded_rectangle(r.position(), r.size(), 3.0.into());
-            f.fill(&p, alpha(AMBER(), 0.12));
-            f.stroke(&p, Stroke::default().with_width(1.5).with_color(AMBER()));
-        }
+        self.draw_strip(f, state, bounds);
+        self.draw_places(f, bounds);
+        self.draw_try_these(f, bounds);
         if self.clip.notes.is_empty() && self.try_these.is_empty() {
-            f.fill_text(Text {
-                content: if self.recording {
-                    "Play something: it shows here as you go."
-                } else {
-                    "Click to add a note. Drag as you click to make it longer."
-                }
-                .into(),
-                position: Point::new(KEYS + (w - KEYS) / 2.0, notes_h / 2.0),
-                color: DIM(),
-                size: 13.0.into(),
-                font: SANS,
-                align_x: iced::advanced::text::Alignment::Center,
-                align_y: alignment::Vertical::Center,
-                ..Text::default()
-            });
+            self.draw_how_to_begin(f, bounds);
         }
         if state.drag.is_none() {
-            for (i, (n, r, _)) in self.away(bounds).into_iter().enumerate().filter_map(|(i, a)| Some((i, a?))) {
-                let pill = Path::rounded_rectangle(r.position(), r.size(), 4.0.into());
-                f.fill(&pill, BG());
-                f.stroke(&pill, Stroke::default().with_width(1.0).with_color(alpha(self.color, 0.7)));
-                let notes = if n == 1 { "note" } else { "notes" };
-                f.fill_text(Text {
-                    content: format!("{n} {notes} {}", ["higher up", "lower down"][i]),
-                    position: r.center(),
-                    color: TEXT(),
-                    size: 12.0.into(),
-                    font: SANS,
-                    align_x: iced::advanced::text::Alignment::Center,
-                    align_y: alignment::Vertical::Center,
-                    ..Text::default()
-                });
-            }
+            self.draw_away(f, bounds);
         }
-        vec![f.into_geometry()]
+        vec![frame.into_geometry()]
     }
 
     fn mouse_interaction(&self, state: &State, bounds: Rectangle, cursor: Cursor) -> Interaction {

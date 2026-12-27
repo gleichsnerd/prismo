@@ -1340,6 +1340,201 @@ impl Squares<'_> {
     fn clip(&self, c: usize, r: usize) -> Option<&Clip> {
         there(self.set, self.cols[c].id, r)
     }
+
+    // ---- drawing
+
+    /// The top of a column: the track's name, and what stops it.
+    fn draw_track(&self, f: &mut Frame, column: usize, over: Option<Over>, pointer: Option<Point>) {
+        let t = self.cols[column];
+        let x = SCENES + column as f32 * COL;
+        let color = track_color(t.color);
+        let chosen = self.track == Some(t.id);
+        let line = alpha(color, if chosen { 1.0 } else { 0.5 });
+        f.fill_rectangle(Point::new(x + 3.0, HEAD - 4.0), Size::new(COL - 6.0, 2.0), line);
+        let name = cut(&t.name, if chosen { 9 } else { 13 });
+        words(f, name, Point::new(x + 8.0, HEAD / 2.0 - 2.0), if chosen { TEXT() } else { color }, 13.0);
+        self.draw_dots(f, Over::Track(column, false), DIM(), pointer);
+        // Stop's lit when there's something to stop.
+        let (on, next, _) = self.now[column];
+        let going = on != 0 && on != NOTHING;
+        let stop = if next == NOTHING && self.blink {
+            TEXT()
+        } else if going || over == Some(Over::Track(column, true)) {
+            ROSE()
+        } else {
+            alpha(DIM(), 0.5)
+        };
+        f.fill_rectangle(Point::new(x + COL - 22.0, HEAD / 2.0 - 7.0), Size::new(10.0, 10.0), stop);
+        if t.arm {
+            f.fill(&Path::circle(Point::new(x + COL - 36.0, HEAD / 2.0 - 2.0), 4.0), ROSE());
+        }
+    }
+
+    /// The start of a row: its name, and what starts all of it.
+    fn draw_scene(&self, f: &mut Frame, row: usize, over: Option<Over>, pointer: Option<Point>, width: f32) {
+        let y = HEAD + row as f32 * ROW + ROW / 2.0;
+        let hot = matches!(over, Some(Over::Scene(r, _)) if r == row);
+        if let Some(scene) = self.set.scenes.get(row) {
+            let clips = (0..self.cols.len()).filter_map(|c| self.clip(c, row).map(|clip| self.now[c].0 == clip.id));
+            let (count, on) = clips.fold((0, 0), |(count, on), plays| (count + 1, on + plays as usize));
+            let color = match (count > 0 && on == count, hot) {
+                (true, _) => MINT(),
+                (_, true) => TEXT(),
+                _ => mix(DIM(), TEXT(), 0.4),
+            };
+            if count > 0 {
+                f.fill(&triangle(Point::new(18.0, y), 13.0), color);
+            }
+            words(f, cut(&scene.name, 11), Point::new(36.0, y), color, 13.0);
+            let dots = if hot { mix(DIM(), TEXT(), 0.5) } else { alpha(DIM(), 0.7) };
+            self.draw_dots(f, Over::Scene(row, false), dots, pointer);
+        } else if row == self.set.scenes.len() {
+            words(f, "+ Scene".into(), Point::new(36.0, y), if hot { TEXT() } else { DIM() }, 12.0);
+        }
+        f.fill_rectangle(Point::new(0.0, y + ROW / 2.0), Size::new(width, 1.0), alpha(LINE(), 0.4));
+    }
+
+    /// The three dots that open a menu.
+    fn draw_dots(&self, f: &mut Frame, at: Over, color: iced::Color, pointer: Option<Point>) {
+        let Some(d) = self.dots(at) else { return };
+        let hot = pointer.is_some_and(|p| d.contains(p));
+        for i in 0..3 {
+            let at = Point::new(d.center_x() + (i as f32 - 1.0) * 5.0, d.center_y());
+            f.fill(&Path::circle(at, 1.5), if hot { TEXT() } else { color });
+        }
+    }
+
+    /// What's on a controller's pads: its corners.
+    fn draw_pads(&self, f: &mut Frame) {
+        let Some((column, row, wide, high)) = self.pads else { return };
+        let (right, below) = ((column + wide).min(self.cols.len()), (row + high).min(self.rows));
+        if column >= right || row >= below {
+            return;
+        }
+        let (first, last) = (self.rect(column, row), self.rect(right - 1, below - 1));
+        let (x0, y0) = (first.x - 3.0, first.y - 3.0);
+        let (x1, y1) = (last.x + last.width + 3.0, last.y + last.height + 3.0);
+        for (x, y, dx, dy) in
+            [(x0, y0, 14.0, 14.0), (x1, y0, -14.0, 14.0), (x0, y1, 14.0, -14.0), (x1, y1, -14.0, -14.0)]
+        {
+            let corner = Path::new(|p| {
+                p.move_to(Point::new(x + dx, y));
+                p.line_to(Point::new(x, y));
+                p.line_to(Point::new(x, y + dy));
+            });
+            f.stroke(&corner, Stroke::default().with_width(2.0).with_color(AMBER()));
+        }
+    }
+
+    /// A square with nothing in it, which says what a press would do. `recording`: a take's going in it, or
+    /// (false) is about to.
+    fn draw_empty(&self, f: &mut Frame, (column, row): (usize, usize), over: Option<Over>, recording: Option<bool>) {
+        let track = self.cols[column];
+        let q = self.rect(column, row);
+        let shape = outline(q);
+        let middle = q.y + q.height / 2.0;
+        let (first, second) = (Point::new(q.x + 9.0, middle), Point::new(q.x + 28.0, middle));
+        let light = Point::new(q.x + 14.0, middle);
+        let chosen = self.at == Some((track.id, row));
+        let hot = matches!(over, Some(Over::Square(c, r, _)) if (c, r) == (column, row));
+        let edge = if chosen { alpha(TEXT(), 0.7) } else { alpha(LINE(), if hot { 1.0 } else { 0.55 }) };
+        f.stroke(&shape, Stroke::default().with_width(1.0).with_color(edge));
+        if let Some(begun) = recording {
+            f.fill(&shape, alpha(ROSE(), if begun || self.blink { 0.3 } else { 0.08 }));
+            f.fill(&Path::circle(light, 5.0), ROSE());
+            words(f, if begun { "Recording" } else { "Ready…" }.into(), second, TEXT(), 12.0);
+        } else if track.arm {
+            f.fill(&Path::circle(light, 4.5), alpha(ROSE(), if hot { 1.0 } else { 0.45 }));
+            if hot {
+                words(f, "Record here".into(), second, DIM(), 11.0);
+            }
+        } else if let Some(of) = self.set.source(track.id).filter(|_| row == 0 && !hot && !chosen) {
+            // A layer has its notes already.
+            words(f, cut(&format!("Plays with {}", of.name), 20), first, DIM(), 11.0);
+        } else if self.ready(column, row) {
+            let color = if hot { TEXT() } else { track_color(track.color) };
+            words(f, super::panel::ready_made(track).into(), first, color, 11.0);
+        } else if hot || chosen || self.first(column, row) {
+            words(f, "+".into(), first, if hot { TEXT() } else { DIM() }, 16.0);
+            words(f, "Add a clip".into(), second, DIM(), 11.0);
+        }
+    }
+
+    fn draw_clip(
+        &self,
+        f: &mut Frame,
+        clip: &Clip,
+        (column, row): (usize, usize),
+        over: Option<Over>,
+        pointer: Option<Point>,
+    ) {
+        let track = self.cols[column];
+        let (on, next, into) = self.now[column];
+        let q = self.rect(column, row);
+        let shape = outline(q);
+        let color = track_color(clip.color.unwrap_or(track.color));
+        let chosen = self.at == Some((track.id, row));
+        let hot = matches!(over, Some(Over::Square(c, r, _)) if (c, r) == (column, row));
+        let playing = on == clip.id && self.playing;
+        // It blinks till it's its turn.
+        let lit = playing || next == clip.id && self.blink;
+        let inside = match (playing, hot) {
+            (true, _) => 0.26,
+            (_, true) => 0.14,
+            _ => 0.08,
+        };
+        f.fill(&shape, alpha(color, inside));
+        if lit && !paper() {
+            for (width, glow) in [(8.0, 0.07), (4.0, 0.16)] {
+                f.stroke(&shape, Stroke::default().with_width(width).with_color(alpha(color, glow)));
+            }
+        }
+        let edge = match (chosen, lit) {
+            (true, _) => TEXT(),
+            (_, true) => color,
+            _ => alpha(color, 0.5),
+        };
+        let width = if chosen || playing { 1.5 } else { 1.0 };
+        f.stroke(&shape, Stroke::default().with_width(width).with_color(edge));
+        let start = match (over == Some(Over::Square(column, row, true)), playing) {
+            (true, _) => TEXT(),
+            (_, true) => color,
+            _ => alpha(color, 0.75),
+        };
+        let middle = q.y + q.height / 2.0;
+        f.fill(&triangle(Point::new(q.x + 13.0, middle), 12.0), start);
+        let is_empty = clip.notes.is_empty() && clip.audio.is_none();
+        let name = Point::new(q.x + START, if is_empty { middle } else { q.y + 12.0 });
+        words(f, cut(&clip.name, if chosen { 11 } else { 15 }), name, if playing { TEXT() } else { color }, 12.0);
+        self.draw_dots(f, Over::Square(column, row, false), TEXT(), pointer);
+        let at = Rectangle::new(Point::new(q.x + START, q.y + 22.0), Size::new(q.width - START - 8.0, q.height - 28.0));
+        draw_inside(f, clip, at, color);
+        if playing {
+            // How far round it is.
+            let far = (clip.content_at(into.max(0.0)) / clip.extent().max(0.25)).clamp(0.0, 1.0) as f32;
+            let top = Point::new(at.x + far * at.width, q.y + 3.0);
+            f.fill_rectangle(top, Size::new(1.5, q.height - 6.0), TEXT());
+        }
+    }
+
+    /// Where what's being dragged here would go. Without a column, it's on a track of its own.
+    fn draw_coming(&self, f: &mut Frame, what: &Hear, column: Option<usize>, row: usize) {
+        let mut q = self.rect(column.unwrap_or(self.cols.len()), row);
+        let name = Point::new(q.x + 9.0, q.y + 13.0);
+        // A sound is for the whole track.
+        if what.whole() {
+            (q.y, q.height) = (HEAD + 3.0, self.rows as f32 * ROW - 6.0);
+        }
+        draw_target(f, q);
+        words(f, cut(&what.name(), 17), name, TEXT(), 12.0);
+        let then = match column {
+            None if what.effect() => "goes on a track",
+            None => "on a new track",
+            Some(_) if what.whole() => "for this track",
+            Some(_) => "goes here",
+        };
+        words(f, then.into(), Point::new(name.x, name.y + 15.0), MINT(), 11.0);
+    }
 }
 
 fn triangle(at: Point, s: f32) -> Path {
@@ -1349,6 +1544,57 @@ fn triangle(at: Point, s: f32) -> Path {
         b.line_to(at + Vector::new(-s * 0.45, s * 0.55));
         b.close();
     })
+}
+
+fn words(f: &mut Frame, content: String, position: Point, color: iced::Color, size: f32) {
+    f.fill_text(Text {
+        content,
+        position,
+        color,
+        size: size.into(),
+        font: SANS,
+        align_y: alignment::Vertical::Center,
+        ..Text::default()
+    });
+}
+
+/// A name that fits: this many letters of it.
+fn cut(name: &str, letters: usize) -> String {
+    if name.chars().count() <= letters {
+        return name.into();
+    }
+    name.chars().take(letters - 1).chain(['…']).collect()
+}
+
+fn outline(q: Rectangle) -> Path {
+    Path::rounded_rectangle(q.position(), q.size(), 5.0.into())
+}
+
+/// Where something would go if it were let go of.
+fn draw_target(f: &mut Frame, q: Rectangle) {
+    f.fill(&outline(q), alpha(MINT(), 0.15));
+    f.stroke(&outline(q), Stroke::default().with_width(2.0).with_color(MINT()));
+}
+
+/// What's in a clip, small: its notes, or something like a wave.
+fn draw_inside(f: &mut Frame, clip: &Clip, at: Rectangle, color: iced::Color) {
+    let long = clip.extent().max(0.25);
+    let low = clip.notes.iter().map(|n| n.key).min().unwrap_or(60) as f32;
+    let high = clip.notes.iter().map(|n| n.key).max().unwrap_or(60) as f32;
+    for n in clip.notes.iter().filter(|n| n.start < long) {
+        let x = at.x + (n.start / long) as f32 * at.width;
+        let width = ((n.length.min(long - n.start) / long) as f32 * at.width).max(1.5);
+        let y = at.y + (1.0 - (n.key as f32 - low) / (high - low).max(1.0)) * (at.height - 2.0);
+        f.fill_rectangle(Point::new(x, y), Size::new(width, 2.0), alpha(color, 0.8));
+    }
+    if clip.audio.is_some() {
+        for i in 0..(at.width / 3.0) as usize {
+            let loud = ((i * 7919 + clip.id as usize * 31) % 11) as f32 / 11.0;
+            let tall = at.height * (0.25 + 0.7 * loud);
+            let top = Point::new(at.x + i as f32 * 3.0, at.y + (at.height - tall) / 2.0);
+            f.fill_rectangle(top, Size::new(1.0, tall), alpha(color, 0.5));
+        }
+    }
 }
 
 impl canvas::Program<Message> for Squares<'_> {
@@ -1438,274 +1684,43 @@ impl canvas::Program<Message> for Squares<'_> {
     }
 
     fn draw(&self, hand: &Hand, renderer: &Renderer, _: &Theme, bounds: Rectangle, cursor: Cursor) -> Vec<Geometry> {
-        let mut f = Frame::new(renderer, bounds.size());
-        let over = cursor.position_in(bounds).and_then(|p| self.over(p));
-        let words = |f: &mut Frame, s: String, at: Point, c, size: f32| {
-            f.fill_text(Text {
-                content: s,
-                position: at,
-                color: c,
-                size: size.into(),
-                font: SANS,
-                align_y: alignment::Vertical::Center,
-                ..Text::default()
-            });
-        };
-        let dots = |f: &mut Frame, at: Over, c: iced::Color| {
-            let Some(d) = self.dots(at) else { return };
-            let hot = cursor.position_in(bounds).is_some_and(|p| d.contains(p));
-            for i in 0..3 {
-                let at = Point::new(d.center_x() + (i as f32 - 1.0) * 5.0, d.center_y());
-                f.fill(&Path::circle(at, 1.5), if hot { TEXT() } else { c });
-            }
-        };
-        let cut = |s: &str, n: usize| -> String {
-            if s.chars().count() > n { s.chars().take(n - 1).chain(std::iter::once('…')).collect() } else { s.into() }
-        };
-        // The tracks
-        for (c, t) in self.cols.iter().enumerate() {
-            let x = SCENES + c as f32 * COL;
-            let color = track_color(t.color);
-            let chosen = self.track == Some(t.id);
-            f.fill_rectangle(
-                Point::new(x + 3.0, HEAD - 4.0),
-                Size::new(COL - 6.0, 2.0),
-                alpha(color, if chosen { 1.0 } else { 0.5 }),
-            );
-            words(
-                &mut f,
-                cut(&t.name, if chosen { 9 } else { 13 }),
-                Point::new(x + 8.0, HEAD / 2.0 - 2.0),
-                if chosen { TEXT() } else { color },
-                13.0,
-            );
-            dots(&mut f, Over::Track(c, false), DIM());
-            // Stop: lit when there's something to stop.
-            let (on, next, _) = self.now[c];
-            let going = on != 0 && on != NOTHING;
-            let hot = over == Some(Over::Track(c, true));
-            let sc = if next == NOTHING && self.blink {
-                TEXT()
-            } else if going || hot {
-                ROSE()
-            } else {
-                alpha(DIM(), 0.5)
-            };
-            f.fill_rectangle(Point::new(x + COL - 22.0, HEAD / 2.0 - 7.0), Size::new(10.0, 10.0), sc);
-            if t.arm {
-                f.fill(&Path::circle(Point::new(x + COL - 36.0, HEAD / 2.0 - 2.0), 4.0), ROSE());
-            }
-        }
-        // The scenes
-        for r in 0..self.rows {
-            let y = HEAD + r as f32 * ROW + ROW / 2.0;
-            let hot = matches!(over, Some(Over::Scene(k, _)) if k == r);
-            match self.set.scenes.get(r) {
-                Some(s) => {
-                    let all = self.cols.iter().enumerate().filter_map(|(c, _)| self.clip(c, r).map(|x| (c, x.id)));
-                    let (n, on) = all.fold((0, 0), |(n, k), (c, id)| (n + 1, k + (self.now[c].0 == id) as usize));
-                    let lit = n > 0 && on == n;
-                    let c = if lit {
-                        MINT()
-                    } else if hot {
-                        TEXT()
-                    } else {
-                        mix(DIM(), TEXT(), 0.4)
-                    };
-                    if n > 0 {
-                        f.fill(&triangle(Point::new(18.0, y), 13.0), c);
-                    }
-                    words(&mut f, cut(&s.name, 11), Point::new(36.0, y), c, 13.0);
-                    dots(&mut f, Over::Scene(r, false), if hot { mix(DIM(), TEXT(), 0.5) } else { alpha(DIM(), 0.7) });
-                }
-                None if r == self.set.scenes.len() => {
-                    words(&mut f, "+ Scene".into(), Point::new(36.0, y), if hot { TEXT() } else { DIM() }, 12.0);
-                }
-                None => {}
-            }
-            f.fill_rectangle(Point::new(0.0, y + ROW / 2.0), Size::new(bounds.width, 1.0), alpha(LINE(), 0.4));
-        }
-        // What's on a controller's pads: its corners.
-        if let Some((c, r, w, h)) = self.pads {
-            let (right, below) = ((c + w).min(self.cols.len()), (r + h).min(self.rows));
-            if c < right && r < below {
-                let (a, b) = (self.rect(c, r), self.rect(right - 1, below - 1));
-                let (x0, y0) = (a.x - 3.0, a.y - 3.0);
-                let (x1, y1) = (b.x + b.width + 3.0, b.y + b.height + 3.0);
-                for (x, y, dx, dy) in
-                    [(x0, y0, 1.0, 1.0), (x1, y0, -1.0, 1.0), (x0, y1, 1.0, -1.0), (x1, y1, -1.0, -1.0)]
-                {
-                    let corner = Path::new(|p| {
-                        p.move_to(Point::new(x + dx * 14.0, y));
-                        p.line_to(Point::new(x, y));
-                        p.line_to(Point::new(x, y + dy * 14.0));
-                    });
-                    f.stroke(&corner, Stroke::default().with_width(2.0).with_color(AMBER()));
-                }
-            }
-        }
+        let mut frame = Frame::new(renderer, bounds.size());
+        let f = &mut frame;
+        let pointer = cursor.position_in(bounds);
+        let over = pointer.and_then(|p| self.over(p));
         // Where what's being dragged here would go, and the square its name is written over.
-        let coming = self.holding.as_ref().zip(cursor.position_in(bounds)).map(|(what, p)| {
-            let (c, r) = self.landing(what, p);
-            (what, c, r)
+        let coming = self.holding.as_ref().zip(pointer).map(|(what, p)| {
+            let (column, row) = self.landing(what, p);
+            (what, column, row)
         });
-        let under = coming.map(|(_, c, r)| (c.unwrap_or(self.cols.len()), r));
-        // The squares
-        for (c, t) in self.cols.iter().enumerate() {
-            let (on, next, into) = self.now[c];
-            for r in 0..self.rows {
-                if under == Some((c, r)) {
-                    continue;
-                }
-                let q = self.rect(c, r);
-                let shape = Path::rounded_rectangle(q.position(), q.size(), 5.0.into());
-                let chosen = self.at == Some((t.id, r));
-                let hot = matches!(over, Some(Over::Square(a, b, _)) if (a, b) == (c, r));
-                let mid = q.y + q.height / 2.0;
-                let taking = self.taking.filter(|x| (x.0, x.1) == (t.id, r));
-                let Some(clip) = self.clip(c, r).filter(|_| taking.is_none()) else {
-                    let edge = if chosen { alpha(TEXT(), 0.7) } else { alpha(LINE(), if hot { 1.0 } else { 0.55 }) };
-                    f.stroke(&shape, Stroke::default().with_width(1.0).with_color(edge));
-                    if let Some((_, _, begun)) = taking {
-                        f.fill(&shape, alpha(ROSE(), if begun || self.blink { 0.3 } else { 0.08 }));
-                        f.fill(&Path::circle(Point::new(q.x + 14.0, mid), 5.0), ROSE());
-                        words(
-                            &mut f,
-                            if begun { "Recording" } else { "Ready…" }.into(),
-                            Point::new(q.x + 28.0, mid),
-                            TEXT(),
-                            12.0,
-                        );
-                    } else if t.arm {
-                        let a = if hot { 1.0 } else { 0.45 };
-                        f.fill(&Path::circle(Point::new(q.x + 14.0, mid), 4.5), alpha(ROSE(), a));
-                        if hot {
-                            words(&mut f, "Record here".into(), Point::new(q.x + 28.0, mid), DIM(), 11.0);
-                        }
-                    } else if let Some(of) = self.set.source(t.id).filter(|_| r == 0 && !hot && !chosen) {
-                        // A layer has its notes already.
-                        let says = cut(&format!("Plays with {}", of.name), 20);
-                        words(&mut f, says, Point::new(q.x + 9.0, mid), DIM(), 11.0);
-                    } else if self.ready(c, r) {
-                        let ink = if hot { TEXT() } else { track_color(t.color) };
-                        words(&mut f, super::panel::ready_made(t).into(), Point::new(q.x + 9.0, mid), ink, 11.0);
-                    } else if hot || chosen || self.first(c, r) {
-                        words(&mut f, "+".into(), Point::new(q.x + 9.0, mid), if hot { TEXT() } else { DIM() }, 16.0);
-                        words(&mut f, "Add a clip".into(), Point::new(q.x + 28.0, mid), DIM(), 11.0);
-                    }
-                    continue;
-                };
-                let color = clip.color.map(track_color).unwrap_or(track_color(t.color));
-                let playing = on == clip.id && self.playing;
-                let coming = next == clip.id;
-                f.fill(
-                    &shape,
-                    alpha(
-                        color,
-                        if playing {
-                            0.26
-                        } else if hot {
-                            0.14
-                        } else {
-                            0.08
-                        },
-                    ),
-                );
-                if (playing || coming && self.blink) && !paper() {
-                    for (w, a) in [(8.0, 0.07), (4.0, 0.16)] {
-                        f.stroke(&shape, Stroke::default().with_width(w).with_color(alpha(color, a)));
-                    }
-                }
-                let edge = if chosen {
-                    TEXT()
-                } else if playing || coming && self.blink {
-                    color
-                } else {
-                    alpha(color, 0.5)
-                };
-                let wide = if chosen || playing { 1.5 } else { 1.0 };
-                f.stroke(&shape, Stroke::default().with_width(wide).with_color(edge));
-                let start = over == Some(Over::Square(c, r, true));
-                let tc = if start {
-                    TEXT()
-                } else if playing {
-                    color
-                } else {
-                    alpha(color, 0.75)
-                };
-                f.fill(&triangle(Point::new(q.x + 13.0, mid), 12.0), tc);
-                let up = if clip.notes.is_empty() && clip.audio.is_none() { mid } else { q.y + 12.0 };
-                words(
-                    &mut f,
-                    cut(&clip.name, if chosen { 11 } else { 15 }),
-                    Point::new(q.x + START, up),
-                    if playing { TEXT() } else { color },
-                    12.0,
-                );
-                dots(&mut f, Over::Square(c, r, false), TEXT());
-                // What's in it, small.
-                let (x0, w) = (q.x + START, q.width - START - 8.0);
-                let (y0, h) = (q.y + 22.0, q.height - 28.0);
-                let long = clip.extent().max(0.25);
-                let lo = clip.notes.iter().map(|n| n.key).min().unwrap_or(60) as f32;
-                let hi = clip.notes.iter().map(|n| n.key).max().unwrap_or(60) as f32;
-                for n in clip.notes.iter().filter(|n| n.start < long) {
-                    let x = x0 + (n.start / long) as f32 * w;
-                    let nw = ((n.length.min(long - n.start) / long) as f32 * w).max(1.5);
-                    let y = y0 + (1.0 - (n.key as f32 - lo) / (hi - lo).max(1.0)) * (h - 2.0);
-                    f.fill_rectangle(Point::new(x, y), Size::new(nw, 2.0), alpha(color, 0.8));
-                }
-                if clip.audio.is_some() {
-                    for i in 0..(w / 3.0) as usize {
-                        let a = ((i * 7919 + clip.id as usize * 31) % 11) as f32 / 11.0;
-                        let y = h * (0.25 + 0.7 * a);
-                        f.fill_rectangle(
-                            Point::new(x0 + i as f32 * 3.0, y0 + (h - y) / 2.0),
-                            Size::new(1.0, y),
-                            alpha(color, 0.5),
-                        );
-                    }
-                }
-                if playing {
-                    // How far round it is.
-                    let at = (clip.content_at(into.max(0.0)) / long).clamp(0.0, 1.0) as f32;
-                    f.fill_rectangle(Point::new(x0 + at * w, q.y + 3.0), Size::new(1.5, q.height - 6.0), TEXT());
+        let covered = coming.map(|(_, column, row)| (column.unwrap_or(self.cols.len()), row));
+        for column in 0..self.cols.len() {
+            self.draw_track(f, column, over, pointer);
+        }
+        for row in 0..self.rows {
+            self.draw_scene(f, row, over, pointer, bounds.width);
+        }
+        self.draw_pads(f);
+        for (column, track) in self.cols.iter().enumerate() {
+            for row in (0..self.rows).filter(|r| covered != Some((column, *r))) {
+                let taking = self.taking.filter(|x| (x.0, x.1) == (track.id, row));
+                match self.clip(column, row) {
+                    Some(clip) if taking.is_none() => self.draw_clip(f, clip, (column, row), over, pointer),
+                    _ => self.draw_empty(f, (column, row), over, taking.map(|t| t.2)),
                 }
             }
         }
+        // A clip that's being moved would go here.
         if let Some((_, from, to)) = hand.drag
             && (from.x - to.x).abs().max((from.y - to.y).abs()) > 8.0
-            && let Some(Over::Square(c, r, _)) = self.over(to)
+            && let Some(Over::Square(column, row, _)) = self.over(to)
         {
-            let q = self.rect(c, r);
-            let shape = Path::rounded_rectangle(q.position(), q.size(), 5.0.into());
-            f.fill(&shape, alpha(MINT(), 0.15));
-            f.stroke(&shape, Stroke::default().with_width(2.0).with_color(MINT()));
+            draw_target(f, self.rect(column, row));
         }
-        if let Some((what, c, r)) = coming {
-            let mut q = self.rect(c.unwrap_or(self.cols.len()), r);
-            let (x, y) = (q.x + 9.0, q.y + 13.0);
-            // A sound is for the whole track.
-            let sound = what.whole();
-            if sound {
-                (q.y, q.height) = (HEAD + 3.0, self.rows as f32 * ROW - 6.0);
-            }
-            let shape = Path::rounded_rectangle(q.position(), q.size(), 5.0.into());
-            f.fill(&shape, alpha(MINT(), 0.15));
-            f.stroke(&shape, Stroke::default().with_width(2.0).with_color(MINT()));
-            words(&mut f, cut(&what.name(), 17), Point::new(x, y), TEXT(), 12.0);
-            let then = if c.is_none() && what.effect() {
-                "goes on a track"
-            } else if c.is_none() {
-                "on a new track"
-            } else if sound {
-                "for this track"
-            } else {
-                "goes here"
-            };
-            words(&mut f, then.into(), Point::new(x, y + 15.0), MINT(), 11.0);
+        if let Some((what, column, row)) = coming {
+            self.draw_coming(f, what, column, row);
         }
-        vec![f.into_geometry()]
+        vec![frame.into_geometry()]
     }
 
     fn mouse_interaction(&self, hand: &Hand, bounds: Rectangle, cursor: Cursor) -> Interaction {

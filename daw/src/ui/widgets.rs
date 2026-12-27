@@ -378,6 +378,14 @@ impl<M> canvas::Program<M> for Wave {
     }
 }
 
+/// A box being dragged round things, to pick them.
+pub fn draw_box(f: &mut Frame, from: Point, to: Point) {
+    let pos = Point::new(from.x.min(to.x), from.y.min(to.y));
+    let size = Size::new((from.x - to.x).abs(), (from.y - to.y).abs());
+    f.fill_rectangle(pos, size, alpha(VIOLET(), 0.08));
+    f.stroke(&Path::rectangle(pos, size), Stroke::default().with_width(1.0).with_color(alpha(VIOLET(), 0.6)));
+}
+
 #[cfg(test)]
 mod clicks {
     use super::*;
