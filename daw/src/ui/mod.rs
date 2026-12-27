@@ -9935,7 +9935,15 @@ impl App {
             } else if n > 1 {
                 format!("Recorded {n} takes, and the last one plays. Double-click the clip to choose another")
             } else {
-                format!("Recorded. Press Play to hear it, or Undo ({}) to try again", tips::keys("Cmd+Z"))
+                {
+                    // (where it can't be seen, that's said)
+                    let on = made.iter().find_map(|c| self.set.clip(*c)).map(|(t, _)| t.name.clone());
+                    let there = match on.filter(|_| self.view != View::Arrange) {
+                        Some(on) => format!("Recorded onto {on}, in Arrange"),
+                        None => "Recorded".into(),
+                    };
+                    format!("{there}. Press Play to hear it, or Undo ({}) to try again", tips::keys("Cmd+Z"))
+                }
             };
         }
         if let (false, Some(how)) = (silent, how_loud) {
@@ -11102,6 +11110,11 @@ mod takes {
         assert_eq!(app.playhead, start);
         assert!(app.scroll <= start, "in sight: {}", app.scroll);
         assert!(app.status.contains("Press Play to hear it"), "{}", app.status);
+        // from a page that doesn't show it, where it is is said
+        let mut app = recording(0, &[60, 62]);
+        let _ = app.update(Message::SetView(View::Studio));
+        let _ = app.update(Message::Stop);
+        assert!(app.status.starts_with("Recorded onto Pad, in Arrange. Press Play"), "{}", app.status);
         // with nothing played, it stays
         let mut app = recording(0, &[]);
         let _ = app.update(Message::Stop);
