@@ -10,6 +10,7 @@ pub mod audio;
 pub mod balance;
 pub mod bluetooth;
 pub mod bodies;
+pub mod chords;
 pub mod clap_host;
 pub mod cores;
 pub mod dawproject;

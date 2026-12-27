@@ -51,6 +51,7 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- Click a note and it says which chord it's in. "Change this chord" has others that go with the song, to try one after another.
 - Something to do that's looked for among the sounds ("fade out", say) is offered there.
 - A clip that's looped keeps going round when another's clicked. Double-click the other to work on that.
 - In a short window, or with bigger words, the Stage puts the panel away while you're there.

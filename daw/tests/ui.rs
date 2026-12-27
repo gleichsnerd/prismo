@@ -2962,16 +2962,17 @@ fn a_note_in_hand() {
         drive(app, |ui| there = ui.find(what).is_ok());
         there
     };
-    let one = |note: &str| {
+    let one = |note: &str, chord: &str| {
         format!(
-            "This note's {note}. Drag it to move it, or its end to make it longer. The arrow keys move it too, and Delete takes it out."
+            "This note's {note}, in the chord {chord}. Drag it to move it, and Delete takes it out. “Change the notes…” has other chords that fit."
         )
     };
     let _ = app.update(Message::SelectNotes(vec![0]));
     let key = |app: &App| prismo_daw::ui::roll::key_name(app.set.tracks[0].clips[0].notes[0].key);
     let was = key(&app);
     assert_eq!(app.status, "", "what was said before isn't in the way");
-    assert!(says(&mut app, &one(&was)));
+    let chord = app.chord_in_hand().unwrap().1.unwrap();
+    assert!(says(&mut app, &one(&was, &chord)));
     shot(&app, "note-in-hand");
     // and it's true: up goes up, and Delete's for the note, not the clip
     let _ = app.update(Message::MoveNotes { keys: 1, beats: 0.0, copy: false });

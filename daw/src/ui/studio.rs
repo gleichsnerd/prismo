@@ -508,7 +508,7 @@ impl App {
 
     /// Nothing's sounding: play a note, so what's being turned is heard.
     fn hear_turning(&mut self) {
-        if self.playing || self.studio.tune.is_some() || !self.notes_held().is_empty() || self.taste.is_some() {
+        if self.playing || self.studio.tune.is_some() || !self.notes_held().is_empty() || !self.taste.is_empty() {
             return;
         }
         let Some(t) = self.bench() else { return };
@@ -567,7 +567,7 @@ impl App {
             self.studio.lowest = Some(*k);
             self.player_changed();
         }
-        held.extend(self.taste.map(|t| t.1));
+        held.extend(self.taste.iter().map(|t| t.1));
         for n in &mut self.studio.notes {
             if n.2.is_none() && !held.contains(&n.0) {
                 n.2 = Some(now);

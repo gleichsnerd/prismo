@@ -103,6 +103,8 @@ pub enum Tool {
     Rhythm,
     Pitch,
     Chords,
+    /// another chord in place of the one in hand
+    Swap,
     Ideas,
 }
 
@@ -114,6 +116,7 @@ impl Tool {
             Tool::Rhythm => "Rhythm",
             Tool::Pitch => "Pitch",
             Tool::Chords => "Make chords",
+            Tool::Swap => "Change this chord",
             Tool::Ideas => "Give me an idea",
         }
     }
@@ -544,6 +547,9 @@ impl App {
                 if !self.notes.is_empty() && !self.on_drum_grid() {
                     items.push(item("Duplicate", "Cmd+D", false, vec![Message::Duplicate]));
                     items.push(item("Delete", "Delete", true, vec![Message::DeleteSelected]));
+                    if self.chord_in_hand().is_some() {
+                        items.push(page("Change this chord\u{2026}", MenuOf::Notes(Some(Tool::Swap))));
+                    }
                     items.push(rule());
                 }
                 let mut tools = vec![Tool::Timing, Tool::Feel, Tool::Rhythm, Tool::Pitch, Tool::Chords, Tool::Ideas];
@@ -600,6 +606,24 @@ impl App {
                         for (name, _) in super::roll::CHORDS {
                             add(&[(name, Message::Chord(name.to_string()))]);
                         }
+                    }
+                    Tool::Swap => {
+                        let (root, scale) = self.chord_key();
+                        let kind = super::roll::SCALES[scale].0.to_lowercase();
+                        let key = format!("{} {kind}", super::roll::NAMES[root as usize]);
+                        let about = match self.chord_in_hand() {
+                            None => "Click a note of a chord first.".to_string(),
+                            Some((_, name)) => {
+                                for (r, minor) in crate::chords::that_fit(root, scale) {
+                                    let of = super::chord_name(r, minor);
+                                    let mark = if name.as_ref() == Some(&of) { "  \u{2713}" } else { "" };
+                                    add(&[(&format!("{of}{mark}"), Message::SwapChord(r, minor))]);
+                                }
+                                format!("These go with {}. Try a few: you hear each.", key)
+                            }
+                        };
+                        let about = text(about).size(11).font(SANS).color(DIM());
+                        items.push(container(about).padding([4, 10]).into());
                     }
                     Tool::Ideas => {
                         if self.on_drum_grid() {

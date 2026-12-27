@@ -202,7 +202,7 @@ const ASKED: &[(&[&str], &[&str])] = &[
     (&["drum roll", "triplet"], &["tidy the timing", "clip editor"]),
     (&["half time", "double time"], &["slower", "faster", "tap the tempo"]),
     (&["what key", "which key"], &["tempo, key", "change the song's key"]),
-    (&["what chords", "which chords"], &["clip editor", "tempo, key"]),
+    (&["what chord", "which chord", "wrong chord", "other chord"], &["change a chord", "clip editor", "tempo, key"]),
     (&["change instrument", "change the instrument", "different sound", "swap"], &["find a sound", "browse sounds"]),
     (&["another track", "other track"], &["copy", "paste"]),
     (
@@ -311,6 +311,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Repeat clips (loop them)".into(), "".into(), Message::ClipLoop),
         ("Tidy the timing of the notes (quantize)".into(), "".into(), Message::Quantize),
         ("Legato notes".into(), "".into(), Message::Legato),
+        ("Change a chord to another that fits".into(), "".into(), Message::OtherChords),
         ("Humanize notes".into(), "".into(), Message::Humanize),
         ("Notes into the scale".into(), "".into(), Message::FitScale),
         ("Select everything".into(), "".into(), Message::SelectAll),

@@ -478,14 +478,24 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
         );
     }
     use prismo_daw::ui::guide::Tool;
-    for tool in [Tool::Timing, Tool::Feel, Tool::Rhythm, Tool::Pitch, Tool::Chords, Tool::Ideas] {
+    for tool in [Tool::Timing, Tool::Feel, Tool::Rhythm, Tool::Pitch, Tool::Chords, Tool::Swap, Tool::Ideas] {
         for (i, of) in [(0, "chords"), (2, "drums")] {
+            // (drums have no chords to change)
+            if tool == Tool::Swap && i == 2 {
+                continue;
+            }
             add(
                 format!("menu of notes, {tool:?}, of {of}"),
                 Box::new(move |a| {
                     let c = a.set.tracks[i].clips[0].id;
                     let _ = a.update(Message::OpenClip(c));
                     let of = MenuOf::Notes(Some(tool));
+                    if tool == Tool::Swap {
+                        // (it's for a note that's in hand)
+                        let _ = a.update(Message::NoteMenu(Some(0)));
+                        let _ = a.update(Message::MenuPage(of));
+                        return;
+                    }
                     let _ = a.update(Message::OpenMenu(Menu { at: Point::new(300.0, 100.0), of }));
                 }),
             );

@@ -669,6 +669,9 @@ pub enum Message {
     ShiftSung,
     FitScale,
     Chord(String),
+    /// others to have in place of the chord in hand, and one of them: its root, and whether it's minor
+    OtherChords,
+    SwapChord(u8, bool),
     Humanize,
     ScaleRoot(String),
     ScaleKind(String),
@@ -1107,7 +1110,9 @@ pub struct App {
     chain_name: String,
     /// a kept sound that was asked to be deleted once
     forgetting: Option<String>,
-    taste: Option<(u64, u8, std::time::Instant)>,
+    taste: Vec<(u64, u8, std::time::Instant)>,
+    /// a chord others are being tried for: its keys as they were, and as the last one tried left them
+    swapped: Option<(Vec<u8>, Vec<u8>)>,
     /// Record was pressed, and starts once the input's open
     pub record_soon: bool,
     /// the computer's keyboard plays notes; how many octaves up; and what's held
@@ -1470,6 +1475,11 @@ fn goes_with(inst: &Instrument, id: &str, v: f32) -> Vec<(String, f32)> {
     vec![]
 }
 
+/// A plain chord, as it's said.
+pub(crate) fn chord_name(root: u8, minor: bool) -> String {
+    format!("{} {}", roll::NAMES[root as usize % 12], if minor { "minor" } else { "major" })
+}
+
 fn step_name(m: &Message) -> String {
     if let Message::Once(m) = m {
         return step_name(m);
@@ -1605,6 +1615,7 @@ fn step_name(m: &Message) -> String {
         "ShiftSung" => "Move the recordings to the song's key",
         "ShiftSong" => "Move the whole song higher or lower",
         "Arpeggio" | "Chop" | "Ornament" | "Strum" | "Chord" => "Rework the notes",
+        "SwapChord" => "Change a chord",
         "Idea" => "Try an idea",
         "ImportedProject" | "Opened" | "OpenPath" => "Open a project",
         "Newer" | "RestoreAutosave" => "Go to a later version",
@@ -2109,7 +2120,8 @@ impl App {
             chain_put: None,
             chain_name: String::new(),
             forgetting: None,
-            taste: None,
+            taste: vec![],
+            swapped: None,
             record_soon: false,
             piano: false,
             octave: 0,
@@ -3315,8 +3327,14 @@ impl App {
                 });
             }
             Message::MenuDo(what) => {
-                self.menu = None;
-                return Task::batch(what.into_iter().map(|m| self.update(m)).collect::<Vec<_>>());
+                let was = self.menu.take();
+                // (one chord after another's tried, so they stay to pick from)
+                let stays = matches!(what[..], [Message::SwapChord(..)]);
+                let tasks = what.into_iter().map(|m| self.update(m)).collect::<Vec<_>>();
+                if stays {
+                    self.menu = was;
+                }
+                return Task::batch(tasks);
             }
             Message::CloseMenu => self.menu = None,
             Message::Dismiss => {
@@ -3744,7 +3762,8 @@ impl App {
                     self.taps.clear();
                     let _ = self.act(Message::Released);
                 }
-                if let Some((track, key, _)) = self.taste.take_if(|t| std::time::Instant::now() >= t.2) {
+                let now = std::time::Instant::now();
+                for (track, key, _) in self.taste.extract_if(.., |t| now >= t.2).collect::<Vec<_>>() {
                     self.send(Command::NoteOff { track, key });
                 }
                 if self.record_soon
@@ -7262,6 +7281,34 @@ impl App {
                 };
                 self.notes_made(|n, _| edit::chordify(n, iv));
             }
+            Message::OtherChords => {
+                if self.chord_in_hand().is_none() {
+                    self.status = "Click a note of the chord in its clip first, then ask for this again".into();
+                    return Task::none();
+                }
+                let of = guide::MenuOf::Notes(Some(guide::Tool::Swap));
+                self.menu = Some(guide::Menu { at: pointer(), of });
+            }
+            Message::SwapChord(root, minor) => {
+                let Some((of, _)) = self.chord_in_hand() else { return Task::none() };
+                let Some((t, c)) = self.open_clip() else { return Task::none() };
+                let (track, clip) = (t.id, c.id);
+                let keys: Vec<u8> = of.iter().map(|i| c.notes[*i].key).collect();
+                // (each is tried in place of what was there first, so they don't wander off)
+                let first = self.swapped.take().filter(|s| s.1 == keys).map_or(keys, |s| s.0);
+                let to = crate::chords::instead(&first, root, minor);
+                self.swapped = Some((first, to.clone()));
+                let seen = self.notes_seen();
+                self.edit(|s| {
+                    if let Some(c) = s.clip_mut(clip) {
+                        of.iter().zip(&to).for_each(|(i, k)| c.notes[*i].key = *k);
+                    }
+                });
+                self.notes = of;
+                self.follow_notes(seen);
+                self.sound_chord(track, &to);
+                self.status = format!("It's {} now", chord_name(root, minor));
+            }
             Message::ScaleRoot(r) => {
                 if let Some(i) =
                     ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].iter().position(|n| *n == r)
@@ -9190,11 +9237,40 @@ impl App {
         if self.playing {
             return;
         }
-        if let Some((track, key, _)) = self.taste.take() {
+        for (track, key, _) in std::mem::take(&mut self.taste) {
             self.send(Command::NoteOff { track, key });
         }
         self.send(Command::NoteOn { track: id, key, velocity });
-        self.taste = Some((id, key, std::time::Instant::now() + Duration::from_millis(600)));
+        self.taste = vec![(id, key, std::time::Instant::now() + Duration::from_millis(600))];
+    }
+
+    /// Play a track this chord, unless the song's playing.
+    fn sound_chord(&mut self, id: u64, keys: &[u8]) {
+        if self.playing {
+            return;
+        }
+        for (track, key, _) in std::mem::take(&mut self.taste) {
+            self.send(Command::NoteOff { track, key });
+        }
+        let end = std::time::Instant::now() + Duration::from_millis(1200);
+        for key in keys {
+            self.send(Command::NoteOn { track: id, key: *key, velocity: 0.7 });
+            self.taste.push((id, *key, end));
+        }
+    }
+
+    /// The chord the chosen notes are of, or are part of: its notes, and its name if it has one.
+    pub fn chord_in_hand(&self) -> Option<(Vec<usize>, Option<String>)> {
+        let (_, c) = self.open_clip()?;
+        let of = crate::chords::around(&c.notes, &self.notes)?;
+        let name = crate::chords::name(&of.iter().map(|i| c.notes[*i].key).collect::<Vec<_>>());
+        Some((of, name))
+    }
+
+    /// The key a chord's to go with: the one that's lit, or else what the notes there are make.
+    pub(super) fn chord_key(&self) -> (u8, usize) {
+        let all = || Harmony::of(&self.set, 0.0).map(|h| (h.first(), h.minor() as usize));
+        self.key_now().or_else(all).unwrap_or((9, 1))
     }
 
     /// A track that plays a recording on the keys, ready to be played.
@@ -11440,6 +11516,35 @@ mod takes {
                 assert_eq!(app.set.clip(c).unwrap().1.notes.len(), 2);
             }
         }
+    }
+
+    /// A chord's told by one of its notes, and another that fits takes its place, to try one after another.
+    #[test]
+    fn a_chord_is_swapped() {
+        let mut app = App::new(Set::demo(), None, false);
+        let clip = app.set.tracks[0].clips[0].id;
+        let _ = app.update(Message::OpenClip(clip));
+        let _ = app.update(Message::OtherChords);
+        assert!(app.menu.is_none() && app.status.starts_with("Click a note of the chord"), "{}", app.status);
+        let _ = app.update(Message::NoteMenu(Some(0)));
+        let (of, name) = app.chord_in_hand().unwrap();
+        assert_eq!((of.len(), name.as_deref()), (3, Some("A minor")));
+        let was = app.set.clip(clip).unwrap().1.notes.clone();
+        let _ = app.update(Message::OtherChords);
+        for (root, minor, said) in [(5, false, "F major"), (0, false, "C major")] {
+            let _ = app.update(Message::MenuDo(vec![Message::SwapChord(root, minor)]));
+            assert_eq!(app.chord_in_hand().unwrap().1.as_deref(), Some(said));
+            assert!(app.menu.is_some(), "there to try another");
+        }
+        let now = &app.set.clip(clip).unwrap().1.notes;
+        assert!(now[3..] == was[3..], "only that one");
+        // the first one again is just as it was
+        let _ = app.update(Message::MenuDo(vec![Message::SwapChord(9, true)]));
+        assert_eq!(app.set.clip(clip).unwrap().1.notes, was);
+        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::Undo);
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.set.clip(clip).unwrap().1.notes, was);
     }
 
     /// With a clip's notes showing, clicking another clip shows that one's.

@@ -756,15 +756,23 @@ impl App {
             return None;
         }
         let (_, c) = self.open_clip()?;
-        Some(match self.notes[..] {
-            [] => return None,
-            [one] => format!(
-                "This note's {}. Drag it to move it, or its end to make it longer. The arrow keys move it too, and Delete takes it out.",
-                super::roll::key_name(c.notes.get(one)?.key)
+        let chord = self.chord_in_hand();
+        Some(match (&self.notes[..], chord) {
+            ([], _) => return None,
+            ([one], Some((_, Some(name)))) => format!(
+                "This note's {}, in the chord {name}. Drag it to move it, and Delete takes it out. “Change the notes…” has other chords that fit.",
+                super::roll::key_name(c.notes.get(*one)?.key)
             ),
-            _ => format!(
+            (all, Some((of, Some(name)))) if all.len() == of.len() => {
+                format!("That's {name}. Drag a note to move the whole chord. “Change the notes…” has others that fit.")
+            }
+            ([one], _) => format!(
+                "This note's {}. Drag it to move it, or its end to make it longer. The arrow keys move it too, and Delete takes it out.",
+                super::roll::key_name(c.notes.get(*one)?.key)
+            ),
+            (all, _) => format!(
                 "{} notes picked. Drag one to move them all. The arrow keys move them too, and Delete takes them out.",
-                self.notes.len()
+                all.len()
             ),
         })
     }
