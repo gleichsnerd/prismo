@@ -51,6 +51,8 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- Copies stay in sight: the timeline moves only as far as it has to.
+- A pasted clip is in step with the song: one that began a bar begins one again, wherever in the bar you clicked.
 - After a split, only the part after the cut is chosen, so Delete takes out that and not both.
 - Escape while you're typing a name gives back the old one.
 - Right-click a clip to split it there, or to leave that bar empty. One press of Escape closes Find while you're typing in it.

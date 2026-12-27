@@ -955,6 +955,14 @@ struct Over {
     volume: f32,
 }
 
+/// Where in a bar something began.
+#[derive(Clone, Copy, PartialEq)]
+enum Began {
+    Bar,
+    Beat,
+    Anywhere,
+}
+
 pub struct App {
     pub set: Set,
     history: History,
@@ -1003,6 +1011,8 @@ pub struct App {
     pub open: Option<u64>,
     pub notes: Vec<usize>,
     clipboard: Vec<(i32, Clip)>,
+    /// where in the song what's copied began: so its copy's as much in step
+    copied_from: Began,
     /// notes copied, from the first one's start, and where that was
     note_clipboard: (Vec<Note>, f64),
     pub zoom: f32,
@@ -2108,6 +2118,7 @@ impl App {
             open: None,
             notes: Vec::new(),
             clipboard: Vec::new(),
+            copied_from: Began::Anywhere,
             note_clipboard: (Vec::new(), 0.0),
             menu: None,
             steps: None,
@@ -6653,6 +6664,7 @@ impl App {
                         self.open = Some(ids[0]);
                     }
                     self.selected = ids;
+                    self.see_chosen();
                 }
             }
             Message::EmptyBar(beat) => {
@@ -6724,6 +6736,11 @@ impl App {
                     .filter_map(|c| self.set.clip(*c).and_then(|(t, _)| order.iter().position(|x| *x == t.id)))
                     .min()
                     .unwrap_or(0);
+                self.copied_from = match crate::time::bar_of(&self.set, lo + 1e-6).1 {
+                    from if (from - lo).abs() < 1e-5 => Began::Bar,
+                    _ if (lo - lo.round()).abs() < 1e-5 => Began::Beat,
+                    _ => Began::Anywhere,
+                };
                 self.clipboard = self
                     .selected
                     .iter()
@@ -6768,8 +6785,12 @@ impl App {
                     return Task::none();
                 }
                 let base = self.track.and_then(|t| order.iter().position(|x| *x == t)).unwrap_or(0) as i32;
-                let at = self.playhead;
                 let clips = self.clipboard.clone();
+                let onto: Vec<u64> = clips
+                    .iter()
+                    .filter_map(|(row, _)| order.get((base + row).clamp(0, order.len() as i32 - 1) as usize).copied())
+                    .collect();
+                let at = self.in_step(&onto);
                 let audio = clips.iter().any(|(_, c)| c.audio.is_some());
                 let mut made = vec![];
                 self.edit(|s| {
@@ -6796,10 +6817,20 @@ impl App {
                     return Task::none();
                 }
                 self.selected = made;
+                if (at - self.playhead).abs() > 1e-5 {
+                    let bar = crate::time::bar_of(&self.set, at + 1e-6).0 + 1;
+                    self.status = match self.copied_from {
+                        Began::Bar => {
+                            format!("It's at the start of bar {bar}, to be in step. Drag it to have it elsewhere")
+                        }
+                        _ => format!("It's on the beat, in bar {bar}. Drag it to have it elsewhere"),
+                    };
+                }
                 self.say_if_stacked();
                 // the next goes after it, not on top
                 let ends = self.selected.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.start + c.length);
                 let end = ends.fold(at, f64::max);
+                self.see_chosen();
                 if !self.playing {
                     return self.update(Message::Seek(end));
                 }
@@ -10846,6 +10877,43 @@ impl App {
     }
 
     /// Two clips in one place look like one, and both play: it's said, if that's what's come of it.
+    /// Go no further along the timeline than it takes to see the chosen clips, with some of what's
+    /// around them. (While it plays, it's the playhead that's followed.)
+    fn see_chosen(&mut self) {
+        let all = self.selected.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| (c.start, c.start + c.length));
+        let Some((from, to)) = all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return };
+        if self.playing || self.view != View::Arrange {
+            return;
+        }
+        let wide = ((self.size.0 - arrange::HEADER) / self.zoom) as f64;
+        if from < self.scroll || to > self.scroll + wide * 0.95 {
+            // (one that's longer than there's room for is seen from its start)
+            self.scroll = (to - wide * 0.8).min(from - wide * 0.05).max(0.0);
+        }
+    }
+
+    /// Where what's copied is to be pasted: at the playhead, but as much in step with the song as it was.
+    /// What began a bar begins one again, and what was on the beat's on one.
+    fn in_step(&self, onto: &[u64]) -> f64 {
+        let at = self.playhead;
+        let clips = || onto.iter().filter_map(|t| self.set.track(*t)).flat_map(|t| &t.clips);
+        let (from, long) = match self.copied_from {
+            Began::Anywhere => return at,
+            Began::Beat => ((at + 1e-5).floor(), 1.0),
+            Began::Bar => {
+                let (_, from, long) = crate::time::bar_of(&self.set, at + 1e-5);
+                (from, long)
+            }
+        };
+        // (where another leaves off, it carries on from that)
+        if at - from < 1e-4 || clips().any(|c| (c.start + c.length - at).abs() < 1e-4) {
+            return at;
+        }
+        // (one that's still going at the start of the bar would be under it)
+        let under = |b: f64| clips().any(|c| c.start < b + 1e-6 && c.start + c.length > b + 1e-6);
+        if under(from) && !under(at) { from + long } else { from }
+    }
+
     fn say_if_stacked(&mut self) {
         let on_another = self.selected.iter().any(|id| {
             self.set.clip(*id).is_some_and(|(t, c)| {
@@ -12357,6 +12425,40 @@ mod copies {
         }
     }
 
+    /// A copy's in step with the song as what it's of was, wherever in a bar the playhead is.
+    #[test]
+    fn copies_are_in_step() {
+        let paste = |start: f64, length: f64, at: f64| {
+            let mut app = App::new(Set::demo(), None, false);
+            let t = app.set.tracks[3].id;
+            app.set.tracks[3].clips.truncate(1);
+            let c = &mut app.set.tracks[3].clips[0];
+            (c.start, c.length) = (start, length);
+            let id = c.id;
+            for m in [
+                Message::SelectTrack(t),
+                Message::SelectClip(Some(id)),
+                Message::Copy,
+                Message::Seek(at),
+                Message::Paste,
+            ] {
+                let _ = app.update(m);
+            }
+            (app.set.tracks[3].clips[1].start, app.status)
+        };
+        let (at, said) = paste(8.0, 8.0, 22.25);
+        assert!(at == 20.0 && said.contains("start of bar 6"), "{at} {said}");
+        // on a bar already, there's nothing to say
+        let (at, said) = paste(8.0, 8.0, 20.0);
+        assert!(at == 20.0 && !said.contains("in step"), "{said}");
+        // straight after another that ends in the middle of one, there; a little on from it, the next bar
+        assert_eq!(paste(8.0, 6.0, 14.0).0, 14.0);
+        assert_eq!(paste(8.0, 6.0, 15.0).0, 16.0);
+        // one that came in on a beat does so again; one between them's where it's put
+        assert_eq!(paste(9.0, 4.0, 22.25).0, 22.0);
+        assert_eq!(paste(9.5, 4.0, 22.25).0, 22.25);
+    }
+
     /// Copies go one after another, however often it's asked for, and never unsaid on top of each other.
     #[test]
     fn copies_make_a_row() {
@@ -12368,6 +12470,19 @@ mod copies {
             let _ = app.update(m);
         }
         assert_eq!(starts(&app, 3), [8.0, 16.0, 24.0, 32.0]);
+        // the last of them's in sight, start and end, and so are copies made after it
+        let wide = ((app.size.0 - arrange::HEADER) / app.zoom) as f64;
+        let seen = |app: &App| {
+            let (_, c) = app.set.clip(app.selected[0]).unwrap();
+            app.scroll <= c.start && c.start + c.length < app.scroll + wide
+        };
+        assert!(seen(&app), "{}", app.scroll);
+        let many = app.set.clone();
+        for _ in 0..6 {
+            let _ = app.update(Message::Duplicate);
+            assert!(seen(&app), "{}", app.scroll);
+        }
+        app.set = many;
         // into a row that's full, it goes to the end
         let _ = app.update(Message::SelectClip(Some(clip)));
         let _ = app.update(Message::Duplicate);
