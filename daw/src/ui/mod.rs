@@ -10184,12 +10184,15 @@ impl App {
         (quiet && self.playhead > end + bar).then_some(from)
     }
 
-    /// How much of the song there is to come in on when singing from here, in beats: the bar before, if
-    /// something's heard in it. (Recording only inside the loop, there's what's before that.)
+    /// How much of the song there is to come in on when singing or playing from here, in beats: the bar
+    /// before, if something's heard in it. (Recording only inside the loop, there's what's before that;
+    /// and with it playing already, or a clip going round, it's from there and then.)
     fn run_up(&self, from: f64) -> f64 {
-        let sung = self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio && t.from.of_card());
+        let by_hand = |t: &crate::model::Track| t.kind == Kind::Instrument || t.kind == Kind::Audio && t.from.of_card();
+        let sung = self.set.tracks.iter().any(|t| t.arm && by_hand(t));
         let bar = time::bar_of(&self.set, (from - 1e-6).max(0.0)).2.min(from);
-        if !sung || self.set.punch || self.view == View::Clips || bar < 1.0 {
+        let going = self.playing || self.looping.is_some();
+        if !sung || going || self.set.punch || self.view == View::Clips || bar < 1.0 {
             return 0.0;
         }
         let plays = |c: &Clip| {
@@ -10928,11 +10931,24 @@ mod takes {
     #[test]
     fn there_is_a_run_up_to_sing_from() {
         let mut app = App::new(Set::demo(), None, false);
-        assert_eq!(app.run_up(8.0), 0.0, "it's to be sung");
+        assert_eq!(app.run_up(8.0), 0.0, "nothing's to be recorded");
         let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
         let id = app.track.unwrap();
         app.set.track_mut(id).unwrap().arm = true;
         assert_eq!((app.run_up(8.0), app.run_up(6.0)), (4.0, 4.0));
+        // with it playing already, it's from there and then
+        app.playing = true;
+        assert_eq!(app.run_up(8.0), 0.0);
+        app.playing = false;
+        // to play with the keys, it's the same: there's the way from the mouse to them, too
+        let mut keys = App::new(Set::demo(), None, false);
+        keys.set.tracks[3].arm = true;
+        assert_eq!(keys.run_up(8.0), 4.0);
+        let _ = keys.update(Message::OpenClip(keys.set.tracks[3].clips[0].id));
+        keys.playing = true;
+        let _ = keys.update(Message::LoopClip);
+        keys.playing = false;
+        assert_eq!(keys.run_up(8.0), 0.0, "a clip that goes round comes round again");
         // from the start there's nothing before it, and near it only that much
         assert_eq!((app.run_up(0.0), app.run_up(2.0)), (0.0, 2.0));
         // nor is there after the end, or with nothing to be heard
