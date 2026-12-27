@@ -161,7 +161,41 @@ const ASKED: &[(&[&str], &[&str])] = &[
         &["clear voice", "add parametric eq", "add gate"],
     ),
     (&["breath"], &["add gate", "split clips"]),
-    (&["too much echo", "too much reverb", "remove echo", "remove reverb", "dry"], &["sound and effects"]),
+    // (which of these there are goes by what's on the track)
+    (
+        &["too much echo", "too much reverb", "less echo", "less reverb", "dry"],
+        &[
+            "less tape echo",
+            "less delay",
+            "less reverb",
+            "less hall",
+            "less convolution",
+            "take off tape echo",
+            "take off delay",
+            "take off reverb",
+            "take off hall",
+            "take off convolution",
+            "sound and effects",
+        ],
+    ),
+    (
+        &[
+            "remove echo",
+            "remove the echo",
+            "no echo",
+            "take off echo",
+            "take off the echo",
+            "delete echo",
+            "stop echo",
+        ],
+        &["take off tape echo", "take off delay", "take off reverb", "take off hall", "sound and effects"],
+    ),
+    (
+        &["remove reverb", "remove the reverb", "no reverb", "delete reverb"],
+        &["take off reverb", "take off hall", "take off convolution", "sound and effects"],
+    ),
+    // (the plain one, before the one that's like an old tape machine)
+    (&["=echo", "=echoes", "add echo", "an echo", "some echo"], &["add delay", "add tape echo"]),
     (&["mistake", "cut out", "remove a bit"], &["change a recording", "split clips"]),
     (&["add bass", "add a bass"], &["new track: bass", "ready-made beats"]),
     (&["hi hat", "hihat", "hi-hat"], &["add a drum track", "ready-made beats"]),
@@ -461,6 +495,21 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         all.push(("Freeze the selected track to audio".into(), "".into(), Message::Freeze(t)));
         all.push(("Add motion: moves a knob over and over, in time".into(), "".into(), Message::AddMod(t, false)));
         all.push(("Add motion on each note: moves a knob when one plays".into(), "".into(), Message::AddMod(t, true)));
+        // what's on it already: less of it, or none
+        let on = app.set.track(t).map(|t| t.devices.as_slice()).unwrap_or_default();
+        for (i, d) in on.iter().enumerate() {
+            let Some(spec) = crate::devices::spec(&d.kind).filter(|_| !on[i + 1..].iter().any(|x| x.kind == d.kind))
+            else {
+                continue;
+            };
+            let mix = spec.params.iter().position(|p| p.label == "Mix");
+            if let Some((p, now)) = mix.and_then(|p| Some((p, *d.params.get(p)?))).filter(|(_, now)| *now > 0.02) {
+                let less = Message::MenuDo(vec![Message::DeviceParam(d.id, p, now * 0.6), Message::Released]);
+                all.push((format!("Less {}: turn it down, on this track", spec.name), "".into(), less));
+            }
+            let off = format!("Take off {}: remove the effect from this track", spec.name);
+            all.push((off, "".into(), Message::RemoveDevice(d.id)));
+        }
         for d in crate::devices::all() {
             let what = super::tips::EFFECTS.iter().flat_map(|e| e.1).find(|e| e.0 == d.kind).map(|e| e.1);
             all.push((
@@ -575,10 +624,12 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         let go = vec![Message::SetTab(Tab::Browse), Message::BrowseQuery(q.clone())];
         (format!("Look for “{q}” in Browse"), String::new(), Message::MenuDo(go))
     };
+    // (after "=", it's all that was typed)
+    let said_so = |s: &&str| s.strip_prefix('=').map_or_else(|| q.contains(s), |all| q.trim() == all);
     for how in [How::Found, How::Near, How::Lost] {
         let mut scored: Vec<(usize, &(String, String, Message))> =
             all.iter().filter_map(|c| Some((score(&c.0, how)?, c))).collect();
-        if scored.is_empty() && !ASKED.iter().any(|(said, _)| said.iter().any(|s| q.contains(s))) {
+        if scored.is_empty() && !ASKED.iter().any(|(said, _)| said.iter().any(said_so)) {
             continue;
         }
         // (of two as good, the one it's the name of, not only in what's said about it)
@@ -599,7 +650,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         // what was meant, if it's known, before what the words alone would find
         let meant: Vec<&(String, String, Message)> = ASKED
             .iter()
-            .filter(|(said, _)| said.iter().any(|s| q.contains(s)))
+            .filter(|(said, _)| said.iter().any(said_so))
             .flat_map(|(_, are)| are.iter())
             .flat_map(|a| {
                 let mut of: Vec<_> = all.iter().filter(|c| c.0.to_lowercase().starts_with(a)).collect();

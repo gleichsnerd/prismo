@@ -728,7 +728,7 @@ fn effects_are_a_click_away() {
     }
     // by what it does, for someone who doesn't know what it's called
     let found = |q: &str| prismo_daw::ui::palette::matches(&app, q).into_iter().map(|m| m.0).collect::<Vec<_>>();
-    assert!(found("echo").iter().any(|n| n.starts_with("Add Delay")), "{:?}", found("echo"));
+    assert!(found("echo")[0].starts_with("Add Delay"), "{:?}", found("echo"));
     assert!(found("louder").iter().any(|n| n.starts_with("Add Limiter")), "{:?}", found("louder"));
 }
 
@@ -2810,6 +2810,34 @@ fn the_clip_toolbar_is_short() {
     shot(&app, "clip-scale");
     let _ = app.update(Message::ScaleKind("Any notes".into()));
     assert!(app.scale.is_none());
+}
+
+/// Echo's put on a track, turned down and taken off again, all by asking for it.
+#[test]
+fn echo_on_and_off_by_asking() {
+    use prismo_daw::ui::palette::matches;
+    let mut app = App::new(Set::demo(), None, false);
+    app.track = Some(app.set.tracks[0].id);
+    let had = app.set.tracks[0].devices.clone();
+    let ask = |app: &mut App, what: &str, want: &str| {
+        let (name, _, does) = matches(app, what).remove(0);
+        assert!(name.starts_with(want), "{what}: {name}");
+        let _ = app.update(does);
+    };
+    let mix = |app: &App| {
+        let d = app.set.tracks[0].devices.last().unwrap();
+        let spec = prismo_daw::devices::spec(&d.kind).unwrap();
+        d.params[spec.params.iter().position(|p| p.label == "Mix").unwrap()]
+    };
+    ask(&mut app, "put some echo on it", "Add Delay");
+    assert_eq!(app.status, "Delay is on Pad now. Turn Mix for more of it, or less");
+    let was = mix(&app);
+    ask(&mut app, "too much echo", "Less Delay");
+    assert!(mix(&app) < was);
+    let _ = app.update(Message::Undo);
+    assert_eq!(mix(&app), was);
+    ask(&mut app, "remove echo", "Take off Delay");
+    assert_eq!(app.set.tracks[0].devices, had);
 }
 
 #[test]

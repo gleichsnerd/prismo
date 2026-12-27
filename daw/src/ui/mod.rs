@@ -6018,6 +6018,15 @@ impl App {
                     self.tab = Tab::Devices;
                     self.panel = true;
                     self.track = Some(track);
+                    if let Some(spec) = crate::devices::spec(kind) {
+                        let to = self.set.track(track).map_or("the track", |t| t.name.as_str());
+                        let more = if spec.params.iter().any(|p| p.label == "Mix") {
+                            "Turn Mix for more of it, or less"
+                        } else {
+                            "Press its On to hear the track without it"
+                        };
+                        self.status = format!("{} is on {to} now. {more}", spec.name);
+                    }
                     return self.show_newest(track);
                 }
             }
