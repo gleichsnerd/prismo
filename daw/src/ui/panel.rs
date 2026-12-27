@@ -3928,7 +3928,7 @@ fn section(c: iced::widget::Column<'_, Message>) -> iced::widget::Container<'_, 
 }
 
 /// The last thing in a track's menu of sounds: all the others.
-const MORE: &str = "More sounds…";
+pub(super) const MORE: &str = "More sounds…";
 
 /// What picking something in that menu does.
 pub(super) fn pick_sound(track: u64, picked: String) -> Message {

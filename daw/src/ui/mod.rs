@@ -392,6 +392,8 @@ pub enum Message {
     LessOf(u64, usize, f32),
     /// another ready-made beat or tune, in place of the one just begun with
     AnotherOne,
+    /// the sound after the one it has, of its kind, for the chosen track
+    NextSound,
     /// the part of the open recording to take from another (song beats), or none
     MarkPart(Option<(f64, f64)>),
     /// take what's marked out of a recording, closing the gap or not
@@ -1220,6 +1222,9 @@ pub struct App {
     /// the track that was clicked last, if nothing's been changed since (by how many edits there'd been): it's
     /// what Delete is for
     in_hand: Option<(u64, u64)>,
+    /// a sound that's just been picked: its track, what it's called in the menu, and how many edits
+    /// there had been
+    picked_sound: Option<(u64, String, u64)>,
     /// The last clip begun with something ready-made, and what key and chords that was fitted to.
     ready: Option<(u64, Option<crate::patterns::Harmony>)>,
     /// when what the status says was said
@@ -1518,7 +1523,7 @@ fn step_name(m: &Message) -> String {
         "MidiIn" => "Tie a controller to a knob",
         "RemoveMapping" => "Untie a controller",
         "InstParam" | "DeviceParam" => "Turn a knob",
-        "SetInstrument" => "Change a track's sound",
+        "SetInstrument" | "NextSound" => "Change a track's sound",
         "ScriptBake" => "Turn code into clips",
         "ScriptRun" => "Run the code",
         "DeleteSelected" => "Delete what was chosen",
@@ -2256,6 +2261,7 @@ impl App {
             fresh_laid: false,
             off_stage: None,
             in_hand: None,
+            picked_sound: None,
             ready: None,
             said: std::time::Instant::now(),
             lit: None,
@@ -2679,6 +2685,21 @@ impl App {
         let end = c.start + c.length.max(next.length_in(bar));
         let room = !t.clips.iter().any(|x| x.id != id && x.start < end - 1e-6 && x.start + x.length > c.start + 1e-6);
         room.then_some((id, next))
+    }
+
+    /// The sound to try after one that's just been picked, if that's still the last thing done: its
+    /// track, what it's called, and what the one there now is.
+    fn next_sound(&self) -> Option<(u64, String, String)> {
+        let (id, label, edits) = self.picked_sound.as_ref()?;
+        let still = *edits == self.edits && self.track == Some(*id) && !self.recording;
+        still.then(|| self.after_sound(*id, label))?
+    }
+
+    fn after_sound(&self, id: u64, label: &str) -> Option<(u64, String, String)> {
+        let all: Vec<String> = self.sound_menu(self.set.track(id)?).into_iter().filter(|s| s != panel::MORE).collect();
+        let at = all.iter().position(|s| s == label)?;
+        let name = label.split_once(" · ").map_or(label, |x| x.1);
+        (all.len() > 1).then(|| (id, all[(at + 1) % all.len()].clone(), name.to_string()))
     }
 
     /// Get ready for something, which will be a step for Undo itself: this isn't one.
@@ -5662,7 +5683,19 @@ impl App {
                         }
                     });
                     self.keeping = None;
+                    self.picked_sound = Some((id, label, self.edits));
+                    if let Some((_, _, now)) = self.next_sound() {
+                        self.status = format!("{now}. To try another, press Next sound");
+                    }
                     self.try_sound(id);
+                }
+            }
+            Message::NextSound => {
+                let asked = self.track.and_then(|t| self.set.track(t)).map(|t| (t.id, t.sound()));
+                let next = self.next_sound().or_else(|| asked.and_then(|(id, l)| self.after_sound(id, &l)));
+                match next {
+                    Some((id, label, _)) => return self.update(Message::SetInstrument(id, label)),
+                    None => self.status = "Choose a track with a synth, piano or drums on it first".into(),
                 }
             }
             Message::StudioPage(p) => self.studio_page(p),

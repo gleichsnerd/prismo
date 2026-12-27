@@ -301,6 +301,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Record knob moves as the song plays, or not (automation)".into(), "".into(), Message::AutoWrite),
         ("Play a test sound: is anything coming out?".into(), "".into(), Message::TestSound),
         ("Undo".into(), "".into(), Message::Undo),
+        ("Next sound: try another on this track".into(), "".into(), Message::NextSound),
         ("Redo".into(), "".into(), Message::Redo),
         ("Split clips at the playhead".into(), "".into(), Message::Split),
         (

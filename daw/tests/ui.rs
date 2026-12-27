@@ -2954,6 +2954,41 @@ fn another_beat_or_tune() {
     }
 }
 
+/// A sound that's just been picked can be gone on from, one after another, without the menu.
+#[test]
+fn the_next_sound() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("beat".into()));
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::ReadyMade(bass));
+    drive(&mut app, |ui| assert!(ui.find("Next sound").is_err() && ui.find("Another one").is_ok()));
+    let _ = app.update(Message::SetInstrument(bass, "Bass · Round bass".into()));
+    assert!(app.status.starts_with("Round bass"), "{}", app.status);
+    let label = |a: &App| a.set.tracks[1].instrument.label();
+    let mut been = vec![label(&app)];
+    for _ in 0..5 {
+        drive(&mut app, |ui| {
+            assert!(ui.find("Another one").is_err(), "one thing at a time");
+            ui.click("Next sound").unwrap();
+        });
+        assert!(label(&app).starts_with("Bass · ") && !been.contains(&label(&app)), "{}", label(&app));
+        been.push(label(&app));
+    }
+    shot(&app, "next-sound");
+    let _ = app.update(Message::Undo);
+    assert_eq!(label(&app), been[4]);
+    // and from there it's on to one that's not been turned down
+    drive(&mut app, |ui| drop(ui.click("Next sound").unwrap()));
+    assert!(!been.contains(&label(&app)), "{}", label(&app));
+    // it's the sound that's being tried only till something else is done
+    let _ = app.update(Message::Mute(bass));
+    drive(&mut app, |ui| assert!(ui.find("Next sound").is_err() && ui.find("Another one").is_ok()));
+    // asked for, it goes on from whatever there is
+    let now = label(&app);
+    let _ = app.update(Message::NextSound);
+    assert!(label(&app) != now && !been.contains(&label(&app)));
+}
+
 /// With a note chosen, what's said at the bottom is about that note.
 #[test]
 fn a_note_in_hand() {
