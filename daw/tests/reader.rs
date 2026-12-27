@@ -966,6 +966,10 @@ fn the_drum_page_has_only_whats_for_drums() {
     let value = |app: &App, name: &str| look(app).into_iter().find(|n| n.name == name).map(|n| n.value);
     assert_eq!(value(&app, "Grid").as_deref(), Some("1/16 squares"));
     assert_eq!(value(&app, "Strip under the notes"), None);
+    // Said in full, as the effects say it.
+    let _ = app.update(Message::Grid(1.0 / 6.0));
+    assert_eq!(value(&app, "Grid").as_deref(), Some("1/16 triplet squares"));
+    let _ = app.update(Message::Grid(0.25));
     ask(&mut app, "", "Piano roll", Ask::Press);
     assert_eq!(value(&app, "Grid").as_deref(), Some("Snap to 1/16"));
     assert_eq!(value(&app, "Strip under the notes").as_deref(), Some("How hard"));

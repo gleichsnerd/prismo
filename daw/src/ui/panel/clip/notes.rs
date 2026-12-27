@@ -7,8 +7,14 @@ use iced::widget::column;
 use super::*;
 
 /// How finely a bar can be divided: what it's called, and how long a step is in beats.
-const GRIDS: [(&str, f64); 6] =
-    [("1/4", 1.0), ("1/8", 0.5), ("1/8T", 1.0 / 3.0), ("1/16", 0.25), ("1/16T", 1.0 / 6.0), ("1/32", 0.125)];
+const GRIDS: [(&str, f64); 6] = [
+    ("1/4", 1.0),
+    ("1/8", 0.5),
+    ("1/8 triplet", 1.0 / 3.0),
+    ("1/16", 0.25),
+    ("1/16 triplet", 1.0 / 6.0),
+    ("1/32", 0.125),
+];
 
 /// What the strip under the notes can show: one of the clip's, or a control it could move.
 #[derive(Clone, PartialEq)]
@@ -77,9 +83,9 @@ impl App {
             .padding([4, 7])
             .style(picker);
         let about = if squares {
-            "How long each square is: 1/16 makes sixteen to a bar"
+            "How long each square is: 1/16 makes sixteen to a bar, and triplets fit three in the time of two"
         } else {
-            "How finely the bar is divided"
+            "How finely the bar is divided. Triplets fit three in the time of two"
         };
         tip(list, about, "", Position::Top)
     }
