@@ -128,7 +128,7 @@ const ASKED: &[(&[&str], &[&str])] = &[
     (&["too fast"], &["slower"]),
     (
         &["no sound", "can't hear", "cant hear", "cannot hear", "not hear", "silent", "nothing plays"],
-        &["setup", "hear every", "louder"],
+        &["play a test sound", "setup", "hear every", "louder"],
     ),
     (&["crackl", "glitch", "stutters", "pops and clicks"], &["buffer"]),
     (&["delay when", "lag"], &["buffer"]),
@@ -283,6 +283,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Record only inside the loop, or until you stop (punch in)".into(), "".into(), Message::TogglePunch),
         ("Metronome on or off".into(), "".into(), Message::ToggleMetronome),
         ("Record knob moves as the song plays, or not (automation)".into(), "".into(), Message::AutoWrite),
+        ("Play a test sound: is anything coming out?".into(), "".into(), Message::TestSound),
         ("Undo".into(), "".into(), Message::Undo),
         ("Redo".into(), "".into(), Message::Redo),
         ("Split clips at the playhead".into(), "".into(), Message::Split),

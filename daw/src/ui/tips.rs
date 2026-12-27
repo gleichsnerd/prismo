@@ -416,6 +416,9 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Sandbox(_) => ("Run plugins apart from Prismo, so one that crashes can't take your song with it", ""),
         Size(_) => ("How big the words and buttons are", ""),
         Paper(_) => ("Light or dark", ""),
+        TestSound => {
+            ("Three notes, to hear whether sound comes out, and where. The song's mutes and faders don't touch it", "")
+        }
         AudioLook => ("Look again for sound cards", ""),
         UndoTo(_) => ("Go back to before this", ""),
         RedoTo(_) => ("Go forward to after this", ""),

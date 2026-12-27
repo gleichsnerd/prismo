@@ -3038,6 +3038,7 @@ impl App {
                         .width(260)
                         .style(picker),
                     small("Look again", false, VIOLET(), Message::AudioLook),
+                    self.output.as_ref().map(|_| small("Play a test sound", true, MINT(), Message::TestSound)),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center)

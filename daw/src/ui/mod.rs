@@ -274,6 +274,8 @@ pub enum Message {
     AudioBuffer(String),
     AudioCores(String),
     AudioLook,
+    /// hear whether sound comes out, and where, whatever the song's doing
+    TestSound,
     AudioInput(String),
     AudioCue(String),
     /// hear a track in the headphones
@@ -1830,6 +1832,22 @@ fn renamed_with(set: &Set, id: u64, inst: &Instrument, mine: Option<&str>) -> Op
     let piano = t.name == "Piano" && was.ends_with("piano");
     let after = (is_called(&t.name, &was) || piano) && !is_called(&t.name, &is) && !set.script.contains(&t.name);
     after.then(|| free_name(set, &is, Some(id)))
+}
+
+/// Three notes going up, one after another, in both ears. Loud enough to be sure of, and no louder.
+fn test_sound(rate: f32) -> Vec<f32> {
+    let each = 0.35;
+    let mut out = Vec::new();
+    for (i, hz) in [440.0f32, 554.37, 659.26].into_iter().enumerate() {
+        let long = if i == 2 { 1.0 } else { each };
+        for n in 0..(long * rate) as usize {
+            let t = n as f32 / rate;
+            let edge = (t / 0.01).min((long - t) / 0.05).clamp(0.0, 1.0);
+            let x = (t * hz * std::f32::consts::TAU).sin() * (-t * 3.0).exp() * edge * 0.3;
+            out.extend([x, x]);
+        }
+    }
+    out
 }
 
 /// A set to start from.
@@ -3952,6 +3970,19 @@ impl App {
                     }
                     _ => self.status = format!("Couldn't load {name}"),
                 }
+            }
+            Message::TestSound => {
+                let Some(name) = self.output.as_ref().map(|o| o.output_name.clone()) else {
+                    (self.tab, self.panel) = (Tab::Setup, true);
+                    self.status =
+                        "There's nothing to play it through yet. Plug something in, and press Look again".into();
+                    return Task::none();
+                };
+                self.heard = None;
+                self.send(Command::Preview(Some(Arc::new(pool::Audio::new(test_sound(self.rate as f32))))));
+                self.status = format!(
+                    "Three notes are playing through {name}. Can't hear them? Turn the computer up, or pick another under Play through"
+                );
             }
             Message::AudioLook => {
                 self.outputs = audio::outputs();
@@ -11356,6 +11387,20 @@ mod takes {
         let _ = app.update(Message::Released);
         let _ = app.update(Message::SetInstrument(a, "Real · Marimba".into()));
         assert_eq!(name(&app, a), "The tune");
+    }
+
+    /// The test sound's long enough to hear, never sudden, and never loud.
+    #[test]
+    fn a_test_sound() {
+        let x = test_sound(48000.0);
+        let top = x.iter().fold(0f32, |a, b| a.max(b.abs()));
+        assert!((0.2..0.35).contains(&top) && x.len() / 2 > 48000, "{top}");
+        assert!(x.chunks(2).zip(x.chunks(2).skip(1)).all(|(a, b)| (a[0] - b[0]).abs() < 0.05));
+        // with nothing to play through, it goes where that's put right
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::TestSound);
+        assert!(app.tab == Tab::Setup && app.panel && app.status.contains("Plug something in"), "{}", app.status);
+        assert!(!app.dirty);
     }
 
     /// Getting ready to record isn't a step of its own: one Undo's for the recording, and the next for
