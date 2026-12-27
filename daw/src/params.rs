@@ -331,13 +331,19 @@ pub fn kit() -> &'static [ParamSpec] {
             .filter_map(|i| kit_param(ffi::prismo_kit_param_info(i), "", "Kit"))
             .collect();
         let pads = crate::instrument::kit_pads();
+        // (each drum has its own way of being, where it's not been told: a kick's as long as a kick)
+        let fresh = ffi::prismo_kit_new(48000.0, 64);
         for pad in 0..16 {
             let name = pads.get(pad).map(|p| p.1.clone()).unwrap_or_else(|| format!("Pad {}", pad + 1));
             for i in 0..ffi::prismo_kit_pad_param_count() {
                 if let Some(s) = kit_param(ffi::prismo_kit_pad_param_info(i), &format!("pad{}.", pad + 1), &name) {
-                    v.push(s);
+                    let own = (!fresh.is_null()).then(|| ffi::prismo_kit_pad_get(fresh, pad as i32, i));
+                    v.push(ParamSpec { def: own.unwrap_or(s.def), ..s });
                 }
             }
+        }
+        if !fresh.is_null() {
+            ffi::prismo_kit_free(fresh);
         }
         v
     })

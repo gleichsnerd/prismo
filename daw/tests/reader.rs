@@ -510,6 +510,13 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
         }),
     );
     add(
+        "menu of a drum".into(),
+        Box::new(|a| {
+            let of = MenuOf::Drum(a.set.tracks[2].id, 36);
+            let _ = a.update(Message::OpenMenu(Menu { at: Point::new(300.0, 100.0), of }));
+        }),
+    );
+    add(
         "menu of a knob".into(),
         Box::new(|a| {
             let of = MenuOf::Knob(a.set.tracks[0].id, prismo_daw::model::Target::Volume, "Volume".into(), -6.0);

@@ -38,6 +38,7 @@ const ALSO: &[(&str, &str)] = &[
     ("duplicate", "copy clone again"),
     ("repeat clips", "again"),
     ("loop on", "repeat again cycle"),
+    ("have another kit's", "different new swap replace choose pick drum sound"),
     ("undo", "mistake back wrong oops"),
     ("history", "mistake back restore earlier crash recover recovery backup autosave lost everything"),
     (
@@ -400,6 +401,12 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Add a group (takes the selected track)".into(), "".into(), Message::AddTrack(Kind::Group, Instrument::kit())),
         ("Add a shared effect (return) track".into(), "".into(), Message::AddTrack(Kind::Return, Instrument::kit())),
     ];
+    if app.set.tracks.iter().any(|t| matches!(t.instrument, Instrument::Kit { .. })) {
+        for (key, name) in crate::instrument::kit_pads() {
+            let name = name.to_lowercase();
+            all.push((format!("Change the {name}: have another kit's"), "".into(), Message::DrumMenu(*key)));
+        }
+    }
     if let Some((_, c)) = app.selected.first().and_then(|c| app.set.clip(*c)) {
         all.push((
             "Set the song's loop round the chosen clip".into(),

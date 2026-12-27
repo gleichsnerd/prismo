@@ -15,6 +15,7 @@ pub mod clap_host;
 pub mod cores;
 pub mod dawproject;
 pub mod devices;
+pub mod drums;
 pub mod edit;
 pub mod effects;
 pub mod export;

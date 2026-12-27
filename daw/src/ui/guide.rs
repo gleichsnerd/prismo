@@ -134,6 +134,8 @@ pub enum MenuOf {
     Notes(Option<Tool>),
     /// a hit in the drum squares: which drum, and when
     Hit(u8, f64),
+    /// a drum of a kit: its track and key
+    Drum(u64, u8),
     /// a square of the clip grid: its track and row
     Square(u64, usize),
     /// a row of it
@@ -662,6 +664,25 @@ impl App {
                         );
                     }
                 }
+            }
+            MenuOf::Drum(track, key) => {
+                let name = crate::drums::name(*key).unwrap_or("Drum");
+                items.push(
+                    container(text(format!("{name} from")).size(11).font(SANS).color(DIM())).padding([4, 10]).into(),
+                );
+                let now = self.drum_from(*track, *key);
+                for k in crate::drums::kits() {
+                    let mark = if now == Some(k) { "  \u{2713}" } else { "" };
+                    let label = format!("{}{mark}", k.unwrap_or("The plain kit"));
+                    items.push(item(&label, "", false, vec![Message::DrumFrom(*track, *key, k.map(Into::into))]));
+                }
+                items.push(rule());
+                let other = if self.drum_layer(*track, *key).is_some() && now.is_none() {
+                    "Show the sound it has"
+                } else {
+                    "Any other sound\u{2026}"
+                };
+                items.push(item(other, "", false, vec![Message::SelectTrack(*track), Message::PadSound(*key)]));
             }
             MenuOf::Square(track, r) => {
                 let clip = self.set.scenes.get(*r).and_then(|s| {

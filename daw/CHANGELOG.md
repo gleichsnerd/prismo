@@ -51,6 +51,7 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- Change one drum: point at its name in the squares and press Change for the same drum from any other kit. Knobs of the plain kit now start from where each drum really is.
 - Make a clip longer and press Repeat: it fills the new part with what was there.
 - While you drag a clip it says where it would start, and while you stretch it, how long it is: in green on a bar and amber off one.
 - Copies stay in sight: the timeline moves only as far as it has to.

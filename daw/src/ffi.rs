@@ -197,6 +197,7 @@ unsafe extern "C" {
     pub fn prismo_kit_set(k: *mut prismo_kit, index: c_int, value: c_float);
     pub fn prismo_kit_pad_param_count() -> c_int;
     pub fn prismo_kit_pad_param_info(index: c_int) -> *const prismo_kit_param;
+    pub fn prismo_kit_pad_get(k: *const prismo_kit, pad: c_int, index: c_int) -> c_float;
     pub fn prismo_kit_pad_param_find(id: *const c_char) -> c_int;
     pub fn prismo_kit_pad_set(k: *mut prismo_kit, pad: c_int, index: c_int, value: c_float);
     pub fn prismo_kit_render_add(k: *mut prismo_kit, out: *mut c_float, frames: c_int);

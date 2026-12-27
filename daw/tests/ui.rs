@@ -2284,6 +2284,7 @@ fn layers_and_drums_of_their_own() {
     let clip = app.set.track(drums).unwrap().clips[0].id;
     let _ = app.update(Message::OpenClip(clip));
     drive(&mut app, |ui| right_click(ui, Point::new(40.0, PANEL_TOP + 75.0)));
+    drive(&mut app, |ui| drop(ui.click("Any other sound\u{2026}").unwrap()));
     let l = app.set.layers(drums).next().unwrap();
     let h = l.hears.unwrap();
     assert!(h.instead && h.low == h.high && h.low as i32 + h.transpose as i32 == 60);
@@ -4649,6 +4650,39 @@ fn repeat_fills_whats_stretched() {
     assert_eq!(app.set.clip(c.id).unwrap().1.looped.unwrap().end, c.length);
 }
 
+/// A drum's "Change" has the same drum from every other kit, to try one after another.
+#[test]
+fn another_kick() {
+    use prismo_daw::ui::guide::MenuOf;
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("beat".into()));
+    let t = app.set.tracks[0].id;
+    let was = app.set.clone();
+    let _ = app.update(Message::OpenClip(app.set.tracks[0].clips[0].id));
+    let _ = app.update(Message::DrumMenu(36));
+    assert_eq!(app.menu.as_ref().unwrap().of, MenuOf::Drum(t, 36));
+    assert_eq!(app.drum_from(t, 36), Some(None), "it's the kit's own");
+    for kit in ["Deep", "Tight"] {
+        drive(&mut app, |ui| drop(ui.click(kit).unwrap()));
+        assert_eq!((app.drum_from(t, 36), app.drum_from(t, 38)), (Some(Some(kit)), Some(None)));
+        assert!(app.menu.is_some() && app.set.tracks.len() == was.tracks.len());
+    }
+    shot(&app, "another-kick");
+    // a recorded one's played beside the kit, and goes when another's picked
+    drive(&mut app, |ui| drop(ui.click("Real drums").unwrap()));
+    assert_eq!((app.drum_from(t, 36), app.set.layers(t).count()), (Some(Some("Real drums")), 1));
+    drive(&mut app, |ui| drop(ui.click("Real hand drums").unwrap()));
+    assert_eq!((app.drum_from(t, 36), app.set.layers(t).count()), (Some(Some("Real hand drums")), 1));
+    drive(&mut app, |ui| drop(ui.click("The plain kit").unwrap()));
+    assert_eq!(app.set.tracks[0].instrument, was.tracks[0].instrument);
+    assert_eq!(app.set.layers(t).count(), 0);
+    // found by asking for it
+    let _ = app.update(Message::CloseMenu);
+    for q in ["different kick", "change the kick", "another kick"] {
+        assert!(prismo_daw::ui::palette::matches(&app, q)[0].0.starts_with("Change the kick"), "{q}");
+    }
+}
+
 /// A clumsy hand does no harm: a shake isn't a drag, a drag can be called off, and what can't be is explained.
 #[test]
 fn dragging_forgives() {
@@ -5133,10 +5167,10 @@ fn drums_are_painted() {
     assert!(app.set.clip(beat).unwrap().1.notes.iter().any(|n| n.key == 37 && n.velocity > 0.95));
     assert!(app.status.contains("loud"), "{}", app.status);
     // and another sound for a drum
-    let n = app.set.tracks.len();
     let name = Point::new(10.0 + 85.0, at(0.0, rim).y);
     drive(&mut app, |ui| drag(ui, name, name));
-    assert_eq!(app.set.tracks.len(), n + 1);
+    let of = app.menu.as_ref().map(|m| m.of.clone());
+    assert!(matches!(of, Some(prismo_daw::ui::guide::MenuOf::Drum(_, 37))), "{of:?}");
 }
 
 /// What a track sends to a shared effect says where it goes, and can be stopped.

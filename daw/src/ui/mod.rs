@@ -537,6 +537,10 @@ pub enum Message {
     AddLayer(u64),
     /// another sound for one drum (a key), on the open clip's track
     PadSound(u8),
+    /// what a drum of the kit in hand could be instead, by its key; and one of them: its track, its key,
+    /// and which kit's to have
+    DrumMenu(u8),
+    DrumFrom(u64, u8, Option<String>),
     Hears(u64, Option<crate::model::Hears>),
     /// a track for one of the other outputs of a track's plugin (from 0), or for each of them
     SplitOut(u64, Option<u8>),
@@ -1643,6 +1647,7 @@ fn step_name(m: &Message) -> String {
         "ModName" => "Name a knob",
         "NotesHeard" => "Turn a recording into notes",
         "Output" => "Choose where a track goes",
+        "DrumFrom" => "Change a drum",
         "PadSound" | "Zone" | "ZonesFromRead" | "KeysFromRead" | "SampleNote" | "SampleHold" | "StudioSample" => {
             "Change a track's recordings"
         }
@@ -3161,7 +3166,10 @@ impl App {
                         self.grid_choose(t, r);
                     }
                     guide::MenuOf::Scene(_) => m.at = pointer(),
-                    guide::MenuOf::Time(_) | guide::MenuOf::Notes(_) | guide::MenuOf::Hit(..) => {}
+                    guide::MenuOf::Time(_)
+                    | guide::MenuOf::Notes(_)
+                    | guide::MenuOf::Hit(..)
+                    | guide::MenuOf::Drum(..) => {}
                     guide::MenuOf::Track(t) if self.view == View::Clips => {
                         m.at = pointer();
                         self.track = Some(t);
@@ -3349,7 +3357,7 @@ impl App {
             Message::MenuDo(what) => {
                 let was = self.menu.take();
                 // (one chord after another's tried, so they stay to pick from)
-                let stays = matches!(what[..], [Message::SwapChord(..)]);
+                let stays = matches!(what[..], [Message::SwapChord(..)] | [Message::DrumFrom(..)]);
                 let tasks = what.into_iter().map(|m| self.update(m)).collect::<Vec<_>>();
                 if stays {
                     self.menu = was;
@@ -8067,6 +8075,56 @@ impl App {
                 self.panel = true;
                 self.tab = Tab::Devices;
             }
+            Message::DrumMenu(key) => {
+                let kit =
+                    |t: &&crate::model::Track| matches!(t.instrument, Instrument::Kit { .. }) && t.hears.is_none();
+                let open = self.open_clip().map(|(t, _)| t).filter(kit);
+                let here = open.or_else(|| self.track.and_then(|t| self.set.track(t)).filter(kit));
+                let Some(t) = here.or_else(|| self.set.tracks.iter().find(|t| kit(t) && t.kind == Kind::Instrument))
+                else {
+                    self.status = "There's no drum kit in this song yet. Add Drums first".into();
+                    return Task::none();
+                };
+                self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Drum(t.id, key) });
+            }
+            Message::DrumFrom(track, key, from) => {
+                use crate::drums;
+                let Some(t) = self.set.track(track) else { return Task::none() };
+                let (from, own) = (from.as_deref(), drums::kit_name(&t.instrument).map(str::to_string));
+                let (Some(pre), Some(name)) = (drums::prefix(key), drums::name(key)) else { return Task::none() };
+                let layer = self.drum_layer(track, key);
+                // (one that's settings takes on others; a recording can't be, so it's played beside the kit)
+                let beside = from != own.as_deref() && (drums::recorded(from) || drums::recorded(own.as_deref()));
+                let new = if from == own.as_deref() { vec![] } else { drums::as_in(&t.instrument, key, from) };
+                self.edit(|s| {
+                    if beside {
+                        let hears = crate::model::Hears {
+                            low: key,
+                            high: key,
+                            instead: true,
+                            ..crate::model::Hears::all_of(track)
+                        };
+                        let id = layer.or_else(|| s.add_layer(track, name, drums::kit(from), hears));
+                        if let Some(l) = id.and_then(|l| s.track_mut(l)) {
+                            (l.instrument, l.hears, l.mine) = (drums::kit(from), Some(hears), None);
+                            l.name = name.into();
+                        }
+                        return;
+                    }
+                    s.tracks.retain(|x| Some(x.id) != layer);
+                    if let Some(t) = s.track_mut(track) {
+                        t.instrument.values_mut().retain(|v| !v.0.starts_with(&pre));
+                        new.iter().for_each(|(id, v)| t.instrument.set_value(id, *v));
+                    }
+                });
+                self.after_history();
+                self.sound_note(track, key);
+                self.status = match from {
+                    _ if from == own.as_deref() => format!("{name} is the kit's own again"),
+                    Some(k) => format!("{name} is from the kit {k} now. The other drums are as they were"),
+                    None => format!("{name} is from the plain kit now. The other drums are as they were"),
+                };
+            }
             Message::PadSound(key) => {
                 let Some(t) = self.open_clip().map(|(t, _)| t.id).or(self.track) else { return Task::none() };
                 if let Some(l) = self.set.layers(t).find(|l| l.hears.is_some_and(|h| h.instead && h.low == key)) {
@@ -9328,6 +9386,23 @@ impl App {
             let low = t.name.to_lowercase().contains("bass") || t.instrument.label().starts_with("Bass");
             let key = if low || matches!(t.instrument, Instrument::Kit { .. }) { 36 } else { 60 };
             self.sound_note(id, key);
+        }
+    }
+
+    /// The layer that plays instead of one of a kit's drums, if there is one.
+    pub(super) fn drum_layer(&self, track: u64, key: u8) -> Option<u64> {
+        let its = |l: &&crate::model::Track| l.hears.is_some_and(|h| h.instead && h.low == key && h.high == key);
+        self.set.layers(track).find(its).map(|l| l.id)
+    }
+
+    /// Which kit one of a kit's drums is from, if it's as one of them has it.
+    pub fn drum_from(&self, track: u64, key: u8) -> Option<Option<&'static str>> {
+        match self.drum_layer(track, key).and_then(|l| self.set.track(l)) {
+            Some(l) => {
+                let as_is = l.hears.is_some_and(|h| h.transpose == 0) && matches!(l.instrument, Instrument::Kit { .. });
+                crate::drums::whose(&l.instrument, key).filter(|_| as_is)
+            }
+            None => crate::drums::whose(&self.set.track(track)?.instrument, key),
         }
     }
 

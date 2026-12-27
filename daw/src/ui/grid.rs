@@ -183,7 +183,7 @@ impl canvas::Program<Message> for Grid<'_> {
             let row = ((p.y - HEAD) / self.cell(bounds).height) as usize;
             let key = self.pads.get(row)?.0;
             let m = if *b == Button::Right || p.x >= CHANGE {
-                Message::PadSound(key)
+                Message::DrumMenu(key)
             } else {
                 Message::Audition { key, on: true }
             };
