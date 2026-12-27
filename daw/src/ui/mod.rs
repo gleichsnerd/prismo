@@ -7619,6 +7619,13 @@ impl App {
                 }
                 self.tab = t;
                 self.panel = true;
+                // (one that's chosen is the one that's meant)
+                if t == Tab::Editor && self.open_clip().is_none() && !self.recording {
+                    let chosen = self.selected.iter().copied().find(|c| self.set.clip(*c).is_some());
+                    if let Some(c) = chosen {
+                        return self.update(Message::OpenClip(c));
+                    }
+                }
             }
             Message::TogglePanel => self.panel = !self.panel,
 

@@ -4857,6 +4857,21 @@ fn a_midi_file_comes_in() {
     }
 }
 
+/// The Clip page is the chosen clip's: it needn't be opened as well.
+#[test]
+fn a_chosen_clip_is_on_its_page() {
+    let mut app = App::new(Set::demo(), None, false);
+    let c = app.set.tracks[1].clips[0].id;
+    let _ = app.update(Message::SelectClip(Some(c)));
+    assert_eq!(app.open, None);
+    drive(&mut app, |ui| drop(ui.click("Clip").unwrap()));
+    assert_eq!((app.open, app.tab, app.panel), (Some(c), Tab::Editor, true));
+    // with none chosen, it says how
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Editor));
+    drive(&mut app, |ui| assert!(ui.find("No clip open").is_ok()));
+}
+
 /// A clumsy hand does no harm: a shake isn't a drag, a drag can be called off, and what can't be is explained.
 #[test]
 fn dragging_forgives() {
