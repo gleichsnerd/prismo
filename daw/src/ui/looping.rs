@@ -244,6 +244,10 @@ impl App {
         if let Some(l) = &mut self.looping {
             (l.clip, l.part) = (open, part);
         }
+        if another && self.status.is_empty() {
+            let name = self.set.clip(open).map(|(_, c)| c.name.clone()).unwrap_or_default();
+            self.status = format!("{name} goes round now");
+        }
         // (this is asked all the time, so nothing's done unless something's changed)
         let around = (self.set.loop_start, self.set.loop_end, self.set.looping) == (from, to, true);
         let heard = if alone { edit::family(&self.set, track) } else { vec![] };

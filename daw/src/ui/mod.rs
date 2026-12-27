@@ -6416,7 +6416,11 @@ impl App {
                     // what's open below is the one that's chosen: Loop it, and the rest there, would be
                     // for another clip than the one lit up
                     let below = self.panel && self.tab == Tab::Editor && self.open != Some(c);
-                    if below && !self.recording && !self.taking_square() {
+                    // (one that's going round to be built up goes on: this one may only want muting)
+                    if let Some(l) = self.clip_loops().map(|l| l.0).filter(|l| below && *l != c) {
+                        let name = self.set.clip(l).map(|(_, c)| c.name.clone()).unwrap_or_default();
+                        self.status = format!("{name} keeps going round. To work on this one, double-click it");
+                    } else if below && !self.recording && !self.taking_square() {
                         return self.act(Message::OpenClip(c));
                     }
                 }
@@ -11454,6 +11458,18 @@ mod takes {
         let _ = app.update(Message::CloseEditor);
         let _ = app.update(Message::SelectClip(Some(clips[1])));
         assert_eq!(app.open, None);
+        // while one goes round, another that's only clicked doesn't take its place; twice, and it does
+        let _ = app.update(Message::OpenClip(clips[0]));
+        app.playing = true;
+        let _ = app.update(Message::LoopClip);
+        let _ = app.update(Message::SelectClip(Some(clips[1])));
+        assert_eq!((app.clip_loops().map(|l| l.0), app.open), (Some(clips[0]), Some(clips[0])));
+        assert!(app.status.contains("keeps going round"), "{}", app.status);
+        let _ = app.update(Message::OpenClip(clips[1]));
+        assert_eq!(app.clip_loops().map(|l| l.0), Some(clips[1]));
+        assert!(app.status.ends_with("goes round now"), "{}", app.status);
+        let _ = app.update(Message::LoopClip);
+        app.playing = false;
         // a run of presses on the speed is one thing to undo
         let was = app.set.tempo;
         for _ in 0..5 {
