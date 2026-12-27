@@ -1006,8 +1006,22 @@ impl canvas::Program<Message> for Lanes<'_> {
                 continue;
             }
             if t.kind == Kind::Return {
+                // (whose sound comes here; or how any's to)
+                let from: Vec<&str> = self
+                    .set
+                    .tracks
+                    .iter()
+                    .filter(|x| x.sends.iter().any(|s| s.to == t.id))
+                    .map(|x| x.name.as_str())
+                    .collect();
+                let says = match from[..] {
+                    [] => "Any track can go through this too: in the Mixer, press Send to\u{2026} on it".to_string(),
+                    [one] => format!("{one} goes through this too"),
+                    [one, two] => format!("{one} and {two} go through this too"),
+                    _ => format!("{} tracks go through this too", from.len()),
+                };
                 f.fill_text(Text {
-                    content: "shared effect: other tracks send sound here".into(),
+                    content: says,
                     position: Point::new(8.0, row.y + row.h - 18.0),
                     color: FAINT(),
                     size: 10.0.into(),

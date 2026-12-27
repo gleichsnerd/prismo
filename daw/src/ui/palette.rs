@@ -496,6 +496,14 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         all.push(("Freeze the selected track to audio".into(), "".into(), Message::Freeze(t)));
         all.push(("Add motion: moves a knob over and over, in time".into(), "".into(), Message::AddMod(t, false)));
         all.push(("Add motion on each note: moves a knob when one plays".into(), "".into(), Message::AddMod(t, true)));
+        // the effects tracks share, that this one doesn't go through yet
+        if let Some(it) = app.set.track(t).filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio | Kind::Group)) {
+            let there = |r: &&crate::model::Track| r.kind == Kind::Return && !it.sends.iter().any(|s| s.to == r.id);
+            for r in app.set.tracks.iter().filter(there) {
+                let name = format!("Send {} to {}: a shared effect", it.name, r.name);
+                all.push((name, "".into(), Message::AddSend(t, r.name.clone())));
+            }
+        }
         // what's on it already: less of it, or none
         let on = app.set.track(t).map(|t| t.devices.as_slice()).unwrap_or_default();
         for (i, d) in on.iter().enumerate() {

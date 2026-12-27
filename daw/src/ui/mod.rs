@@ -1880,8 +1880,6 @@ pub fn template(name: &str) -> Set {
                 }
                 edit::fill_loop(&mut s, c);
             }
-            let r = s.add_track_of("Space", Kind::Return, Instrument::kit());
-            s.add_device(r, "reverb");
             s
         }
         "band" => {
@@ -6131,6 +6129,9 @@ impl App {
                             t.sends.push(Send { to, level: -12.0, pre: false });
                         }
                     });
+                    let name = self.set.track(id).map_or("It", |t| t.name.as_str());
+                    self.status =
+                        format!("{name} goes through {label} too now. How much is set under its name in the Mixer");
                 }
             }
             Message::SendLevel(id, k, v) => {

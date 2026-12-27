@@ -3243,6 +3243,24 @@ fn the_beat_card_has_a_beat() {
     assert_eq!(beat(&app).length, first.length);
 }
 
+/// A track's sent to a shared effect by asking, and what's shared says who goes through it.
+#[test]
+fn sent_by_asking() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Return, prismo_daw::model::Instrument::kit()));
+    let shared = app.track.unwrap();
+    let name = app.set.track(shared).unwrap().name.clone();
+    let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+    let asked = format!("send to {}", name.to_lowercase());
+    let found = prismo_daw::ui::palette::matches(&app, &asked);
+    assert!(found[0].0.starts_with(&format!("Send Pad to {name}")), "{}", found[0].0);
+    let _ = app.update(found[0].2.clone());
+    assert!(app.set.tracks[0].sends.iter().any(|s| s.to == shared));
+    assert!(app.status.starts_with(&format!("Pad goes through {name} too now")), "{}", app.status);
+    assert!(!prismo_daw::ui::palette::matches(&app, &asked)[0].0.starts_with("Send Pad"), "it's done");
+    shot(&app, "shared-effect");
+}
+
 /// Delete, with a track just clicked: an empty one goes; one with music on it doesn't, and it says what to do.
 #[test]
 fn delete_for_a_track() {
