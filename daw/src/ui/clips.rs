@@ -53,6 +53,8 @@ struct Caught {
 
 #[derive(Default)]
 pub struct State {
+    /// a clip or a row has been started, and it's only for the rest to get going
+    pub said: bool,
     /// the square chosen: its track and row
     pub at: Option<(u64, usize)>,
     /// a clip that plays only while it's held, and its track
@@ -148,8 +150,30 @@ impl App {
 
     fn grid_play(&mut self) {
         if !self.playing {
+            // (what's to be heard has been said already)
+            self.launcher.said = true;
             let _ = self.update(Message::TogglePlay);
+            self.launcher.said = false;
         }
+    }
+
+    /// The row that Play is for, when all there is to hear is in the grid and none of it's going: the row of the
+    /// square that's chosen, or the first with something in it. (The timeline would only be silent.)
+    pub(super) fn row_to_play(&self) -> Option<usize> {
+        let full = |c: &Clip| !c.notes.is_empty() || c.audio.is_some();
+        let along = self.set.tracks.iter().any(|t| t.clips.iter().any(full));
+        if self.launcher.said || self.playing || along || self.grid_going() || self.taking_square() {
+            return None;
+        }
+        if !self.loops.is_empty() || self.set.film.is_some() {
+            return None;
+        }
+        let rows = &self.set.scenes;
+        let holds = |r: &usize| {
+            let scene = rows.get(*r).map(|s| s.id);
+            self.set.tracks.iter().flat_map(|t| &t.slots).any(|s| Some(s.scene) == scene && full(&s.clip))
+        };
+        self.launcher.at.map(|a| a.1).filter(holds).or_else(|| (0..rows.len()).find(holds))
     }
 
     pub(super) fn grid_press(&mut self, clip: u64) {

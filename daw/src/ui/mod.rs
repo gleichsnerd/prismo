@@ -3433,6 +3433,16 @@ impl App {
                     self.status = "No sound. Choose where to play above".into();
                     return Task::none();
                 }
+                if let Some(row) = self.row_to_play() {
+                    self.grid_scene(row);
+                    let name = self.set.scenes.get(row).map(|s| s.name.clone()).unwrap_or_default();
+                    self.status = if self.view == View::Clips {
+                        format!("Playing {name}. The arrows start another row, or a clip by itself")
+                    } else {
+                        format!("Playing {name}, from Clips: there's nothing on the timeline yet")
+                    };
+                    return Task::none();
+                }
                 if !self.playing
                     && let Some(from) = self.nothing_after()
                 {
@@ -3456,6 +3466,10 @@ impl App {
                     self.status = why.into();
                 }
                 self.playing = !self.playing;
+                if !self.playing {
+                    // (what it said was playing isn't)
+                    self.status = "Paused".into();
+                }
                 self.asked = self.playing.then(std::time::Instant::now);
                 // (what was played before this isn't playing along with it)
                 self.touched = None;
@@ -11428,6 +11442,36 @@ mod takes {
         let _ = app.update(Message::TestSound);
         assert!(app.tab == Tab::Setup && app.panel && app.status.contains("Plug something in"), "{}", app.status);
         assert!(!app.dirty);
+    }
+
+    /// With everything in the grid, Play is for a row of it; and with something on the timeline, for that.
+    #[test]
+    fn play_finds_whats_in_the_grid() {
+        let mut app = App::new(Set::default(), None, false);
+        assert_eq!(app.row_to_play(), None);
+        let _ = app.update(Message::SetView(View::Clips));
+        let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::kit()));
+        let t = app.track.unwrap();
+        // a clip with nothing in it isn't worth playing; the one that's chosen is what's played
+        let _ = app.update(Message::GridAdd(t, 0));
+        assert_eq!(app.row_to_play(), None);
+        for row in [1, 2] {
+            let _ = app.update(Message::GridAdd(t, row));
+            let id = app.set.track(t).unwrap().slots.iter().map(|s| s.clip.id).max().unwrap();
+            app.set.clip_mut(id).unwrap().notes.push(Note { key: 36, start: 0.0, ..Default::default() });
+        }
+        for (at, want) in [(Some((t, 2)), 2), (Some((t, 0)), 1), (None, 1)] {
+            app.launcher.at = at;
+            assert_eq!(app.row_to_play(), Some(want));
+        }
+        // (whichever page it's pressed on)
+        let _ = app.update(Message::SetView(View::Arrange));
+        assert_eq!(app.row_to_play(), Some(1));
+        app.playing = true;
+        assert_eq!(app.row_to_play(), None);
+        app.playing = false;
+        let _ = app.update(Message::ReadyMade(t));
+        assert_eq!(app.row_to_play(), None);
     }
 
     /// Getting ready to record isn't a step of its own: one Undo's for the recording, and the next for
