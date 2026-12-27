@@ -2488,8 +2488,9 @@ impl App {
             crate::shelf::like(&format!("{} {}", p.name, p.part.name()), "beat tune pattern loop", &q)
         };
         let words = crate::shelf::asked(&self.browse_query);
-        let mut all: Vec<_> = crate::patterns::ALL.iter().enumerate().collect();
-        all.sort_by_key(|(_, p)| self.tunes_first.iter().position(|x| *x == p.part));
+        let bar = self.bar_here();
+        let mut all: Vec<_> = crate::patterns::ALL.iter().enumerate().filter(|x| x.1.suits(bar)).collect();
+        all.sort_by_key(|(_, p)| (self.tunes_first.iter().position(|x| *x == p.part), !p.waltz()));
         let all = all.into_iter();
         all.filter(move |(i, p)| hit(p) || self.shelf.tagged(&Hear::Pattern(*i).key(), &words))
             .filter(|(i, _)| self.on_shelf(&Hear::Pattern(*i).key()))

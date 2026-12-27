@@ -122,13 +122,14 @@ pub fn pattern(
     p: &crate::patterns::Pattern,
     inst: Instrument,
     with: Option<crate::patterns::Harmony>,
+    bar: f64,
     tempo: f64,
     rate: f64,
 ) -> Audio {
     let mut s = Set { tempo, ..Set::default() };
     let t = s.add_track("Preview", inst);
-    if let Some(clip) = s.add_clip(t, 0.0, p.length()).and_then(|c| s.clip_mut(c)) {
-        clip.notes = p.notes(with);
+    if let Some(clip) = s.add_clip(t, 0.0, p.length_in(bar)).and_then(|c| s.clip_mut(c)) {
+        clip.notes = p.notes_in(with, bar);
     }
     render(&s, rate)
 }

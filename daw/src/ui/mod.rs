@@ -2657,7 +2657,7 @@ impl App {
     /// The clip begun with something ready-made, if it's still just that and it's the one in hand; and
     /// what's next to try in its place.
     fn another(&self) -> Option<(u64, &'static crate::patterns::Pattern)> {
-        use crate::patterns::{ALL, Part};
+        use crate::patterns::Part;
         let (id, with) = self.ready?;
         let (t, c) = self.set.clip(id)?;
         if self.recording || self.open != Some(id) && !self.selected.contains(&id) {
@@ -2670,12 +2670,13 @@ impl App {
             Part::Melody => Some(Part::Chords),
             _ => None,
         };
-        let of = |part| ALL.iter().filter(move |p| p.part == part);
-        let all: Vec<_> = of(first).chain(then.into_iter().flat_map(of)).collect();
-        let at = all.iter().position(|p| p.name == c.name && p.notes(with) == c.notes)?;
+        let bar = time::bar_of(&self.set, c.start + 1e-6).2;
+        let of = |part| crate::patterns::of(part, bar);
+        let all: Vec<_> = of(first).into_iter().chain(then.into_iter().flat_map(of)).collect();
+        let at = all.iter().position(|p| p.name == c.name && p.notes_in(with, bar) == c.notes)?;
         let next = all[(at + 1) % all.len()];
         // (one that's longer mustn't go over what comes after)
-        let end = c.start + c.length.max(next.length());
+        let end = c.start + c.length.max(next.length_in(bar));
         let room = !t.clips.iter().any(|x| x.id != id && x.start < end - 1e-6 && x.start + x.length > c.start + 1e-6);
         room.then_some((id, next))
     }
@@ -4373,7 +4374,7 @@ impl App {
                 self.send(Command::Preview(None));
                 self.heard =
                     Some(Heard { what: what.clone(), audio: None, loading: true, began: std::time::Instant::now() });
-                let (rate, tempo) = (self.rate, self.set.tempo);
+                let (rate, tempo, bar) = (self.rate, self.set.tempo, self.bar_here());
                 let make = what.clone();
                 // a tune is heard on what it'd go on, over the chords it'd go with
                 let with = Harmony::of(&self.set, time::bar_of(&self.set, self.playhead.max(0.0)).1);
@@ -4394,7 +4395,7 @@ impl App {
                             Hear::File(p) => pool::load(&p, rate).map_err(|e| e.to_string()).map(Arc::new),
                             Hear::Pattern(i) => crate::patterns::ALL
                                 .get(i)
-                                .map(|p| Arc::new(crate::preview::pattern(p, on, with, tempo, rate)))
+                                .map(|p| Arc::new(crate::preview::pattern(p, on, with, bar, tempo, rate)))
                                 .ok_or_else(|| "it isn't there".into()),
                             Hear::Plugin { .. } => Err("put it on a track to hear it".into()),
                             Hear::Sound(label) => instrument_from(&label)
@@ -4876,14 +4877,15 @@ impl App {
             Message::AnotherOne => {
                 let Some((c, p)) = self.another() else { return Task::none() };
                 let Some((_, with)) = self.ready else { return Task::none() };
+                let beats = self.set.clip(c).map_or(4.0, |(_, c)| time::bar_of(&self.set, c.start + 1e-6).2);
                 self.edit(|s| {
                     let Some(total) = s.clip(c).map(|(_, c)| c.length) else { return };
                     edit::set_looping(s, c, false);
                     if let Some(c) = s.clip_mut(c) {
-                        (c.name, c.notes, c.length) = (p.name.into(), p.notes(with), p.length());
+                        (c.name, c.notes, c.length) = (p.name.into(), p.notes_in(with, beats), p.length_in(beats));
                     }
                     // (as long as the last was)
-                    if total > p.length() + 1e-6 {
+                    if total > p.length_in(beats) + 1e-6 {
                         edit::set_looping(s, c, true);
                         if let Some(c) = s.clip_mut(c) {
                             c.length = total;
@@ -5513,7 +5515,28 @@ impl App {
                     s.meters.remove(i);
                 }
             }),
-            Message::BeatsPerBar(n) => self.edit(|s| s.beats_per_bar = n.clamp(1, 16)),
+            Message::BeatsPerBar(n) => {
+                let (was, now) = (self.set.beats_per_bar.max(1), n.clamp(1, 16));
+                if was == now {
+                    return Task::none();
+                }
+                let any = self.set.tracks.iter().any(|t| !t.clips.is_empty() || !t.slots.is_empty());
+                let mut fits = false;
+                self.edit(|s| {
+                    // (what's come ready-made, and is as it came, goes over to the new bars with them)
+                    fits = crate::patterns::refit(s, was as f64, now as f64);
+                    s.beats_per_bar = now;
+                });
+                let kept = "What was there was made for";
+                self.status = match (any, fits) {
+                    (false, _) => format!("There are {now} beats in a bar now"),
+                    (_, true) if now == 3 => {
+                        "Three beats in a bar now, and what was there has been made to fit. Ready-made parts have waltzes, too".into()
+                    }
+                    (_, true) => format!("{now} beats in a bar now, and what was there has been made to fit"),
+                    _ => format!("{now} beats in a bar now. {kept} {was}, so it may not line up with the bars"),
+                };
+            }
             Message::SetName(n) => self.gesture(|s| s.name = n),
 
             // tracks
@@ -8308,19 +8331,20 @@ impl App {
             Message::ReadyMade(id) => {
                 let Some(t) = self.set.track(id) else { return Task::none() };
                 let part = panel::part_for(t);
-                let Some(p) = crate::patterns::ALL.iter().find(|p| p.part == part) else { return Task::none() };
-                let (_, bar, _) = time::bar_of(&self.set, self.put_at());
+                let (_, bar, beats) = time::bar_of(&self.set, self.put_at());
+                let Some(p) = crate::patterns::of(part, beats).into_iter().next() else { return Task::none() };
+                let whole = p.length_in(beats);
                 let mut made = None;
                 let with = Harmony::of(&self.set, bar);
                 // in the first steps it's as long as the beat it goes with: making the song longer
                 // is a step of its own
                 let most = if self.guided() { self.set.loop_end - bar } else { f64::MAX };
-                let long = if most >= 1.0 { p.length().min(most) } else { p.length() };
+                let long = if most >= 1.0 { whole.min(most) } else { whole };
                 let fill = !self.guided() && self.view != View::Clips;
                 self.edit(|s| {
                     made = s.add_clip(id, bar, long);
                     if let Some(c) = made.and_then(|c| s.clip_mut(c)) {
-                        (c.name, c.notes) = (p.name.into(), p.notes(with));
+                        (c.name, c.notes) = (p.name.into(), p.notes_in(with, beats));
                         c.notes.retain(|n| n.start < long - 1e-6);
                         c.notes.iter_mut().for_each(|n| n.length = n.length.min(long - n.start));
                     }
@@ -8358,7 +8382,7 @@ impl App {
                 };
                 let inst = instrument_from(p.part.sound()).unwrap_or(Instrument::kit());
                 // on the bar the playhead's in, or after what's there
-                let (_, bar, _) = time::bar_of(&self.set, from.max(0.0));
+                let (_, bar, beats) = time::bar_of(&self.set, from.max(0.0));
                 // a song with parts has it all through one: the playhead's, or the next with room
                 let parts = if placed || self.view == View::Clips { vec![] } else { edit::parts(&self.set) };
                 let free = |a: f64, b: f64| {
@@ -8381,16 +8405,16 @@ impl App {
                     });
                     let mut at = bar;
                     if let Some(t) = s.track(track) {
-                        let (len, clips) = (p.length(), &t.clips);
+                        let (len, clips) = (p.length_in(beats), &t.clips);
                         if clips.iter().any(|c| c.start < at + len - 1e-6 && c.start + c.length > at + 1e-6) {
                             at = clips.iter().map(|c| c.start + c.length).fold(at, f64::max);
                         }
                     }
                     let with = Harmony::of(s, at);
                     follows = with.is_some() && p.part != crate::patterns::Part::Drums;
-                    if let Some(c) = s.add_clip(track, at, p.length()).and_then(|c| s.clip_mut(c)) {
+                    if let Some(c) = s.add_clip(track, at, p.length_in(beats)).and_then(|c| s.clip_mut(c)) {
                         c.name = p.name.into();
-                        c.notes = p.notes(with);
+                        c.notes = p.notes_in(with, beats);
                         made = Some((track, c.id));
                     }
                     match (made, &part) {
@@ -9125,6 +9149,11 @@ impl App {
         let (a, b) = (self.set.loop_start, self.set.loop_end);
         let round = self.playing && self.set.looping && (a..b).contains(&self.playhead);
         if round { a } else { self.playhead.max(0.0) }
+    }
+
+    /// How many beats the bar has that something would be put in now.
+    pub fn bar_here(&self) -> f64 {
+        time::bar_of(&self.set, self.put_at() + 1e-6).2
     }
 
     pub fn pattern_home(&self, part: crate::patterns::Part) -> Option<u64> {

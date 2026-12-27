@@ -4683,6 +4683,46 @@ fn another_kick() {
     }
 }
 
+/// A song goes over to three beats in a bar: what's come ready-made with it, and what's added after is
+/// a waltz. What's been changed by hand is left alone, and that's said.
+#[test]
+fn a_waltz() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("beat".into()));
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::ReadyMade(bass));
+    let four = app.set.clone();
+    drive(&mut app, |ui| drop(ui.click("4/4").unwrap()));
+    assert_eq!(app.tab, Tab::Song);
+    let _ = app.update(Message::BeatsPerBar(3));
+    assert!(app.status.contains("made to fit"), "{}", app.status);
+    assert_eq!((app.set.loop_end, app.set.length()), (12.0, 12.0));
+    for t in &app.set.tracks[..2] {
+        assert_eq!((t.clips[0].start, t.clips[0].length), (0.0, 12.0));
+    }
+    // the bass changes with the bar
+    let line = &app.set.tracks[1].clips[0].notes;
+    assert!(line[..6].iter().all(|n| n.key == line[0].key) && line[6].start == 3.0 && line[6].key != line[0].key);
+    let _ = app.update(Message::ReadyMade(app.set.tracks[2].id));
+    let c = &app.set.tracks[2].clips[0];
+    assert_eq!((c.name.as_str(), c.length), ("Waltz chords", 12.0));
+    let _ = app.update(Message::AnotherOne);
+    assert_eq!(app.set.tracks[2].clips[0].name, "Held chords");
+    // and back
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::BeatsPerBar(4));
+    assert_eq!(app.set, four);
+    // one of its notes moved: it's as they made it now
+    let c = app.set.tracks[1].clips[0].id;
+    let _ = app.update(Message::OpenClip(c));
+    let _ = app.update(Message::SelectNotes(vec![0]));
+    let _ = app.update(Message::Transpose(1));
+    let _ = app.update(Message::BeatsPerBar(3));
+    assert!(app.status.contains("may not line up"), "{}", app.status);
+    assert_eq!(app.set.tracks[1].clips[0].length, 16.0);
+}
+
 /// A clumsy hand does no harm: a shake isn't a drag, a drag can be called off, and what can't be is explained.
 #[test]
 fn dragging_forgives() {

@@ -558,7 +558,8 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     }
     // the sounds themselves, after everything there is to do
     if !query.trim().is_empty() {
-        for (i, p) in crate::patterns::ALL.iter().enumerate() {
+        let bar = app.bar_here();
+        for (i, p) in crate::patterns::ALL.iter().enumerate().filter(|x| x.1.suits(bar)) {
             use crate::patterns::Part;
             let kind = match p.part {
                 Part::Drums => "beat",

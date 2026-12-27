@@ -90,7 +90,55 @@ pub const ALL: &[Pattern] = &[
     p(Part::Melody, "Question and answer", "0.2.2 2.2.4 4.6.7|8.2.7 10.2.4 12.4.2"),
     p(Part::Melody, "Falling tune", "0.3.9 3.3.7 6.2.4 8.8.2"),
     p(Part::Melody, "Busy tune", "0.1.0 1.1.2 2.2.4 4.1.7 5.1.4 6.2.2 8.1.4 9.1.7 10.2.9 12.4.7"),
+    // (in bars of three)
+    p(Part::Drums, "Waltz beat", "36 X........... 38 ....x...x... 40 x...x...x..."),
+    p(Part::Bass, "Waltz bass", "0.4.0"),
+    p(Part::Chords, "Waltz chords", "4.3.0 8.3.0"),
 ];
+
+/// Those of a kind, for bars that long: the ones made for them first.
+pub fn of(part: Part, bar: f64) -> Vec<&'static Pattern> {
+    let mut all: Vec<_> = ALL.iter().filter(|p| p.part == part && p.suits(bar)).collect();
+    all.sort_by_key(|p| !p.waltz());
+    all
+}
+
+/// A song that's all ready-made, each clip as it came and on the bars, made to fit bars of another
+/// length. Whether it was one; nothing's changed if not.
+pub fn refit(set: &mut Set, was: f64, now: f64) -> bool {
+    let whole = |b: f64| (b / was - (b / was).round()).abs() < 1e-6;
+    let timed = set.all_tracks().any(|t| t.automation.iter().any(|l| !l.points.is_empty()));
+    if timed
+        || !set.meters.is_empty()
+        || !set.tempo_changes.is_empty()
+        || set.tracks.iter().any(|t| !t.slots.is_empty())
+    {
+        return false;
+    }
+    let mut made = vec![];
+    for c in set.tracks.iter().flat_map(|t| &t.clips) {
+        let Some(p) = ALL.iter().find(|p| p.name == c.name) else { return false };
+        let with = [None, Harmony::of(set, c.start), Harmony::of_all_but(set, c.start, Some(c.id))];
+        let Some(with) = with.into_iter().find(|w| p.notes_in(*w, was) == c.notes) else { return false };
+        if !whole(c.start)
+            || !whole(c.length)
+            || c.looped.is_some_and(|l| !whole(l.end) || l.start != 0.0 || l.from != 0.0)
+        {
+            return false;
+        }
+        made.push((c.id, p.notes_in(with, now)));
+    }
+    let by = now / was;
+    for (id, notes) in made {
+        if let Some(c) = set.clip_mut(id) {
+            (c.start, c.length, c.notes) = (c.start * by, c.length * by, notes);
+            c.looped.iter_mut().for_each(|l| l.end *= by);
+        }
+    }
+    set.markers.iter_mut().for_each(|m| m.beat *= by);
+    (set.loop_start, set.loop_end) = (set.loop_start * by, set.loop_end * by);
+    true
+}
 
 /// Steps up a major scale.
 const SCALE: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
@@ -172,8 +220,9 @@ impl Harmony {
             .fold((0, f64::MIN), |best, x| if x.1 > best.1 + 1e-9 { x } else { best })
             .0;
         let first = clips.iter().filter(|c| !c.notes.is_empty()).map(|c| c.start).fold(f64::MAX, f64::min);
+        let bar = crate::time::bar_of(set, at + 1e-6).2;
         let chord = |from: f64| {
-            let (much, low) = heard(&clips, from, from + 4.0);
+            let (much, low) = heard(&clips, from, from + bar);
             let sum: f64 = much.iter().sum();
             // (a passing note isn't a chord)
             (sum > 0.4).then(|| {
@@ -188,7 +237,7 @@ impl Harmony {
             })
         };
         let usual = Harmony::default().chords;
-        let mut chords: [Option<u8>; 4] = std::array::from_fn(|i| chord(at + i as f64 * 4.0));
+        let mut chords: [Option<u8>; 4] = std::array::from_fn(|i| chord(at + i as f64 * bar));
         if chords.iter().all(Option::is_none) {
             chords = std::array::from_fn(|i| chord(first + i as f64 * 4.0));
         }
@@ -233,13 +282,34 @@ impl Harmony {
 }
 
 impl Pattern {
-    /// How long it is, in beats.
+    /// How long it is, in beats, in bars of four.
     pub fn length(&self) -> f64 {
-        if self.part == Part::Drums { 8.0 } else { 16.0 }
+        self.length_in(4.0)
+    }
+
+    /// And in bars of any number of beats.
+    pub fn length_in(&self, bar: f64) -> f64 {
+        bar * if self.part == Part::Drums { 2.0 } else { 4.0 }
+    }
+
+    /// Whether it's to be offered in bars that long: a waltz is only one in bars of three.
+    pub fn suits(&self, bar: f64) -> bool {
+        !self.waltz() || (bar - 3.0).abs() < 1e-6
+    }
+
+    pub fn waltz(&self) -> bool {
+        self.name.starts_with("Waltz")
     }
 
     /// Its notes, over the chords it's to go with (or the usual ones).
     pub fn notes(&self, with: Option<Harmony>) -> Vec<Note> {
+        self.notes_in(with, 4.0)
+    }
+
+    /// The same in bars of another length: each as much of the bar as there's room for, or what
+    /// begins it again after that.
+    pub fn notes_in(&self, with: Option<Harmony>, bar_long: f64) -> Vec<Note> {
+        let steps = (bar_long * 4.0).round().max(1.0) as i32;
         let with = with.unwrap_or_default();
         let note = |key: u8, at: f64, long: f64, velocity: f32| Note {
             key,
@@ -254,8 +324,11 @@ impl Pattern {
             for w in words.chunks(2) {
                 let key: u8 = w[0].parse().expect("a drum's key");
                 let line: Vec<char> = w[1].chars().collect();
-                for i in 0..32 {
-                    let v = match line[i % line.len()] {
+                for i in 0..2 * steps {
+                    // (a line may be more than a bar)
+                    let (bar, step) = ((i / steps) as usize, (i % steps) as usize);
+                    let from = bar % (line.len() / 16).max(1) * 16;
+                    let v = match line[from + step % line.len().min(16)] {
                         'X' => 1.0,
                         'x' => 0.75,
                         '-' => 0.4,
@@ -271,19 +344,22 @@ impl Pattern {
             let (root, chord) = (with.root(*chord), with.chord(*chord));
             for w in bars[bar % bars.len()].split_whitespace() {
                 let n: Vec<i32> = w.split('.').map(|x| x.parse().expect("step.length.which")).collect();
-                let (at, long, which) = ((bar as i32 * 16 + n[0]) as f64, n[1] as f64 - 0.1, n[2]);
-                // a little weight on the beat
-                let v = if n[0] % 8 == 0 { 0.85 } else { 0.72 };
-                match self.part {
-                    Part::Bass => out.push(note(
-                        with.key(root + which - if with.key(root) > 50 { 7 } else { 0 }) as u8,
-                        at,
-                        long,
-                        v,
-                    )),
-                    Part::Melody => out.push(note(with.key(root + which + 7).min(88) as u8, at, long, v)),
-                    _ if which == 0 => out.extend(chord.iter().map(|k| note(*k, at, long, v - 0.1))),
-                    _ => out.push(note(chord[which as usize - 1], at, long, v)),
+                let which = n[2];
+                for n0 in (n[0]..steps).step_by(16) {
+                    let (at, long) = ((bar as i32 * steps + n0) as f64, n[1].min(steps - n0) as f64 - 0.1);
+                    // a little weight on the beat
+                    let v = if n[0] % 8 == 0 { 0.85 } else { 0.72 };
+                    match self.part {
+                        Part::Bass => out.push(note(
+                            with.key(root + which - if with.key(root) > 50 { 7 } else { 0 }) as u8,
+                            at,
+                            long,
+                            v,
+                        )),
+                        Part::Melody => out.push(note(with.key(root + which + 7).min(88) as u8, at, long, v)),
+                        _ if which == 0 => out.extend(chord.iter().map(|k| note(*k, at, long, v - 0.1))),
+                        _ => out.push(note(chord[which as usize - 1], at, long, v)),
+                    }
                 }
             }
         }
@@ -394,6 +470,34 @@ mod tests {
             let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
             assert!((0.2..=0.95).contains(&peak), "band {n} peaks at {peak}");
         }
+    }
+
+    /// In bars of any length the chords change with the bar, and nothing runs past it.
+    #[test]
+    fn they_fit_other_bars() {
+        for bar in [2.0, 3.0, 3.5, 5.0, 6.0] {
+            for p in ALL.iter().filter(|p| p.suits(bar)) {
+                let notes = p.notes_in(None, bar);
+                assert!(notes.iter().all(|n| n.start + n.length <= p.length_in(bar) + 1e-6), "{} in {bar}", p.name);
+                if p.part != Part::Drums {
+                    let over = |n: &Note| (n.start / bar + 1e-6).floor() < ((n.start + n.length) / bar - 1e-3).floor();
+                    assert!(!notes.iter().any(over), "{} in {bar}", p.name);
+                }
+                let first = |b: usize| notes.iter().any(|n| (n.start - b as f64 * bar).abs() < bar - 0.1);
+                assert!(first(0) && first(1), "{} in {bar}", p.name);
+            }
+        }
+        assert_eq!(of(Part::Drums, 3.0)[0].name, "Waltz beat");
+        assert!(of(Part::Drums, 4.0).iter().all(|p| !p.waltz()));
+        // and a song in three is heard bar by bar
+        let heard = |n: u32| {
+            let mut s = Set { beats_per_bar: n, ..Set::default() };
+            let t = s.add_track("Bass", Instrument::prism(None));
+            let c = s.add_clip(t, 0.0, 4.0 * n as f64).unwrap();
+            s.clip_mut(c).unwrap().notes = ALL.iter().find(|p| p.part == Part::Bass).unwrap().notes_in(None, n as f64);
+            Harmony::of(&s, 0.0).unwrap()
+        };
+        assert_eq!(heard(3), heard(4));
     }
 
     #[test]

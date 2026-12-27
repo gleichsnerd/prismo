@@ -288,8 +288,12 @@ impl App {
                 tempo = tempo.push(b("Tap", Message::Tap, !self.taps_empty(), VIOLET()));
             }
             tempo = tempo.push(tip(
-                text(format!("{num}/{den}")).font(MONO).size(13).color(DIM()),
-                "Time signature. Change it in the Song tab",
+                button(text(format!("{num}/{den}")).font(MONO).size(13))
+                    .padding([6, 0])
+                    .style(quiet(false, DIM()))
+                    .named("Beats in a bar")
+                    .on_press(Message::SetTab(Tab::Song)),
+                "Beats in a bar (time signature). Press to change it, in Song below",
                 "",
                 Position::Bottom,
             ));
