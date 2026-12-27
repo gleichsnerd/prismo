@@ -1868,9 +1868,18 @@ pub fn template(name: &str) -> Set {
         }
         "beat" => {
             let mut s = Set { name: "Beat".into(), ..Set::default() };
-            s.add_player("Drums", Instrument::kit());
+            let drums = s.add_player("Drums", Instrument::kit());
             s.add_player("Bass", Instrument::prism(Some("Reese")));
             s.add_player("Piano", Instrument::sampler("Grand piano"));
+            // (it's called a beat, so there is one: the rest is waiting to go with it)
+            if let Some(p) = crate::patterns::ALL.iter().find(|p| p.part == crate::patterns::Part::Drums)
+                && let Some(c) = s.add_clip(drums, 0.0, p.length())
+            {
+                if let Some(c) = s.clip_mut(c) {
+                    (c.name, c.notes) = (p.name.into(), p.notes(None));
+                }
+                edit::fill_loop(&mut s, c);
+            }
             let r = s.add_track_of("Space", Kind::Return, Instrument::kit());
             s.add_device(r, "reverb");
             s
@@ -4574,6 +4583,14 @@ impl App {
                     if let Some(c) = self.set.tracks[0].clips.first().map(|c| c.id) {
                         return self.update(Message::OpenClip(c));
                     }
+                }
+                if name == "beat"
+                    && let Some(c) = self.set.tracks[0].clips.first().map(|c| c.id)
+                {
+                    self.ready = Some((c, None));
+                    let task = self.update(Message::OpenClip(c));
+                    self.status = "Press Play to hear it, or Another one for a different beat".into();
+                    return task;
                 }
                 if name == "demo" {
                     let _ = self.update(Message::ZoomAll);
@@ -12133,7 +12150,7 @@ mod copies {
         assert!(demo.seconds(demo.length()) > 110.0 && !demo.looping, "{}", demo.seconds(demo.length()));
         let parts: Vec<&str> = demo.markers.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(parts, ["Start", "Build", "Main", "Break", "Main again", "End"]);
-        for (name, empty) in [("band", false), ("empty", true), ("beat", true), ("demo", false), ("first", true)] {
+        for (name, empty) in [("band", false), ("empty", true), ("beat", false), ("demo", false), ("first", true)] {
             let mut app = App::new(Set::default(), None, false);
             let _ = app.update(Message::Template(name.into()));
             assert_eq!(app.nothing_at_all(), empty, "{name}");

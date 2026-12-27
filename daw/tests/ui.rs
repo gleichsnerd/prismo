@@ -3226,6 +3226,23 @@ fn a_song_from_the_grid() {
     }
 }
 
+/// A song that's begun from "Beat" has one, to be heard at once, or changed for another.
+#[test]
+fn the_beat_card_has_a_beat() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("beat".into()));
+    let beat = |app: &App| app.set.tracks[0].clips[0].clone();
+    let first = beat(&app);
+    assert!(!first.notes.is_empty() && first.length == app.set.loop_end, "it goes all the way round");
+    assert!(app.set.tracks[1..].iter().all(|t| t.clips.is_empty()));
+    shot(&app, "beat-card");
+    drive(&mut app, |ui| {
+        ui.click("Another one").unwrap();
+    });
+    assert_ne!(beat(&app).name, first.name);
+    assert_eq!(beat(&app).length, first.length);
+}
+
 /// Delete, with a track just clicked: an empty one goes; one with music on it doesn't, and it says what to do.
 #[test]
 fn delete_for_a_track() {
@@ -6178,6 +6195,7 @@ fn keys_that_suit_are_marked() {
 #[test]
 fn a_click_when_theres_nothing_else() {
     let mut app = App::new(prismo_daw::ui::template("beat"), None, false);
+    app.set.tracks[0].clips.clear();
     let (drums, bass) = (app.set.tracks[0].id, app.set.tracks[1].id);
     assert!(!app.needs_click(0.0), "nothing's to be recorded");
     app.set.track_mut(bass).unwrap().arm = true;

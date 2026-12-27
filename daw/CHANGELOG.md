@@ -51,6 +51,7 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- The start page's Beat opens with a beat, and not with empty tracks.
 - Make it a song works from Clips, and Export offers it when that's where all the music is. In Find, what's called
   just what was typed comes first.
 - Play plays a row of the grid when that's where all the music is; it played an empty timeline before.

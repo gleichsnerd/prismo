@@ -3234,7 +3234,7 @@ impl App {
         .spacing(14);
         let starts = row![
             tile("Empty", "Nothing in it yet", Message::Template("empty".into())),
-            tile("Beat", "Drums, bass, keys and a reverb", Message::Template("beat".into())),
+            tile("Beat", "Drums going, ready to build on", Message::Template("beat".into())),
             tile("Record a band", "Four tracks for microphones", Message::Template("band".into())),
             tile("Live coding", "Music from code, in Wish", Message::Template("live".into())),
         ]
