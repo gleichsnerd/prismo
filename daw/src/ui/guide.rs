@@ -210,6 +210,10 @@ impl App {
 
     /// Whether what's there is a loop of several parts that could be laid out as a song.
     pub(super) fn a_loop(&self) -> bool {
+        // (or in the grid, if that's where it all is)
+        if crate::edit::only_in_grid(&self.set) {
+            return self.set.tracks.iter().filter(|t| !t.slots.is_empty()).count() > 1;
+        }
         let playing = self.set.tracks.iter().filter(|t| !t.clips.is_empty()).count();
         let bars = crate::time::bar_of(&self.set, (self.set.length() - 1e-6).max(0.0)).0 as usize + 1;
         playing > 1 && bars <= crate::edit::LOOP_BARS

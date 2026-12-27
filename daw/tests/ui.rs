@@ -3188,6 +3188,13 @@ fn a_song_from_the_grid() {
     let two = [Instrument::kit(), Instrument::sampler("Grand piano")];
     let mut app = start(&two);
     let was = app.set.clone();
+    // (wherever else a loop's offered to be made into one)
+    for go in [Message::SetView(View::Stage), Message::SetTab(prismo_daw::ui::Tab::Song)] {
+        let _ = app.update(go);
+        drive(&mut app, |ui| assert!(ui.find("Make it a song").is_ok()));
+    }
+    let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::Devices));
+    let _ = app.update(Message::SetView(View::Clips));
     let _ = app.update(Message::ExportOpen);
     shot(&app, "export-from-grid");
     drive(&mut app, |ui| {
