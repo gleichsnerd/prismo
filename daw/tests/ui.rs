@@ -2962,6 +2962,40 @@ fn the_first_steps_as_they_say() {
     }
 }
 
+/// After the first steps, a tune goes on the piano that's been waiting for one, and what's there goes on under
+/// all of it.
+#[test]
+fn a_tune_after_the_first_steps() {
+    use prismo_daw::ui::guide::Next;
+    for browse in [true, false] {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::Template("first".into()));
+        for _ in 0..12 {
+            app.playing = true;
+            let _ = app.update(Message::ShowMe);
+        }
+        app.steps.as_mut().unwrap().done.fill(true);
+        assert_eq!((app.set.tracks.len(), app.set.loop_end), (3, 8.0));
+        let was = app.set.clone();
+        if browse {
+            let _ = app.update(Message::NextStep(Next::Tune));
+            drive(&mut app, |ui| {
+                assert!(ui.find("Add a chord track").is_err());
+                ui.click("Add to Piano").unwrap();
+            });
+            assert!(app.status.ends_with("the rest goes round again to match"), "{}", app.status);
+        } else {
+            let _ = app.update(Message::ReadyMade(app.set.tracks[2].id));
+        }
+        shot(&app, "tune-after-steps");
+        let ends = |t: &prismo_daw::model::Track| t.clips.iter().map(|c| c.start + c.length).fold(0.0, f64::max);
+        let all: Vec<f64> = app.set.tracks.iter().map(ends).collect();
+        assert_eq!((all, app.set.loop_end), (vec![16.0; 3], 16.0));
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.set, was, "one Undo has it all back");
+    }
+}
+
 #[test]
 fn a_crossfader_when_its_wanted() {
     use prismo_daw::ui::View;

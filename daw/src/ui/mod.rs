@@ -7950,9 +7950,9 @@ impl App {
                 let with = Harmony::of(&self.set, bar);
                 // in the first steps it's as long as the beat it goes with: making the song longer
                 // is a step of its own
-                let most = if self.steps.is_some() { self.set.loop_end - bar } else { f64::MAX };
+                let most = if self.guided() { self.set.loop_end - bar } else { f64::MAX };
                 let long = if most >= 1.0 { p.length().min(most) } else { p.length() };
-                let fill = self.steps.is_none() && self.view != View::Clips;
+                let fill = !self.guided() && self.view != View::Clips;
                 self.edit(|s| {
                     made = s.add_clip(id, bar, long);
                     if let Some(c) = made.and_then(|c| s.clip_mut(c)) {
@@ -7962,9 +7962,10 @@ impl App {
                     }
                     if let Some(c) = made.filter(|_| fill) {
                         edit::fill_loop(s, c);
+                        edit::keep_up(s, c);
                     }
                 });
-                self.ready = made.map(|c| (c, with)).filter(|_| self.steps.is_none());
+                self.ready = made.map(|c| (c, with)).filter(|_| !self.guided());
                 if let Some(c) = made
                     && self.view == View::Clips
                 {
@@ -8002,9 +8003,9 @@ impl App {
                 };
                 let part = parts.into_iter().find(|p| p.1 > from + 1e-6 && free(p.0, p.1));
                 let bar = part.as_ref().map_or(bar, |p| p.0);
-                let mut follows = false;
+                let (mut follows, mut kept_up) = (false, false);
                 let mut made = None;
-                let fill = self.steps.is_none() && self.view != View::Clips;
+                let fill = !self.guided() && self.view != View::Clips;
                 self.edit(|s| {
                     let track = home.unwrap_or_else(|| {
                         let t = s.add_track(p.part.name(), inst);
@@ -8030,7 +8031,10 @@ impl App {
                     }
                     match (made, &part) {
                         (Some((_, c)), Some(_)) => drop(edit::fill_part(s, c)),
-                        (Some((_, c)), None) if fill => edit::fill_loop(s, c),
+                        (Some((_, c)), None) if fill => {
+                            edit::fill_loop(s, c);
+                            kept_up = edit::keep_up(s, c);
+                        }
                         _ => {}
                     }
                 });
@@ -8048,6 +8052,9 @@ impl App {
                     self.status = match part {
                         Some((.., part)) => {
                             format!("{} is on {name}{over}, all through {part}. Drag its right edge for less", p.name)
+                        }
+                        None if kept_up => {
+                            format!("{} is on {name}{over}. It's longer, so the rest goes round again to match", p.name)
                         }
                         None => format!("{} is on {name}{over}. Double-click it to change its notes", p.name),
                     };
@@ -8739,6 +8746,11 @@ impl App {
     /// The track a beat or a tune would go on: the chosen one if it suits, or the first that's
     /// for just that. None makes one. (There's always one chosen, so it's not to be made much of: a
     /// tune's to be heard along with what that plays, not after it.)
+    /// Whether the first steps are still being gone through.
+    fn guided(&self) -> bool {
+        self.steps.as_ref().is_some_and(|s| s.now().is_some())
+    }
+
     pub fn pattern_home(&self, part: crate::patterns::Part) -> Option<u64> {
         use crate::patterns::Part;
         let bar = time::bar_of(&self.set, self.playhead.max(0.0)).1;
@@ -8759,7 +8771,21 @@ impl App {
                 }
         };
         let chosen = self.track.and_then(|t| self.set.track(t)).filter(|t| suits(t, true));
-        chosen.or_else(|| self.set.tracks.iter().find(|t| suits(t, false))).map(|t| t.id)
+        // (one with nothing on it yet is waiting for something, before there's need of another)
+        let empty = |t: &&crate::model::Track| {
+            let (kit, bass) =
+                (matches!(t.instrument, Instrument::Kit { .. }), t.instrument.label().starts_with("Bass"));
+            matches!(part, Part::Chords | Part::Melody)
+                && t.kind == Kind::Instrument
+                && !kit
+                && !bass
+                && Part::ALL.iter().all(|p| *p == part || !t.name.starts_with(p.name()))
+                && t.clips.is_empty()
+                && t.slots.is_empty()
+                && t.hears.is_none()
+        };
+        let named = || self.set.tracks.iter().find(|t| suits(t, false));
+        chosen.or_else(named).or_else(|| self.set.tracks.iter().find(empty)).map(|t| t.id)
     }
 
     /// Whether it's the open clip's notes that were touched last, and they're on screen.

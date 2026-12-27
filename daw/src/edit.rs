@@ -260,6 +260,33 @@ pub fn fill_loop(set: &mut Set, clip: u64) {
     }
 }
 
+/// Something longer than a loop has been put over it, from its start: the rest goes round again till it's as
+/// long, or it'd stop part-way and leave that by itself. Whether it did.
+pub fn keep_up(set: &mut Set, clip: u64) -> bool {
+    let Some(end) = set.clip(clip).filter(|(_, c)| c.start.abs() < 1e-6).map(|(_, c)| c.length) else { return false };
+    let others = set.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.id != clip);
+    let was = others.map(|c| c.start + c.length).fold(0.0, f64::max);
+    // (only a loop round all there is)
+    let round = set.looping && set.loop_start == 0.0 && (set.loop_end - was).abs() < 1e-6 && was > 0.0;
+    let times = end / was.max(1e-6);
+    if !round || times < 1.5 || (times - times.round()).abs() > 1e-6 {
+        return false;
+    }
+    for t in 0..set.tracks.len() {
+        let now: Vec<Clip> = set.tracks[t].clips.iter().filter(|c| c.id != clip).cloned().collect();
+        for n in 1..times.round() as usize {
+            for c in &now {
+                let id = set.new_id();
+                let mut c = c.clone();
+                (c.id, c.start) = (id, c.start + was * n as f64);
+                set.tracks[t].clips.push(c);
+            }
+        }
+    }
+    set.loop_end = end;
+    true
+}
+
 /// Repeat a clip to the end of the part of the song it's in. The part's name, if it wasn't already.
 pub fn fill_part(set: &mut Set, clip: u64) -> Option<String> {
     let (length, name) = to_fill(set, clip)?;
