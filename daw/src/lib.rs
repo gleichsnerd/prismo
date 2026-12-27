@@ -30,6 +30,7 @@ pub mod library;
 pub mod lost;
 #[cfg(target_os = "macos")]
 mod mac_window;
+pub mod mend;
 pub mod midi;
 pub mod mine;
 pub mod model;

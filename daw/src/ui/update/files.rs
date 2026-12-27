@@ -591,6 +591,7 @@ impl App {
 
     /// `left`: what of the other DAW's project couldn't be brought over.
     fn use_imported(&mut self, mut song: Set, left: &[String]) -> Task<Message> {
+        crate::mend::mend(&mut song);
         edit::tidy(&mut song);
         self.home = false;
         self.came = crate::als::left_words(left);

@@ -1855,8 +1855,11 @@ impl Set {
         crate::time::seconds(self, beats)
     }
 
+    /// What's written is sure to open again: JSON has no way to write a number that isn't one.
     pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).expect("a set always serializes")
+        let mut sure = self.clone();
+        crate::mend::mend(&mut sure);
+        serde_json::to_string_pretty(&sure).expect("a set always serializes")
     }
 
     /// Backwards clips from older songs, brought up to date, given how long sounds are in seconds.
@@ -1898,6 +1901,7 @@ impl Set {
         set.version = FORMAT_VERSION;
         set.master.id = MASTER;
         set.master.kind = Kind::Master;
+        crate::mend::mend(&mut set);
         crate::edit::tidy(&mut set);
         Ok(set)
     }

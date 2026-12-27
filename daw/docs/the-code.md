@@ -9,6 +9,7 @@ A song is a `Set` (`src/model.rs`): tracks, clips, notes, effects. It's plain da
 or windows, so it can be saved, undone, compared and tested by itself.
 
 - `edit.rs` has the edits as plain functions on a `Set`: split, join, quantize, slice.
+- `mend.rs` makes sure of a song as it's opened and saved: no number in it is one that can't be.
 - `time.rs` turns beats into seconds, through the song's changes of speed.
 - `patterns.rs`, `chords.rs` and `drums.rs` know about music; `library.rs`, `real.rs` and `sounds.rs` about sounds.
 
@@ -75,6 +76,7 @@ Add the message to `message.rs`, and the compiler asks for its area. Then the te
 | `tests/reader.rs` | that everything has a name, and that no button or shortcut does nothing |
 | `tests/wander.rs` | a great many clicks at random |
 | `tests/sandbox.rs` | plugins in their own process, and what happens when one crashes |
+| `tests/damage.rs` | that a damaged project opens or is turned down, and never stops Prismo |
 | `tests/backup.rs` | getting back what wasn't saved |
 | `tests/big.rs` | whether a song of a hundred tracks keeps up; slow, so it's only run when asked for |
 

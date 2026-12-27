@@ -363,6 +363,8 @@ pub fn add_to(set: &mut Set, imp: &Imported, at: f64) -> Vec<u64> {
         }
         ids.push(t);
     }
+    // A damaged file can say a note goes on for years.
+    crate::mend::mend(set);
     ids
 }
 
