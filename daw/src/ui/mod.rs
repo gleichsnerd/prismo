@@ -1241,6 +1241,7 @@ static CARRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// Said while Record waits for the input.
 /// What's said during a count, after how many.
 const THEN_PLAY: &str = "clicks, then play";
+const RUN_UP: &str = "The song comes in first. It records from where you were";
 
 /// While it records, and what comes in is silence.
 const NO_SOUND_IN: &str = "Can't hear anything yet";
@@ -3449,6 +3450,8 @@ impl App {
                 let click = self.needs_click(from);
                 let bars = if click { self.set.count_in.max(1) } else { self.set.count_in };
                 let count = bars as f64 * time::bar_of(&self.set, from.max(0.0)).2;
+                // (to sing, there's some of the song to come in on, if there's any)
+                let lead = if count == 0.0 { self.run_up(from) } else { 0.0 };
                 self.rec_notes.clear();
                 self.rec_files.clear();
                 self.rec_frames = 0;
@@ -3492,13 +3495,14 @@ impl App {
                 self.rec_from = Some(from);
                 self.recording = true;
                 self.playing = true;
-                self.send(Command::Record { from, count_in: count, tracks });
+                self.send(Command::Record { from, count_in: count + lead, clicks: lead == 0.0, tracks });
                 self.clicking = click;
                 if click {
                     self.send(Command::Click(true));
                 }
                 self.status = match click {
                     true => format!("{} {THEN_PLAY}", count.round()),
+                    false if lead > 0.0 => RUN_UP.into(),
                     false => self.recording_line(),
                 };
             }
@@ -9637,7 +9641,10 @@ impl App {
             self.peaked(loudest);
         }
         // the count's over
-        if self.recording && self.rec_from.is_some_and(|f| self.playhead >= f) && self.status.ends_with(THEN_PLAY) {
+        if self.recording
+            && self.rec_from.is_some_and(|f| self.playhead >= f)
+            && (self.status.ends_with(THEN_PLAY) || self.status == RUN_UP)
+        {
             self.status = self.recording_line();
         }
         // what the script thread says
@@ -10175,6 +10182,24 @@ impl App {
         let quiet = self.meters.get(master).is_none_or(|m| m.0.max(m.1) < 1e-3);
         let (_, _, bar) = time::bar_of(&self.set, end);
         (quiet && self.playhead > end + bar).then_some(from)
+    }
+
+    /// How much of the song there is to come in on when singing from here, in beats: the bar before, if
+    /// something's heard in it. (Recording only inside the loop, there's what's before that.)
+    fn run_up(&self, from: f64) -> f64 {
+        let sung = self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio && t.from.of_card());
+        let bar = time::bar_of(&self.set, (from - 1e-6).max(0.0)).2.min(from);
+        if !sung || self.set.punch || self.view == View::Clips || bar < 1.0 {
+            return 0.0;
+        }
+        let plays = |c: &Clip| {
+            !c.mute
+                && (!c.notes.is_empty() || c.audio.is_some())
+                && c.start < from - 1e-6
+                && c.start + c.length > from - bar + 1e-6
+        };
+        let heard = self.set.tracks.iter().any(|t| !self.set.muted(t.id) && t.clips.iter().any(plays));
+        if heard { bar } else { 0.0 }
     }
 
     /// Whether notes recorded from here would have nothing to keep time to: no click, and nothing
@@ -10900,6 +10925,22 @@ mod takes {
 
     /// Getting ready to record isn't a step of its own: one Undo's for the recording, and the next for
     /// what was done before it.
+    #[test]
+    fn there_is_a_run_up_to_sing_from() {
+        let mut app = App::new(Set::demo(), None, false);
+        assert_eq!(app.run_up(8.0), 0.0, "it's to be sung");
+        let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        let id = app.track.unwrap();
+        app.set.track_mut(id).unwrap().arm = true;
+        assert_eq!((app.run_up(8.0), app.run_up(6.0)), (4.0, 4.0));
+        // from the start there's nothing before it, and near it only that much
+        assert_eq!((app.run_up(0.0), app.run_up(2.0)), (0.0, 2.0));
+        // nor is there after the end, or with nothing to be heard
+        assert_eq!(app.run_up(400.0), 0.0);
+        app.set.tracks.iter_mut().for_each(|t| t.mute = true);
+        assert_eq!(app.run_up(8.0), 0.0);
+    }
+
     #[test]
     fn a_recording_is_one_step() {
         let mut app = App::new(Set::default(), None, false);

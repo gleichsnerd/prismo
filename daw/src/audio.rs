@@ -189,6 +189,8 @@ pub enum Command {
     Record {
         from: f64,
         count_in: f64,
+        /// with a click till then (or it's only the song, to come in on)
+        clicks: bool,
         /// the audio tracks to record
         tracks: Recorded,
     },
@@ -730,6 +732,8 @@ pub struct Player {
     playing: bool,
     /// recording from this beat (count-in before it)
     record: Option<f64>,
+    /// whether there's a click till that
+    counts: bool,
     /// the click goes on past the count, for this take
     click: bool,
     /// where to jump at the next bar line
@@ -867,6 +871,7 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         since: 0,
         playing: false,
         record: None,
+        counts: true,
         launch: None,
         click: false,
         pass: 0,
@@ -1350,7 +1355,8 @@ impl Player {
                     self.playing = true;
                 }
             }
-            Command::Record { from, count_in, tracks } => {
+            Command::Record { from, count_in, clicks, tracks } => {
+                self.counts = clicks;
                 self.recorded = tracks;
                 self.rebase(from - count_in.max(0.0));
                 self.release_all();
@@ -2272,7 +2278,7 @@ impl Player {
         }
 
         // the click (always during a count-in)
-        let counting = self.record.is_some_and(|r| b0 < r);
+        let counting = self.counts && self.record.is_some_and(|r| b0 < r);
         if self.playing && (set.metronome || self.click || counting) {
             let step = time::click_step(&set, b0.max(0.0));
             let mut next = ((b0 - 1e-9) / step).ceil() * step;
@@ -4107,7 +4113,7 @@ mod tests {
                 state = 1;
             }
             if state == 1 && began.elapsed() > Duration::from_millis(3270) {
-                g.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+                g.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
                 state = 2;
             }
             got.extend(std::iter::from_fn(|| g.audio.pop().ok()));
@@ -4837,7 +4843,7 @@ mod tests {
         let t = s.add_track("Keys", Instrument::sampler("Keys"));
         s.track_mut(t).unwrap().arm = true;
         let (mut p, mut h) = start(&s);
-        h.send(Command::Record { from: 4.0, count_in: 4.0, tracks: Recorded::of(&s) });
+        h.send(Command::Record { from: 4.0, count_in: 4.0, clicks: true, tracks: Recorded::of(&s) });
         let mut out = vec![0f32; 2 * 512];
         p.process(&mut out);
         assert!(h.shared.beat() < 4.0 && h.shared.playing() && !h.shared.recording());
@@ -4862,7 +4868,7 @@ mod tests {
         let t = s.add_track("Keys", Instrument::sampler("Keys"));
         s.track_mut(t).unwrap().arm = true;
         let (mut p, mut h) = start(&s);
-        h.send(Command::Record { from: 4.0, count_in: 4.0, tracks: Recorded::of(&s) });
+        h.send(Command::Record { from: 4.0, count_in: 4.0, clicks: true, tracks: Recorded::of(&s) });
         // to a tenth of a beat before it
         let mut out = vec![0f32; 2 * (24000.0 * 3.9) as usize];
         p.process(&mut out);
@@ -4885,7 +4891,7 @@ mod tests {
             p.process(&mut beat);
             rms(&beat)
         };
-        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
         assert_eq!(hear(&mut p), 0.0);
         h.send(Command::Click(true));
         assert!(hear(&mut p) > 0.001);
@@ -5260,7 +5266,7 @@ mod tests {
         assert_eq!(play_to(&mut p, 8.1), [0u8; 0], "one that doesn't repeat ends");
         assert_eq!(h.shared.grid(0).0, NOTHING);
         // what was played is said, for the timeline
-        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
         p.process(&mut [0f32; 128]);
         h.send(Command::Grid(Grid::Start { track, clip: b, now: false, stutter: false }));
         let run = p.run();
@@ -5462,7 +5468,7 @@ mod tests {
                 to.push(x).unwrap();
             }
         }
-        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
         let mut out = vec![0f32; 2 * 4096];
         p.process(&mut out);
         let got: Vec<f32> = std::iter::from_fn(|| h.audio.pop().ok()).collect();
@@ -5642,7 +5648,7 @@ mod tests {
         let t = s.add_track("Keys", Instrument::sampler("Keys"));
         s.track_mut(t).unwrap().arm = true;
         let (mut p, mut h) = start(&s);
-        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
         let mut out = vec![0f32; 2 * 512];
         p.process(&mut out);
         h.send(Command::Live { key: 60, velocity: 0.9, on: true });
@@ -5667,7 +5673,7 @@ mod tests {
         let v = s.add_track_of("Voice", Kind::Audio, Instrument::kit());
         s.track_mut(v).unwrap().arm = true;
         let (mut p, mut h) = start(&s);
-        h.send(Command::Record { from: 3.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        h.send(Command::Record { from: 3.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
         // a beat, to the end of the loop, and one more
         let mut frames = 0;
         let mut out = vec![0f32; 2 * 480];
@@ -5694,7 +5700,7 @@ mod tests {
         s.track_mut(t).unwrap().arm = true;
         let c = s.add_clip(t, 0.0, 4.0).unwrap();
         let (mut p, mut h) = start(&s);
-        h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+        h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
         // to beat 2 (a second), and then there's a note on beat 1
         let mut out = vec![0f32; 2 * 480];
         for _ in 0..100 {
@@ -5750,13 +5756,38 @@ mod tests {
                 values: vec![],
             });
             assert!(loud(&mut p) > 0.1, "{name}: its light on is only that");
-            h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+            h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
             loud(&mut p);
             assert_eq!(loud(&mut p) < 1e-3, quiet, "{name}");
             h.send(Command::Stop);
             h.send(Command::Seek(0.0));
             h.send(Command::Play);
             assert!(loud(&mut p) > 0.1, "{name}: and again after");
+        }
+    }
+
+    /// A bar of the song to come in on, before it records: with no click, if it's not to have one.
+    #[test]
+    fn a_run_up_can_be_without_a_click() {
+        for clicks in [true, false] {
+            let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+            let t = s.add_track_of("Voice", Kind::Audio, Instrument::kit());
+            s.track_mut(t).unwrap().arm = true;
+            let (mut p, mut h) = start(&s);
+            h.send(Command::Record { from: 8.0, count_in: 4.0, clicks, tracks: Recorded::of(&s) });
+            let mut out = vec![0f32; 2 * 480];
+            let mut loudest = 0f32;
+            // (two seconds of it, and then another)
+            for _ in 0..200 {
+                p.process(&mut out);
+                loudest = out.iter().fold(loudest, |m, x| m.max(x.abs()));
+            }
+            assert_eq!(loudest > 0.05, clicks);
+            for _ in 0..100 {
+                p.process(&mut out);
+            }
+            let frames = std::iter::from_fn(|| h.audio.pop().ok()).count() / 2;
+            assert!((frames as i64 - 48000).abs() < 600, "from where it's to be, and no sooner: {frames}");
         }
     }
 
