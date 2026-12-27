@@ -3261,6 +3261,44 @@ fn sent_by_asking() {
     shot(&app, "shared-effect");
 }
 
+/// What's been done says what to, so that one step can be told from another.
+#[test]
+fn history_says_what_to() {
+    use prismo_daw::model::Instrument;
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("beat".into()));
+    let (drums, bass) = (app.set.tracks[0].id, app.set.tracks[1].id);
+    let _ = app.update(Message::ReadyMade(bass));
+    let line = app.set.track(bass).unwrap().clips[0].name.clone();
+    let _ = app.update(Message::Louder(drums, -3.0));
+    let _ = app.update(Message::AddDevice(bass, "delay".into()));
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::sampler("Harp")));
+    let _ = app.update(Message::Nudge(-1.0));
+    let _ = app.update(Message::SetTab(Tab::History));
+    shot(&app, "history-to");
+    drive(&mut app, |ui| {
+        for what in ["Drums", "Bass", "Harp", &format!("{line} on Bass")] {
+            assert!(ui.find(what).is_ok(), "{what}");
+        }
+    });
+    let mut said = vec![];
+    for _ in 0..5 {
+        let _ = app.update(Message::Undo);
+        said.push(app.status.split(". Redo").next().unwrap().to_string());
+    }
+    let line = format!("Undone: add a ready-made part ({line} on Bass)");
+    let want = [
+        "Undone: change the speed",
+        "Undone: add a track (Harp)",
+        "Undone: add an effect (Bass)",
+        "Undone: change the volume (Drums)",
+        &line,
+    ];
+    assert_eq!(said, want);
+    let _ = app.update(Message::Redo);
+    assert_eq!(app.status, line.replace("Undone", "Done again"));
+}
+
 /// Delete, with a track just clicked: an empty one goes; one with music on it doesn't, and it says what to do.
 #[test]
 fn delete_for_a_track() {
@@ -3860,7 +3898,7 @@ fn mistakes_are_taken_back() {
     let _ = app.update(Message::Undo);
     assert_eq!(app.set, was);
     // it no longer offers to bring back what's back
-    assert!(app.status.starts_with("Undone: delete a track.") && !app.status.contains("brings"), "{}", app.status);
+    assert!(app.status.starts_with("Undone: delete a track (") && !app.status.contains("brings"), "{}", app.status);
     let _ = app.update(Message::Redo);
     assert!(app.status.starts_with("Done again: ") && app.set.track(id).is_none());
     let _ = app.update(Message::Undo);

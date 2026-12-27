@@ -2882,6 +2882,10 @@ impl App {
                 row![
                     small("Redo to here", false, DIM(), Message::RedoTo(i + 1)),
                     text(if n.is_empty() { "Change" } else { n }.to_string()).size(11).font(SANS).color(DIM()),
+                    text(self.history.redo_to().nth(i).unwrap_or_default().to_string())
+                        .size(11)
+                        .font(SANS)
+                        .color(DIM()),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -2896,6 +2900,10 @@ impl App {
                 row![
                     small("Back to before", false, VIOLET(), Message::UndoTo(i + 1)),
                     text(if n.is_empty() { "Change".to_string() } else { n.to_string() }).size(11).font(SANS),
+                    text(self.history.done_to().nth(i).unwrap_or_default().to_string())
+                        .size(11)
+                        .font(SANS)
+                        .color(BLUE()),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),

@@ -192,8 +192,8 @@ impl App {
         ]
         .spacing(10)
         .align_y(Alignment::Center);
-        let undo = |ic: Icon, m: Message, what: Option<&str>, key: &str, verb: &str| match what {
-            Some(w) => tip(tool_plain(ic, m), format!("{verb}: {}", w.to_lowercase()), key, Position::Bottom),
+        let undo = |ic: Icon, m: Message, what: Option<String>, key: &str, verb: &str| match what {
+            Some(w) => tip(tool_plain(ic, m), format!("{verb}: {w}"), key, Position::Bottom),
             None => tip(
                 tool(Some(ic), "", false, VIOLET(), None),
                 format!("Nothing to {}", verb.to_lowercase()),
@@ -202,8 +202,20 @@ impl App {
             ),
         };
         let edits = row![
-            undo(Icon::Undo, Message::Undo, self.history.names().next(), "Cmd+Z", "Undo"),
-            undo(Icon::Redo, Message::Redo, self.history.redo_names().next(), "Shift+Cmd+Z", "Redo"),
+            undo(
+                Icon::Undo,
+                Message::Undo,
+                super::with(self.history.names().next(), self.history.done_to().next()),
+                "Cmd+Z",
+                "Undo"
+            ),
+            undo(
+                Icon::Redo,
+                Message::Redo,
+                super::with(self.history.redo_names().next(), self.history.redo_to().next()),
+                "Shift+Cmd+Z",
+                "Redo"
+            ),
         ]
         .spacing(4);
         // (it says what pressing it does: while it records, that's to stop)

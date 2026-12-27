@@ -1852,6 +1852,15 @@ fn test_sound(rate: f32) -> Vec<f32> {
     out
 }
 
+/// What a step did, and in brackets what to: "change the volume (Drums)".
+fn with(did: Option<&str>, to: Option<&str>) -> Option<String> {
+    let did = did?.to_lowercase();
+    Some(match to {
+        Some(to) if !did.is_empty() && !to.is_empty() => format!("{did} ({to})"),
+        _ => did,
+    })
+}
+
 /// A set to start from.
 pub fn template(name: &str) -> Set {
     match name {
@@ -2597,7 +2606,8 @@ impl App {
             self.set.loop_end = is;
         }
         if self.set != before {
-            self.history.push_named(self.to_keep(before), self.doing.clone());
+            let to = crate::model::changed(&before, &self.set);
+            self.history.push_named(self.to_keep(before), self.doing.clone(), to);
             self.dirty = true;
             self.edits += 1;
             self.sync();
@@ -2693,7 +2703,8 @@ impl App {
         if let Some(before) = self.gesture.take()
             && before != self.set
         {
-            self.history.push_named(self.to_keep(before), self.gesture_name.clone());
+            let to = crate::model::changed(&before, &self.set);
+            self.history.push_named(self.to_keep(before), self.gesture_name.clone(), to);
             self.sync();
         }
     }
@@ -7308,7 +7319,7 @@ impl App {
             // history and files
             Message::Undo => {
                 self.step_done();
-                let what = self.history.names().next().map(|n| n.to_lowercase());
+                let what = with(self.history.names().next(), self.history.done_to().next());
                 self.status = match what.as_deref() {
                     None => "Nothing to undo".into(),
                     Some("") => format!("Undone. Redo ({}) does it again", tips::keys("Shift+Cmd+Z")),
@@ -7327,7 +7338,7 @@ impl App {
             }
             Message::Redo => {
                 self.step_done();
-                let what = self.history.redo_names().next().map(|n| n.to_lowercase());
+                let what = with(self.history.redo_names().next(), self.history.redo_to().next());
                 self.status = match what.as_deref() {
                     None => "Nothing to redo".into(),
                     Some("") => "Done again".into(),
