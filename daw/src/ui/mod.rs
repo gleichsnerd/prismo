@@ -2822,7 +2822,7 @@ impl App {
                 Message::Redo => return Task::none(),
                 // (what's recorded is one stretch from where it began: jumping about in the middle of it
                 // would put the rest in the wrong place)
-                Message::Seek(_) | Message::ToStart => return self.not_yet("go where you like"),
+                Message::Seek(_) | Message::ToStart | Message::Launch(_) => return self.not_yet("go where you like"),
                 // (nor can what it's played to change under it, or whether it's kept)
                 Message::ToggleLoop
                 | Message::SetLoop(..)
@@ -11031,6 +11031,19 @@ mod takes {
         let _ = app.update(Message::Nudge(-1.0));
         let _ = app.update(Message::Undo);
         assert_eq!((app.set.tempo, app.set.tracks[0].mute), (was - 1.0, true));
+    }
+
+    /// Another part of the song isn't jumped to in the middle of a recording.
+    #[test]
+    fn no_jumping_about_while_it_records() {
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::AddMarker(8.0));
+        (app.recording, app.playing, app.rec_from, app.playhead) = (true, true, Some(0.0), 3.0);
+        let _ = app.update(Message::Launch(0));
+        assert!(app.status.starts_with("Still recording"), "{}", app.status);
+        (app.recording, app.playing) = (false, false);
+        let _ = app.update(Message::Launch(0));
+        assert!(app.playing && app.playhead == app.set.markers[0].beat);
     }
 
     /// Getting ready to record isn't a step of its own: one Undo's for the recording, and the next for

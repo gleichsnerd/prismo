@@ -1733,7 +1733,7 @@ pub fn make_song(set: &mut Set) -> Result<Vec<String>, &'static str> {
     }
     let mut roles: Vec<(u64, Role)> = set.tracks.iter().filter(plays).map(|t| (t.id, role(t))).collect();
     if roles.len() < 2 {
-        return Err("Add another part first. A song's made by bringing parts in and out, and there's only one");
+        return Err("Add another track first. A song's made by bringing them in and out, and there's only one");
     }
     // something has to be there from the start
     for spare in [Role::Tune, Role::Bass, Role::Drums] {

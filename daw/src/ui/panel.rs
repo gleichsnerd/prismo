@@ -1996,9 +1996,12 @@ impl App {
             let (bar, beat, _) = crate::time::position(&self.set, m.beat);
             markers = markers.push(
                 row![
-                    small("Go", false, MINT(), Message::Seek(m.beat)),
-                    small("On the bar", false, AMBER(), Message::Launch(i)),
-                    text(format!("{bar}.{beat}")).size(11).font(MONO).color(DIM()).width(40),
+                    small("Play", false, MINT(), Message::Launch(i)),
+                    text(if beat == 1 { format!("bar {bar}") } else { format!("bar {bar}.{beat}") })
+                        .size(11)
+                        .font(MONO)
+                        .color(DIM())
+                        .width(64),
                     text_input("", &m.name)
                         .named("Part name")
                         .id(super::part_box(i))
@@ -2025,8 +2028,7 @@ impl App {
         for (i, m) in self.set.snapshots.iter().enumerate() {
             markers = markers.push(
                 row![
-                    small("Go", false, VIOLET(), Message::SnapshotRecall(i)),
-                    small("On the bar", false, AMBER(), Message::SnapshotLaunch(i)),
+                    small("Use", false, VIOLET(), Message::SnapshotLaunch(i)),
                     text_input("", &m.name)
                         .named("Mix name")
                         .on_input(move |v| Message::SnapshotRename(i, v))
