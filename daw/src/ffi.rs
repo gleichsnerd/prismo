@@ -36,6 +36,11 @@ pub struct prismo_fx {
 }
 
 #[repr(C)]
+pub struct prismo_limiter {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
 pub struct prismo_kit_param {
     pub id: *const c_char,
     pub label: *const c_char,
@@ -145,6 +150,18 @@ unsafe extern "C" {
         sample_rate: c_float,
         max_seconds: c_float,
     ) -> c_int;
+    pub fn prismo_limiter_new(sample_rate: c_float) -> *mut prismo_limiter;
+    pub fn prismo_limiter_free(l: *mut prismo_limiter);
+    pub fn prismo_limiter_latency(l: *const prismo_limiter) -> c_int;
+    pub fn prismo_limiter_process(
+        l: *mut prismo_limiter,
+        io: *mut c_float,
+        frames: c_int,
+        gain_db: c_float,
+        ceiling_db: c_float,
+        release_ms: c_float,
+    );
+    pub fn prismo_limiter_reduction(l: *const prismo_limiter) -> c_float;
 
     // Prismo Sampler
     pub fn prismo_sampler_share_samples(s: *mut prismo_sampler, from: *const prismo_sampler) -> c_int;

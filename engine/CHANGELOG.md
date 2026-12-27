@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A limiter for the end of a mix: `prismo_limiter_new`, `prismo_limiter_process` and friends.
+  It was the DAW's own; now the DAW and the handheld app share it.
 - Faster: `make bench` takes about two thirds of the time, and patches with a hall reverb
   save the most. The hall, the 12 and 24 dB, band, notch and formant filters, wavetable reads
   and unison's copies are worked out four samples at a time or kept from one block to the next.

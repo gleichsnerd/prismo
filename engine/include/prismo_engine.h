@@ -274,6 +274,20 @@ PRISMO_API float prismo_fx_peak(const prismo_fx *f);
 PRISMO_API int prismo_fx_load_impulse(prismo_fx *f, const float *audio, int frames, int channels, float sample_rate,
                                       float max_seconds);
 
+/* A limiter for the end of a mix, on its own as the rack has none: `gain_db` in, then no sample
+ * over `ceiling_db`, letting go over `release_ms`. It looks PRISMO_LIMITER_MS ahead, so the sound
+ * comes out that much later (prismo_limiter_latency, in frames). Processing allocates nothing. */
+typedef struct prismo_limiter prismo_limiter;
+#define PRISMO_LIMITER_MS 1.5f
+PRISMO_API prismo_limiter *prismo_limiter_new(float sample_rate);
+PRISMO_API void prismo_limiter_free(prismo_limiter *l);
+PRISMO_API void prismo_limiter_reset(prismo_limiter *l);
+PRISMO_API int prismo_limiter_latency(const prismo_limiter *l);
+PRISMO_API void prismo_limiter_process(prismo_limiter *l, float *io, int frames, float gain_db, float ceiling_db,
+                                       float release_ms);
+/* The most it turned the last call down by, in dB (0: not at all). */
+PRISMO_API float prismo_limiter_reduction(const prismo_limiter *l);
+
 #ifdef __cplusplus
 }
 #endif
