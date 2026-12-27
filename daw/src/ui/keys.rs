@@ -142,6 +142,7 @@ pub const ALL: &[(&str, &[Short])] = &[
             once(&["Cmd+I"], "Bring in a sound file", || Message::ImportAudio),
             once(&["Shift+Cmd+E"], "Export", || Message::ExportOpen),
             once(&["Cmd+Enter"], "Run the Wish script", || Message::ScriptRun),
+            once(&["Cmd+Q"], "Close Prismo", || Message::Close(super::Close::Ask)),
         ],
     ),
     (

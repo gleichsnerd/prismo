@@ -421,7 +421,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         New => ("A new project", ""),
         Open => ("Open a project, a Wish script or an Ableton Live set", ""),
         OpenPath(_) => ("Open it", ""),
-        RestoreAutosave => ("Open the backup Prismo keeps every minute", ""),
+        RestoreAutosave => ("Open the song as it was, from the copy Prismo keeps as you work", ""),
         ShowHome => ("The start screen: new projects and recent ones", ""),
         HomeClose => ("Close this screen", ""),
         Freeze(_) => ("Turn the track into audio, to spare the computer", ""),

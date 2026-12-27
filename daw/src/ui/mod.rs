@@ -759,6 +759,8 @@ pub enum Message {
     VariantsMade(Vec<(Variant, Arc<Audio>)>),
     Collect,
     Autosave,
+    /// a few seconds have gone by: back up what's changed, if anything has
+    BackUp,
     // MIDI input
     // the clip grid: its squares are a track and a row
     GridPress(u64),
@@ -1161,6 +1163,10 @@ pub struct App {
     /// the track the player last heard is the chosen one
     focus: u64,
     last_save: Instant,
+    /// what's been backed up since, and whether the backup of a song that isn't saved
+    /// is this one's (it's one that was lost, till then)
+    backed: Option<Set>,
+    kept: bool,
     pub warp_text: String,
     /// what's being written in a box, and which: it isn't so until it's done
     draft: Option<(String, String)>,
@@ -1730,10 +1736,29 @@ fn backup_of(p: &Path) -> PathBuf {
     p.with_extension("autosave.prismo")
 }
 
-/// When the autosave was written, if there is one.
-pub fn autosave_age() -> Option<std::time::Duration> {
-    let m = std::fs::metadata(data_dir().join("autosave.json")).ok()?.modified().ok()?;
-    m.elapsed().ok()
+/// Where a song that hasn't been saved is backed up, and where the one before it goes: one that was lost
+/// isn't written over by the next.
+fn backup_of_new() -> PathBuf {
+    data_dir().join("autosave.json")
+}
+fn backup_before() -> PathBuf {
+    data_dir().join("autosave-before.json")
+}
+
+/// Held as a backup's written; and counted up when there's to be none, so that one on its way doesn't
+/// come after all.
+static BACKING_UP: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+
+/// Do away with a backup, and with any that's still being written.
+fn drop_backup(p: &Path) {
+    let mut n = BACKING_UP.lock().unwrap_or_else(|e| e.into_inner());
+    *n += 1;
+    let _ = std::fs::remove_file(p);
+}
+
+/// How long ago that was written.
+fn age(p: &Path) -> Option<Duration> {
+    std::fs::metadata(p).ok()?.modified().ok()?.elapsed().ok()
 }
 
 /// The demo as a whole song: the four bars laid out from start to end, and a second tune that
@@ -2140,6 +2165,8 @@ impl App {
             watching: u64::MAX,
             focus: u64::MAX,
             last_save: Instant::now(),
+            backed: None,
+            kept: false,
             warp_text: String::new(),
             draft: None,
             made: None,
@@ -2610,6 +2637,8 @@ impl App {
     fn swap_song(&mut self, song: Set, file: Option<PathBuf>) {
         self.end_loop();
         let was = self.set.clone();
+        // (what's backed up is the last one's)
+        (self.kept, self.backed) = (false, None);
         self.edit(|s| *s = song);
         let from = std::mem::replace(&mut self.path, file);
         if self.set != was {
@@ -3031,7 +3060,7 @@ impl App {
             self.renaming = None;
             let _ = self.act(Message::Released);
         }
-        if !matches!(message, Message::Tick | Message::Released | Message::Noop) {
+        if !matches!(message, Message::Tick | Message::Released | Message::Noop | Message::BackUp) {
             self.doing = step_name(&message);
         }
         // a slider or knob let go of ends its gesture whatever comes next
@@ -4510,16 +4539,26 @@ impl App {
             }
             Message::RestoreAutosave => {
                 self.home = false;
-                let p = data_dir().join("autosave.json");
+                let Some((p, _, _)) = self.lost() else { return Task::none() };
                 if let Ok(t) = std::fs::read_to_string(&p)
                     && let Ok(s) = Set::from_json(&t)
                 {
                     self.swap_song(s, None);
+                    // it's this one that's backed up now, and any other that's the one before
+                    if p == backup_before() {
+                        let aside = p.with_extension("aside");
+                        let _ = std::fs::rename(&p, &aside);
+                        let _ = std::fs::rename(backup_of_new(), &p);
+                        let _ = std::fs::rename(&aside, backup_of_new());
+                    }
+                    self.kept = true;
                     self.dirty = true;
                     self.after_history();
-                    self.status = "Restored from the autosave: Save as… to keep it".into();
+                    self.status = "Here it is, as it was. Press Save to keep it".into();
                     return self.load_sounds();
                 }
+                self.home = true;
+                self.status = "Couldn't open it: the backup is damaged".into();
             }
             Message::HomeClose => self.home = false,
             Message::ShowHome => self.home = true,
@@ -7305,8 +7344,15 @@ impl App {
             Message::Close(Close::Lose) => {
                 // (one that was never saved is kept aside even so, in case that was a slip)
                 match self.path.clone() {
-                    Some(p) => drop(std::fs::remove_file(backup_of(&p))),
-                    None => drop(self.update(Message::Autosave)),
+                    Some(p) => drop_backup(&backup_of(&p)),
+                    None => {
+                        let _ = self.update(Message::Autosave);
+                        // (set aside: it wasn't lost, so it isn't what's shown first next time)
+                        if self.kept && !matches!(self.leaving.as_deref(), Some(Message::RestoreAutosave)) {
+                            let _ = std::fs::rename(backup_of_new(), backup_before());
+                            self.kept = false;
+                        }
+                    }
                 }
                 return self.close_now();
             }
@@ -7647,19 +7693,20 @@ impl App {
                     n => format!("Saved, but {n} of its sounds couldn't be found to copy"),
                 };
             }
+            Message::BackUp if self.last_save.elapsed() > Duration::from_secs(60) => {
+                self.last_save = Instant::now();
+                return self.act(Message::Autosave);
+            }
+            Message::BackUp => self.back_up(),
             Message::Autosave => {
                 // (never over the one that's about to be brought back)
                 if self.dirty && !matches!(self.leaving.as_deref(), Some(Message::RestoreAutosave)) {
                     self.capture_states();
-                    let p = match &self.path {
-                        Some(p) => backup_of(p),
-                        None => data_dir().join("autosave.json"),
-                    };
-                    if let Some(d) = p.parent() {
-                        let _ = std::fs::create_dir_all(d);
-                    }
-                    if std::fs::write(&p, self.to_keep(self.set.clone()).to_json()).is_ok() {
+                    let p = self.backup();
+                    let _busy = BACKING_UP.lock().unwrap_or_else(|e| e.into_inner());
+                    if write_whole(&p, &self.to_keep(self.set.clone()).to_json()).is_ok() {
                         self.last_save = Instant::now();
+                        self.backed = Some(self.set.clone());
                     }
                 }
             }
@@ -8586,6 +8633,52 @@ impl App {
         Some(container(line).padding([6, 12]).width(Fill).style(style::panel).into())
     }
 
+    /// Where this song's backed up. A lost one that's there is set aside first.
+    fn backup(&mut self) -> PathBuf {
+        let p = match &self.path {
+            Some(p) => return backup_of(p),
+            None => backup_of_new(),
+        };
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if !self.kept && p.exists() {
+            let _ = std::fs::rename(&p, backup_before());
+        }
+        self.kept = true;
+        p
+    }
+
+    /// Back up what's changed in the last few seconds, out of the way. (What plugins are set to is asked of
+    /// them only once a minute, by `Autosave`: that can take a while.)
+    fn back_up(&mut self) {
+        if !self.dirty || self.gesture.is_some() || self.leaving.is_some() || self.backed.as_ref() == Some(&self.set) {
+            return;
+        }
+        let (p, set) = (self.backup(), self.set.clone());
+        self.backed = Some(set.clone());
+        let song = self.to_keep(set);
+        let n = *BACKING_UP.lock().unwrap_or_else(|e| e.into_inner());
+        std::thread::spawn(move || {
+            let song = song.to_json();
+            let now = BACKING_UP.lock().unwrap_or_else(|e| e.into_inner());
+            if *now == n {
+                let _ = write_whole(&p, &song);
+            }
+        });
+    }
+
+    /// A song that never was saved: its backup, how long ago that was, and whether it was lost (Prismo
+    /// stopped without a word) and not left.
+    pub(crate) fn lost(&self) -> Option<(PathBuf, Duration, bool)> {
+        let last = Some(backup_of_new()).filter(|_| !self.kept).and_then(|p| Some((age(&p)?, p)));
+        if let Some((age, p)) = last {
+            return Some((p, age, true));
+        }
+        let p = backup_before();
+        Some((p.clone(), age(&p)?, false))
+    }
+
     fn write(&mut self, p: PathBuf) {
         self.capture_states();
         let song = self.to_keep(self.set.clone()).to_json();
@@ -8595,10 +8688,13 @@ impl App {
                 keep_version(&p, &song);
                 self.status = format!("Saved {}", file_name(&p));
                 // (saved, a backup's only something to be confused by)
-                let _ = std::fs::remove_file(match self.path {
-                    Some(_) => backup_of(&p),
-                    None => data_dir().join("autosave.json"),
-                });
+                // (and one that's of another song, that was lost, is let be)
+                match self.path {
+                    Some(_) => drop_backup(&backup_of(&p)),
+                    None if self.kept => drop_backup(&backup_of_new()),
+                    None => {}
+                }
+                self.kept = false;
                 self.newer = None;
                 self.path = Some(p);
                 self.dirty = false;
@@ -9871,10 +9967,6 @@ impl App {
             }
             self.analyze();
         }
-        if self.last_save.elapsed() > Duration::from_secs(60) {
-            self.last_save = Instant::now();
-            let _ = self.update(Message::Autosave);
-        }
     }
 
     /// The device (or track) the panel shows an analyzer for.
@@ -10234,7 +10326,9 @@ impl App {
         } else {
             Subscription::none()
         };
-        let closes = Subscription::batch([closes, making, looking, film]);
+        // (whether there's sound or not)
+        let backup = iced::time::every(Duration::from_secs(4)).map(|_| Message::BackUp);
+        let closes = Subscription::batch([closes, making, looking, film, backup]);
         if self.player.is_some() || !self.plugins.is_empty() || self.air.radio.is_some() {
             Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {

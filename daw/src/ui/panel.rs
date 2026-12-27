@@ -2377,8 +2377,9 @@ impl App {
             line("Project", files.into(), ""),
             line("In and out", other.into(), ""),
             text(match &self.path {
-                Some(p) => format!("Saved in {}. A backup is kept beside it every minute.", p.display()),
-                None => "Not saved yet. A backup is kept every minute; the start screen can open it.".into(),
+                Some(p) => format!("Saved in {}. A backup is kept beside it, a few seconds behind you.", p.display()),
+                None =>
+                    "Not saved yet. A backup is kept, a few seconds behind you; the start screen can open it.".into(),
             })
             .size(11)
             .font(SANS)
@@ -3265,9 +3266,10 @@ impl App {
             small("Open from another DAW…", false, VIOLET(), Message::ImportProject),
         ]
         .spacing(6);
-        if let Some(age) = super::autosave_age() {
+        let lost = self.lost();
+        if let Some((_, age, false)) = &lost {
             more = more.push(small(
-                format!("Restore the autosave ({})", ago(age.as_secs())),
+                format!("Bring back the song you didn't save ({})", ago(age.as_secs())),
                 false,
                 AMBER(),
                 Message::RestoreAutosave,
@@ -3286,6 +3288,28 @@ impl App {
         let known = !super::recent().is_empty();
         let new = column![text("New project").size(14).font(SANS).color(DIM()), starts].spacing(8);
         let mut page = column![text("prismo").size(56).font(LIGHT).color(TEXT())].spacing(28).max_width(1080);
+        // a song that was lost comes before anything: it's what they came for
+        if let Some((_, age, true)) = &lost {
+            page = page.push(
+                button(
+                    column![
+                        text("Carry on with your song").size(22).font(SANS).color(AMBER()),
+                        text(format!(
+                            "Prismo stopped before it was saved. Here it is as it was, {}.",
+                            ago(age.as_secs())
+                        ))
+                        .size(14)
+                        .font(SANS)
+                        .color(TEXT())
+                    ]
+                    .spacing(6),
+                )
+                .padding([18, 24])
+                .width(Fill)
+                .style(chip(true, AMBER()))
+                .on_press(Message::RestoreAutosave),
+            );
+        }
         // someone who's been here before finds their own work first, and how to open the rest of it
         page = if known {
             page.push(column![recent, more].spacing(12)).push(begin).push(new)

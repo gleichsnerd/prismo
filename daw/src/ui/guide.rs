@@ -32,7 +32,7 @@ pub const STEPS: [(&str, &str); 7] = [
         "Make it longer",
         "Click a clip, press the \u{2026} on it and choose Duplicate: a copy goes after it. Do it for each track, or press Show me.",
     ),
-    ("Save it", "Press Save. Prismo also keeps a backup every minute."),
+    ("Save it", "Press Save. Prismo also keeps a backup as you go."),
 ];
 
 /// Where to go from there.

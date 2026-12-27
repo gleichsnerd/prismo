@@ -32,6 +32,8 @@ for c in "$@"; do
         xdotool mousemove $((${a%,*} + (${b%,*} - ${a%,*}) * i / 8)) $((${a#*,} + (${b#*,} - ${a#*,}) * i / 8)); sleep 0.06
       done
       xdotool mouseup 1; sleep "${WAIT:-0.6}" ;;
+    again) # (ended, as in a crash if it's still going, and opened again)
+      kill -9 $app 2>/dev/null; wait $app 2>/dev/null; target/debug/prismo >>"$out/log.txt" 2>&1 & app=$!; sleep 8 ;;
     shot) n=$((n + 1)); sleep 1.5; import -window root "$out/$n.png" ;;
     2:*) c="${c#2:}"; xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.25; xdotool click --repeat 2 --delay 90 1; sleep "${WAIT:-0.6}" ;;
     at:*) c="${c#at:}"; xdotool mousemove "${c%,*}" "${c#*,}"; sleep 0.3 ;;

@@ -117,7 +117,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
     ),
     (
         "Saving and sharing",
-        "“Save” keeps your song so you can go on with it. Prismo also makes a backup every minute, and “History” \
+        "“Save” keeps your song so you can go on with it. Prismo also keeps a backup as you go, and “History” \
          has your earlier saves.\n\n\
          “Export” makes a file that anybody can play. Choose what it's for, and Prismo sees to the rest.",
         None,
