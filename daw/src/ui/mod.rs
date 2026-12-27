@@ -1102,6 +1102,8 @@ pub struct App {
     held: Vec<piano::Held>,
     /// when the tempo was tapped
     taps: Vec<std::time::Instant>,
+    /// When - or + by the speed was last pressed, and the speed it left: a run of them is one step to undo.
+    nudged: Option<(std::time::Instant, f64)>,
     /// Browse's sounds of one kind ("All" for every)
     pub browse_group: String,
     /// what's coming in is the song's own sound (frozen), at the song's tempo already
@@ -1997,6 +1999,7 @@ impl App {
             octave: 0,
             held: Vec::new(),
             taps: Vec::new(),
+            nudged: None,
             browse_group: "All".into(),
             own_sound: false,
             heard: None,
@@ -3548,9 +3551,20 @@ impl App {
                 self.tempo = format!("{:.1}", self.set.tempo);
             }
             Message::Nudge(d) => {
-                let t = (self.set.tempo + d).clamp(20.0, 400.0);
-                self.edit(|s| s.tempo = t);
+                let was = self.set.tempo;
+                let t = (was + d).clamp(20.0, 400.0);
+                let soon = |(at, left): (std::time::Instant, f64)| at.elapsed().as_secs_f64() < 1.5 && left == was;
+                let same = self.history.names().next().is_some_and(|n| *n == self.doing);
+                if same && self.nudged.is_some_and(soon) {
+                    self.quietly(|s| s.tempo = t);
+                    self.dirty = true;
+                    self.edits += 1;
+                } else {
+                    self.edit(|s| s.tempo = t);
+                }
+                self.nudged = Some((std::time::Instant::now(), t));
                 self.tempo = format!("{:.1}", self.set.tempo);
+                self.status = format!("{} beats a minute. You can type the number, too", self.set.tempo);
             }
             Message::Tick => {
                 if let Some(from) = self.over() {
@@ -6109,6 +6123,12 @@ impl App {
                     && let Some((t, _)) = self.set.clip(c)
                 {
                     self.track = Some(t.id);
+                    // what's open below is the one that's chosen: Loop it, and the rest there, would be
+                    // for another clip than the one lit up
+                    let below = self.panel && self.tab == Tab::Editor && self.open != Some(c);
+                    if below && !self.recording && !self.taking_square() {
+                        return self.act(Message::OpenClip(c));
+                    }
                 }
             }
             Message::ToggleClip(c) => {
@@ -10980,6 +11000,37 @@ mod takes {
                 assert_eq!(app.set.clip(c).unwrap().1.notes.len(), 2);
             }
         }
+    }
+
+    /// With a clip's notes showing, clicking another clip shows that one's.
+    #[test]
+    fn whats_chosen_is_whats_open() {
+        let mut app = App::new(Set::demo(), None, false);
+        let clips: Vec<u64> = app.set.tracks.iter().filter_map(|t| Some(t.clips.first()?.id)).collect();
+        let _ = app.update(Message::OpenClip(clips[0]));
+        let _ = app.update(Message::SelectClip(Some(clips[1])));
+        assert_eq!((app.open, &app.selected[..]), (Some(clips[1]), &clips[1..2]));
+        // (not away from what's being recorded, and nothing's opened that wasn't)
+        app.recording = true;
+        let _ = app.update(Message::SelectClip(Some(clips[0])));
+        assert_eq!(app.open, Some(clips[1]));
+        app.recording = false;
+        let _ = app.update(Message::CloseEditor);
+        let _ = app.update(Message::SelectClip(Some(clips[1])));
+        assert_eq!(app.open, None);
+        // a run of presses on the speed is one thing to undo
+        let was = app.set.tempo;
+        for _ in 0..5 {
+            let _ = app.update(Message::Nudge(-1.0));
+        }
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.set.tempo, was);
+        // (but not with something else done in between)
+        let _ = app.update(Message::Nudge(-1.0));
+        let _ = app.update(Message::Mute(app.set.tracks[0].id));
+        let _ = app.update(Message::Nudge(-1.0));
+        let _ = app.update(Message::Undo);
+        assert_eq!((app.set.tempo, app.set.tracks[0].mute), (was - 1.0, true));
     }
 
     /// Getting ready to record isn't a step of its own: one Undo's for the recording, and the next for
