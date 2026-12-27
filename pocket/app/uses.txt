@@ -1,0 +1,3 @@
+# packed beside the app's own files
+../../daw/recordings/recordings.zip
+../../LICENSE

@@ -4,18 +4,19 @@
 #   make test      run every part's tests
 #   make clean
 #   make <part>    engine, sampler, kit, plugin, daw (wish once it exists)
+#   make pocket    the handheld app, which only builds with access to Pocketry: see pocket/README.md
 
-PARTS := $(patsubst %/Makefile,%,$(wildcard */Makefile))
+PARTS := $(filter-out pocket,$(patsubst %/Makefile,%,$(wildcard */Makefile)))
 
-.PHONY: all test clean $(PARTS)
+.PHONY: all test clean pocket $(PARTS)
 
 all: $(PARTS)
 
-$(PARTS):
+$(PARTS) pocket:
 	$(MAKE) -C $@
 
 test:
 	@for p in $(PARTS); do echo "== $$p"; $(MAKE) -C $$p test || exit 1; done
 
 clean:
-	@for p in $(PARTS); do $(MAKE) -C $$p clean; done
+	@for p in $(PARTS) pocket; do $(MAKE) -C $$p clean; done

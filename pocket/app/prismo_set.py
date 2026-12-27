@@ -1,0 +1,457 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 River Gleichsner and the Prismo contributors
+"""A song as a Prismo set (a .prismo file, see docs/set-format.md there): the
+same engines play it in the DAW, so it opens sounding as it did, laid out on
+the Timeline to carry on with. Tracks become tracks, parts clips and markers,
+a step's own controls automation; the echo and the room are returns, and
+what makes room for the kick is a compressor listening to it.
+"""
+from __future__ import annotations
+
+import json
+import math
+import shutil
+from pathlib import Path
+
+import kits
+from studio import WAVE
+
+from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
+
+
+ECHO, ROOM = 90, 91              # the returns' ids
+SILENT = -60.0
+
+
+def _db(gain: float) -> float:
+    return max(SILENT, 20 * math.log10(max(1e-4, gain)))
+
+
+def notes_of(desk, voice, lane, part: int, start: float) -> tuple:
+    """([note], [(control, beat, until, value)]) one lane plays in a part, in beats from its start."""
+    seq, t, e = desk.seq, lane, desk.seq.song[part]
+    if e.mutes.get(t.name):
+        return [], []
+    p, beats = e.patterns.get(t.name, 0), seq.entry_beats(e)
+    length, notes, locks = t.pattern_length(p), [], []
+    first = int(round(start / t.rate))
+    for k in range(int(round(beats / t.rate))):
+        n = first + k
+        i = seq._walk(t, k, length, n)
+        st = t.pattern_steps(p)[i]
+        at, end = seq.step_beat(t, n) - start, seq.step_beat(t, n + 1) - start
+        for pid, value in st.locks.items():
+            if pid.partition(".")[0] not in (*voice.slots, *voice.strips):
+                continue                             # left from another sound the track had
+            locks.append((pid, at, end, value))
+        if not st.on:
+            continue
+        c, times = st.comps, k // length
+        if "every" in c and times % int(c["every"]):
+            continue
+        long = (end - at) * st.gate
+        repeats = int(c.get("repeat", 1))
+        each = (end - at) / repeats
+        order = sorted(st.notes, reverse=c.get("strum", 0) < 0)
+        spread = abs(c.get("strum", 0)) * (each if repeats > 1 else end - at)
+        for r in range(repeats):
+            for j, key in enumerate(order):
+                late = spread * j / (len(order) - 1) if len(order) > 1 else 0.0
+                note = {"key": key, "start": round(max(0.0, at + r * each + late), 5),
+                        "length": round(max(.02, min(each * min(st.gate, .95), long) if repeats > 1 else long), 5),
+                        "velocity": round(st.velocity, 3)}
+                bend = _bends(c, each if repeats > 1 else end - at, note["length"], 60 / desk.music.transport.bpm)
+                if bend:
+                    note["touch"] = {"bend": bend}
+                if st.chance < 1:
+                    note["chance"] = round(st.chance, 3)
+                if note["start"] < beats - 1e-6:
+                    notes.append(note)
+    return notes, locks
+
+
+def _bends(c: dict, step: float, length: float, spb: float) -> list:
+    """A slide in and a shake, as the note's own bend over its beats."""
+    slide, shake = c.get("bend", 0.0), c.get("vibrato", 0.0)
+    if not slide and not shake:
+        return []
+    points, span = [], min(step, length)
+    count = max(9, min(64, int(length * spb * 50))) if shake else 9
+    for k in range(count + 1):
+        beat = (length if shake else span) * k / count
+        value = slide * max(0.0, 1 - beat / span) + shake * math.sin(2 * math.pi * 6 * beat * spb)
+        points.append({"beat": round(beat, 5), "value": round(value, 4)})
+    if shake:
+        points[-1]["value"] = 0.0
+    return points
+
+
+def _lane(target: dict, base: float, moves: list) -> dict:
+    """Automation that jumps to each step's own value and back."""
+    points, moves = [(0.0, base)], sorted(moves)
+    for k, (at, end, value) in enumerate(moves):
+        if points[-1][0] < at - .002:
+            points.append((at - .001, points[-1][1]))
+        points.append((max(at, points[-1][0]), value))
+        points.append((end - .002, value))
+        if k + 1 == len(moves) or moves[k + 1][0] > end + .001:
+            points.append((end, base))
+    return {"target": target, "points": [{"beat": round(b, 5), "value": round(v, 5)} for b, v in points], "on": True}
+
+
+def build(desk, folder: str = "Recordings") -> tuple:
+    """(the set as a dict, [what it couldn't carry], [the recordings it plays, to go in `folder` beside it])"""
+    seq, prm = desk.seq, desk.params
+    ids = iter(range(100, 10 ** 6))
+    starts, beat = [], 0.0
+    for e in seq.song:
+        starts.append(beat)
+        beat += seq.entry_beats(e)
+    lost, tracks, files = set(), [], []
+
+    def track(tid, name, color, kind, instrument, strip, clips, automation=(), devices=()):
+        val = lambda what: prm[f"{strip}.{what}"].value              # noqa: E731
+        eq = [val(w) for w in ("eq_low", "eq_mid", "eq_high")]
+        chain = []
+        if any(abs(x) > .05 for x in eq):       # the strip's bells and shelves aren't quite Prismo's
+            lost.add("the exact tone controls")
+            chain.append({"id": next(ids), "kind": "eq", "on": True,
+                          "params": [1.0, .26, .5 + eq[0] / 48, .3, .87, .5 + eq[2] / 48, .3]})
+        return {"id": tid, "name": name, "color": color, "kind": kind, "instrument": instrument, "devices": chain + list(devices),
+                "volume": round(max(SILENT, val("level")), 2), "pan": round(val("pan"), 3), "mute": val("mute") > .5,
+                "solo": kind == "instrument" and val("solo") > .5, "arm": False,
+                "sends": [] if kind != "instrument" else
+                [{"to": to, "level": round(_db(val(w)), 2), "pre": False} for to, w in ((ECHO, "send_a"), (ROOM, "send_b"))],
+                "clips": clips, "automation": list(automation), "folded": False}
+
+    def ducked(strip):
+        amount = prm[f"{strip}.duck"].value if prm[f"{strip}.duck_from"].value > .5 else 0
+        if amount < .3:
+            return []
+        return [{"id": next(ids), "kind": "compressor", "on": True, "sidechain": 1,
+                 "params": [-18.0 - amount * .6, 3.0, .5, prm[f"{strip}.duck_release"].value, 6.0, 0.0, 1.0]}]
+
+    for v in desk.voices:
+        for part_of in (("Kick", v.lanes[:1], "kick_ch"), (f"{v.name} drums", v.lanes[1:], "kit_ch")) if v.drums else \
+                ((v.name, v.lanes, v.strips[0]),):
+            name, lanes, strip = part_of
+            tid = 1 if name == "Kick" and v.drums else v.i + 2
+            clips, moves = [], {}
+            for k, e in enumerate(seq.song):
+                notes = []
+                for lane in lanes:
+                    got, locks = notes_of(desk, v, lane, k, starts[k])
+                    notes += got
+                    for pid, a, b, x in locks:
+                        moves.setdefault(pid, []).append((starts[k] + a, starts[k] + b, x))
+                    if lane.humanize:
+                        lost.add("looseness")
+                if notes:
+                    clips.append({"id": next(ids), "name": f"{k + 1} {'ABCDEFGHIJKLMNOP'[desk.pattern_of(v, k)]}", "start": starts[k],
+                                  "length": seq.entry_beats(e), "notes": sorted(notes, key=lambda n: (n["start"], n["key"])), "mute": False})
+            auto = []
+            for pid, m in moves.items():
+                slot, _, what = pid.partition(".")
+                if v.akai and slot == v.slot:
+                    continue
+                if what in ("send_a", "send_b"):
+                    auto.append(_lane({"of": "send", "to": ECHO if what == "send_a" else ROOM}, _db(prm[pid].value), [(a, b, _db(x)) for a, b, x in m]))
+                else:
+                    target = f"pad{what[1:].replace('_', '.', 1)}" if v.drums else what
+                    auto.append(_lane({"of": "instrument", "id": target}, prm[pid].value, m))
+            if v.fx:
+                lost.add(v.fx["name"])
+            if v.drums:
+                if v.source:
+                    lost.add(f"{v.name}'s recordings")
+                values = [[k if k == "volume" else f"pad{k[1:].replace('_', '.', 1)}", x] for k, x in sorted(v.sound.items())]
+                instrument = {"kind": "kit", "values": values, **({"name": v.name} if v.name in desk.tapes.kits else {})}
+            elif v.source:
+                values = [] if v.akai else [[k, x] for k, x in sorted(v.sound.items())]
+                if v.source["kind"] in ("font", "akai"):          # not something Prismo has: its notes go, to a piano of its own
+                    lost.add(f"{v.name}'s sound")
+                instrument = {"kind": "sampler", "instrument": "Keys" if v.source["kind"] in ("font", "akai") else v.source.get("name") or v.name, "values": values}
+                if v.source["kind"] == "mine":
+                    path = desk.app.resolve(v.source["path"])
+                    files.append(path)
+                    instrument["sample"] = {"path": f"{folder}/{path.name}", "note": v.source.get("note", 60), "hold": bool(v.source.get("hold")),
+                                            "chops": list(v.source.get("chops") or [])}
+            else:
+                instrument = {"kind": "prism", "patch": None, "values": [[k, x] for k, x in sorted(v.sound.items())]}
+            tracks.append(track(tid, name, v.i, "instrument", instrument, strip, clips, auto, [] if v.drums else ducked(strip)))
+    hz = lambda x, lo, hi: math.log(x / lo) / math.log(hi / lo)          # noqa: E731
+    none = {"kind": "kit", "values": []}
+    tracks.append(track(ECHO, "Echo", 5, "return", none, "echo_bus", [], devices=[
+        {"id": next(ids), "kind": "delay", "on": True,
+         "params": [1.0, .5, .5, prm["echo.feedback"].value, hz(prm["echo.tone"].value, 200, 20000), .5, prm["echo.sync"].value / 15]}]))
+    size = prm["room.size"].value
+    tracks.append(track(ROOM, "Room", 6, "return", none, "room_bus", [], devices=[
+        {"id": next(ids), "kind": "reverb", "on": True,
+         "params": [1.0, size, .15 + size * .5, prm["room.damp"].value, prm["room.predelay"].value / 250, 1.0, .5]},
+        *ducked("room_bus")]))
+    glue = [{"id": next(ids), "kind": "compressor", "on": True,
+             "params": [prm["glue.threshold"].value, prm["glue.ratio"].value, prm["glue.attack"].value, prm["glue.release"].value, 6.0,
+                        prm["glue.makeup"].value, 1.0]},
+            {"id": next(ids), "kind": "limiter", "on": True, "params": [0.0, prm["ceiling.ceiling"].value, 100.0]}]
+    master = {"id": 0, "name": "Master", "color": 0, "kind": "master", "instrument": none, "devices": glue, "volume": 0.0, "pan": 0.0,
+              "mute": False, "solo": False, "arm": False, "sends": [], "clips": [], "automation": [], "folded": False}
+    return {"version": 2, "name": desk.app.project_name, "tempo": desk.music.transport.bpm, "beats_per_bar": 4, "tempo_changes": [],
+            "meters": [], "markers": [{"beat": s, "name": f"Part {k + 1}"} for k, s in enumerate(starts)], "swing": 0.0,
+            "loop_start": 0.0, "loop_end": beat, "looping": False, "metronome": False, "count_in": 0, "punch": False,
+            "tracks": tracks, "master": master, "sounds": [], "next_id": next(ids), "snap": 1.0}, sorted(lost), files
+
+
+def save(desk, path) -> tuple:
+    path = Path(path)
+    folder = "Recordings"                # where Prismo looks, beside a set
+    doc, lost, files = build(desk, folder)
+    for f in files:
+        to = path.parent / folder / f.name
+        to.parent.mkdir(exist_ok=True)
+        if not (to.exists() and to.samefile(f)):     # on a Mac or Windows, "recordings" is the same folder
+            shutil.copy2(f, to)
+    path.write_text(json.dumps(doc))
+    return path, lost
+
+
+# ---- and back -----------------------------------------------------------------------------------------
+STEP, LONG = .25, 64                 # a step's beats, and the most a pattern has
+
+
+def _cuts(doc: dict, end: float) -> list:
+    """Where the parts begin: at the set's named parts and wherever a clip starts or stops, on the
+    bar, and never more than a pattern's four bars apart."""
+    bar = 4.0
+    at = {0.0, end}
+    marks = [m["beat"] for m in doc.get("markers") or []]
+    if marks:
+        at |= set(marks)
+    else:
+        for t in doc["tracks"]:
+            for c in t.get("clips") or []:
+                if c.get("notes"):
+                    at |= {c["start"], c["start"] + c["length"]}
+    at = sorted({min(end, max(0.0, round(x / bar) * bar)) for x in at} | {0.0, end})
+    out = []
+    for a, b in zip(at, at[1:]):
+        while b - a > LONG * STEP + 1e-6:
+            out.append(a)
+            a += LONG * STEP
+        out.append(a)
+    return out
+
+
+def _value_at(points: list, beat: float) -> float:
+    if beat <= points[0]["beat"]:
+        return points[0]["value"]
+    for p, q in zip(points, points[1:]):
+        if beat < q["beat"]:
+            wide = q["beat"] - p["beat"]
+            return p["value"] + (q["value"] - p["value"]) * (0 if wide <= 0 else (beat - p["beat"]) / wide)
+    return points[-1]["value"]
+
+
+def _steps(notes: list, start: float, count: int, drums: bool) -> dict:
+    """{(lane, step): Step} of the notes in a part, each on the nearest step."""
+    out: dict = {}
+    for n in sorted(notes, key=lambda n: (n["start"], n["key"])):
+        i = int((n["start"] - start) / STEP + .5)
+        lane = 0
+        if drums:
+            lane = n["key"] - kits.FIRST
+            if not 0 <= lane < 16:
+                continue
+        if not 0 <= i < count:
+            continue
+        gate = max(.1, n["length"] / STEP)
+        st = out.get((lane, i))
+        if st is None:
+            st = out[(lane, i)] = Step(True, [], n.get("velocity", .8), round(gate, 2) if gate < .95 else float(min(LONG, round(gate))),
+                                       n.get("chance", 1.0))
+            off = (n["start"] - start) / STEP - i
+            if abs(off) > .04:
+                st.offset = round(max(-.45, min(.45, off)), 3)
+            bend = ((n.get("touch") or {}).get("bend")) or []
+            if bend and abs(bend[0]["value"]) >= .5:
+                st.comps["bend"] = float(max(-12, min(12, round(bend[0]["value"]))))
+            late = [p["value"] for p in bend if p["beat"] > min(STEP, n["length"] / 2)]
+            if late and max(late) > .04 and min(late) < -.04:
+                st.comps["vibrato"] = round(min(2.0, max(map(abs, late))), 2)
+        elif n["start"] - start > (i + .3) * STEP and n["key"] in st.notes:      # the same again within the step
+            st.comps["repeat"] = float(min(8, st.comps.get("repeat", 1) + 1))
+            continue
+        if n["key"] not in st.notes:
+            st.notes = sorted(st.notes + [n["key"]])
+        st.velocity = max(st.velocity, n.get("velocity", .8))
+    return out
+
+
+def _instrument(desk, voice, t: dict, folder: Path, lost: set) -> tuple:
+    """(values, recording, name, group) for one of the set's tracks."""
+    i = t["instrument"]
+    values = {k: float(x) for k, x in i.get("values") or []}
+    if i["kind"] == "prism":
+        base, name = {}, t["name"]
+        if i.get("patch"):
+            found = next((p for p in desk.audio.presets.list("prism") if p.factory and p.name == i["patch"]), None)
+            if found is None:
+                lost.add(f"{i['patch']}'s sound")
+            else:
+                base = desk.values_of(("", "", found))
+        return desk.studio.clean({**base, **values}), None, name, "Prismo"
+    if i["kind"] == "sampler":
+        sample = i.get("sample")
+        if sample and sample.get("path") and not sample.get("zones"):
+            path = Path(sample["path"])
+            path = path if path.is_absolute() else folder / path
+            if path.is_file():
+                home = desk.app.user_dir / "recordings"
+                home.mkdir(parents=True, exist_ok=True)
+                if path.parent != home and not ((home / path.name).is_file() and (home / path.name).stat().st_size == path.stat().st_size):
+                    shutil.copy2(path, home / path.name)
+                source = {"kind": "mine", "path": desk.app.relative(home / path.name), "note": float(sample.get("note", 60)),
+                          "hold": bool(sample.get("hold")), "chops": [float(x) for x in sample.get("chops") or []]}
+                return {**desk.tapes.base(source), **values}, source, path.stem, "Recording"
+            lost.add(path.name)
+        elif i.get("instrument") in desk.tapes.real:
+            source = {"kind": "real", "name": i["instrument"]}
+            return {**desk.tapes.base(source), **values}, source, i["instrument"], "Real"
+    lost.add(f"{t['name']}'s sound")
+    group, name = "Keys", "Glass keys"
+    return desk.sound_of(next(s for s in desk.all_sounds() if s[1] == name))[0], None, name, group
+
+
+def read(desk, path) -> list:
+    """Open a set here: its notes on the nearest steps, its time cut into parts, its sounds, its
+    faders. What was made here comes back as it was. Returns what couldn't come."""
+    path = Path(path)
+    doc = json.loads(path.read_text())
+    if not isinstance(doc, dict) or doc.get("version", 0) > 2 or not isinstance(doc.get("tracks"), list):
+        raise ValueError("it's from a newer Prismo" if isinstance(doc, dict) and doc.get("version", 0) > 2 else "it isn't a set")
+    lost: set = set()
+    play = [t for t in doc["tracks"] if t.get("kind", "instrument") == "instrument" and t.get("instrument")]
+    if any(t.get("kind") == "audio" and t.get("clips") for t in doc["tracks"]):
+        lost.add("audio tracks")
+    drums = [t for t in play if t["instrument"]["kind"] == "kit"]
+    synths = [t for t in play if t["instrument"]["kind"] != "kit" and any(c.get("notes") for c in t.get("clips") or [])]
+    if len(synths) > 6:
+        lost.add(f"{len(synths) - 6} of its tracks")
+        synths = synths[:6]
+    lengths = [c["start"] + c["length"] for t in play for c in t.get("clips") or [] if c.get("notes")]
+    if not lengths:
+        raise ValueError("there are no notes in it")
+    end = math.ceil(max(lengths) / 4 - 1e-6) * 4.0
+    cuts = _cuts(doc, end)
+    returns = {t["id"]: ("send_a" if any(d["kind"] == "delay" for d in t.get("devices") or []) else "send_b")
+               for t in doc["tracks"] if t.get("kind") == "return"}
+    desk.fresh()
+    seq, prm, app = desk.seq, desk.params, desk.app
+    with app.history.paused(), seq._lock:
+        desk.music.set_bpm(float(doc.get("tempo", 120)))
+        seq.swing = 50 + 25 * min(1.0, max(0.0, float(doc.get("swing", 0))))
+        if doc.get("tempo_changes"):
+            lost.add("its changes of tempo")
+        song = [SongEntry({t.name: 0 for t in seq.tracks}, 1) for _ in cuts]
+        for v, from_ in [(desk.voices[0], drums)] + [(desk.voices[k + 1], [t]) for k, t in enumerate(synths)]:
+            if not from_:
+                continue
+            for n, t in enumerate(from_):
+                strips = v.strips if len(from_) == 1 else [v.strips[1] if t["name"] == "Kick" else v.strips[0]] if v.drums else v.strips
+                for s in strips:
+                    prm.set(f"{s}.level", max(-70.0, min(6.0, float(t.get("volume", 0)))))
+                    prm.set(f"{s}.pan", max(-1.0, min(1.0, float(t.get("pan", 0)))))
+                    prm.set(f"{s}.mute", float(bool(t.get("mute"))))
+                    prm.set(f"{s}.solo", float(bool(t.get("solo"))))
+                    for what in ("send_a", "send_b"):
+                        db = max([x["level"] for x in t.get("sends") or [] if returns.get(x["to"]) == what], default=SILENT)
+                        prm.set(f"{s}.{what}", 0.0 if db <= SILENT + .5 else min(1.0, 10 ** (db / 20)))
+            if v.drums:
+                i = max(from_, key=lambda t: len(t["instrument"].get("values") or []))["instrument"]
+                values = {("p" + k[3:].replace(".", "_", 1)) if k.startswith("pad") else k: float(x) for k, x in i.get("values") or []}
+                known = i.get("name")
+                base = kits.kit(known) if known in dict(kits.KITS) else {}
+                v.name, v.group, v.edited = known if known in dict(kits.KITS) else "Its own", "Drums", False
+                desk.put_sound(v, {k: x for k, x in {**base, **values}.items() if k in desk.kit_specs and x != desk.kit_specs[k].default})
+            else:
+                values, source, name, group = _instrument(desk, v, from_[0], path.parent, lost)
+                desk.put_state(v, (values, name, group, False, source))
+            lanes = {}
+            for a in (a for t in from_ for a in t.get("automation") or [] if a.get("on", True) and a.get("points")):
+                g = a["target"]
+                pid = None
+                if g["of"] == "send" and g["to"] in returns:
+                    pid = f"{v.strips[0]}.{returns[g['to']]}"
+                elif g["of"] == "instrument" and not v.drums:
+                    pid = f"{v.slot}.{g['id']}"
+                elif g["of"] == "instrument" and g["id"].startswith("pad"):
+                    k = int(g["id"][3:].partition(".")[0])
+                    pid = f"{'kick' if k == 1 else 'kit'}.p{k}_{g['id'].partition('.')[2]}"
+                if pid in prm:
+                    lanes[pid] = (a["points"], g["of"] == "send")
+                else:
+                    lost.add("some of what's automated")
+            notes = [{**n, "start": n["start"] + c["start"]} for t in from_ for c in t.get("clips") or [] if not c.get("mute")
+                     for n in c.get("notes") or [] if n["start"] < c["length"]]
+            seen: dict = {}
+            for part, (a, b) in enumerate(zip(cuts, cuts[1:] + [end])):
+                count = max(1, round((b - a) / STEP))
+                got = _steps([n for n in notes if a - STEP / 2 <= n["start"] < b - STEP / 2], a, count, v.drums)
+                for (lane, i), st in got.items():
+                    for pid, (points, decibels) in lanes.items():
+                        if v.drums and f"p{lane + 1}_" not in pid:
+                            continue
+                        x = _value_at(points, a + (i + .5) * STEP)
+                        x = 10 ** (x / 20) if decibels and x > SILENT + .5 else 0.0 if decibels else x
+                        if abs(x - prm[pid].value) > .01 * (prm[pid].spec.max - prm[pid].spec.min) ** .5:
+                            st.locks[pid] = min(prm[pid].spec.max, max(prm[pid].spec.min, x))
+                like = json.dumps([count, sorted((k, st.to_dict()) for k, st in got.items())], sort_keys=True)
+                p = seen.get(like)
+                if p is None:
+                    p = len(seen) + (1 if got else 0) if not v.drums else len(seen)
+                    if not got:
+                        p = 0 if not v.drums else p
+                    if p >= len(PATTERN_NAMES[:16]):
+                        lost.add(f"some of {v.name}'s parts")
+                        p = 15
+                    else:
+                        seen[like] = p
+                        for n, t in enumerate(v.lanes):
+                            t._patterns[p] = [got.get((n, i), Step()) for i in range(64)]
+                            t._lengths[p] = count
+                for t in v.lanes:
+                    song[part].patterns[t.name] = p
+        once = []                                    # the same again and again is one part, some times
+        for e, a, b in zip(song, cuts, cuts[1:] + [end]):
+            if once and once[-1][0].patterns == e.patterns and once[-1][1] == b - a and once[-1][0].repeats < 16:
+                once[-1][0].repeats += 1
+            else:
+                once.append((e, b - a))
+        seq.song = [e for e, _l in once]
+        desk.part, desk.row, desk.col = 0, 0, 1
+        desk.view = WAVE
+        key = _key_of([n["key"] for t in synths for c in t.get("clips") or [] for n in c.get("notes") or []])
+        if key:
+            desk.key, desk.scale = key
+    desk.view = desk.views()[0]
+    desk.sync()
+    desk.settle()
+    return sorted(lost)
+
+
+def _key_of(keys: list) -> tuple | None:
+    """(key, scale) most of the notes are in, minor or major."""
+    from player import SCALES
+    if not keys:
+        return None
+    names = [s[0] for s in SCALES]
+    best = None
+    for scale in ("Minor", "Major"):
+        steps = SCALES[names.index(scale)][1]
+        for root in range(12):
+            inside = sum((k - root) % 12 in steps for k in keys) + .3 * sum((k - root) % 12 == 0 for k in keys)
+            if best is None or inside > best[0]:
+                best = (inside, root, names.index(scale))
+    return best[1], best[2]
+
+
+__all__ = ["build", "save", "read", "notes_of"]

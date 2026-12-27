@@ -1,0 +1,27 @@
+{
+  "name": "prismo",
+  "colors": {
+    "bg": "#030409", "surface": "#0c0e17", "track": "#262a38", "text": "#f4f7ff", "muted": "#70768a",
+    "accent": "#19e8ff", "accent_alt": "#ffe600", "danger": "#ff2d78", "on_accent": "#030409",
+    "live": "#2bff9a", "lock": "#0a1a22", "frame": "#3a4055"
+  },
+  "font": {
+    "file": "fonts/SpaceGrotesk-Medium.ttf",
+    "families": {"light": "fonts/SpaceGrotesk-Light.ttf", "mono": "fonts/JetBrainsMono-Regular.ttf"},
+    "sizes": {"xs": 11, "sm": 13, "md": 16, "lg": 24, "xl": 48}
+  },
+  "radius": {"sm": 0, "md": 0, "lg": 0},
+  "border": 1,
+  "size": {"header": 26, "footer": 18, "row": 24},
+  "styles": {
+    "header": {"underline": "frame"},
+    "header.name": {"family": "light", "font": "md", "color": "muted"},
+    "header.title": {"family": "light", "font": "md", "color": "text"},
+    "item": {"border": null},
+    "item:active": {"bg": "lock", "border": null, "corners": "accent", "corner_len": 6},
+    "item.label": {"family": "light", "color": "text"},
+    "item.label:active": {"color": "accent"},
+    "item.right": {"font": "xs", "color": "muted"},
+    "footer": {"font": "xs", "color": "muted"}
+  }
+}

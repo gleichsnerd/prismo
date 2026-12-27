@@ -25,6 +25,9 @@ needs nothing on Pocketry's side.
 Fixes go here first. If one is made in Pocketry's copy in a hurry, port it
 back before the next sync, or the sync will undo it.
 
+**The other way round**, [pocket/](../pocket), Prismo's app for handhelds, is built on Pocketry. It fetches the version
+in `pocket/pocketry.ref` and builds it with the engine, kit and sampler from here instead of Pocketry's copies.
+
 **Licensing.** The engine is GPL-3.0-or-later. Pocketry's own code stays MIT;
 builds of Pocketry that include the engine are covered by the GPL as a
 whole, as Pocketry's README says.
