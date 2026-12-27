@@ -3147,6 +3147,27 @@ fn a_quick_click_carries_nothing() {
     assert_eq!(order(&app), was);
 }
 
+/// On Clips too there's something ready-made to begin with, one click away, and only till there's something there.
+#[test]
+fn something_ready_made_in_the_grid() {
+    use prismo_daw::model::Instrument;
+    let second = Point::new(222.0, 187.0);
+    for (inst, name) in [(Instrument::kit(), "Four on the floor"), (Instrument::sampler("Grand piano"), "Held chords")]
+    {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::SetView(View::Clips));
+        let _ = app.update(Message::AddTrack(Kind::Instrument, inst));
+        shot(&app, "grid-ready-made");
+        drive(&mut app, |ui| click(ui, second));
+        let slots = |app: &App| app.set.tracks[0].slots.iter().map(|s| s.clip.name.clone()).collect::<Vec<_>>();
+        assert_eq!(slots(&app), [name]);
+        drive(&mut app, |ui| assert!(ui.find("Another one").is_ok()));
+        // the same square after is only a square
+        drive(&mut app, |ui| click(ui, second));
+        assert_eq!((slots(&app).len(), app.set.tracks[0].slots[1].clip.notes.len()), (2, 0));
+    }
+}
+
 /// Delete, with a track just clicked: an empty one goes; one with music on it doesn't, and it says what to do.
 #[test]
 fn delete_for_a_track() {

@@ -1302,6 +1302,14 @@ impl Squares<'_> {
         square(c, r)
     }
     /// The top square of a track with no clips at all: it says what it's for, and one click does it.
+    /// The square under a new track's first, which has something ready-made to begin with, as Arrange does.
+    fn ready(&self, c: usize, r: usize) -> bool {
+        self.cols.get(c).is_some_and(|t| {
+            let bare = t.slots.is_empty() && t.clips.is_empty() && t.hears.is_none();
+            r == 1 && t.kind == Kind::Instrument && bare && !t.arm && self.taking.is_none()
+        })
+    }
+
     fn first(&self, c: usize, r: usize) -> bool {
         r == 0 && (0..self.rows).all(|r| self.clip(c, r).is_none())
     }
@@ -1373,6 +1381,7 @@ impl canvas::Program<Message> for Squares<'_> {
                                 hand.drag = Some((clip.id, p, p));
                                 Message::GridChoose(track, r)
                             }
+                            None if self.ready(c, r) => Message::ReadyMade(track),
                             // (it says "Add a clip", so it does)
                             None => Message::GridAdd(track, r),
                         }
@@ -1553,6 +1562,9 @@ impl canvas::Program<Message> for Squares<'_> {
                         // (a layer has its notes already)
                         let says = cut(&format!("Plays with {}", of.name), 20);
                         words(&mut f, says, Point::new(q.x + 9.0, mid), DIM(), 11.0);
+                    } else if self.ready(c, r) {
+                        let ink = if hot { TEXT() } else { track_color(t.color) };
+                        words(&mut f, super::panel::ready_made(t).into(), Point::new(q.x + 9.0, mid), ink, 11.0);
                     } else if hot || chosen || self.first(c, r) {
                         words(&mut f, "+".into(), Point::new(q.x + 9.0, mid), if hot { TEXT() } else { DIM() }, 16.0);
                         words(&mut f, "Add a clip".into(), Point::new(q.x + 28.0, mid), DIM(), 11.0);
