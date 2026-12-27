@@ -265,6 +265,20 @@ pub fn matches(app: &App, query: &str) -> Vec<(String, String, Message)> {
     find(app, query).0
 }
 
+/// What can be done that's called this, for someone who looked for it among the sounds: the first few.
+pub fn instead(app: &App, query: &str) -> Vec<(String, Message)> {
+    if app.offer.is_some() {
+        return vec![];
+    }
+    let (found, how) = find(app, query);
+    if how == How::Lost {
+        return vec![];
+    }
+    // (not to look among the sounds: that's been done)
+    let back = |m: &Message| format!("{m:?}").contains("BrowseQuery");
+    found.into_iter().filter(|(_, _, m)| !back(m)).take(4).map(|(n, _, m)| (n, m)).collect()
+}
+
 pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     if let Some((_, of)) = &app.offer {
         let q = query.trim().to_lowercase();
@@ -716,6 +730,17 @@ mod tests {
     use super::*;
     use crate::model::Set;
     use crate::ui::View;
+
+    /// Something to do that's looked for among the sounds is found there; nonsense isn't.
+    #[test]
+    fn asked_among_the_sounds() {
+        let app = App::new(Set::demo(), None, false);
+        for (q, name) in [("fade out", "Fade out the end"), ("metronome", "Metronome"), ("export", "Export")] {
+            let could = instead(&app, q);
+            assert!(could.first().is_some_and(|c| c.0.starts_with(name)), "{q}: {could:?}");
+        }
+        assert!(instead(&app, "qqqq").is_empty());
+    }
 
     /// One way to say each thing: two that do the same leave you wondering which is right.
     #[test]

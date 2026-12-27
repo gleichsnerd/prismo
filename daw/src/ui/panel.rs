@@ -2853,7 +2853,15 @@ impl App {
                 n += 1;
             }
         }
-        if n == 0 && !q.is_empty() {
+        // (it may be something to do that was looked for, not a sound)
+        let could = if n == 0 && !q.is_empty() { super::palette::instead(self, &q) } else { vec![] };
+        if !could.is_empty() {
+            list = list.push(note("That's not a sound, but Prismo can do this:"));
+            for (name, m) in could {
+                list = list.push(small(name, false, MINT(), m));
+            }
+            list = list.push(small("Clear the search", false, DIM(), Message::BrowseQuery(String::new())));
+        } else if n == 0 && !q.is_empty() {
             list =
                 list.push(note("Nothing's called that. Try a plainer word: bass, soft, guitar or drums, say.")).push(
                     row![
