@@ -2967,14 +2967,16 @@ fn the_first_steps_as_they_say() {
 #[test]
 fn a_tune_after_the_first_steps() {
     use prismo_daw::ui::guide::Next;
-    for browse in [true, false] {
+    // (done, or with only the saving left)
+    for (browse, saved) in [(true, true), (true, false), (false, true), (false, false)] {
         let mut app = App::new(Set::default(), None, false);
         let _ = app.update(Message::Template("first".into()));
         for _ in 0..12 {
             app.playing = true;
             let _ = app.update(Message::ShowMe);
         }
-        app.steps.as_mut().unwrap().done.fill(true);
+        assert_eq!(app.steps.as_ref().unwrap().now(), Some(6));
+        app.steps.as_mut().unwrap().done[6] = saved;
         assert_eq!((app.set.tracks.len(), app.set.loop_end), (3, 8.0));
         let was = app.set.clone();
         if browse {
@@ -2993,6 +2995,40 @@ fn a_tune_after_the_first_steps() {
         assert_eq!((all, app.set.loop_end), (vec![16.0; 3], 16.0));
         let _ = app.update(Message::Undo);
         assert_eq!(app.set, was, "one Undo has it all back");
+    }
+}
+
+/// The tour's pages turn with the arrow keys, and its buttons don't move about.
+#[test]
+fn turning_the_tours_pages() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::Help(Some(0)));
+    let n = prismo_daw::ui::help::TOUR.len();
+    let mut at = vec![];
+    for page in 0..n {
+        assert_eq!(app.help, Some(page));
+        let button = if page + 1 < n { "Next" } else { "Done" };
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        at.push(ui.find(button).unwrap().bounds());
+        drop(ui);
+        let _ = app.update(Message::Key("Right".into()));
+    }
+    assert_eq!(app.help, Some(n - 1), "it stops at the last");
+    assert!(at.windows(2).all(|w| w[0].y == w[1].y && (w[0].x - w[1].x).abs() < 6.0), "{at:?}");
+    let _ = app.update(Message::Key("Left".into()));
+    assert_eq!(app.help, Some(n - 2));
+    shot(&app, "tour-turned");
+}
+
+/// The ready-made parts are found by what they are and what they're called.
+#[test]
+fn ready_made_by_asking() {
+    let mut app = App::new(Set::default(), None, false);
+    for (asked, want) in [("held chords", "Held chords"), ("reggaeton", "Reggaeton"), ("rock beat", "Classic rock")] {
+        let found = prismo_daw::ui::palette::matches(&app, asked);
+        assert!(found[0].0.contains(want), "{asked}: {:?}", found[0].0);
+        let _ = app.update(found[0].2.clone());
+        assert!(app.set.tracks.iter().any(|t| t.clips.iter().any(|c| c.name == want)));
     }
 }
 

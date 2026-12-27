@@ -162,10 +162,13 @@ impl App {
         let body: Element<'_, Message> = if page < n {
             let (title, words, _) = TOUR[page];
             column![
-                text(format!("Tour · {} of {n}", page + 1)).size(11).font(SANS).color(DIM()),
-                text(title).size(22).font(SANS).color(VIOLET()),
-                text(super::tips::keys(words)).size(14).font(SANS),
+                // (up here, where they stay put: the pages are longer and shorter)
                 row![
+                    text(format!("Tour · {} of {n}. The arrow keys turn the page", page + 1))
+                        .size(11)
+                        .font(SANS)
+                        .color(DIM())
+                        .width(Fill),
                     (page > 0).then(|| small("Back", false, VIOLET(), Message::Help(Some(page.saturating_sub(1))))),
                     if page + 1 < n {
                         small("Next", true, MINT(), Message::Help(Some(page + 1)))
@@ -173,7 +176,10 @@ impl App {
                         small("Done", true, MINT(), Message::Help(None))
                     },
                 ]
-                .spacing(6),
+                .spacing(6)
+                .align_y(Alignment::Center),
+                text(title).size(22).font(SANS).color(VIOLET()),
+                text(super::tips::keys(words)).size(14).font(SANS),
             ]
             .spacing(12)
             .into()

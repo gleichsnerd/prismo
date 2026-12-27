@@ -521,6 +521,18 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     }
     // the sounds themselves, after everything there is to do
     if !query.trim().is_empty() {
+        for (i, p) in crate::patterns::ALL.iter().enumerate() {
+            use crate::patterns::Part;
+            let kind = match p.part {
+                Part::Drums => "beat",
+                Part::Bass => "bass line",
+                Part::Chords => "chords",
+                Part::Melody => "tune",
+            };
+            // (what its name doesn't say)
+            let kind = if p.name.contains(kind) { String::new() } else { format!(" ({kind})") };
+            all.push((format!("Ready-made: {}{kind}", p.name), "".into(), Message::UsePattern(i)));
+        }
         for c in app.choices.iter().filter(|c| !c.starts_with(crate::model::GEAR)) {
             all.push((format!("New track: {c}"), "".into(), Message::UseInstrument(c.clone(), true)));
         }

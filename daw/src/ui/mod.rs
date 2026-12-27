@@ -8746,9 +8746,9 @@ impl App {
     /// The track a beat or a tune would go on: the chosen one if it suits, or the first that's
     /// for just that. None makes one. (There's always one chosen, so it's not to be made much of: a
     /// tune's to be heard along with what that plays, not after it.)
-    /// Whether the first steps are still being gone through.
+    /// Whether the first steps are being gone through, and haven't got past making it longer.
     fn guided(&self) -> bool {
-        self.steps.as_ref().is_some_and(|s| s.now().is_some())
+        self.steps.as_ref().is_some_and(|s| s.now().is_some_and(|n| n <= 5))
     }
 
     pub fn pattern_home(&self, part: crate::patterns::Part) -> Option<u64> {
@@ -8820,9 +8820,20 @@ impl App {
             };
             return Task::none();
         }
+        // the tour's pages
+        if let Some(p) = self.help.filter(|p| *p < help::TOUR.len() && self.closing.is_none()) {
+            let to = match keys {
+                "Left" => p.saturating_sub(1),
+                "Right" => (p + 1).min(help::TOUR.len() - 1),
+                _ => p,
+            };
+            if to != p {
+                return self.update(Message::Help(Some(to)));
+            }
+        }
         // something's in front: only what closes it, or replaces it, gets through
         let front = self.export.is_some() || self.help.is_some() || self.home || self.closing.is_some();
-        let through = ["Escape", "?", "F1", "Cmd+K", "Cmd+N", "Cmd+O"];
+        let through = ["Escape", "?", "F1", "Cmd+K", "Cmd+N", "Cmd+O", "Cmd+Q"];
         if self.closing.is_some() && keys != "Escape" {
             return Task::none();
         }
