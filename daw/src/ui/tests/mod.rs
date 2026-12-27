@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! The window's own tests, by what they're about. (`tests/ui.rs` has those that press its buttons.)
+
+use super::*;
+
+mod copies;
+mod files;
+mod from_the_end;
+mod making_way;
+mod news;
+mod note_copies;
+mod steps;
+mod stray;
+mod takes;

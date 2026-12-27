@@ -250,9 +250,14 @@ mod tests {
     #[test]
     fn the_tour_says_what_is_there() {
         let mut all = String::new();
-        for f in std::fs::read_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui")).unwrap().flatten() {
-            if f.file_name() != "help.rs" {
-                all += &std::fs::read_to_string(f.path()).unwrap();
+        let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui")];
+        while let Some(folder) = folders.pop() {
+            for f in std::fs::read_dir(folder).unwrap().flatten() {
+                if f.path().is_dir() {
+                    folders.push(f.path());
+                } else if f.file_name() != "help.rs" {
+                    all += &std::fs::read_to_string(f.path()).unwrap();
+                }
             }
         }
         all += &crate::devices::all().iter().map(|d| format!("\"{}\"", d.name)).collect::<String>();

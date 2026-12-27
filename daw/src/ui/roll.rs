@@ -994,10 +994,6 @@ impl canvas::Program<Message> for Roll<'_> {
     }
 }
 
-fn color_hex(hex: u32) -> Color {
-    super::style::ink(Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
-}
-
 /// The scales the roll can show and quantize to.
 pub const SCALES: &[(&str, [bool; 12])] = &[
     ("Major", [true, false, true, false, true, true, false, true, false, true, false, true]),

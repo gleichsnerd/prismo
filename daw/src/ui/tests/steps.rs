@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+use super::*;
+
+/// Plugins found go on the chosen track, by a button or dragged: an instrument is what it plays,
+/// an effect is added to it.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn plugins_go_on_a_track() {
+    crate::au_host::sys::install();
+    let info = |id: &str, name: &str, instrument| crate::clap_host::Info {
+        path: crate::au_host::PATH.into(),
+        id: id.into(),
+        name: name.into(),
+        vendor: "Prsm".into(),
+        instrument,
+    };
+    let mut app = App::new(Set::demo(), None, false);
+    app.found = vec![info("aumu:Psin:Prsm", "Test sine", true), info("aufx:Gain:Prsm", "Test gain", false)];
+    let (t, n) = (app.set.tracks[0].id, app.set.tracks.len());
+    app.track = Some(t);
+    let _ = app.update(Message::AddPlugin(1, false));
+    assert_eq!(app.set.tracks[0].devices.len(), 1, "the effect's there");
+    let _ = app.update(Message::AddPlugin(0, false));
+    assert!(matches!(app.set.tracks[0].instrument, Instrument::Plugin { .. }));
+    assert_eq!((app.set.tracks[0].devices.len(), app.set.tracks.len()), (1, n), "as its sound, not an effect");
+    let _ = app.update(Message::Undo);
+    assert!(!matches!(app.set.tracks[0].instrument, Instrument::Plugin { .. }));
+    let _ = app.update(Message::AddPlugin(0, true));
+    assert_eq!(app.set.tracks.len(), n + 1);
+    // dragged
+    let sine = Hear::Plugin { at: 0, name: "Test sine".into(), plays: true };
+    let gain = Hear::Plugin { at: 1, name: "Test gain".into(), plays: false };
+    let _ = app.update(Message::PickUp(gain.clone()));
+    let _ = app.update(Message::DropOn(Some(app.set.tracks[1].id), 3.0));
+    assert_eq!(app.set.tracks[1].devices.len(), 1);
+    let _ = app.update(Message::PickUp(sine.clone()));
+    let _ = app.update(Message::DropOn(Some(app.set.tracks[1].id), 3.0));
+    assert!(matches!(app.set.tracks[1].instrument, Instrument::Plugin { .. }));
+    let _ = app.update(Message::PickUp(sine));
+    let _ = app.update(Message::DropOn(None, 3.0));
+    assert_eq!(app.set.tracks.len(), n + 2);
+    // an effect on nothing has nothing to change
+    let was = app.set.clone();
+    let _ = app.update(Message::PickUp(gain));
+    let _ = app.update(Message::DropOn(None, 3.0));
+    assert!(app.set == was && app.status.contains("over a track"), "{}", app.status);
+}
+
+/// What's changed by a switch, a menu or half a name is a step like any other, in its place.
+#[test]
+fn undo_goes_back_in_order() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::AddDevice(t, "delay".into()));
+    let d = app.set.tracks[0].devices[0].id;
+    let mut was = vec![app.set.clone()];
+    // (as a switch does it: nothing's let go of after)
+    for m in [
+        Message::DeviceParam(d, 0, 0.9),
+        Message::Nudge(1.0),
+        Message::Volume(t, -20.0),
+        Message::DeviceParam(d, 0, 0.1),
+        Message::Mute(t),
+    ] {
+        let _ = app.update(m);
+        was.push(app.set.clone());
+    }
+    let last = was.pop().unwrap();
+    for (i, w) in was.iter().enumerate().rev() {
+        let _ = app.update(Message::Undo);
+        assert!(app.set == *w, "back to {i}: {}", app.status);
+    }
+    for _ in 0..was.len() {
+        let _ = app.update(Message::Redo);
+    }
+    assert!(app.set == last, "and on again");
+}
+
+/// Two switches are two steps, and a knob that's turned is one however far it goes.
+#[test]
+fn a_switch_is_a_step() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let _ = app.update(Message::AddDevice(t, "delay".into()));
+    let d = app.set.tracks[0].devices[0].id;
+    let n = app.history_names().len();
+    for v in [0.2, 0.9] {
+        let _ = app.update(Message::Once(Box::new(Message::DeviceParam(d, 0, v))));
+    }
+    assert_eq!(app.history_names().len(), n + 2);
+    for v in [0.3, 0.4, 0.5] {
+        let _ = app.update(Message::DeviceParam(d, 0, v));
+    }
+    let _ = app.update(Message::Released);
+    assert_eq!(app.history_names().len(), n + 3);
+    assert_eq!(app.history_names()[0], "Turn a knob");
+}
