@@ -38,6 +38,14 @@ static inline v4f v4f_select(v4i m, v4f a, v4f b) {
 }
 /* four table reads: t[i[0]], t[i[1]], t[i[2]], t[i[3]] */
 static inline v4f v4f_gather(const float *t, v4u i) { return (v4f){t[i[0]], t[i[1]], t[i[2]], t[i[3]]}; }
+/* four pairs of neighbours: t[i] into *a and t[i + 1] into *b. Each pair is one read. */
+typedef double v2d_ __attribute__((vector_size(16)));
+typedef double pe_pair __attribute__((aligned(4), may_alias));
+static inline void v4f_pairs(const float *t, v4u i, v4f *a, v4f *b) {
+    const v4f x = (v4f)(v2d_){*(const pe_pair *)(t + i[0]), *(const pe_pair *)(t + i[1])};
+    const v4f y = (v4f)(v2d_){*(const pe_pair *)(t + i[2]), *(const pe_pair *)(t + i[3])};
+    *a = __builtin_shufflevector(x, y, 0, 2, 4, 6), *b = __builtin_shufflevector(x, y, 1, 3, 5, 7);
+}
 #else
 #define PE_SIMD 0
 #endif

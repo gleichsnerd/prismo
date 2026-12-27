@@ -42,6 +42,7 @@ int pe_load_sample(engine *m, int w, const prismo_zone *zones, int n, const floa
     memcpy(s->z, z, sizeof(pzone) * (size_t)n);
     for (int i = 0; i < POLY_VOICES; i++) m->v[i].zone[w] = -1; /* nothing plays from the old zones */
     poly_reset(&m->poly);
+    memset(m->mixed[w].made, 0, sizeof m->mixed[w].made);
     pe_free_table(m->spec[w]), m->spec[w] = NULL, m->spec_frames[w] = 0;
     if (copy && n > 0) m->spec[w] = pe_spectral_table(copy + z[0].start, z[0].len, z[0].sr, z[0].root, &m->spec_frames[w]);
     m->spec_secs[w] = copy && n > 0 && z[0].sr > 0.f ? (float)z[0].len / z[0].sr : 0.f;

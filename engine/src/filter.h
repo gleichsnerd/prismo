@@ -5,6 +5,7 @@
 #define PRISMO_FILTER_H
 
 #include "internal.h"
+#include "dsp/simd.h"
 
 /* ---- filters -------------------------------------------------------------------------------- */
 typedef struct {
@@ -118,5 +119,74 @@ static inline float filt_run(const filt_now *f, pvoice *v, int which, int ch, fl
     }
     return x + (y - x) * f->mix;
 }
+
+#if PE_SIMD
+/* A block at a time, for the filters most sounds use: off, 12 and 24 dB low, high and band passes, and
+ * notch, with or without drive. The same arithmetic as filt_run, left and right side by side. */
+static inline int pe_filt_plain(const filt_now *f) {
+    return !f->type || f->type == FT_LP12 || f->type == FT_LP24 || f->type == FT_HP12 || f->type == FT_HP24 || f->type == FT_BAND ||
+           f->type == FT_NOTCH || f->type == FT_FORMANT;
+}
+static inline void pe_feed(float *to, const float *l, const float *r, float gl, float gr, int n) {
+    for (int i = 0; i < n; i++) to[2 * i] += l[i] * gl, to[2 * i + 1] += r[i] * gr;
+}
+/* x: n frames, left and right in turn, in place; `out`: a gain on what comes out */
+static inline void pe_filt_block(const filt_now *f, pvoice *v, int which, float *x, float out, int n) {
+    if (!f->type) {
+        if (out != 1.f)
+            for (int i = 0; i < 2 * n; i++) x[i] *= out;
+        return;
+    }
+    dsp_svf *l = v->sv[which][0], *r = v->sv[which][1];
+    if (f->type == FT_FORMANT) { /* three bands: lanes one and two are the first two, left; three and four, right */
+        const v4f one = v4f_splat(1.f), k = v4f_splat(f->fk), two = v4f_splat(2.f), tiny = v4f_splat(1e-18f);
+        const v4f g = {f->fg[0], f->fg[1], f->fg[0], f->fg[1]}, h = {f->fg[2], f->fg[2], 0.f, 0.f};
+        const v4f a1 = one / (one + g * (g + k)), a2 = g * a1, a3 = g * a2, b1 = one / (one + h * (h + k)), b2 = h * b1, b3 = h * b2;
+        v4f p1 = {l[0].ic1, l[1].ic1, r[0].ic1, r[1].ic1}, p2 = {l[0].ic2, l[1].ic2, r[0].ic2, r[1].ic2};
+        v4f q1 = {l[2].ic1, r[2].ic1, 0.f, 0.f}, q2 = {l[2].ic2, r[2].ic2, 0.f, 0.f};
+        const int drive = f->drive > 0.f;
+        for (int i = 0; i < n; i++) {
+            const float wl = x[2 * i], wr = x[2 * i + 1];
+            const float il = drive ? dsp_soft(wl * f->gain) * f->ig : wl, ir = drive ? dsp_soft(wr * f->gain) * f->ig : wr;
+            v4f v3 = (v4f){il, il, ir, ir} - p2;
+            const v4f u1 = a1 * p1 + a2 * v3, u2 = p2 + a2 * p1 + a3 * v3;
+            p1 = two * u1 - p1 + tiny, p2 = two * u2 - p2 + tiny;
+            v3 = (v4f){il, ir, 0.f, 0.f} - q2;
+            const v4f w1 = b1 * q1 + b2 * v3, w2 = q2 + b2 * q1 + b3 * v3;
+            q1 = two * w1 - q1 + tiny, q2 = two * w2 - q2 + tiny;
+            const float yl = (u1[0] + u1[1] * 0.7f + w1[0] * 0.4f) * 1.5f, yr = (u1[2] + u1[3] * 0.7f + w1[1] * 0.4f) * 1.5f;
+            x[2 * i] = (wl + (yl - wl) * f->mix) * out, x[2 * i + 1] = (wr + (yr - wr) * f->mix) * out;
+        }
+        l[0].ic1 = p1[0], l[1].ic1 = p1[1], r[0].ic1 = p1[2], r[1].ic1 = p1[3];
+        l[0].ic2 = p2[0], l[1].ic2 = p2[1], r[0].ic2 = p2[2], r[1].ic2 = p2[3];
+        l[2].ic1 = q1[0], r[2].ic1 = q1[1], l[2].ic2 = q2[0], r[2].ic2 = q2[1];
+        return;
+    }
+    const int type = f->type, twice = type == FT_LP24 || type == FT_HP24, drive = f->drive > 0.f;
+    const v4f one = v4f_splat(1.f), k = v4f_splat(f->k), g = {f->g[0], f->g[1], 0.f, 0.f};
+    const v4f a1 = one / (one + g * (g + k)), a2 = g * a1, a3 = g * a2, two = v4f_splat(2.f), tiny = v4f_splat(1e-18f);
+    const v4f mix = v4f_splat(f->mix * out), dry = v4f_splat((1.f - f->mix) * out);
+    v4f p1 = {l[0].ic1, r[0].ic1, 0.f, 0.f}, p2 = {l[0].ic2, r[0].ic2, 0.f, 0.f};
+    v4f q1 = {l[1].ic1, r[1].ic1, 0.f, 0.f}, q2 = {l[1].ic2, r[1].ic2, 0.f, 0.f};
+    for (int i = 0; i < n; i++) {
+        const v4f was = {x[2 * i], x[2 * i + 1], 0.f, 0.f};
+        v4f in = was, y;
+        if (drive) in = (v4f){dsp_soft(was[0] * f->gain) * f->ig, dsp_soft(was[1] * f->gain) * f->ig, 0.f, 0.f};
+        v4f v3 = in - p2, v1 = a1 * p1 + a2 * v3, v2 = p2 + a2 * p1 + a3 * v3;
+        p1 = two * v1 - p1 + tiny, p2 = two * v2 - p2 + tiny;
+        const v4f high = in - k * v1 - v2;
+        y = type == FT_LP12 || type == FT_LP24 ? v2 : type == FT_HP12 || type == FT_HP24 ? high : type == FT_BAND ? v1 : v2 + high;
+        if (twice) {
+            v3 = y - q2, v1 = a1 * q1 + a2 * v3, v2 = q2 + a2 * q1 + a3 * v3;
+            q1 = two * v1 - q1 + tiny, q2 = two * v2 - q2 + tiny;
+            y = type == FT_LP24 ? v2 : y - k * v1 - v2;
+        }
+        y = was * dry + y * mix;
+        x[2 * i] = y[0], x[2 * i + 1] = y[1];
+    }
+    l[0].ic1 = p1[0], r[0].ic1 = p1[1], l[0].ic2 = p2[0], r[0].ic2 = p2[1];
+    if (twice) l[1].ic1 = q1[0], r[1].ic1 = q1[1], l[1].ic2 = q2[0], r[1].ic2 = q2[1];
+}
+#endif
 
 #endif
