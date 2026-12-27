@@ -326,7 +326,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         ("Export a MIDI file".into(), "".into(), Message::ExportMidi),
         ("Export a DAWproject (for other DAWs)".into(), "".into(), Message::ExportProject),
         ("Open a project from another DAW (Ableton Live set, DAWproject)".into(), "".into(), Message::ImportProject),
-        ("Export the song as audio".into(), "".into(), Message::Bounce),
+        ("Export the song as audio".into(), "".into(), Message::ExportOpen),
         ("Export each track separately (stems)".into(), "".into(), Message::ExportStems),
         ("Add a synth track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck")))),
         ("Add a drum track".into(), "".into(), Message::AddTrack(Kind::Instrument, Instrument::kit())),
@@ -430,7 +430,6 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     all.push(("Slower: a lower tempo".into(), "".into(), Message::Nudge(-5.0)));
     all.push(("Start screen (new, recent, templates)".into(), "".into(), Message::ShowHome));
     all.push(("History: undo steps and saved versions".into(), "".into(), Message::SetTab(super::Tab::History)));
-    all.push(("Export audio…".into(), "".into(), Message::ExportOpen));
     for (i, m) in app.set.snapshots.iter().enumerate() {
         all.push((format!("Go to {}", m.name), "".into(), Message::SnapshotRecall(i)));
         all.push((format!("Go to {} on the next bar", m.name), "".into(), Message::SnapshotLaunch(i)));
@@ -628,4 +627,34 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     let of = ways.iter().filter_map(|w| all.iter().find(|c| c.0.starts_with(w)));
     let of = of.map(|(n, k, m)| (n.clone(), super::tips::keys(super::keys::of(m).unwrap_or(k)), m.clone()));
     (std::iter::once(among()).chain(of).collect(), How::Lost)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Set;
+    use crate::ui::View;
+
+    /// One way to say each thing: two that do the same leave you wondering which is right.
+    #[test]
+    fn nothing_is_there_twice() {
+        let mut twice = std::collections::BTreeSet::new();
+        for view in [View::Arrange, View::Clips, View::Mixer, View::Studio] {
+            let mut app = App::new(Set::demo(), None, false);
+            let _ = app.update(Message::SetView(view));
+            let _ = app.update(Message::OpenClip(app.set.tracks[1].clips[0].id));
+            let all = matches(&app, "");
+            assert!(all.len() > 80, "{}", all.len());
+            for (i, a) in all.iter().enumerate() {
+                for b in &all[i + 1..] {
+                    // (a page can be the answer to several questions)
+                    let page = matches!(a.2, Message::SetTab(_) | Message::MoreSetup(_));
+                    if a.0 == b.0 || !page && format!("{:?}", a.2) == format!("{:?}", b.2) {
+                        twice.insert(format!("{:?} and {:?}", a.0, b.0));
+                    }
+                }
+            }
+        }
+        assert!(twice.is_empty(), "{}", twice.into_iter().collect::<Vec<_>>().join("\n"));
+    }
 }
