@@ -1268,6 +1268,20 @@ fn the_stages_box_is_ready() {
     let before = app.set.tracks[0].instrument.clone();
     drive(&mut app, |ui| click(ui, Point::new(1300.0, 130.0)));
     assert!(app.set.tracks[0].instrument != before);
+    // to the ends of it, and the dot's where it's taken hold of
+    for (at, want) in [(Point::new(1450.0, 104.0), (1.0, 1.0)), (Point::new(318.0, 355.0), (0.0, 0.0))] {
+        drive(&mut app, |ui| click(ui, at));
+        let (x, y) = app.xy_values();
+        assert!((x - want.0).abs() < 0.01 && (y - want.1).abs() < 0.01, "{at:?}: {x} {y}");
+        shot(&app, if want.0 > 0.5 { "stage-top-corner" } else { "stage-bottom-corner" });
+    }
+    // and from a loop, a song with parts to jump between is one press away
+    assert!(app.set.markers.is_empty());
+    drive(&mut app, |ui| {
+        ui.click("Make it a song").unwrap();
+    });
+    drive(&mut app, |ui| assert!(ui.find("Main again").is_ok() && ui.find("Make it a song").is_err()));
+    shot(&app, "stage-song");
 }
 
 fn key(app: &mut App, k: &str) {

@@ -27,6 +27,16 @@ impl App {
                     .font(SANS)
                     .color(DIM()),
             );
+            if self.a_loop() {
+                scenes = scenes
+                    .push(
+                        text("Or have your loop laid out with a start, a main part, a break and an end:")
+                            .size(12)
+                            .font(SANS)
+                            .color(DIM()),
+                    )
+                    .push(small("Make it a song", true, MINT(), Message::MakeSong));
+            }
         }
         for (i, m) in self.set.markers.iter().enumerate() {
             let on = self.current_scene() == Some(i);
@@ -93,7 +103,14 @@ impl App {
             ]
             .spacing(6)
             .align_y(Alignment::Center),
-            iced::widget::canvas(Pad { x: xv, y: yv, color: VIOLET() }).width(Fill).height(Fill),
+            iced::widget::canvas(Pad {
+                x: xv,
+                y: yv,
+                names: (name_of(&self.xy.0), name_of(&self.xy.1)),
+                color: VIOLET()
+            })
+            .width(Fill)
+            .height(Fill),
         ]
         .spacing(6);
 
@@ -210,8 +227,13 @@ impl App {
 struct Pad {
     x: f32,
     y: f32,
+    /// what each way moves
+    names: (Option<String>, Option<String>),
     color: Color,
 }
+
+/// The dot stays this far inside, so that all of it's there to be seen and got hold of at the ends too.
+const EDGE: f32 = 20.0;
 
 #[derive(Default)]
 struct PadState {
@@ -228,7 +250,8 @@ impl canvas::Program<Message> for Pad {
         cursor: Cursor,
     ) -> Option<canvas::Action<Message>> {
         let at = |p: Point| {
-            Message::XyMove((p.x / bounds.width).clamp(0.0, 1.0), (1.0 - p.y / bounds.height).clamp(0.0, 1.0))
+            let part = |at: f32, of: f32| ((at - EDGE) / (of - 2.0 * EDGE).max(1.0)).clamp(0.0, 1.0);
+            Message::XyMove(part(p.x, bounds.width), 1.0 - part(p.y, bounds.height))
         };
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
@@ -257,7 +280,25 @@ impl canvas::Program<Message> for Pad {
             f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE());
             f.fill_rectangle(Point::new(0.0, y), Size::new(w, 1.0), LINE());
         }
-        let p = Point::new(self.x * w, (1.0 - self.y) * h);
+        // which way is more of what, where it's moved
+        let mut name = |words: String, at: Point, mid: bool| {
+            f.fill_text(canvas::Text {
+                content: words,
+                position: at,
+                color: DIM(),
+                size: 12.0.into(),
+                font: SANS,
+                align_x: if mid { iced::Alignment::Center.into() } else { iced::Alignment::Start.into() },
+                ..Default::default()
+            });
+        };
+        if let Some(x) = &self.names.0 {
+            name(format!("{x} \u{2192}"), Point::new(w / 2.0, h - EDGE - 22.0), true);
+        }
+        if let Some(y) = &self.names.1 {
+            name(format!("\u{2191} {y}"), Point::new(10.0, EDGE + 8.0), false);
+        }
+        let p = Point::new(EDGE + self.x * (w - 2.0 * EDGE), EDGE + (1.0 - self.y) * (h - 2.0 * EDGE));
         f.stroke(
             &Path::line(Point::new(p.x, 0.0), Point::new(p.x, h)),
             Stroke::default().with_color(alpha(self.color, 0.4)),

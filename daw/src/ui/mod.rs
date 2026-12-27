@@ -5285,12 +5285,21 @@ impl App {
                         self.edit(|x| *x = s);
                         self.selected.clear();
                         (self.open, self.part) = (None, None);
-                        let _ = self.update(Message::SetView(View::Arrange));
+                        // (asked for on the Stage, it's for the parts to jump between there)
+                        let stage = self.view == View::Stage;
+                        if !stage {
+                            let _ = self.update(Message::SetView(View::Arrange));
+                        }
                         let _ = self.update(Message::ToStart);
                         let _ = self.update(Message::ZoomAll);
+                        let next = if stage {
+                            "Press one to play from there"
+                        } else {
+                            "Press Play, then move things about, or Undo"
+                        };
                         let long = self.set.seconds(self.set.length()).round() as u64;
                         self.status = format!(
-                            "Your song has {} parts and lasts {}:{:02}. Press Play, then move things about, or Undo",
+                            "Your song has {} parts and lasts {}:{:02}. {next}",
                             parts.len(),
                             long / 60,
                             long % 60

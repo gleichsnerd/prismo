@@ -51,6 +51,8 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- The Stage: a loop is made a song with parts from there, and the box says which way does what, with all of its dot in
+  sight.
 - The Studio says when a sound has been changed, that it's kept with the song, and can put it back as it came.
 - Something ready-made that's added while a loop plays goes in from the start of it, not where the playhead was.
 - The tour's pages turn with the arrow keys, and its buttons stay where they are. Find knows the ready-made beats and
