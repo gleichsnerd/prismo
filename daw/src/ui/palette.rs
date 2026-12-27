@@ -365,6 +365,8 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     all.push(("Browse sounds, instruments and plugins".into(), "".into(), Message::SetTab(super::Tab::Browse)));
     if let Some(t) = app.track {
         all.push(("Duplicate the track".into(), "".into(), Message::DuplicateTrack(t)));
+        all.push(("Crossfader: put this track on its left".into(), "".into(), Message::Side(t, -1)));
+        all.push(("Crossfader: put this track on its right".into(), "".into(), Message::Side(t, 1)));
         all.push(("Delete the track".into(), "".into(), Message::RemoveTrack(t)));
         let there = |m: Message| Message::MenuDo(vec![Message::SetView(View::Arrange), m]);
         all.push(("Rename the track".into(), "".into(), there(Message::Rename(Some(t)))));

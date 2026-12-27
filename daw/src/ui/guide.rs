@@ -409,31 +409,30 @@ impl App {
             .into()
         };
         let colors = |of: fn(u64, u8) -> Message, id: u64, now: Option<u8>| -> Element<'a, Message> {
-            container(
-                row(TRACK().iter().enumerate().map(|(i, k)| {
-                    let k = *k;
-                    let on = now == Some(i as u8);
-                    button(Space::new().width(28).height(22))
-                        .named(TRACK_NAMES[i])
-                        .on(on)
-                        .padding(0)
-                        .style(move |_, _| button::Style {
-                            background: Some(iced::Background::Color(k)),
-                            // (the one it has is ringed)
-                            border: iced::Border {
-                                color: if on { TEXT() } else { iced::Color::TRANSPARENT },
-                                width: 2.0,
-                                radius: 4.0.into(),
-                            },
-                            ..Default::default()
-                        })
-                        .on_press(Message::MenuDo(vec![of(id, i as u8)]))
-                        .into()
-                }))
-                .spacing(8),
-            )
-            .padding([3, 10])
-            .into()
+            // (by name: under "Turn it into", they'd seem to be what it's turned into)
+            let name = text("Colour").size(11).font(SANS).color(DIM());
+            let all = row(TRACK().iter().enumerate().map(|(i, k)| {
+                let k = *k;
+                let on = now == Some(i as u8);
+                button(Space::new().width(28).height(22))
+                    .named(TRACK_NAMES[i])
+                    .on(on)
+                    .padding(0)
+                    .style(move |_, _| button::Style {
+                        background: Some(iced::Background::Color(k)),
+                        // (the one it has is ringed)
+                        border: iced::Border {
+                            color: if on { TEXT() } else { iced::Color::TRANSPARENT },
+                            width: 2.0,
+                            radius: 4.0.into(),
+                        },
+                        ..Default::default()
+                    })
+                    .on_press(Message::MenuDo(vec![of(id, i as u8)]))
+                    .into()
+            }))
+            .spacing(6);
+            container(column![name, all].spacing(4)).padding([4, 10]).into()
         };
         // a thin line between kinds of thing
         let rule = || -> Element<'a, Message> {
@@ -453,8 +452,7 @@ impl App {
                 let Some((_, c)) = self.set.clip(*id) else { return Space::new().into() };
                 items.push(item("Open", "Double-click", false, vec![Message::OpenClip(*id)]));
                 if self.can_loop(*id) {
-                    let words =
-                        if self.clip_loops().is_some() { "Stop looping" } else { "Loop it while you work on it" };
+                    let words = if self.clip_loops().is_some() { "Stop looping" } else { "Loop it" };
                     items.push(item(words, "Shift+Space", false, vec![Message::OpenClip(*id), Message::LoopClip]));
                 }
                 items.push(rule());
@@ -888,26 +886,30 @@ impl App {
                     let side = |name, to: i8| {
                         small(name, t.side == to, VIOLET(), Message::MenuDo(vec![Message::Side(id, to)]))
                     };
-                    items.push(
-                        container(
-                            row![
-                                text("Crossfader").size(12).font(SANS).width(Fill),
-                                side("Left", -1),
-                                side("Off", 0),
-                                side("Right", 1),
-                            ]
-                            .spacing(4)
-                            .align_y(Alignment::Center),
-                        )
-                        .padding([4, 10])
-                        .into(),
-                    );
+                    // (it's for playing live: where it's to be seen, or where it's been used)
+                    if self.view != super::View::Arrange || t.side != 0 {
+                        items.push(
+                            container(
+                                row![
+                                    text("Crossfader").size(12).font(SANS).width(Fill),
+                                    side("Left", -1),
+                                    side("Off", 0),
+                                    side("Right", 1),
+                                ]
+                                .spacing(4)
+                                .align_y(Alignment::Center),
+                            )
+                            .padding([4, 10])
+                            .into(),
+                        );
+                    }
                     items.push(colors(Message::TrackColor, id, self.set.track(id).map(|t| t.color % 6)));
                     items.push(item("Delete the track", "", true, vec![Message::RemoveTrack(id)]));
                 }
             }
         }
-        n += items.len() as f32 * ITEM_H + 12.0;
+        // (and what's named over the colours)
+        n += items.len() as f32 * ITEM_H + 30.0;
         let at = m.at;
         let mut list = column![].width(Fill);
         for i in items {

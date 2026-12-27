@@ -2817,6 +2817,13 @@ fn a_crossfader_when_its_wanted() {
     use prismo_daw::ui::View;
     let mut app = App::new(Set::demo(), None, false);
     let (a, b) = (app.set.tracks[0].id, app.set.tracks[1].id);
+    // in the menu where there's a crossfader to be seen, and not where there's none
+    for (view, there) in [(View::Arrange, false), (View::Clips, true), (View::Mixer, true)] {
+        let _ = app.update(Message::SetView(view));
+        let _ = app.update(Message::TrackMenu(a));
+        assert_eq!(Simulator::with_size(settings(), SIZE, app.view()).find("Crossfader").is_ok(), there);
+    }
+    let _ = app.update(Message::CloseMenu);
     let _ = app.update(Message::Side(a, -1));
     let _ = app.update(Message::Side(b, 1));
     let _ = app.update(Message::Crossfade(-1.0));

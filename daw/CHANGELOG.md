@@ -51,6 +51,8 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- The crossfader is in a track's menu in Clips and the Mixer, where it is, and in Find; not in Arrange.
+- The colours in a menu say they're colours: they looked like part of Turn it into.
 - Click a clip while another's notes are showing, and its own are shown. Pressing - or + by the
   speed again and again is one thing to undo.
 - Only the new is offered when it's the song that goes round, too.
