@@ -1474,7 +1474,8 @@ fn beats_and_tunes() {
     // another of the same goes after the first, on the same track
     let _ = app.update(Message::UsePattern(first(Part::Drums) + 1));
     assert_eq!(app.set.tracks.len(), 4);
-    assert_eq!(app.set.tracks[0].clips[1].start, 8.0);
+    // (the first goes on to the end of the loop, or there would be silence for the rest of it)
+    assert_eq!((app.set.tracks[0].clips[0].length, app.set.tracks[0].clips[1].start), (16.0, 16.0));
     let _ = app.update(Message::SetTab(Tab::Browse));
     let _ = app.update(Message::BrowseShelf("Beats & tunes".into()));
     shot(&app, "shelf-beats");
@@ -1510,6 +1511,7 @@ fn loops_come_in_on_the_beat() {
     go_on(&mut app, Message::New);
     let _ = app.update(sound());
     assert_eq!(app.set.tempo, 90.0);
+    assert_eq!(app.set.tracks[0].clips[0].length, 16.0, "all round the loop");
     let _ = app.update(Message::Undo);
     assert_eq!(app.set.tempo, 120.0, "one step back");
 }

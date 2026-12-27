@@ -6158,7 +6158,17 @@ impl App {
                 let (a, b) = (self.set.loop_start, self.set.loop_end);
                 let round = (self.set.looping && (a - start).abs() < 1e-6).then_some(b - a);
                 let long = round.filter(|r| *r >= 1.0).map_or(len * 2.0, |r| r.min(len * 2.0));
-                self.edit(|s| made = s.add_clip(track, start, long));
+                // (the first thing in a song is what goes round, and not silence after it)
+                let new = Set::default();
+                let first = self.set.all_tracks().all(|t| t.clips.is_empty())
+                    && round.is_some()
+                    && (a, b) == (new.loop_start, new.loop_end);
+                self.edit(|s| {
+                    made = s.add_clip(track, start, long);
+                    if first {
+                        s.loop_end = start + long;
+                    }
+                });
                 if let Some(c) = made {
                     return self.update(Message::OpenClip(c));
                 }
@@ -7743,12 +7753,16 @@ impl App {
                 // is a step of its own
                 let most = if self.steps.is_some() { self.set.loop_end - bar } else { f64::MAX };
                 let long = if most >= 1.0 { p.length().min(most) } else { p.length() };
+                let fill = self.steps.is_none() && self.view != View::Clips;
                 self.edit(|s| {
                     made = s.add_clip(id, bar, long);
                     if let Some(c) = made.and_then(|c| s.clip_mut(c)) {
                         (c.name, c.notes) = (p.name.into(), p.notes(with));
                         c.notes.retain(|n| n.start < long - 1e-6);
                         c.notes.iter_mut().for_each(|n| n.length = n.length.min(long - n.start));
+                    }
+                    if let Some(c) = made.filter(|_| fill) {
+                        edit::fill_loop(s, c);
                     }
                 });
                 if let Some(c) = made
@@ -7790,6 +7804,7 @@ impl App {
                 let bar = part.as_ref().map_or(bar, |p| p.0);
                 let mut follows = false;
                 let mut made = None;
+                let fill = self.steps.is_none() && self.view != View::Clips;
                 self.edit(|s| {
                     let track = home.unwrap_or_else(|| {
                         let t = s.add_track(p.part.name(), inst);
@@ -7813,8 +7828,10 @@ impl App {
                         c.notes = p.notes(with);
                         made = Some((track, c.id));
                     }
-                    if let (Some((_, c)), Some(_)) = (made, &part) {
-                        edit::fill_part(s, c);
+                    match (made, &part) {
+                        (Some((_, c)), Some(_)) => drop(edit::fill_part(s, c)),
+                        (Some((_, c)), None) if fill => edit::fill_loop(s, c),
+                        _ => {}
                     }
                 });
                 if let Some((t, c)) = made
@@ -9323,6 +9340,7 @@ impl App {
         let mut said = None;
         let mut made = vec![];
         let mut own = 0;
+        let in_grid = self.view == View::Clips;
         self.edit(|s| {
             if empty && let Some((bpm, _)) = loops.iter().flatten().next() {
                 s.tempo = (bpm * 10.0).round() / 10.0;
@@ -9380,6 +9398,10 @@ impl App {
                         transpose: 0.0,
                         ..Default::default()
                     });
+                    // (a loop that a song begins with goes on as long as that goes round)
+                    if empty && found.is_some() && !in_grid {
+                        edit::fill_loop(s, c);
+                    }
                 }
                 new_sounds.push((id, a.clone()));
             }

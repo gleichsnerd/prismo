@@ -243,6 +243,23 @@ pub fn to_fill(set: &Set, clip: u64) -> Option<(f64, String)> {
     (next > c.start + c.length + 1e-6).then(|| (next - c.start, name))
 }
 
+/// Something ready-made at the start of the loop goes on to the end of it, if it goes into it evenly and
+/// there's room: or there'd be silence for the rest, every time round.
+pub fn fill_loop(set: &mut Set, clip: u64) {
+    let (from, to) = (set.loop_start, set.loop_end);
+    let Some((t, c)) = set.clip(clip) else { return };
+    let (long, times) = (to - from, (to - from) / c.length);
+    let room = !t.clips.iter().any(|x| x.id != clip && x.start < to - 1e-6 && x.start + x.length > from + 1e-6);
+    let even = times > 1.5 && (times - times.round()).abs() < 1e-6;
+    if !set.looping || (c.start - from).abs() > 1e-6 || !even || !room || c.looped.is_some() {
+        return;
+    }
+    set_looping(set, clip, true);
+    if let Some(c) = set.clip_mut(clip) {
+        c.length = long;
+    }
+}
+
 /// Repeat a clip to the end of the part of the song it's in. The part's name, if it wasn't already.
 pub fn fill_part(set: &mut Set, clip: u64) -> Option<String> {
     let (length, name) = to_fill(set, clip)?;
@@ -2718,6 +2735,32 @@ mod tests {
             let b = lay_recording(&mut s, t, 2, 0.0, 8.0, 0.0).unwrap();
             assert_eq!(record_over(&mut s, b, |_| ours), (0, 0));
             assert_eq!(s.track(t).unwrap().clips.len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_short_beat_fills_the_loop() {
+        let song = |looping: bool| {
+            let mut s = Set { looping, loop_start: 0.0, loop_end: 16.0, ..Set::default() };
+            let t = s.add_track("Drums", Instrument::kit());
+            (s, t)
+        };
+        let long = |s: &Set, c: u64| s.clip(c).map(|(_, c)| (c.length, c.looped.map(|l| l.end))).unwrap();
+        let (mut s, t) = song(true);
+        let c = s.add_clip(t, 0.0, 8.0).unwrap();
+        fill_loop(&mut s, c);
+        assert_eq!(long(&s, c), (16.0, Some(8.0)));
+        // not if it doesn't go into it evenly, starts elsewhere, there's no loop, or something's there
+        for (looping, at, len, other) in
+            [(true, 0.0, 12.0, None), (true, 4.0, 4.0, None), (false, 0.0, 8.0, None), (true, 0.0, 8.0, Some(12.0))]
+        {
+            let (mut s, t) = song(looping);
+            if let Some(o) = other {
+                s.add_clip(t, o, 4.0);
+            }
+            let c = s.add_clip(t, at, len).unwrap();
+            fill_loop(&mut s, c);
+            assert_eq!(long(&s, c), (len, None));
         }
     }
 
