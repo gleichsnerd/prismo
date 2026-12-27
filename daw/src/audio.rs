@@ -1722,6 +1722,7 @@ impl Player {
             rate: self.rate,
             lead: self.lead,
             playing: self.playing,
+            retaking: self.playing && self.recording_now(),
             watch: self.watch,
             input: &self.raw[..n * self.inputs],
             inputs: self.inputs,
@@ -2362,6 +2363,8 @@ struct Job<'a> {
     rate: f64,
     lead: f64,
     playing: bool,
+    /// what's played or sung now is being recorded onto the timeline
+    retaking: bool,
     watch: u64,
     input: &'a [f32],
     inputs: usize,
@@ -2500,7 +2503,14 @@ impl Job<'_> {
                                 strip.tail = Some((was, run, left - n as u32));
                             }
                         }
-                        play_audio(set, playing(set, track, strip.on, self.lead), pool, at, buf);
+                        // (what's being sung again isn't sung against the last try at it; something that's
+                        // been brought in to sing to is heard)
+                        let again = self.retaking && track.arm && strip.on == On::Song;
+                        let last_try = |c: &crate::model::Clip| {
+                            c.audio.as_ref().and_then(|a| set.sound(a.sound)).is_some_and(|s| s.recorded_here())
+                        };
+                        let clips = playing(set, track, strip.on, self.lead).filter(|c| !again || !last_try(c.0));
+                        play_audio(set, clips, pool, at, buf);
                     }
                     if let crate::model::From::Out(_, k) = track.from {
                         // an output of another track's plugin: heard, but for where it's been
@@ -5703,6 +5713,51 @@ mod tests {
         }
         let at = heard.expect("heard");
         assert!((at - 5.0).abs() < 0.05, "{at}: a beat into the next time round");
+    }
+
+    /// Sung again, the last try isn't heard under it, and is after; but what was brought in to sing
+    /// to is.
+    #[test]
+    fn the_last_try_is_quiet_while_its_sung_again() {
+        for (name, path, quiet) in [("Voice take", "x/Song-Voice-1766700001.wav", true), ("band", "x/band.wav", false)]
+        {
+            let mut pool = none();
+            let tone: Vec<f32> = (0..48000 * 8).map(|i| 0.5 * (i as f32 * 0.03).sin()).collect();
+            pool.sounds.insert(7, Arc::new(crate::pool::Audio::new(tone)));
+            let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
+            let t = s.add_track_of("Voice", Kind::Audio, Instrument::kit());
+            s.sounds.push(crate::model::Sound { id: 7, name: name.into(), path: path.into() });
+            crate::edit::lay_recording(&mut s, t, 7, 0.0, 4.0, 0.0);
+            let (mut p, mut h) = start(&s);
+            h.send(Command::Pool(Arc::new(pool)));
+            let loud = |p: &mut Player| {
+                let mut out = vec![0f32; 2 * 480];
+                (0..20).fold(0f32, |m, _| {
+                    p.process(&mut out);
+                    out.iter().fold(m, |m, x| m.max(x.abs()))
+                })
+            };
+            h.send(Command::Play);
+            assert!(loud(&mut p) > 0.1, "{name}: heard as it is");
+            // (it's only what's being recorded that's quiet)
+            s.track_mut(t).unwrap().arm = true;
+            let plan = Arc::new(crate::plan::plan(&s));
+            h.send(Command::Song {
+                set: Arc::new(s.clone()),
+                plan,
+                instruments: vec![],
+                devices: vec![],
+                values: vec![],
+            });
+            assert!(loud(&mut p) > 0.1, "{name}: its light on is only that");
+            h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
+            loud(&mut p);
+            assert_eq!(loud(&mut p) < 1e-3, quiet, "{name}");
+            h.send(Command::Stop);
+            h.send(Command::Seek(0.0));
+            h.send(Command::Play);
+            assert!(loud(&mut p) > 0.1, "{name}: and again after");
+        }
     }
 
     #[test]

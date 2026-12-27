@@ -32,6 +32,7 @@
 - Record with no tracks says how to begin; with one, it's recorded on. Stopped, the playhead is back
   where the recording starts, for Play to play it.
 - A silent microphone is said a few seconds in, not once you've finished.
+- While you sing something again, the last try is quiet; what you've brought in to sing to isn't.
 - Record over a recording and the new one plays, with the old one kept as a take: both used to
   play at once. What you've dragged in to sing to is left alone.
 - Press record on a track with something you've brought in, and it's recorded on a new track

@@ -1339,6 +1339,16 @@ pub struct Sound {
     pub path: String,
 }
 
+impl Sound {
+    /// Whether it was recorded here, by the name its file was given (its track, and when): what's been
+    /// brought in is for playing with. (Asked while playing, so nothing's made to find out.)
+    pub fn recorded_here(&self) -> bool {
+        let file = self.path.rsplit(['/', '\\']).next().unwrap_or_default();
+        let stem = file.rsplit_once('.').map_or(file, |f| f.0);
+        self.name.ends_with(" take") && stem.split('-').any(|p| p.len() >= 10 && p.bytes().all(|b| b.is_ascii_digit()))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Set {
     pub version: u32,

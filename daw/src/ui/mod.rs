@@ -1242,13 +1242,6 @@ static CARRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// What's said during a count, after how many.
 const THEN_PLAY: &str = "clicks, then play";
 
-/// Whether a sound was recorded here, by the name its file was given (its track, and when): what's
-/// been brought in is for playing with.
-fn was_recorded(s: &Sound) -> bool {
-    let stem = Path::new(&s.path).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    s.name.ends_with(" take") && stem.split('-').any(|p| p.len() >= 10 && p.bytes().all(|b| b.is_ascii_digit()))
-}
-
 /// While it records, and what comes in is silence.
 const NO_SOUND_IN: &str = "Can't hear anything yet";
 
@@ -2777,7 +2770,7 @@ impl App {
     /// one would lie on top of the other. (Not if its Rec was pressed: then that's what's wanted.)
     fn beside_the_backing(&mut self) {
         let backing = |c: &Clip| {
-            let brought = |id: u64| self.set.sounds.iter().any(|s| s.id == id && !was_recorded(s));
+            let brought = |id: u64| self.set.sounds.iter().any(|s| s.id == id && !s.recorded_here());
             !c.mute && c.start + c.length > self.playhead + 0.25 && c.audio.as_ref().is_some_and(|a| brought(a.sound))
         };
         let on = self.track.and_then(|t| self.set.track(t));
@@ -9903,7 +9896,7 @@ impl App {
                 let mut new = edit::lay_recording(s, *track, id, from, a.frames as f64 / rate, late);
                 if let Some(c) = new.filter(|_| !mute(a)) {
                     let sounds = s.sounds.clone();
-                    let ours = |id: u64| sounds.iter().any(|x| x.id == id && was_recorded(x));
+                    let ours = |id: u64| sounds.iter().any(|x| x.id == id && x.recorded_here());
                     let (gone, kept) = edit::record_over(s, c, ours);
                     over = (over.0 + gone, over.1 + kept);
                 } else if let Some(c) = new
