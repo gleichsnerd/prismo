@@ -4572,6 +4572,39 @@ fn numbers_can_be_typed() {
     assert_eq!((app.set.meters[0].num, app.set.meters[0].den), (3, 4), "{}", app.status);
 }
 
+/// While a clip's dragged, where it would start is said; and if that's out of step, so is what to do.
+#[test]
+fn a_dragged_clip_says_where() {
+    let mut app = App::new(Set::demo(), None, false);
+    let keys = app.set.tracks[3].clips[0].id;
+    let _ = app.update(Message::SelectClip(Some(keys)));
+    let start = app.set.clip(keys).unwrap().1.start;
+    assert_eq!(start % 4.0, 0.0);
+    let at = |app: &App, b: f64| Point::new(beat_x(app, b), row_y(3));
+    let pic = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui/dragged-tiny-skia.png");
+    let _ = std::fs::create_dir_all(pic.parent().unwrap());
+    let theme = app.theme();
+    let (from, to, bar) = (at(&app, start + 2.0), at(&app, start + 11.0), at(&app, start + 13.0));
+    drive(&mut app, |ui| {
+        press(ui, from);
+        for p in [bar, to] {
+            ui.point_at(p);
+            ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+        }
+        let snap = ui.snapshot(&theme).unwrap();
+        let _ = std::fs::remove_file(&pic);
+        assert!(snap.matches_image(pic.with_file_name("dragged.png")).unwrap());
+        release(ui, to);
+    });
+    assert_eq!(app.set.clip(keys).unwrap().1.start, start + 9.0);
+    assert!(app.status.starts_with("It starts at beat 2 of bar"), "{}", app.status);
+    // back in step there's nothing to say
+    let (a, b) = (at(&app, start + 11.0), at(&app, start + 10.0));
+    app.status.clear();
+    drive(&mut app, |ui| drag(ui, a, b));
+    assert_eq!((app.set.clip(keys).unwrap().1.start, app.status.as_str()), (start + 8.0, ""));
+}
+
 /// A clumsy hand does no harm: a shake isn't a drag, a drag can be called off, and what can't be is explained.
 #[test]
 fn dragging_forgives() {

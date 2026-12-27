@@ -154,6 +154,19 @@ fn land(set: &Set, b: f64, zoom: f32, grid: f64, was: Option<f64>) -> f64 {
     }
 }
 
+/// A place in the song, as it's said, and whether it's the start of a bar.
+pub fn place(set: &Set, beat: f64) -> (String, bool) {
+    let (bar, from, _) = time::bar_of(set, beat + 1e-6);
+    let into = (beat - from).max(0.0);
+    let (whole, part) = ((into + 1e-4).floor(), (into + 1e-4).fract());
+    let said = match (whole as u32, part > 1e-3) {
+        (0, false) => return (format!("bar {}", bar + 1), true),
+        (n, false) => format!("beat {} of bar {}", n + 1, bar + 1),
+        (n, true) => format!("just after beat {} of bar {}", n + 1, bar + 1),
+    };
+    (said, false)
+}
+
 // ---- the ruler -----------------------------------------------------------------------------
 
 pub struct Ruler<'a> {
@@ -1108,6 +1121,29 @@ impl canvas::Program<Message> for Lanes<'_> {
                     draw_clip(&mut f, self, r, c, t.kind, track_color(t.color), true, 0.9, false);
                 }
             }
+        }
+        // (and where the one that's held would start)
+        if let (Some(Drag::Move { start, row, by, rows, .. }), Some(_)) = (&state.drag, moving) {
+            let (said, on) = place(self.set, start + by);
+            let color = if on { MINT() } else { AMBER() };
+            let x = self.x(start + by);
+            f.fill_rectangle(Point::new(x - 1.0, 0.0), Size::new(2.0, h), alpha(color, 0.8));
+            let from = self.rows[..*row].iter().filter(|r| r.lane.is_none()).count() as i32;
+            let r = track_rows[(from + rows).clamp(0, track_rows.len() as i32 - 1) as usize];
+            let said = format!("Starts at {said}");
+            let size = Size::new(said.chars().count() as f32 * 5.8 + 14.0, 20.0);
+            let at = Point::new(x.min(w - size.width - 4.0).max(4.0), r.y + r.h - 26.0);
+            let tag = Path::rounded_rectangle(at, size, 4.0.into());
+            f.fill(&tag, BG());
+            f.stroke(&tag, Stroke::default().with_width(1.0).with_color(color));
+            f.fill_text(Text {
+                content: said,
+                position: Point::new(at.x + 7.0, at.y + 3.5),
+                color: TEXT(),
+                size: 11.0.into(),
+                font: SANS,
+                ..Text::default()
+            });
         }
         if let Some(Drag::Box { from, to }) = state.drag {
             let pos = Point::new(from.x.min(to.x), from.y.min(to.y));

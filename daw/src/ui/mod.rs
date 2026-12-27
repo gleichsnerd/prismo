@@ -6538,6 +6538,9 @@ impl App {
                 let mut ids = vec![];
                 let home = |s: &Set, id: u64| s.clip(id).map(|(t, c)| (t.id, c.audio.is_some()));
                 let from: Vec<_> = sel.iter().filter_map(|id| home(&self.set, *id)).collect();
+                let first =
+                    |s: &Set, of: &[u64]| of.iter().filter_map(|c| s.clip(*c)).map(|(_, c)| c.start).reduce(f64::min);
+                let was = first(&self.set, &sel);
                 self.edit(|s| ids = edit::move_clips(s, &sel, by, rows, &order, copy));
                 self.selected = ids;
                 let to: Vec<_> = self.selected.iter().filter_map(|id| home(&self.set, *id)).collect();
@@ -6554,6 +6557,16 @@ impl App {
                         "Couldn't put it there: notes go on a synth, drum or piano track".into()
                     };
                 } else {
+                    // (what was in step with the bars, and isn't now, may not be meant to be)
+                    let on = |b: f64| timeline::place(&self.set, b).1;
+                    if let (Some(a), Some(b)) = (was, first(&self.set, &self.selected))
+                        && on(a)
+                        && !on(b)
+                    {
+                        let (said, _) = timeline::place(&self.set, b);
+                        self.status =
+                            format!("It starts at {said} now. To have it in step, drag it to the start of a bar");
+                    }
                     self.say_if_stacked();
                 }
                 if self.open.is_some_and(|o| !self.selected.contains(&o) && self.set.clip(o).is_none()) {
