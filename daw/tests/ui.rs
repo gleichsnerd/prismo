@@ -3080,6 +3080,55 @@ fn a_changed_sound() {
     }
 }
 
+/// A click on a track's name that's over at once: the button's up before the name could be let go of. The track
+/// isn't carried off by wherever the mouse goes next.
+#[test]
+fn a_quick_click_carries_nothing() {
+    let mut app = App::new(Set::demo(), None, false);
+    let order = |app: &App| app.set.tracks.iter().map(|t| t.id).collect::<Vec<_>>();
+    let was = order(&app);
+    let _ = app.update(Message::TrackHold(was[0]));
+    let _ = app.update(Message::ButtonUp);
+    let _ = app.update(Message::TrackOver(was[2]));
+    assert_eq!(order(&app), was);
+    // held on to, it's carried, and one Undo has it back
+    let _ = app.update(Message::TrackHold(was[0]));
+    let _ = app.update(Message::TrackOver(was[2]));
+    let _ = app.update(Message::ButtonUp);
+    assert_ne!(order(&app), was);
+    let now = order(&app);
+    let _ = app.update(Message::TrackOver(was[3]));
+    assert_eq!(order(&app), now);
+    let _ = app.update(Message::Undo);
+    assert_eq!(order(&app), was);
+}
+
+/// Delete, with a track just clicked: an empty one goes; one with music on it doesn't, and it says what to do.
+#[test]
+fn delete_for_a_track() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Instrument, prismo_daw::model::Instrument::sampler("Grand piano")));
+    let (full, bare) = (app.set.tracks[0].id, app.track.unwrap());
+    let has = |app: &App, id| app.set.track(id).is_some();
+    let _ = app.update(Message::SelectTrack(full));
+    key(&mut app, "Delete");
+    assert!(has(&app, full) && app.status.contains("has music on it"), "{}", app.status);
+    let _ = app.update(Message::SelectTrack(bare));
+    key(&mut app, "Delete");
+    assert!(!has(&app, bare) && app.status.starts_with("Deleted Grand piano"), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert!(has(&app, bare));
+    // the last clip on a track, and pressed once too often: the track stays
+    let _ = app.update(Message::AddMarker(0.0));
+    let made = app.set.tracks.iter().find(|t| t.id == full).unwrap().clips.iter().map(|c| c.id).collect::<Vec<_>>();
+    let _ = app.update(Message::SelectTrack(full));
+    let _ = app.update(Message::SelectClips(made));
+    key(&mut app, "Delete");
+    assert!(app.set.track(full).unwrap().clips.is_empty());
+    key(&mut app, "Delete");
+    assert!(has(&app, full) && app.status.starts_with("Nothing's chosen"), "{}", app.status);
+}
+
 #[test]
 fn a_crossfader_when_its_wanted() {
     use prismo_daw::ui::View;
@@ -7058,7 +7107,7 @@ fn another_track_lets_go_of_the_clip() {
             key(&mut app, "Up");
         }
         key(&mut app, "Delete");
-        assert!(app.set.clip(c).is_some() && app.status.starts_with("Nothing's chosen"), "{}", app.status);
+        assert!(app.set.clip(c).is_some() && app.status.contains(" has music on it"), "{}", app.status);
         // but what's been copied can be pasted there
         let _ = app.update(Message::SelectClip(Some(c)));
         key(&mut app, "Cmd+C");

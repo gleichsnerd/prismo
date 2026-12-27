@@ -484,6 +484,8 @@ pub enum Message {
     TrackHold(u64),
     TrackOver(u64),
     TrackDrop,
+    /// the mouse's button has come up, wherever it is
+    ButtonUp,
     /// something in Browse is taken hold of, and let go of over the song: on a track (or under them
     /// all), at a beat
     PickUp(Hear),
@@ -1187,6 +1189,9 @@ pub struct App {
     asked: Option<std::time::Instant>,
     /// whether they were laid down as a clip went round
     fresh_laid: bool,
+    /// the track that was clicked last, if nothing's been changed since (by how many edits there'd been): it's
+    /// what Delete is for
+    in_hand: Option<(u64, u64)>,
     /// The last clip begun with something ready-made, and what key and chords that was fitted to.
     ready: Option<(u64, Option<crate::patterns::Harmony>)>,
     /// when what the status says was said
@@ -1254,9 +1259,6 @@ fn loud_or_quiet(a: &Audio) -> Option<&'static str> {
     let most = a.peaks.iter().map(top).fold(0f32, f32::max);
     (most < 0.03).then_some("Recorded, but very quietly. Turn the input up, or move closer")
 }
-
-/// Whether a track's being carried: letting go of it anywhere at all is letting go.
-static CARRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Said while Record waits for the input.
 /// What's said during a count, after how many.
@@ -2197,6 +2199,7 @@ impl App {
             fresh: vec![],
             asked: None,
             fresh_laid: false,
+            in_hand: None,
             ready: None,
             said: std::time::Instant::now(),
             lit: None,
@@ -3081,7 +3084,7 @@ impl App {
             self.renaming = None;
             let _ = self.act(Message::Released);
         }
-        if !matches!(message, Message::Tick | Message::Released | Message::Noop | Message::BackUp) {
+        if !matches!(message, Message::Tick | Message::Released | Message::Noop | Message::BackUp | Message::ButtonUp) {
             self.doing = step_name(&message);
         }
         // a slider or knob let go of ends its gesture whatever comes next
@@ -5484,6 +5487,7 @@ impl App {
             Message::HoldClips(id) => self.track = Some(id),
             Message::SelectTrack(id) => {
                 self.track = Some(id);
+                self.in_hand = Some((id, self.edits));
                 // (clips on others are let go of: with this one lit, Delete would take away something
                 // that isn't what's being looked at)
                 let set = &self.set;
@@ -5965,7 +5969,6 @@ impl App {
                 (self.name_twice, self.strip_held) = (twice, (!twice).then_some((id, now)));
                 if self.set.track(id).is_some_and(|t| t.kind != Kind::Master) {
                     self.carry = Some((id, false));
-                    CARRYING.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 return self.update(Message::SelectTrack(id));
             }
@@ -5989,11 +5992,9 @@ impl App {
             }
             Message::PickUp(h) => {
                 self.holding = Some(h);
-                CARRYING.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             Message::PutDown(h) => {
                 // (it wasn't dragged anywhere)
-                CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
                 self.holding = None;
                 // twice, quickly, and it's to be used: as its first button would
                 let now = std::time::Instant::now();
@@ -6026,7 +6027,6 @@ impl App {
                 return self.update(Message::DropOn(track, self.playhead.max(0.0)));
             }
             Message::DropOn(track, beat) => {
-                CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
                 let Some(h) = self.holding.take() else { return Task::none() };
                 self.track = track.filter(|t| self.set.track(*t).is_some_and(|t| h.suits(t)));
                 if h.effect() && self.track.is_none() {
@@ -6041,8 +6041,11 @@ impl App {
                     Hear::File(p) => Message::AddSample(p),
                 });
             }
+            Message::ButtonUp if self.carry.is_some() || self.holding.is_some() => {
+                return self.update(Message::TrackDrop);
+            }
+            Message::ButtonUp => {}
             Message::TrackDrop => {
-                CARRYING.store(false, std::sync::atomic::Ordering::Relaxed);
                 if self.holding.take().is_some() {
                     self.status = if matches!(self.view, View::Arrange | View::Clips) {
                         "To put it in the song, drag it up onto a track, or press its button"
@@ -6344,6 +6347,7 @@ impl App {
 
             // clips
             Message::SelectClip(c) => {
+                self.in_hand = None;
                 self.selected = c.into_iter().collect();
                 if let Some(c) = c
                     && let Some((t, _)) = self.set.clip(c)
@@ -6492,6 +6496,29 @@ impl App {
                         }
                     });
                     self.after_history();
+                } else if let Some((id, _)) =
+                    self.in_hand.filter(|(id, edits)| *edits == self.edits && self.track == Some(*id))
+                {
+                    let Some(t) = self.set.track(id) else { return Task::none() };
+                    let bare = t.clips.is_empty()
+                        && t.slots.is_empty()
+                        && matches!(t.kind, Kind::Instrument | Kind::Audio | Kind::Group)
+                        && self.set.children(id).next().is_none()
+                        && self.set.layers(id).next().is_none();
+                    if bare {
+                        return self.act(Message::RemoveTrack(id));
+                    }
+                    // (a key pressed by mistake mustn't take away all that's on it)
+                    self.status = match t.kind {
+                        Kind::Master => "The master stays: the whole song goes through it".into(),
+                        Kind::Instrument | Kind::Audio => {
+                            format!(
+                                "{} has music on it, so it's still here. To delete it, right-click its name",
+                                t.name
+                            )
+                        }
+                        _ => format!("Other tracks use {}. To delete it, right-click its name", t.name),
+                    };
                 } else {
                     self.status =
                         "Nothing's chosen. Click a clip first, or right-click a track's name to delete it".into();
@@ -10372,10 +10399,10 @@ impl App {
             iced::window::close_events().map(Message::WindowClosed),
             iced::event::listen_with(|e, _, _| match e {
                 iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::FileDropped(p)),
-                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
-                    if CARRYING.load(std::sync::atomic::Ordering::Relaxed) =>
-                {
-                    Some(Message::TrackDrop)
+                // (always, and it's looked at here whether it lets go of anything: a click that's over at once
+                // has the button up before what it picked up is known about)
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+                    Some(Message::ButtonUp)
                 }
                 // a key let go of somewhere else is never heard about
                 iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::PianoOff),

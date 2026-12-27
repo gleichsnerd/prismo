@@ -51,6 +51,8 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- A very quick click (or a tap) on a track's name could leave the track following the mouse, and moved. No more.
+- Delete takes away an empty track that's been clicked. One with music on it stays, and it says how to delete it.
 - Setup can play a test sound, to hear whether anything comes out and where. (Find has it under “no sound”, too.)
 - The Stage: a loop is made a song with parts from there, and the box says which way does what, with all of its dot in
   sight.

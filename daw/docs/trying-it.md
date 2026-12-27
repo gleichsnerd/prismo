@@ -47,7 +47,8 @@ the screen and the line at the bottom of the window say most of it.
 **Sound**
 
 - [ ] It opens, and *Hear the demo song* sounds right all through: no crackling, nothing far too loud.
-- [ ] Setup shows your speakers or headphones, and changing between them works.
+- [ ] Setup shows your speakers or headphones, and changing between them works. *Play a test sound* is
+      heard from each.
 
 **Singing** (with headphones)
 
@@ -71,6 +72,9 @@ the screen and the line at the bottom of the window say most of it.
 **Files**
 
 - [ ] Save, close Prismo, open it again: it's all there, recordings too.
+- [ ] Change something and press Cmd+Q. It asks before it closes.
+- [ ] In a new song, make a beat, wait ten seconds, then Force Quit Prismo. Open it again: *Carry on with
+      your song* is the first thing there, and has all of it.
 - [ ] *Export*, and play the file somewhere else.
 - [ ] Open a Live set or a MIDI file of your own.
 
