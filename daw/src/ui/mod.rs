@@ -460,6 +460,8 @@ pub enum Message {
     /// one of the clips that are chosen has been taken hold of, on this track: the rest go with it
     HoldClips(u64),
     RenameTrack(u64, String),
+    /// never mind the name being written: whatever it's of has the one it had
+    NameBack,
     SetInstrument(u64, String),
     Mute(u64),
     Solo(u64),
@@ -5582,6 +5584,15 @@ impl App {
                 self.named = Some((id, now));
                 return self.update(Message::TrackHold(id));
             }
+            Message::NameBack => {
+                (self.renaming, self.launcher.naming) = (None, None);
+                if self.gesture_name.starts_with("Rename")
+                    && let Some(was) = self.gesture.take()
+                {
+                    self.set = was;
+                    self.after_history();
+                }
+            }
             Message::RenameTrack(id, name) => self.gesture(|s| {
                 if let Some(t) = s.track_mut(id) {
                     t.name = name;
@@ -6676,8 +6687,11 @@ impl App {
                 if made.is_empty() {
                     self.status =
                         "The playhead isn't over it. Click the ruler where you want the cut, then split".into();
+                } else {
+                    // (only what's after the cut: Delete straight away's for that, not for all of it)
+                    self.selected = made;
+                    self.status = "Cut in two. The part after the cut is chosen: drag it, or press Delete".into();
                 }
-                self.selected.extend(made);
             }
             Message::Join => {
                 let sel = self.selected.clone();

@@ -175,7 +175,8 @@ fn clips_on_the_timeline() {
     // split at the playhead, then join
     let _ = app.update(Message::Seek(28.0));
     let _ = app.update(Message::Split);
-    assert_eq!(app.selected.len(), 2);
+    assert!(app.selected.len() == 1 && app.selected != [made], "the part after the cut");
+    let _ = app.update(Message::ToggleClip(made));
     let _ = app.update(Message::Join);
     assert_eq!(app.set.clip(made).unwrap().1.length, 12.0);
     // the ruler: a click moves the playhead, a drag sets the loop
@@ -969,6 +970,9 @@ fn clips_that_carry_turn_to_audio_and_go_together() {
     let _ = app.update(Message::SelectClip(Some(first)));
     let _ = app.update(Message::Split);
     assert_eq!(clips(&app).map(|c| c.len()), [2, 2]);
+    // (chosen beside what's after the cut, and let go of again: both of them, each time)
+    let _ = app.update(Message::ToggleClip(first));
+    assert_eq!(app.selected.len(), 4);
     let _ = app.update(Message::ToggleClip(first));
     assert_eq!(app.selected.iter().filter(|c| app.set.clip(**c).unwrap().1.start == 4.0).count(), 0);
 }
@@ -4856,12 +4860,57 @@ fn a_bar_is_left_empty() {
     assert_eq!(app.set, Set::demo());
     menu(&mut app, "Split here");
     assert_eq!(spans(&app), [(0.0, 5.0), (5.0, c.length - 5.0)]);
+    // Delete straight after takes the later part, not both
+    let _ = app.update(Message::DeleteSelected);
+    assert_eq!(spans(&app), [(0.0, 5.0)]);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::SelectClip(Some(c.id)));
     // with nothing chosen, or nothing there, it says so
     let _ = app.update(Message::EmptyBar(400.0));
     assert!(app.status.contains("nothing of it in bar 101"), "{}", app.status);
     let _ = app.update(Message::SelectClip(None));
     let _ = app.update(Message::EmptyBar(0.0));
     assert!(app.status.starts_with("Choose a clip first"), "{}", app.status);
+}
+
+/// Escape while a name's being written gives back the one there was, with nothing to undo.
+#[test]
+fn escape_gives_the_name_back() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (t, c) = (app.set.tracks[1].id, app.set.tracks[1].clips[0].id);
+    let _ = app.update(Message::OpenClip(c));
+    let _ = app.update(Message::Rename(Some(t)));
+    let boxes = [("Track name", Some("rename")), ("Project name", None), ("Clip name", None)];
+    for (what, id) in boxes {
+        let mut spot = None;
+        drive(&mut app, |ui| {
+            spot = match (id, what) {
+                (Some(id), _) => ui.find(iced_test::selector::id(id)).ok().map(|b| b.bounds().center()),
+                (_, "Project name") => Some(Point::new(120.0, 23.0)),
+                _ => Some(Point::new(80.0, ui.find("Loop it").unwrap().bounds().center_y())),
+            };
+        });
+        let spot = spot.unwrap();
+        drive(&mut app, |ui| {
+            click(ui, spot);
+            ui.typewrite("zz");
+        });
+        assert_ne!(app.set, Set::demo(), "{what} was written in");
+        drive(&mut app, |ui| {
+            click(ui, spot);
+            ui.tap_key(iced::keyboard::key::Named::Escape);
+        });
+        assert_eq!(app.set, Set::demo(), "{what}");
+        assert!(app.renaming.is_none() && app.open == Some(c));
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.set, Set::demo());
+    }
+    // Enter keeps it
+    let _ = app.update(Message::Rename(Some(t)));
+    let _ = app.update(Message::RenameTrack(t, "Low".into()));
+    let _ = app.update(Message::Rename(None));
+    let _ = app.update(Message::NameBack);
+    assert_eq!(app.set.track(t).unwrap().name, "Low");
 }
 
 /// One press of Escape puts Find away, though it's being written in.

@@ -70,7 +70,7 @@ pub struct State {
     pub turned: Vec<Turned>,
     /// where what was just laid on the timeline begins, to go to once it's all stopped
     pub began: Option<f64>,
-    naming: Option<u64>,
+    pub(super) naming: Option<u64>,
     /// the row something was let go over, until it's there
     pub into: Option<usize>,
 }
@@ -1072,6 +1072,7 @@ impl App {
                     .id("scene")
                     .on_input(move |n| Message::SceneName(id, n))
                     .on_submit(Message::SceneRename(None))
+                    .on_escape(Message::NameBack)
                     .size(12)
                     .width(160)
                     .padding([4, 7])

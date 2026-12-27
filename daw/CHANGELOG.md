@@ -51,6 +51,8 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- After a split, only the part after the cut is chosen, so Delete takes out that and not both.
+- Escape while you're typing a name gives back the old one.
 - Right-click a clip to split it there, or to leave that bar empty. One press of Escape closes Find while you're typing in it.
 - Click a note and it says which chord it's in. "Change this chord" has others that go with the song, to try one after another.
 - Something to do that's looked for among the sounds ("fade out", say) is offered there.
