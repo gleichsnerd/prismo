@@ -2840,6 +2840,48 @@ fn echo_on_and_off_by_asking() {
     assert_eq!(app.set.tracks[0].devices, had);
 }
 
+/// Not that beat? There's another, and another, till it's changed by hand.
+#[test]
+fn another_beat_or_tune() {
+    use prismo_daw::model::Instrument;
+    use prismo_daw::ui::View;
+    for view in [View::Arrange, View::Clips] {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::SetView(view));
+        let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::kit()));
+        let id = app.track.unwrap();
+        let _ = app.update(Message::ReadyMade(id));
+        let clip = |a: &App| {
+            let t = &a.set.tracks[0];
+            t.clips.first().or(t.slots.first().map(|s| &s.clip)).unwrap().clone()
+        };
+        let first = clip(&app);
+        let mut been = vec![first.name.clone()];
+        for _ in 0..7 {
+            drive(&mut app, |ui| {
+                ui.click("Another one").unwrap();
+            });
+            let c = clip(&app);
+            assert!(!been.contains(&c.name) && c.id == first.id && c.length >= first.length, "{}", c.name);
+            been.push(c.name);
+        }
+        if view == View::Arrange {
+            shot(&app, "another-one");
+        }
+        // round to the first again, and Undo goes back one
+        let _ = app.update(Message::AnotherOne);
+        assert_eq!((clip(&app).name, clip(&app).notes), (first.name.clone(), first.notes.clone()));
+        let _ = app.update(Message::Undo);
+        assert_eq!(clip(&app).name, been[7]);
+        drive(&mut app, |ui| assert!(ui.find("Another one").is_ok()));
+        // once it's theirs, it isn't offered to be thrown away
+        let mut mine = app.set.clone();
+        mine.clip_mut(first.id).unwrap().notes.pop();
+        app.set = mine;
+        drive(&mut app, |ui| assert!(ui.find("Another one").is_err()));
+    }
+}
+
 #[test]
 fn a_crossfader_when_its_wanted() {
     use prismo_daw::ui::View;
@@ -3316,7 +3358,7 @@ fn a_piano_from_nothing() {
     shot(&app, "path-two");
     drive(&mut app, |ui| {
         assert!(ui.find("Play it yourself").is_ok() && ui.find("+ Add a clip").is_ok());
-        ui.click("Start with a tune").unwrap();
+        ui.click("Start with chords").unwrap();
     });
     let c = &app.set.tracks[0].clips[0];
     assert!(!c.notes.is_empty() && app.set.tracks.len() == 1);
@@ -3379,7 +3421,7 @@ fn no_page_is_a_dead_end() {
     let _ = app.update(Message::AddTrack(Kind::Instrument, prismo_daw::model::Instrument::sampler("Harp")));
     let _ = app.update(Message::SetTab(Tab::Editor));
     drive(&mut app, |ui| {
-        ui.click("Start with a tune").unwrap();
+        ui.click("Start with chords").unwrap();
     });
     let t = &app.set.tracks[0];
     assert_eq!((t.slots.len(), t.clips.len()), (1, 0));

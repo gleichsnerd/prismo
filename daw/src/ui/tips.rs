@@ -235,6 +235,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Cue(_) => ("Hear this track in your headphones, whatever its fader does", ""),
         MatchTwins => ("The same clip is on this track elsewhere. This gives those the changes you've made here", ""),
         OpenClip(_) => ("Show what's in this clip, to change it", ""),
+        AnotherOne => ("Try another in its place. Undo goes back to the one before", ""),
         OnlyNew => ("What was in the clip before stops playing. It's kept as another take, to go back to", ""),
         InTime => ("What you've just played, moved onto the beat. The notes and how hard you played them stay", ""),
         Balance => ("Listens to each track, and sets its fader for what it is: drums, bass, chords or a tune", ""),

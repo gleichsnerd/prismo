@@ -382,6 +382,8 @@ pub enum Message {
     InTime,
     /// what's just been played over a clip's notes is to be instead of them
     OnlyNew,
+    /// another ready-made beat or tune, in place of the one just begun with
+    AnotherOne,
     /// the part of the open recording to take from another (song beats), or none
     MarkPart(Option<(f64, f64)>),
     /// take what's marked out of a recording, closing the gap or not
@@ -1171,6 +1173,8 @@ pub struct App {
     asked: Option<std::time::Instant>,
     /// whether they were laid down as a clip went round
     fresh_laid: bool,
+    /// The last clip begun with something ready-made, and what key and chords that was fitted to.
+    ready: Option<(u64, Option<crate::patterns::Harmony>)>,
     /// when what the status says was said
     said: std::time::Instant,
     /// the track whose R was lit by pressing Record, not by hand
@@ -1524,6 +1528,7 @@ fn step_name(m: &Message) -> String {
         "Balanced" => "Balance the tracks",
         "InTime" => "Tidy what was played",
         "OnlyNew" => "Keep only what was just played",
+        "AnotherOne" => "Try another beat or tune",
         "FillPart" => "Repeat a clip through its part",
         "MatchTwins" => "Change copies to match",
         "ImportAudio" | "SoundsLoaded" => "Bring in a sound",
@@ -2138,6 +2143,7 @@ impl App {
             fresh: vec![],
             asked: None,
             fresh_laid: false,
+            ready: None,
             said: std::time::Instant::now(),
             lit: None,
             carry: None,
@@ -2532,6 +2538,32 @@ impl App {
             self.edits += 1;
             self.sync();
         }
+    }
+
+    /// The clip begun with something ready-made, if it's still just that and it's the one in hand; and
+    /// what's next to try in its place.
+    fn another(&self) -> Option<(u64, &'static crate::patterns::Pattern)> {
+        use crate::patterns::{ALL, Part};
+        let (id, with) = self.ready?;
+        let (t, c) = self.set.clip(id)?;
+        if self.recording || self.open != Some(id) && !self.selected.contains(&id) {
+            return None;
+        }
+        let first = panel::part_for(t);
+        // (after all the chords, the tunes, and the other way about)
+        let then = match first {
+            Part::Chords => Some(Part::Melody),
+            Part::Melody => Some(Part::Chords),
+            _ => None,
+        };
+        let of = |part| ALL.iter().filter(move |p| p.part == part);
+        let all: Vec<_> = of(first).chain(then.into_iter().flat_map(of)).collect();
+        let at = all.iter().position(|p| p.name == c.name && p.notes(with) == c.notes)?;
+        let next = all[(at + 1) % all.len()];
+        // (one that's longer mustn't go over what comes after)
+        let end = c.start + c.length.max(next.length());
+        let room = !t.clips.iter().any(|x| x.id != id && x.start < end - 1e-6 && x.start + x.length > c.start + 1e-6);
+        room.then_some((id, next))
     }
 
     /// Get ready for something, which will be a step for Undo itself: this isn't one.
@@ -4666,6 +4698,29 @@ impl App {
                 if let Some(p) = part {
                     self.status = format!("It plays to the end of {p}. Drag its right edge for less or more");
                 }
+            }
+            Message::AnotherOne => {
+                let Some((c, p)) = self.another() else { return Task::none() };
+                let Some((_, with)) = self.ready else { return Task::none() };
+                self.edit(|s| {
+                    let Some(total) = s.clip(c).map(|(_, c)| c.length) else { return };
+                    edit::set_looping(s, c, false);
+                    if let Some(c) = s.clip_mut(c) {
+                        (c.name, c.notes, c.length) = (p.name.into(), p.notes(with), p.length());
+                    }
+                    // (as long as the last was)
+                    if total > p.length() + 1e-6 {
+                        edit::set_looping(s, c, true);
+                        if let Some(c) = s.clip_mut(c) {
+                            c.length = total;
+                        }
+                    }
+                });
+                self.notes.clear();
+                let go = if self.open == Some(c) { self.act(Message::OpenClip(c)) } else { Task::none() };
+                let hear = if self.playing { "" } else { "Press Play to hear it. " };
+                self.status = format!("{}. {hear}Undo goes back to the one before", p.name);
+                return go;
             }
             Message::OnlyNew => {
                 let over = self.played_over();
@@ -7803,15 +7858,9 @@ impl App {
                 }
             }
             Message::ReadyMade(id) => {
-                use crate::patterns::{ALL, Part};
                 let Some(t) = self.set.track(id) else { return Task::none() };
-                let part = match &t.instrument {
-                    Instrument::Kit { .. } => Part::Drums,
-                    i if i.label().starts_with("Bass") => Part::Bass,
-                    _ if t.name.starts_with(Part::Melody.name()) => Part::Melody,
-                    _ => Part::Chords,
-                };
-                let Some(p) = ALL.iter().find(|p| p.part == part) else { return Task::none() };
+                let part = panel::part_for(t);
+                let Some(p) = crate::patterns::ALL.iter().find(|p| p.part == part) else { return Task::none() };
                 let (_, bar, _) = time::bar_of(&self.set, self.playhead.max(0.0));
                 let mut made = None;
                 let with = Harmony::of(&self.set, bar);
@@ -7831,6 +7880,7 @@ impl App {
                         edit::fill_loop(s, c);
                     }
                 });
+                self.ready = made.map(|c| (c, with)).filter(|_| self.steps.is_none());
                 if let Some(c) = made
                     && self.view == View::Clips
                 {

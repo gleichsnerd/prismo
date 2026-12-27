@@ -904,6 +904,7 @@ impl App {
                     if tight { tip(said, self.status.clone(), "", Position::Top) } else { said.into() }
                 },
                 (!self.played_over().is_empty()).then(|| small_at("Only the new", true, MINT(), Message::OnlyNew, Position::Top)),
+                self.another().map(|_| small_at("Another one", true, MINT(), Message::AnotherOne, Position::Top)),
                 (!self.loose().is_empty()).then(|| small_at("Tidy what I played", true, MINT(), Message::InTime, Position::Top)),
                 self.just_made().then(|| small_at("Show it", true, MINT(), Message::ShowMade, Position::Top)),
                 taken,

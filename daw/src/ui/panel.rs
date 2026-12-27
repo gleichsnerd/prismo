@@ -3897,12 +3897,28 @@ pub(super) fn stretch(set: &crate::model::Set, from: f64, to: f64) -> String {
     format!("{} to {}", at(a, from - a0), at(b, to - b0))
 }
 
+/// The kind of part a track most likely wants.
+pub(super) fn part_for(t: &Track) -> crate::patterns::Part {
+    use crate::patterns::Part;
+    // (these play a note at a time)
+    const ONE: [&str; 5] = ["Lead", "Real · Saxophone", "Real · Recorder", "Real · Ocarina", "Real · Harmonica"];
+    let sound = t.instrument.label();
+    match &t.instrument {
+        crate::model::Instrument::Kit { .. } => Part::Drums,
+        _ if sound.starts_with("Bass") => Part::Bass,
+        _ if t.name.starts_with(Part::Melody.name()) || ONE.iter().any(|o| sound.starts_with(o)) => Part::Melody,
+        _ => Part::Chords,
+    }
+}
+
 /// What there is ready-made for a track.
 pub(super) fn ready_made(t: &Track) -> &'static str {
-    match &t.instrument {
-        crate::model::Instrument::Kit { .. } => "Start with a beat",
-        i if i.label().starts_with("Bass") => "Start with a line",
-        _ => "Start with a tune",
+    use crate::patterns::Part;
+    match part_for(t) {
+        Part::Drums => "Start with a beat",
+        Part::Bass => "Start with a line",
+        Part::Chords => "Start with chords",
+        Part::Melody => "Start with a tune",
     }
 }
 
