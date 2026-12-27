@@ -7945,7 +7945,7 @@ impl App {
                 let Some(t) = self.set.track(id) else { return Task::none() };
                 let part = panel::part_for(t);
                 let Some(p) = crate::patterns::ALL.iter().find(|p| p.part == part) else { return Task::none() };
-                let (_, bar, _) = time::bar_of(&self.set, self.playhead.max(0.0));
+                let (_, bar, _) = time::bar_of(&self.set, self.put_at());
                 let mut made = None;
                 let with = Harmony::of(&self.set, bar);
                 // in the first steps it's as long as the beat it goes with: making the song longer
@@ -7990,7 +7990,7 @@ impl App {
                 let (home, from) = match self.drop.take() {
                     // (let go of on a track that can play it, it's for that one)
                     Some(drop) => drop,
-                    None => (self.pattern_home(p.part), self.playhead),
+                    None => (self.pattern_home(p.part), self.put_at()),
                 };
                 let inst = instrument_from(p.part.sound()).unwrap_or(Instrument::kit());
                 // on the bar the playhead's in, or after what's there
@@ -8751,9 +8751,17 @@ impl App {
         self.steps.as_ref().is_some_and(|s| s.now().is_some_and(|n| n <= 5))
     }
 
+    /// Where something ready-made goes: at the playhead; but while a loop goes round, where that happens to be
+    /// means nothing, and it's for the loop, from its start.
+    fn put_at(&self) -> f64 {
+        let (a, b) = (self.set.loop_start, self.set.loop_end);
+        let round = self.playing && self.set.looping && (a..b).contains(&self.playhead);
+        if round { a } else { self.playhead.max(0.0) }
+    }
+
     pub fn pattern_home(&self, part: crate::patterns::Part) -> Option<u64> {
         use crate::patterns::Part;
-        let bar = time::bar_of(&self.set, self.playhead.max(0.0)).1;
+        let bar = time::bar_of(&self.set, self.put_at()).1;
         let busy = |t: &crate::model::Track| t.clips.iter().any(|c| c.start + c.length > bar + 1e-6);
         let suits = |t: &&crate::model::Track, chosen: bool| {
             let label = t.instrument.label();

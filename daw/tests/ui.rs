@@ -2978,6 +2978,8 @@ fn a_tune_after_the_first_steps() {
         assert_eq!(app.steps.as_ref().unwrap().now(), Some(6));
         app.steps.as_mut().unwrap().done[6] = saved;
         assert_eq!((app.set.tracks.len(), app.set.loop_end), (3, 8.0));
+        // (it's going round, and part-way through)
+        app.playhead = 5.0;
         let was = app.set.clone();
         if browse {
             let _ = app.update(Message::NextStep(Next::Tune));

@@ -51,6 +51,7 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- Something ready-made that's added while a loop plays goes in from the start of it, not where the playhead was.
 - The tour's pages turn with the arrow keys, and its buttons stay where they are. Find knows the ready-made beats and
   tunes by name. Ctrl+Q works from the start page.
 - Something ready-made goes on an empty track that suits it, before another's added. If it's longer than what's going
