@@ -36,24 +36,18 @@ impl App {
             }
         });
         let rates = vec![44100u32, 48000, 88200, 96000];
-        let label = |t: &str| text(t.to_string()).size(11).font(SANS).color(DIM()).width(90);
+        let label = |t: &str| dim(t.to_string()).width(90);
         let bar = |b: f64| crate::time::bar_of(&self.set, b).0 + 1;
         let mut purposes = row![].spacing(8);
         for (i, f) in crate::export::FOR.iter().enumerate() {
             purposes = purposes.push(
-                button(
-                    column![
-                        text(f.name).size(14).font(SANS).color(TEXT()),
-                        text(f.words).size(11).font(SANS).color(DIM())
-                    ]
-                    .spacing(4),
-                )
-                .padding(12)
-                .width(Fill)
-                .height(74)
-                .style(chip(f.is(&o), MINT()))
-                .on(f.is(&o))
-                .on_press(Message::ExportFor(i)),
+                button(column![text(f.name).size(14).font(SANS).color(TEXT()), dim(f.words)].spacing(4))
+                    .padding(12)
+                    .width(Fill)
+                    .height(74)
+                    .style(chip(f.is(&o), MINT()))
+                    .on(f.is(&o))
+                    .on_press(Message::ExportFor(i)),
             );
         }
         let mut page = column![
@@ -133,10 +127,7 @@ impl App {
                         .text_size(12)
                         .padding([4, 7])
                         .style(picker),
-                    text("Turned up or down to this. The loudest moments are held, so it never crackles")
-                        .size(11)
-                        .font(SANS)
-                        .color(DIM()),
+                    dim("Turned up or down to this. The loudest moments are held, so it never crackles"),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),

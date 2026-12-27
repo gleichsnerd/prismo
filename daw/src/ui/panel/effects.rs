@@ -100,7 +100,7 @@ pub(super) fn note_fx_card<'a>(t: &'a Track, f: &'a crate::notefx::NoteFx) -> El
     use crate::notefx::{Does, NoteFx, Order};
     let track = t.id;
     let set = move |does: Does| Message::NoteFx(track, NoteFx { id: f.id, on: f.on, does });
-    let word = |s: &'static str| text(s).size(11).font(SANS).color(DIM()).width(56);
+    let word = |s: &'static str| dim(s).width(56);
     let said = |s: String| text(s).size(11).font(MONO);
     fn beats(b: f64) -> String {
         const NAMES: [(f64, &str); 9] = [
@@ -233,7 +233,7 @@ pub(super) fn note_fx_card<'a>(t: &'a Track, f: &'a crate::notefx::NoteFx) -> El
             body = body.push(line("Octaves", steps(s, -48, 48, 12, Box::new(|s| Does::Pitch { semitones: s as i8 }))));
         }
     }
-    body.push(text(f.does.words()).size(11).font(SANS).color(DIM())).into()
+    body.push(dim(f.does.words())).into()
 }
 
 /// The parametric EQ's curve, or a spectrum: 20 Hz to 20 kHz across, ±24 dB (curve) or
@@ -390,7 +390,7 @@ impl App {
         };
         let mut body = column![
             self.effect_head(t, d, spec.name.into()),
-            row![text("Split into").size(11).font(SANS).color(DIM()), choice(id)].spacing(6).align_y(Alignment::Center),
+            row![dim("Split into"), choice(id)].spacing(6).align_y(Alignment::Center),
         ]
         .spacing(8);
         let shown = self.part_shown(d);
@@ -422,7 +422,7 @@ impl App {
             body = body.push(
                 row![
                     small(*name, k as u8 == shown, col, Message::ShowPart(id, k as u8)),
-                    text(says).size(11).font(SANS).color(DIM()).width(Fill),
+                    dim(says).width(Fill),
                     fade,
                     text(if level <= -59.9 { "Silent".into() } else { format!("{level:+.1}") })
                         .size(11)
@@ -474,7 +474,7 @@ impl App {
             }
             body = body.push(r);
         } else {
-            body = body.push(text("Press a part to see its effects, on the right").size(11).font(SANS).color(DIM()));
+            body = body.push(dim("Press a part to see its effects, on the right"));
         }
         self.effect_card(body.into(), &d.kind)
     }
@@ -533,7 +533,7 @@ impl App {
         }
         let of = FxOf::All(t.id);
         let now = if t.devices.is_empty() { "" } else { self.chain_name.as_str() };
-        let mut list = column![container(note("Ready-made: press one, and listen")).padding([4, 0])].spacing(6);
+        let mut list = column![container(dim("Ready-made: press one, and listen")).padding([4, 0])].spacing(6);
         let none = (!t.devices.is_empty()).then_some(("None", "As it was, with no effects"));
         let sets = crate::presets::CHAINS.iter().filter(|c| Self::ready_for(t).contains(&c.0)).map(|c| (c.0, c.1));
         for (name, words) in sets.chain(none) {
@@ -542,7 +542,7 @@ impl App {
                 .width(124)
                 .style(chip(now == name, track_color(t.color)))
                 .on_press(Message::UseFx(of, name.into()));
-            list = list.push(row![b.on(now == name), note(words)].spacing(10).align_y(Alignment::Center));
+            list = list.push(row![b.on(now == name), dim(words)].spacing(10).align_y(Alignment::Center));
         }
         Some(card(scrollable(container(list).padding(iced::Padding::ZERO.right(14))), READY_W))
     }
@@ -553,11 +553,7 @@ impl App {
         let of = FxOf::All(id);
         let mut head = row![
             // Short, where there's a list beside it.
-            text(if t.devices.is_empty() && !self.ready_shown(t) { "Effects" } else { "Add an effect" })
-                .size(11)
-                .font(SANS)
-                .color(DIM())
-                .width(Fill),
+            dim(if t.devices.is_empty() && !self.ready_shown(t) { "Effects" } else { "Add an effect" }).width(Fill),
             (self.all_fx || t.devices.is_empty() && !self.ready_shown(t)).then(|| self.fx_picker(
                 of,
                 None,
@@ -597,7 +593,7 @@ impl App {
                     .padding([4, 7])
                     .width(104)
                     .style(if lit { chip(true, AMBER()) } else { chip(false, track_color(t.color)) });
-                list = list.push(row![b.on_press(m), note(words)].spacing(10).align_y(Alignment::Center));
+                list = list.push(row![b.on_press(m), dim(words)].spacing(10).align_y(Alignment::Center));
             }
             return card(
                 scrollable(container(list.spacing(6)).padding(iced::Padding::ZERO.right(14))),
@@ -614,13 +610,8 @@ impl App {
                     .on_press(Message::AddNoteFx(id, does));
                 r = r.push(tip(b, words, "", Position::Top));
             }
-            list = list.push(
-                row![
-                    text("Notes").size(11).font(SANS).color(DIM()).width(66),
-                    container(r.wrap().vertical_spacing(4)).width(Fill)
-                ]
-                .spacing(4),
-            );
+            list =
+                list.push(row![dim("Notes").width(66), container(r.wrap().vertical_spacing(4)).width(Fill)].spacing(4));
         }
         let mut known: Vec<&str> = Vec::new();
         for (heading, kinds) in tips::EFFECTS {
@@ -639,21 +630,11 @@ impl App {
                     .on_press(Message::AddDevice(id, d.kind.to_string()));
                 r = r.push(tip(b, *words, "", Position::Top));
             }
-            list = list.push(
-                row![
-                    text(*heading).size(11).font(SANS).color(DIM()).width(66),
-                    container(r.wrap().vertical_spacing(4)).width(Fill)
-                ]
-                .spacing(4),
-            );
+            list = list
+                .push(row![dim(*heading).width(66), container(r.wrap().vertical_spacing(4)).width(Fill)].spacing(4));
         }
         debug_assert!(crate::devices::all().iter().all(|d| known.contains(&d.kind)), "an effect isn't listed");
-        list = list.push(
-            text("Plugins are in Browse. Sound goes through effects from left to right.")
-                .size(11)
-                .font(SANS)
-                .color(DIM()),
-        );
+        list = list.push(dim("Plugins are in Browse. Sound goes through effects from left to right."));
         card(scrollable(container(list).padding(iced::Padding::ZERO.right(14))), EFFECTS_W)
     }
 
@@ -752,7 +733,7 @@ impl App {
                 body = body.push(
                     column![
                         text(format!("{:.1}", self.tap_lufs)).size(34).font(MONO).color(MINT()),
-                        text("LUFS short-term").size(11).font(SANS).color(DIM())
+                        dim("LUFS short-term")
                     ]
                     .align_x(Alignment::Center)
                     .width(Fill),
@@ -768,7 +749,7 @@ impl App {
             let cur = d.sidechain.and_then(|s| self.set.track(s)).map(|x| x.name.clone()).or(Some(none.into()));
             body = body.push(
                 row![
-                    text(what).size(11).font(SANS).color(DIM()),
+                    dim(what),
                     pick_list(srcs, cur, move |n| Message::Sidechain(id, n))
                         .named("Listens to")
                         .text_size(11)
@@ -904,7 +885,7 @@ impl App {
         let left = || outs.iter().enumerate().filter(|(k, _)| !has(*k));
         let n = left().count();
         if n == 0 {
-            return Some(note("Each output has a track"));
+            return Some(dim("Each output has a track").into());
         }
         let mut all = if n > 1 { vec![Out(None, format!("All {n}"))] } else { vec![] };
         all.extend(left().map(|(k, name)| Out(Some(k as u8), name.clone())));
@@ -935,10 +916,7 @@ impl App {
             row![
                 small("Look for plugins", false, VIOLET(), Message::ScanPlugins),
                 tip(
-                    text("Instruments and effects from other makers, once you've installed them")
-                        .size(11)
-                        .font(SANS)
-                        .color(DIM()),
+                    dim("Instruments and effects from other makers, once you've installed them"),
                     format!(
                         "Prismo looks in {}",
                         crate::clap_host::folders()
@@ -958,12 +936,9 @@ impl App {
         .spacing(4);
         let mut grid = column![].spacing(3);
         for (i, p) in self.found.iter().enumerate().take(40) {
-            let mut r = row![
-                text(p.name.clone()).size(12).font(SANS).width(200),
-                text(p.vendor.clone()).size(11).font(SANS).color(DIM()).width(140),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center);
+            let mut r = row![text(p.name.clone()).size(12).font(SANS).width(200), dim(p.vendor.clone()).width(140),]
+                .spacing(8)
+                .align_y(Alignment::Center);
             if p.instrument {
                 r = r.push(small("New track", false, MINT(), Message::AddPlugin(i, true)));
             }

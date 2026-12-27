@@ -11,7 +11,7 @@ use iced::widget::{Space, canvas as canvas_of, column, container, row, scrollabl
 use iced::{Alignment, Element, Fill, Point, Rectangle, Renderer, Size, Task, Theme, Vector, alignment, keyboard};
 
 use super::arrange::small;
-use super::guide::{Menu, MenuOf};
+use super::menus::{Menu, MenuOf};
 use super::neon::mix;
 use super::say::{pick_list, text_input};
 use super::style::*;
@@ -1082,7 +1082,7 @@ impl App {
         use crate::model::Instrument;
         tools = tools.push(
             row![
-                text("Add a track").size(11).font(SANS).color(DIM()),
+                dim("Add a track"),
                 add("Synth", Kind::Instrument, Instrument::prism(Some("Pluck"))),
                 add("Drums", Kind::Instrument, Instrument::kit()),
                 add("Piano", Kind::Instrument, Instrument::sampler("Grand piano")),
@@ -1125,7 +1125,7 @@ impl App {
     pub(super) fn launch_line(&self, clip: u64) -> Option<Element<'_, Message>> {
         let (_, slot) = self.set.slot(clip)?;
         let l = slot.launch.clone();
-        let word = |s: &'static str| text(s).size(11).font(SANS).color(DIM());
+        let word = |s: &'static str| dim(s);
         let a = l.clone();
         let how = pick_list(How::ALL.to_vec(), Some(l.how), move |how| {
             Message::Launching(clip, Launching { how, ..a.clone() })

@@ -20,17 +20,14 @@ pub(in crate::ui) fn ago(secs: u64) -> String {
 impl App {
     /// Undo steps (go back to any), and saved versions of the set.
     pub(super) fn history_tab(&self) -> Element<'_, Message> {
-        let mut steps = column![text("What you've done").size(11).font(SANS).color(DIM())].spacing(3);
+        let mut steps = column![dim("What you've done")].spacing(3);
         let redo: Vec<&str> = self.history.redo_names().collect();
         for (i, n) in redo.iter().enumerate().rev() {
             steps = steps.push(
                 row![
                     small("Redo to here", false, DIM(), Message::RedoTo(i + 1)),
-                    text(if n.is_empty() { "Change" } else { n }.to_string()).size(11).font(SANS).color(DIM()),
-                    text(self.history.redo_to().nth(i).unwrap_or_default().to_string())
-                        .size(11)
-                        .font(SANS)
-                        .color(DIM()),
+                    dim(if n.is_empty() { "Change" } else { n }.to_string()),
+                    dim(self.history.redo_to().nth(i).unwrap_or_default().to_string()),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -38,7 +35,7 @@ impl App {
         }
         steps = steps.push(text("· now").size(11).font(SANS).color(MINT()));
         if self.history.names().next().is_none() && redo.is_empty() {
-            steps = steps.push(note("Each change you make is listed here, to go back to."));
+            steps = steps.push(dim("Each change you make is listed here, to go back to."));
         }
         for (i, n) in self.history.names().enumerate().take(200) {
             steps = steps.push(
@@ -54,11 +51,9 @@ impl App {
                 .align_y(Alignment::Center),
             );
         }
-        let mut vers = column![text("Saved versions").size(11).font(SANS).color(DIM())].spacing(3);
+        let mut vers = column![dim("Saved versions")].spacing(3);
         match &self.path {
-            None => {
-                vers = vers.push(text("Save the project, and each save is kept here.").size(11).font(SANS).color(DIM()))
-            }
+            None => vers = vers.push(dim("Save the project, and each save is kept here.")),
             Some(p) => {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)

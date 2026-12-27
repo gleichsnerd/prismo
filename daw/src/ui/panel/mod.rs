@@ -157,11 +157,6 @@ pub(super) fn ready_made(t: &Track) -> &'static str {
     }
 }
 
-/// A line that says what something's for.
-fn note<'a>(s: &'a str) -> Element<'a, Message> {
-    text(s).size(11).font(SANS).color(DIM()).into()
-}
-
 fn card<'a>(body: impl Into<Element<'a, Message>>, width: f32) -> Element<'a, Message> {
     container(body)
         .padding(10)
@@ -184,7 +179,7 @@ fn heading<'a>(t: &'static str) -> Element<'a, Message> {
 
 /// A setting: its name, its control, and what to know about it.
 pub(super) fn line<'a>(name: &'static str, what: Element<'a, Message>, words: &'static str) -> Element<'a, Message> {
-    row![text(name).size(12).font(SANS).color(TEXT()).width(110), what, text(words).size(11).font(SANS).color(DIM()),]
+    row![text(name).size(12).font(SANS).color(TEXT()).width(110), what, dim(words),]
         .spacing(10)
         .align_y(Alignment::Center)
         .into()

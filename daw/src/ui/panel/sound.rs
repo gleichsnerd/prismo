@@ -39,7 +39,7 @@ pub(super) const LAYER_W: f32 = 214.0;
 pub(super) fn layer_card<'a>(t: &'a Track, h: crate::model::Hears, from: &str, makes: bool) -> Element<'a, Message> {
     use crate::model::Hears;
     let set = move |h: Hears| Message::Hears(t.id, Some(h));
-    let word = |s: &'static str| text(s).size(11).font(SANS).color(DIM()).width(56);
+    let word = |s: &'static str| dim(s).width(56);
     let keys = |now: u8, to: &dyn Fn(u8) -> Hears| -> Element<'a, Message> {
         let step = |by: i32| (now as i32 + by).clamp(0, 127) as u8;
         row![
@@ -358,7 +358,7 @@ impl App {
             head = head.push(self.gear_line(id, (*channel, *program, *hear, *ms), port));
         }
         let empty = (specs.is_empty() && main.is_empty())
-            .then(|| note("It has no controls to show here. Its window has them all"));
+            .then(|| dim("It has no controls to show here. Its window has them all"));
         // The scroll bar has room of its own beside them.
         let room = if shown.len() > 20 { 14.0 } else { 0.0 };
         let grid = container(grid).padding(iced::Padding::ZERO.right(room));
@@ -372,18 +372,18 @@ impl App {
         if let crate::model::Instrument::Gear { port, .. } = &t.instrument
             && crate::volts::pair(port).is_some()
         {
-            body = body.push(note(
+            body = body.push(dim(
                 "Left is the note, a volt an octave. If its octaves are too wide or too narrow, turn Card gives till they're right. The sound card's outputs have to be DC coupled. Never plug these outputs into speakers",
             ));
         }
         if matches!(t.instrument, crate::model::Instrument::Gear { hear: None, .. }) {
             body = body
-                .push(note("Effects need its sound: plug it into your sound card, and choose where under Heard from"));
+                .push(dim("Effects need its sound: plug it into your sound card, and choose where under Heard from"));
         } else if few {
             let all = rest.map(|g| small("All its controls", false, VIOLET(), Message::InstGroup(g)));
             body = body.push(
                 row![
-                    note("These shape the sound most. Point at one and press its \u{2026} to have it change by itself"),
+                    dim("These shape the sound most. Point at one and press its \u{2026} to have it change by itself"),
                     all
                 ]
                 .spacing(8)
@@ -400,7 +400,7 @@ impl App {
         let (id, inst) = (t.id, &t.instrument);
         let specs = crate::params::instrument(inst);
         let find = |id: String| specs.iter().find(|p| p.id == id);
-        let word = |s: &'static str| text(s).size(11).font(SANS).color(DIM());
+        let word = |s: &'static str| dim(s);
         let mut list = column![].spacing(5);
         let mut spare = false;
         for n in 1.. {
@@ -485,7 +485,7 @@ impl App {
             row![]
         } else {
             row![
-                note("Channel"),
+                dim("Channel"),
                 tip(
                     pick_list(channels, Some((channel + 1).to_string()), move |n| {
                         Message::Gear(id, GearDo::Channel(n.parse::<u8>().unwrap_or(1) - 1))
@@ -499,7 +499,7 @@ impl App {
                     "",
                     Position::Top
                 ),
-                note("Sound"),
+                dim("Sound"),
                 tip(
                     pick_list(sounds, Some(program.map_or(ASIS.into(), |p| (p + 1).to_string())), move |n| {
                         Message::Gear(id, GearDo::Program(n.parse::<u8>().ok().map(|p| p - 1)))
@@ -517,7 +517,7 @@ impl App {
         };
         r = r.push(
             row![
-                note("Heard from"),
+                dim("Heard from"),
                 tip(
                     pick_list(from, now, move |c| {
                         Message::Gear(
@@ -550,7 +550,7 @@ impl App {
             ));
         } else {
             r = r
-                .push(note("Wait"))
+                .push(dim("Wait"))
                 .push(tip(
                     slider(0.0..=200.0, ms, move |v| Message::Gear(id, GearDo::Ms(v)))
                         .named("Wait")
@@ -604,8 +604,7 @@ impl App {
         if own.is_empty() {
             return None;
         }
-        let mut r =
-            row![text("Your knobs").size(11).font(SANS).color(DIM()).width(56)].spacing(4).align_y(Alignment::Center);
+        let mut r = row![dim("Your knobs").width(56)].spacing(4).align_y(Alignment::Center);
         for m in own.into_iter().take(8) {
             r = r.push(self.own_knob(t, m, AMBER()));
         }
@@ -637,9 +636,9 @@ impl App {
                 ))
                 .push(small("Cancel", false, VIOLET(), Message::KeepSound(None)));
             if crate::mine::exists(name) {
-                r = r.push(note("You have a sound by this name"));
+                r = r.push(dim("You have a sound by this name"));
             } else if !t.devices.is_empty() {
-                r = r.push(note("The track's effects aren't part of it"));
+                r = r.push(dim("The track's effects aren't part of it"));
             }
             return r.into();
         }
@@ -660,7 +659,7 @@ impl App {
                 .push(Space::new().width(10))
                 .push(tip(
                     row![
-                        note("Its note"),
+                        dim("Its note"),
                         pick_list(notes, Some(now), move |n| {
                             let k = (24..=96).find(|k| roll::key_name(*k) == n).unwrap_or(60);
                             Message::SampleNote(id, k)

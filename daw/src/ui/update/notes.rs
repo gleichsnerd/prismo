@@ -417,8 +417,8 @@ impl App {
             self.status = "Click a note of the chord in its clip first, then ask for this again".into();
             return;
         }
-        let of = guide::MenuOf::Notes(Some(guide::Tool::Swap));
-        self.menu = Some(guide::Menu { at: pointer(), of });
+        let of = menus::MenuOf::Notes(Some(menus::Tool::Swap));
+        self.menu = Some(menus::Menu { at: pointer(), of });
     }
 
     fn swap_chord(&mut self, root: u8, minor: bool) {

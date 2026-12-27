@@ -18,7 +18,7 @@ use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, T
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
 
 use super::Message;
-use super::guide::{Menu, MenuOf};
+use super::menus::{Menu, MenuOf};
 use super::neon::mix;
 use super::style::*;
 use crate::model::{Clip, Kind, Set, Target};

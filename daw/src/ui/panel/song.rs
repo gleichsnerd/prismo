@@ -2,287 +2,266 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! Song: its speeds, bars, parts, mixes and key.
 
-use super::motion::RECORD;
-use iced::widget::column;
+use iced::widget::{Column, column};
 
+use super::motion::RECORD;
 use super::*;
+use crate::time;
 
 impl App {
     pub(super) fn song_tab(&self) -> Element<'_, Message> {
-        let mut tempos = column![
-            row![
-                text("Speed").size(11).font(SANS).color(DIM()).width(Fill),
-                small("+ Change here", false, AMBER(), Message::AddTempo)
-            ]
-            .align_y(Alignment::Center),
-            note("To speed up or slow down part-way: click there on the ruler, then press + Change here."),
+        let parts = self.parts().extend(self.mixes());
+        row![section(self.speeds()), section(self.meters()), section(parts), section(self.feel())].spacing(4).into()
+    }
+
+    fn speeds(&self) -> Column<'_, Message> {
+        let mut list = column![
+            title("Speed", small("+ Change here", false, AMBER(), Message::AddTempo)),
+            dim("To speed up or slow down part-way: click there on the ruler, then press + Change here."),
             text(format!("From the start: {:.1} BPM", self.set.tempo)).size(12).font(SANS),
         ]
         .spacing(6);
-        for (i, c) in self.set.tempo_changes.iter().enumerate() {
-            let bpm = format!("{:.1}", c.bpm);
-            let beat = crate::time::said(&self.set, c.beat);
-            let (b2, t2) = (beat.clone(), bpm.clone());
-            tempos = tempos.push(
-                row![
-                    text("From bar").size(11).font(SANS).color(DIM()),
-                    self.written(format!("tempo bar {i}"), "From bar", &beat, |v| Message::TempoAt(i, v, t2.clone()))
-                        .size(12)
-                        .width(60)
-                        .padding([2, 4])
-                        .style(field),
-                    self.written(format!("tempo {i}"), "Tempo from there", &bpm, |v| Message::TempoAt(
-                        i,
-                        b2.clone(),
-                        v
-                    ))
-                    .size(12)
-                    .width(60)
-                    .padding([2, 4])
-                    .style(field),
-                    text("BPM").size(11).font(SANS).color(DIM()),
-                    small("Gradually", c.smooth, MINT(), Message::TempoSmooth(i)),
-                    small("x", false, ROSE(), Message::RemoveTempo(i)),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            );
+        for (i, change) in self.set.tempo_changes.iter().enumerate() {
+            let (bar, bpm) = (time::said(&self.set, change.beat), format!("{:.1}", change.bpm));
+            let set_bar = {
+                let bpm = bpm.clone();
+                move |v| Message::TempoAt(i, v, bpm.clone())
+            };
+            let set_bpm = {
+                let bar = bar.clone();
+                move |v| Message::TempoAt(i, bar.clone(), v)
+            };
+            list = list.push(entry(row![
+                dim("From bar"),
+                self.box_for(format!("tempo bar {i}"), "From bar", &bar, 60, set_bar),
+                self.box_for(format!("tempo {i}"), "Tempo from there", &bpm, 60, set_bpm),
+                dim("BPM"),
+                small("Gradually", change.smooth, MINT(), Message::TempoSmooth(i)),
+                small("x", false, ROSE(), Message::RemoveTempo(i)),
+            ]));
         }
-        let bpb: Vec<String> = (1..=12).map(|n| format!("{n}/4")).collect();
-        let mut meters = column![
-            row![
-                text("Beats in a bar").size(11).font(SANS).color(DIM()).width(Fill),
-                small("+ Change here", false, BLUE(), Message::AddMeter)
-            ]
-            .align_y(Alignment::Center),
-            note("The time signature. Most songs are in 4/4, and a waltz is in 3/4."),
-            row![
-                text("From the start").size(12).font(SANS),
-                pick_list(bpb, Some(format!("{}/4", self.set.beats_per_bar)), |s: String| Message::BeatsPerBar(
-                    s.split('/').next().and_then(|n| n.parse().ok()).unwrap_or(4)
-                ))
+        list
+    }
+
+    fn meters(&self) -> Column<'_, Message> {
+        let choices: Vec<String> = (1..=12).map(|n| format!("{n}/4")).collect();
+        let beats = |s: String| s.split('/').next().and_then(|n| n.parse().ok()).unwrap_or(4);
+        let from_the_start =
+            pick_list(choices, Some(format!("{}/4", self.set.beats_per_bar)), move |s| Message::BeatsPerBar(beats(s)))
                 .named("Time signature")
                 .text_size(12)
                 .padding([4, 7])
-                .style(picker),
+                .style(picker);
+        let mut list = column![
+            title("Beats in a bar", small("+ Change here", false, BLUE(), Message::AddMeter)),
+            dim("The time signature. Most songs are in 4/4, and a waltz is in 3/4."),
+            row![text("From the start").size(12).font(SANS), from_the_start].spacing(8).align_y(Alignment::Center),
+        ]
+        .spacing(6);
+        for (i, change) in self.set.meters.iter().enumerate() {
+            let now = [change.bar + 1, change.num, change.den].map(|n| n.to_string());
+            // Each box changes its own of the three, and leaves the others.
+            let set = |which: usize| {
+                let now = now.clone();
+                move |v| {
+                    let mut new = now.clone();
+                    new[which] = v;
+                    let [bar, num, den] = new;
+                    Message::MeterAt(i, bar, num, den)
+                }
+            };
+            list = list.push(entry(row![
+                dim("bar"),
+                self.box_for(format!("meter bar {i}"), "Bar", &now[0], 44, set(0)),
+                self.box_for(format!("meter {i}"), "Beats in a bar", &now[1], 36, set(1)),
+                text("/").size(12),
+                self.box_for(format!("meter of {i}"), "Kind of beat", &now[2], 36, set(2)),
+                small("x", false, ROSE(), Message::RemoveMeter(i)),
+            ]));
+        }
+        list
+    }
+
+    fn parts(&self) -> Column<'_, Message> {
+        let lay_out = self.a_loop().then(|| {
+            row![
+                small("Make it a song", false, MINT(), Message::MakeSong),
+                dim("Lays your loop out with a start, a main part, a break and an end."),
             ]
             .spacing(8)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(6);
-        for (i, m) in self.set.meters.iter().enumerate() {
-            let (bar, num, den) = (format!("{}", m.bar + 1), format!("{}", m.num), format!("{}", m.den));
-            let (b1, n1, d1) = (bar.clone(), num.clone(), den.clone());
-            let (b2, n2, d2) = (bar.clone(), num.clone(), den.clone());
-            meters = meters.push(
-                row![
-                    text("bar").size(11).font(SANS).color(DIM()),
-                    self.written(format!("meter bar {i}"), "Bar", &bar, |v| Message::MeterAt(
-                        i,
-                        v,
-                        n1.clone(),
-                        d1.clone()
-                    ))
-                    .size(12)
-                    .width(44)
-                    .padding([2, 4])
-                    .style(field),
-                    self.written(format!("meter {i}"), "Beats in a bar", &num, |v| Message::MeterAt(
-                        i,
-                        b1.clone(),
-                        v,
-                        d2.clone()
-                    ))
-                    .size(12)
-                    .width(36)
-                    .padding([2, 4])
-                    .style(field),
-                    text("/").size(12),
-                    self.written(format!("meter of {i}"), "Kind of beat", &den, |v| Message::MeterAt(
-                        i,
-                        b2.clone(),
-                        n2.clone(),
-                        v
-                    ))
-                    .size(12)
-                    .width(36)
-                    .padding([2, 4])
-                    .style(field),
-                    small("x", false, ROSE(), Message::RemoveMeter(i)),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            );
-        }
-        let mut markers = column![
-            row![
-                text("Parts of the song").size(11).font(SANS).color(DIM()).width(Fill),
-                small("+ Name a part here", false, MINT(), Message::AddMarker(self.playhead))
-            ]
-            .align_y(Alignment::Center),
-            note("Name the verse or the chorus, and jump to it here or on the Stage."),
-            self.a_loop().then(|| {
-                row![
-                    small("Make it a song", false, MINT(), Message::MakeSong),
-                    note("Lays your loop out with a start, a main part, a break and an end."),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center)
-            }),
-        ]
-        .spacing(6);
-        for (i, m) in self.set.markers.iter().enumerate() {
-            let (bar, beat, _) = crate::time::position(&self.set, m.beat);
-            markers = markers.push(
-                row![
-                    small("Play", false, MINT(), Message::Launch(i)),
-                    text(if beat == 1 { format!("bar {bar}") } else { format!("bar {bar}.{beat}") })
-                        .size(11)
-                        .font(MONO)
-                        .color(DIM())
-                        .width(64),
-                    text_input("", &m.name)
-                        .named("Part name")
-                        .id(part_box(i))
-                        .on_input(move |v| Message::RenameMarker(i, v))
-                        .on_submit(Message::Released)
-                        .on_escape(Message::NameBack)
-                        .size(12)
-                        .width(150)
-                        .padding([2, 4])
-                        .style(field),
-                    small("x", false, ROSE(), Message::RemoveMarker(i)),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            );
-        }
-        markers = markers.push(
-            row![
-                text("Saved mixes").size(11).font(SANS).color(DIM()).width(Fill),
-                small("+ Save this mix", false, VIOLET(), Message::SnapshotTake)
-            ]
-            .align_y(Alignment::Center),
-        );
-        markers = markers.push(note("Every fader and effect as it is now, to come back to."));
-        for (i, m) in self.set.snapshots.iter().enumerate() {
-            markers = markers.push(
-                row![
-                    small("Use", false, VIOLET(), Message::SnapshotLaunch(i)),
-                    text_input("", &m.name)
-                        .named("Mix name")
-                        .on_input(move |v| Message::SnapshotRename(i, v))
-                        .on_submit(Message::Released)
-                        .on_escape(Message::NameBack)
-                        .size(12)
-                        .width(Fill)
-                        .padding([2, 4])
-                        .style(field),
-                    small("x", false, ROSE(), Message::SnapshotRemove(i)),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            );
-        }
-        let counts: Vec<String> = ["Off", "1 bar", "2 bars", "4 bars"].iter().map(|s| s.to_string()).collect();
-        let cur = Some(match self.set.count_in {
-            0 => "Off".to_string(),
-            1 => "1 bar".to_string(),
-            n => format!("{n} bars"),
+            .align_y(Alignment::Center)
         });
-        const NOTES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-        let mut tunings = vec![USUAL.to_string()];
-        tunings.extend(crate::tuning::BUILT_IN.iter().map(|t| t.0.to_string()));
-        let tuning = self.set.tuning.as_ref().map_or(USUAL.to_string(), |t| t.name.clone());
-        if !tunings.contains(&tuning) {
-            tunings.push(tuning.clone());
+        let mut list = column![
+            title("Parts of the song", small("+ Name a part here", false, MINT(), Message::AddMarker(self.playhead)),),
+            dim("Name the verse or the chorus, and jump to it here or on the Stage."),
+            lay_out,
+        ]
+        .spacing(6);
+        for (i, part) in self.set.markers.iter().enumerate() {
+            let at = match time::position(&self.set, part.beat) {
+                (bar, 1, _) => format!("bar {bar}"),
+                (bar, beat, _) => format!("bar {bar}.{beat}"),
+            };
+            let name = text_input("", &part.name)
+                .named("Part name")
+                .id(part_box(i))
+                .on_input(move |v| Message::RenameMarker(i, v))
+                .on_submit(Message::Released)
+                .on_escape(Message::NameBack)
+                .size(12)
+                .width(150)
+                .padding([2, 4])
+                .style(field);
+            list = list.push(entry(row![
+                small("Play", false, MINT(), Message::Launch(i)),
+                text(at).size(11).font(MONO).color(DIM()).width(64),
+                name,
+                small("x", false, ROSE(), Message::RemoveMarker(i)),
+            ]));
         }
-        tunings.push(SCALA.into());
-        let feel = column![
-            text("Feel and recording").size(11).font(SANS).color(DIM()),
-            self.song_key_name().map(|key| {
-                row![
-                    text("Key").size(12).font(SANS).width(80),
-                    small("Lower", false, MINT(), Message::ShiftSong(-1)),
-                    text(key).size(12).font(SANS).width(56).align_x(Alignment::Center),
-                    small("Higher", false, MINT(), Message::ShiftSong(1)),
-                ]
-                .spacing(4)
-                .align_y(Alignment::Center)
-            }),
+        list
+    }
+
+    fn mixes(&self) -> Vec<Element<'_, Message>> {
+        let mut list = vec![
+            title("Saved mixes", small("+ Save this mix", false, VIOLET(), Message::SnapshotTake)),
+            dim("Every fader and effect as it is now, to come back to.").into(),
+        ];
+        for (i, mix) in self.set.snapshots.iter().enumerate() {
+            let name = text_input("", &mix.name)
+                .named("Mix name")
+                .on_input(move |v| Message::SnapshotRename(i, v))
+                .on_submit(Message::Released)
+                .on_escape(Message::NameBack)
+                .size(12)
+                .width(Fill)
+                .padding([2, 4])
+                .style(field);
+            list.push(entry(row![
+                small("Use", false, VIOLET(), Message::SnapshotLaunch(i)),
+                name,
+                small("x", false, ROSE(), Message::SnapshotRemove(i)),
+            ]));
+        }
+        list
+    }
+
+    fn feel(&self) -> Column<'_, Message> {
+        let swing = slider(0.0..=1.0, self.set.swing, Message::Swing)
+            .rests(0.0)
+            .named("Swing")
+            .shows(say::percent)
+            .step(0.01_f32)
+            .on_release(Message::Released)
+            .style(fader(AMBER()))
+            .width(160);
+        const COUNTS: [(&str, u32); 4] = [("Off", 0), ("1 bar", 1), ("2 bars", 2), ("4 bars", 4)];
+        let bars = |word| COUNTS.iter().find(|c| c.0 == word).map_or(0, |c| c.1);
+        let count = COUNTS.iter().find(|c| c.1 == self.set.count_in).map(|c| c.0);
+        let mode = |word| AutoMode::ALL.into_iter().find(|m| m.words() == word).unwrap_or(AutoMode::Read);
+        column![
+            dim("Feel and recording"),
+            self.key_line(),
             crate::edit::left_behind_key(&self.set).then(|| {
                 row![Space::new().width(80), small("Recordings too", true, MINT(), Message::ShiftSung)].spacing(4)
             }),
-            row![
-                text("Swing").size(12).font(SANS).width(80),
-                slider(0.0..=1.0, self.set.swing, Message::Swing)
-                    .rests(0.0)
-                    .named("Swing")
-                    .shows(say::percent)
-                    .step(0.01_f32)
-                    .on_release(Message::Released)
-                    .style(fader(AMBER()))
-                    .width(160),
-                text(format!("{:.0}%", self.set.swing * 100.0)).size(11).font(MONO),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-            row![
-                text("Count-in").size(12).font(SANS).width(80),
-                pick_list(counts, cur, |s: String| Message::CountIn(
-                    s.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0)
-                ))
-                .named("Count-in")
-                .text_size(12)
-                .padding([4, 7])
-                .style(picker),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-            row![
-                text("Tuning").size(12).font(SANS).width(80),
-                pick_list(tunings, Some(tuning), Message::Tuning)
-                    .named("Tuning")
+            setting(
+                "Swing",
+                row![swing, text(format!("{:.0}%", self.set.swing * 100.0)).size(11).font(MONO)]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            ),
+            setting(
+                "Count-in",
+                pick_list(COUNTS.map(|c| c.0), count, move |w| Message::CountIn(bars(w)))
+                    .named("Count-in")
                     .text_size(12)
                     .padding([4, 7])
-                    .width(210)
                     .style(picker),
-                self.set.tuning.as_ref().map(|t| {
-                    pick_list(NOTES, Some(NOTES[(t.root % 12) as usize]), |n| {
-                        Message::TuningRoot(NOTES.iter().position(|x| *x == n).unwrap_or(0) as u8)
-                    })
-                    .named("Tuned from")
-                    .text_size(12)
-                    .padding([4, 7])
-                    .style(picker)
-                }),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-            row![
-                text("Knob moves").size(12).font(SANS).width(80),
-                pick_list(AutoMode::ALL.map(|m| m.words()), Some(self.auto_mode.words()), |w| {
-                    Message::AutoSet(AutoMode::ALL.into_iter().find(|m| m.words() == w).unwrap_or(AutoMode::Read))
+            ),
+            setting("Tuning", self.tuning_lists()),
+            setting(
+                "Knob moves",
+                pick_list(AutoMode::ALL.map(|m| m.words()), Some(self.auto_mode.words()), move |w| {
+                    Message::AutoSet(mode(w))
                 })
                 .named("Knob moves")
                 .text_size(12)
                 .padding([4, 7])
                 .style(picker),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-            row![
-                text("Record").size(12).font(SANS).width(80),
+            ),
+            setting(
+                "Record",
                 pick_list(RECORD, Some(RECORD[self.set.punch as usize]), |w| Message::PunchSet(w == RECORD[1]))
                     .named("Record")
                     .text_size(12)
                     .padding([4, 7])
                     .style(picker),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
+            ),
         ]
-        .spacing(8);
-        row![section(tempos), section(meters), section(markers), section(feel)].spacing(4).into()
+        .spacing(8)
     }
+
+    /// The song's key, to go up or down from. Once it's known.
+    fn key_line(&self) -> Option<Element<'_, Message>> {
+        let key = self.song_key_name()?;
+        let line = row![
+            text("Key").size(12).font(SANS).width(80),
+            small("Lower", false, MINT(), Message::ShiftSong(-1)),
+            text(key).size(12).font(SANS).width(56).align_x(Alignment::Center),
+            small("Higher", false, MINT(), Message::ShiftSong(1)),
+        ];
+        Some(line.spacing(4).align_y(Alignment::Center).into())
+    }
+
+    fn tuning_lists(&self) -> Element<'_, Message> {
+        let now = self.set.tuning.as_ref().map_or(USUAL.to_string(), |t| t.name.clone());
+        let mut all = vec![USUAL.to_string()];
+        all.extend(crate::tuning::BUILT_IN.iter().map(|t| t.0.to_string()));
+        if !all.contains(&now) {
+            all.push(now.clone());
+        }
+        all.push(SCALA.into());
+        let root = self.set.tuning.as_ref().map(|t| {
+            pick_list(roll::NAMES, Some(roll::NAMES[(t.root % 12) as usize]), |n| {
+                Message::TuningRoot(roll::NAMES.iter().position(|x| *x == n).unwrap_or(0) as u8)
+            })
+            .named("Tuned from")
+            .text_size(12)
+            .padding([4, 7])
+            .style(picker)
+        });
+        let tuning = pick_list(all, Some(now), Message::Tuning)
+            .named("Tuning")
+            .text_size(12)
+            .padding([4, 7])
+            .width(210)
+            .style(picker);
+        row![tuning, root].spacing(8).align_y(Alignment::Center).into()
+    }
+
+    /// A small box to type a number in.
+    fn box_for<'a>(
+        &'a self,
+        id: String,
+        name: &'static str,
+        now: &str,
+        width: u32,
+        set: impl Fn(String) -> Message + 'a,
+    ) -> Element<'a, Message> {
+        self.written(id, name, now, set).size(12).width(width).padding([2, 4]).style(field).into()
+    }
+}
+
+/// The top of a list: what's in it, and the button that adds to it.
+fn title<'a>(name: &'static str, add: Element<'a, Message>) -> Element<'a, Message> {
+    row![dim(name).width(Fill), add].align_y(Alignment::Center).into()
+}
+
+fn entry(line: iced::widget::Row<'_, Message>) -> Element<'_, Message> {
+    line.spacing(6).align_y(Alignment::Center).into()
+}
+
+fn setting<'a>(name: &'static str, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    row![text(name).size(12).font(SANS).width(80), control.into()].spacing(8).align_y(Alignment::Center).into()
 }

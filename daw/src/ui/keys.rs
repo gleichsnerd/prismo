@@ -321,12 +321,9 @@ impl App {
         };
         column![
             row![col(&[0, 1]), col(&[2, 4]), col(&[3, 5])].spacing(22),
-            text(
+            dim(
                 "Letters work when you aren't typing in a box. With notes picked in the Clip tab, the arrows move them. In Browse, once you've heard a sound, Up and Down play the next."
-            )
-            .size(11)
-            .font(SANS)
-            .color(DIM()),
+            ),
         ]
         .spacing(14)
         .into()

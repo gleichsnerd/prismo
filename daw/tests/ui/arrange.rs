@@ -555,7 +555,7 @@ fn dragging_goes_past_the_edge() {
 /// What can be done to a clip can be found by looking: a chosen one has a "…", as tracks do.
 #[test]
 fn a_chosen_clip_has_a_menu() {
-    use prismo_daw::ui::guide::{Menu, MenuOf};
+    use prismo_daw::ui::menus::{Menu, MenuOf};
     let mut app = App::new(Set::demo(), None, false);
     let c = app.set.tracks[0].clips[0].clone();
     // At the right of it, clear of the edge.
@@ -579,7 +579,7 @@ fn a_chosen_clip_has_a_menu() {
 /// Where a clip's pointed at, it can be cut there, or the bar there left empty.
 #[test]
 fn a_bar_is_left_empty() {
-    use prismo_daw::ui::guide::MenuOf;
+    use prismo_daw::ui::menus::MenuOf;
     let mut app = App::new(Set::demo(), None, false);
     let track = app.set.tracks[0].id;
     let c = app.set.tracks[0].clips[0].clone();
@@ -980,7 +980,7 @@ fn parts_are_moved_music_and_all() {
     assert_eq!(heard(&app.set), was);
     // The menu says so by name.
     let at = app.set.markers[2].beat;
-    let menu = prismo_daw::ui::guide::Menu { at: Point::new(620.0, 52.0), of: prismo_daw::ui::guide::MenuOf::Time(at) };
+    let menu = prismo_daw::ui::menus::Menu { at: Point::new(620.0, 52.0), of: prismo_daw::ui::menus::MenuOf::Time(at) };
     let _ = app.update(Message::OpenMenu(menu));
     shot(&app, "menu-of-a-part");
     drive(&mut app, |ui| {

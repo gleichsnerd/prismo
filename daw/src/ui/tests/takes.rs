@@ -554,7 +554,7 @@ fn silence_is_said_while_it_records() {
     assert!(app.status.starts_with("Recording"), "it's early yet: {}", app.status);
     app.rec_files[0].wave = vec![0.0; WAVES * 4];
     let _ = app.update(Message::Tick);
-    assert!(app.status.starts_with(NO_SOUND_IN) && arrange::bad_news(&app.status), "{}", app.status);
+    assert!(app.status.starts_with(NO_SOUND_IN) && footer::bad_news(&app.status), "{}", app.status);
     // It's switched on
     app.rec_files[0].wave.push(0.1);
     let _ = app.update(Message::Tick);

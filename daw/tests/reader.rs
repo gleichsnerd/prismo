@@ -263,7 +263,7 @@ fn words_are_plain() {
 /// Every page, and then what's further in: each kind of track and clip, every menu, page of the
 /// studio and shelf of Browse. Each is made when it's asked for.
 fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
-    use prismo_daw::ui::guide::{Menu, MenuOf};
+    use prismo_daw::ui::menus::{Menu, MenuOf};
     use prismo_daw::{pool::Audio, studio::Page};
     let mut out: Vec<(String, Box<dyn Fn() -> App>)> = vec![];
     for (i, (name, _)) in pages().into_iter().enumerate() {
@@ -478,7 +478,7 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
             }),
         );
     }
-    use prismo_daw::ui::guide::Tool;
+    use prismo_daw::ui::menus::Tool;
     for tool in [Tool::Timing, Tool::Feel, Tool::Rhythm, Tool::Pitch, Tool::Chords, Tool::Swap, Tool::Ideas] {
         for (i, of) in [(0, "chords"), (2, "drums")] {
             // Drums have no chords to change.

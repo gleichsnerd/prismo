@@ -380,7 +380,7 @@ impl App {
             // Going round without a mouse, how to is said for as long as it takes.
             _ if self.going_round() => return false,
             _ if self.just_made() => 60,
-            _ if arrange::bad_news(&self.status) => 20,
+            _ if footer::bad_news(&self.status) => 20,
             _ => 8,
         };
         shown > Duration::from_secs(long)
@@ -425,7 +425,7 @@ impl App {
             View::Stage => self.stage_view(),
             View::Score => self.score_view(),
         };
-        let mut page = column![self.transport()];
+        let mut page = column![self.top_bar()];
         if let Some(s) = self.steps_view() {
             page = page.push(s);
         }

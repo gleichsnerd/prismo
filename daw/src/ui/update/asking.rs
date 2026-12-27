@@ -13,12 +13,12 @@ impl App {
             Message::MenuPage(of) => self.turn_menu_page(of),
             Message::HitMenu(at) => self.open_hit_menu(at),
             Message::NoteMenu(at) => self.open_note_menu(at),
-            Message::NotesMenu => self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Notes(None) }),
+            Message::NotesMenu => self.menu = Some(menus::Menu { at: pointer(), of: menus::MenuOf::Notes(None) }),
             Message::KnobStill => {
                 self.status = "To turn a knob, hold it and drag up or down. Double-click puts it back".into()
             }
             Message::KnobMenu(track, target, name, def) => {
-                self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Knob(track, target, name, def) })
+                self.menu = Some(menus::Menu { at: pointer(), of: menus::MenuOf::Knob(track, target, name, def) })
             }
             Message::TrackMenu(id) => self.open_track_menu(id),
             Message::MenuDo(what) => return self.run_from_menu(what),
@@ -48,37 +48,37 @@ impl App {
         Task::none()
     }
 
-    fn open_menu(&mut self, mut m: guide::Menu) {
+    fn open_menu(&mut self, mut m: menus::Menu) {
         // Out of the lanes' coordinates, into the window's.
-        if !matches!(m.of, guide::MenuOf::Time(_)) {
+        if !matches!(m.of, menus::MenuOf::Time(_)) {
             m.at.y -= self.lanes_y;
         }
         match m.of {
-            guide::MenuOf::ClipInto(..) => {}
-            guide::MenuOf::Clip(c, _) => {
+            menus::MenuOf::ClipInto(..) => {}
+            menus::MenuOf::Clip(c, _) => {
                 if !self.selected.contains(&c) {
                     self.selected = vec![c];
                 }
                 self.track = self.set.clip(c).map(|(t, _)| t.id).or(self.track);
             }
-            guide::MenuOf::Square(t, r) => {
+            menus::MenuOf::Square(t, r) => {
                 m.at = pointer();
                 self.grid_choose(t, r);
             }
-            guide::MenuOf::Scene(_) => m.at = pointer(),
-            guide::MenuOf::Time(_) | guide::MenuOf::Notes(_) | guide::MenuOf::Hit(..) | guide::MenuOf::Drum(..) => {}
-            guide::MenuOf::Track(t) if self.view == View::Clips => {
+            menus::MenuOf::Scene(_) => m.at = pointer(),
+            menus::MenuOf::Time(_) | menus::MenuOf::Notes(_) | menus::MenuOf::Hit(..) | menus::MenuOf::Drum(..) => {}
+            menus::MenuOf::Track(t) if self.view == View::Clips => {
                 m.at = pointer();
                 self.track = Some(t);
             }
-            guide::MenuOf::Track(t) | guide::MenuOf::Lane(t, _) | guide::MenuOf::Knob(t, ..) => self.track = Some(t),
+            menus::MenuOf::Track(t) | menus::MenuOf::Lane(t, _) | menus::MenuOf::Knob(t, ..) => self.track = Some(t),
         }
         // The clip's commands are for clips, not for notes picked in the editor.
         self.notes.clear();
         self.menu = Some(m);
     }
 
-    fn turn_menu_page(&mut self, of: guide::MenuOf) {
+    fn turn_menu_page(&mut self, of: menus::MenuOf) {
         if let Some(m) = &mut self.menu {
             m.of = of;
         }
@@ -86,8 +86,8 @@ impl App {
 
     fn open_hit_menu(&mut self, at: Option<(u8, f64)>) {
         self.notes.clear();
-        let of = at.map_or(guide::MenuOf::Notes(None), |(key, start)| guide::MenuOf::Hit(key, start));
-        self.menu = Some(guide::Menu { at: pointer(), of });
+        let of = at.map_or(menus::MenuOf::Notes(None), |(key, start)| menus::MenuOf::Hit(key, start));
+        self.menu = Some(menus::Menu { at: pointer(), of });
     }
 
     fn open_note_menu(&mut self, at: Option<usize>) {
@@ -97,20 +97,20 @@ impl App {
             _ => {}
         }
         self.on_notes = true;
-        self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Notes(None) });
+        self.menu = Some(menus::Menu { at: pointer(), of: menus::MenuOf::Notes(None) });
     }
 
     fn open_track_menu(&mut self, id: u64) {
         self.track = Some(id);
         if self.view != View::Arrange {
-            self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Track(id) });
+            self.menu = Some(menus::Menu { at: pointer(), of: menus::MenuOf::Track(id) });
             return;
         }
         let top = 46.0 + timeline::RULER + if self.steps.is_some() { guide::STRIP_H } else { 0.0 };
         let y = self.rows().iter().find(|r| r.track == id && r.lane.is_none()).map(|r| r.y).unwrap_or(0.0);
-        self.menu = Some(guide::Menu {
+        self.menu = Some(menus::Menu {
             at: iced::Point::new(arrange::HEADER - 8.0, top + y - self.lanes_y + 34.0),
-            of: guide::MenuOf::Track(id),
+            of: menus::MenuOf::Track(id),
         });
     }
 
@@ -189,7 +189,7 @@ impl App {
             self.status = "There's no drum kit in this song yet. Add Drums first".into();
             return;
         };
-        self.menu = Some(guide::Menu { at: pointer(), of: guide::MenuOf::Drum(t.id, key) });
+        self.menu = Some(menus::Menu { at: pointer(), of: menus::MenuOf::Drum(t.id, key) });
     }
 
     fn open_palette(&mut self) -> Task<Message> {

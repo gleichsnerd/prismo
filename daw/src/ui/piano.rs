@@ -347,7 +347,7 @@ impl App {
         };
         let side = iced::widget::column![
             text(who).size(13).font(SANS).color(TEXT()),
-            text(format!("{names} R records.")).size(11).font(SANS).color(DIM()),
+            dim(format!("{names} R records.")),
             row![small("Close", false, ROSE(), Message::TogglePiano)]
                 .push(octave("Lower (Z)", -1))
                 .push(octave("Higher (X)", 1))

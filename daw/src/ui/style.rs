@@ -258,6 +258,11 @@ pub fn fader(accent: Color) -> impl Fn(&Theme, slider::Status) -> slider::Style 
     }
 }
 
+/// Small quiet words: what something's for, or what it's set to.
+pub fn dim<'a>(words: impl iced::widget::text::IntoFragment<'a>) -> iced::widget::Text<'a> {
+    iced::widget::text(words).size(11).font(SANS).color(DIM())
+}
+
 #[cfg(test)]
 mod legible {
     use super::*;

@@ -106,14 +106,14 @@ pub enum Message {
     Noop,
     /// Right-click menus: open one (its place in the lanes' own coordinates), a track's, do
     /// what was chosen, close it.
-    OpenMenu(guide::Menu),
+    OpenMenu(menus::Menu),
     TrackMenu(u64),
     /// A knob's, where the pointer is.
     KnobMenu(u64, Target, String, f32),
     /// A knob was clicked, and not turned.
     KnobStill,
     /// Another page of the menu that's open.
-    MenuPage(guide::MenuOf),
+    MenuPage(menus::MenuOf),
     /// What can be done to the open clip's notes.
     NotesMenu,
     /// Where how hard each note's played is changed; and where a recording is.

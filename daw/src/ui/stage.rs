@@ -19,7 +19,7 @@ use crate::model::{Kind, Target};
 impl App {
     pub fn stage_view(&self) -> Element<'_, Message> {
         // Scenes
-        let mut scenes = column![text("Go to a part, on the next bar").size(11).font(SANS).color(DIM())].spacing(8);
+        let mut scenes = column![dim("Go to a part, on the next bar")].spacing(8);
         if self.set.markers.is_empty() {
             scenes = scenes.push(
                 text("Parts are places in your song you can jump to while it plays, such as the verse. In Arrange, double-click along the top where one begins.")
@@ -56,7 +56,7 @@ impl App {
             .spacing(6),
         );
         if !self.set.snapshots.is_empty() {
-            scenes = scenes.push(text("Mixes").size(11).font(SANS).color(DIM()));
+            scenes = scenes.push(dim("Mixes"));
             for (i, m) in self.set.snapshots.iter().enumerate() {
                 scenes = scenes.push(
                     button(text(m.name.clone()).size(14).font(SANS))
@@ -79,21 +79,18 @@ impl App {
         let (xv, yv) = self.xy_values();
         let pad = column![
             row![
-                text(match self.xy.0.as_ref().or(self.xy.1.as_ref()).and_then(|(t, _)| self.set.track(*t)) {
+                dim(match self.xy.0.as_ref().or(self.xy.1.as_ref()).and_then(|(t, _)| self.set.track(*t)) {
                     Some(t) => format!("Drag in the box to play with {}", t.name),
                     None => "Pick what the box moves".into(),
-                })
-                .size(11)
-                .font(SANS)
-                .color(DIM()),
-                text("Left to right").size(11).font(SANS).color(DIM()),
+                }),
+                dim("Left to right"),
                 pick_list(targets.clone(), name_of(&self.xy.0), |n| Message::XyTarget(false, n))
                     .named("Left and right moves")
                     .placeholder("Pick a control")
                     .text_size(11)
                     .padding([4, 6])
                     .style(picker),
-                text("Up and down").size(11).font(SANS).color(DIM()),
+                dim("Up and down"),
                 pick_list(targets, name_of(&self.xy.1), |n| Message::XyTarget(true, n))
                     .named("Up and down moves")
                     .placeholder("Pick a control")

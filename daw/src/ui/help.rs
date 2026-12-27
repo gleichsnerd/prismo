@@ -164,11 +164,7 @@ impl App {
             column![
                 // Up here, where they stay put: the pages are longer and shorter.
                 row![
-                    text(format!("Tour · {} of {n}. The arrow keys turn the page", page + 1))
-                        .size(11)
-                        .font(SANS)
-                        .color(DIM())
-                        .width(Fill),
+                    dim(format!("Tour · {} of {n}. The arrow keys turn the page", page + 1)).width(Fill),
                     (page > 0).then(|| small("Back", false, VIOLET(), Message::Help(Some(page.saturating_sub(1))))),
                     if page + 1 < n {
                         small("Next", true, MINT(), Message::Help(Some(page + 1)))
@@ -185,7 +181,7 @@ impl App {
             .into()
         } else if page == n {
             let mut c = column![
-                text("Wish in five lessons").size(11).font(SANS).color(DIM()),
+                dim("Wish in five lessons"),
                 text("Each opens in the Wish tab and runs. Press Play to hear it.").size(13).font(SANS),
             ]
             .spacing(10);

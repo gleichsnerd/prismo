@@ -57,7 +57,7 @@ impl App {
     /// What's plugged in that can be played, and whether it keeps time.
     pub(super) fn gear_list(&self) -> Element<'_, Message> {
         if self.wires.gear.is_empty() {
-            return note("Plug in a synth or a drum machine, by USB or MIDI, and it'll be listed here to play");
+            return dim("Plug in a synth or a drum machine, by USB or MIDI, and it'll be listed here to play").into();
         }
         let mut c = column![].spacing(6);
         for p in &self.wires.gear {
@@ -167,14 +167,11 @@ impl App {
             heading("Files"),
             line("Project", files.into(), ""),
             line("In and out", other.into(), ""),
-            text(match &self.path {
+            dim(match &self.path {
                 Some(p) => format!("Saved in {}. A backup is kept beside it, a few seconds behind you.", p.display()),
                 None =>
                     "Not saved yet. A backup is kept, a few seconds behind you; the start screen can open it.".into(),
-            })
-            .size(11)
-            .font(SANS)
-            .color(DIM()),
+            }),
         ]
         .spacing(9);
         let more = self.more_setup;
@@ -196,7 +193,7 @@ impl App {
                 .into(),
                 "",
             ),],
-            text(wires).size(11).font(SANS).color(DIM()),
+            dim(wires),
             self.bluetooth_line(),
             self.decks_list(),
             (more || self.learn_armed || self.mpe || !self.set.mappings.is_empty()).then(|| line(

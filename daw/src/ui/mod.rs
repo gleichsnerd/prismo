@@ -14,6 +14,7 @@ pub mod clips;
 pub mod decks;
 mod engine;
 mod files;
+mod footer;
 pub mod grid;
 pub mod guide;
 pub mod help;
@@ -22,6 +23,7 @@ mod keyboards;
 pub mod keys;
 mod layers;
 mod looping;
+pub mod menus;
 mod message;
 pub mod mixer;
 mod naming;
@@ -47,6 +49,7 @@ pub mod style;
 mod templates;
 pub mod timeline;
 pub mod tips;
+mod top_bar;
 mod update;
 pub mod warp;
 pub mod waves;
@@ -235,7 +238,7 @@ pub struct App {
     clip_round: u32,
     /// The help, and its page.
     pub help: Option<usize>,
-    pub menu: Option<guide::Menu>,
+    pub menu: Option<menus::Menu>,
     pub steps: Option<guide::Steps>,
     /// The window's size, and how far the lanes are scrolled down.
     pub size: (f32, f32),

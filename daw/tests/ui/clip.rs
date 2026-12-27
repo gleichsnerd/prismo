@@ -298,7 +298,7 @@ fn a_note_in_hand() {
 /// A drum's "Change" has the same drum from every other kit, to try one after another.
 #[test]
 fn another_kick() {
-    use prismo_daw::ui::guide::MenuOf;
+    use prismo_daw::ui::menus::MenuOf;
     let mut app = App::new(Set::default(), None, false);
     let _ = app.update(Message::Template("beat".into()));
     let t = app.set.tracks[0].id;
@@ -388,7 +388,7 @@ fn notes_out_of_sight_say_so() {
 /// In the grid, too, what can be done to a clip, a scene or a track is there to be seen.
 #[test]
 fn the_grid_has_menus() {
-    use prismo_daw::ui::guide::MenuOf;
+    use prismo_daw::ui::menus::MenuOf;
     let mut app = App::new(Set::demo(), None, false);
     let _ = app.update(Message::SetView(View::Clips));
     drive(&mut app, |ui| {
@@ -452,7 +452,7 @@ fn drums_are_painted() {
     let name = Point::new(10.0 + 85.0, at(0.0, rim).y);
     drive(&mut app, |ui| drag(ui, name, name));
     let of = app.menu.as_ref().map(|m| m.of.clone());
-    assert!(matches!(of, Some(prismo_daw::ui::guide::MenuOf::Drum(_, 37))), "{of:?}");
+    assert!(matches!(of, Some(prismo_daw::ui::menus::MenuOf::Drum(_, 37))), "{of:?}");
 }
 
 /// The notes that go with the rest of the song are lit without having to know its key.

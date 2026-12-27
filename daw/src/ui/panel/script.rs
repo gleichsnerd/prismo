@@ -13,21 +13,13 @@ impl App {
             small("Run", false, MINT(), Message::ScriptRun),
             small("Stop loops", false, ROSE(), Message::ScriptStop),
             small("Turn into clips", false, AMBER(), Message::ScriptBake),
-            text(if self.loops.is_empty() {
+            dim(if self.loops.is_empty() {
                 "Nothing's playing from it".to_string()
             } else {
                 format!("Playing: {}", self.loops.join(", "))
-            })
-            .size(11)
-            .font(SANS)
-            .color(DIM()),
+            }),
             // What gives way where there's little room is this, and not the buttons.
-            text(format!("{} runs it, too", tips::keys("Cmd+Enter")))
-                .size(11)
-                .font(SANS)
-                .color(DIM())
-                .width(Fill)
-                .align_x(Alignment::End),
+            dim(format!("{} runs it, too", tips::keys("Cmd+Enter"))).width(Fill).align_x(Alignment::End),
             small("Open…", false, VIOLET(), Message::WishOpen),
             small("Save as .wish…", false, VIOLET(), Message::SaveWish(self.editor.text())),
         ]
@@ -59,7 +51,7 @@ impl App {
             log = log.push(text(l.clone()).size(12).font(MONO).color(c));
         }
         let console = column![
-            text("Console").size(11).font(SANS).color(DIM()),
+            dim("Console"),
             container(scrollable(log).anchor_bottom().height(Fill))
                 .padding(8)
                 .height(Fill)
