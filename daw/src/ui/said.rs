@@ -67,6 +67,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "Split" | "SplitAt" => "Split a clip",
         "EmptyBar" => "Leave a bar empty",
         "ComeInLater" => "Bring a track in later",
+        "EndEarlier" => "End a track sooner",
         "Join" => "Join clips",
         "Duplicate" => "Copy what was chosen",
         "Paste" => "Paste",

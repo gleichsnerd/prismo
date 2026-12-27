@@ -315,13 +315,24 @@ impl App {
     /// The bar a track would come in at, if it came in later: the playhead's, where that's part-way through
     /// it, or else a bar after it comes in now. `None` if there'd be nothing left of it.
     pub fn next_entrance(&self, track: u64) -> Option<(u32, f64)> {
-        let clips = &self.set.track(track)?.clips;
-        let begins = clips.iter().map(|c| c.start).min_by(f64::total_cmp)?;
-        let ends = clips.iter().map(|c| c.start + c.length).max_by(f64::total_cmp)?;
+        let (begins, ends) = self.set.track(track)?.span()?;
         let (_, first, long) = crate::time::bar_of(&self.set, begins + 1e-5);
+        self.bar_inside(begins, ends, first + long)
+    }
+
+    /// The same for where it would end, if it ended sooner: a bar before it does now.
+    pub fn next_exit(&self, track: u64) -> Option<(u32, f64)> {
+        let (begins, ends) = self.set.track(track)?.span()?;
+        let (_, last, _) = crate::time::bar_of(&self.set, ends - 1e-5);
+        self.bar_inside(begins, ends, last)
+    }
+
+    /// The bar the playhead's in, if that begins between these beats, or else the one at `usual`.
+    fn bar_inside(&self, begins: f64, ends: f64, usual: f64) -> Option<(u32, f64)> {
+        let inside = |b: f64| b > begins + 1e-5 && b < ends - 1e-5;
         let (_, here, _) = crate::time::bar_of(&self.set, self.playhead.max(0.0) + 1e-5);
-        let beat = if here > begins + 1e-5 && here < ends - 1e-5 { here } else { first + long };
-        (beat < ends - 1e-5).then(|| (crate::time::bar_of(&self.set, beat + 1e-5).0 + 1, beat))
+        let beat = if inside(here) { here } else { usual };
+        inside(beat).then(|| (crate::time::bar_of(&self.set, beat + 1e-5).0 + 1, beat))
     }
 
     pub(super) fn say_if_stacked(&mut self) {

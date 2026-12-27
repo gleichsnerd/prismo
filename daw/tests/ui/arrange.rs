@@ -1228,3 +1228,48 @@ fn a_track_comes_in_later() {
     assert!(app.status.contains("no more than a bar"), "{}", app.status);
     assert!(!matches(&app, "drums later")[0].0.starts_with("Bring in Drums"));
 }
+
+/// The other end of the same: a track that stops sooner, and a song that's a bar too long.
+#[test]
+fn a_track_ends_sooner() {
+    use prismo_daw::ui::palette::matches;
+    let mut app = App::new(Set::demo(), None, false);
+    let drums = app.set.tracks.iter().find(|t| t.name == "Drums").unwrap().id;
+    let span = |app: &App| app.set.track(drums).unwrap().span().unwrap();
+    for asked in ["end the drums early", "drums end sooner", "stop drums at the end", "drums stop before the end"] {
+        assert_eq!(matches(&app, asked)[0].0, "End Drums sooner: stop at bar 4, silent from then", "{asked}");
+    }
+    let sooner = matches(&app, "end the drums early")[0].2.clone();
+    let _ = app.update(sooner);
+    assert_eq!(span(&app), (0.0, 12.0));
+    assert!(app.status.starts_with("Drums: silent from bar 4"), "{}", app.status);
+    let _ = app.update(Message::TrackMenu(drums));
+    drive(&mut app, |ui| drop(ui.click("Silence it from bar 3").unwrap()));
+    assert_eq!(span(&app), (0.0, 8.0));
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, Set::demo());
+    // Down to a bar, and no further.
+    for _ in 0..5 {
+        let _ = app.update(Message::EndEarlier(drums));
+    }
+    assert_eq!(span(&app), (0.0, 4.0));
+    assert!(app.status.contains("can't end sooner"), "{}", app.status);
+    let mut app = App::new(Set::demo(), None, false);
+    for asked in ["remove the last bar", "cut the end off", "trim the song", "shorten the song"] {
+        assert_eq!(matches(&app, asked)[0].0, "Take out the last bar, on every track", "{asked}");
+    }
+    let last = matches(&app, "remove the last bar")[0].2.clone();
+    let _ = app.update(last);
+    assert_eq!(app.set.length(), 12.0);
+    for (asked, first) in [
+        ("rename the song", "Rename the song"),
+        ("swap two tracks", "Move the track up"),
+        ("change drum sound", "Change the kick"),
+        ("slow down at the end", "Add a tempo change"),
+        ("make the chorus louder", "Draw changes to the track's volume"),
+    ] {
+        let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+        assert!(matches(&app, asked)[0].0.starts_with(first), "{asked}: {}", matches(&app, asked)[0].0);
+    }
+}

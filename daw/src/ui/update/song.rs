@@ -2,6 +2,8 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! The song as a whole: its parts, bars, speeds, key and mixes.
 
+use iced::widget::operation::{focus, select_all};
+
 use super::super::*;
 use super::elsewhere;
 
@@ -42,6 +44,10 @@ impl App {
             Message::MeterAt(i, bar, num, den) => self.set_meter_at(i, bar, num, den),
             Message::RemoveMeter(i) => self.remove_meter(i),
             Message::BeatsPerBar(n) => self.set_beats_per_bar(n),
+            Message::NameSong => {
+                self.status = "Type a name at the top left, and press Enter".into();
+                return Task::batch([focus("project-name"), select_all("project-name")]);
+            }
             Message::SetName(n) => self.gesture(|s| s.name = n),
             Message::FadeOut => return self.fade_out_song(),
             Message::ShiftSong(by) => self.transpose_song(by),

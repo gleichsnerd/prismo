@@ -1034,6 +1034,13 @@ fn no_side(s: &i8) -> bool {
 }
 
 impl Track {
+    /// Where its first clip begins and its last one ends.
+    pub fn span(&self) -> Option<(f64, f64)> {
+        let begins = self.clips.iter().map(|c| c.start).min_by(f64::total_cmp)?;
+        let ends = self.clips.iter().map(|c| c.start + c.length).max_by(f64::total_cmp)?;
+        Some((begins, ends))
+    }
+
     /// How much of it the crossfader lets through. In the middle, all of both sides.
     pub fn crossed(&self, at: f32) -> f32 {
         (1.0 + at.clamp(-1.0, 1.0) * self.side as f32).clamp(0.0, 1.0)

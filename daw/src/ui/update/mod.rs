@@ -167,6 +167,7 @@ fn area(message: &Message) -> Area {
         | M::MeterAt(..)
         | M::RemoveMeter(..)
         | M::BeatsPerBar(..)
+        | M::NameSong
         | M::SetName(..)
         | M::ShiftSong(..)
         | M::ShiftSung
@@ -186,6 +187,7 @@ fn area(message: &Message) -> Area {
         | M::NameBack
         | M::DuplicateTrack(..)
         | M::ComeInLater(..)
+        | M::EndEarlier(..)
         | M::AddTrack(..)
         | M::RemoveTrack(..)
         | M::SelectTrack(..)

@@ -24,6 +24,9 @@ pub(super) const ALSO: &[(&str, &str)] = &[
     ("louder", "volume level raise boost"),
     ("quieter", "volume level lower softer"),
     ("bring in ", "come comes enter enters wait delay"),
+    ("end ", "ends ending early earlier drop drops finish before out"),
+    ("take out the last bar", "remove cut trim shorten shorter end off delete too long song"),
+    ("rename the song", "name title call project"),
     ("mute", "silence quiet off"),
     ("unmute", "on"),
     ("hear every", "unmute unsolo silent sound no all solo mute"),
@@ -111,6 +114,11 @@ pub(super) const ALSO: &[(&str, &str)] = &[
 /// ("too quiet" isn't asking for quieter): what's said, and how the commands for it begin.
 pub(super) const ASKED: &[(&[&str], &[&str])] = &[
     (&["first bar"], &["take out the first bar"]),
+    (&["last bar", "trim the song", "shorten the song", "end off", "song shorter"], &["take out the last bar"]),
+    (&["swap two tracks", "swap tracks", "reorder", "order of the tracks"], &["move the track"]),
+    (&["drum sound", "different drums", "other drums"], &["change the kick", "change the snare", "find a sound"]),
+    (&["slow down at the end", "slower at the end", "faster at the end"], &["add a tempo change"]),
+    (&["chorus louder", "verse louder", "intro quieter", "verse quieter"], &["draw changes to the track's volume"]),
     (&["delete a section", "remove a section", "remove bars"], &["take out"]),
     (&["too quiet", "too soft", "not loud enough"], &["louder", "balance"]),
     (&["too loud"], &["quieter", "balance"]),

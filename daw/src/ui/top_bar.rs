@@ -62,6 +62,7 @@ impl App {
             .style(|_, _| button::Style::default())
             .on_press(Message::ShowHome);
         let name = text_input("Project name", &self.set.name)
+            .id("project-name")
             .on_input(Message::SetName)
             .on_submit(Message::Released)
             .on_escape(Message::NameBack)

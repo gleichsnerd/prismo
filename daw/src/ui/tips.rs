@@ -434,6 +434,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ShowHome => ("The start screen: new projects and recent ones", ""),
         HomeClose => ("Close this screen", ""),
         Freeze(_) => ("Turn the track into audio, to spare the computer", ""),
+        EndEarlier(_) => ("Silent from that bar on. What comes before stays as it is", ""),
+        NameSong => ("The project's name, to type another", ""),
         ComeInLater(_) => ("Quiet until that bar. What comes after stays where it is", ""),
         DuplicateTrack(_) => ("A copy of the track, clips, effects and all", ""),
         CreateClip { .. } => ("An empty clip to fill with notes", ""),

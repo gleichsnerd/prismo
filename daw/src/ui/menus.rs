@@ -587,6 +587,9 @@ impl App {
         if let Some((bar, _)) = self.next_entrance(id) {
             rows.item(&format!("Keep it silent until bar {bar}"), [Message::ComeInLater(id)]);
         }
+        if let Some((bar, _)) = self.next_exit(id) {
+            rows.item(&format!("Silence it from bar {bar}"), [Message::EndEarlier(id)]);
+        }
         rows.keyed("Duplicate the track", "Shift+Cmd+D", [Message::DuplicateTrack(id)]);
         if plays_notes {
             rows.item("Freeze to audio (spares the CPU)", [Message::Freeze(id)]);

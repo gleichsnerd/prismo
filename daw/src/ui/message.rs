@@ -538,6 +538,10 @@ pub enum Message {
     EmptyBar(f64),
     /// Have a track come into the song later: see `App::next_entrance`.
     ComeInLater(u64),
+    /// Have it stop sooner: see `App::next_exit`.
+    EndEarlier(u64),
+    /// The project's name, ready to be typed over.
+    NameSong,
     Join,
     Copy,
     Cut,

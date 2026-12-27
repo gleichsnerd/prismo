@@ -18,6 +18,7 @@ pub(super) fn all(app: &App, asked: bool) -> Vec<Command> {
     changing(app, &mut list);
     looking(app, &mut list);
     song(&mut list);
+    last_bar(app, &mut list);
     pages(&mut list);
     scripts(app, &mut list);
     project(app, &mut list);
@@ -166,6 +167,7 @@ fn project(app: &App, list: &mut List) {
         ("New project", Message::New),
         ("Open a project", Message::Open),
         ("Save", Message::Save),
+        ("Rename the song", Message::NameSong),
         ("Save as", Message::SaveAs),
         ("Close Prismo", Message::Close(ui::Close::Ask)),
         ("Swing, count-in and tuning", Message::SetTab(Tab::Song)),
@@ -266,6 +268,14 @@ fn recordings(app: &App, list: &mut List) {
     }
 }
 
+/// For a song that goes on a bar too long.
+fn last_bar(app: &App, list: &mut List) {
+    let (bar, start, _) = crate::time::bar_of(&app.set, app.set.length() - 1e-5);
+    if bar > 0 {
+        list.add("Take out the last bar, on every track", Message::RemoveBars(start, 1));
+    }
+}
+
 /// The chosen track first, then the others by name.
 fn each_track(app: &App, list: &mut List) {
     let others = app.set.tracks.iter().filter(|t| Some(t.id) != app.track && t.kind != Kind::Master);
@@ -277,6 +287,9 @@ fn each_track(app: &App, list: &mut List) {
         if let Some((bar, _)) = app.next_entrance(t.id) {
             let name = format!("Bring in {} later: start at bar {bar}, silent till then", t.name);
             list.add(name, Message::ComeInLater(t.id));
+        }
+        if let Some((bar, _)) = app.next_exit(t.id) {
+            list.add(format!("End {} sooner: stop at bar {bar}, silent from then", t.name), Message::EndEarlier(t.id));
         }
     }
     if app.hushed().is_some() {
