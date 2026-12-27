@@ -21,13 +21,13 @@ pub const STEPS: [(&str, &str); 7] = [
         "Draw a beat",
         "Click the outlined squares below for a classic one, or any you like. Rows are drums, time runs across.",
     ),
-    ("Hear it", "Press Play, or the space bar. Press it again to pause."),
+    ("Hear it", "Press Play, or the space bar. Keep adding squares while it plays, if you like."),
     (
         "Add a bass line",
         "On the Bass row, press Add a clip and click the outlined notes below. Or press Start with a line.",
     ),
-    ("Change a sound", "Pick another sound from the menu under the track's name, or turn a knob."),
-    ("Add an effect", "Press one in the Add an effect box below. Delay, lit up there, gives you echoes."),
+    ("Change a sound", "Pick another sound from the menu under the track's name. You hear it straight away."),
+    ("Add an effect", "Press one of the effects below. Delay, the one that's lit up, gives you echoes."),
     (
         "Make it longer",
         "Click a clip, press the \u{2026} on it and choose Duplicate: a copy goes after it. Do it for each track, or press Show me.",
@@ -151,6 +151,11 @@ pub struct Menu {
 const MENU_W: f32 = 236.0;
 const ITEM_H: f32 = 27.0;
 
+/// Whether a track goes on after that, if there's anything on it.
+fn goes_on(t: &crate::model::Track, after: f64) -> bool {
+    t.clips.is_empty() || t.clips.iter().any(|c| c.start + c.length > after + 1e-6)
+}
+
 impl App {
     /// See what's been done, after each message. `m`: its name.
     pub(super) fn step_on(&mut self, m: &str) {
@@ -162,11 +167,17 @@ impl App {
             most_notes(&self.set, false) >= 2,
             matches!(m, "SetInstrument" | "InstParam"),
             effects(&self.set) > s.effects,
-            self.set.length() > s.length,
+            // (all of it: with only the bass gone on, there'd be no drums under the rest)
+            self.set.length() > s.length && self.set.tracks.iter().all(|t| goes_on(t, s.length)),
             saved,
         ];
+        let was = s.now();
         for (d, n) in s.done.iter_mut().zip(now) {
             *d |= n;
+        }
+        // the effects it says are below are to be there
+        if s.now() == Some(4) && was != Some(4) && self.view == super::View::Arrange {
+            (self.panel, self.tab) = (true, Tab::Devices);
         }
     }
 

@@ -51,6 +51,7 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- First steps: the effects are on screen when it comes to them, whichever page was open.
 - A song that wasn't saved is backed up a few seconds after each change, not once a minute, and with no sound card
   too. If Prismo stops without a word, it's the first thing on the start page; and a new song never goes over it.
 - Ctrl+Q closes Prismo, asking first if there's something to save.

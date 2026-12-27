@@ -2926,6 +2926,42 @@ fn a_note_in_hand() {
     assert!(!says(&mut app, many));
 }
 
+/// The first steps, doing only what they say: what each speaks of is there to be seen.
+#[test]
+fn the_first_steps_as_they_say() {
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::Template("first".into()));
+    let now = |app: &App| app.steps.as_ref().unwrap().now();
+    let drums = app.set.tracks[0].clips[0].id;
+    assert_eq!(app.open, Some(drums));
+    for beat in [0.0, 1.0, 2.0] {
+        let _ = app.update(Message::GridPaint { key: 36, from: beat, to: beat, step: 0.25, on: true });
+    }
+    assert_eq!(now(&app), Some(1));
+    // (as if there were something to play through)
+    app.playing = true;
+    let _ = app.update(Message::Noop);
+    assert_eq!(now(&app), Some(2));
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::ReadyMade(bass));
+    assert_eq!(now(&app), Some(3));
+    drive(&mut app, |ui| assert!(ui.find("Add an effect").is_err()));
+    // the menu under its name, on the timeline
+    let _ = app.update(Message::SetInstrument(bass, "Bass · Wobble bass".into()));
+    assert_eq!(now(&app), Some(4));
+    shot(&app, "steps-effect-there");
+    drive(&mut app, |ui| {
+        ui.click("Delay").unwrap();
+    });
+    assert_eq!((now(&app), app.set.tracks[1].devices.len()), (Some(5), 1));
+    // it says to do it for each track, and waits till it's been done for each
+    for (track, then) in [(1, 5), (0, 6)] {
+        let _ = app.update(Message::SelectClip(Some(app.set.tracks[track].clips[0].id)));
+        let _ = app.update(Message::Duplicate);
+        assert_eq!(now(&app), Some(then));
+    }
+}
+
 #[test]
 fn a_crossfader_when_its_wanted() {
     use prismo_daw::ui::View;
