@@ -264,7 +264,7 @@ impl App {
         }
         let Some(id) = self.playable().filter(|t| !t.arm).map(|t| t.id) else { return };
         self.let_go();
-        self.edit(|s| {
+        self.quietly(|s| {
             for t in &mut s.tracks {
                 if t.kind == Kind::Instrument {
                     t.arm = t.id == id;

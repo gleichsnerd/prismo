@@ -2498,6 +2498,13 @@ impl App {
         }
     }
 
+    /// Get ready for something, which will be a step for Undo itself: this isn't one.
+    fn quietly(&mut self, f: impl FnOnce(&mut Set)) {
+        self.step_done();
+        f(&mut self.set);
+        self.sync();
+    }
+
     /// Whole rows of notes in sight in the note editor.
     fn roll_rows(&self) -> i32 {
         // (in the grid, a clip has a row more of controls)
@@ -3401,7 +3408,7 @@ impl App {
                 self.launcher.turned.clear();
                 if self.view == View::Clips && self.set.looping && !self.set.punch {
                     // what's played goes on for as long as it does
-                    self.edit(|s| s.looping = false);
+                    self.quietly(|s| s.looping = false);
                 }
                 // (in the grid, what's launched is worth recording by itself)
                 if !self.set.tracks.iter().any(|t| t.arm) && self.view != View::Clips {
@@ -3410,7 +3417,7 @@ impl App {
                     if let Some(id) = self.track
                         && self.set.track(id).is_some_and(|t| matches!(t.kind, Kind::Instrument | Kind::Audio))
                     {
-                        self.edit(|s| s.track_mut(id).unwrap().arm = true);
+                        self.quietly(|s| s.track_mut(id).unwrap().arm = true);
                         self.lit = Some(id);
                     } else {
                         self.status = "Click the track you want to record on, then press Record".into();
@@ -3442,7 +3449,7 @@ impl App {
                     && (self.set.loop_start, self.set.loop_end) == (new.loop_start, new.loop_end)
                     && self.set.all_tracks().all(|t| t.clips.is_empty())
                 {
-                    self.edit(|s| s.looping = false);
+                    self.quietly(|s| s.looping = false);
                 }
                 let from = if self.set.punch { self.set.loop_start.min(self.playhead) } else { self.playhead };
                 // with nothing to keep time to, there's a bar's count, and a click
@@ -10145,7 +10152,7 @@ impl App {
         let only = self.set.tracks.iter().all(|t| !t.arm || t.id == was);
         if only && self.set.track(now).is_some_and(|t| matches!(t.kind, Kind::Instrument | Kind::Audio)) {
             self.lit = None;
-            self.edit(|s| s.tracks.iter_mut().filter(|t| t.id == was).for_each(|t| t.arm = false));
+            self.quietly(|s| s.tracks.iter_mut().filter(|t| t.id == was).for_each(|t| t.arm = false));
         }
     }
 
@@ -10896,6 +10903,32 @@ mod takes {
         assert_eq!((takes.len(), takes[0].notes.len(), app.set.clip(c).unwrap().1.playing()), (2, 2, Some(1)));
         let _ = app.update(Message::Undo);
         assert_eq!(keys(&app), [60, 62, 70, 71, 72]);
+    }
+
+    /// Getting ready to record isn't a step of its own: one Undo's for the recording, and the next for
+    /// what was done before it.
+    #[test]
+    fn a_recording_is_one_step() {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(None)));
+        let (steps, id) = (app.history_names().len(), app.track.unwrap());
+        app.set_piano(true);
+        app.arm_for_piano();
+        app.quietly(|s| s.looping = false);
+        assert!(app.set.track(id).unwrap().arm);
+        assert_eq!(app.history_names().len(), steps);
+        (app.recording, app.playing, app.rec_from, app.playhead) = (true, true, Some(0.0), 8.0);
+        for (beat, on) in [(1.0, true), (2.0, false)] {
+            let what = audio::Played::Note;
+            app.rec_notes.push(RecNote { beat, pass: 0, key: 60, velocity: 0.8, on, what, who: 0 });
+        }
+        let _ = app.update(Message::Stop);
+        assert_eq!((app.history_names().len(), app.set.track(id).unwrap().clips.len()), (steps + 1, 1));
+        let _ = app.update(Message::Undo);
+        let t = app.set.track(id).unwrap();
+        assert!(t.clips.is_empty() && t.arm, "ready for another go");
+        let _ = app.update(Message::Undo);
+        assert!(app.set.track(id).is_none(), "and that's the track");
     }
 
     #[test]

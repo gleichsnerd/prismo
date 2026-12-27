@@ -45,6 +45,7 @@
   record nothing, and say it was still recording afterwards. With a new, empty clip open, or an
   empty square chosen, it's played into that one, while the others go round. Undo lets go of what's being recorded there.
 - Playing back what you've just recorded stops at the end: it used to run on in silence.
+- One Undo for one recording: getting ready for it used to be a step or two more.
 - Recording begun part-way round a loop records all of it from the next time round: what was
   played or sung before that point used to be lost.
 - Take a mistake out of a recording: drag across it in the wave and press Delete, or have
