@@ -25,7 +25,7 @@ pub struct Out {
 }
 
 /// How long after it's asked for a sound comes out of the speakers, in microseconds: what's
-/// played by gear heard by itself waits as long. (The sound card says; see audio.rs.)
+/// played by gear heard by itself waits as long. (The sound card says; see audio/card.rs.)
 pub static SPEAKERS: AtomicU32 = AtomicU32::new(0);
 
 // ---- ports

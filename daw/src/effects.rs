@@ -258,9 +258,9 @@ pub enum Effect {
     InTune(InTune),
     Vocoder(Vocoder),
     Amp(Amp),
-    /// The chain runs what's in its parts: see audio.rs.
+    /// The chain runs what's in its parts: see audio/track.rs.
     Split(Split),
-    /// Its input comes from the sound card: see audio.rs.
+    /// Its input comes from the sound card: see audio/track.rs.
     Outside(Outside),
 }
 

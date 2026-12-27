@@ -14,7 +14,8 @@ or windows, so it can be saved, undone, compared and tested by itself.
 
 ## The sound
 
-`Player` in `audio.rs` runs on the audio thread. It has its own copy of the song and is sent a new one whenever the song
+`Player` in `audio/` runs on the audio thread: `player.rs` plays the song a block at a time, `track.rs` one track's part
+of it, and `card.rs` is the sound card. It has its own copy of the song and is sent a new one whenever the song
 changes. **Nothing on that thread may allocate, free, lock or wait.** Whatever takes thought is worked out beforehand:
 
 - `plan.rs` works out the order the tracks are played in and what's sent where.
@@ -35,12 +36,14 @@ happened, and the view is drawn again from `App` after each one.
 | `mod.rs` | `App` itself, and starting it |
 | `message.rs` | every message there is |
 | `update/` | what each message does, a file for each area |
-| `arrange.rs`, `timeline.rs` | the top bar, the track headers, and the clips beside them |
+| `top_bar.rs`, `footer.rs` | the bars along the top and the bottom |
+| `arrange.rs`, `timeline.rs` | the track headers, and the clips beside them |
 | `clips.rs` | the grid of clips to start as you like |
 | `mixer.rs`, `stage.rs`, `score.rs`, `studio.rs` | the other views |
-| `panel/` | the bottom panel, a file for each of its pages |
+| `panel/` | the bottom panel, a file for each of its pages; `panel/clip/` is the clip page |
 | `roll.rs`, `grid.rs`, `warp.rs` | the clip page's three editors: notes, drum squares, recordings |
-| `guide.rs`, `help.rs`, `palette.rs` | the first steps and menus, the tour, and Find |
+| `menus.rs` | what a right-click opens |
+| `guide.rs`, `help.rs`, `palette/` | the first steps, the tour, and Find |
 | `tips.rs`, `say.rs` | what each control is and does, for tooltips and for screen readers |
 | `keys.rs` | every shortcut |
 
@@ -60,7 +63,7 @@ Add the message to `message.rs`, and the compiler asks for its area. Then the te
 
 - what it does in a few words, in `about` in `tips.rs`;
 - if it can be undone, what that step's called, in `step_name` in `said.rs`;
-- if it should be found by name, a line in `palette.rs`.
+- if it should be found by name, a line in `palette/commands.rs`.
 
 ## The tests
 

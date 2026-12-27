@@ -3,6 +3,7 @@
 //! Recording: what to, what of, and what's made of it when it stops.
 
 use super::*;
+use crate::model::Track;
 
 /// How the song's been too loud.
 #[derive(Clone, Copy)]
@@ -12,6 +13,103 @@ pub(super) struct Over {
     pub(super) last: std::time::Instant,
     /// Where Master was
     pub(super) volume: f32,
+}
+
+/// A track's notes as they were played.
+struct PlayedOn {
+    track: u64,
+    /// Each with the beat it's at.
+    notes: Vec<(f64, Note)>,
+    /// The same by each time round the loop, if it went round.
+    takes: Option<Vec<Vec<(f64, Note)>>>,
+    /// The bends and pedals.
+    moves: Vec<crate::model::Moved>,
+}
+
+/// A recording of a track, finished and read back.
+struct Taken {
+    track: u64,
+    file: PathBuf,
+    audio: Arc<Audio>,
+}
+
+impl Taken {
+    fn is_silent(&self) -> bool {
+        self.audio.peaks.iter().all(|(lo, hi)| lo.abs().max(hi.abs()) < 2e-4)
+    }
+}
+
+/// What came of a recording.
+#[derive(Default)]
+struct Recorded {
+    /// The new clips.
+    made: Vec<u64>,
+    /// Notes put into clips that were there, with the clip.
+    fresh: Vec<(u64, Note)>,
+    /// What's said of those.
+    added: Option<String>,
+    sounds: Vec<(u64, Arc<Audio>)>,
+    /// How many recordings it took the place of, and how many of those were kept as takes.
+    gone: usize,
+    kept: usize,
+}
+
+impl Recorded {
+    /// Over notes that are there already, every time round adds to them: a beat built up a drum at a time.
+    /// On an empty stretch, each time round is a take to choose from.
+    fn lay_notes(&mut self, s: &mut Set, played: &PlayedOn, cut_short: bool) {
+        let PlayedOn { track, notes, takes, .. } = played;
+        if notes.is_empty() {
+            return;
+        }
+        let Some(t) = s.track(*track) else { return };
+        let over = |c: &&Clip| notes.iter().any(|(at, _)| *at >= c.start - 0.06 && *at < c.start + c.length);
+        if !t.clips.iter().filter(|c| c.audio.is_none()).any(|c| over(&c)) {
+            let (start, end) = (s.loop_start, s.loop_end);
+            match takes {
+                Some(takes) => self.made.extend(edit::add_takes(s, *track, takes, start, end, cut_short)),
+                None => self.made.extend(edit::add_recorded(s, *track, notes)),
+            }
+            return;
+        }
+        let had: Vec<(u64, usize)> = t.clips.iter().map(|c| (c.id, c.notes.len())).collect();
+        let into = edit::overdub(s, *track, notes);
+        for (_, clip) in into.iter().filter_map(|c| s.clip(*c)) {
+            // What's played is put after what was there.
+            let from = had.iter().find(|h| h.0 == clip.id).map_or(0, |h| h.1);
+            self.fresh.extend(clip.notes[from..].iter().map(|n| (clip.id, n.clone())));
+        }
+        let name = into.first().and_then(|c| s.clip(*c)).map_or("", |(_, c)| c.name.as_str());
+        let count = notes.len();
+        self.added = Some(format!("Added {count} note{} to {name}", if count == 1 { "" } else { "s" }));
+    }
+
+    /// `at`: the beat it began at, how late it came in, and its rate.
+    fn lay_sound(&mut self, s: &mut Set, taken: &Taken, folder: Option<&Path>, (from, late, rate): (f64, f64, f64)) {
+        let Taken { track, file, audio } = taken;
+        let id = s.new_id();
+        // One beside the project is written without its folder, so that they can be moved together.
+        let beside = folder.and_then(|f| file.strip_prefix(f).ok()).unwrap_or(file);
+        let name = s.track(*track).map_or("Recording".into(), |t| format!("{} take", t.name));
+        s.sounds.push(Sound { id, name, path: beside.to_string_lossy().into_owned() });
+        self.sounds.push((id, audio.clone()));
+        let Some(clip) = edit::lay_recording(s, *track, id, from, audio.frames as f64 / rate, late) else { return };
+        if !taken.is_silent() {
+            let sounds = s.sounds.clone();
+            let ours = |id: u64| sounds.iter().any(|x| x.id == id && x.recorded_here());
+            let (gone, kept) = edit::record_over(s, clip, ours);
+            self.gone += gone;
+            self.kept += kept;
+        } else if let Some((start, end)) = s.clip(clip).map(|(_, c)| (c.start, c.start + c.length))
+            && let Some(t) = s.track_mut(*track)
+            && t.clips.iter().any(|x| x.id != clip && x.start < end && x.start + x.length > start)
+        {
+            // Silence would only hide what's there.
+            t.clips.retain(|x| x.id != clip);
+            return;
+        }
+        self.made.push(clip);
+    }
 }
 
 impl App {
@@ -131,197 +229,27 @@ impl App {
         let laid = self.laid();
         self.status.clear();
         let end = self.playhead;
-        let (ls, le) = (self.set.loop_start, self.set.loop_end);
-        let rounds = self.rec_rounds;
-        let cut = |passes: usize| passes > 1 && passes == rounds + 1 && end < le - (le - ls) * 0.03;
-        type Played = (u64, Vec<(f64, Note)>, Option<Vec<Vec<(f64, Note)>>>, Vec<crate::model::Moved>);
-        // Each armed track has what was played on the keyboard that plays it.
-        let played: Vec<Played> = self
-            .set
-            .tracks
-            .iter()
-            .filter(|t| t.arm && t.kind == Kind::Instrument)
-            .map(|t| {
-                let own = |n: &&RecNote| audio::takes_from(&self.set, t, n.who);
-                let all: Vec<RecNote> = self.rec_notes.iter().filter(own).cloned().collect();
-                // Going round the loop: each time round is a take.
-                let passes = all.iter().map(|n| n.pass).max().unwrap_or(0) as usize + 1;
-                let of = |p: usize| all.iter().filter(|n| n.pass as usize == p).cloned().collect::<Vec<_>>();
-                let takes = (self.set.looping && passes > 1)
-                    .then(|| (0..passes).map(|p| edit::pair_notes(&of(p), le)).collect::<Vec<_>>());
-                // Stopped part-way round, there's only part of the last.
-                let notes_in =
-                    |p: &usize| all.iter().any(|n| n.pass as usize == *p && n.what == audio::Played::Note && n.on);
-                let before = (0..passes - 1).rev().find(notes_in);
-                let heard = before.filter(|_| cut(passes)).unwrap_or(passes - 1);
-                let moves = edit::recorded_moves(&if takes.is_some() { of(heard) } else { all.clone() });
-                (t.id, edit::pair_notes(&all, end), takes, moves)
-            })
-            .collect();
-        let taken = std::mem::take(&mut self.rec_files);
-        let frames = std::mem::take(&mut self.rec_frames) / 2 / taken.len().max(1);
-        let from = self.rec_audio_from;
-        let mut sounds = vec![];
-        for TakeFile { track, file, w, .. } in taken {
-            let Some(mut w) = w else { continue };
-            // Whole frames only, or the file can't be finished.
-            if w.len() % 2 == 1 {
-                let _ = w.write_sample(0.0f32);
-            }
-            let done = w.finalize();
-            if let (Err(e), true) = (&done, frames > 0) {
-                // What there is of it is kept: it may still be saved by hand.
-                self.status = format!("Couldn't finish the recording ({e}). What there is: {}", file.display());
-            } else if frames > 0 && self.set.track(track).is_none() {
-                self.status = format!("Its track is gone. The recording is in {}", file.display());
-            } else if frames > 0 {
-                // Read back: a long take streams from disk.
-                match pool::load(&file, self.rate) {
-                    Ok(a) => sounds.push((track, file, Arc::new(a))),
-                    Err(e) => self.status = format!("Couldn't read the recording back: {e}"),
-                }
-            } else {
-                self.status = "Nothing was recorded: it was stopped before it began".into();
-                let _ = std::fs::remove_file(&file);
-            }
-        }
-        // A Mac that hasn't let Prismo hear hands it silence, and says nothing.
-        let mute = |a: &Audio| a.peaks.iter().all(|(lo, hi)| lo.abs().max(hi.abs()) < 2e-4);
-        let silent = !sounds.is_empty() && sounds.iter().all(|(_, _, a)| mute(a));
-        let how_loud = sounds.iter().find_map(|(_, _, a)| loud_or_quiet(a));
-        let unplayed = laid.is_none()
-            && !played.is_empty()
-            && sounds.is_empty()
-            && played.iter().all(|(_, notes, _, moves)| notes.is_empty() && moves.is_empty());
-        let rate = self.rate;
-        let shared = self.player.as_ref().map(|p| p.shared.clone());
-        let late = |f: crate::model::From| shared.as_ref().map_or(0.0, |s| s.late(f));
-        let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
-        let mut new_sounds = vec![];
-        let mut added = None;
-        let mut made: Vec<u64> = vec![];
-        let mut fresh = std::mem::take(&mut self.fresh);
-        let mut over = (0, 0);
-        self.edit(|s| {
-            for (t, notes, note_takes, _) in &played {
-                if notes.is_empty() {
-                    continue;
-                }
-                // Over what's there already, every time round adds to it (a beat built up a drum
-                // at a time); on an empty stretch, each time round is a take to choose from.
-                let there = s.track(*t).is_some_and(|t| {
-                    let over = |c: &Clip| notes.iter().any(|(at, _)| *at >= c.start - 0.06 && *at < c.start + c.length);
-                    t.clips.iter().filter(|c| c.audio.is_none()).any(over)
-                });
-                if there {
-                    let had: Vec<(u64, usize)> =
-                        s.track(*t).map_or(vec![], |t| t.clips.iter().map(|c| (c.id, c.notes.len())).collect());
-                    let into = edit::overdub(s, *t, notes);
-                    for c in &into {
-                        // What's played is put after what was there.
-                        let from = had.iter().find(|h| h.0 == *c).map_or(0, |h| h.1);
-                        let its = s.clip(*c).map_or(&[][..], |(_, c)| &c.notes[from..]);
-                        fresh.extend(its.iter().map(|n| (*c, n.clone())));
-                    }
-                    let name = into.first().and_then(|c| s.clip(*c)).map(|(_, c)| c.name.clone()).unwrap_or_default();
-                    let n = notes.len();
-                    added = Some(format!("Added {n} note{} to {name}", if n == 1 { "" } else { "s" }));
-                    continue;
-                }
-                match &note_takes {
-                    Some(p) => {
-                        made.extend(edit::add_takes(s, *t, p, ls, le, cut(p.len())));
-                    }
-                    None => {
-                        made.extend(edit::add_recorded(s, *t, notes));
-                    }
-                }
-            }
-            for (t, _, _, moves) in &played {
-                edit::add_moves(s, *t, moves);
-            }
-            for (track, file, a) in &sounds {
-                let id = s.new_id();
-                let stored = base
-                    .as_ref()
-                    .and_then(|b| file.strip_prefix(b).ok())
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| file.to_string_lossy().into_owned());
-                let name = s.track(*track).map_or("Recording".into(), |t| format!("{} take", t.name));
-                s.sounds.push(Sound { id, name, path: stored });
-                let late = late(s.track(*track).map(|t| t.from).unwrap_or_default());
-                let mut new = edit::lay_recording(s, *track, id, from, a.frames as f64 / rate, late);
-                if let Some(c) = new.filter(|_| !mute(a)) {
-                    let sounds = s.sounds.clone();
-                    let ours = |id: u64| sounds.iter().any(|x| x.id == id && x.recorded_here());
-                    let (gone, kept) = edit::record_over(s, c, ours);
-                    over = (over.0 + gone, over.1 + kept);
-                } else if let Some(c) = new
-                    && let Some((a, b)) = s.clip(c).map(|(_, c)| (c.start, c.start + c.length))
-                    && let Some(t) = s.track_mut(*track)
-                    && t.clips.iter().any(|x| x.id != c && x.start < b && x.start + x.length > a)
-                {
-                    // Silence would only hide what's there.
-                    t.clips.retain(|x| x.id != c);
-                    new = None;
-                }
-                made.extend(new);
-                new_sounds.push((id, a.clone()));
-            }
-        });
-        let mut lately = made.clone();
-        for (c, _) in &fresh {
-            if !lately.contains(c) {
-                lately.push(*c);
+        let played = self.played_on_each(end);
+        let sounds = self.close_takes();
+        let mut done = self.lay_recorded(&played, &sounds);
+        let mut lately = done.made.clone();
+        for (clip, _) in &done.fresh {
+            if !lately.contains(clip) {
+                lately.push(*clip);
             }
         }
         self.played = Some((lately, std::time::Instant::now()));
-        self.fresh = fresh;
+        self.fresh = std::mem::take(&mut done.fresh);
         // With a clip looped to be built up, adding is what's meant; if it's only that the song goes
         // round, it may be another try.
         self.fresh_laid = laid.is_some() && self.looping.is_some();
-        if let Some(a) = laid.clone().or(added) {
-            self.status = a;
-        } else if let Some(n) = made.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| c.takes.len()).max() {
-            let part = made
-                .iter()
-                .filter_map(|c| self.set.clip(*c))
-                .any(|(_, c)| c.takes.last().is_some_and(|t| t.name.ends_with("(part)")));
-            self.status = if over.1 > 0 {
-                "This one plays now. Double-click the clip to go back to the one before".into()
-            } else if over.0 > 0 {
-                format!("Recorded in place of what was there. Undo ({}) brings that back", tips::keys("Cmd+Z"))
-            } else if n > 1 && part {
-                format!("Recorded {n} takes. The last whole one plays: double-click the clip to choose another")
-            } else if n > 1 {
-                format!("Recorded {n} takes, and the last one plays. Double-click the clip to choose another")
-            } else {
-                {
-                    // Where it can't be seen, that's said.
-                    let on = made.iter().find_map(|c| self.set.clip(*c)).map(|(t, _)| t.name.clone());
-                    let there = match on.filter(|_| self.view != View::Arrange) {
-                        Some(on) => format!("Recorded onto {on}, in Arrange"),
-                        None => "Recorded".into(),
-                    };
-                    format!("{there}. Press Play to hear it, or Undo ({}) to try again", tips::keys("Cmd+Z"))
-                }
-            };
-        }
-        if let (false, Some(how)) = (silent, how_loud) {
-            self.status = format!("{how}. To try again, press Undo ({}) first", tips::keys("Cmd+Z"));
-        }
-        if silent {
-            self.status = format!("Couldn't hear anything. {}", mic_help());
-        } else if unplayed && self.view != View::Clips {
-            self.status = if self.piano {
-                "Nothing was played. Press Record, then play with the letters: A is the first note"
-            } else {
-                "Nothing was played. Press Record, then play your keyboard, or press Keys to play with the letters"
-            }
-            .into();
-        }
-        if !new_sounds.is_empty() {
-            self.pool.sounds.extend(new_sounds);
+        let nothing_played = laid.is_none()
+            && !played.is_empty()
+            && sounds.is_empty()
+            && played.iter().all(|p| p.notes.is_empty() && p.moves.is_empty());
+        self.say_recorded(laid, &done, &sounds, nothing_played);
+        if !done.sounds.is_empty() {
+            self.pool.sounds.extend(done.sounds);
             self.send_pool();
         }
         self.rec_notes.clear();
@@ -333,6 +261,142 @@ impl App {
                            press the red button"
                 .into();
         }
+    }
+
+    /// Whether the last time round the loop was only begun, so that it's not a take to be heard.
+    fn last_cut_short(&self, passes: usize) -> bool {
+        let (start, end) = (self.set.loop_start, self.set.loop_end);
+        passes > 1 && passes == self.rec_rounds + 1 && self.playhead < end - (end - start) * 0.03
+    }
+
+    /// What was played on each armed track, by the keyboard that plays it.
+    fn played_on_each(&self, end: f64) -> Vec<PlayedOn> {
+        let armed = self.set.tracks.iter().filter(|t| t.arm && t.kind == Kind::Instrument);
+        armed.map(|t| self.played_on(t, end)).collect()
+    }
+
+    fn played_on(&self, t: &Track, end: f64) -> PlayedOn {
+        let own = |n: &&RecNote| audio::takes_from(&self.set, t, n.who);
+        let all: Vec<RecNote> = self.rec_notes.iter().filter(own).cloned().collect();
+        let notes = edit::pair_notes(&all, end);
+        // Going round the loop, each time round is a take.
+        let passes = all.iter().map(|n| n.pass).max().unwrap_or(0) as usize + 1;
+        if !self.set.looping || passes == 1 {
+            return PlayedOn { track: t.id, notes, takes: None, moves: edit::recorded_moves(&all) };
+        }
+        let of = |pass: usize| all.iter().filter(|n| n.pass as usize == pass).cloned().collect::<Vec<_>>();
+        let takes = (0..passes).map(|p| edit::pair_notes(&of(p), self.set.loop_end)).collect();
+        // Stopped part-way round, there's only part of the last: the one before is what's heard.
+        let has_notes = |p: &usize| of(*p).iter().any(|n| n.what == audio::Played::Note && n.on);
+        let before = (0..passes - 1).rev().find(has_notes).filter(|_| self.last_cut_short(passes));
+        let moves = edit::recorded_moves(&of(before.unwrap_or(passes - 1)));
+        PlayedOn { track: t.id, notes, takes: Some(takes), moves }
+    }
+
+    /// Finish the files being recorded into, and read them back: a long take streams from disk.
+    fn close_takes(&mut self) -> Vec<Taken> {
+        let files = std::mem::take(&mut self.rec_files);
+        let frames = std::mem::take(&mut self.rec_frames) / 2 / files.len().max(1);
+        let mut taken = vec![];
+        for TakeFile { track, file, w, .. } in files {
+            let Some(mut w) = w else { continue };
+            // Whole frames only, or the file can't be finished.
+            if w.len() % 2 == 1 {
+                let _ = w.write_sample(0.0f32);
+            }
+            let finished = w.finalize();
+            if frames == 0 {
+                self.status = "Nothing was recorded: it was stopped before it began".into();
+                let _ = std::fs::remove_file(&file);
+            } else if let Err(e) = finished {
+                // What there is of it is kept: it may still be saved by hand.
+                self.status = format!("Couldn't finish the recording ({e}). What there is: {}", file.display());
+            } else if self.set.track(track).is_none() {
+                self.status = format!("Its track is gone. The recording is in {}", file.display());
+            } else {
+                match pool::load(&file, self.rate) {
+                    Ok(audio) => taken.push(Taken { track, file, audio: Arc::new(audio) }),
+                    Err(e) => self.status = format!("Couldn't read the recording back: {e}"),
+                }
+            }
+        }
+        taken
+    }
+
+    /// All of it into the song, as one edit.
+    fn lay_recorded(&mut self, played: &[PlayedOn], sounds: &[Taken]) -> Recorded {
+        let mut done = Recorded { fresh: std::mem::take(&mut self.fresh), ..Default::default() };
+        let (from, rate) = (self.rec_audio_from, self.rate);
+        let folder = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+        let shared = self.player.as_ref().map(|p| p.shared.clone());
+        let cut_short = played.iter().map(|p| self.last_cut_short(p.takes.as_ref().map_or(0, Vec::len)));
+        let cut_short: Vec<bool> = cut_short.collect();
+        self.edit(|s| {
+            for (p, cut_short) in played.iter().zip(cut_short) {
+                done.lay_notes(s, p, cut_short);
+            }
+            for p in played {
+                edit::add_moves(s, p.track, &p.moves);
+            }
+            for taken in sounds {
+                let source = s.track(taken.track).map(|t| t.from).unwrap_or_default();
+                let late = shared.as_ref().map_or(0.0, |x| x.late(source));
+                done.lay_sound(s, taken, folder.as_deref(), (from, late, rate));
+            }
+        });
+        done
+    }
+
+    /// Say how it went: what became of it, or what's to be done if nothing did.
+    fn say_recorded(&mut self, laid: Option<String>, done: &Recorded, sounds: &[Taken], nothing_played: bool) {
+        // A Mac that hasn't let Prismo hear hands it silence, and says nothing.
+        if !sounds.is_empty() && sounds.iter().all(|t| t.is_silent()) {
+            self.status = format!("Couldn't hear anything. {}", mic_help());
+            return;
+        }
+        if nothing_played && self.view != View::Clips {
+            self.status = if self.piano {
+                "Nothing was played. Press Record, then play with the letters: A is the first note"
+            } else {
+                "Nothing was played. Press Record, then play your keyboard, or press Keys to play with the letters"
+            }
+            .into();
+            return;
+        }
+        if let Some(how) = sounds.iter().find_map(|t| loud_or_quiet(&t.audio)) {
+            self.status = format!("{how}. To try again, press Undo ({}) first", tips::keys("Cmd+Z"));
+        } else if let Some(words) = laid.or(done.added.clone()) {
+            self.status = words;
+        } else if !done.made.is_empty() {
+            self.status = self.about_takes(done);
+        }
+    }
+
+    fn about_takes(&self, done: &Recorded) -> String {
+        let clips = || done.made.iter().filter_map(|c| self.set.clip(*c));
+        let takes = clips().map(|(_, c)| c.takes.len()).max().unwrap_or(0);
+        let part = clips().any(|(_, c)| c.takes.last().is_some_and(|t| t.name.ends_with("(part)")));
+        let undo = tips::keys("Cmd+Z");
+        if done.kept > 0 {
+            return "This one plays now. Double-click the clip to go back to the one before".into();
+        }
+        if done.gone > 0 {
+            return format!("Recorded in place of what was there. Undo ({undo}) brings that back");
+        }
+        if takes > 1 && part {
+            return format!(
+                "Recorded {takes} takes. The last whole one plays: double-click the clip to choose another"
+            );
+        }
+        if takes > 1 {
+            return format!("Recorded {takes} takes, and the last one plays. Double-click the clip to choose another");
+        }
+        // Where it can't be seen, that's said.
+        let there = match clips().next().filter(|_| self.view != View::Arrange) {
+            Some((track, _)) => format!("Recorded onto {}, in Arrange", track.name),
+            None => "Recorded".into(),
+        };
+        format!("{there}. Press Play to hear it, or Undo ({undo}) to try again")
     }
 
     /// The pictures of what's being recorded: how loud each has been, this time round, up to now.
