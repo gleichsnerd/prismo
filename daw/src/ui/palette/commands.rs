@@ -323,6 +323,11 @@ fn key_and_speed(app: &App, list: &mut List) {
         list.add("Change the song's key: lower", Message::ShiftSong(-1));
         list.add("Change the song's key: higher", Message::ShiftSong(1));
     }
+    match app.song_mood() {
+        Some((_, true)) => list.add("Make the song major: happier and brighter", Message::TurnSong(false)),
+        Some((_, false)) => list.add("Make the song minor: sadder and darker", Message::TurnSong(true)),
+        None => {}
+    }
     list.add("Slower: a lower tempo", Message::Nudge(-5.0));
     list.add("Start screen (new, recent, templates)", Message::ShowHome);
     list.add("History: undo steps and saved versions", Message::SetTab(Tab::History));

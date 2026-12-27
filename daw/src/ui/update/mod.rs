@@ -170,6 +170,7 @@ fn area(message: &Message) -> Area {
         | M::NameSong
         | M::SetName(..)
         | M::ShiftSong(..)
+        | M::TurnSong(..)
         | M::ShiftSung
         | M::FadeOut
         | M::SnapshotTake

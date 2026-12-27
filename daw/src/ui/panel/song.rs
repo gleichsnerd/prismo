@@ -162,6 +162,10 @@ impl App {
         column![
             dim("Feel and recording"),
             self.key_line(),
+            self.song_mood().map(|(_, minor)| {
+                let turn = if minor { "Make it major" } else { "Make it minor" };
+                row![Space::new().width(80), small(turn, false, MINT(), Message::TurnSong(!minor))].spacing(4)
+            }),
             crate::edit::left_behind_key(&self.set).then(|| {
                 row![Space::new().width(80), small("Recordings too", true, MINT(), Message::ShiftSung)].spacing(4)
             }),

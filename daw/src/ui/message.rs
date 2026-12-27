@@ -622,6 +622,8 @@ pub enum Message {
     Transpose(i32),
     /// The whole song higher or lower, by semitones.
     ShiftSong(i32),
+    /// The song in minor (true) or in major, from the same first note.
+    TurnSong(bool),
     /// The menu of a note, or of them all.
     NoteMenu(Option<usize>),
     /// The menu of a hit in the drum squares, or of them all; and how many times in four it plays.

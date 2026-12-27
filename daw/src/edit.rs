@@ -95,6 +95,43 @@ pub fn shift_song(set: &mut Set, by: i32) -> bool {
     fits
 }
 
+/// Turn a song in a major key minor, or the other way, from the same first note: the three notes that differ
+/// between them go down or up a semitone, wherever they are.
+pub fn turn_song(set: &mut Set, root: u8, to_minor: bool) {
+    // Steps above the first note, in major and in minor.
+    const DIFFER: [(u8, u8); 3] = [(4, 3), (9, 8), (11, 10)];
+    let turned = |key: u8| {
+        let step = (key + 12 - root % 12) % 12;
+        let differs = DIFFER.iter().find(|d| step == if to_minor { d.0 } else { d.1 });
+        match differs {
+            Some(_) if to_minor => key.saturating_sub(1),
+            Some(_) => (key + 1).min(127),
+            None => key,
+        }
+    };
+    let (was, now) = if to_minor { (0, 1) } else { (1, 0) };
+    for t in set.tracks.iter_mut().filter(|t| has_tune(t)) {
+        for f in &mut t.note_fx {
+            // Or it'd be put back into the scale it was in.
+            if let crate::notefx::Does::Scale { root: r, scale } = &mut f.does
+                && (*r, *scale) == (root % 12, was)
+            {
+                *scale = now;
+            }
+        }
+        for c in t.clips.iter_mut().chain(t.slots.iter_mut().map(|s| &mut s.clip)) {
+            for n in c.notes.iter_mut().chain(c.takes.iter_mut().flat_map(|t| &mut t.notes)) {
+                n.key = turned(n.key);
+            }
+        }
+    }
+}
+
+/// Whether there's singing or playing recorded, which can't be turned with the notes.
+pub fn has_sung(set: &Set) -> bool {
+    sung(&mut set.clone()).next().is_some()
+}
+
 /// The recordings there are to go up or down with the song: singing and playing, not drums.
 fn sung(set: &mut Set) -> impl Iterator<Item = (f64, &mut AudioPart)> {
     let drums = |n: &str| ["drum", "beat", "perc", "kick", "snare", "clap", "hat"].iter().any(|d| n.contains(d));

@@ -165,6 +165,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "Transpose" => "Move notes higher or lower",
         "FadeOut" => "Fade out the end",
         "ShiftSung" => "Move the recordings to the song's key",
+        "TurnSong" => "Turn the song minor or major",
         "ShiftSong" => "Move the whole song higher or lower",
         "Arpeggio" | "Chop" | "Ornament" | "Strum" | "Chord" => "Rework the notes",
         "SwapChord" => "Change a chord",

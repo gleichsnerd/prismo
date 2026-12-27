@@ -26,6 +26,8 @@ pub(super) const ALSO: &[(&str, &str)] = &[
     ("bring in ", "come comes enter enters wait delay"),
     ("end ", "ends ending early earlier drop drops finish before out"),
     ("take out the last bar", "remove cut trim shorten shorter end off delete too long song"),
+    ("make the song major", "happy cheerful bright key scale mood"),
+    ("make the song minor", "sad gloomy dark melancholy key scale mood"),
     ("rename the song", "name title call project"),
     ("mute", "silence quiet off"),
     ("unmute", "on"),
@@ -113,6 +115,8 @@ pub(super) const ALSO: &[(&str, &str)] = &[
 /// What people say when they want something, where the words by themselves would find something else
 /// ("too quiet" isn't asking for quieter): what's said, and how the commands for it begin.
 pub(super) const ASKED: &[(&[&str], &[&str])] = &[
+    (&["make it major", "to major", "in major", "make it happ", "sound happ", "happier"], &["make the song major"]),
+    (&["make it minor", "to minor", "in minor", "make it sad", "sound sad", "sadder"], &["make the song minor"]),
     (&["first bar"], &["take out the first bar"]),
     (&["last bar", "trim the song", "shorten the song", "end off", "song shorter"], &["take out the last bar"]),
     (&["swap two tracks", "swap tracks", "reorder", "order of the tracks"], &["move the track"]),

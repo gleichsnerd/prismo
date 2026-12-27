@@ -140,8 +140,13 @@ impl App {
 
     /// The same, as it's said.
     pub fn song_key_name(&self) -> Option<String> {
-        let (root, scale) = Harmony::of(&self.set, 0.0).map(|h| (h.first(), h.minor() as usize))?;
-        Some(format!("{} {}", roll::NAMES[root as usize % 12], roll::SCALES[scale].0.to_lowercase()))
+        let (root, minor) = self.song_mood()?;
+        Some(format!("{} {}", roll::NAMES[root as usize % 12], roll::SCALES[minor as usize].0.to_lowercase()))
+    }
+
+    /// The first note of the song's key, and whether it's minor.
+    pub fn song_mood(&self) -> Option<(u8, bool)> {
+        Harmony::of(&self.set, 0.0).map(|h| (h.first(), h.minor()))
     }
 
     /// The key whose notes are lit: the one picked, or the song's.

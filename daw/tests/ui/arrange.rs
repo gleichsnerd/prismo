@@ -1273,3 +1273,46 @@ fn a_track_ends_sooner() {
         assert!(matches(&app, asked)[0].0.starts_with(first), "{asked}: {}", matches(&app, asked)[0].0);
     }
 }
+
+/// A song's turned from sad to happy and back in one press: the notes that make the difference, and no others.
+#[test]
+fn a_song_is_made_minor_or_major() {
+    use prismo_daw::{notefx::Does, ui::palette::matches};
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let (root, minor) = app.song_mood().unwrap();
+    let _ = app.update(Message::AddNoteFx(pad, Does::Scale { root, scale: minor as usize }));
+    let was = app.set.clone();
+    let _ = app.update(Message::SetTab(Tab::Song));
+    shot(&app, "song-mood");
+    let (asked, name, other) = if minor {
+        ("make it happier", "Make it major", "Make it minor")
+    } else {
+        ("make it sad", "Make it minor", "Make it major")
+    };
+    let found = matches(&app, asked)[0].clone();
+    assert!(found.0.starts_with(&name.replace("it", "the song")), "{asked}: {}", found.0);
+    drive(&mut app, |ui| drop(ui.click(name).unwrap()));
+    assert_eq!(app.song_mood(), Some((root, !minor)), "the same first note: {}", app.status);
+    assert_eq!(app.set.tracks[0].note_fx[0].does, Does::Scale { root, scale: !minor as usize });
+    let differ = if minor { [3, 8, 10] } else { [4, 9, 11] };
+    let by = if minor { 1 } else { -1 };
+    let mut moved = 0;
+    for (t, w) in app.set.tracks.iter().zip(&was.tracks) {
+        let drums = matches!(t.instrument, Instrument::Kit { .. });
+        for (n, o) in t.clips.iter().zip(&w.clips).flat_map(|(a, b)| a.notes.iter().zip(&b.notes)) {
+            let turns = !drums && differ.contains(&((o.key + 12 - root) % 12));
+            assert_eq!(n.key as i32, o.key as i32 + if turns { by } else { 0 }, "{}", t.name);
+            moved += turns as i32;
+        }
+    }
+    assert!(moved > 5);
+    drive(&mut app, |ui| drop(ui.click(other).unwrap()));
+    assert_eq!(app.set.tracks, was.tracks, "and back");
+    // Asked for what it is already, or with nothing there, it says so.
+    let _ = app.update(Message::TurnSong(minor));
+    assert!(app.status.contains("already"), "{}", app.status);
+    let mut none = App::new(Set::default(), None, false);
+    let _ = none.update(Message::TurnSong(true));
+    assert!(none.status.contains("no notes"), "{}", none.status);
+}

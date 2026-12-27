@@ -284,6 +284,8 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ),
         LoopAlone => ("Hear only this track, or the rest with it", ""),
         ShiftSung => ("What's been sung and played goes to the new key too, no faster or slower. Drums don't", ""),
+        TurnSong(true) => ("The whole song sadder and darker. Drums stay as they are", ""),
+        TurnSong(false) => ("The whole song happier and brighter. Drums stay as they are", ""),
         ShiftSong(n) if *n > 0 => ("The whole song a semitone higher, to suit a voice. Drums stay as they are", ""),
         ShiftSong(_) => ("The whole song a semitone lower, to suit a voice. Drums stay as they are", ""),
         Transpose(12) => ("Up an octave", ""),

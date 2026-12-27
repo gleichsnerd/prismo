@@ -51,6 +51,7 @@ impl App {
             Message::SetName(n) => self.gesture(|s| s.name = n),
             Message::FadeOut => return self.fade_out_song(),
             Message::ShiftSong(by) => self.transpose_song(by),
+            Message::TurnSong(to_minor) => self.turn_song(to_minor),
             Message::ShiftSung => {
                 self.edit(edit::shift_sung);
                 self.status = "The recordings are in the song's key now, at the same speed".into();
@@ -434,6 +435,27 @@ impl App {
         let task = self.update(Message::ShowLane(master, "Volume".into()));
         self.status = said;
         task
+    }
+
+    fn turn_song(&mut self, to_minor: bool) {
+        let Some((root, minor)) = self.song_mood() else {
+            self.status = "There are no notes in the song to turn yet".into();
+            return;
+        };
+        let name = if to_minor { "minor" } else { "major" };
+        if minor == to_minor {
+            self.status = format!("The song's in {name} already");
+            return;
+        }
+        self.edit(|s| edit::turn_song(s, root, to_minor));
+        // The notes that are lit, if it's the song's key that was picked.
+        if self.scale == Some((root, minor as usize)) {
+            self.scale = Some((root, to_minor as usize));
+        }
+        let sounds = if to_minor { "sadder and darker" } else { "happier and brighter" };
+        let but =
+            if edit::has_sung(&self.set) { ". What's recorded stays as it was, and may not go with it" } else { "" };
+        self.status = format!("The song's in {} {name} now: {sounds}{but}", roll::NAMES[root as usize % 12]);
     }
 
     fn transpose_song(&mut self, by: i32) {
