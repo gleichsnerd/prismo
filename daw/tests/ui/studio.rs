@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! The studio: sounds drawn, chopped and put on tape.
+
+use super::*;
+
+#[test]
+fn the_studio() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::studio::{Page, Tune, dials};
+    let mut app = App::new(Set::demo(), None, false);
+    let (pad, drums, keys) = (app.set.tracks[0].id, app.set.tracks[2].id, app.set.tracks[3].id);
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let _ = app.update(Message::SetView(View::Studio));
+    assert!(!app.panel && app.piano_on(), "room for the picture, and keys to play");
+    let _ = app.update(Message::StudioTune(Some(Tune::Notes)));
+    for (p, name) in [
+        (Page::Wave, "wave"),
+        (Page::Light, "light"),
+        (Page::Shape, "shape"),
+        (Page::Motion, "motion"),
+        (Page::Space, "space"),
+        (Page::Blend, "blend"),
+    ] {
+        let _ = app.update(Message::StudioPage(p));
+        if p == Page::Blend {
+            let _ = app.update(Message::StudioBlend(0.4, 0.35));
+        } else {
+            let _ = app.update(Message::StudioTurn(vec![(1, 0.6)]));
+        }
+        let _ = app.update(Message::Released);
+        shot(&app, &format!("studio-{name}"));
+    }
+    // A blend is a step to undo, like any other.
+    let blended = app.set.track(pad).unwrap().instrument.clone();
+    let _ = app.update(Message::Undo);
+    assert_ne!(app.set.track(pad).unwrap().instrument, blended);
+    // The picture's dragged, and the dials under it turn the same things.
+    let _ = app.update(Message::Key("2".into()));
+    assert_eq!(app.studio.page, Page::Light);
+    let before = dials(&app.set.track(pad).unwrap().instrument, Page::Light, 0);
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(300.0, 500.0));
+        release(ui, Point::new(300.0, 500.0));
+    });
+    let after = dials(&app.set.track(pad).unwrap().instrument, Page::Light, 0);
+    assert!((after[0].at - 0.09).abs() < 0.03, "{:?} {:?}", before[0], after[0]);
+    // A dial comes to where its line's pressed, and goes on from there.
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(172.0 + 144.0, 793.0));
+        let p = Point::new(172.0 + 216.0, 793.0);
+        ui.point_at(p);
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+        release(ui, p);
+    });
+    let turned = dials(&app.set.track(pad).unwrap().instrument, Page::Light, 0)[0].at;
+    assert!((turned - 0.75).abs() < 0.02, "{turned}");
+    // Drums and recordings have pages of their own.
+    let _ = app.update(Message::SelectTrack(drums));
+    let _ = app.update(Message::StudioPage(Page::Hit));
+    let _ = app.update(Message::StudioPad(1));
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.7)]));
+    assert!(app.set.track(drums).unwrap().instrument.value("pad2.tune").unwrap() > 5.0);
+    shot(&app, "studio-hit");
+    let _ = app.update(Message::SelectTrack(keys));
+    shot(&app, "studio-tape");
+    let _ = app.update(Message::SetView(View::Arrange));
+    assert!(app.panel && !app.piano_on(), "as it was");
+    // Nothing to work on yet.
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::SetView(View::Studio));
+    shot(&app, "studio-door");
+    let m = drive(&mut app, |ui| {
+        press(ui, Point::new(600.0, 400.0));
+        release(ui, Point::new(600.0, 400.0));
+    });
+    assert!(matches!(m[..], [Message::AddTrack(Kind::Instrument, Instrument::Kit { .. })]), "{m:?}");
+    let _ = app.update(Message::SetView(View::Arrange));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
+#[test]
+fn the_player_and_the_tape() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::selfplay::Toy;
+    use prismo_daw::studio::{Page, Tune};
+    use prismo_daw::ui::studio::TapeDo;
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetView(View::Studio));
+    let _ = app.update(Message::StudioPage(Page::Player));
+    assert_eq!(app.studio.tune.unwrap().tune, Tune::Player, "it plays");
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    shot(&app, "toy-dots");
+    // A dot's put in with a click, and dragging puts in more.
+    let before = app.studio.player.dots;
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(254.0, 615.0));
+        ui.point_at(Point::new(394.0, 615.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: Point::new(394.0, 615.0) })]);
+        release(ui, Point::new(394.0, 615.0));
+    });
+    let changed = before.iter().zip(&app.studio.player.dots).filter(|(a, b)| a != b).count();
+    assert_eq!(changed, 2, "{:?}", app.studio.player.dots);
+    for (toy, name) in [(Toy::Planets, "planets"), (Toy::Balls, "balls")] {
+        let _ = app.update(Message::StudioToy(toy));
+        shot(&app, &format!("toy-{name}"));
+        // Kept: a clip of what it plays, after what's there.
+        let n = app.set.track(pad).unwrap().clips.len();
+        let _ = app.update(Message::StudioKeep);
+        let t = app.set.track(pad).unwrap();
+        assert_eq!(t.clips.len(), n + 1);
+        let c = t.clips.last().unwrap();
+        assert!(c.length == 16.0 && c.notes.len() > 4, "{} notes", c.notes.len());
+        assert!(t.clips[..n].iter().all(|o| o.start + o.length <= c.start));
+        for a in &c.notes {
+            assert!(
+                c.notes.iter().all(|b| b.key != a.key || b.start <= a.start || b.start >= a.start + a.length - 1e-9)
+            );
+        }
+    }
+    // The tape, with something on it.
+    let _ = app.update(Message::StudioPage(Page::Tape));
+    shot(&app, "tape-empty");
+    let mut tape = prismo_daw::tape::Tape::new(96000);
+    for k in 0..3 {
+        let l = prismo_daw::tape::Layer::new(96000);
+        let hz = [110.0, 220.0, 331.0][k];
+        let sound: Vec<f32> = (0..96000)
+            .flat_map(|i| {
+                let t = i as f32 / 48000.0;
+                let x = (t * hz * std::f32::consts::TAU).sin() * (-(t * (2.0 + k as f32)).fract() * 4.0).exp() * 0.5;
+                [x, x]
+            })
+            .collect();
+        l.take(&sound);
+        tape.layers[k] = Some(l);
+    }
+    app.studio.machine.tape = tape;
+    let _ = app.update(Message::StudioTape(TapeDo::Go(true)));
+    let _ = app.update(Message::StudioTape(TapeDo::Mute(1)));
+    let _ = app.update(Message::StudioTurn(vec![(0, 1.0 / 3.0), (2, 0.4)]));
+    shot(&app, "tape-layers");
+    assert!((app.studio.machine.tape.speed - 0.5).abs() < 1e-3, "{}", app.studio.machine.tape.speed);
+    for w in [1100.0, 1280.0] {
+        let size = Size::new(w, 700.0);
+        let _ = app.update(Message::Resized(size));
+        let mut ui = Simulator::with_size(settings(), size, app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/tape-narrow{w}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("tape-narrow{w}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+    }
+    let _ = app.update(Message::Resized(SIZE));
+    let _ = app.update(Message::StudioTape(TapeDo::Back));
+    assert!(app.studio.machine.tape.speed < 0.0);
+    // Spun by hand, and let go of.
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(700.0, 500.0));
+        ui.point_at(Point::new(600.0, 500.0));
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: Point::new(600.0, 500.0) })]);
+    });
+    assert!(app.studio.machine.tape.speed > 0.0, "{}", app.studio.machine.tape.speed);
+    let _ = app.update(Message::StudioTape(TapeDo::Spin(None)));
+    assert!((app.studio.machine.tape.speed + 0.5).abs() < 1e-3);
+    // Into the song, and onto the keys: twice as long, at half speed.
+    let dir = std::env::temp_dir().join(format!("prismo-ui-tape-{}", std::process::id()));
+    app.path = Some(dir.join("song.json"));
+    let _ = app.update(Message::StudioTape(TapeDo::Song));
+    let t = app.set.tracks.iter().find(|t| t.name == "Tape").expect("a track of its own");
+    assert_eq!(t.kind, Kind::Audio);
+    let secs = t.clips[0].length * 60.0 / app.set.tempo;
+    assert!((secs - 4.0).abs() < 0.01, "{secs}");
+    let _ = app.update(Message::StudioTape(TapeDo::Keys));
+    assert!(app.set.tracks.iter().any(|t| t.name == "Tape keys"));
+    assert_eq!(app.studio.page, Page::Recording);
+    let _ = app.update(Message::SetView(View::Arrange));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn drawing_chopping_and_space_for_all() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::selfplay::Toy;
+    use prismo_daw::studio::{Page, chops};
+    let dir = std::env::temp_dir().join(format!("prismo-ui-chop-{}", std::process::id()));
+    let mut app = App::new(Set::demo(), Some(dir.join("song.json")), false);
+    let (pad, drums) = (app.set.tracks[0].id, app.set.tracks[2].id);
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetView(View::Studio));
+    // The wavetable: one picked, then opened up.
+    use prismo_daw::ui::waves::WaveDo;
+    use prismo_daw::waveform::{Table, partials};
+    let table = |app: &App| match &app.set.track(pad).unwrap().instrument {
+        Instrument::Prism { drawn, .. } => drawn.clone(),
+        _ => None,
+    };
+    let dial = |app: &App| app.set.track(pad).unwrap().instrument.at("a_position", 0.0);
+    let to = |ui: &mut Simulator<'_, Message>, p: Point| {
+        ui.point_at(p);
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+    };
+    let _ = app.update(Message::StudioWave(WaveDo::Table(Some("Voices"))));
+    assert_eq!(table(&app).unwrap().name, "Voices");
+    shot(&app, "wave-voices");
+    let _ = app.update(Message::StudioWave(WaveDo::Table(None)));
+    assert_eq!(table(&app), None);
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Edit the waves").unwrap();
+    });
+    let before: Table = table(&app).expect("it starts from the waves it had");
+    let i = before.nearest(dial(&app));
+    assert_eq!((before.waves.len(), i), (8, 1));
+    shot(&app, "wave-edit");
+    // Drawn on
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(300.0, 200.0));
+        for (x, y) in [(500.0, 200.0), (510.0, 380.0), (760.0, 380.0), (1000.0, 220.0), (1300.0, 300.0)] {
+            to(ui, Point::new(x, y));
+        }
+        release(ui, Point::new(1300.0, 300.0));
+    });
+    let after = table(&app).unwrap();
+    let changed = |a: &Table, b: &Table| (0..a.waves.len()).filter(|k| a.waves[*k] != b.waves[*k]).collect::<Vec<_>>();
+    assert_eq!(changed(&before, &after), [1], "only the one that's open");
+    assert!(
+        after.waves[1][60..120].iter().all(|v| (v - after.waves[1][60]).abs() < 0.01),
+        "straight where it was drawn straight"
+    );
+    // A harmonic turned up.
+    let _ = drive(&mut app, |ui| {
+        // Each is a sixty-fourth of the width: this is the sixth.
+        let x = 173.0 + 1278.0 * 5.5 / 64.0;
+        press(ui, Point::new(x, 555.0));
+        to(ui, Point::new(x, 530.0));
+        release(ui, Point::new(x, 530.0));
+    });
+    let louder = |t: &Table| partials(&t.waves[1], 6)[5].0;
+    let turned = table(&app).unwrap();
+    assert!(louder(&turned) > louder(&after) + 0.1, "{} {}", louder(&after), louder(&turned));
+    // The last one picked along the bottom, and one more after it.
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(172.0 + 126.0 * 7.5, 680.0));
+        release(ui, Point::new(172.0 + 126.0 * 7.5, 680.0));
+    });
+    assert_eq!(dial(&app), 1.0);
+    let _ = drive(&mut app, |ui| press(ui, Point::new(172.0 + 126.0 * 8.0 + 20.0, 680.0)));
+    let t = table(&app).unwrap();
+    assert_eq!((t.waves.len(), &t.waves[8] == &t.waves[7], t.nearest(dial(&app))), (9, true, 8));
+    let _ = app.update(Message::StudioWave(WaveDo::Shape("Square")));
+    let _ = app.update(Message::StudioWave(WaveDo::Move(8, 0)));
+    assert_eq!(table(&app).unwrap().waves[0], prismo_daw::waveform::shape("Square"));
+    assert_eq!(dial(&app), 0.0, "the dial goes with it");
+    let _ = app.update(Message::StudioTurn(vec![(1, 0.7)]));
+    let _ = app.update(Message::Released);
+    shot(&app, "own-wave");
+    let _ = app.update(Message::StudioTurn(vec![(1, 0.5)]));
+    let _ = app.update(Message::Released);
+    let _ = app.update(Message::StudioWave(WaveDo::Remove(0)));
+    assert_eq!(table(&app).unwrap().waves.len(), 8);
+    let small = Size::new(1100.0, 700.0);
+    let _ = app.update(Message::Resized(small));
+    let mut ui = Simulator::with_size(settings(), small, app.view());
+    let snap = ui.snapshot(&app.theme()).unwrap();
+    let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui/wave-small.png");
+    let _ = std::fs::remove_file(f.with_file_name("wave-small-tiny-skia.png"));
+    assert!(snap.matches_image(f).unwrap());
+    drop(ui);
+    let _ = app.update(Message::Resized(SIZE));
+    // It's all there in the code, and in a project.
+    let i = app.set.track(pad).unwrap().instrument.clone();
+    let back = prismo_daw::ui::instrument_from(&prismo_daw::ui::written(&i)).unwrap();
+    let Instrument::Prism { drawn: Some(b), .. } = back else { panic!() };
+    assert_eq!(b.waves.len(), 8);
+    let kept: Instrument = serde_json::from_str(&serde_json::to_string(&i).unwrap()).unwrap();
+    assert!(matches!(kept, Instrument::Prism { drawn: Some(k), .. } if k == b));
+    // A table from a sound.
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("hum.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 44100,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(&wav, spec).unwrap();
+    for i in 0..44100 {
+        let t = i as f32 / 44100.0 * 150.0 * std::f32::consts::TAU;
+        w.write_sample(((t.sin() + (t * 2.0).sin() * i as f32 / 44100.0) * 12000.0) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+    let _ = app.update(Message::StudioWave(WaveDo::Read(prismo_daw::ui::waves::read(&wav, 48000.0))));
+    let t = table(&app).unwrap();
+    assert_eq!((t.name.as_str(), t.waves.len()), ("hum", 16));
+    let _ = app.update(Message::Undo);
+    assert_eq!((table(&app).unwrap().name.as_str(), table(&app).unwrap().waves.len()), ("Yours", 8));
+    let _ = app.update(Message::StudioWave(WaveDo::Edit(false)));
+    // The toys
+    let _ = app.update(Message::StudioPage(Page::Player));
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    for (toy, name) in [(Toy::Rain, "rain"), (Toy::Pendulums, "pendulums"), (Toy::Frog, "frog")] {
+        let _ = app.update(Message::StudioToy(toy));
+        shot(&app, &format!("toy-{name}"));
+    }
+    let _ = app.update(Message::Resized(Size::new(1100.0, 700.0)));
+    let mut ui = Simulator::with_size(settings(), Size::new(1100.0, 700.0), app.view());
+    let snap = ui.snapshot(&app.theme()).unwrap();
+    let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui/small-toys.png");
+    let _ = std::fs::remove_file(f.with_file_name("small-toys-tiny-skia.png"));
+    assert!(snap.matches_image(f).unwrap());
+    drop(ui);
+    let _ = app.update(Message::Resized(SIZE));
+    // A room for the drums: the track's own effects, put on when they're asked for.
+    let _ = app.update(Message::SelectTrack(drums));
+    let _ = app.update(Message::StudioPage(Page::Space));
+    let had = app.set.track(drums).unwrap().devices.len();
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.0)]));
+    assert_eq!(app.set.track(drums).unwrap().devices.len(), had, "none of it needs no effect");
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.4), (1, 0.6)]));
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.5), (1, 0.5)]));
+    let _ = app.update(Message::Released);
+    let t = app.set.track(drums).unwrap();
+    let mix = |kind: &str| t.devices.iter().filter(|d| d.kind == kind).map(|d| d.params[0]).collect::<Vec<_>>();
+    assert_eq!((mix("delay"), mix("reverb")), (vec![0.5], vec![0.5]));
+    let echo = t.devices.iter().find(|d| d.kind == "delay").unwrap();
+    assert_eq!(prismo_daw::devices::spec("delay").unwrap().params[6].show(echo.params[6]), "1/8D");
+    let id = echo.id;
+    let _ = app.update(Message::StudioTurn(vec![(2, 0.6)]));
+    let _ = app.update(Message::Released);
+    let v = app.set.device(id).unwrap().1.params[6];
+    assert_eq!(prismo_daw::devices::spec("delay").unwrap().params[6].show(v), "1/4");
+    shot(&app, "studio-room");
+    // A beat, chopped a piece a key.
+    let beat: Vec<f32> = (0..96000)
+        .flat_map(|i| {
+            let t = i as f32 / 48000.0;
+            let k = (t * 2.0) as usize;
+            let x = (t * [90.0, 400.0, 130.0, 700.0][k.min(3)] * std::f32::consts::TAU).sin()
+                * (-(t * 2.0).fract() * 6.0).exp()
+                * 0.7;
+            [x, x]
+        })
+        .collect();
+    let beat = std::sync::Arc::new(prismo_daw::pool::Audio::new(beat));
+    let _ = app.update(Message::KeysFromRead("Beat".into(), Ok(beat)));
+    let id = app.set.tracks.iter().find(|t| t.name == "Beat keys").unwrap().id;
+    let _ = app.update(Message::StudioPage(Page::Recording));
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Chopped up").unwrap();
+    });
+    let pieces = |app: &App| chops(&app.set.track(id).unwrap().instrument).len();
+    assert_eq!(pieces(&app), 4);
+    let m = drive(&mut app, |ui| press(ui, Point::new(900.0, 400.0)));
+    assert!(matches!(m[..], [Message::StudioPiece(2)]), "{m:?}");
+    shot(&app, "chopped");
+    let _ = app.update(Message::StudioTurn(vec![(0, 7.0 / 15.0)]));
+    let _ = app.update(Message::Released);
+    assert_eq!(pieces(&app), 8);
+    let _ = app.update(Message::StudioChop(false));
+    assert_eq!(pieces(&app), 0);
+    let _ = app.update(Message::SetView(View::Arrange));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_modular_is_played_by_voltage() {
+    let mut app = App::new(Set::demo(), None, false);
+    let port = prismo_daw::volts::PORTS[0];
+    app.wires.gear = vec![port.into()];
+    let _ = app.update(Message::AddTrack(Kind::Instrument, prismo_daw::model::Instrument::gear(port)));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    shot(&app, "modular");
+    drive(&mut app, |ui| {
+        assert!(ui.find("Channel").is_err(), "it has no channels");
+        assert!(ui.find("It has no controls to show here. Its window has them all").is_err());
+        assert!(ui.find("Main controls").is_err(), "nor kinds of control to pick from");
+        assert!(ui.find("Heard from").is_ok());
+    });
+    // It goes with the song, and it's written out without it.
+    let again = Set::from_json(&app.set.to_json()).unwrap();
+    assert_eq!(again.tracks.last().unwrap().instrument, app.set.tracks.last().unwrap().instrument);
+    assert_eq!(prismo_daw::volts::ports(2).count(), 0);
+    assert_eq!(prismo_daw::volts::ports(6).last(), Some(prismo_daw::volts::PORTS[1]));
+}

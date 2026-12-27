@@ -74,7 +74,7 @@ pub fn shift_song(set: &mut Set, by: i32) -> bool {
     let mut fits = true;
     for t in s.tracks.iter_mut().filter(|t| has_tune(t)) {
         for f in &mut t.note_fx {
-            // (or it'd be put back into the scale it was in)
+            // Or it'd be put back into the scale it was in.
             if let crate::notefx::Does::Scale { root, .. } = &mut f.does {
                 *root = (*root as i32 + by).rem_euclid(12) as u8;
             }
@@ -117,7 +117,7 @@ pub fn shift_sung(set: &mut Set) {
     let was = Set { tempo_changes: set.tempo_changes.clone(), tempo: set.tempo, ..Set::default() };
     for (at, a) in sung(set).filter(|(_, a)| a.behind != 0) {
         a.transpose = (a.transpose + std::mem::take(&mut a.behind) as f32).clamp(-24.0, 24.0);
-        // (at its own speed, it'd go faster or slower with its pitch, as a tape does)
+        // At its own speed, it'd go faster or slower with its pitch, as a tape does.
         a.warp = a.warp.or(Some(time::tempo_at(&was, at)));
     }
 }
@@ -138,7 +138,7 @@ pub fn fade_out(set: &mut Set) -> u32 {
     }
     let start = along(&l.points, from).unwrap_or(volume);
     l.points.retain(|p| p.beat < from - 1e-6);
-    // (slowly at first, as a hand on a fader would)
+    // Slowly at first, as a hand on a fader would.
     for (at, down) in [(0.0, 0.0), (0.6, 12.0)] {
         l.points.push(Point { beat: from + (end - from) * at, value: (start - down).max(-59.0), bend: 0.0 });
     }
@@ -177,7 +177,7 @@ pub fn as_loops(set: &Set, track: u64, from: f64, to: f64) -> Vec<Clip> {
     if found.len() == 1 && first.looped.is_some() && first.start < from + 1e-6 && last > to - 1e-6 {
         return found;
     }
-    // quiet before the first and after the last, so that it's as long as the part is
+    // Quiet before the first and after the last, so that it's as long as the part is.
     let alone = found.len() == 1;
     let mut quiet = |start: f64, end: f64| {
         if end > start + 1e-6 {
@@ -203,7 +203,7 @@ pub fn as_loops(set: &Set, track: u64, from: f64, to: f64) -> Vec<Clip> {
     let made = if ids.len() > 1 { join(&mut s, &ids) } else { ids.first().copied() };
     let Some(mut c) = made.and_then(|id| s.clip(id)).map(|(_, c)| c.clone()) else { return vec![] };
     if !alone {
-        // (what was chosen from, or written by, belongs to one of them)
+        // What was chosen from, or written by, belongs to one of them.
         (c.takes, c.script) = (vec![], None);
     }
     if let Some(short) = goes_round_in(&c, crate::time::bar_of(set, from).2) {
@@ -266,7 +266,7 @@ pub fn keep_up(set: &mut Set, clip: u64) -> bool {
     let Some(end) = set.clip(clip).filter(|(_, c)| c.start.abs() < 1e-6).map(|(_, c)| c.length) else { return false };
     let others = set.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.id != clip);
     let was = others.map(|c| c.start + c.length).fold(0.0, f64::max);
-    // (only a loop round all there is)
+    // Only a loop round all there is.
     let round = set.looping && set.loop_start == 0.0 && (set.loop_end - was).abs() < 1e-6 && was > 0.0;
     let times = end / was.max(1e-6);
     if !round || times < 1.5 || (times - times.round()).abs() > 1e-6 {
@@ -329,9 +329,9 @@ pub fn match_to(set: &mut Set, clip: u64, others: &[u64]) {
         (x.moved, x.carries, x.groove) = (of.moved, of.carries, of.groove);
         match (&mut x.looped, of.looped) {
             (Some(l), Some(new)) => (l.start, l.end) = (new.start, new.end),
-            // (one that goes round goes round all of it)
+            // One that goes round goes round all of it.
             (Some(l), None) => (l.start, l.end) = (0.0, of.length),
-            // (once through: as long as that is now)
+            // Once through: as long as that is now.
             (None, _) => x.length = x.length.min(c.extent()),
         }
     }
@@ -351,7 +351,7 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
     right.start = at;
     right.length = c.length - cut;
     if let Some(l) = &mut right.looped {
-        // both go round the same thing; the second sets off from where it was cut
+        // Both go round the same thing; the second sets off from where it was cut.
         l.from = c.content_at(cut);
         if let Some(p) = &mut right.audio {
             p.fade_in = 0.0;
@@ -376,7 +376,7 @@ pub fn split(set: &mut Set, clip: u64, at: f64) -> Option<u64> {
         rp.offset += sound_seconds(set, &c, at);
         rp.fade_in = 0.0;
     }
-    // its takes, cut the same way
+    // Its takes, cut the same way.
     let shift = sound_seconds(set, &c, at);
     for t in &mut right.takes {
         t.notes =
@@ -440,7 +440,7 @@ pub fn join(set: &mut Set, clips: &[u64]) -> Option<u64> {
         }
     }
     notes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.key.cmp(&b.key)));
-    // a line in any of them, all along (a clip without it has it at rest)
+    // A line in any of them, all along (a clip without it has it at rest).
     let all = |rest: f32, of: &dyn Fn(&Clip) -> Option<Vec<Point>>| {
         let mut points = vec![];
         for c in &parts {
@@ -492,7 +492,7 @@ pub fn trim(set: &mut Set, clip: u64, start: f64, length: f64) {
     let Some((_, c)) = set.clip(clip) else { return };
     let c = c.clone();
     let delta = start - c.start;
-    // moving the start left reveals earlier sound (offset back), right skips some
+    // Moving the start left reveals earlier sound (offset back), right skips some.
     let audio_shift = if delta >= 0.0 {
         sound_seconds(set, &c, start)
     } else {
@@ -506,7 +506,7 @@ pub fn trim(set: &mut Set, clip: u64, start: f64, length: f64) {
         l.from = if delta >= 0.0 {
             from
         } else {
-            // earlier: what came before, round and round
+            // Earlier: what came before, round and round.
             let back = l.from + delta;
             if back >= l.start || back >= 0.0 && l.from < l.start {
                 back
@@ -591,11 +591,11 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
         let t = copy_of(set, *of)?;
         made.insert(*of, t.id);
         copies.push(t);
-        // (in place already, for the next one's name to be another)
+        // In place already, for the next one's name to be another.
         set.tracks.push(copies.last()?.clone());
     }
     set.tracks.truncate(set.tracks.len() - copies.len());
-    // what's between them is between the copies
+    // What's between them is between the copies.
     let to = |x: &mut u64| *x = made.get(x).copied().unwrap_or(*x);
     for t in &mut copies {
         t.output.iter_mut().for_each(to);
@@ -713,7 +713,7 @@ pub fn heard_track(
     let notes: Vec<Note> = heard
         .iter()
         .filter_map(|h| {
-            // (backwards, a note begins where it ended)
+            // Backwards, a note begins where it ended.
             let (a, b) = (at(h.at), at(h.at + h.length));
             let (a, b) = (a.min(b).max(0.0), a.max(b).min(long));
             let fits = a < long - 1e-3 && b > a;
@@ -737,7 +737,7 @@ pub fn heard_track(
     };
     let name = format!("{} {word}", track.name);
     let id = set.add_track(&name, inst);
-    // next to the recording it came from
+    // Next to the recording it came from.
     let from = set.tracks.iter().position(|t| t.id == id)?;
     let made = set.tracks.remove(from);
     let to = set.tracks.iter().position(|t| t.id == after).map_or(from, |i| i + 1);
@@ -793,7 +793,7 @@ pub fn pin_beats(set: &mut Set, clip: u64, found: &crate::tempo::Beats) -> bool 
         .step_by(every)
         .map(|(i, t)| Pin { at: *t, beat: i as f64 - found.first as f64 })
         .collect();
-    // and the last there is, so the end's in time as well
+    // And the last there is, so the end's in time as well.
     if let Some(t) = found.at.last().filter(|t| pins.last().is_some_and(|p| **t > p.at + 0.01)) {
         pins.push(Pin { at: *t, beat: (found.at.len() - 1) as f64 - found.first as f64 });
     }
@@ -805,7 +805,7 @@ pub fn pin_beats(set: &mut Set, clip: u64, found: &crate::tempo::Beats) -> bool 
     let mut part = part.clone();
     part.warp = Some((b.beat - a.beat) * 60.0 / (b.at - a.at));
     part.pins = pins;
-    // the beats before its first bar go before one of the song's
+    // The beats before its first bar go before one of the song's.
     let own = crate::stretch::beat_of(&part, part.offset);
     let (_, bar_start, len) = time::bar_of(set, start);
     let bars = ((start - own - bar_start) / len - 1e-6).ceil();
@@ -858,7 +858,7 @@ pub fn follow_clip(set: &mut Set, clip: u64) -> bool {
 /// many seconds after it was meant it was heard, so how far into it `from` is.
 pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64, late: f64) -> Option<u64> {
     // It was played to the song, so it stays with the song if that's made faster or slower. (At this
-    // speed, it's played just as it is.)
+    // speed, it's played just as it is.).
     let done = time::beat_at(set, time::seconds(set, from) + secs);
     let warp = time::steady(set, from, done).then(|| time::tempo_at(set, from));
     let part = |offset: f64| AudioPart {
@@ -889,7 +889,7 @@ pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64
     if from <= ls + 1e-6 {
         takes.push(part(0.0));
     }
-    // (stopped part-way round, the last isn't whole: the one before it is what's heard)
+    // Stopped part-way round, the last isn't whole: the one before it is what's heard.
     let mut whole = takes.len().checked_sub(1);
     let mut at = first;
     while secs - at > round * 0.25 {
@@ -921,7 +921,7 @@ pub fn record_over(set: &mut Set, clip: u64, ours: impl Fn(u64) -> bool) -> (usi
     let Some((track, new)) = set.clip(clip).map(|(t, c)| (t.id, c.clone())) else { return (0, 0) };
     let (from, to) = (new.start, new.start + new.length);
     let over = |c: &&Clip| {
-        // (a hair's overlap is only where one ends and the next begins; and what's silenced is let be)
+        // A hair's overlap is only where one ends and the next begins; and what's silenced is let be.
         let shared = to.min(c.start + c.length) - from.max(c.start);
         c.id != clip && !c.mute && shared > 0.25 && c.audio.as_ref().is_some_and(|a| ours(a.sound))
     };
@@ -1014,7 +1014,7 @@ pub fn duplicate(set: &mut Set, clips: &[u64]) -> Vec<u64> {
         return vec![];
     }
     let order: Vec<u64> = set.tracks.iter().map(|t| t.id).collect();
-    // straight after, or after whatever's there already
+    // Straight after, or after whatever's there already.
     let mut by = hi - lo;
     for _ in 0..10_000 {
         let there = clips.iter().filter_map(|id| set.clip(*id)).find_map(|(t, c)| {
@@ -1060,7 +1060,7 @@ fn meant(notes: &[Note]) -> f64 {
     if off(0.5).all(|x| x < 0.12) && apart(0.5) {
         return 0.5;
     }
-    // (loose playing can look like either: triplets are rarer, so they've to be clearly nearer)
+    // Loose playing can look like either: triplets are rarer, so they've to be clearly nearer.
     let nearer = |a: f64, b: f64| if off(b).sum::<f64>() < off(a).sum::<f64>() * 0.85 { b } else { a };
     let g = nearer(0.25, 1.0 / 3.0);
     if apart(g) { g } else { nearer(0.125, 1.0 / 6.0) }
@@ -1075,7 +1075,7 @@ pub fn in_time(c: &Clip) -> Option<Vec<Note>> {
     let mut new = c.notes.clone();
     quantize(&mut new, grid, 1.0, false);
     for (n, was) in new.iter_mut().zip(&c.notes) {
-        // (one that was early for what comes after the clip would be lost there)
+        // One that was early for what comes after the clip would be lost there.
         if n.start >= c.length - 1e-6 {
             *n = was.clone();
         }
@@ -1106,7 +1106,7 @@ pub fn in_time_over(c: &Clip, played: &[Note], part: Option<(f64, f64)>) -> Opti
     let off = new.iter().zip(&its).map(|(a, b)| (a.start - b.start).abs()).sum::<f64>() / its.len() as f64;
     let mut all = c.notes.clone();
     for (i, mut n) in which.into_iter().zip(new) {
-        // (it's what crosses over that end that does: anything after it was never in there)
+        // It's what crosses over that end that does: anything after it was never in there.
         let round = part.filter(|p| c.notes[i].start < p.1).unwrap_or((from, end));
         if n.start >= round.1 - 1e-6 {
             n.start = round.0;
@@ -1220,7 +1220,7 @@ pub fn ornament(notes: &[Note], scale: Option<(u8, &[bool; 12])>) -> Vec<Note> {
         let in_scale = |k: u8| scale.is_none_or(|(root, m)| m[((k + 12 - root % 12) % 12) as usize]);
         let below = (1..=2).map(|d| n.key.saturating_sub(d)).find(|k| in_scale(*k)).unwrap_or(n.key.saturating_sub(1));
         let quick = 0.08f64.min(n.length * 0.4);
-        // (one at the very start has nowhere to come from: it leans on the note instead)
+        // One at the very start has nowhere to come from: it leans on the note instead.
         let start = if n.start >= quick { n.start - quick } else { n.start };
         out.push(Note { key: below, start, length: quick, velocity: n.velocity * 0.7, touch: None, ..n.clone() });
         let by = start + quick - n.start;
@@ -1247,11 +1247,11 @@ pub fn idea(what: Idea, length: f64, root: u8, scale: &[bool; 12], seed: u64) ->
         s ^= s << 17;
         (s >> 33) as usize % n.max(1)
     };
-    // the keys of the scale from a low one up
+    // The keys of the scale from a low one up.
     let ladder =
         |from: u8, to: u8| -> Vec<u8> { (from..=to).filter(|k| scale[((k + 12 - root % 12) % 12) as usize]).collect() };
     let bars = (length / 4.0).ceil().max(1.0) as usize;
-    // four chords that go round, by the step of the scale they're built on
+    // Four chords that go round, by the step of the scale they're built on.
     const WAYS: [[usize; 4]; 6] = [[0, 5, 2, 6], [0, 3, 4, 0], [0, 5, 3, 4], [0, 4, 5, 3], [5, 3, 0, 4], [0, 2, 3, 4]];
     let way = WAYS[dice(WAYS.len())];
     let note =
@@ -1277,7 +1277,7 @@ pub fn idea(what: Idea, length: f64, root: u8, scale: &[bool; 12], seed: u64) ->
             for b in 0..bars {
                 let at = way[b % 4];
                 for (i, h) in hits.iter().enumerate() {
-                    // mostly the chord's own note, and now and then its fifth
+                    // Mostly the chord's own note, and now and then its fifth.
                     let up = if i > 0 && dice(4) == 0 { 4 } else { 0 };
                     if let Some(key) = keys.get(at + up).or(keys.get(at)) {
                         out.push(note(*key, b as f64 * 4.0 + h, 0.4, if i == 0 { 0.9 } else { 0.75 }));
@@ -1287,7 +1287,7 @@ pub fn idea(what: Idea, length: f64, root: u8, scale: &[bool; 12], seed: u64) ->
         }
         Idea::Tune => {
             let keys = ladder(60 + root % 12, 88);
-            // a bar's worth of rhythm, answered, so it holds together
+            // A bar's worth of rhythm, answered, so it holds together.
             const LINES: [&[(f64, f64)]; 4] = [
                 &[(0.0, 1.0), (1.0, 0.5), (1.5, 0.5), (2.0, 1.5)],
                 &[(0.0, 0.5), (0.5, 0.5), (1.0, 1.0), (2.5, 0.5), (3.0, 1.0)],
@@ -1299,13 +1299,13 @@ pub fn idea(what: Idea, length: f64, root: u8, scale: &[bool; 12], seed: u64) ->
             for b in 0..bars {
                 let chord = way[b % 4] as i32;
                 for (i, (h, l)) in if b % 2 == 0 { ask } else { answer }.iter().enumerate() {
-                    // steps mostly, a leap now and then; on the beat, a note of the chord
+                    // Steps mostly, a leap now and then; on the beat, a note of the chord.
                     at += [-1, 1, 1, -1, 2, -2][dice(6)];
                     if i == 0 {
                         let near = [chord, chord + 2, chord + 4, chord + 7];
                         at = near.into_iter().min_by_key(|x| (x - at).abs()).unwrap_or(at);
                     }
-                    // the last note comes home
+                    // The last note comes home.
                     if b + 1 == bars && i + 1 == (if b % 2 == 0 { ask } else { answer }).len() {
                         at = if at > 3 { 7 } else { 0 };
                     }
@@ -1332,7 +1332,7 @@ pub fn idea(what: Idea, length: f64, root: u8, scale: &[bool; 12], seed: u64) ->
                     let v = if at.fract() == 0.0 { 0.7 } else { 0.5 };
                     out.push(note(if last { OPEN } else { HAT }, from + at, 0.15, v));
                 }
-                // a fill to turn round on
+                // A fill to turn round on.
                 if b + 1 == bars && bars > 1 && dice(2) == 0 {
                     out.extend([3.25, 3.75].map(|k| note(SNARE, from + k, 0.2, 0.6)));
                 }
@@ -1387,7 +1387,7 @@ pub fn pair_notes(events: &[crate::audio::RecNote], end: f64) -> Vec<(f64, Note)
         for what in Expression::ALL {
             let p = touch.of_mut(what);
             thin(p, 0.01);
-            // (a finger that never moved says nothing)
+            // A finger that never moved says nothing.
             if p.iter().all(|x| x.value.abs() < 1e-3) {
                 p.clear();
             }
@@ -1452,7 +1452,7 @@ pub fn thin(p: &mut Vec<Point>, by: f32) {
             i += 1;
             continue;
         }
-        // as far as one line from the last point kept does for everything between
+        // As far as one line from the last point kept does for everything between.
         let mut far = i;
         while far + 1 < p.len() && far + 1 - from < 256 {
             let (a, b) = (p[from], p[far + 1]);
@@ -1480,7 +1480,7 @@ pub fn cut_line(p: &mut Vec<Point>, at: f64) {
     }
     let Some(value) = along(p, at) else { return };
     let (a, b) = (p[i - 1], p[i]);
-    // a part of a bend is as much of one
+    // A part of a bend is as much of one.
     let part = ((at - a.beat) / (b.beat - a.beat)) as f32;
     p[i - 1].bend = a.bend * part;
     p.insert(i, Point { beat: at, value, bend: a.bend * (1.0 - part) });
@@ -1517,7 +1517,7 @@ pub fn insert_bars(set: &mut Set, beat: f64, bars: u32) {
     }
     for p in lines(set) {
         cut_line(p, at);
-        // a line on its way somewhere waits where it is
+        // A line on its way somewhere waits where it is.
         let held = along(p, at).filter(|_| p.first().is_some_and(|f| f.beat < at - 1e-9));
         let i = p.partition_point(|x| x.beat < at - 1e-9);
         let moving = i < p.len();
@@ -1554,11 +1554,11 @@ pub fn remove_bars(set: &mut Set, beat: f64, bars: u32) {
         }
         cut_line(p, from);
         cut_line(p, to);
-        // what it had got to on either side stays, a step where they meet
+        // What it had got to on either side stays, a step where they meet.
         p.retain(|x| x.beat <= from + 1e-9 || x.beat >= to - 1e-9);
         p.iter_mut().filter(|x| x.beat >= to - 1e-9).for_each(|x| x.beat -= len);
     }
-    // the tempo after is what it was
+    // The tempo after is what it was.
     let bpm = time::tempo_at(set, to);
     set.tempo_changes.retain(|c| c.beat < from - 1e-6 || c.beat >= to - 1e-6);
     set.tempo_changes.iter_mut().filter(|c| c.beat >= to - 1e-6).for_each(|c| c.beat -= len);
@@ -1577,7 +1577,7 @@ pub fn remove_bars(set: &mut Set, beat: f64, bars: u32) {
         set.meters.push(MeterChange { bar, num: after.0, den: after.1 });
         set.meters.sort_by_key(|m| m.bar);
     }
-    // (a part that only lost its beginning still has its name)
+    // A part that only lost its beginning still has its name.
     let left = set.markers.iter().filter(|m| m.beat >= from - 1e-6 && m.beat < to - 1e-6);
     let left = left.max_by(|a, b| a.beat.total_cmp(&b.beat)).cloned();
     let goes_on = to < was_long - 1e-6 && !set.markers.iter().any(|m| (m.beat - to).abs() < 1e-6);
@@ -1621,7 +1621,7 @@ fn copy_bars(set: &mut Set, beat: f64, bars: u32, dest: f64) {
     let mut old = was;
     let before: Vec<Vec<Point>> = lines(&mut old).map(|p| p.clone()).collect();
     for (p, mut b) in lines(set).zip(before) {
-        // (one that stays where it is does so already)
+        // One that stays where it is does so already.
         if !b.iter().any(|x| x.beat > from && x.beat < to)
             && along(&b, from) == along(&b, to)
             && along(&b, from) == along(&b, dest)
@@ -1631,7 +1631,7 @@ fn copy_bars(set: &mut Set, beat: f64, bars: u32, dest: f64) {
         cut_line(&mut b, from);
         cut_line(&mut b, to);
         let again = b.iter().filter(|x| x.beat >= from - 1e-9 && x.beat <= to + 1e-9);
-        // (after the ones already at its ends)
+        // After the ones already at its ends.
         p.extend(again.map(|x| Point { beat: x.beat + by, ..*x }));
         p.sort_by(|a, b| a.beat.total_cmp(&b.beat));
         p.dedup_by(|a, b| (a.beat - b.beat).abs() < 1e-9 && a.value == b.value);
@@ -1639,12 +1639,12 @@ fn copy_bars(set: &mut Set, beat: f64, bars: u32, dest: f64) {
 }
 
 /// The bars a part of the song lasts for: where it starts, and how many. (None, if it doesn't begin and
-/// end with a bar.)
+/// end with a bar.).
 pub fn part_bars(set: &Set, marker: usize) -> Option<(f64, u32)> {
     let m = set.markers.get(marker)?;
     let (from, to, _) = parts(set).into_iter().find(|p| (p.0 - m.beat).abs() < 1e-6)?;
     let (a, start, _) = time::bar_of(set, from + 1e-6);
-    // (the last goes on to the end of the bar the music ends in)
+    // The last goes on to the end of the bar the music ends in.
     let (b, end, _) = time::bar_of(set, to - 1e-6);
     let whole = end < to && (start - from).abs() < 1e-3;
     let next = time::bar_start(set, b + 1);
@@ -1654,7 +1654,7 @@ pub fn part_bars(set: &Set, marker: usize) -> Option<(f64, u32)> {
 
 /// Whether a part can change places with the one after it.
 pub fn can_go_later(set: &Set, marker: usize) -> bool {
-    // (where the speed or the beat changes, they'd be other bars there)
+    // Where the speed or the beat changes, they'd be other bars there.
     set.tempo_changes.is_empty()
         && set.meters.is_empty()
         && part_bars(set, marker).is_some()
@@ -1730,9 +1730,9 @@ pub const LOOP_BARS: usize = 16;
 pub enum Role {
     Drums,
     Bass,
-    /// what the rest stands on: chords, mostly
+    /// What the rest stands on: chords, mostly.
     Bed,
-    /// what's listened to: a tune, or a voice
+    /// What's listened to: a tune, or a voice.
     Tune,
 }
 
@@ -1740,7 +1740,7 @@ pub fn role(t: &crate::model::Track) -> Role {
     let name = format!("{} {}", t.name, t.instrument.label()).to_lowercase();
     let is = |words: &[&str]| words.iter().any(|w| name.contains(w));
     if t.kind == Kind::Audio {
-        // (its instrument's of no account)
+        // Its instrument's of no account.
         let name = t.name.to_lowercase();
         return match () {
             _ if ["drum", "beat", "perc"].iter().any(|w| name.contains(w)) => Role::Drums,
@@ -1756,7 +1756,7 @@ pub fn role(t: &crate::model::Track) -> Role {
     if is(&["bass"]) || !notes.is_empty() && notes.iter().map(|n| n.key as f64).sum::<f64>() / many < 47.0 {
         return Role::Bass;
     }
-    // (several at a time are chords)
+    // Several at a time are chords.
     let at_once = |c: &Clip, n: &Note| c.notes.iter().filter(|o| (o.start - n.start).abs() < 0.05).count();
     let thick: usize = t.clips.iter().flat_map(|c| c.notes.iter().map(|n| at_once(c, n))).sum();
     if thick as f64 / many > 1.8 || is(&["pad", "chord"]) { Role::Bed } else { Role::Tune }
@@ -1793,7 +1793,7 @@ pub fn lay_out(set: &mut Set) -> usize {
         for (track, c) in clips {
             let id = set.new_id();
             let mut c = Clip { id, start: at, ..c.clone() };
-            // (one that's as long as it's to be needn't go round)
+            // One that's as long as it's to be needn't go round.
             if c.looped.is_some_and(|l| l.start == 0.0 && l.from == 0.0 && l.end >= long - 1e-6) {
                 c.looped = None;
             }
@@ -1828,7 +1828,7 @@ pub fn make_song(set: &mut Set) -> Result<Vec<String>, &'static str> {
     if roles.len() < 2 {
         return Err("Add another track first. A song's made by bringing them in and out, and there's only one");
     }
-    // something has to be there from the start
+    // Something has to be there from the start.
     for spare in [Role::Tune, Role::Bass, Role::Drums] {
         if !roles.iter().any(|r| r.1 == Role::Bed)
             && let Some(r) = roles.iter_mut().find(|r| r.1 == spare)
@@ -1838,12 +1838,12 @@ pub fn make_song(set: &mut Set) -> Result<Vec<String>, &'static str> {
     }
     let has = |r: Role| roles.iter().any(|x| x.1 == r);
     use Role::*;
-    // (with no tune to hold back, the bass is)
+    // With no tune to hold back, the bass is.
     let build: &[Role] = if has(Tune) { &[Bed, Drums, Bass] } else { &[Bed, Drums] };
     let pause: &[Role] = if has(Tune) { &[Bed, Tune] } else { &[Bed, Bass] };
     let all: &[Role] = &[Bed, Drums, Bass, Tune];
     let who = |of: &[Role]| roles.iter().filter(|r| of.contains(&r.1)).map(|r| r.0).collect::<Vec<u64>>();
-    // about eight bars each, and the main part twice that
+    // About eight bars each, and the main part twice that.
     let some = ((8.0 / bars as f64).round() as usize).max(1);
     let most = if bars > 8 { some } else { some * 2 };
     let mut parts = vec![("Start", some, who(&[Bed]))];
@@ -1860,7 +1860,7 @@ pub fn make_song(set: &mut Set) -> Result<Vec<String>, &'static str> {
     }
     let long = time::bar_start(set, bars);
     let once: Vec<(u64, Vec<Clip>)> = set.tracks.iter().map(|t| (t.id, t.clips.clone())).collect();
-    // (this has the knobs' moves, the tempo and the rest go round with it)
+    // This has the knobs' moves, the tempo and the rest go round with it.
     let times: usize = parts.iter().map(|p| p.1).sum();
     for _ in 1..times {
         repeat_bars(set, 0.0, bars);
@@ -1871,7 +1871,7 @@ pub fn make_song(set: &mut Set) -> Result<Vec<String>, &'static str> {
     for (name, times, who) in &parts {
         set.markers.push(crate::model::Marker { beat: at, name: name.to_string() });
         for (id, clips) in once.iter().filter(|o| who.contains(&o.0)) {
-            // one that's all of the loop goes round and round, as one; several are laid out again
+            // One that's all of the loop goes round and round, as one; several are laid out again.
             let whole = matches!(&clips[..], [c] if c.start < 1e-6 && (c.length - long).abs() < 1e-6);
             for k in 0..if whole { 1 } else { *times } {
                 for c in clips {
@@ -1907,7 +1907,7 @@ pub fn piece(p: &[Point], from: f64, to: f64) -> Vec<Point> {
     {
         out.insert(0, Point { beat: 0.0, value, bend: 0.0 });
     }
-    // (on its way somewhere: it gets as far as it had)
+    // On its way somewhere: it gets as far as it had.
     if p.last().is_some_and(|x| x.beat >= to)
         && let Some(value) = along(p, to)
     {
@@ -2003,7 +2003,7 @@ pub fn wipe_under(c: &mut Clip, under: Under, from: f64, to: f64) {
             let Some(rest) = c.carries.get(i).map(|x| x.rest).filter(|_| to > from) else { return };
             let p = |beat| Point { beat, value: rest, bend: 0.0 };
             draw_under(c, under, &[p(from), p(to)], &[]);
-            // (all of it at rest is nothing: the control's free again)
+            // All of it at rest is nothing: the control's free again.
             let x = &mut c.carries[i];
             if x.points.iter().all(|p| (p.value - rest).abs() < 1e-3) {
                 x.points.clear();
@@ -2028,7 +2028,7 @@ pub fn add_moves(set: &mut Set, track: u64, moves: &[Moved]) {
             let mut new: Vec<Point> = vec![];
             for p in m.points.iter().filter(|p| p.beat >= c.start && p.beat < c.start + c.length) {
                 let p = Point { beat: c.content_at(p.beat - c.start), ..*p };
-                // going round again: what was done last is what stays
+                // Going round again: what was done last is what stays.
                 new.retain(|x| x.beat < p.beat);
                 new.push(p);
             }
@@ -2036,7 +2036,7 @@ pub fn add_moves(set: &mut Set, track: u64, moves: &[Moved]) {
                 continue;
             }
             let i = c.moved.iter().position(|x| x.ctl == m.ctl).unwrap_or_else(|| {
-                // it rests until it's first moved
+                // It rests until it's first moved.
                 let rest = Point { beat: 0.0, value: m.ctl.rest(), bend: 0.0 };
                 let before = Point { beat: (new[0].beat - 0.01).max(0.0), value: m.ctl.rest(), bend: 0.0 };
                 c.moved.push(Moved { ctl: m.ctl, points: vec![rest, before] });
@@ -2091,7 +2091,7 @@ pub fn turn(set: &mut Set, clip: u64) {
     let Some(p) = &c.audio else { return };
     let along = crate::stretch::sound_at(set, &c, p, c.extent()) - p.offset;
     let Some(c) = set.clip_mut(clip) else { return };
-    // (its takes with it: another chosen later goes the same way)
+    // Its takes with it: another chosen later goes the same way.
     let takes = c.takes.iter_mut().filter_map(|t| t.audio.as_mut());
     for p in takes.chain(c.audio.as_mut()) {
         p.offset += along;
@@ -2106,7 +2106,7 @@ pub fn use_take(set: &mut Set, clip: u64, i: usize) {
     {
         c.notes = t.notes;
         if let Some(new) = t.audio {
-            // (what's been done to the one before is meant for this one, too)
+            // What's been done to the one before is meant for this one, too.
             let was = c.audio.take().unwrap_or_else(|| new.clone());
             c.audio = Some(AudioPart {
                 gain: was.gain,
@@ -2149,7 +2149,7 @@ pub fn add_takes(
     end: f64,
     cut: bool,
 ) -> Option<u64> {
-    // (a time round with nothing played in it was only waiting: it's no take)
+    // A time round with nothing played in it was only waiting: it's no take.
     let mut takes: Vec<Take> = vec![];
     for (k, p) in passes.iter().enumerate() {
         let notes: Vec<Note> = p
@@ -2167,7 +2167,7 @@ pub fn add_takes(
     let c = set.clip_mut(id)?;
     c.name = "Recording".into();
     if takes.len() == 1 {
-        // there's nothing to choose between
+        // There's nothing to choose between.
         c.notes = takes.remove(0).notes;
         return Some(id);
     }
@@ -2203,10 +2203,10 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
         t.clips.iter().filter(|c| c.audio.is_none()).map(|c| (c.start, c.start + c.length, c.id)).collect();
     spans.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut into = vec![];
-    // the rest, by which gap between clips each starts in
+    // The rest, by which gap between clips each starts in.
     let mut gaps: std::collections::BTreeMap<usize, Vec<(f64, Note)>> = Default::default();
     for (at, n) in notes {
-        // a note played a hair early for a clip's first beat is meant for it
+        // A note played a hair early for a clip's first beat is meant for it.
         let over = spans.iter().find(|(a, b, _)| *at >= a - 0.06 && *at < b - 1e-6);
         let Some((a, b, id)) = over else {
             gaps.entry(spans.iter().filter(|s| s.0 <= *at).count()).or_default().push((*at, n.clone()));
@@ -2214,7 +2214,7 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
         };
         if let Some(c) = set.clip_mut(*id) {
             let start = c.content_at((at - a).max(0.0));
-            // played round a loop, it's in the loop
+            // Played round a loop, it's in the loop.
             let end = c.looped.map_or(b - a, |l| l.end);
             c.notes.push(Note { start, length: n.length.min(end - start), ..n.clone() });
             if !into.contains(id) {
@@ -2224,7 +2224,7 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
     }
     for (i, notes) in gaps {
         let Some(id) = add_recorded(set, track, &notes) else { continue };
-        // whole bars, but not over its neighbours
+        // Whole bars, but not over its neighbours.
         let from = i.checked_sub(1).map_or(0.0, |k| spans[k].1);
         let to = spans.get(i).map_or(f64::MAX, |s| s.0);
         if let Some(c) = set.clip_mut(id) {
@@ -2244,7 +2244,7 @@ pub fn overdub(set: &mut Set, track: u64, notes: &[(f64, Note)]) -> Vec<u64> {
 /// A track, its layers, and if it's a group all that's in it, in the order they're listed.
 pub fn family(set: &Set, id: u64) -> Vec<u64> {
     let within = |t: &Track| {
-        // (the shared effects have a place of their own, whatever they go to)
+        // The shared effects have a place of their own, whatever they go to.
         if t.kind == Kind::Return {
             return false;
         }
@@ -2268,7 +2268,7 @@ pub fn family(set: &Set, id: u64) -> Vec<u64> {
 /// it, a track's layers are under that, and the shared effects are under them all, and are only that.
 /// A song that's in order is left as it is.
 pub fn tidy(set: &mut Set) {
-    // a shared effect that was made into a layer by mistake, in place of the track that was to be one
+    // A shared effect that was made into a layer by mistake, in place of the track that was to be one.
     let taken: Vec<_> = set.tracks.iter().filter(|t| t.kind == Kind::Return).filter_map(|t| t.hears).collect();
     for h in taken {
         let Some(of) = set.track(h.track).map(|t| format!("{} layer ", t.name)) else { continue };
@@ -2284,7 +2284,7 @@ pub fn tidy(set: &mut Set) {
         if t.kind == Kind::Return || t.hears.is_some() && set.source(id).is_none() {
             set.tracks[i].hears = None;
         }
-        // (in a group that isn't one, or in itself)
+        // In a group that isn't one, or in itself.
         if group.is_some_and(|g| set.track(g).is_none_or(|g| g.kind != Kind::Group)) || set.up_from(id).count() > 60 {
             set.tracks[i].output = None;
         }
@@ -2296,7 +2296,7 @@ pub fn tidy(set: &mut Set) {
     }
     let mut order: Vec<u64> = vec![];
     let own = |t: &&Track| t.kind != Kind::Return && t.output.is_none() && set.source(t.id).is_none();
-    // (the last to be looked at next is on the end)
+    // The last to be looked at next is on the end.
     let mut left: Vec<u64> = set.tracks.iter().filter(own).map(|t| t.id).rev().collect();
     while let Some(id) = left.pop() {
         order.push(id);
@@ -2314,9 +2314,9 @@ fn replant(set: &mut Set, id: u64, group: Option<u64>, at: impl FnOnce(&Set) -> 
     let all = family(set, id);
     let layers: Vec<u64> = set.layers(id).map(|t| t.id).collect();
     let (mut moved, rest): (Vec<Track>, Vec<Track>) = set.tracks.drain(..).partition(|t| all.contains(&t.id));
-    // (a group comes before what's in it, however they were)
+    // A group comes before what's in it, however they were.
     moved.sort_by_key(|t| t.id != id);
-    // (and layers go where what they play along with goes)
+    // And layers go where what they play along with goes.
     moved.iter_mut().filter(|t| t.id == id || layers.contains(&t.id)).for_each(|t| t.output = group);
     set.tracks = rest;
     let at = at(set).min(set.tracks.len());
@@ -2336,7 +2336,7 @@ fn past(set: &Set, id: u64) -> usize {
 pub fn move_track(set: &mut Set, id: u64, over: u64) -> bool {
     let of = |s: &Set, id: u64| s.source(id).map(|t| t.id);
     let over = match (of(set, id), of(set, over)) {
-        // a layer changes places only with the others
+        // A layer changes places only with the others.
         (Some(a), b) if b != Some(a) => return false,
         (Some(_), _) => over,
         (None, b) => b.unwrap_or(over),
@@ -2352,13 +2352,13 @@ pub fn move_track(set: &mut Set, id: u64, over: u64) -> bool {
         replant(set, id, None, |s| s.tracks.iter().position(shared).unwrap_or(s.tracks.len()));
     } else {
         let Some(to) = place(set, over) else { return false };
-        // (the shared effects have a place of their own, under the rest)
+        // The shared effects have a place of their own, under the rest.
         if shared(&set.tracks[from]) != shared(&set.tracks[to]) {
             return false;
         }
         let o = &set.tracks[to];
         let into = o.kind == Kind::Group && !o.folded;
-        // (a shared effect goes on going where it goes)
+        // A shared effect goes on going where it goes.
         let beside = if shared(o) { set.tracks[from].output } else { o.output };
         match (from < to, into) {
             (true, true) => replant(set, id, Some(over), |s| place(s, over).map_or(0, |i| i + 1)),
@@ -2395,7 +2395,7 @@ pub fn put_in_group(set: &mut Set, id: u64, group: Option<u64>) -> bool {
         set.track_mut(id).into_iter().for_each(|t| t.output = group);
         return true;
     }
-    // (out of all of them, if it's in one in another)
+    // Out of all of them, if it's in one in another.
     let (mut out, mut n) = (now, 0);
     while let Some(g) = out.and_then(|g| set.track(g)).and_then(|t| t.output) {
         (out, n) = (Some(g), n + 1);
@@ -2431,12 +2431,12 @@ mod tests {
         let mut d = s.track(t).unwrap().devices.clone();
         let ids = |d: &[Device]| d.iter().map(|d| d.id).collect::<Vec<_>>();
         assert_eq!(ids(&d), [a, sp, l1, l2, h1, z]);
-        // in a part, among its own
+        // In a part, among its own.
         assert!(!can_move_effect(&d, h1, -1) && !can_move_effect(&d, h1, 1) && !can_move_effect(&d, l1, -1));
         move_effect(&mut d, l1, 1);
         assert_eq!(ids(&d), [a, sp, l2, l1, h1, z]);
         move_effect(&mut d, l1, -1);
-        // outside, past all of it; and all of it past them
+        // Outside, past all of it; and all of it past them.
         move_effect(&mut d, a, 1);
         assert_eq!(ids(&d), [sp, l1, l2, h1, a, z]);
         move_effect(&mut d, sp, 1);
@@ -2525,12 +2525,12 @@ mod tests {
         }
         assert!((v(&s, 12.0) - v(&was, 8.0)).abs() < 1e-3, "it waits");
         assert!((v(&s, 21.0) - v(&was, 13.0)).abs() < 1e-3);
-        // and out again, it's the song it was
+        // And out again, it's the song it was.
         remove_bars(&mut s, 8.0, 2);
         assert_eq!(heard(&s), heard(&was));
         assert_eq!((&s.meters, &s.markers, &s.tempo_changes), (&was.meters, &was.markers, &was.tempo_changes));
         assert!((v(&s, 13.0) - v(&was, 13.0)).abs() < 1e-3);
-        // out from where the waltz and the new tempo begin: what's after keeps both, and its name
+        // Out from where the waltz and the new tempo begin: what's after keeps both, and its name.
         remove_bars(&mut s, 16.0, 2);
         assert_eq!((time::meter_at_bar(&s, 4), time::tempo_at(&s, 16.0)), ((3, 4), 140.0));
         assert_eq!(heard(&s).iter().find(|n| n.0 == 40 + 22), Some(&(62, 16.0)));
@@ -2560,17 +2560,17 @@ mod tests {
         let c = lay_recording(&mut s, t, 1, 2.0, 3.0, 0.0).unwrap();
         let c = s.clip(c).unwrap().1;
         assert!((c.start, c.length, c.takes.len()) == (2.0, 6.0, 0));
-        // heard a tenth of a second late: that much further into it, and no longer than there is
+        // Heard a tenth of a second late: that much further into it, and no longer than there is.
         let c = lay_recording(&mut s, t, 1, 10.0, 3.0, 0.1).unwrap();
         let c = s.clip(c).unwrap().1;
         assert!((c.length - 5.8).abs() < 1e-6 && (c.audio.as_ref().unwrap().offset - 0.1).abs() < 1e-9);
-        // three times round a loop of a bar: three takes, the last one heard
+        // Three times round a loop of a bar: three takes, the last one heard.
         (s.looping, s.loop_start, s.loop_end) = (true, 8.0, 12.0);
         let c = lay_recording(&mut s, t, 2, 8.0, 6.0, 0.0).unwrap();
         let c = s.clip(c).unwrap().1;
         assert!((c.start, c.length, c.takes.len()) == (8.0, 4.0, 3));
         assert_eq!(c.audio.as_ref().unwrap().offset, 4.0);
-        // stopped half-way round the third: it's there, and the second is what's heard
+        // Stopped half-way round the third: it's there, and the second is what's heard.
         let c = lay_recording(&mut s, t, 2, 8.0, 5.0, 0.0).unwrap();
         let c = s.clip(c).unwrap().1;
         assert_eq!((c.takes.len(), c.takes[2].name.as_str(), c.takes[1].name.as_str()), (3, "Take 3 (part)", "Take 2"));
@@ -2580,7 +2580,7 @@ mod tests {
     #[test]
     fn moves_are_recorded_cut_and_joined() {
         let mut ev = vec![rec(4.0, 60, 0.8, true, Played::Note)];
-        // the wheel up over a beat, and held; the note bent up two semitones
+        // The wheel up over a beat, and held; the note bent up two semitones.
         for i in 0..=100 {
             let t = i as f32 / 100.0;
             ev.push(rec(4.5 + t as f64, 0, t, false, Played::Moved(Ctl::WHEEL)));
@@ -2601,12 +2601,12 @@ mod tests {
         let at = |s: &Set, c: u64, b: f64| along(&s.clip(c).unwrap().1.moved[0].points, b).unwrap();
         assert_eq!(s.clip(c).unwrap().1.start, 4.0);
         assert!(at(&s, c, 0.4) == 0.0 && (at(&s, c, 1.0) - 0.5).abs() < 0.02 && at(&s, c, 3.0) > 0.99);
-        // cut in the middle of the move, each half has its part; joined, it's as it was
+        // Cut in the middle of the move, each half has its part; joined, it's as it was.
         let r = split(&mut s, c, 5.0).unwrap();
         assert!((at(&s, r, 0.0) - 0.5).abs() < 0.02 && at(&s, r, 1.0) > 0.99);
         join(&mut s, &[c, r]).unwrap();
         assert!((at(&s, c, 0.8) - 0.3).abs() < 0.03 && (at(&s, c, 1.2) - 0.7).abs() < 0.03);
-        // drawn over, and wiped
+        // Drawn over, and wiped.
         let cl = s.clip_mut(c).unwrap();
         let p = |beat, value| Point { beat, value, bend: 0.0 };
         draw_under(cl, Under::Moved(Ctl::WHEEL), &[p(2.0, 0.2), p(3.0, 0.2)], &[]);
@@ -2624,13 +2624,13 @@ mod tests {
         let clip = s.add_clip(t, 4.0, 6.0).unwrap();
         s.clip_mut(clip).unwrap().notes.push(Note { key: 36, length: 0.25, ..Default::default() });
         let n = |at: f64, length: f64| (at, Note { key: 40, length, velocity: 0.8, ..Default::default() });
-        // before it, a hair early for it, in it and past its end, and after it
+        // Before it, a hair early for it, in it and past its end, and after it.
         let into = overdub(&mut s, t, &[n(1.0, 0.5), n(3.97, 0.5), n(9.0, 3.0), n(10.5, 1.0)]);
         assert_eq!(into.len(), 3);
         let c = s.clip(clip).unwrap().1;
         let got: Vec<(u8, f64, f64)> = c.notes.iter().map(|n| (n.key, n.start, n.length)).collect();
         assert_eq!(got, [(36, 0.0, 0.25), (40, 0.0, 0.5), (40, 5.0, 1.0)]);
-        // clips side by side, none over another
+        // Clips side by side, none over another.
         let mut spans: Vec<(f64, f64)> =
             s.track(t).unwrap().clips.iter().map(|c| (c.start, c.start + c.length)).collect();
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -2680,20 +2680,20 @@ mod tests {
             let on = |t: &&crate::model::Track| t.clips.iter().any(|c| c.start <= beat && beat < c.start + c.length);
             s.tracks.iter().filter(on).map(|t| t.name.clone()).collect()
         };
-        // (the tune comes in half-way round)
+        // The tune comes in half-way round.
         let at = |n: &str| s.markers.iter().find(|m| m.name == n).unwrap().beat + 9.0;
         assert_eq!(playing(&s, at("Start")), ["Pad"]);
         assert_eq!(playing(&s, at("Build")), ["Pad", "Bass", "Drums"]);
         assert_eq!(playing(&s, at("Main")), ["Pad", "Bass", "Drums", "Keys"]);
         assert_eq!(playing(&s, at("Break")), ["Pad", "Keys"]);
         assert_eq!(playing(&s, at("End")), ["Pad"]);
-        // one clip to a part, where the loop was one
+        // One clip to a part, where the loop was one.
         assert_eq!(s.tracks[2].clips.len(), 3);
         let mut ids: Vec<u64> = s.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect();
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), s.tracks.iter().map(|t| t.clips.len()).sum::<usize>());
-        // the same as it was, in the middle of it
+        // The same as it was, in the middle of it.
         let from = at("Main") - 9.0;
         for (a, b) in was.tracks.iter().zip(&s.tracks) {
             let heard = |t: &crate::model::Track, from: f64| {
@@ -2775,12 +2775,12 @@ mod tests {
         let c = s.clip(a).unwrap().1;
         assert_eq!((c.start, c.length, c.looped.unwrap().end), (80.0, 48.0, 8.0));
         assert!(to_fill(&s, a).is_none(), "it's full");
-        // up to what's next, if that's sooner
+        // Up to what's next, if that's sooner.
         let b = s.add_clip(t, 0.0, 4.0).unwrap();
         s.add_clip(t, 12.0, 4.0).unwrap();
         fill_part(&mut s, b);
         assert_eq!(s.clip(b).unwrap().1.length, 12.0);
-        // a song with no parts has none to fill
+        // A song with no parts has none to fill.
         s.markers.clear();
         assert!(parts(&s).is_empty() && to_fill(&s, b).is_none());
     }
@@ -2789,7 +2789,7 @@ mod tests {
     /// already isn't touched.
     #[test]
     fn recorded_again_it_takes_the_others_place() {
-        // (at 120, two beats a second)
+        // At 120, two beats a second.
         let song = || {
             let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
             let t = s.add_track_of("Voice", crate::model::Kind::Audio, Instrument::kit());
@@ -2800,7 +2800,7 @@ mod tests {
             v.sort_by(|a, b| a.start.total_cmp(&b.start));
             v.iter().map(|c| (c.start, c.length, c.audio.as_ref().unwrap().sound)).collect::<Vec<_>>()
         };
-        // the same place again, and a third time
+        // The same place again, and a third time.
         let (mut s, t) = song();
         lay_recording(&mut s, t, 1, 0.0, 8.0, 0.0);
         let b = lay_recording(&mut s, t, 2, 0.0, 8.0, 0.0).unwrap();
@@ -2813,14 +2813,14 @@ mod tests {
         assert_eq!(of, [("Take 1", 1), ("Take 2", 2), ("Take 3", 3)]);
         use_take(&mut s, c, 0);
         assert_eq!(clips(&s, t), [(0.0, 16.0, 1)]);
-        // a line in the middle: before and after are the first still, and its take's from that moment
+        // A line in the middle: before and after are the first still, and its take's from that moment.
         let (mut s, t) = song();
         lay_recording(&mut s, t, 1, 0.0, 8.0, 0.0);
         let b = lay_recording(&mut s, t, 2, 4.0, 2.0, 0.0).unwrap();
         assert_eq!(record_over(&mut s, b, |_| true), (1, 1));
         assert_eq!(clips(&s, t), [(0.0, 4.0, 1), (4.0, 4.0, 2), (8.0, 8.0, 1)]);
         assert_eq!(s.clip(b).unwrap().1.takes[0].audio.as_ref().unwrap().offset, 2.0);
-        // what was brought in to sing to stays, and so does what's silenced
+        // What was brought in to sing to stays, and so does what's silenced.
         for ours in [false, true] {
             let (mut s, t) = song();
             let a = lay_recording(&mut s, t, 1, 0.0, 8.0, 0.0).unwrap();
@@ -2843,7 +2843,7 @@ mod tests {
         let c = s.add_clip(t, 0.0, 8.0).unwrap();
         fill_loop(&mut s, c);
         assert_eq!(long(&s, c), (16.0, Some(8.0)));
-        // not if it doesn't go into it evenly, starts elsewhere, there's no loop, or something's there
+        // Not if it doesn't go into it evenly, starts elsewhere, there's no loop, or something's there.
         for (looping, at, len, other) in
             [(true, 0.0, 12.0, None), (true, 4.0, 4.0, None), (false, 0.0, 8.0, None), (true, 0.0, 8.0, Some(12.0))]
         {
@@ -2867,10 +2867,10 @@ mod tests {
             let (_, c) = s.clip(c)?;
             Some((c.takes.iter().map(|t| t.name.clone()).collect::<Vec<_>>(), c.notes.first().map(|n| n.key)))
         };
-        // a round to get ready, and then it's played, and stopped before the end of that
+        // A round to get ready, and then it's played, and stopped before the end of that.
         assert_eq!(takes(&[vec![], played(60)], true), Some((vec![], Some(60))));
         assert_eq!(takes(&[vec![], played(60)], false), Some((vec![], Some(60))));
-        // a rest between two is no take either, and the whole one's what's heard
+        // A rest between two is no take either, and the whole one's what's heard.
         let names = |n: &[&str]| n.iter().map(|n| n.to_string()).collect::<Vec<_>>();
         let three = [vec![], played(60), vec![], played(62)];
         assert_eq!(takes(&three, true), Some((names(&["Take 1", "Take 2 (part)"]), Some(60))));
@@ -2889,7 +2889,7 @@ mod tests {
         let new = in_time_over(c, &c.notes[1..], None).unwrap();
         assert_eq!(new.iter().map(|n| n.start).collect::<Vec<_>>(), [0.3, 1.0, 2.0, 0.0]);
         assert!(in_time_over(c, &c.notes[2..], None).is_none(), "two notes don't say");
-        // only a part going round, it's that part's
+        // Only a part going round, it's that part's.
         c.notes = [1.05, 2.06, 2.94].map(at).to_vec();
         let new = in_time_over(c, &c.notes, Some((1.0, 3.0))).unwrap();
         assert_eq!(new.iter().map(|n| n.start).collect::<Vec<_>>(), [1.0, 2.0, 1.0]);
@@ -2920,7 +2920,7 @@ mod tests {
             &[0.0, 0.75, 1.0, 1.25, 2.0, 2.75, 3.25],
             &[0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0, 4.0 / 3.0, 5.0 / 3.0, 2.0, 3.0],
             &[1.0, 1.0, 1.0, 2.5, 2.5, 2.5],
-            // (one quick note among slow ones)
+            // One quick note among slow ones.
             &[0.0, 0.5, 1.0, 1.5, 1.75, 2.0, 2.5, 3.0],
         ];
         for meant in rhythms {
@@ -2931,7 +2931,7 @@ mod tests {
             }
             assert!(in_time(&clip(meant)).is_none(), "{meant:?} is in time");
         }
-        // early for the bar after, it stays, or it'd not be heard
+        // Early for the bar after, it stays, or it'd not be heard.
         let new = in_time(&clip(&[0.1, 0.9, 2.1, 3.95])).unwrap();
         assert_eq!(new[3].start, 3.95);
         assert!(in_time(&clip(&[0.1, 1.1])).is_none(), "two notes don't say");
@@ -2945,7 +2945,7 @@ mod tests {
         let names = |s: &Set| s.markers.iter().map(|m| (m.name.clone(), m.beat / 4.0)).collect::<Vec<_>>();
         remove_bars(&mut s, 0.0, 4);
         assert_eq!(names(&s)[..2], [("Start".to_string(), 0.0), ("Build".to_string(), 4.0)]);
-        // from the middle of one to the middle of the next: the second's begins where they meet
+        // From the middle of one to the middle of the next: the second's begins where they meet.
         remove_bars(&mut s, 2.0 * 4.0, 4);
         assert_eq!(names(&s)[..3], [("Start".to_string(), 0.0), ("Build".into(), 2.0), ("Main".into(), 8.0)]);
         remove_bars(&mut s, 2.0 * 4.0, 6);
@@ -2967,7 +2967,7 @@ mod tests {
         assert_eq!(Set::from_json(&s.to_json()).unwrap(), s);
         turn(&mut s, c);
         assert_eq!(s, was);
-        // (as it was written before: from the end of the sound)
+        // As it was written before: from the end of the sound.
         let mut v: serde_json::Value = serde_json::from_str(&s.to_json()).unwrap();
         let part = v["tracks"][0]["clips"][0]["audio"].as_object_mut().unwrap();
         part.insert("reverse".into(), true.into());
@@ -3069,7 +3069,7 @@ mod tests {
         let mut s = Set::default();
         let t = s.add_track("A", Instrument::kit());
         let n = |k: u8, at: f64| (at, Note { key: k, start: 0.0, length: 0.5, velocity: 0.8, ..Default::default() });
-        // three times round a loop over beats 4-8
+        // Three times round a loop over beats 4-8.
         let passes = vec![vec![n(60, 4.0), n(61, 6.0)], vec![n(62, 4.0), n(63, 6.0)], vec![n(64, 4.0), n(65, 6.0)]];
         let c = add_takes(&mut s, t, &passes, 4.0, 8.0, false).unwrap();
         let clip = s.clip(c).unwrap().1.clone();
@@ -3077,7 +3077,7 @@ mod tests {
         assert_eq!(clip.notes.iter().map(|n| n.key).collect::<Vec<_>>(), vec![64, 65], "the last plays");
         use_take(&mut s, c, 0);
         assert_eq!(s.clip(c).unwrap().1.notes[0].key, 60);
-        // the second half from take 2
+        // The second half from take 2.
         let part = comp(&mut s, c, 1, 6.0, 8.0).unwrap();
         let (_, p) = s.clip(part).unwrap();
         assert_eq!((p.start, p.length), (6.0, 2.0));
@@ -3086,7 +3086,7 @@ mod tests {
         let (_, l) = s.clip(c).unwrap();
         assert_eq!(l.notes.iter().map(|n| n.key).collect::<Vec<_>>(), vec![60]);
 
-        // audio takes: a comp moves into the sound by as much as the part is into the clip
+        // Audio takes: a comp moves into the sound by as much as the part is into the clip.
         let mut s = Set::default();
         let at = s.add_track_of("V", Kind::Audio, Instrument::kit());
         let c = s.add_clip(at, 0.0, 4.0).unwrap();
@@ -3107,14 +3107,14 @@ mod tests {
             .collect();
         cl.audio = Some(part(2.0));
         let p = comp(&mut s, c, 0, 2.0, 4.0).unwrap();
-        // 120 bpm: beat 2 is a second in
+        // 120 bpm: beat 2 is a second in.
         let a = s.clip(p).unwrap().1.audio.clone().unwrap();
         assert!((a.offset - 1.0).abs() < 1e-9, "{}", a.offset);
     }
 
     #[test]
     fn slicing() {
-        // hits at 0.5, 1.0 and 1.5 s, quiet between
+        // Hits at 0.5, 1.0 and 1.5 s, quiet between.
         let rate = 48000.0;
         let mut a = vec![0.0f32; 2 * 96000];
         for t in [0.5, 1.0, 1.5] {
@@ -3153,39 +3153,39 @@ mod tests {
         let fx = add("fx", Kind::Return);
         assert!(put_in_group(&mut s, b, Some(g)) && put_in_group(&mut s, c, Some(g)));
         let master = s.master.id;
-        // as it's listed: what's in the group in brackets
+        // As it's listed: what's in the group in brackets.
         let list = |s: &Set| {
             let one = |t: &Track| if t.output.is_some() { format!("({})", t.name) } else { t.name.clone() };
             s.tracks.iter().map(one).collect::<Vec<_>>().join(" ")
         };
         assert_eq!(list(&s), "a g (b) (c) d fx");
-        // down over the group: into it, along it, and out again
+        // Down over the group: into it, along it, and out again.
         for (over, then) in
             [(g, "g (a) (b) (c) d fx"), (b, "g (b) (a) (c) d fx"), (c, "g (b) (c) (a) d fx"), (d, "g (b) (c) d a fx")]
         {
             assert!(move_track(&mut s, a, over));
             assert_eq!(list(&s), then);
         }
-        // and back up
+        // And back up
         for (over, then) in
             [(d, "g (b) (c) a d fx"), (c, "g (b) (a) (c) d fx"), (b, "g (a) (b) (c) d fx"), (g, "a g (b) (c) d fx")]
         {
             assert!(move_track(&mut s, a, over));
             assert_eq!(list(&s), then);
         }
-        // the group, with its own; not into itself; nor among the shared effects
+        // The group, with its own; not into itself; nor among the shared effects.
         assert!(move_track(&mut s, g, d));
         assert_eq!(list(&s), "a d g (b) (c) fx");
         assert!(!move_track(&mut s, g, b) && !move_track(&mut s, g, fx) && !put_in_group(&mut s, g, Some(g)));
-        // the last thing there is, out by way of the master
+        // The last thing there is, out by way of the master.
         assert!(move_track(&mut s, c, master));
         assert_eq!(list(&s), "a d g (b) c fx");
         assert!(!move_track(&mut s, c, master), "it's there already");
-        // folded, it's gone past
+        // Folded, it's gone past.
         s.track_mut(g).unwrap().folded = true;
         assert!(move_track(&mut s, d, g));
         assert_eq!(list(&s), "a g (b) d c fx");
-        // out by the list, it's beside it
+        // Out by the list, it's beside it.
         assert!(put_in_group(&mut s, b, None) && !put_in_group(&mut s, b, None));
         assert_eq!(list(&s), "a g b d c fx");
     }
@@ -3222,15 +3222,15 @@ mod tests {
         assert_eq!(list(&s), "Pad Bass a b Drums Keys");
         assert!(move_track(&mut s, bass, drums));
         assert_eq!(list(&s), "Pad Drums Bass a b Keys");
-        // past all of them, down and up
+        // Past all of them, down and up.
         assert!(move_track(&mut s, drums, bass));
         assert_eq!(list(&s), "Pad Bass a b Drums Keys");
         assert!(move_track(&mut s, drums, b));
         assert_eq!(list(&s), "Pad Drums Bass a b Keys");
-        // a layer, among the layers only
+        // A layer, among the layers only.
         assert!(move_track(&mut s, b, a) && !move_track(&mut s, b, bass) && !move_track(&mut s, a, keys));
         assert_eq!(list(&s), "Pad Drums Bass b a Keys");
-        // into a group together, and copied together
+        // Into a group together, and copied together.
         let g = s.add_track_of("G", Kind::Group, Instrument::kit());
         assert!(put_in_group(&mut s, bass, Some(g)) && !put_in_group(&mut s, a, None));
         assert_eq!(list(&s), "Pad Drums Keys G Bass b a");
@@ -3249,7 +3249,7 @@ mod tests {
         let ids: Vec<u64> = s.tracks.iter().map(|t| t.id).collect();
         let g = s.add_track_of("G", Kind::Group, Instrument::kit());
         let fx = s.add_track_of("Reverb", Kind::Return, Instrument::kit());
-        // a group under what's in it, and a layer made of the reverb
+        // A group under what's in it, and a layer made of the reverb.
         s.track_mut(ids[0]).unwrap().output = Some(g);
         s.track_mut(ids[2]).unwrap().output = Some(g);
         let l = s.add_track("Bass layer 1", Instrument::kit());
@@ -3263,7 +3263,7 @@ mod tests {
         assert_eq!(list(&s), "Bass / Bass layer 1 / Keys / G / Pad / Drums / Reverb");
         assert!(s.track(fx).unwrap().hears.is_none() && s.track(l).unwrap().hears == Some(hears));
         assert_eq!(Set::from_json(&s.to_json()).unwrap(), s, "in order already");
-        // in itself, in two that are in each other, and in what isn't there
+        // In itself, in two that are in each other, and in what isn't there.
         let mut s = Set::default();
         let (a, b) =
             (s.add_track_of("a", Kind::Group, Instrument::kit()), s.add_track_of("b", Kind::Group, Instrument::kit()));

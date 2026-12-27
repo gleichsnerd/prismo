@@ -121,7 +121,7 @@ unsafe extern "C" {
     pub fn prismo_slide(p: *mut prismo, note: c_int, amount: c_float);
     pub fn prismo_note_mod(p: *mut prismo, note: c_int, index: c_int, amount: c_float);
 
-    // standalone effects
+    // Standalone effects
     pub fn prismo_fx_new(sample_rate: c_float, max_block: c_int) -> *mut prismo_fx;
     pub fn prismo_fx_free(f: *mut prismo_fx);
     pub fn prismo_fx_reset(f: *mut prismo_fx);

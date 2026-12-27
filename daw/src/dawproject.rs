@@ -65,7 +65,7 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
         set.tempo, set.beats_per_bar
     ));
 
-    // channels by track id, so routing can name them
+    // Channels by track id, so routing can name them.
     let chan: HashMap<u64, String> = set.all_tracks().map(|t| (t.id, format!("ch{}", t.id))).collect();
     let track_xml_id = |t: &Track| format!("tr{}", t.id);
     let vol_id = |t: &Track| format!("vol{}", t.id);
@@ -114,7 +114,7 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
                 Instrument::Prism { .. } => Some(("tech.normalvector.prismo", "Prismo")),
                 Instrument::Kit { .. } => Some(("tech.normalvector.prismo.kit", "Prismo Kit")),
                 Instrument::Sampler { .. } => Some(("tech.normalvector.prismo.sampler", "Prismo Sampler")),
-                // (it's in no plugin: another program gets the notes)
+                // It's in no plugin: another program gets the notes.
                 Instrument::Own { .. } | Instrument::Gear { .. } => Some(("tech.normalvector.prismo", "Prismo")),
                 Instrument::Plugin { .. } => None,
             };
@@ -161,7 +161,7 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
     }
     x.push_str("  </Structure>\n");
 
-    // the arrangement
+    // The arrangement
     x.push_str(&format!("  <Arrangement id=\"{}\">\n", id("arr")));
     x.push_str(&format!("    <Lanes id=\"{}\" timeUnit=\"beats\">\n", id("lanes")));
     for t in set.all_tracks() {
@@ -214,7 +214,7 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
             "    <TempoAutomation id=\"{}\" unit=\"bpm\">\n      <Target parameter=\"{tempo_id}\"/>\n",
             id("ta")
         ));
-        // (each point says how the next is reached)
+        // Each point says how the next is reached.
         let way = |i: usize| if set.tempo_changes.get(i).is_some_and(|c| c.smooth) { "linear" } else { "hold" };
         let mut point = |b: f64, v: f64, i| {
             x.push_str(&format!("      <RealPoint time=\"{b}\" value=\"{v}\" interpolation=\"{}\"/>\n", way(i)));
@@ -299,7 +299,7 @@ fn clip_xml(
             );
             match a.warp {
                 Some(w) => {
-                    // the sound's own beats line up with the set's
+                    // The sound's own beats line up with the set's.
                     let b = |s: f64| crate::stretch::beat_of(a, s) - crate::stretch::beat_of(a, 0.0);
                     let _ = w;
                     let end_beats = b(secs);
@@ -403,7 +403,7 @@ pub(crate) fn parse_but(xml: &str, skip: &[&str]) -> Result<El, String> {
         let mut el = El { name: String::from_utf8_lossy(e.name().as_ref()).into_owned(), ..El::default() };
         for a in e.attributes() {
             let a = a.map_err(|e| e.to_string())?;
-            // (a name can hold what XML can't: it's taken as it stands)
+            // A name can hold what XML can't: it's taken as it stands.
             let v = match a.unescape_value() {
                 Ok(v) => v.into_owned(),
                 Err(_) => String::from_utf8_lossy(&a.value).into_owned(),
@@ -491,7 +491,7 @@ pub fn import(bytes: &[u8], into: &Path) -> Result<Set, String> {
         }
     }
 
-    // tracks, flattened: a track inside another plays into it
+    // Tracks, flattened: a track inside another plays into it.
     let mut by_xml: HashMap<String, u64> = HashMap::new();
     let mut by_chan: HashMap<String, u64> = HashMap::new();
     let mut dests: Vec<(u64, String)> = Vec::new();
@@ -578,7 +578,7 @@ pub fn import(bytes: &[u8], into: &Path) -> Result<Set, String> {
     }
     if let Some(st) = p.kid("Structure") {
         walk(st, None, &mut set, &mut by_xml, &mut by_chan, &mut dests, &mut sends, &mut params);
-        // a master channel outside any track
+        // A master channel outside any track.
         for c in st.all("Channel") {
             if c.attr("role") == Some("master") {
                 if let Some(x) = c.attr("id") {
@@ -607,7 +607,7 @@ pub fn import(bytes: &[u8], into: &Path) -> Result<Set, String> {
         }
     }
 
-    // the arrangement
+    // The arrangement
     let mut sounds: HashMap<String, u64> = HashMap::new();
     std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
     if let Some(arr) = p.kid("Arrangement") {
@@ -715,7 +715,7 @@ impl<R: Read + std::io::Seek> Ctx<'_, R> {
         let fade_secs = c.attr("fadeTimeUnit") == Some("seconds");
         let bpm = self.set.tempo;
         let to_beats = |x: f64| if fade_secs { x * bpm / 60.0 } else { x };
-        // the clip's content: notes, audio, warped audio, or clips within it
+        // The clip's content: notes, audio, warped audio, or clips within it.
         let mut collect = |el: &El, me: &mut Self| -> Result<(), String> {
             match el.name.as_str() {
                 "Notes" => {
@@ -755,12 +755,12 @@ impl<R: Read + std::io::Seek> Ctx<'_, R> {
                         el.all("Warp").filter_map(|w| Some((w.f("time")?, w.f("contentTime")?))).collect();
                     if let Some(a) = el.kid("Audio") {
                         let sound = me.sound(a)?;
-                        // the sound's tempo, from the first and last warp marker
+                        // The sound's tempo, from the first and last warp marker.
                         let w = match (warps.first(), warps.last()) {
                             (Some(a), Some(b)) if b.1 > a.1 && b.0 > a.0 => Some((b.0 - a.0) / (b.1 - a.1) * 60.0),
                             _ => None,
                         };
-                        // more than two say where it speeds up and slows down
+                        // More than two say where it speeds up and slows down.
                         let pins = match warps.len() {
                             0..=2 => vec![],
                             _ => warps.iter().map(|x| crate::model::Pin { at: x.1, beat: x.0 }).collect(),
@@ -887,7 +887,7 @@ mod tests {
         s.add_device(bass, "delay");
         let g = s.add_track_of("Group", Kind::Group, Instrument::kit());
         s.track_mut(bass).unwrap().output = Some(g);
-        // an audio track playing a warped sound
+        // An audio track playing a warped sound.
         let dir = std::env::temp_dir().join(format!("prismo-dp-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join("loop.wav");

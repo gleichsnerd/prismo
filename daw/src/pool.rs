@@ -20,7 +20,7 @@ impl std::ops::Deref for Samples {
     fn deref(&self) -> &[f32] {
         match self {
             Samples::Memory(v) => v,
-            // a map starts on a page, so it's aligned for f32
+            // A map starts on a page, so it's aligned for f32.
             Samples::Disk { map, len } => unsafe { std::slice::from_raw_parts(map.as_ptr() as *const f32, *len) },
         }
     }
@@ -39,7 +39,7 @@ pub const STREAM_SECONDS: f64 = 30.0;
 pub struct Audio {
     pub data: Samples,
     pub frames: usize,
-    /// min and max of each channel-summed stretch of PEAK frames, for drawing
+    /// Min and max of each channel-summed stretch of PEAK frames, for drawing.
     pub peaks: Vec<(f32, f32)>,
 }
 
@@ -153,7 +153,7 @@ pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
         .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
         .map_err(|e| format!("can't read it: {e}"))?;
     let mut format = probed.format;
-    // (a film has a picture too, which may be the first thing in it)
+    // A film has a picture too, which may be the first thing in it.
     let track = (format.default_track().into_iter().chain(format.tracks()))
         .find(|t| t.codec_params.sample_rate.is_some())
         .ok_or("no audio in it")?;
@@ -193,7 +193,7 @@ pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
     }
     let a = Audio::new(resample(&out, src_rate, rate));
     drop(out);
-    // a long sound streams from disk: its decoded frames kept in the cache, mapped
+    // A long sound streams from disk: its decoded frames kept in the cache, mapped.
     Ok(match cache_file(path, rate) {
         Some(c)
             if c.exists() && std::fs::metadata(&c).map(|m| m.len() as usize == a.data.len() * 4).unwrap_or(false) =>
@@ -264,7 +264,7 @@ pub fn resample(x: &[f32], from: f64, to: f64) -> Vec<f32> {
 /// Make a stretched copy.
 pub fn make_variant(src: &Audio, job: &Job, rate: f64) -> Audio {
     let a = Audio::new(crate::stretch::render(src, job, rate));
-    // a long one streams from disk too, kept apart from others by what it is
+    // A long one streams from disk too, kept apart from others by what it is.
     if (a.frames as f64) < STREAM_SECONDS * rate {
         return a;
     }
@@ -314,7 +314,7 @@ mod tests {
             })
             .collect()
     }
-    /// zero crossings per second of the left channel: twice the frequency
+    /// Zero crossings per second of the left channel: twice the frequency.
     fn crossings(x: &[f32], rate: f64) -> f64 {
         let l: Vec<f32> = x.chunks(2).map(|f| f[0]).collect();
         let n = l.windows(2).filter(|w| (w[0] <= 0.0) != (w[1] <= 0.0)).count();
@@ -347,7 +347,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("prismo-stream-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("long.wav");
-        // 40 s at 8 kHz, a ramp, so every frame is told apart
+        // 40 s at 8 kHz, a ramp, so every frame is told apart.
         let n = 8000 * 40;
         let v: Vec<f32> = (0..n)
             .flat_map(|i| {
@@ -361,10 +361,10 @@ mod tests {
         assert_eq!(a.frames, n);
         assert_eq!((a.data[2 * 1234], a.data[2 * 1234 + 1]), (0.234, -0.234));
         assert!(!a.peaks.is_empty());
-        // opened again: the cache is used as it is
+        // Opened again: the cache is used as it is.
         let b = load(&file, 8000.0).unwrap();
         assert!(b.data.on_disk() && b.data[2 * 999] == v[2 * 999]);
-        // a short one stays in memory
+        // A short one stays in memory.
         write_wav(&dir.join("short.wav"), &v[..2 * 8000], 8000).unwrap();
         assert!(!load(&dir.join("short.wav"), 8000.0).unwrap().data.on_disk());
         let cache = cache_file(&file, 8000.0).unwrap();

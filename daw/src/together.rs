@@ -24,13 +24,13 @@ unsafe extern "C" {
 /// Ableton Link, joined for as long as this is kept.
 pub struct Link(pub(crate) *mut c_void);
 
-// (its functions for the window's thread and for the audio thread may be called at once)
+// Its functions for the window's thread and for the audio thread may be called at once.
 unsafe impl Send for Link {}
 unsafe impl Sync for Link {}
 
 impl Link {
     pub fn join(bpm: f64) -> Option<Link> {
-        // (what others see it as, beside what it shares)
+        // What others see it as, beside what it shares.
         let name = CString::new(whose()).unwrap_or_default();
         let l = unsafe { prismo_link_new(bpm, name.as_ptr()) };
         if l.is_null() {
@@ -57,19 +57,19 @@ impl Link {
         unsafe { prismo_link_now(self.0) + ahead }
     }
     /// How fast it's going, and how far into a bar of `quantum` beats, at a moment. (Audio
-    /// thread.)
+    /// thread.).
     pub fn at(&self, t: Instant, quantum: f64) -> (f64, f64) {
         let (mut bpm, mut phase) = (0.0, 0.0);
         unsafe { prismo_link_at(self.0, self.when(t), quantum, &mut bpm, &mut phase) };
         (bpm, phase)
     }
-    /// Have the bar start where it does here: for when nobody else is playing. (Audio thread.)
+    /// Have the bar start where it does here: for when nobody else is playing. (Audio thread.).
     pub fn be(&self, beat: f64, t: Instant, quantum: f64) {
         unsafe { prismo_link_be(self.0, beat, self.when(t), quantum) }
     }
 }
 
-/// (Tests on the network take turns: there's only the one.)
+/// Tests on the network take turns: there's only the one.
 #[cfg(test)]
 pub static ALONE: Mutex<()> = Mutex::new(());
 
@@ -103,13 +103,13 @@ impl Drop for Link {
 /// The beat something sends by MIDI: twenty-four ticks to each, none quite when it should be.
 #[derive(Default)]
 pub struct Clock {
-    /// the last few ticks
+    /// The last few ticks.
     ticks: VecDeque<Instant>,
-    /// ticks since the song's start
+    /// Ticks since the song's start.
     count: i64,
-    /// it's playing (it goes on ticking when it isn't)
+    /// It's playing (it goes on ticking when it isn't).
     going: bool,
-    /// times it's started or gone on, and stopped
+    /// Times it's started or gone on, and stopped.
     starts: u64,
 }
 
@@ -120,7 +120,7 @@ impl Clock {
     pub fn hear(&mut self, m: &[u8], t: Instant) {
         match m {
             [0xf8, ..] => {
-                // one after a silence says nothing of how fast it's going
+                // One after a silence says nothing of how fast it's going.
                 if self.ticks.back().is_some_and(|l| t.saturating_duration_since(*l) > Duration::from_millis(500)) {
                     self.ticks.clear();
                 }
@@ -132,7 +132,7 @@ impl Clock {
                     self.count += 1;
                 }
             }
-            // (the tick after a start is the start)
+            // The tick after a start is the start.
             [0xfa, ..] => (self.count, self.going, self.starts) = (-1, true, self.starts + 1),
             [0xfb, ..] => (self.going, self.starts) = (true, self.starts + 1),
             [0xfc, ..] => self.going = false,
@@ -158,7 +158,7 @@ impl Clock {
         }
         let first = self.ticks[0];
         let since = |t: Instant| t.saturating_duration_since(first).as_secs_f64();
-        // the straight line nearest all of them
+        // The straight line nearest all of them.
         let mid = (n - 1) as f64 / 2.0;
         let mean = self.ticks.iter().map(|t| since(*t)).sum::<f64>() / n as f64;
         let (mut up, mut along) = (0.0, 0.0);
@@ -209,7 +209,7 @@ pub enum Lead {
 /// What the player and the window tell each other of it.
 #[derive(Default)]
 pub struct Told {
-    /// how fast they're going (f64 bits), as last heard
+    /// How fast they're going (f64 bits), as last heard.
     pub bpm: AtomicU64,
 }
 
@@ -218,17 +218,17 @@ pub struct Follow {
     pub lead: Lead,
     pub(crate) wall: crate::gear::Wall,
     pub told: Arc<Told>,
-    /// for their bar to come round to where the song is
+    /// For their bar to come round to where the song is.
     pub waiting: bool,
 }
 
 /// How the next frames are to be played.
 pub struct Pace {
-    /// how much faster than the song's own tempo
+    /// How much faster than the song's own tempo.
     pub ratio: f64,
-    /// frames to wait before going on
+    /// Frames to wait before going on.
     pub wait: usize,
-    /// go to this beat first
+    /// Go to this beat first.
     pub jump: Option<f64>,
 }
 
@@ -249,7 +249,7 @@ impl Follow {
         rate: f64,
     ) -> Pace {
         let mut p = Pace { ratio: 1.0, wait: 0, jump: None };
-        // a little faster or slower till they're together: too little to hear
+        // A little faster or slower till they're together: too little to hear.
         let nudge = |off: f64| 1.0 + (off * 0.25).clamp(-0.01, 0.01);
         match &self.lead {
             Lead::Link(l) => {
@@ -269,7 +269,7 @@ impl Follow {
                         l.be(here, t, quantum);
                     } else {
                         let left = (here - phase).rem_euclid(quantum) * 60.0 / theirs * rate;
-                        // (just past it's as good as there)
+                        // Just past it's as good as there.
                         let bar = quantum * 60.0 / theirs * rate;
                         if left >= 1.0 && left < bar - 0.004 * rate {
                             p.wait = left as usize;
@@ -282,7 +282,7 @@ impl Follow {
                 p.ratio = theirs / bpm * nudge(off);
             }
             Lead::Clock(c) => {
-                // (if it's being told something this instant, on as before)
+                // If it's being told something this instant, on as before.
                 let Ok(c) = c.try_lock() else { return p };
                 let Some((theirs, beat)) = c.at(t) else { return p };
                 self.told.bpm.store(theirs.to_bits(), Relaxed);
@@ -297,7 +297,7 @@ impl Follow {
                 }
                 let mut off = beat - b0;
                 if let Some((from, to)) = round {
-                    // (either side of where it goes round)
+                    // Either side of where it goes round.
                     let long = to - from;
                     off = (off + long / 2.0).rem_euclid(long) - long / 2.0;
                 }
@@ -326,13 +326,13 @@ mod tests {
         c.hear(&[0xf2, 16, 0], start);
         c.hear(&[0xfb], start);
         for k in 0..60 {
-            // up to three milliseconds late, as they come by USB
+            // Up to three milliseconds late, as they come by USB.
             let late = Duration::from_micros(((k * 7919) % 3000) as u64);
             c.hear(&[0xf8], when(k) + late);
         }
         let (bpm, beat) = c.at(when(72)).unwrap();
         assert!((bpm - 97.0).abs() < 1.5, "{bpm}");
-        // from bar two, three beats on
+        // From bar two, three beats on.
         assert!((beat - 7.0).abs() < 0.04, "{beat}");
         c.hear(&[0xfc], when(60));
         assert!(!c.going());
@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn two_find_each_other() {
         let _turn = ALONE.lock().unwrap_or_else(|e| e.into_inner());
-        // (over the network this computer has with itself, if it has one)
+        // Over the network this computer has with itself, if it has one.
         let (Some(a), Some(b)) = (Link::join(120.0), Link::join(120.0)) else { return };
         let began = Instant::now();
         while a.others() == 0 && began.elapsed() < Duration::from_secs(4) {

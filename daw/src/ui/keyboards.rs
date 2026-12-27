@@ -18,30 +18,30 @@ const LOOK: Duration = Duration::from_secs(3);
 struct Wire {
     id: String,
     name: String,
-    /// what's held on it, to let go of if it's pulled out
+    /// What's held on it, to let go of if it's pulled out.
     held: Arc<Mutex<Decoder>>,
     _open: midir::MidiInputConnection<()>,
 }
 
 #[derive(Default)]
 pub struct Wires {
-    /// every input there is
+    /// Every input there is.
     pub ports: Vec<String>,
-    /// the one to play from; None: all
+    /// The one to play from; None: all.
     pub only: Option<String>,
     open: Vec<Wire>,
     to: Option<Arc<Mutex<Pipes>>>,
     played: Option<rtrb::Consumer<[u8; 3]>>,
-    /// the gear there is to play
+    /// The gear there is to play.
     pub gear: Vec<String>,
-    /// what of it keeps the song's time
+    /// What of it keeps the song's time.
     pub beats: Vec<String>,
     looked: Option<Instant>,
-    /// controllers, whose pads aren't for playing notes
+    /// Controllers, whose pads aren't for playing notes.
     leave: Vec<String>,
-    /// kept, to ask what there is without starting afresh each time
+    /// Kept, to ask what there is without starting afresh each time.
     eyes: Option<midir::MidiInput>,
-    /// this computer has no MIDI at all: don't go on asking
+    /// This computer has no MIDI at all: don't go on asking.
     dead: bool,
 }
 
@@ -59,11 +59,11 @@ impl Wires {
 
     fn wanted(&self, name: &str) -> bool {
         match &self.only {
-            // (whoever's beat is followed is heard whatever's chosen)
+            // Whoever's beat is followed is heard whatever's chosen.
             _ if crate::together::listening_to(name) => true,
             _ if self.leave.iter().any(|p| p == name) => false,
             Some(n) => n == name,
-            // (a port that plays back what programs send isn't a keyboard)
+            // A port that plays back what programs send isn't a keyboard.
             None => !name.contains("Through"),
         }
     }
@@ -152,7 +152,7 @@ impl App {
     fn look_for_gear(&mut self) {
         let mut there = crate::gear::ports();
         there.retain(|p| !self.decks.not_gear(p));
-        // a sound card with outputs to spare may be plugged into a modular
+        // A sound card with outputs to spare may be plugged into a modular.
         there.extend(crate::volts::ports(self.out_channels).map(String::from));
         if there != self.wires.gear {
             let plugged = |p: &&String| !self.wires.gear.contains(p) && crate::volts::pair(p).is_none();
@@ -226,7 +226,7 @@ impl App {
             Some(Lead::Link(l)) => {
                 let theirs = l.tempo();
                 if (self.set.tempo - self.agreed).abs() > 1e-6 {
-                    // changed here: it's changed for all
+                    // Changed here: it's changed for all.
                     l.set_tempo(self.set.tempo);
                     self.agreed = self.set.tempo;
                 } else if (theirs - self.agreed).abs() > 0.001 {
@@ -328,7 +328,7 @@ impl App {
                 GearDo::Program(p) => *program = p,
                 GearDo::Hear(h) => {
                     if h.is_some() != hear.is_some() {
-                        // (it means another thing now)
+                        // It means another thing now.
                         *ms = 0.0;
                     }
                     *hear = h;

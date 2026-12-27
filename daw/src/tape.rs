@@ -14,7 +14,7 @@ pub const LAYERS: usize = 6;
 /// A stretch of stereo sound being recorded, or that has been.
 pub struct Layer {
     data: Box<[AtomicU32]>,
-    /// frames recorded so far
+    /// Frames recorded so far.
     filled: AtomicUsize,
 }
 
@@ -39,7 +39,7 @@ impl Layer {
     }
     fn add(&self, frame: usize, v: [f32; 2]) {
         for (c, v) in v.into_iter().enumerate() {
-            // (one thread writes)
+            // One thread writes
             let x = &self.data[frame * 2 + c];
             x.store((f32::from_bits(x.load(Relaxed)) + v).to_bits(), Relaxed);
         }
@@ -69,7 +69,7 @@ impl Layer {
     /// How loud it is in each of `n` equal parts.
     pub fn outline(&self, n: usize) -> Vec<f32> {
         let step = (self.frames() / n.max(1)).max(1);
-        // (a look every few frames is plenty to draw)
+        // A look every few frames is plenty to draw.
         let look = (step / 24).max(1);
         (0..n)
             .map(|k| {
@@ -86,21 +86,21 @@ impl Layer {
 #[derive(Clone, Debug)]
 pub struct Tape {
     pub layers: [Option<Arc<Layer>>; LAYERS],
-    /// ones that are heard
+    /// Ones that are heard.
     pub on: [bool; LAYERS],
     pub frames: usize,
-    /// 1 as recorded, negative for backwards, 0 stopped
+    /// 1 as recorded, negative for backwards, 0 stopped.
     pub speed: f32,
-    /// 0 .. 1 each
+    /// 0 .. 1 each.
     pub wobble: f32,
     pub warmth: f32,
     pub loudness: f32,
-    /// the layer being recorded onto, if one is
+    /// The layer being recorded onto, if one is.
     pub onto: Option<usize>,
-    /// from the microphone, or from this track
+    /// From the microphone, or from this track.
     pub mic: bool,
     pub track: u64,
-    /// where it's got to (frames, as bits), for drawing
+    /// Where it's got to (frames, as bits), for drawing.
     pub at: Arc<AtomicU64>,
 }
 
@@ -154,7 +154,7 @@ pub struct Deck {
     rate: f64,
     pub at: f64,
     speed: f32,
-    /// how much of the layer being recorded has been (frames), once it's begun
+    /// How much of the layer being recorded has been (frames), once it's begun.
     done: Option<f64>,
     onto: Option<usize>,
     sway: f32,
@@ -179,7 +179,7 @@ impl Deck {
             self.done = None;
         }
         let writing = t.onto.and_then(|i| t.layers[i].as_deref());
-        // the first layer waits for something to record, and its start is the tape's
+        // The first layer waits for something to record, and its start is the tape's.
         let mut began = false;
         let first = t.layers.iter().flatten().count() == 1;
         if writing.is_some_and(|l| l.filled() == 0) && self.done.is_none() {
@@ -202,7 +202,7 @@ impl Deck {
             self.sway = (self.sway + 1.0 / self.rate as f32) % 1000.0;
             let sway = (self.sway * 5.3).sin() * 0.6 + (self.sway * 13.7).sin() * 0.4;
             let v = (self.speed * (1.0 + t.wobble * t.wobble * 0.05 * sway)) as f64;
-            // what's under the head
+            // What's under the head.
             let (a, f) = (self.at as usize % t.frames, self.at.fract() as f32);
             let b = (a + 1) % t.frames;
             let mut x = [0f32; 2];
@@ -212,14 +212,14 @@ impl Deck {
                     *x += l.get(a * 2 + c) * (1.0 - f) + l.get(b * 2 + c) * f;
                 }
             }
-            // a stopped tape is silent, and a slowing one goes quiet at the last
+            // A stopped tape is silent, and a slowing one goes quiet at the last.
             let moving = (self.speed.abs() * 12.0).min(1.0);
             for c in 0..2 {
                 self.low[c] += (x[c] - self.low[c]) * soft;
                 let y = if t.warmth > 0.0 { (self.low[c] * drive).tanh() / drive.sqrt() } else { x[c] };
                 o[c] += y * t.loudness * moving;
             }
-            // what comes in, laid along the tape that passes
+            // What comes in, laid along the tape that passes.
             if let (Some(l), Some(done)) = (writing, self.done)
                 && done < n + seam
                 && let Some(s) = input.get(i * 2..i * 2 + 2)
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn a_layer_goes_round_without_a_click() {
-        // a whole number of turns of the wave go by, so the seam should be invisible
+        // A whole number of turns of the wave go by, so the seam should be invisible.
         let mut t = Tape::new(24000);
         let mut d = Deck::new(RATE);
         t.loudness = 1.0;
@@ -302,7 +302,7 @@ mod tests {
             let got = hz(&t.mixed(RATE)[2000..]);
             assert!((got - want).abs() < want * 0.01, "{speed}: {got}");
         }
-        // recorded with the tape at half speed, it's twice as high at full speed
+        // Recorded with the tape at half speed, it's twice as high at full speed.
         let mut t = Tape::new(24000);
         let mut d = Deck::new(RATE);
         t.speed = 0.5;

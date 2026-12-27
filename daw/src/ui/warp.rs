@@ -24,24 +24,24 @@ pub struct Warp<'a> {
     pub clip: &'a Clip,
     pub part: &'a AudioPart,
     pub sound: Option<&'a Audio>,
-    /// where hits start, in seconds
+    /// Where hits start, in seconds.
     pub hits: &'a [f64],
     pub rate: f64,
     pub color: Color,
-    /// the part another take can be put in (song beats), if it has takes: dragged across the wave
+    /// The part another take can be put in (song beats), if it has takes: dragged across the wave.
     pub marked: Option<(f64, f64)>,
-    /// there are takes to choose between, which change over in time with the song; or else what's
-    /// marked is to be taken out, wherever it is
+    /// There are takes to choose between, which change over in time with the song; or else what's
+    /// marked is to be taken out, wherever it is.
     pub takes: bool,
 }
 
 #[derive(Default)]
 pub struct State {
-    /// what's shown, once it isn't everything: from a beat of the clip, so many of them
+    /// What's shown, once it isn't everything: from a beat of the clip, so many of them.
     view: Option<(f64, f64)>,
-    /// the pin held, and the beat it's at now
+    /// The pin held, and the beat it's at now.
     held: Option<(usize, f64)>,
-    /// the part being marked: the beat it's dragged from, and to
+    /// The part being marked: the beat it's dragged from, and to.
     mark: Option<(f64, f64)>,
     last: Option<Click>,
 }
@@ -128,7 +128,7 @@ impl canvas::Program<Message> for Warp<'_> {
                     }));
                 }
                 s.held = pin.map(|i| (i, self.part.pins[i].beat));
-                // (one that goes round and round has the same part several times over)
+                // One that goes round and round has the same part several times over.
                 s.mark = (pin.is_none() && self.clip.looped.is_none()).then(|| self.line(s, w, p.x)).map(|b| (b, b));
                 Some(Action::request_redraw().and_capture())
             }
@@ -142,7 +142,7 @@ impl canvas::Program<Message> for Warp<'_> {
                     return Some(Action::request_redraw().and_capture());
                 }
                 let (i, _) = s.held?;
-                // a beat of the clip, onto a line when it's near one
+                // A beat of the clip, onto a line when it's near one.
                 let mut b = self.beat(s, w, position.x - bounds.x);
                 let g = self.grid(s, w);
                 let at = self.clip.start + b;
@@ -156,7 +156,7 @@ impl canvas::Program<Message> for Warp<'_> {
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                 if s.mark.is_some() {
-                    // (a click takes the mark away)
+                    // A click takes the mark away.
                     let px = w as f64 / self.view(s).1;
                     let part = s
                         .mark
@@ -194,7 +194,7 @@ impl canvas::Program<Message> for Warp<'_> {
         let (w, h) = (bounds.width, bounds.height);
         f.fill_rectangle(Point::ORIGIN, bounds.size(), LANE_BG());
         let part = self.now(s);
-        // the song's beats
+        // The song's beats
         let (from, long) = self.view(s);
         let g = self.grid(s, w);
         let mut b = ((self.clip.start + from) / g).ceil() * g;
@@ -229,7 +229,7 @@ impl canvas::Program<Message> for Warp<'_> {
             }
             b += g;
         }
-        // the wave, as it will be heard
+        // The wave, as it will be heard.
         let mid = TOP + (h - TOP) / 2.0;
         if let Some(sound) = self.sound {
             let gain = 10f32.powf(part.gain / 20.0);
@@ -245,7 +245,7 @@ impl canvas::Program<Message> for Warp<'_> {
                 f.fill_rectangle(Point::new(x as f32, y0), Size::new(1.0, (y1 - y0).max(1.0)), alpha(self.color, 0.85));
             }
         }
-        // the part marked
+        // The part marked
         if let Some((a, b)) = self.part(s) {
             let (x0, x1) = (self.x(s, w, a - self.clip.start), self.x(s, w, b - self.clip.start));
             f.fill_rectangle(Point::new(x0, TOP), Size::new(x1 - x0, h - TOP), alpha(AMBER(), 0.16));
@@ -253,7 +253,7 @@ impl canvas::Program<Message> for Warp<'_> {
                 f.fill_rectangle(Point::new(x, TOP), Size::new(1.5, h - TOP), AMBER());
             }
         }
-        // its hits, and the pins
+        // Its hits, and the pins.
         let at = |t: f64| self.x(s, w, stretch::content_of(self.set, self.clip, &part, t));
         for t in self.hits {
             let x = at(*t);
@@ -278,7 +278,7 @@ impl canvas::Program<Message> for Warp<'_> {
             });
             f.fill(&head, c);
         }
-        // where one would go
+        // Where one would go.
         if let (None, None, None, Some(p)) = (s.held, s.mark, over, cursor.position_in(bounds)) {
             let x = at(self.moment(s, w, p.x));
             f.fill_rectangle(Point::new(x - 0.5, 0.0), Size::new(1.0, h), alpha(AMBER(), 0.35));

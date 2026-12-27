@@ -106,34 +106,34 @@ pub struct App {
     pub rate: f64,
     pub pool: Pool,
     making: HashSet<Variant>,
-    /// what each track's running engine was made from, and the devices the player has
+    /// What each track's running engine was made from, and the devices the player has.
     sent: HashMap<u64, Instrument>,
     sent_devices: HashSet<u64>,
-    /// where each box outside is plugged in and how long it takes, as the player has it
+    /// Where each box outside is plugged in and how long it takes, as the player has it.
     boxes: std::collections::HashMap<u64, [u32; 2]>,
     pub plan: Plan,
     pub playhead: f64,
     pub playing: bool,
     pub recording: bool,
     rec_notes: Vec<RecNote>,
-    /// clips that have been opened: how each was, and those that were the same as it then
+    /// Clips that have been opened: how each was, and those that were the same as it then.
     twins: std::collections::HashMap<u64, (Vec<crate::model::Clip>, Vec<u64>)>,
-    /// the part marked in a recording's wave, and the clip it's in
+    /// The part marked in a recording's wave, and the clip it's in.
     pub part: Option<(u64, (f64, f64))>,
-    /// the take being recorded, written to its file as it comes (long takes never sit in
+    /// The take being recorded, written to its file as it comes (long takes never sit in
     /// memory): the file, its writer, the frames so far
-    /// a file for each audio track being recorded
+    /// a file for each audio track being recorded.
     rec_files: Vec<TakeFile>,
     rec_frames: usize,
-    /// how often it's been round the loop
+    /// How often it's been round the loop.
     rec_rounds: usize,
-    /// what it's put in clips that go round, as it was played
+    /// What it's put in clips that go round, as it was played.
     layers: layers::Layers,
     rec_from: Option<f64>,
     rec_audio_from: f64,
     pub meters: Vec<(f32, f32)>,
     pub lufs: (f32, f32, f32),
-    /// the song's been too loud: how, since Master was last turned
+    /// The song's been too loud: how, since Master was last turned.
     over: Option<Over>,
     pub load: f32,
     pub view: View,
@@ -144,11 +144,11 @@ pub struct App {
     pub open: Option<u64>,
     pub notes: Vec<usize>,
     clipboard: Vec<(i32, Clip)>,
-    /// where in the song what's copied began: so its copy's as much in step
+    /// Where in the song what's copied began: so its copy's as much in step.
     copied_from: Began,
-    /// a clip made longer than what's in it: which, how long it was, and how long it is
+    /// A clip made longer than what's in it: which, how long it was, and how long it is.
     stretched: Option<(u64, f64, f64)>,
-    /// notes copied, from the first one's start, and where that was
+    /// Notes copied, from the first one's start, and where that was.
     note_clipboard: (Vec<Note>, f64),
     pub zoom: f32,
     pub scroll: f64,
@@ -159,161 +159,161 @@ pub struct App {
     pub status: String,
     pub choices: Vec<String>,
     pub inst_group: String,
-    /// the modulator shown in the Devices tab
+    /// The modulator shown in the Devices tab.
     pub mod_sel: Option<u64>,
     pub filter: String,
-    /// how moving a control while playing writes automation
+    /// How moving a control while playing writes automation.
     pub auto_mode: AutoMode,
-    /// latch: controls let go of but still writing, with their value
+    /// Latch: controls let go of but still writing, with their value.
     latched: Vec<(u64, Target, f32)>,
-    /// a snapshot waiting for a bar line: which, and the beat
+    /// A snapshot waiting for a bar line: which, and the beat.
     snap_at: Option<(usize, f64, f64)>,
     pub grid: f64,
-    /// the key picked for the notes editor (none: the song's own, unless it's to be any notes)
+    /// The key picked for the notes editor (none: the song's own, unless it's to be any notes).
     pub scale: Option<(u8, usize)>,
     pub any_notes: bool,
     pub step: Option<f64>,
     pub palette: Option<(String, usize)>,
-    /// what the finder's to list instead of commands: a list's name, and what's in it
+    /// What the finder's to list instead of commands: a list's name, and what's in it.
     pub offer: Option<(String, Vec<(String, Message)>)>,
-    /// going round the window with keys, and what a screen reader's told
+    /// Going round the window with keys, and what a screen reader's told.
     pub round: round::Round,
     pub wires: keyboards::Wires,
     pub decks: decks::Decks,
     pub more_setup: bool,
     pub more_tracks: bool,
-    /// where sounds were that aren't there now, and whether that's being said
+    /// Where sounds were that aren't there now, and whether that's being said.
     pub lost: Vec<String>,
-    /// the user's folders and stars, and the sounds that have been looked for
+    /// The user's folders and stars, and the sounds that have been looked for.
     pub shelf: crate::shelf::Shelf,
     scanned: bool,
-    /// those to list, of all there are, and how many more there'd be
+    /// Those to list, of all there are, and how many more there'd be.
     pub picked: Vec<usize>,
     pub picked_of: usize,
     pub sample_folder: Option<PathBuf>,
     pub sample_kind: Option<u8>,
     pub star_tag: Option<String>,
     lost_shown: bool,
-    /// Prismo's own sounds being made; and how many there are still to make
+    /// Prismo's own sounds being made; and how many there are still to make.
     pub library: Option<Arc<crate::library::Going>>,
     pub library_wants: usize,
-    /// the film, and where it's shown
+    /// The film, and where it's shown.
     pub screen: screen::Screen,
-    /// a recording being taken apart: how much of it is done, in thousandths (past them: stop)
+    /// A recording being taken apart: how much of it is done, in thousandths (past them: stop).
     pub apart: Option<Arc<std::sync::atomic::AtomicU32>>,
-    /// what didn't come over from another DAW's project, to be read
+    /// What didn't come over from another DAW's project, to be read.
     came: Option<String>,
     pub all_fx: bool,
-    /// who the song keeps time with, and what's been agreed with them
+    /// Who the song keeps time with, and what's been agreed with them.
     pub with: With,
     lead: Option<crate::together::Lead>,
     told: Arc<crate::together::Told>,
     agreed: f64,
     lead_starts: u64,
-    /// being closed: it's asking first, or (true) it's saving first
+    /// Being closed: it's asking first, or (true) it's saving first.
     pub closing: Option<bool>,
-    /// a backup of this project that's later than its own file
+    /// A backup of this project that's later than its own file.
     pub newer: Option<PathBuf>,
-    /// sound over the network
+    /// Sound over the network.
     pub net: net::Net,
     lead_going: bool,
     pub air: Air,
     pub launcher: clips::State,
-    /// learning: the next control moved, then the next CC, make a mapping
+    /// Learning: the next control moved, then the next CC, make a mapping.
     pub learn_armed: bool,
     learn: Option<(u64, Target)>,
-    /// MIDI input read as MPE
+    /// MIDI input read as MPE.
     pub mpe: bool,
-    /// the open clip's Wish (shown, its text, which time round)
+    /// The open clip's Wish (shown, its text, which time round).
     pub clip_wish: bool,
-    /// how many ideas have been asked for: each is another
+    /// How many ideas have been asked for: each is another.
     ideas: u64,
     pub clip_code: iced::widget::text_editor::Content,
     clip_round: u32,
-    /// the help, and its page
+    /// The help, and its page.
     pub help: Option<usize>,
     pub menu: Option<guide::Menu>,
     pub steps: Option<guide::Steps>,
-    /// the window's size, and how far the lanes are scrolled down
+    /// The window's size, and how far the lanes are scrolled down.
     pub size: (f32, f32),
     /// The window itself, and how big everything in it was asked to be.
     window: (f32, f32),
     pub big: f32,
     lanes_y: f32,
-    /// the track whose name is being typed
+    /// The track whose name is being typed.
     pub renaming: Option<u64>,
-    /// a clip that goes round and round while it's worked on
+    /// A clip that goes round and round while it's worked on.
     looping: Option<looping::Looping>,
-    /// the track whose name was last pressed in the mixer, and when; and whether that was twice, quickly
+    /// The track whose name was last pressed in the mixer, and when; and whether that was twice, quickly.
     strip_held: Option<(u64, std::time::Instant)>,
     name_twice: bool,
-    /// a note letting a sound just picked be heard: its track, its key, and when it ends
+    /// A note letting a sound just picked be heard: its track, its key, and when it ends.
     pub studio: studio::Studio,
-    /// a sound being named to keep: its track, and the name so far
+    /// A sound being named to keep: its track, and the name so far.
     pub keeping: Option<(u64, String)>,
-    /// which part of each split shows its effects (the first, if it isn't said)
+    /// Which part of each split shows its effects (the first, if it isn't said).
     pub shown_part: std::collections::HashMap<u64, u8>,
-    /// effect settings being given a name
+    /// Effect settings being given a name.
     pub keeping_fx: Option<(FxOf, String)>,
-    /// the chain last chosen, its track and its effects: another takes its place
+    /// The chain last chosen, its track and its effects: another takes its place.
     chain_put: Option<(u64, Vec<u64>)>,
     chain_name: String,
-    /// a kept sound that was asked to be deleted once
+    /// A kept sound that was asked to be deleted once.
     forgetting: Option<String>,
     taste: Vec<(u64, u8, std::time::Instant)>,
-    /// a chord others are being tried for: its keys as they were, and as the last one tried left them
+    /// A chord others are being tried for: its keys as they were, and as the last one tried left them.
     swapped: Option<(Vec<u8>, Vec<u8>)>,
-    /// Record was pressed, and starts once the input's open
+    /// Record was pressed, and starts once the input's open.
     pub record_soon: bool,
-    /// the computer's keyboard plays notes; how many octaves up; and what's held
+    /// The computer's keyboard plays notes; how many octaves up; and what's held.
     piano: bool,
     octave: i32,
     held: Vec<piano::Held>,
-    /// when the tempo was tapped
+    /// When the tempo was tapped.
     taps: Vec<std::time::Instant>,
     /// When - or + by the speed was last pressed, and the speed it left: a run of them is one step to undo.
     nudged: Option<(std::time::Instant, f64)>,
-    /// Browse's sounds of one kind ("All" for every)
+    /// Browse's sounds of one kind ("All" for every).
     pub browse_group: String,
-    /// what's coming in is the song's own sound (frozen), at the song's tempo already
+    /// What's coming in is the song's own sound (frozen), at the song's tempo already.
     own_sound: bool,
-    /// what was last heard in Browse
+    /// What was last heard in Browse.
     pub heard: Option<Heard>,
-    /// plugins have been looked for
+    /// Plugins have been looked for.
     pub looked: bool,
-    /// the last thing touched was a note, so Delete means notes and not the clip they're in
+    /// The last thing touched was a note, so Delete means notes and not the clip they're in.
     on_notes: bool,
     pub export_more: bool,
-    /// the output, rate, buffer and cores asked for
+    /// The output, rate, buffer and cores asked for.
     pub audio_setup: audio::AudioSetup,
     pub outputs: Vec<String>,
-    /// how many outputs the song's sound card has
+    /// How many outputs the song's sound card has.
     pub out_channels: u16,
-    /// the inputs there are, and how many channels each has
+    /// The inputs there are, and how many channels each has.
     pub inputs: Vec<(String, u16)>,
-    /// the browser: what's searched for, which shelf, the sound files found
+    /// The browser: what's searched for, which shelf, the sound files found.
     pub browse_query: String,
     pub browse_shelf: String,
-    /// beats and tunes in the order they're listed: what the song hasn't got first, as it was when
-    /// the list was opened (so it doesn't move about as they're added)
+    /// Beats and tunes in the order they're listed: what the song hasn't got first, as it was when
+    /// the list was opened (so it doesn't move about as they're added).
     tunes_first: [crate::patterns::Part; 4],
     pub samples: Vec<crate::shelf::Found>,
-    /// the Stage's X/Y pad: what X and Y move
+    /// The Stage's X/Y pad: what X and Y move.
     pub xy: (Option<(u64, Target)>, Option<(u64, Target)>),
-    /// a Kit clip opens as the drum grid (else the piano roll)
+    /// A Kit clip opens as the drum grid (else the piano roll).
     pub drum_grid: bool,
-    /// and what a click there makes
+    /// And what a click there makes.
     pub hit: grid::Hit,
     pub all_drums: bool,
-    /// drums that have been touched since the clip was opened: they stay where they are
+    /// Drums that have been touched since the clip was opened: they stay where they are.
     drums_hit: (Option<u64>, Vec<u8>),
     under: roll::Under,
-    /// what the message being handled does, for the history
+    /// What the message being handled does, for the history.
     doing: String,
     gesture_name: String,
-    /// the start screen, shown over the set
+    /// The start screen, shown over the set.
     pub home: bool,
-    /// the export dialog's settings, while it's open
+    /// The export dialog's settings, while it's open.
     pub export: Option<crate::export::Options>,
     tap: Vec<f32>,
     pub spectrum: Vec<f32>,
@@ -321,67 +321,67 @@ pub struct App {
     tap_loudness: Loudness,
     pub tap_lufs: f32,
     watching: u64,
-    /// the track the player last heard is the chosen one
+    /// The track the player last heard is the chosen one.
     focus: u64,
     last_save: Instant,
-    /// what's been backed up since, and whether the backup of a song that isn't saved
-    /// is this one's (it's one that was lost, till then)
+    /// What's been backed up since, and whether the backup of a song that isn't saved
+    /// is this one's (it's one that was lost, till then).
     backed: Option<Set>,
     kept: bool,
     pub warp_text: String,
-    /// what's being written in a box, and which: it isn't so until it's done
+    /// What's being written in a box, and which: it isn't so until it's done.
     draft: Option<(String, String)>,
-    /// a file that was just made, for as long as the status says so
+    /// A file that was just made, for as long as the status says so.
     made: Option<(String, PathBuf)>,
-    /// this take has a click of its own; and none's wanted, it's been turned off
+    /// This take has a click of its own; and none's wanted, it's been turned off.
     pub clicking: bool,
     no_click: bool,
-    /// what's just been played in, and when
+    /// What's just been played in, and when.
     played: Option<(Vec<u64>, std::time::Instant)>,
-    /// the notes of it that went in clips there were already, each with the clip
+    /// The notes of it that went in clips there were already, each with the clip.
     fresh: Vec<(u64, Note)>,
-    /// when it was asked to play, till it does
+    /// When it was asked to play, till it does.
     asked: Option<std::time::Instant>,
-    /// whether they were laid down as a clip went round
+    /// Whether they were laid down as a clip went round.
     fresh_laid: bool,
-    /// whether the panel's to come back when the Stage is left
+    /// Whether the panel's to come back when the Stage is left.
     off_stage: Option<bool>,
-    /// the track that was clicked last, if nothing's been changed since (by how many edits there'd been): it's
-    /// what Delete is for
+    /// The track that was clicked last, if nothing's been changed since (by how many edits there'd been): it's
+    /// what Delete is for.
     in_hand: Option<(u64, u64)>,
-    /// a sound that's just been picked: its track, what it's called in the menu, and how many edits
-    /// there had been
+    /// A sound that's just been picked: its track, what it's called in the menu, and how many edits
+    /// there had been.
     picked_sound: Option<(u64, String, u64)>,
     /// The last clip begun with something ready-made, and what key and chords that was fitted to.
     ready: Option<(u64, Option<crate::patterns::Harmony>)>,
-    /// when what the status says was said
+    /// When what the status says was said.
     said: std::time::Instant,
-    /// the track whose R was lit by pressing Record, not by hand
+    /// The track whose R was lit by pressing Record, not by hand.
     lit: Option<u64>,
-    /// the track that's held by its header, and whether it's been moved
+    /// The track that's held by its header, and whether it's been moved.
     pub carry: Option<(u64, bool)>,
-    /// what's being dragged from Browse, and where the last such thing was let go
+    /// What's being dragged from Browse, and where the last such thing was let go.
     pub holding: Option<Hear>,
-    /// what was last clicked in Browse, and when
+    /// What was last clicked in Browse, and when.
     put: Option<(Hear, std::time::Instant)>,
-    /// how many changes have been made to the song, and how deep in one message another's being done
+    /// How many changes have been made to the song, and how deep in one message another's being done.
     edits: u64,
     within: u32,
     drop: Option<(Option<u64>, f64)>,
-    /// the track whose name was last pressed, and when
+    /// The track whose name was last pressed, and when.
     named: Option<(u64, Instant)>,
-    /// what's to be done once it's settled whether this song's saved, and that it has been
+    /// What's to be done once it's settled whether this song's saved, and that it has been.
     leaving: Option<Box<Message>>,
     let_go: bool,
-    /// when a keyboard or a controller was last played
+    /// When a keyboard or a controller was last played.
     touched: Option<std::time::Instant>,
-    /// sounds being dropped on the window
+    /// Sounds being dropped on the window.
     dropped: Vec<PathBuf>,
-    /// where the hits are in the sound the open clip plays, and which that is
+    /// Where the hits are in the sound the open clip plays, and which that is.
     pub hits: (u64, Vec<f64>),
-    /// something's changed that might need stretching
+    /// Something's changed that might need stretching.
     stale: bool,
-    /// plugins' UI ends, by the track (instruments) or device they belong to
+    /// Plugins' UI ends, by the track (instruments) or device they belong to.
     pub plugins: HashMap<u64, crate::clap_host::Instance>,
     pub found: Vec<crate::clap_host::Info>,
     windows: HashMap<iced::window::Id, u64>,
@@ -685,7 +685,7 @@ impl App {
             self.inputs = audio::inputs();
         }
         // PRISMO_PLUGIN=path#id: start with that plugin on a track, its window open (for trying
-        // a plugin out, and for checking hosting by hand)
+        // a plugin out, and for checking hosting by hand).
         if let Some((path, id)) = std::env::var("PRISMO_PLUGIN")
             .ok()
             .and_then(|v| v.split_once('#').map(|(a, b)| (a.to_string(), b.to_string())))
@@ -712,12 +712,12 @@ impl App {
 
     /// Change the set as one undoable edit.
     fn edit(&mut self, f: impl FnOnce(&mut Set)) {
-        // (what came before it goes before it)
+        // What came before it goes before it.
         self.step_done();
         let before = self.set.clone();
         f(&mut self.set);
-        // a loop round the whole song goes on being round the whole of it as it grows: what's
-        // just been added would never be heard otherwise
+        // A loop round the whole song goes on being round the whole of it as it grows: what's
+        // just been added would never be heard otherwise.
         let (was, is) = (before.length(), self.set.length());
         if self.set.looping
             && is > was
@@ -805,15 +805,15 @@ impl App {
             .steps
             .is_some()
             .then(|| format!("{message:?}").chars().take_while(|c| c.is_alphanumeric()).collect::<String>());
-        // (first, so that the same thing said again is new)
+        // First, so that the same thing said again is new.
         if self.is_old_news(self.said.elapsed()) {
             self.status.clear();
         }
-        // (what's still going on, or was made and can be shown, is so whatever else is done)
+        // What's still going on, or was made and can be shown, is so whatever else is done.
         let stays = self.recording || self.status.ends_with('…') || self.just_made();
         let before = if self.within == 0 && !stays { std::mem::take(&mut self.status) } else { self.status.clone() };
         let (edits, chosen) = (self.edits, self.track);
-        // (a note's just been picked: there's what to do with that one to say)
+        // A note's just been picked: there's what to do with that one to say.
         let picks = matches!(&message, Message::SelectNotes(n) if !n.is_empty() && *n != self.notes);
         self.within += 1;
         let mut task = self.act(message);
@@ -822,17 +822,17 @@ impl App {
         if self.within == 0 {
             self.keep_looping();
         }
-        // what was said before stands till something else is, or till the song's been changed since
+        // What was said before stands till something else is, or till the song's been changed since.
         if self.within == 0 && self.status.is_empty() && self.edits == edits && !picks {
             self.status.clone_from(&before);
         }
-        // what's folded away isn't what's chosen, where it can't be seen (the mixer has them all)
+        // What's folded away isn't what's chosen, where it can't be seen (the mixer has them all).
         if matches!(self.view, View::Arrange | View::Clips)
             && let Some(t) = self.track.filter(|t| self.set.hidden(*t))
         {
             self.track = self.set.up_from(t).find(|t| !self.set.hidden(t.id)).map(|t| t.id);
         }
-        // a track that's just been made is at the bottom, which may be far out of sight
+        // A track that's just been made is at the bottom, which may be far out of sight.
         if self.track != chosen && self.view == View::Arrange && self.track_out_of_sight().is_some() {
             task = Task::batch([task, self.show_track()]);
         }
@@ -854,7 +854,7 @@ impl App {
         }
         if self.recording {
             match message {
-                // a take that went wrong: it's the take that's to go, not what was done before it
+                // A take that went wrong: it's the take that's to go, not what was done before it.
                 Message::Undo if self.unlay() => return Task::none(),
                 Message::Undo => {
                     let before = self.set.clone();
@@ -868,7 +868,7 @@ impl App {
                     }
                     return Task::none();
                 }
-                // the song's about to go, or the track: what's been played so far is kept first
+                // The song's about to go, or the track: what's been played so far is kept first.
                 Message::New
                 | Message::Opened(Some(_))
                 | Message::Template(_)
@@ -878,10 +878,10 @@ impl App {
                 | Message::ExportStems
                 | Message::RemoveTrack(_) => drop(self.act(Message::Stop)),
                 Message::Redo => return Task::none(),
-                // (what's recorded is one stretch from where it began: jumping about in the middle of it
-                // would put the rest in the wrong place)
+                // What's recorded is one stretch from where it began: jumping about in the middle of it
+                // would put the rest in the wrong place.
                 Message::Seek(_) | Message::ToStart | Message::Launch(_) => return self.not_yet("go where you like"),
-                // (nor can what it's played to change under it, or whether it's kept)
+                // Nor can what it's played to change under it, or whether it's kept.
                 Message::ToggleLoop
                 | Message::SetLoop(..)
                 | Message::LoopClip
@@ -907,7 +907,7 @@ impl App {
                 _ => {}
             }
         }
-        // another song in this one's place: it's asked about first, as when Prismo's closed
+        // Another song in this one's place: it's asked about first, as when Prismo's closed.
         let another = match &message {
             Message::New | Message::Template(_) | Message::RestoreAutosave | Message::ImportedProject(Some(Ok(_))) => {
                 true
@@ -923,7 +923,7 @@ impl App {
         if self.grid_instead(&message) {
             return Task::none();
         }
-        // what's about the song's own loop, or all of the song, isn't about a clip that's going round
+        // What's about the song's own loop, or all of the song, isn't about a clip that's going round.
         if let Some((_, alone)) = self.clip_loops() {
             match &message {
                 Message::ToggleLoop => return self.loop_clip(),
@@ -941,7 +941,7 @@ impl App {
                 _ => {}
             }
         }
-        // (asked for just now, that is, and not in the course of something else)
+        // Asked for just now, that is, and not in the course of something else.
         let message = match message {
             Message::Seek(b) if self.within == 1 => Message::Seek(self.looped_from(b)),
             m => m,
@@ -975,11 +975,11 @@ impl App {
         );
         let toggled = matches!(message, Message::ToggleClip(_));
         let had = if picks { self.selected.clone() } else { vec![] };
-        // a note held on one track isn't left sounding when another's chosen
+        // A note held on one track isn't left sounding when another's chosen.
         let was = self.track;
         let task = self.act_first(message);
         if picks && self.set.tracks.iter().any(|t| t.together) {
-            // those edited as one are picked as one, and let go of as one
+            // Those edited as one are picked as one, and let go of as one.
             let gone: Vec<u64> = had.iter().copied().filter(|c| !self.selected.contains(c)).collect();
             let gone: Vec<u64> = gone.iter().flat_map(|c| edit::alongside(&self.set, *c)).collect();
             if toggled {
@@ -996,7 +996,7 @@ impl App {
         if self.track != was && !self.held.is_empty() {
             self.let_go();
         }
-        // (a slider's still being dragged: once it's let go)
+        // A slider's still being dragged: once it's let go.
         if self.stale && self.gesture.is_none() {
             self.stale = false;
             return Task::batch([task, self.make_variants()]);
@@ -1005,7 +1005,7 @@ impl App {
     }
 
     fn act_first(&mut self, message: Message) -> Task<Message> {
-        // going elsewhere ends the typing of a name
+        // Going elsewhere ends the typing of a name.
         if self.renaming.is_some() && matches!(message, Message::SelectTrack(_) | Message::OpenClip(_)) {
             self.renaming = None;
             let _ = self.act(Message::Released);
@@ -1013,7 +1013,7 @@ impl App {
         if !matches!(message, Message::Tick | Message::Released | Message::Noop | Message::BackUp | Message::ButtonUp) {
             self.doing = step_name(&message);
         }
-        // a slider or knob let go of ends its gesture whatever comes next
+        // A slider or knob let go of ends its gesture whatever comes next.
         self.carry_out(message)
     }
 

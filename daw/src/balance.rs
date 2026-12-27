@@ -17,7 +17,7 @@ fn place(role: Role) -> f32 {
     match role {
         Role::Drums => -20.0,
         Role::Tune => -20.0,
-        // (a meter hears low notes as less than they are: about as much of it as of the drums)
+        // A meter hears low notes as less than they are: about as much of it as of the drums.
         Role::Bass => -23.0,
         Role::Bed => -25.0,
     }
@@ -41,7 +41,7 @@ fn loudness(set: &Set, pool: &Pool, id: u64, rate: u32) -> Option<f32> {
     s.meters.clear();
     s.master.devices.clear();
     s.master.automation.clear();
-    // (only what it goes through is there to be worked out)
+    // Only what it goes through is there to be worked out.
     let through: Vec<u64> = with.iter().flat_map(|x| set.up_from(*x)).map(|t| t.id).collect();
     s.tracks.retain(|t| through.contains(&t.id) || t.kind == Kind::Return);
     for t in &mut s.tracks {
@@ -63,7 +63,7 @@ fn loudness(set: &Set, pool: &Pool, id: u64, rate: u32) -> Option<f32> {
 pub fn balance(set: &Set, pool: &Pool, rate: u32) -> Vec<(u64, f32)> {
     let ours: Vec<(&Track, Role)> =
         set.tracks.iter().filter(|t| ours(set, t)).map(|t| (t, crate::edit::role(t))).collect();
-    // (as many at a time as there are cores to listen with, but one, which plays)
+    // As many at a time as there are cores to listen with, but one, which plays.
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).max(1);
     let heard: Vec<Option<f32>> = ours
         .chunks(cores)
@@ -76,7 +76,7 @@ pub fn balance(set: &Set, pool: &Pool, rate: u32) -> Vec<(u64, f32)> {
         .collect();
     let mut out = vec![];
     for ((t, role), now) in ours.iter().zip(heard) {
-        // (several for one thing share its place)
+        // Several for one thing share its place.
         let beside = ours.iter().filter(|o| o.1 == *role).count() as f32;
         let Some(now) = now else { continue };
         let by = place(*role) - 7.0 * beside.log10() - now;
@@ -119,7 +119,7 @@ mod tests {
                 );
                 let (loud, peak) = together(&s);
                 assert!((-20.0..=-13.0).contains(&loud) && peak < 1.0, "{pad} {faders:?}: {loud} {peak}");
-                // and again it stays as it is
+                // And again it stays as it is.
                 assert!(
                     balance(&s, &pool, 48000).iter().all(|(id, v)| (s.track(*id).unwrap().volume - v).abs() <= 0.5)
                 );

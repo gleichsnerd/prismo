@@ -16,9 +16,9 @@ use crate::params::ParamSpec;
 #[derive(Clone, Copy, Debug)]
 pub struct At {
     pub bpm: f32,
-    /// the beat it starts on (None: it's stopped)
+    /// The beat it starts on (None: it's stopped).
     pub beat: Option<f64>,
-    /// beats a frame
+    /// Beats a frame
     pub step: f64,
 }
 
@@ -240,7 +240,7 @@ pub fn specs() -> Vec<DeviceSpec> {
     ]
     .into_iter()
     .map(|mut d| {
-        // (the robot's note is a choice of 49, starting on A2)
+        // The robot's note is a choice of 49, starting on A2.
         if let Some(n) = d.params.iter_mut().find(|p| p.id == "note") {
             n.def = 21.0;
         }
@@ -258,9 +258,9 @@ pub enum Effect {
     InTune(InTune),
     Vocoder(Vocoder),
     Amp(Amp),
-    /// (the chain runs what's in its parts: see audio.rs)
+    /// The chain runs what's in its parts: see audio.rs.
     Split(Split),
-    /// (its input comes from the sound card: see audio.rs)
+    /// Its input comes from the sound card: see audio.rs.
     Outside(Outside),
 }
 
@@ -335,7 +335,7 @@ impl Ring {
         let whole = lag.floor();
         let t = 1.0 - (lag - whole);
         let i = self.w + 2 * self.len - 1 - whole as usize;
-        // (between the one a frame older and this)
+        // Between the one a frame older and this.
         let at = |k: usize, c: usize| self.data[((i + k + self.len - 2) % self.len) * 2 + c];
         std::array::from_fn(|c| between(at(0, c), at(1, c), at(2, c), at(3, c), t))
     }
@@ -344,7 +344,7 @@ impl Ring {
 // ---- auto pan
 
 pub struct Pan {
-    /// how far through its turn, when the song's stopped
+    /// How far through its turn, when the song's stopped.
     turn: f64,
     l: f32,
     r: f32,
@@ -398,9 +398,9 @@ impl Pan {
 pub struct Repeat {
     rate: f32,
     buf: Vec<f32>,
-    /// repeating now: frames since it began, and its piece's length
+    /// Repeating now: frames since it began, and its piece's length.
     on: Option<(usize, usize)>,
-    /// how much of the repeats is heard, so it comes and goes without a click
+    /// How much of the repeats is heard, so it comes and goes without a click.
     heard: f32,
 }
 
@@ -418,7 +418,7 @@ impl Repeat {
     }
     fn process(&mut self, io: &mut [f32], p: &[f32], at: At) {
         let (size, every) = (pick(SLICES, p[0]), pick(EVERY, p[1]));
-        // (never longer than it's every)
+        // Never longer than it's every.
         let lasts = pick(LASTS, p[2]).min(every);
         let k = slew(1.0, self.rate);
         let edge = (self.rate * 0.002) as usize;
@@ -439,7 +439,7 @@ impl Repeat {
             if let Some((n, len)) = &mut self.on {
                 let here = *n % *len;
                 if *n < *len {
-                    // the first time it's the sound itself
+                    // The first time it's the sound itself.
                     self.buf[here * 2] = f[0];
                     self.buf[here * 2 + 1] = f[1];
                 } else {
@@ -463,7 +463,7 @@ impl Repeat {
 pub struct Tape {
     rate: f32,
     ring: Ring,
-    /// how far behind it's reading; it slides to a new time as a tape would
+    /// How far behind it's reading; it slides to a new time as a tape would.
     lag: f32,
     turn: [f32; 2],
     dark: [f32; 2],
@@ -494,7 +494,7 @@ impl Tape {
             for c in 0..2 {
                 self.dark[c] += (wet[c] - self.dark[c]) * dark;
                 self.thin[c] += (self.dark[c] - self.thin[c]) * thin;
-                // what it's pushed by it's turned down by, till it's loud
+                // What it's pushed by it's turned down by, till it's loud.
                 back[c] = ((self.dark[c] - self.thin[c]) * push * p[1]).tanh() / push;
             }
             self.ring.push(f[0] + back[0], f[1] + back[1]);
@@ -512,15 +512,15 @@ pub const PARTS: usize = 4;
 /// A sound made into parts, for each to be treated its own way, and put back together.
 pub struct Split {
     rate: f32,
-    /// each part's sound, while the chain works on it
+    /// Each part's sound, while the chain works on it.
     pub sides: [Vec<f32>; PARTS],
     lines: [Vec<f32>; PARTS],
     line_at: usize,
-    /// how late each part's effects make it, and how long it's held to be as late as the latest
+    /// How late each part's effects make it, and how long it's held to be as late as the latest.
     held: [usize; PARTS],
     low: [Biquad; 4],
     high: [Biquad; 4],
-    /// so the lows come through the second split as the others do
+    /// So the lows come through the second split as the others do.
     even: [Biquad; 4],
     last: [f32; 2],
     levels: [f32; PARTS],
@@ -600,7 +600,7 @@ impl Split {
         let (_, n, by_pitch) = split_of(p);
         io.fill(0.0);
         let frames = io.len() / 2;
-        // untouched, the copies add up to what came in
+        // Untouched, the copies add up to what came in.
         let share = if by_pitch { 1.0 } else { 1.0 / n as f32 };
         for k in 0..PARTS {
             let to = if k < n && p[k + 1] > -59.9 { db(p[k + 1]) * share } else { 0.0 };
@@ -632,22 +632,22 @@ use rtrb::{Consumer, Producer, RingBuffer};
 /// What's on its way out by other outputs than the song's: which pair, and the sound.
 static GOING: Mutex<Vec<(usize, Consumer<f32>)>> = Mutex::new(Vec::new());
 
-/// (Tests that listen to the other outputs take turns: there's one of each.)
+/// Tests that listen to the other outputs take turns: there's one of each.
 #[cfg(test)]
 pub static LISTENING: Mutex<()> = Mutex::new(());
 
-/// A way out by a pair of other outputs. (On the window's thread.)
+/// A way out by a pair of other outputs. (On the window's thread.).
 pub fn way_out(pair: usize) -> Producer<f32> {
     let (tx, rx) = RingBuffer::new(16384 * 2);
     let mut going = GOING.lock().unwrap_or_else(|e| e.into_inner());
-    // (those nobody sends by any more)
+    // Those nobody sends by any more.
     going.retain(|g| !g.1.is_abandoned());
     going.push((pair, rx));
     tx
 }
 
 /// Put what's going out by other outputs into a sound card's frames. (If the list's being
-/// changed just now it waits for the next lump: this mustn't.)
+/// changed just now it waits for the next lump: this mustn't.).
 pub fn go_out(data: &mut [f32], channels: usize) {
     let Ok(mut all) = GOING.try_lock() else { return };
     for (pair, from) in all.iter_mut() {
@@ -677,10 +677,10 @@ pub fn trip(device: u64) -> Option<Arc<crate::gear::Trip>> {
 pub struct Outside {
     rate: f32,
     to: Option<(usize, Producer<f32>)>,
-    /// how late what comes back is, in frames: as it was told when it was made ready
+    /// How late what comes back is, in frames: as it was told when it was made ready.
     pub late: usize,
     trip: Arc<crate::gear::Trip>,
-    /// a trip being timed: frames since its click went
+    /// A trip being timed: frames since its click went.
     timing: Option<usize>,
     dry: Ring,
 }
@@ -715,7 +715,7 @@ impl Outside {
         let mut back = back;
         for f in io.chunks_exact_mut(2) {
             let (mut l, mut r) = (f[0] * send, f[1] * send);
-            // while it's timed nothing goes but the click
+            // While it's timed nothing goes but the click.
             if let Some(n) = self.timing {
                 let click = if n < 48 { 0.7 } else { 0.0 };
                 (l, r) = (click, click);
@@ -740,7 +740,7 @@ impl Outside {
                 f.fill(0.0);
                 continue;
             }
-            // the sound itself waits, to be beside what's come back
+            // The sound itself waits, to be beside what's come back.
             self.dry.push(f[0], f[1]);
             let dry = if self.late == 0 { [f[0], f[1]] } else { self.dry.back(self.late as f32) };
             for (c, w) in [l * ret, r * ret].into_iter().enumerate() {
@@ -769,11 +769,11 @@ pub enum Ask {
 pub enum Doing {
     #[default]
     Empty,
-    /// for the next beat to start on
+    /// For the next beat to start on.
     Waiting,
     Recording,
     Playing,
-    /// recording over what's there
+    /// Recording over what's there.
     Adding,
     Stopped,
 }
@@ -782,14 +782,14 @@ pub enum Doing {
 pub struct Face {
     ask: AtomicU32,
     doing: AtomicU32,
-    /// how far through its loop (0..1, f32 bits)
+    /// How far through its loop (0..1, f32 bits).
     way: AtomicU32,
-    /// frames in the loop, and beats (f32 bits)
+    /// Frames in the loop, and beats (f32 bits).
     len: AtomicU32,
     beats: AtomicU32,
-    /// the song's beat its start falls on (f64 bits)
+    /// The song's beat its start falls on (f64 bits).
     from: AtomicU64,
-    /// the loop itself (f32 bits, so the window can read it while it plays)
+    /// The loop itself (f32 bits, so the window can read it while it plays).
     sound: Vec<AtomicU32>,
 }
 
@@ -839,7 +839,7 @@ pub struct Looper {
     pub face: Arc<Face>,
     rate: f32,
     doing: Doing,
-    /// where in the loop it is, and the loop's length in frames
+    /// Where in the loop it is, and the loop's length in frames.
     here: usize,
     len: usize,
     beats: f64,
@@ -880,11 +880,11 @@ impl Looper {
             (1, Adding) => Playing,
             (2, Playing | Adding | Stopped) => Playing,
             (3, Playing | Adding) => Stopped,
-            // (one it's still making is given up)
+            // One it's still making is given up.
             (3 | 4, Waiting | Recording) | (4, _) => Empty,
             (_, d) => d,
         };
-        // it keeps its place in the song, wherever the song's started from
+        // It keeps its place in the song, wherever the song's started from.
         if let (Some(b), Playing | Adding | Stopped) = (at.beat, self.doing)
             && (at.bpm - self.bpm).abs() < 0.01
         {
@@ -899,7 +899,7 @@ impl Looper {
         let level = db(p[1]);
         for (i, f) in io.chunks_exact_mut(2).enumerate() {
             if self.doing == Waiting {
-                // on the beat if the song's playing, or as soon as there's something to hear
+                // On the beat if the song's playing, or as soon as there's something to hear.
                 let b = at.beat.map(|b| b + i as f64 * at.step);
                 let go = match b {
                     Some(b) => b >= 0.0 && (b + at.step).floor() > b.floor() || b.fract() < at.step,
@@ -966,18 +966,18 @@ pub struct InTune {
     rate: f32,
     behind: usize,
     ring: Ring,
-    /// how far behind it's reading, and what it's fading out of (how far behind, frames left)
+    /// How far behind it's reading, and what it's fading out of (how far behind, frames left).
     lag: f32,
     old: Option<(f32, usize, usize)>,
     period: f32,
-    /// a rougher copy to hear the pitch in
+    /// A rougher copy to hear the pitch in.
     low: Vec<f32>,
     low_at: usize,
     sum: f32,
     n: usize,
     diff: Vec<f32>,
     line: Vec<f32>,
-    /// the note it's holding to, and semitones it's moved now
+    /// The note it's holding to, and semitones it's moved now.
     held: Option<f32>,
     moved: f32,
     ratio: f32,
@@ -1019,7 +1019,7 @@ impl InTune {
         let mut sum = 0.0;
         self.diff[0] = 1.0;
         for lag in 1..=most + 1 {
-            // (over the newest of it, and what's before that)
+            // Over the newest of it, and what's before that.
             let end = HEARD - win;
             let d: f32 = x[end..].iter().zip(&x[end - lag..]).map(|(a, b)| (a - b) * (a - b)).sum();
             sum += d;
@@ -1049,7 +1049,7 @@ impl InTune {
                     .filter(|n| allowed(*n))
                     .min_by(|a, b| (a - note).abs().total_cmp(&(b - note).abs()))
                     .unwrap_or(note);
-                // it lets go of a note only once it's clearly on another
+                // It lets go of a note only once it's clearly on another.
                 let to = match self.held {
                     Some(h) if allowed(h) && (h - note).abs() < (near - note).abs() + 0.25 => h,
                     _ => near,
@@ -1089,7 +1089,7 @@ impl InTune {
                     self.old = None;
                 }
             } else if (self.lag - middle).abs() > self.period * 0.5 + 1.0 {
-                // a whole wave back (or on), where it's the same again
+                // A whole wave back (or on), where it's the same again.
                 let fade = (self.period as usize).clamp(16, (self.rate * 0.005) as usize);
                 self.old = Some((self.lag, fade, fade));
                 self.lag += if self.lag < middle { self.period } else { -self.period };
@@ -1145,7 +1145,7 @@ pub struct Vocoder {
     rate: f32,
     voice: [Band; BANDS],
     synth: [Band; BANDS],
-    /// how loud each band is: the voice's, and the other's
+    /// How loud each band is: the voice's, and the other's.
     loud: [[f32; 2]; BANDS],
     turns: [f32; 4],
     seed: u32,
@@ -1193,7 +1193,7 @@ impl Vocoder {
                         if *t >= 1.0 {
                             *t -= 1.0;
                         }
-                        // a saw, with its corner rounded
+                        // A saw, with its corner rounded.
                         let mut v = 2.0 * *t - 1.0;
                         if *t < by {
                             let x = *t / by;
@@ -1207,7 +1207,7 @@ impl Vocoder {
                     0.2 * s
                 }
             };
-            // breath for the s and t of it, but only with something to sing (or it hisses alone)
+            // Breath for the s and t of it, but only with something to sing (or it hisses alone).
             synth += hiss * p[3] * if key.is_some() { 0.02 } else { 0.05 };
             let mut out = 0.0;
             for b in 0..BANDS {
@@ -1216,7 +1216,7 @@ impl Vocoder {
                 let a = v.abs();
                 *lv += (a - *lv) * if a > *lv { up } else { down };
                 *ls += (s.abs() - *ls) * even;
-                // the synth's evened out, so every part of a word has something to be said with
+                // The synth's evened out, so every part of a word has something to be said with.
                 out += s * *lv / ls.max(0.0015);
             }
             for x in f.iter_mut() {
@@ -1232,7 +1232,7 @@ const TAPS: usize = 48;
 
 pub struct Amp {
     rate: f32,
-    /// a low-pass for going up to four times the rate and back
+    /// A low-pass for going up to four times the rate and back.
     fir: [f32; TAPS],
     up: [f32; TAPS / 4],
     down: [f32; TAPS],
@@ -1276,12 +1276,12 @@ impl Amp {
         }
         self.last.copy_from_slice(&p[..7]);
         let r = self.rate;
-        // the harder it's pushed the less bass goes in, or it's mud
+        // The harder it's pushed the less bass goes in, or it's mud.
         self.tight.set(3, [40.0, 90.0, 140.0][p[0].round().clamp(0.0, 2.0) as usize], 0.7, 0.0, r);
         self.tone[0].set(1, 130.0, 0.7, p[2], r);
         self.tone[1].set(0, 650.0, 0.7, p[3], r);
         self.tone[2].set(2, 2600.0, 0.7, p[4], r);
-        // kind, pitch, how narrow, how much: what a speaker in a box does to a sound
+        // Kind, pitch, how narrow, how much: what a speaker in a box does to a sound.
         let of: [(u8, f32, f32, f32); 6] = match p[5].round() as u8 {
             1 => [
                 (3, 130.0, 0.9, 0.0),
@@ -1316,7 +1316,7 @@ impl Amp {
         self.set(p);
         let kind = p[0].round().clamp(0.0, 2.0) as usize;
         let push = db([-6.0, 6.0, 18.0][kind] + p[1] * [24.0, 30.0, 34.0][kind]);
-        // about as loud however hard it's pushed
+        // About as loud however hard it's pushed.
         let after = [0.9, 0.55, 0.42][kind] / push.min(1.0).max(0.6) * db(p[6]);
         let lean = [0.05, 0.18, 0.28][kind];
         for f in io.chunks_exact_mut(2) {
@@ -1326,7 +1326,7 @@ impl Amp {
             let mut y = 0.0;
             for phase in 0..4 {
                 let v: f32 = (0..TAPS / 4).map(|k| self.up[k] * self.fir[k * 4 + phase]).sum::<f32>() * 4.0;
-                // two valves: the first leans to one side, and the second squares it off
+                // Two valves: the first leans to one side, and the second squares it off.
                 let a = (v + lean).tanh() - lean.tanh();
                 self.kept[0] += (a - self.kept[0]) * 0.0006;
                 let b = (a - self.kept[0]) * [1.0, 1.8, 3.0][kind];
@@ -1340,7 +1340,7 @@ impl Amp {
             for t in &mut self.tone {
                 y = t.run(0, y);
             }
-            // the last valves give a little when it's loud
+            // The last valves give a little when it's loud.
             self.even += (y.abs() - self.even) * 0.002;
             y /= 1.0 + 0.35 * self.even;
             if p[5] > 0.5 {
@@ -1407,7 +1407,7 @@ mod tests {
 
     #[test]
     fn pans_with_the_song() {
-        // a turn every 4 beats: left goes first quiet a beat in, then right
+        // A turn every 4 beats: left goes first quiet a beat in, then right.
         let mut io = sine(440.0, 0.5, 2.0);
         run("autopan", &[("amount", 1.0)], &mut io, Some(0.0));
         let side = |beat: f32, c: usize| {
@@ -1424,7 +1424,7 @@ mod tests {
 
     #[test]
     fn repeats_a_piece_of_the_beat() {
-        // different sound all the time: the last beat of four is its first sixteenth over again
+        // Different sound all the time: the last beat of four is its first sixteenth over again.
         let mut io: Vec<f32> = (0..RATE as usize * 2).flat_map(|i| [i as f32 * 1e-6; 2]).collect();
         let was = io.clone();
         run("repeat", &[], &mut io, Some(0.0));
@@ -1436,7 +1436,7 @@ mod tests {
             let first = was[(beat * 3 + piece / 2) * 2];
             assert!((io[at * 2] - first).abs() < 3e-5, "{k}: {} {}", io[at * 2], first);
         }
-        // by chance some don't, and the same ones each time
+        // By chance some don't, and the same ones each time.
         let some: Vec<bool> = (0..64).map(|n| chance(n) < 0.5).collect();
         assert!((20..44).contains(&some.iter().filter(|x| **x).count()));
     }
@@ -1455,7 +1455,7 @@ mod tests {
         let (one, two, three) = (at(1.0), at(2.0), at(3.0));
         assert!(one > 0.05 && two < one * 0.7 && three < two && three > 1e-4, "{one} {two} {three}");
         assert!(at(1.5) < one * 0.05, "nothing between them: {}", at(1.5));
-        // as much as it'll go never runs away
+        // As much as it'll go never runs away.
         let mut io = sine(200.0, 0.9, 8.0);
         run("tape", &[("repeats", 1.1), ("time", 0.0), ("mix", 1.0)], &mut io, None);
         assert!(io.iter().all(|x| x.abs() < 3.0));
@@ -1472,7 +1472,7 @@ mod tests {
         let face = looper(77).unwrap();
         let two = RATE as usize * 2; // four beats
         face.ask(Ask::Record);
-        // it waits for the beat
+        // It waits for the beat.
         let mut io = sine(300.0, 0.5, 0.2);
         run_on(&mut e, &p, &mut io, Some(0.5 + 1e-3));
         assert_eq!(face.doing(), Doing::Waiting);
@@ -1484,7 +1484,7 @@ mod tests {
         assert!((rms(&io) - 0.3535).abs() < 0.01, "{}", rms(&io));
         let (sound, beats, from) = face.take().unwrap();
         assert_eq!((sound.len(), beats, from), (two * 2, 4.0, 1.0));
-        // another on top, then quiet, then none
+        // Another on top, then quiet, then none.
         face.ask(Ask::Record);
         let mut io = sine(450.0, 0.5, 2.0);
         run_on(&mut e, &p, &mut io, Some(9.2));
@@ -1508,7 +1508,7 @@ mod tests {
     #[test]
     fn a_box_outside_is_lined_up() {
         let _turn = LISTENING.lock().unwrap_or_else(|e| e.into_inner());
-        // a pedal that's half as loud, and three hundred frames away, on outputs 5 and 6
+        // A pedal that's half as loud, and three hundred frames away, on outputs 5 and 6.
         let mut p = specs().into_iter().find(|d| d.kind == "outside").unwrap().defaults();
         p[0] = 1.0;
         let mut card = vec![0f32; 300 * 8];
@@ -1529,7 +1529,7 @@ mod tests {
         t.ask();
         run(&mut o, &mut vec![0.0; 9600], &p);
         assert_eq!(t.take(), Some(Some(300)));
-        // told so, what comes back is beside the sound itself
+        // Told so, what comes back is beside the sound itself.
         p[4] = 300.0 / 48.0;
         p[5] = 0.5;
         o.is(991, &p);
@@ -1542,7 +1542,7 @@ mod tests {
             io.iter().step_by(2).enumerate().filter(|x| x.1.abs() > 0.01).map(|x| (x.0, *x.1)).collect();
         assert_eq!(heard.len(), 1, "{heard:?}");
         assert!(heard[0].0 == 1300 && (heard[0].1 - 0.75).abs() < 0.01, "{heard:?}");
-        // a sound card with only two outputs: nothing goes anywhere, or is written where it isn't
+        // A sound card with only two outputs: nothing goes anywhere, or is written where it isn't.
         let mut two = vec![0.0; 64];
         go_out(&mut two, 2);
         assert!(two.iter().all(|x| *x == 0.0));
@@ -1552,14 +1552,14 @@ mod tests {
 
     #[test]
     fn puts_a_voice_in_tune() {
-        // 40 cents flat of A
+        // 40 cents flat of A.
         let hz = 220.0 * 2f32.powf(-0.4 / 12.0);
         let mut io = saw(hz, 0.4, 1.0);
         run("intune", &[("speed", 0.0)], &mut io, None);
         let cents = 1200.0 * (pitch(&io[48000..]) / 220.0).log2();
         assert!(cents.abs() < 8.0, "{cents}");
         assert!((rms(&io[48000..]) / rms(&saw(hz, 0.4, 1.0)) - 1.0).abs() < 0.1);
-        // in C major a C# goes to C or D; and up a fifth
+        // In C major a C# goes to C or D; and up a fifth.
         let mut io = saw(277.18 * 1.01, 0.4, 1.0);
         run("intune", &[("speed", 0.0), ("scale", 1.0)], &mut io, None);
         let cents = 1200.0 * (pitch(&io[48000..]) / 293.66).log2();
@@ -1568,7 +1568,7 @@ mod tests {
         run("intune", &[("shift", 7.0)], &mut io, None);
         let cents = 1200.0 * (pitch(&io[48000..]) / 329.63).log2();
         assert!(cents.abs() < 10.0, "{cents}");
-        // nothing to correct: the sound itself, a little later
+        // Nothing to correct: the sound itself, a little later.
         let mut io = vec![0.0; 9600];
         io[0] = 1.0;
         run("intune", &[], &mut io, None);
@@ -1578,7 +1578,7 @@ mod tests {
 
     #[test]
     fn a_vocoder_says_it_with_another_sound() {
-        // a voice's loudness and brightness come through; its pitch doesn't
+        // A voice's loudness and brightness come through; its pitch doesn't.
         let mut io = saw(150.0, 0.5, 1.0);
         let was = rms(&io[48000..]);
         run("vocoder", &[("chord", 0.0), ("breath", 0.0)], &mut io, None);
@@ -1594,7 +1594,7 @@ mod tests {
     fn an_amp_grows_and_its_speaker_is_dull() {
         let harmonics = |set: &[(&str, f32)]| {
             let mut io = sine(200.0, 0.2, 0.5);
-            // (at full output, whatever it starts at)
+            // At full output, whatever it starts at.
             let set: Vec<_> = set.iter().copied().chain([("output", 0.0)]).collect();
             run("amp", &set, &mut io, None);
             let y: Vec<f32> = io[24000..].chunks(2).map(|f| f[0]).collect();

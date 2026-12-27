@@ -11,13 +11,13 @@ use crate::model::{Kind, Note};
 /// What's been put in clips by the recording that's going on.
 #[derive(Default)]
 pub struct Layers {
-    /// the notes, each with the clip it went in
+    /// The notes, each with the clip it went in.
     pub(super) fresh: Vec<(u64, Note)>,
-    /// what the last of those is called
+    /// What the last of those is called.
     name: String,
-    /// how many times round had something played
+    /// How many times round had something played.
     rounds: usize,
-    /// the last of them, and how many changes the song had had by the end of it
+    /// The last of them, and how many changes the song had had by the end of it.
     last: Option<(u32, u64)>,
 }
 
@@ -52,7 +52,7 @@ pub fn let_go(
             None => now.filter(|n| *n > on.beat).unwrap_or(end),
             _ => end,
         };
-        // (with how it was bent and pressed meanwhile, in that time round)
+        // With how it was bent and pressed meanwhile, in that time round.
         let last = off.unwrap_or(played.len() - 1);
         let its: Vec<usize> = (i..=last)
             .filter(|k| *k == i || Some(*k) == off || matches!(played[*k].what, Played::Touch(_)) && same(&played[*k]))
@@ -105,7 +105,7 @@ impl App {
     fn lay(&mut self, track: u64, pass: u32, at: f64, note: Note) {
         let seen = self.notes_seen().max(1);
         let mut into = vec![];
-        // (as long as nothing else has been done since, it's all one step)
+        // As long as nothing else has been done since, it's all one step.
         if self.layers.last == Some((pass, self.edits)) {
             into = edit::overdub(&mut self.set, track, &[(at, note)]);
             self.edits += 1;
@@ -138,7 +138,7 @@ impl App {
         self.after_history();
         self.keep_looping();
         self.layers.rounds -= 1;
-        // (what's played next is a step of its own)
+        // What's played next is a step of its own.
         self.layers.last = Some((u32::MAX, self.edits));
         self.status = "The last layer's gone. Still recording: play it again".into();
         true

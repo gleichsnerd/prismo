@@ -25,7 +25,7 @@ use iced::{Element, Event, Length, Pixels, Rectangle, Renderer, Size, Theme, Vec
 
 use super::Message;
 
-/// (iced's names for how these look, under the same names as the controls)
+/// Iced's names for how these look, under the same names as the controls.
 pub mod button {
     pub use iced::widget::button::*;
 }
@@ -43,21 +43,21 @@ pub mod text_input {
 pub enum Role {
     Button,
     Slider,
-    /// something to pick one of
+    /// Something to pick one of.
     Choice,
     Field,
-    /// a page of words to write in
+    /// A page of words to write in.
     Editor,
-    /// one of a list: a clip, a note, a line of what was found
+    /// One of a list: a clip, a note, a line of what was found.
     Item,
     Text,
-    /// things that go together, under a name
+    /// Things that go together, under a name.
     Group,
-    /// what's in front of everything else
+    /// What's in front of everything else.
     Dialog,
-    /// where a group stops
+    /// Where a group stops.
     End,
-    /// from here to the end is a control's own words, which it's said already
+    /// From here to the end is a control's own words, which it's said already.
     Inside,
 }
 
@@ -65,10 +65,10 @@ pub enum Role {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ask {
     Press,
-    /// what there is to pick from
+    /// What there is to pick from.
     Options,
     Set(f32),
-    /// so many steps up or down
+    /// So many steps up or down.
     Step(f32),
 }
 
@@ -77,16 +77,16 @@ pub enum Ask {
 pub struct Talk {
     pub role: Role,
     pub name: String,
-    /// more about it, if there's more to say
+    /// More about it, if there's more to say.
     pub about: String,
     pub value: String,
     pub on: Option<bool>,
     pub off: bool,
-    /// lowest, highest, now
+    /// Lowest, highest, now
     pub range: Option<(f32, f32, f32)>,
-    /// set by who's listening, to have an answer
+    /// Set by who's listening, to have an answer.
     pub ask: Option<Ask>,
-    /// the answer: messages, with words where there's a choice of them
+    /// The answer: messages, with words where there's a choice of them.
     pub answer: Option<Vec<(String, Message)>>,
 }
 
@@ -116,7 +116,7 @@ impl Talk {
 /// A control as it was found in the window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
-    /// the same for the same control from one look to the next
+    /// The same for the same control from one look to the next.
     pub key: u64,
     pub role: Role,
     pub name: String,
@@ -126,11 +126,11 @@ pub struct Node {
     pub off: bool,
     pub range: Option<(f32, f32, f32)>,
     pub bounds: Rectangle,
-    /// what it's in that scrolls, by their places among all that do
+    /// What it's in that scrolls, by their places among all that do.
     pub scrolls: Vec<u32>,
-    /// the group it's in, by its place in the list
+    /// The group it's in, by its place in the list.
     pub group: Option<usize>,
-    /// what's typed goes here
+    /// What's typed goes here.
     pub typing: bool,
 }
 
@@ -157,11 +157,11 @@ impl Node {
 #[derive(Default)]
 struct Walk {
     inside: bool,
-    /// how far what's being gone through is scrolled, and by which of all there are that scroll
+    /// How far what's being gone through is scrolled, and by which of all there are that scroll.
     shift: Vector,
     scrolls: Vec<u32>,
     count: u32,
-    /// one that's just been come to: what's gone through next is what's in it
+    /// One that's just been come to: what's gone through next is what's in it.
     coming: Option<Vector>,
     nodes: Vec<Node>,
     open: Vec<usize>,
@@ -201,7 +201,7 @@ impl Walk {
         let n = self.seen.entry(k).or_default();
         *n += 1;
         n.hash(&mut h);
-        // (nought is the window's own)
+        // Nought is the window's own.
         h.finish().max(1)
     }
 
@@ -218,7 +218,7 @@ impl Walk {
 
     fn note(&mut self, t: &Talk, bounds: Rectangle) -> u64 {
         let group = self.open.last().copied();
-        // what's written just before a list or a slider is what it's called
+        // What's written just before a list or a slider is what it's called.
         let mut name = t.name.clone();
         if name.is_empty()
             && let Some(n) = self.nodes.last()
@@ -364,7 +364,7 @@ pub struct Do {
     walk: Walk,
     key: u64,
     ask: Ask,
-    /// it was a place to type: that's where typing's to go
+    /// It was a place to type: that's where typing's to go.
     focus: bool,
     answer: Vec<(String, Message)>,
 }
@@ -422,13 +422,13 @@ type Several<'a> = Box<dyn Fn(Option<(usize, Ask)>) -> Vec<(Talk, Rectangle)> + 
 
 enum Tells<'a> {
     One(Says<'a>),
-    /// it has others in it
+    /// It has others in it.
     Around(Role, String),
-    /// a drawing with things in it, each with where it is there
+    /// A drawing with things in it, each with where it is there.
     Many(String, Several<'a>),
-    /// it's a row that goes on sideways, and has nothing to say
+    /// It's a row that goes on sideways, and has nothing to say.
     Row,
-    /// it's all there is
+    /// It's all there is.
     Whole,
 }
 
@@ -455,7 +455,7 @@ fn ctrl_click(event: &Event) -> Option<Event> {
             CTRL.set((held, true));
             Some(Event::Mouse(mouse::Event::ButtonPressed(Right)))
         }
-        // (Ctrl may have been let go of first)
+        // Ctrl may have been let go of first.
         Event::Mouse(mouse::Event::ButtonReleased(Left)) if began => {
             CTRL.set((held, false));
             Some(Event::Mouse(mouse::Event::ButtonReleased(Right)))
@@ -467,9 +467,9 @@ fn ctrl_click(event: &Event) -> Option<Event> {
 struct Said<'a> {
     inner: Element<'a, Message>,
     tells: Tells<'a>,
-    /// Enter ends the writing in it
+    /// Enter ends the writing in it.
     leaves: bool,
-    /// what it is to be left by a click elsewhere, and by Escape
+    /// What it is to be left by a click elsewhere, and by Escape.
     left: Option<Message>,
     dropped: Option<Message>,
 }
@@ -525,7 +525,7 @@ pub fn dialog<'a>(name: impl Into<String>, inner: impl Into<Element<'a, Message>
     said(inner, Tells::Around(Role::Dialog, name.into()))
 }
 
-/// A drawing, and what's in it. (Asked with a number, it's to answer for that one.)
+/// A drawing, and what's in it. (Asked with a number, it's to answer for that one.).
 pub fn many<'a>(
     name: impl Into<String>,
     inner: impl Into<Element<'a, Message>>,
@@ -606,7 +606,7 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
                 shell.publish(after);
             }
         }
-        // (what's in it that scrolls up and down has had its turn; a trackpad goes sideways by itself)
+        // What's in it that scrolls up and down has had its turn; a trackpad goes sideways by itself.
         if let (Tells::Row, Event::Mouse(mouse::Event::WheelScrolled { delta })) = (&self.tells, event)
             && let mouse::ScrollDelta::Lines { x: 0.0, y } = *delta
             && !shell.is_event_captured()
@@ -615,7 +615,7 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
             let inner = self.inner.as_widget_mut();
             inner.update(tree, &Event::Mouse(across), layout, cursor, renderer, clipboard, shell, viewport);
         }
-        // the space bar after a name's been written is to play, not for the name
+        // The space bar after a name's been written is to play, not for the name.
         if self.leaves && matches!(event, Event::Keyboard(Pressed::KeyPressed { key: K::Named(Named::Enter), .. })) {
             let mut leave = Leave(false);
             self.inner.as_widget_mut().operate(tree, layout, renderer, &mut leave);
@@ -677,7 +677,7 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
                     self.inner.as_widget_mut().operate(tree, layout, renderer, &mut words);
                     t.name = words.0.join(", ");
                 }
-                // a picture, a sign or a letter: what it does is what it's called
+                // A picture, a sign or a letter: what it does is what it's called.
                 if t.name.chars().count() < 3 && !t.about.is_empty() {
                     let all = std::mem::take(&mut t.about);
                     let (short, rest) = all.split_once([':', '.', ',']).unwrap_or((&all, ""));
@@ -689,7 +689,7 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
                     t.answer.get_or_insert_default();
                     op.custom(None, bounds, &mut t);
                 }
-                // (what's in it is there for whoever else looks, and to be typed in)
+                // What's in it is there for whoever else looks, and to be typed in.
                 op.custom(None, bounds, &mut Talk::new(Role::Inside, ""));
                 self.inner.as_widget_mut().operate(tree, layout, renderer, op);
                 op.custom(None, bounds, &mut Talk::new(Role::End, ""));
@@ -801,7 +801,7 @@ where
     inner: w::PickList<'a, T, Shared<L>, V, Message>,
     options: Rc<L>,
     now: String,
-    /// which of them that is (it may be worded another way there)
+    /// Which of them that is (it may be worded another way there).
     at: Option<usize>,
     pick: Rc<dyn Fn(T) -> Message + 'a>,
     name: String,
@@ -883,7 +883,7 @@ where
                 Some(Ask::Press | Ask::Options) => {
                     Some(all().iter().map(|o| (o.to_string(), pick(o.clone()))).collect())
                 }
-                // the next one along
+                // The next one along.
                 Some(Ask::Step(by)) => {
                     let at = chosen.map_or(-1, |i| i as i32);
                     let to = (at + if by > 0.0 { 1 } else { -1 }).clamp(0, (all().len() as i32 - 1).max(0));
@@ -989,7 +989,7 @@ struct Dial<'a> {
     release: Option<Message>,
     name: String,
     shows: Box<dyn Fn(f32) -> String + 'a>,
-    /// where a double click puts it back to
+    /// Where a double click puts it back to.
     rest: Option<f32>,
 }
 
@@ -1085,7 +1085,7 @@ impl<'a> Dial<'a> {
             release: None,
             name: String::new(),
             shows: Box::new(|v| format!("{v:.2}")),
-            // (one that goes as far either way rests in the middle)
+            // One that goes as far either way rests in the middle.
             rest: (range.0 == -range.1).then_some(0.0),
         }
     }
@@ -1135,7 +1135,7 @@ macro_rules! sliders {
                 self
             }
             pub fn step(mut self, s: f32) -> Self {
-                // (a step fine enough for a hand is too fine for a key)
+                // A step fine enough for a hand is too fine for a key.
                 self.dial.step = self.dial.step.max(s);
                 self.inner = self.inner.step(s);
                 self

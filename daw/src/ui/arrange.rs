@@ -46,7 +46,7 @@ pub fn lane_targets(set: &Set, t: &Track) -> Vec<(String, Target)> {
     }
     let automated: Vec<Target> =
         t.automation.iter().filter(|l| !l.points.is_empty()).map(|l| l.target.clone()).collect();
-    // what's drawn already first, and an instrument's rarer controls last
+    // What's drawn already first, and an instrument's rarer controls last.
     let rare = |g: &Target| match g {
         Target::Instrument { id } => !crate::params::main(&t.instrument).iter().any(|p| p.id == *id),
         _ => false,
@@ -158,7 +158,7 @@ impl App {
 
     pub fn transport(&self) -> Element<'_, Message> {
         let b = |label: &'static str, m: Message, on: bool, accent| tool(None, label, on, accent, Some(m));
-        // a narrow window goes without what can be done without
+        // A narrow window goes without what can be done without.
         let wide = self.size.0 >= 1330.0 && !(1400.0..1460.0).contains(&self.size.0);
         let (bar, beat, six) = time::position(&self.set, self.playhead);
         let pos = format!("{bar:03}.{beat}.{six}");
@@ -219,7 +219,7 @@ impl App {
             ),
         ]
         .spacing(4);
-        // (it says what pressing it does: while it records, that's to stop)
+        // It says what pressing it does: while it records, that's to stop.
         let (icon, does, lit) = match (self.recording, self.playing) {
             (true, _) => (Icon::Stop, "Stop", ROSE()),
             (_, true) => (Icon::Pause, "Pause", MINT()),
@@ -227,7 +227,7 @@ impl App {
         };
         let transport = row![
             tool(Some(Icon::Start), "", false, VIOLET(), Some(Message::ToStart)),
-            // (with the first steps under it, what it says about itself would cover what they say)
+            // With the first steps under it, what it says about itself would cover what they say.
             tool_as(
                 self.steps.is_none(),
                 Some(icon),
@@ -256,7 +256,7 @@ impl App {
         ]
         .spacing(4);
         let mut tempo = row![
-            // (in place of "bpm", where there's not room for both)
+            // In place of "bpm", where there's not room for both.
             (self.size.0 >= 1460.0 && self.size.0 < 1580.0).then(|| text("Speed").size(12).font(SANS).color(DIM())),
             b("-", Message::Nudge(-1.0), false, VIOLET()),
             tip(
@@ -278,12 +278,12 @@ impl App {
         ]
         .spacing(4)
         .align_y(Alignment::Center);
-        // the narrowest window goes without these (tapping is T, and in Find too)
+        // The narrowest window goes without these (tapping is T, and in Find too).
         if self.size.0 >= 1200.0 {
             if self.size.0 >= 1580.0 {
                 tempo = tempo.push(text("bpm").size(11).font(SANS).color(DIM()));
             }
-            // (in time with others, there's nothing to tap out; and "Speed" has its room, where it's tight)
+            // In time with others, there's nothing to tap out; and "Speed" has its room, where it's tight.
             if self.lead_shown().is_none() && !(1400.0..1580.0).contains(&self.size.0) {
                 tempo = tempo.push(b("Tap", Message::Tap, !self.taps_empty(), VIOLET()));
             }
@@ -368,9 +368,9 @@ impl App {
 
     pub fn arrange_view(&self) -> Element<'_, Message> {
         let rows = self.rows();
-        // (down to the panel, however few tracks there are)
+        // Down to the panel, however few tracks there are.
         let h = timeline::height(&rows).max(self.lanes_h());
-        // the ruler row: the grid and zoom controls over the headers
+        // The ruler row: the grid and zoom controls over the headers.
         let grids: &[(&str, f64)] = &[("Bar", 4.0), ("Beat", 1.0), ("1/8", 0.5), ("1/16", 0.25), ("Off", 0.0)];
         let grid_names: Vec<String> = grids.iter().map(|g| g.0.to_string()).collect();
         let current = grids.iter().find(|g| (g.1 - self.set.snap).abs() < 1e-9).map(|g| g.0.to_string());
@@ -418,7 +418,7 @@ impl App {
         })
         .width(Fill)
         .height(h);
-        // (only what's in sight, and a little more: a hundred tracks' menus take long to lay out)
+        // Only what's in sight, and a little more: a hundred tracks' menus take long to lay out.
         let mut heads = column![];
         for r in &rows {
             if r.y > seen.1 || r.y + r.h < seen.0 {
@@ -468,7 +468,7 @@ impl App {
             .style(chip(false, VIOLET()))
             .on_press(m)
         };
-        // a script that makes the song: it only has to be run
+        // A script that makes the song: it only has to be run.
         if !self.set.script.trim().is_empty() {
             return column![
                 text("This song is written as a script").size(20).font(SANS).color(TEXT()),
@@ -519,7 +519,7 @@ impl App {
                     add("Audio", Kind::Audio, Instrument::kit()),
                 ]
                 .spacing(5),
-                // (what a first song has no use for waits to be asked for)
+                // What a first song has no use for waits to be asked for.
                 if self.more_tracks {
                     row![
                         add("Group", Kind::Group, Instrument::kit()),
@@ -552,7 +552,7 @@ impl App {
         if t.kind == Kind::Group {
             top = top.push(small(if t.folded { ">" } else { "v" }, false, VIOLET(), Message::Fold(id)));
         }
-        // a press on the name picks the track, as anywhere on its header; a double one renames it
+        // A press on the name picks the track, as anywhere on its header; a double one renames it.
         let name: Element<_> = if self.renaming == Some(id) {
             text_input("Name", &t.name)
                 .named("Track name")
@@ -588,7 +588,7 @@ impl App {
         let top = top.spacing(3).align_y(Alignment::Center);
         let second: Element<_> = match t.kind {
             Kind::Instrument => {
-                // a plugin isn't among the choices, but it's still what's chosen
+                // A plugin isn't among the choices, but it's still what's chosen.
                 let selected = Some(t.sound());
                 pick_list(self.sound_menu(t), selected, move |c| pick_sound(id, c))
                     .named("Sound")
@@ -612,7 +612,7 @@ impl App {
                     };
                     Choice(t.from, gone)
                 });
-                // (on its own, "Microphone" would seem to be what's heard on the track)
+                // On its own, "Microphone" would seem to be what's heard on the track.
                 let now = match now.0 {
                     crate::model::From::Out(..) => now,
                     _ if now.1.starts_with("Gone: ") => now,
@@ -691,7 +691,7 @@ impl App {
             body.spacing(5).padding([6, 8]).width(Fill),
         ];
         let bg = if selected { color(0x10141f) } else { PANEL() };
-        // (dragged, it goes up or down among the others)
+        // Dragged, it goes up or down among the others.
         let carried = self.carry.is_some_and(|c| c.0 == id && c.1);
         let area = iced::widget::mouse_area(container(strip).height(h).width(Fill).style(move |_| {
             iced::widget::container::Style {
@@ -857,9 +857,9 @@ impl App {
             }
             _ => "Double-click a row to add a clip. A track and a chosen clip each have a \u{2026} for more",
         };
-        // with a note in hand, it's about that one
+        // With a note in hand, it's about that one.
         let hint = self.about_notes().unwrap_or_else(|| hint.into());
-        // no sound is the first thing to put right, so it stays until it is
+        // No sound is the first thing to put right, so it stays until it is.
         let silent: Element<_> = if self.output.is_none() {
             tip(
                 button(text("No sound. Fix it").size(11).font(SANS))
@@ -884,7 +884,7 @@ impl App {
                 Position::Top,
             )
         });
-        // more than fits comes out as crackling, and whoever hears it can't tell what from
+        // More than fits comes out as crackling, and whoever hears it can't tell what from.
         let loud = self.too_loud().map(|_| {
             tip(
                 button(text("Too loud, so it crackles. Turn it down").size(11).font(SANS))
@@ -896,7 +896,7 @@ impl App {
                 Position::Top,
             )
         });
-        // the timeline goes by in silence while the grid has its tracks, and the way back is on another page
+        // The timeline goes by in silence while the grid has its tracks, and the way back is on another page.
         let taken = (self.playing && self.view == View::Arrange && self.grid_going()).then(|| {
             tip(
                 button(text("Playing from Clips. Back to the song").size(11).font(SANS))
@@ -908,7 +908,7 @@ impl App {
                 Position::Top,
             )
         });
-        // these are set elsewhere, and show only while they change what happens
+        // These are set elsewhere, and show only while they change what happens.
         let on = |label, m, c| small_at(label, true, c, m, Position::Top);
         let mut set = row![];
         if self.set.punch {
@@ -918,12 +918,12 @@ impl App {
             set = set.push(on("Records knobs", Message::AutoSet(super::AutoMode::Read), AMBER()));
         }
         if let Some(crate::together::Lead::Link(l)) = &self.lead_shown() {
-            // (and how many others)
+            // And how many others.
             const SAYS: [&str; 9] =
                 ["Link", "Link 1", "Link 2", "Link 3", "Link 4", "Link 5", "Link 6", "Link 7", "Link 8+"];
             set = set.push(on(SAYS[l.others().min(8)], Message::KeepTime(super::With::Alone), MINT()));
         }
-        // (they make way for a message there'd be no room for: that's gone again in a moment)
+        // They make way for a message there'd be no room for: that's gone again in a moment.
         let wide = |chars: usize| chars as f32 * 6.0;
         let beside = wide(self.hushed().map_or(0, |h| h.len() + 14))
             + if self.output.is_none() { 110.0 } else { 0.0 }
@@ -952,18 +952,18 @@ impl App {
         container(
             row![
                 tabs,
-                // one thing at a time: what's just happened, or else what there is to do here. It gives
-                // way to the buttons beside it, which can't be read if they aren't there
+                // One thing at a time: what's just happened, or else what there is to do here. It gives
+                // way to the buttons beside it, which can't be read if they aren't there.
                 if self.status.is_empty() {
                     Element::from(text(hint).size(11).font(SANS).color(DIM()).width(Fill))
                 } else {
                     let c = if bad_news(&self.status) { AMBER() } else { MINT() };
                     let said = text(self.status.clone()).size(11).font(SANS).color(c).width(Fill);
-                    // (all of it, where there's not the room)
+                    // All of it, where there's not the room.
                     if tight { tip(said, self.status.clone(), "", Position::Top) } else { said.into() }
                 },
                 (!self.played_over().is_empty()).then(|| small_at("Only the new", true, MINT(), Message::OnlyNew, Position::Top)),
-                // (a sound that's just been picked is what's being tried, before the part it plays)
+                // A sound that's just been picked is what's being tried, before the part it plays.
                 match self.next_sound() {
                     Some(_) => Some(small_at("Next sound", true, MINT(), Message::NextSound, Position::Top)),
                     None => self.another().map(|_| small_at("Another one", true, MINT(), Message::AnotherOne, Position::Top)),
@@ -975,7 +975,7 @@ impl App {
                 loud,
                 set,
                 silent,
-                // (how loud it is belongs with mixing, and how hard the computer works only matters near the end of it)
+                // How loud it is belongs with mixing, and how hard the computer works only matters near the end of it.
                 (self.view == View::Mixer && i > -69.0).then(|| tip(
                     text(format!("{i:.1} LUFS"))
                         .size(11)
@@ -1002,7 +1002,7 @@ impl App {
             .spacing(14)
             .align_y(Alignment::Center),
         )
-        // (two lines of words fit, and it's no taller for them: nothing above moves as they change)
+        // Two lines of words fit, and it's no taller for them: nothing above moves as they change.
         .height(29.6)
         .align_y(Alignment::Center)
         .padding([0, 12])

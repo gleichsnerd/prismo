@@ -9,31 +9,31 @@ use crate::model::{Instrument, Synth};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
-    /// where the sound starts: an oscillator's wave
+    /// Where the sound starts: an oscillator's wave.
     Wave,
-    /// or a recording
+    /// Or a recording
     Recording,
-    /// or a drum
+    /// Or a drum
     Hit,
-    /// a filter
+    /// A filter
     Light,
-    /// how loud, over a note
+    /// How loud, over a note.
     Shape,
-    /// something moving by itself
+    /// Something moving by itself.
     Motion,
-    /// echo and room
+    /// Echo and room
     Space,
-    /// four sounds, and anywhere between them
+    /// Four sounds, and anywhere between them.
     Blend,
-    /// what rings, and where it's struck
+    /// What rings, and where it's struck.
     Body,
-    /// tones that bend each other
+    /// Tones that bend each other.
     Tones,
-    /// several recordings, and the keys that play each
+    /// Several recordings, and the keys that play each.
     Keys,
-    /// toys that play it by themselves (selfplay.rs)
+    /// Toys that play it by themselves (selfplay.rs).
     Player,
-    /// a loop to layer it on (tape.rs)
+    /// A loop to layer it on (tape.rs).
     Tape,
 }
 
@@ -104,7 +104,7 @@ pub struct Dial {
     pub about: &'static str,
 }
 
-// what the engine's numbers mean (prismo_engine.h)
+// What the engine's numbers mean (prismo_engine.h).
 const ENV2: f32 = 2.0;
 const LFO1: f32 = 4.0;
 const CUTOFF: f32 = 17.0;
@@ -112,7 +112,7 @@ const DELAY: i32 = 2;
 const REVERB: i32 = 1;
 const CHORUS: i32 = 3;
 
-// Space's dials, whoever's effects they turn
+// Space's dials, whoever's effects they turn.
 const ECHO: (&str, &str) = ("Echo", "It comes back again and again");
 const ROOM: (&str, &str) = ("Room", "The space it's played in");
 const TIME: (&str, &str) = ("Echo time", "How long before it comes back");
@@ -164,7 +164,7 @@ fn one(id: impl Into<String>, v: f32) -> Values {
 fn plain(inst: &Instrument, id: &str, name: &'static str, about: &'static str) -> Dial {
     let Some(p) = spec(inst, id) else { return Dial { name, at: 0.0, says: String::new(), about } };
     let v = at(inst, id);
-    // a share of something reads as one
+    // A share of something reads as one.
     let says = if p.unit.is_empty() && p.min == 0.0 && p.max == 1.0 { percent(v) } else { p.show(v) };
     Dial { name, at: p.to_norm(v), says, about }
 }
@@ -208,7 +208,7 @@ pub fn moves(inst: &Instrument) -> usize {
 pub fn move_this(inst: &Instrument, what: usize) -> Values {
     let was = moves(inst);
     if was == what {
-        // (it's the first unless another is: pressed while nothing moves, it's to start it)
+        // It's the first unless another is: pressed while nothing moves, it's to start it.
         let still = moving(inst) == 0.0;
         return if still { set_route(inst, LFO1, MOVES[what].1, 0.3 * MOVES[what].2) } else { vec![] };
     }
@@ -377,7 +377,7 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
         if page == Page::Light && !filtering(inst, pad) {
             (d[0].at, d[0].says) = (1.0, "All of it".into());
         }
-        // (a drum that isn't stopped rings as long as it does)
+        // A drum that isn't stopped rings as long as it does.
         if page == Page::Hit && d[1].at > 0.995 {
             d[1].says = "Full".into();
         }
@@ -390,7 +390,7 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
             [
                 {
                     let mut d = plain(inst, "a_position", "Wave", "From one wave to the next");
-                    // (the first of them isn't "off")
+                    // The first of them isn't "off".
                     d.says = match inst {
                         Instrument::Prism { drawn: Some(t), .. } if t.waves.len() == 1 => "Only one".into(),
                         _ => format!("{:.0}%", at(inst, "a_position") * 100.0),
@@ -512,7 +512,7 @@ fn before(inst: &Instrument, page: Page, i: usize) -> Values {
             }
             all
         }
-        // (it opens a filter, which has to be there, and to be closed)
+        // It opens a filter, which has to be there, and to be closed.
         (Page::Light, 2 | 3, Instrument::Sampler { .. }) => {
             let mut all = if filtering(inst, 0) { vec![] } else { v(&[("filter", 2.0), ("cutoff", 700.0)]) };
             if i == 3 && none("fenv_amount") {
@@ -536,12 +536,12 @@ pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Valu
 fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values {
     let x = x.clamp(0.0, 1.0);
     let set = |id: &str, x: f32| spec(inst, id).map_or(vec![], |p| one(id, p.from_norm(x)));
-    // a filter that's off is put on by asking anything of it
+    // A filter that's off is put on by asking anything of it.
     let lit = |mut v: Values| {
         if page == Page::Light && !filtering(inst, pad) && i < 2 {
             v.insert(0, (filter_id(inst, pad), if matches!(inst, Instrument::Kit { .. }) { 1.0 } else { 2.0 }));
             if i == 1 {
-                // (and its edge is no use where nobody can hear it)
+                // And its edge is no use where nobody can hear it.
                 let id = if matches!(inst, Instrument::Prism { .. }) { "f1_cutoff" } else { "cutoff" };
                 if !matches!(inst, Instrument::Kit { .. }) {
                     v.push((id.into(), 3000.0));
@@ -551,7 +551,7 @@ fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values
         v
     };
     if page == Page::Tones && i == 0 {
-        // in whole steps: anywhere between, it's out of tune with itself (the knobs go there)
+        // In whole steps: anywhere between, it's out of tune with itself (the knobs go there).
         let r = spec(inst, "t2_ratio").map_or(1.0, |p| p.from_norm(x));
         return one("t2_ratio", if r < 0.75 { 0.5 } else { r.round() });
     }
@@ -561,11 +561,11 @@ fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values
     match (page, i) {
         (Page::Wave, 0) => set("a_position", x),
         (Page::Wave, 1) => {
-            // the middle is easy to find
+            // The middle is easy to find.
             let x = if (x - 0.5).abs() < 0.02 { 0.5 } else { x };
             let mut v = set("a_warp", x);
             if at(inst, "a_warp_mode") == 0.0 {
-                // a way to twist it, or it'd make no difference
+                // A way to twist it, or it'd make no difference.
                 v.push(("a_warp_mode".into(), 1.0));
             }
             v
@@ -605,7 +605,7 @@ fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values
         (Page::Space, _) => set_effect(inst, CHORUS, x),
         (Page::Recording | Page::Keys, 0) => one("start", x * tape_length(inst)),
         (Page::Recording | Page::Keys, 1) => {
-            // whole semitones: it stays in a key
+            // Whole semitones: it stays in a key.
             spec(inst, "tune").map_or(vec![], |p| one("tune", p.from_norm(x).round()))
         }
         (Page::Recording | Page::Keys, 2) => set("glide", x),
@@ -681,7 +681,7 @@ fn turns(inst: &Instrument, count: usize, points: usize) -> Vec<Vec<f32>> {
     let position = crate::params::index_of(&bare, "a_position");
     let rate = 48000.0;
     let Some(mut r) = crate::instrument::Running::new(&bare, rate) else { return vec![] };
-    // (a low A: 110 Hz)
+    // A low A: 110 Hz.
     let turn = rate as f64 / 110.0;
     let mut out = Vec::new();
     for k in 0..=count {
@@ -696,7 +696,7 @@ fn turns(inst: &Instrument, count: usize, points: usize) -> Vec<Vec<f32>> {
             let n = b.len() / 2;
             r.render_add(b, n);
         }
-        // let go, and quiet before the next
+        // Let go, and quiet before the next.
         r.note_off(45);
         let mut rest = vec![0f32; 256 * 2];
         for _ in 0..12 {
@@ -726,7 +726,7 @@ pub fn light(inst: &Instrument, pad: usize, hz: f32) -> f32 {
         }
         _ => (at(inst, "cutoff"), at(inst, "resonance")),
     };
-    // (the kit's and the sampler's have fewer kinds, in an order of their own)
+    // The kit's and the sampler's have fewer kinds, in an order of their own.
     let kind = match (inst, kind) {
         (Instrument::Prism { .. }, k) => k,
         (Instrument::Kit { .. }, k) => [0, 1, 3, 5][k.clamp(0, 3) as usize],
@@ -773,7 +773,7 @@ pub fn envelope(inst: &Instrument) -> (f32, f32, f32, f32) {
 
 /// Motion's turns a second, at this tempo.
 pub fn speed(inst: &Instrument, tempo: f64) -> f32 {
-    // (beats in each of the engine's note lengths)
+    // Beats in each of the engine's note lengths.
     const BEATS: [f64; 16] =
         [0.0, 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0, 4.0 / 3.0, 1.5, 2.0, 4.0, 8.0, 16.0];
     match at(inst, "lfo1_sync").round() as usize {
@@ -792,7 +792,7 @@ pub fn shares((x, y): (f32, f32)) -> [f32; 4] {
 /// The place nearest along the way to (or from) a corner that has this much of it.
 pub fn toward(from: (f32, f32), corner: usize, share: f32) -> (f32, f32) {
     let c = ((corner % 2) as f32, (corner / 2) as f32);
-    // from the corner, through here, to the far edge
+    // From the corner, through here, to the far edge.
     let (mut dx, mut dy) = (from.0 - c.0, from.1 - c.1);
     if dx.abs() + dy.abs() < 1e-3 {
         (dx, dy) = (1.0 - 2.0 * c.0, 1.0 - 2.0 * c.1);
@@ -817,12 +817,12 @@ pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
     let w = shares(place);
     let near = (0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap_or(0);
     let mut out = Instrument::prism(None);
-    // (a drawn wave can't be between: the nearest's)
+    // A drawn wave can't be between: the nearest's.
     if let (Instrument::Prism { drawn, .. }, Instrument::Prism { drawn: near, .. }) = (&mut out, &corners[near]) {
         drawn.clone_from(near);
     }
     let specs = crate::params::instrument(&out);
-    // the group ("fx3", "mod12") and what of it, for the numbered ones
+    // The group ("fx3", "mod12") and what of it, for the numbered ones.
     fn numbered(id: &str) -> Option<(&'static str, usize, &str)> {
         for g in ["fx", "mod"] {
             if let Some((n, what)) = id.strip_prefix(g).and_then(|r| r.split_once('_'))
@@ -837,7 +837,7 @@ pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
         if numbered(&p.id).is_some() {
             continue;
         }
-        // tuning moves in steps: anything between is out of tune
+        // Tuning moves in steps: anything between is out of tune.
         let whole = p.stepped() || p.id.ends_with("_octave") || p.id.ends_with("_semi") || p.id.ends_with("_fine");
         let v = if whole || w[near] > 0.999 {
             at(&corners[near], &p.id)
@@ -851,10 +851,10 @@ pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
     }
     let dests = specs.iter().find(|p| p.id == "mod1_dest").map(|p| p.choices.as_slice()).unwrap_or(&[]);
     let (mut fx, mut mods) = (0, 0);
-    // the most of a sound first, so if there isn't room it's the least that goes without
+    // The most of a sound first, so if there isn't room it's the least that goes without.
     let mut order = [0, 1, 2, 3];
     order.sort_by(|a, b| w[*b].total_cmp(&w[*a]));
-    // where each has its places, whatever the order: moving the light mustn't swap them about
+    // Where each has its places, whatever the order: moving the light mustn't swap them about.
     let mut had: Vec<(usize, usize, usize)> = Vec::new();
     for k in order.into_iter().filter(|k| w[*k] > 0.001) {
         let c = &corners[k];
@@ -886,7 +886,7 @@ pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
             if get("source") == 0.0 || dest == 0.0 || get("amount") == 0.0 || mods == ROUTES {
                 continue;
             }
-            // what moves an effect follows it to its new place
+            // What moves an effect follows it to its new place.
             let name = dests.get(dest.round() as usize).map(String::as_str).unwrap_or("");
             if let Some((n, what)) = name.strip_prefix("FX ").and_then(|r| r.split_once(' ')) {
                 let to = n.parse().ok().and_then(|n: usize| had.iter().find(|h| h.0 == k && h.1 == n)).map(|h| h.2);
@@ -918,9 +918,9 @@ pub enum Tune {
     Chords,
     Long,
     Beat,
-    /// a chopped recording's pieces, one after another
+    /// A chopped recording's pieces, one after another.
     Order,
-    /// whatever the Player's doing
+    /// Whatever the Player's doing.
     Player,
 }
 
@@ -1074,7 +1074,7 @@ mod tests {
                         let mut t = inst.clone();
                         set(&mut t, turn(&inst, page, 2, i, x));
                         let d = &dials(&t, page, 2)[i];
-                        // (Echo time has six places to be)
+                        // Echo time has six places to be.
                         let near = if d.name == TIME.0 { 0.11 } else { 0.03 };
                         assert!((d.at - x).abs() < near, "{} {page:?} {}: {x} is {}", inst.label(), d.name, d.at);
                         assert!(!d.says.is_empty());
@@ -1090,7 +1090,7 @@ mod tests {
         let inst = Instrument::prism(None);
         for &page in pages(&inst).iter().filter(|p| of_its_own(&inst, **p)) {
             for i in 0..4 {
-                // (these shape something that has to be there first)
+                // These shape something that has to be there first.
                 let mut from = inst.clone();
                 if page == Page::Space && i == 2 {
                     set(&mut from, turn(&inst, page, 0, 0, 0.6));
@@ -1139,10 +1139,10 @@ mod tests {
                 (a.iter().map(|x| x * x).sum::<f32>() / a.len() as f32).sqrt()
             };
             let db = 20.0 * (rms(&b) / rms(&c[k])).log10();
-            // (each is played its own phrase, so a bass is only roughly the same)
+            // Each is played its own phrase, so a bass is only roughly the same.
             assert!(db.abs() < 6.0, "{k}: {db} dB");
         }
-        // between them there's sound, in range, and never too much of it
+        // Between them there's sound, in range, and never too much of it.
         for place in [(0.5, 0.5), (0.2, 0.7), (0.9, 0.4)] {
             let b = blend(&c, place);
             for (id, v) in b.values() {
@@ -1160,7 +1160,7 @@ mod tests {
             for k in 0..4 {
                 for x in [0.0, 0.3, 0.7, 1.0] {
                     let got = shares(toward(from, k, x))[k];
-                    // (a side has no more of a corner than there is on the way to it)
+                    // A side has no more of a corner than there is on the way to it.
                     assert!((got - x).abs() < 0.02 || x < 0.3, "{from:?} {k} {x}: {got}");
                 }
             }
@@ -1204,14 +1204,14 @@ mod heard {
             assert!((far(&turned_to(&pad, Page::Motion, &[(d, 0.7)])) - 0.3).abs() < 0.01, "{d}");
         }
         assert!((far(&turned_to(&pad, Page::Motion, &[(1, 0.8), (0, 0.7)])) - 0.8).abs() < 0.01);
-        // turned down to nothing, it's still
+        // Turned down to nothing, it's still.
         assert!(far(&turned_to(&pad, Page::Motion, &[(0, 0.7), (1, 0.0)])) < 0.005);
-        // the picture's point, dragged along the top, stays at the top
+        // The picture's point, dragged along the top, stays at the top.
         let hold = |i: &Instrument| dials(i, Page::Shape, 0)[2].at;
         let marimba = Instrument::sampler("Marimba");
         assert!(hold(&marimba) > 0.99 && hold(&turned_to(&marimba, Page::Shape, &[(1, 0.4)])) < 0.6);
         assert!(hold(&turned_to(&marimba, Page::Shape, &[(1, 0.4), (2, 1.0)])) > 0.99);
-        // a filter to open
+        // A filter to open.
         assert!(!filtering(&marimba, 0) && filtering(&turned_to(&marimba, Page::Light, &[(3, 0.5)]), 0));
     }
 }

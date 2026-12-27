@@ -16,15 +16,15 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use crate::ui::say::{Ask, Node, Role};
 
 const WINDOW: NodeId = NodeId(0);
-/// what Prismo has to say for itself
+/// What Prismo has to say for itself.
 const STATUS: NodeId = NodeId(u64::MAX);
 
 /// What comes from a reader.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Heard {
-    /// one's listening, or has stopped
+    /// One's listening, or has stopped.
     Here(bool),
-    /// it's come to a control
+    /// It's come to a control.
     At(u64),
     Asked(u64, Ask),
 }
@@ -60,7 +60,7 @@ impl ActivationHandler for Ear {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         LISTENING.store(true, Ordering::Relaxed);
         push(Heard::Here(true));
-        // (there may be nothing to tell yet: then it's told as soon as there is)
+        // There may be nothing to tell yet: then it's told as soon as there is.
         Some(lock(&LAST).clone().unwrap_or_else(|| tree(&[], None, "", 1.0)))
     }
 }
@@ -228,7 +228,7 @@ mod system {
     #[cfg(target_os = "macos")]
     pub fn attach(window: Option<usize>) {
         let Some(view) = window else { return };
-        // (it's the window's own view, on the main thread, and outlives this)
+        // It's the window's own view, on the main thread, and outlives this.
         let a = unsafe { SubclassingAdapter::new(view as *mut std::ffi::c_void, Ear, Ear) };
         ADAPTER.with(|x| *x.borrow_mut() = Some(a));
     }
@@ -239,7 +239,7 @@ mod system {
         ADAPTER.with(|x| *x.borrow_mut() = Some(a));
     }
     pub fn update(t: TreeUpdate) {
-        // (raising these can have the system ask for things: not while it's borrowed)
+        // Raising these can have the system ask for things: not while it's borrowed.
         let events = ADAPTER.with(|x| x.borrow_mut().as_mut().and_then(|a| a.update_if_active(|| t)));
         if let Some(e) = events {
             e.raise();
@@ -252,7 +252,7 @@ mod system {
             e.raise();
         }
     }
-    // (there, the window tells it itself)
+    // There, the window tells it itself.
     #[cfg(windows)]
     pub fn front(_: bool) {}
 }

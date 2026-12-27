@@ -33,14 +33,14 @@ impl App {
                     t.output = Some(group);
                 }
             }
-            // they go on through what the track had, at its level
+            // They go on through what the track had, at its level.
             if let Some(g) = s.track_mut(group) {
                 (g.volume, g.pan, g.output) = (track.volume, track.pan, track.output);
             }
             if let Some(c) = s.clip_mut(id) {
                 c.mute = true;
             }
-            // beside where it was
+            // Beside where it was.
             let mut moved: Vec<_> = s.tracks.iter().filter(|t| made.contains(&t.id)).cloned().collect();
             s.tracks.retain(|t| !made.contains(&t.id));
             moved.sort_by_key(|t| made.iter().position(|m| *m == t.id));
@@ -72,7 +72,7 @@ impl App {
         x.slots.clear();
         x.sends.clear();
         (x.volume, x.pan, x.mute, x.solo, x.output) = (0.0, 0.0, false, false, None);
-        // (its fader and pan go on being the track's)
+        // Its fader and pan go on being the track's.
         let fader = |g: &Target| matches!(g, Target::Volume | Target::Pan | Target::Send { .. });
         x.automation.retain(|l| !fader(&l.target));
         x.mods.iter_mut().for_each(|m| m.routes.retain(|r| !fader(&r.target)));
@@ -86,7 +86,7 @@ impl App {
         let all = audio::bounce(&alone, &pool, self.rate, if notes { 6.0 } else { 0.0 });
         let at = |b: f64| ((time::seconds(&self.set, b) * self.rate).round() as usize * 2).min(all.len());
         let (from, to) = (at(clip.start), at(clip.start + clip.length));
-        // what rings on after its end, till it can't be heard
+        // What rings on after its end, till it can't be heard.
         let rings = all[to..].iter().rposition(|v| v.abs() > 5e-4).map_or(to, |i| to + i / 2 * 2 + 2);
         let mut sound = all[from..if notes { rings.max(to) } else { to }].to_vec();
         if sound.is_empty() {
@@ -143,7 +143,7 @@ impl App {
             t.hears = None;
             t.mine = None;
             t.automation.retain(|l| fader(&l.target));
-            // (a fader the clip moved is in the sound already)
+            // A fader the clip moved is in the sound already.
             for x in clip.carries.iter().filter(|x| !x.points.is_empty()) {
                 match x.target {
                     Target::Volume => t.volume = 0.0,
@@ -243,7 +243,7 @@ impl App {
         self.track = here;
         if let Some(c) = new.and_then(|t| self.set.track(t)).and_then(|t| t.clips.first()).map(|c| c.id) {
             let beats = (beats as f64 * 1000.0).round() / 1000.0;
-            // (as one step with adding it)
+            // As one step with adding it.
             self.gesture(|s| {
                 if let Some(c) = s.clip_mut(c) {
                     c.length = beats;
@@ -291,7 +291,7 @@ impl App {
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
         let rate = self.rate;
         let mut new_sounds = vec![];
-        // a loop comes in keeping time with the song, or sets the pace of an empty one
+        // A loop comes in keeping time with the song, or sets the pace of an empty one.
         let loops: Vec<Option<(f64, f64)>> = added
             .iter()
             .map(|(p, a)| {
@@ -324,8 +324,8 @@ impl App {
                     Some((_, beats)) => at + beats,
                     None => time::beat_at(s, time::seconds(s, at) + secs),
                 };
-                // on the chosen track if there's room there, and if not on one of its own: two at once
-                // on a track hide each other
+                // On the chosen track if there's room there, and if not on one of its own: two at once
+                // on a track hide each other.
                 let room = |t: &u64| {
                     let over = |c: &Clip| c.start < end - 1e-6 && at < c.start + c.length - 1e-6;
                     s.track(*t).is_some_and(|t| !t.clips.iter().any(over))
@@ -361,7 +361,7 @@ impl App {
                         transpose: 0.0,
                         ..Default::default()
                     });
-                    // (a loop that a song begins with goes on as long as that goes round)
+                    // A loop that a song begins with goes on as long as that goes round.
                     if empty && found.is_some() && !in_grid {
                         edit::fill_loop(s, c);
                     }

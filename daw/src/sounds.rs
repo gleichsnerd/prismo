@@ -432,7 +432,7 @@ pub const SYNTH: &[(&str, &str, &str)] = &[
 
 /// Drum kits, besides the plain one: made of the same drums, tuned and treated.
 pub const KITS: &[(&str, &str)] = &[
-    // (recordings: real.rs)
+    // Recordings: real.rs
     ("Real drums", "all.decay=10 all.tune=0 all.vel_amp=.6 volume=6.5"),
     ("Real hand drums", "all.decay=10 all.tune=0 all.vel_amp=.6 volume=6.5"),
     (
@@ -734,14 +734,14 @@ mod tests {
                 assert!(GROUPS.contains(g) && seen.insert(n), "{n}");
                 let i = Instrument::own(n).unwrap();
                 check(&i, n);
-                // (every word of it's understood; and there's its level, if it doesn't set its own)
+                // Every word of it's understood; and there's its level, if it doesn't set its own.
                 let more = (level(n) != 0.0 && !line.contains("volume=")) as usize;
                 assert_eq!(values(&i).len(), line.split_whitespace().count() + more, "{n}");
             }
         }
         for (n, line) in KITS {
             check(&Instrument::drums(n), n);
-            // every pad it names is one
+            // Every pad it names is one.
             for w in line.split_whitespace().filter_map(|w| w.split_once('.')).map(|w| w.0) {
                 assert!(
                     w == "all"

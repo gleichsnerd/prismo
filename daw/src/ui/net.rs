@@ -17,15 +17,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// (others' that no track records yet are offered by numbers from here)
+/// Others' that no track records yet are offered by numbers from here.
 const OFFERED: u8 = 100;
 
 #[derive(Default)]
 pub struct Net {
     pub shares: Shares,
-    /// what others share, as last looked
+    /// What others share, as last looked.
     pub there: Vec<Channel>,
-    /// what the player's been given: the Link it's by, its own sounds by track, others' by place
+    /// What the player's been given: the Link it's by, its own sounds by track, others' by place.
     by: Option<Arc<Link>>,
     sinks: BTreeMap<u64, String>,
     heard: [Option<Channel>; NETS],
@@ -97,7 +97,7 @@ impl App {
         }
         self.net.looked = Some(Instant::now());
         if !same {
-            // whatever there was went by another
+            // Whatever there was went by another.
             for (id, _) in std::mem::take(&mut self.net.sinks) {
                 self.send(Command::Share(id, None));
             }

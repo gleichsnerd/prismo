@@ -42,7 +42,7 @@ fn big() -> (Set, Pool) {
             s.add_track(&format!("Synth {t}"), Instrument::prism(Some(SOUNDS[t % SOUNDS.len()].0)))
         };
         for b in (0..BARS).step_by(4) {
-            // (not everything all the time: a part rests one time in three)
+            // Not everything all the time: a part rests one time in three.
             if (b / 4 + t) % 3 == 0 {
                 continue;
             }
@@ -92,7 +92,7 @@ fn a_hundred_tracks() {
     time("reading it", 5, &mut || assert_eq!(Set::from_json(&json).unwrap().tracks.len(), 100));
     time("a copy of it (each undo step)", 20, &mut || drop(s.clone()));
 
-    // playing, in blocks of 512 (10.7 ms each)
+    // Playing, in blocks of 512 (10.7 ms each).
     for cores in [1, prismo_daw::cores::available()] {
         let (mut p, mut h) = audio::player(RATE);
         p.use_cores(cores, false);
@@ -120,8 +120,8 @@ fn a_hundred_tracks() {
         );
     }
 
-    // the window
-    // (the simulator's the only way in for the fonts)
+    // The window
+    // (the simulator's the only way in for the fonts).
     drop(iced_test::simulator::Simulator::<Message>::with_settings(
         iced::Settings { fonts: style::FONTS.iter().map(|f| (*f).into()).collect(), ..Default::default() },
         iced::widget::space(),
@@ -135,7 +135,7 @@ fn a_hundred_tracks() {
     time("a tick", 100, &mut || drop(app.update(Message::Tick)));
     for view in [View::Arrange, View::Clips, View::Mixer] {
         let _ = app.update(Message::SetView(view));
-        // the first time it's shown, and then each frame after, with what's kept from the last
+        // The first time it's shown, and then each frame after, with what's kept from the last.
         let mut renderer = block_on(Renderer::new(style::SANS, 14.0.into(), Some("tiny-skia"))).unwrap();
         let size = Size::new(1480.0, 940.0);
         let mut kept = Some(Cache::default());
@@ -178,7 +178,7 @@ fn for_hours() {
         slow += (t.elapsed().as_secs_f64() > 512.0 / RATE) as u64;
         bad += out.iter().any(|x| !x.is_finite() || x.abs() > 8.0) as u64;
         blocks += 1;
-        // every ten seconds of it, a change; every minute, there and back through its file
+        // Every ten seconds of it, a change; every minute, there and back through its file.
         if blocks % 940 == 0 {
             let k = (blocks / 940) as usize;
             s.tracks[k % 100].volume = -24.0 - (k % 5) as f32;

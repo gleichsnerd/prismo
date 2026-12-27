@@ -41,12 +41,12 @@ pub const STEPS: usize = 16;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Player {
     pub toy: Toy,
-    /// each toy's four dials, 0 .. 1
+    /// Each toy's four dials, 0 .. 1.
     pub dials: [[f32; 4]; 6],
-    /// the grid: a column a step, a bit a row (the lowest first)
+    /// The grid: a column a step, a bit a row (the lowest first).
     pub dots: [u8; STEPS],
     pub mood: usize,
-    /// what the rows play, from the lowest
+    /// What the rows play, from the lowest.
     pub keys: [u8; ROWS],
 }
 
@@ -66,7 +66,7 @@ impl Default for Player {
             mood: 0,
             keys: [0; ROWS],
         };
-        // something to hear, and to change
+        // Something to hear, and to change.
         for (step, row) in [(0, 0), (2, 2), (3, 4), (5, 3), (6, 5), (0, 4)] {
             p.dots[step] |= 1 << row;
         }
@@ -123,7 +123,7 @@ impl Player {
     pub fn year(&self, k: usize) -> f64 {
         let d = self.dials[1];
         let base = 8.0 * 0.0625f64.powf(d[1] as f64);
-        // to an eighth of a beat: they drift apart, and meet again
+        // To an eighth of a beat: they drift apart, and meet again.
         ((base * (1.0 + k as f64 * d[2] as f64) * 8.0).round() / 8.0).max(0.25)
     }
     fn row(&self, k: usize, reach: f32) -> usize {
@@ -159,7 +159,7 @@ impl Player {
     pub fn swing(&self, k: usize) -> f64 {
         let d = self.dials[4];
         let round = 24.0 * 0.125f64.powf(d[1] as f64);
-        // they set off together, fall out of step, and come back into it
+        // They set off together, fall out of step, and come back into it.
         round / (4.0 + k as f64 * ((d[2] * 4.0).round() / 4.0) as f64)
     }
 
@@ -171,7 +171,7 @@ impl Player {
     pub fn pad(&self, n: i64) -> usize {
         let [_, daring, _, memory] = self.dials[5];
         let n = Self::memory(memory).map_or(n, |m| n.rem_euclid(m));
-        // a timid one takes a while to get anywhere
+        // A timid one takes a while to get anywhere.
         let slow = 1 + ((1.0 - daring) * 5.0).round() as i64;
         let (a, b) = (chance(n.div_euclid(slow), 90), chance(n.div_euclid(slow) + 1, 90));
         let x = a + (b - a) * n.rem_euclid(slow) as f32 / slow as f32;
@@ -221,7 +221,7 @@ impl Player {
                     let late = if n % 2 == 1 { swing as f64 * step * 0.45 } else { 0.0 };
                     let col = self.dots[n as usize % self.steps()];
                     for r in (0..ROWS).filter(|r| col >> r & 1 == 1) {
-                        // (never quite all of them)
+                        // Never quite all of them.
                         if chance(n, r) >= skips * 0.85 {
                             give(self.keys[r], n as f64 * step + late, step * 0.85, if n % 4 == 0 { 0.9 } else { 0.7 });
                         }
@@ -269,7 +269,7 @@ impl Player {
             }
             Toy::Pendulums => {
                 for k in 0..self.count() {
-                    // (each time it passes the middle)
+                    // Each time it passes the middle.
                     let half = self.swing(k) / 2.0;
                     for n in (from / half - 0.5).floor() as i64..=(to / half).ceil() as i64 {
                         if n >= 0 {
@@ -378,7 +378,7 @@ mod tests {
         let p = Player { toy: Toy::Balls, ..Default::default() };
         let mut n = 0;
         p.each(4.0, 8.0, |key, start, _, _| {
-            // some ball is on the floor right then
+            // Some ball is on the floor right then.
             let low = (0..p.count()).map(|k| p.height(k, start).0).fold(1.0, f32::min);
             assert!(low < 0.02, "{start}: {low}");
             assert!(p.keys.contains(&key));

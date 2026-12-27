@@ -15,19 +15,19 @@ fn read(d: &mut Decoder, p: &[u8]) -> Vec<[u8; 3]> {
 #[test]
 fn packets() {
     let d = &mut Decoder::default();
-    // one note
+    // One note
     assert_eq!(read(d, &[0x80, 0x80, 0x90, 60, 100]), [[0x90, 60, 100]]);
-    // two, each with its own time and status; then running status, with a time and without
+    // Two, each with its own time and status; then running status, with a time and without.
     assert_eq!(read(d, &[0x80, 0x81, 0x90, 60, 0, 0x82, 0xb1, 7, 90]), [[0x90, 60, 0], [0xb1, 7, 90]]);
     assert_eq!(read(d, &[0x80, 0x81, 0x90, 60, 1, 64, 2, 0x82, 67, 3]), [[0x90, 60, 1], [0x90, 64, 2], [0x90, 67, 3]]);
-    // one data byte
+    // One data byte
     assert_eq!(read(d, &[0x80, 0x80, 0xd0, 55, 0x80, 0xc2, 4]), [[0xd0, 55, 0], [0xc2, 4, 0]]);
-    // the clock, between notes, leaves running status be
+    // The clock, between notes, leaves running status be.
     assert_eq!(read(d, &[0x80, 0x80, 0x90, 60, 9, 0x81, 0xf8, 0x82, 61, 9]), [[0x90, 60, 9], [0x90, 61, 9]]);
-    // sysex over two packets, a clock in it, and a timestamp that looks like its end
+    // Sysex over two packets, a clock in it, and a timestamp that looks like its end.
     assert_eq!(read(d, &[0x80, 0x80, 0xf0, 1, 2, 3]), [[0u8; 3]; 0]);
     assert_eq!(read(d, &[0x80, 4, 5, 0x80, 0xf8, 6, 0xf7, 0xf7, 0x81, 0x90, 62, 7]), [[0x90, 62, 7]]);
-    // nonsense, and packets cut short
+    // Nonsense, and packets cut short.
     for p in [&[][..], &[0x80], &[0x12, 0x90, 1, 2], &[0x80, 0x80], &[0x80, 0x80, 0x90], &[0x80, 0x80, 0x90, 60]] {
         assert_eq!(read(d, p), [[0u8; 3]; 0]);
     }
@@ -54,7 +54,7 @@ fn any_bytes_are_safe() {
 
 struct World {
     on: bool,
-    /// in reach, and calling out
+    /// In reach, and calling out.
     there: bool,
     answers: bool,
     connected: bool,
@@ -76,7 +76,7 @@ type R<T> = btleplug::Result<T>;
 type S<T> = Pin<Box<dyn futures::Stream<Item = T> + Send>>;
 
 fn pid() -> PeripheralId {
-    // (a system's id can't be made, only read)
+    // A system's id can't be made, only read.
     #[cfg(target_os = "linux")]
     let id = serde_json::json!({ "object_path": "/org/bluez/hci0/dev_11_22_33_44_55_66" });
     #[cfg(target_os = "macos")]
@@ -264,7 +264,7 @@ fn story<F: Future<Output = ()>>(on: bool, f: impl FnOnce(Room) -> F) {
     let rt = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
     rt.block_on(async {
         let (room, work) = Room::new(on);
-        // the radio's work ends when the window has let go of it
+        // The radio's work ends when the window has let go of it.
         tokio::join!(work, f(room));
     });
 }
@@ -291,7 +291,7 @@ fn found_played_lost_and_back() {
         r.wait().await;
         assert_eq!(heard(), [[0x90, 60, 100], [0x90, 64, 100], [0x80, 60, 0]]);
 
-        // it's switched off with a note held: the note ends
+        // It's switched off with a note held: the note ends.
         r.with(|w| {
             (w.there, w.connected) = (false, false);
             let _ = w.events.send(CentralEvent::DeviceDisconnected(pid()));
@@ -300,7 +300,7 @@ fn found_played_lost_and_back() {
         assert_eq!(heard(), [[0x80, 64, 0]]);
         assert_eq!(r.state, State::Waiting("Keys".into()));
 
-        // and back, by itself, into the same pipes
+        // And back, by itself, into the same pipes.
         r.with(|w| w.there = true);
         r.wait().await;
         assert_eq!(r.state, State::On("Keys".into()));
@@ -308,7 +308,7 @@ fn found_played_lost_and_back() {
         r.wait().await;
         assert_eq!(heard(), [[0x90, 72, 1]]);
 
-        // the sound output is opened again: still connected, and heard in the new place
+        // The sound output is opened again: still connected, and heard in the new place.
         let (p, mut heard_now) = pipes();
         r.ask(Ask::Pipes(p));
         r.wait().await;
@@ -346,7 +346,7 @@ fn last_times_keyboard_with_bluetooth_off() {
         r.with(|w| w.on = true);
         r.wait().await;
         assert_eq!(r.state, State::On("Keys".into()));
-        // off again, while it plays
+        // Off again, while it plays.
         r.with(|w| (w.on, w.connected) = (false, false));
         r.wait().await;
         assert_eq!(r.state, State::Off);

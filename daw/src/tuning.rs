@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tuning {
     pub name: String,
-    /// each step above the first, in cents, the last of them where it begins again
+    /// Each step above the first, in cents, the last of them where it begins again.
     pub cents: Vec<f64>,
-    /// the key it's built up from (0: C)
+    /// The key it's built up from (0: C).
     #[serde(default)]
     pub root: u8,
 }
@@ -101,11 +101,11 @@ mod tests {
     fn keys_go_where_the_tuning_says() {
         let j = Tuning::built_in("Just: chords ring pure").unwrap();
         assert_eq!((j.off(60), j.off(72)), (0.0, 0.0));
-        // a pure third is flatter than the piano's by a seventh of a semitone
+        // A pure third is flatter than the piano's by a seventh of a semitone.
         assert!((j.off(64) + 0.13686).abs() < 1e-3 && (j.off(52) - j.off(64)).abs() < 1e-6);
         let g = Tuning { root: 7, ..j };
         assert!(g.off(67).abs() < 1e-6 && (g.off(71) + 0.13686).abs() < 1e-3);
-        // more steps than keys to an octave: an octave's twice as far along the keyboard
+        // More steps than keys to an octave: an octave's twice as far along the keyboard.
         let q = Tuning::built_in("Quarter tones: 24 steps").unwrap();
         assert!((q.off(61) + 0.5).abs() < 1e-6 && (q.off(84) + 12.0).abs() < 1e-6);
         for (name, c) in BUILT_IN {

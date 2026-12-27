@@ -61,9 +61,9 @@ const NEXT: [(&str, &str, Next); 5] = [
 #[derive(Clone, Debug, PartialEq)]
 pub struct Steps {
     pub done: [bool; STEPS.len()],
-    /// effects there were to begin with
+    /// Effects there were to begin with.
     effects: usize,
-    /// and how long the song was
+    /// And how long the song was.
     length: f64,
 }
 
@@ -103,7 +103,7 @@ pub enum Tool {
     Rhythm,
     Pitch,
     Chords,
-    /// another chord in place of the one in hand
+    /// Another chord in place of the one in hand.
     Swap,
     Ideas,
 }
@@ -125,26 +125,26 @@ impl Tool {
 /// What a right-click menu is for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuOf {
-    /// a clip, and the beat of the song that was pointed at in it
+    /// A clip, and the beat of the song that was pointed at in it.
     Clip(u64, Option<f64>),
-    /// what a clip can be made into
+    /// What a clip can be made into.
     ClipInto(u64, Option<f64>),
     Track(u64),
-    /// what can be done to the open clip's notes, and a kind of it
+    /// What can be done to the open clip's notes, and a kind of it.
     Notes(Option<Tool>),
-    /// a hit in the drum squares: which drum, and when
+    /// A hit in the drum squares: which drum, and when.
     Hit(u8, f64),
-    /// a drum of a kit: its track and key
+    /// A drum of a kit: its track and key.
     Drum(u64, u8),
-    /// a square of the clip grid: its track and row
+    /// A square of the clip grid: its track and row.
     Square(u64, usize),
-    /// a row of it
+    /// A row of it.
     Scene(usize),
-    /// a place in the song, on the ruler
+    /// A place in the song, on the ruler.
     Time(f64),
-    /// an empty place on a track, and its beat
+    /// An empty place on a track, and its beat.
     Lane(u64, f64),
-    /// a knob: its track, what it turns, its name, and where it starts
+    /// A knob: its track, what it turns, its name, and where it starts.
     Knob(u64, crate::model::Target, String, f32),
 }
 
@@ -173,7 +173,7 @@ impl App {
             most_notes(&self.set, false) >= 2,
             matches!(m, "SetInstrument" | "InstParam"),
             effects(&self.set) > s.effects,
-            // (all of it: with only the bass gone on, there'd be no drums under the rest)
+            // All of it: with only the bass gone on, there'd be no drums under the rest.
             self.set.length() > s.length && self.set.tracks.iter().all(|t| goes_on(t, s.length)),
             saved,
         ];
@@ -181,7 +181,7 @@ impl App {
         for (d, n) in s.done.iter_mut().zip(now) {
             *d |= n;
         }
-        // the effects it says are below are to be there
+        // The effects it says are below are to be there.
         if s.now() == Some(4) && was != Some(4) && self.view == super::View::Arrange {
             (self.panel, self.tab) = (true, Tab::Devices);
         }
@@ -197,7 +197,7 @@ impl App {
         self.steps.as_ref().is_some_and(|s| s.now() == Some(step))
     }
 
-    /// The open clip's copies that are still as it was. (Not one that's been made different.)
+    /// The open clip's copies that are still as it was. (Not one that's been made different.).
     pub fn behind_it(&self) -> Vec<u64> {
         let known = self.open.and_then(|c| Some((c, self.twins.get(&c)?)));
         known.map_or(vec![], |(c, (was, others))| crate::edit::left_behind(&self.set, c, was, others))
@@ -216,7 +216,7 @@ impl App {
 
     /// Whether what's there is a loop of several parts that could be laid out as a song.
     pub(super) fn a_loop(&self) -> bool {
-        // (or in the grid, if that's where it all is)
+        // Or in the grid, if that's where it all is.
         if crate::edit::only_in_grid(&self.set) {
             return self.set.tracks.iter().filter(|t| !t.slots.is_empty()).count() > 1;
         }
@@ -241,7 +241,7 @@ impl App {
             }
             Next::Sing => {
                 let _ = self.update(Message::SetView(super::View::Arrange));
-                // (one that's there and empty will do)
+                // One that's there and empty will do.
                 let spare = self.set.tracks.iter().find(|t| t.kind == Kind::Audio && t.clips.is_empty()).map(|t| t.id);
                 let task = match spare {
                     Some(t) => self.update(Message::SelectTrack(t)),
@@ -270,7 +270,7 @@ impl App {
             0 | 2 => {
                 let Some(id) = track(self, step == 0) else { return iced::Task::none() };
                 match self.set.track(id).and_then(|t| t.clips.first()).map(|c| c.id) {
-                    // there already: the outlined ones, filled in
+                    // There already: the outlined ones, filled in.
                     Some(c) if self.open == Some(c) && self.panel && self.tab == Tab::Editor => {
                         let these: Vec<(u8, f64)> = if step == 0 {
                             let pads = crate::instrument::kit_pads();
@@ -306,7 +306,7 @@ impl App {
                     return iced::Task::none();
                 };
                 self.track = Some(id);
-                // there already: it's done, to be heard
+                // There already: it's done, to be heard.
                 if there && step == 4 {
                     return self.update(Message::AddDevice(id, "delay".into()));
                 }
@@ -371,7 +371,7 @@ impl App {
             };
             line = line.push(small(word, true, AMBER(), Message::ShowMe));
         } else {
-            // (what's been laid out as a song isn't a loop to make one of)
+            // What's been laid out as a song isn't a loop to make one of.
             for (word, about, next) in NEXT.into_iter().filter(|n| n.2 != Next::Song || self.a_loop()) {
                 line = line.push(tips::tip(
                     button(text(word).size(11).font(SANS))
@@ -430,7 +430,7 @@ impl App {
             .into()
         };
         let colors = |of: fn(u64, u8) -> Message, id: u64, now: Option<u8>| -> Element<'a, Message> {
-            // (by name: under "Turn it into", they'd seem to be what it's turned into)
+            // By name: under "Turn it into", they'd seem to be what it's turned into.
             let name = text("Colour").size(11).font(SANS).color(DIM());
             let all = row(TRACK().iter().enumerate().map(|(i, k)| {
                 let k = *k;
@@ -441,7 +441,7 @@ impl App {
                     .padding(0)
                     .style(move |_, _| button::Style {
                         background: Some(iced::Background::Color(k)),
-                        // (the one it has is ringed)
+                        // The one it has is ringed.
                         border: iced::Border {
                             color: if on { TEXT() } else { iced::Color::TRANSPARENT },
                             width: 2.0,
@@ -455,11 +455,11 @@ impl App {
             .spacing(6);
             container(column![name, all].spacing(4)).padding([4, 10]).into()
         };
-        // a thin line between kinds of thing
+        // A thin line between kinds of thing.
         let rule = || -> Element<'a, Message> {
             container(container(Space::new()).height(1).width(Fill).style(fill(LINE()))).padding([4, 10]).into()
         };
-        // more of the menu, in its place
+        // More of the menu, in its place.
         let page = |label: &str, of: MenuOf| -> Element<'a, Message> {
             button(text(label.to_string()).size(12).font(SANS).width(Fill))
                 .padding([5, 10])
@@ -488,7 +488,7 @@ impl App {
                 if let Some(b) = at.map(|b| self.set.near(b)).filter(|b| inside(*b)) {
                     items.push(item("Split here", "", false, vec![Message::SplitAt(b)]));
                 }
-                // (it's of use only where the playhead's over it, unless there's no other way)
+                // It's of use only where the playhead's over it, unless there's no other way.
                 if at.is_none() || inside(self.playhead) {
                     items.push(item("Split at the playhead", "Cmd+E", false, vec![Message::Split]));
                 }
@@ -755,7 +755,7 @@ impl App {
             }
             MenuOf::Time(beat) => {
                 let (bar, start, _) = crate::time::bar_of(&self.set, *beat);
-                // the bars marked on the ruler, if it's one of several
+                // The bars marked on the ruler, if it's one of several.
                 let (a, b) = (self.set.loop_start, self.set.loop_end);
                 let first = crate::time::bar_of(&self.set, a).0;
                 let last = crate::time::bar_of(&self.set, (b - 1e-6).max(a)).0;
@@ -764,7 +764,7 @@ impl App {
                 let bar = bar + 1;
                 let part = self.set.markers.iter().position(|m| (m.beat - *beat).abs() < 1e-6);
                 if let Some(i) = part {
-                    // a part: what's done to it, not to the bar it begins with
+                    // A part: what's done to it, not to the bar it begins with.
                     let name = &self.set.markers[i].name;
                     items.push(item(&format!("Rename {name}"), "Double-click", false, vec![Message::AddMarker(*beat)]));
                     let whole = crate::edit::part_bars(&self.set, i).is_some();
@@ -900,7 +900,7 @@ impl App {
                     .padding([4, 7])
                     .into(),
                 );
-                // (with one keyboard there's nothing to choose)
+                // With one keyboard there's nothing to choose.
                 let mut boards: Vec<String> =
                     self.wires.ports.iter().filter(|p| !p.contains("Through")).cloned().collect();
                 if self.air_is_on() {
@@ -942,7 +942,7 @@ impl App {
                     if t.kind == Kind::Instrument {
                         items.push(item("Freeze to audio (spares the CPU)", "", false, vec![Message::Freeze(id)]));
                     }
-                    // (the way they're laid out here)
+                    // The way they're laid out here.
                     let down = self.view == super::View::Arrange;
                     let (before, after) = if down { ("Up", "Down") } else { ("Left", "Right") };
                     items.push(
@@ -961,7 +961,7 @@ impl App {
                     let side = |name, to: i8| {
                         small(name, t.side == to, VIOLET(), Message::MenuDo(vec![Message::Side(id, to)]))
                     };
-                    // (it's for playing live: where it's to be seen, or where it's been used)
+                    // It's for playing live: where it's to be seen, or where it's been used.
                     if self.view != super::View::Arrange || t.side != 0 {
                         items.push(
                             container(
@@ -983,7 +983,7 @@ impl App {
                 }
             }
         }
-        // (and what's named over the colours)
+        // And what's named over the colours.
         n += items.len() as f32 * ITEM_H + 30.0;
         let at = m.at;
         let mut list = column![].width(Fill);
@@ -993,10 +993,10 @@ impl App {
         let card = container(list).padding(6).width(MENU_W).style(|_: &Theme| container::Style {
             background: Some(iced::Background::Color(ink(iced::color!(0x141822)))),
             border: iced::Border { color: ink(iced::color!(0x343a4c)), width: 1.0, radius: 8.0.into() },
-            // (no shadow: the software renderer repaints it over the menu's own words)
+            // No shadow: the software renderer repaints it over the menu's own words.
             ..Default::default()
         });
-        // kept inside the window, whatever its size
+        // Kept inside the window, whatever its size.
         let card = iced::widget::opaque(card);
         let (w, h) = self.size;
         let x = at.x.min(w - MENU_W - 6.0).max(4.0);

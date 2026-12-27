@@ -33,7 +33,7 @@ pub enum Engine {
     Bodies(Box<crate::bodies::Bodies>),
     Fm(Box<crate::fm::Fm>),
     Gear(Box<crate::gear::Gear>),
-    /// a hosted plugin (in `Running::plugin`)
+    /// A hosted plugin (in `Running::plugin`).
     None,
 }
 
@@ -42,13 +42,13 @@ pub enum Engine {
 pub struct Running {
     pub engine: Engine,
     pub plugin: Option<Box<crate::clap_host::Processor>>,
-    /// where the pitch wheel is, in semitones
+    /// Where the pitch wheel is, in semitones.
     bend: f32,
-    /// the mod wheel, if it's vibrato here (0 where the sound has a use of its own for it)
+    /// The mod wheel, if it's vibrato here (0 where the sound has a use of its own for it).
     wheel: f32,
     vibrato: f32,
     rate: f64,
-    /// how far each key should be from where it usually is, and where the engine has it now
+    /// How far each key should be from where it usually is, and where the engine has it now.
     tuning: [f32; 128],
     tuned: [f32; 128],
 }
@@ -122,7 +122,7 @@ impl Running {
                     };
                     let sound = crate::sounds::values(inst);
                     if PRISM_PATCHES.iter().any(|(n, _)| Some(*n) == patch.as_deref()) {
-                        // (it's all there but how loud it's to be beside the others)
+                        // It's all there but how loud it's to be beside the others.
                         let level: Vec<_> = sound.iter().filter(|v| v.0 == "out_gain").cloned().collect();
                         r.apply(inst, &level);
                     } else {
@@ -199,7 +199,7 @@ impl Running {
                         return None;
                     }
                     match sample {
-                        // (one that isn't there is silent, and comes back with its file)
+                        // One that isn't there is silent, and comes back with its file.
                         Some(r) if !r.zones.is_empty() => load_zones(s, r, rate),
                         Some(r) => {
                             if let Ok(a) = crate::mine::recording(&r.path, rate) {
@@ -388,7 +388,7 @@ impl Running {
         self.tuned[k] = off;
         if let Some(p) = &mut self.plugin {
             p.note_on(key, velocity);
-            // (a plugin's told of each note, as it forgets)
+            // A plugin's told of each note, as it forgets.
             if moves || off != 0.0 {
                 p.expression(key, Expression::Bend, off);
             }
@@ -468,7 +468,7 @@ impl Running {
         }
         debug_assert!(out.len() >= frames * 2);
         if self.wheel > 0.0 {
-            // up to a third of a semitone each way, five and a half times a second
+            // Up to a third of a semitone each way, five and a half times a second.
             self.vibrato = (self.vibrato + (5.5 * frames as f64 / self.rate) as f32).fract();
             self.bend_now(self.bend + (self.vibrato * std::f32::consts::TAU).sin() * 0.35 * self.wheel);
         }
@@ -559,9 +559,9 @@ unsafe impl Send for Holds {}
 unsafe impl Sync for Holds {}
 
 struct Made {
-    /// each one's frames, and how many channels it has, till they're wanted
+    /// Each one's frames, and how many channels it has, till they're wanted.
     samples: Mutex<Vec<(Vec<f32>, usize)>>,
-    /// the same, made ready to play
+    /// The same, made ready to play.
     ready: OnceLock<Holds>,
     zones: Vec<ffi::prismo_sampler_zone>,
     values: Vec<(&'static str, f32)>,
@@ -821,7 +821,7 @@ unsafe fn load_recorded(s: *mut ffi::prismo_sampler, r: &model::Recorded, a: &cr
             z.start = frame(*start).clamp(0, (n - 2).max(0));
             z.end = r.chops.get(i + 1).map_or(n, |e| frame(*e)).clamp(z.start + 1, n);
             (z.key_lo, z.key_hi) = (crate::mine::FIRST as f32 + i as f32, crate::mine::FIRST as f32 + i as f32);
-            // each at its own speed, to its end however short the press
+            // Each at its own speed, to its end however short the press.
             (z.key_track, z.one_shot) = (0.0, 1);
             unsafe { ffi::prismo_sampler_add_zone(s, &z) };
         }
@@ -842,11 +842,11 @@ fn go_round(z: &mut ffi::prismo_sampler_zone, n: i32) {
     z.loop_fade = (n as f32 * 0.3) as i32;
 }
 
-/// Several recordings, each on its keys. (Any that aren't there are silent.)
+/// Several recordings, each on its keys. (Any that aren't there are silent.).
 unsafe fn load_zones(s: *mut ffi::prismo_sampler, r: &model::Recorded, rate: f32) {
     let mut turn = std::collections::HashMap::<i32, i32>::new();
     for x in &r.zones {
-        // (its place in the turns is its own, whether or not it's there)
+        // Its place in the turns is its own, whether or not it's there.
         let group = x.note.round() as i32;
         let slot = turn.entry(group).or_insert(0);
         *slot += 1;
@@ -855,7 +855,7 @@ unsafe fn load_zones(s: *mut ffi::prismo_sampler, r: &model::Recorded, rate: f32
         let mut z = zone(unsafe { ffi::prismo_sampler_add_sample(s, a.data.as_ptr(), n, 2, rate) }.max(0) as usize);
         z.root = x.note;
         (z.key_lo, z.key_hi) = (x.lo as f32, x.hi as f32);
-        // (from just over the one below it: nothing falls between two)
+        // From just over the one below it: nothing falls between two.
         z.vel_lo = if x.soft == 0 { 0.0 } else { (x.soft as f32 - 0.5) / 127.0 };
         z.vel_hi = if x.hard >= 127 { 1.0 } else { (x.hard as f32 + 0.4999) / 127.0 };
         if r.turns {
@@ -902,7 +902,7 @@ mod zone_tests {
     fn several_recordings_each_on_their_keys() {
         let dir = std::env::temp_dir().join(format!("prismo-zones-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // each is a different steady level, so which one's playing can be read off it
+        // Each is a different steady level, so which one's playing can be read off it.
         let z = |name: &str, level: f32, note: f32, loud: f32| {
             let path = dir.join(format!("{name}.wav"));
             crate::pool::write_wav(&path, &vec![level; 48000 * 2], 48000).unwrap();
@@ -912,7 +912,7 @@ mod zone_tests {
         let mut zones = vec![z("a", 0.1, 48.0, 0.0), z("b", 0.2, 60.0, -9.0), z("c", 0.4, 60.0, 0.0)];
         let inst = |zones: &[Zone], turns| Instrument::Sampler {
             instrument: "Mine".into(),
-            // (as loud however it's played)
+            // As loud however it's played.
             values: vec![("vel_amp".into(), 0.0)],
             sample: Some(Recorded {
                 path: zones[0].path.clone(),
@@ -944,11 +944,11 @@ mod zone_tests {
         is(play(&mut r, 54, 0.8), 0.1);
         is(play(&mut r, 55, 0.2), 0.2);
         is(play(&mut r, 55, 0.9), 0.4);
-        // nothing's silent between the two
+        // Nothing's silent between the two.
         for v in 1..=127 {
             assert!(play(&mut r, 60, v as f32 / 127.0) > 0.0, "{v}");
         }
-        // in turns, the same key goes from one to the other
+        // In turns, the same key goes from one to the other.
         crate::mine::spread(&mut zones, true);
         let mut r = Running::new(&inst(&zones, true), 48000.0).unwrap();
         let heard: Vec<f32> = (0..4).map(|_| play(&mut r, 60, 0.8) / one).collect();

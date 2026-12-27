@@ -109,7 +109,7 @@ pub fn target_name(set: &Set, track: u64, t: &Target) -> String {
             })
             .unwrap_or_else(|| "?".into()),
         Target::Instrument { id } => {
-            // (a lettered knob of an effect inside is called what it's called there)
+            // A lettered knob of an effect inside is called what it's called there.
             if let Some(((n, k), t)) = crate::devices::lettered(id).zip(set.track(track))
                 && let Some(d) = crate::devices::inside(&t.instrument, n)
                 && let Some(p) = d.params.get(k + 1).filter(|p| !p.hidden)
@@ -140,7 +140,7 @@ fn land(set: &Set, b: f64, zoom: f32, grid: f64, was: Option<f64>) -> f64 {
     }
     let bar = time::nearest_bar(set, b);
     if set.snap >= 4.0 && was.is_none() {
-        // (a bar, however many beats it has)
+        // A bar, however many beats it has.
         return bar;
     }
     let same = was.map(|w| {
@@ -192,9 +192,9 @@ pub struct Ruler<'a> {
 #[derive(Default)]
 pub struct RulerState {
     drag: Option<(f64, f64)>,
-    /// a part's flag that's held: which, where it was taken hold of, and where it'd go
+    /// A part's flag that's held: which, where it was taken hold of, and where it'd go.
     flag: Option<(usize, f32, Option<f64>)>,
-    /// the pointer's where parts are named
+    /// The pointer's where parts are named.
     over: bool,
     last: Option<Click>,
 }
@@ -206,7 +206,7 @@ impl Ruler<'_> {
             let x = self.x(m.beat);
             p.x > x - 6.0 && p.x < x + 14.0 + 6.0 * m.name.chars().count() as f32
         };
-        // (the last of them's the one on top)
+        // The last of them's the one on top.
         (p.y < 16.0).then(|| self.set.markers.iter().rposition(over)).flatten()
     }
     fn beat(&self, x: f32) -> f64 {
@@ -244,7 +244,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                     let at = self.flag_at(p).map_or(time::nearest_bar(self.set, b), |i| self.set.markers[i].beat);
                     return Some(Action::publish(Message::AddMarker(at)).and_capture());
                 }
-                // a part's flag: go there, or drag it to where the part should begin
+                // A part's flag: go there, or drag it to where the part should begin.
                 if let Some(i) = self.flag_at(p) {
                     state.flag = Some((i, p.x, None));
                     return Some(Action::request_redraw().and_capture());
@@ -269,7 +269,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                     None => Message::Seek(self.set.markers.get(i)?.beat),
                 }))
             }
-            // (what's said about the place pointed at goes along with the pointer, and away with it)
+            // What's said about the place pointed at goes along with the pointer, and away with it.
             Event::Mouse(mouse::Event::CursorMoved { .. }) if state.drag.is_none() => {
                 let over = cursor.position_in(bounds).is_some_and(|p| p.y < 16.0);
                 let was = std::mem::replace(&mut state.over, over);
@@ -310,7 +310,7 @@ impl canvas::Program<Message> for Ruler<'_> {
         let mut f = Frame::new(renderer, bounds.size());
         let (w, h) = (bounds.width, bounds.height);
         f.fill_rectangle(Point::ORIGIN, bounds.size(), color_of(0x080a0e));
-        // bars
+        // Bars
         let (first, ..) = time::bar_of(self.set, self.scroll.max(0.0));
         let mut bar = first;
         let mut last_label = -1000.0;
@@ -323,7 +323,7 @@ impl canvas::Program<Message> for Ruler<'_> {
             let (num, _) = time::meter_at_bar(self.set, bar);
             let (_, _, len) = time::bar_of(self.set, b);
             f.fill_rectangle(Point::new(x, h - 12.0), Size::new(1.0, 12.0), DIM());
-            // (one off the left edge would be drawn over what's beside the ruler)
+            // One off the left edge would be drawn over what's beside the ruler.
             if x >= -4.0 && x - last_label >= 44.0 {
                 f.fill_text(Text {
                     content: format!("{}", bar + 1),
@@ -347,7 +347,7 @@ impl canvas::Program<Message> for Ruler<'_> {
                 break;
             }
         }
-        // the loop
+        // The loop
         let (la, lb) = (self.x(self.set.loop_start), self.x(self.set.loop_end));
         let lc = if self.set.punch {
             ROSE()
@@ -358,9 +358,9 @@ impl canvas::Program<Message> for Ruler<'_> {
         };
         let a = if self.set.looping || self.set.punch { 0.9 } else { 0.4 };
         f.fill_rectangle(Point::new(la, h - 27.0), Size::new(lb - la, 3.0), alpha(lc, a));
-        // markers, tempo and meter changes
+        // Markers, tempo and meter changes
         // pointed at where there's no part's name, what there is to do there (where it'd be, and clear of
-        // the names beside it)
+        // the names beside it).
         let free = cursor.position_in(bounds).filter(|p| p.y < 16.0 && state.drag.is_none() && state.flag.is_none());
         if let Some(p) = free.filter(|p| self.flag_at(*p).is_none()) {
             let at = time::nearest_bar(self.set, self.beat(p.x));
@@ -467,7 +467,7 @@ impl canvas::Program<Message> for Ruler<'_> {
 // ---- the lanes -----------------------------------------------------------------------------
 
 pub struct Lanes<'a> {
-    /// how far down is in sight: from and to
+    /// How far down is in sight: from and to.
     pub seen: (f32, f32),
     pub set: &'a Set,
     pub pool: &'a Pool,
@@ -478,16 +478,16 @@ pub struct Lanes<'a> {
     pub selected: &'a [u64],
     pub track: Option<u64>,
     pub recording: Option<(f64, f64)>,
-    /// how loud what's being recorded has been, by track, a fiftieth of a second each, up to now
+    /// How loud what's being recorded has been, by track, a fiftieth of a second each, up to now.
     pub waves: Vec<(u64, &'a [f32])>,
-    /// what's being dragged here from Browse
+    /// What's being dragged here from Browse.
     pub holding: Option<crate::preview::Hear>,
 }
 
 #[derive(Clone, Copy, Debug)]
 enum Drag {
-    /// moving the selection: where the grabbed clip started, the pointer's offset into it, the
-    /// row it started on, and the move so far (beats, track rows)
+    /// Moving the selection: where the grabbed clip started, the pointer's offset into it, the
+    /// row it started on, and the move so far (beats, track rows).
     Move {
         grab: f64,
         start: f64,
@@ -512,7 +512,7 @@ enum Drag {
         beat: f64,
         value: f32,
     },
-    /// the line after a point, bent
+    /// The line after a point, bent.
     Bend {
         row: usize,
         index: usize,
@@ -561,7 +561,7 @@ impl Lanes<'_> {
             Size::new((length * self.zoom as f64) as f32, row.h - 6.0),
         )
     }
-    /// the clip under a point: its row, the clip, and which edge (-1 left, 1 right, 0 body)
+    /// The clip under a point: its row, the clip, and which edge (-1 left, 1 right, 0 body).
     fn hit(&self, p: Point) -> Option<(usize, &Clip, i8)> {
         let ri = self.row_at(p.y)?;
         let row = &self.rows[ri];
@@ -610,7 +610,7 @@ impl Lanes<'_> {
         let (a, b) = (p.get(i)?, p.get(i + 1)?);
         let (x0, x1) = (self.x(a.beat), self.x(b.beat));
         let (y0, y1) = (self.lane_y(row, a.value), self.lane_y(row, b.value));
-        // (nothing to bend on a flat one, and no room on a short one)
+        // Nothing to bend on a flat one, and no room on a short one.
         if x1 - x0 < 28.0 || (y1 - y0).abs() < 8.0 {
             return None;
         }
@@ -634,7 +634,7 @@ impl Lanes<'_> {
                 let s = if free { to } else { land(self.set, to, self.zoom, grid, Some(*start)) }.max(0.0);
                 *by = s - *start;
                 let now = self.row_at(p.y).unwrap_or(if p.y < 0.0 { 0 } else { self.rows.len().saturating_sub(1) });
-                // count only track rows
+                // Count only track rows.
                 let tracks = |i: usize| self.rows[..i].iter().filter(|r| r.lane.is_none()).count() as i32;
                 *rows = tracks(now) - tracks(*row);
             }
@@ -683,7 +683,7 @@ impl canvas::Program<Message> for Lanes<'_> {
             state.modifiers = *m;
             return None;
         }
-        // something from Browse, let go of over a track, or under them all
+        // Something from Browse, let go of over a track, or under them all.
         if self.holding.is_some() {
             return match event {
                 Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
@@ -696,7 +696,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 _ => None,
             };
         }
-        // never mind
+        // Never mind
         if state.drag.is_some()
             && matches!(
                 event,
@@ -709,7 +709,7 @@ impl canvas::Program<Message> for Lanes<'_> {
             state.drag = None;
             return Some(Action::request_redraw().and_capture());
         }
-        // (a drag goes on past the edges, where the pointer's over something else)
+        // A drag goes on past the edges, where the pointer's over something else.
         let cursor = if state.drag.is_some() { cursor.land() } else { cursor };
         if let Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) = event {
             state.still = cursor.position();
@@ -733,13 +733,13 @@ impl canvas::Program<Message> for Lanes<'_> {
                 state.last = Some(click);
                 let double = click.double;
                 let ri = self.row_at(p.y);
-                // automation lanes
+                // Automation lanes
                 if let Some(ri) = ri
                     && let Some(target) = &self.rows[ri].lane
                 {
                     let row = &self.rows[ri];
                     let pts = self.lane_points(row);
-                    // (the nearest, of those a hand might have meant)
+                    // The nearest, of those a hand might have meant.
                     let far =
                         |q: &crate::model::Point| Point::new(self.x(q.beat), self.lane_y(row, q.value)).distance(p);
                     let near = (0..pts.len())
@@ -768,7 +768,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                         return Some(Action::request_redraw().and_capture());
                     }
                     let beat = snap(self.beat(p.x), grid, free).max(0.0);
-                    // (one just made, pressed again to be moved, isn't to be taken off)
+                    // One just made, pressed again to be moved, isn't to be taken off.
                     state.last = None;
                     let m = Message::AddPoint {
                         track: row.track,
@@ -821,7 +821,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                     }
                     if over == Some(0) {
                         state.drag = None;
-                        // at the first bar that's all in view
+                        // At the first bar that's all in view.
                         let (_, bar, len) = time::bar_of(self.set, self.scroll.max(0.0));
                         let start = if self.scroll > bar + 1e-6 { bar + len } else { bar };
                         return Some(Action::publish(Message::CreateClip { track: row.track, start }).and_capture());
@@ -842,7 +842,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 state.drag = Some(Drag::Box { from: p, to: p });
                 Some(Action::publish(Message::SelectClip(None)).and_capture())
             }
-            // held at the edge of what's in view, a clip takes the view along
+            // Held at the edge of what's in view, a clip takes the view along.
             Event::Window(iced::window::Event::RedrawRequested(_))
                 if state.still.is_none() && matches!(state.drag, Some(Drag::Move { .. } | Drag::Trim { .. })) =>
             {
@@ -872,7 +872,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                         let pts = self.lane_points(r);
                         let (a, b) = (pts.get(*index)?, pts.get(*index + 1)?);
                         let (y0, y1) = (self.lane_y(r, a.value), self.lane_y(r, b.value));
-                        // how far along it should be, halfway through
+                        // How far along it should be, halfway through.
                         let t = ((p.y - y0) / (y1 - y0)).clamp(0.05, 0.95);
                         *bend = (2.0 * (1.0 / t - 1.0).ln() / 6.0).clamp(-1.0, 1.0);
                         if bend.abs() < 0.04 {
@@ -988,7 +988,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 alpha(if self.set.punch { ROSE() } else { VIOLET() }, 0.035),
             );
         }
-        // the grid: bars strong, beats faint
+        // The grid: bars strong, beats faint.
         let (first, ..) = time::bar_of(self.set, self.scroll.max(0.0));
         let mut bar = first;
         loop {
@@ -1021,7 +1021,7 @@ impl canvas::Program<Message> for Lanes<'_> {
         };
         let track_rows: Vec<&Row> = self.rows.iter().filter(|r| r.lane.is_none()).collect();
         for (ri, row) in self.rows.iter().enumerate() {
-            // (a clip being moved can come from a row that's out of sight)
+            // A clip being moved can come from a row that's out of sight.
             if moving.is_none() && (row.y > self.seen.1 || row.y + row.h < self.seen.0) {
                 continue;
             }
@@ -1032,7 +1032,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 continue;
             }
             if t.kind == Kind::Return {
-                // (whose sound comes here; or how any's to)
+                // Whose sound comes here; or how any's to.
                 let from: Vec<&str> = self
                     .set
                     .tracks
@@ -1055,7 +1055,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                     ..Text::default()
                 });
             }
-            // an empty track says how to fill it
+            // An empty track says how to fill it.
             let from = match (self.set.behind(t).and_then(|id| self.set.track(id)), self.set.source(t.id)) {
                 (Some(s), _) if t.kind == Kind::Audio => {
                     format!("Plays one of the outputs of the plugin on {}. Mix it here", s.name)
@@ -1067,7 +1067,7 @@ impl canvas::Program<Message> for Lanes<'_> {
             let how = match t.kind {
                 _ if !from.is_empty() => from.as_str(),
                 Kind::Audio if t.arm => "Ready to record: press the red button above",
-                // (the red button readies the chosen track itself, if none is)
+                // The red button readies the chosen track itself, if none is.
                 Kind::Audio if Some(t.id) == self.track && !self.set.tracks.iter().any(|t| t.arm) => {
                     "Press the red button above to record here, or drag in a sound file"
                 }
@@ -1135,7 +1135,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                 }
             }
         }
-        // (and where the one that's held would start, or how long the one that's stretched would be)
+        // And where the one that's held would start, or how long the one that's stretched would be.
         let tag = match (&state.drag, moving) {
             (Some(Drag::Move { start, row, by, rows, .. }), Some(_)) => {
                 let (said, on) = place(self.set, start + by);
@@ -1183,7 +1183,7 @@ impl canvas::Program<Message> for Lanes<'_> {
                         Size::new((x1 - x0).max(1.0), row.h - 6.0),
                         alpha(ROSE(), 0.25),
                     );
-                    // (what's heard, as it comes: a straight line is a microphone that hears nothing)
+                    // What's heard, as it comes: a straight line is a microphone that hears nothing.
                     let Some((_, wave)) = self.waves.iter().find(|w| w.0 == row.track) else { continue };
                     let each = self.zoom as f64 * self.set.tempo / 60.0 / 50.0;
                     let (mid, tall) = (row.y + row.h / 2.0, row.h / 2.0 - 8.0);
@@ -1203,19 +1203,19 @@ impl canvas::Program<Message> for Lanes<'_> {
             f.fill_rectangle(Point::new(px - 3.0, 0.0), Size::new(7.5, h), alpha(TEXT(), 0.09));
             f.fill_rectangle(Point::new(px, 0.0), Size::new(1.5, h), TEXT());
         }
-        // where what's being dragged here would go
+        // Where what's being dragged here would go.
         if let (Some(what), Some(p)) = (&self.holding, cursor.position_in(bounds)) {
             let on = self.row_at(p.y).map(|i| &self.rows[i]);
             let on = on.and_then(|r| Some((r, self.set.track(r.track).filter(|t| what.suits(t))?)));
             let (y, tall) = on
                 .map_or_else(|| self.rows.last().map_or((0.0, h), |r| (r.y + r.h, h - r.y - r.h)), |(r, _)| (r.y, r.h));
             f.fill_rectangle(Point::new(0.0, y), Size::new(w, tall), alpha(MINT(), 0.1));
-            // (a sound is for the whole track: only what has notes or a recording goes somewhere)
+            // A sound is for the whole track: only what has notes or a recording goes somewhere.
             let sound = what.whole();
             let beat = self.dropped(p.x, false);
             let x = match what {
                 crate::preview::Hear::Sound(_) | crate::preview::Hear::Plugin { .. } => p.x,
-                // (a ready-made part starts with a bar)
+                // A ready-made part starts with a bar.
                 crate::preview::Hear::Pattern(_) => self.x(time::bar_of(self.set, beat).1),
                 crate::preview::Hear::File(_) => self.x(beat),
             };
@@ -1278,7 +1278,7 @@ fn draw_clip(
 ) {
     let color = if muted || c.mute { DIM() } else { c.color.map(track_color).unwrap_or(color) };
     let body = Path::rounded_rectangle(r.position(), r.size(), 3.0.into());
-    // (what's behind it, like the grid, would be mistaken for notes)
+    // What's behind it, like the grid, would be mistaken for notes.
     f.fill(&body, alpha(BG(), 0.8 * opacity));
     f.fill(&body, alpha(color, if selected { 0.17 } else { 0.08 } * opacity));
     let head = 15.0f32.min(r.height / 3.0);
@@ -1291,10 +1291,10 @@ fn draw_clip(
     let edge = Color { a: edge.a * opacity, ..edge };
     f.stroke(&body, Stroke::default().with_width(if selected { 1.5 } else { 1.0 }).with_color(edge));
     let fits = ((r.width - if selected { 44.0 } else { 12.0 }) / 6.0).max(0.0) as usize;
-    // (others to choose from are said, or nobody would know they're there)
+    // Others to choose from are said, or nobody would know they're there.
     let called = match (c.takes.len(), c.playing()) {
         (0 | 1, _) => c.name.clone(),
-        // (which one is what tells the pieces of a recording apart, so there's room for it first)
+        // Which one is what tells the pieces of a recording apart, so there's room for it first.
         (n, Some(i)) if c.name == "Recording" => format!("Take {} of {n}", i + 1),
         (n, Some(i)) => format!("{} · Take {} of {n}", c.name, i + 1),
         (n, None) => format!("{} · {n} takes", c.name),
@@ -1315,11 +1315,11 @@ fn draw_clip(
     });
     let (top, height) = (r.y + head + 3.0, r.height - head - 6.0);
     if c.looped.is_some() {
-        // a notch where it goes round again
+        // A notch where it goes round again.
         let long = Clip { length: r.width as f64 / l.zoom as f64, notes: vec![], moved: vec![], ..c.clone() };
         for p in long.passes(0.0, long.length).skip(1) {
             let x = r.x + (p.at * l.zoom as f64) as f32;
-            // (never through its name)
+            // Never through its name.
             let under = if x - 5.0 < named { head } else { 1.0 };
             let line = Size::new(1.0, r.height - 1.0 - under);
             f.fill_rectangle(Point::new(x, r.y + under), line, alpha(color, 0.35 * opacity));
@@ -1336,9 +1336,9 @@ fn draw_clip(
         }
     }
     if let Some(part) = &c.audio {
-        // the waveform, from the pool's overview
+        // The waveform, from the pool's overview.
         let Some(sound) = l.pool.sounds.get(&part.sound) else {
-            // (a short clip has room only for its name)
+            // A short clip has room only for its name.
             if r.width < 46.0 {
                 return;
             }
@@ -1357,8 +1357,8 @@ fn draw_clip(
         let g = 10f32.powf(part.gain / 20.0);
         let mut x = r.x.max(0.0);
         let end = (r.x + r.width).min(f.width());
-        // (all there is between one dot and the next, or a short hit would be there at one zoom and not at
-        // another)
+        // All there is between one dot and the next, or a short hit would be there at one zoom and not at
+        // another.
         let slice = |x: f32| {
             let into = (l.beat(x) - c.start).max(0.0);
             let into = if c.looped.is_some() { c.content_at(into) } else { into };
@@ -1368,7 +1368,7 @@ fn draw_clip(
         while x < end {
             let at = next;
             next = slice(x + 1.0);
-            // (where it goes round again, or is turned about, the next is before it)
+            // Where it goes round again, or is turned about, the next is before it.
             let to = if next > at && next - at < 4096 { next } else { at + 1 };
             if let Some(some) = sound.peaks.get(at..to.min(sound.peaks.len())).filter(|s| !s.is_empty()) {
                 let (lo, hi) = some.iter().fold((0f32, 0f32), |m, p| (m.0.min(p.0), m.1.max(p.1)));
@@ -1403,7 +1403,7 @@ fn draw_clip(
     let row = (height / (span + 1.0)).clamp(2.0, 5.0);
     let ppb = l.zoom as f64;
     let shown = r.width as f64 / ppb;
-    // (as long as it's being dragged to)
+    // As long as it's being dragged to.
     let long = Clip { length: shown, notes: vec![], moved: vec![], ..c.clone() };
     for (p, n) in long.passes(0.0, shown).flat_map(|p| c.notes.iter().map(move |n| (p, n))) {
         if n.start < p.from - 1e-9 || n.start >= p.to - 1e-9 {
@@ -1510,18 +1510,18 @@ mod tests {
     #[test]
     fn things_land_on_the_bar_they_were_meant_for() {
         let mut s = Set { snap: 1.0, ..Set::default() };
-        // from afar (a beat is 4 pixels), a bar whatever's aimed at
+        // From afar (a beat is 4 pixels), a bar whatever's aimed at.
         let far = |s: &Set, b| land(s, b, 4.0, s.snap, None);
         assert_eq!([15.2, 17.1, 18.3].map(|b| far(&s, b)), [16.0, 16.0, 20.0]);
-        // close up, any beat; and the bar when it's right beside it
+        // Close up, any beat; and the bar when it's right beside it.
         let near = |s: &Set, b| land(s, b, 40.0, s.snap, None);
         assert_eq!([15.2, 16.15, 17.1, 18.3].map(|b| near(&s, b)), [15.0, 16.0, 17.0, 18.0]);
-        // what starts on the last beat of a bar can go on doing so
+        // What starts on the last beat of a bar can go on doing so.
         assert_eq!([18.8, 20.1].map(|b| land(&s, b, 4.0, s.snap, Some(3.0))), [19.0, 20.0]);
-        // three beats in a bar: "Bar" means those
+        // Three beats in a bar: "Bar" means those.
         (s.beats_per_bar, s.snap) = (3, 4.0);
         assert_eq!([2.8, 5.0, 8.0].map(|b| near(&s, b)), [3.0, 6.0, 9.0]);
-        // and with it off, just there
+        // And with it off, just there.
         s.snap = 0.0;
         assert_eq!(far(&s, 15.2), 15.2);
     }

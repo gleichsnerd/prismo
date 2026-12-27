@@ -216,7 +216,7 @@ pub fn files() -> Vec<PathBuf> {
         }
     }
     out.sort();
-    // the system's Audio Units, as one entry (looked at in one go)
+    // The system's Audio Units, as one entry (looked at in one go).
     if cfg!(target_os = "macos") {
         out.push(PathBuf::from(crate::au_host::PATH));
     }
@@ -434,8 +434,8 @@ impl Drop for Shared {
             {
                 d(self.plugin);
             }
-            // stopping is an audio-thread call; the audio thread is done with it, so this thread
-            // stands in for it
+            // Stopping is an audio-thread call; the audio thread is done with it, so this thread
+            // stands in for it.
             AUDIO.with(|a| a.set(true));
             if let Some(stop) = (*self.plugin).stop_processing {
                 stop(self.plugin);
@@ -477,12 +477,12 @@ pub struct ClapProcessor {
     out_bufs: Vec<clap_audio_buffer>,
     block: usize,
     wire: Wire,
-    /// the parameters' CLAP ids, by index
+    /// The parameters' CLAP ids, by index.
     ids: Vec<clap_id>,
-    /// what each parameter was last set to, by index
+    /// What each parameter was last set to, by index.
     last: Vec<f32>,
     steady: i64,
-    /// frames it delays its sound by
+    /// Frames it delays its sound by.
     latency: u32,
 }
 
@@ -539,7 +539,7 @@ pub fn load_clap(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(
         }
     }
     let ports = shared.ext::<clap_plugin_audio_ports>(CLAP_EXT_AUDIO_PORTS);
-    // every port it has, with the channels it says (one that says nothing has a stereo output)
+    // Every port it has, with the channels it says (one that says nothing has a stereo output).
     let ports_of = |input: bool| -> Vec<(String, usize)> {
         let Some(p) = ports else { return if input { vec![] } else { vec![(String::new(), 2)] } };
         let n = unsafe { p.count.map(|c| c(plugin, input)).unwrap_or(0) };
@@ -866,7 +866,7 @@ unsafe extern "C" fn out_push(list: *const clap_output_events, e: *const clap_ev
             CLAP_EVENT_NOTE_ON | CLAP_EVENT_NOTE_OFF => {
                 let n = &*(e as *const clap_event_note);
                 let on = h.type_ == CLAP_EVENT_NOTE_ON;
-                // (softest is still a note: only MIDI makes silence of it)
+                // Softest is still a note: only MIDI makes silence of it.
                 wire.note(h.time, on, n.key, if on { (n.velocity as f32).max(1e-3) } else { 0.0 });
             }
             CLAP_EVENT_MIDI => {
@@ -1402,11 +1402,11 @@ mod tests {
         proc.process(None, &mut out, 4800, false);
         let rms = (out.iter().map(|x| x * x).sum::<f32>() / out.len() as f32).sqrt();
         assert!(rms > 1e-3, "it plays: {rms}");
-        // state round trip
+        // State round trip
         let s = inst.save().expect("a state");
         assert!(!s.is_empty());
         assert!(inst.load_state(&s));
-        // a parameter change lands
+        // A parameter change lands.
         let i = inst.params.iter().position(|p| p.spec.label.to_lowercase().contains("cutoff")).unwrap_or(0);
         proc.set_param(i, inst.params[i].spec.min);
         proc.process(None, &mut out, 256, false);

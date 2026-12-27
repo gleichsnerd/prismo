@@ -29,14 +29,14 @@ impl std::fmt::Debug for Opened {
 
 #[derive(Default)]
 pub struct Screen {
-    /// the file that's shown, or being opened
+    /// The file that's shown, or being opened.
     of: Option<PathBuf>,
     show: Option<Arc<Show>>,
     now: Option<image::Handle>,
     wrong: Option<String>,
     pub big: bool,
     pub window: Option<iced::window::Id>,
-    /// it's being written out with the song
+    /// It's being written out with the song.
     pub writing: bool,
 }
 
@@ -84,7 +84,7 @@ impl App {
             if self.set.film.is_some() { self.set.film.as_ref().map_or(0.0, |f| f.start) } else { self.playhead };
         self.edit(|s| s.film = Some(crate::model::Film { path, start }));
         self.home = false;
-        // (chosen again after it went wrong: looked at again)
+        // Chosen again after it went wrong: looked at again.
         self.screen.of = None;
     }
 

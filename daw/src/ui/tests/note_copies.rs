@@ -22,7 +22,7 @@ fn notes_do_not_pile_up() {
         assert!(app.open_clip().unwrap().1.notes.len() > 9, "{how:?}: some were put in");
         assert!(app.status.contains("No room left"), "{how:?}: {}", app.status);
     }
-    // dragged onto another, it's said
+    // Dragged onto another, it's said.
     let mut app = App::new(Set::demo(), None, false);
     let clip = app.set.tracks[3].clips[0].id;
     let _ = app.update(Message::OpenClip(clip));

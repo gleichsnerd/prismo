@@ -21,17 +21,17 @@ pub struct Deck {
     from: mpsc::Receiver<[u8; 3]>,
     _open: Option<midir::MidiInputConnection<()>>,
     to: Option<crate::gear::Sink>,
-    /// what it was last sent for each light
+    /// What it was last sent for each light.
     said: HashMap<u16, Vec<u8>>,
-    /// the first column and row it shows
+    /// The first column and row it shows.
     at: (usize, usize),
-    /// its knobs and faders, by which they are and what they're on
+    /// Its knobs and faders, by which they are and what they're on.
     holds: HashMap<(usize, u64), Hold>,
 }
 
 impl Drop for Deck {
     fn drop(&mut self) {
-        // (back to how it is by itself)
+        // Back to how it is by itself.
         let bye = self.surface.kind.goodbye();
         if let Some(to) = &mut self.to {
             for m in bye {
@@ -44,12 +44,12 @@ impl Drop for Deck {
 #[derive(Default)]
 pub struct Decks {
     pub open: Vec<Deck>,
-    /// those not to be used, by port
+    /// Those not to be used, by port.
     off: Vec<String>,
-    /// others that speak Mackie Control
+    /// Others that speak Mackie Control.
     faders: Vec<String>,
     shown: Option<Instant>,
-    /// when a fader was last moved (the edit's done a little after)
+    /// When a fader was last moved (the edit's done a little after).
     moved: Option<Instant>,
 }
 
@@ -126,7 +126,7 @@ impl Decks {
         from: mpsc::Receiver<[u8; 3]>,
         open: Option<midir::MidiInputConnection<()>>,
     ) {
-        // its other end: the port that's called the most like it
+        // Its other end: the port that's called the most like it.
         let alike = |a: &str| a.chars().zip(port.chars()).take_while(|(a, b)| a == b).count();
         let there = crate::gear::every_port();
         let to =
@@ -195,7 +195,7 @@ impl App {
         for i in 0..self.decks.open.len() {
             while let Ok(m) = self.decks.open[i].from.try_recv() {
                 let d = &mut self.decks.open[i];
-                // (a knob that's been tied to something is that)
+                // A knob that's been tied to something is that.
                 let tied = matches!(d.surface.kind, Kind::Knobs(_))
                     && self.set.mappings.iter().any(|x| x.cc == m[1] && x.channel == (m[0] & 15) + 1);
                 if tied {
@@ -241,7 +241,7 @@ impl App {
                 let (Some(track), row) = (column(col), at.1 + row) else { return };
                 match clips::there(&self.set, track, row) {
                     Some(c) => Message::GridPress(c.id),
-                    // an empty one: record there if it's armed, or else stop what's playing
+                    // An empty one: record there if it's armed, or else stop what's playing.
                     None if self.set.track(track).is_some_and(|t| t.arm) => Message::GridAdd(track, row),
                     None => Message::GridStop(Some(track)),
                 }
@@ -292,7 +292,7 @@ impl App {
             Does::Turn(k, by) => {
                 let Some(t) = column(k).and_then(|id| self.set.track(id)) else { return };
                 self.decks.moved = Some(Instant::now());
-                // (through the middle, where Pan holds on to it)
+                // Through the middle, where Pan holds on to it.
                 let to = t.pan + by * 2.0;
                 Message::Pan(
                     t.id,
@@ -325,7 +325,7 @@ impl App {
         let t = self.track.and_then(|id| self.set.track(id)).filter(|t| t.kind == Track::Instrument)?;
         let main = crate::params::main(&t.instrument);
         let all = if main.is_empty() { crate::params::instrument(&t.instrument) } else { main };
-        // (a choice among a few isn't for a knob)
+        // A choice among a few isn't for a knob.
         let p = all.iter().filter(|p| p.choices.is_empty()).nth(k)?;
         let (_, range, now) = crate::plan::range_of(t, &Target::Instrument { id: p.id.clone() })?;
         Some((t.id, p.id.clone(), range, range.place(now)))
@@ -342,7 +342,7 @@ impl App {
             master: place(self.set.master.volume),
             ..Look::default()
         };
-        // what waits for the beat goes on and off, four times a second
+        // What waits for the beat goes on and off, four times a second.
         let blink = std::time::SystemTime::UNIX_EPOCH.elapsed().is_ok_and(|t| t.as_millis() / 125 % 2 == 0);
         let dim = |c: Rgb, by: u8| c.map(|x| x / by);
         for (k, to) in l.columns.iter_mut().enumerate() {

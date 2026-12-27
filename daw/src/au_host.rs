@@ -183,7 +183,7 @@ pub const kAudioUnitProperty_MIDIOutputCallback: u32 = 48;
 pub const kAudioUnitScope_Global: u32 = 0;
 pub const kAudioUnitScope_Input: u32 = 1;
 pub const kAudioUnitScope_Output: u32 = 2;
-/// a parameter shows its values as a list of names
+/// A parameter shows its values as a list of names.
 pub const kAudioUnitParameterUnit_Indexed: u32 = 1;
 pub const kAudioUnitParameterUnit_Boolean: u32 = 2;
 pub const kAudioUnitParameterFlag_IsWritable: u32 = 1 << 31;
@@ -404,7 +404,7 @@ pub mod sys {
         ready: bool,
         host: Option<HostCallbackInfo>,
         midi: Option<AUMIDIOutputCallbackStruct>,
-        /// notes it was told of, to pass on
+        /// Notes it was told of, to pass on.
         told: Vec<[u8; 3]>,
     }
 
@@ -475,7 +475,7 @@ pub mod sys {
                 unsafe { *size = 4 * n };
                 0
             }
-            // (the synth passes the notes it's given on)
+            // The synth passes the notes it's given on.
             kAudioUnitProperty_MIDIOutputCallbackInfo if unit(u).desc.componentType == kAudioUnitType_MusicDevice => {
                 unsafe { *size = 8 };
                 0
@@ -493,7 +493,7 @@ pub mod sys {
     ) -> OSStatus {
         let x = unit(u);
         match id {
-            // the synth has a second output: the first an octave down in level
+            // The synth has a second output: the first an octave down in level.
             kAudioUnitProperty_ElementCount if scope == kAudioUnitScope_Output => {
                 let n = if x.desc.componentType == kAudioUnitType_MusicDevice { 2 } else { 1 };
                 unsafe { *(data as *mut u32) = n };
@@ -601,7 +601,7 @@ pub mod sys {
             )
         };
         if bus == 1 {
-            // the tempo and the beat, as levels
+            // The tempo and the beat, as levels.
             let (mut beat, mut tempo) = (0.0, 0.0);
             if let Some(h) = x.host {
                 unsafe { (h.beatAndTempoProc.unwrap())(h.hostUserData, &mut beat, &mut tempo) };
@@ -612,7 +612,7 @@ pub mod sys {
         }
         if x.desc.componentType == kAudioUnitType_MusicDevice {
             if let (Some(m), false) = (x.midi, x.told.is_empty()) {
-                // a packet list, laid out as CoreMIDI does
+                // A packet list, laid out as CoreMIDI does.
                 let mut list: Vec<u8> = (x.told.len() as u32).to_ne_bytes().to_vec();
                 for b in x.told.drain(..) {
                     if cfg!(not(target_arch = "x86_64")) {
@@ -638,7 +638,7 @@ pub mod sys {
                 }
             }
         } else {
-            // an effect asks for its input, then scales it
+            // An effect asks for its input, then scales it.
             let Some(cb) = x.callback else { return -10876 };
             let st = unsafe { (cb.inputProc.unwrap())(cb.inputProcRefCon, flags, time, 0, frames, data) };
             if st != 0 {
@@ -765,17 +765,17 @@ pub struct Instance {
 /// The audio thread's end.
 pub struct Processor {
     shared: Arc<Shared>,
-    /// what effects read as their input, set before each render
+    /// What effects read as their input, set before each render.
     input: Box<[Vec<f32>; 2]>,
     out: [Vec<f32>; 2],
-    /// (where the main output waits while the others are fetched)
+    /// Where the main output waits while the others are fetched.
     side: [Vec<f32>; 2],
     ids: Vec<u32>,
     last: Vec<f32>,
     effect: bool,
     time: f64,
     latency: u32,
-    /// what the unit's callbacks read and write while it renders
+    /// What the unit's callbacks read and write while it renders.
     now: Box<UnsafeCell<Now>>,
     made: Box<UnsafeCell<Vec<Event>>>,
     wire: Wire,
@@ -865,7 +865,7 @@ unsafe extern "C" fn take_midi(to: *mut c_void, _: *const AudioTimeStamp, _: u32
             }
         }
         p = unsafe { p.add(10 + len as usize) };
-        // (on ARM each packet starts on a multiple of four)
+        // On ARM each packet starts on a multiple of four.
         if cfg!(not(target_arch = "x86_64")) {
             p = unsafe { p.add(p.align_offset(4)) };
         }
@@ -887,7 +887,7 @@ unsafe extern "C" fn give_input(
     let n = (frames as usize).min(input[0].len());
     for (c, buf) in bl.mBuffers.iter_mut().enumerate().take(bl.mNumberBuffers.min(2) as usize) {
         if buf.mData.is_null() {
-            // it asked for our memory: lend it the input itself
+            // It asked for our memory: lend it the input itself.
             buf.mData = input[c].as_ptr() as *mut c_void;
         } else {
             unsafe { ptr::copy_nonoverlapping(input[c].as_ptr(), buf.mData as *mut f32, n) };
@@ -962,7 +962,7 @@ pub fn load(id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processo
             return Err(format!("it won't take our input ({st})"));
         }
     }
-    // its other outputs, as many as will play in stereo
+    // Its other outputs, as many as will play in stereo.
     let mut outs = 1u32;
     let mut size = 4u32;
     unsafe {
@@ -1158,7 +1158,7 @@ impl Instance {
     }
 
     pub fn close_gui(&self) {
-        // the view goes with the window it lives in
+        // The view goes with the window it lives in.
         self.shared.gui_open.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -1181,7 +1181,7 @@ impl Processor {
         let [a, b, c] = crate::clap_host::midi_bytes(ctl, v);
         self.midi(a as u32, b as u32, c as u32);
     }
-    /// (Of what one note can do alone, Audio Units' MIDI has only pressure.)
+    /// Of what one note can do alone, Audio Units' MIDI has only pressure.
     pub fn expression(&mut self, key: u8, what: crate::instrument::Expression, v: f32) {
         if what == crate::instrument::Expression::Pressure {
             self.midi(0xa0, key as u32, (v * 127.0).round().clamp(0.0, 127.0) as u32);
@@ -1223,7 +1223,7 @@ impl Processor {
             self.out[0][..n].fill(0.0);
             self.out[1][..n].fill(0.0);
         } else {
-            // a unit may hand back its own buffers instead of filling ours
+            // A unit may hand back its own buffers instead of filling ours.
             for c in 0..2 {
                 let p = bl.mBuffers[c].mData as *const f32;
                 if !p.is_null() && p != self.out[c].as_ptr() {
@@ -1239,7 +1239,7 @@ impl Processor {
             *self.now.get() = self.wire.here();
             (*self.made.get()).clear();
         }
-        // (the main one first: that's when a unit works out all of them)
+        // The main one first: that's when a unit works out all of them.
         self.render(0, n);
         std::mem::swap(&mut self.out, &mut self.side);
         for k in 0..self.wire.outs.len() {
@@ -1391,7 +1391,7 @@ mod cocoa {
                 std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
             let make_view: unsafe extern "C" fn(Id, Id, AudioUnit, NSSize) -> Id =
                 std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
-            // a struct this big comes back through memory on Intel (objc_msgSend_stret)
+            // A struct this big comes back through memory on Intel (objc_msgSend_stret).
             #[cfg(target_arch = "x86_64")]
             let frame = |v: Id, s: Id| -> NSRect {
                 let f: unsafe extern "C" fn(*mut NSRect, Id, Id) =
@@ -1403,7 +1403,7 @@ mod cocoa {
             #[cfg(not(target_arch = "x86_64"))]
             let frame: unsafe extern "C" fn(Id, Id) -> NSRect =
                 std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
-            // the bundle, loaded; the factory class by its name
+            // The bundle, loaded; the factory class by its name.
             let bundle = send1(objc_getClass(c"NSBundle".as_ptr()), sel(c"bundleWithURL:"), v.bundle as Id);
             if bundle.is_null() {
                 return Err("its view's bundle won't open".into());
@@ -1458,7 +1458,7 @@ mod tests {
         proc.process(None, &mut out, 4800, false);
         let rms = (out.iter().map(|x| x * x).sum::<f32>() / out.len() as f32).sqrt();
         assert!(rms > 0.05, "it plays: {rms}");
-        // a parameter move lands, and state comes back
+        // A parameter move lands, and state comes back.
         proc.set_param(0, 0.0);
         let saved = inst.save().unwrap();
         proc.set_param(0, 0.8);
@@ -1467,7 +1467,7 @@ mod tests {
         proc.process(None, &mut out, 4800, false);
         assert!(out.iter().all(|x| x.abs() < 1e-6), "level 0 is silent");
 
-        // where the song is reaches it, and its other output and the notes it passes on come back
+        // Where the song is reaches it, and its other output and the notes it passes on come back.
         assert_eq!(inst.offers, Offers { outs: vec!["Output 2".into()], notes: true });
         proc.wire().begin(Now { tempo: 90.0, beat: 8.0, per_frame: 0.0, ..Now::default() });
         proc.note_on(64, 1.0);
@@ -1477,7 +1477,7 @@ mod tests {
         let n: Vec<_> = proc.wire().notes.iter().map(|e| (e.frame, e.on, e.key)).collect();
         assert_eq!(n[n.len() - 2..], [(3, true, 64), (3, false, 69)]);
 
-        // the effect pulls its input through the callback
+        // The effect pulls its input through the callback.
         let fx = l.iter().find(|i| !i.instrument).unwrap();
         let (fi, mut fp) = load(&fx.id, 48000.0, 256).unwrap();
         fp.set_param(0, 0.5);

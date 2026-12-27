@@ -47,7 +47,7 @@ pub fn yin(x: &[f32], rate: f32) -> Option<f32> {
     while tau + 1 < n && dn[tau + 1] < dn[tau] {
         tau += 1;
     }
-    // parabolic interpolation
+    // Parabolic interpolation
     let (a, b, c) = (dn[tau - 1], dn[tau], dn[tau + 1]);
     let shift = 0.5 * (a - c) / (a - 2.0 * b + c).max(1e-9);
     Some(rate / (tau as f32 + shift.clamp(-1.0, 1.0)))
@@ -100,7 +100,7 @@ impl App {
         }
         self.sync();
         if self.player.is_some() {
-            // the new player hasn't been told any of this
+            // The new player hasn't been told any of this.
             (self.watching, self.focus) = (u64::MAX, u64::MAX);
             self.bluetooth_again();
             let said = std::mem::take(&mut self.status);
@@ -135,7 +135,7 @@ impl App {
     pub(super) fn sync(&mut self) {
         self.stale = true;
         self.plan = plan::plan(&self.set);
-        // an audio track armed: now there's a use for the input
+        // An audio track armed: now there's a use for the input.
         let comes_back = |t: &crate::model::Track| {
             matches!(t.instrument, Instrument::Gear { hear: Some(_), .. })
                 || t.devices.iter().any(|d| d.kind == "outside")
@@ -146,7 +146,7 @@ impl App {
             o.listen();
         }
         if self.player.is_none() {
-            // no sound card: plugins still load, for their controls and windows
+            // No sound card: plugins still load, for their controls and windows.
             let mut want: Vec<(u64, Option<Instrument>, Option<crate::model::Device>)> = Vec::new();
             for t in self.set.all_tracks() {
                 if matches!(t.instrument, Instrument::Plugin { .. })
@@ -184,7 +184,7 @@ impl App {
             match self.sent.get(&t.id) {
                 Some(old) if old == &t.instrument => {}
                 Some(old) if old.same_base(&t.instrument) => {
-                    // only values changed: set the ones that differ
+                    // Only values changed: set the ones that differ.
                     for (id, v) in t.instrument.values() {
                         if old.value(id) != Some(*v)
                             && let Some(i) = crate::params::index_of(&t.instrument, id)
@@ -192,7 +192,7 @@ impl App {
                             values.push((t.id, i, *v));
                         }
                     }
-                    // values gone back to their defaults
+                    // Values gone back to their defaults.
                     for (id, _) in old.values() {
                         if t.instrument.value(id).is_none()
                             && let Some(i) = crate::params::index_of(&t.instrument, id)
@@ -235,7 +235,7 @@ impl App {
         for t in self.set.all_tracks() {
             for d in &t.devices {
                 live.insert(d.id);
-                // (a box outside that's plugged in elsewhere, or takes another time, is another)
+                // A box outside that's plugged in elsewhere, or takes another time, is another.
                 if d.kind == "outside" {
                     let now = [d.params[0].to_bits(), d.params[4].to_bits()];
                     if self.boxes.insert(d.id, now).is_some_and(|was| was != now) {
@@ -257,7 +257,7 @@ impl App {
             }
         }
         self.sent_devices.retain(|d| live.contains(d));
-        // a plugin whose track or device has gone (its window with it)
+        // A plugin whose track or device has gone (its window with it).
         let gone: Vec<u64> = self
             .plugins
             .keys()
@@ -278,7 +278,7 @@ impl App {
         }
         let mut set = self.set.clone();
         if self.lead.is_some() {
-            // (whoever's followed says how fast: the song's own changes wait till it's alone)
+            // Whoever's followed says how fast: the song's own changes wait till it's alone.
             set.tempo_changes.clear();
         }
         let song =
@@ -322,7 +322,7 @@ impl App {
     }
 
     pub(super) fn send_pool(&mut self) {
-        // (how long a sound is was needed to bring what's backwards in an older song up to date)
+        // How long a sound is was needed to bring what's backwards in an older song up to date.
         let (pool, rate) = (&self.pool, self.rate);
         let long = |id| pool.sounds.get(&id).map(|a| a.frames as f64 / rate);
         let old = |c: &crate::model::Clip| c.audio.as_ref().is_some_and(|p| p.from_end && long(p.sound).is_some());
@@ -379,7 +379,7 @@ impl App {
 
     /// A controller message: learning, mappings, and the script's handlers.
     pub(super) fn midi_in(&mut self, m: [u8; 3]) {
-        // (a clock ticking isn't somebody playing)
+        // A clock ticking isn't somebody playing.
         if m[0] < 0xf0 {
             self.touched = Some(std::time::Instant::now());
         }
@@ -464,14 +464,14 @@ impl App {
             self.sync();
         }
         if let Some((i, at, last)) = self.snap_at {
-            // reached the bar, or went round the loop (which ends on one)
+            // Reached the bar, or went round the loop (which ends on one).
             if self.playhead >= at - 1e-3 || self.playhead < last - 1e-3 {
                 self.snap_at = None;
                 return self.update(Message::SnapshotRecall(i));
             }
             self.snap_at = Some((i, at, self.playhead));
         }
-        // plugins' main-thread chores, and what their windows ask
+        // Plugins' main-thread chores, and what their windows ask.
         let mut tasks = Vec::new();
         let mut restarted = vec![];
         for (owner, p) in &self.plugins {
@@ -512,7 +512,7 @@ impl App {
             self.rec_rounds += 1;
         }
         if !self.recording {
-            // (just asked to play, it may not have begun: that's not to be taken for having stopped)
+            // Just asked to play, it may not have begun: that's not to be taken for having stopped.
             let now = p.shared.playing();
             let begun = now || self.asked.is_none_or(|t| t.elapsed() > Duration::from_millis(400));
             if begun {
@@ -538,7 +538,7 @@ impl App {
             self.rec_audio_from = p.shared.rec_from();
         }
         while let Ok(x) = p.audio.pop() {
-            // a frame of each track in turn, left and right
+            // A frame of each track in turn, left and right.
             if !self.rec_files.is_empty() {
                 let i = self.rec_frames / 2 % self.rec_files.len();
                 if let Some(w) = &mut self.rec_files[i].w {
@@ -555,14 +555,14 @@ impl App {
         if self.playing {
             self.peaked(loudest);
         }
-        // the count's over
+        // The count's over
         if self.recording
             && self.rec_from.is_some_and(|f| self.playhead >= f)
             && (self.status.ends_with(THEN_PLAY) || self.status == RUN_UP)
         {
             self.status = self.recording_line();
         }
-        // what the script thread says
+        // What the script thread says.
         let mut calls = vec![];
         if let Some(s) = &self.script {
             while let Ok(m) = s.rx.try_recv() {
@@ -580,12 +580,12 @@ impl App {
             self.apply_calls(calls);
         }
         let Some(p) = &mut self.player else { return };
-        // follow the playhead
+        // Follow the playhead
         let visible = 1100.0 / self.zoom as f64;
         if self.playing && (self.playhead < self.scroll || self.playhead > self.scroll + visible) {
             self.scroll = (self.playhead - visible * 0.1).max(0.0);
         }
-        // what the watched device hears
+        // What the watched device hears.
         if focus != self.focus {
             self.focus = focus;
             p.send(Command::Focus(focus));
@@ -619,7 +619,7 @@ impl App {
             return;
         }
         let x = &self.tap[self.tap.len() - n..];
-        // spectrum: a Hann window and an FFT, in dB, on a log scale of 96 bands
+        // Spectrum: a Hann window and an FFT, in dB, on a log scale of 96 bands.
         let mut planner = rustfft::FftPlanner::<f32>::new();
         let fft = planner.plan_fft_forward(n);
         let mut buf: Vec<rustfft::num_complex::Complex<f32>> = x
@@ -653,7 +653,7 @@ impl App {
         if self.spectrum.len() != bands {
             self.spectrum = spec;
         }
-        // the tuner: YIN on the latest window
+        // The tuner: YIN on the latest window.
         self.tuner = yin(x, rate).map(|hz| {
             let a4 = self
                 .track

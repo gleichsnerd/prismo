@@ -13,13 +13,13 @@ use crate::model::{Kind, MASTER, Set, Source, Target};
 pub enum Moves {
     Volume,
     Pan,
-    /// a send, by its index in the track's sends
+    /// A send, by its index in the track's sends.
     Send(usize),
-    /// a device's parameter: the device's index in the chain, the parameter's
+    /// A device's parameter: the device's index in the chain, the parameter's.
     Device(usize, usize),
-    /// an instrument parameter, by its index in the instrument's list
+    /// An instrument parameter, by its index in the instrument's list.
     Instrument(usize),
-    /// a knob of the track's own, by its place among the modulators
+    /// A knob of the track's own, by its place among the modulators.
     Knob(usize),
 }
 
@@ -31,7 +31,7 @@ pub struct Carry {
     pub lo: f32,
     pub hi: f32,
     pub base: f32,
-    /// the track has a line of its own for it
+    /// The track has a line of its own for it.
     pub lane: bool,
 }
 
@@ -68,7 +68,7 @@ impl Range {
             (v - self.min) / (self.max - self.min)
         }
     }
-    /// `v` moved by `by` (a fraction of the range), along the way the control moves
+    /// `v` moved by `by` (a fraction of the range), along the way the control moves.
     pub fn moved(&self, v: f32, by: f32) -> f32 {
         if self.max <= self.min {
             return v;
@@ -86,12 +86,12 @@ impl Range {
 /// One thing a modulator moves.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModRoute {
-    /// the modulator's index in the track's list
+    /// The modulator's index in the track's list.
     pub m: usize,
     pub moves: Moves,
     pub depth: f32,
     pub range: Range,
-    /// the control's value when nothing else moves it
+    /// The control's value when nothing else moves it.
     pub base: f32,
 }
 
@@ -102,42 +102,42 @@ pub const MAX_SENDS: usize = 16;
 pub struct Slot {
     pub id: u64,
     pub kind: Kind,
-    /// the slot this one plays into (None: the master's own output)
+    /// The slot this one plays into (None: the master's own output).
     pub out: Option<usize>,
-    /// sends: the return's slot, and whether pre-fader
+    /// Sends: the return's slot, and whether pre-fader.
     pub sends: Vec<(usize, bool)>,
-    /// each device's sidechain source slot, by device index
+    /// Each device's sidechain source slot, by device index.
     pub keys: Vec<Option<usize>>,
-    /// automation: lane index and what it moves
+    /// Automation: lane index and what it moves.
     pub lanes: Vec<(usize, Moves)>,
-    /// what its clips move while they play
+    /// What its clips move while they play.
     pub carries: Vec<Carry>,
-    /// modulation routes
+    /// Modulation routes
     pub mods: Vec<ModRoute>,
-    /// heard (mute and solo worked out)
+    /// Heard (mute and solo worked out).
     pub audible: bool,
 }
 
 /// One thing a bus adds in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pull {
-    /// a slot's output
+    /// A slot's output
     Out(usize),
-    /// a slot's send, by its index in that slot's sends
+    /// A slot's send, by its index in that slot's sends.
     Send(usize, usize),
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
-    /// one per track in the set's order, then the master
+    /// One per track in the set's order, then the master.
     pub slots: Vec<Slot>,
-    /// slot indices in processing order (the master last)
+    /// Slot indices in processing order (the master last).
     pub order: Vec<usize>,
-    /// what each slot adds up, in the order it does (so a sum never depends on who's first)
+    /// What each slot adds up, in the order it does (so a sum never depends on who's first).
     pub pulls: Vec<Vec<Pull>>,
-    /// which slots must play before which: ones that share no sound can go at once
+    /// Which slots must play before which: ones that share no sound can go at once.
     pub graph: Graph,
-    /// the slots that wait for nothing
+    /// The slots that wait for nothing.
     pub first: Vec<usize>,
 }
 
@@ -182,7 +182,7 @@ pub fn plan(set: &Set) -> Plan {
     let index =
         |id: u64| -> Option<usize> { if id == MASTER { Some(n) } else { set.tracks.iter().position(|t| t.id == id) } };
     let any_solo = set.tracks.iter().any(|t| t.solo);
-    // a track is soloed if it, a group above it, or a track inside it is
+    // A track is soloed if it, a group above it, or a track inside it is.
     let soloed = |id: u64| -> bool {
         let t = set.track(id).unwrap();
         if t.solo {
@@ -201,7 +201,7 @@ pub fn plan(set: &Set) -> Plan {
                 break;
             }
         }
-        // a sound is heard with its layers, and a layer with what it's a layer of
+        // A sound is heard with its layers, and a layer with what it's a layer of.
         if set.source(id).is_some_and(|s| s.solo) || set.layers(id).any(|l| l.solo) {
             return true;
         }
@@ -295,7 +295,7 @@ pub fn plan(set: &Set) -> Plan {
                             let spec = crate::params::instrument(&t.instrument).get(i)?;
                             (Moves::Instrument(i), Range::of(spec), t.instrument.at(id, spec.def))
                         }
-                        // (nothing turns a knob of one's own but a hand, or what's drawn)
+                        // Nothing turns a knob of one's own but a hand, or what's drawn.
                         Target::Knob { .. } => return None,
                     };
                     Some(ModRoute { m: mi, moves, depth: r.depth, range, base })
@@ -303,14 +303,14 @@ pub fn plan(set: &Set) -> Plan {
                 .collect();
             let audible = match t.kind {
                 Kind::Master | Kind::Return => !t.mute,
-                // (one that only takes the notes a plugin makes can well be with that one muted)
+                // One that only takes the notes a plugin makes can well be with that one muted.
                 _ if set.source(t.id).is_some_and(|s| s.mute) && !t.hears.is_some_and(|h| h.made) => false,
                 _ => !t.mute && (!any_solo || soloed(t.id)),
             };
             Slot { id: t.id, kind: t.kind, out, sends, keys, lanes, carries, mods, audible }
         })
         .collect();
-    // a group routed into itself or round in a circle plays into the master instead
+    // A group routed into itself or round in a circle plays into the master instead.
     for i in 0..n {
         let mut seen = vec![false; n + 1];
         let mut at = slots[i].out;
@@ -342,7 +342,7 @@ pub fn plan(set: &Set) -> Plan {
         d
     };
     let mut order: Vec<usize> = (0..n).filter(|&i| matches!(slots[i].kind, Kind::Instrument | Kind::Audio)).collect();
-    // (what comes out of another track, after it: an output of a plugin that's played by another)
+    // What comes out of another track, after it: an output of a plugin that's played by another.
     let after = |i: usize| {
         let mut at = &set.tracks[i];
         let mut k = 0;
@@ -367,7 +367,7 @@ pub fn plan(set: &Set) -> Plan {
 }
 
 /// What each slot adds up. (One that plays into a slot before it in the order isn't heard
-/// there: that slot has been and gone.)
+/// there: that slot has been and gone.).
 fn pulls(slots: &[Slot], order: &[usize]) -> Vec<Vec<Pull>> {
     let mut out: Vec<Vec<Pull>> = vec![vec![]; slots.len()];
     let mut gone = vec![false; slots.len()];
@@ -455,7 +455,7 @@ mod tests {
         assert_eq!(names, ["Kick", "Lead", "Inner bus", "Drums bus", "Verb", "Master"]);
         assert_eq!(p.slots[p.slot_of(kick).unwrap()].out, p.slot_of(inner));
         assert_eq!(p.slots[p.slot_of(lead).unwrap()].sends, vec![(p.slot_of(r).unwrap(), false)]);
-        // a circle plays into the master
+        // A circle plays into the master.
         s.track_mut(g).unwrap().output = Some(inner);
         let p = plan(&s);
         assert!(
@@ -474,7 +474,7 @@ mod tests {
         let c = s.add_track("C", Instrument::kit());
         s.track_mut(a).unwrap().output = Some(bus);
         s.track_mut(b).unwrap().sends.push(Send { to: verb, level: -6.0, pre: true });
-        // A ducks under C, which comes after it: C waits, so that A hears its last block whole
+        // A ducks under C, which comes after it: C waits, so that A hears its last block whole.
         s.add_device(a, "compressor");
         s.track_mut(a).unwrap().devices[0].sidechain = Some(c);
         let p = plan(&s);
@@ -487,7 +487,7 @@ mod tests {
         assert_eq!(p.pulls[verb], [Pull::Send(b, 0)]);
         assert_eq!(p.pulls[m], [Pull::Out(b), Pull::Out(c), Pull::Out(bus), Pull::Out(verb)]);
         assert_eq!(p.graph.needs[m], 4);
-        // every edge goes forward in the order, so a block always ends
+        // Every edge goes forward in the order, so a block always ends.
         let place = |i| p.order.iter().position(|&x| x == i).unwrap();
         for (i, f) in p.graph.feeds.iter().enumerate() {
             assert!(f.iter().all(|&j| place(i) < place(j)));

@@ -13,7 +13,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Asked {
     Open(PathBuf),
-    /// to quit, with something unsaved
+    /// To quit, with something unsaved.
     Quit,
 }
 
@@ -23,7 +23,7 @@ pub static UNSAVED: AtomicBool = AtomicBool::new(false);
 type Ends = (UnboundedSender<Asked>, Option<UnboundedReceiver<Asked>>);
 static ASKED: Mutex<Option<Ends>> = Mutex::new(None);
 
-/// Something's asked for. (They wait until somebody's listening.)
+/// Something's asked for. (They wait until somebody's listening.).
 pub fn push(p: Asked) {
     let mut a = ASKED.lock().unwrap_or_else(|e| e.into_inner());
     let (tx, rx) = unbounded();
@@ -70,7 +70,7 @@ mod mac {
         }};
     }
 
-    /// application:openFiles: with an array of their paths.
+    /// Application:openFiles: with an array of their paths.
     extern "C" fn open_files(_: Id, _: Id, app: Id, names: Id) {
         unsafe {
             for i in 0..send!(names, c"count"; usize) {
@@ -80,15 +80,15 @@ mod mac {
                     super::push(super::Asked::Open(OsStr::from_bytes(CStr::from_ptr(path).to_bytes()).into()));
                 }
             }
-            // done (0: it went well)
+            // Done (0: it went well).
             send!(app, c"replyToOpenOrPrint:", 0 => usize; ());
         }
     }
 
-    /// applicationShouldTerminate: (Cmd+Q, Quit in the Dock, or shutting down). 1 is yes, 0 no.
+    /// ApplicationShouldTerminate: (Cmd+Q, Quit in the Dock, or shutting down). 1 is yes, 0 no.
     extern "C" fn should_quit(_: Id, _: Id, _: Id) -> usize {
         if super::UNSAVED.load(std::sync::atomic::Ordering::Relaxed) {
-            // the window asks, and quits by itself if that's what's wanted
+            // The window asks, and quits by itself if that's what's wanted.
             super::push(super::Asked::Quit);
             return 0;
         }
@@ -110,7 +110,7 @@ mod mac {
             let quits = class_addMethod(class, sel, quit, c"Q@:@".as_ptr());
             let sel = sel_registerName(c"application:openFiles:".as_ptr());
             if class_addMethod(class, sel, open_files, c"v@:@@".as_ptr()) || quits {
-                // (what it can do is noted when it's set)
+                // What it can do is noted when it's set.
                 send!(app, c"setDelegate:", delegate => Id; ());
             }
         }

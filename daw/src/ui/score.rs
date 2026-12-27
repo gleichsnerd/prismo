@@ -57,7 +57,7 @@ impl App {
                 }),
             );
         }
-        // live values beside it
+        // Live values beside it.
         let mut live = column![text("Live").size(11).font(SANS).color(DIM())].spacing(6);
         for (si, t) in self.set.tracks.iter().enumerate() {
             let (l, r) = self.meters.get(si).copied().unwrap_or((0.0, 0.0));

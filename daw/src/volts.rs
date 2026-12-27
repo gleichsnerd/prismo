@@ -50,17 +50,17 @@ pub struct Volts {
     rate: f32,
     p: [f32; 8],
     to: Option<Producer<f32>>,
-    /// the keys down, the last pressed last, and how hard each was
+    /// The keys down, the last pressed last, and how hard each was.
     down: Vec<(u8, f32)>,
     bend: f32,
     note: f32,
-    /// the note there now, in volts (none yet: the first doesn't glide)
+    /// The note there now, in volts (none yet: the first doesn't glide).
     now: Option<f32>,
     hard: f32,
-    /// frames since it was struck
+    /// Frames since it was struck.
     since: usize,
     shape: f32,
-    /// what's held back, so it's heard with everything else
+    /// What's held back, so it's heard with everything else.
     line: Vec<[f32; 2]>,
     at: usize,
     delay: usize,
@@ -116,7 +116,7 @@ impl Volts {
     }
     pub fn render(&mut self, frames: usize) {
         let [right, octave, tune, glide, attack, release, gate, full] = self.p;
-        // middle C is no volts
+        // Middle C is no volts.
         let want = (self.note + self.bend + tune / 100.0 - 60.0) / 12.0 + octave.round();
         let near = |ms: f32| if ms < 0.1 { 1.0 } else { 1.0 - (-1.0 / (ms / 1000.0 / 3.0 * self.rate)).exp() };
         let (glide, up, down) = (near(glide), near(attack), near(release));
@@ -159,12 +159,12 @@ mod tests {
         let mut v = Volts::new(Some(tx), 48000.0);
         let mut run = |v: &mut Volts, n: usize| -> Vec<(f32, f32)> {
             v.render(n);
-            // (ten volts at its loudest)
+            // Ten volts at its loudest.
             (0..n).map(|_| (rx.pop().unwrap() * 10.0, rx.pop().unwrap() * 10.0)).collect()
         };
         let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} {b}");
         assert_eq!(run(&mut v, 10)[9], (0.0, 0.0));
-        // an octave over middle C is a volt; a fifth more, seven twelfths; under it, less than none
+        // An octave over middle C is a volt; a fifth more, seven twelfths; under it, less than none.
         v.note_on(72, 1.0);
         let x = run(&mut v, 480);
         near(x[0].0, 1.0);
@@ -181,26 +181,26 @@ mod tests {
         near(x[0].0, 1.0);
         v.note_on(48, 0.5);
         near(run(&mut v, 10)[0].0, -1.0);
-        // bent, tuned, moved an octave
+        // Bent, tuned, moved an octave.
         v.bend(2.0);
         v.set(1, 1.0);
         v.set(2, 50.0);
         near(run(&mut v, 10)[0].0, 2.5 / 12.0);
-        // gliding, it gets there
+        // Gliding, it gets there.
         v.bend(0.0);
         v.set(2, 0.0);
         v.set(3, 100.0);
         v.note_on(60, 0.5);
         let x = run(&mut v, 9600);
         assert!(x[1000].0 > 0.2 && x[1000].0 < 0.99 && (x[9599].0 - 1.0).abs() < 0.01, "{} {}", x[1000].0, x[9599].0);
-        // as it's struck: five thousandths of a second, however long it's held
+        // As it's struck: five thousandths of a second, however long it's held.
         v.set(0, 1.0);
         v.note_on(62, 1.0);
         assert_eq!(run(&mut v, 9600).iter().filter(|f| f.1 > 4.9).count(), 240);
         v.set(0, 2.0);
         v.note_on(62, 0.4);
         near(run(&mut v, 10)[9].1, 2.0);
-        // kept back, to be heard with the rest
+        // Kept back, to be heard with the rest.
         v.set(0, 0.0);
         v.set(3, 0.0);
         v.note_off(62);

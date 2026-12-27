@@ -38,7 +38,7 @@ const EVENTS: usize = 512;
 #[derive(Clone, Copy, Default)]
 struct Ev {
     /// 0 note on, 1 note off, 2 parameter, 3 all notes off, 4 a controller (`index`: its
-    /// number, 128 pressure, 129 the pitch wheel), 5 one note's bend, 6 pressure, 7 slide
+    /// number, 128 pressure, 129 the pitch wheel), 5 one note's bend, 6 pressure, 7 slide.
     kind: u32,
     key: u32,
     index: u32,
@@ -51,22 +51,22 @@ struct Shm {
     req: AtomicU64,
     done: AtomicU64,
     frames: AtomicU32,
-    /// 0: render (an instrument), 1: process the input in place (an effect)
+    /// 0: render (an instrument), 1: process the input in place (an effect).
     mode: AtomicU32,
     events: AtomicU32,
-    /// set when a window of the child's own is closed there
+    /// Set when a window of the child's own is closed there.
     closed: AtomicU32,
     ev: [Ev; EVENTS],
-    /// how the audio thread is scheduled, for the child's to be the same
+    /// How the audio thread is scheduled, for the child's to be the same.
     priority: AtomicU64,
-    /// where the song is
+    /// Where the song is.
     now: Now,
-    /// the notes it made: `index` is the frame
+    /// The notes it made: `index` is the frame.
     made: AtomicU32,
     notes: [Ev; NOTES],
     input: [f32; 2 * MAX],
     output: [f32; 2 * MAX],
-    /// its other outputs
+    /// Its other outputs
     outs: [[f32; 2 * MAX]; OUTS],
 }
 
@@ -156,7 +156,7 @@ struct Proc {
 struct Shared {
     map: Map,
     dead: AtomicBool,
-    /// how many times its process has started (the player sends its values again on a change)
+    /// How many times its process has started (the player sends its values again on a change).
     epoch: AtomicU32,
 }
 
@@ -177,12 +177,12 @@ pub struct Instance {
     id: String,
     rate: f64,
     gui: Option<(String, bool)>,
-    /// the state to give it back if it starts again
+    /// The state to give it back if it starts again.
     last_state: Mutex<Option<Vec<u8>>>,
     last_save: Mutex<Instant>,
-    /// times it has been started again since last asked
+    /// Times it has been started again since last asked.
     restarts: AtomicU32,
-    /// the open window: inside this one of ours, or (None) its process's own
+    /// The open window: inside this one of ours, or (None) its process's own.
     window: Mutex<Option<Option<usize>>>,
 }
 
@@ -195,9 +195,9 @@ pub struct Processor {
     latency: u32,
     rate: f64,
     epoch: u32,
-    /// it hasn't answered since then
+    /// It hasn't answered since then.
     late: Option<Instant>,
-    /// the audio thread's, once it has played
+    /// The audio thread's, once it has played.
     priority: Option<u64>,
     wire: Wire,
 }
@@ -403,7 +403,7 @@ impl Instance {
         }
     }
     pub fn gui_requests(&self) -> (Option<(u32, u32)>, bool) {
-        // closed over there: it isn't opened again if the process restarts
+        // Closed over there: it isn't opened again if the process restarts.
         let closed = self.shared.map.shm().closed.swap(0, Ordering::Relaxed) != 0;
         if closed {
             *self.window.lock().unwrap() = None;
@@ -480,7 +480,7 @@ impl Processor {
             self.events.clear();
             return false;
         }
-        // started again: it has its last saved state; the values set here since go again
+        // Started again: it has its last saved state; the values set here since go again.
         let epoch = self.shared.epoch.load(Ordering::Relaxed);
         if epoch != self.epoch {
             self.epoch = epoch;
@@ -492,7 +492,7 @@ impl Processor {
             self.late = None;
         }
         if let Some(since) = self.late {
-            // a slow answer isn't a crash: silence until it comes, and what's been played since
+            // A slow answer isn't a crash: silence until it comes, and what's been played since
             // is kept for it. After a good while of nothing, it's stuck.
             if shm.done.load(Ordering::Acquire) != shm.req.load(Ordering::Relaxed) {
                 if since.elapsed() > STUCK {
@@ -510,7 +510,7 @@ impl Processor {
         shm.frames.store(n as u32, Ordering::Relaxed);
         shm.mode.store(mode, Ordering::Relaxed);
         shm.now = self.wire.here();
-        // (asked for once: which thread it is doesn't change what that is)
+        // Asked for once: which thread it is doesn't change what that is.
         if self.priority.is_none() {
             let p = crate::cores::own_priority();
             self.priority = Some(p);
@@ -518,7 +518,7 @@ impl Processor {
         }
         let want = shm.req.load(Ordering::Relaxed) + 1;
         shm.req.store(want, Ordering::Release);
-        // as long as the block lasts, and a little more: then this one goes without
+        // As long as the block lasts, and a little more: then this one goes without.
         let budget = Duration::from_secs_f64((n as f64 / self.rate) * 4.0).max(Duration::from_millis(30));
         let start = Instant::now();
         let mut spins = 0u32;
@@ -528,8 +528,8 @@ impl Processor {
                 std::hint::spin_loop();
                 continue;
             }
-            // (each of these can take milliseconds on a busy computer: the time's looked at
-            // every time, and after the first few the processor's truly let go of)
+            // Each of these can take milliseconds on a busy computer: the time's looked at
+            // every time, and after the first few the processor's truly let go of.
             let waited = start.elapsed();
             if waited < Duration::from_millis(1) {
                 std::thread::yield_now();
@@ -590,7 +590,7 @@ impl Processor {
         while done < frames {
             let n = (frames - done).min(MAX);
             self.shared.map.shm().input[..2 * n].copy_from_slice(&io[2 * done..2 * (done + n)]);
-            // a gone effect passes its input through
+            // A gone effect passes its input through.
             if self.run(n, 1) {
                 io[2 * done..2 * (done + n)].copy_from_slice(&self.shared.map.shm().output[..2 * n]);
             }
@@ -631,13 +631,13 @@ pub fn host_main(args: &[String]) -> ! {
         latency: proc.latency(),
         gui,
     };
-    // start where the parent is (a restart joins a running count). That's looked at before it's
+    // Start where the parent is (a restart joins a running count). That's looked at before it's
     // told this is ready: what it asks from then on is all to be played.
     let last = map.shm().req.load(Ordering::Acquire);
     map.shm().done.store(last, Ordering::Release);
     say(&format!("hello {}", serde_json::to_string(&hello).unwrap_or_default()));
 
-    // commands, read on their own thread
+    // Commands, read on their own thread.
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     std::thread::spawn(move || {
         for l in std::io::stdin().lock().lines() {
@@ -651,7 +651,7 @@ pub fn host_main(args: &[String]) -> ! {
             }
         }
     });
-    // the playing, on a thread of its own
+    // The playing, on a thread of its own.
     let map = Arc::new(map);
     let stop = Arc::new(AtomicBool::new(false));
     let player = {
@@ -745,7 +745,7 @@ fn serve(shm: &mut Shm, proc: &mut crate::clap_host::Processor, mut last: u64, s
 /// A window of the child's own.
 #[derive(Default)]
 struct Own {
-    /// there has been one
+    /// There has been one.
     #[cfg(target_os = "macos")]
     used: bool,
     #[cfg(target_os = "macos")]
@@ -755,7 +755,7 @@ struct Own {
 /// The child's main thread: the parent's questions, the plugin's chores, its window.
 struct Host {
     inst: crate::clap_host::Instance,
-    /// to say its own window was closed
+    /// To say its own window was closed.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     map: Arc<Map>,
     stop: Arc<AtomicBool>,
@@ -776,13 +776,13 @@ impl Host {
         match rx.recv_timeout(wait) {
             Ok(c) => Some(c),
             Err(Timeout) => None,
-            // the parent is gone
+            // The parent is gone.
             Err(Disconnected) => self.quit(),
         }
     }
 
     fn quit(&mut self) -> ! {
-        // the plugin isn't left playing while its library is taken down
+        // The plugin isn't left playing while its library is taken down.
         self.stop.store(true, Ordering::Relaxed);
         if let Some(p) = self.player.take() {
             let _ = p.join();

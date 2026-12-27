@@ -16,12 +16,12 @@ use crate::reader::{self, Heard};
 
 #[derive(Default)]
 pub struct Round {
-    /// Tab goes round the window
+    /// Tab goes round the window.
     pub on: bool,
-    /// the control that's come to
+    /// The control that's come to.
     pub at: Option<u64>,
     pub seen: Vec<Node>,
-    /// how many of the screen's dots there are to one of iced's
+    /// How many of the screen's dots there are to one of iced's.
     pub scale: f32,
     told: String,
 }
@@ -77,7 +77,7 @@ impl App {
             ("Enter", Some(n)) => self.ask(n.key, Ask::Press),
             ("Up" | "Right", Some(n)) if n.range.is_some() => self.ask(n.key, Ask::Step(1.0)),
             ("Down" | "Left", Some(n)) if n.range.is_some() => self.ask(n.key, Ask::Step(-1.0)),
-            // (down is on through a list, and up is back)
+            // Down is on through a list, and up is back.
             ("Down", Some(n)) if n.role == Role::Choice => self.ask(n.key, Ask::Step(1.0)),
             ("Up", Some(n)) if n.role == Role::Choice => self.ask(n.key, Ask::Step(-1.0)),
             _ => return None,
@@ -118,14 +118,14 @@ impl App {
         if n.scrolls.is_empty() {
             return to;
         }
-        // (it may be further down the page than can be seen, and then the page is to go there)
+        // It may be further down the page than can be seen, and then the page is to go there.
         to.chain(operate(super::say::reveal(&n)).discard()).chain(self.look())
     }
 
     /// What was found when it was looked for.
     pub(super) fn seen(&mut self, nodes: Vec<Node>) {
         let same = nodes == self.round.seen;
-        // the control that was come to may have gone: its place is kept
+        // The control that was come to may have gone: its place is kept.
         if !same
             && let Some(was) = self.round.at.and_then(|k| self.round.seen.iter().position(|n| n.key == k))
             && !nodes.iter().any(|n| Some(n.key) == self.round.at)
@@ -141,7 +141,7 @@ impl App {
 
     /// Tell a reader, if there's something new.
     fn tell(&mut self, same: bool) {
-        // in a list that's being gone through while typing, it's the line that's come to
+        // In a list that's being gone through while typing, it's the line that's come to.
         let line = self.round.seen.iter().find(|n| n.role == Role::Item && n.on == Some(true));
         let at = if self.palette.is_some() { line.map(|n| n.key).or(self.round.at) } else { self.round.at };
         let told = format!("{at:?} {}", self.status);
@@ -190,7 +190,7 @@ impl App {
     /// The page, with a line round what's been come to.
     pub(super) fn ringed<'a>(&'a self, page: Element<'a, Message>) -> Element<'a, Message> {
         let ring = self.round.now().filter(|_| self.round.on).map(|n| Ring { at: n.bounds, words: n.words() });
-        // (always a layer, so nothing under it forgets itself when it comes and goes)
+        // Always a layer, so nothing under it forgets itself when it comes and goes.
         stack![page, iced::widget::canvas(ring.unwrap_or_default()).width(Fill).height(Fill)].into()
     }
 
@@ -254,7 +254,7 @@ impl App {
         order.sort_by(|a, b| {
             c.notes[*a].start.total_cmp(&c.notes[*b].start).then(c.notes[*a].key.cmp(&c.notes[*b].key))
         });
-        // (more than these would take longer to go through than to play)
+        // More than these would take longer to go through than to play.
         let words = |(at, i): (usize, usize)| {
             let n = &c.notes[i];
             let pad = pads.and_then(|p| p.iter().find(|p| p.0 == n.key));
@@ -295,7 +295,7 @@ impl canvas::Program<Message> for Ring {
         );
         f.stroke(&at, Stroke::default().with_width(6.0).with_color(alpha(AMBER(), 0.18)));
         f.stroke(&at, Stroke::default().with_width(2.0).with_color(AMBER()));
-        // what it is, by it: its name may be only a sign or a picture
+        // What it is, by it: its name may be only a sign or a picture.
         let wide = self.words.chars().count().min(60) as f32 * 6.6 + 16.0;
         let below = self.at.y + self.at.height + 8.0;
         let y = if below + 22.0 > b.height { self.at.y - 30.0 } else { below };

@@ -40,7 +40,7 @@ pub fn look(dir: &Path, want: &[String]) -> HashMap<String, PathBuf> {
                 dirs.clear();
                 break;
             }
-            // (links aren't followed: they can go round in circles)
+            // Links aren't followed: they can go round in circles.
             let Ok(kind) = e.file_type() else { continue };
             let file = e.file_name().to_string_lossy().to_lowercase();
             if kind.is_dir() {
@@ -103,7 +103,7 @@ mod tests {
         let want = ["/Users/me/packs/909/kick.wav", "C:\\packs\\808\\Kick.wav", "/gone/snare.wav"];
         let got = look(&dir, &want.map(String::from));
         assert_eq!((&got[want[0]], &got[want[1]], got.len()), (&b, &a, 2));
-        // two of a name are kept apart; the same again isn't copied again
+        // Two of a name are kept apart; the same again isn't copied again.
         let to = dir.join("Samples");
         std::fs::create_dir_all(&to).unwrap();
         assert_eq!(bring(&a, &to).unwrap(), (to.join("Kick.wav"), true));

@@ -90,12 +90,12 @@ pub fn ink(c: Color) -> Color {
     let l = (max + min) / 2.0;
     let sat = if max == min { 0.0 } else { (max - min) / (1.0 - (2.0 * l - 1.0).abs()).max(1e-4) };
     if sat < 0.3 || max - min < 0.12 {
-        // a grey: turn it over, onto a warm paper
+        // A grey: turn it over, onto a warm paper.
         let t = 0.965 - l * 0.93;
         let paper = [1.0, 0.985, 0.955];
         Color { r: t * paper[0], g: t * paper[1], b: t * paper[2], a: c.a }
     } else {
-        // an accent: deeper, and the brightest (green, blue, amber) as deep as it takes to be read
+        // An accent: deeper, and the brightest (green, blue, amber) as deep as it takes to be read.
         let light = 0.2126 * r.powf(2.2) + 0.7152 * g.powf(2.2) + 0.0722 * b.powf(2.2);
         let k = (0.13 / light.max(1e-3)).powf(1.0 / 2.2).min(0.62);
         Color { r: r * k, g: g * k, b: b * k, a: c.a }
@@ -118,7 +118,7 @@ const TRACK_: [Color; 6] = [VIOLET_, BLUE_, AMBER_, ROSE_, MINT_, color!(0x5b8cf
 /// What they're called.
 pub const TRACK_NAMES: [&str; 6] = ["Violet", "Cyan", "Yellow", "Red", "Green", "Blue"];
 
-// (a weight has to be asked for by name: one that isn't here gets another font altogether)
+// A weight has to be asked for by name: one that isn't here gets another font altogether.
 pub const SANS: Font = Font { weight: iced::font::Weight::Medium, ..Font::with_name("Space Grotesk") };
 /// The same, lighter, for big words.
 pub const LIGHT: Font = Font { weight: iced::font::Weight::Light, ..SANS };
@@ -283,10 +283,10 @@ mod legible {
                 ("mint", MINT()),
             ] {
                 let by = contrast(c, PANEL()).min(contrast(c, BG()));
-                // (what's asked of small words, by the web's rules for those who see less well)
+                // What's asked of small words, by the web's rules for those who see less well.
                 assert!(by >= 4.5, "light: {light}, {n}: {by:.1}");
             }
-            // (as it comes out, over what's behind it)
+            // As it comes out, over what's behind it.
             let f = FAINT();
             let over = |b: Color| {
                 let m = |x: f32, y: f32| x * f.a + y * (1.0 - f.a);

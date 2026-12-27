@@ -37,12 +37,12 @@ fn names(app: &App) -> Vec<&str> {
 fn a_lost_song_is_found() {
     let dir = std::env::temp_dir().join(format!("prismo-backup-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // (the only test here, so nothing else is reading it)
+    // The only test here, so nothing else is reading it.
     unsafe { std::env::set_var("XDG_DATA_HOME", &dir) };
     const LOST: &str = "Carry on with your song";
     assert!(!has(&open(), LOST));
 
-    // it stops without a word: it's the first thing there next time
+    // It stops without a word: it's the first thing there next time.
     made(&mut open(), "First");
     let mut app = open();
     assert!(has(&app, LOST));
@@ -51,7 +51,7 @@ fn a_lost_song_is_found() {
     assert!(!app.home);
     drop(app);
 
-    // begun again instead, the lost one isn't written over, by what's done or by what's saved
+    // Begun again instead, the lost one isn't written over, by what's done or by what's saved.
     let mut app = open();
     let _ = app.update(Message::New);
     made(&mut app, "Second");
@@ -63,7 +63,7 @@ fn a_lost_song_is_found() {
     let _ = app.update(Message::RestoreAutosave);
     assert_eq!(names(&app), ["First"]);
 
-    // left on purpose, it's kept, but not put in front of anybody
+    // Left on purpose, it's kept, but not put in front of anybody.
     let _ = app.update(Message::Close(Close::Ask));
     let _ = app.update(Message::Close(Close::Lose));
     let mut app = open();
@@ -71,7 +71,7 @@ fn a_lost_song_is_found() {
     let _ = app.update(Message::RestoreAutosave);
     assert_eq!(names(&app), ["First"]);
 
-    // one saved before it was ever backed up doesn't do away with one that was lost
+    // One saved before it was ever backed up doesn't do away with one that was lost.
     made(&mut open(), "Third");
     let mut app = open();
     let _ = app.update(Message::New);

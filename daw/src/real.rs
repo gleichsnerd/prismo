@@ -51,14 +51,14 @@ pub struct Real {
 #[derive(Deserialize)]
 pub struct Zone {
     pub file: String,
-    /// what it sounds as it is, by MIDI note
+    /// What it sounds as it is, by MIDI note.
     pub note: f32,
     pub lo: u8,
     pub hi: u8,
-    /// how softly and how hard a key's struck to be its
+    /// How softly and how hard a key's struck to be its.
     pub soft: u8,
     pub hard: u8,
-    /// where it goes round while a key's held, in frames, and over how many it's joined
+    /// Where it goes round while a key's held, in frames, and over how many it's joined.
     #[serde(default, rename = "loop")]
     pub round: Option<[i32; 3]>,
 }
@@ -78,7 +78,7 @@ pub struct Layer {
     pub file: String,
     pub soft: f32,
     pub hard: f32,
-    /// its turn among those just as hard (0: it has none to share with)
+    /// Its turn among those just as hard (0: it has none to share with).
     pub take: i32,
 }
 
@@ -201,7 +201,7 @@ mod tests {
                     assert!(f <= a && a < b && b <= frames, "{}: {a} {b} {f} of {frames}", z.file);
                 }
             }
-            // every key, however it's struck, has one
+            // Every key, however it's struck, has one.
             for k in 0..=127u8 {
                 for v in [1u8, 72, 73, 127] {
                     let on = |z: &&Zone| (z.lo..=z.hi).contains(&k) && (z.soft..=z.hard).contains(&v);
@@ -225,7 +225,7 @@ mod tests {
                 let x = play(&i, key, 0.8, 0.8, 0.9);
                 let x = &x[2400..];
                 levels.push(20.0 * rms(x).log10());
-                // (a tubular bell's note isn't any of its own tones, but what they add up to)
+                // A tubular bell's note isn't any of its own tones, but what they add up to.
                 if *n != "Tubular bells" {
                     let hz = 440.0 * 2f64.powf((key as f64 - 69.0) / 12.0);
                     let near = |r: f64| (1..=2).map(|h| at(x, hz * h as f64 * r)).sum::<f64>();
@@ -244,7 +244,7 @@ mod tests {
         for n in ["Pipe organ", "Saxophone", "Recorder", "Ocarina", "Harmonica"] {
             for key in [55u8, 62, 69, 76] {
                 let x = play_both(&Instrument::sampler(n), key, 0.8, 9.0, 9.5);
-                // as loud all along, but for how it breathes
+                // As loud all along, but for how it breathes.
                 let l: Vec<f32> = x[96000..9 * 96000].chunks(9600).map(|c| 20.0 * rms(c).log10()).collect();
                 let (a, b) = l.iter().fold((0f32, -99f32), |m, v| (m.0.min(*v), m.1.max(*v)));
                 assert!(b - a < 7.0, "{n} {key}: {a} to {b}");

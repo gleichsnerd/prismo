@@ -16,9 +16,9 @@ pub enum Format {
     WavFloat,
     Flac16,
     Flac24,
-    /// kilobits a second
+    /// Kilobits a second
     Mp3(u32),
-    /// Vorbis quality, 0 .. 10
+    /// Vorbis quality, 0 .. 10.
     Ogg(u8),
 }
 
@@ -51,7 +51,7 @@ impl Format {
             Format::Ogg(_) => "ogg",
         }
     }
-    /// bits per sample, for the ones made of whole numbers
+    /// Bits per sample, for the ones made of whole numbers.
     fn bits(self) -> Option<u32> {
         match self {
             Format::Wav16 | Format::Flac16 | Format::Mp3(_) => Some(16),
@@ -73,11 +73,11 @@ pub struct Options {
     pub format: Format,
     pub range: Range,
     pub rate: u32,
-    /// bring it to this loudness (integrated LUFS), as far as a -1 dBFS peak allows
+    /// Bring it to this loudness (integrated LUFS), as far as a -1 dBFS peak allows.
     pub lufs: Option<f32>,
-    /// triangular dither when the bits are cut
+    /// Triangular dither when the bits are cut.
     pub dither: bool,
-    /// the most seconds it's let ring on for after the end
+    /// The most seconds it's let ring on for after the end.
     pub tail: f64,
 }
 
@@ -170,7 +170,7 @@ fn tops(audio: &[f32], over: f32) -> Vec<f32> {
     let own = |f: &[f32]| f.iter().fold(0f32, |m, x| m.max(x.abs()));
     let mut v: Vec<f32> = audio.chunks(2).map(own).collect();
     for i in 0..v.len().saturating_sub(1) {
-        // (only where it's loud enough to matter)
+        // Only where it's loud enough to matter.
         if v[i].max(v[i + 1]) > over * 0.6 {
             let b = between(audio, i, 0).max(between(audio, i, 1));
             v[i] = v[i].max(b);
@@ -181,18 +181,18 @@ fn tops(audio: &[f32], over: f32) -> Vec<f32> {
 }
 
 /// Audio turned up by so much, with the moments that would be over the ceiling held down: from
-/// just before they come, and let go of gently, so it isn't heard. (In stereo: both sides alike.)
+/// just before they come, and let go of gently, so it isn't heard. (In stereo: both sides alike.).
 fn raised(audio: &[f32], gain_db: f32, rate: u32) -> Vec<f32> {
     let (gain, top) = (10f32.powf(gain_db / 20.0), 10f32.powf(CEILING / 20.0));
     let mut out: Vec<f32> = audio.iter().map(|x| x * gain).collect();
-    // how far each moment has to come down
+    // How far each moment has to come down.
     let need: Vec<f32> = tops(&out, top).into_iter().map(|t| (top / t.max(top)).min(1.0)).collect();
     if need.iter().all(|n| *n >= 1.0) {
         return out;
     }
     let ahead = (rate as usize * 4 / 1000).max(1);
     let back = 1.0 - (-1.0 / (0.12 * rate as f32)).exp();
-    // the least of what's coming (a queue of those that might be), eased back up after
+    // The least of what's coming (a queue of those that might be), eased back up after.
     let mut least: std::collections::VecDeque<usize> = Default::default();
     let mut held = Vec::with_capacity(need.len());
     let (mut now, mut next) = (1.0f32, 0);
@@ -211,7 +211,7 @@ fn raised(audio: &[f32], gain_db: f32, rate: u32) -> Vec<f32> {
         now = low.min(now + (1.0 - now) * back);
         held.push(now);
     }
-    // evened out over the time it looks ahead: each of these is low enough for the moment it's for
+    // Evened out over the time it looks ahead: each of these is low enough for the moment it's for.
     let mut sum = held[0] as f64 * (ahead + 1) as f64;
     for (i, f) in out.chunks_mut(2).enumerate() {
         sum += held[i] as f64 - held[i.saturating_sub(ahead + 1)] as f64;
@@ -251,7 +251,7 @@ pub fn render(set: &Set, pool: &Pool, o: &Options) -> (Vec<f32>, f32) {
     let mut audio = match o.range {
         Range::Song => crate::audio::bounce(set, pool, rate, o.tail),
         Range::Loop => {
-            // the song played from the start, the loop cut out (so what rings into it is there)
+            // The song played from the start, the loop cut out (so what rings into it is there).
             let mut s = set.clone();
             let end = s.loop_end;
             for t in s.tracks.iter_mut() {
@@ -272,7 +272,7 @@ pub fn render(set: &Set, pool: &Pool, o: &Options) -> (Vec<f32>, f32) {
             let (room, held) = (CEILING - 20.0 * peak.log10(), most_held(target));
             gain_db = (target - now).min(room + held);
             let mut out = raised(&audio, gain_db, o.rate);
-            // (what's held down makes it a little quieter: that's made up for)
+            // What's held down makes it a little quieter: that's made up for.
             for _ in 0..8 {
                 let short = target - loudness(&out, o.rate);
                 if gain_db <= room || short.abs() < 0.1 || (short > 0.0 && gain_db >= room + held) {
@@ -427,7 +427,7 @@ mod tests {
             };
             assert!(bytes.starts_with(magic), "{}", f.name());
         }
-        // 24-bit WAV reads back as it went in
+        // 24-bit WAV reads back as it went in.
         o.format = Format::Wav24;
         o.dither = false;
         let bytes = encode(&audio, &o).unwrap();
@@ -474,7 +474,7 @@ mod tests {
         let (dry, wet) = (ends(None), ends(Some("Deep space")));
         assert!((0.5..3.0).contains(&dry), "no long silence after: {dry}");
         assert!((5.0..=15.01).contains(&wet), "{wet}");
-        // tracks apart end together
+        // Tracks apart end together.
         let (mut a, mut b) = (vec![0.5f32; 96000 * 4], vec![0.0; 96000 * 4]);
         a[96000 * 3..].fill(0.0);
         end(&mut [&mut a, &mut b], 48000.0, 3.0);
@@ -484,7 +484,7 @@ mod tests {
     /// Only the moments that are too loud are touched, and smoothly.
     #[test]
     fn peaks_are_held_down_without_a_click() {
-        // a quiet low note with one loud burst in it
+        // A quiet low note with one loud burst in it.
         let x: Vec<f32> = (0..96000)
             .flat_map(|i| {
                 let loud = if (48000..50000).contains(&i) { 2.0 } else { 0.4 };
@@ -495,7 +495,7 @@ mod tests {
         let y = raised(&x, 0.0, 48000);
         assert!(y.iter().all(|v| v.abs() <= 0.8925));
         assert_eq!(x[..2 * 47000], y[..2 * 47000], "well before it, nothing's changed");
-        // how much it was turned down never jumps, and it's the same on both sides
+        // How much it was turned down never jumps, and it's the same on both sides.
         let g: Vec<f32> =
             x.chunks(2).zip(y.chunks(2)).filter(|(a, _)| a[0].abs() > 0.05).map(|(a, b)| b[0] / a[0]).collect();
         assert!(g.windows(2).all(|w| (w[1] - w[0]).abs() < 0.05));

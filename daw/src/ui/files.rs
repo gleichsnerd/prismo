@@ -9,7 +9,7 @@ pub(super) struct TakeFile {
     pub(super) track: u64,
     pub(super) file: PathBuf,
     pub(super) w: Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>,
-    /// how loud it's been, WAVES times a second, to be seen as it comes; and the one that's coming
+    /// How loud it's been, WAVES times a second, to be seen as it comes; and the one that's coming.
     pub(super) wave: Vec<f32>,
     pub(super) coming: (f32, usize),
 }
@@ -150,7 +150,7 @@ pub(super) fn stem_names(set: &Set, ids: &[u64]) -> Vec<String> {
         let name = set.track(*id).map(|t| t.name.clone()).unwrap_or_default();
         let name = format!("{} - {}", file_safe(&set.name), file_safe(&name));
         let mut file = format!("{name}.wav");
-        // (to most disks, big letters and small are the same)
+        // To most disks, big letters and small are the same.
         for n in 2.. {
             if !out.iter().any(|o| o.to_lowercase() == file.to_lowercase()) {
                 break;
@@ -218,7 +218,7 @@ pub(super) fn project_path(p: PathBuf) -> PathBuf {
 
 /// Write a file whole or not at all: stopped half way, the one there was is still there.
 pub(super) fn write_whole(p: &Path, text: &str) -> std::io::Result<()> {
-    // (through a link, to what it leads to)
+    // Through a link, to what it leads to.
     let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let mut name = std::ffi::OsString::from(".");
     name.push(p.file_name().unwrap_or_default());
@@ -254,7 +254,7 @@ impl App {
     pub(super) fn swap_song(&mut self, song: Set, file: Option<PathBuf>) {
         self.end_loop();
         let was = self.set.clone();
-        // (what's backed up is the last one's)
+        // What's backed up is the last one's.
         (self.kept, self.backed) = (false, None);
         self.edit(|s| *s = song);
         let from = std::mem::replace(&mut self.path, file);
@@ -284,7 +284,7 @@ impl App {
                 && let Instrument::Plugin { state: s, .. } = &mut t.instrument
             {
                 *s = Some(state.clone());
-                // the engine has it already: don't make a new one for it
+                // The engine has it already: don't make a new one for it.
                 if let Some(sent) = self.sent.get_mut(owner)
                     && let Instrument::Plugin { state: s, .. } = sent
                 {
@@ -299,7 +299,7 @@ impl App {
     }
 
     pub(super) fn close_now(&mut self) -> Task<Message> {
-        // it was to make way for another song, not to go
+        // It was to make way for another song, not to go.
         if let Some(m) = self.leaving.take() {
             self.closing = None;
             self.let_go = true;
@@ -315,7 +315,7 @@ impl App {
         if self.closing == Some(true) && !self.dirty {
             return self.close_now();
         }
-        // (with no file yet, there's one being chosen)
+        // With no file yet, there's one being chosen.
         if self.path.is_some() {
             (self.closing, self.leaving) = (None, None);
         }
@@ -339,7 +339,7 @@ impl App {
     }
 
     /// Back up what's changed in the last few seconds, out of the way. (What plugins are set to is asked of
-    /// them only once a minute, by `Autosave`: that can take a while.)
+    /// them only once a minute, by `Autosave`: that can take a while.).
     pub(super) fn back_up(&mut self) {
         if !self.dirty || self.gesture.is_some() || self.leaving.is_some() || self.backed.as_ref() == Some(&self.set) {
             return;
@@ -377,7 +377,7 @@ impl App {
                 keep_version(&p, &song);
                 self.status = format!("Saved {}", file_name(&p));
                 // (saved, a backup's only something to be confused by)
-                // (and one that's of another song, that was lost, is let be)
+                // (and one that's of another song, that was lost, is let be).
                 match self.path {
                     Some(_) => drop_backup(&backup_of(&p)),
                     None if self.kept => drop_backup(&backup_of_new()),
@@ -431,7 +431,7 @@ impl App {
         }
         let base = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
         for (was, now) in &found {
-            // (beside the song, it's said from there: they can move together)
+            // Beside the song, it's said from there: they can move together.
             let near = base.as_ref().and_then(|b| now.strip_prefix(b).ok()).unwrap_or(now);
             for s in self.set.sounds.iter_mut().filter(|s| s.path == *was) {
                 s.path = near.to_string_lossy().into_owned();
@@ -461,7 +461,7 @@ impl App {
         if self.lost.is_empty() || !self.lost_shown {
             return None;
         }
-        // (only what this song still has a use for: it may be another by now)
+        // Only what this song still has a use for: it may be another by now.
         let plays = |t: &crate::model::Track, p: &str| match &t.instrument {
             Instrument::Sampler { sample: Some(r), .. } => r.files().iter().any(|f| *f == p),
             _ => false,

@@ -39,18 +39,18 @@ fn words(s: &str) -> impl Iterator<Item = &str> {
 #[derive(Clone, Debug)]
 pub struct Found {
     pub path: PathBuf,
-    /// its path in small letters
+    /// Its path in small letters.
     low: String,
-    /// which of KINDS it is
+    /// Which of KINDS it is.
     pub kind: Option<u8>,
 }
 
 impl Found {
     pub fn new(path: PathBuf) -> Found {
         let low = path.to_string_lossy().to_lowercase();
-        // its own name says it best, then its folder's, then the one that's in
+        // Its own name says it best, then its folder's, then the one that's in.
         let kind = low.rsplit(['/', '\\']).take(3).find_map(|part| {
-            // ("Bass drum" isn't a bass; the last word says what a thing is: "Snare Loop")
+            // "Bass drum" isn't a bass; the last word says what a thing is: "Snare Loop".
             let w: Vec<&str> = words(part).collect();
             let kind = w.iter().rev().find_map(|w| KINDS.iter().position(|(_, k)| k.contains(w)))?;
             let kick = KINDS[kind].0 == "Bass" && w.windows(2).any(|p| p == ["bass", "drum"]);
@@ -197,7 +197,7 @@ pub fn find(dirs: &[(PathBuf, usize)]) -> Vec<Found> {
                     continue;
                 }
                 let Ok(kind) = e.file_type() else { continue };
-                // (a link to a folder isn't followed: it can lead back here)
+                // A link to a folder isn't followed: it can lead back here.
                 if kind.is_dir() {
                     if at < *deep {
                         left.push((e.path(), at + 1));
@@ -223,7 +223,7 @@ pub fn is_sound(p: &Path) -> bool {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shelf {
     pub folders: Vec<PathBuf>,
-    /// what's starred, and the words it's been given
+    /// What's starred, and the words it's been given.
     pub stars: BTreeMap<String, String>,
 }
 

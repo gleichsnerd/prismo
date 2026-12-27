@@ -32,7 +32,7 @@ pub fn choices() -> Vec<String> {
 /// recording by all there is to it.
 pub fn written(i: &Instrument) -> String {
     match i {
-        // (its knobs are written as any instrument's are)
+        // Its knobs are written as any instrument's are.
         Instrument::Gear { port, channel, program, hear, ms, .. } => {
             let i = Instrument::Gear {
                 port: port.clone(),
@@ -91,7 +91,7 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
         }
         return Some(i);
     }
-    // (the names before the comma are as scripts and older versions have them)
+    // The names before the comma are as scripts and older versions have them.
     if matches!(label, "Kit" | "Drum kit") {
         return Some(Instrument::kit());
     }
@@ -242,7 +242,7 @@ impl App {
             return None;
         }
         let first = panel::part_for(t);
-        // (after all the chords, the tunes, and the other way about)
+        // After all the chords, the tunes, and the other way about.
         let then = match first {
             Part::Chords => Some(Part::Melody),
             Part::Melody => Some(Part::Chords),
@@ -253,7 +253,7 @@ impl App {
         let all: Vec<_> = of(first).into_iter().chain(then.into_iter().flat_map(of)).collect();
         let at = all.iter().position(|p| p.name == c.name && p.notes_in(with, bar) == c.notes)?;
         let next = all[(at + 1) % all.len()];
-        // (one that's longer mustn't go over what comes after)
+        // One that's longer mustn't go over what comes after.
         let end = c.start + c.length.max(next.length_in(bar));
         let room = !t.clips.iter().any(|x| x.id != id && x.start < end - 1e-6 && x.start + x.length > c.start + 1e-6);
         room.then_some((id, next))
@@ -415,7 +415,7 @@ impl App {
                     self.status = format!("Couldn't find {name}");
                     return Task::none();
                 };
-                // trying one after another: each takes the last one's place
+                // Trying one after another: each takes the last one's place.
                 let old = self.chain_put.take().filter(|p| p.0 == track).map(|p| p.1).unwrap_or_default();
                 let mut ids = vec![];
                 self.edit(|s| {
@@ -444,7 +444,7 @@ impl App {
                 } else {
                     format!("{name} is on {on}. Undo ({}) takes it off", tips::keys("Cmd+Z"))
                 };
-                // (the others stay in sight, to be tried)
+                // The others stay in sight, to be tried.
                 if shown {
                     return Task::none();
                 }

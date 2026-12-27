@@ -11,13 +11,13 @@ use crate::pool::{Audio, Pool};
 /// Something in Browse that can be heard, or dragged onto the song.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hear {
-    /// an instrument, by its label
+    /// An instrument, by its label.
     Sound(String),
     File(PathBuf),
-    /// a beat or a tune (patterns::ALL), on whatever it would go on
+    /// A beat or a tune (patterns::ALL), on whatever it would go on.
     Pattern(usize),
-    /// a plugin found (by its place in the list), and whether it's an instrument or an effect
-    /// (heard only by playing it)
+    /// A plugin found (by its place in the list), and whether it's an instrument or an effect
+    /// (heard only by playing it).
     Plugin {
         at: usize,
         name: String,
@@ -70,7 +70,7 @@ impl Hear {
 /// A song of one track that shows an instrument off.
 fn phrase(inst: Instrument, tempo: f64) -> Set {
     let label = inst.label().to_lowercase();
-    // (key, beat, length)
+    // Key, beat, length
     let chopped = matches!(&inst, Instrument::Sampler { sample: Some(r), .. } if !r.chops.is_empty());
     let notes: &[(u8, f64, f64)] = if chopped {
         crate::studio::Tune::Order.notes(false)
@@ -95,7 +95,7 @@ fn phrase(inst: Instrument, tempo: f64) -> Set {
     } else if label.starts_with("pad") || label.contains("choir") || label.starts_with("effect") {
         &[(57, 0.0, 3.8), (60, 0.0, 3.8), (64, 0.0, 3.8), (69, 0.0, 3.8)]
     } else {
-        // up a chord, and all of it
+        // Up a chord, and all of it.
         &[
             (57, 0.0, 0.45),
             (60, 0.5, 0.45),
@@ -145,11 +145,11 @@ pub fn sound(inst: Instrument, tempo: f64, rate: f64) -> Audio {
 }
 
 fn render(set: &Set, rate: f64) -> Audio {
-    // one core: the song may be playing on the rest
+    // One core: the song may be playing on the rest.
     let mut out = crate::audio::bounce_on(1, set, &Pool::default(), rate, 0.8);
     let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
     let gain = if peak > 1e-4 { 0.6 / peak } else { 1.0 };
-    // the end fades, whatever's still ringing
+    // The end fades, whatever's still ringing.
     let frames = out.len() / 2;
     let fade = ((rate * 0.3) as usize).clamp(1, frames.max(1));
     for (i, f) in out.chunks_exact_mut(2).enumerate() {
@@ -166,7 +166,7 @@ mod tests {
     fn every_sound_can_be_heard() {
         for c in crate::ui::choices().iter().filter(|c| !c.starts_with(crate::model::GEAR)) {
             let a = super::sound(crate::ui::instrument_from(c).unwrap(), 120.0, 48000.0);
-            // a bar at 120 and its tail
+            // A bar at 120 and its tail.
             assert_eq!(a.frames, (2.8 * 48000.0) as usize, "{c}");
             let peak = (0..a.frames * 2).map(|i| a.data[i].abs()).fold(0.0, f32::max);
             assert!((0.4..=0.61).contains(&peak), "{c} peaks at {peak}");

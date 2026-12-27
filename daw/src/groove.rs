@@ -21,7 +21,7 @@ pub struct Step {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Groove {
     pub name: String,
-    /// a bar of sixteenths, or a few bars
+    /// A bar of sixteenths, or a few bars.
     pub steps: Vec<Step>,
 }
 
@@ -42,7 +42,7 @@ impl Groove {
         if hits.len() < 4 {
             return None;
         }
-        // as many bars as there are, up to four
+        // As many bars as there are, up to four.
         let bars = ((length / 4.0).round() as usize).clamp(1, 4);
         let mean = hits.iter().map(|h| h.1).sum::<f32>() / hits.len() as f32;
         let mut steps = vec![];
@@ -78,20 +78,20 @@ pub fn built_in() -> &'static [Groove] {
             name: name.into(),
             steps: (0..16).map(|i| f(i)).map(|(late, hard)| Step { late, hard }).collect(),
         };
-        // every other sixteenth later, up to a triplet's worth (a twelfth of a beat)
+        // Every other sixteenth later, up to a triplet's worth (a twelfth of a beat).
         let swing = |by: f32| move |i: usize| if i % 2 == 1 { (by, 0.85) } else { (0.0, 1.0) };
         vec![
             make("A touch of swing", &swing(0.028)),
             make("Swing", &swing(0.05)),
             make("Shuffle", &swing(0.083)),
-            // jazz: the off-beat eighth where a triplet's last note would be
+            // Jazz: the off-beat eighth where a triplet's last note would be.
             make("Swung eighths", &|i| match i % 4 {
                 1 => (0.083, 0.8),
                 2 => (0.167, 0.85),
                 3 => (0.083, 0.7),
                 _ => (0.0, 1.0),
             }),
-            // the backbeat drags, and the rest a little
+            // The backbeat drags, and the rest a little.
             make("Laid back", &|i| match i {
                 4 | 12 => (0.045, 1.05),
                 0 | 8 => (0.0, 1.0),
@@ -127,7 +127,7 @@ mod tests {
         assert_eq!(shuffle.at(0.5), (0.5, 1.0));
         let (at, hard) = shuffle.at(4.25);
         assert!((at - 4.333).abs() < 1e-3 && hard < 1.0);
-        // played with it, it can be heard in the notes again
+        // Played with it, it can be heard in the notes again.
         let played: Vec<(f64, f32)> = (0..16)
             .map(|i| i as f64 * 0.25)
             .map(|b| {
@@ -141,7 +141,7 @@ mod tests {
         }
         assert!(got.steps[1].hard < got.steps[0].hard);
         assert_eq!(Groove::of("Too little", &played[..3], 4.0), None);
-        // nothing's played before its clip begins
+        // Nothing's played before its clip begins.
         let early = Groove { name: "Early".into(), steps: vec![Step { late: -0.1, hard: 1.0 }] };
         assert_eq!(early.at(0.0).0, 0.0);
     }

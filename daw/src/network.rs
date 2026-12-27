@@ -85,7 +85,7 @@ pub struct Sink {
 }
 unsafe impl Send for Sink {}
 
-/// (what a beat's place is counted in: any will do, if both ends of it use the same)
+/// What a beat's place is counted in: any will do, if both ends of it use the same.
 const QUANTUM: f64 = 4.0;
 
 impl Sink {
@@ -93,7 +93,7 @@ impl Sink {
         let s = unsafe { prismo_link_sink_new(link.0, plain(name).as_ptr(), crate::instrument::MAX_BLOCK * 2) };
         (!s.is_null()).then(|| Sink { s, link: link.clone() })
     }
-    /// Stereo frames, heard from `t` on. Whether anybody listens. (Audio thread.)
+    /// Stereo frames, heard from `t` on. Whether anybody listens. (Audio thread.).
     pub fn send(&mut self, x: &[f32], t: Instant, rate: f64) -> bool {
         let t = self.link.when(t);
         unsafe { prismo_link_send(self.link.0, self.s, x.as_ptr(), x.len() / 2, t, QUANTUM, rate as u32) }
@@ -111,7 +111,7 @@ impl Drop for Sink {
 /// Where what comes of a channel is put, on Link's thread.
 struct Coming {
     to: Producer<[f32; 2]>,
-    /// when the frame after the last is heard, by Link's clock, in microseconds; and its rate
+    /// When the frame after the last is heard, by Link's clock, in microseconds; and its rate.
     end: Arc<AtomicU64>,
     rate: Arc<AtomicU64>,
 }
@@ -121,7 +121,7 @@ impl Coming {
         let each = 1e6 / rate as f64;
         let end = f64::from_bits(self.end.load(Relaxed));
         let was = f64::from_bits(self.rate.load(Relaxed));
-        // some that never came: as long a silence, so what follows is where it belongs
+        // Some that never came: as long a silence, so what follows is where it belongs.
         let gone = ((from - end) / each).round();
         if was == rate as f64 && gone > 1.0 && gone < rate as f64 {
             for _ in 0..gone as usize {
@@ -130,7 +130,7 @@ impl Coming {
         }
         for f in x.chunks_exact(channels) {
             let v = |i: usize| f[i.min(channels - 1)] as f32 / 32767.0;
-            // (nobody's reading: they'll find their place again when they do)
+            // Nobody's reading: they'll find their place again when they do.
             let _ = self.to.push([v(0), v(1)]);
         }
         self.rate.store((rate as f64).to_bits(), Relaxed);
@@ -142,7 +142,7 @@ extern "C" fn got(to: *mut c_void, x: *const i16, channels: usize, frames: usize
     if channels == 0 || rate == 0 {
         return;
     }
-    // (one at a time: Link sees to that)
+    // One at a time: Link sees to that.
     let c = unsafe { &mut *(to as *mut Coming) };
     c.got(unsafe { std::slice::from_raw_parts(x, channels * frames) }, channels, rate, from, end);
 }
@@ -162,13 +162,13 @@ pub struct Reader {
     end: Arc<AtomicU64>,
     theirs: Arc<AtomicU64>,
     rate: f64,
-    /// the last few frames, and how far past the middle of them it is
+    /// The last few frames, and how far past the middle of them it is.
     near: [[f32; 2]; REACH * 2],
     part: f64,
-    /// how much later than it was meant it's heard, in seconds: long enough for it to have come
+    /// How much later than it was meant it's heard, in seconds: long enough for it to have come.
     pub late: f64,
     going: bool,
-    /// seconds listened, and the latest anything's been
+    /// Seconds listened, and the latest anything's been.
     listened: f64,
     worst: f64,
 }
@@ -224,11 +224,11 @@ impl Reader {
         if theirs == 0.0 {
             return;
         }
-        // how far behind now the newest of it is
+        // How far behind now the newest of it is.
         let behind = (t - end) / 1e6 + secs;
         if !self.going {
             if behind.abs() > 2.0 {
-                // (it's stopped coming, or not begun)
+                // It's stopped coming, or not begun.
                 (self.listened, self.worst) = (0.0, f64::MIN);
                 while self.from.pop().is_ok() {}
                 return;
@@ -238,22 +238,22 @@ impl Reader {
             if self.listened < LISTEN {
                 return;
             }
-            // (never later than it need be; it's only ever put back, or it'd wander)
+            // Never later than it need be; it's only ever put back, or it'd wander.
             self.late = self.late.max(self.worst + SPARE + REACH as f64 / theirs).max(0.0);
         }
-        // the moment it's at, and the moment it should be
+        // The moment it's at, and the moment it should be.
         let there = |r: &Reader| end - (r.from.slots() as f64 + (REACH + 1) as f64 - r.part) / theirs * 1e6;
         let want = t - self.late * 1e6;
         let mut off = (want - there(self)) / 1e6;
         if !self.going || off.abs() > 0.005 {
-            // to its place at once
+            // To its place at once.
             while off > 0.0 && self.step() {
                 off -= 1.0 / theirs;
             }
             off = (want - there(self)) / 1e6;
             self.going = off.abs() < 0.005;
             if !self.going {
-                // too early for it, or there's none that late
+                // Too early for it, or there's none that late.
                 (self.listened, self.worst) = (LISTEN * 0.5, f64::MIN);
                 if off > 0.0 && behind < 2.0 {
                     self.late += 0.01;
@@ -261,14 +261,14 @@ impl Reader {
                 return;
             }
         }
-        // a hair faster or slower than it says, to keep with the clock
+        // A hair faster or slower than it says, to keep with the clock.
         let by = theirs / self.rate * (1.0 + (off * 2.0).clamp(-0.003, 0.003));
         for f in out.chunks_exact_mut(step) {
             [f[at], f[at + 1]] = self.now();
             self.part += by;
             while self.part >= 1.0 {
                 if !self.step() {
-                    // it hasn't come: wait a little longer for it from now on
+                    // It hasn't come: wait a little longer for it from now on.
                     self.going = false;
                     self.near = [[0.0; 2]; REACH * 2];
                     self.part = 0.0;
@@ -297,7 +297,7 @@ impl Source {
         let s = unsafe { prismo_link_source_new(link.0, plain(&c.id).as_ptr(), to, got, done) };
         (!s.is_null()).then(|| Source { s, link: link.clone(), reader })
     }
-    /// The next frames, which are heard at `t`. (Audio thread.)
+    /// The next frames, which are heard at `t`. (Audio thread.).
     pub fn read(&mut self, out: &mut [f32], step: usize, at: usize, t: Instant) {
         let t = self.link.when(t) as f64;
         self.reader.read(out, step, at, t);
@@ -323,8 +323,8 @@ mod tests {
         let (mut sent, mut k) = (0usize, 0usize);
         let mut last = 0.0;
         for b in 0..(3.0 * ours) as usize / block {
-            // it's asked for thirty milliseconds before it's heard; theirs is sent just as long
-            // before, and is up to nine on its way
+            // It's asked for thirty milliseconds before it's heard; theirs is sent just as long
+            // before, and is up to nine on its way.
             let now = b as f64 * block as f64 / ours;
             loop {
                 let made = sent as f64 / theirs as f64 - 0.03;
@@ -356,7 +356,7 @@ mod tests {
         for (theirs, ours) in [(48000, 48000.0), (44100, 48000.0), (48000, 44100.0)] {
             let (x, t, late) = heard(theirs, ours, None);
             assert!((0.005..0.05).contains(&late), "{late}");
-            // it's the tone, as late as it says and no other way different
+            // It's the tone, as late as it says and no other way different.
             let from = ours as usize;
             let mut worst = 0f64;
             for (x, t) in x.iter().zip(&t).skip(from) {
@@ -370,7 +370,7 @@ mod tests {
     #[test]
     fn whats_lost_leaves_a_gap_and_no_more() {
         let (x, t, late) = heard(48000, 48000.0, Some(330));
-        // (the piece that never came)
+        // The piece that never came.
         let gap = 330.0 * 290.0 / 48000.0 + late;
         let far = |t: f64| t < gap - 0.001 || t > gap + 290.0 / 48000.0 + 0.001;
         for (x, t) in x.iter().zip(&t).skip(48000).filter(|p| far(*p.1)) {
@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn over_a_real_network() {
         let _turn = crate::together::ALONE.lock().unwrap_or_else(|e| e.into_inner());
-        // (this computer's with itself, if it has one)
+        // This computer's with itself, if it has one.
         let (Some(a), Some(b)) = (Link::join(120.0), Link::join(120.0)) else { return };
         let (a, b) = (Arc::new(a), Arc::new(b));
         on(&a, true);
@@ -402,13 +402,13 @@ mod tests {
         assert_eq!(there.what, "Drums");
         assert!(there.who.starts_with("Prismo"));
         let mut hear = Source::new(&b, &there, 48000.0).unwrap();
-        // a click every quarter of a second by the clock on the wall
+        // A click every quarter of a second by the clock on the wall.
         let start = Instant::now();
         let each = Duration::from_secs_f64(256.0 / 48000.0);
         let mut got = vec![];
         let mut sent = false;
-        // (it's asked for every five seconds: asked before the two know each other, it's the second
-        // time that counts)
+        // It's asked for every five seconds: asked before the two know each other, it's the second
+        // time that counts.
         let mut heard = None;
         for k in 0..2000u32 {
             if heard.is_some_and(|h| k > h + 700) {

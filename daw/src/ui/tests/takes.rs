@@ -48,25 +48,25 @@ fn layers_over_a_clip_that_goes_round() {
     hit(&mut app, 0, start + 2.0, true);
     hit(&mut app, 0, start + 2.5, false);
     assert_eq!(count(&app), was + 2, "seen as it's played");
-    // a click somewhere else, or a key, doesn't take it out of the loop
+    // A click somewhere else, or a key, doesn't take it out of the loop.
     let at = app.playhead;
     for m in [Message::Seek(200.0), Message::Key("Home".into()), Message::Key("Shift+Right".into())] {
         let _ = app.update(m);
         assert_eq!((app.playhead, app.recording, app.clip_loops().is_some()), (at, true, true));
         assert!(app.status.starts_with("Still recording"), "{}", app.status);
     }
-    // held past the end of the loop, it ends there
+    // Held past the end of the loop, it ends there.
     let end = app.set.loop_end;
     hit(&mut app, 1, end - 0.5, true);
     hit(&mut app, 2, start + 0.25, false);
     let n = app.set.clip(c).unwrap().1.notes.iter().rfind(|n| n.key == 61).unwrap().clone();
     assert_eq!((n.start + start, n.length), (end - 0.5, 0.5));
-    // the last time round goes, and it's still recording
+    // The last time round goes, and it's still recording.
     let _ = app.update(Message::Undo);
     assert_eq!((count(&app), app.recording), (was + 2, true), "{}", app.status);
     hit(&mut app, 2, start + 1.0, true);
     hit(&mut app, 2, start + 1.5, false);
-    // held when it's stopped, it's kept
+    // Held when it's stopped, it's kept.
     hit(&mut app, 3, start + 2.0, true);
     let _ = app.update(Message::Stop);
     assert_eq!(count(&app), was + 4);
@@ -117,7 +117,7 @@ fn a_recording_is_not_disturbed() {
         let _ = app.update(Message::Stop);
         assert_eq!(app.set.clip(c).unwrap().1.notes.len(), notes + 1, "{i}");
     }
-    // to export it, it's stopped, with what's been played kept
+    // To export it, it's stopped, with what's been played kept.
     let mut app = recording(0, &[60, 62]);
     let was = app.set.tracks[0].clips.len();
     let _ = app.update(Message::ExportOpen);
@@ -166,7 +166,7 @@ fn a_loose_layer_can_be_tidied() {
         let mut app = App::new(Set::demo(), None, false);
         let t = app.set.tracks[0].id;
         let (c, start) = (app.set.tracks[0].clips[0].id, app.set.tracks[0].clips[0].start);
-        // (what's there isn't quite in time, and that's how it's meant)
+        // What's there isn't quite in time, and that's how it's meant.
         app.set.clip_mut(c).unwrap().notes.iter_mut().for_each(|n| n.start += 0.05);
         let _ = app.update(Message::OpenClip(c));
         app.playing = true;
@@ -192,7 +192,7 @@ fn a_loose_layer_can_be_tidied() {
         let starts: Vec<f64> = notes[own.len()..].iter().map(|n| n.start).collect();
         assert_eq!(starts, [1.0, 2.0, 3.0, 4.0]);
         assert!(app.loose().is_empty());
-        // taken back altogether, there's nothing to tidy
+        // Taken back altogether, there's nothing to tidy.
         let _ = app.update(Message::Undo);
         let _ = app.update(Message::Undo);
         assert_eq!(app.set.clip(c).unwrap().1.notes, own);
@@ -220,7 +220,7 @@ fn another_try_can_be_instead() {
     assert_eq!(keys(&app), [60, 62, 70, 71, 72], "{}", app.status);
     assert_eq!(app.played_over().len(), 1);
     assert_eq!(app.playhead, 20.0, "where it was begun, to hear it or try again");
-    // put in time first, which is new is known still
+    // Put in time first, which is new is known still.
     app.set.clip_mut(c).unwrap().notes.iter_mut().skip(2).for_each(|n| n.start += 0.06);
     app.fresh.iter_mut().for_each(|f| f.1.start += 0.06);
     assert_eq!(app.loose(), [c]);
@@ -287,7 +287,7 @@ fn a_chord_is_swapped() {
     }
     let now = &app.set.clip(clip).unwrap().1.notes;
     assert!(now[3..] == was[3..], "only that one");
-    // the first one again is just as it was
+    // The first one again is just as it was.
     let _ = app.update(Message::MenuDo(vec![Message::SwapChord(9, true)]));
     assert_eq!(app.set.clip(clip).unwrap().1.notes, was);
     let _ = app.update(Message::Undo);
@@ -304,7 +304,7 @@ fn whats_chosen_is_whats_open() {
     let _ = app.update(Message::OpenClip(clips[0]));
     let _ = app.update(Message::SelectClip(Some(clips[1])));
     assert_eq!((app.open, &app.selected[..]), (Some(clips[1]), &clips[1..2]));
-    // (not away from what's being recorded, and nothing's opened that wasn't)
+    // Not away from what's being recorded, and nothing's opened that wasn't.
     app.recording = true;
     let _ = app.update(Message::SelectClip(Some(clips[0])));
     assert_eq!(app.open, Some(clips[1]));
@@ -312,7 +312,7 @@ fn whats_chosen_is_whats_open() {
     let _ = app.update(Message::CloseEditor);
     let _ = app.update(Message::SelectClip(Some(clips[1])));
     assert_eq!(app.open, None);
-    // while one goes round, another that's only clicked doesn't take its place; twice, and it does
+    // While one goes round, another that's only clicked doesn't take its place; twice, and it does.
     let _ = app.update(Message::OpenClip(clips[0]));
     app.playing = true;
     let _ = app.update(Message::LoopClip);
@@ -324,14 +324,14 @@ fn whats_chosen_is_whats_open() {
     assert!(app.status.ends_with("goes round now"), "{}", app.status);
     let _ = app.update(Message::LoopClip);
     app.playing = false;
-    // a run of presses on the speed is one thing to undo
+    // A run of presses on the speed is one thing to undo.
     let was = app.set.tempo;
     for _ in 0..5 {
         let _ = app.update(Message::Nudge(-1.0));
     }
     let _ = app.update(Message::Undo);
     assert_eq!(app.set.tempo, was);
-    // (but not with something else done in between)
+    // But not with something else done in between.
     let _ = app.update(Message::Nudge(-1.0));
     let _ = app.update(Message::Mute(app.set.tracks[0].id));
     let _ = app.update(Message::Nudge(-1.0));
@@ -381,7 +381,7 @@ fn a_test_sound() {
     let top = x.iter().fold(0f32, |a, b| a.max(b.abs()));
     assert!((0.2..0.35).contains(&top) && x.len() / 2 > 48000, "{top}");
     assert!(x.chunks(2).zip(x.chunks(2).skip(1)).all(|(a, b)| (a[0] - b[0]).abs() < 0.05));
-    // with nothing to play through, it goes where that's put right
+    // With nothing to play through, it goes where that's put right.
     let mut app = App::new(Set::demo(), None, false);
     let _ = app.update(Message::TestSound);
     assert!(app.tab == Tab::Setup && app.panel && app.status.contains("Plug something in"), "{}", app.status);
@@ -396,7 +396,7 @@ fn play_finds_whats_in_the_grid() {
     let _ = app.update(Message::SetView(View::Clips));
     let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::kit()));
     let t = app.track.unwrap();
-    // a clip with nothing in it isn't worth playing; the one that's chosen is what's played
+    // A clip with nothing in it isn't worth playing; the one that's chosen is what's played.
     let _ = app.update(Message::GridAdd(t, 0));
     assert_eq!(app.row_to_play(), None);
     for row in [1, 2] {
@@ -408,7 +408,7 @@ fn play_finds_whats_in_the_grid() {
         app.launcher.at = at;
         assert_eq!(app.row_to_play(), Some(want));
     }
-    // (whichever page it's pressed on)
+    // Whichever page it's pressed on.
     let _ = app.update(Message::SetView(View::Arrange));
     assert_eq!(app.row_to_play(), Some(1));
     app.playing = true;
@@ -428,11 +428,11 @@ fn there_is_a_run_up_to_sing_from() {
     let id = app.track.unwrap();
     app.set.track_mut(id).unwrap().arm = true;
     assert_eq!((app.run_up(8.0), app.run_up(6.0)), (4.0, 4.0));
-    // with it playing already, it's from there and then
+    // With it playing already, it's from there and then.
     app.playing = true;
     assert_eq!(app.run_up(8.0), 0.0);
     app.playing = false;
-    // to play with the keys, it's the same: there's the way from the mouse to them, too
+    // To play with the keys, it's the same: there's the way from the mouse to them, too.
     let mut keys = App::new(Set::demo(), None, false);
     keys.set.tracks[3].arm = true;
     assert_eq!(keys.run_up(8.0), 4.0);
@@ -441,9 +441,9 @@ fn there_is_a_run_up_to_sing_from() {
     let _ = keys.update(Message::LoopClip);
     keys.playing = false;
     assert_eq!(keys.run_up(8.0), 0.0, "a clip that goes round comes round again");
-    // from the start there's nothing before it, and near it only that much
+    // From the start there's nothing before it, and near it only that much.
     assert_eq!((app.run_up(0.0), app.run_up(2.0)), (0.0, 2.0));
-    // nor is there after the end, or with nothing to be heard
+    // Nor is there after the end, or with nothing to be heard.
     assert_eq!(app.run_up(400.0), 0.0);
     app.set.tracks.iter_mut().for_each(|t| t.mute = true);
     assert_eq!(app.run_up(8.0), 0.0);
@@ -483,7 +483,7 @@ fn undo_takes_away_the_take() {
     assert_eq!((app.set.tracks[0].clips.len(), app.set.tempo), (clips, 99.0), "only the take: {}", app.status);
     let _ = app.update(Message::Redo);
     assert_eq!(app.set.tracks[0].clips.len(), clips + 1);
-    // with nothing played there's nothing to take away
+    // With nothing played there's nothing to take away.
     let mut app = recording(0, &[]);
     app.edit(|s| s.tempo = 99.0);
     let _ = app.update(Message::Undo);
@@ -555,11 +555,11 @@ fn silence_is_said_while_it_records() {
     app.rec_files[0].wave = vec![0.0; WAVES * 4];
     let _ = app.update(Message::Tick);
     assert!(app.status.starts_with(NO_SOUND_IN) && arrange::bad_news(&app.status), "{}", app.status);
-    // it's switched on
+    // It's switched on
     app.rec_files[0].wave.push(0.1);
     let _ = app.update(Message::Tick);
     assert!(app.status.starts_with("Recording"), "{}", app.status);
-    // a rest in the middle's only a rest
+    // A rest in the middle's only a rest.
     app.rec_files[0].wave.extend([0.0; WAVES * 10]);
     let _ = app.update(Message::Tick);
     assert!(app.status.starts_with("Recording"), "{}", app.status);
@@ -604,18 +604,18 @@ fn again_is_instead() {
     assert_eq!(clips(&app), [2], "{}", app.status);
     assert!(app.status.starts_with("This one plays now"), "{}", app.status);
     assert_eq!(app.set.tracks[0].clips[0].playing(), Some(1));
-    // the one before's a click away, or an Undo
+    // The one before's a click away, or an Undo.
     let _ = app.update(Message::OpenClip(app.set.tracks[0].clips[0].id));
     let _ = app.update(Message::UseTake(0));
     assert_eq!(app.set.tracks[0].clips[0].playing(), Some(0));
     let _ = app.update(Message::Undo);
     let _ = app.update(Message::Undo);
     assert_eq!(clips(&app), [0]);
-    // the microphone was off
+    // The microphone was off.
     sing(&mut app, id, "Song-Audio-1766700003.wav", 0.0);
     assert_eq!(clips(&app), [0], "what was good is there still, with nothing over it");
     assert!(app.status.starts_with("Couldn't hear anything"), "{}", app.status);
-    // something to sing to
+    // Something to sing to.
     let (mut app, id) = song();
     sing(&mut app, id, "backing.wav", 0.2);
     sing(&mut app, id, "Song-Audio-1766700004.wav", 0.2);
@@ -634,7 +634,7 @@ fn a_backing_track_has_one_beside_it() {
         edit::lay_recording(&mut app.set, first, 7001, 0.0, 8.0, 0.0);
         app.beside_the_backing();
         assert_eq!((app.set.tracks.len(), app.track != Some(first)), (1 + beside as usize, beside), "{name}");
-        // after it's over, there's nothing to be on top of
+        // After it's over, there's nothing to be on top of.
         let n = app.set.tracks.len();
         (app.track, app.playhead) = (Some(first), 100.0);
         app.beside_the_backing();
@@ -687,12 +687,12 @@ fn play_plays_what_was_recorded() {
     assert_eq!(app.playhead, start);
     assert!(app.scroll <= start, "in sight: {}", app.scroll);
     assert!(app.status.contains("Press Play to hear it"), "{}", app.status);
-    // from a page that doesn't show it, where it is is said
+    // From a page that doesn't show it, where it is is said.
     let mut app = recording(0, &[60, 62]);
     let _ = app.update(Message::SetView(View::Studio));
     let _ = app.update(Message::Stop);
     assert!(app.status.starts_with("Recorded onto Pad, in Arrange. Press Play"), "{}", app.status);
-    // with nothing played, it stays
+    // With nothing played, it stays.
     let mut app = recording(0, &[]);
     let _ = app.update(Message::Stop);
     assert_eq!(app.playhead, 28.0);
@@ -708,45 +708,45 @@ fn the_first_clip_is_played_in() {
     app.playing = true;
     assert!(app.record_in_square() && app.taking_square());
     assert!(app.piano_on() && app.clicking, "with letters to play, and clicks to keep time");
-    // what'd spoil it waits, and the letters are for it, whatever's looked at
+    // What'd spoil it waits, and the letters are for it, whatever's looked at.
     let (synth, tempo) = (app.track, app.set.tempo);
     let _ = app.update(Message::Nudge(5.0));
     assert!(app.set.tempo == tempo && app.status.starts_with("Still recording"), "{}", app.status);
     let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::kit()));
     assert!(app.track != synth && app.playable().map(|t| t.id) == synth);
     app.track = synth;
-    // Undo's for the recording, and not for what was done before it
+    // Undo's for the recording, and not for what was done before it.
     let n = app.set.tracks.len();
     let _ = app.update(Message::Undo);
     assert!(!app.taking_square() && !app.clicking && app.set.tracks.len() == n, "{}", app.status);
     assert!(app.record_in_square() && app.clicking);
-    // from another page, the red button ends it all the same
+    // From another page, the red button ends it all the same.
     let _ = app.update(Message::SetView(View::Arrange));
     assert!(app.record_in_square() && app.status.starts_with("Until the next bar"), "{}", app.status);
     let _ = app.update(Message::SetView(View::Clips));
     let _ = app.update(Message::Undo);
     assert!(app.record_in_square());
     assert!(app.status.contains("Press the red button or the square to end it"), "{}", app.status);
-    // again, for its end
+    // Again, for its end.
     assert!(app.record_in_square() && app.status.starts_with("Until the next bar"), "{}", app.status);
-    // with clips to start, it's for recording that
+    // With clips to start, it's for recording that.
     let mut app = App::new(Set::demo(), None, false);
     let _ = app.update(Message::SetView(View::Clips));
     let _ = app.update(Message::GridFromSong);
     assert!(!app.record_in_square());
-    // but with a new one open and nothing in it, that's to be played in
+    // But with a new one open and nothing in it, that's to be played in.
     let drums = app.set.tracks[2].id;
     let _ = app.update(Message::GridAdd(drums, 5));
     let new = app.open.unwrap();
     app.playing = true;
     assert!(app.record_in_square() && app.taking_square() && app.track == Some(drums));
     app.launcher.taking = None;
-    // or an empty square that's only been chosen
+    // Or an empty square that's only been chosen.
     let _ = app.update(Message::GridChoose(drums, 6));
     assert!(app.record_in_square());
     assert_eq!(app.launcher.taking.map(|t| (t.track, t.row)), Some((drums, 6)));
     app.launcher.taking = None;
-    // (but not once clips are being started: then it's that that's to be recorded)
+    // But not once clips are being started: then it's that that's to be recorded.
     let first = app.set.tracks[0].slots[0].clip.id;
     let _ = app.update(Message::GridPress(first));
     assert!(app.empty_square().is_none() && !app.record_in_square());
@@ -756,7 +756,7 @@ fn the_first_clip_is_played_in() {
     assert!(app.open == Some(new) && !app.record_in_square(), "it has something in it now");
     app.playing = false;
     assert!(app.recording_line().starts_with("Recording which clips"), "{}", app.recording_line());
-    // and if none is, nothing's said to be recording any more
+    // And if none is, nothing's said to be recording any more.
     (app.recording, app.playing) = (true, true);
     app.status = app.recording_line();
     let _ = app.update(Message::Stop);
@@ -774,7 +774,7 @@ fn there_is_somewhere_to_record() {
     assert_ne!(app.track, one);
     assert!(app.somewhere_to_record());
     assert_eq!(app.track, one, "it's the only one it could be");
-    // of two, it's for you to say
+    // Of two, it's for you to say.
     let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
     app.track = None;
     assert!(app.somewhere_to_record() && app.track.is_none());
@@ -788,7 +788,7 @@ fn letters_are_there_to_record_with() {
     app.letters_to_play();
     assert!(app.piano_on());
     app.set_piano(false);
-    // but not when it's a voice that's recorded
+    // But not when it's a voice that's recorded.
     let mut app = App::new(Set::demo(), None, false);
     let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
     app.track = app.set.tracks.last().map(|t| t.id);

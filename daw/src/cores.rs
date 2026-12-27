@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 /// The most helpers there can be, whatever the machine has.
 pub const MAX_HELPERS: usize = 31;
-/// how long a helper looks for work before it sleeps
+/// How long a helper looks for work before it sleeps.
 const LINGER: Duration = Duration::from_micros(40);
 
 /// The jobs' order: how many jobs each waits for, and which wait for it. Every edge must lead
@@ -51,25 +51,25 @@ struct Helper {
 
 struct Board {
     block: UnsafeCell<Block>,
-    /// jobs put out, each stamped with its block (high half) so an old one is never taken for
-    /// a new one; the low half is the job
+    /// Jobs put out, each stamped with its block (high half) so an old one is never taken for
+    /// a new one; the low half is the job.
     queue: Vec<AtomicU64>,
-    /// the block, and the next place in the queue to take from
+    /// The block, and the next place in the queue to take from.
     head: AtomicU64,
     tail: AtomicUsize,
-    /// jobs each still waits for
+    /// Jobs each still waits for.
     waits: Vec<AtomicU32>,
-    /// jobs not done
+    /// Jobs not done
     left: AtomicU32,
     helpers: Vec<Helper>,
     quit: AtomicBool,
-    /// the audio thread's scheduling, for helpers to follow (see `follow`)
+    /// The audio thread's scheduling, for helpers to follow (see `follow`).
     priority: AtomicU64,
-    /// jobs that panicked
+    /// Jobs that panicked
     failed: AtomicU32,
 }
 
-// `block` is written only between blocks, when no helper holds a job (so none reads it)
+// `block` is written only between blocks, when no helper holds a job (so none reads it).
 unsafe impl Send for Board {}
 unsafe impl Sync for Board {}
 
@@ -82,7 +82,7 @@ impl Board {
             if entry >> 32 != h >> 32 {
                 return None;
             }
-            // this fails if another took it, or if the block has moved on since
+            // This fails if another took it, or if the block has moved on since.
             if self.head.compare_exchange(h, h + 1, SeqCst, Relaxed).is_ok() {
                 return Some((entry & 0xffff_ffff) as usize);
             }
@@ -96,7 +96,7 @@ impl Board {
 
     /// Do a job taken from the queue, and put out what waited for it.
     fn work(&self, job: usize) {
-        // the block can't end before this job is counted done, so it's safe to read until then
+        // The block can't end before this job is counted done, so it's safe to read until then.
         let block = unsafe { *self.block.get() };
         let stamp = self.head.load(Relaxed) >> 32;
         if catch_unwind(AssertUnwindSafe(|| unsafe { (block.run)(block.ctx, job) })).is_err() {
@@ -109,7 +109,7 @@ impl Board {
                 out += 1;
             }
         }
-        // one of them is this thread's own next job; the rest want others
+        // One of them is this thread's own next job; the rest want others.
         if out > 1 {
             self.wake(out - 1);
         }
@@ -152,8 +152,8 @@ impl Board {
             if looked % 64 != 0 || since.elapsed() < LINGER {
                 continue;
             }
-            // say it's asleep, then look once more: a job put out before the audio thread could
-            // see that is found here, and one after it comes with a wake
+            // Say it's asleep, then look once more: a job put out before the audio thread could
+            // see that is found here, and one after it comes with a wake.
             let h = &self.helpers[me];
             h.asleep.store(true, SeqCst);
             let ready = {
@@ -188,7 +188,7 @@ impl Cores {
         let board = Arc::new(Board {
             block: UnsafeCell::new(Block { run: nothing, ctx: std::ptr::null(), feeds: std::ptr::null(), float: 0 }),
             queue: (0..jobs).map(|_| AtomicU64::new(0)).collect(),
-            // the first block's stamp is 1: nothing in the queue is this one's
+            // The first block's stamp is 1: nothing in the queue is this one's.
             head: AtomicU64::new(u64::MAX << 32),
             tail: AtomicUsize::new(0),
             waits: (0..jobs).map(|_| AtomicU32::new(0)).collect(),
@@ -250,10 +250,10 @@ impl Cores {
         }
         b.tail.store(0, Relaxed);
         b.left.store(jobs as u32, Relaxed);
-        // stamps 1.. (0 and u32::MAX are never a block's)
+        // Stamps 1.. (0 and u32::MAX are never a block's).
         self.stamp = if self.stamp >= u32::MAX - 1 { 1 } else { self.stamp + 1 };
         let stamp = self.stamp as u64;
-        // the new block opens here: everything above is seen by whoever takes a job from it
+        // The new block opens here: everything above is seen by whoever takes a job from it.
         b.head.store(stamp << 32, SeqCst);
         for &j in first {
             b.put(stamp, j);
@@ -269,7 +269,7 @@ impl Cores {
                 if idle < 4096 {
                     std::hint::spin_loop();
                 } else {
-                    // more threads than free cores: let the one being waited for run
+                    // More threads than free cores: let the one being waited for run.
                     std::thread::yield_now();
                 }
             }
@@ -357,7 +357,7 @@ pub(crate) fn follow(v: u64) {
 #[cfg(target_os = "macos")]
 mod mach {
     pub const TIME_CONSTRAINT: u32 = 2;
-    /// period, computation, constraint, preemptible
+    /// Period, computation, constraint, preemptible.
     pub type Policy = [u32; 4];
     unsafe extern "C" {
         pub fn mach_thread_self() -> u32;
@@ -376,7 +376,7 @@ pub(crate) fn own_priority() -> u64 {
         let t = mach::mach_thread_self();
         let r = mach::thread_policy_get(t, mach::TIME_CONSTRAINT, p.as_mut_ptr(), &mut count, &mut default);
         mach::mach_port_deallocate(mach::mach_task_self_, t);
-        // `default` set: the thread has no such policy, and these are only the system's defaults
+        // `default` set: the thread has no such policy, and these are only the system's defaults.
         if r != 0 || default != 0 || p[2] == 0 { 0 } else { (p[1] as u64) << 32 | p[2] as u64 }
     }
 }
@@ -386,7 +386,7 @@ pub(crate) fn follow(v: u64) {
         return;
     }
     unsafe {
-        // no period: a helper runs whenever it's woken
+        // No period: a helper runs whenever it's woken.
         let p: mach::Policy = [0, (v >> 32) as u32, v as u32, 1];
         let t = mach::mach_thread_self();
         mach::thread_policy_set(t, mach::TIME_CONSTRAINT, p.as_ptr(), 4);
@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn every_job_once_and_in_order() {
-        // graphs of every shape, many blocks each, with pauses long enough for helpers to sleep
+        // Graphs of every shape, many blocks each, with pauses long enough for helpers to sleep.
         let mut seed = 7u64;
         let mut roll = |n: u64| {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn helpers_do_help() {
-        // two jobs that each wait for the other to begin: only two threads can finish them
+        // Two jobs that each wait for the other to begin: only two threads can finish them.
         let mut cores = Cores::new(1, 2);
         let (g, first) = graph(2, &[]);
         let begun = AtomicU32::new(0);
@@ -502,7 +502,7 @@ mod tests {
             }
         });
         assert_eq!((ran.load(SeqCst), cores.failed()), (4, 1));
-        // and none at all, and no helpers
+        // And none at all, and no helpers.
         let mut alone = Cores::new(0, 4);
         alone.run(&g, &first, 0, &|_| {
             ran.fetch_add(1, SeqCst);

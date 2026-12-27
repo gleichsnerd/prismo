@@ -93,19 +93,19 @@ impl Window {
             if app.is_null() {
                 return None;
             }
-            // an accessory: windows, but no Dock icon or menu bar
+            // An accessory: windows, but no Dock icon or menu bar.
             send!(app, c"setActivationPolicy:", 1 => isize; bool);
             let w = send!(class(c"NSWindow"), c"alloc"; Id);
             let at = Rect { at: Point { x: 0.0, y: 0.0 }, size: Size { w: 640.0, h: 480.0 } };
-            // titled, closable, miniaturizable; buffered
+            // Titled, closable, miniaturizable; buffered.
             let w = send!(w, c"initWithContentRect:styleMask:backing:defer:",
                 at => Rect, 7 => usize, 2 => usize, false => bool; Id);
             if w.is_null() {
                 return None;
             }
-            // it's ours to let go of, not its close button's
+            // It's ours to let go of, not its close button's.
             send!(w, c"setReleasedWhenClosed:", false => bool; ());
-            // above the DAW's own window, as a plugin's window is expected to be
+            // Above the DAW's own window, as a plugin's window is expected to be.
             send!(w, c"setLevel:", 3 => isize; ());
             let title = CString::new(title.replace('\0', "")).unwrap_or_default();
             let t = send!(class(c"NSString"), c"stringWithUTF8String:", title.as_ptr() => *const c_char; Id);
@@ -161,7 +161,7 @@ pub fn run(tick: &mut dyn FnMut() -> bool) -> ! {
         let windowed = unsafe {
             let pool = objc_autoreleasePoolPush();
             let w = tick();
-            // plugins may have work waiting on the main run loop
+            // Plugins may have work waiting on the main run loop.
             if !w {
                 CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.005, 0);
             }
@@ -175,7 +175,7 @@ pub fn run(tick: &mut dyn FnMut() -> bool) -> ! {
     extern "C" fn fire(_: *mut c_void, info: *mut c_void) {
         let t = info as *mut Tick;
         unsafe {
-            // a plugin that runs the loop from inside a chore mustn't start another
+            // A plugin that runs the loop from inside a chore mustn't start another.
             if (*t).busy {
                 return;
             }
@@ -199,7 +199,7 @@ pub fn run(tick: &mut dyn FnMut() -> bool) -> ! {
     };
     unsafe {
         let timer = CFRunLoopTimerCreate(ptr::null(), CFAbsoluteTimeGetCurrent(), 0.005, 0, 0, fire, &mut context);
-        // the common modes take in dragging and menus
+        // The common modes take in dragging and menus.
         CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
         let app = send!(class(c"NSApplication"), c"sharedApplication"; Id);
         loop {

@@ -10,17 +10,17 @@
 /// What's been plugged in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Launchpad X, Mini MK3 and Pro MK3, by the number in their messages
+    /// Launchpad X, Mini MK3 and Pro MK3, by the number in their messages.
     Launchpad(u8),
     LaunchpadMk2,
     ApcMini,
     ApcMini2,
-    /// a Launchkey MK3, its port for programs
+    /// A Launchkey MK3, its port for programs.
     Launchkey,
     NanoKontrol,
-    /// a box of faders that speaks Mackie Control
+    /// A box of faders that speaks Mackie Control.
     Mackie,
-    /// a keyboard with knobs: their numbers
+    /// A keyboard with knobs: their numbers.
     Knobs(&'static [u8]),
 }
 
@@ -151,10 +151,10 @@ impl Kind {
     /// What it's told first, and last.
     pub fn hello(self) -> Vec<Vec<u8>> {
         match self {
-            // (its own note layouts put away: every pad a light and a button)
+            // Its own note layouts put away: every pad a light and a button.
             Kind::Launchpad(id) => vec![vec![0xf0, 0, 0x20, 0x29, 2, id, 0x0e, 1, 0xf7]],
             Kind::LaunchpadMk2 => vec![vec![0xf0, 0, 0x20, 0x29, 2, 0x18, 0x22, 0, 0xf7]],
-            // a program's here; the knobs for the sound, the faders for volumes
+            // A program's here; the knobs for the sound, the faders for volumes.
             Kind::Launchkey => vec![vec![0x9f, 0x0c, 0x7f], vec![0xbf, 9, 2], vec![0xbf, 10, 1]],
             _ => vec![],
         }
@@ -178,15 +178,15 @@ pub enum Does {
         down: bool,
     },
     Scene(usize),
-    /// what it shows, that many columns and rows on
+    /// What it shows, that many columns and rows on.
     Move(i32, i32),
-    /// how far up, 0 to 1 (column 8: the master)
+    /// How far up, 0 to 1 (column 8: the master).
     Fader(usize, f32),
-    /// let go of, or taken hold of (where it can tell)
+    /// Let go of, or taken hold of (where it can tell).
     Touch(usize, bool),
-    /// a knob that stops at both ends, 0 to 1
+    /// A knob that stops at both ends, 0 to 1.
     Knob(usize, f32),
-    /// one that goes round, by so much of its whole range
+    /// One that goes round, by so much of its whole range.
     Turn(usize, f32),
     Play,
     Stop,
@@ -216,11 +216,11 @@ pub const OFF: Rgb = [0; 3];
 pub struct Column {
     pub there: bool,
     pub name: String,
-    /// its volume in decibels, as words
+    /// Its volume in decibels, as words.
     pub level: String,
-    /// where its fader is, 0 to 1
+    /// Where its fader is, 0 to 1.
     pub fader: f32,
-    /// 0 to 1, the middle a half
+    /// 0 to 1, the middle a half.
     pub pan: f32,
     pub mute: bool,
     pub solo: bool,
@@ -263,7 +263,7 @@ impl Surface {
         let note = matches!(what, 0x80 | 0x90);
         let cc = what == 0xb0;
         let down = m[2] > 0 && what != 0x80;
-        // a button that does something once, as it goes down
+        // A button that does something once, as it goes down.
         let once = |d: Does| if down { Some(d) } else { None };
         match self.kind {
             Kind::Launchpad(_) | Kind::LaunchpadMk2 => {
@@ -322,7 +322,7 @@ impl Surface {
                     if !self.shift {
                         return once(Does::Below(self.below, k));
                     }
-                    // the arrows are printed on the first four of one, the last four of the other
+                    // The arrows are printed on the first four of one, the last four of the other.
                     return once(match if new { k.checked_sub(4)? } else { k } {
                         0 => Does::Move(0, -1),
                         1 => Does::Move(0, 1),
@@ -496,7 +496,7 @@ impl Surface {
                 let mut led = |n: usize, ch: u8, v: u8| out.push((n as u16, vec![0x90 | ch, n as u8, v]));
                 for (row, pads) in l.pads.iter().enumerate() {
                     for (col, c) in pads.iter().enumerate() {
-                        // (the sixth channel: as bright as they go)
+                        // The sixth channel: as bright as they go.
                         led((7 - row) * 8 + col, 6, palette(*c));
                     }
                 }
@@ -528,11 +528,11 @@ impl Surface {
                 led(94, l.playing);
                 led(95, l.recording);
                 for (k, c) in l.columns.iter().enumerate() {
-                    // (a hand on it is stronger)
+                    // A hand on it is stronger.
                     if !self.touched[k] {
                         out.push((200 + k as u16, bend(k as u8, c.fader)));
                     }
-                    // a ring of eleven, one lit: where it is from side to side
+                    // A ring of eleven, one lit: where it is from side to side.
                     let ring = if c.there { 1 + (c.pan * 10.0).round() as u8 } else { 0 };
                     out.push((220 + k as u16, vec![0xb0, 48 + k as u8, ring]));
                     for (line, said) in [&c.name, &c.level].into_iter().enumerate() {
@@ -690,7 +690,7 @@ mod tests {
 
     #[test]
     fn a_pad_lights_where_its_pressed() {
-        // whatever the numbers, the pad pressed is the one that's lit for that square
+        // Whatever the numbers, the pad pressed is the one that's lit for that square.
         for kind in [Kind::Launchpad(0x0c), Kind::LaunchpadMk2, Kind::ApcMini, Kind::ApcMini2, Kind::Launchkey] {
             let (cols, rows) = kind.grid().unwrap();
             let mut s = Surface::new(kind);
@@ -707,7 +707,7 @@ mod tests {
                 assert_eq!(s.hear([0x80, n, 64]), want(false));
             }
         }
-        // the corners, as the guides have them: the first is top left, 81 on a Launchpad
+        // The corners, as the guides have them: the first is top left, 81 on a Launchpad.
         let mut s = Surface::new(Kind::Launchpad(0x0d));
         assert_eq!(s.hear([0x90, 81, 127]), Some(Does::Pad { col: 0, row: 0, down: true }));
         assert_eq!(s.hear([0x90, 18, 127]), Some(Does::Pad { col: 7, row: 7, down: true }));
@@ -745,7 +745,7 @@ mod tests {
             assert_eq!(words[..7], [0xf0, 0, 0, 0x66, 0x14, 0x12, 21]);
             assert_eq!(&words[7..14], b"Bass d ");
         }
-        // held, it isn't fought with
+        // Held, it isn't fought with.
         s.hear([0x90, 107, 127]);
         assert!(s.show(&Look::default()).iter().all(|x| x.0 != 203));
         assert_eq!(s.hear([0xb0, 16, 0x41]), Some(Does::Turn(0, -0.01)));

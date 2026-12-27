@@ -20,7 +20,7 @@ pub type Wave = Vec<f32>;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     pub name: String,
-    /// at least one, each of POINTS
+    /// At least one, each of POINTS.
     pub waves: Arc<Vec<Wave>>,
 }
 
@@ -99,7 +99,7 @@ impl<'de> Deserialize<'de> for Table {
         #[serde(untagged)]
         enum Either {
             Text(String),
-            /// one drawing, as they first were
+            /// One drawing, as they first were.
             Points(Vec<f32>),
         }
         match Either::deserialize(d)? {
@@ -198,13 +198,13 @@ fn full(mut w: Wave) -> Wave {
 pub fn grown(name: &str, w: &[f32]) -> Table {
     let w = fitted(w.to_vec());
     let parts = partials(&w, POINTS / 2 - 1);
-    // one with nothing at its own note (two turns drawn, say) starts from the first it has
+    // One with nothing at its own note (two turns drawn, say) starts from the first it has.
     let first = parts.iter().position(|p| p.0 > 0.02).unwrap_or(0) + 1;
     let n = 8;
     let waves = (0..n)
         .map(|k| {
             let upto = first as f32 * (parts.len() as f32 / first as f32).powf(k as f32 / (n - 1) as f32);
-            // (the last of them comes in gradually)
+            // The last of them comes in gradually.
             of_partials(parts.iter().enumerate().map(|(i, p)| (i + 1, p.0 * (upto - i as f32).clamp(0.0, 1.0), p.1)))
         })
         .collect();
@@ -276,7 +276,7 @@ pub fn changed(w: &[f32], how: Change, seed: u32) -> Wave {
         Change::Octave => (0..n).map(|i| w[i * 2 % n]).collect(),
         Change::Surprise => {
             let mut r = Chance(seed);
-            // a few strong ones over a slope: random all the way is only a buzz
+            // A few strong ones over a slope: random all the way is only a buzz.
             let (slope, many) = (0.8 + r.next() * 1.2, 4 + (r.next() * 40.0) as usize);
             let keep = 0.35 + r.next() * 0.5;
             of_partials((1..=many).map(|h| {
@@ -344,7 +344,7 @@ pub fn made(name: &str) -> Option<Table> {
                 })
             }
             "Voices" => {
-                // where the mouth makes it strong, in harmonics of a low A
+                // Where the mouth makes it strong, in harmonics of a low A.
                 let mouths =
                     [(2.8, 6.5, 20.0), (4.2, 7.8, 22.0), (6.6, 10.5, 23.0), (4.9, 16.5, 23.5), (2.6, 21.0, 27.5)];
                 let at = x * 4.0;
@@ -410,7 +410,7 @@ pub fn from_sound(name: &str, mono: &[f32], rate: f32) -> Result<Table, String> 
         return Err("There's nothing in it to hear".into());
     };
     let part = &mono[a..=b];
-    // the note where it's steadiest: a little way in
+    // The note where it's steadiest: a little way in.
     let look = &part[(part.len() / 5).min(part.len().saturating_sub(8192))..];
     let hz = crate::ui::yin(&look[..look.len().min(8192)], rate).filter(|h| (25.0..2000.0).contains(h));
     let turn = rate / hz.unwrap_or(110.0);
@@ -445,7 +445,7 @@ fn turned(w: Wave) -> Wave {
 fn seamless(mut w: Wave) -> Wave {
     let mid = w.iter().sum::<f32>() / POINTS as f32;
     w.iter_mut().for_each(|v| *v -= mid);
-    // (what's left of the join is smoothed over)
+    // What's left of the join is smoothed over.
     let worst = (0..POINTS)
         .max_by(|a, b| {
             let jump = |i: usize| (w[(i + 1) % POINTS] - w[i]).abs();
@@ -542,7 +542,7 @@ mod tests {
             let want = if h == 4 { 0.3 } else { before[h].0 };
             assert!((after[h].0 - want).abs() < 0.01, "{h}: {} {want}", after[h].0);
         }
-        // a lot of them turned right up keep to each other's strength, and to the space there is
+        // A lot of them turned right up keep to each other's strength, and to the space there is.
         (1..=20).for_each(|h| turn_partial(&mut v, h, 0.5));
         let v = within(v);
         let p = partials(&v, 20);
@@ -576,7 +576,7 @@ mod tests {
 
     #[test]
     fn a_table_comes_out_of_a_sound() {
-        // a tone that gets brighter, at a note that isn't a round number of samples
+        // A tone that gets brighter, at a note that isn't a round number of samples.
         let sound: Vec<f32> = (0..48000)
             .map(|i| {
                 let (t, x) = (i as f32 / 48000.0, i as f32 / 48000.0);
@@ -590,10 +590,10 @@ mod tests {
             p[2].0 / p[0].0
         };
         assert!(third(0) < 0.1 && third(15) > 0.5, "{} {}", third(0), third(15));
-        // each starts where the others do, so none cancels the next
+        // Each starts where the others do, so none cancels the next.
         assert!(t.waves.iter().all(|w| w[..64].iter().sum::<f32>() > 0.0));
         assert!(from_sound("Nothing", &[0.0; 4000], 48000.0).is_err());
-        // and one that's a table already is taken as it is
+        // And one that's a table already is taken as it is.
         let file: Vec<f32> =
             (0..3).flat_map(|k| (0..2048).map(move |j| (TAU * (k + 1) as f32 * j as f32 / 2048.0).sin())).collect();
         let t = from_table_file("Three", &file).unwrap();

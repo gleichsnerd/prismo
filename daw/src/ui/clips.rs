@@ -26,9 +26,9 @@ pub(super) const SCENES: f32 = 150.0;
 pub(super) const COL: f32 = 142.0;
 const HEAD: f32 = 34.0;
 const ROW: f32 = 46.0;
-/// how much of a square's left end starts it; the rest chooses it
+/// How much of a square's left end starts it; the rest chooses it.
 const START: f32 = 26.0;
-/// rows there are to fill, however few are filled
+/// Rows there are to fill, however few are filled.
 pub(super) const LEAST: usize = 6;
 
 /// A square being recorded into: from which beat played, and until which once that's known.
@@ -38,7 +38,7 @@ pub(super) struct Taking {
     pub(super) row: usize,
     from: f64,
     to: Option<f64>,
-    /// the clip, once it's there
+    /// The clip, once it's there.
     clip: Option<u64>,
 }
 
@@ -47,31 +47,31 @@ struct Caught {
     to: std::sync::Arc<std::sync::atomic::AtomicU64>,
     from: rtrb::Consumer<f32>,
     sound: Vec<f32>,
-    /// what it is in the set, once there's a clip of it
+    /// What it is in the set, once there's a clip of it.
     id: Option<u64>,
 }
 
 #[derive(Default)]
 pub struct State {
-    /// a clip or a row has been started, and it's only for the rest to get going
+    /// A clip or a row has been started, and it's only for the rest to get going.
     pub said: bool,
-    /// the square chosen: its track and row
+    /// The square chosen: its track and row.
     pub at: Option<(u64, usize)>,
-    /// a clip that plays only while it's held, and its track
+    /// A clip that plays only while it's held, and its track.
     holding: Option<u64>,
     pub(super) taking: Option<Taking>,
-    /// what's to be recorded into once the microphone's there: a square, and whether with a bar to get ready
+    /// What's to be recorded into once the microphone's there: a square, and whether with a bar to get ready.
     pub(super) soon: Option<(u64, usize, bool)>,
-    /// the sound of it, on an audio track
+    /// The sound of it, on an audio track.
     caught: Option<Caught>,
-    /// what's been played lately on the keyboards
+    /// What's been played lately on the keyboards.
     pub heard: std::collections::VecDeque<Heard>,
-    /// what the tracks turned to while recording
+    /// What the tracks turned to while recording.
     pub turned: Vec<Turned>,
-    /// where what was just laid on the timeline begins, to go to once it's all stopped
+    /// Where what was just laid on the timeline begins, to go to once it's all stopped.
     pub began: Option<f64>,
     pub(super) naming: Option<u64>,
-    /// the row something was let go over, until it's there
+    /// The row something was let go over, until it's there.
     pub into: Option<usize>,
 }
 
@@ -150,7 +150,7 @@ impl App {
 
     fn grid_play(&mut self) {
         if !self.playing {
-            // (what's to be heard has been said already)
+            // What's to be heard has been said already.
             self.launcher.said = true;
             let _ = self.update(Message::TogglePlay);
             self.launcher.said = false;
@@ -158,7 +158,7 @@ impl App {
     }
 
     /// The row that Play is for, when all there is to hear is in the grid and none of it's going: the row of the
-    /// square that's chosen, or the first with something in it. (The timeline would only be silent.)
+    /// square that's chosen, or the first with something in it. (The timeline would only be silent.).
     pub(super) fn row_to_play(&self) -> Option<usize> {
         let full = |c: &Clip| !c.notes.is_empty() || c.audio.is_some();
         let along = self.set.tracks.iter().any(|t| t.clips.iter().any(full));
@@ -322,7 +322,7 @@ impl App {
     /// The red button, with no clips yet to be started and stopped: it's for playing the first one in.
     /// Pressed again, that's its end, and it goes round. Whether that's what it was for.
     pub(super) fn record_in_square(&mut self) -> bool {
-        // (wherever that's looked at from)
+        // Wherever that's looked at from.
         if let Some(t) = self.launcher.taking {
             self.take_into(t.track, t.row, false);
             return true;
@@ -330,7 +330,7 @@ impl App {
         if self.view != View::Clips {
             return false;
         }
-        // (or for one that's been made and is open, with nothing in it yet)
+        // Or for one that's been made and is open, with nothing in it yet.
         let blank = self
             .open_clip()
             .filter(|(_, c)| self.panel && self.tab == Tab::Editor && c.notes.is_empty() && c.audio.is_none())
@@ -338,10 +338,10 @@ impl App {
             .and_then(|(t, c)| {
                 Some((t, (0..self.set.scenes.len()).find(|r| there(&self.set, t, *r).is_some_and(|x| x.id == c))?))
             });
-        // (or the square itself, if it's empty and it's what's chosen)
+        // Or the square itself, if it's empty and it's what's chosen.
         let blank = blank.or(self.empty_square());
         let bare = columns(&self.set).iter().all(|t| t.slots.is_empty());
-        // (it may count as going, silent, after a recording that was let go of)
+        // It may count as going, silent, after a recording that was let go of.
         if blank.is_none() && !bare {
             return false;
         }
@@ -357,7 +357,7 @@ impl App {
         if kind == Kind::Instrument && !self.piano_on() && self.wires.open().next().is_none() {
             self.set_piano(true);
         }
-        // (with nothing to keep time to, there are clicks)
+        // With nothing to keep time to, there are clicks.
         if kind == Kind::Instrument
             && (!self.playing || bare && self.set.tracks.iter().all(|t| t.clips.is_empty()))
             && !self.set.metronome
@@ -430,7 +430,7 @@ impl App {
         if audio.is_some_and(|f| f.of_card())
             && let Some(o) = &mut self.output
         {
-            // a take of silence helps nobody
+            // A take of silence helps nobody.
             o.listen();
             match o.input() {
                 crate::audio::InputState::Open(_) => {}
@@ -439,7 +439,7 @@ impl App {
                     return;
                 }
                 _ => {
-                    // (it begins by itself, once it's there)
+                    // It begins by itself, once it's there.
                     self.launcher.soon = Some((track, row, ready));
                     self.record_soon = true;
                     self.status = super::OPENING.into();
@@ -469,12 +469,12 @@ impl App {
                 if self.on_grid(track).0 != 0 {
                     self.send(Command::Grid(Press::Stop { track, now: false }));
                 }
-                // pressed a hair late for a bar, it's that bar that was meant
+                // Pressed a hair late for a bar, it's that bar that was meant.
                 let from = if run % bar < 0.15 { run - run % bar } else { next(run) } + if ready { bar } else { 0.0 };
                 self.launcher.taking = Some(Taking { track, row, from, to: None, clip: None });
                 self.launcher.caught = None;
                 if audio.is_some() {
-                    let (out, rx) = rtrb::RingBuffer::new(self.rate as usize * 2 * 20); // (however long the window stalls)
+                    let (out, rx) = rtrb::RingBuffer::new(self.rate as usize * 2 * 20); // however long the window stalls
                     let to = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(f64::INFINITY.to_bits()));
                     let c = crate::audio::Catching { track, from, to: to.clone(), out };
                     self.send(Command::Catch(Some(Box::new(c))));
@@ -530,11 +530,11 @@ impl App {
         }
         let run = p.shared.run();
         let Some(t) = self.launcher.taking else { return };
-        // (what comes in late is still to come when its time's up)
+        // What comes in late is still to come when its time's up.
         let from = self.set.track(t.track).map(|t| t.from).unwrap_or_default();
         let late = p.shared.late(from) * self.set.tempo / 60.0;
         if !self.playing {
-            // stopped: what there is of it is kept, in whole bars
+            // Stopped: what there is of it is kept, in whole bars.
             self.launcher.taking = None;
             self.quiet_click();
             let bar = time::bar_of(&self.set, 0.0).2;
@@ -548,8 +548,8 @@ impl App {
             return;
         }
         let Some(to) = t.to else { return };
-        // ready a little early, so that it goes round without missing its first beat; then once
-        // more with what was played in the meantime
+        // Ready a little early, so that it goes round without missing its first beat; then once
+        // more with what was played in the meantime.
         if t.clip.is_none() && run > to - 0.5 {
             let clip = self.finish_take(t, to);
             self.quiet_click();
@@ -603,7 +603,7 @@ impl App {
         let mut clip = blank(name, to - t.from);
         clip.audio = Some(part);
         let made = self.grid_put(t.track, t.row, clip);
-        // (its file's named now, and written when it's whole)
+        // Its file's named now, and written when it's whole.
         let stamp = std::time::SystemTime::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs());
         let file = format!("{}-{stamp}-{id}.wav", super::sanitize(name));
         let path = self.recordings_dir().join(file);
@@ -625,7 +625,7 @@ impl App {
         let (id, sound) = (*id, std::sync::Arc::new(crate::pool::Audio::new(std::mem::take(sound))));
         self.pool.sounds.insert(id, sound.clone());
         self.send_pool();
-        // (a path that isn't beside the project is whole already)
+        // A path that isn't beside the project is whole already.
         let base = self.path.as_ref().and_then(|p| p.parent()).map(|p| p.to_path_buf()).unwrap_or_default();
         if let Some(s) = self.set.sound(id) {
             let _ = std::fs::create_dir_all(self.recordings_dir());
@@ -647,9 +647,9 @@ impl App {
             self.status = "Choose a synth or drum track to put it on".into();
             return;
         };
-        // (heard while the song was stopped, it's in seconds)
+        // Heard while the song was stopped, it's in seconds.
         let per = if last.playing { 1.0 } else { self.set.tempo / 60.0 };
-        // back to the last long silence (a key that came up went down before it, however long ago)
+        // Back to the last long silence (a key that came up went down before it, however long ago).
         let mut down = 0u128;
         let mut from = last.note.beat * per;
         for h in self.launcher.heard.iter().rev() {
@@ -693,7 +693,7 @@ impl App {
             let row = (0..).find(|r| there(&self.set, track, *r).is_none()).unwrap_or(0);
             self.grid_put(track, row, c);
         } else {
-            // where it was played, if that's free; or after what's there
+            // Where it was played, if that's free; or after what's there.
             let run = self.player.as_ref().map_or(0.0, |p| p.shared.run());
             let long = c.length;
             let mut at =
@@ -727,18 +727,18 @@ impl App {
         };
         let mut parts = edit::parts(&self.set);
         if let Some(named) = parts.first().map(|p| p.0).filter(|n| begins < n - 1e-6) {
-            // (what comes before the first name)
+            // What comes before the first name.
             parts.insert(0, (0.0, named, String::new()));
         }
-        // each row's name, and what's in it
+        // Each row's name, and what's in it.
         let mut rows: Vec<(String, Vec<(u64, Clip)>)> = vec![];
-        // (a recording can't have quiet put before it, as notes can)
+        // A recording can't have quiet put before it, as notes can.
         let mut early = None;
         for (from, to, name) in &parts {
             let all: Vec<_> = tracks.iter().map(|t| (*t, edit::as_loops(&self.set, *t, *from, *to))).collect();
             let late = |c: &Clip| c.audio.is_some() && c.start > from + 0.01;
             early = early.or(all.iter().find(|(_, c)| c.first().is_some_and(late)).map(|(t, _)| *t));
-            // a row more for each recording there wasn't room for, with all the rest playing on
+            // A row more for each recording there wasn't room for, with all the rest playing on.
             for n in 0..all.iter().map(|(_, c)| c.len()).max().unwrap_or(0) {
                 let row = all.iter().filter_map(|(t, c)| c.get(n).or(c.last()).map(|c| (*t, c.clone()))).collect();
                 let name = if n == 0 || name.is_empty() { name.clone() } else { format!("{name} {}", n + 1) };
@@ -890,10 +890,10 @@ impl App {
         let (track, c) = (t.id, c.clone());
         let chosen = self.launcher.at.filter(|a| a.0 == track).map(|a| a.1);
         let to = self.launcher.into.take().or(chosen).unwrap_or(0);
-        // (one with nothing in it yet is there to be filled)
+        // One with nothing in it yet is there to be filled.
         let blank = there(&self.set, track, to).is_some_and(|c| c.notes.is_empty() && c.audio.is_none());
         let row = if blank { to } else { free(&self.set, track, to) };
-        // (one step to undo, with the adding of it)
+        // One step to undo, with the adding of it.
         let scene = scene(&mut self.set, row);
         if let Some(t) = self.set.track_mut(track) {
             t.clips.retain(|x| x.id != clip);
@@ -903,7 +903,7 @@ impl App {
         let browsing = self.tab == Tab::Browse;
         self.grid_choose(track, row);
         if browsing {
-            // there may be more to come from there
+            // There may be more to come from there.
             self.tab = Tab::Browse;
         }
         self.status = "It's in the grid. Press its arrow to start it".into();
@@ -923,7 +923,7 @@ impl App {
             .any(|t| turned.iter().any(|x| x.track == t.id && x.on != On::Song) && t.clips.iter().any(over));
         let rows = self.rows_played(&turned);
         self.edit(|s| {
-            // whole rows are parts of the song, by their names, in place of the parts there were
+            // Whole rows are parts of the song, by their names, in place of the parts there were.
             if !rows.is_empty() {
                 let after = edit::parts(s).into_iter().find(|p| p.0 < end - 1e-6 && p.1 > end + 1e-6).map(|p| p.2);
                 let goes_on = !s.markers.iter().any(|m| (m.beat - end).abs() < 1e-6);
@@ -958,7 +958,7 @@ impl App {
                 }
             }
         });
-        // (there to be looked at in Arrange, and heard with Play)
+        // There to be looked at in Arrange, and heard with Play.
         self.launcher.began = Some(began);
         self.status = if was_there {
             format!(
@@ -987,7 +987,7 @@ impl App {
                     match (slot, on(*t)) {
                         (Some(s), Some(On::Clip { clip, .. })) => s.clip.id == clip,
                         (None, Some(On::Nothing)) => true,
-                        // (nothing on it anywhere, so it makes no difference)
+                        // Nothing on it anywhere, so it makes no difference.
                         (None, None | Some(On::Song)) => self.set.track(*t).is_some_and(|t| t.clips.is_empty()),
                         _ => false,
                     }
@@ -1096,7 +1096,7 @@ impl App {
         let rows = (self.set.scenes.len() + 1).max(LEAST);
         let mut size = Size::new(SCENES + COL * cols.len() as f32 + 8.0, HEAD + ROW * rows as f32 + 6.0);
         if self.holding.is_some() {
-            // room for a track of its own, wherever there's nothing yet
+            // Room for a track of its own, wherever there's nothing yet.
             size.width = (size.width + COL).max(self.size.0);
         }
         let run = self.player.as_ref().map_or(0.0, |p| p.shared.run());
@@ -1242,20 +1242,20 @@ struct Squares<'a> {
     now: Vec<(u64, u64, f64)>,
     at: Option<(u64, usize)>,
     track: Option<u64>,
-    /// being recorded into, and whether it's begun
+    /// Being recorded into, and whether it's begun.
     taking: Option<(u64, usize, bool)>,
     blink: bool,
     playing: bool,
-    /// the squares there are pads for on a controller: the first column and row, and how many
+    /// The squares there are pads for on a controller: the first column and row, and how many.
     pads: Option<(usize, usize, usize, usize)>,
-    /// what's being dragged here from Browse
+    /// What's being dragged here from Browse.
     holding: Option<Hear>,
 }
 
 #[derive(Default)]
 struct Hand {
     last: Option<Click>,
-    /// a clip picked up: which, from where, and where it is now
+    /// A clip picked up: which, from where, and where it is now.
     drag: Option<(u64, Point, Point)>,
     pressed: bool,
     modifiers: keyboard::Modifiers,
@@ -1264,9 +1264,9 @@ struct Hand {
 #[derive(Clone, Copy, PartialEq)]
 enum Over {
     Scene(usize, bool),
-    /// a track's name, or its stop
+    /// A track's name, or its stop.
     Track(usize, bool),
-    /// a square, and whether its starting end
+    /// A square, and whether its starting end.
     Square(usize, usize, bool),
 }
 
@@ -1407,7 +1407,7 @@ impl canvas::Program<Message> for Squares<'_> {
                                 Message::GridChoose(track, r)
                             }
                             None if self.ready(c, r) => Message::ReadyMade(track),
-                            // (it says "Add a clip", so it does)
+                            // It says "Add a clip", so it does.
                             None => Message::GridAdd(track, r),
                         }
                     }
@@ -1463,7 +1463,7 @@ impl canvas::Program<Message> for Squares<'_> {
         let cut = |s: &str, n: usize| -> String {
             if s.chars().count() > n { s.chars().take(n - 1).chain(std::iter::once('…')).collect() } else { s.into() }
         };
-        // the tracks
+        // The tracks
         for (c, t) in self.cols.iter().enumerate() {
             let x = SCENES + c as f32 * COL;
             let color = track_color(t.color);
@@ -1481,7 +1481,7 @@ impl canvas::Program<Message> for Squares<'_> {
                 13.0,
             );
             dots(&mut f, Over::Track(c, false), DIM());
-            // stop: lit when there's something to stop
+            // Stop: lit when there's something to stop.
             let (on, next, _) = self.now[c];
             let going = on != 0 && on != NOTHING;
             let hot = over == Some(Over::Track(c, true));
@@ -1497,7 +1497,7 @@ impl canvas::Program<Message> for Squares<'_> {
                 f.fill(&Path::circle(Point::new(x + COL - 36.0, HEAD / 2.0 - 2.0), 4.0), ROSE());
             }
         }
-        // the scenes
+        // The scenes
         for r in 0..self.rows {
             let y = HEAD + r as f32 * ROW + ROW / 2.0;
             let hot = matches!(over, Some(Over::Scene(k, _)) if k == r);
@@ -1526,7 +1526,7 @@ impl canvas::Program<Message> for Squares<'_> {
             }
             f.fill_rectangle(Point::new(0.0, y + ROW / 2.0), Size::new(bounds.width, 1.0), alpha(LINE(), 0.4));
         }
-        // what's on a controller's pads: its corners
+        // What's on a controller's pads: its corners.
         if let Some((c, r, w, h)) = self.pads {
             let (right, below) = ((c + w).min(self.cols.len()), (r + h).min(self.rows));
             if c < right && r < below {
@@ -1545,13 +1545,13 @@ impl canvas::Program<Message> for Squares<'_> {
                 }
             }
         }
-        // where what's being dragged here would go, and the square its name is written over
+        // Where what's being dragged here would go, and the square its name is written over.
         let coming = self.holding.as_ref().zip(cursor.position_in(bounds)).map(|(what, p)| {
             let (c, r) = self.landing(what, p);
             (what, c, r)
         });
         let under = coming.map(|(_, c, r)| (c.unwrap_or(self.cols.len()), r));
-        // the squares
+        // The squares
         for (c, t) in self.cols.iter().enumerate() {
             let (on, next, into) = self.now[c];
             for r in 0..self.rows {
@@ -1584,7 +1584,7 @@ impl canvas::Program<Message> for Squares<'_> {
                             words(&mut f, "Record here".into(), Point::new(q.x + 28.0, mid), DIM(), 11.0);
                         }
                     } else if let Some(of) = self.set.source(t.id).filter(|_| r == 0 && !hot && !chosen) {
-                        // (a layer has its notes already)
+                        // A layer has its notes already.
                         let says = cut(&format!("Plays with {}", of.name), 20);
                         words(&mut f, says, Point::new(q.x + 9.0, mid), DIM(), 11.0);
                     } else if self.ready(c, r) {
@@ -1644,7 +1644,7 @@ impl canvas::Program<Message> for Squares<'_> {
                     12.0,
                 );
                 dots(&mut f, Over::Square(c, r, false), TEXT());
-                // what's in it, small
+                // What's in it, small.
                 let (x0, w) = (q.x + START, q.width - START - 8.0);
                 let (y0, h) = (q.y + 22.0, q.height - 28.0);
                 let long = clip.extent().max(0.25);
@@ -1668,7 +1668,7 @@ impl canvas::Program<Message> for Squares<'_> {
                     }
                 }
                 if playing {
-                    // how far round it is
+                    // How far round it is.
                     let at = (clip.content_at(into.max(0.0)) / long).clamp(0.0, 1.0) as f32;
                     f.fill_rectangle(Point::new(x0 + at * w, q.y + 3.0), Size::new(1.5, q.height - 6.0), TEXT());
                 }
@@ -1686,7 +1686,7 @@ impl canvas::Program<Message> for Squares<'_> {
         if let Some((what, c, r)) = coming {
             let mut q = self.rect(c.unwrap_or(self.cols.len()), r);
             let (x, y) = (q.x + 9.0, q.y + 13.0);
-            // (a sound is for the whole track)
+            // A sound is for the whole track.
             let sound = what.whole();
             if sound {
                 (q.y, q.height) = (HEAD + 3.0, self.rows as f32 * ROW - 6.0);

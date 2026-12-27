@@ -37,7 +37,7 @@ pub(super) fn renamed_with(set: &Set, id: u64, inst: &Instrument, mine: Option<&
     let t = set.track(id)?;
     let was = t.mine.clone().unwrap_or_else(|| called_after(&t.instrument));
     let is = mine.map_or_else(|| called_after(inst), Into::into);
-    // (a song's begun with a "Piano")
+    // A song's begun with a "Piano".
     let piano = t.name == "Piano" && was.ends_with("piano");
     let after = (is_called(&t.name, &was) || piano) && !is_called(&t.name, &is) && !set.script.contains(&t.name);
     after.then(|| free_name(set, &is, Some(id)))

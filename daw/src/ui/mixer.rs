@@ -29,7 +29,7 @@ impl App {
                 super::say::sideways(
                     scrollable(strips)
                         .id("strips")
-                        // (under them, not over what's at the bottom of each)
+                        // Under them, not over what's at the bottom of each.
                         .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new().spacing(4)))
                         .width(Fill)
                         .height(Fill)
@@ -49,7 +49,7 @@ impl App {
         let id = t.id;
         let col = track_color(t.color);
         let sel = self.track == Some(id);
-        // (held, its name moves it along; only pressed, it opens)
+        // Held, its name moves it along; only pressed, it opens.
         let moved = self.carry.is_some_and(|c| c.1);
         let said = text(t.name.clone()).size(12).font(SANS).width(Fill).align_x(Alignment::Center);
         let said: Element<'a, Message> = if t.kind == Kind::Master {
@@ -93,7 +93,7 @@ impl App {
         .font(SANS)
         .color(DIM());
         let mut out_col = column![name, kind].spacing(3).align_x(Alignment::Center);
-        // (without groups there's nowhere else for it to go)
+        // Without groups there's nowhere else for it to go.
         let choice = t.output.is_some() || self.set.tracks.iter().any(|g| g.kind == Kind::Group && g.id != id);
         if t.kind != Kind::Master && choice {
             let mut outs: Vec<String> = vec!["Master".into()];
@@ -108,7 +108,7 @@ impl App {
                     .style(picker),
             );
         }
-        // devices
+        // Devices
         let mut devs = column![].spacing(2);
         for d in &t.devices {
             let label = crate::devices::spec(&d.kind).map(|s| s.name).unwrap_or("?");
@@ -150,7 +150,7 @@ impl App {
                 .width(Fill)
                 .style(picker),
         );
-        // sends
+        // Sends
         let mut sends = column![].spacing(2);
         if !matches!(t.kind, Kind::Return | Kind::Master) {
             for (k, s) in t.sends.iter().enumerate() {
@@ -191,7 +191,7 @@ impl App {
                         "",
                         iced::widget::tooltip::Position::Bottom,
                     ));
-                // (few want this: it's there on the track that's chosen, and wherever it's on)
+                // Few want this: it's there on the track that's chosen, and wherever it's on.
                 if sel || s.pre {
                     sends = sends.push(small("Own level", s.pre, BLUE(), Message::SendPre(id, k)));
                 }
@@ -246,7 +246,7 @@ impl App {
         }
         let mut also = row![].spacing(3);
         if t.kind == Kind::Master {
-            // (here it's in sight however small the window)
+            // Here it's in sight however small the window.
             also = also.push(small("Balance it", false, MINT(), Message::Balance));
         }
         if matches!(t.kind, Kind::Instrument | Kind::Audio) {
@@ -262,7 +262,7 @@ impl App {
             devs,
         ]
         .spacing(5);
-        // (nothing to send to till there's a shared effect)
+        // Nothing to send to till there's a shared effect.
         if !matches!(t.kind, Kind::Return | Kind::Master) && self.set.tracks.iter().any(|r| r.kind == Kind::Return) {
             body = body.push(text("Shared effects").size(11).font(SANS).color(DIM())).push(sends);
         }
@@ -278,8 +278,8 @@ impl App {
                 .spacing(2),
             );
         }
-        // what's over the faders has the same room on every track, however much it is: faders as loud
-        // as each other are as high as each other
+        // What's over the faders has the same room on every track, however much it is: faders as loud
+        // as each other are as high as each other.
         let body = scrollable(body.width(Fill).align_x(Alignment::Center))
             .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(3).scroller_width(3)))
             .height(iced::Length::FillPortion(2));
@@ -291,7 +291,7 @@ impl App {
             .push(row![meter, fader_w].spacing(6).height(Fill))
             .push(level)
             .push(buttons)
-            // (as tall on every strip, so the faders are)
+            // As tall on every strip, so the faders are.
             .push(container(also).height(24));
         let carried = moved && self.carry.is_some_and(|c| c.0 == id);
         let strip = container(column![body, faders].spacing(5).align_x(Alignment::Center))

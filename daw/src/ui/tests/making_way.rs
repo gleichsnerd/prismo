@@ -17,7 +17,7 @@ fn it_asks_first() {
     let other = dir.join("other.prismo");
     std::fs::write(&other, Set::demo().to_json()).unwrap();
     for m in [Message::New, Message::Template("beat".into()), Message::OpenPath(other)] {
-        // stay
+        // Stay
         let mine = dir.join("mine.prismo");
         let mut app = unsaved(Some(mine.clone()));
         app.home = true;
@@ -25,25 +25,25 @@ fn it_asks_first() {
         assert!(app.closing.is_some() && app.set.name == "My masterpiece", "{m:?}");
         let _ = app.update(Message::Close(Close::Stay));
         assert!(app.closing.is_none() && app.leaving.is_none() && app.set.name == "My masterpiece");
-        // save, and go on
+        // Save, and go on.
         let _ = app.update(m.clone());
         let _ = app.update(Message::Close(Close::Save));
         assert!(app.closing.is_none() && app.set.name != "My masterpiece", "{m:?}: {}", app.status);
         let kept = Set::from_json(&std::fs::read_to_string(&mine).unwrap()).unwrap();
         assert_eq!(kept.name, "My masterpiece");
-        // go on without: and even so, Undo has it
+        // Go on without: and even so, Undo has it.
         let mut app = unsaved(None);
         let _ = app.update(m.clone());
         let _ = app.update(Message::Close(Close::Lose));
         assert!(app.closing.is_none() && app.set.name != "My masterpiece", "{m:?}");
         let _ = app.update(Message::Undo);
         assert_eq!(app.set.name, "My masterpiece", "{m:?}");
-        // with nothing to lose, there's nothing to ask
+        // With nothing to lose, there's nothing to ask.
         let mut app = App::new(Set::demo(), None, false);
         let _ = app.update(m.clone());
         assert!(app.closing.is_none(), "{m:?}");
     }
-    // the autosave isn't written over by the song it's to replace
+    // The autosave isn't written over by the song it's to replace.
     let mut app = unsaved(None);
     app.leaving = Some(Box::new(Message::RestoreAutosave));
     let last = app.last_save;
@@ -100,7 +100,7 @@ fn undo_goes_back_to_its_file() {
         let _ = app.update(Message::Save);
         assert_eq!((name(&mine).as_str(), name(&other).as_str()), ("My masterpiece", "Theirs"), "{m:?}");
     }
-    // a step within a song leaves its file be, even one it was saved to since
+    // A step within a song leaves its file be, even one it was saved to since.
     let mut app = unsaved(None);
     let _ = app.update(Message::Saved(Some(mine.clone())));
     let _ = app.update(Message::Undo);

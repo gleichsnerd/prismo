@@ -19,7 +19,7 @@ impl Piece {
     fn tempo(&self, beat: f64) -> f64 {
         if self.from == self.to { self.from } else { self.from + (self.to - self.from) * (beat - self.at) / self.long }
     }
-    /// how long its first `x` beats last
+    /// How long its first `x` beats last.
     fn seconds(&self, x: f64) -> f64 {
         let k = (self.to - self.from) / self.long;
         if k.abs() < 1e-9 || !k.is_finite() {
@@ -27,7 +27,7 @@ impl Piece {
         }
         60.0 / k * (1.0 + k * x / self.from).max(1e-9).ln()
     }
-    /// how many beats `secs` of it is
+    /// How many beats `secs` of it is.
     fn beats(&self, secs: f64) -> f64 {
         let k = (self.to - self.from) / self.long;
         if k.abs() < 1e-9 || !k.is_finite() {
@@ -249,7 +249,7 @@ mod tests {
         assert_eq!((tempo_at(&s, 4.0), tempo_at(&s, 8.0), tempo_at(&s, 13.0)), (60.0, 90.0, 120.0));
         assert!(sliding(&s, 5.0) && !sliding(&s, 2.0) && !sliding(&s, 12.0));
         assert!(steady(&s, 12.0, 16.0) && !steady(&s, 6.0, 7.0) && !steady(&s, 2.0, 5.0));
-        // as long as adding up tiny steps of it
+        // As long as adding up tiny steps of it.
         let mut t = 4.0;
         for i in 0..80000 {
             t += 1e-4 * 60.0 / tempo_at(&s, 4.0 + (i as f64 + 0.5) * 1e-4);
@@ -258,7 +258,7 @@ mod tests {
         for b in [0.0, 1.0, 4.0, 5.5, 11.9, 12.0, 15.0, 20.0, -1.0] {
             assert!((beat_at(&s, seconds(&s, b)) - b).abs() < 1e-9, "{b}");
         }
-        // from the very start, too
+        // From the very start, too.
         s.tempo_changes = vec![TempoChange { beat: 8.0, bpm: 120.0, smooth: true }];
         assert_eq!(tempo_at(&s, 4.0), 90.0);
         assert_eq!(

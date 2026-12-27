@@ -17,14 +17,14 @@ pub const NOTES: usize = 256;
 pub struct Now {
     pub tempo: f64,
     pub beat: f64,
-    /// beats a frame (as it plays: 0 while it's stopped)
+    /// Beats a frame (as it plays: 0 while it's stopped).
     pub per_frame: f64,
-    /// the beat this bar starts on, and which bar that is, from 0
+    /// The beat this bar starts on, and which bar that is, from 0.
     pub bar: f64,
     pub bars: i32,
     pub num: u16,
     pub den: u16,
-    /// (not a bool: this crosses to another process)
+    /// Not a bool: this crosses to another process.
     pub playing: u32,
 }
 
@@ -44,18 +44,18 @@ impl Now {
 /// What a plugin has besides its main sound.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Offers {
-    /// its other outputs, by name
+    /// Its other outputs, by name.
     pub outs: Vec<String>,
-    /// it makes notes
+    /// It makes notes
     pub notes: bool,
 }
 
 /// One block's worth of all that. It's filled as the block's played, which can be in pieces.
 pub struct Wire {
     pub now: Now,
-    /// frames of the block played so far
+    /// Frames of the block played so far.
     pub at: usize,
-    /// stereo interleaved, a block long each
+    /// Stereo interleaved, a block long each.
     pub outs: Vec<Vec<f32>>,
     pub notes: Vec<Event>,
 }
@@ -101,7 +101,7 @@ impl Wire {
 
 /// Add a note to those made this block, if it's one and there's room.
 pub fn push(to: &mut Vec<Event>, at: usize, frame: u32, on: bool, key: i16, velocity: f32) {
-    // (one that hits at nothing is a key coming up, as MIDI has it)
+    // One that hits at nothing is a key coming up, as MIDI has it.
     let on = on && velocity > 0.0;
     if (0..128).contains(&key) && to.len() < to.capacity() {
         let velocity = if on { velocity.min(1.0) } else { 0.0 };
@@ -123,7 +123,7 @@ pub fn midi(b: [u8; 3]) -> Option<(bool, i16, f32)> {
 pub struct Ports {
     channels: Vec<Vec<f32>>,
     pointers: Vec<*mut f32>,
-    /// each port's first channel, and how many it has
+    /// Each port's first channel, and how many it has.
     ports: Vec<(usize, usize)>,
 }
 unsafe impl Send for Ports {}
@@ -197,7 +197,7 @@ mod tests {
         );
         assert_eq!(p.get(9, 3), (0.0, 0.0));
         assert_eq!((0..4).map(|k| p.of(k).1).collect::<Vec<_>>(), [2, 1, 0, 6]);
-        // a block played in two pieces, and a note in each
+        // A block played in two pieces, and a note in each.
         let mut w = Wire::new(3, 8);
         w.begin(Now { beat: 4.0, per_frame: 0.5, ..Now::default() });
         w.note(1, true, 60, 0.5);

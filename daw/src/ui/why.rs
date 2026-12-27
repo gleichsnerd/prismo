@@ -10,7 +10,7 @@ const PLAIN: &[(&[&str], &str)] = &[
     (&["os error 21)"], "that's a folder"),
     (&["stream did not contain valid UTF-8"], "it isn't a Prismo song"),
     (&["newer than this Prismo"], "it was made with a newer Prismo. Get the latest one to open it"),
-    // JSON that stops short, or isn't what a song is made of
+    // JSON that stops short, or isn't what a song is made of.
     (&["EOF while parsing"], "it's damaged, and the end of it is missing"),
     (&[" at line ", "invalid type", "missing field", "unknown variant"], "it's damaged, or isn't a Prismo song"),
     (
@@ -59,7 +59,7 @@ mod tests {
         }
         let l = line("Couldn't open it: EOF while parsing a value at line 1 column 0").unwrap();
         assert_eq!(l, "Couldn't open it: it's damaged, and the end of it is missing");
-        // said once is enough, and what's already plain stays
+        // Said once is enough, and what's already plain stays.
         assert_eq!(line(&l), None);
         assert_eq!(line("Couldn't make the sounds: it needs a name"), None);
         assert_eq!(line("Opened"), None);

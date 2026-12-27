@@ -35,7 +35,7 @@ pub(super) struct Picture {
     pub inst: Instrument,
     pub pad: usize,
     pub lines: Lines,
-    /// what's just been heard
+    /// What's just been heard.
     pub sound: Vec<f32>,
     pub spectrum: Vec<f32>,
     pub notes: Vec<(u8, f32, f32)>,
@@ -46,13 +46,13 @@ pub(super) struct Picture {
     pub beat: f64,
     pub tape: Option<Tape>,
     pub rate: f64,
-    /// which of its recordings is chosen
+    /// Which of its recordings is chosen.
     pub zone: usize,
-    /// seconds between echoes
+    /// Seconds between echoes
     pub echo: f32,
-    /// a sample being taken: its outline so far, and whether it was tapped
+    /// A sample being taken: its outline so far, and whether it was tapped.
     pub taking: Option<(Vec<f32>, bool)>,
-    /// whether the keys start at the first piece of a chopped recording
+    /// Whether the keys start at the first piece of a chopped recording.
     pub letters: bool,
 }
 
@@ -95,7 +95,7 @@ impl Picture {
             } else if t < a + d {
                 along(h[1], h[2], (t - a) / d.max(1e-4), 3.0)
             } else {
-                // resting on the ledge, drifting along it
+                // Resting on the ledge, drifting along it.
                 along(h[2], h[3], 1.0 - (-(t - a - d) * 0.8).exp(), 1.0)
             }
         };
@@ -163,7 +163,7 @@ impl Picture {
                 vec![(0, (0.8 - long) / 0.42), (1, out / 1.1)]
             }
             Page::Body => {
-                // (from whichever end's nearer)
+                // From whichever end's nearer.
                 let x = (0.5 - (across - 0.5).abs()).clamp(0.02, 0.5);
                 vec![(0, (x - 0.02) / 0.48), (1, ((0.88 - y) / 0.76).clamp(0.0, 1.0))]
             }
@@ -218,7 +218,7 @@ impl Picture {
             return;
         }
         let high = s.height * 0.17 * (1.0 + 0.25 * self.level());
-        // two turns of it, the way it sounds: over and over
+        // Two turns of it, the way it sounds: over and over.
         let turns = 2;
         let n = studio::POINTS - 1;
         let place = |z: f32, j: usize, v: f32| {
@@ -232,7 +232,7 @@ impl Picture {
         let rows = 32;
         let lit = |f: &mut Frame| {
             let p = points(at, &|j| now[j]);
-            // how many voices: the same again, to either side
+            // How many voices: the same again, to either side.
             let thick = self.dials[2].at;
             if thick > 0.0 {
                 for k in 1..=3 {
@@ -257,7 +257,7 @@ impl Picture {
             let next = &all[(i + 1).min(all.len() - 1)];
             let p = points(z, &|j| all[i][j] + (next[j] - all[i][j]) * t);
             if !shown {
-                // what's further off is hidden behind it
+                // What's further off is hidden behind it.
                 let hide = Path::new(|b| {
                     b.move_to(Point::new(p[0].x, s.height * 0.95));
                     p.iter().for_each(|q| b.line_to(*q));
@@ -273,7 +273,7 @@ impl Picture {
         if !shown {
             lit(f);
         }
-        // the note below, a slow swell under it all
+        // The note below, a slow swell under it all.
         let deep = self.dials[3].at;
         if deep > 0.0 {
             let line = line_of((0..=120).map(|j| {
@@ -282,7 +282,7 @@ impl Picture {
             }));
             trace(f, &line, c, 1.6, 0.2 + 0.7 * deep);
         }
-        // where it's held: down the stack, and across for the twist
+        // Where it's held: down the stack, and across for the twist.
         let (y, w) = Self::row(s, at);
         let x = s.width / 2.0 + w * (self.dials[1].at - 0.5);
         thin(f, Point::new((s.width - w) / 2.0, y), Point::new((s.width + w) / 2.0, y), hair(0.22));
@@ -295,7 +295,7 @@ impl Picture {
         let floor = s.height * 0.9;
         let x = |t: f32| s.width * (0.01 + 0.98 * t);
         let through = |t: f32| studio::light(&self.inst, self.pad, 20.0 * 1000f32.powf(t));
-        // (1 is all of it; a ringing edge goes over)
+        // 1 is all of it; a ringing edge goes over.
         let y = |v: f32| floor - v.clamp(0.0, 1.75) * s.height * 0.47;
         for (hz, name) in [(100.0f32, "100 Hz"), (1000.0, "1 kHz"), (10000.0, "10 kHz")] {
             let t = (hz / 20.0).log10() / 3.0;
@@ -304,7 +304,7 @@ impl Picture {
         }
         dotted(f, Point::new(x(0.0), y(1.0)), Point::new(x(1.0), y(1.0)), hair(0.2));
         thin(f, Point::new(x(0.0), floor), Point::new(x(1.0), floor), hair(0.24));
-        // what's sounding now, as bright as it's let through
+        // What's sounding now, as bright as it's let through.
         let n = 150;
         for k in 0..=n {
             let t = k as f32 / n as f32;
@@ -317,7 +317,7 @@ impl Picture {
                 Stroke::default().with_width(1.6).with_color(alpha(c, 0.1 + 0.2 * v + 0.6 * live * v.min(1.0))),
             );
         }
-        // rougher, the more grit there is
+        // Rougher, the more grit there is.
         let grit = if matches!(self.inst, Instrument::Prism { .. }) { self.dials[2].at } else { 0.0 };
         let steps = 260;
         let curve = line_of((0..=steps).map(|i| {
@@ -326,7 +326,7 @@ impl Picture {
             Point::new(x(t), y(through(t)) + rough)
         }));
         tube(f, &curve, c, 3.4, 1.0);
-        // where it's cut, to take hold of; notes push it open
+        // Where it's cut, to take hold of; notes push it open.
         let h = self.beam(s);
         let pluck = if matches!(self.inst, Instrument::Prism { .. }) { self.dials[3].at } else { 0.0 };
         for (_, age, _) in &self.notes {
@@ -351,7 +351,7 @@ impl Picture {
         };
         let line: Vec<Point> = [h[0]].into_iter().chain(bend(h[1], h[2], 32)).chain(bend(h[3], h[4], 40)).collect();
         let floor = h[0].y;
-        // what's heard under it, as bright as it's loud
+        // What's heard under it, as bright as it's loud.
         let mut x = h[0].x + 3.0;
         let mut i = 0;
         while x < h[4].x {
@@ -371,7 +371,7 @@ impl Picture {
         say(f, "You let go", Point::new(h[3].x + 12.0, top + 6.0), GREY, 13.0, 1);
         say(f, "You press a key", Point::new(h[0].x, floor + 18.0), GREY, 13.0, 1);
         tube(f, &line_of(line.iter().copied()), c, 3.6, 1.0);
-        // each note, on its way over
+        // Each note, on its way over.
         for (_, age, held) in &self.notes {
             if let Some(p) = self.on_hill(&h, *age, *held) {
                 thin(f, Point::new(p.x, floor), p, hair(0.55));
@@ -394,14 +394,14 @@ impl Picture {
         let (pivot, long, far) = self.arm(s);
         let tip = |a: f32| pivot + Vector::new(a.sin() * long, a.cos() * long);
         dotted(f, pivot, Point::new(pivot.x, s.height * 0.98), hair(0.2));
-        // how far it goes
+        // How far it goes.
         f.stroke(&line_of((0..=60).map(|i| tip(1.1 * (i as f32 / 30.0 - 1.0)))), round(hair(0.14), 1.0));
         trace(f, &line_of((0..=60).map(|i| tip(far * (i as f32 / 30.0 - 1.0)))), c, 1.6, 0.55);
         for side in [-1.0f32, 1.0] {
             let v = Vector::new((far * side).sin(), far.cos());
             thin(f, pivot + v * (long - 9.0), pivot + v * (long + 9.0), c);
         }
-        // where it's just been
+        // Where it's just been.
         for k in (1..=14).rev() {
             let a = far * self.wave_at(self.swing - k as f32 * 0.014);
             f.stroke(&Path::line(pivot, tip(a)), round(alpha(c, 0.13 * (1.0 - k as f32 / 15.0)), 1.2));
@@ -410,7 +410,7 @@ impl Picture {
         f.stroke(&Path::line(pivot, tip(a)), round(WHITE, 1.6));
         f.fill(&Path::circle(pivot, 3.5), WHITE);
         spark(f, tip(a), c, 8.0, 1.0);
-        // and what that does over time, trailing off to either side
+        // And what that does over time, trailing off to either side.
         for side in [-1.0f32, 1.0] {
             let at = |t: f32| {
                 let y = self.wave_at(self.swing - t * 2.0) * self.dials[1].at * s.height * 0.16;
@@ -418,7 +418,7 @@ impl Picture {
             };
             thin(f, Point::new(at(0.0).x, s.height * 0.5), Point::new(at(1.0).x, s.height * 0.5), hair(0.14));
             for part in 0..6 {
-                // (their ends cut square, or they'd show where they meet)
+                // Their ends cut square, or they'd show where they meet.
                 let line = line_of((0..=24).map(|i| at((part as f32 + i as f32 / 24.0) / 6.0)));
                 let k = 0.95 - part as f32 * 0.14;
                 for (w, a) in [(14.0, 0.05), (8.0, 0.1), (2.0, 1.0)] {
@@ -433,13 +433,13 @@ impl Picture {
     fn draw_space(&self, f: &mut Frame, s: Size, c: Color) {
         let [echo, room, _, swirl] = [0, 1, 2, 3].map(|i| self.dials[i].at);
         let mid = Point::new(s.width / 2.0, s.height * 0.5);
-        // a room seen down its length: the more room, the further its end wall
+        // A room seen down its length: the more room, the further its end wall.
         let (w, h) = (s.width * 0.49, s.height * 0.48);
         let end = 0.8 - 0.66 * room;
         let wall = |k: f32| Path::rectangle(mid - Vector::new(w * k, h * k), Size::new(2.0 * w * k, 2.0 * h * k));
         let n = 4 + (room * 10.0) as i32;
         for i in 0..n {
-            // evenly spaced away from us
+            // Evenly spaced away from us.
             let k = 1.0 / (1.0 + i as f32 / n as f32 * (1.0 / end - 1.0));
             f.stroke(&wall(k), round(hair(0.09 + 0.12 * i as f32 / n as f32), 1.0));
         }
@@ -447,8 +447,8 @@ impl Picture {
             thin(f, mid + Vector::new(w * x, h * y), mid + Vector::new(w * x, h * y) * end, hair(0.16));
         }
         trace(f, &wall(end), c, 1.8, 0.9);
-        // each note is a ring let go in it, and comes back fainter
-        // (as long as it really is)
+        // Each note is a ring let go in it, and comes back fainter
+        // (as long as it really is).
         let gap = self.echo;
         let ring = |f: &mut Frame, age: f32, strong: f32, first: bool| {
             let r = age * s.height * 0.46;
@@ -474,7 +474,7 @@ impl Picture {
             }
         }
         spark(f, mid, c, 5.0 + 5.0 * self.level(), 1.0);
-        // where it's held: across for echo, up for room
+        // Where it's held: across for echo, up for room.
         let p = Point::new(s.width * (0.01 + 0.98 * echo), s.height * (0.92 - 0.84 * room));
         dotted(f, Point::new(p.x, s.height * 0.97), p, hair(0.25));
         grip(f, p, c);
@@ -491,7 +491,7 @@ impl Picture {
                 let q = place(i as f32 / cols as f32, j as f32 / rows as f32);
                 let d = q - p;
                 let far = d.x.hypot(d.y) / s.height;
-                // what's heard spreads out from the light
+                // What's heard spreads out from the light.
                 let k = ((far * 700.0) as usize).min(self.sound.len().saturating_sub(1));
                 let live = self.sound.get(k).map_or(0.0, |v| v.abs()) * (1.0 - far).max(0.0);
                 let near = (1.0 - far * 1.5).max(0.0);
@@ -520,7 +520,7 @@ impl Picture {
         let p: Vec<f32> = crate::bodies::specs().iter().map(|p| self.inst.at(&p.id, p.def)).collect();
         let mid = s.height * 0.5;
         let string = p[0].round() < 2.0;
-        // the newest note, or as it'd be a moment after being struck
+        // The newest note, or as it'd be a moment after being struck.
         let note = self.notes.iter().min_by(|a, b| a.1.total_cmp(&b.1)).copied();
         let (key, age) = note.map_or((57, 0.06), |n| (n.0, n.1));
         let hz = 440.0 * 2f32.powf((key as f32 - 69.0) / 12.0);
@@ -529,7 +529,7 @@ impl Picture {
         let of: Vec<(f32, f32)> = (0..crate::bodies::TONES)
             .filter_map(|k| crate::bodies::tone(&p, hz, k))
             .map(|(f, loud, secs)| {
-                // (its own turning is far too fast to see: slowed till it isn't)
+                // Its own turning is far too fast to see: slowed till it isn't.
                 let sway = (TAU * (0.9 * f / hz) * (self.time + 0.13)).cos();
                 (loud * 0.001f32.powf(age / secs.max(0.05)), sway)
             })
@@ -540,7 +540,7 @@ impl Picture {
                 .enumerate()
                 .map(|(k, (loud, now))| {
                     let n = (k + 1) as f32;
-                    // a string's held at its ends; a bar's free there
+                    // A string's held at its ends; a bar's free there.
                     let bend = if string { (PI * n * x).sin() } else { (PI * n * x).cos() };
                     let side = (PI * n * at).sin().signum();
                     loud * bend * side * if sway { *now } else { 1.0 }
@@ -557,7 +557,7 @@ impl Picture {
                 Point::new(x(t), mid - shape(t, sway) * high * k)
             }))
         };
-        // as far as it goes each way, and where it is
+        // As far as it goes each way, and where it is.
         for k in [1.0, 0.66, 0.33, -0.33, -0.66, -1.0] {
             f.stroke(&line(k, false), round(alpha(c, 0.13), 1.0));
         }
@@ -568,7 +568,7 @@ impl Picture {
                 thin(f, Point::new(x(t), mid - 26.0), Point::new(x(t), mid + 26.0), hair(0.5));
             }
         }
-        // what strikes it: higher for harder
+        // What strikes it: higher for harder.
         let y = s.height * (0.88 - 0.76 * self.dials[1].at);
         let hit = Point::new(x(at), y);
         dotted(f, hit, Point::new(hit.x, mid - shape(at, true) * high), hair(0.5));
@@ -588,7 +588,7 @@ impl Picture {
             line_of((0..=440).map(move |i| Point::new(x0 + (x1 - x0) * i as f32 / 440.0, mid - w[i % 220] * high)))
         };
         thin(f, Point::new(x0, mid), Point::new(x1, mid), hair(0.14));
-        // as a note starts, and as it settles
+        // As a note starts, and as it settles.
         f.stroke(&draw(true), round(alpha(c, 0.35), 1.2));
         tube(f, &draw(false), c, 3.0, 1.0);
         let hold = Point::new(x0 + (x1 - x0) * self.dials[0].at, s.height * (0.9 - 0.8 * self.dials[1].at));
@@ -679,7 +679,7 @@ impl Picture {
                 let key = KEYS.0 + (p.x / s.width - 0.01) / 0.98 * (KEYS.1 - KEYS.0);
                 let floor = s.height - PIANO;
                 let hard = (floor - 6.0 - p.y) / (floor - 14.0) * 128.0;
-                // (a side is between two keys)
+                // A side is between two keys.
                 let to = match edge {
                     Edge::Low => key.round(),
                     Edge::High => key.round() - 1.0,
@@ -727,13 +727,13 @@ impl Picture {
             } else {
                 f.stroke(&edge, round(alpha(c, 0.45), 1.0));
             }
-            // its name, as much as there's room for
+            // Its name, as much as there's room for.
             let room = ((b.width - 18.0) / 7.6).max(0.0) as usize;
             if room >= 3 && b.height > 26.0 {
                 let name: String = z.name.chars().take(room).collect();
                 say(f, name, Point::new(b.x + 12.0, b.y + 18.0), if on { WHITE } else { GREY }, 14.0, 1);
             }
-            // the key it's truest on
+            // The key it's truest on.
             let r = Point::new(Self::key_x(s, z.note.round() + 0.5), b.y + b.height - 12.0);
             if b.width > 16.0 && b.height > 40.0 {
                 spark(f, r, if on { WHITE } else { c }, 3.0, if on { 1.0 } else { 0.5 });
@@ -744,7 +744,7 @@ impl Picture {
                 }
             }
         }
-        // the keyboard they're over
+        // The keyboard they're over.
         let (top, tall) = (s.height - PIANO + 4.0, PIANO - 6.0);
         for black in [false, true] {
             for k in KEYS.0 as u8..KEYS.1 as u8 {
@@ -805,7 +805,7 @@ impl Picture {
             Instrument::Sampler { sample: Some(r), .. } => r.note,
             _ => 57.0,
         };
-        // how brightly each part of it's lit: the pieces that are sounding, most
+        // How brightly each part of it's lit: the pieces that are sounding, most.
         let piece = |i: usize| {
             let end = chops.get(i + 1).copied().unwrap_or(secs);
             let key = crate::mine::FIRST + i as u8;
@@ -842,7 +842,7 @@ impl Picture {
         for (i, (a, _, on)) in pieces.iter().enumerate() {
             let at = Point::new(x(a / secs), mid - high * 1.15);
             thin(f, at, Point::new(at.x, mid + high * 1.15), if on.is_some() { c } else { hair(0.4) });
-            // the key that plays it, while the keys start there
+            // The key that plays it, while the keys start there.
             let name = match super::piano::LETTERS.get(i) {
                 Some(l) if self.letters => l.1.to_string(),
                 _ => format!("{}", i + 1),
@@ -857,7 +857,7 @@ impl Picture {
         if !pieces.is_empty() {
             return;
         }
-        // where each note is in it
+        // Where each note is in it.
         for (key, age, held) in &self.notes {
             let t = start + age.min(held + 0.2) * 2f32.powf((*key as f32 - root) / 12.0) / secs;
             if t < 1.0 && *age < held + 0.2 {
@@ -876,7 +876,7 @@ impl Picture {
         let mid = Point::new(s.width / 2.0, s.height * 0.46);
         let last = so_far.last().copied().unwrap_or(0.0).min(1.0);
         thin(f, Point::new(s.width * 0.03, mid.y), Point::new(s.width * 0.97, mid.y), alpha(RED, 0.35));
-        // the newest in the middle, going off to both sides
+        // The newest in the middle, going off to both sides.
         let w = s.width * 0.47 / 160.0;
         for (i, v) in so_far.iter().rev().enumerate() {
             let h = (v.powf(0.7) * s.height * 0.38).max(0.8);
@@ -905,7 +905,7 @@ impl Picture {
 
     fn draw_player(&self, f: &mut Frame, s: Size, c: Color) {
         let p = &self.player;
-        // how long ago each key was last played
+        // How long ago each key was last played.
         let ago = |key: u8| self.notes.iter().filter(|n| n.0 == key).map(|n| n.1).fold(9.0f32, f32::min);
         let name = |key: u8| match &self.inst {
             Instrument::Kit { .. } => {
@@ -920,7 +920,7 @@ impl Picture {
                 at + Vector::new(t.cos() * r, t.sin() * r * flat)
             }))
         };
-        // rings going out from where a note's just been
+        // Rings going out from where a note's just been.
         let rings = |f: &mut Frame, at: Point, t: f32, flat: f32| {
             for late in [0.0, 0.13, 0.26] {
                 let t = t - late;
@@ -966,13 +966,13 @@ impl Picture {
                     f.stroke(&line_of((0..=120).map(|i| at(far(k), i as f32 / 120.0))), round(hair(0.16), 1.0));
                 }
                 f.fill(&Path::circle(mid, 2.0), hair(0.6));
-                // they ring as they cross the line
+                // They ring as they cross the line.
                 thin(f, mid - Vector::new(0.0, 12.0), at(far(n - 1), 0.0) - Vector::new(0.0, 14.0), hair(0.5));
                 for k in 0..n {
                     let (r, phase) = (far(k), (self.beat / p.year(k)).fract() as f32);
                     let since = phase * p.year(k) as f32;
                     rings(f, at(r, 0.0), since * 0.7, 0.4);
-                    // the way it's come
+                    // The way it's come.
                     let long = 0.17;
                     for j in 0..22 {
                         let (a, b) = (j as f32 / 22.0, (j + 1) as f32 / 22.0);
@@ -1001,7 +1001,7 @@ impl Picture {
                     if bounced > 0 {
                         rings(f, Point::new(x, floor), ago(key), 0.25);
                     }
-                    // where it's been
+                    // Where it's been
                     let back = p.falling(k, self.beat).min(0.36);
                     for j in 0..12 {
                         let at = |j: usize| Point::new(x, y(p.height(k, self.beat - back * j as f64 / 12.0).0));
@@ -1025,7 +1025,7 @@ impl Picture {
                     }
                     say(f, name(*key), at + Vector::new(0.0, 26.0), if a < 0.3 { c } else { GREY }, 12.0, 0);
                 }
-                // and the drops that are on their way
+                // And the drops that are on their way.
                 const FALLS: f64 = 1.5;
                 p.each(self.beat, self.beat + FALLS, |key, start, _, vel| {
                     let row = p.keys.iter().position(|k| *k == key).unwrap_or(0);
@@ -1048,7 +1048,7 @@ impl Picture {
                 let pivot = Point::new(s.width / 2.0, s.height * 0.04);
                 thin(f, pivot, Point::new(pivot.x, s.height * 0.99), hair(0.3));
                 for k in 0..n {
-                    // the slower, the longer
+                    // The slower, the longer.
                     let long = s.height * (0.92 - 0.62 * k as f32 / n.max(2) as f32);
                     let turn = (self.beat / p.swing(k)).fract() as f32;
                     let at = |a: f32| pivot + Vector::new(a.sin() * long, a.cos() * long);
@@ -1061,7 +1061,7 @@ impl Picture {
                         let k = (1.0 - j as f32 / 12.0).powi(2);
                         f.stroke(&Path::line(at(swung(a)), at(swung(b))), round(alpha(c, k), 1.0 + 2.0 * k));
                     }
-                    // how lately it passed the middle
+                    // How lately it passed the middle.
                     let since = (turn - 0.25).rem_euclid(0.5) * p.swing(k) as f32;
                     rings(f, at(0.0), since * 0.7, 0.4);
                     let hit = (-since * 3.0).exp();
@@ -1082,7 +1082,7 @@ impl Picture {
                     f.stroke(&Path::circle(at(row), 6.0), round(if a < 0.4 { c } else { hair(0.5) }, 1.4));
                     say(f, name(*key), at(row) + Vector::new(0.0, 26.0), if a < 0.3 { c } else { GREY }, 12.0, 0);
                 }
-                // from one to the next, in the last part of each step
+                // From one to the next, in the last part of each step.
                 let step = self.beat / p.hop();
                 let n = step.floor() as i64;
                 let t = ((step.fract() as f32 - 0.35) / 0.65).clamp(0.0, 1.0);
@@ -1092,7 +1092,7 @@ impl Picture {
                     let up = (s.height * 0.14 + far * 0.55).min(s.height * 0.74);
                     Point::new(a.x + (b.x - a.x) * t, floor - 4.0 * t * (1.0 - t) * up)
                 };
-                // the way it's come, fading
+                // The way it's come, fading.
                 for k in (1..=6).rev() {
                     let line = line_of((0..=40).map(|i| leap(n - k, i as f32 / 40.0)));
                     trace(f, &line, c, 1.3, 0.5 * (1.0 - (k as f32 - 1.0 + t) / 6.5).max(0.0).powf(1.5));
@@ -1113,7 +1113,7 @@ impl Picture {
         let (top, lane) = self.lanes(s);
         let mid = s.width / 2.0;
         let on = t.onto.is_some();
-        // the reels: one empties as the other fills
+        // The reels: one empties as the other fills.
         let r = s.height * 0.155;
         let turn = at * TAU * 3.0;
         let (left, right) = (Point::new(s.width * 0.22, s.height * 0.19), Point::new(s.width * 0.78, s.height * 0.19));
@@ -1142,7 +1142,7 @@ impl Picture {
             right + Vector::new(0.0, w),
         ];
         trace(f, &line_of(path.into_iter()), c, 1.6, 0.9);
-        // the layers, going by under the head
+        // The layers, going by under the head.
         let n = 240;
         let w = s.width * 0.98;
         for (k, l) in t.layers.iter().enumerate() {
@@ -1156,15 +1156,15 @@ impl Picture {
             let Some(l) = l else { continue };
             let color = if t.onto == Some(k) { mix(RED, WHITE, 0.15) } else { c };
             let bright = if t.on[k] { 1.0 } else { 0.22 };
-            // as tall as there's room for: a quiet layer's still one to see
+            // As tall as there's room for: a quiet layer's still one to see.
             let shape = l.outline(n);
             let most = shape.iter().fold(0.05f32, |m, v| m.max(*v));
             for (i, v) in shape.into_iter().map(|v| v / most).enumerate() {
-                // each part of it, from the head
+                // Each part of it, from the head.
                 let from = (i as f32 / n as f32 - at + 1.5).fract() - 0.5;
                 let h = (v.powf(0.7) * lane * 0.42).max(0.8);
                 let x = mid + from * w;
-                // brightest as it passes
+                // Brightest as it passes.
                 let near = (-(from * 16.0).powi(2)).exp();
                 f.fill_rectangle(
                     Point::new(x - 2.0, y - h - 2.0),
@@ -1177,7 +1177,7 @@ impl Picture {
                     alpha(mix(color, WHITE, near * 0.7), bright * (0.65 + 0.35 * near)),
                 );
             }
-            // where it begins and ends
+            // Where it begins and ends.
             let x = mid + ((1.5 - at).fract() - 0.5) * w;
             thin(f, Point::new(x, y - lane * 0.42), Point::new(x, y + lane * 0.42), hair(0.5));
         }
@@ -1196,7 +1196,7 @@ impl Picture {
         let [pitch, ring, body, snap] = [0, 1, 2, 3].map(|i| self.dials[i].at);
         let key = crate::instrument::kit_pads().get(self.pad).map_or(36, |p| p.0);
         let age = self.notes.iter().filter(|n| n.0 == key).map(|n| n.1).fold(9.0, f32::min);
-        // a lower drum is a bigger one
+        // A lower drum is a bigger one.
         let r = (s.height * (0.5 - 0.24 * pitch)).min(s.width * 0.3);
         let mid = Point::new(s.width / 2.0, s.height * 0.4);
         let lasts = 0.08 + ring * 1.4;
@@ -1207,7 +1207,7 @@ impl Picture {
                 mid + Vector::new(t.cos() * r * 1.5, t.sin() * r * 0.5 + dy)
             }))
         };
-        // its shell, as deep as it has body
+        // Its shell, as deep as it has body.
         let deep = s.height * (0.08 + 0.3 * body);
         let under = |dy: f32| {
             line_of((0..=45).map(move |i| {
@@ -1222,7 +1222,7 @@ impl Picture {
             let p = mid + Vector::new(side * r, 0.0);
             thin(f, p, p + Vector::new(0.0, deep), hair(0.42));
         }
-        // the skin, in rings that ripple when it's hit; the more it rings, the more of them
+        // The skin, in rings that ripple when it's hit; the more it rings, the more of them.
         let n = 2 + (ring * 6.0) as i32;
         for k in 1..=n {
             let q = k as f32 / (n + 1) as f32;
@@ -1230,7 +1230,7 @@ impl Picture {
             trace(f, &oval(r * q, dy), c, 1.2 + shake, 0.3 + 0.7 * shake);
         }
         tube(f, &oval(r, 0.0), c, 3.2, 1.0);
-        // the stick's snap
+        // The stick's snap
         if snap > 0.02 {
             for k in 0..16 {
                 let t = TAU * k as f32 / 16.0 + 0.2;
@@ -1251,13 +1251,13 @@ impl Picture {
 /// Something in a picture that's been taken hold of.
 #[derive(Default)]
 pub(super) struct Grip {
-    /// which part of it (Shape's), if anything's held
+    /// Which part of it (Shape's), if anything's held.
     part: Option<usize>,
-    /// whether the grid's being filled in or cleared, and the last dot done
+    /// Whether the grid's being filled in or cleared, and the last dot done.
     dots: Option<(bool, (usize, usize))>,
-    /// the tape: where the pointer last was, when, and how far it's come
+    /// The tape: where the pointer last was, when, and how far it's come.
     tape: Option<(f32, Instant, f32)>,
-    /// a side of one of the recordings on the keys
+    /// A side of one of the recordings on the keys.
     edge: Option<(usize, Edge)>,
 }
 

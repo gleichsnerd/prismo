@@ -27,8 +27,8 @@ fn live_coding_starts_with_code() {
     assert!(!app.loops.is_empty() && !app.nothing_at_all(), "{:?}", app.script_log);
     assert!(app.status.starts_with("Press Play to hear this code"), "{}", app.status);
     assert!(!app.dirty, "nothing to save yet");
-    // and an empty song is known for one (the band's has its click on)
-    // (the demo's a whole song, its parts named)
+    // And an empty song is known for one (the band's has its click on)
+    // (the demo's a whole song, its parts named).
     let demo = template("demo");
     assert!(demo.seconds(demo.length()) > 110.0 && !demo.looping, "{}", demo.seconds(demo.length()));
     let parts: Vec<&str> = demo.markers.iter().map(|m| m.name.as_str()).collect();
@@ -59,13 +59,13 @@ fn copies_are_in_step() {
     };
     let (at, said) = paste(8.0, 8.0, 22.25);
     assert!(at == 20.0 && said.contains("start of bar 6"), "{at} {said}");
-    // on a bar already, there's nothing to say
+    // On a bar already, there's nothing to say.
     let (at, said) = paste(8.0, 8.0, 20.0);
     assert!(at == 20.0 && !said.contains("in step"), "{said}");
-    // straight after another that ends in the middle of one, there; a little on from it, the next bar
+    // Straight after another that ends in the middle of one, there; a little on from it, the next bar.
     assert_eq!(paste(8.0, 6.0, 14.0).0, 14.0);
     assert_eq!(paste(8.0, 6.0, 15.0).0, 16.0);
-    // one that came in on a beat does so again; one between them's where it's put
+    // One that came in on a beat does so again; one between them's where it's put.
     assert_eq!(paste(9.0, 4.0, 22.25).0, 22.0);
     assert_eq!(paste(9.5, 4.0, 22.25).0, 22.25);
 }
@@ -81,7 +81,7 @@ fn copies_make_a_row() {
         let _ = app.update(m);
     }
     assert_eq!(starts(&app, 3), [8.0, 16.0, 24.0, 32.0]);
-    // the last of them's in sight, start and end, and so are copies made after it
+    // The last of them's in sight, start and end, and so are copies made after it.
     let wide = ((app.size.0 - arrange::HEADER) / app.zoom) as f64;
     let seen = |app: &App| {
         let (_, c) = app.set.clip(app.selected[0]).unwrap();
@@ -94,15 +94,15 @@ fn copies_make_a_row() {
         assert!(seen(&app), "{}", app.scroll);
     }
     app.set = many;
-    // into a row that's full, it goes to the end
+    // Into a row that's full, it goes to the end.
     let _ = app.update(Message::SelectClip(Some(clip)));
     let _ = app.update(Message::Duplicate);
     assert_eq!(starts(&app, 3), [8.0, 16.0, 24.0, 32.0, 40.0]);
-    // on top of one, it's said
+    // On top of one, it's said.
     let _ = app.update(Message::Seek(8.0));
     let _ = app.update(Message::Paste);
     assert!(app.status.contains("on top of another"), "{}", app.status);
-    // and where it can't go
+    // And where it can't go.
     let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
     let was = app.set.clone();
     let _ = app.update(Message::Paste);

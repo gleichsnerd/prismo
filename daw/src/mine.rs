@@ -22,10 +22,10 @@ pub const LONGEST: f64 = 30.0;
 struct Kept {
     name: String,
     instrument: Instrument,
-    /// knobs of one's own that turn it
+    /// Knobs of one's own that turn it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     knobs: Vec<Modulator>,
-    /// kept since the built-in sounds were made as loud as each other
+    /// Kept since the built-in sounds were made as loud as each other.
     #[serde(default)]
     levelled: bool,
 }
@@ -59,7 +59,7 @@ pub fn keep(name: &str, inst: &Instrument, mods: &[Modulator]) -> Result<(), Str
     std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     let mut inst = inst.clone();
     if let Instrument::Sampler { instrument, sample: Some(r), .. } = &mut inst {
-        // its recordings stay with it, whatever becomes of the song it's from
+        // Its recordings stay with it, whatever becomes of the song it's from.
         for path in r.files_mut() {
             let from = PathBuf::from(&*path);
             if from.parent() != Some(dir().as_path()) {
@@ -73,7 +73,7 @@ pub fn keep(name: &str, inst: &Instrument, mods: &[Modulator]) -> Result<(), Str
         }
         *instrument = name.into();
     }
-    // (only what they do to the sound itself: the rest is the track's)
+    // Only what they do to the sound itself: the rest is the track's.
     let mut knobs: Vec<Modulator> = mods.iter().filter(|m| m.turned().is_some()).cloned().collect();
     for k in &mut knobs {
         k.routes.retain(|r| matches!(r.target, Target::Instrument { .. }));
@@ -81,7 +81,7 @@ pub fn keep(name: &str, inst: &Instrument, mods: &[Modulator]) -> Result<(), Str
     knobs.retain(|k| !k.routes.is_empty());
     let text = serde_json::to_string_pretty(&Kept { name: name.into(), instrument: inst, knobs, levelled: true })
         .map_err(|e| e.to_string())?;
-    // all of it or none: a full disk mustn't spoil the one that was there
+    // All of it or none: a full disk mustn't spoil the one that was there.
     let part = file(name).with_extension("part");
     std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, file(name))).map_err(|e| e.to_string())
 }
@@ -144,7 +144,7 @@ pub fn prepare(audio: &[f32], rate: f64) -> Option<(Vec<f32>, Option<f32>)> {
     let loud = |f: &[f32]| f.iter().any(|x| x.abs() > peak * 0.02);
     let first = audio.chunks_exact(2).position(loud)?;
     let last = audio.chunks_exact(2).rposition(loud)?;
-    // a little before the start, so its attack is whole, and a little after the end
+    // A little before the start, so its attack is whole, and a little after the end.
     let first = first.saturating_sub((rate * 0.003) as usize);
     let last = (last + (rate * 0.05) as usize).min(audio.len() / 2);
     let mut out = audio[first * 2..(last * 2).min(first * 2 + most)].to_vec();
@@ -186,7 +186,7 @@ fn note_of(audio: &[f32], rate: f64) -> Option<f32> {
 pub fn recording(path: &str, rate: f32) -> Result<Arc<crate::pool::Audio>, String> {
     type Read = HashMap<(String, u32), std::sync::Weak<crate::pool::Audio>>;
     static READ: OnceLock<Mutex<Read>> = OnceLock::new();
-    // the last one, so turning its note while nothing else holds it doesn't read it again
+    // The last one, so turning its note while nothing else holds it doesn't read it again.
     static LAST: Mutex<Option<Arc<crate::pool::Audio>>> = Mutex::new(None);
     let key = (path.to_string(), rate as u32);
     let read = READ.get_or_init(Default::default);
@@ -230,7 +230,7 @@ pub fn locate(set: &mut Set, base: &Path) -> Vec<String> {
 pub fn from_recording(name: &str, path: &Path, note: Option<f32>) -> Instrument {
     Instrument::Sampler {
         instrument: name.into(),
-        // (a filter that's open, so Brightness does something)
+        // A filter that's open, so Brightness does something.
         values: vec![("filter".into(), 2.0)],
         sample: Some(Recorded {
             path: path.to_string_lossy().into_owned(),
@@ -275,7 +275,7 @@ pub fn note_in(name: &str) -> Option<u8> {
 pub fn which_note(name: &str, heard: Option<f32>) -> f32 {
     match (note_in(name), heard) {
         (Some(k), Some(h)) => {
-            // its name says which of the twelve, unless that's plainly wrong; its sound, how high
+            // Its name says which of the twelve, unless that's plainly wrong; its sound, how high.
             let off = (h - k as f32 + 6.0).rem_euclid(12.0) - 6.0;
             if off.abs() < 0.8 { h } else { k as f32 }
         }
@@ -322,7 +322,7 @@ pub enum Edge {
 pub fn move_edge(zones: &mut [Zone], i: usize, edge: Edge, to: u8) {
     let Some(z) = zones.get(i).cloned() else { return };
     let (lo, hi) = (z.lo, z.hi);
-    // the two sides of one line: what ends at `was` ends at `to`, and what begins after it, after
+    // The two sides of one line: what ends at `was` ends at `to`, and what begins after it, after.
     let (was, to) = match edge {
         Edge::Low if lo == 0 => return,
         Edge::Soft if z.soft == 0 => return,
@@ -334,7 +334,7 @@ pub fn move_edge(zones: &mut [Zone], i: usize, edge: Edge, to: u8) {
         Edge::Hard => (z.hard, to),
     };
     let keys = matches!(edge, Edge::Low | Edge::High);
-    // (one above or below another only moves with those over the same keys)
+    // One above or below another only moves with those over the same keys.
     let part: Vec<usize> = (0..zones.len())
         .filter(|&j| {
             let o = &zones[j];
@@ -342,7 +342,7 @@ pub fn move_edge(zones: &mut [Zone], i: usize, edge: Edge, to: u8) {
             (keys || (o.lo <= hi && o.hi >= lo)) && (b == was || a == was + 1)
         })
         .collect();
-    // none gets thinner than one
+    // None gets thinner than one.
     let mut to = to.min(126);
     for &j in &part {
         let o = &zones[j];
@@ -376,12 +376,12 @@ pub fn chop(audio: &[f32], rate: f64, n: Option<usize>) -> Vec<f32> {
         let (a, b) = (((t * rate) as usize) * 2, (((t + by) * rate) as usize) * 2);
         audio[a.min(audio.len())..b.min(audio.len())].iter().fold(0f32, |m, x| m.max(x.abs()))
     };
-    // (the first piece is from the very start, so what begins there isn't a cut)
+    // The first piece is from the very start, so what begins there isn't a cut.
     let mut hits: Vec<f64> = crate::edit::onsets(audio, rate).into_iter().filter(|t| *t > 0.06).collect();
     let n = n.unwrap_or(if hits.is_empty() { 8 } else { hits.len() + 1 }).clamp(1, PIECES);
     hits.sort_by(|a, b| near(*b, 0.05).total_cmp(&near(*a, 0.05)));
     hits.truncate(n - 1);
-    // a touch early, so the start of each is whole
+    // A touch early, so the start of each is whole.
     let mut cuts: Vec<f64> = std::iter::once(0.0).chain(hits.into_iter().map(|t| (t - 0.006).max(0.0))).collect();
     cuts.sort_by(f64::total_cmp);
     while cuts.len() < n {
@@ -429,7 +429,7 @@ pub fn surprise(inst: &Instrument, seed: u64) -> Instrument {
     let was = loudness(inst);
     for _ in 0..6 {
         let mut new = inst.clone();
-        // (its id, how far as octaves, how far as a part of its range)
+        // Its id, how far as octaves, how far as a part of its range.
         let mut turn = |id: &str, octaves: f32, part: f32| {
             let Some(p) = crate::params::instrument(inst).iter().find(|p| p.id == id) else { return };
             let v = inst.at(id, p.def);
@@ -479,7 +479,7 @@ pub fn surprise(inst: &Instrument, seed: u64) -> Instrument {
                 turn("2>2", 0.0, 0.1);
                 turn("bright", 0.6, 0.0);
                 turn("env_release", 1.0, 0.0);
-                // in whole steps, or it's out of tune with itself
+                // In whole steps, or it's out of tune with itself.
                 let r = 1.0 + (dice.roll() * 7.0).floor();
                 new.set_value("t2_ratio", r);
             }
@@ -499,7 +499,7 @@ pub fn surprise(inst: &Instrument, seed: u64) -> Instrument {
         if was < 1e-6 {
             return new;
         }
-        // near silent: not a sound to give anyone
+        // Near silent: not a sound to give anyone.
         if is < was * 0.05 {
             continue;
         }
@@ -550,7 +550,7 @@ mod tests {
         ] {
             assert_eq!(note_in(name), note, "{name}");
         }
-        // its sound says which octave, and which note when the name's plainly wrong
+        // Its sound says which octave, and which note when the name's plainly wrong.
         assert_eq!(which_note("Piano C4", Some(72.1)), 72.1);
         assert_eq!(which_note("Piano C4", Some(65.0)), 60.0);
         assert_eq!(which_note("Hum", Some(57.2)), 57.2);
@@ -576,7 +576,7 @@ mod tests {
                 ("high", 67, 127, 0, 127)
             ]
         );
-        // every key at every strength is one's, and only one's
+        // Every key at every strength is one's, and only one's.
         let one = |z: &[Zone]| {
             (0..128u32).all(|k| {
                 (0..128u32).all(|v| {
@@ -590,7 +590,7 @@ mod tests {
             })
         };
         assert!(one(&z));
-        // a side moved takes those it touches with it, and squashes none away
+        // A side moved takes those it touches with it, and squashes none away.
         move_edge(&mut z, 0, Edge::High, 50);
         assert_eq!((z[0].hi, z[1].lo, z[2].lo), (50, 51, 51));
         move_edge(&mut z, 1, Edge::Hard, 100);
@@ -612,7 +612,7 @@ mod tests {
             assert!((1.0..1.1).contains(&secs), "{secs}");
             assert!((n.unwrap() - note).abs() < 0.15, "{hz}: {n:?}");
         }
-        // noise has no note, and silence is nothing
+        // Noise has no note, and silence is nothing.
         let mut d = Dice(7);
         let noise: Vec<f32> = (0..96000).map(|_| d.sway()).collect();
         assert_eq!(prepare(&noise, 48000.0).unwrap().1, None);
@@ -646,7 +646,7 @@ mod tests {
                 let hz = crate::ui::yin(&at(0.5), 48000.0).unwrap();
                 let got = 69.0 + 12.0 * (hz / 440.0).log2();
                 assert!((got - key as f32).abs() < 0.15, "{key}: {got}");
-                // held on past its end, or not
+                // Held on past its end, or not.
                 let late = at(5.5).iter().fold(0f32, |m, x| m.max(x.abs()));
                 assert_eq!(late > 0.01, hold, "{key}: {late}");
             }
@@ -656,7 +656,7 @@ mod tests {
 
     #[test]
     fn a_recording_is_chopped_where_things_start() {
-        // four hits, each its own note, at uneven times
+        // Four hits, each its own note, at uneven times.
         let starts = [0.0, 0.5, 0.8, 1.4];
         let mut v = vec![0f32; 96000 * 2];
         for (k, s) in starts.iter().enumerate() {
@@ -675,7 +675,7 @@ mod tests {
             let c = chop(&v, 48000.0, Some(n));
             assert!(c.len() == n && c.windows(2).all(|w| w[1] > w[0]), "{n}: {c:?}");
         }
-        // each key plays its own piece, at its own pitch, and no other key plays anything
+        // Each key plays its own piece, at its own pitch, and no other key plays anything.
         let dir = std::env::temp_dir().join(format!("prismo-chop-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = free_path(&dir, "Hits");

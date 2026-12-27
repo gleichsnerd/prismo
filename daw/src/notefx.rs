@@ -27,12 +27,12 @@ pub enum Order {
     #[default]
     Up,
     Down,
-    /// up, then down again
+    /// Up, then down again.
     There,
-    /// as they were pressed
+    /// As they were pressed.
     Played,
     Random,
-    /// all of them at once
+    /// All of them at once.
     Together,
 }
 
@@ -56,32 +56,32 @@ impl std::fmt::Display for Order {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Does {
-    /// the held keys one after another: a step every `rate` beats, each `gate` of a step long
+    /// The held keys one after another: a step every `rate` beats, each `gate` of a step long.
     Arp {
         order: Order,
         rate: f64,
         gate: f64,
         octaves: u8,
     },
-    /// each note a chord: semitones from it
+    /// Each note a chord: semitones from it.
     Chord {
         notes: Vec<i8>,
     },
-    /// notes outside the scale go to the nearest one in it
+    /// Notes outside the scale go to the nearest one in it.
     Scale {
         root: u8,
         scale: usize,
     },
-    /// every note this long, in beats
+    /// Every note this long, in beats.
     Length {
         beats: f64,
     },
-    /// harder or softer by this much (-1 .. 1), and by chance by up to `random`
+    /// Harder or softer by this much (-1 .. 1), and by chance by up to `random`
     Velocity {
         add: f32,
         random: f32,
     },
-    /// now and then a note moves by up to so many semitones
+    /// Now and then a note moves by up to so many semitones.
     Random {
         chance: f32,
         range: u8,
@@ -149,12 +149,12 @@ pub struct At {
 /// One effect running: what's down, and what it's to let go of.
 struct State {
     id: u64,
-    /// keys down, in the order pressed: the key, how hard, and what it sounds as
+    /// Keys down, in the order pressed: the key, how hard, and what it sounds as.
     down: Vec<(u8, f32, [u8; 8], u8)>,
-    /// keys to let go of, at these frames of the clock
+    /// Keys to let go of, at these frames of the clock.
     ends: Vec<(u64, u8)>,
     step: u64,
-    /// the arpeggiator's steps are counted from here when the song isn't playing
+    /// The arpeggiator's steps are counted from here when the song isn't playing.
     from: f64,
     seed: u64,
 }
@@ -188,7 +188,7 @@ pub struct Chain {
     states: Vec<State>,
     a: Vec<Key>,
     b: Vec<Key>,
-    /// is there anything in it?
+    /// Is there anything in it?
     busy: bool,
 }
 
@@ -210,7 +210,7 @@ fn put(out: &mut Vec<Key>, k: Key) {
 }
 
 fn moved(key: u8, by: i32) -> u8 {
-    // by octaves back into range, rather than onto one edge note
+    // By octaves back into range, rather than onto one edge note.
     let mut k = key as i32 + by;
     while k > 127 {
         k -= 12;
@@ -254,7 +254,7 @@ impl Chain {
         for (f, s) in fx.iter().filter(|f| f.on).zip(&mut self.states) {
             self.b.clear();
             one(&f.does, s, &self.a, &mut self.b, at, playing);
-            // (a key comes up before one goes down)
+            // A key comes up before one goes down.
             self.b.sort_unstable_by_key(|k| (k.frame, k.on));
             std::mem::swap(&mut self.a, &mut self.b);
         }
@@ -264,7 +264,7 @@ impl Chain {
 }
 
 fn one(does: &Does, s: &mut State, keys: &[Key], out: &mut Vec<Key>, at: At, playing: bool) {
-    // what's due to end in this block
+    // What's due to end in this block.
     s.ends.retain(|(when, key)| {
         let due = *when < at.clock + at.n as u64;
         if due {
@@ -281,7 +281,7 @@ fn one(does: &Does, s: &mut State, keys: &[Key], out: &mut Vec<Key>, at: At, pla
             if !k.on {
                 continue;
             }
-            // the same key again lets go of itself first
+            // The same key again lets go of itself first.
             if let Some(i) = s.ends.iter().position(|e| e.1 == k.key) {
                 s.ends.swap_remove(i);
                 put(out, Key { on: false, velocity: 0.0, ..*k });
@@ -293,13 +293,13 @@ fn one(does: &Does, s: &mut State, keys: &[Key], out: &mut Vec<Key>, at: At, pla
             }
             continue;
         }
-        // (a key that goes down twice came up in between, whether or not it said so)
+        // A key that goes down twice came up in between, whether or not it said so.
         if !k.on || s.down.iter().any(|d| d.0 == k.key) {
-            // up goes to whatever down became
+            // Up goes to whatever down became.
             if let Some(i) = s.down.iter().position(|d| d.0 == k.key) {
                 let (.., sounds, n) = s.down.remove(i);
                 for key in &sounds[..n as usize] {
-                    // (unless another key is holding that note too)
+                    // Unless another key is holding that note too.
                     if !s.down.iter().any(|d| d.2[..d.3 as usize].contains(key)) {
                         put(out, Key { key: *key, on: false, ..*k });
                     }
@@ -353,14 +353,14 @@ fn one(does: &Does, s: &mut State, keys: &[Key], out: &mut Vec<Key>, at: At, pla
 
 fn arp(s: &mut State, keys: &[Key], out: &mut Vec<Key>, at: At, playing: bool, set: (Order, f64, f64, u8)) {
     let (order, rate, gate, octaves) = set;
-    // the song's beats, or if it isn't playing, a count of our own
+    // The song's beats, or if it isn't playing, a count of our own.
     let b0 = if playing { at.beat } else { at.clock as f64 * at.per_frame };
     let mut i = 0;
     let mut f = 0u32;
     while f < at.n {
         let next = keys.get(i).map_or(at.n, |k| k.frame.min(at.n - 1));
         if next > f || i >= keys.len() {
-            // the steps before the next key
+            // The steps before the next key.
             let to = if i >= keys.len() { at.n } else { next };
             let base = if playing { 0.0 } else { s.from };
             let mut k = ((b0 + f as f64 * at.per_frame - base) / rate - 1e-6).ceil();
@@ -383,7 +383,7 @@ fn arp(s: &mut State, keys: &[Key], out: &mut Vec<Key>, at: At, playing: bool, s
             if s.down.is_empty() {
                 s.step = 0;
                 if !playing {
-                    // it starts when you do
+                    // It starts when you do.
                     s.from = b0 + k.frame as f64 * at.per_frame;
                 }
             }
@@ -403,7 +403,7 @@ fn step(s: &mut State, out: &mut Vec<Key>, at: At, frame: u32, order: Order, oct
     }
     let octaves = octaves.clamp(1, 4) as usize;
     let all = n * octaves;
-    // the `i`th of them from the bottom, without sorting what's held
+    // The `i`th of them from the bottom, without sorting what's held.
     let nth = |s: &State, i: usize| {
         let (o, i) = (i / n, i % n);
         let d = if matches!(order, Order::Played) {
@@ -438,7 +438,7 @@ fn step(s: &mut State, out: &mut Vec<Key>, at: At, frame: u32, order: Order, oct
         Order::Up | Order::Played => i % all,
         Order::Down => all - 1 - i % all,
         Order::There => {
-            // the ends aren't played twice
+            // The ends aren't played twice.
             let round = (2 * all).saturating_sub(2).max(1);
             let k = i % round;
             if k < all { k } else { round - k }
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn the_arpeggiator_keeps_time() {
         let does = |order, octaves| fx(Does::Arp { order, rate: 0.25, gate: 0.5, octaves });
-        // three keys from the start for a beat: four steps of a sixteenth
+        // Three keys from the start for a beat: four steps of a sixteenth.
         let held =
             [(0, 64, true), (0, 60, true), (0, 67, true), (23990, 64, false), (23990, 60, false), (23990, 67, false)];
         let up = play(&does(Order::Up, 1), &held, true);
@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(keys(Order::There, 1), [60, 64, 67, 64]);
         assert_eq!(keys(Order::Up, 2), [60, 64, 67, 72]);
         assert_eq!(keys(Order::Together, 1).len(), 12);
-        // late, it waits for the next step while the song plays, and starts at once if not
+        // Late, it waits for the next step while the song plays, and starts at once if not.
         let late = [(100, 60, true), (13000, 60, false)];
         assert_eq!(play(&does(Order::Up, 1), &late, true), [(6000, 60), (12000, 60)]);
         assert_eq!(play(&does(Order::Up, 1), &late, false), [(100, 60), (6100, 60), (12100, 60)]);
@@ -510,7 +510,7 @@ mod tests {
     fn chords_scales_and_lengths() {
         let one = [(0, 61, true), (5000, 61, false)];
         assert_eq!(play(&fx(Does::Chord { notes: vec![0, 4, 7] }), &one, true).len(), 3);
-        // C#, in C minor, is C; and two keys on one note don't cut each other off
+        // C#, in C minor, is C; and two keys on one note don't cut each other off.
         let near = play(&fx(Does::Scale { root: 0, scale: 1 }), &one, true);
         assert_eq!(near, [(0, 60)]);
         play(
@@ -520,7 +520,7 @@ mod tests {
         );
         assert_eq!(play(&fx(Does::Length { beats: 1.0 }), &one, true), [(0, 61)]);
         assert_eq!(play(&fx(Does::Pitch { semitones: 100 }), &one, true)[0].1 % 12, (61 + 100) % 12);
-        // one into the next: a chord from one key, played one note at a time
+        // One into the next: a chord from one key, played one note at a time.
         let mut both = fx(Does::Chord { notes: vec![0, 4, 7] });
         both.push(NoteFx { id: 2, ..fx(Does::Arp { order: Order::Up, rate: 0.25, gate: 0.5, octaves: 1 })[0].clone() });
         let k: Vec<u8> = play(&both, &[(0, 60, true), (17000, 60, false)], true).iter().map(|k| k.1).collect();
@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn anything_ends() {
-        // every effect at once, played at random
+        // Every effect at once, played at random.
         let all: Vec<NoteFx> =
             Does::all().into_iter().enumerate().map(|(i, does)| NoteFx { id: i as u64 + 1, on: true, does }).collect();
         for skip in 0..all.len() {

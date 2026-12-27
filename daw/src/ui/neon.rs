@@ -175,7 +175,7 @@ pub fn page_name<'a>(p: Page, on: bool, m: Message) -> Element<'a, Message> {
         .padding([8, 0])
         .width(iced::Fill)
         .style(bare(if on { WHITE } else { GREY }));
-    // (the open page says what it's for already, over its picture)
+    // The open page says what it's for already, over its picture.
     if on { b.on(true).on_press(m).into() } else { super::tips::explained(b, m, tooltip::Position::Right) }
 }
 
@@ -240,10 +240,10 @@ pub struct Fader {
 
 #[derive(Default)]
 pub struct Sliding {
-    /// where the pointer went down, and where the dial was then
+    /// Where the pointer went down, and where the dial was then.
     from: Option<(f32, f32)>,
     fine: bool,
-    /// where the wheel's got to, and when: a dial with only a few places waits for enough of it
+    /// Where the wheel's got to, and when: a dial with only a few places waits for enough of it.
     wheel: Option<(f32, Instant)>,
 }
 
@@ -265,7 +265,7 @@ impl canvas::Program<Message> for Fader {
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
-                // near its handle, it's taken hold of; on the line, it comes to where you pressed
+                // Near its handle, it's taken hold of; on the line, it comes to where you pressed.
                 let on_line = (p.y - LINE_AT).abs() < 14.0 && (p.x - self.dial.at * bounds.width).abs() > 12.0;
                 let at = if on_line { (p.x / bounds.width).clamp(0.0, 1.0) } else { self.dial.at };
                 s.from = Some((p.x, at));
@@ -347,7 +347,7 @@ pub struct HoldButton {
 }
 
 impl canvas::Program<Message> for HoldButton {
-    /// pressed, and not let go of
+    /// Pressed, and not let go of.
     type State = bool;
 
     fn update(&self, down: &mut bool, event: &Event, bounds: Rectangle, cursor: Cursor) -> Option<Action<Message>> {
@@ -399,14 +399,14 @@ fn hold(down: &mut bool, event: &Event, bounds: Rectangle, cursor: Cursor) -> Op
 pub enum Way {
     Synth,
     Drums,
-    /// a sample's being taken; it was tapped rather than held
+    /// A sample's being taken; it was tapped rather than held.
     Noise(Option<bool>),
     File,
 }
 
 pub struct Door {
     pub way: Way,
-    /// lit while nothing's pointed at
+    /// Lit while nothing's pointed at.
     pub first: bool,
 }
 
@@ -446,7 +446,7 @@ impl canvas::Program<Message> for Door {
             Way::File => hue(Page::Player),
         };
         let c = Point::new(s.width / 2.0, s.height * 0.32);
-        // as big as there's room for
+        // As big as there's room for.
         let k = (s.width / 340.0).min(s.height / 460.0).clamp(0.5, 1.3);
         let at = |x: f32, y: f32| c + Vector::new(x, y) * k;
         let drawing = match self.way {

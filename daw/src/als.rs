@@ -111,9 +111,9 @@ pub fn open(path: &Path) -> Result<(Set, Vec<String>), String> {
 
 struct Opening {
     set: Set,
-    /// the folder the set's in
+    /// The folder the set's in.
     home: PathBuf,
-    /// the sounds so far, by path
+    /// The sounds so far, by path.
     sounds: HashMap<String, u64>,
     left: Vec<String>,
 }
@@ -130,7 +130,7 @@ impl Opening {
         }
         self.set.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
 
-        // the grid's rows (what they're called was kept elsewhere once)
+        // The grid's rows (what they're called was kept elsewhere once).
         let rows = live.kid("Scenes").or(live.kid("SceneNames"));
         let names: Vec<String> = rows
             .map_or(&[][..], |r| &r.kids)
@@ -138,7 +138,7 @@ impl Opening {
             .map(|s| word(s, "Name").or(s.attr("Value")).unwrap_or("").trim().to_string())
             .collect();
 
-        // the tracks first, so they can send to one another
+        // The tracks first, so they can send to one another.
         let tracks = live.kid("Tracks").map_or(&[][..], |t| &t.kids);
         let mut ids: HashMap<&str, u64> = HashMap::new();
         let mut made: Vec<(&El, u64)> = vec![];
@@ -151,7 +151,7 @@ impl Opening {
                 "ReturnTrack" => Kind::Return,
                 _ => continue,
             };
-            // (one that hasn't been named goes by what's on it)
+            // One that hasn't been named goes by what's on it.
             let name =
                 ["Name/UserName", "Name/EffectiveName"].iter().filter_map(|w| word(t, w)).find(|n| !n.is_empty());
             let name = name.or(t.kid("Name").and_then(|n| n.attr("Value"))).unwrap_or("Track").to_string();
@@ -173,7 +173,7 @@ impl Opening {
             self.mixer(m, crate::model::MASTER, None, &[]);
         }
 
-        // then what's on them
+        // Then what's on them.
         for (el, id) in &made {
             let Some(seq) = at(el, "DeviceChain/MainSequencer") else { continue };
             for w in ["ClipTimeable/ArrangerAutomation/Events", "Sample/ArrangerAutomation/Events"] {
@@ -223,7 +223,7 @@ impl Opening {
                     self.set.tempo = bpm;
                     continue;
                 }
-                // two at one beat are a jump; else it's a slope from the last
+                // Two at one beat are a jump; else it's a slope from the last.
                 let jump = points.get(i + 1).is_some_and(|n| n.0 <= beat + 1e-6);
                 let after = i > 0 && points[i - 1].0 >= beat - 1e-6;
                 let was = i.checked_sub(1).map(|k| points[k].1);
@@ -254,7 +254,7 @@ impl Opening {
     }
 
     /// How a control moves over the song: beats and values. (Kept with the control once, and by
-    /// its number among the track's since.)
+    /// its number among the track's since.).
     fn moves(&self, track: &El, control: &El) -> Vec<(f64, f64)> {
         let old = at(control, "ArrangerAutomation/Events");
         let id = control.kid("AutomationTarget").and_then(|t| t.attr("Id"));
@@ -280,7 +280,7 @@ impl Opening {
         let mut lane = |me: &Self, control: Option<&El>, target: Target, to: &dyn Fn(f64) -> f32| {
             let Some(c) = control else { return };
             let points = me.moves(el, c);
-            // (one point says only where it is)
+            // One point says only where it is.
             if points.len() > 1 {
                 lanes.push((
                     target,
@@ -295,7 +295,7 @@ impl Opening {
             let (Some(to), Some(v)) = (returns.get(k).copied().filter(|r| *r != id), num(s, "Send/Manual")) else {
                 continue;
             };
-            // (Live has a send to every return, most of them shut)
+            // Live has a send to every return, most of them shut.
             if v > 0.0004 {
                 sends.push(Send { to, level: level(v), pre: false });
             }
@@ -319,7 +319,7 @@ impl Opening {
         let name = t.name.clone();
         let mut lost = false;
         for d in at(el, "DeviceChain/DeviceChain/Devices").map_or(&[][..], |d| &d.kids).iter().flat_map(straight) {
-            // (what makes the sound is seen to with the instrument)
+            // What makes the sound is seen to with the instrument.
             if el.name == "MidiTrack" && !effect(d) {
                 continue;
             }
@@ -328,7 +328,7 @@ impl Opening {
                 self.left_behind(d, &name);
             }
         }
-        // a return without its effect would only make everything sent to it louder
+        // A return without its effect would only make everything sent to it louder.
         if lost
             && el.name == "ReturnTrack"
             && let Some(t) = self.set.track_mut(id)
@@ -343,7 +343,7 @@ impl Opening {
         let get = |w: &str| num(d, &format!("{w}/Manual")).map(|v| v as f32);
         let is = |w: &str| yes(d, &format!("{w}/Manual")) == Some(true);
         let db = |w: &str| get(w).map(lin_to_db);
-        // each control by its label, and what it's to mean
+        // Each control by its label, and what it's to mean.
         let mut set: Vec<(&str, Option<f32>)> = vec![];
         let kind = match d.name.as_str() {
             "Reverb" => {
@@ -353,7 +353,7 @@ impl Opening {
                 "reverb"
             }
             "Delay" => {
-                // (its note is a count of sixteenths, from a list)
+                // Its note is a count of sixteenths, from a list.
                 let side = |s: &str| {
                     let n = get(&format!("DelayLine_SyncedSixteenth{s}")).unwrap_or(2.0) as usize;
                     let beats = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0][n.min(7)];
@@ -367,11 +367,11 @@ impl Opening {
                 };
                 let l = side("L");
                 let r = if is("DelayLine_Link") { l } else { side("R") };
-                // both sides to one note stay in time with the song
+                // Both sides to one note stay in time with the song.
                 let note = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0].iter().position(|b| *b == l.1);
                 let note = note.filter(|_| l.0 && r.0 && l.1 == r.1);
                 set.push(("In time", Some(note.map_or(0, |n| [3, 6, 8, 9, 11, 12, 13][n]) as f32)));
-                // (then the times are how far each strays from it)
+                // Then the times are how far each strays from it.
                 if note.is_none() {
                     set.push(("Time L", Some(l.2)));
                     set.push(("Time R", Some(r.2)));
@@ -449,7 +449,7 @@ impl Opening {
                 _ => bands.push([0.0, hz, gain, q]),
             }
         }
-        // (a flat band isn't worth one of the four)
+        // A flat band isn't worth one of the four.
         bands.retain(|b| b[2].abs() > 0.01);
         let spec = crate::devices::spec("eq4").map_or(&[][..], |s| &s.params);
         for n in 0..bands.len().div_ceil(4).max(1) {
@@ -471,7 +471,7 @@ impl Opening {
 
     /// Say what isn't coming.
     fn left_behind(&mut self, device: &El, track: &str) {
-        // (what wasn't on isn't missed)
+        // What wasn't on isn't missed.
         if yes(device, "On/Manual") == Some(false) {
             return;
         }
@@ -485,12 +485,12 @@ impl Opening {
         let mut found: Option<Instrument> = None;
         let mut names = name.to_string();
         for d in devices {
-            // (what's in a rack counts as if it weren't)
+            // What's in a rack counts as if it weren't.
             let inside = if d.name == "InstrumentGroupDevice" { inner(d) } else { vec![d] };
             names = format!("{names} {}", word(d, "UserName").unwrap_or(""));
             let along = straight(d);
             for d in inside {
-                // (those are seen to with the strip)
+                // Those are seen to with the strip.
                 if effect(d) && along.iter().any(|x| std::ptr::eq(*x, d)) {
                     continue;
                 }
@@ -529,7 +529,7 @@ impl Opening {
                 continue;
             };
             let Some(file) = at(p, "SampleRef/FileRef").and_then(|f| self.file(f)) else { continue };
-            // a pad plays its sample as it is, but for where its root's been put
+            // A pad plays its sample as it is, but for where its root's been put.
             let root = num(p, "RootKey").unwrap_or(60.0) as f32;
             zones.push(Zone {
                 path: file.to_string_lossy().into_owned(),
@@ -542,7 +542,7 @@ impl Opening {
                 loud: 0.0,
             });
         }
-        // (with none of them on this computer, a kit's better than nothing)
+        // With none of them on this computer, a kit's better than nothing.
         if zones.iter().any(|z| Path::new(&z.path).is_file()) {
             return recorded(track, zones);
         }
@@ -590,10 +590,10 @@ impl Opening {
         if near.as_os_str().is_empty() && hint.is_none() && tried.is_empty() {
             return None;
         }
-        // (beside the set: a project that's been moved goes on working)
+        // Beside the set: a project that's been moved goes on working.
         if !near.as_os_str().is_empty() {
             tried.push(self.home.join(&near));
-            // (a set in its Backup folder is one further in)
+            // A set in its Backup folder is one further in.
             tried.extend(self.home.parent().map(|p| p.join(&near)));
         }
         tried.extend(hint);
@@ -612,10 +612,10 @@ impl Opening {
             begin = from;
             until = num(l, "OutMarker").unwrap_or(to).max(to);
         }
-        // (a sound that isn't warped is measured in seconds)
+        // A sound that isn't warped is measured in seconds.
         let beats = |v: f64| if warped { v } else { v * self.set.tempo / 60.0 };
         let long = lasts.unwrap_or(if round { to - from } else { beats(to - from) });
-        // beats in the clip are counted from the first that's played
+        // Beats in the clip are counted from the first that's played.
         let first = if round { begin.min(from) } else { begin };
         let looped = (round && (long > to - begin + 1e-6 || lasts.is_none())).then_some(Looped {
             start: from - first,
@@ -631,7 +631,7 @@ impl Opening {
             mute: yes(c, "Disabled") == Some(true),
             ..blank()
         };
-        // (one that goes round from part way in, but isn't long enough to: it's just a stretch)
+        // One that goes round from part way in, but isn't long enough to: it's just a stretch.
         let first = if looped.is_none() { begin } else { first };
         if audio {
             out.audio = Some(self.sound(c, first, warped)?);
@@ -663,7 +663,7 @@ impl Opening {
     fn sound(&mut self, c: &El, first: f64, warped: bool) -> Option<AudioPart> {
         let f = at(c, "SampleRef/FileRef")?;
         let path = self.file(f)?;
-        // beside the set, it's said from there: they can be moved together
+        // Beside the set, it's said from there: they can be moved together.
         let path = path.to_string_lossy().into_owned();
         let id = match self.sounds.get(&path) {
             Some(id) => *id,
@@ -708,7 +708,7 @@ impl Opening {
             3 => Stretch::Tape,
             _ => Stretch::Any,
         };
-        // two say how fast it is; more, where that changes
+        // Two say how fast it is; more, where that changes.
         if pins.len() > 2 {
             part.pins = pins;
             part.offset = crate::stretch::secs_of(&part, first).max(0.0);
@@ -754,7 +754,7 @@ fn recorded(name: &str, zones: Vec<Zone>) -> Instrument {
 }
 
 /// Whether it changes a sound, and doesn't make one or change notes. (A plugin on a track of
-/// notes is taken for what makes its sound.)
+/// notes is taken for what makes its sound.).
 fn effect(d: &El) -> bool {
     let n = d.name.as_str();
     let not = ["Instrument", "Midi", "MxDeviceInstrument", "MxDeviceMidi", "Proxy"];
@@ -959,7 +959,7 @@ mod tests {
             [note(1.0), note(4.0), note(5.0), note(9.0)].concat(),
             v("MidiKey", 36)
         );
-        // on the timeline from 8 to 20: it goes round 4 to 8, from 5 on; and one in the third row
+        // On the timeline from 8 to 20: it goes round 4 to 8, from 5 on; and one in the third row.
         let on_time = format!(
             "<MidiClip Time=\"8\">{}{}{}{}{keys}</MidiClip>",
             v("CurrentStart", 8),
@@ -995,7 +995,7 @@ mod tests {
             slot(""),
             slot(&in_grid)
         );
-        // a sound at 120, played from its second beat; and one that isn't warped, from a second in
+        // A sound at 120, played from its second beat; and one that isn't warped, from a second in.
         let sound = |start: u32, loops: String, more: &str| {
             format!(
                 "<AudioClip>{}{}{loops}{}{}<SampleRef><FileRef>{}</FileRef></SampleRef>{more}</AudioClip>",
@@ -1037,12 +1037,12 @@ mod tests {
         assert_eq!((t.output, t.volume, t.pan), (Some(s.tracks[0].id), 0.0, -0.5));
         assert_eq!((t.sends[0].to, t.sends[0].level.round()), (s.tracks[3].id, -6.0));
         assert_eq!(t.automation[0].points.len(), 2);
-        // its kick, on its key, from beside the set
+        // Its kick, on its key, from beside the set.
         let Instrument::Sampler { sample: Some(r), .. } = &t.instrument else { panic!("{:?}", t.instrument) };
         assert_eq!((r.zones[0].lo, r.zones[0].note), (36, 36.0));
         assert_eq!(r.zones[0].path, d.join("Samples/kick.wav").to_string_lossy());
         assert_eq!(left, ["Vinyl Distortion on Drums", "Vocoder on Echo"]);
-        // its reverb is Prismo's, set the same; a return whose effect isn't here is hushed
+        // Its reverb is Prismo's, set the same; a return whose effect isn't here is hushed.
         let r = &t.devices[0];
         let said = |l: &str| {
             let s = crate::devices::spec("reverb").unwrap();
@@ -1053,13 +1053,13 @@ mod tests {
         assert_eq!(t.devices[1].params[..5], [20.0, 0.0, 440.0, 6.0, 2.0]);
         assert_eq!((t.devices.len(), t.devices[1].params[17]), (2, 9000.0));
         assert!(s.tracks[3].mute);
-        // from 5, and round 4 to 8: what was at 5 is first, and what was at 4 is three beats on
+        // From 5, and round 4 to 8: what was at 5 is first, and what was at 4 is three beats on.
         let c = t.clips[0].written_out();
         assert_eq!((c.name.as_str(), c.start, c.length), ("Beat & all", 8.0, 12.0));
         let at: Vec<f64> = c.notes.iter().map(|n| n.start).collect();
         assert_eq!(at, [0.0, 3.0, 4.0, 7.0, 8.0, 11.0]);
         assert_eq!((t.slots.len(), t.slots[0].scene, t.slots[0].clip.length), (1, s.scenes[2].id, 4.0));
-        // the sounds
+        // The sounds
         let (a, b) = (s.tracks[2].clips[0].audio.as_ref().unwrap(), s.tracks[2].clips[1].audio.as_ref().unwrap());
         assert_eq!((a.warp, a.offset, a.transpose, a.gain.round()), (Some(120.0), 1.0, 3.0, -6.0));
         assert_eq!((b.warp, b.offset, a.sound), (None, 1.0, b.sound));
@@ -1075,12 +1075,12 @@ mod tests {
         for x in ["", "not xml", "<Ableton></Ableton>", "<Project><LiveSet/></Project>", "<Ableton><LiveSet>"] {
             assert!(open(&put(&d, x)).is_err(), "{x}");
         }
-        // one with nothing in it opens with nothing in it
+        // One with nothing in it opens with nothing in it.
         assert!(open(&put(&d, "<Ableton><LiveSet/></Ableton>")).unwrap().0.tracks.is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// Real ones, where there are any: ALS=folder cargo test --lib real_live_sets -- --ignored --nocapture
+    /// Real ones, where there are any: ALS=folder cargo test --lib real_live_sets -- --ignored --nocapture.
     #[test]
     #[ignore]
     fn real_live_sets() {

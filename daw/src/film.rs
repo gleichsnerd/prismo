@@ -24,9 +24,9 @@ pub const KINDS: &[&str] = &["mp4", "mov", "m4v", "mkv", "webm", "avi"];
 pub struct Picture {
     pub width: u32,
     pub height: u32,
-    /// four bytes a dot: red, green, blue, and nothing seen through
+    /// Four bytes a dot: red, green, blue, and nothing seen through.
     pub dots: Vec<u8>,
-    /// when it comes on, in seconds from the film's start
+    /// When it comes on, in seconds from the film's start.
     pub at: f64,
 }
 
@@ -35,7 +35,7 @@ pub struct About {
     pub seconds: f64,
     pub width: u32,
     pub height: u32,
-    /// pictures a second
+    /// Pictures a second
     pub rate: f64,
 }
 
@@ -58,7 +58,7 @@ impl Film {
         };
         match Ffmpeg::open(path) {
             Ok((f, about)) => Ok(Film { about, source: Source::Ffmpeg(f) }),
-            // (what ffmpeg says of a file nobody could read is no help)
+            // What ffmpeg says of a file nobody could read is no help.
             Err(true) => Err(why),
             Err(false) => Err(format!("{why}. With ffmpeg installed, Prismo can show nearly any film")),
         }
@@ -85,15 +85,15 @@ struct Sample {
 struct Own {
     file: std::fs::File,
     samples: Vec<Sample>,
-    /// when each picture's on, in the order they're shown
+    /// When each picture's on, in the order they're shown.
     shown: Vec<f64>,
-    /// for each sample that starts afresh: its place, and that of its picture as shown
+    /// For each sample that starts afresh: its place, and that of its picture as shown.
     keys: Vec<(usize, usize)>,
-    /// what a decoder has to be told first, and how the lengths in the file are written
+    /// What a decoder has to be told first, and how the lengths in the file are written.
     first: Vec<u8>,
     lengths: usize,
     decoder: Option<Decoder>,
-    /// the next sample to go in, and which picture comes out next
+    /// The next sample to go in, and which picture comes out next.
     next: usize,
     out: usize,
     last: Option<usize>,
@@ -138,7 +138,7 @@ impl Own {
         let lengths = avc.avcc.length_size_minus_one as usize % 4 + 1;
         drop(mp4);
         let mut own = Own { file, samples, shown, keys, first, lengths, decoder: None, next: 0, out: 0, last: None };
-        // (some that say they're H.264 are of a kind that isn't read here)
+        // Some that say they're H.264 are of a kind that isn't read here.
         own.at(0.0)?.ok_or("its first picture can't be read")?;
         own.last = None;
         Ok((own, about))
@@ -149,7 +149,7 @@ impl Own {
         if self.last == Some(want) {
             return Ok(None);
         }
-        // on from where it is, unless it's behind, or there's a fresh start nearer
+        // On from where it is, unless it's behind, or there's a fresh start nearer.
         let key = self.keys[self.keys.partition_point(|k| k.1 <= want).saturating_sub(1)];
         if self.decoder.is_none() || self.out > want || key.1 > self.out {
             let mut d = Decoder::new().map_err(|e| e.to_string())?;
@@ -165,7 +165,7 @@ impl Own {
             let read = self.sample(self.next, &mut bytes);
             self.next += 1;
             let d = self.decoder.as_mut().ok_or("it's shut")?;
-            // (one that's spoiled is passed over)
+            // One that's spoiled is passed over.
             if read.is_ok()
                 && let Ok(Some(p)) =
                     d.decode_with_options(&bytes[start..], DecodeOptions::new().flush_after_decode(Flush::NoFlush))
@@ -178,7 +178,7 @@ impl Own {
             bytes.truncate(start);
             self.first = bytes;
         }
-        // the last few wait inside till they're asked for
+        // The last few wait inside till they're asked for.
         if found.is_none()
             && let Some(mut d) = self.decoder.take()
         {
@@ -225,7 +225,7 @@ fn picture(p: &openh264::decoder::DecodedYUV, at: f64) -> Picture {
     let (y, u, v) = (p.y(), p.u(), p.v());
     let (ow, oh) = kept(w, h);
     let by = (w / ow).max(1);
-    // (the two ways of writing colour: that of small pictures and that of big ones)
+    // The two ways of writing colour: that of small pictures and that of big ones.
     let (rv, gu, gv, bu) = if h >= 720 { (1.793, 0.213, 0.533, 2.112) } else { (1.596, 0.392, 0.813, 2.017) };
     let mut dots = Vec::with_capacity(ow * oh * 4);
     for r in 0..oh {
@@ -251,10 +251,10 @@ struct Ffmpeg {
     path: PathBuf,
     size: (usize, usize),
     rate: f64,
-    /// how long after the file begins its picture does (its sound can come first)
+    /// How long after the file begins its picture does (its sound can come first).
     begins: f64,
     run: Option<Child>,
-    /// which picture comes next
+    /// Which picture comes next.
     out: usize,
     last: Option<usize>,
 }
@@ -266,7 +266,7 @@ pub fn has_ffmpeg() -> bool {
 }
 
 fn quiet(what: &str) -> Command {
-    // (an app that's opened from a Mac's Dock isn't told where Homebrew keeps things)
+    // An app that's opened from a Mac's Dock isn't told where Homebrew keeps things.
     let brew = ["/opt/homebrew/bin", "/usr/local/bin"].iter().map(|d| Path::new(d).join(what)).find(|p| p.is_file());
     let mut c = Command::new(brew.unwrap_or(what.into()));
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -274,7 +274,7 @@ fn quiet(what: &str) -> Command {
 }
 
 impl Ffmpeg {
-    /// (Or whether there's one to ask.)
+    /// Or whether there's one to ask.
     fn open(path: &Path) -> Result<(Ffmpeg, About), bool> {
         if !has_ffmpeg() {
             return Err(false);
@@ -299,7 +299,7 @@ impl Ffmpeg {
             Some(a.parse::<f64>().ok()? / b.parse::<f64>().ok()?)
         });
         let rate = rate.filter(|r| r.is_finite() && *r > 0.0).unwrap_or(25.0).min(60.0);
-        // (said twice: the picture's, then the file's)
+        // Said twice: the picture's, then the file's.
         let starts: Vec<f64> =
             said.lines().filter_map(|l| l.strip_prefix("start_time=")).filter_map(|v| v.parse().ok()).collect();
         let begins = if let [picture, file] = starts[..] { (picture - file).max(0.0) } else { 0.0 };
@@ -325,7 +325,7 @@ impl Ffmpeg {
         if found.is_some() || want == 0 {
             return Ok(found);
         }
-        // (its sound can go on after its picture: then it's the last there was)
+        // Its sound can go on after its picture: then it's the last there was.
         self.stop();
         let mut last = None;
         for i in want.saturating_sub(self.rate.ceil() as usize)..want {
@@ -339,10 +339,10 @@ impl Ffmpeg {
 
     fn find(&mut self, want: usize) -> Result<Option<Picture>, String> {
         let (w, h) = self.size;
-        // begun again where it is, if that's behind or far on
+        // Begun again where it is, if that's behind or far on.
         if self.run.is_none() || self.out > want || want > self.out + (self.rate * 4.0) as usize {
             self.stop();
-            // (from a little before it, so it's not just missed)
+            // From a little before it, so it's not just missed.
             let from = (self.begins + (want as f64 - 0.4) / self.rate).max(0.0);
             let run = quiet("ffmpeg")
                 .args(["-v", "error", "-ss", &format!("{from:.6}"), "-i"])
@@ -412,7 +412,7 @@ impl Show {
                         if w.1 {
                             return;
                         }
-                        // (only the last asked for: those it didn't get to are gone by)
+                        // Only the last asked for: those it didn't get to are gone by.
                         if let Some(s) = w.0.take() {
                             break s;
                         }
@@ -502,7 +502,7 @@ mod tests {
     fn a_film_is_where_its_asked_to_be() {
         let dir = std::env::temp_dir().join(format!("prismo-film-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // pictures kept in another order than they're shown; and a kind that's left to ffmpeg
+        // Pictures kept in another order than they're shown; and a kind that's left to ffmpeg.
         let ways: [(&str, &[&str]); 3] = [
             ("b.mp4", &["-c:v", "libx264", "-bf", "3", "-g", "48"]),
             ("plain.mov", &["-c:v", "libx264", "-bf", "0", "-g", "300"]),
@@ -514,7 +514,7 @@ mod tests {
             assert_eq!(matches!(f.source, Source::Own(_)), name != "other.mkv", "{name}");
             assert_eq!((f.about.width, f.about.height, f.about.rate.round()), (192, 144, 30.0));
             assert!((f.about.seconds - 10.0).abs() < 0.1, "{name}: {}", f.about.seconds);
-            // on, on again, far on, back, the very end, and past it
+            // On, on again, far on, back, the very end, and past it.
             for want in [0usize, 1, 2, 3, 10, 11, 150, 151, 149, 48, 47, 290, 299, 5] {
                 let p = f.at((want as f64 + 0.5) / 30.0).unwrap().unwrap_or_else(|| panic!("{name}: no {want}"));
                 assert_eq!(number(&p), want, "{name}");
@@ -523,10 +523,10 @@ mod tests {
             }
             assert_eq!(number(&f.at(99.0).unwrap().unwrap()), 299);
         }
-        // its own sound can be brought in
+        // Its own sound can be brought in.
         let a = crate::pool::load(&dir.join("b.mp4"), 48000.0).unwrap();
         assert!((a.frames as f64 / 48000.0 - 10.0).abs() < 0.1, "{}", a.frames);
-        // and it can be given another, from part way into it
+        // And it can be given another, from part way into it.
         let sound = dir.join("new.wav");
         let x: Vec<f32> = (0..48000 * 14).flat_map(|i| [if i / 48000 == 3 { 0.5 } else { 0.0 }; 2]).collect();
         crate::pool::write_wav(&sound, &x, 48000).unwrap();
@@ -535,7 +535,7 @@ mod tests {
         let loud = |s: f64| a.data[(s * 48000.0) as usize * 2].abs() > 0.2;
         assert_eq!((loud(0.7), loud(1.5), loud(2.3)), (false, true, false));
         assert_eq!(number(&Film::open(&dir.join("made.mp4")).unwrap().at(5.01).unwrap().unwrap()), 150);
-        // on its own thread, the last asked for is what comes
+        // On its own thread, the last asked for is what comes.
         let s = Show::new(Film::open(&dir.join("b.mp4")).unwrap());
         (0..100).for_each(|i| s.ask(i as f64 / 30.0));
         s.ask(7.01);

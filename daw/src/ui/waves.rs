@@ -18,21 +18,21 @@ use crate::waveform::{self, Change, MOST, PARTIALS, POINTS, Table};
 /// What's asked of the waves.
 #[derive(Clone, Debug)]
 pub enum WaveDo {
-    /// open the editor, or close it
+    /// Open the editor, or close it.
     Edit(bool),
-    /// one of the tables ready made, or (None) the sound's own
+    /// One of the tables ready made, or (None) the sound's own.
     Table(Option<&'static str>),
     Select(usize),
-    /// a wave changed by hand
+    /// A wave changed by hand.
     Put(usize, Vec<f32>),
     Shape(&'static str),
     Change(Change),
     Add,
     Remove(usize),
     Move(usize, usize),
-    /// draw freely, or in straight lines
+    /// Draw freely, or in straight lines.
     Straight(bool),
-    /// choose a sound file to make a table of
+    /// Choose a sound file to make a table of.
     Pick,
     Read(Result<Table, String>),
 }
@@ -40,7 +40,7 @@ pub enum WaveDo {
 /// A table from a sound file: as it is, if it's a table already, else what the sound does.
 pub fn read(path: &FilePath, rate: f64) -> Result<Table, String> {
     let name = path.file_stem().map_or("Sound".into(), |n| n.to_string_lossy().into_owned());
-    // (before anything's done to its rate, which would spoil a table)
+    // Before anything's done to its rate, which would spoil a table.
     if let Ok(mut r) = hound::WavReader::open(path)
         && r.spec().channels == 1
     {
@@ -60,10 +60,10 @@ pub fn read(path: &FilePath, rate: f64) -> Result<Table, String> {
 
 pub(super) struct Editor {
     pub table: Table,
-    /// where the Wave dial is
+    /// Where the Wave dial is.
     pub at: f32,
     pub straight: bool,
-    /// what comes out once it's been twisted, if it is
+    /// What comes out once it's been twisted, if it is.
     pub heard: Option<Vec<f32>>,
     pub hue: Color,
 }
@@ -73,11 +73,11 @@ pub(super) struct Editor {
 enum Held {
     #[default]
     Nothing,
-    /// drawing: the wave so far, what it was, where the pointer started and where it last was
+    /// Drawing: the wave so far, what it was, where the pointer started and where it last was.
     Pen { wave: Vec<f32>, was: Vec<f32>, from: (usize, f32), last: (usize, f32) },
-    /// the harmonics: the wave so far (however tall that makes it), and the last one done
+    /// The harmonics: the wave so far (however tall that makes it), and the last one done.
     Bars { wave: Vec<f32>, last: (usize, f32) },
-    /// a wave along the bottom: which, where it was pressed, and where the pointer is
+    /// A wave along the bottom: which, where it was pressed, and where the pointer is.
     Strip { i: usize, from: f32, now: f32 },
 }
 
@@ -91,7 +91,7 @@ struct Places {
     wave: Rectangle,
     bars: Rectangle,
     strip: Rectangle,
-    /// how wide each wave is along the bottom
+    /// How wide each wave is along the bottom.
     cell: f32,
 }
 
@@ -167,7 +167,7 @@ impl Editor {
             let t = if l.0 == r.0 { 1.0 } else { (i - l.0) as f32 / (r.0 - l.0) as f32 };
             w[i] = l.1 + (r.1 - l.1) * t;
         }
-        // where it's only a point, it's the one that's just been drawn
+        // Where it's only a point, it's the one that's just been drawn.
         if a.0 == b.0 {
             w[b.0] = b.1;
         }
@@ -223,7 +223,7 @@ impl canvas::Program<Message> for Editor {
                 let p = *position - Vector::new(bounds.x, bounds.y);
                 let straight = self.straight != hand.shift;
                 match &mut hand.held {
-                    // (what's under the pointer lights up)
+                    // What's under the pointer lights up.
                     Held::Nothing => return cursor.is_over(bounds).then(Action::request_redraw),
                     Held::Pen { wave, was, from, last } => {
                         let now = Self::off(&at.wave, p);
@@ -237,7 +237,7 @@ impl canvas::Program<Message> for Editor {
                     }
                     Held::Bars { wave, last } => {
                         let to = Self::bar(&at.bars, p);
-                        // every one it passed over, however fast it went
+                        // Every one it passed over, however fast it went.
                         let far = to.0.abs_diff(last.0).max(1);
                         for k in 1..=far {
                             let t = k as f32 / far as f32;
@@ -285,7 +285,7 @@ impl canvas::Program<Message> for Editor {
         let drawn = |w: &Rectangle, wave: &[f32], step: usize| {
             line_of((0..=POINTS).step_by(step).map(|j| Self::on(w, j as f32, wave[j % POINTS])))
         };
-        // the ones to either side, to match it to
+        // The ones to either side, to match it to.
         for k in [i.checked_sub(1), Some(i + 1).filter(|k| *k < n)].into_iter().flatten() {
             f.stroke(&drawn(&w, &self.table.waves[k], 2), round(hair(0.17), 1.0));
         }
@@ -294,7 +294,7 @@ impl canvas::Program<Message> for Editor {
             let line = h.iter().enumerate().map(|(j, v)| Self::on(&w, j as f32 / last * POINTS as f32, *v));
             f.stroke(&line_of(line), round(hair(0.5), 1.3));
         }
-        // (as tall as it'll be once it's let go of)
+        // As tall as it'll be once it's let go of.
         let shown = waveform::within(now.to_vec());
         tube(f, &drawn(&w, &shown, 1), c, 3.4, 1.0);
         let which = if n == 1 { "The only wave".into() } else { format!("Wave {} of {n}", i + 1) };
@@ -383,7 +383,7 @@ impl canvas::Program<Message> for Editor {
             trace(f, &line, WHITE, 2.0, 1.0);
             let _ = j;
         }
-        // where the dial is among them
+        // Where the dial is among them.
         let x = t.x + at.cell * (self.at * (n - 1) as f32) + (at.cell - 5.0) / 2.0;
         let mark = Path::new(|p| {
             let y = t.y + t.height + 3.0;

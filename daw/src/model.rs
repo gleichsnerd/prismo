@@ -30,13 +30,13 @@ pub struct Note {
     pub start: f64,
     pub length: f64,
     pub velocity: f32,
-    /// how likely it plays each time round (0 .. 1)
+    /// How likely it plays each time round (0 .. 1).
     #[serde(default = "one_f32", skip_serializing_if = "is_one")]
     pub chance: f32,
-    /// a grace hit just before it
+    /// A grace hit just before it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flam: bool,
-    /// how it was bent, pressed and slid while it sounded (MPE)
+    /// How it was bent, pressed and slid while it sounded (MPE).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub touch: Option<Arc<Touch>>,
 }
@@ -44,10 +44,10 @@ pub struct Note {
 /// One note's own expression, over beats from its start.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Touch {
-    /// semitones
+    /// Semitones
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bend: Vec<Point>,
-    /// 0 .. 1, as slide is
+    /// 0 .. 1, as slide is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pressure: Vec<Point>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -75,9 +75,9 @@ impl Touch {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Ctl {
-    /// the pitch wheel, -1 .. 1
+    /// The pitch wheel, -1 .. 1.
     Bend,
-    /// pressing on held keys, 0 .. 1, as controllers are
+    /// Pressing on held keys, 0 .. 1, as controllers are.
     Pressure,
     Cc(u8),
 }
@@ -86,7 +86,7 @@ impl Ctl {
     pub const WHEEL: Ctl = Ctl::Cc(1);
     /// Where it rests when nobody touches it.
     pub fn rest(self) -> f32 {
-        // volume and expression pedals are open until they're moved
+        // Volume and expression pedals are open until they're moved.
         if matches!(self, Ctl::Cc(7 | 11)) { 1.0 } else { 0.0 }
     }
     pub fn low(self) -> f32 {
@@ -109,7 +109,7 @@ impl Ctl {
 pub struct Looped {
     pub start: f64,
     pub end: f64,
-    /// where it sets off from (before the start: what's there is played once)
+    /// Where it sets off from (before the start: what's there is played once).
     #[serde(default)]
     pub from: f64,
 }
@@ -121,7 +121,7 @@ pub struct Pass {
     pub at: f64,
     pub from: f64,
     pub to: f64,
-    /// which time round
+    /// Which time round
     pub round: u32,
 }
 
@@ -152,7 +152,7 @@ impl Clip {
         let (length, looped) = (length, self.looped.filter(|l| l.end - l.start > 1e-3));
         let first = looped.map_or(length, |l| if l.from < l.end { l.end - l.from } else { length });
         let round = looped.map_or(length, |l| l.end - l.start);
-        // the first that reaches `a`
+        // The first that reaches `a`
         let k0 = if a < first { 0 } else { 1 + ((a - first) / round + 1e-9).floor() as u32 };
         (k0..).map_while(move |k| {
             let at = if k == 0 { 0.0 } else { first + (k - 1) as f64 * round };
@@ -197,7 +197,7 @@ impl Clip {
             let carried = self.carries.iter().map(|m| &m.points).zip(c.carries.iter_mut().map(|m| &mut m.points));
             for (points, out) in moved.chain(carried) {
                 let mut l = crate::edit::piece(points, p.from, p.to);
-                // (a jump back to the start is a jump, not a slope)
+                // A jump back to the start is a jump, not a slope.
                 let end = (p.to - p.from - 0.002).max(0.0);
                 if let Some(value) = along(points, p.from + end) {
                     l.retain(|x| x.beat < end);
@@ -215,7 +215,7 @@ impl Clip {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Carried {
     pub target: Target,
-    /// where it was when it was first drawn, and goes back to
+    /// Where it was when it was first drawn, and goes back to.
     pub rest: f32,
     #[serde(default)]
     pub points: Vec<Point>,
@@ -233,7 +233,7 @@ pub fn bent(t: f32, bend: f32) -> f32 {
     if bend == 0.0 {
         return t;
     }
-    // (an exponential, as steep at one end as a decay)
+    // An exponential, as steep at one end as a decay.
     let k = bend.clamp(-1.0, 1.0) * 6.0;
     ((k * t).exp() - 1.0) / (k.exp() - 1.0)
 }
@@ -272,39 +272,39 @@ fn is_one(x: &f32) -> bool {
 /// Audio in a clip: a stretch of a sound in the set's pool.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AudioPart {
-    /// the sound, by id in `Set::sounds`
+    /// The sound, by id in `Set::sounds`
     pub sound: u64,
-    /// where in the sound the clip starts, in seconds: the moment it plays from, whichever way it
-    /// goes from there
+    /// Where in the sound the clip starts, in seconds: the moment it plays from, whichever way it
+    /// goes from there.
     #[serde(default)]
     pub offset: f64,
     #[serde(default)]
     pub gain: f32,
-    /// fades, in beats
+    /// Fades, in beats
     #[serde(default)]
     pub fade_in: f64,
     #[serde(default)]
     pub fade_out: f64,
     #[serde(default, rename = "backwards", skip_serializing_if = "std::ops::Not::not")]
     pub reverse: bool,
-    /// in a song from before that: backwards, with the offset counted from the sound's end. Put
+    /// In a song from before that: backwards, with the offset counted from the sound's end. Put
     /// right once how long the sound is is known (`Set::settle`).
     #[serde(default, rename = "reverse", skip_serializing_if = "std::ops::Not::not")]
     pub from_end: bool,
-    /// how many semitones the song's been moved since this was sung to it, without it
+    /// How many semitones the song's been moved since this was sung to it, without it.
     #[serde(default, skip_serializing_if = "is_none_at_all")]
     pub behind: i32,
     /// Warp: the sound's own tempo. Played at the set's tempo, stretched (pitch kept). None:
     /// it plays at its own speed, whatever the tempo.
     #[serde(default)]
     pub warp: Option<f64>,
-    /// semitones, by resampling (with warp off) or on top of the stretch
+    /// Semitones, by resampling (with warp off) or on top of the stretch.
     #[serde(default)]
     pub transpose: f32,
-    /// moments of the sound pinned to beats, in order (with warp on)
+    /// Moments of the sound pinned to beats, in order (with warp on).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pins: Vec<Pin>,
-    /// how it's stretched
+    /// How it's stretched
     #[serde(default, skip_serializing_if = "Stretch::is_any")]
     pub stretch: Stretch,
 }
@@ -321,14 +321,14 @@ pub struct Pin {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Stretch {
-    /// chords, whole songs, anything
+    /// Chords, whole songs, anything.
     #[default]
     Any,
-    /// drums: the hits are kept as they are
+    /// Drums: the hits are kept as they are.
     Beats,
-    /// one voice, or one line
+    /// One voice, or one line.
     Voice,
-    /// faster is higher, like a tape
+    /// Faster is higher, like a tape.
     Tape,
 }
 
@@ -360,29 +360,29 @@ pub struct Clip {
     pub length: f64,
     #[serde(default)]
     pub notes: Vec<Note>,
-    /// it goes round a part of itself, for as long as it lasts on the timeline
+    /// It goes round a part of itself, for as long as it lasts on the timeline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub looped: Option<Looped>,
-    /// the pitch wheel and other controllers, moving with the notes
+    /// The pitch wheel and other controllers, moving with the notes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<Moved>,
-    /// controls of the track that move with it
+    /// Controls of the track that move with it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carries: Vec<Carried>,
-    /// the feel it's played with, by name (none: the song's swing)
+    /// The feel it's played with, by name (none: the song's swing).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub groove: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<AudioPart>,
-    /// a colour of its own (else the track's)
+    /// A colour of its own (else the track's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<u8>,
     #[serde(default)]
     pub mute: bool,
-    /// takes recorded into it (going round a loop), to choose from or comp
+    /// Takes recorded into it (going round a loop), to choose from or comp.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<Take>,
-    /// Wish that writes its notes (the body of a loop as long as the clip, `t` its cursor)
+    /// Wish that writes its notes (the body of a loop as long as the clip, `t` its cursor).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
 }
@@ -401,18 +401,18 @@ pub struct Take {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Recorded {
     pub path: String,
-    /// the MIDI note it sounds as it is (cents as the fraction)
+    /// The MIDI note it sounds as it is (cents as the fraction).
     pub note: f32,
-    /// the middle of it goes round for as long as a key's held
+    /// The middle of it goes round for as long as a key's held.
     #[serde(default)]
     pub hold: bool,
-    /// where each of its pieces starts, in seconds, if it's chopped: a piece a key, from C3 up
+    /// Where each of its pieces starts, in seconds, if it's chopped: a piece a key, from C3 up.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chops: Vec<f32>,
-    /// several recordings, each on keys of its own, in place of the one
+    /// Several recordings, each on keys of its own, in place of the one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<Zone>,
-    /// ones on the same note take turns, rather than one being for soft notes and one for hard
+    /// Ones on the same note take turns, rather than one being for soft notes and one for hard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub turns: bool,
 }
@@ -422,15 +422,15 @@ pub struct Recorded {
 pub struct Zone {
     pub path: String,
     pub name: String,
-    /// the MIDI note it sounds as it is (cents as the fraction)
+    /// The MIDI note it sounds as it is (cents as the fraction).
     pub note: f32,
-    /// its lowest key and its highest
+    /// Its lowest key and its highest.
     pub lo: u8,
     pub hi: u8,
-    /// how softly and how hard a note's played to be its (0 .. 127)
+    /// How softly and how hard a note's played to be its (0 .. 127).
     pub soft: u8,
     pub hard: u8,
-    /// how loud it was before it was made ready (dB)
+    /// How loud it was before it was made ready (dB).
     #[serde(default)]
     pub loud: f32,
 }
@@ -452,9 +452,9 @@ pub const GEAR: &str = "My gear · ";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Synth {
-    /// strings, bars, bells and tines (bodies.rs)
+    /// Strings, bars, bells and tines (bodies.rs).
     Bodies,
-    /// four tones that bend each other (fm.rs)
+    /// Four tones that bend each other (fm.rs).
     Fm,
 }
 
@@ -486,34 +486,34 @@ impl Synth {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Instrument {
-    /// Prism, with a patch (a factory patch, if any, then values by the engine's ids)
+    /// Prism, with a patch (a factory patch, if any, then values by the engine's ids).
     Prism {
         patch: Option<String>,
         #[serde(default)]
         values: Vec<(String, f32)>,
-        /// a wavetable (waveform.rs) in place of oscillator A's own
+        /// A wavetable (waveform.rs) in place of oscillator A's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         drawn: Option<crate::waveform::Table>,
     },
     /// Prismo Kit's sixteen synthesized pads, by note (C1 up). Values by id; a pad's as
-    /// "pad3.decay" (pads counted from 1)
+    /// "pad3.decay" (pads counted from 1).
     Kit {
-        /// which one (sounds::KITS), or the plain one
+        /// Which one (sounds::KITS), or the plain one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
         #[serde(default)]
         values: Vec<(String, f32)>,
     },
-    /// Prismo Sampler with a built-in instrument, and values by id
+    /// Prismo Sampler with a built-in instrument, and values by id.
     Sampler {
         instrument: String,
         #[serde(default)]
         values: Vec<(String, f32)>,
-        /// a recording it plays instead
+        /// A recording it plays instead.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sample: Option<Recorded>,
     },
-    /// One of the DAW's own synths, with one of its sounds (None: a plain one), and values by id
+    /// One of the DAW's own synths, with one of its sounds (None: a plain one), and values by id.
     Own {
         synth: Synth,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -521,25 +521,25 @@ pub enum Instrument {
         #[serde(default)]
         values: Vec<(String, f32)>,
     },
-    /// A synth or drum machine outside the computer
+    /// A synth or drum machine outside the computer.
     Gear {
         port: String,
-        /// (from 0)
+        /// From 0
         channel: u8,
-        /// which of its own sounds, by number (None: whatever it's on)
+        /// Which of its own sounds, by number (None: whatever it's on).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         program: Option<u8>,
-        /// where its sound comes back in (None: it's heard by itself)
+        /// Where its sound comes back in (None: it's heard by itself).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hear: Option<From>,
-        /// how long that takes, in milliseconds; or how much longer to have it wait
+        /// How long that takes, in milliseconds; or how much longer to have it wait.
         #[serde(default)]
         ms: f32,
         #[serde(default)]
         values: Vec<(String, f32)>,
     },
     /// A CLAP plugin: its file, its id, its name, its saved state (base64) and values by
-    /// parameter id
+    /// parameter id.
     Plugin {
         path: String,
         id: String,
@@ -552,7 +552,7 @@ pub enum Instrument {
 }
 
 /// The synth's sounds whose names only a producer would know, and what they're shown as.
-/// (Files and scripts keep the first; either is understood.)
+/// (Files and scripts keep the first; either is understood.).
 pub const SOUNDS: [(&str, &str); 5] = [
     ("Reese", "Growling bass"),
     ("Wobble", "Wobble bass"),
@@ -677,16 +677,16 @@ impl Instrument {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
-    /// plays notes through an instrument
+    /// Plays notes through an instrument.
     #[default]
     Instrument,
-    /// plays audio clips
+    /// Plays audio clips
     Audio,
-    /// a bus other tracks route into (a folder of tracks)
+    /// A bus other tracks route into (a folder of tracks).
     Group,
-    /// takes sends
+    /// Takes sends
     Return,
-    /// the set's output
+    /// The set's output
     Master,
 }
 
@@ -694,20 +694,20 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub id: u64,
-    /// what it is (see devices.rs: an engine effect by name, "limiter", "gate", ...)
+    /// What it is (see devices.rs: an engine effect by name, "limiter", "gate", ...).
     pub kind: String,
-    /// its values, by the device's own parameter order
+    /// Its values, by the device's own parameter order.
     pub params: Vec<f32>,
     #[serde(default = "yes")]
     pub on: bool,
-    /// the track a compressor listens to, if not its own
+    /// The track a compressor listens to, if not its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidechain: Option<u64>,
-    /// a plugin's saved state (base64)
+    /// A plugin's saved state (base64).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
-    /// which part it treats of the split before it in the chain (None: all of the sound, which
-    /// ends the split)
+    /// Which part it treats of the split before it in the chain (None: all of the sound, which
+    /// ends the split).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<u8>,
 }
@@ -716,9 +716,9 @@ pub struct Device {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Send {
     pub to: u64,
-    /// dB
+    /// DB
     pub level: f32,
-    /// before the track's volume and pan
+    /// Before the track's volume and pan.
     #[serde(default)]
     pub pre: bool,
 }
@@ -732,7 +732,7 @@ pub enum Wave {
     Triangle,
     Saw,
     Square,
-    /// a new random value each cycle
+    /// A new random value each cycle.
     Random,
 }
 
@@ -747,7 +747,7 @@ impl Wave {
             Wave::Random => "Random",
         }
     }
-    /// How it goes, for someone who's never seen one drawn. (The Studio says the same.)
+    /// How it goes, for someone who's never seen one drawn. (The Studio says the same.).
     pub fn plain(self) -> &'static str {
         match self {
             Wave::Sine => "Swing",
@@ -757,7 +757,7 @@ impl Wave {
             Wave::Random => "Jump about",
         }
     }
-    /// -1 .. 1 at `phase` (cycles); `cycle` numbers the cycle, for Random
+    /// -1 .. 1 at `phase` (cycles); `cycle` numbers the cycle, for Random.
     pub fn at(self, phase: f64) -> f32 {
         let x = phase.rem_euclid(1.0) as f32;
         match self {
@@ -772,7 +772,7 @@ impl Wave {
                 }
             }
             Wave::Random => {
-                // a hash of the cycle number
+                // A hash of the cycle number.
                 let mut h = (phase.floor() as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
                 h ^= h >> 29;
                 h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -783,7 +783,7 @@ impl Wave {
     }
 }
 
-/// a triangle's distance from its peak: 0 at x = 0.25, so 1 - tri is the wave
+/// A triangle's distance from its peak: 0 at x = 0.25, so 1 - tri is the wave.
 fn tri(x: f32) -> f32 {
     let d = (x - 0.25).rem_euclid(1.0);
     if d < 0.5 { 4.0 * d } else { 4.0 * (1.0 - d) }
@@ -793,12 +793,12 @@ fn tri(x: f32) -> f32 {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "lowercase")]
 pub enum Source {
-    /// a wave locked to the song's position: one cycle every `beats`
+    /// A wave locked to the song's position: one cycle every `beats`
     Lfo { wave: Wave, beats: f32, phase: f32 },
-    /// rises with each note the track plays (seconds; sustain 0 .. 1)
+    /// Rises with each note the track plays (seconds; sustain 0 .. 1).
     Envelope { attack: f32, decay: f32, sustain: f32, release: f32 },
-    /// follows how loud a track is (None: this one, before its devices); seconds, and a gain
-    /// in decibels
+    /// Follows how loud a track is (None: this one, before its devices); seconds, and a gain
+    /// in decibels.
     Follower {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         track: Option<u64>,
@@ -806,16 +806,16 @@ pub enum Source {
         release: f32,
         gain: f32,
     },
-    /// a step sequence, one step every `beats` (-1 .. 1 each)
+    /// A step sequence, one step every `beats` (-1 .. 1 each).
     Steps { beats: f32, values: Vec<f32> },
-    /// a Wish expression of `x` (0 .. 1 round each cycle of `beats`), worked out into a table
+    /// A Wish expression of `x` (0 .. 1 round each cycle of `beats`), worked out into a table.
     Wish {
         text: String,
         beats: f32,
         #[serde(default)]
         table: Vec<f32>,
     },
-    /// a knob of one's own: turned by hand (0 .. 1), it moves several others
+    /// A knob of one's own: turned by hand (0 .. 1), it moves several others.
     Knob { value: f32 },
 }
 
@@ -825,7 +825,7 @@ pub struct Modulator {
     pub id: u64,
     pub name: String,
     pub source: Source,
-    /// what it moves, and how far: a fraction of the control's range (-1 .. 1)
+    /// What it moves, and how far: a fraction of the control's range (-1 .. 1).
     #[serde(default)]
     pub routes: Vec<Route>,
     #[serde(default = "yes")]
@@ -857,7 +857,7 @@ impl Modulator {
             on: true,
         }
     }
-    /// its value at a beat, for the ones that follow the song (LFO, steps, Wish; -1 .. 1)
+    /// Its value at a beat, for the ones that follow the song (LFO, steps, Wish; -1 .. 1).
     pub fn lfo_at(&self, beat: f64) -> Option<f32> {
         match &self.source {
             Source::Lfo { wave, beats, phase } => Some(wave.at(beat / beats.max(1e-3) as f64 + *phase as f64)),
@@ -917,20 +917,20 @@ impl Modulator {
 pub enum Target {
     Volume,
     Pan,
-    /// a send's level, by its return track
+    /// A send's level, by its return track.
     Send {
         to: u64,
     },
-    /// a device's parameter, by index
+    /// A device's parameter, by index.
     Device {
         device: u64,
         param: usize,
     },
-    /// an instrument parameter, by id
+    /// An instrument parameter, by id.
     Instrument {
         id: String,
     },
-    /// a knob of one's own, by its modulator's id
+    /// A knob of one's own, by its modulator's id.
     Knob {
         knob: u64,
     },
@@ -940,7 +940,7 @@ pub enum Target {
 pub struct Point {
     pub beat: f64,
     pub value: f32,
-    /// how the line from here to the next bends, -1 to 1: quick at first, or late
+    /// How the line from here to the next bends, -1 to 1: quick at first, or late.
     #[serde(default, skip_serializing_if = "nothing")]
     pub bend: f32,
 }
@@ -968,63 +968,63 @@ impl Lane {
 pub struct Track {
     pub id: u64,
     pub name: String,
-    /// an index into the palette
+    /// An index into the palette.
     pub color: u8,
     #[serde(default)]
     pub kind: Kind,
-    /// what plays it (instrument tracks)
+    /// What plays it (instrument tracks).
     #[serde(default = "Instrument::kit")]
     pub instrument: Instrument,
-    /// the name its sound was kept by (mine.rs), if it's one of the user's own
+    /// The name its sound was kept by (mine.rs), if it's one of the user's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mine: Option<String>,
-    /// it plays what another track plays, as well as its own clips: a layer of that sound
+    /// It plays what another track plays, as well as its own clips: a layer of that sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hears: Option<Hears>,
-    /// the keyboard that plays it, whichever track's chosen, and that plays nothing else
+    /// The keyboard that plays it, whichever track's chosen, and that plays nothing else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keyboard: Option<String>,
-    /// what its notes go through first
+    /// What its notes go through first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub note_fx: Vec<crate::notefx::NoteFx>,
     #[serde(default)]
     pub devices: Vec<Device>,
-    /// decibels
+    /// Decibels
     pub volume: f32,
     /// -1 .. 1
     pub pan: f32,
     pub mute: bool,
     pub solo: bool,
-    /// which end of the crossfader it's on: -1 its left, 1 its right, 0 neither
+    /// Which end of the crossfader it's on: -1 its left, 1 its right, 0 neither.
     #[serde(default, skip_serializing_if = "no_side")]
     pub side: i8,
-    /// heard in the headphones, before its fader (where there are some set up)
+    /// Heard in the headphones, before its fader (where there are some set up).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cue: bool,
-    /// armed: plays and records what comes in (MIDI for instrument tracks, the input for audio)
+    /// Armed: plays and records what comes in (MIDI for instrument tracks, the input for audio).
     #[serde(default)]
     pub arm: bool,
-    /// what an audio track records
+    /// What an audio track records.
     #[serde(default, skip_serializing_if = "From::is_main")]
     pub from: From,
     #[serde(default)]
     pub sends: Vec<Send>,
-    /// the group track it plays into (None: the master)
+    /// The group track it plays into (None: the master).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<u64>,
     pub clips: Vec<Clip>,
-    /// clips in the grid, to launch: one for a scene at most
+    /// Clips in the grid, to launch: one for a scene at most.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<Slot>,
     #[serde(default)]
     pub automation: Vec<Lane>,
-    /// a group folded shut in the arrangement
+    /// A group folded shut in the arrangement.
     #[serde(default)]
     pub folded: bool,
-    /// (a group) an edit to a clip in it is made to the ones alongside too
+    /// (a group) an edit to a clip in it is made to the ones alongside too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub together: bool,
-    /// LFOs and envelopes moving its controls
+    /// LFOs and envelopes moving its controls.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mods: Vec<Modulator>,
 }
@@ -1099,7 +1099,7 @@ impl Track {
 pub struct TempoChange {
     pub beat: f64,
     pub bpm: f64,
-    /// the tempo gets there little by little from the change before (or the start)
+    /// The tempo gets there little by little from the change before (or the start).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub smooth: bool,
 }
@@ -1115,9 +1115,9 @@ pub struct MeterChange {
 /// A film to make music to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Film {
-    /// its file, from the project's folder or whole
+    /// Its file, from the project's folder or whole.
     pub path: String,
-    /// the beat it begins on
+    /// The beat it begins on.
     pub start: f64,
 }
 
@@ -1132,18 +1132,18 @@ pub struct Marker {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum From {
-    /// the microphone, or a sound card's first two inputs
+    /// The microphone, or a sound card's first two inputs.
     #[default]
     Main,
-    /// one input of a sound card (from 0), in the middle
+    /// One input of a sound card (from 0), in the middle.
     One(u16),
-    /// that one and the next, left and right
+    /// That one and the next, left and right.
     Pair(u16),
-    /// what another track plays, effects and all
+    /// What another track plays, effects and all.
     Track(u64),
-    /// one of the other outputs of another track's plugin (from 0): always heard, armed or not
+    /// One of the other outputs of another track's plugin (from 0): always heard, armed or not.
     Out(u64, u8),
-    /// what somebody on the network shares: which of the set's `network`
+    /// What somebody on the network shares: which of the set's `network`
     Net(u8),
 }
 
@@ -1168,19 +1168,19 @@ pub struct Shared {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hears {
     pub track: u64,
-    /// the lowest and highest keys it plays
+    /// The lowest and highest keys it plays.
     pub low: u8,
     pub high: u8,
-    /// how hard they have to be, 0 .. 1
+    /// How hard they have to be, 0 .. 1.
     pub soft: f32,
     pub hard: f32,
-    /// semitones, from what's played there to what's played here
+    /// Semitones, from what's played there to what's played here.
     #[serde(default)]
     pub transpose: i8,
-    /// the other track leaves those keys to this one
+    /// The other track leaves those keys to this one.
     #[serde(default)]
     pub instead: bool,
-    /// not the notes it plays, but the ones its plugins make
+    /// Not the notes it plays, but the ones its plugins make.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub made: bool,
 }
@@ -1214,12 +1214,12 @@ pub struct Slot {
 /// How a clip in the grid starts and what comes after it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Launching {
-    /// when, if not as the whole grid does
+    /// When, if not as the whole grid does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait: Option<Wait>,
     #[serde(default)]
     pub how: How,
-    /// go on from where the track's last clip had got to, rather than from the start
+    /// Go on from where the track's last clip had got to, rather than from the start.
     #[serde(default)]
     pub carry_on: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1237,11 +1237,11 @@ impl Launching {
 #[serde(rename_all = "lowercase")]
 pub enum Wait {
     Now,
-    /// at the next of these: a fraction of a bar's beats, or 1
+    /// At the next of these: a fraction of a bar's beats, or 1.
     Beats(f64),
     #[default]
     Bar,
-    /// at the next bar that's a multiple of these
+    /// At the next bar that's a multiple of these.
     Bars(u32),
 }
 
@@ -1266,14 +1266,14 @@ impl std::fmt::Display for Wait {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum How {
-    /// starts it, or starts it over
+    /// Starts it, or starts it over.
     #[default]
     Start,
-    /// plays while it's held
+    /// Plays while it's held.
     Hold,
-    /// starts it, then stops it
+    /// Starts it, then stops it.
     Toggle,
-    /// starts it over and over while it's held
+    /// Starts it over and over while it's held.
     Stutter,
 }
 
@@ -1295,10 +1295,10 @@ impl std::fmt::Display for How {
 /// What happens by itself after a clip in the grid has played for a while.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Then {
-    /// beats after it starts
+    /// Beats after it starts.
     pub after: f64,
     pub go: Go,
-    /// how often it does, 0 .. 1 (else it plays on)
+    /// How often it does, 0 .. 1 (else it plays on).
     #[serde(default = "one_f32")]
     pub chance: f32,
 }
@@ -1335,13 +1335,13 @@ impl std::fmt::Display for Go {
 pub struct Sound {
     pub id: u64,
     pub name: String,
-    /// where it lives (relative to the set's folder when it's under it)
+    /// Where it lives (relative to the set's folder when it's under it).
     pub path: String,
 }
 
 impl Sound {
     /// Whether it was recorded here, by the name its file was given (its track, and when): what's been
-    /// brought in is for playing with. (Asked while playing, so nothing's made to find out.)
+    /// brought in is for playing with. (Asked while playing, so nothing's made to find out.).
     pub fn recorded_here(&self) -> bool {
         let file = self.path.rsplit(['/', '\\']).next().unwrap_or_default();
         let stem = file.rsplit_once('.').map_or(file, |f| f.0);
@@ -1354,7 +1354,7 @@ pub struct Set {
     pub version: u32,
     pub name: String,
     pub tempo: f64,
-    /// beats per bar before any meter change (the beat is a quarter note)
+    /// Beats per bar before any meter change (the beat is a quarter note).
     pub beats_per_bar: u32,
     #[serde(default)]
     pub tempo_changes: Vec<TempoChange>,
@@ -1362,58 +1362,58 @@ pub struct Set {
     pub meters: Vec<MeterChange>,
     #[serde(default)]
     pub markers: Vec<Marker>,
-    /// how far the off-beat sixteenths of MIDI clips are pushed late: 0 straight, 1 a triplet feel
+    /// How far the off-beat sixteenths of MIDI clips are pushed late: 0 straight, 1 a triplet feel.
     #[serde(default)]
     pub swing: f32,
-    /// the loop, in beats, and whether it's on
+    /// The loop, in beats, and whether it's on.
     pub loop_start: f64,
     pub loop_end: f64,
     pub looping: bool,
     pub metronome: bool,
-    /// bars counted in before recording starts
+    /// Bars counted in before recording starts.
     #[serde(default)]
     pub count_in: u32,
-    /// record only between the punch points (the loop's)
+    /// Record only between the punch points (the loop's).
     #[serde(default)]
     pub punch: bool,
     pub tracks: Vec<Track>,
-    /// the clip grid's rows
+    /// The clip grid's rows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scenes: Vec<Scene>,
-    /// when what's launched there starts
+    /// When what's launched there starts.
     #[serde(default)]
     pub wait: Wait,
-    /// the crossfader: -1 only the tracks on its left are heard, 1 only those on its right
+    /// The crossfader: -1 only the tracks on its left are heard, 1 only those on its right.
     #[serde(default, skip_serializing_if = "at_rest")]
     pub crossfade: f32,
     #[serde(default = "Set::default_master")]
     pub master: Track,
     #[serde(default)]
     pub sounds: Vec<Sound>,
-    /// the next id for anything with one
+    /// The next id for anything with one.
     pub next_id: u64,
-    /// the grid edits snap to, in beats (0: off)
+    /// The grid edits snap to, in beats (0: off).
     #[serde(default = "one")]
     pub snap: f64,
-    /// the set's Wish script
+    /// The set's Wish script.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub script: String,
-    /// mixes kept to go back to, or launch on the bar
+    /// Mixes kept to go back to, or launch on the bar.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub snapshots: Vec<Snapshot>,
-    /// feels taken from clips and recordings
+    /// Feels taken from clips and recordings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grooves: Vec<crate::groove::Groove>,
-    /// what its keys are tuned to (none: twelve equal steps)
+    /// What its keys are tuned to (none: twelve equal steps).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tuning: Option<crate::tuning::Tuning>,
-    /// a film the song's for
+    /// A film the song's for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub film: Option<Film>,
-    /// sounds others share that its tracks record
+    /// Sounds others share that its tracks record.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub network: Vec<Shared>,
-    /// controller knobs and faders, learned onto controls
+    /// Controller knobs and faders, learned onto controls.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mappings: Vec<Mapping>,
 }
@@ -1441,9 +1441,9 @@ pub struct SnapTrack {
     pub volume: f32,
     pub pan: f32,
     pub mute: bool,
-    /// each send's return and level
+    /// Each send's return and level.
     pub sends: Vec<(u64, f32)>,
-    /// each device: on, and its values
+    /// Each device: on, and its values.
     pub devices: Vec<(u64, bool, Vec<f32>)>,
 }
 
@@ -1550,7 +1550,7 @@ impl Set {
 
     /// Whether a track is muted: itself, a group it's in, or the track it's a layer of.
     pub fn muted(&self, id: u64) -> bool {
-        // (a layer's silent with what it plays along with)
+        // A layer's silent with what it plays along with.
         let of = self.source(id).filter(|_| !self.track(id).is_some_and(|t| t.hears.is_some_and(|h| h.made)));
         self.up_from(id).any(|t| t.mute) || of.is_some_and(|s| s.mute)
     }
@@ -1580,7 +1580,7 @@ impl Set {
     /// The track a layer plays along with.
     pub fn source(&self, id: u64) -> Option<&Track> {
         let from = self.track(self.track(id)?.hears?.track)?;
-        // (one step only: a layer of a layer would be a riddle)
+        // One step only: a layer of a layer would be a riddle.
         (from.id != id && from.hears.is_none() && from.kind == Kind::Instrument).then_some(from)
     }
 
@@ -1594,7 +1594,7 @@ impl Set {
         let i = self.tracks.iter().position(|t| t.id == of)?;
         let at = i + 1 + self.layers(of).count();
         let id = self.add_track(name, instrument);
-        // (it isn't the last, if there are shared effects)
+        // It isn't the last, if there are shared effects.
         let new = self.tracks.iter().position(|t| t.id == id)?;
         let mut t = self.tracks.remove(new);
         t.hears = Some(hears);
@@ -1635,7 +1635,7 @@ impl Set {
 
     /// Whether a group is folded shut above this track (it's hidden in the arrangement).
     pub fn hidden(&self, id: u64) -> bool {
-        // (a shared effect has its own place, under the rest, whatever it goes to)
+        // A shared effect has its own place, under the rest, whatever it goes to.
         if self.track(id).is_some_and(|t| t.kind == Kind::Return) {
             return false;
         }
@@ -1655,7 +1655,7 @@ impl Set {
         false
     }
 
-    /// the clip with this id, and the track it's on
+    /// The clip with this id, and the track it's on.
     pub fn clip(&self, id: u64) -> Option<(&Track, &Clip)> {
         self.tracks
             .iter()
@@ -1753,7 +1753,7 @@ impl Set {
         let id = self.new_id();
         let color = (self.tracks.len() % 6) as u8;
         let t = Track::new(id, name, kind, instrument, color);
-        // returns stay at the bottom, the rest above them
+        // Returns stay at the bottom, the rest above them.
         let at = if kind == Kind::Return {
             self.tracks.len()
         } else {
@@ -1768,7 +1768,7 @@ impl Set {
         let id = self.new_id();
         let t = self.track_mut(track)?;
         let mut params = spec.defaults();
-        // (where it's shared, each track says how much of it it wants: there's more there to have)
+        // Where it's shared, each track says how much of it it wants: there's more there to have.
         if t.kind == Kind::Return
             && spec.family == "Space"
             && let Some(mix) = spec.params.iter().position(|p| p.label == "Mix")
@@ -1867,7 +1867,7 @@ impl Set {
             let Some(p) = c.audio.as_mut() else { continue };
             let Some(total) = long(p.sound) else { continue };
             (p.from_end, p.reverse, p.offset) = (false, true, total - p.offset);
-            // its takes were kept the way they were sung
+            // Its takes were kept the way they were sung.
             let used = p.offset - crate::stretch::sound_at(&was, &now, p, now.extent());
             for t in c.takes.iter_mut().filter_map(|t| t.audio.as_mut()).filter(|t| !t.reverse) {
                 (t.reverse, t.offset) = (true, t.offset + used);
@@ -1885,7 +1885,7 @@ impl Set {
         }
         let mut set: Set = serde_json::from_value(v).map_err(|e| e.to_string())?;
         if version < 3 {
-            // (the built-in sounds were made as loud as each other: a song from before keeps its own)
+            // The built-in sounds were made as loud as each other: a song from before keeps its own.
             set.tracks.iter_mut().for_each(|t| crate::sounds::as_loud_as_before(&mut t.instrument));
         }
         set.version = FORMAT_VERSION;
@@ -1976,7 +1976,7 @@ pub fn changed(was: &Set, is: &Set) -> String {
     }
     let (a, b) = (all(was), all(is));
     let before = |t: &Track| a.iter().find(|x| x.id == t.id).copied();
-    // (those that are there still, then those that aren't)
+    // Those that are there still, then those that aren't.
     let now = b.iter().filter(|t| before(t) != Some(**t));
     let gone = a.iter().filter(|t| !b.iter().any(|x| x.id == t.id));
     let of: Vec<&&Track> = now.chain(gone).collect();
@@ -1999,13 +1999,13 @@ pub fn changed(was: &Set, is: &Set) -> String {
 pub struct History {
     undo: Vec<Set>,
     redo: Vec<Set>,
-    /// what each step did, beside `undo` and `redo`
+    /// What each step did, beside `undo` and `redo`
     undo_names: Vec<String>,
     redo_names: Vec<String>,
-    /// and what to: a track, or a clip on one
+    /// And what to: a track, or a clip on one.
     undo_to: Vec<String>,
     redo_to: Vec<String>,
-    /// for a step that put another song in this one's place, the file of the one on its other side
+    /// For a step that put another song in this one's place, the file of the one on its other side.
     undo_files: Vec<Option<File>>,
     redo_files: Vec<Option<File>>,
 }
@@ -2080,7 +2080,7 @@ impl History {
     pub fn redo_names(&self) -> impl Iterator<Item = &str> {
         self.redo_names.iter().rev().map(String::as_str)
     }
-    /// What those were done to, beside their names. (Empty: to the song.)
+    /// What those were done to, beside their names. (Empty: to the song.).
     pub fn done_to(&self) -> impl Iterator<Item = &str> {
         self.undo_to.iter().rev().map(String::as_str)
     }

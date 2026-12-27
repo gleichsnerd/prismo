@@ -13,7 +13,7 @@ pub fn of_taps(at: &[f64]) -> Option<f64> {
     let mid = gaps[gaps.len() / 2];
     let near: Vec<f64> = gaps.into_iter().filter(|g| (g / mid - 1.0).abs() < 0.2).collect();
     let bpm = 60.0 * near.len() as f64 / near.iter().sum::<f64>().max(1e-3);
-    // nobody taps a tenth of a beat a minute: whole numbers, once it's near one
+    // Nobody taps a tenth of a beat a minute: whole numbers, once it's near one.
     Some(if (bpm - bpm.round()).abs() < 0.35 || at.len() < 8 { bpm.round() } else { (bpm * 2.0).round() / 2.0 })
         .map(|b| b.clamp(20.0, 400.0))
 }
@@ -27,7 +27,7 @@ pub fn of_loop(name: &str, audio: &[f32], rate: f64) -> Option<(f64, f64)> {
     }
     let whole = |bpm: f64| {
         let beats = (secs * bpm / 60.0).round();
-        // (a name can round its tempo, so what the length makes it is the truer one)
+        // A name can round its tempo, so what the length makes it is the truer one.
         (beats >= 2.0 && ((beats * 60.0 / secs) / bpm - 1.0).abs() < 0.012).then_some((beats * 60.0 / secs, beats))
     };
     if let Some(bpm) = named(name)
@@ -45,7 +45,7 @@ pub fn of_loop(name: &str, audio: &[f32], rate: f64) -> Option<(f64, f64)> {
         if !(65.0..=185.0).contains(&bpm) {
             continue;
         }
-        // how far hits are from the sixteenths, in sixteenths (a quarter, if they've nothing to do with it)
+        // How far hits are from the sixteenths, in sixteenths (a quarter, if they've nothing to do with it).
         let off = hits
             .iter()
             .map(|t| {
@@ -57,7 +57,7 @@ pub fn of_loop(name: &str, audio: &[f32], rate: f64) -> Option<(f64, f64)> {
         if off > 0.14 {
             continue;
         }
-        // both a tempo and twice it fit: the one people would count
+        // Both a tempo and twice it fit: the one people would count.
         let odd = (bpm / 112.0).log2().abs();
         if best.is_none_or(|(o, _)| odd < o) {
             best = Some((odd, (bpm, beats)));
@@ -110,7 +110,7 @@ pub fn novelty(audio: &[f32], rate: f64) -> (Vec<f32>, Vec<f32>) {
     let fft = rustfft::FftPlanner::<f32>::new().plan_fft_forward(N);
     let shape: Vec<f32> = (0..N).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos()).collect();
     let mut buf = vec![Complex::default(); N];
-    // bands as wide as hearing's, so a hiss of many bins counts no more than a drum of a few
+    // Bands as wide as hearing's, so a hiss of many bins counts no more than a drum of a few.
     let mut edges: Vec<usize> =
         (0..=24).map(|i| (40.0 * 350f64.powf(i as f64 / 24.0) / rate * N as f64) as usize).collect();
     edges[0] = 0;
@@ -122,7 +122,7 @@ pub fn novelty(audio: &[f32], rate: f64) -> (Vec<f32>, Vec<f32>) {
     let low = edges.iter().filter(|e| **e as f64 * rate / N as f64 <= 150.0).count();
     let (mut new, mut deep) = (vec![0f32; count], vec![0f32; count]);
     for h in 0..count {
-        // centred a little before, so what begins here is just coming in
+        // Centred a little before, so what begins here is just coming in.
         let from = (h * hop) as i64 - N as i64 / 2;
         for (k, (b, w)) in buf.iter_mut().zip(&shape).enumerate() {
             let i = from + k as i64;
@@ -157,7 +157,7 @@ pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
     if frames < 4 * rate as usize {
         return None;
     }
-    // less what's usual round it
+    // Less what's usual round it.
     let sums: Vec<f32> = std::iter::once(0.0)
         .chain(new.iter().scan(0.0, |a, x| {
             *a += x;
@@ -176,9 +176,9 @@ pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
     }
     env.iter_mut().for_each(|x| *x /= dev);
 
-    // the pace, every half second: 55 to 200 beats a minute, a fiftieth apart
+    // The pace, every half second: 55 to 200 beats a minute, a fiftieth apart.
     let paces: Vec<f64> = (0..).map(|i| 55.0 * 1.02f64.powi(i)).take_while(|b| *b < 200.0).collect();
-    // (blurred a little, for nobody plays to a hundredth of a second)
+    // Blurred a little, for nobody plays to a hundredth of a second.
     let soft: Vec<f32> = (0..count)
         .map(|i| {
             let near = env[i.saturating_sub(3)..(i + 4).min(count)].iter().enumerate();
@@ -205,7 +205,7 @@ pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
                                     + 0.25 * at(i as f64 + 4.0 * lag))
                         })
                         .sum();
-                    // what people would tap: near 115, and seldom twice or half it
+                    // What people would tap: near 115, and seldom twice or half it.
                     s / (b - a) as f32 * (-0.5 * ((bpm / 115.0).log2() / 0.7).powi(2)).exp() as f32
                 })
                 .collect();
@@ -244,7 +244,7 @@ pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
         6000.0 / (a + (b - a) * (x - k as f64).min(1.0))
     };
 
-    // the beats: the path that hits the most at that pace
+    // The beats: the path that hits the most at that pace.
     let mut score = env.clone();
     let mut prev = vec![usize::MAX; count];
     for i in 1..count {
@@ -268,13 +268,13 @@ pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
         ticks.push(i);
     }
     ticks.reverse();
-    // a beat nobody plays, at either end, is only a guess
+    // A beat nobody plays, at either end, is only a guess.
     let mean = ticks.iter().map(|t| env[*t]).sum::<f32>() / ticks.len() as f32;
     let heard = |t: &usize| env[t.saturating_sub(2)..(t + 3).min(count)].iter().any(|e| *e > mean * 0.3);
     let a = ticks.iter().position(heard)?;
     let b = ticks.iter().rposition(heard)?;
     let ticks = &ticks[a..=b];
-    // no beat to it: as much happens off the beats as on them
+    // No beat to it: as much happens off the beats as on them.
     if ticks.len() < 8 || mean < 1.0 {
         return None;
     }
@@ -287,11 +287,11 @@ pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
                 let n = on.clone().count().max(1) as f32;
                 on.map(|t| weight(*t, &deep) + 0.05 * weight(*t, &new)).sum::<f32>() / n
             };
-            // (the first, if there's nothing in it)
+            // The first, if there's nothing in it.
             of(*a).total_cmp(&(of(*b) * 1.02)).then(b.cmp(a))
         })
         .unwrap_or(0);
-    // each onto the hit it's nearest, exactly
+    // Each onto the hit it's nearest, exactly.
     let hits = crate::stretch::starts(audio, rate);
     let at = ticks
         .iter()
@@ -331,9 +331,9 @@ mod tests {
     fn taps_make_a_tempo() {
         assert_eq!(of_taps(&[0.0]), None);
         assert_eq!(of_taps(&[0.0, 0.5, 1.0, 1.5]), Some(120.0));
-        // a human hand
+        // A human hand
         assert_eq!(of_taps(&[0.0, 0.66, 1.33, 1.98, 2.67, 3.33]), Some(90.0));
-        // one missed
+        // One missed
         assert_eq!(of_taps(&[0.0, 0.5, 1.0, 2.0, 2.5, 3.0]), Some(120.0));
     }
 
@@ -342,21 +342,21 @@ mod tests {
         let rock = [0, 4, 6, 8, 12, 14];
         for bpm in [70.0, 92.0, 120.0, 128.0, 140.0, 174.0] {
             let (got, beats) = of_loop("loop", &beat(bpm, 16.0, &rock), 48000.0).unwrap_or_else(|| panic!("{bpm}"));
-            // itself, or half or twice it (the same loop counted another way)
+            // Itself, or half or twice it (the same loop counted another way).
             let times = got / bpm;
             assert!([0.5, 1.0, 2.0].iter().any(|t| (times - t).abs() < 0.01), "{bpm} came out {got}");
             assert!((beats * 60.0 / got - 16.0 * 60.0 / bpm).abs() < 0.01);
         }
-        // the name settles which
+        // The name settles which.
         assert!((of_loop("dnb 174bpm", &beat(174.0, 16.0, &rock), 48000.0).unwrap().0 - 174.0).abs() < 0.1);
-        // a name that doesn't fit the length isn't believed
+        // A name that doesn't fit the length isn't believed.
         let a = beat(120.0, 8.0, &rock);
         assert!((of_loop("kit 101", &a, 48000.0).unwrap().0 - 120.0).abs() < 0.1);
     }
 
     #[test]
     fn what_isnt_a_loop_is_left_alone() {
-        // one hit, and hits nowhere near a beat
+        // One hit, and hits nowhere near a beat.
         let mut one = vec![0f32; 48000 * 4];
         one[1000..1200].fill(0.5);
         assert_eq!(of_loop("hit", &one, 48000.0), None);
@@ -418,7 +418,7 @@ mod tests {
             let bar = truth.iter().position(|t| (t - one).abs() < 0.02).unwrap();
             assert_eq!(bar % 4, 0, "{from} to {to}: a bar begins on its kick");
         }
-        // nothing to follow
+        // Nothing to follow
         assert_eq!(follow(&vec![0.0; 48000 * 20], 48000.0, 4), None);
     }
 
@@ -433,7 +433,7 @@ mod tests {
         s.clip_mut(c).unwrap().audio = Some(AudioPart { sound: 1, ..Default::default() });
         let found = follow(&x, 48000.0, 4).unwrap();
         assert!(crate::edit::pin_beats(&mut s, c, &found));
-        // each of its beats is on one of the song's, and its bars are the song's
+        // Each of its beats is on one of the song's, and its bars are the song's.
         let beat = |s: &Set, secs: f64| {
             let c = s.clip(c).unwrap().1;
             c.start + crate::stretch::content_of(s, c, c.audio.as_ref().unwrap(), secs)
@@ -442,7 +442,7 @@ mod tests {
             let b = beat(&s, *t);
             assert!((b / 4.0 - (b / 4.0).round()).abs() < 0.01, "bar {}: {b}", i / 4);
         }
-        // or the song goes with it, and it's heard as it was
+        // Or the song goes with it, and it's heard as it was.
         assert!(crate::edit::follow_clip(&mut s, c));
         let (a, b) = (beat(&s, truth[8]), beat(&s, truth[48]));
         let took = crate::time::seconds(&s, b) - crate::time::seconds(&s, a);

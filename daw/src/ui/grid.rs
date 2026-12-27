@@ -13,7 +13,7 @@ use super::style::*;
 use crate::model::Clip;
 
 pub const NAMES: f32 = 110.0;
-/// the count along the top
+/// The count along the top.
 pub const HEAD: f32 = 16.0;
 
 /// A beat to start from, a bar long: the pad's name, and where it's hit.
@@ -40,15 +40,15 @@ pub struct Grid<'a> {
     pub step: f64,
     pub color: Color,
     pub beats_per_bar: u32,
-    /// where the playhead is in the clip
+    /// Where the playhead is in the clip.
     pub playhead: Option<f64>,
-    /// drums with a sound of their own, and what it is
+    /// Drums with a sound of their own, and what it is.
     pub other: Vec<(u8, String)>,
-    /// outline a first beat to fill in
+    /// Outline a first beat to fill in.
     pub first: bool,
-    /// only this much of it goes round
+    /// Only this much of it goes round.
     pub round: Option<(f64, f64)>,
-    /// it can be made to, by the numbers at the top
+    /// It can be made to, by the numbers at the top.
     pub can_round: bool,
 }
 
@@ -56,11 +56,11 @@ pub struct Grid<'a> {
 pub struct State {
     modifiers: keyboard::Modifiers,
     over: Option<(u8, usize)>,
-    /// the drum's name that's pointed at
+    /// The drum's name that's pointed at.
     name: Option<usize>,
-    /// squares being filled (or cleared) by a drag: the drum, whether filled, and the last of them
+    /// Squares being filled (or cleared) by a drag: the drum, whether filled, and the last of them.
     paint: Option<(u8, bool, usize)>,
-    /// beats being picked along the numbers: where that began, and where it is
+    /// Beats being picked along the numbers: where that began, and where it is.
     count: Option<(usize, usize)>,
 }
 
@@ -94,7 +94,7 @@ impl Grid<'_> {
     fn paint(&self, key: u8, from: usize, to: usize, on: bool) -> Message {
         Message::GridPaint { key, from: from as f64 * self.step, to: to as f64 * self.step, step: self.step, on }
     }
-    /// the note on a step, if there is one
+    /// The note on a step, if there is one.
     fn note(&self, key: u8, start: f64) -> Option<&crate::model::Note> {
         self.clip.notes.iter().find(|n| n.key == key && (n.start - start).abs() < self.step * 0.5)
     }
@@ -117,7 +117,7 @@ impl canvas::Program<Message> for Grid<'_> {
         if let Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) = event
             && let Some((a, b)) = state.count.take()
         {
-            // (one that's only clicked is for its bar)
+            // One that's only clicked is for its bar.
             let bar = self.beats_per_bar.max(1) as usize;
             let (from, to) = if a == b { (a / bar * bar, (a / bar + 1) * bar) } else { (a.min(b), a.max(b) + 1) };
             return Some(canvas::Action::publish(Message::LoopBeats(from as f64, to as f64)).and_capture());
@@ -136,7 +136,7 @@ impl canvas::Program<Message> for Grid<'_> {
         if let Event::Mouse(mouse::Event::CursorMoved { position }) = event
             && let Some((key, on, last)) = state.paint
         {
-            // (along its own row, however the hand wanders; and none's missed by a quick one)
+            // Along its own row, however the hand wanders; and none's missed by a quick one.
             let x = position.x - bounds.x - NAMES;
             let s = ((x / self.cell(bounds).width).max(0.0) as usize).min(self.steps() - 1);
             state.over = Some((key, s));
@@ -158,7 +158,7 @@ impl canvas::Program<Message> for Grid<'_> {
                 state.over = None;
                 return Some(canvas::Action::request_redraw());
             }
-            // the square under the pointer lights up
+            // The square under the pointer lights up.
             let over = cursor
                 .position_in(bounds)
                 .and_then(|p| self.at(bounds, p))
@@ -223,7 +223,7 @@ impl canvas::Program<Message> for Grid<'_> {
             let (from, to) = (x(a.min(b)), x(a.max(b) + 1).min(bounds.width));
             f.fill_rectangle(Point::new(from, 0.0), Size::new(to - from, HEAD - 2.0), alpha(MINT(), 0.35));
         }
-        // the count: 1 2 3 4
+        // The count: 1 2 3 4.
         for s in (0..steps).step_by(per_beat) {
             f.fill_text(Text {
                 content: format!("{}", (s % per_bar) / per_beat + 1),
@@ -284,7 +284,7 @@ impl canvas::Program<Message> for Grid<'_> {
                 }
                 if let Some(n) = self.note(*key, s as f64 * self.step) {
                     let a = 0.35 + 0.65 * n.velocity.clamp(0.0, 1.0);
-                    // chance: the share of the cell filled, from the bottom
+                    // Chance: the share of the cell filled, from the bottom.
                     let h = (c.height - 6.0) * n.chance.clamp(0.1, 1.0);
                     f.fill_rectangle(
                         Point::new(x + 3.0, y + 3.0 + (c.height - 6.0 - h)),

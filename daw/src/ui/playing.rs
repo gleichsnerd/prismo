@@ -51,19 +51,19 @@ impl App {
     /// Where to play from instead, when there's nothing more to hear from where the playhead is: silence
     /// would look like a fault.
     pub(super) fn nothing_after(&self) -> Option<f64> {
-        // (the grid, code and a film go on by themselves)
+        // The grid, code and a film go on by themselves.
         if self.view == View::Clips || self.grid_going() || !self.loops.is_empty() || self.set.film.is_some() {
             return None;
         }
         let clips = self.set.tracks.iter().flat_map(|t| &t.clips).filter(|c| !c.mute);
         let end = clips.map(|c| c.start + c.length).reduce(f64::max)?;
-        // (in the loop, it comes round again)
+        // In the loop, it comes round again.
         let round = self.set.looping && self.playhead < self.set.loop_end - 1e-6;
         let start = if self.set.looping && self.set.loop_start < end { self.set.loop_start } else { 0.0 };
         (self.playhead >= end - 1e-6 && !round).then_some(start)
     }
 
-    /// What was lit for the last take goes to the track that's chosen now. (What's been lit by hand stays.)
+    /// What was lit for the last take goes to the track that's chosen now. (What's been lit by hand stays.).
     pub(super) fn relight(&mut self) {
         let Some(was) = self.lit else { return };
         let Some(now) = self.track.filter(|t| *t != was) else { return };
@@ -75,12 +75,12 @@ impl App {
     }
 
     /// Whether the song's played to its end, and has died away: then it stops, and is ready to start again
-    /// from here. (Not under a click, nor with others, nor someone playing along: that may be for more.)
+    /// from here. (Not under a click, nor with others, nor someone playing along: that may be for more.).
     pub(super) fn over(&self) -> Option<f64> {
         let kept = self.recording || self.record_soon || self.set.metronome || self.lead.is_some();
-        // (someone playing along, on a keyboard or with the letters, is given time to breathe)
+        // Someone playing along, on a keyboard or with the letters, is given time to breathe.
         let along = self.touched.is_some_and(|t| t.elapsed() < Duration::from_secs(15));
-        // (a light that recording left on isn't one that was put on for more)
+        // A light that recording left on isn't one that was put on for more.
         let ready = self.set.tracks.iter().any(|t| t.arm && Some(t.id) != self.lit);
         if !self.playing || kept || along || ready {
             return None;
@@ -95,7 +95,7 @@ impl App {
     }
 
     /// Whether notes recorded from here would have nothing to keep time to: no click, and nothing
-    /// that plays in the next few bars. (Not for a microphone, which would hear it.)
+    /// that plays in the next few bars. (Not for a microphone, which would hear it.).
     pub fn needs_click(&self, from: f64) -> bool {
         if self.set.metronome || self.no_click || self.view == View::Clips || self.lead.is_some() {
             return false;
@@ -129,7 +129,7 @@ impl App {
         }
         let (from, to) = (self.set.loop_start, self.set.loop_end);
         let inside = |c: &Clip| !c.mute && c.start < to - 1e-6 && c.start + c.length > from + 1e-6;
-        // (from before it, there's something to hear on the way)
+        // From before it, there's something to hear on the way.
         let heard = |c: &Clip| inside(c) || !c.mute && c.start < to && c.start + c.length > self.playhead;
         (self.set.looping && self.playhead < to && to > from && !clips().any(heard))
             .then_some("The part that goes round is empty. Press the loop button, next to the red one, to play it all")
@@ -144,7 +144,7 @@ impl App {
     /// How loud the song's just got, coming out of Master (1 is as loud as there is).
     pub fn peaked(&mut self, peak: f32) {
         let now = std::time::Instant::now();
-        // (since it was turned, or for a while, it's been all right)
+        // Since it was turned, or for a while, it's been all right.
         let volume = self.set.master.volume;
         if self.over.is_some_and(|o| o.volume != volume || (now - o.last).as_secs_f32() > 12.0) {
             self.over = None;
@@ -181,11 +181,11 @@ impl App {
         if up.peek().is_some() && up.all(|t| self.set.turned_down(t.id)) {
             return Some("Every track is turned all the way down".into());
         }
-        // (one that's alone hushes nobody)
+        // One that's alone hushes nobody.
         if solos.is_empty() || self.set.tracks.iter().filter(plays).all(|t| t.solo) {
             return None;
         }
-        // (nor is one that's alone heard, if it's muted as well)
+        // Nor is one that's alone heard, if it's muted as well.
         if self.set.tracks.iter().filter(|t| t.solo).all(|t| self.set.muted(t.id)) {
             return Some(match solos[..] {
                 [a] => format!("Only {a} is on, and it's muted"),

@@ -12,7 +12,7 @@ pub(super) fn demo_song() -> Set {
     if edit::make_song(&mut s).is_err() {
         return s;
     }
-    // (a shorter wait for the drums)
+    // A shorter wait for the drums.
     edit::remove_bars(&mut s, 0.0, 4);
     let last = s.markers.iter().find(|m| m.name == "Main again").map(|m| m.beat);
     if let (Some(at), Some(p)) = (last, ALL.iter().find(|p| p.name == "Falling tune")) {
@@ -28,7 +28,7 @@ pub(super) fn demo_song() -> Set {
             s.track_mut(t).into_iter().for_each(|t| t.devices.push(d.clone()));
         }
     }
-    // (as "Balance it" has them)
+    // As "Balance it" has them.
     s.tracks.iter_mut().zip([-7.5, -3.0, -6.0, -3.0, -3.5]).for_each(|(t, v)| t.volume = v);
     s
 }
@@ -37,13 +37,13 @@ pub(super) fn demo_song() -> Set {
 pub fn template(name: &str) -> Set {
     match name {
         "demo" => demo_song(),
-        // what the first steps start from: a drum clip waiting to be filled, looping
+        // What the first steps start from: a drum clip waiting to be filled, looping.
         "first" => {
             let mut s = Set { name: "My first song".into(), loop_end: 4.0, ..Set::default() };
             let drums = s.add_player("Drums", Instrument::kit());
             s.add_player("Bass", Instrument::prism(Some("Reese")));
             s.add_player("Piano", Instrument::sampler("Grand piano"));
-            // (a bar of it: all of what's looping is there to be filled, so none of it's silent)
+            // A bar of it: all of what's looping is there to be filled, so none of it's silent.
             s.add_clip(drums, 0.0, 4.0);
             s
         }
@@ -52,7 +52,7 @@ pub fn template(name: &str) -> Set {
             let drums = s.add_player("Drums", Instrument::kit());
             s.add_player("Bass", Instrument::prism(Some("Reese")));
             s.add_player("Piano", Instrument::sampler("Grand piano"));
-            // (it's called a beat, so there is one: the rest is waiting to go with it)
+            // It's called a beat, so there is one: the rest is waiting to go with it.
             if let Some(p) = crate::patterns::ALL.iter().find(|p| p.part == crate::patterns::Part::Drums)
                 && let Some(c) = s.add_clip(drums, 0.0, p.length())
             {
@@ -72,7 +72,7 @@ pub fn template(name: &str) -> Set {
             s.add_device(r, "reverb");
             s.count_in = 1;
             s.metronome = true;
-            // a take goes on till it's stopped
+            // A take goes on till it's stopped.
             s.looping = false;
             s
         }

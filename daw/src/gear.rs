@@ -25,7 +25,7 @@ pub struct Out {
 }
 
 /// How long after it's asked for a sound comes out of the speakers, in microseconds: what's
-/// played by gear heard by itself waits as long. (The sound card says; see audio.rs.)
+/// played by gear heard by itself waits as long. (The sound card says; see audio.rs.).
 pub static SPEAKERS: AtomicU32 = AtomicU32::new(0);
 
 // ---- ports
@@ -34,7 +34,7 @@ pub static SPEAKERS: AtomicU32 = AtomicU32::new(0);
 pub struct Port {
     pub name: String,
     new: Mutex<mpsc::Sender<Consumer<Out>>>,
-    /// whether it's there
+    /// Whether it's there
     there: AtomicBool,
     pub trip: Trip,
 }
@@ -43,7 +43,7 @@ pub struct Port {
 #[derive(Default)]
 pub struct Trip {
     asked: AtomicBool,
-    /// frames, plus one (0: not known yet)
+    /// Frames, plus one (0: not known yet).
     found: AtomicU64,
 }
 
@@ -83,7 +83,7 @@ pub fn pretend(name: &str) -> mpsc::Receiver<(Instant, Vec<u8>)> {
 
 /// The names of what there is to send to, but for what isn't gear.
 pub fn ports() -> Vec<String> {
-    // (a port that plays back what's sent to it isn't)
+    // A port that plays back what's sent to it isn't.
     let mut v = every_port();
     v.retain(|n| !n.contains("Through") && !n.to_lowercase().contains("prismo"));
     v
@@ -103,7 +103,7 @@ pub fn every_port() -> Vec<String> {
 }
 
 pub fn connect(name: &str) -> Option<Sink> {
-    // (those go by the sound card, not by here)
+    // Those go by the sound card, not by here.
     if crate::volts::pair(name).is_some() {
         return Some(Box::new(|_| true));
     }
@@ -143,7 +143,7 @@ fn post(name: &str, new: mpsc::Receiver<Consumer<Out>>, port: Weak<Port>) {
     let mut sink = connect(name);
     let mut tried = Instant::now();
     let mut from: Vec<Consumer<Out>> = vec![];
-    // by when, then in the order they came
+    // By when, then in the order they came.
     let mut waiting: BTreeMap<(Instant, u64), Out> = BTreeMap::new();
     let mut n = 0u64;
     loop {
@@ -206,10 +206,10 @@ impl Wall {
         };
         let t = start + gone;
         let start = if now > t {
-            // behind: it was asked for later than ever yet
+            // Behind: it was asked for later than ever yet.
             start + (now - t)
         } else if t - now > Duration::from_millis(500) {
-            // (it stopped for a while)
+            // It stopped for a while.
             self.frames = 0;
             now
         } else {
@@ -226,7 +226,7 @@ pub struct Line {
     tx: Producer<Out>,
     wall: Wall,
     rate: f64,
-    /// when the frame it's at is
+    /// When the frame it's at is.
     at: Instant,
 }
 
@@ -270,7 +270,7 @@ fn numbers() -> &'static [u8] {
     static N: OnceLock<Vec<u8>> = OnceLock::new();
     N.get_or_init(|| {
         let known: Vec<u8> = KNOWN.iter().map(|k| k.0).collect();
-        // (the pedal's played, not turned, and from 120 on they're orders)
+        // The pedal's played, not turned, and from 120 on they're orders.
         let rest = (0..120).filter(|n| !known.contains(n) && !matches!(n, 0 | 6 | 32 | 38 | 64 | 98..=101));
         known.iter().copied().chain(rest).collect()
     })
@@ -300,20 +300,20 @@ pub fn main() -> &'static [ParamSpec] {
 /// A synth or a drum machine outside the computer, played as an instrument is.
 pub struct Gear {
     line: Line,
-    /// a modular: it's sent voltages, not messages
+    /// A modular: it's sent voltages, not messages.
     volts: Option<Box<crate::volts::Volts>>,
     channel: u8,
-    /// seconds a message waits, so it's heard with everything else
+    /// Seconds a message waits, so it's heard with everything else.
     wait: f64,
-    /// frames its sound takes to come back, if it does
+    /// Frames its sound takes to come back, if it does.
     pub late: usize,
-    /// frames everything else is held back by, which it waits for too
+    /// Frames everything else is held back by, which it waits for too.
     more: usize,
     back: bool,
     down: u128,
     knobs: Vec<u8>,
     bend: u16,
-    /// a trip being timed: frames since its note went
+    /// A trip being timed: frames since its note went.
     trip: Option<usize>,
 }
 
@@ -351,7 +351,7 @@ impl Gear {
         let mut b = [0; 3];
         b[..m.len()].copy_from_slice(m);
         b[0] |= self.channel;
-        // (one whose sound comes back is made up for after; one that's heard by itself waits)
+        // One whose sound comes back is made up for after; one that's heard by itself waits.
         let speakers = SPEAKERS.load(Relaxed) as f64 / 1e6;
         let wait = if self.back { 0.0 } else { speakers + self.more as f64 / self.line.rate + self.wait };
         self.line.send(wait, &b[..m.len()]);
@@ -359,7 +359,7 @@ impl Gear {
     /// How late the whole song comes out of the player, in frames.
     pub fn behind(&mut self, frames: usize) {
         self.more = frames;
-        // (by the same sound card as the song, it waits for neither the speakers nor the clock)
+        // By the same sound card as the song, it waits for neither the speakers nor the clock.
         if let Some(v) = &mut self.volts {
             v.delay(if self.back { 0 } else { frames + (self.wait * self.line.rate) as usize });
         }
@@ -383,7 +383,7 @@ impl Gear {
             Ctl::Cc(n) => self.say(&[0xb0, n & 127, (v.clamp(0.0, 1.0) * 127.0).round() as u8]),
         }
     }
-    /// (Nearly all gear bends two semitones, till it's told otherwise.)
+    /// Nearly all gear bends two semitones, till it's told otherwise.
     pub fn pitch_bend(&mut self, semitones: f32) {
         if let Some(x) = &mut self.volts {
             return x.bend(semitones);
@@ -432,7 +432,7 @@ impl Gear {
         }
     }
     /// Its sound, come back in: heard, and timed if that's been asked for. (It's called once a
-    /// block, after its frames have been rendered.)
+    /// block, after its frames have been rendered.).
     pub fn back(&mut self, sound: impl Iterator<Item = (f32, f32)>) {
         let Some(gone) = &mut self.trip else { return };
         let from = *gone;
@@ -447,7 +447,7 @@ impl Gear {
         if found.is_some() || given_up {
             self.trip = None;
             self.note_off(60);
-            // (what was sounding as it was asked isn't it)
+            // What was sounding as it was asked isn't it.
             let n = found.filter(|f| *f > 0 || from > 0).map_or(u64::MAX, |f| f as u64 + 1);
             self.line.port.trip.found.store(n, Relaxed);
         }
@@ -456,7 +456,7 @@ impl Gear {
 
 impl Drop for Gear {
     fn drop(&mut self) {
-        // nothing's left sounding
+        // Nothing's left sounding
         self.line.step(0);
         self.all_notes_off();
     }
@@ -468,7 +468,7 @@ impl Drop for Gear {
 pub struct Beat {
     line: Line,
     going: bool,
-    /// ticks sent while stopped keep the time without it going anywhere
+    /// Ticks sent while stopped keep the time without it going anywhere.
     idle: f64,
     more: usize,
 }
@@ -498,7 +498,7 @@ impl Beat {
                 self.line.send(wait, &[0xfc]);
                 self.idle = 0.0;
             }
-            // (so its tempo can be seen, and it's ready)
+            // So its tempo can be seen, and it's ready.
             self.idle += per_frame * frames as f64 * TICKS;
             while self.idle >= 1.0 {
                 self.idle -= 1.0;
@@ -506,12 +506,12 @@ impl Beat {
             }
             return;
         }
-        // from the first tick that's in it (a count-in isn't the song yet)
+        // From the first tick that's in it (a count-in isn't the song yet).
         let mut k = (b0 * TICKS - 1e-6).ceil().max(0.0);
         while k / TICKS < b1 - 1e-9 {
             let at = after(k / TICKS);
             if !self.going {
-                // it can only start on a sixteenth
+                // It can only start on a sixteenth.
                 if k % 6.0 != 0.0 {
                     k += 1.0;
                     continue;
@@ -554,8 +554,8 @@ mod tests {
         let rx = pretend("test notes");
         let mut g = Gear::new("test notes", 2, Some(5), false, 20.0, 48000.0);
         let began = Instant::now();
-        // half a second of sound asked for a lump at a time, as a sound card does, a note
-        // every 4800 frames (a tenth of a second)
+        // Half a second of sound asked for a lump at a time, as a sound card does, a note
+        // every 4800 frames (a tenth of a second).
         let mut at = 0;
         for lump in 0..24 {
             for _ in 0..4 {
@@ -609,7 +609,7 @@ mod tests {
         let _rx = pretend("test trip");
         let mut g = Gear::new("test trip", 0, None, true, 0.0, 48000.0);
         port("test trip").trip.ask();
-        // it comes back 700 frames later
+        // It comes back 700 frames later.
         let mut n = 0;
         for _ in 0..10 {
             g.render(256);
@@ -618,7 +618,7 @@ mod tests {
         }
         assert_eq!(port("test trip").trip.take(), Some(Some(700)));
         assert_eq!(port("test trip").trip.take(), None);
-        // or it doesn't
+        // Or it doesn't
         port("test trip").trip.ask();
         for _ in 0..200 {
             g.render(256);
@@ -631,13 +631,13 @@ mod tests {
     fn the_beat_is_kept() {
         let rx = pretend("test beat");
         let mut b = Beat::new("test beat", 48000.0);
-        // (a beat is twenty-five blocks)
+        // A beat is twenty-five blocks.
         let per = 480.0 / 60.0 / 48000.0;
-        // stopped: ticks, but no start
+        // Stopped: ticks, but no start.
         for _ in 0..25 {
             b.block(false, 0.0, per, 240);
         }
-        // from the start for a beat, then stopped, then from bar 2
+        // From the start for a beat, then stopped, then from bar 2.
         for i in 0..25 {
             b.block(true, i as f64 * 240.0 * per, per, 240);
         }
@@ -646,7 +646,7 @@ mod tests {
             b.block(true, 4.0 + i as f64 * 240.0 * per, per, 240);
         }
         drop(b);
-        // (it's been handed all of it at once: wait for its end)
+        // It's been handed all of it at once: wait for its end.
         let got: Vec<Vec<u8>> = all(&rx, 500).into_iter().map(|m| m.1).collect();
         let start = got.iter().position(|m| m[0] == 0xfa).unwrap();
         assert!((23..=25).contains(&start), "{start} ticks in the beat before it");

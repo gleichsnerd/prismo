@@ -39,7 +39,7 @@ fn main() -> iced::Result {
                     }
                 }
                 set.settle(|id| pool.sounds.get(&id).map(|a| a.frames as f64 / pool.rate));
-                // the format by the file's extension (.wav is 32-bit float); --lufs N to bring it there
+                // The format by the file's extension (.wav is 32-bit float); --lufs N to bring it there.
                 use prismo_daw::export::{Format, Options};
                 let format = match std::path::Path::new(output).extension().and_then(|e| e.to_str()) {
                     Some("flac") => Format::Flac24,
@@ -67,8 +67,8 @@ fn main() -> iced::Result {
         }
     }
     if args.first().map(String::as_str) == Some("--wish") {
-        // run a Wish script into a new set: its calls build it, its loops are baked over
-        // --beats (32); then bounce it (out.wav) or save the set (out.prismo)
+        // Run a Wish script into a new set: its calls build it, its loops are baked over
+        // --beats (32); then bounce it (out.wav) or save the set (out.prismo).
         let Some(input) = args.get(1) else {
             eprintln!("usage: prismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]");
             std::process::exit(2);
@@ -115,7 +115,7 @@ fn main() -> iced::Result {
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("--library") {
-        // make Prismo's own sounds in a folder
+        // Make Prismo's own sounds in a folder.
         let Some(dir) = args.get(1).map(PathBuf::from) else {
             eprintln!("usage: prismo --library FOLDER");
             std::process::exit(2);
@@ -138,7 +138,7 @@ fn main() -> iced::Result {
         prismo_daw::sandbox::host_main(&args[1..]);
     }
     if args.first().map(String::as_str) == Some("--plugins") {
-        // what a plugin file offers, or every plugin in the usual folders
+        // What a plugin file offers, or every plugin in the usual folders.
         let list = match args.get(1) {
             Some(f) => prismo_daw::clap_host::list(std::path::Path::new(f)).unwrap_or_else(|e| {
                 eprintln!("prismo: {f}: {e}");
@@ -159,7 +159,7 @@ fn main() -> iced::Result {
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("--convert") {
-        // a set to or from DAWproject, by the files' extensions
+        // A set to or from DAWproject, by the files' extensions.
         let (Some(input), Some(output)) = (args.get(1), args.get(2)) else {
             eprintln!(
                 "prismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo\nprismo --plugins [PLUGIN.clap|PLUGIN.vst3]"
@@ -205,22 +205,22 @@ fn main() -> iced::Result {
         );
         return Ok(());
     }
-    // started without a set: the start screen first
+    // Started without a set: the start screen first.
     let home = args.first().is_none() && std::env::var_os("PRISMO_PLUGIN").is_none();
-    // another kind of file is opened by the window, once there is one
+    // Another kind of file is opened by the window, once there is one.
     let ours = |p: &str| p.ends_with(".prismo") || p.ends_with(".json");
     let mut first = args.first().filter(|p| !ours(p)).map(PathBuf::from);
     if let Some(p) = first.as_ref().filter(|p| !p.is_file()) {
         eprintln!("prismo: {}: there's no such file", p.display());
         std::process::exit(1);
     }
-    // (a script has a project to itself, as from the start screen, and so has a sound)
+    // A script has a project to itself, as from the start screen, and so has a sound.
     let own = |p: &PathBuf| p.extension().is_some_and(|e| e == "wish") || prismo_daw::ui::for_a_song(p);
     let home = home || first.as_ref().is_some_and(own);
     let (set, path) = match args.first().filter(|p| ours(p)) {
         Some(p) => match std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| Set::from_json(&t)) {
             Ok(s) => (s, Some(PathBuf::from(p))),
-            // (said in the window, where it can be read)
+            // Said in the window, where it can be read.
             Err(e) => {
                 eprintln!("prismo: {p}: {e}");
                 first = Some(PathBuf::from(p));
@@ -236,14 +236,14 @@ fn main() -> iced::Result {
         prismo_daw::opened::listen();
         let mut app = App::new(set.clone(), path.clone(), true);
         app.load_size();
-        // (iced opens a window as much bigger as what's in it: this one's to be the size it says)
+        // Iced opens a window as much bigger as what's in it: this one's to be the size it says.
         let by = app.scale_window(None);
         let (id, open) = iced::window::open(iced::window::Settings {
             size: iced::Size::new(1480.0 / by, 940.0 / by),
             min_size: Some(iced::Size::new(1100.0, 700.0)),
-            // (Windows wants a screen reader's ear put to a window before it's seen: `ReaderReady`)
+            // Windows wants a screen reader's ear put to a window before it's seen: `ReaderReady`
             visible: !cfg!(windows),
-            // (it asks first, if something isn't saved)
+            // It asks first, if something isn't saved.
             exit_on_close_request: false,
             ..Default::default()
         });

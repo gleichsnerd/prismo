@@ -22,7 +22,7 @@ use crate::model::{Clip, Ctl, Looped, Point as At, along};
 pub const KEYS: f32 = 72.0;
 pub const NOTE_ROW: f32 = 14.0;
 pub const VEL: f32 = 64.0;
-/// the bar over the notes of a clip that goes round
+/// The bar over the notes of a clip that goes round.
 const HEAD: f32 = 16.0;
 
 /// What the strip under the notes shows, and draws.
@@ -31,9 +31,9 @@ pub enum Under {
     #[default]
     Velocity,
     Moved(Ctl),
-    /// a control of the track that the clip moves, by where it is in its list
+    /// A control of the track that the clip moves, by where it is in its list.
     Carried(usize),
-    /// each note's own
+    /// Each note's own
     Touch(Expression),
 }
 
@@ -82,43 +82,43 @@ pub const FIRST_BASS: &[(u8, f64)] = &[(45, 0.0), (45, 1.5), (48, 2.0), (43, 3.0
 pub struct Roll<'a> {
     pub clip: &'a Clip,
     pub color: Color,
-    /// the key at the top row
+    /// The key at the top row.
     pub top: u8,
     pub selected: &'a [usize],
-    /// pad names by note, for a Kit track
+    /// Pad names by note, for a Kit track.
     pub pads: Option<&'a [(u8, String)]>,
     pub beats_per_bar: u32,
-    /// the playhead inside the clip (beats), if it's there
+    /// The playhead inside the clip (beats), if it's there.
     pub playhead: Option<f64>,
-    /// the grid, in beats
+    /// The grid, in beats.
     pub grid: f64,
-    /// the scale: its root (0 = C) and which of the twelve are in it
+    /// The scale: its root (0 = C) and which of the twelve are in it.
     pub scale: Option<(u8, [bool; 12])>,
-    /// where step input puts the next note
+    /// Where step input puts the next note.
     pub step: Option<f64>,
     pub under: Under,
     pub under_name: String,
-    /// notes to outline, for someone who doesn't know where to begin
+    /// Notes to outline, for someone who doesn't know where to begin.
     pub try_these: &'a [(u8, f64)],
-    /// it's being played into
+    /// It's being played into.
     pub recording: bool,
-    /// only this much of it goes round
+    /// Only this much of it goes round.
     pub round: Option<(f64, f64)>,
-    /// clips edited along with it: each, its colour, and how far after this one it starts
+    /// Clips edited along with it: each, its colour, and how far after this one it starts.
     pub others: Vec<(&'a Clip, Color, f64)>,
 }
 
 #[derive(Clone)]
 enum Drag {
-    /// a line drawn in the strip, over the clip's beats
+    /// A line drawn in the strip, over the clip's beats.
     Line(Vec<At>),
-    /// an end of the part that repeats, or all of it
+    /// An end of the part that repeats, or all of it.
     Loop {
         end: Part,
         grab: f64,
         now: Looped,
     },
-    /// a line put back to rest
+    /// A line put back to rest.
     Wipe {
         from: f64,
         to: f64,
@@ -162,12 +162,12 @@ enum Part {
 pub struct State {
     drag: Option<Drag>,
     last: Option<Click>,
-    /// the length the last drawn note had, for the next
+    /// The length the last drawn note had, for the next.
     length: Option<f64>,
     modifiers: keyboard::Modifiers,
     /// Where the button went down, until it's plain that something's being dragged.
     still: Option<Point>,
-    /// where a note's being drawn from. Drawn sideways it's a longer note; down or up over other
+    /// Where a note's being drawn from. Drawn sideways it's a longer note; down or up over other
     /// rows, a box round the notes there.
     drawn: Option<(Point, u8, f64)>,
 }
@@ -226,7 +226,7 @@ impl Roll<'_> {
         let (lo, hi) = self.under.range();
         let t = 1.0 - ((p.y - self.notes_h(bounds) - 6.0) / (VEL - 10.0)).clamp(0.0, 1.0);
         let mut value = lo + (hi - lo) * t;
-        // a bend is easy to put back in the middle
+        // A bend is easy to put back in the middle.
         if lo < 0.0 && value.abs() < (hi - lo) * 0.05 {
             value = 0.0;
         }
@@ -262,7 +262,7 @@ impl Roll<'_> {
         let (top, rows) = (self.top as i32, self.rows(bounds));
         let keys = || self.clip.notes.iter().map(|n| n.key as i32);
         let at = |y| Rectangle::new(Point::new(bounds.width - 142.0, y), Size::new(132.0, 22.0));
-        // (a page at a time, so none's passed over)
+        // A page at a time, so none's passed over.
         let page = (rows - 2).max(1);
         let over = keys().filter(|k| *k > top).count();
         let under = keys().filter(|k| *k <= top - rows).count();
@@ -397,7 +397,7 @@ impl canvas::Program<Message> for Roll<'_> {
             state.modifiers = *m;
             return None;
         }
-        // never mind (but a key that's sounding is to be let go of)
+        // Never mind (but a key that's sounding is to be let go of).
         if let Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) = event
             && *key == keyboard::Key::Named(keyboard::key::Named::Escape)
             && !matches!(state.drag, None | Some(Drag::Key(_)))
@@ -422,7 +422,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 if p.x < KEYS || p.y >= notes_h {
                     return None;
                 }
-                // what can be done to the note, or to them all, as a right-click says anywhere
+                // What can be done to the note, or to them all, as a right-click says anywhere.
                 state.drag = None;
                 Some(Action::publish(Message::NoteMenu(self.hit(bounds, p).map(|(i, _)| i))).and_capture())
             }
@@ -430,7 +430,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 let p = cursor.position_in(bounds)?;
                 let click = Click::new(p, state.last);
                 state.last = Some(click);
-                // the velocity lane
+                // The velocity lane
                 if p.y >= notes_h {
                     if p.x < KEYS {
                         return None;
@@ -440,7 +440,7 @@ impl canvas::Program<Message> for Roll<'_> {
                         return Some(Action::request_redraw().and_capture());
                     }
                     let b = self.beat(bounds, p.x);
-                    // the nearest note starting before the pointer (selected ones first)
+                    // The nearest note starting before the pointer (selected ones first).
                     let pick = self
                         .clip
                         .notes
@@ -503,7 +503,7 @@ impl canvas::Program<Message> for Roll<'_> {
                     };
                     return Some(Action::publish(pick).and_capture());
                 }
-                // another clip's note, behind: that's the one to edit now
+                // Another clip's note, behind: that's the one to edit now.
                 let b = self.beat(bounds, p.x);
                 let there = |(c, _, by): &&(&Clip, Color, f64)| {
                     c.notes.iter().any(|n| n.key == key && b >= n.start + by && b < n.start + by + n.length)
@@ -519,14 +519,14 @@ impl canvas::Program<Message> for Roll<'_> {
                 let start =
                     self.floor(self.beat(bounds, p.x), free).min(self.clip.extent() - self.grid.max(0.0625)).max(0.0);
                 let length = state.length.unwrap_or(self.grid.max(0.0625)).min(self.clip.extent() - start);
-                // (a note just made, pressed again to be moved, isn't to be deleted)
+                // A note just made, pressed again to be moved, isn't to be deleted.
                 state.last = None;
                 state.drag = Some(Drag::New { key, start, length });
                 state.drawn = Some((p, key, start));
                 Some(Action::publish(Message::Audition { key, on: true }).and_capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-                // (a hand shakes a little in a click, and that's no reason to move what was played)
+                // A hand shakes a little in a click, and that's no reason to move what was played.
                 if let (Some(from), Some(to)) = (state.still, cursor.position())
                     && shaky(state)
                     && from.distance(to) < super::timeline::SHAKE
@@ -541,7 +541,7 @@ impl canvas::Program<Message> for Roll<'_> {
                     match drag {
                         Drag::New { .. } if across => {
                             *drag = Drag::Box { from, to: p };
-                            // (it isn't a note, so it's not to go on sounding)
+                            // It isn't a note, so it's not to go on sounding.
                             return Some(Action::publish(Message::Audition { key, on: false }));
                         }
                         Drag::Box { .. } if !across => *drag = Drag::New { key, start, length: g },
@@ -570,7 +570,7 @@ impl canvas::Program<Message> for Roll<'_> {
                     }
                     Drag::Line(l) => {
                         let at = self.under_at(bounds, p);
-                        // going back over it draws it again
+                        // Going back over it draws it again.
                         let last = l.last().map_or(at.beat, |x| x.beat);
                         let (lo, hi) = (last.min(at.beat), last.max(at.beat));
                         l.retain(|x| x.beat == last || x.beat < lo || x.beat > hi);
@@ -580,7 +580,7 @@ impl canvas::Program<Message> for Roll<'_> {
                         let was = self.clip.looped?;
                         let g = if free { 0.0 } else { g.max(0.25) };
                         let least = g.max(0.25);
-                        // (past the right edge, it gets longer)
+                        // Past the right edge, it gets longer.
                         let raw = ((p.x - KEYS) as f64 / self.ppb(bounds)).max(0.0);
                         let b = if g > 0.0 { (raw / g).round() * g } else { raw };
                         match end {
@@ -591,7 +591,7 @@ impl canvas::Program<Message> for Roll<'_> {
                                 (now.start, now.end) = (was.start + by, was.end + by);
                             }
                         }
-                        // it sets off from the start, unless it was told otherwise
+                        // It sets off from the start, unless it was told otherwise.
                         if was.from == was.start || now.from >= now.end {
                             now.from = now.start;
                         }
@@ -604,7 +604,7 @@ impl canvas::Program<Message> for Roll<'_> {
             Event::Mouse(mouse::Event::ButtonReleased(Button::Right)) => {
                 let Some(Drag::Wipe { from, to }) = state.drag else { return None };
                 state.drag = None;
-                // a click clears the beat it's in; a drag what it goes over
+                // A click clears the beat it's in; a drag what it goes over.
                 let (a, b) = if (from - to).abs() < 0.02 {
                     (from.floor(), from.floor() + 1.0)
                 } else {
@@ -692,7 +692,7 @@ impl canvas::Program<Message> for Roll<'_> {
             let shade = if self.pads.is_some() {
                 if pad.is_some() { LANE_ALT() } else { BG() }
             } else if self.scale.is_some() {
-                // (in the track's colour, as the piano's keys are marked: that's so in any look)
+                // In the track's colour, as the piano's keys are marked: that's so in any look.
                 if in_scale { mix(BG(), self.color, 0.11) } else { BG() }
             } else if black(k) {
                 BG()
@@ -707,7 +707,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 Some((_, name)) => (LANE_ALT(), Some(name.clone())),
                 None if self.pads.is_some() => (BG(), None),
                 None => (
-                    // piano keys are black and white in any theme
+                    // Piano keys are black and white in any theme.
                     if black(k) { iced::color!(0x14161d) } else { iced::color!(0xdedbe6) },
                     (k % 12 == 0).then(|| key_name(k)),
                 ),
@@ -734,7 +734,7 @@ impl canvas::Program<Message> for Roll<'_> {
             }
         }
 
-        // the grid
+        // The grid
         let ppb = self.ppb(bounds);
         let g = self.grid.max(1.0 / 64.0);
         let steps = (self.clip.extent() / g).round() as i64;
@@ -775,13 +775,13 @@ impl canvas::Program<Message> for Roll<'_> {
             for x in [x0, x1 - 3.0] {
                 f.fill_rectangle(Point::new(x, 2.0), Size::new(3.0, 11.0), TEXT());
             }
-            // what's outside it isn't played again
+            // What's outside it isn't played again.
             let dark = alpha(BG(), 0.55);
             f.fill_rectangle(Point::new(KEYS, HEAD), Size::new((x0 - KEYS).max(0.0), notes_h - HEAD), dark);
             f.fill_rectangle(Point::new(x1, HEAD), Size::new((w - x1).max(0.0), notes_h - HEAD), dark);
         }
 
-        // the notes
+        // The notes
         let (dk, db, copying) = match state.drag {
             Some(Drag::Move { key, start, origin_key, origin_start, copy, .. }) => {
                 (key as i32 - origin_key as i32, start - origin_start, copy)
@@ -796,7 +796,7 @@ impl canvas::Program<Message> for Roll<'_> {
             let x0 = self.x(bounds, start);
             let x1 = self.x(bounds, (start + length).min(self.clip.extent()));
             let y = self.y(key as u8);
-            // (over the top it would be on the bar that repeats)
+            // Over the top it would be on the bar that repeats.
             if key > self.top as i32 || y > notes_h {
                 return;
             }
@@ -858,7 +858,7 @@ impl canvas::Program<Message> for Roll<'_> {
             f.stroke(&Path::rectangle(pos, size), Stroke::default().with_width(1.0).with_color(alpha(VIOLET(), 0.6)));
         }
 
-        // velocities
+        // Velocities
         f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, VEL), BG());
         f.fill_rectangle(Point::new(0.0, notes_h), Size::new(w, 1.0), LINE());
         f.fill_text(Text {

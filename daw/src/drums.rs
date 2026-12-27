@@ -33,7 +33,7 @@ pub fn as_in(now: &Instrument, key: u8, other: Option<&str>) -> Vec<(String, f32
     let (Some(pre), from) = (prefix(key), kit(other)) else { return vec![] };
     let all = crate::params::kit();
     let volume = |i: &Instrument| all.iter().find(|p| p.id == "volume").map_or(0.0, |p| i.at("volume", p.def));
-    // (each kit's as loud as the rest: what that takes goes with the drum)
+    // Each kit's as loud as the rest: what that takes goes with the drum.
     let louder = volume(&from) - volume(&kit(kit_name(now)));
     all.iter()
         .filter(|p| p.id.starts_with(&pre))
@@ -62,7 +62,7 @@ mod tests {
     use super::*;
     use crate::model::{Note, Set};
 
-    /// (A beat in: a kit's volume takes a moment to settle at the very start.)
+    /// A beat in: a kit's volume takes a moment to settle at the very start.
     fn hit(inst: Instrument, key: u8) -> Vec<f32> {
         let mut s = Set { looping: false, ..Set::default() };
         let t = s.add_track("T", inst);

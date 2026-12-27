@@ -38,7 +38,7 @@ pub fn tip_for(m: &Message) -> Option<(&'static str, &'static str)> {
         let name: String = format!("{m:?}").chars().take_while(|c| c.is_alphanumeric()).collect();
         MISSING.with(|s| s.borrow_mut().insert(name));
     }
-    // the keys as the table has them
+    // The keys as the table has them.
     a.map(|(words, key)| (words, super::keys::of(m).unwrap_or(key)))
 }
 
@@ -441,7 +441,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
 }
 
 /// A control's name as it's shown: whole words for what's shorthand underneath. (What's searched
-/// for elsewhere, as Q is, is in what it says about itself.)
+/// for elsewhere, as Q is, is in what it says about itself.).
 pub fn plain(label: &str) -> &str {
     match label {
         "Time L" => "Time left",
@@ -465,7 +465,7 @@ pub fn plain(label: &str) -> &str {
 /// And one of its choices.
 pub fn plain_choice(label: &str, c: &str) -> String {
     match (label, c) {
-        // (what part of the sound an effect is on)
+        // What part of the sound an effect is on.
         ("Place", "Main") => return "Everything".into(),
         ("Place", "Low") => return "The lows".into(),
         ("Place", "Mid") => return "The middle".into(),
@@ -484,7 +484,7 @@ pub fn plain_choice(label: &str, c: &str) -> String {
         ("Follow", "Osc A") => return "Osc. A".into(),
         _ => {}
     }
-    // (as the studio has them; the same words are other things elsewhere)
+    // As the studio has them; the same words are other things elsewhere.
     let filter = match c {
         _ if !["Type", "Filter"].contains(&label) => "",
         "Low" | "Low 12" | "Low pass 12" => "Keep lows",
@@ -501,7 +501,7 @@ pub fn plain_choice(label: &str, c: &str) -> String {
     if !filter.is_empty() {
         return filter.into();
     }
-    // a length of note: dotted, it's half as long again, and a triplet's three in the time of two
+    // A length of note: dotted, it's half as long again, and a triplet's three in the time of two.
     let whole = |n: &str| n.starts_with("1/") && n[2..].chars().all(|c| c.is_ascii_digit());
     match (c.strip_suffix('D').filter(|n| whole(n)), c.strip_suffix('T').filter(|n| whole(n))) {
         (Some(n), _) => format!("{n} dotted"),
@@ -701,7 +701,7 @@ fn inner(group: &str, label: &str) -> Option<&'static str> {
 }
 
 /// Whether a control does anything here. (The kit has a player of patterns of its own, and sends to go
-/// with it, which are for programs that have none.)
+/// with it, which are for programs that have none.).
 pub fn does_something(inst: &crate::model::Instrument, id: &str) -> bool {
     let kit = matches!(inst, crate::model::Instrument::Kit { .. });
     let idle = ["tempo", "swing", "steps_per_beat"].contains(&id) || id.ends_with(".send_a") || id.ends_with(".send_b");
@@ -914,7 +914,7 @@ pub fn tip<'a>(
     at: tooltip::Position,
 ) -> Element<'a, Message> {
     let key = keys(key);
-    // (words of more than a line would have it all, and push the keys out of the box)
+    // Words of more than a line would have it all, and push the keys out of the box.
     let beside = if key.is_empty() { 0.0 } else { key.chars().count() as f32 * 6.8 + 8.0 };
     let words = container(text(words.into()).size(12).font(SANS).color(TEXT())).max_width(302.0 - beside);
     let mut say = row![words].spacing(8).align_y(Alignment::Center);
@@ -1036,7 +1036,7 @@ impl canvas::Program<Message> for Drawn {
                 p.close();
             })
         };
-        // an arc with an arrowhead where it ends: undo (left) and redo (its mirror)
+        // An arc with an arrowhead where it ends: undo (left) and redo (its mirror).
         let turn = |f: &mut Frame, flip: bool| {
             let x = |v: f32| if flip { 14.0 - v } else { v };
             f.stroke(
@@ -1144,7 +1144,7 @@ pub fn tool_as<'a>(
             let about = tip_for(&m).map_or("", |a| a.0);
             b.about(about).on_press(m).into()
         }
-        // (it can't be pressed now, but it's still called something)
+        // It can't be pressed now, but it's still called something.
         None => b.into(),
     }
 }
@@ -1266,12 +1266,12 @@ mod fits {
         let sounds = [Instrument::prism(None), Instrument::sampler("Keys"), Instrument::kit()];
         let theirs = sounds.iter().flat_map(|i| crate::params::instrument(i).iter().chain(crate::params::main(i)));
         let mut long = std::collections::BTreeSet::new();
-        // (a split has a wider one, and what does nothing has none)
+        // A split has a wider one, and what does nothing has none.
         let effects = crate::devices::all().iter().filter(|d| d.kind != "split").flat_map(|d| &d.params);
         let shown = |p: &&crate::params::ParamSpec| p.group != "Modulation" && p.id != "steps_per_beat";
         for p in effects.chain(theirs).filter(shown) {
             let longest = p.choices.iter().map(|c| wide(&plain_choice(&p.label, c))).fold(0.0, f32::max);
-            // (as wide as that, they're drawn a size smaller)
+            // As wide as that, they're drawn a size smaller.
             assert!(small_words(p) || longest <= WORDS_W, "{}: {longest}", p.label);
             for c in &p.choices {
                 let said = plain_choice(&p.label, c);

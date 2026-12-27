@@ -89,11 +89,11 @@ const VOICES: usize = 24;
 /// How high each of a thing's tones is against its note, and how loud.
 fn tones(thing: usize) -> &'static [(f32, f32)] {
     match thing {
-        // a marimba's bar: cut so its second tone is two octaves up
+        // A marimba's bar: cut so its second tone is two octaves up.
         2 => &[(1.0, 1.0), (3.93, 0.5), (9.24, 0.3), (16.3, 0.18), (24.2, 0.1)],
-        // a plain bar's
+        // A plain bar's
         3 => &[(1.0, 1.0), (2.756, 0.7), (5.404, 0.55), (8.933, 0.4), (13.34, 0.28), (18.64, 0.18)],
-        // a church bell's: the hum, the prime, a minor third ...
+        // A church bell's: the hum, the prime, a minor third ...
         4 => &[
             (0.5, 0.6),
             (1.0, 1.0),
@@ -108,7 +108,7 @@ fn tones(thing: usize) -> &'static [(f32, f32)] {
             (6.796, 0.2),
             (8.215, 0.15),
         ],
-        // a bowl's come in pairs, a hair apart: they beat
+        // A bowl's come in pairs, a hair apart: they beat.
         5 => &[
             (1.0, 1.0),
             (1.0035, 0.8),
@@ -120,7 +120,7 @@ fn tones(thing: usize) -> &'static [(f32, f32)] {
             (8.01, 0.22),
             (11.4, 0.14),
         ],
-        // a tine: nearly pure, with a ting well over it
+        // A tine: nearly pure, with a ting well over it.
         _ => &[(1.0, 1.0), (6.27, 0.32), (17.55, 0.12), (34.4, 0.05)],
     }
 }
@@ -135,17 +135,17 @@ pub fn tone(p: &[f32], hz: f32, k: usize) -> Option<(f32, f32, f32)> {
         (n * (1.0 + 0.0012 * p[STIFF] * p[STIFF] * n * n).sqrt(), 1.0 / n)
     } else {
         let (r, l) = *tones(thing).get(k)?;
-        // stiffer, what's over the note is further over it
+        // Stiffer, what's over the note is further over it.
         (if r > 1.0 { r.powf(1.0 + 0.25 * p[STIFF]) } else { r }, l)
     };
-    // struck where a tone doesn't move, it isn't heard
+    // Struck where a tone doesn't move, it isn't heard.
     let n = if string { ratio } else { 1.0 + k as f32 };
     let at = (PI * n * p[WHERE]).sin().abs().max(0.02);
-    // something soft can't start what's fast
+    // Something soft can't start what's fast.
     let soft = 350.0 * (60f32).powf(p[HARD]);
     let f = hz * ratio;
     let loud = loud * at / (1.0 + (f / soft).powi(2)).sqrt();
-    // the high ones go first, and high notes sooner than low
+    // The high ones go first, and high notes sooner than low.
     let fall = 1.7 - 1.45 * p[BRIGHT];
     let secs = p[RING] * (220.0 / hz.max(20.0)).powf(0.35) * ratio.max(1.0).powf(-fall);
     Some((f, loud, secs.max(0.02)))
@@ -163,23 +163,23 @@ struct Voice {
     key: u8,
     down: bool,
     on: bool,
-    /// notes started since: the oldest goes when there isn't room
+    /// Notes started since: the oldest goes when there isn't room.
     age: u64,
     hz: f32,
     bend: f32,
-    /// how loud it is as played, and how much of it's left as it's let go of
+    /// How loud it is as played, and how much of it's left as it's let go of.
     level: f32,
     left: f32,
-    /// the pluck or the knock: a bit of noise, and frames of it still to come
+    /// The pluck or the knock: a bit of noise, and frames of it still to come.
     strike: usize,
     struck: usize,
     knock: f32,
     line: Line,
-    // each tone goes round a circle: where it is, how it turns, how it's heard to each side
+    // Each tone goes round a circle: where it is, how it turns, how it's heard to each side.
     re: [f32; TONES],
     im: [f32; TONES],
     turn: [(f32, f32); TONES],
-    /// how much a bow gives each: more to one that dies sooner, so they're as loud as when struck
+    /// How much a bow gives each: more to one that dies sooner, so they're as loud as when struck.
     fed: [f32; TONES],
     given: [f32; TONES],
     side: [(f32, f32); TONES],
@@ -196,7 +196,7 @@ pub struct Bodies {
     seed: u32,
     tuning: [f32; 128],
     bend: f32,
-    /// what it's in: a hollow box, to each side
+    /// What it's in: a hollow box, to each side.
     hollow: [[Biquad; 3]; 2],
     volume: f32,
     changed: bool,
@@ -234,7 +234,7 @@ impl Bodies {
         let mut hollow = [[Biquad::default(); 3]; 2];
         for (c, side) in hollow.iter_mut().enumerate() {
             for (b, (hz, g)) in side.iter_mut().zip([(105.0, 9.0), (215.0, 6.0), (430.0, 4.0)]) {
-                // (each side's a little its own)
+                // Each side's a little its own.
                 b.set(0, hz * (1.0 + 0.04 * c as f32), 2.2, g, rate);
             }
         }
@@ -281,7 +281,7 @@ impl Bodies {
 
     pub fn note_on(&mut self, key: u8, velocity: f32) {
         self.age += 1;
-        // the same key again: it's the same string, and what it was doing is stopped short
+        // The same key again: it's the same string, and what it was doing is stopped short.
         let i = (0..self.voices.len())
             .find(|&i| !self.voices[i].on)
             .or_else(|| (0..self.voices.len()).min_by_key(|&i| (self.voices[i].down, self.voices[i].age)))
@@ -295,7 +295,7 @@ impl Bodies {
         let loud = (1.0 - touch) * 0.8 + touch * velocity.clamp(0.0, 1.0).powf(1.4);
         let mut p = [0f32; 14];
         p.copy_from_slice(&self.p);
-        // played harder it's struck harder, too
+        // Played harder it's struck harder, too.
         p[HARD] = (p[HARD] + (velocity - 0.75) * 0.5 * touch).clamp(0.0, 1.0);
         let string = p[THING].round() < 2.0;
         let v = &mut self.voices[i];
@@ -305,7 +305,7 @@ impl Bodies {
         v.line.buf.fill(0.0);
         (v.line.low, v.line.stiff) = (0.0, [0.0; 2]);
         if string {
-            // a pick lets go all at once; a hammer stays a moment
+            // A pick lets go all at once; a hammer stays a moment.
             v.strike = (self.rate / hz) as usize;
             if p[THING].round() == 1.0 {
                 v.strike = v.strike.max((self.rate * 0.0015) as usize);
@@ -314,7 +314,7 @@ impl Bodies {
             v.strike = (self.rate * (0.0004 + 0.003 * (1.0 - p[HARD]))) as usize;
         }
         v.struck = 0;
-        // as loud whichever it is and wherever it's struck, near enough
+        // As loud whichever it is and wherever it's struck, near enough.
         let all: f32 = (0..TONES).filter_map(|k| tone(&p, hz, k)).map(|t| t.1 * t.1).sum::<f32>().sqrt().max(0.02);
         for k in 0..TONES {
             (v.re[k], v.im[k], v.side[k], v.given[k]) = (0.0, 0.0, (0.0, 0.0), 0.0);
@@ -331,7 +331,7 @@ impl Bodies {
             }
         }
         Self::shape(v, &self.p, self.rate);
-        // (what's struck is remembered as it was struck)
+        // What's struck is remembered as it was struck.
         v.line.stiff = [0.0; 2];
     }
 
@@ -381,16 +381,16 @@ impl Bodies {
         let mut mix = [0f32; crate::instrument::MAX_BLOCK * 2];
         let frames = frames.min(crate::instrument::MAX_BLOCK);
         for v in self.voices.iter_mut().filter(|v| v.on) {
-            // a string's losses each time round: all of it by the ring, the highs by the brightness
+            // A string's losses each time round: all of it by the ring, the highs by the brightness.
             let round = 0.001f32.powf(1.0 / (p[RING] * (220.0 / v.hz).powf(0.35)).max(0.02) / v.hz);
             let dull = (0.62 - 0.6 * p[BRIGHT].powf(0.6)) * (1.0 - (v.hz / 6000.0).min(0.7));
             let w = TAU * v.hz / rate;
-            // (what the two filters hold it back by, so it's still in tune)
+            // What the two filters hold it back by, so it's still in tune.
             let low_lag = (dull * w.sin()).atan2(1.0 - dull * w.cos()) / w;
             let a = -0.55 * p[STIFF];
             let pass_lag = |a: f32| {
                 let (s, c) = w.sin_cos();
-                // phase of (a + z^-1) / (1 + a z^-1)
+                // Phase of (a + z^-1) / (1 + a z^-1).
                 let (nr, ni, dr, di) = (a + c, -s, 1.0 + a * c, -a * s);
                 -(ni.atan2(nr) - di.atan2(dr)) / w
             };
@@ -413,7 +413,7 @@ impl Bodies {
                         let i = d as usize;
                         let t = d - i as f32;
                         let at = |k: usize| v.line.buf[(v.line.w + 2 * n - i - k + 1) % n];
-                        // (a cubic: straight lines would dull it)
+                        // A cubic: straight lines would dull it.
                         let (a, b, c, d) = (at(0), at(1), at(2), at(3));
                         b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
                     };
@@ -433,19 +433,19 @@ impl Bodies {
                         put = v.knock * 0.55 / soft.sqrt();
                         v.struck += 1;
                     }
-                    // the bow drags at it, and lets it slip when it's going fast enough
+                    // The bow drags at it, and lets it slip when it's going fast enough.
                     let drag = v.bow * 0.05 * (hiss * 0.35 + 0.65 * (6.0 * (0.25 - x)).tanh() - 0.55 * x);
                     let w = v.line.w;
                     v.line.buf[w] = (y + (put + drag) * 0.6).clamp(-4.0, 4.0);
                     v.line.w = (w + 1) % n;
-                    // heard as it's plucked: less what comes back from the near end
+                    // Heard as it's plucked: less what comes back from the near end.
                     let now = v.line.buf[w];
                     let d = v.line.buf[(w + n - comb % n) % n];
                     let y = now - 0.8 * d;
                     let e = v.line.buf[(w + n - far % n) % n];
                     (l, r) = (y + 0.35 * p[WIDTH] * e, y - 0.35 * p[WIDTH] * e);
                 } else {
-                    // let in over a moment, or a hard start would click
+                    // Let in over a moment, or a hard start would click.
                     let push = if v.struck < v.strike {
                         v.struck += 1;
                         0.5 - 0.5 * (PI * v.struck as f32 / v.strike as f32).cos()
@@ -468,7 +468,7 @@ impl Bodies {
                 for (o, x) in f.iter_mut().zip([l, r]) {
                     let mut x = x * g;
                     if growl > 0.0 {
-                        // a pickup: louder the nearer the tine comes, which is one side only
+                        // A pickup: louder the nearer the tine comes, which is one side only.
                         let d = 5.0 * growl;
                         let bent = (x + 0.35) * d;
                         let rest = 0.35 * d;
@@ -478,7 +478,7 @@ impl Bodies {
                     *o += x;
                 }
             }
-            // gone: too quiet to hear, once it's been struck
+            // Gone: too quiet to hear, once it's been struck.
             if loudest < 2e-5 && v.struck >= v.strike && (!v.down || v.bow < 1e-4) {
                 v.on = false;
             }
@@ -569,7 +569,7 @@ mod tests {
         b.note_on(57, 0.8);
         let x = play(&mut b, 1.2);
         assert!(cents(&x[9600..57600], 220.0).abs() <= 8.0);
-        // and goes where it's bent to
+        // And goes where it's bent to.
         b.pitch_bend(2.0);
         play(&mut b, 0.1);
         let x = play(&mut b, 0.8);

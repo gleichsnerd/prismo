@@ -51,7 +51,7 @@ impl App {
             self.learn = Some((track, target.clone()));
         }
         if !(self.auto_mode != AutoMode::Read && self.playing) {
-            // (it'd go back to its line as soon as the song played, and nobody'd know why)
+            // It'd go back to its line as soon as the song played, and nobody'd know why.
             let drawn = |t: &crate::model::Track| {
                 t.automation.iter().any(|l| l.target == target && l.on && !l.points.is_empty())
             };
@@ -81,7 +81,7 @@ impl App {
         let at = self.playhead;
         if let Some(t) = self.set.track_mut(track) {
             let lane = t.lane_mut(&target);
-            // keep the lane thin: one point per sixteenth while writing
+            // Keep the lane thin: one point per sixteenth while writing.
             lane.points.retain(|p| (p.beat - at).abs() >= 0.125);
             lane.points.push(Point { beat: at, value, bend: 0.0 });
             lane.sort();
@@ -120,7 +120,7 @@ impl App {
                 && match part {
                     Part::Drums => kit,
                     Part::Bass => bass,
-                    // a tune over the chords wants a track of its own, unless one's been chosen
+                    // A tune over the chords wants a track of its own, unless one's been chosen.
                     Part::Chords | Part::Melody => {
                         let other = if part == Part::Chords { Part::Melody } else { Part::Chords };
                         let taken = t.name.starts_with(other.name());
@@ -129,7 +129,7 @@ impl App {
                 }
         };
         let chosen = self.track.and_then(|t| self.set.track(t)).filter(|t| suits(t, true));
-        // (one with nothing on it yet is waiting for something, before there's need of another)
+        // One with nothing on it yet is waiting for something, before there's need of another.
         let empty = |t: &&crate::model::Track| {
             let (kit, bass) =
                 (matches!(t.instrument, Instrument::Kit { .. }), t.instrument.label().starts_with("Bass"));
@@ -148,7 +148,7 @@ impl App {
 
     /// Say what's been copied, and what to do with it.
     pub(super) fn copied(&mut self, n: usize, what: &str, cut: bool) {
-        // (notes go in the clip that's open, wherever the playhead is)
+        // Notes go in the clip that's open, wherever the playhead is.
         let outside = |c: &Clip| !(0.0..c.length).contains(&(self.playhead - c.start));
         let back = cut && what == "note" && self.open_clip().is_some_and(|(_, c)| outside(c));
         let to = if back { "back" } else { "at the playhead" };
@@ -207,7 +207,7 @@ impl App {
         let rows = self.rows();
         let mut of = rows.iter().filter(|r| Some(r.track) == self.track);
         let first = of.next()?;
-        // (with the lines under it, if there's room for them all)
+        // With the lines under it, if there's room for them all.
         let tall = self.lanes_h().max(first.h);
         let end = of.map(|r| r.y + r.h).filter(|end| end - first.y <= tall).fold(first.y + first.h, f32::max);
         if first.y < self.lanes_y { Some(first.y) } else { (end > self.lanes_y + tall).then(|| end - tall) }
@@ -260,7 +260,7 @@ impl App {
         let before = self.stretched.take().filter(|x| x.0 == clip && (x.2 - was).abs() < 1e-6);
         let once = before.map_or(was, |x| x.1);
         let Some((_, c)) = self.set.clip(clip) else { return };
-        // (a recording may have more of itself to show, if it had been made shorter)
+        // A recording may have more of itself to show, if it had been made shorter.
         let ends = c.audio.as_ref().filter(|p| !p.reverse).and_then(|p| {
             let sound = self.pool.sounds.get(&p.sound)?;
             Some(crate::stretch::content_of(&self.set, c, p, sound.frames as f64 / self.pool.rate.max(1.0)))
@@ -276,7 +276,7 @@ impl App {
     }
 
     /// Go no further along the timeline than it takes to see the chosen clips, with some of what's
-    /// around them. (While it plays, it's the playhead that's followed.)
+    /// around them. (While it plays, it's the playhead that's followed.).
     pub(super) fn see_chosen(&mut self) {
         let all = self.selected.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| (c.start, c.start + c.length));
         let Some((from, to)) = all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return };
@@ -285,7 +285,7 @@ impl App {
         }
         let wide = ((self.size.0 - arrange::HEADER) / self.zoom) as f64;
         if from < self.scroll || to > self.scroll + wide * 0.95 {
-            // (one that's longer than there's room for is seen from its start)
+            // One that's longer than there's room for is seen from its start.
             self.scroll = (to - wide * 0.8).min(from - wide * 0.05).max(0.0);
         }
     }
@@ -303,11 +303,11 @@ impl App {
                 (from, long)
             }
         };
-        // (where another leaves off, it carries on from that)
+        // Where another leaves off, it carries on from that.
         if at - from < 1e-4 || clips().any(|c| (c.start + c.length - at).abs() < 1e-4) {
             return at;
         }
-        // (one that's still going at the start of the bar would be under it)
+        // One that's still going at the start of the bar would be under it.
         let under = |b: f64| clips().any(|c| c.start < b + 1e-6 && c.start + c.length > b + 1e-6);
         if under(from) && !under(at) { from + long } else { from }
     }

@@ -203,7 +203,7 @@ fn amiss(app: &App) -> Vec<String> {
                 say(format!("{n} is in itself"));
             }
         }
-        // what's in a group, and what plays along with a track, is right under it
+        // What's in a group, and what plays along with a track, is right under it.
         let own = prismo_daw::edit::family(s, t.id);
         let under: Vec<u64> = s.tracks[i..].iter().take(own.len()).map(|t| t.id).collect();
         if own != under {
@@ -239,7 +239,7 @@ fn amiss(app: &App) -> Vec<String> {
             }
         }
     }
-    // and what's chosen can be seen
+    // And what's chosen can be seen.
     if let Some(t) = app.track {
         if s.track(t).is_none() {
             say("the chosen track isn't there".into());
@@ -262,7 +262,7 @@ fn amiss(app: &App) -> Vec<String> {
 #[test]
 fn a_wanderer_breaks_nothing() {
     let own = std::env::temp_dir().join(format!("prismo-wander-{}", std::process::id()));
-    // (nothing else runs in this process)
+    // Nothing else runs in this process.
     unsafe { std::env::set_var("XDG_DATA_HOME", &own) };
     let steps: usize = std::env::var("STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(150);
     let seeds: u64 = std::env::var("SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
@@ -277,7 +277,7 @@ fn a_wanderer_breaks_nothing() {
             r ^= r << 17;
             (r % n.max(1) as u64) as usize
         };
-        // (every other one with some of everything in it)
+        // Every other one with some of everything in it.
         let mut app = if seed % 2 == 0 { App::new(Set::demo(), None, false) } else { full() };
         assert!(amiss(&app).is_empty(), "{:?}", amiss(&app));
         let keys =
@@ -293,7 +293,7 @@ fn a_wanderer_breaks_nothing() {
                 trail.push(format!("{m:?}"));
                 m
             } else if dice(2) == 0 {
-                // the mouse, anywhere at all
+                // The mouse, anywhere at all.
                 let size = iced::Size::new(1480.0, 940.0);
                 let mut spot = || Point::new(dice(1480) as f32, dice(940) as f32);
                 let (a, b) = (spot(), spot());
@@ -309,7 +309,7 @@ fn a_wanderer_breaks_nothing() {
                 let all = look(&app);
                 let does: Vec<&Node> = all.iter().filter(|n| n.does()).collect();
                 let Some(n) = does.get(dice(does.len())) else { continue };
-                // (they'd open windows of the computer's own, or make hundreds of files)
+                // They'd open windows of the computer's own, or make hundreds of files.
                 if n.name.ends_with('…') || ["Save", "Look for plugins", "Look again"].contains(&n.name.as_str()) {
                     continue;
                 }
@@ -323,7 +323,7 @@ fn a_wanderer_breaks_nothing() {
             };
             let song = what.iter().any(|m| matches!(m, Message::MakeSong));
             let last = trail[trail.len().saturating_sub(12)..].join("\n  ");
-            // (stepping about in what's been done isn't something done, and a song begun afresh has no before)
+            // Stepping about in what's been done isn't something done, and a song begun afresh has no before.
             let steps_about = what.iter().any(|m| {
                 let s = format!("{m:?}");
                 ["Undo", "Redo", "Key(", "Template", "ScriptRun", "New", "Lesson", "Palette"]
@@ -331,7 +331,7 @@ fn a_wanderer_breaks_nothing() {
                     .any(|w| s.starts_with(w))
             });
             let _ = app.update(Message::Released);
-            // (without a clip that goes round while it's worked on: that's no part of the song)
+            // Without a clip that goes round while it's worked on: that's no part of the song.
             let (before, had) = (app.kept(), app.history_names().len());
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 for m in what.into_iter().filter(|m| !elsewhere(m)) {
@@ -344,7 +344,7 @@ fn a_wanderer_breaks_nothing() {
             let _ = app.update(Message::Released);
             let bad = amiss(&app);
             assert!(bad.is_empty(), "seed {seed}, after {}: {bad:#?}\n  {last}", trail.len());
-            // (while it records, Undo is for the take)
+            // While it records, Undo is for the take.
             if app.kept() != before && !steps_about && !app.recording && !app.taking_square() {
                 let (now, n) = (app.kept(), app.history_names().len().saturating_sub(had));
                 changed += 1;
@@ -357,8 +357,8 @@ fn a_wanderer_breaks_nothing() {
                 }
                 assert!(app.kept() == now, "seed {seed}: nor redo it:\n  {last}");
             }
-            // what's saved can always be opened again, and saved the same (waves drawn by hand are packed
-            // small, so it's what's written that's to match)
+            // What's saved can always be opened again, and saved the same (waves drawn by hand are packed
+            // small, so it's what's written that's to match).
             let a = app.set.to_json();
             let b = Set::from_json(&a).map(|s| s.to_json()).unwrap_or_else(|e| e);
             if a != b {

@@ -24,11 +24,11 @@ pub enum Act {
 }
 
 pub struct Short {
-    /// the first is the one shown; the rest do the same
+    /// The first is the one shown; the rest do the same.
     pub keys: &'static [&'static str],
     pub what: &'static str,
     pub act: Act,
-    /// held down, it goes on doing it
+    /// Held down, it goes on doing it.
     pub repeats: bool,
 }
 
@@ -108,7 +108,7 @@ pub const ALL: &[(&str, &[Short])] = &[
         "Getting around",
         &[
             once(&["Cmd+1"], "Arrange", || Message::SetView(View::Arrange)),
-            // (in the order they have along the top)
+            // In the order they have along the top.
             once(&["Cmd+2"], "Clips", || Message::SetView(View::Clips)),
             once(&["Cmd+3"], "Studio", || Message::SetView(View::Studio)),
             once(&["Cmd+4"], "Mixer", || Message::SetView(View::Mixer)),
@@ -186,7 +186,7 @@ pub fn pressed(event: keyboard::Event) -> Option<(String, bool)> {
         return None;
     };
     let mut shift = modifiers.shift();
-    // signs go by what's typed, wherever a keyboard has them
+    // Signs go by what's typed, wherever a keyboard has them.
     let sign = match modified_key.as_ref() {
         Key::Character(c @ ("?" | "+" | "-" | ",")) => Some(c.to_string()),
         Key::Character("=") if !shift => Some("+".into()),
@@ -205,7 +205,7 @@ pub fn pressed(event: keyboard::Event) -> Option<(String, bool)> {
                 n => format!("{n:?}"),
             },
             Key::Character(_) => match physical_key {
-                // digits by where they are: some keyboards want Shift for them
+                // Digits by where they are: some keyboards want Shift for them.
                 Physical::Code(Code::Digit1) => "1".into(),
                 Physical::Code(Code::Digit2) => "2".into(),
                 Physical::Code(Code::Digit3) => "3".into(),
@@ -213,7 +213,7 @@ pub fn pressed(event: keyboard::Event) -> Option<(String, bool)> {
                 Physical::Code(Code::Digit5) => "5".into(),
                 Physical::Code(Code::Digit6) => "6".into(),
                 Physical::Code(Code::Digit7) => "7".into(),
-                // letters by what they say, or by where they are when they aren't Latin
+                // Letters by what they say, or by where they are when they aren't Latin.
                 _ => key.to_latin(physical_key)?.to_uppercase().to_string(),
             },
             Key::Unidentified => return None,
@@ -245,7 +245,7 @@ impl App {
         let (_, start, len) = time::bar_of(&self.set, at);
         let to = if bar {
             match by < 0.0 {
-                // back to this bar's start first, if it's past it
+                // Back to this bar's start first, if it's past it.
                 true if at > start + 1e-6 => start,
                 true => time::bar_of(&self.set, (start - 1e-3).max(0.0)).1,
                 false => start + len,
@@ -253,7 +253,7 @@ impl App {
         } else {
             let step = if self.set.snap > 0.0 { self.set.snap } else { 0.25 };
             let n = at / step;
-            // onto the grid, from wherever it is
+            // Onto the grid, from wherever it is.
             (if by < 0.0 { (n - 1e-6).ceil() - 1.0 } else { (n + 1e-6).floor() + 1.0 }) * step
         };
         Some(Message::Seek(to.max(0.0)))
@@ -272,7 +272,7 @@ impl App {
         if self.on_notes() {
             return Some(Message::MoveNotes { keys: -by, beats: 0.0, copy: false });
         }
-        // down Browse's list, hearing each, once one has been heard
+        // Down Browse's list, hearing each, once one has been heard.
         if self.tab == Tab::Browse
             && self.panel
             && let Some(h) = &self.heard
@@ -311,7 +311,7 @@ impl App {
             }
             c.into()
         };
-        // three columns, as even as the groups allow
+        // Three columns, as even as the groups allow.
         let col = |of: &[usize]| {
             let mut c = column![].spacing(16).width(Fill);
             for i in of {
@@ -336,7 +336,7 @@ impl App {
 /// Keys drawn as keys.
 fn caps<'a>(keys: &str) -> Element<'a, Message> {
     let shown = super::tips::keys(keys);
-    // "Cmd++" ends in the plus key itself
+    // "Cmd++" ends in the plus key itself.
     let (rest, last) = match shown.strip_suffix("++") {
         Some(rest) => (Some(rest.to_string()), "+".to_string()),
         None => match shown.rsplit_once('+') {
@@ -391,15 +391,15 @@ mod tests {
         assert_eq!(press(c("z"), "Z", Code::KeyZ, cmd | shift).unwrap(), "Shift+Cmd+Z");
         assert_eq!(press(Key::Named(Named::ArrowUp), "", Code::ArrowUp, Modifiers::ALT).unwrap(), "Alt+Up");
         assert_eq!(press(Key::Named(Named::Space), " ", Code::Space, none).unwrap(), "Space");
-        // signs, wherever they're typed
+        // Signs, wherever they're typed.
         assert_eq!(press(c("/"), "?", Code::Slash, shift).unwrap(), "?");
         assert_eq!(press(c("ß"), "?", Code::Minus, shift).unwrap(), "?");
         assert_eq!(press(c("="), "=", Code::Equal, cmd).unwrap(), "Cmd++");
         assert_eq!(press(c("="), "+", Code::Equal, cmd | shift).unwrap(), "Cmd++");
-        // a French keyboard's digits, and a Russian one's letters
+        // A French keyboard's digits, and a Russian one's letters.
         assert_eq!(press(c("&"), "&", Code::Digit1, none).unwrap(), "1");
         assert_eq!(press(c("я"), "я", Code::KeyZ, cmd).unwrap(), "Cmd+Z");
-        // each of those does something
+        // Each of those does something.
         for k in ["Shift+Cmd+Z", "Alt+Up", "Space", "?", "Cmd++", "1", "Cmd+Z"] {
             assert!(find(k).is_some(), "{k}");
         }

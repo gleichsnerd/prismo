@@ -48,7 +48,7 @@ unsafe impl Sync for Module {}
 impl Drop for Module {
     fn drop(&mut self) {
         unsafe {
-            // the factory goes before the module's exit
+            // The factory goes before the module's exit.
             std::mem::ManuallyDrop::drop(&mut self.factory);
             let exit: Option<libloading::Symbol<unsafe extern "C" fn() -> bool>> = if cfg!(target_os = "macos") {
                 self.lib.get(b"bundleExit\0").ok()
@@ -128,7 +128,7 @@ pub fn module(path: &Path) -> Result<Arc<Module>, String> {
         #[cfg(all(unix, not(target_os = "macos")))]
         {
             if let Ok(entry) = lib.get::<unsafe extern "C" fn(*mut c_void) -> bool>(b"ModuleEntry\0") {
-                // it wants its own handle
+                // It wants its own handle.
                 let name = CString::new(binary(path).to_string_lossy().as_bytes()).unwrap_or_default();
                 let h = libc::dlopen(name.as_ptr(), libc::RTLD_LAZY | libc::RTLD_NOLOAD);
                 if !entry(h) {
@@ -381,7 +381,7 @@ impl IAttributeListTrait for Attrs {
         kResultOk
     }
     unsafe fn getBinary(&self, id: IAttributeList_::AttrID, data: *mut *const c_void, size: *mut uint32) -> tresult {
-        // the bytes stay in the map, which outlives the call
+        // The bytes stay in the map, which outlives the call.
         match self.map.borrow().get(&key(id)) {
             Some(Attr::Bin(v)) => {
                 unsafe {
@@ -461,7 +461,7 @@ fn stream_ptr(s: &ComWrapper<Stream>) -> *mut IBStream {
 
 /// The UI thread's end of the parameter queues, and what the plugin's window asks of us.
 struct Handler {
-    /// moves made in the plugin's window, for the sound
+    /// Moves made in the plugin's window, for the sound.
     to_audio: Mutex<rtrb::Producer<(u32, f64)>>,
     restart: AtomicBool,
     dirty: AtomicBool,
@@ -692,7 +692,7 @@ struct Shared {
     component: ComPtr<IComponent>,
     processor: ComPtr<IAudioProcessor>,
     controller: ComPtr<IEditController>,
-    /// the controller is the component (one object)
+    /// The controller is the component (one object).
     single: bool,
     _host: ComWrapper<HostApp>,
     handler: ComWrapper<Handler>,
@@ -736,9 +736,9 @@ pub struct Instance {
     pub info: Info,
     pub params: Vec<Param>,
     pub offers: Offers,
-    /// steps per parameter, by id (0: continuous)
+    /// Steps per parameter, by id (0: continuous).
     steps: HashMap<u32, i32>,
-    /// values the DAW set on the sound, for the controller (so the window shows them)
+    /// Values the DAW set on the sound, for the controller (so the window shows them).
     from_audio: Mutex<rtrb::Consumer<(u32, f64)>>,
 }
 
@@ -764,7 +764,7 @@ pub struct Processor {
     time: i64,
     started: bool,
     latency: u32,
-    /// the parameter each controller moves (then pressure, and the pitch wheel)
+    /// The parameter each controller moves (then pressure, and the pitch wheel).
     controllers: Vec<Option<u32>>,
 }
 unsafe impl Send for Processor {}
@@ -820,7 +820,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
             a.connect(b.as_ptr());
             b.connect(a.as_ptr());
         }
-        // the controller learns the component's state
+        // The controller learns the component's state.
         let s = stream(Vec::new());
         if component.getState(stream_ptr(&s)) == kResultOk {
             s.at.set(0);
@@ -835,7 +835,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         });
         controller.setComponentHandler(handler.as_com_ref::<IComponentHandler>().unwrap().as_ptr());
 
-        // buses: every output it has, the first input, notes in and out
+        // Buses: every output it has, the first input, notes in and out.
         let count = |t: i32, d: i32| component.getBusCount(t, d);
         let inputs = count(MediaTypes_::kAudio as i32, BusDirections_::kInput as i32);
         let outputs = count(MediaTypes_::kAudio as i32, BusDirections_::kOutput as i32);
@@ -855,7 +855,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         if notes {
             component.activateBus(MediaTypes_::kEvent as i32, BusDirections_::kOutput as i32, 0, 1);
         }
-        // (asked for in stereo; as many channels as it settled on)
+        // Asked for in stereo; as many channels as it settled on.
         let buses = |dir: i32, n: i32| -> Vec<(String, usize)> {
             (0..n)
                 .map(|i| {
@@ -1195,7 +1195,7 @@ impl Processor {
         self.push(e);
     }
     pub fn control(&mut self, ctl: Ctl, v: f32) {
-        // (VST3 has no controllers: the plugin says which of its parameters each one is)
+        // VST3 has no controllers: the plugin says which of its parameters each one is.
         let (n, v) = match ctl {
             Ctl::Pressure => (128, v),
             Ctl::Bend => (129, (v + 1.0) / 2.0),
@@ -1223,7 +1223,7 @@ impl Processor {
                         NoteExpressionTypeIDs_::kBrightnessTypeID
                     } as u32,
                     noteId: key as i32,
-                    // tuning is ten octaves each way
+                    // Tuning is ten octaves each way.
                     value: if bend { 0.5 + v as f64 / 240.0 } else { v as f64 },
                 };
             }
@@ -1289,7 +1289,7 @@ impl Processor {
             sh.processing.store(true, Ordering::Relaxed);
             self.started = true;
         }
-        // moves made in the plugin's window
+        // Moves made in the plugin's window.
         while let Ok((id, v)) = self.from_ui.pop() {
             self.changes.set(id, v);
             if let Some(i) = self.ids.iter().position(|x| *x == id) {
@@ -1336,7 +1336,7 @@ impl Processor {
         };
         unsafe { sh.processor.process(&mut data) };
         unsafe { (*self.events.list.get()).clear() };
-        // the notes it made
+        // The notes it made.
         for e in unsafe { &*self.out_events.list.get() } {
             let at = e.sampleOffset.clamp(0, n as i32 - 1) as u32;
             match e.r#type as u32 {
@@ -1433,7 +1433,7 @@ mod tests {
         assert!(rms > 1e-3, "it plays: {rms}");
         let s = inst.save().expect("a state");
         assert!(inst.load_state(&s));
-        // a move from the DAW reaches the sound and then the controller
+        // A move from the DAW reaches the sound and then the controller.
         let i = inst.params.iter().position(|p| p.spec.label.to_lowercase().contains("cutoff")).unwrap_or(0);
         proc.set_param(i, inst.params[i].spec.min);
         proc.process(None, &mut out, 256, false);

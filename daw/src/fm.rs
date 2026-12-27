@@ -68,7 +68,7 @@ pub const SOUNDS: &[(&str, &str, &str)] = &[
 ];
 
 const N: usize = 4;
-// each tone's own controls, then who bends whom, then the whole's
+// Each tone's own controls, then who bends whom, then the whole's.
 const EACH: usize = 7;
 const RATIO: usize = 0;
 const FINE: usize = 1;
@@ -128,7 +128,7 @@ pub fn main() -> &'static [ParamSpec] {
     static P: OnceLock<Vec<ParamSpec>> = OnceLock::new();
     P.get_or_init(|| {
         let mut v: Vec<ParamSpec> = specs()[WHOLE..].to_vec();
-        // the second tone's what there is to bend the first with, to begin with
+        // The second tone's what there is to bend the first with, to begin with.
         let one = |id: &str, name: &str| {
             let mut p = specs().iter().find(|p| p.id == id).unwrap().clone();
             p.label = name.into();
@@ -152,14 +152,14 @@ pub fn turn(p: &[f32], points: usize, start: bool) -> Vec<f32> {
     let level = |t: usize| if start { 1.0 } else { p[t * EACH + SUSTAIN] };
     let (mut last, mut before) = ([0f32; N], [0f32; N]);
     let mut out = vec![0f32; points];
-    // (once round first, for what bends itself to find its way)
+    // Once round first, for what bends itself to find its way.
     let n = points * 8;
     for i in 0..n * 2 {
         let x = (i % n) as f32 / n as f32;
         let mut now = [0f32; N];
         for t in 0..N {
             let by: f32 = (0..N).map(|a| far(p[BENDS + a * N + t]) * p[BRIGHT] * (last[a] + before[a]) * 0.5).sum();
-            // (a tone that isn't a whole number of turns is drawn as the nearest that is)
+            // A tone that isn't a whole number of turns is drawn as the nearest that is.
             now[t] = (TAU * (x * p[t * EACH + RATIO].round().max(1.0) + by)).sin() * level(t);
         }
         (before, last) = (last, now);
@@ -218,14 +218,14 @@ pub struct Fm {
     tuning: [f32; 128],
     bend: f32,
     volume: f32,
-    /// how far each bends each now: following the knobs, not jumping
+    /// How far each bends each now: following the knobs, not jumping.
     bends: [f32; N * N],
     heard: [f32; N],
     fresh: bool,
-    /// for the way down from twice the rate
+    /// For the way down from twice the rate.
     half: [[f32; 2]; TAPS],
     half_at: usize,
-    /// a half-band filter's taps, every other one: the ones between are nothing
+    /// A half-band filter's taps, every other one: the ones between are nothing.
     taps: [f32; 6],
 }
 
@@ -318,7 +318,7 @@ impl Fm {
 
     pub fn render_add(&mut self, out: &mut [f32], frames: usize) {
         let p = &self.p;
-        // twice as fast as it's heard: what's bent far goes very high, and would fold back down
+        // Twice as fast as it's heard: what's bent far goes very high, and would fold back down.
         let rate = self.rate * 2.0;
         let want: [f32; N * N] = std::array::from_fn(|i| far(p[BENDS + i]) * p[BRIGHT]);
         let hear: [f32; N] = std::array::from_fn(|t| p[t * EACH + HEARD]);
@@ -338,7 +338,7 @@ impl Fm {
             let x = p[WIDTH] * [-0.25, 0.4, 0.9, -0.9][t];
             (((1.0 - x) * PI / 4.0).sin() * 1.414, ((1.0 + x) * PI / 4.0).sin() * 1.414)
         });
-        // each note's tones: how fast they turn, and how far they go
+        // Each note's tones: how fast they turn, and how far they go.
         let mut by = [([0f32; N], [0f32; N], 0f32); VOICES];
         for (v, b) in self.voices.iter().zip(&mut by).filter(|x| x.0.on) {
             let n = v.key as f32 + self.tuning[v.key as usize & 127] + p[TUNE] + self.bend + v.bend;
@@ -362,7 +362,7 @@ impl Fm {
                 let (mut l, mut r) = (0.0, 0.0);
                 for (v, (speed, force, loud)) in self.voices.iter_mut().zip(&by).filter(|x| x.0.on) {
                     let mut now = [0f32; N];
-                    // (what bends itself goes by where it's been on average, or it screams)
+                    // What bends itself goes by where it's been on average, or it screams.
                     let from: [f32; N] = std::array::from_fn(|a| (v.last[a] + v.before[a]) * 0.5);
                     for t in 0..N {
                         let e = v.slope[t].step(slopes[t].0, slopes[t].1, slopes[t].2);
@@ -379,7 +379,7 @@ impl Fm {
                     }
                     let g = v.whole.step(whole.0, whole.1, whole.2) * v.left * loud;
                     for t in 0..N {
-                        // (as loud as it's set to be heard, whatever it does to the others)
+                        // As loud as it's set to be heard, whatever it does to the others.
                         let x = now[t] / force[t].max(0.05) * self.heard[t] * g;
                         l += x * sides[t].0;
                         r += x * sides[t].1;
@@ -442,7 +442,7 @@ mod tests {
         let x = play(&mut f, 0.5);
         let one = loud_at(&x, 220.0);
         assert!(one > 0.2 && loud_at(&x, 660.0) < one * 0.001, "pure");
-        // bent by one three times as fast, there's 220 either side of every 660
+        // Bent by one three times as fast, there's 220 either side of every 660.
         let mut f = Fm::new(RATE);
         for (id, v) in [("width", 0.0), ("2>1", 0.4), ("t2_ratio", 3.0)] {
             set(&mut f, id, v);
@@ -451,7 +451,7 @@ mod tests {
         play(&mut f, 0.1);
         let x = play(&mut f, 0.5);
         assert!(loud_at(&x, 880.0) > 0.05 && loud_at(&x, 440.0) > 0.05 && loud_at(&x, 660.0) < 0.005);
-        // by how much is what the sums say: the first of them is J1
+        // By how much is what the sums say: the first of them is J1.
         let far = far(0.4) * TAU;
         let j1: f32 =
             (0..1000).map(|i| (PI * i as f32 / 1000.0, i)).map(|(t, _)| (t - far * t.sin()).cos()).sum::<f32>()
@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn little_folds_back() {
-        // a high note, bent hard: next to nothing where nothing should be
+        // A high note, bent hard: next to nothing where nothing should be.
         let mut f = Fm::new(RATE);
         for (id, v) in [("width", 0.0), ("2>1", 0.45), ("t2_ratio", 1.0)] {
             set(&mut f, id, v);

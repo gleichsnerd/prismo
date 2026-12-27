@@ -35,10 +35,10 @@ pub fn bubble<'a>(
 enum State {
     #[default]
     Away,
-    /// pointed at since
+    /// Pointed at since
     Near(Instant),
     Shown,
-    /// pressed: that's enough said, till it's come back to
+    /// Pressed: that's enough said, till it's come back to.
     Pressed,
 }
 
@@ -132,7 +132,7 @@ impl Widget<Message, Theme, Renderer> for Bubble<'_> {
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         let shown = *tree.state.downcast_ref::<State>() == State::Shown;
         let [what, words] = &mut tree.children[..] else { return None };
-        // (a list that's open is what's wanted, not words about it)
+        // A list that's open is what's wanted, not words about it.
         let list = self.what.as_widget_mut().overlay(what, layout, renderer, viewport, by);
         if list.is_some() || !shown {
             return list;
@@ -154,7 +154,7 @@ fn place(size: Size, beside: Rectangle, at: Position, window: Size) -> Point {
     let (mid_x, mid_y) = (beside.center_x() - size.width / 2.0, beside.center_y() - size.height / 2.0);
     let (over, under) = (beside.y - size.height - GAP, beside.y + beside.height + GAP);
     let (x, y) = match at {
-        // (where there's no room on that side, the other: not over what's pointed at)
+        // Where there's no room on that side, the other: not over what's pointed at.
         Position::Bottom if under + size.height > window.height - EDGE && over >= EDGE => (mid_x, over),
         Position::Bottom => (mid_x, under),
         Position::Left => (beside.x - size.width - GAP, mid_y),

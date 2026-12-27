@@ -15,13 +15,13 @@ use crate::time;
 /// What goes round, and what's to be put back when it's done.
 pub struct Looping {
     clip: u64,
-    /// the song's own loop
+    /// The song's own loop.
     was: (f64, f64, bool),
-    /// only this much of the clip, in beats from where it starts
+    /// Only this much of the clip, in beats from where it starts.
     part: Option<(f64, f64)>,
-    /// that was round the whole song (so it's to be, however long the song is by then)
+    /// That was round the whole song (so it's to be, however long the song is by then).
     whole: bool,
-    /// only its track's heard: and who was solo before
+    /// Only its track's heard: and who was solo before.
     alone: Option<Vec<(u64, bool)>>,
 }
 
@@ -31,7 +31,7 @@ impl Looping {
         let end = if self.whole { s.length().max(self.was.1) } else { self.was.1 };
         (s.loop_start, s.loop_end, s.looping) = (self.was.0, end, self.was.2);
         if let Some(was) = &self.alone {
-            // (a track that's been made since was never solo)
+            // A track that's been made since was never solo.
             s.tracks.iter_mut().for_each(|t| t.solo = was.contains(&(t.id, true)));
         }
     }
@@ -63,20 +63,20 @@ impl App {
         self.to_keep(self.set.clone())
     }
 
-    /// Whether a clip has a place in the song to go round. (In the grid, clips do anyway.)
+    /// Whether a clip has a place in the song to go round. (In the grid, clips do anyway.).
     pub(super) fn can_loop(&self, clip: u64) -> bool {
         self.set.tracks.iter().any(|t| t.clips.iter().any(|c| c.id == clip))
     }
 
     /// What's picked in the open clip, if that's not all of it, for only that to go round: the bars
     /// some notes are in, or a stretch marked in a recording. In beats from where the clip starts.
-    /// (One note's always picked when it's been put in, and means nothing.)
+    /// (One note's always picked when it's been put in, and means nothing.).
     pub(super) fn part_to_loop(&self) -> Option<(u64, (f64, f64))> {
         let (_, c) = self.open_clip().filter(|(_, c)| self.can_loop(c.id))?;
         let (a, b) = if c.audio.is_some() {
             self.marked_in(c).map(|(a, b)| (a - c.start, b - c.start))?
         } else if self.notes.len() > 1 {
-            // (in a clip that repeats, where they're first heard)
+            // In a clip that repeats, where they're first heard.
             let skip = c.looped.map_or(0.0, |l| l.from);
             let picked = || self.notes.iter().filter_map(|i| c.notes.get(*i));
             let first = picked().map(|n| n.start - skip).reduce(f64::min)?;
@@ -99,7 +99,7 @@ impl App {
             self.status = "Your song's own loop is back".into();
             return Task::none();
         }
-        // (in the grid, a clip that's started goes round by itself)
+        // In the grid, a clip that's started goes round by itself.
         let chosen = self.open.or(self.selected.first().copied());
         if self.view == View::Clips {
             match chosen.filter(|c| self.set.slot(*c).is_some()) {
@@ -228,16 +228,16 @@ impl App {
     /// What goes round is the clip that's open, as long as it is now.
     pub(super) fn keep_looping(&mut self) {
         let Some(l) = &self.looping else { return };
-        // (while it's recorded into, it's that one, whatever's looked at meanwhile)
+        // While it's recorded into, it's that one, whatever's looked at meanwhile.
         let which = if self.recording { Some(l.clip) } else { self.open };
         let Some(open) = which.filter(|c| self.can_loop(*c)) else {
             return self.end_loop();
         };
         let (another, alone) = (open != l.clip, l.alone.is_some());
         let Some((t, c)) = self.set.clip(open) else { return };
-        // (once round what repeats is enough)
+        // Once round what repeats is enough.
         let once = c.looped.map_or(c.length, |l| l.end - l.from).min(c.length).max(0.25);
-        // (only a part of it, if that's what was asked for, and it's there still)
+        // Only a part of it, if that's what was asked for, and it's there still.
         let part = l.part.filter(|p| !another && p.0 < c.length - 0.25);
         let (a, b) = part.map_or((0.0, once), |(a, b)| (a, b.min(c.length)));
         let (track, from, to) = (t.id, c.start + a, c.start + b);
@@ -248,7 +248,7 @@ impl App {
             let name = self.set.clip(open).map(|(_, c)| c.name.clone()).unwrap_or_default();
             self.status = format!("{name} goes round now");
         }
-        // (this is asked all the time, so nothing's done unless something's changed)
+        // This is asked all the time, so nothing's done unless something's changed.
         let around = (self.set.loop_start, self.set.loop_end, self.set.looping) == (from, to, true);
         let heard = if alone { edit::family(&self.set, track) } else { vec![] };
         let right = !alone || self.set.tracks.iter().all(|t| t.solo == heard.contains(&t.id));
@@ -259,8 +259,8 @@ impl App {
             }
             self.sync();
         }
-        // it's to be heard from its start, if where it's playing is somewhere else (a count-in comes
-        // before it)
+        // It's to be heard from its start, if where it's playing is somewhere else (a count-in comes
+        // before it).
         let away = another || self.playhead < from - 0.01 || self.playhead > to + 0.5;
         if self.playing && away && !self.recording {
             self.playhead = from;
@@ -290,7 +290,7 @@ mod tests {
             assert!(app.status.contains(says), "{}", app.status);
             app.status.clear();
             let _ = app.update(Message::LoopAlone);
-            // (alone, somebody else's solo is no matter)
+            // Alone, somebody else's solo is no matter.
             assert_eq!(app.status.contains(says), !says.starts_with("Only"), "{}", app.status);
         }
         let mut app = App::new(Set::demo(), None, false);
@@ -309,7 +309,7 @@ mod tests {
         app.playing = true;
         let around = |a: &App| (a.set.loop_start - c.start, a.set.loop_end - c.start);
         let _ = app.update(Message::OpenClip(c.id));
-        // the second bar, and some of the third
+        // The second bar, and some of the third.
         let at = |from: f64, to: f64| {
             let its = |n: &crate::model::Note| n.start >= from && n.start < to;
             c.notes.iter().enumerate().filter(|(_, n)| its(n)).map(|(i, _)| i).collect::<Vec<_>>()
@@ -320,14 +320,14 @@ mod tests {
         let _ = app.update(Message::LoopClip);
         assert_eq!(around(&app), (4.0, 12.0), "{}", app.status);
         assert_eq!(app.playhead, c.start + 4.0);
-        // it's that part still, whatever's picked while it goes round
+        // It's that part still, whatever's picked while it goes round.
         app.notes = at(0.0, 4.0);
         let _ = app.update(Message::Tick);
         assert_eq!(around(&app), (4.0, 12.0));
-        // played from the rest of the clip, it's left
+        // Played from the rest of the clip, it's left.
         let _ = app.update(Message::Seek(c.start + 13.0));
         assert_eq!((app.clip_loops(), app.playhead), (None, c.start + 13.0));
-        // one note, or all of them, is all of it
+        // One note, or all of them, is all of it.
         for picked in [vec![0], (0..c.notes.len()).collect()] {
             app.notes = picked;
             assert_eq!(app.part_to_loop(), None);
@@ -335,14 +335,14 @@ mod tests {
             assert_eq!(around(&app), (0.0, c.length));
             let _ = app.update(Message::LoopClip);
         }
-        // another clip's all of that
+        // Another clip's all of that.
         app.notes = at(4.0, 8.0);
         let _ = app.update(Message::LoopClip);
         let other = app.set.tracks[0].clips[0].clone();
         let _ = app.update(Message::OpenClip(other.id));
         assert_eq!((app.set.loop_start, app.set.loop_end), (other.start, other.start + other.length));
         let _ = app.update(Message::LoopClip);
-        // what's marked in a recording, just as it's marked
+        // What's marked in a recording, just as it's marked.
         let _ = app.update(Message::AddTrack(crate::model::Kind::Audio, crate::model::Instrument::kit()));
         let sung = edit::lay_recording(&mut app.set, app.track.unwrap(), 7001, 40.0, 8.0, 0.0).unwrap();
         let _ = app.update(Message::OpenClip(sung));
@@ -361,7 +361,7 @@ mod tests {
         app.playing = true;
         let _ = app.update(Message::LoopBeats(4.0, 8.0));
         assert_eq!((app.set.loop_start, app.set.loop_end), (c.start + 4.0, c.start + 8.0));
-        // moved along, and to all of it, and back
+        // Moved along, and to all of it, and back.
         let _ = app.update(Message::LoopBeats(8.0, 12.0));
         assert_eq!((app.set.loop_start, app.set.loop_end), (c.start + 8.0, c.start + 12.0));
         let _ = app.update(Message::LoopBeats(0.0, c.length));
@@ -376,7 +376,7 @@ mod tests {
             }
         }
         let _ = app.update(Message::Tick);
-        // (it stays there till it's stopped)
+        // It stays there till it's stopped.
         let _ = app.update(Message::LoopBeats(0.0, 4.0));
         assert_eq!(app.set.loop_start, c.start + 4.0);
         let _ = app.update(Message::Stop);

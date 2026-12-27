@@ -28,7 +28,7 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 }
 
 fn track_bytes(mut events: Vec<(u32, u8, Vec<u8>)>) -> Vec<u8> {
-    // (tick, order, bytes): note-offs before note-ons at the same tick
+    // (tick, order, bytes): note-offs before note-ons at the same tick.
     events.sort_by_key(|e| (e.0, e.1));
     let mut d = Vec::new();
     let mut last = 0;
@@ -78,7 +78,7 @@ pub fn drum_out(key: u8) -> u8 {
 /// its own channel, the Kit's on 10).
 pub fn export(set: &Set) -> Vec<u8> {
     let mut tracks = Vec::new();
-    // tempo and meter
+    // Tempo and meter
     let mut ev = vec![(0, 0, meta(0x03, set.name.as_bytes()))];
     let tempo = |bpm: f64| {
         let us = (60_000_000.0 / bpm).round() as u32;
@@ -87,7 +87,7 @@ pub fn export(set: &Set) -> Vec<u8> {
     ev.push((0, 1, tempo(set.tempo)));
     let mut was = 0.0;
     for c in &set.tempo_changes {
-        // a slide, as steps a quarter of a beat apart
+        // A slide, as steps a quarter of a beat apart.
         let mut b = was;
         while c.smooth && b < c.beat {
             ev.push((ticks(b), 1, tempo(time::tempo_at(set, b + 0.125))));
@@ -128,7 +128,7 @@ pub fn export(set: &Set) -> Vec<u8> {
                 ev.push((ticks(e).max(ticks(s) + 1), 1, vec![0x80 | ch, key, 0]));
             }
             for m in &c.moved {
-                // lines, as steps a thirty-second of a beat apart
+                // Lines, as steps a thirty-second of a beat apart.
                 let mut last = None;
                 for k in 0..(c.length * 32.0).ceil() as u32 {
                     let b = k as f64 / 32.0;
@@ -171,7 +171,7 @@ fn meta(kind: u8, data: &[u8]) -> Vec<u8> {
 #[derive(Debug, Default)]
 pub struct Imported {
     pub tracks: Vec<(String, u8, Vec<Note>)>,
-    /// each track's controllers (over beats from the start), in the same order
+    /// Each track's controllers (over beats from the start), in the same order.
     pub moved: Vec<Vec<Moved>>,
     pub tempos: Vec<TempoChange>,
     pub meters: Vec<(f64, u32, u32)>,
@@ -261,7 +261,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
                             Some((Ctl::Bend, x as f32 / 8192.0))
                         }
                         0xd0 => Some((Ctl::Pressure, seven(data[0]))),
-                        // (bank and data-entry numbers, and orders, aren't movements)
+                        // Bank and data-entry numbers, and orders, aren't movements.
                         0xb0 if !matches!(data[0], 0 | 6 | 32 | 38 | 96..) => Some((Ctl::Cc(data[0]), seven(data[1]))),
                         _ => None,
                     };
@@ -288,7 +288,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
                 }
             }
         }
-        // one imported track per channel used
+        // One imported track per channel used.
         let mut chans: Vec<u8> = notes.iter().map(|(c, _)| *c).collect();
         chans.sort();
         chans.dedup();
@@ -300,7 +300,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
             for (_, ctl, p) in moves.iter().filter(|m| m.0 == ch) {
                 match mine.iter_mut().find(|m| m.ctl == *ctl) {
                     Some(m) => {
-                        // steps in the file are steps here
+                        // Steps in the file are steps here.
                         let last = m.points[m.points.len() - 1];
                         if p.beat - last.beat > 0.1 {
                             m.points.push(Point { beat: p.beat - 0.01, value: last.value, bend: 0.0 });
@@ -313,7 +313,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
             for m in &mut mine {
                 crate::edit::thin(&mut m.points, 0.004);
             }
-            // (one that only says where it rests isn't worth a lane)
+            // One that only says where it rests isn't worth a lane.
             mine.retain(|m| m.points.iter().any(|p| (p.value - m.ctl.rest()).abs() > 0.02));
             out.moved.push(mine);
         }

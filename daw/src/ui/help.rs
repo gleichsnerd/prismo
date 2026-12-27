@@ -11,7 +11,7 @@ use super::style::*;
 use super::{App, Message, View};
 
 /// The tour: a page each, with the view it shows. (What's in “these” is what's written on the screen: a
-/// test holds it to that.)
+/// test holds it to that.).
 pub const TOUR: &[(&str, &str, Option<View>)] = &[
     (
         "Your song, seen six ways",
@@ -162,7 +162,7 @@ impl App {
         let body: Element<'_, Message> = if page < n {
             let (title, words, _) = TOUR[page];
             column![
-                // (up here, where they stay put: the pages are longer and shorter)
+                // Up here, where they stay put: the pages are longer and shorter.
                 row![
                     text(format!("Tour · {} of {n}. The arrow keys turn the page", page + 1))
                         .size(11)
@@ -272,7 +272,7 @@ mod tests {
             }
         }
         assert!(names > 20);
-        // each page at the top has its say
+        // Each page at the top has its say.
         for v in ["Arrange", "Clips", "Studio", "Mixer", "Stage", "Code"] {
             assert!(TOUR.iter().any(|t| t.0.contains(v)), "{v}");
         }

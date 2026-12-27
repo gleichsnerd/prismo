@@ -57,7 +57,7 @@ fn key(app: &mut App, k: &str) {
 
 /// Every page there is, with something on each.
 fn pages() -> Vec<(String, App)> {
-    // files of their own, with a song in the recent ones, whatever else has been run here
+    // Files of their own, with a song in the recent ones, whatever else has been run here.
     static OWN: std::sync::Once = std::sync::Once::new();
     OWN.call_once(|| {
         let dir = std::env::temp_dir().join(format!("prismo-reader-{}", std::process::id()));
@@ -65,7 +65,7 @@ fn pages() -> Vec<(String, App)> {
         std::fs::create_dir_all(dir.join("prismo")).unwrap();
         std::fs::write(&song, Set::demo().to_json()).unwrap();
         std::fs::write(dir.join("prismo/recent.json"), serde_json::to_string(&[song]).unwrap()).unwrap();
-        // (before anything has read it: every test makes its pages first)
+        // Before anything has read it: every test makes its pages first.
         unsafe { std::env::set_var("XDG_DATA_HOME", dir) };
     });
     let mut out = vec![];
@@ -126,7 +126,7 @@ fn everything_has_a_name() {
     for (page, app) in places().into_iter().map(|(n, make)| (n, make())) {
         let all = look(&app);
         bad.extend(say::nameless().into_iter().map(|n| format!("{page}: {n}")));
-        // (the finder's own list and the start screen have few, and the rest have plenty)
+        // The finder's own list and the start screen have few, and the rest have plenty.
         let does = all.iter().filter(|n| n.does()).count();
         assert!(does >= 2, "{page}: {does} things to do");
         let mut keys: Vec<u64> = all.iter().map(|n| n.key).collect();
@@ -139,7 +139,7 @@ fn everything_has_a_name() {
                 bad.push(format!("{page}: only called {:?} ({:?}, {})", n.name, n.role, n.about));
             }
         }
-        // what a reader's told is a whole tree: the tree's own check says so
+        // What a reader's told is a whole tree: the tree's own check says so.
         let told = prismo_daw::reader::tree(&all, all.iter().find(|n| n.does()).map(|n| n.key), "Ready", 2.0);
         let _ = accesskit_consumer::Tree::new(told, true);
     }
@@ -154,7 +154,7 @@ fn everything_has_a_name() {
 #[test]
 fn a_song_without_a_mouse() {
     let mut app = App::new(Set::demo(), None, false);
-    // Tab hides the panel, until F6 has it go round
+    // Tab hides the panel, until F6 has it go round.
     key(&mut app, "F6");
     assert!(app.round.on);
     let all = look(&app);
@@ -172,7 +172,7 @@ fn a_song_without_a_mouse() {
     key(&mut app, "Escape");
     assert!(!app.round.on);
 
-    // a fader, a button that stays, and a list, by name
+    // A fader, a button that stays, and a list, by name.
     let bass = app.set.tracks.iter().position(|t| t.name == "Bass").unwrap();
     let was = app.set.tracks[bass].volume;
     ask(&mut app, "Track Bass", "Volume", Ask::Step(-1.0));
@@ -182,7 +182,7 @@ fn a_song_without_a_mouse() {
     let mute = look(&app).into_iter().find(|n| n.name.starts_with("Mute")).unwrap();
     ask(&mut app, "Track Bass", &mute.name, Ask::Press);
     assert!(app.set.tracks[bass].mute);
-    // a list opens as one that can be searched, and picking from it does what it says
+    // A list opens as one that can be searched, and picking from it does what it says.
     ask(&mut app, "Track Bass", "Sound", Ask::Options);
     assert_eq!(app.offer.as_ref().unwrap().0, "Sound");
     let dialog = look(&app);
@@ -194,7 +194,7 @@ fn a_song_without_a_mouse() {
     let _ = app.update(Message::OpenPalette);
     assert!(app.offer.is_none());
     let _ = app.update(Message::ClosePalette);
-    // a clip is opened, and a note in it chosen and moved
+    // A clip is opened, and a note in it chosen and moved.
     ask(&mut app, "Clips", "Line on Bass", Ask::Press);
     assert_eq!(app.open, Some(app.set.tracks[bass].clips[0].id));
     let note = look(&app).into_iter().find(|n| n.about.contains("chooses it")).unwrap();
@@ -204,7 +204,7 @@ fn a_song_without_a_mouse() {
     let before = app.set.tracks[bass].clips[0].notes[i].key;
     let _ = app.update(Message::Key("Alt+Up".into()));
     assert_eq!(app.set.tracks[bass].clips[0].notes[i].key, before + 1);
-    // and a new track, from nothing
+    // And a new track, from nothing.
     let n = app.set.tracks.len();
     ask(&mut app, "", "Drums", Ask::Press);
     assert_eq!((app.set.tracks.len(), app.set.tracks[n].kind), (n + 1, Kind::Instrument));
@@ -217,7 +217,7 @@ fn buttons_are_big_enough() {
     for (page, app) in places().into_iter().map(|(n, make)| (n, make())) {
         for n in look(&app) {
             let b = n.bounds;
-            // (what's scrolled out of sight has no size)
+            // What's scrolled out of sight has no size.
             if n.does()
                 && matches!(n.role, Role::Button | Role::Choice)
                 && b.height > 0.0
@@ -240,7 +240,7 @@ fn adding_a_track_is_in_sight() {
     let all = look(&app);
     let find = |n: &str| all.iter().find(|x| x.name == n).unwrap_or_else(|| panic!("no {n}")).bounds;
     let (more, tabs) = (find("More…"), find("Browse"));
-    // (what's cut off is seen by how tall it is)
+    // What's cut off is seen by how tall it is.
     assert!(more.height > 21.5 && more.y + more.height < tabs.y, "{more:?}");
 }
 
@@ -309,8 +309,8 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
             }),
         );
     }
-    // everything a clip's tools can have beside them: it loops, it has copies that differ, and all that's
-    // in the menu's on
+    // Everything a clip's tools can have beside them: it loops, it has copies that differ, and all that's
+    // in the menu's on.
     for (track, name) in [(1, "notes"), (2, "drums")] {
         add(
             format!("Clip of {name}, all at once"),
@@ -389,7 +389,7 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
         "changed one of several copies".into(),
         Box::new(|a| {
             let _ = a.update(Message::MakeSong);
-            // (one with a scale to choose from as well: there's the most beside it)
+            // One with a scale to choose from as well: there's the most beside it.
             let c = a.set.tracks[1].clips[1].id;
             let _ = a.update(Message::OpenClip(c));
             let _ = a.update(Message::DeleteNote(0));
@@ -480,7 +480,7 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
     use prismo_daw::ui::guide::Tool;
     for tool in [Tool::Timing, Tool::Feel, Tool::Rhythm, Tool::Pitch, Tool::Chords, Tool::Swap, Tool::Ideas] {
         for (i, of) in [(0, "chords"), (2, "drums")] {
-            // (drums have no chords to change)
+            // Drums have no chords to change.
             if tool == Tool::Swap && i == 2 {
                 continue;
             }
@@ -491,7 +491,7 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
                     let _ = a.update(Message::OpenClip(c));
                     let of = MenuOf::Notes(Some(tool));
                     if tool == Tool::Swap {
-                        // (it's for a note that's in hand)
+                        // It's for a note that's in hand.
                         let _ = a.update(Message::NoteMenu(Some(0)));
                         let _ = a.update(Message::MenuPage(of));
                         return;
@@ -587,7 +587,7 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
 /// No button leaves anybody wondering whether it was pressed: something changes, or it says why not.
 #[test]
 fn no_button_is_dead() {
-    // (at the start and stopped already, and the track that's open)
+    // At the start and stopped already, and the track that's open.
     let fine = ["Stop", "To the start", "Pad"];
     let (mut dead, mut nameless, mut open, mut undone) = (vec![], vec![], vec![], 0);
     let mut been = std::collections::HashSet::new();
@@ -599,7 +599,7 @@ fn no_button_is_dead() {
             {
                 continue;
             }
-            // (afresh each time: they're the same but for what's been pressed)
+            // Afresh each time: they're the same but for what's been pressed.
             let mut app = make();
             app.status.clear();
             let before = look(&app);
@@ -620,8 +620,8 @@ fn no_button_is_dead() {
             if app.set == was && nothing {
                 dead.push(format!("{page}: {:?}", b.name));
             }
-            // and one Undo has it back (but a song begun afresh, or the code itself, isn't a step, nor
-            // is what's only so while a clip goes round)
+            // And one Undo has it back (but a song begun afresh, or the code itself, isn't a step, nor
+            // is what's only so while a clip goes round).
             if app.kept() != kept && !word.is_empty() {
                 let _ = app.update(Message::Undo);
                 assert!(app.kept() == kept, "{page}: {:?} isn't undone by one Undo", b.name);
@@ -696,10 +696,10 @@ fn what_is_come_to_can_be_seen() {
             }
         };
         let all: Vec<Node> = look(&mut ui);
-        // (each of the hundreds of sounds to hear is like the last)
+        // Each of the hundreds of sounds to hear is like the last.
         let some = all.iter().filter(|n| n.does() && !n.scrolls.is_empty() && n.role != Role::Item);
         for n in some.step_by(if all.len() > 400 { 9 } else { 1 }) {
-            // from wherever the page was left
+            // From wherever the page was left.
             let now = look(&mut ui).into_iter().find(|x| x.key == n.key).expect("it's still there");
             let mut op = say::reveal(&now);
             let mut op: Box<dyn Operation> = Box::new(op_of(&mut op));
@@ -707,7 +707,7 @@ fn what_is_come_to_can_be_seen() {
             drop(op);
             let is = look(&mut ui).into_iter().find(|x| x.key == n.key).expect("it's still there").bounds;
             went += (is != now.bounds) as usize;
-            // (the start screen has no strip along the bottom)
+            // The start screen has no strip along the bottom.
             let strip = if app.home { 0.0 } else { 28.0 };
             if is.x < 0.0 || is.y < 0.0 || is.x + is.width > size.width || is.y + is.height > size.height - strip {
                 hidden.push(format!("{page}: {:?} {is:?}", n.name));
@@ -718,7 +718,7 @@ fn what_is_come_to_can_be_seen() {
     assert!(went > 30, "{went}");
 }
 
-/// (a borrowed operation, as one)
+/// A borrowed operation, as one.
 fn op_of(op: &mut say::Reveal) -> impl Operation + '_ {
     black_box(op)
 }
@@ -743,7 +743,7 @@ fn every_button_has_its_room() {
     };
     let mut wide = std::collections::HashMap::new();
     let mut bad = vec![];
-    // (the bar along the bottom is over whatever doesn't fit above it)
+    // The bar along the bottom is over whatever doesn't fit above it.
     const BAR: f32 = 30.0;
     let mut in_bar = std::collections::HashSet::new();
     for (_, make) in places().into_iter().take(12) {
@@ -751,14 +751,14 @@ fn every_button_has_its_room() {
         let all = look_at(&app, iced::Size::new(1480.0, 940.0));
         in_bar.extend(all.into_iter().filter(|n| n.bounds.y >= 940.0 - BAR).map(|n| n.name));
     }
-    // (the first is wide enough for anything: what the rest are held to)
+    // The first is wide enough for anything: what the rest are held to.
     for (w, h) in
         [(2400, 1300), (1100, 700), (1180, 720), (1280, 800), (1366, 768), (1440, 820), (1512, 900), (1728, 1000)]
     {
         let size = iced::Size::new(w as f32, h as f32);
         for (page, mut app) in places().into_iter().map(|(n, make)| (n, make())) {
             let _ = app.update(Message::Resized(size));
-            // (the bar along the top is made to have less on it; two alike, there's no telling apart)
+            // The bar along the top is made to have less on it; two alike, there's no telling apart.
             let all = look_at(&app, size);
             let once = |n: &Node| all.iter().filter(|o| o.name == n.name).count() == 1;
             for n in all.iter().filter(|n| n.role == Role::Button && n.bounds.y > 45.0 && once(n)) {
@@ -774,7 +774,7 @@ fn every_button_has_its_room() {
                     && b.height > 0.0
                     && b.y + b.height > bar + 0.5
                     && !(b.y >= bar && in_bar.contains(&n.name));
-                // (and one with no size at all has been squeezed out, unless it's scrolled away)
+                // And one with no size at all has been squeezed out, unless it's scrolled away.
                 let gone = n.scrolls.is_empty() && (b.height < 1.0 || b.width < 1.0);
                 let off = off || under || gone;
                 let tight = wide.get(&k).is_some_and(|o| {
@@ -805,7 +805,7 @@ fn no_list_or_slider_is_dead() {
             if !been.insert((b.role, b.name.clone(), b.about.clone())) {
                 continue;
             }
-            // (what there's one of, a computer without a microphone say, is no choice)
+            // What there's one of, a computer without a microphone say, is no choice.
             if b.role == Role::Choice && through(&app, say::ask(b.key, Ask::Options)).len() < 2 {
                 assert_ne!(b.name, "Which controls", "{page}: a choice of one");
                 continue;
@@ -923,7 +923,7 @@ fn no_shortcut_is_dead() {
             let (was, before, looked) = (app.set.clone(), state(&app), look(&app));
             let task = app.update(Message::Key(k.keys[0].into()));
             let later = iced_test::runtime::task::into_stream(task).is_some();
-            // at the start, the top or where it goes already; or only for going round
+            // At the start, the top or where it goes already; or only for going round.
             let fine = match k.keys[0] {
                 "Home" | "Left" | "Shift+Left" | "Up" | "Escape" | "Shift+Tab" => true,
                 "Enter" => !place.ends_with("a clip"),

@@ -15,7 +15,7 @@ use crate::params::{ParamSpec, Real};
 /// A control set as a person would: to an amount, or a choice.
 #[derive(Clone, Copy, Debug)]
 pub enum V {
-    /// in its own unit (a percentage from 0 to 1)
+    /// In its own unit (a percentage from 0 to 1).
     N(f32),
     S(&'static str),
 }
@@ -382,7 +382,7 @@ fn value(p: &ParamSpec, v: V) -> Option<f32> {
 }
 
 /// The controls a name stands for. (The parametric EQ's bands each have a Freq, a Gain and a Q:
-/// "Gain 2" is the second band's.)
+/// "Gain 2" is the second band's.).
 fn find(params: &[ParamSpec], label: &str) -> Option<usize> {
     params.iter().position(|p| p.label == label).or_else(|| {
         let (name, band) = label.rsplit_once(' ')?;
@@ -391,7 +391,7 @@ fn find(params: &[ParamSpec], label: &str) -> Option<usize> {
 }
 
 fn made(kind: &str, set: Set) -> Option<Device> {
-    // ("2:reverb" is for the second part of the split before it)
+    // "2:reverb" is for the second part of the split before it.
     let (part, kind) = match kind.split_once(':') {
         Some((n, k)) => (Some(n.parse::<u8>().ok()? - 1), k),
         None => (None, kind),
@@ -462,7 +462,7 @@ pub fn keep(kind: Option<&str>, name: &str, devices: &[Device]) -> Result<(), St
     }
     std::fs::create_dir_all(dir(kind)).map_err(|e| e.to_string())?;
     // (what one listens to is a track of this song's, and means nothing in another)
-    // (one effect by itself is no part of anything)
+    // (one effect by itself is no part of anything).
     let part = |d: &Device| d.part.filter(|_| kind.is_none());
     let devices = devices.iter().map(|d| Device { id: 0, sidechain: None, part: part(d), ..d.clone() }).collect();
     let text = serde_json::to_string_pretty(&Kept { name: name.into(), devices }).map_err(|e| e.to_string())?;
@@ -476,10 +476,10 @@ pub fn forget(kind: Option<&str>, name: &str) -> Result<(), String> {
 }
 
 /// An effect's settings, or a chain, by name: one's own before a ready-made one. (Their ids are
-/// all 0: they're for whoever adds them to give.)
+/// all 0: they're for whoever adds them to give.).
 pub fn get(kind: Option<&str>, name: &str) -> Option<Vec<Device>> {
     if let Some(k) = read(&file(kind, name)) {
-        // (from a newer Prismo, or by hand: only what's known here)
+        // From a newer Prismo, or by hand: only what's known here.
         return Some(k.devices.into_iter().filter(|d| crate::devices::spec(&d.kind).is_some()).collect());
     }
     match kind {
@@ -499,7 +499,7 @@ mod tests {
     fn ready_made_ones_are_what_they_say() {
         for (kind, sets) in READY {
             for (name, set) in *sets {
-                // (one is what the effect comes as, named so it can be gone back to)
+                // One is what the effect comes as, named so it can be gone back to.
                 let same = *name == "Roll into the next bar";
                 let d = made(kind, set).unwrap_or_else(|| panic!("{kind}: {name}"));
                 let new = crate::devices::spec(kind).unwrap().defaults();

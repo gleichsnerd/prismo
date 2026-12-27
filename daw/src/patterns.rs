@@ -90,7 +90,7 @@ pub const ALL: &[Pattern] = &[
     p(Part::Melody, "Question and answer", "0.2.2 2.2.4 4.6.7|8.2.7 10.2.4 12.4.2"),
     p(Part::Melody, "Falling tune", "0.3.9 3.3.7 6.2.4 8.8.2"),
     p(Part::Melody, "Busy tune", "0.1.0 1.1.2 2.2.4 4.1.7 5.1.4 6.2.2 8.1.4 9.1.7 10.2.9 12.4.7"),
-    // (in bars of three)
+    // In bars of three.
     p(Part::Drums, "Waltz beat", "36 X........... 38 ....x...x... 40 x...x...x..."),
     p(Part::Bass, "Waltz bass", "0.4.0"),
     p(Part::Chords, "Waltz chords", "4.3.0 8.3.0"),
@@ -146,9 +146,9 @@ const SCALE: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
 /// The key a tune's in, and the four chords it goes over, a bar each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Harmony {
-    /// the major scale whose notes it has, by its first (0 is C). A minor key's are its relative's
+    /// The major scale whose notes it has, by its first (0 is C). A minor key's are its relative's.
     pub scale: u8,
-    /// the chords' roots, as steps up that scale
+    /// The chords' roots, as steps up that scale.
     pub chords: [u8; 4],
 }
 
@@ -194,7 +194,7 @@ impl Harmony {
             .collect();
         let mut clips: Vec<&Clip> =
             tracks.iter().flat_map(|t| &t.clips).filter(|c| !c.mute && Some(c.id) != skip).collect();
-        // (none on the timeline: what's first on each track of the grid)
+        // None on the timeline: what's first on each track of the grid.
         if clips.iter().all(|c| c.notes.is_empty()) {
             clips =
                 tracks.iter().filter_map(|t| t.slots.first().map(|s| &s.clip)).filter(|c| Some(c.id) != skip).collect();
@@ -216,7 +216,7 @@ impl Harmony {
                 let main = |w: [f64; 7]| (0..7).map(|i| of(i) * w[i]).sum::<f64>();
                 (k, inside * 100.0 + main(MAJOR).max(main(MINOR)))
             })
-            // (the first of those that are the same)
+            // The first of those that are the same.
             .fold((0, f64::MIN), |best, x| if x.1 > best.1 + 1e-9 { x } else { best })
             .0;
         let first = clips.iter().filter(|c| !c.notes.is_empty()).map(|c| c.start).fold(f64::MAX, f64::min);
@@ -224,12 +224,12 @@ impl Harmony {
         let chord = |from: f64| {
             let (much, low) = heard(&clips, from, from + bar);
             let sum: f64 = much.iter().sum();
-            // (a passing note isn't a chord)
+            // A passing note isn't a chord.
             (sum > 0.4).then(|| {
                 let note = |step: usize| (scale as usize + SCALE[step % 7] as usize) % 12;
                 let fits = |s: usize| {
                     let deep = low.is_some_and(|l| l as usize % 12 == note(s)) as u8 as f64;
-                    // (the one with a flat fifth's hardly ever what's meant)
+                    // The one with a flat fifth's hardly ever what's meant.
                     let odd = if s == 6 { 0.25 } else { 0.0 };
                     (much[note(s)] * 1.1 + much[note(s + 2)] + much[note(s + 4)]) / sum + deep * 0.3 - odd
                 };
@@ -241,7 +241,7 @@ impl Harmony {
         if chords.iter().all(Option::is_none) {
             chords = std::array::from_fn(|i| chord(first + i as f64 * 4.0));
         }
-        // a bar with nothing in it goes on with the chord before; a loop goes round
+        // A bar with nothing in it goes on with the chord before; a loop goes round.
         let last = chords.iter().rev().flatten().next().copied();
         let mut now = last;
         let chords = std::array::from_fn(|i| {
@@ -325,7 +325,7 @@ impl Pattern {
                 let key: u8 = w[0].parse().expect("a drum's key");
                 let line: Vec<char> = w[1].chars().collect();
                 for i in 0..2 * steps {
-                    // (a line may be more than a bar)
+                    // A line may be more than a bar.
                     let (bar, step) = ((i / steps) as usize, (i % steps) as usize);
                     let from = bar % (line.len() / 16).max(1) * 16;
                     let v = match line[from + step % line.len().min(16)] {
@@ -347,7 +347,7 @@ impl Pattern {
                 let which = n[2];
                 for n0 in (n[0]..steps).step_by(16) {
                     let (at, long) = ((bar as i32 * steps + n0) as f64, n[1].min(steps - n0) as f64 - 0.1);
-                    // a little weight on the beat
+                    // A little weight on the beat.
                     let v = if n[0] % 8 == 0 { 0.85 } else { 0.72 };
                     match self.part {
                         Part::Bass => out.push(note(
@@ -395,7 +395,7 @@ mod tests {
         let all = [[57, 60, 64, 69], [57, 60, 65, 69], [55, 60, 64, 67], [55, 59, 62, 67]];
         assert_eq!(h.chords.map(|c| h.chord(c)), all);
         assert_eq!(Harmony::of(&Set::default(), 0.0), None);
-        // and a song of just those is heard to be
+        // And a song of just those is heard to be.
         let s = song(&[&[57, 60, 64], &[53, 57, 60], &[48, 52, 55], &[55, 59, 62]]);
         assert_eq!(Harmony::of(&s, 0.0), Some(h));
     }
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn tunes_go_with_the_song() {
         let rounds: [&[[i32; 3]]; 4] = [
-            // I V vi IV, and i VI III VII, and ii V I I, and i iv v i
+            // I V vi IV, and i VI III VII, and ii V I I, and i iv v i.
             &[[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12]],
             &[[9, 12, 16], [5, 9, 12], [0, 4, 7], [7, 11, 14]],
             &[[2, 5, 9], [7, 11, 14], [0, 4, 7], [0, 4, 7]],
@@ -422,7 +422,7 @@ mod tests {
                 let major: Vec<u8> = SCALE.iter().map(|x| ((x + up) % 12) as u8).collect();
                 for p in ALL.iter().filter(|p| p.part != Part::Drums) {
                     for n in p.notes(Some(h)) {
-                        // (four chords may leave one note of the scale open)
+                        // Four chords may leave one note of the scale open.
                         let bar = &bars[(n.start / 4.0) as usize];
                         let near = major.contains(&(n.key % 12)) || bar.iter().any(|b| b % 12 == n.key % 12);
                         assert!(near, "{} up {up}: {}", p.name, n.key);
@@ -441,7 +441,7 @@ mod tests {
     /// loop again.
     #[test]
     fn a_little_is_enough() {
-        // E, C, G, D: E minor
+        // E, C, G, D: E minor.
         let s = song(&[&[40, 47], &[36, 43], &[43, 50], &[38, 45]]);
         let h = Harmony::of(&s, 0.0).unwrap();
         let roots = |h: &Harmony| h.chords.map(|c| h.key(c as i32) % 12);
@@ -489,7 +489,7 @@ mod tests {
         }
         assert_eq!(of(Part::Drums, 3.0)[0].name, "Waltz beat");
         assert!(of(Part::Drums, 4.0).iter().all(|p| !p.waltz()));
-        // and a song in three is heard bar by bar
+        // And a song in three is heard bar by bar.
         let heard = |n: u32| {
             let mut s = Set { beats_per_bar: n, ..Set::default() };
             let t = s.add_track("Bass", Instrument::prism(None));
@@ -509,7 +509,7 @@ mod tests {
             for n in &notes {
                 assert!(n.start + n.length <= p.length() + 1e-6, "{}", p.name);
                 match p.part {
-                    // (every beat here is kick, snare, clap and hats: a tom would be a slip)
+                    // Every beat here is kick, snare, clap and hats: a tom would be a slip.
                     Part::Drums => {
                         assert!(pads.contains(&n.key), "{}: no drum on {}", p.name, n.key);
                         assert!([36, 38, 39, 40, 41].contains(&n.key), "{}: {}", p.name, n.key);

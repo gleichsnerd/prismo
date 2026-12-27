@@ -209,7 +209,7 @@ const ASKED: &[(&[&str], &[&str])] = &[
     ),
     (&["silence", "gap", "drop out", "for a bar", "go quiet", "break"], &["leave a bar empty", "split clips"]),
     (&["breath"], &["add gate", "split clips"]),
-    // (which of these there are goes by what's on the track)
+    // Which of these there are goes by what's on the track.
     (
         &["too much echo", "too much reverb", "less echo", "less reverb", "dry"],
         &[
@@ -242,7 +242,7 @@ const ASKED: &[(&[&str], &[&str])] = &[
         &["remove reverb", "remove the reverb", "no reverb", "delete reverb"],
         &["take off reverb", "take off hall", "take off convolution", "sound and effects"],
     ),
-    // (the plain one, before the one that's like an old tape machine)
+    // The plain one, before the one that's like an old tape machine.
     (&["=echo", "=echoes", "add echo", "an echo", "some echo"], &["add delay", "add tape echo"]),
     (&["mistake", "cut out", "remove a bit"], &["change a recording", "split clips"]),
     (&["add bass", "add a bass"], &["new track: bass", "ready-made beats"]),
@@ -322,7 +322,7 @@ pub fn instead(app: &App, query: &str) -> Vec<(String, Message)> {
     if how == How::Lost {
         return vec![];
     }
-    // (not to look among the sounds: that's been done)
+    // Not to look among the sounds: that's been done.
     let back = |m: &Message| format!("{m:?}").contains("BrowseQuery");
     found.into_iter().filter(|(_, _, m)| !back(m)).take(4).map(|(n, _, m)| (n, m)).collect()
 }
@@ -496,7 +496,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             }
         }
     }
-    // a recording that's open, or chosen, has all this in its editor
+    // A recording that's open, or chosen, has all this in its editor.
     if let Some((_, c)) = app.selected.first().copied().or(app.open).and_then(|c| app.set.clip(c))
         && c.audio.is_some()
     {
@@ -506,7 +506,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         let how = "Change a recording (choose one first): fades, speed, pitch, loudness, backwards";
         all.push((how.into(), "".into(), Message::FindRecording));
     }
-    // the chosen track first, then the others by name
+    // The chosen track first, then the others by name.
     let others = app.set.tracks.iter().filter(|t| Some(t.id) != app.track && t.kind != Kind::Master);
     for t in app.track.and_then(|t| app.set.track(t)).into_iter().chain(others) {
         let by = |d: f32| Message::Louder(t.id, d);
@@ -519,7 +519,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         all.push(("Hear every track again".into(), "".into(), Message::HearAll));
     }
     all.push(("Faster: a higher tempo".into(), "".into(), Message::Nudge(5.0)));
-    // the sets of effects made ready for a voice, and for the whole song
+    // The sets of effects made ready for a voice, and for the whole song.
     let sung = |t: &&crate::model::Track| t.kind == Kind::Audio;
     let voice = app.track.and_then(|t| app.set.track(t)).filter(sung).or(app.set.tracks.iter().find(sung));
     for (t, set) in voice.iter().flat_map(|t| App::ready_for(t).iter().map(move |s| (t, *s))) {
@@ -573,7 +573,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         all.push(("Freeze the selected track to audio".into(), "".into(), Message::Freeze(t)));
         all.push(("Add motion: moves a knob over and over, in time".into(), "".into(), Message::AddMod(t, false)));
         all.push(("Add motion on each note: moves a knob when one plays".into(), "".into(), Message::AddMod(t, true)));
-        // the effects tracks share, that this one doesn't go through yet
+        // The effects tracks share, that this one doesn't go through yet.
         if let Some(it) = app.set.track(t).filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio | Kind::Group)) {
             let there = |r: &&crate::model::Track| r.kind == Kind::Return && !it.sends.iter().any(|s| s.to == r.id);
             for r in app.set.tracks.iter().filter(there) {
@@ -581,7 +581,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
                 all.push((name, "".into(), Message::AddSend(t, r.name.clone())));
             }
         }
-        // what's on it already: less of it, or none
+        // What's on it already: less of it, or none.
         let on = app.set.track(t).map(|t| t.devices.as_slice()).unwrap_or_default();
         for (i, d) in on.iter().enumerate() {
             let Some(spec) = crate::devices::spec(&d.kind).filter(|_| !on[i + 1..].iter().any(|x| x.kind == d.kind))
@@ -605,7 +605,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             ));
         }
     }
-    // the sounds themselves, after everything there is to do
+    // The sounds themselves, after everything there is to do.
     if !query.trim().is_empty() {
         let bar = app.bar_here();
         for (i, p) in crate::patterns::ALL.iter().enumerate().filter(|x| x.1.suits(bar)) {
@@ -616,7 +616,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
                 Part::Chords => "chords",
                 Part::Melody => "tune",
             };
-            // (what its name doesn't say)
+            // What its name doesn't say.
             let kind = if p.name.contains(kind) { String::new() } else { format!(" ({kind})") };
             all.push((format!("Ready-made: {}{kind}", p.name), "".into(), Message::UsePattern(i)));
         }
@@ -626,7 +626,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     }
     let q = query.to_lowercase();
     let words: Vec<&str> = q.split_whitespace().collect();
-    // (what's only there to make a sentence of it, if there's more)
+    // What's only there to make a sentence of it, if there's more.
     let small = [
         "how",
         "do",
@@ -668,15 +668,15 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
     } else {
         words.into_iter().filter(|w| !small.contains(w)).collect()
     };
-    // every word must appear, those that start a word in the name first; if there's nothing, words spelled
-    // nearly so; then whatever has most of the words
+    // Every word must appear, those that start a word in the name first; if there's nothing, words spelled
+    // nearly so; then whatever has most of the words.
     let score = |name: &str, how: How| {
         let n = name.to_lowercase();
         let has = |w: &str| n.split_whitespace().any(|x| x == w);
         let too: String = ALSO.iter().filter(|a| n.starts_with(a.0)).map(|a| a.1).collect::<Vec<_>>().join(" ");
         let any = |s: &str, f: &dyn Fn(&str) -> bool| s.split(|ch: char| !ch.is_alphanumeric()).any(f);
         let too = if n.starts_with("new track: ") { crate::shelf::also(&n) } else { too };
-        // (what it's called, before what's said about it)
+        // What it's called, before what's said about it.
         let called = if n.starts_with("new track: ") { &n } else { n.split(": ").next().unwrap_or(&n) };
         let (mut miss, mut had) = (0, 0);
         for w in &words {
@@ -698,7 +698,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         }
         (had > 0 || words.is_empty()).then_some(miss)
     };
-    // with nothing typed yet, what people come for most
+    // With nothing typed yet, what people come for most.
     if words.is_empty() {
         const FIRST: [&str; 11] = [
             "Add a drum track",
@@ -717,13 +717,13 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             |n: &str| FIRST.iter().position(|f| n == *f || f.contains(' ') && n.starts_with(f)).unwrap_or(FIRST.len());
         all.sort_by_key(|c| at(&c.0));
     }
-    // (or it's the name of a sound, a loop or a plugin)
+    // Or it's the name of a sound, a loop or a plugin.
     let among = || {
         let q = query.trim().to_string();
         let go = vec![Message::SetTab(Tab::Browse), Message::BrowseQuery(q.clone())];
         (format!("Look for “{q}” in Browse"), String::new(), Message::MenuDo(go))
     };
-    // (after "=", it's all that was typed)
+    // After "=", it's all that was typed.
     let said_so = |s: &&str| s.strip_prefix('=').map_or_else(|| q.contains(s), |all| q.trim() == all);
     for how in [How::Found, How::Near, How::Lost] {
         let mut scored: Vec<(usize, &(String, String, Message))> =
@@ -731,7 +731,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
         if scored.is_empty() && !ASKED.iter().any(|(said, _)| said.iter().any(said_so)) {
             continue;
         }
-        // (of two as good, the one it's the name of, not only in what's said about it)
+        // Of two as good, the one it's the name of, not only in what's said about it.
         let named = |c: &str| {
             let name = c.split(':').next().unwrap_or(c).to_lowercase();
             let has = |w: &&&str| {
@@ -740,28 +740,28 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             };
             words.iter().filter(has).count()
         };
-        // (and of those, the one with the very word: a key before a keyboard)
+        // And of those, the one with the very word: a key before a keyboard.
         let exact = |c: &str| {
             let c = c.to_lowercase();
             words.iter().filter(|w| c.split(|ch: char| !ch.is_alphanumeric()).any(|x| x == **w)).count()
         };
-        // (and before any of that, what's called just what was typed)
+        // And before any of that, what's called just what was typed.
         let typed = q.trim();
         let called = |c: &str| {
             let c = c.to_lowercase();
-            // (whole words of it: half a word is still being typed)
+            // Whole words of it: half a word is still being typed.
             let rest = c.strip_prefix(typed);
             typed.contains(' ') && rest.is_some_and(|r| !r.starts_with(char::is_alphanumeric))
         };
         scored.sort_by_key(|(miss, c)| (!called(&c.0), *miss, words.len() - named(&c.0), words.len() - exact(&c.0)));
-        // what was meant, if it's known, before what the words alone would find
+        // What was meant, if it's known, before what the words alone would find.
         let meant: Vec<&(String, String, Message)> = ASKED
             .iter()
             .filter(|(said, _)| said.iter().any(said_so))
             .flat_map(|(_, are)| are.iter())
             .flat_map(|a| {
                 let mut of: Vec<_> = all.iter().filter(|c| c.0.to_lowercase().starts_with(a)).collect();
-                // (of several alike, the one for the track that was named)
+                // Of several alike, the one for the track that was named.
                 let names = |n: &str| words.iter().any(|w| w.len() > 3 && n.contains(w.trim_end_matches('s')));
                 of.sort_by_key(|c| !names(&c.0.to_lowercase()));
                 of
@@ -775,7 +775,7 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             let k = super::keys::of(m).unwrap_or(k);
             (n.clone(), super::tips::keys(k), m.clone())
         });
-        // (guesses are few: a long list of them is no help)
+        // Guesses are few: a long list of them is no help.
         if how == How::Found {
             return (of.collect(), how);
         }
@@ -856,7 +856,7 @@ mod tests {
             assert!(all.len() > 80, "{}", all.len());
             for (i, a) in all.iter().enumerate() {
                 for b in &all[i + 1..] {
-                    // (a page can be the answer to several questions)
+                    // A page can be the answer to several questions.
                     let page = matches!(a.2, Message::SetTab(_) | Message::MoreSetup(_));
                     if a.0 == b.0 || !page && format!("{:?}", a.2) == format!("{:?}", b.2) {
                         twice.insert(format!("{:?} and {:?}", a.0, b.0));

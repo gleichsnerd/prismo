@@ -7,7 +7,7 @@ use super::*;
 /// What's wrong with how loud a recording is, if anything is.
 pub(super) fn loud_or_quiet(a: &Audio) -> Option<&'static str> {
     let top = |p: &(f32, f32)| p.0.abs().max(p.1.abs());
-    // (as loud as can be, more than once: it was louder than that, and its tops are cut off)
+    // As loud as can be, more than once: it was louder than that, and its tops are cut off.
     if a.peaks.iter().filter(|p| top(p) >= 0.999).count() >= 3 {
         return Some("Recorded, but too loud: it may crackle. Turn the input down, or move back a little");
     }
@@ -35,7 +35,7 @@ pub(super) fn step_name(m: &Message) -> String {
     }
     let d = format!("{m:?}");
     let head: String = d.chars().take_while(|c| c.is_alphanumeric()).collect();
-    // (as somebody would say it)
+    // As somebody would say it.
     let nicer = match head.as_str() {
         "AddMod" | "AddModOf" => "Add something that moves a knob",
         "ModExpr" => "Change a shape written in Wish",
@@ -217,7 +217,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "Cut" => "Cut",
         "SplitParts" | "SplitChosen" => "Take a recording apart",
         "ModSelect" => "Change how a knob moves",
-        // (a button that comes to this wants a name of its own: a test says so)
+        // A button that comes to this wants a name of its own: a test says so.
         _ => NAMELESS,
     };
     nicer.into()

@@ -38,12 +38,12 @@ pub struct Blend {
 
 /// A sample being taken with the microphone.
 struct Taking {
-    /// None while the microphone's opening
+    /// None while the microphone's opening.
     onto: Option<std::sync::Arc<Layer>>,
     began: Instant,
-    /// tapped rather than held: it goes on till it's tapped again
+    /// Tapped rather than held: it goes on till it's tapped again.
     tapped: bool,
-    /// the button's still down
+    /// The button's still down.
     down: bool,
 }
 
@@ -51,13 +51,13 @@ struct Taking {
 pub struct Machine {
     pub tape: Tape,
     pub going: bool,
-    /// as the dial has it; the tape's own is this, or stopped, or spun by hand
+    /// As the dial has it; the tape's own is this, or stopped, or spun by hand.
     speed: f32,
     back: bool,
     bars: u32,
-    /// spun by hand, and when it last was
+    /// Spun by hand, and when it last was.
     spin: Option<(f32, Instant)>,
-    /// ticks since the layer being recorded was full
+    /// Ticks since the layer being recorded was full.
     full: u8,
 }
 
@@ -69,32 +69,32 @@ impl Default for Machine {
 
 pub struct Studio {
     pub page: Page,
-    /// the wavetable's open to edit, and drawn on in straight lines
+    /// The wavetable's open to edit, and drawn on in straight lines.
     editing: bool,
     straight: bool,
-    /// which of the instrument's recordings is chosen
+    /// Which of the instrument's recordings is chosen.
     pub zone: usize,
-    /// what the last surprise came from
+    /// What the last surprise came from.
     seed: u32,
-    /// the drum being worked on
+    /// The drum being worked on.
     pub pad: usize,
     pub blend: Option<Blend>,
     pub tune: Option<Looped>,
     pub player: Player,
-    /// the lowest note the Player plays, if a key's been pressed to say
+    /// The lowest note the Player plays, if a key's been pressed to say.
     lowest: Option<u8>,
     pub machine: Machine,
     taking: Option<Taking>,
-    /// when the tune last started, as near as the window knows
+    /// When the tune last started, as near as the window knows.
     began: Instant,
-    /// notes sounding or just gone: key, when it went down, when it came up
+    /// Notes sounding or just gone: key, when it went down, when it came up.
     notes: Vec<(u8, Instant, Option<Instant>)>,
-    /// how far round Motion's swing is
+    /// How far round Motion's swing is.
     swing: f32,
     last: Instant,
-    /// the picture's lines, and what they were drawn from
+    /// The picture's lines, and what they were drawn from.
     lines: RefCell<(String, Lines)>,
-    /// whether the panel and the keys were showing before
+    /// Whether the panel and the keys were showing before.
     before: Option<(bool, bool)>,
 }
 
@@ -180,7 +180,7 @@ impl App {
         if self.page() == Some(Page::Blend) {
             self.start_blend();
         }
-        // it's called the Player: it plays
+        // It's called the Player: it plays.
         if self.page() == Some(Page::Player) && !self.playing {
             self.set_tune(Some(Tune::Player));
         }
@@ -334,7 +334,7 @@ impl App {
                 s.track_mut(id).map(|t| &mut t.instrument)
             {
                 r.chops = cuts;
-                // each piece has a start of its own
+                // Each piece has a start of its own.
                 values.retain(|v| v.0 != "start");
             }
         };
@@ -343,7 +343,7 @@ impl App {
         } else {
             self.edit(put)
         }
-        // a tune that suits what it is now
+        // A tune that suits what it is now.
         if let Some(l) = self.studio.tune {
             self.set_tune(Some(l.tune));
         }
@@ -392,7 +392,7 @@ impl App {
             let Instrument::Prism { drawn, .. } = &mut t.instrument else { return };
             *drawn = table;
             if t.instrument.at("a_type", 0.0) != 0.0 {
-                // (it played a sample before, say)
+                // It played a sample before, say.
                 t.instrument.set_value("a_type", 0.0);
             }
             if let Some(x) = place {
@@ -406,7 +406,7 @@ impl App {
         let Some(table) = self.table() else { return };
         let at = self.bench().map_or(0.0, |t| studio::at(&t.instrument, "a_position"));
         let (i, n) = (table.nearest(at), table.waves.len());
-        // the wave that's chosen, changed
+        // The wave that's chosen, changed.
         let put = |i: usize, w: Vec<f32>| {
             table.with(|v| {
                 if let Some(x) = v.get_mut(i) {
@@ -543,7 +543,7 @@ impl App {
 
     /// Keeps the pictures going, on every tick.
     pub(super) fn studio_tick(&mut self) {
-        // the tune goes with the track that's chosen
+        // The tune goes with the track that's chosen.
         if let Some(l) = self.studio.tune
             && self.track != Some(l.track)
         {
@@ -559,7 +559,7 @@ impl App {
             self.studio.swing = (self.studio.swing + dt * studio::speed(&t.instrument, self.set.tempo)).fract();
         }
         let mut held = self.notes_held();
-        // a key pressed moves what the Player plays
+        // A key pressed moves what the Player plays.
         if let Some(k) = held.first()
             && self.studio.tune.is_some_and(|l| l.tune == Tune::Player)
             && self.studio.lowest != Some(*k)
@@ -594,7 +594,7 @@ impl App {
         let mut p = self.studio.player;
         let Some(t) = self.bench() else { return p };
         if matches!(t.instrument, Instrument::Kit { .. }) {
-            // kick, snare, closed hat, open hat, clap, low tom, high tom, cowbell
+            // Kick, snare, closed hat, open hat, clap, low tom, high tom, cowbell.
             let drum = |name: &str| {
                 crate::instrument::kit_pads().iter().find(|k| k.1.eq_ignore_ascii_case(name)).map_or(36, |k| k.0)
             };
@@ -647,7 +647,7 @@ impl App {
             self.status = "It isn't playing anything yet".into();
             return;
         }
-        // one key can't sound twice at once: a note ends where the next of it begins
+        // One key can't sound twice at once: a note ends where the next of it begins.
         notes.sort_by(|a, b| a.key.cmp(&b.key).then(a.start.total_cmp(&b.start)));
         for i in 1..notes.len() {
             if notes[i].key == notes[i - 1].key {
@@ -656,7 +656,7 @@ impl App {
             }
         }
         notes.retain(|n| n.length > 1e-6);
-        // at the playhead's bar if there's room, else after everything on the track
+        // At the playhead's bar if there's room, else after everything on the track.
         let bar = crate::time::bar_of(&self.set, self.playhead.max(0.0)).1;
         let busy = t.clips.iter().any(|c| c.start < bar + length && c.start + c.length > bar);
         let last = t.clips.iter().map(|c| c.start + c.length).fold(0.0, f64::max);
@@ -700,7 +700,7 @@ impl App {
             return;
         }
         if let Some(i) = self.studio.machine.tape.onto.take() {
-            // called off: it was never a whole layer
+            // Called off: it was never a whole layer.
             self.studio.machine.tape.layers[i] = None;
             self.status = "Stopped. That layer's gone".into();
             return self.send_tape();
@@ -731,7 +731,7 @@ impl App {
 
     fn tape_tick(&mut self) {
         let m = &mut self.studio.machine;
-        // held still under the finger
+        // Held still under the finger.
         if let Some((v, when)) = m.spin
             && v != 0.0
             && when.elapsed().as_millis() > 60
@@ -744,14 +744,14 @@ impl App {
             && l.filled() >= m.tape.frames
         {
             m.full += 1;
-            // (its end is still being joined to its start on the first)
+            // Its end is still being joined to its start on the first.
             if m.full > 1 {
                 m.tape.onto = None;
                 self.status = "That's a layer. Record another over it, or change the speed".into();
                 self.send_tape();
             }
         }
-        // what it records from goes with the track that's chosen
+        // What it records from goes with the track that's chosen.
         if self.studio.machine.going && self.track != Some(self.studio.machine.tape.track) {
             self.send_tape();
         }
@@ -848,10 +848,10 @@ impl App {
     /// The sample button pressed, or let go of.
     pub(super) fn sample(&mut self, down: bool) {
         match (&mut self.studio.taking, down) {
-            // tapped again: that's the end of it
+            // Tapped again: that's the end of it.
             (Some(_), true) => self.finish_taking(),
             (None, true) => {
-                // it would hear what's playing
+                // It would hear what's playing.
                 self.set_tune(None);
                 self.studio.machine.going = false;
                 self.send(Command::Tape(None));
@@ -906,7 +906,7 @@ impl App {
         self.stop_taking();
         let n = self.set.tracks.iter().filter(|t| t.name.starts_with("Sample")).count() + 1;
         if self.on_keys_page() {
-            // one more for the instrument that's here
+            // One more for the instrument that's here.
             let a = std::sync::Arc::new(crate::pool::Audio::new(l.sound()));
             return self.add_zones(vec![("Recorded".into(), Ok(a))], false);
         }
@@ -1003,7 +1003,7 @@ impl App {
             swing: self.studio.swing,
             time: self.studio.began.elapsed().as_secs_f32(),
             player: self.tuned(),
-            // (still, but not at its very start, while nothing's playing it)
+            // Still, but not at its very start, while nothing's playing it.
             beat: match self.studio.tune {
                 Some(l) if l.tune == Tune::Player && !self.playing => self.tune_beat(),
                 _ => 0.4,
@@ -1037,7 +1037,7 @@ impl App {
             }
             None => iced::widget::canvas(picture).width(Fill).height(Fill).into(),
         };
-        // what goes round the picture: its corners' sounds for Blend, the drums for a kit
+        // What goes round the picture: its corners' sounds for Blend, the drums for a kit.
         let picture: Element<_> = match (page, &self.studio.blend) {
             (Page::Blend, Some(b)) => {
                 let sounds: Vec<String> = self.choices.iter().filter(|c| blends(c)).cloned().collect();
@@ -1104,7 +1104,7 @@ impl App {
             .map(|t| Named(t.id, t.name.clone()))
             .collect();
         let name = t.sound();
-        // as wide as its name, and no wider: the list's own idea is as wide as its longest
+        // As wide as its name, and no wider: the list's own idea is as wide as its longest.
         let wide = |s: &str, size: f32| s.chars().count() as f32 * size * 0.54 + 34.0;
         let narrow = self.size.0 < 1250.0;
         let size = if narrow { 22.0 } else { 28.0 };
@@ -1114,7 +1114,7 @@ impl App {
                 .text_size(size)
                 .font(LIGHT)
                 .padding([2, 0])
-                // (its menu's no wider than it is: room for the longer names)
+                // Its menu's no wider than it is: room for the longer names.
                 .width(wide(&name, size).clamp(size * 11.5, 430.0))
                 .menu_height(420)
                 .style(plain(WHITE))
@@ -1201,7 +1201,7 @@ impl App {
             r = r.push(self.tables(drawn.as_ref())).push(gap());
         }
         for (i, (name, on, values)) in kinds(&t.instrument, page, self.studio.pad).into_iter().enumerate() {
-            // (Motion's are two lots: what it moves, and how)
+            // Motion's are two lots: what it moves, and how.
             if page == Page::Motion && i == studio::MOVES.len() {
                 r = r.push(gap());
             }
@@ -1281,7 +1281,7 @@ impl App {
         let id = match here {
             Some((id, mut r)) => {
                 if r.zones.is_empty() {
-                    // the one that was all over the keys is one of several now
+                    // The one that was all over the keys is one of several now.
                     let name = self.set.track(id).map_or("First".into(), |t| match &t.instrument {
                         Instrument::Sampler { instrument, .. } => instrument.clone(),
                         _ => t.name.clone(),
@@ -1353,7 +1353,7 @@ impl App {
             ZoneDo::Choose(i) => {
                 self.studio.zone = i;
                 if let Some(z) = r.zones.get(i) {
-                    // as hard as it's for
+                    // As hard as it's for.
                     let velocity = (z.soft as f32 + z.hard as f32) / 254.0;
                     let key = (z.note.round() as u8).clamp(z.lo, z.hi);
                     self.sound_at(id, key, velocity.max(0.1));
@@ -1387,7 +1387,7 @@ impl App {
         if let Some(z) = r.zones.first() {
             (r.path, r.note) = (z.path.clone(), z.note);
         }
-        // the one that was chosen still is, wherever it's gone
+        // The one that was chosen still is, wherever it's gone.
         self.studio.zone = r.zones.iter().position(|z| Some(&z.path) == was.as_ref()).unwrap_or(0);
         let put = |s: &mut crate::model::Set| {
             if let Some(Instrument::Sampler { sample, .. }) = s.track_mut(id).map(|t| &mut t.instrument) {
@@ -1433,7 +1433,7 @@ impl App {
                 w = w.push(word("Remove", false, GREY, Message::Zone(ZoneDo::Remove(i))));
                 w = w.push(word("Share out the keys", false, GREY, Message::Zone(ZoneDo::Spread)));
             }
-            // (only where two are on one note is there anything to say about it)
+            // Only where two are on one note is there anything to say about it.
             let key = |z: &crate::model::Zone| z.note.round() as i32;
             if (1..r.zones.len()).any(|i| r.zones[..i].iter().any(|z| key(z) == key(&r.zones[i]))) {
                 w = w.push(word("Soft and hard", !r.turns, c, Message::Zone(ZoneDo::Turns(false)))).push(word(
@@ -1678,7 +1678,7 @@ impl App {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ZoneDo {
     Choose(usize),
-    /// drag a side of one to a key, or to how hard it's played
+    /// Drag a side of one to a key, or to how hard it's played.
     Edge(usize, crate::mine::Edge, u8),
     Note(usize, u8),
     Remove(usize),
@@ -1691,7 +1691,7 @@ fn common(zones: &[crate::model::Zone]) -> String {
     let first = zones.first().map_or("", |z| z.name.as_str());
     let same = |n: usize| zones.iter().all(|z| z.name.get(..n) == first.get(..n) && first.get(..n).is_some());
     let n = (0..=first.len()).rev().find(|n| same(*n)).unwrap_or(0);
-    // (whole words: "Piano C" of "Piano C3" and "Piano C4" is Piano)
+    // Whole words: "Piano C" of "Piano C3" and "Piano C4" is Piano.
     let part = &first[..n];
     let whole = zones.len() == 1 || part.ends_with([' ', '_', '-']);
     let part = if whole { part } else { part.rsplit_once([' ', '_', '-']).map_or("", |p| p.0) };
@@ -1702,18 +1702,18 @@ fn common(zones: &[crate::model::Zone]) -> String {
 /// What's asked of the tape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TapeDo {
-    /// a layer, or stop recording one
+    /// A layer, or stop recording one.
     Record,
     Go(bool),
     Back,
-    /// how long it is, while it's empty
+    /// How long it is, while it's empty.
     Bars(u32),
     Mic(bool),
     Mute(usize),
-    /// the last layer
+    /// The last layer
     TakeOff,
     Wipe,
-    /// turned by hand, this fast (None: let go of)
+    /// Turned by hand, this fast (None: let go of).
     Spin(Option<f32>),
     Keys,
     Song,
@@ -1773,7 +1773,7 @@ fn kinds(inst: &Instrument, page: Page, pad: usize) -> Kinds {
                     ("Vowel", 13.0),
                 ],
             );
-            // the engine has more kinds than this: each lights up the one it's like
+            // The engine has more kinds than this: each lights up the one it's like.
             let like = match inst.at("f1_type", 2.0) as i32 {
                 1 | 2 | 8 | 9 | 14 => 1,
                 5 | 10 | 11 => 2,
@@ -1838,7 +1838,7 @@ fn tape(inst: &Instrument) -> Vec<[f32; studio::POINTS]> {
             out
         }
     };
-    // four lines' worth of points, end to end: finer than one
+    // Four lines' worth of points, end to end: finer than one.
     let n = studio::POINTS * 4;
     let step = (audio.len() / n).max(1);
     let mut v: Vec<f32> = audio.chunks(step).take(n).map(|c| c.iter().fold(0f32, |m, x| m.max(x.abs()))).collect();

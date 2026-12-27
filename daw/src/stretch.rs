@@ -18,7 +18,7 @@ fn piece(part: &AudioPart, at: impl Fn(&Pin) -> bool) -> (f64, f64, f64) {
         0 => (0.0, 0.0, own),
         1 => (p[0].at, p[0].beat, own),
         n => {
-            // the two pins either side; before the first and after the last, the nearest two
+            // The two pins either side; before the first and after the last, the nearest two.
             let i = p.iter().position(|x| !at(x)).unwrap_or(n).clamp(1, n - 1);
             let (a, b) = (p[i - 1], p[i]);
             let slope = (b.beat - a.beat) / (b.at - a.at).max(1e-6);
@@ -101,7 +101,7 @@ pub fn plain(part: &AudioPart, lie: Lie) -> bool {
         || matches!(lie, Lie::At(bpm) if part.pins.len() < 2 && (own - bpm).abs() < 1e-6 && part.transpose == 0.0)
 }
 
-/// The key of the copy a clip plays. (Nothing's allocated: the player asks for it as it plays.)
+/// The key of the copy a clip plays. (Nothing's allocated: the player asks for it as it plays.).
 pub fn key(part: &AudioPart, lie: Lie) -> Variant {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     let mut add = |x: i64| {
@@ -149,7 +149,7 @@ pub fn job(part: &AudioPart, lie: Lie, secs: f64) -> Job {
         beats.extend(set.tempo_changes.iter().map(|c| c.beat - start + own).filter(|b| *b > first && *b < last));
     }
     if let Lie::Along(set, start) = lie {
-        // where it slides, a point every quarter of a beat is near enough
+        // Where it slides, a point every quarter of a beat is near enough.
         let mut b = first;
         while b < last {
             if time::sliding(set, (start + b - own).max(0.0)) {
@@ -187,7 +187,7 @@ fn along(curve: &[(f64, f64)], x: f64) -> f64 {
 /// Make a stretched copy.
 pub fn render(src: &Audio, job: &Job, rate: f64) -> Vec<f32> {
     let speed = 2f64.powf(job.cents as f64 / 1200.0);
-    // higher: made longer first, then played faster
+    // Higher: made longer first, then played faster.
     let curve: Vec<(f64, f64)> = job.curve.iter().map(|p| (p.0 * speed, p.1)).collect();
     let made = stretch(&src.data, &curve, job.stretch, rate);
     if job.cents != 0 { resample(&made, rate * speed, rate) } else { made }
@@ -212,7 +212,7 @@ pub fn stretch(x: &[f32], curve: &[(f64, f64)], how: Stretch, rate: f64) -> Vec<
 fn cut(x: &[f32], curve: &[(f64, f64)], rate: f64, out: usize) -> Vec<f32> {
     let frames = x.len() / 2;
     let back: Vec<(f64, f64)> = curve.iter().map(|p| (p.1, p.0)).collect();
-    // (hits are found to about a hundredth of a second: a little before each, to be sure of it)
+    // Hits are found to about a hundredth of a second: a little before each, to be sure of it.
     let mut hits: Vec<f64> = vec![0.0];
     hits.extend(starts(x, rate).into_iter().filter(|h| *h > 0.02));
     let edge = (0.002 * rate) as usize;
@@ -226,7 +226,7 @@ fn cut(x: &[f32], curve: &[(f64, f64)], rate: f64, out: usize) -> Vec<f32> {
         }
         let room = next.map_or(f64::MAX, |n| n - h);
         let there = (to - from) as f64 / rate;
-        // the hit itself, untouched, then the rest along the curve
+        // The hit itself, untouched, then the rest along the curve.
         let whole = 0.05f64.min(room * 0.6).min(there * 0.6);
         let end = next.copied().unwrap_or(frames as f64 / rate);
         let o0 = from as f64 / rate;
@@ -281,7 +281,7 @@ fn laid(
     let win = (((window * rate) as usize).max(64) & !1).min(limits.len().max(2) & !1);
     let hop = win / 2;
     if hop < 16 {
-        // too little to lay: it's played as it is
+        // Too little to lay: it's played as it is.
         for (k, f) in out.chunks_exact_mut(2).enumerate().take(limits.len()) {
             f.copy_from_slice(&x[2 * (limits.start + k)..2 * (limits.start + k) + 2]);
         }
@@ -312,7 +312,7 @@ fn laid(
                     }
                     c / e.sqrt()
                 };
-                // roughly, then to the frame
+                // Roughly, then to the frame.
                 let best = |it: &mut dyn Iterator<Item = usize>, by| {
                     it.map(|s| (score(s, by), s)).fold((f32::MIN, ideal), |a, b| if b.0 > a.0 { b } else { a }).1
                 };
@@ -321,7 +321,7 @@ fn laid(
             }
         };
         for (k, w) in shape.iter().enumerate().take(win.min(n - o)) {
-            // (the first has nothing to fade in over)
+            // The first has nothing to fade in over.
             let w = if o == 0 && k < hop { 1.0 } else { *w };
             out[2 * (o + k)] += x[2 * (start + k)] * w;
             out[2 * (o + k) + 1] += x[2 * (start + k) + 1] * w;
@@ -351,9 +351,9 @@ fn spectral(x: &[f32], curve: &[(f64, f64)], rate: f64, out: usize) -> Vec<f32> 
     let (there, back) = (plan.plan_fft_forward(n), plan.plan_fft_inverse(n));
     let shape: Vec<f32> = (0..n).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos()).collect();
     let (curve, hits) = easy(curve, &starts(x, rate));
-    // left and right in one go, as the two halves of a complex signal
+    // Left and right in one go, as the two halves of a complex signal.
     let mut buf = vec![C::default(); n];
-    // (`within`: the frames it may hear)
+    // `within`: the frames it may hear.
     let look = |at: i64, within: &std::ops::Range<i64>, buf: &mut [C], to: &mut [[C; 2]]| {
         for (k, (b, w)) in buf.iter_mut().zip(&shape).enumerate() {
             let i = at + k as i64;
@@ -385,7 +385,7 @@ fn spectral(x: &[f32], curve: &[(f64, f64)], rate: f64, out: usize) -> Vec<f32> 
         let s = along(&curve, mid);
         let at = (s * rate).round() as i64 - half as i64;
         let whole = first || letting(&curve, mid);
-        // where it doesn't, a hit is out of place: only the frames that let it through hear it
+        // Where it doesn't, a hit is out of place: only the frames that let it through hear it.
         let mut within = 0..frames as i64;
         if !whole {
             let i = hits.partition_point(|h| h.0 <= mid);
@@ -393,7 +393,7 @@ fn spectral(x: &[f32], curve: &[(f64, f64)], rate: f64, out: usize) -> Vec<f32> 
             within.start = i.checked_sub(1).map_or(0, |i| edge(&hits[i]));
             within.end = hits.get(i).map_or(within.end, edge);
         }
-        // as it is, where it goes at its own pace
+        // As it is, where it goes at its own pace.
         look(at, &within, &mut buf, &mut now);
         if !whole {
             look(at - hop as i64, &within, &mut buf, &mut was);
@@ -409,7 +409,7 @@ fn spectral(x: &[f32], curve: &[(f64, f64)], rate: f64, out: usize) -> Vec<f32> 
             }));
             let mut from = 0;
             for (i, p) in peaks.iter().enumerate() {
-                // as far as the quietest bin before the next
+                // As far as the quietest bin before the next.
                 let to = match peaks.get(i + 1) {
                     Some(q) => (*p..*q).min_by(|a, b| loud[*a].total_cmp(&loud[*b])).unwrap_or(*p).max(*p) + 1,
                     None => half + 1,
@@ -448,7 +448,7 @@ fn spectral(x: &[f32], curve: &[(f64, f64)], rate: f64, out: usize) -> Vec<f32> 
         }
         o += hop as i64;
     }
-    // windows on the way in and out, four deep but where a frame was kept from hearing a hit
+    // Windows on the way in and out, four deep but where a frame was kept from hearing a hit.
     for (f, d) in y.chunks_exact_mut(2).zip(&deep) {
         let g = 1.0 / d.max(0.2);
         f[0] *= g;
@@ -487,7 +487,7 @@ fn easy(curve: &[(f64, f64)], hits: &[f64]) -> (Curve, Curve) {
     let mut v: Vec<(f64, f64)> = curve.iter().copied().filter(|p| !inside(p)).collect();
     v.extend(zones.iter().flat_map(|z| [z.0, z.1]));
     v.sort_by(|a, b| a.0.total_cmp(&b.0));
-    // never backwards, should a pin and a hit disagree
+    // Never backwards, should a pin and a hit disagree.
     let mut kept: Vec<(f64, f64)> = vec![];
     for p in v {
         if kept.last().is_none_or(|k| p.0 > k.0 + 1e-6 && p.1 > k.1) {
@@ -571,7 +571,7 @@ mod tests {
             let got = of(mid, n);
             assert!((got - 0.08).abs() < 0.012, "{n}: {got}");
         }
-        // and it doesn't waver
+        // And it doesn't waver.
         let loud = |c: &[f32]| (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt();
         let l: Vec<f32> = mid.chunks_exact(19200).map(loud).collect();
         let (lo, hi) = l.iter().fold((f32::MAX, 0f32), |a, b| (a.0.min(*b), a.1.max(*b)));
@@ -624,7 +624,7 @@ mod tests {
         let l = lie(&s, clip.start, clip.length, clip, p);
         assert!(matches!(l, Lie::Along(..)));
         let j = job(p, l, 20.0);
-        // the clip begins a second in; two beats on, the tempo doubles
+        // The clip begins a second in; two beats on, the tempo doubles.
         assert!((lead(p, 60.0) - 1.0).abs() < 1e-9);
         for (out, src) in [(1.0, 1.0), (3.0, 3.0), (4.0, 5.0)] {
             assert!((along(&j.curve, out) - src).abs() < 1e-6, "{out}: {}", along(&j.curve, out));

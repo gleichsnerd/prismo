@@ -17,21 +17,21 @@ const RATE: u32 = 48000;
 
 /// One sound of the library.
 pub struct Item {
-    /// its folder and name, without the ending
+    /// Its folder and name, without the ending.
     pub name: String,
     make: Make,
 }
 
 enum Make {
-    /// a drum on its own: the kit, its key and its number in the kit
+    /// A drum on its own: the kit, its key and its number in the kit.
     Hit(Instrument, u8, usize),
-    /// keys held for so many seconds, with this much of a room round them
+    /// Keys held for so many seconds, with this much of a room round them.
     Held(&'static str, Vec<u8>, f64, f32),
-    /// a cymbal backwards, up to its beginning
+    /// A cymbal backwards, up to its beginning.
     Reversed(Instrument, u8),
-    /// a recording of a real one
+    /// A recording of a real one.
     Real(&'static str),
-    /// everything low and loud at once, in a big room
+    /// Everything low and loud at once, in a big room.
     Impact(Instrument),
     Loop(usize, Piece),
 }
@@ -39,7 +39,7 @@ enum Make {
 #[derive(Clone, Copy, PartialEq)]
 enum Piece {
     Drums(usize),
-    /// a beat without its kick, snare and clap, to lay over another
+    /// A beat without its kick, snare and clap, to lay over another.
     Tops,
     Fill,
     Bass(usize),
@@ -56,11 +56,11 @@ struct Style {
     bpm: f64,
     swing: f32,
     kit: &'static str,
-    /// its four chords, by their roots
+    /// Its four chords, by their roots.
     roots: [u8; 4],
-    /// chords of four notes, not three
+    /// Chords of four notes, not three.
     rich: bool,
-    /// the chords duck at each beat, as if under a kick
+    /// The chords duck at each beat, as if under a kick.
     pump: bool,
     drums: [&'static str; 2],
     bass: (&'static str, [&'static str; 2]),
@@ -457,7 +457,7 @@ fn above(root: i32, steps: i32) -> i32 {
 
 /// A chord's notes, close to one another round middle C, whatever its root.
 fn voiced(root: u8, rich: bool) -> Vec<u8> {
-    // (the seventh on B's chord and the like would be sour next to the rest: B has none)
+    // The seventh on B's chord and the like would be sour next to the rest: B has none.
     let steps: &[i32] = if rich && root != B { &[0, 2, 4, 6] } else { &[0, 2, 4] };
     let mut v: Vec<u8> = steps
         .iter()
@@ -525,7 +525,7 @@ impl Style {
             Piece::Drums(i) => (beat(self.drums[i], 4, false), 16.0, kit(self.kit)),
             Piece::Tops => (beat(self.drums[0], 4, true), 16.0, kit(self.kit)),
             Piece::Fill => {
-                // the beat's first half, then a run down the drums
+                // The beat's first half, then a run down the drums.
                 let mut v = beat(self.drums[0], 1, false);
                 v.retain(|n| n.start < 2.0);
                 let run = [38, 38, 44, 44, 43, 43, 42, 42];
@@ -632,7 +632,7 @@ impl Item {
         match &self.make {
             Make::Hit(kit, key, pad) => {
                 let mut kit = kit.clone();
-                // (in the middle: where it goes is for whoever uses it to say)
+                // In the middle: where it goes is for whoever uses it to say.
                 kit.set_value(&format!("pad{}.pan", pad + 1), 0.0);
                 let (s, _) = holding(kit, &[(*key, 1.0)], 0.25);
                 finish(play(&s, 4.0), 0.89)
@@ -657,7 +657,7 @@ impl Item {
                 effect(&mut s, t, "reverb", &[("Mix", 0.35), ("Decay", 2.5)]);
                 let there = finish(play(&s, 3.0), 0.7);
                 let mut back: Vec<f32> = there.chunks_exact(2).rev().flatten().copied().collect();
-                // (its beginning was a strike; now it's the end, and stops without a click)
+                // Its beginning was a strike; now it's the end, and stops without a click.
                 fade(&mut back, 0.004);
                 back
             }
@@ -671,7 +671,7 @@ impl Item {
                 let (notes, long, inst) = st.piece(*piece);
                 let mut s = Set { tempo: st.bpm, swing: st.swing, ..Set::default() };
                 let t = s.add_track("Loop", inst);
-                // played three times, and the second kept: what rings past its end is at its start
+                // Played three times, and the second kept: what rings past its end is at its start.
                 if let Some(c) = s.add_clip(t, 0.0, long * 3.0).and_then(|c| s.clip_mut(c)) {
                     let at = |k: f64| notes.iter().map(move |n| Note { start: n.start + k * long, ..n.clone() });
                     c.notes = at(0.0).chain(at(1.0)).chain(at(2.0)).collect();
@@ -703,8 +703,8 @@ impl Item {
                 let frames = (long * 60.0 / st.bpm * RATE as f64).round() as usize;
                 let mut out: Vec<f32> = all.iter().copied().skip(2 * frames).take(2 * frames).collect();
                 out.resize(2 * frames, 0.0);
-                // a chorus or a drifting wave isn't where it was a round ago: its beginning comes
-                // in over how the end went on, so there's no seam
+                // A chorus or a drifting wave isn't where it was a round ago: its beginning comes
+                // in over how the end went on, so there's no seam.
                 let over = RATE as usize / 60;
                 for (i, (f, on)) in
                     out.chunks_exact_mut(2).zip(all[4 * frames..].chunks_exact(2)).take(over).enumerate()
@@ -787,7 +787,7 @@ pub fn make(dir: &Path, going: &Going) -> Result<usize, String> {
     std::fs::write(dir.join("About these sounds.txt"), ABOUT).map_err(|e| e.to_string())?;
     let next = AtomicUsize::new(0);
     let failed = std::sync::Mutex::new(None);
-    // (one's left for the song that may be playing)
+    // One's left for the song that may be playing.
     let hands = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).clamp(1, 8);
     std::thread::scope(|s| {
         for _ in 0..hands {
@@ -839,7 +839,7 @@ mod tests {
         names.dedup();
         assert_eq!((names.len(), n > 500), (n, true), "{n} of them, each with a name of its own");
         for i in &all {
-            // each can be found by its kind
+            // Each can be found by its kind.
             let f = crate::shelf::Found::new(format!("/x/{NAME}/{}.flac", i.name).into());
             let kind = f.kind.map(|k| crate::shelf::KINDS[k as usize].0);
             let dir = i.name.split('/').rev().nth(1).unwrap();
@@ -905,7 +905,7 @@ mod tests {
             return bad("stops short");
         }
         if let Make::Loop(s, _) = i.make {
-            // round the end is no more of a jump than there is anywhere else in it
+            // Round the end is no more of a jump than there is anywhere else in it.
             let jump = (x[0] - x[x.len() - 2]).abs();
             let most =
                 x.chunks_exact(2).zip(x.chunks_exact(2).skip(1)).fold(0f32, |m, (a, b)| m.max((a[0] - b[0]).abs()));
@@ -916,7 +916,7 @@ mod tests {
             if (beats - beats.round()).abs() > 1e-3 {
                 return bad("not whole beats");
             }
-            // and its tempo's known when it's added to a song
+            // And its tempo's known when it's added to a song.
             let name = i.name.rsplit('/').next().unwrap_or("");
             let found = crate::tempo::of_loop(name, &x, RATE as f64);
             if !found.is_some_and(|(bpm, n)| (bpm - STYLES[s].bpm).abs() < 0.05 && n == beats.round()) {
@@ -926,7 +926,7 @@ mod tests {
         Ok(format!("{secs:6.2} s  peak {peak:.2}  rms {rms:.3}  {}", i.name))
     }
 
-    /// All of them: cargo test --release --lib every_sound -- --ignored --nocapture
+    /// All of them: cargo test --release --lib every_sound -- --ignored --nocapture.
     #[test]
     #[ignore]
     fn every_sound_is_all_right() {

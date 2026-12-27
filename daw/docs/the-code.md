@@ -1,0 +1,78 @@
+# Finding your way round the code
+
+Every file begins with a few lines on what it's for. This is the map: where things are, how a click becomes a change,
+and what to do to add something.
+
+## The song
+
+A song is a `Set` (`src/model.rs`): tracks, clips, notes, effects. It's plain data. Nothing in it knows about sound cards
+or windows, so it can be saved, undone, compared and tested by itself.
+
+- `edit.rs` has the edits as plain functions on a `Set`: split, join, quantize, slice.
+- `time.rs` turns beats into seconds, through the song's changes of speed.
+- `patterns.rs`, `chords.rs` and `drums.rs` know about music; `library.rs`, `real.rs` and `sounds.rs` about sounds.
+
+## The sound
+
+`Player` in `audio.rs` runs on the audio thread. It has its own copy of the song and is sent a new one whenever the song
+changes. **Nothing on that thread may allocate, free, lock or wait.** Whatever takes thought is worked out beforehand:
+
+- `plan.rs` works out the order the tracks are played in and what's sent where.
+- `pool.rs` reads sound files, and `stretch.rs` fits them to the song's speed.
+- `instrument.rs` runs a track's sound, and `devices.rs` its effects. Both call the C engines through `ffi.rs`, or a
+  plugin through `clap_host.rs`, `vst3_host.rs` or `au_host.rs`.
+- `cores.rs` shares the tracks among several cores.
+
+What's finished with is sent back to be freed by the window's thread.
+
+## The window
+
+`src/ui/` is an [iced](https://iced.rs) application: `App` is everything the window knows, a `Message` is something that
+happened, and the view is drawn again from `App` after each one.
+
+| Where | What |
+|---|---|
+| `mod.rs` | `App` itself, and starting it |
+| `message.rs` | every message there is |
+| `update/` | what each message does, a file for each area |
+| `arrange.rs`, `timeline.rs` | the top bar, the track headers, and the clips beside them |
+| `clips.rs` | the grid of clips to start as you like |
+| `mixer.rs`, `stage.rs`, `score.rs`, `studio.rs` | the other views |
+| `panel/` | the bottom panel, a file for each of its pages |
+| `roll.rs`, `grid.rs`, `warp.rs` | the clip page's three editors: notes, drum squares, recordings |
+| `guide.rs`, `help.rs`, `palette.rs` | the first steps and menus, the tour, and Find |
+| `tips.rs`, `say.rs` | what each control is and does, for tooltips and for screen readers |
+| `keys.rs` | every shortcut |
+
+The rest are named for what they help with: `recording.rs`, `playing.rs`, `naming.rs`, `files.rs`.
+
+### From a click to a change
+
+1. A button sends a message, say `Message::Mute(track)`.
+2. `area` in `update/mod.rs` says which file it belongs to: `Area::Tracks`.
+3. `update/tracks.rs` begins with a list of its messages, each beside the method that does it.
+4. The method changes the song inside `self.edit(…)`, which keeps the old one for Undo and sends the new one to the
+   player. A drag uses `self.gesture(…)`, so that all of it is one step to undo.
+
+### Adding a button
+
+Add the message to `message.rs`, and the compiler asks for its area. Then the tests ask for the rest:
+
+- what it does in a few words, in `about` in `tips.rs`;
+- if it can be undone, what that step's called, in `step_name` in `said.rs`;
+- if it should be found by name, a line in `palette.rs`.
+
+## The tests
+
+| Where | What |
+|---|---|
+| `src/**`, in `mod tests` | each part by itself, to the exact frame where it's sound |
+| `src/ui/tests/` | the window's own workings |
+| `tests/ui/` | the window as it's used: clicks and drags, a file for each subject, with pictures in `target/ui/` |
+| `tests/reader.rs` | that everything has a name, and that no button or shortcut does nothing |
+| `tests/wander.rs` | a great many clicks at random |
+| `tests/sandbox.rs` | plugins in their own process, and what happens when one crashes |
+| `tests/backup.rs` | getting back what wasn't saved |
+| `tests/big.rs` | whether a song of a hundred tracks keeps up; slow, so it's only run when asked for |
+
+`make test` runs all but the last.

@@ -20,7 +20,7 @@ pub struct Air {
     pub radio: Option<Radio>,
     pub state: State,
     pub found: Vec<Found>,
-    /// one that didn't answer
+    /// One that didn't answer.
     pub failed: Option<String>,
     pub since: Option<Instant>,
     played: Option<rtrb::Consumer<[u8; 3]>>,
@@ -61,7 +61,7 @@ impl App {
         self.air.failed = None;
         self.air.since = Some(Instant::now());
         self.ask_radio(Ask::Look);
-        // (said at once: the radio takes a moment to start)
+        // Said at once: the radio takes a moment to start.
         self.air.state = State::Looking;
     }
 

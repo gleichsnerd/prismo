@@ -50,7 +50,7 @@ pub(super) fn shortcut(event: keyboard::Event) -> Option<Message> {
 impl App {
     pub fn title(&self) -> String {
         let name = self.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().into_owned());
-        // (looked at after every change)
+        // Looked at after every change.
         crate::opened::UNSAVED.store(self.dirty, std::sync::atomic::Ordering::Relaxed);
         format!("{}{} · Prismo", if self.dirty { "• " } else { "" }, name.unwrap_or_else(|| self.set.name.clone()))
     }
@@ -138,7 +138,7 @@ impl App {
         use Message::*;
         let for_clips =
             matches!(m, DeleteSelected | Cut | Duplicate | ClipMute | ClipLoop | Split | Join | MoveClips { .. });
-        // (one that's open is there to be seen below)
+        // One that's open is there to be seen below.
         let below = self.panel && self.tab == Tab::Editor && self.open.is_some_and(|o| self.selected.contains(&o));
         for_clips && self.view != View::Arrange && !self.selected.is_empty() && !below && !self.on_notes()
     }
@@ -159,7 +159,7 @@ impl App {
             };
             return Task::none();
         }
-        // the tour's pages
+        // The tour's pages
         if let Some(p) = self.help.filter(|p| *p < help::TOUR.len() && self.closing.is_none()) {
             let to = match keys {
                 "Left" => p.saturating_sub(1),
@@ -170,7 +170,7 @@ impl App {
                 return self.update(Message::Help(Some(to)));
             }
         }
-        // something's in front: only what closes it, or replaces it, gets through
+        // Something's in front: only what closes it, or replaces it, gets through.
         let front = self.export.is_some() || self.help.is_some() || self.home || self.closing.is_some();
         let through = ["Escape", "?", "F1", "F11", "Cmd+K", "Cmd+N", "Cmd+O", "Cmd+Q"];
         if self.closing.is_some() && keys != "Escape" {
@@ -179,7 +179,7 @@ impl App {
         if front && !through.contains(&keys) {
             return Task::none();
         }
-        // the same key puts the sheet away
+        // The same key puts the sheet away.
         if keys == "?" && self.help == Some(help::SHEET) {
             self.help = None;
             return Task::none();
@@ -187,7 +187,7 @@ impl App {
         if keys != "Escape" {
             self.menu = None;
         }
-        // the Studio's own pages come first there
+        // The Studio's own pages come first there.
         if self.view == View::Studio
             && let Ok(n) = keys.parse::<usize>()
         {
@@ -199,7 +199,7 @@ impl App {
             keys::Act::Fit(m) => match m(self) {
                 Some(m) => m,
                 None => {
-                    // (Enter and Shift+Tab aren't about tracks)
+                    // Enter and Shift+Tab aren't about tracks.
                     if self.track.is_none() && !matches!(keys, "Enter" | "Shift+Tab") {
                         self.status = if self.set.tracks.is_empty() {
                             "There are no tracks yet. Add one first".into()
@@ -219,7 +219,7 @@ impl App {
         };
         let task = self.update(m);
         if seeks {
-            // keep the playhead in sight
+            // Keep the playhead in sight.
             let wide = ((self.size.0 - arrange::HEADER) / self.zoom) as f64;
             if self.playhead < self.scroll || self.playhead > self.scroll + wide * 0.95 {
                 self.scroll = (self.playhead - wide * 0.25).max(0.0);
@@ -287,16 +287,16 @@ impl App {
             iced::window::close_events().map(Message::WindowClosed),
             iced::event::listen_with(|e, _, _| match e {
                 iced::Event::Window(iced::window::Event::FileDropped(p)) => Some(Message::FileDropped(p)),
-                // (always, and it's looked at here whether it lets go of anything: a click that's over at once
-                // has the button up before what it picked up is known about)
+                // Always, and it's looked at here whether it lets go of anything: a click that's over at once
+                // has the button up before what it picked up is known about.
                 iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
                     Some(Message::ButtonUp)
                 }
-                // a key let go of somewhere else is never heard about
+                // A key let go of somewhere else is never heard about.
                 iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::PianoOff),
                 iced::Event::Window(iced::window::Event::Focused) => Some(Message::Front(true)),
                 iced::Event::Window(iced::window::Event::Rescaled(s)) => Some(Message::Scale(s)),
-                // only remembered: it's no reason to draw everything again
+                // Only remembered: it's no reason to draw everything again.
                 iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: p }) => {
                     let bits = (p.x.to_bits() as u64) << 32 | p.y.to_bits() as u64;
                     POINTER.store(bits, std::sync::atomic::Ordering::Relaxed);
@@ -322,20 +322,20 @@ impl App {
         } else {
             Subscription::none()
         };
-        // (what's in the window is looked over only while there's someone it's for)
+        // What's in the window is looked over only while there's someone it's for.
         let looking = if self.going_round() {
             iced::time::every(Duration::from_millis(150)).map(|_| Message::Look)
         } else {
             Subscription::none()
         };
-        // (often enough for a film while it plays, and now and then to find the playhead moved)
+        // Often enough for a film while it plays, and now and then to find the playhead moved.
         let film = if self.set.film.is_some() {
             let often = if self.playing { 16 } else { 80 };
             iced::time::every(Duration::from_millis(often)).map(|_| Message::FilmLook)
         } else {
             Subscription::none()
         };
-        // (whether there's sound or not)
+        // Whether there's sound or not.
         let backup = iced::time::every(Duration::from_secs(4)).map(|_| Message::BackUp);
         let closes = Subscription::batch([closes, making, looking, film, backup]);
         if self.player.is_some() || !self.plugins.is_empty() || self.air.radio.is_some() {
@@ -373,11 +373,11 @@ impl App {
     /// Whether what's said has been there for long enough to be read, and may not be so any more.
     pub(super) fn is_old_news(&self, shown: Duration) -> bool {
         let long = match () {
-            // (what's going on is so till it's done)
+            // What's going on is so till it's done.
             _ if self.status.is_empty() || self.status.ends_with('…') || self.recording || self.record_soon => {
                 return false;
             }
-            // (going round without a mouse, how to is said for as long as it takes)
+            // Going round without a mouse, how to is said for as long as it takes.
             _ if self.going_round() => return false,
             _ if self.just_made() => 60,
             _ if arrange::bad_news(&self.status) => 20,
@@ -415,7 +415,7 @@ impl App {
         }
         let main = match self.view {
             View::Arrange => self.arrange_view(),
-            // (none of these has anything to show till there's a track)
+            // None of these has anything to show till there's a track.
             View::Mixer | View::Stage | View::Clips if self.set.tracks.is_empty() => {
                 container(self.first_track()).center(Fill).into()
             }

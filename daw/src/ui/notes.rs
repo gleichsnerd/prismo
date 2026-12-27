@@ -12,7 +12,7 @@ pub(super) fn same_place(n: &Note, key: u8, start: f64) -> bool {
 impl App {
     /// Whole rows of notes in sight in the note editor.
     pub(super) fn roll_rows(&self) -> i32 {
-        // (in the grid, a clip has a row more of controls)
+        // In the grid, a clip has a row more of controls.
         let tools = if self.view == View::Clips { 146.0 } else { 116.0 };
         ((self.panel_h() - tools) / roll::NOTE_ROW).floor().max(4.0) as i32
     }
@@ -56,8 +56,8 @@ impl App {
         let Some(id) = self.open else { return };
         let Some((_, c)) = self.open_clip() else { return };
         let length = c.extent();
-        // where they are already, they go after those instead: two alike in one place look like one, and
-        // are only louder
+        // Where they are already, they go after those instead: two alike in one place look like one, and
+        // are only louder.
         let far = (notes.iter().map(|n| n.start + n.length).fold(0.0, f64::max) - 1e-6).ceil().max(1.0);
         let there = |at: f64| notes.iter().any(|x| c.notes.iter().any(|n| same_place(n, x.key, x.start + at)));
         let mut at = at;
@@ -133,7 +133,7 @@ impl App {
 
     /// The key of what the open clip plays along with, if there's anything to tell by.
     pub fn song_key(&self) -> Option<(u8, usize)> {
-        // (named for where the song sets off from, wherever in it this is)
+        // Named for where the song sets off from, wherever in it this is.
         let h = Harmony::of_all_but(&self.set, 0.0, self.open)?;
         Some((h.first(), h.minor() as usize))
     }

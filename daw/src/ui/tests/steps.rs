@@ -28,7 +28,7 @@ fn plugins_go_on_a_track() {
     assert!(!matches!(app.set.tracks[0].instrument, Instrument::Plugin { .. }));
     let _ = app.update(Message::AddPlugin(0, true));
     assert_eq!(app.set.tracks.len(), n + 1);
-    // dragged
+    // Dragged
     let sine = Hear::Plugin { at: 0, name: "Test sine".into(), plays: true };
     let gain = Hear::Plugin { at: 1, name: "Test gain".into(), plays: false };
     let _ = app.update(Message::PickUp(gain.clone()));
@@ -40,7 +40,7 @@ fn plugins_go_on_a_track() {
     let _ = app.update(Message::PickUp(sine));
     let _ = app.update(Message::DropOn(None, 3.0));
     assert_eq!(app.set.tracks.len(), n + 2);
-    // an effect on nothing has nothing to change
+    // An effect on nothing has nothing to change.
     let was = app.set.clone();
     let _ = app.update(Message::PickUp(gain));
     let _ = app.update(Message::DropOn(None, 3.0));
@@ -55,7 +55,7 @@ fn undo_goes_back_in_order() {
     let _ = app.update(Message::AddDevice(t, "delay".into()));
     let d = app.set.tracks[0].devices[0].id;
     let mut was = vec![app.set.clone()];
-    // (as a switch does it: nothing's let go of after)
+    // As a switch does it: nothing's let go of after.
     for m in [
         Message::DeviceParam(d, 0, 0.9),
         Message::Nudge(1.0),

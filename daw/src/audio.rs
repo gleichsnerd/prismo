@@ -30,9 +30,9 @@ use crate::time;
 /// The most tracks a set can have (the player's meters and buffers are made this big up front).
 pub const MAX_SLOTS: usize = 256;
 const MAX_DEVICES: usize = 32;
-/// modulators a track can have running
+/// Modulators a track can have running.
 pub const MAX_MODS: usize = 16;
-/// the most delay compensation a strip gives, in frames
+/// The most delay compensation a strip gives, in frames.
 const MAX_DELAY: usize = 16384;
 
 /// How late a chain makes a sound: its effects one after another, and of a split's parts the
@@ -70,9 +70,9 @@ fn late(devs: &mut [(u64, devices::Running)], of: &[crate::model::Device]) -> us
 
 /// A split the chain's inside of.
 struct Side {
-    /// which of the strip's devices it is
+    /// Which of the strip's devices it is.
     at: usize,
-    /// (one that's off is passed by, with all that's in it)
+    /// One that's off is passed by, with all that's in it.
     on: bool,
     parts: usize,
     params: [f32; 7],
@@ -95,7 +95,7 @@ type Sides = [Vec<f32>; crate::effects::PARTS];
 #[derive(Clone, Copy, Default)]
 struct Env {
     level: f32,
-    /// 0 resting, 1 rising, 2 falling to sustain, 3 released
+    /// 0 resting, 1 rising, 2 falling to sustain, 3 released.
     stage: u8,
     held: i32,
 }
@@ -155,9 +155,9 @@ pub enum Command {
         devices: Vec<(u64, devices::Running)>,
         values: Vec<(u64, usize, f32)>,
     },
-    /// the sounds clips play
+    /// The sounds clips play.
     Pool(Arc<Pool>),
-    /// one instrument parameter, now (a knob being turned)
+    /// One instrument parameter, now (a knob being turned).
     Value {
         track: u64,
         index: usize,
@@ -165,38 +165,38 @@ pub enum Command {
     },
     Play,
     Stop,
-    /// move the playhead (beats)
+    /// Move the playhead (beats).
     Seek(f64),
-    /// jump to a beat when the playhead reaches the next bar (launching a section)
+    /// Jump to a beat when the playhead reaches the next bar (launching a section).
     Launch(f64),
-    /// the clip grid: start a clip, stop a track
+    /// The clip grid: start a clip, stop a track.
     Grid(Grid),
-    /// MIDI input as MPE: each note on its own channel, with its own bend, pressure, slide
+    /// MIDI input as MPE: each note on its own channel, with its own bend, pressure, slide.
     Mpe(bool),
-    /// hear a sound (the browser's preview) over everything; None stops it
+    /// Hear a sound (the browser's preview) over everything; None stops it.
     Preview(Option<Arc<crate::pool::Audio>>),
-    /// a tune over and over on a track, while the song's stopped (the Studio's); None ends it
+    /// A tune over and over on a track, while the song's stopped (the Studio's); None ends it.
     Tune(Option<crate::studio::Looped>),
-    /// what the Studio's tape is to do; None puts it away
+    /// What the Studio's tape is to do; None puts it away.
     Tape(Option<Box<crate::tape::Tape>>),
-    /// the microphone onto this until it's full; None stops
+    /// The microphone onto this until it's full; None stops.
     Take(Option<Arc<crate::tape::Layer>>),
-    /// a track's input from one beat played until another, for a square of the grid; None stops
+    /// A track's input from one beat played until another, for a square of the grid; None stops.
     Catch(Option<Box<Catching>>),
-    /// one note's expression, for the armed tracks
+    /// One note's expression, for the armed tracks.
     Expression(u8, crate::instrument::Expression, f32),
-    /// play from `from - count_in` and record from `from`
+    /// Play from `from - count_in` and record from `from`
     Record {
         from: f64,
         count_in: f64,
-        /// with a click till then (or it's only the song, to come in on)
+        /// With a click till then (or it's only the song, to come in on).
         clicks: bool,
-        /// the audio tracks to record
+        /// The audio tracks to record.
         tracks: Recorded,
     },
-    /// the click for as long as this take goes on, whatever the song has it as
+    /// The click for as long as this take goes on, whatever the song has it as.
     Click(bool),
-    /// sound a note on a track now (the piano roll's keys), and let it go
+    /// Sound a note on a track now (the piano roll's keys), and let it go.
     NoteOn {
         track: u64,
         key: u8,
@@ -206,34 +206,34 @@ pub enum Command {
         track: u64,
         key: u8,
     },
-    /// a note from the MIDI input: armed instrument tracks play it (and record it), or the
-    /// chosen one if none is armed
+    /// A note from the MIDI input: armed instrument tracks play it (and record it), or the
+    /// chosen one if none is armed.
     Live {
         key: u8,
         velocity: f32,
         on: bool,
     },
-    /// the sustain pedal, from the MIDI input
+    /// The sustain pedal, from the MIDI input.
     Pedal(bool),
-    /// the track the user has chosen: it plays from the MIDI input when none is armed
+    /// The track the user has chosen: it plays from the MIDI input when none is armed.
     Focus(u64),
-    /// the pitch wheel, pressure or another controller, from the MIDI input
+    /// The pitch wheel, pressure or another controller, from the MIDI input.
     Moved(Ctl, f32),
-    /// the device whose input the window looks at (a tuner, a spectrum), or a track's output
+    /// The device whose input the window looks at (a tuner, a spectrum), or a track's output.
     Watch(u64),
-    /// a MIDI input's raw messages, straight from its port (None: disconnect)
+    /// A MIDI input's raw messages, straight from its port (None: disconnect).
     Midi(Option<Consumer<[u8; 4]>>),
-    /// the same, from a keyboard over Bluetooth (beside the wired one)
+    /// The same, from a keyboard over Bluetooth (beside the wired one).
     Bluetooth(Option<Consumer<[u8; 4]>>),
-    /// gear to keep time for
+    /// Gear to keep time for.
     Beats(Vec<crate::gear::Beat>),
-    /// somebody to keep time with
+    /// Somebody to keep time with.
     Follow(Option<Box<crate::together::Follow>>),
-    /// somebody's sound from the network, by its place in the set's list (None: no more)
+    /// Somebody's sound from the network, by its place in the set's list (None: no more).
     Hear(u8, Option<Box<Sound>>),
-    /// a track's sound, or the whole song's (0), to the network (None: no more)
+    /// A track's sound, or the whole song's (0), to the network (None: no more).
     Share(u64, Option<Box<Sink>>),
-    /// what Wish's loops play, from the script thread
+    /// What Wish's loops play, from the script thread.
     Script(Consumer<crate::script::Played>),
 }
 
@@ -267,7 +267,7 @@ impl Recorded {
 /// A frame of what a track records from the sound card, out of all its inputs.
 fn heard(f: &[f32], from: crate::model::From) -> (f32, f32) {
     use crate::model::From;
-    // (the card's, then the network's)
+    // The card's, then the network's.
     let card = f.len() - NETS * 2;
     let at = |i: u16| f[..card].get(i as usize).copied().unwrap_or(0.0);
     match from {
@@ -286,27 +286,27 @@ pub const NOTHING: u64 = u64::MAX;
 /// Something pressed in the clip grid.
 #[derive(Clone, Copy, Debug)]
 pub enum Grid {
-    /// start a clip on its track, when it's told to (`now`: at once). `held` ones start over at
-    /// each wait until they're let go of
+    /// Start a clip on its track, when it's told to (`now`: at once). `held` ones start over at
+    /// each wait until they're let go of.
     Start { track: u64, clip: u64, now: bool, stutter: bool },
-    /// a clip that has in truth been playing since `since` (beats played): it goes on
+    /// A clip that has in truth been playing since `since` (beats played): it goes on.
     Join { track: u64, clip: u64, since: f64 },
-    /// a track stops, at the next wait
+    /// A track stops, at the next wait.
     Stop { track: u64, now: bool },
-    /// every track is quiet until something on it is started
+    /// Every track is quiet until something on it is started.
     Quiet,
-    /// every track plays the song again
+    /// Every track plays the song again.
     Song,
 }
 
 /// What a track plays.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum On {
-    /// its clips on the timeline
+    /// Its clips on the timeline.
     #[default]
     Song,
     Nothing,
-    /// a clip from the grid, since `since` (beats played)
+    /// A clip from the grid, since `since` (beats played).
     Clip {
         clip: u64,
         since: f64,
@@ -326,7 +326,7 @@ pub struct Turned {
 /// Something played on a keyboard, whether or not it's being recorded.
 #[derive(Clone, Copy, Debug)]
 pub struct Heard {
-    /// (its beat: beats played, or if the song's stopped, seconds)
+    /// Its beat: beats played, or if the song's stopped, seconds.
     pub note: RecNote,
     pub playing: bool,
 }
@@ -334,7 +334,7 @@ pub struct Heard {
 #[derive(Clone, Copy, Debug)]
 struct Next {
     on: Option<u64>,
-    /// in the song's beats
+    /// In the song's beats.
     at: f64,
     carry_on: bool,
     stutter: bool,
@@ -344,14 +344,14 @@ struct Next {
 #[derive(Clone, Copy, Debug)]
 pub struct RecNote {
     pub beat: f64,
-    /// which time round the loop it was played (0: the first)
+    /// Which time round the loop it was played (0: the first).
     pub pass: u32,
     pub key: u8,
-    /// how hard; for a move, where to
+    /// How hard; for a move, where to.
     pub velocity: f32,
     pub on: bool,
     pub what: Played,
-    /// the keyboard it came from
+    /// The keyboard it came from.
     pub who: u8,
 }
 
@@ -359,9 +359,9 @@ pub struct RecNote {
 pub enum Played {
     #[default]
     Note,
-    /// a controller, for the track
+    /// A controller, for the track.
     Moved(Ctl),
-    /// one key's own bend, pressure or slide
+    /// One key's own bend, pressure or slide.
     Touch(Expression),
 }
 
@@ -370,21 +370,21 @@ pub struct Shared {
     beat: AtomicU64,
     playing: AtomicBool,
     recording: AtomicBool,
-    /// where audio recording began (beats)
+    /// Where audio recording began (beats).
     rec_from: AtomicU64,
-    /// each slot's peak, left and right (f32 bits), since the UI last took them
+    /// Each slot's peak, left and right (f32 bits), since the UI last took them.
     meters: Vec<[AtomicU32; 2]>,
     lufs: [AtomicU32; 3],
-    /// the watched device's gain reduction
+    /// The watched device's gain reduction.
     reduction: AtomicU32,
-    /// how much of the block's time the last block took (0..1)
+    /// How much of the block's time the last block took (0..1).
     load: AtomicU32,
-    /// beats played since it was started, whatever the song's done meanwhile
+    /// Beats played since it was started, whatever the song's done meanwhile.
     run: AtomicU64,
-    /// each slot's clip from the grid (0: the song, or NOTHING), the one it's to turn to (0: none,
-    /// or NOTHING), and how many beats into its clip it is
+    /// Each slot's clip from the grid (0: the song, or NOTHING), the one it's to turn to (0: none,
+    /// or NOTHING), and how many beats into its clip it is.
     grid: Vec<[AtomicU64; 3]>,
-    /// how late what's recorded comes, in seconds: by the sound card, then each from the network
+    /// How late what's recorded comes, in seconds: by the sound card, then each from the network.
     late: [AtomicU32; 1 + NETS],
 }
 
@@ -440,7 +440,7 @@ impl Shared {
         let i = match from {
             From::Main | From::One(_) | From::Pair(_) => 0,
             From::Net(i) => 1 + i as usize,
-            // (played here: it's never late)
+            // Played here: it's never late.
             From::Track(_) | From::Out(..) => return 0.0,
         };
         self.late.get(i).map_or(0.0, |l| load(l) as f64)
@@ -546,45 +546,45 @@ struct Strip {
     devs: Vec<(u64, devices::Running)>,
     events: Vec<Event>,
     held: Vec<Held>,
-    /// what it plays: the song, or a clip from the grid; and what it will
+    /// What it plays: the song, or a clip from the grid; and what it will.
     on: On,
     next: Option<Next>,
-    /// what it played before, fading out over these frames
+    /// What it played before, fading out over these frames.
     tail: Option<(On, f64, u32)>,
-    /// what its clips move this block, and what they last moved and to where
+    /// What its clips move this block, and what they last moved and to where.
     moves: Vec<(Ctl, f32)>,
     moved: Vec<(Ctl, f32)>,
-    /// single notes' bend, pressure and slide this block
+    /// Single notes' bend, pressure and slide this block.
     touches: Vec<(u8, Expression, f32)>,
-    /// its note effects, and keys played by hand on their way into them
+    /// Its note effects, and keys played by hand on their way into them.
     chain: Chain,
     inbox: Vec<Event>,
-    /// whose notes it plays along with, as of the last block
+    /// Whose notes it plays along with, as of the last block.
     hears: Option<crate::model::Hears>,
-    /// keys it leaves to its layers, a bit each
+    /// Keys it leaves to its layers, a bit each.
     leaves: u128,
-    /// keys down on it from the MIDI input, a bit each
+    /// Keys down on it from the MIDI input, a bit each.
     live: u128,
-    /// the fader's gains now (left, right), smoothed per block
+    /// The fader's gains now (left, right), smoothed per block.
     gain: [f32; 2],
     sends: [f32; MAX_SENDS],
-    /// each send's gain at this block's start and end: the return adds it in with these
+    /// Each send's gain at this block's start and end: the return adds it in with these.
     ramps: [(f32, f32); MAX_SENDS],
-    /// the parts of a split it's in the middle of
+    /// The parts of a split it's in the middle of.
     sides: Sides,
-    /// device parameters, as automation and modulators have them this block
+    /// Device parameters, as automation and modulators have them this block.
     params: Vec<f32>,
-    /// what the watched device heard this block, for the UI
+    /// What the watched device heard this block, for the UI.
     heard: Vec<f32>,
-    /// seconds a block of this track takes (falling slowly, so a busy one is remembered)
+    /// Seconds a block of this track takes (falling slowly, so a busy one is remembered).
     cost: f32,
-    /// instrument values automation last set, so it sets only changes
+    /// Instrument values automation last set, so it sets only changes.
     auto: Vec<(usize, f32)>,
-    /// envelope modulators, by the modulator's index
+    /// Envelope modulators, by the modulator's index.
     envs: [Env; MAX_MODS],
-    /// each modulator's value this block
+    /// Each modulator's value this block.
     modv: [f32; MAX_MODS],
-    /// delay compensation: frames this strip's sound is held back, and the line holding it
+    /// Delay compensation: frames this strip's sound is held back, and the line holding it.
     delay: usize,
     line: Vec<f32>,
     line_at: usize,
@@ -609,7 +609,7 @@ impl Strip {
             leaves: 0,
             inbox: Vec::with_capacity(1024 + 256),
             live: 0,
-            // (not anywhere yet: a fader doesn't come up from nothing when a song begins)
+            // Not anywhere yet: a fader doesn't come up from nothing when a song begins.
             gain: [f32::NAN; 2],
             sends: [f32::NAN; MAX_SENDS],
             ramps: [(0.0, 0.0); MAX_SENDS],
@@ -723,44 +723,44 @@ pub struct Player {
     strips: Vec<Strip>,
     spare: Vec<Strip>,
     bufs: Vec<Vec<f32>>,
-    /// each track's sound before its fader: what a sidechain hears
+    /// Each track's sound before its fader: what a sidechain hears.
     pre: Vec<Vec<f32>>,
     input: Vec<f32>,
-    /// the playhead: a beat, and frames played since it (so it never drifts)
+    /// The playhead: a beat, and frames played since it (so it never drifts).
     anchor: f64,
     since: u64,
     playing: bool,
-    /// recording from this beat (count-in before it)
+    /// Recording from this beat (count-in before it).
     record: Option<f64>,
-    /// whether there's a click till that
+    /// Whether there's a click till that.
     counts: bool,
-    /// the click goes on past the count, for this take
+    /// The click goes on past the count, for this take.
     click: bool,
-    /// where to jump at the next bar line
+    /// Where to jump at the next bar line.
     launch: Option<f64>,
-    /// times round the loop while recording
+    /// Times round the loop while recording.
     pass: u32,
-    /// times round the loop (for notes' chance)
+    /// Times round the loop (for notes' chance).
     rounds: u32,
-    /// a sound being previewed, and how far in (frames)
+    /// A sound being previewed, and how far in (frames).
     preview: Option<(Arc<crate::pool::Audio>, usize)>,
-    /// what only whoever's playing hears, if it goes somewhere of its own: sounds tried out,
-    /// the click, and tracks picked to be listened to
+    /// What only whoever's playing hears, if it goes somewhere of its own: sounds tried out,
+    /// the click, and tracks picked to be listened to.
     cue: Option<Producer<f32>>,
     cue_buf: Vec<f32>,
-    /// the Studio's tune, how far in it is (beats), and the notes of it still sounding
+    /// The Studio's tune, how far in it is (beats), and the notes of it still sounding.
     tune: Option<crate::studio::Looped>,
     tune_at: f64,
     tune_held: Vec<(u8, f64)>,
-    /// the Studio's tape and the machine it's on, and a sample being taken
+    /// The Studio's tape and the machine it's on, and a sample being taken.
     tape: Option<Box<crate::tape::Tape>>,
     deck: crate::tape::Deck,
     take: Option<Arc<crate::tape::Layer>>,
     catch: Option<Box<Catching>>,
-    /// MPE input, and the note each channel is playing
+    /// MPE input, and the note each channel is playing.
     mpe: bool,
     mpe_key: [Option<u8>; 16],
-    /// the set's slowest path, in frames
+    /// The set's slowest path, in frames.
     latency: usize,
     rec_started: bool,
     click_left: u32,
@@ -769,7 +769,7 @@ pub struct Player {
     watch: u64,
     focus: u64,
     pedal: bool,
-    /// keys let go of that the pedal holds, a bit each
+    /// Keys let go of that the pedal holds, a bit each.
     kept: u128,
     loudness: devices::Loudness,
     commands: Consumer<Command>,
@@ -777,43 +777,43 @@ pub struct Player {
     notes_out: Producer<RecNote>,
     heard_out: Producer<Heard>,
     turned_out: Producer<Turned>,
-    /// add to the song's beat for beats played
+    /// Add to the song's beat for beats played.
     lead: f64,
-    /// frames since it was made
+    /// Frames since it was made.
     clock: u64,
     audio_out: Producer<f32>,
     tap: Producer<f32>,
     input_in: Option<Consumer<f32>>,
-    /// how many inputs that has, and with the network's; and this block of them all
+    /// How many inputs that has, and with the network's; and this block of them all.
     card: usize,
     inputs: usize,
     raw: Vec<f32>,
     recorded: Recorded,
     midi_in: Option<Consumer<[u8; 4]>>,
     bluetooth_in: Option<Consumer<[u8; 4]>>,
-    /// which keyboard what's being played now comes from (0: none in particular)
+    /// Which keyboard what's being played now comes from (0: none in particular).
     who: u8,
-    /// gear that keeps the song's time
+    /// Gear that keeps the song's time.
     beats: Vec<crate::gear::Beat>,
-    /// whoever it's keeping time with, and how much faster than the song's own tempo they are
+    /// Whoever it's keeping time with, and how much faster than the song's own tempo they are.
     follow: Option<Box<crate::together::Follow>>,
-    /// what's heard over the network, and what's shared (each a track's, or 0: the whole song)
+    /// What's heard over the network, and what's shared (each a track's, or 0: the whole song).
     nets: [Option<Box<Sound>>; NETS],
     sinks: Vec<(u64, Box<Sink>)>,
-    /// when what's played now is heard, if it's in time with others
+    /// When what's played now is heard, if it's in time with others.
     heard_at: Option<std::time::Instant>,
     ratio: f64,
     script_in: Option<Consumer<crate::script::Played>>,
-    /// script events waiting for their beat
+    /// Script events waiting for their beat.
     pending: Vec<crate::script::Played>,
     shared: Arc<Shared>,
-    /// the other cores' threads, if it has any
+    /// The other cores' threads, if it has any.
     cores: Option<Cores>,
-    /// use every core whatever the load (rendering offline, there's no time to keep to)
+    /// Use every core whatever the load (rendering offline, there's no time to keep to).
     flat_out: bool,
-    /// how much of the block's time the tracks take, added up (falling slowly)
+    /// How much of the block's time the tracks take, added up (falling slowly).
     work: f32,
-    /// the tracks to begin with, heaviest first
+    /// The tracks to begin with, heaviest first.
     first: Vec<usize>,
 }
 
@@ -821,13 +821,13 @@ pub struct Player {
 pub struct Handle {
     pub commands: Producer<Command>,
     pub trash: Consumer<Garbage>,
-    /// notes recorded from the MIDI input
+    /// Notes recorded from the MIDI input.
     pub notes: Consumer<RecNote>,
     pub heard: Consumer<Heard>,
     pub turned: Consumer<Turned>,
-    /// audio recorded from the input (stereo interleaved)
+    /// Audio recorded from the input (stereo interleaved).
     pub audio: Consumer<f32>,
-    /// what the watched device hears (mono)
+    /// What the watched device hears (mono).
     pub tap: Consumer<f32>,
     pub shared: Arc<Shared>,
     pub rate: f64,
@@ -948,10 +948,10 @@ fn pan_gains(g: f32, pan: f32) -> [f32; 2] {
 /// A track's input being recorded into a square of the grid.
 pub struct Catching {
     pub track: u64,
-    /// beats played: from which, and until which (it's told that once it's known)
+    /// Beats played: from which, and until which (it's told that once it's known).
     pub from: f64,
     pub to: Arc<AtomicU64>,
-    /// stereo frames
+    /// Stereo frames
     pub out: Producer<f32>,
 }
 
@@ -967,7 +967,7 @@ impl Player {
             From::Out(_, k) => self.strips.get(s)?.out(k as usize),
             _ => Some(&self.bufs[s][..]),
         });
-        // (it comes later than it's meant)
+        // It comes later than it's meant.
         let late = self.shared.late(from) * self.rate;
         let frame = |b: f64| (((b - run) / per_frame + late - 1e-6).ceil().max(0.0) as usize).min(n);
         let w = self.inputs;
@@ -985,8 +985,8 @@ impl Player {
     }
 
     fn throw(&mut self, g: Garbage) {
-        // a full trash ring means the UI hasn't collected in a long while: drop it here
-        // rather than block (it frees, but only in that rare case)
+        // A full trash ring means the UI hasn't collected in a long while: drop it here
+        // rather than block (it frees, but only in that rare case).
         let _ = self.trash.push(g);
     }
 
@@ -1007,14 +1007,14 @@ impl Player {
         self.playing && self.ratio != 1.0
     }
 
-    /// the playhead, in beats
+    /// The playhead, in beats.
     pub fn beat(&self) -> f64 {
         self.anchor + self.since as f64 * time::tempo_at(&self.set, self.anchor) / 60.0 / self.rate
     }
 
     /// Delay compensation: every source held back so that its sound, through its own chain and
     /// the groups it plays into, reaches the master as late as the slowest path's. (Returns are
-    /// left as they are.)
+    /// left as they are.).
     fn compensate(&mut self, set: &Set, plan: &Plan) {
         let mut own: Vec<usize> = self
             .strips
@@ -1024,7 +1024,7 @@ impl Player {
                 s.inst.as_ref().map(|i| i.latency()).unwrap_or(0) + late(&mut s.devs, devices)
             })
             .collect();
-        // (an output of a plugin's as late as that makes it)
+        // An output of a plugin's as late as that makes it.
         for (i, t) in set.tracks.iter().enumerate().take(own.len()) {
             if t.kind == Kind::Audio
                 && let Some(k) = set.behind(t).and_then(|id| self.strips.iter().position(|s| s.id == id))
@@ -1083,7 +1083,7 @@ impl Player {
         self.anchor = to;
         self.since = 0;
         for n in self.strips.iter_mut().filter_map(|s| s.next.as_mut()) {
-            // what was waiting for a bar the song didn't get to starts at the one it went to
+            // What was waiting for a bar the song didn't get to starts at the one it went to.
             if n.at >= from - 1e-6 && from != to {
                 n.at = to + (n.at - from).max(0.0);
             }
@@ -1154,7 +1154,7 @@ impl Player {
         if s.on == on {
             return;
         }
-        // (its keys come up at once; a recording fades, so it doesn't click)
+        // Its keys come up at once; a recording fades, so it doesn't click.
         let fx = through(&self.set, s.id);
         while let Some(h) = s.held.pop() {
             s.key(fx, h.key, 0.0, false);
@@ -1182,7 +1182,7 @@ impl Player {
                         (a, b) => a.or(b),
                     }
                 }
-                // (it's been deleted)
+                // It's been deleted
                 None => Some(self.beat()),
             },
             _ => None,
@@ -1220,7 +1220,7 @@ impl Player {
                 });
                 continue;
             }
-            // by itself: what follows it, or it's over
+            // By itself: what follows it, or it's over.
             let On::Clip { clip, since } = was else { continue };
             let found = set.slot(clip);
             let go = found.and_then(|(_, s)| s.launch.then).filter(|t| run >= since + t.after.max(0.25) - 1e-6);
@@ -1245,7 +1245,7 @@ impl Player {
         match c {
             Command::Song { set, plan, mut instruments, mut devices, values } => {
                 let here = self.beat();
-                // keep each track's strip (by id), in the plan's order
+                // Keep each track's strip (by id), in the plan's order.
                 std::mem::swap(&mut self.strips, &mut self.spare);
                 for slot in &plan.slots {
                     let mut strip = match self.spare.iter().position(|s| s.id == slot.id) {
@@ -1260,11 +1260,11 @@ impl Player {
                         strip.held.clear();
                         strip.auto.clear();
                     }
-                    // the chain, in the set's order: devices it had, then new ones
+                    // The chain, in the set's order: devices it had, then new ones.
                     let want: &[crate::model::Device] = set.track(slot.id).map(|t| t.devices.as_slice()).unwrap_or(&[]);
                     let mut old = std::mem::replace(&mut strip.devs, Vec::with_capacity(MAX_DEVICES));
                     for d in want.iter().take(MAX_DEVICES) {
-                        // one made anew (a plugin loaded again) takes over from the one running
+                        // One made anew (a plugin loaded again) takes over from the one running.
                         if let Some(i) = devices.iter().position(|(id, _)| *id == d.id) {
                             strip.devs.push(devices.swap_remove(i));
                         } else if let Some(i) = old.iter().position(|(id, _)| *id == d.id) {
@@ -1324,7 +1324,7 @@ impl Player {
             }
             Command::Play => {
                 self.playing = true;
-                // expect the worst until it's been measured
+                // Expect the worst until it's been measured.
                 self.work = 1.0;
                 self.click_left = 0;
             }
@@ -1334,7 +1334,7 @@ impl Player {
                 self.click = false;
                 self.rec_started = false;
                 self.release_all();
-                // the song has the tracks back
+                // The song has the tracks back.
                 for s in &mut self.strips {
                     (s.on, s.next, s.tail) = (On::Song, None, None);
                 }
@@ -1365,7 +1365,7 @@ impl Player {
                 self.pass = 0;
                 self.playing = true;
                 self.loudness.reset();
-                // where the grid's tracks are as it begins
+                // Where the grid's tracks are as it begins.
                 for s in self.strips.iter().filter(|s| s.on != On::Song) {
                     let into = if let On::Clip { since, .. } = s.on { from + self.lead - since } else { 0.0 };
                     let _ = self.turned_out.push(Turned { beat: from, track: s.id, on: s.on, into });
@@ -1388,7 +1388,7 @@ impl Player {
                 let bit = 1u128 << (key & 0x7f);
                 if on {
                     if self.kept & bit != 0 {
-                        // struck again while the pedal holds it: a new note
+                        // Struck again while the pedal holds it: a new note.
                         self.kept &= !bit;
                         self.live_note(key, 0.0, false);
                     }
@@ -1410,7 +1410,7 @@ impl Player {
             }
             Command::Focus(id) => {
                 if id != self.focus {
-                    // a bend stays with the track it was made on
+                    // A bend stays with the track it was made on.
                     let set = self.set.clone();
                     if !any_armed(&set)
                         && let Some(i) =
@@ -1430,7 +1430,7 @@ impl Player {
             }
             Command::Tune(t) => {
                 if !t.zip(self.tune).is_some_and(|(t, was)| t.goes_on(&was)) {
-                    // another tune, or another track's: from its start
+                    // Another tune, or another track's: from its start.
                     self.end_tune();
                     self.tune_at = 0.0;
                 }
@@ -1550,7 +1550,7 @@ impl Player {
         if any && self.recording_now() {
             let _ = self.notes_out.push(note);
         } else if any && let Some(from) = self.record.filter(|f| (0.0..0.3).contains(&(f - note.beat))) {
-            // (the first note's often a little early: it's meant for the beat it was early for)
+            // The first note's often a little early: it's meant for the beat it was early for.
             if !self.set.punch || from >= self.set.loop_start {
                 let _ = self.notes_out.push(RecNote { beat: from, ..note });
             }
@@ -1589,7 +1589,7 @@ impl Player {
                 continue;
             }
             if round.is_some() && through(&self.set, s.id) {
-                // going round, only the song's keys come up: what's held by hand plays on
+                // Going round, only the song's keys come up: what's held by hand plays on.
                 while let Some(h) = s.held.pop() {
                     s.key(true, h.key, 0.0, false);
                 }
@@ -1622,11 +1622,11 @@ impl Player {
         while let Ok(c) = self.commands.pop() {
             self.command(c);
         }
-        // the MIDI input: notes and bends for armed tracks
+        // The MIDI input: notes and bends for armed tracks.
         while let Some(m) = self.next_midi() {
             self.who = m[3];
             let ch = (m[0] & 0x0f) as usize;
-            // MPE: channel 1 is the whole zone's; each other channel is one note
+            // MPE: channel 1 is the whole zone's; each other channel is one note.
             let note = if self.mpe && ch > 0 { self.mpe_key[ch] } else { None };
             let c = match m[0] & 0xf0 {
                 0x90 if m[2] > 0 => {
@@ -1653,8 +1653,8 @@ impl Player {
                 },
                 0xa0 => Command::Expression(m[1] & 0x7f, Expression::Pressure, m[2] as f32 / 127.0),
                 0xb0 if m[1] == 64 => Command::Pedal(m[2] >= 64),
-                // (from 120 on they're orders, like all notes off; and a knob tied to a control
-                // moves that)
+                // From 120 on they're orders, like all notes off; and a knob tied to a control
+                // moves that.
                 0xb0 if m[1] < 120 && !self.set.mappings.iter().any(|x| x.cc == m[1] && x.channel == ch as u8 + 1) => {
                     Command::Moved(Ctl::Cc(m[1]), m[2] as f32 / 127.0)
                 }
@@ -1666,8 +1666,8 @@ impl Player {
         out.fill(0.0);
         let frames = out.len() / 2;
         let mut done = 0;
-        // from when a beat's played to when what's sung to it is here: out to the speakers, in
-        // from the microphone, and the wait since
+        // From when a beat's played to when what's sung to it is here: out to the speakers, in
+        // from the microphone, and the wait since.
         let waiting = self.input_in.as_ref().map_or(0, |i| i.slots() / self.card).saturating_sub(frames);
         let card = (crate::gear::SPEAKERS.load(Ordering::Relaxed) + MICROPHONE.load(Ordering::Relaxed)) as f64 / 1e6;
         store(&self.shared.late[0], (card + (self.latency + waiting) as f64 / self.rate).min(1.0) as f32);
@@ -1713,7 +1713,7 @@ impl Player {
                 let (bars, bar, _) = time::bar_of(set, b0.max(0.0));
                 let (num, den) = time::meter_at_bar(set, bars);
                 crate::wire::Now {
-                    // (as it really goes, with somebody else's beat to keep to)
+                    // As it really goes, with somebody else's beat to keep to.
                     tempo: if self.playing { per_frame * 60.0 * self.rate } else { time::tempo_at(set, b0) },
                     beat: b0,
                     per_frame: if self.playing { per_frame } else { 0.0 },
@@ -1738,7 +1738,7 @@ impl Player {
             pre: self.pre.as_mut_ptr(),
             slots,
         };
-        // about an eighth of the block's time is worth a core; less than that isn't worth waking one
+        // About an eighth of the block's time is worth a core; less than that isn't worth waking one.
         let most = self.cores.as_ref().map(|c| c.helpers()).unwrap_or(0);
         let helpers = if self.flat_out { most } else { ((self.work * 8.0) as usize).min(most) };
         match &mut self.cores {
@@ -1746,7 +1746,7 @@ impl Player {
                 self.first.clear();
                 self.first.extend_from_slice(&plan.first);
                 let strips = &self.strips;
-                // the longest first, so the block doesn't end waiting on one
+                // The longest first, so the block doesn't end waiting on one.
                 self.first.sort_unstable_by(|a, b| strips[*b].cost.total_cmp(&strips[*a].cost));
                 let job = Job { strips: job.strips, ..job };
                 cores.run(&plan.graph, &self.first, helpers, &|si| job.play(si));
@@ -1802,7 +1802,7 @@ impl Player {
         let held = &mut self.tune_held;
         t.each(from, to, |key, start, length, velocity| {
             if strip.events.len() + 1 < strip.events.capacity() && held.len() < held.capacity() {
-                // the same note again lets go of itself first
+                // The same note again lets go of itself first.
                 if let Some(i) = held.iter().position(|h| h.0 == key) {
                     held.swap_remove(i);
                     strip.events.push(Event { frame: frame(start), on: false, key, velocity: 0.0 });
@@ -1824,7 +1824,7 @@ impl Player {
         let set = &self.set;
         let round = (set.looping && set.loop_end > set.loop_start && b0 < set.loop_end)
             .then_some((set.loop_start, set.loop_end));
-        // when what's played now is heard
+        // When what's played now is heard.
         let late = crate::gear::SPEAKERS.load(Ordering::Relaxed) as f64 / 1e6 + self.latency as f64 / self.rate;
         let t = f.wall.now(self.rate) + std::time::Duration::from_secs_f64(late);
         self.heard_at = Some(t);
@@ -1835,7 +1835,7 @@ impl Player {
             self.rebase(b);
         }
         let n = if p.wait > 0 {
-            // its turn's nearly come: till then it's as if it hadn't been started
+            // Its turn's nearly come: till then it's as if it hadn't been started.
             let n = (out.len() / 2).min(p.wait);
             self.playing = false;
             let n = self.play_block(&mut out[..n * 2]);
@@ -1864,7 +1864,7 @@ impl Player {
             self.turns(&set);
         }
         let b0 = self.beat();
-        // where the tempo's sliding, in steps too short to hear, each counted from its own start
+        // Where the tempo's sliding, in steps too short to hear, each counted from its own start.
         let sliding = self.playing && time::sliding(&set, b0);
         let per_frame = if sliding {
             if self.since > 0 {
@@ -1873,14 +1873,14 @@ impl Player {
             n = n.min(64);
             (time::beat_at(&set, time::seconds(&set, b0) + n as f64 / self.rate) - b0) / n as f64
         } else {
-            // (somebody who's followed is never quite as fast)
+            // Somebody who's followed is never quite as fast.
             if self.follow_now() && self.since > 0 {
                 self.jump(b0, b0);
             }
             time::tempo_at(&set, b0) / 60.0 / self.rate * self.ratio
         };
         let sliding = sliding || self.follow_now();
-        // events land on the first frame at or after their beat, counted from the anchor
+        // Events land on the first frame at or after their beat, counted from the anchor.
         let (anchor, f0) = (self.anchor, self.since as i64);
         let abs = |b: f64| ((b - anchor) / per_frame - 1e-7).ceil() as i64;
         let mut boundary: Option<f64> = None;
@@ -1922,14 +1922,14 @@ impl Player {
             f >= f0 && f < f1
         };
         let frame_of = |b: f64| (abs(b) - f0).clamp(0, n as i64 - 1) as u32;
-        // (not while it waits for somebody else's bar)
+        // Not while it waits for somebody else's bar.
         let rec = self.playing && self.recording_now();
 
         for b in &mut self.beats {
             b.block(self.playing, b0, per_frame, n);
         }
 
-        // the input, for monitoring and recording
+        // The input, for monitoring and recording.
         let w = self.inputs;
         let raw = &mut self.raw[..n * w];
         raw.fill(0.0);
@@ -1955,7 +1955,7 @@ impl Player {
             (f[0], f[1]) = heard(all, crate::model::From::Main);
         }
 
-        // schedule notes
+        // Schedule notes
         for (si, strip) in self.strips.iter_mut().enumerate() {
             strip.events.clear();
             strip.moves.clear();
@@ -1965,7 +1965,7 @@ impl Player {
                 continue;
             }
             let track = &set.tracks[si];
-            // endings first, so a note that ends where the next starts retriggers
+            // Endings first, so a note that ends where the next starts retriggers.
             strip.held.retain(|h| {
                 if abs(h.end) < f1 {
                     if strip.events.len() < strip.events.capacity() {
@@ -1991,7 +1991,7 @@ impl Player {
                         }
                     }
                 }
-                // (a little further on: a note can come early, by its flam)
+                // A little further on: a note can come early, by its flam.
                 let (lo, hi) = (b0 - start - per_frame, b1 - start + 0.26);
                 let feel = clip.groove.as_deref().and_then(|g| crate::groove::find(&set, g));
                 for (pass, ni, note) in clip
@@ -2007,7 +2007,7 @@ impl Player {
                         Some(g) => g.at(note.start),
                         None => (time::swung(set.swing, note.start), 1.0),
                     };
-                    // (never so early that it's before the clip, or this time round it)
+                    // Never so early that it's before the clip, or this time round it.
                     let s = to_song + at.max(pass.from);
                     let velocity = (note.velocity * hard).clamp(0.01, 1.0);
                     if let Some(t) = &note.touch
@@ -2027,7 +2027,7 @@ impl Player {
                     let flams = note.flam && grace >= anchor - 1e-7 && inside(grace);
                     if (starts || flams) && strip.events.len() + 1 < strip.events.capacity() {
                         if note.chance < 1.0 {
-                            // the same roll for a note each time round, a new one next time
+                            // The same roll for a note each time round, a new one next time.
                             let mut h =
                                 (clip.id ^ (ni as u64) << 20 ^ (self.rounds as u64) << 40 ^ (pass.round as u64) << 52)
                                     .wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -2056,8 +2056,8 @@ impl Player {
                 }
             }
             strip.settle();
-            // a note shorter than the block ends in it too (one that would end on the frame it
-            // starts ends a block later, at its first frame)
+            // A note shorter than the block ends in it too (one that would end on the frame it
+            // starts ends a block later, at its first frame).
             let mut i = 0;
             while i < strip.held.len() {
                 let h = strip.held[i];
@@ -2071,7 +2071,7 @@ impl Player {
             }
         }
 
-        // what scripts play: due ones in, late ones (more than a sixteenth) dropped
+        // What scripts play: due ones in, late ones (more than a sixteenth) dropped.
         if let Some(rx) = &mut self.script_in {
             while self.pending.len() < self.pending.capacity() {
                 match rx.pop() {
@@ -2118,7 +2118,7 @@ impl Player {
         }
         self.play_tune(per_frame, n);
         for strip in &mut self.strips {
-            // a script note that ends inside this block too
+            // A script note that ends inside this block too.
             let mut i = 0;
             while i < strip.held.len() {
                 let h = strip.held[i];
@@ -2138,7 +2138,7 @@ impl Player {
             }
             strip.events.sort_by_key(|e| (e.frame, e.on));
         }
-        // through each track's note effects; then its layers hear what came of it
+        // Through each track's note effects; then its layers hear what came of it.
         let at = At { beat: b0, per_frame, n: n as u32, clock: self.clock };
         for layers in [false, true] {
             for i in 0..self.strips.len() {
@@ -2147,14 +2147,14 @@ impl Player {
                     continue;
                 }
                 let from = set.source(t.id).and_then(|s| self.strips.iter().position(|x| x.id == s.id));
-                // (what another's plugins make isn't made yet: that joins as it plays)
+                // What another's plugins make isn't made yet: that joins as it plays.
                 let made = t.hears.is_some_and(|h| h.made) && from.is_some();
                 if let (Some(h), Some(k), false) = (t.hears, from, made) {
                     let there = std::mem::take(&mut self.strips[k].events);
                     let moves = std::mem::take(&mut self.strips[k].moves);
                     let s = &mut self.strips[i];
                     for e in there.iter().filter(|e| e.key >= h.low && e.key <= h.high) {
-                        // (a key coming up is always heard: it does no harm)
+                        // A key coming up is always heard: it does no harm.
                         let key = e.key as i32 + h.transpose as i32;
                         let hard = !e.on || (e.velocity >= h.soft - 1e-3 && e.velocity <= h.hard + 1e-3);
                         if hard && (0..=127).contains(&key) && s.events.len() < s.events.capacity() {
@@ -2186,7 +2186,7 @@ impl Player {
                 }
             }
         }
-        // keys a layer plays instead
+        // Keys a layer plays instead.
         for s in &mut self.strips {
             s.leaves = set
                 .layers(s.id)
@@ -2195,7 +2195,7 @@ impl Player {
         }
 
         self.tracks(&set, &plan, &pool, b0, per_frame, n);
-        // what's being recorded, a frame of each track in turn
+        // What's being recorded, a frame of each track in turn.
         if rec && self.recorded.n > 0 {
             if !self.rec_started {
                 self.rec_started = true;
@@ -2214,7 +2214,7 @@ impl Player {
             });
             let k = self.recorded.n;
             for (i, all) in self.raw[..n * w].chunks_exact(w).enumerate() {
-                // all of them or none: a frame short would swap tracks from there on
+                // All of them or none: a frame short would swap tracks from there on.
                 if self.audio_out.slots() < 2 * k {
                     break;
                 }
@@ -2261,7 +2261,7 @@ impl Player {
                 }
             }
         }
-        // the browser's preview, over the top (not metered)
+        // The browser's preview, over the top (not metered).
         let mut done = false;
         if let Some((a, at)) = &mut self.preview {
             let k = n.min(a.frames.saturating_sub(*at));
@@ -2277,7 +2277,7 @@ impl Player {
             self.throw(Garbage::Sound(a));
         }
 
-        // the click (always during a count-in)
+        // The click (always during a count-in).
         let counting = self.counts && self.record.is_some_and(|r| b0 < r);
         if self.playing && (set.metronome || self.click || counting) {
             let step = time::click_step(&set, b0.max(0.0));
@@ -2321,7 +2321,7 @@ impl Player {
             if let Some(to) = self.launch
                 && boundary.is_some_and(|b| (b - (bar_start + bar_len)).abs() < 1e-6)
             {
-                // a launched section starts on the bar
+                // A launched section starts on the bar.
                 self.launch = None;
                 let from = bar_start + bar_len;
                 self.release(Some((from, to)));
@@ -2331,14 +2331,14 @@ impl Player {
                 self.rounds = self.rounds.wrapping_add(1);
                 if self.recording_now() {
                     self.pass += 1;
-                    // (begun part-way round, it's all of it from now on)
+                    // Begun part-way round, it's all of it from now on.
                     self.record = self.record.map(|r| r.min(set.loop_start));
                 }
                 self.release(Some((set.loop_end, set.loop_start)));
                 self.pending.retain(|e| e.beat() < set.loop_end);
                 self.jump(set.loop_end, set.loop_start);
             } else if let Some(b) = boundary {
-                // a tempo change or the record point: count from it exactly
+                // A tempo change or the record point: count from it exactly.
                 self.jump(b, b);
             } else if sliding {
                 self.jump(b1, b1);
@@ -2369,7 +2369,7 @@ struct Job<'a> {
     rate: f64,
     lead: f64,
     playing: bool,
-    /// what's played or sung now is being recorded onto the timeline
+    /// What's played or sung now is being recorded onto the timeline.
     retaking: bool,
     watch: u64,
     input: &'a [f32],
@@ -2378,7 +2378,7 @@ struct Job<'a> {
     strips: *mut Strip,
     bufs: *mut Vec<f32>,
     pre: *mut Vec<f32>,
-    /// how many of each of those there are
+    /// How many of each of those there are.
     slots: usize,
 }
 
@@ -2430,7 +2430,7 @@ impl Job<'_> {
         let Some(track) = set.track(slot.id) else { return };
         strip.wires().for_each(|p| p.begin(self.now));
         let behind = set.behind(track).and_then(|id| plan.slot_of(id)).filter(|k| *k < self.slots && *k != si);
-        // (the graph has it play before this one)
+        // The graph has it play before this one.
         let behind = behind.map(|k| unsafe { &*self.strips.add(k) });
         if let (Some(from), Some(h)) = (behind, track.hears) {
             strip.inbox.extend_from_slice(&strip.events);
@@ -2473,7 +2473,7 @@ impl Job<'_> {
                                 continue;
                             }
                             inst.note_on(e.key, e.velocity);
-                            // (it starts where its bend does)
+                            // It starts where its bend does.
                             for (_, what, v) in strip.touches.iter().filter(|t| t.0 == e.key) {
                                 inst.expression(e.key, *what, *v);
                             }
@@ -2497,7 +2497,7 @@ impl Job<'_> {
                     if self.playing {
                         let at = Span { b0, per_frame, n, rate: self.rate };
                         if let Some((was, run, left)) = strip.tail.take() {
-                            // what it was playing, on its way out
+                            // What it was playing, on its way out.
                             let now = b0 + self.lead;
                             play_audio(set, playing(set, track, was, self.lead), pool, at, buf);
                             for (i, f) in buf.chunks_exact_mut(2).enumerate() {
@@ -2509,8 +2509,8 @@ impl Job<'_> {
                                 strip.tail = Some((was, run, left - n as u32));
                             }
                         }
-                        // (what's being sung again isn't sung against the last try at it; something that's
-                        // been brought in to sing to is heard)
+                        // What's being sung again isn't sung against the last try at it; something that's
+                        // been brought in to sing to is heard.
                         let again = self.retaking && track.arm && strip.on == On::Song;
                         let last_try = |c: &crate::model::Clip| {
                             c.audio.as_ref().and_then(|a| set.sound(a.sound)).is_some_and(|s| s.recorded_here())
@@ -2519,8 +2519,8 @@ impl Job<'_> {
                         play_audio(set, clips, pool, at, buf);
                     }
                     if let crate::model::From::Out(_, k) = track.from {
-                        // an output of another track's plugin: heard, but for where it's been
-                        // recorded here
+                        // An output of another track's plugin: heard, but for where it's been
+                        // recorded here.
                         let mut clips = playing(set, track, strip.on, self.lead);
                         let own = self.playing && clips.any(|(_, start, long)| start <= b0 && b0 < start + long);
                         if (track.arm || !own)
@@ -2538,7 +2538,7 @@ impl Job<'_> {
                         }
                     }
                 }
-                // a bus: what plays into it, and what's sent
+                // A bus: what plays into it, and what's sent.
                 _ => {
                     for p in &plan.pulls[si] {
                         match *p {
@@ -2561,19 +2561,19 @@ impl Job<'_> {
             }
         }
 
-        // automation at the block's start
+        // Automation at the block's start.
         let (mut volume, mut pan) = (track.volume, track.pan);
         let mut send_levels = [0f32; MAX_SENDS];
         for (k, s) in track.sends.iter().take(MAX_SENDS).enumerate() {
             send_levels[k] = s.level;
         }
-        // modulators at the block's start
+        // Modulators at the block's start.
         let dt = n as f32 / self.rate as f32;
         for (mi, m) in track.mods.iter().enumerate().take(MAX_MODS) {
             strip.modv[mi] = match m.source {
                 Source::Lfo { .. } | Source::Steps { .. } | Source::Wish { .. } => m.lfo_at(b0).unwrap_or(0.0),
                 Source::Follower { track: from, attack, release, gain } => {
-                    // this track's own sound so far, or another's (the last block of it)
+                    // This track's own sound so far, or another's (the last block of it).
                     let src: &[f32] = match from.and_then(|id| plan.slot_of(id)) {
                         Some(k) if k != si && k < self.slots => self.other(self.pre, k),
                         _ => &*buf,
@@ -2592,14 +2592,14 @@ impl Job<'_> {
                     }
                     env.step((attack, decay, sustain, release), dt)
                 }
-                // as it's turned, or as what's drawn for it says
+                // As it's turned, or as what's drawn for it says.
                 Source::Knob { value } => {
                     let drawn = slot.lanes.iter().find(|(_, x)| *x == Moves::Knob(mi));
                     let drawn = drawn.and_then(|(li, _)| track.automation.get(*li)?.at(b0));
                     let clip = slot.carries.iter().find(|c| c.moves == Moves::Knob(mi));
                     let clip = clip.and_then(|c| self.carried(track, strip.on, &c.target));
                     let to = clip.or(drawn).unwrap_or(value);
-                    // (smoothly: a turned knob comes in steps)
+                    // Smoothly: a turned knob comes in steps.
                     let env = &mut strip.envs[mi];
                     env.level =
                         if env.held > 0 { env.level + (to - env.level) * (1.0 - (-dt / 0.012).exp()) } else { to };
@@ -2634,7 +2634,7 @@ impl Job<'_> {
                 _ => {}
             }
         }
-        // what the clip that's playing moves, over that
+        // What the clip that's playing moves, over that.
         for c in &slot.carries {
             let v = self.carried(track, strip.on, &c.target).map(|v| c.lo + (c.hi - c.lo) * v);
             match (&c.moves, v) {
@@ -2642,7 +2642,7 @@ impl Job<'_> {
                 (Moves::Pan, Some(v)) => pan = v,
                 (Moves::Send(k), Some(v)) if *k < MAX_SENDS => send_levels[*k] = v,
                 (Moves::Instrument(index), v) => {
-                    // (with none playing it goes back to where it's set)
+                    // With none playing it goes back to where it's set.
                     let Some(v) = v.or((!c.lane).then_some(c.base)) else { continue };
                     let known = strip.auto.iter().position(|(i, _)| i == index);
                     if known.map_or(v != c.base, |i| strip.auto[i].1 != v)
@@ -2675,14 +2675,14 @@ impl Job<'_> {
             }
         }
 
-        // the chain
+        // The chain
         let at = crate::effects::At { bpm, beat: self.playing.then_some(b0), step: bpm as f64 / 60.0 / self.rate };
         let mut open: Option<Side> = None;
         for i in 0..strip.devs.len() {
             let id = strip.devs[i].0;
             let Some(di) = track.devices.iter().position(|d| d.id == id) else { continue };
             let d = &track.devices[di];
-            // back to one sound, at the first that's for all of it
+            // Back to one sound, at the first that's for all of it.
             if d.part.is_none()
                 && let Some(s) = open.take()
             {
@@ -2693,7 +2693,7 @@ impl Job<'_> {
                 (Some(s), Some(k)) if s.on && (k as usize) < s.parts => Some(k as usize),
                 _ => continue,
             };
-            // (what it works on: all of the sound, or its part)
+            // What it works on: all of the sound, or its part.
             let buf: &mut [f32] = match side {
                 Some(k) => &mut strip.sides[k][..self.n * 2],
                 None => &mut *buf,
@@ -2744,7 +2744,7 @@ impl Job<'_> {
             if let Some(s) = dev.split() {
                 if np >= 7 {
                     s.part(buf, params);
-                    // (lent to the strip while what's in the parts runs)
+                    // Lent to the strip while what's in the parts runs.
                     std::mem::swap(&mut s.sides, &mut strip.sides);
                     let parts = crate::effects::parts(params).len();
                     open = Some(Side { at: i, on: true, parts, params: std::array::from_fn(|k| params[k]) });
@@ -2783,14 +2783,14 @@ impl Job<'_> {
             strip.heard.extend(buf.chunks_exact(2).map(|f| 0.5 * (f[0] + f[1])));
         }
 
-        // the sends' gains: the returns add this in themselves. One before the fader goes quiet
+        // The sends' gains: the returns add this in themselves. One before the fader goes quiet
         // here with the track; one after it is quiet already.
         for (k, (_, before)) in slot.sends.iter().enumerate().take(MAX_SENDS) {
             let g = if *before && !slot.audible { 0.0 } else { db(send_levels[k]) };
             strip.ramps[k] = (if strip.sends[k].is_nan() { g } else { strip.sends[k] }, g);
             strip.sends[k] = g;
         }
-        // the fader
+        // The fader
         let target = if slot.audible { pan_gains(db(volume) * track.crossed(set.crossfade), pan) } else { [0.0; 2] };
         for c in 0..2 {
             let to = target[c];
@@ -2812,7 +2812,7 @@ impl Job<'_> {
 
 /// The clip after this one in the grid, as `go` says: the scenes' order, on the same track.
 fn follow(set: &Set, t: &crate::model::Track, now: &crate::model::Slot, go: Go, run: f64, roll: u64) -> On {
-    // (by where their scenes are: a handful, so counting is quick enough)
+    // By where their scenes are: a handful, so counting is quick enough.
     let at = |scene| set.scene_at(scene).unwrap_or(usize::MAX);
     let here = at(now.scene);
     let others = t.slots.iter().map(|s| (at(s.scene), s.clip.id));
@@ -2919,7 +2919,7 @@ fn play_audio<'a>(
             match before {
                 Some(o) if carries_on(set, o, (clip, start, length)) => soft_in = 0.0,
                 Some(o) if takes(o.0) && takes(clip) => soft_in = per_frame * TAKE_SEAM,
-                // (a sound from its very beginning starts as it was made to)
+                // A sound from its very beginning starts as it was made to.
                 _ if from < 1e-4 => soft_in = 0.0,
                 _ => {}
             }
@@ -2938,10 +2938,10 @@ fn play_audio<'a>(
         let quarter = |x: f64| (x.clamp(0.0, 1.0) as f32 * std::f32::consts::FRAC_PI_2).sin();
         let of = |bpm: f64, beats: f64| beats * 60.0 / bpm;
         for pass in clip.passes_for(length + tail, (b0 - start).max(0.0), b1 - start) {
-            // where in which audio, and how fast through it
+            // Where in which audio, and how fast through it.
             let into = pass.from + b0 - (start + pass.at);
             let (audio, pos0, step): (&crate::pool::Audio, f64, f64) = if part.warp.is_some() {
-                // counted in the sound's own beats, so it's in time whatever the tempo does
+                // Counted in the sound's own beats, so it's in time whatever the tempo does.
                 let own = |b: f64| {
                     let first = stretch::beat_of(part, part.offset);
                     if part.reverse { first - b } else { first + b }
@@ -2957,7 +2957,7 @@ fn play_audio<'a>(
                 } else {
                     match (made(lie), lie) {
                         (Some(a), _) => Some((a, lie)),
-                        // (a square is made at the song's first tempo)
+                        // A square is made at the song's first tempo.
                         (None, Lie::At(_)) => made(Lie::At(set.tempo)).map(|a| (a, Lie::At(set.tempo))),
                         _ => None,
                     }
@@ -2972,7 +2972,7 @@ fn play_audio<'a>(
                         let lead = stretch::lead(part, time::tempo_at(set, from));
                         (a.as_ref(), (lead + time_between(set, from, b0, secs0)) * rate, 1.0)
                     }
-                    // as a tape would, till it's made: in time, but the pitch moves
+                    // As a tape would, till it's made: in time, but the pitch moves.
                     None => {
                         let (p, s) = way(&|b| stretch::secs_of(part, own(b)));
                         (sound.as_ref(), p, s)
@@ -2989,7 +2989,7 @@ fn play_audio<'a>(
                 }
             };
             let g = db(part.gain);
-            // where clips on the track overlap, they crossfade (equal power) over the overlap
+            // Where clips on the track overlap, they crossfade (equal power) over the overlap.
             let (mut xin, mut xout) = (0.0f64, 0.0f64);
             for (o, o_start, o_length) in clips.clone() {
                 if o.id == clip.id || o.audio.is_none() {
@@ -3003,7 +3003,7 @@ fn play_audio<'a>(
                     xout = xout.max(end - o_start);
                 }
             }
-            // each time round begins and ends without a click
+            // Each time round begins and ends without a click.
             let (p0, p1) = (start + pass.at, start + pass.at + pass.to - pass.from);
             for i in 0..n {
                 let b = b0 + i as f64 * per_frame;
@@ -3088,7 +3088,7 @@ pub fn engines(set: &Set, rate: f64) -> (Vec<(u64, Running)>, Vec<(u64, devices:
     let mut inst = Vec::new();
     let mut devs = Vec::new();
     for t in set.all_tracks() {
-        // (gear can't be hurried: a song's written out without it)
+        // Gear can't be hurried: a song's written out without it.
         if t.kind == Kind::Instrument
             && !matches!(t.instrument, crate::model::Instrument::Gear { .. })
             && let Some(r) = Running::new(&t.instrument, rate as f32)
@@ -3096,7 +3096,7 @@ pub fn engines(set: &Set, rate: f64) -> (Vec<(u64, Running)>, Vec<(u64, devices:
             inst.push((t.id, r));
         }
         for d in &t.devices {
-            // (a box outside can't be hurried: without it)
+            // A box outside can't be hurried: without it.
             if d.kind == "outside" {
                 continue;
             }
@@ -3131,7 +3131,7 @@ pub fn bounce_on(cores: usize, set: &Set, pool: &Pool, rate: f64, tail_seconds: 
     h.send(Command::Pool(Arc::new(pool)));
     h.send(Command::Song { set: Arc::new(s), plan, instruments, devices, values: vec![] });
     p.take_commands();
-    // the set comes out late by its slowest path: render that much more, and cut it off the front
+    // The set comes out late by its slowest path: render that much more, and cut it off the front.
     let late = p.latency();
     h.send(Command::Play);
     let frames = ((length + tail_seconds) * rate).ceil() as usize + late;
@@ -3141,7 +3141,7 @@ pub fn bounce_on(cores: usize, set: &Set, pool: &Pool, rate: f64, tail_seconds: 
     while done < frames {
         let n = (frames - done).min(1024);
         if done < stop_at && done + n >= stop_at {
-            // stop right at the end: everything still held lets go into the tail
+            // Stop right at the end: everything still held lets go into the tail.
             let k = stop_at - done;
             p.process(&mut out[done * 2..(done + k) * 2]);
             h.send(Command::Stop);
@@ -3163,7 +3163,7 @@ pub fn bounce_on(cores: usize, set: &Set, pool: &Pool, rate: f64, tail_seconds: 
 pub fn stems(set: &Set, pool: &Pool, rate: f64, tail_seconds: f64) -> Vec<(u64, Vec<f32>)> {
     set.tracks
         .iter()
-        // (one that's muted would be a file of nothing)
+        // One that's muted would be a file of nothing.
         .filter(|t| matches!(t.kind, Kind::Instrument | Kind::Audio) && !t.mute)
         .map(|t| {
             let mut s = set.clone();
@@ -3217,7 +3217,7 @@ pub fn wav(audio: &[f32], rate: u32) -> Vec<u8> {
 pub struct Output {
     _stream: cpal::Stream,
     _cue: Option<cpal::Stream>,
-    /// whether there's somewhere to listen privately
+    /// Whether there's somewhere to listen privately.
     pub cue: bool,
     input: Listening,
     pub output_name: String,
@@ -3229,22 +3229,22 @@ pub struct Output {
 struct Listening {
     rate: f64,
     buffer: cpal::BufferSize,
-    /// which one (None: the system's choice)
+    /// Which one (None: the system's choice).
     device: Option<String>,
-    /// where the input goes, until it's opened
+    /// Where the input goes, until it's opened.
     to: Option<Producer<f32>>,
-    /// its name once it's open, or why it isn't
+    /// Its name once it's open, or why it isn't.
     got: Arc<OnceLock<Result<String, String>>>,
-    /// dropped, it ends the thread, and the stream with it
+    /// Dropped, it ends the thread, and the stream with it.
     hold: Option<std::sync::mpsc::Sender<()>>,
 }
 
 /// How the input is doing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InputState {
-    /// nothing has wanted it yet
+    /// Nothing has wanted it yet.
     Closed,
-    /// on its way (perhaps waiting for leave)
+    /// On its way (perhaps waiting for leave).
     Opening,
     Open(String),
     Failed(String),
@@ -3261,7 +3261,7 @@ impl Output {
             match open_input(device.as_deref(), rate, buffer, to) {
                 Ok((_stream, name)) => {
                     let _ = got.set(Ok(name));
-                    // until the output lets go
+                    // Until the output lets go.
                     let _ = held.recv();
                 }
                 Err(e) => {
@@ -3296,12 +3296,12 @@ fn push_frame(to: &mut Producer<f32>, f: &[f32; INPUTS]) {
 
 /// Sound at one rate brought to another as it comes in: a microphone and speakers seldom agree.
 pub struct Resampler {
-    /// how far through what comes in each frame out goes
+    /// How far through what comes in each frame out goes.
     step: f64,
     at: f64,
-    /// the last frames in, the newest last
+    /// The last frames in, the newest last.
     last: [[f32; INPUTS]; TAPS],
-    /// a windowed sinc, at so many places between two frames
+    /// A windowed sinc, at so many places between two frames.
     table: Vec<[f32; TAPS]>,
 }
 
@@ -3310,7 +3310,7 @@ const PLACES: usize = 256;
 
 impl Resampler {
     pub fn new(from: f64, to: f64) -> Resampler {
-        // going down, what the lower rate can't hold is taken out
+        // Going down, what the lower rate can't hold is taken out.
         let cut = (to / from).min(1.0) * 0.94;
         let half = TAPS as f64 / 2.0;
         let table = (0..=PLACES)
@@ -3369,7 +3369,7 @@ fn open_input(
         .ok_or("there's no audio input")?;
     let mut cfg = d.default_input_config().map_err(|e| e.to_string())?;
     if cfg.sample_rate() as f64 != rate {
-        // at the output's rate, if it can
+        // At the output's rate, if it can.
         let want = rate as cpal::SampleRate;
         let ch = cfg.channels();
         if let Some(c) = d.supported_input_configs().ok().and_then(|mut all| {
@@ -3403,7 +3403,7 @@ fn open_input(
                         *a = *x;
                     }
                     if ch == 1 {
-                        // one microphone is in the middle
+                        // One microphone is in the middle.
                         all[1] = all[0];
                     }
                     match &mut convert {
@@ -3439,15 +3439,15 @@ pub fn inputs() -> Vec<(String, u16)> {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AudioSetup {
     pub device: Option<String>,
-    /// what to record from
+    /// What to record from.
     #[serde(default)]
     pub input: Option<String>,
-    /// where to listen privately: a sound card of its own, or `NEXT` for the same one's next two
+    /// Where to listen privately: a sound card of its own, or `NEXT` for the same one's next two.
     #[serde(default)]
     pub cue: Option<String>,
     pub rate: Option<u32>,
     pub buffer: Option<u32>,
-    /// cores to play on (None: all of them)
+    /// Cores to play on (None: all of them).
     #[serde(default)]
     pub cores: Option<usize>,
 }
@@ -3482,7 +3482,7 @@ struct Catch {
     from: Consumer<f32>,
     turn: Resampler,
     ready: std::collections::VecDeque<(f32, f32)>,
-    /// frames that should be waiting
+    /// Frames that should be waiting.
     hold: usize,
     going: bool,
 }
@@ -3504,7 +3504,7 @@ impl Catch {
                 let _ = self.from.pop();
             }
         }
-        // once it's run dry, it waits till there's enough again
+        // Once it's run dry, it waits till there's enough again.
         self.going = waiting > if self.going { 0 } else { self.hold };
         while self.going && self.ready.is_empty() {
             let (Ok(l), Ok(r)) = (self.from.pop(), self.from.pop()) else { break };
@@ -3582,7 +3582,7 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     let channels = config.channels as usize;
     let rate = config.sample_rate as f64;
     let output_name = device.description().map(|d| d.to_string()).unwrap_or_else(|_| "Output".into());
-    // the ring the input will fill, once it's wanted
+    // The ring the input will fill, once it's wanted.
     let (to, from) = RingBuffer::<f32>::new(rate as usize * INPUTS);
     let input = Listening {
         rate,
@@ -3595,7 +3595,7 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     let (mut p, h) = player_with_input(rate, Some((from, INPUTS)));
     let all = crate::cores::available();
     p.use_cores(setup.cores.unwrap_or(all).clamp(1, all), false);
-    // somewhere to listen privately: this card's next two outputs, or another card
+    // Somewhere to listen privately: this card's next two outputs, or another card.
     let mut apart = None;
     let mut elsewhere = None;
     if let Some(name) = &setup.cue {
@@ -3716,7 +3716,7 @@ mod tests {
 
     #[test]
     fn notes_land_on_their_frame() {
-        // a kit hit (instant attack) at beat 1.0 at 120 BPM, 48 kHz: frame 24000 exactly
+        // A kit hit (instant attack) at beat 1.0 at 120 BPM, 48 kHz: frame 24000 exactly.
         let out = bounce(&kick_at(1.0), &none(), 48000.0, 0.5);
         let at = onset(&out, 1e-4).expect("the kick sounds");
         assert!((24000..24000 + 4).contains(&at), "kick at frame {at}");
@@ -3731,7 +3731,7 @@ mod tests {
         let c = s.add_clip(t, 0.0, 4.0).unwrap();
         s.clip_mut(c).unwrap().notes = vec![Note { key: 60, length: 4.0, ..Default::default() }];
         let twice = crate::edit::move_clips(&mut s, &[c], 4.0, 0, &[t], true)[0];
-        // the second is silenced half way through, and only it
+        // The second is silenced half way through, and only it.
         let p = |beat, value| Point { beat, value, bend: 0.0 };
         s.clip_mut(twice).unwrap().carries =
             vec![Carried { target: Target::Volume, rest: 1.0, points: vec![p(0.0, 0.9), p(1.99, 0.9), p(2.0, 0.0)] }];
@@ -3739,7 +3739,7 @@ mod tests {
         let loud = |a: f64, b: f64| rms(&out[2 * (a * 24000.0) as usize..2 * (b * 24000.0) as usize]);
         assert!(loud(2.5, 3.5) > 0.01 && loud(4.5, 5.5) > 0.01, "{} {}", loud(2.5, 3.5), loud(4.5, 5.5));
         assert!(loud(6.2, 7.8) < 1e-3, "{}", loud(6.2, 7.8));
-        // an instrument's control goes back when the clip's done
+        // An instrument's control goes back when the clip's done.
         let brightness = Target::Instrument { id: "f1_cutoff".into() };
         s.clip_mut(twice).unwrap().carries.clear();
         s.clip_mut(c).unwrap().carries = vec![Carried { target: brightness, rest: 1.0, points: vec![p(0.0, 0.0)] }];
@@ -3769,7 +3769,7 @@ mod tests {
                 crate::ui::yin(&mono, 48000.0).unwrap()
             };
             let usual = hz(&s);
-            // A, nine keys up from C, is four and a half semitones up in quarter tones
+            // A, nine keys up from C, is four and a half semitones up in quarter tones.
             s.tuning = Tuning::built_in("Quarter tones: 24 steps");
             let by = 12.0 * (hz(&s) / usual).log2();
             assert!((by + 4.5).abs() < 0.05, "{by}");
@@ -3799,12 +3799,12 @@ mod tests {
             assert!(p.strips.iter().all(|s| s.live == 0));
             on
         };
-        // its own keyboard plays it though another's chosen; any other plays the chosen one
+        // Its own keyboard plays it though another's chosen; any other plays the chosen one.
         assert_eq!(held(&mut p, number("Pads"), 60), [b]);
         assert_eq!(held(&mut p, number("Big keys"), 61), [a]);
         h.send(Command::Focus(b));
         assert_eq!(held(&mut p, number("Big keys"), 62), [] as [u64; 0]);
-        // the computer's own keys go wherever's chosen
+        // The computer's own keys go wherever's chosen.
         assert_eq!(held(&mut p, 0, 63), [b]);
     }
 
@@ -3816,10 +3816,10 @@ mod tests {
         assert!((at(&s) - 0.25).abs() < 0.01);
         s.tracks[0].clips[0].groove = Some("Shuffle".into());
         assert!((at(&s) - 0.333).abs() < 0.01, "{}", at(&s));
-        // it's instead of the song's swing, not as well
+        // It's instead of the song's swing, not as well.
         s.swing = 1.0;
         assert!((at(&s) - 0.333).abs() < 0.01, "{}", at(&s));
-        // one that isn't there any more is no feel at all
+        // One that isn't there any more is no feel at all.
         (s.swing, s.tracks[0].clips[0].groove) = (0.0, Some("Lost".into()));
         assert!((at(&s) - 0.25).abs() < 0.01);
     }
@@ -3838,7 +3838,7 @@ mod tests {
 
     #[test]
     fn tempo_changes_move_notes() {
-        // 120 BPM for two beats (1 s), then 60: beat 3 is at 2 s
+        // 120 BPM for two beats (1 s), then 60: beat 3 is at 2 s.
         let mut s = kick_at(3.0);
         s.tempo_changes = vec![TempoChange { beat: 2.0, bpm: 60.0, smooth: false }];
         let out = bounce(&s, &none(), 48000.0, 0.5);
@@ -3915,12 +3915,12 @@ mod tests {
         let ret = s.add_track_of("Verb", Kind::Return, Instrument::kit());
         s.add_device(ret, "reverb");
         let dry = rms(&bounce(&s, &none(), 48000.0, 1.0));
-        // through the bus: the bus's fader moves it
+        // Through the bus: the bus's fader moves it.
         s.track_mut(kick).unwrap().output = Some(bus);
         s.track_mut(bus).unwrap().volume = -6.0;
         let bussed = rms(&bounce(&s, &none(), 48000.0, 1.0));
         assert!((bussed / dry - 0.501).abs() < 0.01, "{}", bussed / dry);
-        // a send into the reverb return adds a tail after the kick has gone
+        // A send into the reverb return adds a tail after the kick has gone.
         s.track_mut(bus).unwrap().volume = 0.0;
         let out = bounce(&s, &none(), 48000.0, 2.0);
         let tail = rms(&out[2 * 48000 * 2..]);
@@ -3935,20 +3935,20 @@ mod tests {
         let t = s.tracks[0].id;
         let base = rms(&bounce(&s, &none(), 48000.0, 0.5));
         let u = s.add_device(t, "utility").unwrap();
-        // Utility's gain knob at 0: -24 dB
+        // Utility's gain knob at 0: -24 dB.
         s.track_mut(t).unwrap().devices[0].params[1] = 0.0;
         let quiet = rms(&bounce(&s, &none(), 48000.0, 0.5));
         assert!(quiet < base * 0.1, "{quiet} vs {base}");
-        // automation turns it back up
+        // Automation turns it back up.
         let lane = s.track_mut(t).unwrap().lane_mut(&Target::Device { device: u, param: 1 });
         lane.points = vec![Point { beat: 0.0, value: 0.5, bend: 0.0 }];
         let back = rms(&bounce(&s, &none(), 48000.0, 0.5));
         assert!((back / base - 1.0).abs() < 0.05, "{back} vs {base}");
-        // volume automation to silence
+        // Volume automation to silence.
         let lane = s.track_mut(t).unwrap().lane_mut(&Target::Volume);
         lane.points = vec![Point { beat: 0.0, value: -70.0, bend: 0.0 }];
         assert!(rms(&bounce(&s, &none(), 48000.0, 0.5)) < 1e-6);
-        // a lane switched off leaves it alone
+        // A lane switched off leaves it alone.
         s.track_mut(t).unwrap().lane_mut(&Target::Volume).on = false;
         assert!(rms(&bounce(&s, &none(), 48000.0, 0.5)) > 0.0);
     }
@@ -3966,18 +3966,18 @@ mod tests {
             velocity: 1.0,
             ..Default::default()
         });
-        // a square LFO a beat long on the volume: loud the first half of each beat, silent the second
+        // A square LFO a beat long on the volume: loud the first half of each beat, silent the second.
         let mut m = Modulator::lfo(900);
         m.source = Source::Lfo { wave: Wave::Square, beats: 1.0, phase: 0.0 };
         m.routes.push(Route { target: Target::Volume, depth: 1.0 });
         s.track_mut(pad).unwrap().mods.push(m);
         let out = bounce(&s, &none(), 48000.0, 0.0);
-        // 120 bpm: a beat is 24000 frames; look at beat 2
+        // 120 bpm: a beat is 24000 frames; look at beat 2.
         let half = |from: usize| rms(&out[(48000 + from) * 2..(48000 + from + 9000) * 2]);
         let (up, down) = (half(1500), half(13500));
         assert!(down < up * 0.05, "{up} then {down}");
 
-        // an envelope on a utility's gain opens it only while notes sound
+        // An envelope on a utility's gain opens it only while notes sound.
         let mut s = kick_at(0.0);
         let t = s.tracks[0].id;
         let u = s.add_device(t, "utility").unwrap();
@@ -4007,7 +4007,7 @@ mod tests {
         let told = Arc::new(crate::together::Told::default());
         h.send(Command::Follow(Some(Box::new(Follow::new(Lead::Clock(clock.clone()), told.clone())))));
         h.send(Command::Play);
-        // a drum machine at 126, starting at beat 4; a sound card asking for sound as it's needed
+        // A drum machine at 126, starting at beat 4; a sound card asking for sound as it's needed.
         let each = Duration::from_secs_f64(60.0 / 126.0 / 24.0);
         let began = Instant::now();
         clock.lock().unwrap().hear(&[0xf2, 16, 0], began);
@@ -4078,7 +4078,7 @@ mod tests {
         let (a, b) = (Arc::new(a), Arc::new(b));
         crate::network::on(&a, true);
         crate::network::on(&b, true);
-        // one plays a hit on each beat, and shares it
+        // One plays a hit on each beat, and shares it.
         let mut s = Set { looping: true, loop_start: 0.0, loop_end: 4.0, tempo: 120.0, ..Set::default() };
         let t = s.add_track("Kick", Instrument::kit());
         let c = s.add_clip(t, 0.0, 4.0).unwrap();
@@ -4088,7 +4088,7 @@ mod tests {
         h.send(Command::Follow(Some(Box::new(Follow::new(Lead::Link(a.clone()), Default::default())))));
         h.send(Command::Share(t, Some(Box::new(Sink::new(&a, "Kick").unwrap()))));
         h.send(Command::Play);
-        // the other has an empty track that records it
+        // The other has an empty track that records it.
         let mut s = Set { looping: false, tempo: 120.0, ..Set::default() };
         let t = s.add_track_of("Theirs", Kind::Audio, Instrument::kit());
         (s.track_mut(t).unwrap().arm, s.track_mut(t).unwrap().from) = (true, crate::model::From::Net(0));
@@ -4121,7 +4121,7 @@ mod tests {
         if state == 0 {
             return; // no network here
         }
-        // put back by as much as it says it's late, the hits are on the beats
+        // Put back by as much as it says it's late, the hits are on the beats.
         let (from, late) = (g.shared.rec_from(), g.shared.late(crate::model::From::Net(0)));
         let loud: Vec<f32> = got.chunks(2).map(|f| f[0].abs()).collect();
         let top = loud.iter().cloned().fold(0.0, f32::max);
@@ -4151,12 +4151,12 @@ mod tests {
         let t = s.add_track("Synth", inst.clone());
         let c = s.add_clip(t, 0.0, 4.0).unwrap();
         s.clip_mut(c).unwrap().notes.push(Note { key: 64, length: 0.25, velocity: 0.5, ..Default::default() });
-        // (a click beside it, to be held back to match)
+        // A click beside it, to be held back to match.
         let k = s.add_track("Kick", Instrument::kit());
         let c = s.add_clip(k, 0.0, 4.0).unwrap();
         s.clip_mut(c).unwrap().notes.push(Note { key: 36, length: 0.25, velocity: 1.0, ..Default::default() });
         let alone = onset(&bounce(&s, &none(), 48000.0, 0.0), 0.01).unwrap();
-        // a loud input all the time stands for its sound
+        // A loud input all the time stands for its sound.
         let (mut tx, inp) = RingBuffer::new(96000);
         while tx.push(0.25).is_ok() {}
         let (mut p, mut h) = player_with_input(48000.0, Some((inp, 2)));
@@ -4170,8 +4170,8 @@ mod tests {
         let mut out = vec![0f32; 2 * 24000];
         p.process(&mut out);
         assert_eq!(p.latency(), 480);
-        // its sound's there from the start, and the kick comes ten milliseconds late to meet it
-        // (once its fader's come up)
+        // Its sound's there from the start, and the kick comes ten milliseconds late to meet it
+        // (once its fader's come up).
         let level = out[700];
         assert!(level > 0.1, "{level}");
         let kick = 350 + out[700..].chunks(2).position(|f| (f[0] - level).abs() > 0.02).unwrap();
@@ -4205,7 +4205,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(engines(&s, 48000.0).0.len(), 1, "it isn't written out");
-        // as the sound card asks for it, eight outputs at a time
+        // As the sound card asks for it, eight outputs at a time.
         let play = |s: &Set| {
             let (mut p, mut h) = player(48000.0);
             let (mut instruments, devices) = engines(s, 48000.0);
@@ -4229,14 +4229,14 @@ mod tests {
         let beat = (48000.0 * 60.0 / s.tempo as f64) as usize;
         let card = play(&s);
         let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} {b}");
-        // an octave up is a volt, and it's held: then let go of: then an octave down
+        // An octave up is a volt, and it's held: then let go of: then an octave down.
         let volts = |at: usize| (card[at][4] * 10.0, card[at][5] * 10.0);
         near(volts(beat / 8).0, 1.0);
         near(volts(beat / 8).1, 5.0);
         near(volts(beat * 3 / 8).1, 0.0);
         near(volts(beat * 5 / 8).0, -1.0);
         near(volts(beat * 5 / 8).1, 5.0);
-        // with the kick that's beside it, and nowhere it shouldn't be
+        // With the kick that's beside it, and nowhere it shouldn't be.
         let kick = (beat / 4..).find(|i| card[*i][0].abs() > 0.001).unwrap();
         let gate = (beat * 3 / 8..).find(|i| card[*i][5] > 0.1).unwrap();
         assert!(kick.abs_diff(gate) < 100, "{kick} {gate}");
@@ -4267,7 +4267,7 @@ mod tests {
             out[2 * 4000]
         };
         assert!(level(&s).abs() < 1e-6, "none of those keys is on the main output");
-        // its own track, above it even, and with the player on every core
+        // Its own track, above it even, and with the player on every core.
         let snare = s.add_out(id, 0, "Snare").unwrap();
         assert!(s.add_out(id, 0, "Snare").is_none(), "one's enough");
         assert_eq!(s.tracks[1].id, snare);
@@ -4282,7 +4282,7 @@ mod tests {
         assert!((level(&s) - 3.0 * one).abs() < 1e-5, "{} {one}", level(&s));
         s.track_mut(room).unwrap().solo = true;
         assert!((level(&s) - one).abs() < 1e-6);
-        // (on many cores)
+        // On many cores
         s.track_mut(room).unwrap().solo = false;
         let pool = none();
         assert_eq!(bounce_on(3, &s, &pool, 48000.0, 0.0), bounce_on(1, &s, &pool, 48000.0, 0.0));
@@ -4298,7 +4298,7 @@ mod tests {
         let l = s.add_layer(id, "Made", Instrument::prism(None), hears).unwrap();
         let there = heard(&s);
         assert!(there > 1e-3, "the note an octave up is played: {there}");
-        // not the one that's played there; and through note effects of its own
+        // Not the one that's played there; and through note effects of its own.
         s.track_mut(l).unwrap().hears = Some(crate::model::Hears { low: 60, high: 60, ..hears });
         assert!(heard(&s) < 1e-6);
         s.track_mut(l).unwrap().hears = Some(hears);
@@ -4312,7 +4312,7 @@ mod tests {
         let Some((mut s, _)) = parts_set(&[127]) else { return };
         s.tempo = 90.0;
         let out = bounce(&s, &none(), 48000.0, 0.0);
-        // a second in is a beat and a half
+        // A second in is a beat and a half.
         let (tempo, beat) = (out[96000], out[96001]);
         assert!((beat / tempo - 1.5 / 90.0).abs() < 2e-4, "{tempo} {beat}");
     }
@@ -4339,7 +4339,7 @@ mod tests {
         while let Ok(x) = rx.pop() {
             got.push(x);
         }
-        // from the second beat to the third, to the frame (what's heard is only that track)
+        // From the second beat to the third, to the frame (what's heard is only that track).
         assert_eq!(got.len(), 2 * 24000);
         let heard = &all[2 * 24000..2 * 48000];
         let by = rms(heard) / rms(&got);
@@ -4371,20 +4371,20 @@ mod tests {
         fn dev(s: &mut Set, id: u64) -> &mut crate::model::Device {
             s.device_mut(id).unwrap()
         }
-        // copies of it add up to it
+        // Copies of it add up to it.
         for into in 0..3 {
             dev(&mut s, split).params[0] = into as f32;
             let out = bounce(&s, &none(), 48000.0, 0.5);
             assert!(off(&out, &plain) < 1e-4, "{into}: {}", off(&out, &plain));
         }
-        // by pitch it's as loud, all the way up
+        // By pitch it's as loud, all the way up.
         for into in 3..5 {
             dev(&mut s, split).params[0] = into as f32;
             let out = bounce(&s, &none(), 48000.0, 0.5);
             let (a, b) = (rms(&out[48000..]), rms(&plain[48000..]));
             assert!((a / b - 1.0).abs() < 0.03, "{into}: {a} {b}");
         }
-        // an effect that makes one part late holds the other back to match
+        // An effect that makes one part late holds the other back to match.
         dev(&mut s, split).params[0] = 0.0;
         let lim = s.add_device_to(split, 1, "limiter").unwrap();
         dev(&mut s, lim).params[1] = 0.0;
@@ -4392,7 +4392,7 @@ mod tests {
         dev(&mut s, after).on = false;
         let out = bounce(&s, &none(), 48000.0, 0.5);
         assert!(off(&out, &plain) < 2e-3, "{}", off(&out, &plain));
-        // what's in one part is that part's alone
+        // What's in one part is that part's alone.
         let g = s.add_device_to(split, 1, "utility").unwrap();
         dev(&mut s, g).params[1] = 1.0; // 24 dB up
         assert_eq!(s.track(t).unwrap().devices.iter().map(|d| d.id).collect::<Vec<_>>(), [split, lim, g, after]);
@@ -4403,7 +4403,7 @@ mod tests {
         dev(&mut s, split).params[1] = -60.0;
         let out = bounce(&s, &none(), 48000.0, 0.5);
         assert!(rms(&out) > rms(&plain) * 3.0);
-        // off, it's passed by with all that's in it
+        // Off, it's passed by with all that's in it.
         dev(&mut s, split).on = false;
         let out = bounce(&s, &none(), 48000.0, 0.5);
         assert!(off(&out, &plain) < 1e-4, "{}", off(&out, &plain));
@@ -4416,7 +4416,7 @@ mod tests {
         let pad = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
         let c = s.add_clip(pad, 0.0, 8.0).unwrap();
         s.clip_mut(c).unwrap().notes.push(Note { key: 57, length: 8.0, velocity: 1.0, ..Default::default() });
-        // it turns the volume down and the pan to the left
+        // It turns the volume down and the pan to the left.
         let mut k = Modulator::knob(900);
         k.routes.push(Route { target: Target::Volume, depth: -0.3 });
         k.routes.push(Route { target: Target::Pan, depth: -0.5 });
@@ -4431,7 +4431,7 @@ mod tests {
         s.track_mut(pad).unwrap().mods[0].source = Source::Knob { value: 1.0 };
         let (l1, r1) = sides(&s, 96000);
         assert!(l1 < l * 0.6 && r1 < r * 0.01, "{l} {r} then {l1} {r1}");
-        // and changes can be drawn for it, over where it's turned to
+        // And changes can be drawn for it, over where it's turned to.
         s.track_mut(pad).unwrap().automation.push(crate::model::Lane {
             target: Target::Knob { knob: 900 },
             points: vec![Point { beat: 0.0, value: 0.0, bend: 0.0 }],
@@ -4517,7 +4517,7 @@ mod tests {
     /// the very sound that was recorded.
     #[test]
     fn whats_sung_keeps_up_with_the_song() {
-        // a hit on every beat at 120, as it was heard
+        // A hit on every beat at 120, as it was heard.
         let mut v = vec![0f32; 48000 * 2 * 8];
         for beat in 0..16 {
             for i in 0..2400 {
@@ -4577,11 +4577,11 @@ mod tests {
         let mut s = Set { tempo: 120.0, looping: false, ..Set::default() };
         let t = s.add_track_of("Voice", Kind::Audio, Instrument::kit());
         let c = crate::edit::lay_recording(&mut s, t, 1, 0.0, 8.0, 0.0).unwrap();
-        // (its own beginning and end are as they were recorded)
+        // Its own beginning and end are as they were recorded.
         let inside = |out: &[f32], to: f64| clicks(&out[48000..(to * 96000.0) as usize]);
         let was = inside(&bounce(&s, &pool, 48000.0, 0.0), 7.5);
         for close in [false, true] {
-            // (at moments that are nowhere near each other in the wave)
+            // At moments that are nowhere near each other in the wave.
             let mut s = s.clone();
             crate::edit::cut_out(&mut s, c, 5.0071, 6.3137, close).unwrap();
             let now = inside(&bounce(&s, &pool, 48000.0, 0.0), 6.5);
@@ -4606,10 +4606,10 @@ mod tests {
         let take = |offset| AudioPart { sound: 1, offset, ..Default::default() };
         let a = s.add_clip(t, 1.0, 4.0).unwrap();
         s.clip_mut(a).unwrap().audio = Some(take(1.0));
-        // on its own, cut out of the middle of a note
+        // On its own, cut out of the middle of a note.
         let alone = clicks(&bounce(&s, &pool, 48000.0, 0.5));
         assert!(alone < 0.02, "{alone}");
-        // from one take to another and back
+        // From one take to another and back.
         let c = s.clip_mut(a).unwrap();
         c.takes = [1.0, 3.0021]
             .iter()
@@ -4619,7 +4619,7 @@ mod tests {
         let out = bounce(&s, &pool, 48000.0, 0.5);
         let joined = clicks(&out);
         assert!(joined < 0.02, "{joined}");
-        // and it never drops away in between
+        // And it never drops away in between.
         for beat in [2.0, 3.0] {
             let at = (beat * 24000.0) as usize;
             let loud = |k: usize| out[2 * k..2 * (k + 440)].iter().fold(0f32, |m, x| m.max(x.abs()));
@@ -4629,10 +4629,10 @@ mod tests {
 
     /// Adding an effect, or trying its ready-made settings or a whole set, doesn't make a track
     /// jump out: on a voice and on a chord, it's not much louder than it was. (The ones that are
-    /// for making things louder do.)
+    /// for making things louder do.).
     #[test]
     fn effects_dont_jump_out() {
-        // something like a voice: a buzz at a singing pitch through three formants, in words
+        // Something like a voice: a buzz at a singing pitch through three formants, in words.
         let sr = 48000.0f32;
         let (mut turn, mut at) = (0.0f32, [[0f32; 2]; 3]);
         let voice: Vec<f32> = (0..48000 * 4)
@@ -4720,7 +4720,7 @@ mod tests {
     }
 
     /// Trying one sound after another isn't a shock. (Effects are as quiet as they like, and what's
-    /// struck is short: those only mustn't be too loud.)
+    /// struck is short: those only mustn't be too loud.).
     #[test]
     fn sounds_are_as_loud_as_each_other() {
         let synth = crate::sounds::SYNTH.iter().map(|s| Instrument::prism(Some(s.1)));
@@ -4731,7 +4731,7 @@ mod tests {
         for i in synth.chain(more).chain(own) {
             let (label, loud) = (i.label(), how_loud(&plays(i)));
             let (least, most) = match label.split(" · ").next().unwrap() {
-                // (their outputs are about as low as they go)
+                // Their outputs are about as low as they go.
                 _ if label.ends_with("Glacier") || label.ends_with("Starlight") => (-21.5, -12.5),
                 "Effect" => (-40.0, -13.5),
                 "Pluck" => (-22.5, -14.0),
@@ -4781,7 +4781,7 @@ mod tests {
         let b = s.add_clip(t, 2.0, 4.0).unwrap();
         s.clip_mut(b).unwrap().audio = Some(part(2));
         let out = bounce(&s, &pool, 48000.0, 0.0);
-        // B comes in from nothing at beat 2 and is all there by beat 4, where A ends
+        // B comes in from nothing at beat 2 and is all there by beat 4, where A ends.
         let at = |beat: f64| out[2 * (beat * 24000.0) as usize];
         assert!(at(2.0) < 0.01, "{}", at(2.0));
         assert!(at(3.0) > 0.3 && at(3.0) < 0.4, "{}", at(3.0));
@@ -4791,7 +4791,7 @@ mod tests {
     #[test]
     fn audio_clips_play() {
         let mut pool = none();
-        // a second of a 440 Hz tone
+        // A second of a 440 Hz tone.
         let tone: Vec<f32> = (0..48000)
             .flat_map(|i| {
                 let v = 0.5 * (i as f32 * 440.0 * std::f32::consts::TAU / 48000.0).sin();
@@ -4817,7 +4817,7 @@ mod tests {
         let at = onset(&out, 1e-3).unwrap();
         assert!((24000..24030).contains(&at), "starts at its beat: {at}");
         assert!((rms(&out[2 * 24000..2 * 72000]) - 0.3535).abs() < 0.01);
-        // warped from 60 BPM at 120: half as long, same pitch
+        // Warped from 60 BPM at 120: half as long, same pitch.
         s.clip_mut(c).unwrap().audio.as_mut().unwrap().warp = Some(60.0);
         s.clip_mut(c).unwrap().length = 4.0;
         let out = bounce(&s, &pool, 48000.0, 0.0);
@@ -4869,7 +4869,7 @@ mod tests {
         s.track_mut(t).unwrap().arm = true;
         let (mut p, mut h) = start(&s);
         h.send(Command::Record { from: 4.0, count_in: 4.0, clicks: true, tracks: Recorded::of(&s) });
-        // to a tenth of a beat before it
+        // To a tenth of a beat before it.
         let mut out = vec![0f32; 2 * (24000.0 * 3.9) as usize];
         p.process(&mut out);
         h.send(Command::Live { key: 60, velocity: 0.9, on: true });
@@ -4904,7 +4904,7 @@ mod tests {
     #[test]
     fn steps_and_followers() {
         use crate::model::{Modulator, Route, Source};
-        // a pad held 8 beats; steps on its volume: up, down
+        // A pad held 8 beats; steps on its volume: up, down.
         let pad_set = |m: Modulator| {
             let mut s = Set { looping: false, ..Set::default() };
             let pad = s.add_track("Pad", Instrument::prism(Some("Glass pad")));
@@ -4926,7 +4926,7 @@ mod tests {
         let win = |b: f64| rms(&out[((b * 24000.0) as usize + 2000) * 2..((b * 24000.0) as usize + 20000) * 2]);
         assert!(win(3.0) < win(2.0) * 0.05, "{} then {}", win(2.0), win(3.0));
 
-        // a follower on a muted kick turns the pad's utility up only when the kick hits
+        // A follower on a muted kick turns the pad's utility up only when the kick hits.
         let mut s = pad_set(Modulator::lfo(901));
         s.tracks[0].mods.clear();
         let pad = s.tracks[0].id;
@@ -5003,7 +5003,7 @@ mod tests {
             t.sends.push(Send { to: echo, level: -12.0, pre: i % 2 == 1 });
         }
         for i in 0..tracks {
-            // ducked by the next track, and moved by the one before: listening both ways
+            // Ducked by the next track, and moved by the one before: listening both ways.
             let (next, before) = (ids[(i + 1) % tracks], ids[(i + tracks - 1) % tracks]);
             s.add_device(ids[i], "compressor");
             let t = s.track_mut(ids[i]).unwrap();
@@ -5046,7 +5046,7 @@ mod tests {
 
     #[test]
     fn cores_and_changes_while_playing() {
-        // tracks come and go, and the playhead jumps, with helpers at work
+        // Tracks come and go, and the playhead jumps, with helpers at work.
         let s = tangled(6);
         let run = |cores: usize| {
             let (mut p, mut h) = start(&s);
@@ -5101,7 +5101,7 @@ mod tests {
         ] {
             let mut first = 0.0;
             for cores in (0..).map(|k| 1 << k).take_while(|c| *c <= crate::cores::available()) {
-                // only the playing: making the instruments is another matter
+                // Only the playing: making the instruments is another matter.
                 let (mut p, mut h) = start(&s);
                 p.use_cores(cores, true);
                 p.take_commands();
@@ -5124,7 +5124,7 @@ mod tests {
 
     #[test]
     fn latency_is_compensated() {
-        // two kicks on one beat, one through a limiter (it looks ahead): they still land together
+        // Two kicks on one beat, one through a limiter (it looks ahead): they still land together.
         let mut s = Set { looping: false, ..Set::default() };
         for name in ["A", "B"] {
             let t = s.add_track(name, Instrument::kit());
@@ -5176,12 +5176,12 @@ mod tests {
         h.send(Command::Focus(b));
         tx.push([0x90, 60, 100, 0]).unwrap();
         assert_eq!(step(&mut p), [0, c]);
-        // another is chosen with the key down: it still ends where it began
+        // Another is chosen with the key down: it still ends where it began.
         h.send(Command::Focus(a));
         step(&mut p);
         tx.push([0x80, 60, 0, 0]).unwrap();
         assert_eq!(step(&mut p), [0, 0]);
-        // the pedal holds what's let go of, until it's up
+        // The pedal holds what's let go of, until it's up.
         for m in [[0xb0, 64, 127], [0x90, 60, 100], [0x80, 60, 0]] {
             let [a, b, c] = m;
             tx.push([a, b, c, 0]).unwrap();
@@ -5231,13 +5231,13 @@ mod tests {
         assert_eq!(play_to(&mut p, 5.5), [0u8; 0]);
         assert_eq!(play_to(&mut p, 8.1), [60], "round again");
         assert_eq!(h.shared.grid(0).0, a);
-        // the song goes round at 16; the clip doesn't notice
+        // The song goes round at 16; the clip doesn't notice.
         for bar in 3..7 {
             assert_eq!(play_to(&mut p, bar as f64 * 4.0 + 0.1), [60]);
             assert_eq!(play_to(&mut p, bar as f64 * 4.0 + 1.5), [0u8; 0]);
         }
         assert!(p.beat() < 16.0);
-        // the other one, carrying on or not, then nothing, then the song
+        // The other one, carrying on or not, then nothing, then the song.
         h.send(Command::Grid(Grid::Start { track, clip: b, now: false, stutter: false }));
         assert_eq!(play_to(&mut p, 28.1), [72]);
         h.send(Command::Grid(Grid::Stop { track, now: false }));
@@ -5265,7 +5265,7 @@ mod tests {
         assert_eq!(play_to(&mut p, 4.1), [72]);
         assert_eq!(play_to(&mut p, 8.1), [0u8; 0], "one that doesn't repeat ends");
         assert_eq!(h.shared.grid(0).0, NOTHING);
-        // what was played is said, for the timeline
+        // What was played is said, for the timeline.
         h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
         p.process(&mut [0f32; 128]);
         h.send(Command::Grid(Grid::Start { track, clip: b, now: false, stutter: false }));
@@ -5301,7 +5301,7 @@ mod tests {
             std::mem::take(&mut seen)
         };
         assert_eq!(upto(&mut p, 3.9), [(0.0, 60), (0.5, 72)]);
-        // held by hand through the end of the loop, it goes on past it
+        // Held by hand through the end of the loop, it goes on past it.
         h.send(Command::Focus(t));
         h.send(Command::Live { key: 48, velocity: 0.8, on: true });
         let keys: Vec<u8> = upto(&mut p, 6.4).iter().map(|k| k.1).collect();
@@ -5320,7 +5320,7 @@ mod tests {
             Note { key: 36, length: 0.5, ..Default::default() },
             Note { key: 38, length: 0.5, velocity: 0.3, ..Default::default() },
         ];
-        // one plays the kick's key instead of it, an octave up; one, whatever's hit softly
+        // One plays the kick's key instead of it, an octave up; one, whatever's hit softly.
         let low = Hears { low: 36, high: 36, transpose: 12, instead: true, ..Hears::all_of(t) };
         let a = s.add_layer(t, "A", Instrument::prism(None), low).unwrap();
         let soft = Hears { hard: 0.5, ..Hears::all_of(t) };
@@ -5336,12 +5336,12 @@ mod tests {
         for _ in 0..1000 {
             p.process(&mut out);
         }
-        // by hand on the drums, they hear it too
+        // By hand on the drums, they hear it too.
         h.send(Command::Focus(t));
         h.send(Command::Live { key: 36, velocity: 0.9, on: true });
         p.process(&mut out);
         assert_eq!((ons(&p, 1), ons(&p, 2)), (vec![48], vec![]));
-        // heard with it when it's soloed, and it with them
+        // Heard with it when it's soloed, and it with them.
         s.track_mut(t).unwrap().solo = true;
         s.add_track("Other", Instrument::prism(None));
         let plan = crate::plan::plan(&s);
@@ -5362,7 +5362,7 @@ mod tests {
             ctl: Ctl::Bend,
             points: vec![Point { beat: 0.0, value: 0.0, bend: 0.0 }, Point { beat: 2.0, value: 1.0, bend: 0.0 }],
         }];
-        // sets off at 0.5, then round 0 .. 2: the last note is outside it
+        // Sets off at 0.5, then round 0 .. 2: the last note is outside it.
         c.looped = Some(Looped { start: 0.0, end: 2.0, from: 0.5 });
         let p: Vec<_> = c.passes(0.0, 8.0).map(|p| (p.at, p.from, p.to)).collect();
         assert_eq!(p, [(0.0, 0.5, 2.0), (1.5, 0.0, 2.0), (3.5, 0.0, 2.0), (5.5, 0.0, 2.0), (7.5, 0.0, 0.5)]);
@@ -5370,7 +5370,7 @@ mod tests {
         assert_eq!(c.passes(3.6, 3.7).count(), 1);
         let whole = bounce(&s, &none(), 48000.0, 0.0);
         assert!(whole.iter().any(|x| x.abs() > 0.01));
-        // written out as notes it's the same, and so it is cut in two, and with its start pulled in
+        // Written out as notes it's the same, and so it is cut in two, and with its start pulled in.
         let same = |s: &Set, from: usize| {
             let o = bounce(s, &none(), 48000.0, 0.0);
             let d = whole.iter().zip(&o).skip(from).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
@@ -5398,7 +5398,7 @@ mod tests {
         let t = s.add_track("Synth", Instrument::prism(None));
         let c = s.add_clip(t, 0.0, 4.0).unwrap();
         s.clip_mut(c).unwrap().notes = vec![Note { key: 60, length: 4.0, ..Default::default() }];
-        // its fader's down, and it's picked to be listened to
+        // Its fader's down, and it's picked to be listened to.
         (s.track_mut(t).unwrap().volume, s.track_mut(t).unwrap().cue) = (-60.0, true);
         let play = |s: &Set| {
             let (mut p, mut h) = player(48000.0);
@@ -5414,7 +5414,7 @@ mod tests {
         };
         let (room, own) = play(&s);
         assert!(room < 1e-3 && own > 0.01, "{room} {own}");
-        // the click alone is still only for whoever's playing
+        // The click alone is still only for whoever's playing.
         s.track_mut(t).unwrap().cue = false;
         let (room, own) = play(&s);
         assert!(room < 1e-3 && own > 0.003, "{room} {own}");
@@ -5422,7 +5422,7 @@ mod tests {
 
     #[test]
     fn two_clocks_are_kept_together() {
-        // one card a little fast, the other at another rate: neither runs dry nor falls behind
+        // One card a little fast, the other at another rate: neither runs dry nor falls behind.
         let (mut to, from) = RingBuffer::<f32>::new(24000);
         let mut c = Catch::new(from, 48000.0, 44100.0);
         let (mut gaps, mut heard) = (0, 0);
@@ -5478,7 +5478,7 @@ mod tests {
         }
         let synth: Vec<f32> = got.chunks_exact(8).flat_map(|f| [f[6], f[7]]).collect();
         assert!(rms(&synth) > 0.005, "and what a track played");
-        // (it isn't heard twice for being recorded: what comes out has it once)
+        // It isn't heard twice for being recorded: what comes out has it once.
         let own = &p.bufs[0];
         assert!(own.iter().any(|x| *x != 0.0));
     }
@@ -5494,7 +5494,7 @@ mod tests {
                 r.push(&f, 2, |o| out.push(o[0]));
             }
             assert!((out.len() as f64 - to).abs() < 3.0, "a second in is a second out: {}", out.len());
-            // the same tone, at the same level, and nothing else
+            // The same tone, at the same level, and nothing else.
             let x = &out[2000..out.len() - 2000];
             let (mut a, mut b) = (0f64, 0f64);
             for (i, v) in x.iter().enumerate() {
@@ -5534,7 +5534,7 @@ mod tests {
             ..Default::default()
         });
         c.looped = Some(Looped { start: 0.0, end: 1.0, from: 0.0 });
-        // a second of silence with a click a quarter of a second in (half a beat)
+        // A second of silence with a click a quarter of a second in (half a beat).
         let mut x = vec![0f32; 2 * 48000];
         for f in &mut x[2 * 12000..2 * 12100] {
             *f = 0.5;
@@ -5574,7 +5574,7 @@ mod tests {
         });
         let r = up as f32 / plain as f32;
         assert!((r - 1.122).abs() < 0.03, "two semitones up: {r}");
-        // it's let go of after the clip
+        // It's let go of after the clip.
         let mut s = Set { looping: false, ..Set::default() };
         let t = s.add_track("Lead", Instrument::prism(None));
         let id = s.add_clip(t, 0.0, 1.0).unwrap();
@@ -5613,7 +5613,7 @@ mod tests {
         air.push([0x90, 60, 100, 0]).unwrap();
         assert!(loud(&mut p) > 1e-3, "heard over Bluetooth, with a wired one there too");
         wired.push([0x90, 64, 100, 0]).unwrap();
-        // the wired one going away leaves the other be
+        // The wired one going away leaves the other be.
         h.send(Command::Midi(None));
         assert!(loud(&mut p) > 1e-3);
     }
@@ -5628,7 +5628,7 @@ mod tests {
             let (mut tx, rx) = rtrb::RingBuffer::<[u8; 4]>::new(64);
             h.send(Command::Mpe(true));
             h.send(Command::Midi(Some(rx)));
-            // channel 2: a note, and (maybe) bent up an octave (48 semitones is the full range)
+            // Channel 2: a note, and (maybe) bent up an octave (48 semitones is the full range).
             tx.push([0x91, 57, 100, 0]).unwrap();
             if bend {
                 let v = 8192 + 8192 / 4; // +12 semitones
@@ -5653,7 +5653,7 @@ mod tests {
         p.process(&mut out);
         h.send(Command::Live { key: 60, velocity: 0.9, on: true });
         p.process(&mut out);
-        // round the loop (4 beats at 120 is 2 s)
+        // Round the loop (4 beats at 120 is 2 s).
         let mut big = vec![0f32; 2 * 48000 * 2];
         p.process(&mut big);
         h.send(Command::Live { key: 62, velocity: 0.9, on: true });
@@ -5674,7 +5674,7 @@ mod tests {
         s.track_mut(v).unwrap().arm = true;
         let (mut p, mut h) = start(&s);
         h.send(Command::Record { from: 3.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
-        // a beat, to the end of the loop, and one more
+        // A beat, to the end of the loop, and one more.
         let mut frames = 0;
         let mut out = vec![0f32; 2 * 480];
         for _ in 0..100 {
@@ -5701,7 +5701,7 @@ mod tests {
         let c = s.add_clip(t, 0.0, 4.0).unwrap();
         let (mut p, mut h) = start(&s);
         h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
-        // to beat 2 (a second), and then there's a note on beat 1
+        // To beat 2 (a second), and then there's a note on beat 1.
         let mut out = vec![0f32; 2 * 480];
         for _ in 0..100 {
             p.process(&mut out);
@@ -5745,7 +5745,7 @@ mod tests {
             };
             h.send(Command::Play);
             assert!(loud(&mut p) > 0.1, "{name}: heard as it is");
-            // (it's only what's being recorded that's quiet)
+            // It's only what's being recorded that's quiet.
             s.track_mut(t).unwrap().arm = true;
             let plan = Arc::new(crate::plan::plan(&s));
             h.send(Command::Song {
@@ -5777,7 +5777,7 @@ mod tests {
             h.send(Command::Record { from: 8.0, count_in: 4.0, clicks, tracks: Recorded::of(&s) });
             let mut out = vec![0f32; 2 * 480];
             let mut loudest = 0f32;
-            // (two seconds of it, and then another)
+            // Two seconds of it, and then another.
             for _ in 0..200 {
                 p.process(&mut out);
                 loudest = out.iter().fold(loudest, |m, x| m.max(x.abs()));
@@ -5834,7 +5834,7 @@ mod tests {
         assert!(heard(&mut p, 1.0) < 1e-5);
         for tune in [Tune::Notes, Tune::Chords, Tune::Long] {
             h.send(Command::Tune(Some(Looped { track: t, tune, low: true, player: Default::default() })));
-            // several times round, never piling notes up
+            // Several times round, never piling notes up.
             for _ in 0..3 {
                 let x = heard(&mut p, 4.0);
                 assert!(x > 0.005, "{tune:?}: {x}");
@@ -5844,7 +5844,7 @@ mod tests {
         h.send(Command::Tune(None));
         heard(&mut p, 2.0);
         assert!(heard(&mut p, 1.0) < 1e-4, "it ends");
-        // the song playing is instead of it
+        // The song playing is instead of it.
         h.send(Command::Tune(Some(Looped { track: t, tune: Tune::Long, low: true, player: Default::default() })));
         heard(&mut p, 1.0);
         h.send(Command::Play);
@@ -5868,7 +5868,7 @@ mod tests {
             out.chunks_mut(1024).for_each(|b| p.process(b));
             rms(&out)
         };
-        // the tune onto the tape, a bar of it
+        // The tune onto the tape, a bar of it.
         let mut tape = Tape::new(48000 * 2);
         tape.track = t;
         tape.layers[0] = Some(Layer::new(tape.frames));
@@ -5879,7 +5879,7 @@ mod tests {
         h.send(Command::Tune(Some(Looped { track: t, tune: Tune::Notes, low: true, player: Default::default() })));
         run(&mut p, 48000 * 2 + 1024);
         assert_eq!(tape.layers[0].as_ref().unwrap().filled(), tape.frames);
-        // and it plays on without the tune
+        // And it plays on without the tune.
         h.send(Command::Tune(None));
         tape.onto = None;
         h.send(Command::Tape(Some(Box::new(tape.clone()))));
@@ -5888,7 +5888,7 @@ mod tests {
         h.send(Command::Tape(None));
         run(&mut p, 4800);
         assert!(run(&mut p, 48000) < 1e-4, "put away");
-        // the microphone
+        // The microphone
         let l = Layer::new(48000);
         h.send(Command::Take(Some(l.clone())));
         for i in 0..24000 {
@@ -5905,7 +5905,7 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn audio_units_play_in_a_set() {
-        // the stand-in AudioToolbox's units, as an instrument and as a device
+        // The stand-in AudioToolbox's units, as an instrument and as a device.
         crate::au_host::sys::install();
         let inst = Instrument::Plugin {
             path: crate::au_host::PATH.into(),
@@ -5948,7 +5948,7 @@ mod tests {
         let r = rms(&out);
         assert!(r > 1e-3 && r < 1.0, "the plugin plays: {r}");
         assert!(!crate::params::instrument(&s.tracks[0].instrument).is_empty());
-        // as a device in a chain (an instrument plugin ignores its input but runs)
+        // As a device in a chain (an instrument plugin ignores its input but runs).
         let t = s.tracks[0].id;
         s.tracks[0].instrument = Instrument::kit();
         let kind = crate::devices::plugin_kind_of(&path.to_string_lossy(), &synth.id);

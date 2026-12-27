@@ -170,55 +170,8 @@ libwayland-dev` on Debian and Ubuntu).
   Sampler and Prismo Kit from their folders; `src/ffi.rs` declares what's used.
   The Sampler's Keys and Choir are made in code, as the plugin's are.
 
-```
-src/
-  model.rs       the set: tracks, clips, notes, devices, modulators, snapshots; JSON; undo
-  audio.rs       the player (scheduling, mixing, modulation, delay compensation), bounce
-  plan.rs        how a set plays, worked out on the UI thread for the player
-  cores.rs       tracks playing at once on several cores: a lock-free job board
-  ui/guide.rs    the first steps, and the right-click menus
-  ui/tips.rs     what every button says about itself; the icons
-  mac_window.rs  the window a plugin in its own process opens on macOS
-  time.rs        tempo and meter maps
-  instrument.rs  a track's engine: Prism, Kit, Sampler or a plugin
-  selfplay.rs    the Studio's toys: dots, orbits, bounce, rain, pendulums, wander
-  waveform.rs    wavetables: made, changed, and taken from sounds (ui/waves.rs edits them)
-  tape.rs        its tape loop, and samples being taken
-  studio.rs      the Studio's pages, dials and blending (ui/studio.rs lays them out,
-                 ui/pictures.rs draws them, ui/neon.rs is how they look)
-  mine.rs        sounds of one's own: kept, from recordings, by chance
-  devices.rs     the effects: engine effects, EQ, dynamics, meters, plugin devices
-  bodies.rs      things that ring: strings, bars, bells, tines
-  fm.rs          four tones that bend each other
-  surface.rs     controllers: what their buttons mean and how to light them (ui/decks.rs)
-  network.rs     sound over the network, by Link Audio
-  together.rs    keeping time with others (Ableton Link is in vendor/, C++)
-  gear.rs        notes, knobs and the beat out to gear, each at its moment
-  effects.rs     looper, beat repeat, auto pan, tape echo, pitch correction, vocoder, amp
-  presets.rs     settings for effects and whole chains: ready-made, and your own
-  pool.rs        sounds: decoding, resampling, time-stretch
-  edit.rs        split, join, quantize, takes, comping, slicing
-  wire.rs        what crosses to a plugin and back besides its sound: the time, its other
-                 outputs, the notes it makes
-  clap_host.rs   CLAP hosting, and the face both plugin kinds share
-  vst3_host.rs   VST3 hosting
-  script.rs      Wish in the DAW: its thread, baking, the song as Wish
-  volts.rs       playing a modular by voltage
-  film.rs        a film's picture at any moment
-  parts.rs       taking a recording apart
-  real.rs        the real instruments and drums (recordings/)
-  reader.rs      telling a screen reader what's in the window (ui/say.rs says it)
-  library.rs     the sound library's recipes, and making it
-  opened.rs      files the system asks to have opened (a double click, on macOS)
-  als.rs         opening Ableton Live sets
-  dawproject.rs  DAWproject import and export
-  export.rs      WAV, FLAC, MP3, Ogg; loudness
-  midi.rs        Standard MIDI Files
-  bluetooth.rs   keyboards over Bluetooth (BLE-MIDI)
-  ui/            the window: arrange, timeline, roll, grid, mixer, panel, stage,
-                 score, palette, help, widgets, style
-tests/ui.rs      the window, driven by simulated clicks and drags, with screenshots
-```
+[docs/the-code.md](docs/the-code.md) is the map: what's in each file, how a click becomes a change to the song, and
+how to add something.
 
 `make test` runs the model and player tests (frame-accurate notes, tempo
 changes, groups, sends, sidechain, automation, modulation, takes, delay

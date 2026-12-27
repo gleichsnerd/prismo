@@ -15,14 +15,14 @@ use crate::params::ParamSpec;
 pub struct DeviceSpec {
     pub kind: &'static str,
     pub name: &'static str,
-    /// what shelf of the browser it's on
+    /// What shelf of the browser it's on.
     pub family: &'static str,
     pub params: Vec<ParamSpec>,
-    /// the engine effect it runs, if it's one
+    /// The engine effect it runs, if it's one.
     pub engine: Option<i32>,
-    /// it only looks: the sound passes through
+    /// It only looks: the sound passes through.
     pub analyzer: bool,
-    /// it can listen to another track
+    /// It can listen to another track.
     pub sidechain: bool,
 }
 
@@ -34,7 +34,7 @@ impl DeviceSpec {
 
 /// The engine's effects: its type number, kind, name, the knobs it uses (A-H) and the
 /// default mix. (That's set so adding one doesn't make a track jump in loudness: see the test
-/// `effects_dont_jump_out`.)
+/// `effects_dont_jump_out`.).
 const ENGINE: &[(i32, &str, &str, &[&str], f32)] = &[
     (1, "reverb", "Reverb", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low cut"], 0.13),
     (15, "hall", "Hall", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low damping", "Bloom"], 0.3),
@@ -150,7 +150,7 @@ pub fn inside(inst: &crate::model::Instrument, n: usize) -> Option<&'static Devi
     all().iter().find(|d| kind > 0 && d.engine == Some(kind))
 }
 
-/// What a synth's control is really: a lettered knob is one of its effect's. (None: it does nothing.)
+/// What a synth's control is really: a lettered knob is one of its effect's. (None: it does nothing.).
 pub fn really<'a>(inst: &crate::model::Instrument, p: &'a ParamSpec) -> Option<&'a ParamSpec> {
     match lettered(&p.id) {
         Some((n, k)) => inside(inst, n)?.params.get(k + 1).filter(|p| !p.hidden),
@@ -187,14 +187,14 @@ fn in_time(kind: &str, params: &[f32], param: usize) -> Option<String> {
 /// Why turning a control wouldn't be heard, with the others as they are, in words.
 pub fn idle(d: &crate::model::Device, param: usize) -> Option<String> {
     let (gain, name) = match (d.kind.as_str(), param) {
-        // (four to a band, after the low cut: its shape, where it is, how much, and how wide)
+        // Four to a band, after the low cut: its shape, where it is, how much, and how wide.
         ("eq4", 1..=16) if (param - 1) % 4 != 2 => ((param - 1) / 4 * 4 + 3, "Gain".to_string()),
-        // (three to a band, after the mix)
+        // Three to a band, after the mix.
         ("eq", 1..=6) if (param - 1) % 3 != 1 => ((param - 1) / 3 * 3 + 2, format!("Gain {}", (param - 1) / 3 + 1)),
         _ => return None,
     };
     let spec = spec(&d.kind)?;
-    // (as it's shown, whatever the control's own numbers are)
+    // As it's shown, whatever the control's own numbers are.
     let shown = spec.params.get(gain)?.show(*d.params.get(gain)?);
     let number: String = shown.chars().take_while(|c| c.is_ascii_digit() || "+-.".contains(*c)).collect();
     (number.parse::<f32>().ok()?.abs() < 0.05)
@@ -327,7 +327,7 @@ mod meaning_tests {
         assert_eq!(show("comp", "Ratio", 0.0), "1:1");
         assert_eq!(show("utility", "Pan", 0.5), "Centre");
         assert_eq!(show("utility", "Pan", 0.0), "Left 100");
-        // the engine flips past the middle, not at it
+        // The engine flips past the middle, not at it.
         assert_eq!((show("utility", "Flip", 0.5), show("utility", "Flip", 1.0)), ("Off".into(), "On".into()));
         assert_eq!(show("freqshift", "Shift", 0.5), "0 Hz");
         assert_eq!(show("filter", "Type", 0.5), "High");
@@ -341,7 +341,7 @@ mod meaning_tests {
         assert_eq!((new("comp", "Ratio"), new("comp", "Makeup")), ("4:1".into(), "0 dB".into()));
         assert_eq!((new("comp", "Threshold"), new("comp", "Attack")), ("-18.0 dB".into(), "10 ms".into()));
         assert_eq!((new("distortion", "Output"), new("phaser", "Stages")), ("-2.0 dB".into(), "6".into()));
-        // a choice picked is the choice shown, on every effect
+        // A choice picked is the choice shown, on every effect.
         for d in super::all() {
             for p in d.params.iter().filter(|p| p.stepped()) {
                 for i in 0..p.choices.len() {
@@ -423,11 +423,11 @@ pub enum Running {
     Comp(Comp),
     Limiter(Limiter),
     Gate(Gate),
-    /// one of effects.rs
+    /// One of effects.rs
     Effect(Box<crate::effects::Effect>),
-    /// a hosted plugin
+    /// A hosted plugin
     Plugin(Box<crate::clap_host::Processor>),
-    /// looks only
+    /// Looks only
     Through,
 }
 
@@ -584,7 +584,7 @@ pub struct Biquad {
 }
 
 impl Biquad {
-    /// kind: 0 bell, 1 low shelf, 2 high shelf, 3 high-pass, 4 low-pass
+    /// Kind: 0 bell, 1 low shelf, 2 high shelf, 3 high-pass, 4 low-pass.
     pub fn set(&mut self, kind: u8, hz: f32, q: f32, gain_db: f32, rate: f32) {
         let a = 10f32.powf(gain_db / 40.0);
         let w = 2.0 * PI * hz.clamp(10.0, rate * 0.49) / rate;
@@ -808,7 +808,7 @@ impl Limiter {
         for i in 0..io.len() / 2 {
             let (l, r) = (io[2 * i] * gain, io[2 * i + 1] * gain);
             let peak = l.abs().max(r.abs());
-            // the gain this sample needs, held over the lookahead window
+            // The gain this sample needs, held over the lookahead window.
             let need = if peak > ceil { ceil / peak } else { 1.0 };
             self.hold[self.w] = need;
             let target = self.hold.iter().copied().fold(1.0, f32::min);
@@ -883,11 +883,11 @@ pub struct Loudness {
     acc: f64,
     count: usize,
     step: usize,
-    /// the last 30 steps' mean squares (3 s)
+    /// The last 30 steps' mean squares (3 s).
     blocks: [f64; 30],
     at: usize,
     filled: usize,
-    /// 400 ms gating blocks for the integrated value: their loudness, kept as a histogram
+    /// 400 ms gating blocks for the integrated value: their loudness, kept as a histogram.
     gated: Vec<u32>,
     pub momentary: f32,
     pub short: f32,
@@ -1050,7 +1050,7 @@ mod tests {
 
     #[test]
     fn loudness_of_a_reference_tone() {
-        // a 1 kHz sine at -18 dBFS in both channels reads about -18 LUFS + 3 (two channels)
+        // A 1 kHz sine at -18 dBFS in both channels reads about -18 LUFS + 3 (two channels).
         let mut l = Loudness::new(48000.0);
         let a = db(-18.0);
         l.feed(&sine(1000.0, a * std::f32::consts::SQRT_2 / std::f32::consts::SQRT_2, 48000 * 4));

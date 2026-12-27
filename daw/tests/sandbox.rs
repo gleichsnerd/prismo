@@ -11,12 +11,12 @@ fn rms(x: &[f32]) -> f32 {
     (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()
 }
 
-/// (one at a time: they're timed, and a machine can be busy)
+/// One at a time: they're timed, and a machine can be busy.
 static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
 fn a_plugin_that_crashes_comes_back() {
-    // (a busy computer can miss a block or two)
+    // A busy computer can miss a block or two.
     let plays = |p: &mut clap_host::Processor, out: &mut [f32]| {
         let heard = (0..20).any(|_| {
             p.process(None, out, 9600, false);
@@ -43,7 +43,7 @@ fn a_plugin_that_crashes_comes_back() {
     proc.note_on(60, 1.0);
     plays(&mut proc, &mut out);
 
-    // a parameter set from here shows there; state crosses both ways
+    // A parameter set from here shows there; state crosses both ways.
     let i = inst.params.iter().position(|p| p.spec.label.to_lowercase().contains("cutoff")).unwrap_or(0);
     proc.set_param(i, inst.params[i].spec.min);
     proc.process(None, &mut out, 512, false);
@@ -52,7 +52,7 @@ fn a_plugin_that_crashes_comes_back() {
     let state = inst.save().expect("its state");
     assert!(inst.load_state(&state));
 
-    // its process dies: silence, quickly, not a hang
+    // Its process dies: silence, quickly, not a hang.
     unsafe { libc::kill(pid as i32, libc::SIGKILL) };
     std::thread::sleep(std::time::Duration::from_millis(100));
     let t = std::time::Instant::now();
@@ -61,7 +61,7 @@ fn a_plugin_that_crashes_comes_back() {
     assert!(t.elapsed() < std::time::Duration::from_millis(1500), "{:?}", t.elapsed());
     assert_eq!(rms(&out[..2 * 4800]), 0.0);
 
-    // the next chores start it again, at its last state
+    // The next chores start it again, at its last state.
     inst.idle();
     assert_eq!(inst.take_restarts(), 1);
     assert_ne!(inst.pid(), Some(pid));
@@ -84,7 +84,7 @@ fn a_mac_plugin_opens_a_window_of_its_own() {
     let (w, h) = inst.open_gui(None).expect("it opens");
     eprintln!("its window: {w} x {h}");
     assert!(w > 50 && h > 50);
-    // it plays, and answers, with the window up
+    // It plays, and answers, with the window up.
     let mut out = vec![0f32; 2 * 512];
     let (mut loud, mut slowest) = (0f32, Duration::ZERO);
     proc.note_on(60, 1.0);
@@ -113,7 +113,7 @@ fn everything_crosses() {
     prismo_daw::sandbox::set_enabled(true);
     let (inst, mut p) = clap_host::load(&path, "test.parts", 48000.0, 256).unwrap();
     assert!(inst.pid().is_some());
-    // (the first answer can be slow in coming on a busy machine)
+    // The first answer can be slow in coming on a busy machine.
     warm(&mut p);
     assert_eq!(inst.offers.outs, ["Snare", "Output 3", "Room"]);
     assert!(inst.offers.notes);
@@ -140,7 +140,7 @@ fn warm(p: &mut clap_host::Processor) {
         assert!(from.elapsed().as_secs() < 5, "it never answered");
         p.begin(Default::default());
         p.process(None, &mut out, 32, false);
-        // (as a sound card would: leaving the processor to it in between)
+        // As a sound card would: leaving the processor to it in between.
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     p.note_off(60);
@@ -164,7 +164,7 @@ fn slow_is_not_dead() {
     let mut out = [0f32; 64];
     p.process(None, &mut out, 32, false);
     p.note_on(64, 1.0);
-    // while it's held up, nobody waits for it
+    // While it's held up, nobody waits for it.
     let from = std::time::Instant::now();
     for _ in 0..50 {
         p.process(None, &mut out, 32, false);

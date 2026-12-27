@@ -17,18 +17,18 @@ pub struct ParamSpec {
     pub min: f32,
     pub max: f32,
     pub def: f32,
-    /// best moved through logarithmically
+    /// Best moved through logarithmically.
     pub log: bool,
-    /// a choice of named steps
+    /// A choice of named steps.
     pub choices: Vec<String>,
-    /// a section to show it under ("Osc A", "Filter 1")
+    /// A section to show it under ("Osc A", "Filter 1").
     pub group: String,
-    /// not shown (a knob the effect doesn't use)
+    /// Not shown (a knob the effect doesn't use).
     pub hidden: bool,
-    /// what a 0..1 control stands for, when that's something else
+    /// What a 0..1 control stands for, when that's something else.
     #[serde(default)]
     pub real: Option<Real>,
-    /// what it says at or below the first value, or at or above the second: "Off", "Open"
+    /// What it says at or below the first value, or at or above the second: "Off", "Open".
     #[serde(default)]
     pub ends: Vec<(f32, f32, String)>,
 }
@@ -38,7 +38,7 @@ pub struct ParamSpec {
 pub enum Real {
     Lin(f32, f32),
     Log(f32, f32),
-    /// either way from nothing in the middle, finely near it
+    /// Either way from nothing in the middle, finely near it.
     Curve(f32),
 }
 
@@ -125,7 +125,7 @@ impl ParamSpec {
     pub fn choice(&self, v: f32) -> usize {
         let last = self.choices.len().saturating_sub(1);
         let x = ((v - self.min) / (self.max - self.min).max(1e-6)).clamp(0.0, 1.0);
-        // a switch is on once it's past the middle
+        // A switch is on once it's past the middle.
         if self.is_switch() { (x > 0.5) as usize } else { (x * last as f32).round() as usize }
     }
     pub fn choice_value(&self, i: usize) -> f32 {
@@ -286,13 +286,13 @@ pub fn prism() -> &'static [ParamSpec] {
                     s.unit.clear();
                 }
                 s.group = prism_group(&id);
-                // "A LEVEL" under Osc A reads as "LEVEL"
+                // "A LEVEL" under Osc A reads as "LEVEL".
                 if s.group != "Global"
                     && let Some((_, rest)) = s.label.split_once(' ')
                 {
                     s.label = rest.to_string();
                 }
-                // and "1 RATE", under LFO 1, as "RATE" (but the modulation page has them all)
+                // And "1 RATE", under LFO 1, as "RATE" (but the modulation page has them all).
                 if s.group != "Modulation"
                     && let Some((n, rest)) = s.label.split_once(' ')
                     && s.group.ends_with(n)
@@ -331,7 +331,7 @@ pub fn kit() -> &'static [ParamSpec] {
             .filter_map(|i| kit_param(ffi::prismo_kit_param_info(i), "", "Kit"))
             .collect();
         let pads = crate::instrument::kit_pads();
-        // (each drum has its own way of being, where it's not been told: a kick's as long as a kick)
+        // Each drum has its own way of being, where it's not been told: a kick's as long as a kick.
         let fresh = ffi::prismo_kit_new(48000.0, 64);
         for pad in 0..16 {
             let name = pads.get(pad).map(|p| p.1.clone()).unwrap_or_else(|| format!("Pad {}", pad + 1));
@@ -433,7 +433,7 @@ pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
                 })
                 .collect()
         };
-        // (a pluck has died away before it's let go of: how long that takes is what there is to change)
+        // A pluck has died away before it's let go of: how long that takes is what there is to change.
         let synth = |end| {
             let list = [
                 ("f1_type", "Filter"),
@@ -574,7 +574,7 @@ mod tests {
             (Instrument::own("Wire lead").unwrap(), 11),
         ] {
             assert_eq!(main(&inst).len(), n, "{}", inst.label());
-            // every parameter has a name of its own, or automation couldn't be asked for by name
+            // Every parameter has a name of its own, or automation couldn't be asked for by name.
             let names: Vec<String> = instrument(&inst).iter().map(|p| full_name(&inst, &p.id).unwrap()).collect();
             let mut once = names.clone();
             once.sort();

@@ -34,7 +34,7 @@ impl Click {
         let when = std::time::Instant::now();
         Click { at, when, double: last.is_some_and(|l| l.then(at, when)) }
     }
-    /// Whether this and one there and then are a double click. (A third is a first again.)
+    /// Whether this and one there and then are a double click. (A third is a first again.).
     fn then(&self, at: Point, when: std::time::Instant) -> bool {
         !self.double && self.at.distance(at) < 8.0 && soon(self.when, when)
     }
@@ -51,25 +51,25 @@ pub struct Knob<'a, M> {
     pub spec: &'a ParamSpec,
     pub value: f32,
     pub color: Color,
-    /// automated: drawn with a ring
+    /// Automated: drawn with a ring.
     pub automated: bool,
-    /// shown in place of its value, when something else decides it
+    /// Shown in place of its value, when something else decides it.
     pub says: Option<String>,
     pub on_change: std::rc::Rc<dyn Fn(f32) -> M + 'a>,
     pub on_release: Option<M>,
-    /// what else can be done with it: a "…" on it while it's pointed at
+    /// What else can be done with it: a "…" on it while it's pointed at.
     pub menu: Option<M>,
-    /// clicked, and not turned
+    /// Clicked, and not turned.
     pub still: Option<M>,
 }
 
 #[derive(Default)]
 pub struct KnobState {
-    /// where it's held, where it was then, and whether it's been turned since
+    /// Where it's held, where it was then, and whether it's been turned since.
     drag: Option<(Point, f32, bool)>,
     last: Option<Click>,
     fine: bool,
-    /// Cmd or Ctrl is down
+    /// Cmd or Ctrl is down.
     held: bool,
 }
 
@@ -157,7 +157,7 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
                 let click = Click::new(p, state.last);
                 state.last = Some(click);
                 if click.double {
-                    // back to its default; the release that follows ends the edit
+                    // Back to its default; the release that follows ends the edit.
                     state.drag = Some((p, self.spec.to_norm(self.spec.def), true));
                     return Some(Action::publish((self.on_change)(self.spec.def)).and_capture());
                 }
@@ -166,10 +166,10 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 let (from, n0, turned) = state.drag.as_mut()?;
-                // (some pull a knob up, and some to the right: either's more)
+                // Some pull a knob up, and some to the right: either's more.
                 let by = (from.y - (position.y - bounds.y)) + ((position.x - bounds.x) - from.x);
                 *turned |= by != 0.0;
-                // (there and back again rounds it a little: a click isn't to change it)
+                // There and back again rounds it a little: a click isn't to change it.
                 if !*turned {
                     return None;
                 }
@@ -178,7 +178,7 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                 let (_, _, turned) = state.drag.take()?;
-                // (one that's been turned a little, and is taken hold of again, isn't to go back)
+                // One that's been turned a little, and is taken hold of again, isn't to go back.
                 if turned {
                     state.last = None;
                 }
@@ -187,7 +187,7 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
                     None => Action::request_redraw(),
                 })
             }
-            // (only with Cmd or Ctrl, as for the sliders: who scrolls a page of knobs means to turn none of them)
+            // Only with Cmd or Ctrl, as for the sliders: who scrolls a page of knobs means to turn none of them.
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if state.held => {
                 cursor.position_in(bounds)?;
                 let d = match delta {
@@ -219,7 +219,7 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
         let track =
             Path::new(|b| b.arc(Arc { center: c, radius: r, start_angle: Radians(a0), end_angle: Radians(a1) }));
         f.stroke(&track, Stroke::default().with_width(2.0).with_color(alpha(TEXT(), 0.17)));
-        // from the middle for a range that crosses zero, else from the start
+        // From the middle for a range that crosses zero, else from the start.
         let from = self.spec.middle().unwrap_or(0.0);
         let (s, e) = if norm >= from { (from, norm) } else { (norm, from) };
         if e > s {
@@ -259,7 +259,7 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
         }
         let hand = Stroke::default().with_width(2.0).with_color(TEXT()).with_line_cap(canvas::LineCap::Round);
         f.stroke(&Path::line(at(r - 10.0), at(r - 1.0)), hand);
-        // the name stays while it's turned: that's when it's needed
+        // The name stays while it's turned: that's when it's needed.
         for (content, y, color, font) in [
             (short(super::tips::plain(&self.spec.label)), 52.0, DIM(), SANS),
             (

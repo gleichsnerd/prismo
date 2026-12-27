@@ -31,10 +31,10 @@ const ANSWER: Duration = Duration::from_secs(12);
 // ---- what's in a packet -------------------------------------------------------------------------
 
 /// Reads BLE-MIDI packets: a header, then messages with timestamps between them. (The timestamps
-/// are passed over: notes sound as soon as they arrive.)
+/// are passed over: notes sound as soon as they arrive.).
 #[derive(Default)]
 pub struct Decoder {
-    /// inside a system-exclusive message, which can go on over several packets
+    /// Inside a system-exclusive message, which can go on over several packets.
     sysex: bool,
     held: [u128; 16],
     pedal: u16,
@@ -50,13 +50,13 @@ impl Decoder {
         let mut i = 1;
         while i < p.len() {
             if p[i] & 0x80 != 0 {
-                // a timestamp, and after it a status byte or (running on) data
+                // A timestamp, and after it a status byte or (running on) data.
                 i += 1;
                 let Some(&b) = p.get(i) else { return };
                 if b & 0x80 != 0 {
                     i += 1;
                     match b {
-                        // clock and the like can come anywhere, even inside sysex
+                        // Clock and the like can come anywhere, even inside sysex.
                         0xf8.. => continue,
                         0xf0 => {
                             self.sysex = true;
@@ -85,7 +85,7 @@ impl Decoder {
             let n = if matches!(status & 0xf0, 0xc0 | 0xd0) { 1 } else { 2 };
             let Some(data) = p.get(i..i + n) else { return };
             if data.iter().any(|d| d & 0x80 != 0) {
-                // cut short: what's there is the next message's
+                // Cut short: what's there is the next message's.
                 i += data.iter().position(|d| d & 0x80 != 0).unwrap_or(0);
                 continue;
             }
@@ -142,23 +142,23 @@ pub enum State {
     Looking,
     Connecting(String),
     On(String),
-    /// it was connected, or was last time: it's picked up when it's there
+    /// It was connected, or was last time: it's picked up when it's there.
     Waiting(String),
-    /// Bluetooth is switched off
+    /// Bluetooth is switched off.
     Off,
-    /// the user (or the system) said no
+    /// The user (or the system) said no.
     NotAllowed,
     NoRadio,
-    /// macOS stops a program that touches Bluetooth outside an app
+    /// MacOS stops a program that touches Bluetooth outside an app.
     NotInApp,
 }
 
 pub enum Say {
     State(State),
     Found(Vec<Found>),
-    /// it didn't answer
+    /// It didn't answer
     Failed(String),
-    /// connected: worth remembering
+    /// Connected: worth remembering
     Connected(Found),
 }
 
@@ -179,7 +179,7 @@ impl Pipes {
     pub(crate) fn push(&mut self, m: [u8; 3]) {
         self.push_from(number(AIR), m);
     }
-    /// from which keyboard
+    /// From which keyboard
     pub(crate) fn push_from(&mut self, who: u8, m: [u8; 3]) {
         let _ = self.0.push([m[0], m[1], m[2], who]);
         let _ = self.1.push(m);
@@ -189,13 +189,13 @@ impl Pipes {
 pub enum Ask {
     Look,
     StopLooking,
-    /// `known`: it has been connected before, so keep waiting for it
+    /// `known`: it has been connected before, so keep waiting for it.
     Connect {
         device: Found,
         known: bool,
         pipes: Pipes,
     },
-    /// the notes go here from now on (the sound output was opened again)
+    /// The notes go here from now on (the sound output was opened again).
     Pipes(Pipes),
     Leave,
 }
@@ -236,7 +236,7 @@ impl Radio {
     }
 }
 
-/// macOS ends a program that uses Bluetooth without having said why in its app's Info.plist.
+/// MacOS ends a program that uses Bluetooth without having said why in its app's Info.plist.
 fn allowed_here() -> bool {
     !cfg!(target_os = "macos")
         || std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
@@ -260,7 +260,7 @@ async fn connect<P: Peripheral + 'static>(p: P) -> btleplug::Result<Notes> {
         .find(|c| c.uuid.as_u128() == MIDI_IO)
         .ok_or(btleplug::Error::NoSuchCharacteristic)?;
     let notes = p.notifications().await?;
-    // (reading it is how the two agree to pair, where the keyboard wants that)
+    // Reading it is how the two agree to pair, where the keyboard wants that.
     let _ = tokio::time::timeout(ANSWER, p.read(&midi)).await;
     tokio::time::timeout(ANSWER, p.subscribe(&midi)).await.map_err(|_| btleplug::Error::TimedOut(ANSWER))??;
     Ok(notes)
@@ -276,13 +276,13 @@ struct Desk<C: Central> {
     central: C,
     say: mpsc::Sender<Say>,
     state: State,
-    /// say it even if it's the same: the window has just asked
+    /// Say it even if it's the same: the window has just asked.
     again: bool,
     list: Vec<Found>,
     devices: BTreeMap<String, C::Peripheral>,
     looking: bool,
     scanning: bool,
-    /// is Bluetooth on? Not known at first
+    /// Is Bluetooth on? Not known at first.
     power: Option<bool>,
     want: Option<Want>,
     joining: Option<BoxFuture<'static, btleplug::Result<Notes>>>,
@@ -317,7 +317,7 @@ where
         if should && !self.scanning {
             let services = vec![uuid(SERVICE)];
             self.scanning = self.central.start_scan(ScanFilter { services: services.clone() }).await.is_ok();
-            // those the system already has don't call out, so they'd not be found
+            // Those the system already has don't call out, so they'd not be found.
             let options = RetrievePeripheralsOptions { services: Some(services), ..Default::default() };
             for p in self.central.retrieve_peripherals(options).await.unwrap_or_default() {
                 self.devices.insert(p.id().to_string(), p);
@@ -334,7 +334,7 @@ where
             if self.devices.contains_key(&id) {
                 continue;
             }
-            // (the system may know of headphones and mice too)
+            // The system may know of headphones and mice too.
             let midi = matches!(p.properties().await, Ok(Some(x)) if x.services.contains(&uuid(SERVICE)));
             if midi {
                 self.devices.insert(id, p);
@@ -426,7 +426,7 @@ where
     async fn beat(&mut self, beats: u32) {
         let on = match self.central.adapter_state().await {
             Ok(CentralState::PoweredOn) => Some(true),
-            // it says so too while it starts, and while the user is being asked: give that a moment
+            // It says so too while it starts, and while the user is being asked: give that a moment.
             Ok(_) if beats < 3 && self.power.is_none() => None,
             Ok(_) => Some(false),
             Err(_) => Some(true),
@@ -497,7 +497,7 @@ where
             },
             a = asked.recv() => match a {
                 Some(a) => desk.asked(a).await,
-                // the window has closed
+                // The window has closed.
                 None => {
                     desk.leave().await;
                     return;

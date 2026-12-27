@@ -37,7 +37,7 @@ pub enum ToScript {
     Eval(String),
     Stop,
     Set(Arc<Set>),
-    /// a message from a MIDI controller, for the script's handlers
+    /// A message from a MIDI controller, for the script's handlers.
     Midi([u8; 3]),
 }
 
@@ -133,7 +133,7 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
             let lookahead = 0.12; // seconds
             let _ = rate;
             loop {
-                // what the UI says
+                // What the UI says.
                 loop {
                     match from_ui.try_recv() {
                         Ok(ToScript::Run(src)) => {
@@ -169,14 +169,14 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
                     }
                 }
-                // a window ahead of the playhead
+                // A window ahead of the playhead.
                 if let (Some(sh), Some(out)) = (&shared, &mut out) {
                     let beat = sh.beat();
                     if !sh.playing() {
                         horizon = None;
                     } else {
                         if beat < last - 1e-3 || horizon.is_none() {
-                            // a jump (or a start): begin here
+                            // A jump (or a start): begin here.
                             w.seek(beat);
                             horizon = Some(beat);
                         }
@@ -184,7 +184,7 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                         let ahead = lookahead * crate::time::tempo_at(&set, beat) / 60.0;
                         let mut from = horizon.unwrap();
                         let to = beat + ahead;
-                        // inside a loop, the window wraps round it
+                        // Inside a loop, the window wraps round it.
                         let looping = set.looping && set.loop_end > set.loop_start && !set.punch;
                         let mut pieces = vec![];
                         if looping && from < set.loop_end && to >= set.loop_end {
@@ -242,7 +242,7 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
         let s = format!("{x:.4}");
         s.trim_end_matches('0').trim_end_matches('.').to_string()
     };
-    // the set
+    // The set
     let mut head =
         format!("-- {} · {:.0} BPM · {}/4\nseq.tempo({})\n", set.name, set.tempo, set.beats_per_bar, num(set.tempo));
     for t in &set.tracks {
@@ -272,7 +272,7 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
         head.push_str(&format!("host.marker({}, {})\n", q(&m.name), num(m.beat)));
     }
     parts.push(("The project".into(), head));
-    // sections: from the start, and from each marker
+    // Sections: from the start, and from each marker.
     let mut cuts: Vec<(f64, String)> = vec![(0.0, "Start".into())];
     for m in &set.markers {
         if m.beat <= 0.0 {
@@ -559,7 +559,7 @@ mod tests {
         let wish = bass.clips.iter().find(|c| c.name == "Wish").unwrap();
         assert_eq!(wish.notes.len(), 8);
         assert_eq!(s.tracks[1].clips[0].notes.len(), 2);
-        // and it plays
+        // And it plays
         let out = crate::audio::bounce(&s, &crate::pool::Pool { rate: 48000.0, ..Default::default() }, 48000.0, 0.5);
         assert!(out.iter().any(|x| x.abs() > 1e-3));
     }

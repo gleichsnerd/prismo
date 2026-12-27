@@ -41,7 +41,7 @@ fn share<const K: usize>(
     let mut plan = rustfft::FftPlanner::<f32>::new();
     let (fwd, back) = (plan.plan_fft_forward(n), plan.plan_fft_inverse(n));
     let shape: Vec<f32> = (0..n).map(|i| (std::f32::consts::PI * i as f32 / n as f32).sin()).collect();
-    // (both channels at once: one as the real part and one as the imaginary)
+    // Both channels at once: one as the real part and one as the imaginary.
     let picture: Vec<Vec<Complex<f32>>> = (0..count)
         .map(|h| {
             let from = (h * hop) as i64 - n as i64;
@@ -62,7 +62,7 @@ fn share<const K: usize>(
         .iter()
         .map(|b| (0..half).map(|k| (b[k].norm_sqr() + b[mirror(k)].norm_sqr()).sqrt()).collect())
         .collect();
-    // how much the channels have in common, and how much there is of them
+    // How much the channels have in common, and how much there is of them.
     let alike: Vec<Vec<(f32, f32)>> = picture
         .iter()
         .map(|b| {
@@ -108,7 +108,7 @@ fn share<const K: usize>(
             for (k, b) in buf.iter().enumerate() {
                 let i = from + k as i64;
                 if i >= 0 && (i as usize) < len {
-                    // (the shape, squared, four times over, comes to 2)
+                    // The shape, squared, four times over, comes to 2.
                     let g = shape[k] * 0.5 / n as f32;
                     out[2 * i as usize] += b.re * g;
                     out[2 * i as usize + 1] += b.im * g;
@@ -122,14 +122,14 @@ fn share<const K: usize>(
 /// A stretch short enough to look at whole.
 fn stretch(x: &[f32], rate: f32) -> [Vec<f32>; 4] {
     let size = |secs: f32| ((secs * rate) as usize).next_power_of_two();
-    // notes that are held
+    // Notes that are held.
     let [bass, rest, moving] = share(x, rate, size(0.4), (8, 12), |hz, held, _| {
-        // (whatever isn't plainly held is looked at again)
+        // Whatever isn't plainly held is looked at again.
         let held = held.powi(3);
         let low = 1.0 - ramp(hz, 140.0, 210.0);
         [held * low, held * (1.0 - low), 1.0 - held]
     });
-    // and of what isn't, what sings and what's struck
+    // And of what isn't, what sings and what's struck.
     let [drums, low, voice, side] = share(&moving, rate, size(0.07), (10, 10), |hz, held, mid| {
         let held = held * held;
         let (up, mid) = (ramp(hz, 110.0, 180.0), ramp(mid, 0.55, 0.9));
@@ -145,7 +145,7 @@ pub fn split(x: &[f32], rate: f64, on: impl Fn(f32) -> bool + Sync) -> Option<[V
     use std::sync::atomic::{AtomicUsize, Ordering};
     let frames = x.len() / 2;
     let (long, over) = ((rate * 16.0) as usize, (rate * 1.0) as usize);
-    // each stretch comes in over the end of the last
+    // Each stretch comes in over the end of the last.
     let starts: Vec<usize> = (0..frames.max(1)).step_by(long).collect();
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let hands = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).clamp(1, 6);
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_song_comes_apart_and_goes_together() {
-        // a beat, a bass, a voice of a kind (it bends all the time) and chords to the sides
+        // A beat, a bass, a voice of a kind (it bends all the time) and chords to the sides.
         let rate = 48000.0;
         let play = |inst: Instrument, pan: f32, notes: Vec<(u8, f64, f64)>| {
             let mut s = Set { tempo: 120.0, ..Set::default() };
@@ -237,7 +237,7 @@ mod tests {
             1.0,
             (0..5).flat_map(|i| [60, 67].map(|k| (k, i as f64 * 8.0, 7.9))).collect(),
         );
-        // sung: a rich tone, that slides and shakes
+        // Sung: a rich tone, that slides and shakes.
         let mut turn = 0f32;
         let voice: Vec<f32> = (0..drums.len() / 2)
             .flat_map(|i| {
@@ -251,16 +251,16 @@ mod tests {
         let rest: Vec<f32> = left.iter().zip(&right).map(|(a, b)| (a + b) * 0.7).collect();
         let all: Vec<f32> = (0..drums.len()).map(|i| drums[i] + bass[i] + voice[i] + rest[i]).collect();
         let got = split(&all, rate, |_| true).unwrap();
-        // together again, they're what they were
+        // Together again, they're what they were.
         let most = (0..all.len()).map(|i| (got.iter().map(|g| g[i]).sum::<f32>() - all[i]).abs()).fold(0.0, f32::max);
         assert!(most < 1e-3, "{most}");
-        // and each is much more itself than it was
+        // And each is much more itself than it was.
         for (i, it) in [&drums, &bass, &voice, &rest].into_iter().enumerate() {
             let (was, is) = (clean(&all, it), clean(&got[i], it));
             println!("{}: {was:.1} dB was, {is:.1} dB is", NAMES[i]);
             assert!(is > was + 7.0, "{}: {was} to {is}", NAMES[i]);
         }
-        // it can be stopped, and what's hardly there does no harm
+        // It can be stopped, and what's hardly there does no harm.
         assert!(split(&all, rate, |_| false).is_none());
         assert!(split(&[], rate, |_| true).is_some_and(|p| p[0].is_empty()));
         assert!(split(&[0.0; 64], rate, |_| true).is_some());

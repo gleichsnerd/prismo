@@ -18,7 +18,7 @@ fn keys_say_what_they_did() {
             let was = app.set.clone();
             let _ = app.update(Message::Key(k.clone()));
             let said = !app.status.is_empty() || app.hushed().is_some();
-            // (a note that's moved can be seen to have)
+            // A note that's moved can be seen to have.
             let seen = note && (k.contains("Up") || k.contains("Down") || k == "Delete" || k == "Backspace");
             assert!(app.set == was || said || seen, "{k} says nothing (a note chosen: {note})");
         }
@@ -34,7 +34,7 @@ fn a_take_thats_too_quiet_or_too_loud_is_said_to_be() {
     assert!(of(0.01).unwrap().contains("quietly"));
     assert_eq!((of(0.1), of(0.9)), (None, None));
     assert!(of(1.6).unwrap().contains("too loud"));
-    // one loud knock isn't a loud recording
+    // One loud knock isn't a loud recording.
     let mut knock = vec![0.2f32; 48000];
     knock[4000] = 1.0;
     assert_eq!(loud_or_quiet(&Audio::new(knock)), None);
@@ -63,7 +63,7 @@ fn silence_is_explained() {
     assert_eq!(app.hushed().as_deref(), Some("Everything is muted"));
     let _ = app.update(Message::HearAll);
     assert_eq!(app.hushed(), None);
-    // turned down, too
+    // Turned down, too
     let _ = app.update(Message::Volume(crate::model::MASTER, -60.0));
     assert_eq!(app.hushed().as_deref(), Some("Master is turned all the way down"));
     let _ = app.update(Message::HearAll);

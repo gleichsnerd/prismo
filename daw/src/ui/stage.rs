@@ -18,7 +18,7 @@ use crate::model::{Kind, Target};
 
 impl App {
     pub fn stage_view(&self) -> Element<'_, Message> {
-        // scenes
+        // Scenes
         let mut scenes = column![text("Go to a part, on the next bar").size(11).font(SANS).color(DIM())].spacing(8);
         if self.set.markers.is_empty() {
             scenes = scenes.push(
@@ -68,7 +68,7 @@ impl App {
             }
         }
 
-        // the X/Y pad, on the selected track's controls
+        // The X/Y pad, on the selected track's controls.
         let targets: Vec<String> = self
             .track
             .and_then(|id| self.set.track(id))
@@ -114,7 +114,7 @@ impl App {
         ]
         .spacing(6);
 
-        // a ring per track
+        // A ring per track.
         let mut rings = row![].spacing(10);
         for (si, t) in self.set.tracks.iter().enumerate() {
             if t.kind == Kind::Return || self.set.hidden(t.id) {
@@ -147,7 +147,7 @@ impl App {
             );
         }
 
-        // the Wish prompt
+        // The Wish prompt
         let last: Vec<String> = self.script_log.iter().rev().take(3).rev().cloned().collect();
         let prompt = column![
             text(last.join("\n")).size(11).font(MONO).color(DIM()),
@@ -166,7 +166,7 @@ impl App {
         .spacing(4);
 
         let top = row![
-            // (beside the buttons, not over them)
+            // Beside the buttons, not over them.
             container(scrollable(scenes).spacing(6)).width(280).height(Fill).padding(12),
             container(pad).width(Fill).height(Fill).padding(12),
         ]
@@ -227,7 +227,7 @@ impl App {
 struct Pad {
     x: f32,
     y: f32,
-    /// what each way moves
+    /// What each way moves.
     names: (Option<String>, Option<String>),
     color: Color,
 }
@@ -280,7 +280,7 @@ impl canvas::Program<Message> for Pad {
             f.fill_rectangle(Point::new(x, 0.0), Size::new(1.0, h), LINE());
             f.fill_rectangle(Point::new(0.0, y), Size::new(w, 1.0), LINE());
         }
-        // which way is more of what, where it's moved
+        // Which way is more of what, where it's moved.
         let mut name = |words: String, at: Point, mid: bool| {
             f.fill_text(canvas::Text {
                 content: words,
