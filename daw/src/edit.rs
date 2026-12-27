@@ -1746,6 +1746,56 @@ pub fn role(t: &crate::model::Track) -> Role {
     if thick as f64 / many > 1.8 || is(&["pad", "chord"]) { Role::Bed } else { Role::Tune }
 }
 
+/// What's in the grid, if there's nothing on the timeline: whether there's a song to be made of that.
+pub fn only_in_grid(set: &Set) -> bool {
+    let full = |c: &Clip| !c.notes.is_empty() || c.audio.is_some();
+    set.tracks.iter().all(|t| t.clips.is_empty()) && set.tracks.iter().flat_map(|t| &t.slots).any(|s| full(&s.clip))
+}
+
+/// The grid laid out along the timeline, a row after another: each for about eight bars and marked with its
+/// name, or if there's only one, once round, as a loop. How many rows.
+pub fn lay_out(set: &mut Set) -> usize {
+    let full = |c: &Clip| !c.notes.is_empty() || c.audio.is_some();
+    let once = |c: &Clip| c.looped.map_or(c.length, |l| l.end - l.start).max(0.25);
+    let mut rows: Vec<(String, Vec<(u64, Clip)>)> = vec![];
+    for scene in &set.scenes {
+        let of = |t: &crate::model::Track| {
+            t.slots.iter().find(|s| s.scene == scene.id && full(&s.clip)).map(|s| (t.id, s.clip.clone()))
+        };
+        let clips: Vec<_> = set.tracks.iter().filter_map(of).collect();
+        if !clips.is_empty() {
+            rows.push((scene.name.clone(), clips));
+        }
+    }
+    let many = rows.len() > 1;
+    let mut at = 0.0;
+    for (name, clips) in &rows {
+        let bar = time::bar_of(set, at).2;
+        let round = clips.iter().map(|(_, c)| once(c)).fold(0.0, f64::max);
+        let round = (round / bar - 1e-6).ceil().max(1.0) * bar;
+        let long = if many { round * (8.0 * bar / round).round().max(1.0) } else { round };
+        for (track, c) in clips {
+            let id = set.new_id();
+            let mut c = Clip { id, start: at, ..c.clone() };
+            // (one that's as long as it's to be needn't go round)
+            if c.looped.is_some_and(|l| l.start == 0.0 && l.from == 0.0 && l.end >= long - 1e-6) {
+                c.looped = None;
+            }
+            c.length = long;
+            if let Some(t) = set.tracks.iter_mut().find(|t| t.id == *track) {
+                t.clips.push(c);
+            }
+        }
+        if many {
+            set.markers.push(crate::model::Marker { beat: at, name: name.clone() });
+        }
+        at += long;
+    }
+    (set.loop_start, set.loop_end) = (0.0, at.max(1.0));
+    set.looping = !many;
+    rows.len()
+}
+
 /// A loop made into a song: laid out with a start, a build, the whole of it, a break and an end,
 /// each marked, by bringing its tracks in and out. What the parts were called, or why not.
 pub fn make_song(set: &mut Set) -> Result<Vec<String>, &'static str> {

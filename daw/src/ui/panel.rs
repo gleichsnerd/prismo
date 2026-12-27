@@ -3381,10 +3381,18 @@ impl App {
             text("What's it for?").size(12).font(SANS).color(DIM()),
             purposes,
             self.set.all_tracks().all(|t| t.clips.is_empty()).then(|| {
-                text("There's nothing on the timeline yet, so the file would be silent.")
-                    .size(12)
-                    .font(SANS)
-                    .color(AMBER())
+                let grid = crate::edit::only_in_grid(&self.set);
+                let why = if grid {
+                    "Your music's in Clips, and the file is made from the timeline."
+                } else {
+                    "There's nothing on the timeline yet, so the file would be silent."
+                };
+                row![
+                    text(why).size(12).font(SANS).color(AMBER()),
+                    grid.then(|| small("Make it a song", true, MINT(), Message::MakeSong)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
             }),
             // (what was only for listening, and would be found out too late)
             self.hushed().map(|what| {

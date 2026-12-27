@@ -5328,7 +5328,21 @@ impl App {
             }
             Message::MakeSong => {
                 let mut s = self.set.clone();
-                match edit::make_song(&mut s) {
+                // (what's only in the grid is put on the timeline first; several rows of it are a song already)
+                let rows = if edit::only_in_grid(&s) { edit::lay_out(&mut s) } else { 0 };
+                let made = match rows {
+                    2.. => Ok(s.markers.iter().map(|m| m.name.clone()).collect()),
+                    // one part by itself is still something to be going on with
+                    1 => edit::make_song(&mut s).or(Ok(vec![])),
+                    0 => edit::make_song(&mut s),
+                };
+                match made {
+                    Ok(parts) if parts.is_empty() => {
+                        self.edit(|x| *x = s);
+                        let _ = self.update(Message::SetView(View::Arrange));
+                        self.status =
+                            "It's on the timeline now. Add another track, and it can be made a whole song".into();
+                    }
                     Ok(parts) => {
                         self.edit(|x| *x = s);
                         self.selected.clear();

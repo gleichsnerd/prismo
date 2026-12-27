@@ -659,7 +659,15 @@ pub fn find(app: &App, query: &str) -> (Vec<(String, String, Message)>, How) {
             let c = c.to_lowercase();
             words.iter().filter(|w| c.split(|ch: char| !ch.is_alphanumeric()).any(|x| x == **w)).count()
         };
-        scored.sort_by_key(|(miss, c)| (*miss, words.len() - named(&c.0), words.len() - exact(&c.0)));
+        // (and before any of that, what's called just what was typed)
+        let typed = q.trim();
+        let called = |c: &str| {
+            let c = c.to_lowercase();
+            // (whole words of it: half a word is still being typed)
+            let rest = c.strip_prefix(typed);
+            typed.contains(' ') && rest.is_some_and(|r| !r.starts_with(char::is_alphanumeric))
+        };
+        scored.sort_by_key(|(miss, c)| (!called(&c.0), *miss, words.len() - named(&c.0), words.len() - exact(&c.0)));
         // what was meant, if it's known, before what the words alone would find
         let meant: Vec<&(String, String, Message)> = ASKED
             .iter()

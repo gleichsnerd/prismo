@@ -3168,6 +3168,57 @@ fn something_ready_made_in_the_grid() {
     }
 }
 
+/// Music that's only in the grid is one press from being a song, and a file that isn't silent.
+#[test]
+fn a_song_from_the_grid() {
+    use prismo_daw::model::Instrument;
+    let start = |tracks: &[Instrument]| {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::SetView(View::Clips));
+        for i in tracks {
+            let _ = app.update(Message::AddTrack(Kind::Instrument, i.clone()));
+            let _ = app.update(Message::ReadyMade(app.track.unwrap()));
+        }
+        app
+    };
+    let ends = |app: &App| {
+        let end = |t: &prismo_daw::model::Track| t.clips.iter().map(|c| c.start + c.length).fold(0.0, f64::max);
+        app.set.tracks.iter().map(end).collect::<Vec<_>>()
+    };
+    let two = [Instrument::kit(), Instrument::sampler("Grand piano")];
+    let mut app = start(&two);
+    let was = app.set.clone();
+    let _ = app.update(Message::ExportOpen);
+    shot(&app, "export-from-grid");
+    drive(&mut app, |ui| {
+        ui.click("Make it a song").unwrap();
+    });
+    drive(&mut app, |ui| assert!(ui.find("Export your song").is_ok() && ui.find("Make it a song").is_err()));
+    assert!(app.set.markers.iter().any(|m| m.name == "Main") && app.set.length() > 100.0);
+    assert_eq!(app.set.tracks[0].slots, was.tracks[0].slots, "the grid's as it was");
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was);
+    // two rows are two parts, one after another, and nothing stops part-way
+    for t in &was.tracks {
+        let _ = app.update(Message::GridMove { clip: t.slots[0].clip.id, track: t.id, row: 1, copy: true });
+    }
+    assert_eq!(app.set.tracks[0].slots.len(), 2);
+    let _ = app.update(Message::MakeSong);
+    assert_eq!((ends(&app), app.set.markers.len(), app.set.looping), (vec![64.0; 2], 2, false), "{}", app.status);
+    assert!(app.set.tracks.iter().all(|t| t.clips.len() == 2 && t.clips[1].start == 32.0));
+    shot(&app, "song-from-rows");
+    // one part by itself goes on the timeline, and it says what it wants
+    let mut app = start(&two[..1]);
+    let _ = app.update(Message::MakeSong);
+    assert!(ends(&app)[0] > 0.0 && app.status.contains("Add another track"), "{}", app.status);
+    // asked for by its name, it's the first thing found
+    let app = start(&two);
+    for name in ["make it a song", "Add a drum track", "save as"] {
+        let first = prismo_daw::ui::palette::matches(&app, name)[0].0.to_lowercase();
+        assert!(first.starts_with(&name.to_lowercase()), "{name}: {first}");
+    }
+}
+
 /// Delete, with a track just clicked: an empty one goes; one with music on it doesn't, and it says what to do.
 #[test]
 fn delete_for_a_track() {
