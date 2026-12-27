@@ -197,7 +197,7 @@ impl App {
         self.steps.as_ref().is_some_and(|s| s.now() == Some(step))
     }
 
-    /// The open clip's copies that are still as it was. (Not one that's been made different.).
+    /// The open clip's copies that are still as it was. (Not one that's been made different.)
     pub fn behind_it(&self) -> Vec<u64> {
         let known = self.open.and_then(|c| Some((c, self.twins.get(&c)?)));
         known.map_or(vec![], |(c, (was, others))| crate::edit::left_behind(&self.set, c, was, others))

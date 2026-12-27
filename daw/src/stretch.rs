@@ -101,7 +101,7 @@ pub fn plain(part: &AudioPart, lie: Lie) -> bool {
         || matches!(lie, Lie::At(bpm) if part.pins.len() < 2 && (own - bpm).abs() < 1e-6 && part.transpose == 0.0)
 }
 
-/// The key of the copy a clip plays. (Nothing's allocated: the player asks for it as it plays.).
+/// The key of the copy a clip plays. (Nothing's allocated: the player asks for it as it plays.)
 pub fn key(part: &AudioPart, lie: Lie) -> Variant {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     let mut add = |x: i64| {

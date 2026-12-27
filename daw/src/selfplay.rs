@@ -389,12 +389,12 @@ mod tests {
 
     #[test]
     fn moods_are_scales_up_from_a_key() {
-        for mood in 0..MOODS.len() {
+        for (mood, (_, steps)) in MOODS.iter().enumerate() {
             let mut p = Player { mood, ..Default::default() };
             p.tune(48);
             assert_eq!(p.keys[0], 48);
             assert!(p.keys.windows(2).all(|w| w[1] > w[0]));
-            assert!(p.keys.iter().all(|k| MOODS[mood].1.contains(&((k - 48) % 12))));
+            assert!(p.keys.iter().all(|k| steps.contains(&((k - 48) % 12))));
         }
     }
 }

@@ -615,13 +615,13 @@ mod tests {
     #[test]
     #[ignore]
     fn how_long_it_takes() {
-        for thing in 0..THINGS.len() {
+        for (thing, name) in THINGS.iter().enumerate() {
             let mut b = Bodies::new(RATE);
             set(&mut b, "thing", thing as f32);
             (40..56).for_each(|k| b.note_on(k, 0.8));
             let t = std::time::Instant::now();
             play(&mut b, 2.0);
-            println!("{}: {:.1}% for 16 notes", THINGS[thing], t.elapsed().as_secs_f32() * 50.0);
+            println!("{name}: {:.1}% for 16 notes", t.elapsed().as_secs_f32() * 50.0);
         }
     }
 }

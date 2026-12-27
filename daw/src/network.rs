@@ -93,7 +93,7 @@ impl Sink {
         let s = unsafe { prismo_link_sink_new(link.0, plain(name).as_ptr(), crate::instrument::MAX_BLOCK * 2) };
         (!s.is_null()).then(|| Sink { s, link: link.clone() })
     }
-    /// Stereo frames, heard from `t` on. Whether anybody listens. (Audio thread.).
+    /// Stereo frames, heard from `t` on. Whether anybody listens. (Audio thread.)
     pub fn send(&mut self, x: &[f32], t: Instant, rate: f64) -> bool {
         let t = self.link.when(t);
         unsafe { prismo_link_send(self.link.0, self.s, x.as_ptr(), x.len() / 2, t, QUANTUM, rate as u32) }
@@ -297,7 +297,7 @@ impl Source {
         let s = unsafe { prismo_link_source_new(link.0, plain(&c.id).as_ptr(), to, got, done) };
         (!s.is_null()).then(|| Source { s, link: link.clone(), reader })
     }
-    /// The next frames, which are heard at `t`. (Audio thread.).
+    /// The next frames, which are heard at `t`. (Audio thread.)
     pub fn read(&mut self, out: &mut [f32], step: usize, at: usize, t: Instant) {
         let t = self.link.when(t) as f64;
         self.reader.read(out, step, at, t);

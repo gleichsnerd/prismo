@@ -675,7 +675,7 @@ impl App {
             && self.view == View::Clips
         {
             self.track = Some(id);
-            self.into_square(c);
+            self.put_in_square(c);
             self.status = "Press its arrow to hear it. Double-click it to change its notes".into();
         } else if let Some(c) = made {
             let go = self.update(Message::OpenClip(c));
@@ -750,7 +750,7 @@ impl App {
             && self.view == View::Clips
         {
             self.track = Some(t);
-            self.into_square(c);
+            self.put_in_square(c);
         } else if let Some((t, c)) = made {
             self.track = Some(t);
             self.selected = std::iter::once(c).collect();

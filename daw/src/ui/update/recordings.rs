@@ -29,7 +29,7 @@ impl App {
             Message::BeatsFound(id, found) => self.pin_found_beats(id, found),
             Message::FollowClip => self.follow_clip_tempo(),
             Message::Normalize => self.normalize_clip(),
-            Message::ToAudio(id) => self.to_audio(id),
+            Message::ToAudio(id) => self.turn_to_audio(id),
             Message::SplitChosen => return self.split_chosen(),
             Message::SplitParts(id) => return self.split_parts(id),
             Message::PartsStop => self.stop_splitting(),

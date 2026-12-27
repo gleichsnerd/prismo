@@ -151,7 +151,7 @@ fn cstr(b: &[c_char]) -> String {
 }
 fn wstr(b: &[TChar]) -> String {
     let n = b.iter().position(|c| *c == 0).unwrap_or(b.len());
-    String::from_utf16_lossy(&b[..n].iter().map(|c| *c as u16).collect::<Vec<_>>())
+    String::from_utf16_lossy(&b[..n])
 }
 fn tuid_hex(t: &TUID) -> String {
     t.iter().map(|b| format!("{:02X}", *b as u8)).collect()
@@ -863,7 +863,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
                     if component.getBusInfo(MediaTypes_::kAudio as i32, dir, i, &mut b) != kResultOk {
                         return (String::new(), 2);
                     }
-                    let name: Vec<u16> = b.name.iter().map(|c| *c as u16).take_while(|c| *c != 0).collect();
+                    let name: Vec<u16> = b.name.iter().copied().take_while(|c| *c != 0).collect();
                     (String::from_utf16_lossy(&name), b.channelCount.clamp(0, 64) as usize)
                 })
                 .collect()
@@ -1221,7 +1221,7 @@ impl Processor {
                         NoteExpressionTypeIDs_::kTuningTypeID
                     } else {
                         NoteExpressionTypeIDs_::kBrightnessTypeID
-                    } as u32,
+                    },
                     noteId: key as i32,
                     // Tuning is ten octaves each way.
                     value: if bend { 0.5 + v as f64 / 240.0 } else { v as f64 },
@@ -1340,11 +1340,11 @@ impl Processor {
         for e in unsafe { &*self.out_events.list.get() } {
             let at = e.sampleOffset.clamp(0, n as i32 - 1) as u32;
             match e.r#type as u32 {
-                x if x == Event_::EventTypes_::kNoteOnEvent as u32 => {
+                x if x == Event_::EventTypes_::kNoteOnEvent => {
                     let on = unsafe { e.__field0.noteOn };
                     self.wire.note(at, true, on.pitch, on.velocity);
                 }
-                x if x == Event_::EventTypes_::kNoteOffEvent as u32 => {
+                x if x == Event_::EventTypes_::kNoteOffEvent => {
                     self.wire.note(at, false, unsafe { e.__field0.noteOff }.pitch, 0.0);
                 }
                 _ => {}

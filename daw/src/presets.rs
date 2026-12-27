@@ -238,8 +238,11 @@ pub const READY: &[(&str, &[(&str, Set)])] = &[
     ("utility", &[("In the middle", &[("Width", N(0.0))]), ("Wider", &[("Width", N(1.6)), ("Mono below", N(120.0))])]),
 ];
 
-/// Whole chains: a name, what it's for, and the effects in it.
-pub const CHAINS: &[(&str, &str, &[(&str, Set)])] = &[
+/// A name, what it's for, and the effects in it with their settings.
+type Chain = (&'static str, &'static str, &'static [(&'static str, Set)]);
+
+/// Whole chains, ready-made.
+pub const CHAINS: &[Chain] = &[
     (
         "Clear voice",
         "Singing or speech that sits on top of the music",
@@ -382,7 +385,7 @@ fn value(p: &ParamSpec, v: V) -> Option<f32> {
 }
 
 /// The controls a name stands for. (The parametric EQ's bands each have a Freq, a Gain and a Q:
-/// "Gain 2" is the second band's.).
+/// "Gain 2" is the second band's.)
 fn find(params: &[ParamSpec], label: &str) -> Option<usize> {
     params.iter().position(|p| p.label == label).or_else(|| {
         let (name, band) = label.rsplit_once(' ')?;
@@ -461,8 +464,8 @@ pub fn keep(kind: Option<&str>, name: &str, devices: &[Device]) -> Result<(), St
         return Err("it needs a name".into());
     }
     std::fs::create_dir_all(dir(kind)).map_err(|e| e.to_string())?;
-    // (what one listens to is a track of this song's, and means nothing in another)
-    // (one effect by itself is no part of anything).
+    // What one listens to is a track of this song's, and means nothing in another. One effect by itself is no
+    // part of anything.
     let part = |d: &Device| d.part.filter(|_| kind.is_none());
     let devices = devices.iter().map(|d| Device { id: 0, sidechain: None, part: part(d), ..d.clone() }).collect();
     let text = serde_json::to_string_pretty(&Kept { name: name.into(), devices }).map_err(|e| e.to_string())?;
@@ -476,7 +479,7 @@ pub fn forget(kind: Option<&str>, name: &str) -> Result<(), String> {
 }
 
 /// An effect's settings, or a chain, by name: one's own before a ready-made one. (Their ids are
-/// all 0: they're for whoever adds them to give.).
+/// all 0: they're for whoever adds them to give.)
 pub fn get(kind: Option<&str>, name: &str) -> Option<Vec<Device>> {
     if let Some(k) = read(&file(kind, name)) {
         // From a newer Prismo, or by hand: only what's known here.

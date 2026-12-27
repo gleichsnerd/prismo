@@ -149,7 +149,7 @@ impl Board {
             }
             std::hint::spin_loop();
             looked += 1;
-            if looked % 64 != 0 || since.elapsed() < LINGER {
+            if !looked.is_multiple_of(64) || since.elapsed() < LINGER {
                 continue;
             }
             // Say it's asleep, then look once more: a job put out before the audio thread could

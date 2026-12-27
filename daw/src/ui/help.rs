@@ -11,7 +11,7 @@ use super::style::*;
 use super::{App, Message, View};
 
 /// The tour: a page each, with the view it shows. (What's in “these” is what's written on the screen: a
-/// test holds it to that.).
+/// test holds it to that.)
 pub const TOUR: &[(&str, &str, Option<View>)] = &[
     (
         "Your song, seen six ways",

@@ -251,8 +251,8 @@ pub fn follow(audio: &[f32], rate: f64, bar: usize) -> Option<Beats> {
         let g = gap(i);
         let (lo, hi) = ((i as f64 - 1.6 * g).max(0.0) as usize, (i as f64 - 0.6 * g) as usize);
         let mut top = (0.0f32, usize::MAX);
-        for k in lo..hi.min(i) {
-            let v = score[k] - 100.0 * (((i - k) as f64 / g).ln().powi(2)) as f32;
+        for (k, so_far) in score.iter().enumerate().take(hi.min(i)).skip(lo) {
+            let v = so_far - 100.0 * (((i - k) as f64 / g).ln().powi(2)) as f32;
             if v > top.0 {
                 top = (v, k);
             }

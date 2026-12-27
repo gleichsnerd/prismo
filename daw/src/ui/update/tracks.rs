@@ -222,8 +222,8 @@ impl App {
             if let Some(t) = s.track_mut(id) {
                 t.mute = true;
             }
-            // Beside it; or its group, whose effects it has in it already
-            // (a layer's is beside what it plays along with, not in among its other layers).
+            // Beside it, or beside its group, whose effects it has in it already. A layer's goes beside what it
+            // plays along with, not in among its other layers.
             let of = s.source(id).map_or(id, |t| t.id);
             let top = s.up_from(of).last().map(|t| t.id);
             if let (Some(new), Some(top)) = (new, top) {

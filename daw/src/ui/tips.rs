@@ -441,7 +441,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
 }
 
 /// A control's name as it's shown: whole words for what's shorthand underneath. (What's searched
-/// for elsewhere, as Q is, is in what it says about itself.).
+/// for elsewhere, as Q is, is in what it says about itself.)
 pub fn plain(label: &str) -> &str {
     match label {
         "Time L" => "Time left",
@@ -701,7 +701,7 @@ fn inner(group: &str, label: &str) -> Option<&'static str> {
 }
 
 /// Whether a control does anything here. (The kit has a player of patterns of its own, and sends to go
-/// with it, which are for programs that have none.).
+/// with it, which are for programs that have none.)
 pub fn does_something(inst: &crate::model::Instrument, id: &str) -> bool {
     let kit = matches!(inst, crate::model::Instrument::Kit { .. });
     let idle = ["tempo", "swing", "steps_per_beat"].contains(&id) || id.ends_with(".send_a") || id.ends_with(".send_b");

@@ -133,7 +133,10 @@ pub(super) fn as_it_came(t: &Track) -> Option<String> {
         _ => false,
     };
     let label = t.instrument.label();
-    let was = Some(&label).filter(|_| known && t.mine.is_none()).and_then(|l| super::instrument_from(l))?;
+    if !known || t.mine.is_some() {
+        return None;
+    }
+    let was = super::instrument_from(&label)?;
     (was != t.instrument).then_some(label)
 }
 

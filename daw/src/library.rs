@@ -497,11 +497,14 @@ fn beat(text: &str, bars: usize, tops: bool) -> Vec<Note> {
     out
 }
 
+/// Writes one bar: from its root, the numbers written for it, and the beat it starts at.
+type Bar<'a> = &'a dyn Fn(u8, &[i32], &mut Vec<Note>, f64);
+
 impl Style {
     /// What a piece plays, how long it is in beats, and what on.
     fn piece(&self, p: Piece) -> (Vec<Note>, f64, Instrument) {
         let sound = |label: &str| crate::ui::instrument_from(label).unwrap_or_else(|| named(label));
-        let tuned = |bars: &str, f: &dyn Fn(u8, &[i32], &mut Vec<Note>, f64)| {
+        let tuned = |bars: &str, f: Bar| {
             let bars: Vec<&str> = bars.split('|').collect();
             let mut out = vec![];
             for (bar, root) in self.roots.iter().enumerate() {

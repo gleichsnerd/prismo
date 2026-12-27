@@ -367,7 +367,7 @@ pub fn plan(set: &Set) -> Plan {
 }
 
 /// What each slot adds up. (One that plays into a slot before it in the order isn't heard
-/// there: that slot has been and gone.).
+/// there: that slot has been and gone.)
 fn pulls(slots: &[Slot], order: &[usize]) -> Vec<Vec<Pull>> {
     let mut out: Vec<Vec<Pull>> = vec![vec![]; slots.len()];
     let mut gone = vec![false; slots.len()];

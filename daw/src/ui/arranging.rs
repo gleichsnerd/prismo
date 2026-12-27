@@ -210,7 +210,7 @@ impl App {
         // With the lines under it, if there's room for them all.
         let tall = self.lanes_h().max(first.h);
         let end = of.map(|r| r.y + r.h).filter(|end| end - first.y <= tall).fold(first.y + first.h, f32::max);
-        if first.y < self.lanes_y { Some(first.y) } else { (end > self.lanes_y + tall).then(|| end - tall) }
+        if first.y < self.lanes_y { Some(first.y) } else { (end > self.lanes_y + tall).then_some(end - tall) }
     }
 
     /// And for any row.
@@ -218,7 +218,7 @@ impl App {
         let rows = self.rows();
         let r = rows.iter().find(|r| which(r))?;
         let tall = self.lanes_h().max(r.h);
-        if r.y < self.lanes_y { Some(r.y) } else { (r.y + r.h > self.lanes_y + tall).then(|| r.y + r.h - tall) }
+        if r.y < self.lanes_y { Some(r.y) } else { (r.y + r.h > self.lanes_y + tall).then_some(r.y + r.h - tall) }
     }
 
     /// How much of the window the tracks have, down.
@@ -276,7 +276,7 @@ impl App {
     }
 
     /// Go no further along the timeline than it takes to see the chosen clips, with some of what's
-    /// around them. (While it plays, it's the playhead that's followed.).
+    /// around them. (While it plays, it's the playhead that's followed.)
     pub(super) fn see_chosen(&mut self) {
         let all = self.selected.iter().filter_map(|c| self.set.clip(*c)).map(|(_, c)| (c.start, c.start + c.length));
         let Some((from, to)) = all.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return };

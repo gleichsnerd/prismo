@@ -700,7 +700,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 LANE_ALT()
             };
             f.fill_rectangle(Point::new(KEYS, y), Size::new(w - KEYS, NOTE_ROW), shade);
-            if k % 12 == 0 || k % 12 == 5 {
+            if k.is_multiple_of(12) || k % 12 == 5 {
                 f.fill_rectangle(Point::new(KEYS, y + NOTE_ROW - 1.0), Size::new(w - KEYS, 1.0), LINE());
             }
             let (keycol, label) = match pad {
@@ -709,7 +709,7 @@ impl canvas::Program<Message> for Roll<'_> {
                 None => (
                     // Piano keys are black and white in any theme.
                     if black(k) { iced::color!(0x14161d) } else { iced::color!(0xdedbe6) },
-                    (k % 12 == 0).then(|| key_name(k)),
+                    k.is_multiple_of(12).then(|| key_name(k)),
                 ),
             };
             f.fill_rectangle(Point::new(0.0, y), Size::new(KEYS - 1.0, NOTE_ROW - 1.0), keycol);

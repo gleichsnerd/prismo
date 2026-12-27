@@ -760,6 +760,7 @@ struct Host {
     map: Arc<Map>,
     stop: Arc<AtomicBool>,
     player: Option<std::thread::JoinHandle<()>>,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     own: Own,
 }
 
@@ -841,11 +842,10 @@ impl Host {
 
     fn close(&mut self) {
         self.inst.close_gui();
-        self.own = Own {
-            #[cfg(target_os = "macos")]
-            used: self.own.used,
-            ..Own::default()
-        };
+        #[cfg(target_os = "macos")]
+        {
+            self.own.window = None;
+        }
     }
 
     fn command(&mut self, cmd: &str) {

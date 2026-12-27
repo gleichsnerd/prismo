@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! The window's own tests, by what they're about. (`tests/ui.rs` has those that press its buttons.)
+//! The window's own tests, by what they're about. (`tests/ui/` has those that press its buttons.)
 
 use super::*;
 

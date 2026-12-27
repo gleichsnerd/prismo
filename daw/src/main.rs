@@ -206,7 +206,7 @@ fn main() -> iced::Result {
         return Ok(());
     }
     // Started without a set: the start screen first.
-    let home = args.first().is_none() && std::env::var_os("PRISMO_PLUGIN").is_none();
+    let home = args.is_empty() && std::env::var_os("PRISMO_PLUGIN").is_none();
     // Another kind of file is opened by the window, once there is one.
     let ours = |p: &str| p.ends_with(".prismo") || p.ends_with(".json");
     let mut first = args.first().filter(|p| !ours(p)).map(PathBuf::from);

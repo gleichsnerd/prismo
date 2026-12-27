@@ -552,7 +552,7 @@ pub enum Instrument {
 }
 
 /// The synth's sounds whose names only a producer would know, and what they're shown as.
-/// (Files and scripts keep the first; either is understood.).
+/// Files and scripts keep the first; either is understood.
 pub const SOUNDS: [(&str, &str); 5] = [
     ("Reese", "Growling bass"),
     ("Wobble", "Wobble bass"),
@@ -694,7 +694,7 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub id: u64,
-    /// What it is (see devices.rs: an engine effect by name, "limiter", "gate", ...).
+    /// What it is (see devices.rs: an engine effect by name, "limiter", "gate", ...)
     pub kind: String,
     /// Its values, by the device's own parameter order.
     pub params: Vec<f32>,
@@ -747,7 +747,7 @@ impl Wave {
             Wave::Random => "Random",
         }
     }
-    /// How it goes, for someone who's never seen one drawn. (The Studio says the same.).
+    /// How it goes, for someone who's never seen one drawn. (The Studio says the same.)
     pub fn plain(self) -> &'static str {
         match self {
             Wave::Sine => "Swing",
@@ -1341,7 +1341,7 @@ pub struct Sound {
 
 impl Sound {
     /// Whether it was recorded here, by the name its file was given (its track, and when): what's been
-    /// brought in is for playing with. (Asked while playing, so nothing's made to find out.).
+    /// brought in is for playing with. (Asked while playing, so nothing's made to find out.)
     pub fn recorded_here(&self) -> bool {
         let file = self.path.rsplit(['/', '\\']).next().unwrap_or_default();
         let stem = file.rsplit_once('.').map_or(file, |f| f.0);
@@ -2080,7 +2080,7 @@ impl History {
     pub fn redo_names(&self) -> impl Iterator<Item = &str> {
         self.redo_names.iter().rev().map(String::as_str)
     }
-    /// What those were done to, beside their names. (Empty: to the song.).
+    /// What those were done to, beside their names. (Empty: to the song.)
     pub fn done_to(&self) -> impl Iterator<Item = &str> {
         self.undo_to.iter().rev().map(String::as_str)
     }

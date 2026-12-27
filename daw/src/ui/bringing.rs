@@ -56,7 +56,7 @@ impl App {
         self.status = "In four parts, on tracks of their own. The whole recording is muted".into();
     }
 
-    pub(super) fn to_audio(&mut self, id: u64) {
+    pub(super) fn turn_to_audio(&mut self, id: u64) {
         let Some((t, c)) = self.set.clip(id) else { return };
         let (track, clip) = (t.clone(), c.clone());
         let notes = clip.audio.is_none();
@@ -374,7 +374,7 @@ impl App {
         }
         self.track = target;
         for c in made {
-            self.into_square(c);
+            self.put_in_square(c);
         }
         self.send_pool();
         self.tempo = format!("{:.1}", self.set.tempo);

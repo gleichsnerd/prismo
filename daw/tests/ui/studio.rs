@@ -249,7 +249,7 @@ fn drawing_chopping_and_space_for_all() {
     assert_eq!(dial(&app), 1.0);
     let _ = drive(&mut app, |ui| press(ui, Point::new(172.0 + 126.0 * 8.0 + 20.0, 680.0)));
     let t = table(&app).unwrap();
-    assert_eq!((t.waves.len(), &t.waves[8] == &t.waves[7], t.nearest(dial(&app))), (9, true, 8));
+    assert_eq!((t.waves.len(), t.waves[8] == t.waves[7], t.nearest(dial(&app))), (9, true, 8));
     let _ = app.update(Message::StudioWave(WaveDo::Shape("Square")));
     let _ = app.update(Message::StudioWave(WaveDo::Move(8, 0)));
     assert_eq!(table(&app).unwrap().waves[0], prismo_daw::waveform::shape("Square"));

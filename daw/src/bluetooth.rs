@@ -31,7 +31,7 @@ const ANSWER: Duration = Duration::from_secs(12);
 // ---- what's in a packet -------------------------------------------------------------------------
 
 /// Reads BLE-MIDI packets: a header, then messages with timestamps between them. (The timestamps
-/// are passed over: notes sound as soon as they arrive.).
+/// are passed over: notes sound as soon as they arrive.)
 #[derive(Default)]
 pub struct Decoder {
     /// Inside a system-exclusive message, which can go on over several packets.

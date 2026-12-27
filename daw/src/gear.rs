@@ -25,7 +25,7 @@ pub struct Out {
 }
 
 /// How long after it's asked for a sound comes out of the speakers, in microseconds: what's
-/// played by gear heard by itself waits as long. (The sound card says; see audio.rs.).
+/// played by gear heard by itself waits as long. (The sound card says; see audio.rs.)
 pub static SPEAKERS: AtomicU32 = AtomicU32::new(0);
 
 // ---- ports
@@ -70,12 +70,15 @@ impl Trip {
 
 pub type Sink = Box<dyn FnMut(&[u8]) -> bool + Send>;
 
+/// Some MIDI, and when it goes.
+type Sent = (Instant, Vec<u8>);
+
 static PORTS: Mutex<Option<HashMap<String, Weak<Port>>>> = Mutex::new(None);
 /// Ports that aren't: what's sent to them can be read (for tests).
-static PRETEND: Mutex<Option<HashMap<String, mpsc::Sender<(Instant, Vec<u8>)>>>> = Mutex::new(None);
+static PRETEND: Mutex<Option<HashMap<String, mpsc::Sender<Sent>>>> = Mutex::new(None);
 
 /// A port that's only pretend: what's sent to it, and when.
-pub fn pretend(name: &str) -> mpsc::Receiver<(Instant, Vec<u8>)> {
+pub fn pretend(name: &str) -> mpsc::Receiver<Sent> {
     let (tx, rx) = mpsc::channel();
     PRETEND.lock().unwrap().get_or_insert_with(HashMap::new).insert(name.into(), tx);
     rx
@@ -432,7 +435,7 @@ impl Gear {
         }
     }
     /// Its sound, come back in: heard, and timed if that's been asked for. (It's called once a
-    /// block, after its frames have been rendered.).
+    /// block, after its frames have been rendered.)
     pub fn back(&mut self, sound: impl Iterator<Item = (f32, f32)>) {
         let Some(gone) = &mut self.trip else { return };
         let from = *gone;

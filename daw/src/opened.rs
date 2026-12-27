@@ -23,7 +23,7 @@ pub static UNSAVED: AtomicBool = AtomicBool::new(false);
 type Ends = (UnboundedSender<Asked>, Option<UnboundedReceiver<Asked>>);
 static ASKED: Mutex<Option<Ends>> = Mutex::new(None);
 
-/// Something's asked for. (They wait until somebody's listening.).
+/// Something's asked for. (They wait until somebody's listening.)
 pub fn push(p: Asked) {
     let mut a = ASKED.lock().unwrap_or_else(|e| e.into_inner());
     let (tx, rx) = unbounded();

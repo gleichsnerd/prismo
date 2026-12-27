@@ -16,8 +16,8 @@ pub enum Hear {
     File(PathBuf),
     /// A beat or a tune (patterns::ALL), on whatever it would go on.
     Pattern(usize),
-    /// A plugin found (by its place in the list), and whether it's an instrument or an effect
-    /// (heard only by playing it).
+    /// A plugin found (by its place in the list), and whether it's an instrument or an effect.
+    /// It's heard only by playing it.
     Plugin {
         at: usize,
         name: String,

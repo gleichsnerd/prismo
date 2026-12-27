@@ -120,8 +120,7 @@ fn a_hundred_tracks() {
         );
     }
 
-    // The window
-    // (the simulator's the only way in for the fonts).
+    // The window. The simulator is the only way in for the fonts.
     drop(iced_test::simulator::Simulator::<Message>::with_settings(
         iced::Settings { fonts: style::FONTS.iter().map(|f| (*f).into()).collect(), ..Default::default() },
         iced::widget::space(),
@@ -182,7 +181,7 @@ fn for_hours() {
         if blocks % 940 == 0 {
             let k = (blocks / 940) as usize;
             s.tracks[k % 100].volume = -24.0 - (k % 5) as f32;
-            if k % 6 == 0 {
+            if k.is_multiple_of(6) {
                 let back = Set::from_json(&s.to_json()).unwrap();
                 assert!(back == s, "it came back as it was");
                 s = back;

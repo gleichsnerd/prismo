@@ -96,6 +96,9 @@ pub const SCALA: &str = "From a Scala file\u{2026}";
 /// How many times a second what's being recorded is measured, for its picture.
 const WAVES: usize = 50;
 
+/// What a pad's axis moves: a track's control.
+type Axis = (u64, Target);
+
 pub struct App {
     pub set: Set,
     history: History,
@@ -299,7 +302,7 @@ pub struct App {
     tunes_first: [crate::patterns::Part; 4],
     pub samples: Vec<crate::shelf::Found>,
     /// The Stage's X/Y pad: what X and Y move.
-    pub xy: (Option<(u64, Target)>, Option<(u64, Target)>),
+    pub xy: (Option<Axis>, Option<Axis>),
     /// A Kit clip opens as the drum grid (else the piano roll).
     pub drum_grid: bool,
     /// And what a click there makes.
@@ -463,7 +466,6 @@ impl App {
             (None, None)
         };
         let rate = player.as_ref().map(|h| h.rate).unwrap_or(48000.0);
-        let status = if with_audio && player.is_none() { String::new() } else { String::new() };
         let mut app = App {
             tempo: format!("{:.1}", set.tempo),
             set,
@@ -542,7 +544,7 @@ impl App {
             top: 84,
             shown: HashMap::new(),
             gesture: None,
-            status,
+            status: String::new(),
             choices: choices(),
             inst_group: crate::params::MAIN.into(),
             mod_sel: None,

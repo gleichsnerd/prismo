@@ -114,7 +114,7 @@ impl<'de> Deserialize<'de> for Table {
 /// A drawing in the text it was first kept in: two digits a point.
 fn old_text(s: &str) -> Option<Vec<f32>> {
     let b = s.as_bytes();
-    if b.is_empty() || b.len() % 2 != 0 || b.len() > 1024 {
+    if b.is_empty() || !b.len().is_multiple_of(2) || b.len() > 1024 {
         return None;
     }
     b.chunks(2).map(|c| Some(u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok()? as f32 / 127.5 - 1.0)).collect()
@@ -465,7 +465,7 @@ fn seamless(mut w: Wave) -> Wave {
 pub fn from_table_file(name: &str, samples: &[f32]) -> Option<Table> {
     const EACH: usize = 2048;
     let n = samples.len() / EACH;
-    if n == 0 || n > 256 || samples.len() % EACH != 0 {
+    if n == 0 || n > 256 || !samples.len().is_multiple_of(EACH) {
         return None;
     }
     let keep = n.min(MOST);

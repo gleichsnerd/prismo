@@ -63,14 +63,14 @@ impl App {
         self.to_keep(self.set.clone())
     }
 
-    /// Whether a clip has a place in the song to go round. (In the grid, clips do anyway.).
+    /// Whether a clip has a place in the song to go round. (In the grid, clips do anyway.)
     pub(super) fn can_loop(&self, clip: u64) -> bool {
         self.set.tracks.iter().any(|t| t.clips.iter().any(|c| c.id == clip))
     }
 
     /// What's picked in the open clip, if that's not all of it, for only that to go round: the bars
     /// some notes are in, or a stretch marked in a recording. In beats from where the clip starts.
-    /// (One note's always picked when it's been put in, and means nothing.).
+    /// One note's always picked when it's been put in, and means nothing.
     pub(super) fn part_to_loop(&self) -> Option<(u64, (f64, f64))> {
         let (_, c) = self.open_clip().filter(|(_, c)| self.can_loop(c.id))?;
         let (a, b) = if c.audio.is_some() {

@@ -235,10 +235,10 @@ impl App {
     fn seek(&mut self, b: f64) {
         self.playhead = b;
         self.follow_playhead();
-        if self.step.is_some() {
-            if let Some((_, c)) = self.open_clip() {
-                self.step = Some(c.content_at((b - c.start).clamp(0.0, c.length)));
-            }
+        if self.step.is_some()
+            && let Some((_, c)) = self.open_clip()
+        {
+            self.step = Some(c.content_at((b - c.start).clamp(0.0, c.length)));
         }
         self.send(Command::Seek(b));
     }

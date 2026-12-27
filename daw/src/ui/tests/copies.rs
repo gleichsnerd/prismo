@@ -27,8 +27,8 @@ fn live_coding_starts_with_code() {
     assert!(!app.loops.is_empty() && !app.nothing_at_all(), "{:?}", app.script_log);
     assert!(app.status.starts_with("Press Play to hear this code"), "{}", app.status);
     assert!(!app.dirty, "nothing to save yet");
-    // And an empty song is known for one (the band's has its click on)
-    // (the demo's a whole song, its parts named).
+    // And an empty song is known for one (the band's has its click on). The demo's
+    // a whole song, its parts named.
     let demo = template("demo");
     assert!(demo.seconds(demo.length()) > 110.0 && !demo.looping, "{}", demo.seconds(demo.length()));
     let parts: Vec<&str> = demo.markers.iter().map(|m| m.name.as_str()).collect();

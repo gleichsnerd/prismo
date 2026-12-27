@@ -1014,7 +1014,7 @@ impl Player {
 
     /// Delay compensation: every source held back so that its sound, through its own chain and
     /// the groups it plays into, reaches the master as late as the slowest path's. (Returns are
-    /// left as they are.).
+    /// left as they are.)
     fn compensate(&mut self, set: &Set, plan: &Plan) {
         let mut own: Vec<usize> = self
             .strips
@@ -1828,7 +1828,12 @@ impl Player {
         let late = crate::gear::SPEAKERS.load(Ordering::Relaxed) as f64 / 1e6 + self.latency as f64 / self.rate;
         let t = f.wall.now(self.rate) + std::time::Duration::from_secs_f64(late);
         self.heard_at = Some(t);
-        let p = f.pace(self.playing, b0, (start, long), time::tempo_at(set, b0), round, t, self.rate);
+        let p = f.pace(
+            self.playing,
+            crate::together::Here { beat: b0, bar: (start, long), bpm: time::tempo_at(set, b0), round },
+            t,
+            self.rate,
+        );
         self.ratio = p.ratio;
         if let Some(b) = p.jump {
             self.release_all();
@@ -3083,8 +3088,11 @@ pub fn fill_variants(set: &Set, pool: &mut Pool) {
     }
 }
 
+/// Instruments by their track, and effects by their own id.
+pub type Engines = (Vec<(u64, Running)>, Vec<(u64, devices::Running)>);
+
 /// The engines a set needs: an instrument per instrument track, a device per device.
-pub fn engines(set: &Set, rate: f64) -> (Vec<(u64, Running)>, Vec<(u64, devices::Running)>) {
+pub fn engines(set: &Set, rate: f64) -> Engines {
     let mut inst = Vec::new();
     let mut devs = Vec::new();
     for t in set.all_tracks() {
@@ -3392,7 +3400,7 @@ fn open_input(
     let name = named(&d).unwrap_or_else(|| "Input".into());
     let s = d
         .build_input_stream(
-            cfg.into(),
+            cfg,
             move |data: &[f32], info: &cpal::InputCallbackInfo| {
                 let t = info.timestamp();
                 let ago = t.callback.duration_since(t.capture).as_micros().min(500_000) as u32;
@@ -3529,7 +3537,7 @@ fn open_cue(name: &str, rate: f64, from: Consumer<f32>) -> Result<cpal::Stream, 
     let mut catch = Catch::new(from, rate, cfg.sample_rate as f64);
     let s = d
         .build_output_stream(
-            cfg.into(),
+            cfg,
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                 for f in data.chunks_mut(ch) {
                     let (l, r) = catch.next();
@@ -3566,11 +3574,11 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     }
     .ok_or("no audio output device")?;
     let default = device.default_output_config().map_err(|e| e.to_string())?;
-    let mut config: cpal::StreamConfig = default.clone().into();
+    let mut config: cpal::StreamConfig = default.into();
     if let Some(r) = setup.rate {
         let ok = device
             .supported_output_configs()
-            .map(|mut cs| cs.any(|c| (c.min_sample_rate() as u32) <= r && (c.max_sample_rate() as u32) >= r))
+            .map(|mut cs| cs.any(|c| c.min_sample_rate() <= r && c.max_sample_rate() >= r))
             .unwrap_or(false);
         if ok {
             config.sample_rate = r as _;
@@ -3616,7 +3624,7 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     let mut scratch = vec![0f32; 8192 * 2];
     let stream = device
         .build_output_stream(
-            config.into(),
+            config,
             move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
                 let frames = data.len() / channels;
                 let t = info.timestamp();
@@ -4170,8 +4178,8 @@ mod tests {
         let mut out = vec![0f32; 2 * 24000];
         p.process(&mut out);
         assert_eq!(p.latency(), 480);
-        // Its sound's there from the start, and the kick comes ten milliseconds late to meet it
-        // (once its fader's come up).
+        // Its sound's there from the start, and the kick comes ten milliseconds late to meet it.
+        // By then its fader has come up.
         let level = out[700];
         assert!(level > 0.1, "{level}");
         let kick = 350 + out[700..].chunks(2).position(|f| (f[0] - level).abs() > 0.02).unwrap();
@@ -4226,7 +4234,7 @@ mod tests {
             }
             card
         };
-        let beat = (48000.0 * 60.0 / s.tempo as f64) as usize;
+        let beat = (48000.0 * 60.0 / s.tempo) as usize;
         let card = play(&s);
         let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} {b}");
         // An octave up is a volt, and it's held: then let go of: then an octave down.
@@ -4629,7 +4637,7 @@ mod tests {
 
     /// Adding an effect, or trying its ready-made settings or a whole set, doesn't make a track
     /// jump out: on a voice and on a chord, it's not much louder than it was. (The ones that are
-    /// for making things louder do.).
+    /// for making things louder do.)
     #[test]
     fn effects_dont_jump_out() {
         // Something like a voice: a buzz at a singing pitch through three formants, in words.
@@ -4720,7 +4728,7 @@ mod tests {
     }
 
     /// Trying one sound after another isn't a shock. (Effects are as quiet as they like, and what's
-    /// struck is short: those only mustn't be too loud.).
+    /// struck is short: those only mustn't be too loud.)
     #[test]
     fn sounds_are_as_loud_as_each_other() {
         let synth = crate::sounds::SYNTH.iter().map(|s| Instrument::prism(Some(s.1)));
@@ -5970,7 +5978,7 @@ mod tests {
         let mut more = vec![0f32; 2 * 96000]; // two seconds: past the bar line at beat 4
         p.process(&mut more);
         let b = h.shared.beat();
-        assert!(b >= 16.0 && b < 20.0, "jumped on the bar: {b}");
+        assert!((16.0..20.0).contains(&b), "jumped on the bar: {b}");
     }
 
     #[test]

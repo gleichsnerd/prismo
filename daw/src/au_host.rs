@@ -356,6 +356,7 @@ mod sys {
 }
 
 #[cfg(not(target_os = "macos"))]
+#[allow(clippy::missing_safety_doc)] // They're as safe as the framework's own.
 pub mod sys {
     //! A stand-in AudioToolbox: two units, enough to run the host against.
     use super::*;

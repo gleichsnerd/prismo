@@ -346,7 +346,7 @@ impl App {
 
     /// What the Stage's pad moves before anyone says: how bright the chosen track is and how much
     /// it rings, or where it sits and how loud it is.
-    pub(super) fn pad_to_start(&self) -> (Option<(u64, Target)>, Option<(u64, Target)>) {
+    pub(super) fn pad_to_start(&self) -> (Option<Axis>, Option<Axis>) {
         let track = self.track.and_then(|id| self.set.track(id)).or(self.set.tracks.first());
         let Some(t) = track else { return (None, None) };
         let find = |label: &str| {
@@ -641,10 +641,8 @@ impl App {
                 (lo / rate * n as f32) as usize,
                 ((hi / rate * n as f32) as usize).max((lo / rate * n as f32) as usize + 1),
             );
-            let mut m = 0f32;
-            for k in i0..i1.min(n / 2) {
-                m = m.max(buf[k].norm());
-            }
+            let i1 = i1.min(n / 2);
+            let m = buf[i0.min(i1)..i1].iter().fold(0f32, |m, x| m.max(x.norm()));
             *s = 20.0 * (m * 4.0 / n as f32).max(1e-6).log10();
         }
         for (old, new) in self.spectrum.iter_mut().zip(spec.iter()) {

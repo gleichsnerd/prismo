@@ -254,7 +254,7 @@ impl Opening {
     }
 
     /// How a control moves over the song: beats and values. (Kept with the control once, and by
-    /// its number among the track's since.).
+    /// its number among the track's since.)
     fn moves(&self, track: &El, control: &El) -> Vec<(f64, f64)> {
         let old = at(control, "ArrangerAutomation/Events");
         let id = control.kid("AutomationTarget").and_then(|t| t.attr("Id"));
@@ -754,7 +754,7 @@ fn recorded(name: &str, zones: Vec<Zone>) -> Instrument {
 }
 
 /// Whether it changes a sound, and doesn't make one or change notes. (A plugin on a track of
-/// notes is taken for what makes its sound.).
+/// notes is taken for what makes its sound.)
 fn effect(d: &El) -> bool {
     let n = d.name.as_str();
     let not = ["Instrument", "Midi", "MxDeviceInstrument", "MxDeviceMidi", "Proxy"];

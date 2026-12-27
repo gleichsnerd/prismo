@@ -68,7 +68,7 @@ pub fn versions(p: &Path) -> Vec<(PathBuf, u64)> {
                 .collect()
         })
         .unwrap_or_default();
-    v.sort_by(|a, b| b.1.cmp(&a.1));
+    v.sort_by_key(|(_, when)| std::cmp::Reverse(*when));
     v
 }
 
@@ -339,7 +339,7 @@ impl App {
     }
 
     /// Back up what's changed in the last few seconds, out of the way. (What plugins are set to is asked of
-    /// them only once a minute, by `Autosave`: that can take a while.).
+    /// them only once a minute, by `Autosave`: that can take a while.)
     pub(super) fn back_up(&mut self) {
         if !self.dirty || self.gesture.is_some() || self.leaving.is_some() || self.backed.as_ref() == Some(&self.set) {
             return;
@@ -360,8 +360,10 @@ impl App {
     /// A song that never was saved: its backup, how long ago that was, and whether it was lost (Prismo
     /// stopped without a word) and not left.
     pub(crate) fn lost(&self) -> Option<(PathBuf, Duration, bool)> {
-        let last = Some(backup_of_new()).filter(|_| !self.kept).and_then(|p| Some((age(&p)?, p)));
-        if let Some((age, p)) = last {
+        let p = backup_of_new();
+        if !self.kept
+            && let Some(age) = age(&p)
+        {
             return Some((p, age, true));
         }
         let p = backup_before();
@@ -376,8 +378,7 @@ impl App {
                 remember(&p);
                 keep_version(&p, &song);
                 self.status = format!("Saved {}", file_name(&p));
-                // (saved, a backup's only something to be confused by)
-                // (and one that's of another song, that was lost, is let be).
+                // Once it's saved, a backup would only confuse. One of another song, that was lost, is let be.
                 match self.path {
                     Some(_) => drop_backup(&backup_of(&p)),
                     None if self.kept => drop_backup(&backup_of_new()),

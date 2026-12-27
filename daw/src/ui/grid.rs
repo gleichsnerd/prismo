@@ -264,7 +264,7 @@ impl canvas::Program<Message> for Grid<'_> {
                 let beat_start = s % per_beat == 0;
                 let shade = if state.over == Some((*key, s)) {
                     alpha(self.color, 0.3)
-                } else if (s / per_beat) % 2 == 0 {
+                } else if (s / per_beat).is_multiple_of(2) {
                     ink(iced::color!(0x1a1e29))
                 } else {
                     ink(iced::color!(0x12151d))

@@ -225,7 +225,7 @@ fn goes_round_in(c: &Clip, bar: f64) -> Option<f64> {
             && near(a.length, b.length)
             && Note { start: b.start, length: b.length, ..a.clone() } == *b
     };
-    (1..bars as u32).filter(|n| bars as u32 % n == 0).map(|n| n as f64 * bar).find(|long| {
+    (1..bars as u32).filter(|n| (bars as u32).is_multiple_of(*n)).map(|n| n as f64 * bar).find(|long| {
         let times = (c.length / long).round() as usize;
         let one: Vec<&Note> = c.notes.iter().filter(|n| n.start < long - 1e-6).collect();
         one.len() * times == c.notes.len()
@@ -240,7 +240,7 @@ pub fn to_fill(set: &Set, clip: u64) -> Option<(f64, String)> {
     let (t, c) = set.clip(clip)?;
     let (_, end, name) = parts(set).into_iter().find(|p| p.0 <= c.start + 1e-6 && c.start < p.1 - 1e-6)?;
     let next = t.clips.iter().map(|x| x.start).filter(|x| *x > c.start + 1e-6).fold(end, f64::min);
-    (next > c.start + c.length + 1e-6).then(|| (next - c.start, name))
+    (next > c.start + c.length + 1e-6).then_some((next - c.start, name))
 }
 
 /// Something ready-made at the start of the loop goes on to the end of it, if it goes into it evenly and
@@ -858,7 +858,7 @@ pub fn follow_clip(set: &mut Set, clip: u64) -> bool {
 /// many seconds after it was meant it was heard, so how far into it `from` is.
 pub fn lay_recording(set: &mut Set, track: u64, sound: u64, from: f64, secs: f64, late: f64) -> Option<u64> {
     // It was played to the song, so it stays with the song if that's made faster or slower. (At this
-    // speed, it's played just as it is.).
+    // speed, it's played just as it is.)
     let done = time::beat_at(set, time::seconds(set, from) + secs);
     let warp = time::steady(set, from, done).then(|| time::tempo_at(set, from));
     let part = |offset: f64| AudioPart {
@@ -1639,7 +1639,7 @@ fn copy_bars(set: &mut Set, beat: f64, bars: u32, dest: f64) {
 }
 
 /// The bars a part of the song lasts for: where it starts, and how many. (None, if it doesn't begin and
-/// end with a bar.).
+/// end with a bar.)
 pub fn part_bars(set: &Set, marker: usize) -> Option<(f64, u32)> {
     let m = set.markers.get(marker)?;
     let (from, to, _) = parts(set).into_iter().find(|p| (p.0 - m.beat).abs() < 1e-6)?;

@@ -163,9 +163,9 @@ impl Editor {
     /// The wave, with a line from one point to another put in it.
     fn lined(w: &mut [f32], a: (usize, f32), b: (usize, f32)) {
         let (l, r) = if a.0 <= b.0 { (a, b) } else { (b, a) };
-        for i in l.0..=r.0 {
+        for (i, y) in w.iter_mut().enumerate().take(r.0 + 1).skip(l.0) {
             let t = if l.0 == r.0 { 1.0 } else { (i - l.0) as f32 / (r.0 - l.0) as f32 };
-            w[i] = l.1 + (r.1 - l.1) * t;
+            *y = l.1 + (r.1 - l.1) * t;
         }
         // Where it's only a point, it's the one that's just been drawn.
         if a.0 == b.0 {

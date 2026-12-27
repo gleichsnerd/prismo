@@ -178,14 +178,14 @@ impl Walk {
     fn enter(&mut self) -> Option<Vector> {
         let by = self.coming.take()?;
         self.scrolls.push(self.count - 1);
-        self.shift = self.shift + by;
+        self.shift += by;
         Some(by)
     }
 
     fn leave(&mut self, by: Option<Vector>) {
         if let Some(by) = by {
             self.scrolls.pop();
-            self.shift = self.shift - by;
+            self.shift -= by;
         }
     }
 
@@ -525,7 +525,7 @@ pub fn dialog<'a>(name: impl Into<String>, inner: impl Into<Element<'a, Message>
     said(inner, Tells::Around(Role::Dialog, name.into()))
 }
 
-/// A drawing, and what's in it. (Asked with a number, it's to answer for that one.).
+/// A drawing, and what's in it. (Asked with a number, it's to answer for that one.)
 pub fn many<'a>(
     name: impl Into<String>,
     inner: impl Into<Element<'a, Message>>,

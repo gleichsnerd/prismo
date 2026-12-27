@@ -70,6 +70,10 @@ btleplug = { version = "0.13", features = ["serde"] }
 [build-dependencies]
 cc = "1"
 
+[lints.clippy]
+# The big ones are made once and stay where they are: a box would only be another thing to follow.
+large_enum_variant = "allow"
+
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"

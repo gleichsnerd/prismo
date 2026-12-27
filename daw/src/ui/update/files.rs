@@ -694,10 +694,10 @@ impl App {
         }
         self.edit(|x| {
             for (id, i, p) in keys {
-                if let Some(Instrument::Sampler { sample: Some(r), .. }) = x.track_mut(id).map(|t| &mut t.instrument) {
-                    if let Some(f) = r.files_mut().into_iter().nth(i) {
-                        *f = p;
-                    }
+                if let Some(Instrument::Sampler { sample: Some(r), .. }) = x.track_mut(id).map(|t| &mut t.instrument)
+                    && let Some(f) = r.files_mut().into_iter().nth(i)
+                {
+                    *f = p;
                 }
             }
             for (id, p) in new_paths {

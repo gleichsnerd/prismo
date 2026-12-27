@@ -33,7 +33,7 @@ pub fn let_go(
     let mut out = vec![];
     let mut i = 0;
     while i < played.len() {
-        let on = played[i].clone();
+        let on = played[i];
         if on.what != Played::Note || !on.on || on.velocity <= 0.0 || !mine(&on) {
             i += 1;
             continue;
@@ -58,7 +58,7 @@ pub fn let_go(
             .filter(|k| *k == i || Some(*k) == off || matches!(played[*k].what, Played::Touch(_)) && same(&played[*k]))
             .collect();
         let events: Vec<RecNote> =
-            its.iter().filter(|k| Some(**k) != off).map(|k| played[*k].clone()).filter(|n| n.pass == on.pass).collect();
+            its.iter().filter(|k| Some(**k) != off).map(|k| played[*k]).filter(|n| n.pass == on.pass).collect();
         out.extend(edit::pair_notes(&events, to).into_iter().map(|(at, n)| (on.pass, at, n)));
         for k in its.into_iter().rev() {
             played.remove(k);

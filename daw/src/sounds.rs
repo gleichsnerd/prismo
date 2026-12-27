@@ -526,6 +526,8 @@ fn read(line: &str, kit: bool) -> Vec<(String, f32)> {
 }
 
 type Values = HashMap<String, f32>;
+/// A sound's settings, in order and by name.
+type Sound = (Vec<(String, f32)>, Values);
 
 /// The same for the DAW's own synths.
 /// How much each is turned up or down (dB) so that, played one after another, none is a shock
@@ -621,8 +623,8 @@ fn levelled(id: &str, name: &str, mut v: Vec<(String, f32)>) -> Vec<(String, f32
     v
 }
 
-fn own() -> &'static HashMap<String, (Vec<(String, f32)>, Values)> {
-    static OWN: OnceLock<HashMap<String, (Vec<(String, f32)>, Values)>> = OnceLock::new();
+fn own() -> &'static HashMap<String, Sound> {
+    static OWN: OnceLock<HashMap<String, Sound>> = OnceLock::new();
     OWN.get_or_init(|| {
         let all = crate::model::Synth::ALL.into_iter().flat_map(|s| s.sounds());
         all.map(|(_, name, line)| {
@@ -638,8 +640,8 @@ fn own() -> &'static HashMap<String, (Vec<(String, f32)>, Values)> {
     })
 }
 
-fn all() -> &'static HashMap<(bool, String), (Vec<(String, f32)>, Values)> {
-    static ALL: OnceLock<HashMap<(bool, String), (Vec<(String, f32)>, Values)>> = OnceLock::new();
+fn all() -> &'static HashMap<(bool, String), Sound> {
+    static ALL: OnceLock<HashMap<(bool, String), Sound>> = OnceLock::new();
     ALL.get_or_init(|| {
         let mut all = HashMap::new();
         let mut add = |kit: bool, name: &str, v: Vec<(String, f32)>| {
@@ -662,7 +664,7 @@ fn all() -> &'static HashMap<(bool, String), (Vec<(String, f32)>, Values)> {
     })
 }
 
-fn of(inst: &Instrument) -> Option<&'static (Vec<(String, f32)>, Values)> {
+fn of(inst: &Instrument) -> Option<&'static Sound> {
     match inst {
         Instrument::Prism { patch: Some(p), .. } => all().get(&(false, p.clone())),
         Instrument::Kit { name: Some(n), .. } => all().get(&(true, n.clone())),

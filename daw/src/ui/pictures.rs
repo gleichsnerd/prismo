@@ -447,8 +447,8 @@ impl Picture {
             thin(f, mid + Vector::new(w * x, h * y), mid + Vector::new(w * x, h * y) * end, hair(0.16));
         }
         trace(f, &wall(end), c, 1.8, 0.9);
-        // Each note is a ring let go in it, and comes back fainter
-        // (as long as it really is).
+        // Each note is a ring let go in it, and comes back fainter, for as long as it
+        // really does.
         let gap = self.echo;
         let ring = |f: &mut Frame, age: f32, strong: f32, first: bool| {
             let r = age * s.height * 0.46;

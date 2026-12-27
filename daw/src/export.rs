@@ -181,7 +181,7 @@ fn tops(audio: &[f32], over: f32) -> Vec<f32> {
 }
 
 /// Audio turned up by so much, with the moments that would be over the ceiling held down: from
-/// just before they come, and let go of gently, so it isn't heard. (In stereo: both sides alike.).
+/// just before they come, and let go of gently, so it isn't heard. (In stereo: both sides alike.)
 fn raised(audio: &[f32], gain_db: f32, rate: u32) -> Vec<f32> {
     let (gain, top) = (10f32.powf(gain_db / 20.0), 10f32.powf(CEILING / 20.0));
     let mut out: Vec<f32> = audio.iter().map(|x| x * gain).collect();

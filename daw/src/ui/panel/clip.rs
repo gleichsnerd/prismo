@@ -395,8 +395,8 @@ impl App {
             .align_y(Alignment::Center)
             .into()
         };
-        // What comes and goes: in a small window, it's a line of its own, for the rest to stay as they were
-        // (the first two are in the menu, and here while they're on, to be seen and turned off).
+        // What comes and goes: in a small window, it's a line of its own, for the rest to stay as they were.
+        // The first two are in the menu, and here only while they're on, to be seen and turned off.
         let some = self.step.is_some() || self.clip_wish || with.is_some() || behind.is_some();
         let extra = some.then(|| {
             row![

@@ -443,7 +443,8 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
             let _ = a.update(Message::GridChoose(a.set.tracks[0].id, 0));
         }),
     );
-    let menus: [(&str, fn(&mut App) -> MenuOf); 9] = [
+    type MenuFor = fn(&mut App) -> MenuOf;
+    let menus: [(&str, MenuFor); 9] = [
         ("a clip", |a| MenuOf::Clip(a.set.tracks[0].clips[0].id, Some(2.0))),
         ("a drum clip", |a| MenuOf::Clip(a.set.tracks[2].clips[0].id, Some(2.0))),
         ("a recording", |a| {

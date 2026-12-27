@@ -34,7 +34,7 @@ impl Click {
         let when = std::time::Instant::now();
         Click { at, when, double: last.is_some_and(|l| l.then(at, when)) }
     }
-    /// Whether this and one there and then are a double click. (A third is a first again.).
+    /// Whether this and one there and then are a double click. (A third is a first again.)
     fn then(&self, at: Point, when: std::time::Instant) -> bool {
         !self.double && self.at.distance(at) < 8.0 && soon(self.when, when)
     }

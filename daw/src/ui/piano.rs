@@ -18,7 +18,7 @@ use super::{App, Message};
 use crate::audio::Command;
 use crate::model::{Instrument, Kind};
 
-/// Whether letters are notes. (Beside the app's own flag, for where the app can't be asked.).
+/// Whether letters are notes. (Beside the app's own flag, for where the app can't be asked.)
 static ON: AtomicBool = AtomicBool::new(false);
 
 pub const STRIP_H: f32 = 92.0;
@@ -95,7 +95,7 @@ pub struct Held {
 }
 
 /// The least a note lasts. (A tap on a trackpad is over as it begins, and would be no more than a tick, or, of a
-/// soft sound, nothing.).
+/// soft sound, nothing.)
 const LEAST: Duration = Duration::from_millis(100);
 
 impl App {

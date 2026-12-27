@@ -63,7 +63,7 @@ impl App {
         (self.playhead >= end - 1e-6 && !round).then_some(start)
     }
 
-    /// What was lit for the last take goes to the track that's chosen now. (What's been lit by hand stays.).
+    /// What was lit for the last take goes to the track that's chosen now. (What's been lit by hand stays.)
     pub(super) fn relight(&mut self) {
         let Some(was) = self.lit else { return };
         let Some(now) = self.track.filter(|t| *t != was) else { return };
@@ -75,7 +75,7 @@ impl App {
     }
 
     /// Whether the song's played to its end, and has died away: then it stops, and is ready to start again
-    /// from here. (Not under a click, nor with others, nor someone playing along: that may be for more.).
+    /// from here. (Not under a click, nor with others, nor someone playing along: that may be for more.)
     pub(super) fn over(&self) -> Option<f64> {
         let kept = self.recording || self.record_soon || self.set.metronome || self.lead.is_some();
         // Someone playing along, on a keyboard or with the letters, is given time to breathe.
@@ -95,7 +95,7 @@ impl App {
     }
 
     /// Whether notes recorded from here would have nothing to keep time to: no click, and nothing
-    /// that plays in the next few bars. (Not for a microphone, which would hear it.).
+    /// that plays in the next few bars. (Not for a microphone, which would hear it.)
     pub fn needs_click(&self, from: f64) -> bool {
         if self.set.metronome || self.no_click || self.view == View::Clips || self.lead.is_some() {
             return false;

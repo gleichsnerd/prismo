@@ -453,202 +453,229 @@ pub(crate) fn color_index(hex: Option<&str>) -> u8 {
 /// A set from a DAWproject file's bytes. Its audio is written into `into` (a folder made for
 /// it), and the set's sounds point there.
 pub fn import(bytes: &[u8], into: &Path) -> Result<Set, String> {
-    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let mut xml = String::new();
-    z.by_name("project.xml")
+    zip.by_name("project.xml")
         .map_err(|_| "no project.xml in it".to_string())?
         .read_to_string(&mut xml)
         .map_err(|e| e.to_string())?;
-    let title = {
-        let mut m = String::new();
-        match z.by_name("metadata.xml") {
-            Ok(mut f) => {
-                let _ = f.read_to_string(&mut m);
-                parse(&m).ok().and_then(|e| e.kids.iter().find(|k| k.name == "Title").map(|_| ())).map(|_| m.clone())
-            }
-            Err(_) => None,
-        }
-    };
-    let p = parse(&xml)?;
-    if p.name != "Project" {
+    let project = parse(&xml)?;
+    if project.name != "Project" {
         return Err("not a DAWproject".into());
     }
-    let mut set = Set { name: "Imported".into(), tracks: Vec::new(), ..Set::default() };
-    if let Some(t) = title.and_then(|m| {
-        let a = m.find("<Title>")? + 7;
-        let b = m[a..].find("</Title>")? + a;
-        Some(m[a..b].to_string())
-    }) && !t.trim().is_empty()
-    {
-        set.name = t.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">");
+    let name = title(&mut zip).unwrap_or("Imported".into());
+    let mut set = Set { name, tracks: Vec::new(), ..Set::default() };
+    if let Some(transport) = project.kid("Transport") {
+        read_transport(transport, &mut set);
     }
-    if let Some(tr) = p.kid("Transport") {
-        if let Some(v) = tr.kid("Tempo").and_then(|t| t.f("value")) {
-            set.tempo = v;
+    let mut mixer = Mixer::default();
+    if let Some(structure) = project.kid("Structure") {
+        mixer.read(structure, &mut set);
+    }
+    std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    if let Some(arrangement) = project.kid("Arrangement") {
+        if let Some(tempos) = arrangement.kid("TempoAutomation") {
+            read_tempos(tempos, &mut set);
         }
-        if let Some(n) = tr.kid("TimeSignature").and_then(|t| t.f("numerator")) {
-            set.beats_per_bar = n.max(1.0) as u32;
+        if let Some(meters) = arrangement.kid("TimeSignatureAutomation") {
+            read_meters(meters, &mut set);
         }
+        if let Some(markers) = arrangement.kid("Markers") {
+            set.markers.extend(
+                markers
+                    .all("Marker")
+                    .map(|m| Marker { beat: m.f("time").unwrap_or(0.0), name: m.attr("name").unwrap_or("").into() }),
+            );
+        }
+        if let Some(lanes) = arrangement.kid("Lanes") {
+            let mut sounds = HashMap::new();
+            let (params, tracks) = (&mixer.params, &mixer.tracks);
+            Ctx { set: &mut set, zip: &mut zip, into, sounds: &mut sounds, params, tracks }.lanes(lanes, None)?;
+        }
+    }
+    Ok(set)
+}
+
+/// What the project's called, if its metadata says.
+fn title<R: Read + std::io::Seek>(zip: &mut zip::ZipArchive<R>) -> Option<String> {
+    let mut xml = String::new();
+    zip.by_name("metadata.xml").ok()?.read_to_string(&mut xml).ok()?;
+    parse(&xml).ok()?.kid("Title")?;
+    let from = xml.find("<Title>")? + "<Title>".len();
+    let to = xml[from..].find("</Title>")? + from;
+    let title = &xml[from..to];
+    (!title.trim().is_empty()).then(|| title.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
+}
+
+fn read_transport(el: &El, set: &mut Set) {
+    if let Some(bpm) = el.kid("Tempo").and_then(|t| t.f("value")) {
+        set.tempo = bpm;
+    }
+    if let Some(beats) = el.kid("TimeSignature").and_then(|t| t.f("numerator")) {
+        set.beats_per_bar = beats.max(1.0) as u32;
+    }
+}
+
+fn read_tempos(el: &El, set: &mut Set) {
+    // Whether a point's reached smoothly is said by the point before it.
+    let mut smooth = false;
+    for (i, p) in el.all("RealPoint").filter(|p| p.f("time").is_some() && p.f("value").is_some()).enumerate() {
+        let (beat, bpm) = (p.f("time").unwrap_or(0.0), p.f("value").unwrap_or(120.0));
+        if i == 0 && beat <= 0.0 {
+            set.tempo = bpm;
+        } else {
+            set.tempo_changes.push(TempoChange { beat, bpm, smooth });
+        }
+        smooth = p.attr("interpolation") == Some("linear");
+    }
+}
+
+fn read_meters(el: &El, set: &mut Set) {
+    for t in el.all("TimeSignaturePoint") {
+        let beat = t.f("time").unwrap_or(0.0);
+        let (num, den) = (t.f("numerator").unwrap_or(4.0) as u32, t.f("denominator").unwrap_or(4.0) as u32);
+        if beat <= 0.0 {
+            set.beats_per_bar = num.max(1);
+        } else {
+            let bar = crate::time::bar_of(set, beat).0;
+            set.meters.push(MeterChange { bar, num, den });
+        }
+    }
+}
+
+/// A channel's send, to a channel that may not have been read yet.
+struct SendTo {
+    from: u64,
+    to: String,
+    pre: bool,
+    level: f32,
+}
+
+/// The tracks and their channels, as they're read. The file names things by ids of its own, and may
+/// name one before it comes to it.
+#[derive(Default)]
+struct Mixer {
+    tracks: HashMap<String, u64>,
+    channels: HashMap<String, u64>,
+    /// The volumes and pans, for the automation to find.
+    params: HashMap<String, (u64, Target)>,
+    /// A track, and the channel it plays into.
+    outputs: Vec<(u64, String)>,
+    sends: Vec<SendTo>,
+}
+
+impl Mixer {
+    fn read(&mut self, structure: &El, set: &mut Set) {
+        self.read_tracks(structure, None, set);
+        // A master channel may be outside any track.
+        for c in structure.all("Channel").filter(|c| c.attr("role") == Some("master")) {
+            if let Some(x) = c.attr("id") {
+                self.channels.insert(x.into(), MASTER);
+            }
+            if let Some(v) = c.kid("Volume") {
+                set.master.volume = lin_to_db(v.f("value").unwrap_or(1.0) as f32);
+            }
+        }
+        self.connect(set);
     }
 
-    // Tracks, flattened: a track inside another plays into it.
-    let mut by_xml: HashMap<String, u64> = HashMap::new();
-    let mut by_chan: HashMap<String, u64> = HashMap::new();
-    let mut dests: Vec<(u64, String)> = Vec::new();
-    let mut sends: Vec<(u64, String, bool, f32)> = Vec::new();
-    let mut params: HashMap<String, (u64, Target)> = HashMap::new();
-    fn walk(
-        el: &El,
-        parent: Option<u64>,
-        set: &mut Set,
-        by_xml: &mut HashMap<String, u64>,
-        by_chan: &mut HashMap<String, u64>,
-        dests: &mut Vec<(u64, String)>,
-        sends: &mut Vec<(u64, String, bool, f32)>,
-        params: &mut HashMap<String, (u64, Target)>,
-    ) {
+    /// Tracks, flattened: one inside another plays into it.
+    fn read_tracks(&mut self, el: &El, parent: Option<u64>, set: &mut Set) {
         for t in el.all("Track") {
-            let ch = t.kid("Channel");
-            let role = ch.and_then(|c| c.attr("role")).unwrap_or("regular");
-            let content = t.attr("contentType").unwrap_or("");
-            let has_kids = t.kids.iter().any(|k| k.name == "Track");
+            let channel = t.kid("Channel");
             let extra: Extra = t
                 .attr("comment")
                 .and_then(|c| c.strip_prefix("prismo:"))
                 .and_then(|j| serde_json::from_str(j).ok())
                 .unwrap_or_default();
-            let kind = match role {
-                "master" => Kind::Master,
-                "effect" => Kind::Return,
-                "submix" => Kind::Group,
-                _ if has_kids || content == "tracks" => Kind::Group,
-                _ if content.contains("notes") => Kind::Instrument,
-                _ => Kind::Audio,
-            };
-            let name = t.attr("name").unwrap_or("Track");
+            let kind = kind_of(t);
             let id = if kind == Kind::Master {
                 MASTER
             } else {
-                let inst = extra.instrument.clone().unwrap_or_else(|| guess_instrument(ch));
-                set.add_track_of(name, kind, inst)
+                let instrument = extra.instrument.clone().unwrap_or_else(|| guess_instrument(channel));
+                set.add_track_of(t.attr("name").unwrap_or("Track"), kind, instrument)
             };
-            let tr = if id == MASTER { &mut set.master } else { set.track_mut(id).unwrap() };
-            tr.color = color_index(t.attr("color"));
-            tr.devices = extra.devices;
-            tr.mods = extra.mods;
-            tr.automation = extra.automation;
-            tr.output = parent;
+            let track = if id == MASTER { &mut set.master } else { set.track_mut(id).unwrap() };
+            track.color = color_index(t.attr("color"));
+            track.devices = extra.devices;
+            track.mods = extra.mods;
+            track.automation = extra.automation;
+            track.output = parent;
             if let Some(x) = t.attr("id") {
-                by_xml.insert(x.into(), id);
+                self.tracks.insert(x.into(), id);
             }
-            if let Some(c) = ch {
-                if let Some(x) = c.attr("id") {
-                    by_chan.insert(x.into(), id);
-                }
-                tr.solo = c.attr("solo") == Some("true");
-                if let Some(m) = c.kid("Mute") {
-                    tr.mute = m.attr("value") == Some("true");
-                }
-                if let Some(v) = c.kid("Volume") {
-                    tr.volume = lin_to_db(v.f("value").unwrap_or(1.0) as f32);
-                    if let Some(x) = v.attr("id") {
-                        params.insert(x.into(), (id, Target::Volume));
-                    }
-                }
-                if let Some(v) = c.kid("Pan") {
-                    tr.pan = (v.f("value").unwrap_or(0.5) as f32 * 2.0 - 1.0).clamp(-1.0, 1.0);
-                    if let Some(x) = v.attr("id") {
-                        params.insert(x.into(), (id, Target::Pan));
-                    }
-                }
-                if let Some(d) = c.attr("destination") {
-                    dests.push((id, d.into()));
-                }
-                if let Some(s) = c.kid("Sends") {
-                    for s in s.all("Send") {
-                        if let Some(d) = s.attr("destination") {
-                            let lvl = s.kid("Volume").and_then(|v| v.f("value")).unwrap_or(1.0) as f32;
-                            sends.push((id, d.into(), s.attr("type") == Some("pre"), lin_to_db(lvl)));
-                        }
-                    }
-                }
+            if let Some(c) = channel {
+                self.read_channel(c, id, track);
             }
-            walk(t, (kind == Kind::Group).then_some(id), set, by_xml, by_chan, dests, sends, params);
-        }
-    }
-    if let Some(st) = p.kid("Structure") {
-        walk(st, None, &mut set, &mut by_xml, &mut by_chan, &mut dests, &mut sends, &mut params);
-        // A master channel outside any track.
-        for c in st.all("Channel") {
-            if c.attr("role") == Some("master") {
-                if let Some(x) = c.attr("id") {
-                    by_chan.insert(x.into(), MASTER);
-                }
-                if let Some(v) = c.kid("Volume") {
-                    set.master.volume = lin_to_db(v.f("value").unwrap_or(1.0) as f32);
-                }
-            }
-        }
-    }
-    for (id, d) in dests {
-        if let Some(&g) = by_chan.get(&d)
-            && g != MASTER
-            && set.track(g).is_some_and(|t| t.kind == Kind::Group)
-            && let Some(t) = set.track_mut(id)
-        {
-            t.output = Some(g);
-        }
-    }
-    for (id, d, pre, level) in sends {
-        if let Some(&to) = by_chan.get(&d)
-            && let Some(t) = set.track_mut(id)
-        {
-            t.sends.push(Send { to, level, pre });
+            self.read_tracks(t, (kind == Kind::Group).then_some(id), set);
         }
     }
 
-    // The arrangement
-    let mut sounds: HashMap<String, u64> = HashMap::new();
-    std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
-    if let Some(arr) = p.kid("Arrangement") {
-        if let Some(ta) = arr.kid("TempoAutomation") {
-            let pts: Vec<(f64, f64, bool)> = ta
-                .all("RealPoint")
-                .filter_map(|r| Some((r.f("time")?, r.f("value")?, r.attr("interpolation") == Some("linear"))))
-                .collect();
-            for (i, (b, v, _)) in pts.iter().enumerate() {
-                if i == 0 && *b <= 0.0 {
-                    set.tempo = *v;
-                } else {
-                    set.tempo_changes.push(TempoChange { beat: *b, bpm: *v, smooth: i > 0 && pts[i - 1].2 });
-                }
-            }
+    fn read_channel(&mut self, c: &El, id: u64, track: &mut Track) {
+        if let Some(x) = c.attr("id") {
+            self.channels.insert(x.into(), id);
         }
-        if let Some(tsa) = arr.kid("TimeSignatureAutomation") {
-            for t in tsa.all("TimeSignaturePoint") {
-                let beat = t.f("time").unwrap_or(0.0);
-                let (num, den) = (t.f("numerator").unwrap_or(4.0) as u32, t.f("denominator").unwrap_or(4.0) as u32);
-                if beat <= 0.0 {
-                    set.beats_per_bar = num.max(1);
-                } else {
-                    let bar = crate::time::bar_of(&set, beat).0;
-                    set.meters.push(MeterChange { bar, num, den });
-                }
-            }
+        track.solo = c.attr("solo") == Some("true");
+        if let Some(m) = c.kid("Mute") {
+            track.mute = m.attr("value") == Some("true");
         }
-        if let Some(m) = arr.kid("Markers") {
-            for k in m.all("Marker") {
-                set.markers
-                    .push(Marker { beat: k.f("time").unwrap_or(0.0), name: k.attr("name").unwrap_or("").into() });
-            }
+        if let Some(v) = c.kid("Volume") {
+            track.volume = lin_to_db(v.f("value").unwrap_or(1.0) as f32);
+            self.keep_param(v, id, Target::Volume);
         }
-        if let Some(lanes) = arr.kid("Lanes") {
-            let mut ctx =
-                Ctx { set: &mut set, zip: &mut z, into, sounds: &mut sounds, params: &params, tracks: &by_xml };
-            ctx.lanes(lanes, None)?;
+        if let Some(v) = c.kid("Pan") {
+            track.pan = (v.f("value").unwrap_or(0.5) as f32 * 2.0 - 1.0).clamp(-1.0, 1.0);
+            self.keep_param(v, id, Target::Pan);
+        }
+        if let Some(d) = c.attr("destination") {
+            self.outputs.push((id, d.into()));
+        }
+        for s in c.kid("Sends").iter().flat_map(|s| s.all("Send")) {
+            if let Some(to) = s.attr("destination") {
+                let level = s.kid("Volume").and_then(|v| v.f("value")).unwrap_or(1.0) as f32;
+                let pre = s.attr("type") == Some("pre");
+                self.sends.push(SendTo { from: id, to: to.into(), pre, level: lin_to_db(level) });
+            }
         }
     }
-    Ok(set)
+
+    fn keep_param(&mut self, el: &El, track: u64, target: Target) {
+        if let Some(x) = el.attr("id") {
+            self.params.insert(x.into(), (track, target));
+        }
+    }
+
+    /// Outputs and sends, now that every channel's known.
+    fn connect(&self, set: &mut Set) {
+        for (id, to) in &self.outputs {
+            if let Some(&group) = self.channels.get(to)
+                && group != MASTER
+                && set.track(group).is_some_and(|t| t.kind == Kind::Group)
+                && let Some(t) = set.track_mut(*id)
+            {
+                t.output = Some(group);
+            }
+        }
+        for s in &self.sends {
+            if let Some(&to) = self.channels.get(&s.to)
+                && let Some(t) = set.track_mut(s.from)
+            {
+                t.sends.push(Send { to, level: s.level, pre: s.pre });
+            }
+        }
+    }
+}
+
+fn kind_of(track: &El) -> Kind {
+    let content = track.attr("contentType").unwrap_or("");
+    match track.kid("Channel").and_then(|c| c.attr("role")).unwrap_or("regular") {
+        "master" => Kind::Master,
+        "effect" => Kind::Return,
+        "submix" => Kind::Group,
+        _ if track.kid("Track").is_some() || content == "tracks" => Kind::Group,
+        _ if content.contains("notes") => Kind::Instrument,
+        _ => Kind::Audio,
+    }
 }
 
 struct Ctx<'a, R: Read + std::io::Seek> {

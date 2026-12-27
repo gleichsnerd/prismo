@@ -57,13 +57,13 @@ impl Link {
         unsafe { prismo_link_now(self.0) + ahead }
     }
     /// How fast it's going, and how far into a bar of `quantum` beats, at a moment. (Audio
-    /// thread.).
+    /// thread.)
     pub fn at(&self, t: Instant, quantum: f64) -> (f64, f64) {
         let (mut bpm, mut phase) = (0.0, 0.0);
         unsafe { prismo_link_at(self.0, self.when(t), quantum, &mut bpm, &mut phase) };
         (bpm, phase)
     }
-    /// Have the bar start where it does here: for when nobody else is playing. (Audio thread.).
+    /// Have the bar start where it does here: for when nobody else is playing. (Audio thread.)
     pub fn be(&self, beat: f64, t: Instant, quantum: f64) {
         unsafe { prismo_link_be(self.0, beat, self.when(t), quantum) }
     }
@@ -232,22 +232,23 @@ pub struct Pace {
     pub jump: Option<f64>,
 }
 
+/// Where the song is.
+pub struct Here {
+    pub beat: f64,
+    /// Where its bar starts, and how many beats long that is.
+    pub bar: (f64, f64),
+    pub bpm: f64,
+    /// The loop, if it's going round one.
+    pub round: Option<(f64, f64)>,
+}
+
 impl Follow {
     pub fn new(lead: Lead, told: Arc<Told>) -> Follow {
         Follow { lead, wall: Default::default(), told, waiting: true }
     }
-    /// The song's at beat `b0`, in a bar that starts at `bar.0` and is `bar.1` beats long, at its
-    /// own tempo; these frames are heard at `t`. `round`: the loop, if it's going round one.
-    pub fn pace(
-        &mut self,
-        playing: bool,
-        b0: f64,
-        bar: (f64, f64),
-        bpm: f64,
-        round: Option<(f64, f64)>,
-        t: Instant,
-        rate: f64,
-    ) -> Pace {
+    /// How fast to play for these frames, which are heard at `t`.
+    pub fn pace(&mut self, playing: bool, here: Here, t: Instant, rate: f64) -> Pace {
+        let Here { beat: b0, bar, bpm, round } = here;
         let mut p = Pace { ratio: 1.0, wait: 0, jump: None };
         // A little faster or slower till they're together: too little to hear.
         let nudge = |off: f64| 1.0 + (off * 0.25).clamp(-0.01, 0.01);

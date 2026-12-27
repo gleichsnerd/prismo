@@ -1348,7 +1348,10 @@ impl Processor {
     }
 }
 
-static PARAMS_TABLE: OnceLock<Mutex<HashMap<(PathBuf, String), &'static [ParamSpec]>>> = OnceLock::new();
+/// Each plugin's parameters, by its file and its id there.
+type ParamsTable = HashMap<(PathBuf, String), &'static [ParamSpec]>;
+
+static PARAMS_TABLE: OnceLock<Mutex<ParamsTable>> = OnceLock::new();
 
 /// Remember (and hand out) a plugin type's parameters.
 pub fn params_for(path: &Path, id: &str, params: Option<&[Param]>) -> Option<&'static [ParamSpec]> {

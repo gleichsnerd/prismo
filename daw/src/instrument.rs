@@ -487,10 +487,12 @@ impl Running {
     }
 }
 
+type WheelParams = (Option<i32>, Vec<(i32, i32)>);
+
 /// Prism's mod wheel, and the parameters that choose what moves what, each with the number that
 /// means the mod wheel there.
-fn wheel_params() -> &'static (Option<i32>, Vec<(i32, i32)>) {
-    static P: OnceLock<(Option<i32>, Vec<(i32, i32)>)> = OnceLock::new();
+fn wheel_params() -> &'static WheelParams {
+    static P: OnceLock<WheelParams> = OnceLock::new();
     P.get_or_init(|| {
         let all = crate::params::prism();
         let wheel = all.iter().position(|p| p.id == "mod_wheel").map(|i| i as i32);
@@ -842,7 +844,7 @@ fn go_round(z: &mut ffi::prismo_sampler_zone, n: i32) {
     z.loop_fade = (n as f32 * 0.3) as i32;
 }
 
-/// Several recordings, each on its keys. (Any that aren't there are silent.).
+/// Several recordings, each on its keys. (Any that aren't there are silent.)
 unsafe fn load_zones(s: *mut ffi::prismo_sampler, r: &model::Recorded, rate: f32) {
     let mut turn = std::collections::HashMap::<i32, i32>::new();
     for x in &r.zones {

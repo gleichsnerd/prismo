@@ -158,7 +158,7 @@ impl App {
     }
 
     /// The row that Play is for, when all there is to hear is in the grid and none of it's going: the row of the
-    /// square that's chosen, or the first with something in it. (The timeline would only be silent.).
+    /// square that's chosen, or the first with something in it. (The timeline would only be silent.)
     pub(super) fn row_to_play(&self) -> Option<usize> {
         let full = |c: &Clip| !c.notes.is_empty() || c.audio.is_some();
         let along = self.set.tracks.iter().any(|t| t.clips.iter().any(full));
@@ -349,8 +349,7 @@ impl App {
             self.track = Some(t);
         }
         let takes = |t: &&crate::model::Track| matches!(t.kind, Kind::Instrument | Kind::Audio);
-        let Some((id, kind)) = self.track.and_then(|t| self.set.track(t)).filter(takes).map(|t| (t.id, t.kind.clone()))
-        else {
+        let Some((id, kind)) = self.track.and_then(|t| self.set.track(t)).filter(takes).map(|t| (t.id, t.kind)) else {
             self.status = "Click the name of the track you want to record on, then press Record".into();
             return true;
         };
@@ -882,7 +881,7 @@ impl App {
 
     /// What was just added to the timeline goes in the chosen square instead, if this is where
     /// it was added from.
-    pub(super) fn into_square(&mut self, clip: u64) {
+    pub(super) fn put_in_square(&mut self, clip: u64) {
         if self.view != View::Clips {
             return;
         }

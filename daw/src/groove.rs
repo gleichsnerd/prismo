@@ -76,7 +76,7 @@ pub fn built_in() -> &'static [Groove] {
     ALL.get_or_init(|| {
         let make = |name: &str, f: &dyn Fn(usize) -> (f32, f32)| Groove {
             name: name.into(),
-            steps: (0..16).map(|i| f(i)).map(|(late, hard)| Step { late, hard }).collect(),
+            steps: (0..16).map(f).map(|(late, hard)| Step { late, hard }).collect(),
         };
         // Every other sixteenth later, up to a triplet's worth (a twelfth of a beat).
         let swing = |by: f32| move |i: usize| if i % 2 == 1 { (by, 0.85) } else { (0.0, 1.0) };

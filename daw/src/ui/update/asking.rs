@@ -241,8 +241,8 @@ impl App {
         let list = palette::matches(self, &q);
         match list.into_iter().nth(i) {
             Some((_, _, m)) => {
-                // (what's about how things look can be done where you are)
-                // (what's for notes finds some, where it's plain whose: nobody'd guess to open them first).
+                // What's about how things look can be done where you are. What's for notes finds some, where it's
+                // plain whose: nobody would guess to open them first.
                 let for_notes = matches!(
                     m,
                     Message::Quantize

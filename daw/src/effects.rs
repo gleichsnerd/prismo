@@ -498,8 +498,8 @@ impl Tape {
                 back[c] = ((self.dark[c] - self.thin[c]) * push * p[1]).tanh() / push;
             }
             self.ring.push(f[0] + back[0], f[1] + back[1]);
-            for c in 0..2 {
-                f[c] += (self.dark[c] - f[c]) * p[4];
+            for (x, dark) in f.iter_mut().zip(self.dark) {
+                *x += (dark - *x) * p[4];
             }
         }
     }
@@ -636,7 +636,7 @@ static GOING: Mutex<Vec<(usize, Consumer<f32>)>> = Mutex::new(Vec::new());
 #[cfg(test)]
 pub static LISTENING: Mutex<()> = Mutex::new(());
 
-/// A way out by a pair of other outputs. (On the window's thread.).
+/// A way out by a pair of other outputs. (On the window's thread.)
 pub fn way_out(pair: usize) -> Producer<f32> {
     let (tx, rx) = RingBuffer::new(16384 * 2);
     let mut going = GOING.lock().unwrap_or_else(|e| e.into_inner());
@@ -647,7 +647,7 @@ pub fn way_out(pair: usize) -> Producer<f32> {
 }
 
 /// Put what's going out by other outputs into a sound card's frames. (If the list's being
-/// changed just now it waits for the next lump: this mustn't.).
+/// changed just now it waits for the next lump: this mustn't.)
 pub fn go_out(data: &mut [f32], channels: usize) {
     let Ok(mut all) = GOING.try_lock() else { return };
     for (pair, from) in all.iter_mut() {
@@ -720,11 +720,11 @@ impl Outside {
                 let click = if n < 48 { 0.7 } else { 0.0 };
                 (l, r) = (click, click);
             }
-            if let Some((_, to)) = &mut self.to {
-                if to.slots() >= 2 {
-                    let _ = to.push(l);
-                    let _ = to.push(r);
-                }
+            if let Some((_, to)) = &mut self.to
+                && to.slots() >= 2
+            {
+                let _ = to.push(l);
+                let _ = to.push(r);
             }
             let (l, r) = back.next().unwrap_or((0.0, 0.0));
             if let Some(n) = &mut self.timing {
@@ -1072,7 +1072,7 @@ impl InTune {
             self.ring.push(f[0], f[1]);
             self.sum += 0.5 * (f[0] + f[1]);
             self.n += 1;
-            if self.n % FEWER == 0 {
+            if self.n.is_multiple_of(FEWER) {
                 self.low[self.low_at] = self.sum / FEWER as f32;
                 self.low_at = (self.low_at + 1) % HEARD;
                 self.sum = 0.0;
@@ -1317,7 +1317,7 @@ impl Amp {
         let kind = p[0].round().clamp(0.0, 2.0) as usize;
         let push = db([-6.0, 6.0, 18.0][kind] + p[1] * [24.0, 30.0, 34.0][kind]);
         // About as loud however hard it's pushed.
-        let after = [0.9, 0.55, 0.42][kind] / push.min(1.0).max(0.6) * db(p[6]);
+        let after = [0.9, 0.55, 0.42][kind] / push.clamp(0.6, 1.0) * db(p[6]);
         let lean = [0.05, 0.18, 0.28][kind];
         for f in io.chunks_exact_mut(2) {
             let x = self.tight.run(0, 0.5 * (f[0] + f[1])) * push;

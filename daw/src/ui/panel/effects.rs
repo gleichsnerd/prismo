@@ -8,7 +8,7 @@ use iced::widget::column;
 use super::*;
 
 /// The knobs a modulator has: rate and phase (an LFO), attack, decay, sustain, release.
-/// What a knob of one's own is, by its name. (Kept for good: there are never many.).
+/// What a knob of one's own is, by its name. (Kept for good: there are never many.)
 pub(super) fn named(name: &str) -> &'static ParamSpec {
     use std::sync::Mutex;
     static ALL: Mutex<Vec<&'static ParamSpec>> = Mutex::new(Vec::new());

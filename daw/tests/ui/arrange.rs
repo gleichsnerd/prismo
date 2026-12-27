@@ -851,8 +851,7 @@ fn the_end_fades_out() {
     // And it's heard
     let mut s = app.set.clone();
     s.looping = false;
-    let mut pool = prismo_daw::pool::Pool::default();
-    pool.rate = 48000.0;
+    let pool = prismo_daw::pool::Pool { rate: 48000.0, ..Default::default() };
     let out = prismo_daw::audio::bounce(&s, &pool, 48000.0, 0.0);
     let loud = |beat: f64| {
         let i = (s.seconds(beat) * 48000.0) as usize * 2;

@@ -34,7 +34,7 @@ impl DeviceSpec {
 
 /// The engine's effects: its type number, kind, name, the knobs it uses (A-H) and the
 /// default mix. (That's set so adding one doesn't make a track jump in loudness: see the test
-/// `effects_dont_jump_out`.).
+/// `effects_dont_jump_out`.)
 const ENGINE: &[(i32, &str, &str, &[&str], f32)] = &[
     (1, "reverb", "Reverb", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low cut"], 0.13),
     (15, "hall", "Hall", &["Size", "Decay", "Damping", "Pre-delay", "Width", "Low damping", "Bloom"], 0.3),
@@ -150,7 +150,7 @@ pub fn inside(inst: &crate::model::Instrument, n: usize) -> Option<&'static Devi
     all().iter().find(|d| kind > 0 && d.engine == Some(kind))
 }
 
-/// What a synth's control is really: a lettered knob is one of its effect's. (None: it does nothing.).
+/// What a synth's control is really: a lettered knob is one of its effect's. (None: it does nothing.)
 pub fn really<'a>(inst: &crate::model::Instrument, p: &'a ParamSpec) -> Option<&'a ParamSpec> {
     match lettered(&p.id) {
         Some((n, k)) => inside(inst, n)?.params.get(k + 1).filter(|p| !p.hidden),
@@ -693,9 +693,9 @@ impl Eq {
                     let a = self.lo[0].run(c, v);
                     v = self.lo[1].run(c, a);
                 }
-                for b in 0..4 {
-                    if active[b] {
-                        v = self.bands[b].run(c, v);
+                for (band, on) in self.bands.iter_mut().zip(active) {
+                    if on {
+                        v = band.run(c, v);
                     }
                 }
                 if hi {
@@ -932,8 +932,8 @@ impl Loudness {
     pub fn feed(&mut self, io: &[f32]) {
         for f in io.chunks_exact(2) {
             let mut e = 0.0;
-            for c in 0..2 {
-                let y = self.rlb.run(c, self.pre.run(c, f[c]));
+            for (c, x) in f.iter().enumerate() {
+                let y = self.rlb.run(c, self.pre.run(c, *x));
                 e += (y * y) as f64;
             }
             self.acc += e;
