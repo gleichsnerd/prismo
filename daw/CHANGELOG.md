@@ -56,10 +56,11 @@
 - What you pick in Find opens the notes it needs, and always says what it did or what to do next.
 - A sound file, film or MIDI file opened with Prismo goes into a new song (it was an error).
 - Short hits in a recording no longer disappear from the timeline when you zoom out.
+- A MIDI file brought in is ready to work on: its track is chosen, and all of it loops.
 - Next sound: after picking a sound, one press tries the one after it, while the song goes on.
 - Change the beats in a bar and ready-made music goes with it; what you add after fits, and in 3/4 there are waltzes. Press 4/4 at the top to get there.
 - Change one drum: point at its name in the squares and press Change for the same drum from any other kit. Knobs of the plain kit now start from where each drum really is.
-- Make a clip longer and press Repeat: it fills the new part with what was there.
+- Make a clip or a recording longer and press Repeat: it fills the new part with what was there.
 - While you drag a clip it says where it would start, and while you stretch it, how long it is: in green on a bar and amber off one.
 - Copies stay in sight: the timeline moves only as far as it has to.
 - A pasted clip is in step with the song: one that began a bar begins one again, wherever in the bar you clicked.

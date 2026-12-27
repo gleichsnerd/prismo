@@ -4809,6 +4809,54 @@ fn a_sound_is_opened() {
     assert!(app.set.tracks.len() == 4 && app.closing.is_none(), "nothing's lost, so nothing's asked");
 }
 
+/// A recording made longer than it is can be filled by Repeat, as notes can.
+#[test]
+fn repeat_fills_a_recording() {
+    use prismo_daw::pool::Audio;
+    let mut app = App::new(Set::default(), None, false);
+    // two seconds: four beats
+    let x: Vec<f32> = (0..96000 * 2).map(|i| (i as f32 * 0.02).sin() * 0.3).collect();
+    let _ = app.update(Message::AudioLoaded(vec![("a.wav".into(), Ok(std::sync::Arc::new(Audio::new(x))))]));
+    let c = app.set.tracks[0].clips[0].clone();
+    assert!((c.length - 4.0).abs() < 0.01, "{}", c.length);
+    // cut short, and drawn out to where it was, there's nothing empty about it
+    for length in [2.0, 4.0] {
+        app.status.clear();
+        let _ = app.update(Message::TrimClip { clip: c.id, left: false, start: 0.0, length });
+        assert_eq!(app.status, "", "{length}");
+    }
+    let _ = app.update(Message::TrimClip { clip: c.id, left: false, start: 0.0, length: 12.0 });
+    assert!(app.status.starts_with("The new part's empty"), "{}", app.status);
+    let _ = app.update(Message::SelectClip(Some(c.id)));
+    let _ = app.update(Message::ClipLoop);
+    let now = app.set.clip(c.id).unwrap().1;
+    assert_eq!((now.length, now.looped.unwrap().end), (12.0, 4.0));
+}
+
+/// A MIDI file's track is in hand once it's in, and all of it goes round.
+#[test]
+fn a_midi_file_comes_in() {
+    for beats in [6, 24] {
+        let mut s = Set::default();
+        let t = s.add_track("Tune", Instrument::prism(None));
+        let c = s.add_clip(t, 0.0, beats as f64).unwrap();
+        let note = |i: i32| prismo_daw::model::Note {
+            key: 60,
+            start: i as f64,
+            length: 1.0,
+            velocity: 0.8,
+            ..Default::default()
+        };
+        s.clip_mut(c).unwrap().notes = (0..beats).map(note).collect();
+        let bytes = prismo_daw::midi::export(&s);
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::MidiFile(Some(bytes)));
+        assert_eq!((app.set.tracks.len(), app.track), (1, Some(app.set.tracks[0].id)));
+        assert_eq!(app.set.loop_end, if beats == 6 { 8.0 } else { 24.0 }, "whole bars of it, and no more");
+        assert!(app.status.starts_with("Its notes are on a track"), "{}", app.status);
+    }
+}
+
 /// A clumsy hand does no harm: a shake isn't a drag, a drag can be called off, and what can't be is explained.
 #[test]
 fn dragging_forgives() {

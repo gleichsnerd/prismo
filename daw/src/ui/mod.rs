@@ -8004,10 +8004,25 @@ impl App {
             Message::MidiFile(Some(bytes)) => match crate::midi::import(&bytes) {
                 Ok(imp) => {
                     let at = self.playhead;
-                    let mut n = 0;
-                    self.edit(|s| n = crate::midi::add_to(s, &imp, at).len());
-                    self.status = format!("Imported {n} tracks");
+                    let mut made = vec![];
+                    let bare = self.set.tracks.iter().all(|t| t.clips.is_empty());
+                    self.edit(|s| {
+                        made = crate::midi::add_to(s, &imp, at);
+                        // (all there is goes round, and not some silence after it, or only its start)
+                        let bar = time::bar_of(s, 0.0).2;
+                        let end =
+                            s.tracks.iter().flat_map(|t| &t.clips).map(|c| c.start + c.length).fold(0.0, f64::max);
+                        if bare && s.looping && end > 0.0 {
+                            (s.loop_start, s.loop_end) = (0.0, (end / bar - 1e-6).ceil() * bar);
+                        }
+                    });
                     self.after_history();
+                    self.track = made.first().copied().or(self.track);
+                    self.status = match made.len() {
+                        0 => "There are no notes in that file".into(),
+                        1 => "Its notes are on a track of their own. Press Play to hear them, or pick another sound for it".into(),
+                        n => format!("Its notes are on {n} tracks. Press Play to hear them, or pick other sounds for them"),
+                    };
                 }
                 Err(e) => self.status = format!("Couldn't read it: {e}"),
             },
@@ -11182,7 +11197,14 @@ impl App {
         let before = self.stretched.take().filter(|x| x.0 == clip && (x.2 - was).abs() < 1e-6);
         let once = before.map_or(was, |x| x.1);
         let Some((_, c)) = self.set.clip(clip) else { return };
-        let bare = !c.notes.is_empty() && c.audio.is_none() && !c.notes.iter().any(|n| n.start > once - 1e-6);
+        // (a recording may have more of itself to show, if it had been made shorter)
+        let ends = c.audio.as_ref().filter(|p| !p.reverse).and_then(|p| {
+            let sound = self.pool.sounds.get(&p.sound)?;
+            Some(crate::stretch::content_of(&self.set, c, p, sound.frames as f64 / self.pool.rate.max(1.0)))
+        });
+        let once = ends.map_or(once, |e| once.max((e - 0.05).ceil()));
+        let bare = ends.is_some()
+            || !c.notes.is_empty() && c.audio.is_none() && !c.notes.iter().any(|n| n.start > once - 1e-6);
         if c.looped.is_none() && bare && c.length > once + 1e-6 {
             self.stretched = Some((clip, once, c.length));
             self.status =
