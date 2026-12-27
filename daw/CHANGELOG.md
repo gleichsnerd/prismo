@@ -51,6 +51,7 @@
 - One Undo for one recording: getting ready for it used to be a step or two more.
 - A beat to begin with goes on for as long as the song goes round, and a first clip of your own is what
   goes round: there used to be silence for half of it.
+- A track called after its sound is called after the new one when that changes. One you named stays.
 - The song's parts have one button, Play, and saved mixes one, Use, where each had two. The parts can't be
   jumped between while it's recording.
 - The crossfader is in a track's menu in Clips and the Mixer, where it is, and in Find; not in Arrange.

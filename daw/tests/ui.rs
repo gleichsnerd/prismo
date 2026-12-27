@@ -5867,7 +5867,7 @@ fn parts_are_named_when_theyre_made() {
     let _ = app.update(Message::Launch(i));
     assert_eq!(app.status, "Playing from Verse");
     let _ = app.update(Message::Launch(i));
-    assert_eq!(app.status, "Verse on the next bar");
+    assert_eq!(app.status, "Going to “Verse” when this bar's done");
     // and the keys aren't taken away from playing
     let _ = app.update(Message::AddMarker(64.0));
     assert!(app.status.contains("Name it in Song"), "{}", app.status);

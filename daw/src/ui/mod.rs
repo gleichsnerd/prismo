@@ -1754,6 +1754,45 @@ fn demo_song() -> Set {
     s
 }
 
+/// What a track's called, when nobody's said: after the sound it plays.
+fn called_after(inst: &Instrument) -> String {
+    match inst {
+        Instrument::Prism { patch, .. } => crate::sounds::group(patch.as_deref()).into(),
+        i @ Instrument::Own { .. } => i.label().split(" · ").next().unwrap_or("Synth").into(),
+        Instrument::Kit { .. } => "Drums".into(),
+        Instrument::Sampler { instrument, .. } if crate::real::INSTRUMENTS.contains(&instrument.as_str()) => {
+            instrument.clone()
+        }
+        Instrument::Sampler { .. } => "Sampler".into(),
+        Instrument::Plugin { name, .. } | Instrument::Gear { port: name, .. } => name.clone(),
+    }
+}
+
+/// Whether that's a name, or that name with a number after it.
+fn is_called(name: &str, base: &str) -> bool {
+    let rest = name.strip_prefix(base);
+    rest.is_some_and(|r| r.is_empty() || r.strip_prefix(' ').is_some_and(|n| n.parse::<u32>().is_ok()))
+}
+
+/// That name, with a number after it if another track has it.
+fn free_name(set: &Set, base: &str, but: Option<u64>) -> String {
+    let taken = |name: &str| set.tracks.iter().any(|t| Some(t.id) != but && t.name == name);
+    let more = (2..).map(|n| format!("{base} {n}"));
+    std::iter::once(base.to_string()).chain(more).find(|n| !taken(n)).unwrap_or_default()
+}
+
+/// What a track's to be called once it plays something else, if it was called after what it played: a
+/// harp called "Grand piano" helps nobody. A name somebody gave it stays, and so does one a script uses.
+fn renamed_with(set: &Set, id: u64, inst: &Instrument, mine: Option<&str>) -> Option<String> {
+    let t = set.track(id)?;
+    let was = t.mine.clone().unwrap_or_else(|| called_after(&t.instrument));
+    let is = mine.map_or_else(|| called_after(inst), Into::into);
+    // (a song's begun with a "Piano")
+    let piano = t.name == "Piano" && was.ends_with("piano");
+    let after = (is_called(&t.name, &was) || piano) && !is_called(&t.name, &is) && !set.script.contains(&t.name);
+    after.then(|| free_name(set, &is, Some(id)))
+}
+
 /// A set to start from.
 pub fn template(name: &str) -> Set {
     match name {
@@ -4596,7 +4635,7 @@ impl App {
                 let (_, start, len) = time::bar_of(&self.set, self.playhead.max(0.0));
                 self.snap_at = Some((i, start + len, self.playhead));
                 if let Some(s) = self.set.snapshots.get(i) {
-                    self.status = format!("{} on the next bar", s.name);
+                    self.status = format!("Changing to “{}” when this bar's done", s.name);
                 }
             }
             Message::SnapshotRemove(i) => self.edit(|s| {
@@ -4949,8 +4988,11 @@ impl App {
                         self.playhead = b;
                     }
                     self.send(Command::Launch(b));
-                    self.status =
-                        if going { format!("{} on the next bar", m.name) } else { format!("Playing from {}", m.name) };
+                    self.status = if going {
+                        format!("Going to “{}” when this bar's done", m.name)
+                    } else {
+                        format!("Playing from {}", m.name)
+                    };
                 }
             }
             Message::Freeze(id) => {
@@ -5189,24 +5231,14 @@ impl App {
 
             // tracks
             Message::AddTrack(kind, inst) => {
-                let base = match (&kind, &inst) {
-                    (Kind::Audio, _) => "Audio",
-                    (Kind::Group, _) => "Group",
+                let base = match kind {
+                    Kind::Audio => "Audio".into(),
+                    Kind::Group => "Group".into(),
                     // (it comes with one on it)
-                    (Kind::Return, _) => "Reverb",
-                    (_, Instrument::Prism { patch, .. }) => crate::sounds::group(patch.as_deref()),
-                    (_, i @ Instrument::Own { .. }) => &i.label().split(" · ").next().unwrap_or("Synth").to_string(),
-                    (_, Instrument::Kit { .. }) => "Drums",
-                    (_, Instrument::Sampler { instrument, .. })
-                        if crate::real::INSTRUMENTS.contains(&instrument.as_str()) =>
-                    {
-                        instrument
-                    }
-                    (_, Instrument::Sampler { .. }) => "Sampler",
-                    (_, Instrument::Plugin { name, .. } | Instrument::Gear { port: name, .. }) => name.as_str(),
+                    Kind::Return => "Reverb".into(),
+                    _ => called_after(&inst),
                 };
-                let n = self.set.tracks.iter().filter(|t| t.name.starts_with(base)).count();
-                let name = if n == 0 { base.to_string() } else { format!("{base} {}", n + 1) };
+                let name = free_name(&self.set, &base, None);
                 let mut made = 0;
                 let selected = self.track;
                 self.edit(|s| {
@@ -5295,10 +5327,15 @@ impl App {
                 if let Some(inst) = instrument_from(&label) {
                     // what's done next, an effect say, is meant for this track
                     self.track = Some(id);
+                    let mine = label.strip_prefix(crate::mine::MINE);
+                    let name = renamed_with(&self.set, id, &inst, mine);
                     self.edit(|s| {
                         if let Some(t) = s.track_mut(id) {
                             t.instrument = inst;
-                            t.mine = label.strip_prefix(crate::mine::MINE).map(Into::into);
+                            t.mine = mine.map(Into::into);
+                            if let Some(name) = name {
+                                t.name = name;
+                            }
                         }
                         if let Some(name) = label.strip_prefix(crate::mine::MINE) {
                             put_knobs(s, id, name);
@@ -11044,6 +11081,28 @@ mod takes {
         (app.recording, app.playing) = (false, false);
         let _ = app.update(Message::Launch(0));
         assert!(app.playing && app.playhead == app.set.markers[0].beat);
+    }
+
+    /// A track called after its sound is called after the next one; a name it was given stays.
+    #[test]
+    fn a_track_is_called_what_it_plays() {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::sampler("Grand piano")));
+        let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::sampler("Harpsichord")));
+        let (a, b) = (app.set.tracks[0].id, app.set.tracks[1].id);
+        let name = |app: &App, id| app.set.track(id).unwrap().name.clone();
+        let _ = app.update(Message::SetInstrument(a, "Real · Harp".into()));
+        assert_eq!(name(&app, a), "Harp");
+        let _ = app.update(Message::SetInstrument(b, "Real · Harp".into()));
+        assert_eq!(name(&app, b), "Harp 2");
+        let _ = app.update(Message::Undo);
+        assert_eq!((name(&app, b), app.set.track(b).unwrap().instrument.label()), {
+            ("Harpsichord".into(), "Real · Harpsichord".into())
+        });
+        let _ = app.update(Message::RenameTrack(a, "The tune".into()));
+        let _ = app.update(Message::Released);
+        let _ = app.update(Message::SetInstrument(a, "Real · Marimba".into()));
+        assert_eq!(name(&app, a), "The tune");
     }
 
     /// Getting ready to record isn't a step of its own: one Undo's for the recording, and the next for
