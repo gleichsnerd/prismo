@@ -185,6 +185,7 @@ fn area(message: &Message) -> Area {
         | M::Rename(..)
         | M::NameBack
         | M::DuplicateTrack(..)
+        | M::ComeInLater(..)
         | M::AddTrack(..)
         | M::RemoveTrack(..)
         | M::SelectTrack(..)

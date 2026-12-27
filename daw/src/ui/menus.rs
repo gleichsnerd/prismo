@@ -219,7 +219,9 @@ impl App {
         let (w, h) = self.size;
         let x = menu.at.x.min(w - MENU_W - 6.0).max(4.0);
         let y = menu.at.y.min(h - tall - 6.0).max(4.0);
+        // It has the pointer everywhere, or what's under it would go on saying what it's for, over the menu.
         let behind = mouse_area(container(Space::new()).width(Fill).height(Fill))
+            .interaction(iced::mouse::Interaction::Idle)
             .on_press(Message::CloseMenu)
             .on_right_press(Message::CloseMenu);
         iced::widget::stack![behind, pin(iced::widget::opaque(card)).x(x).y(y)].into()
@@ -582,6 +584,9 @@ impl App {
             return;
         }
         rows.keyed("Rename", "F2", [Message::Rename(Some(id))]);
+        if let Some((bar, _)) = self.next_entrance(id) {
+            rows.item(&format!("Keep it silent until bar {bar}"), [Message::ComeInLater(id)]);
+        }
         rows.keyed("Duplicate the track", "Shift+Cmd+D", [Message::DuplicateTrack(id)]);
         if plays_notes {
             rows.item("Freeze to audio (spares the CPU)", [Message::Freeze(id)]);

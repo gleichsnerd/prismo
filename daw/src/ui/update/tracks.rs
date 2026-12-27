@@ -12,6 +12,7 @@ impl App {
             Message::OpenTrack(id) => return self.open_track(id),
             Message::Rename(id) => return self.start_renaming(id),
             Message::DuplicateTrack(id) => self.duplicate_track(id),
+            Message::ComeInLater(id) => self.come_in_later(id),
             Message::Louder(id, by) => self.change_loudness(id, by),
             Message::LessOf(id, p, to) => self.turn_down_effect(id, p, to),
             Message::Freeze(id) => return self.freeze_track(id),
@@ -114,6 +115,27 @@ impl App {
         }
 
         Task::none()
+    }
+
+    fn come_in_later(&mut self, id: u64) {
+        let Some(track) = self.set.track(id) else { return };
+        let name = track.name.clone();
+        let Some((bar, beat)) = self.next_entrance(id) else {
+            self.status =
+                format!("There's no more than a bar of {name}, so it can't come in later. Drag it along instead");
+            return;
+        };
+        let before: Vec<u64> = track.clips.iter().filter(|c| c.start < beat - 1e-6).map(|c| c.id).collect();
+        let was_open = self.open.is_some_and(|o| before.contains(&o));
+        let mut left = vec![];
+        self.edit(|s| left = before.iter().flat_map(|c| edit::empty(s, *c, 0.0, beat)).collect());
+        // What's left of the clip that was open is the one that's open now.
+        if was_open {
+            self.open = left.first().copied();
+        }
+        self.selected = left;
+        self.after_history();
+        self.status = format!("{name}: silent until bar {bar} now. Choose it again to make that a bar later");
     }
 
     fn duplicate_track(&mut self, id: u64) {

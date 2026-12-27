@@ -536,6 +536,8 @@ pub enum Message {
     /// Split what's chosen at a beat; take out what of it is in the bar that beat's in.
     SplitAt(f64),
     EmptyBar(f64),
+    /// Have a track come into the song later: see `App::next_entrance`.
+    ComeInLater(u64),
     Join,
     Copy,
     Cut,

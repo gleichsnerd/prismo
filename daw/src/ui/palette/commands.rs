@@ -274,6 +274,10 @@ fn each_track(app: &App, list: &mut List) {
         list.add(format!("Quieter: turn {} down", t.name), Message::Louder(t.id, -3.0));
         list.add(format!("{} {}", if t.mute { "Unmute" } else { "Mute" }, t.name), Message::Mute(t.id));
         list.add(format!("Hear only {} (solo)", t.name), Message::Solo(t.id));
+        if let Some((bar, _)) = app.next_entrance(t.id) {
+            let name = format!("Bring in {} later: start at bar {bar}, silent till then", t.name);
+            list.add(name, Message::ComeInLater(t.id));
+        }
     }
     if app.hushed().is_some() {
         list.add("Hear every track again", Message::HearAll);

@@ -484,3 +484,31 @@ fn everything_is_what_is_in_front_of_you() {
         key(&mut app, "Cmd+Z");
     }
 }
+
+/// A menu isn't covered by what the button that opened it says about itself: with the pointer still on that
+/// button, it looks just as it does with the pointer away.
+#[test]
+fn a_menu_has_no_words_over_it() {
+    let mut app = App::new(Set::demo(), None, false);
+    let track = app.set.tracks[2].id;
+    let more = Point::new(258.0, row_y(2) + 3.0);
+    let picture = |app: &App, name: &str, pointer: Point| {
+        let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+        ui.point_at(pointer);
+        for _ in 0..3 {
+            ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))]);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        }
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui");
+        let file = folder.join(format!("{name}-tiny-skia.png"));
+        let _ = std::fs::remove_file(&file);
+        assert!(ui.snapshot(&app.theme()).unwrap().matches_image(folder.join(format!("{name}.png"))).unwrap());
+        std::fs::read(file).unwrap()
+    };
+    let away = Point::new(1200.0, 500.0);
+    assert!(picture(&app, "words-on", more) != picture(&app, "words-off", away), "it says what it's for");
+    let _ = app.update(Message::TrackMenu(track));
+    // It opens beside the button.
+    app.menu.as_mut().unwrap().at = more + iced::Vector::new(15.0, -10.0);
+    assert!(picture(&app, "words-menu-on", more) == picture(&app, "words-menu-off", away));
+}

@@ -1187,3 +1187,44 @@ fn playing_from_elsewhere_leaves_the_loop() {
         assert!(app.status.contains("stopped looping"), "{}", app.status);
     }
 }
+
+/// "The drums start later" is asked for in those words, and is one press: nothing to split or delete.
+#[test]
+fn a_track_comes_in_later() {
+    use prismo_daw::ui::palette::matches;
+    let mut app = App::new(Set::demo(), None, false);
+    let drums = app.set.tracks.iter().find(|t| t.name == "Drums").unwrap().id;
+    let span = |app: &App| {
+        let clips = &app.set.track(drums).unwrap().clips;
+        (clips.len(), clips[0].start, clips[0].start + clips[0].length, clips[0].notes.len())
+    };
+    let (_, _, end, notes) = span(&app);
+    for asked in ["drums start later", "start drums later", "drums come in later", "delay the drums", "drums later"] {
+        let found = matches(&app, asked);
+        assert_eq!(found[0].0, "Bring in Drums later: start at bar 2, silent till then", "{asked}");
+    }
+    let later = matches(&app, "drums start later")[0].2.clone();
+    let _ = app.update(later);
+    assert_eq!((span(&app).0, span(&app).1, span(&app).2), (1, 4.0, end), "what's after stays where it was");
+    assert!(span(&app).3 < notes && app.status.starts_with("Drums: silent until bar 2"), "{}", app.status);
+    // Again, from the track's own menu.
+    let _ = app.update(Message::TrackMenu(drums));
+    shot(&app, "come-in-later");
+    drive(&mut app, |ui| drop(ui.click("Keep it silent until bar 3").unwrap()));
+    assert_eq!(span(&app).1, 8.0);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, Set::demo());
+    // With the playhead part-way through it, that's where; and what's open stays open.
+    let clip = app.set.track(drums).unwrap().clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    let _ = app.update(Message::Seek(12.5));
+    let _ = app.update(Message::ComeInLater(drums));
+    assert_eq!(span(&app).1, 12.0, "{}", app.status);
+    assert_eq!(app.open, Some(app.set.track(drums).unwrap().clips[0].id));
+    // With only a bar left there's no later to come in at.
+    let _ = app.update(Message::ComeInLater(drums));
+    assert_eq!(span(&app).1, 12.0);
+    assert!(app.status.contains("no more than a bar"), "{}", app.status);
+    assert!(!matches(&app, "drums later")[0].0.starts_with("Bring in Drums"));
+}

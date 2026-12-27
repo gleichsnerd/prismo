@@ -312,6 +312,18 @@ impl App {
         if under(from) && !under(at) { from + long } else { from }
     }
 
+    /// The bar a track would come in at, if it came in later: the playhead's, where that's part-way through
+    /// it, or else a bar after it comes in now. `None` if there'd be nothing left of it.
+    pub fn next_entrance(&self, track: u64) -> Option<(u32, f64)> {
+        let clips = &self.set.track(track)?.clips;
+        let begins = clips.iter().map(|c| c.start).min_by(f64::total_cmp)?;
+        let ends = clips.iter().map(|c| c.start + c.length).max_by(f64::total_cmp)?;
+        let (_, first, long) = crate::time::bar_of(&self.set, begins + 1e-5);
+        let (_, here, _) = crate::time::bar_of(&self.set, self.playhead.max(0.0) + 1e-5);
+        let beat = if here > begins + 1e-5 && here < ends - 1e-5 { here } else { first + long };
+        (beat < ends - 1e-5).then(|| (crate::time::bar_of(&self.set, beat + 1e-5).0 + 1, beat))
+    }
+
     pub(super) fn say_if_stacked(&mut self) {
         let on_another = self.selected.iter().any(|id| {
             self.set.clip(*id).is_some_and(|(t, c)| {

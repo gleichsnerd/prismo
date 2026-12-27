@@ -23,6 +23,7 @@ pub(super) const ALSO: &[(&str, &str)] = &[
     ("delete", "remove erase clear trash rid"),
     ("louder", "volume level raise boost"),
     ("quieter", "volume level lower softer"),
+    ("bring in ", "come comes enter enters wait delay"),
     ("mute", "silence quiet off"),
     ("unmute", "on"),
     ("hear every", "unmute unsolo silent sound no all solo mute"),
