@@ -382,6 +382,8 @@ pub enum Message {
     InTime,
     /// what's just been played over a clip's notes is to be instead of them
     OnlyNew,
+    /// a track's sound, as it came
+    PutBack(u64),
     /// a track, louder or quieter by so many decibels
     Louder(u64, f32),
     /// an effect's Mix, turned to that
@@ -1538,6 +1540,7 @@ fn step_name(m: &Message) -> String {
         "Balanced" => "Balance the tracks",
         "InTime" => "Tidy what was played",
         "OnlyNew" => "Keep only what was just played",
+        "PutBack" => "Put a sound back as it came",
         "Louder" => "Change the volume",
         "LessOf" => "Turn down an effect",
         "AnotherOne" => "Try another beat or tune",
@@ -4797,6 +4800,12 @@ impl App {
                     to * 100.0,
                     was * 100.0
                 );
+            }
+            Message::PutBack(id) => {
+                let Some(label) = self.set.track(id).and_then(studio::as_it_came) else { return Task::none() };
+                let task = self.act(Message::SetInstrument(id, label));
+                self.status = "That's how it came. Undo has what you made of it".into();
+                return task;
             }
             Message::OnlyNew => {
                 let over = self.played_over();

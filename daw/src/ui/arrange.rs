@@ -767,6 +767,14 @@ impl App {
             (View::Mixer, ..) => {
                 "Drag a fader, or double-click it to put it back. Click a track's name to see its effects, double-click to rename it, or drag it along."
             }
+            (View::Studio, ..)
+                if self
+                    .track
+                    .and_then(|t| self.set.track(t))
+                    .is_some_and(|t| super::studio::as_it_came(t).is_some()) =>
+            {
+                "Your changes are kept with this song. Save this sound to use it in others."
+            }
             (View::Studio, ..) if self.piano_on() && self.key_now().is_some() => {
                 "Turn a dial or drag the picture, and listen. The marked keys go with your song."
             }

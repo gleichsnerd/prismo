@@ -123,6 +123,20 @@ impl Default for Studio {
     }
 }
 
+/// The sound a track has as it came, if it's one of Prismo's and has been changed since.
+pub(super) fn as_it_came(t: &Track) -> Option<String> {
+    let known = match &t.instrument {
+        Instrument::Prism { patch, .. } => patch.is_some(),
+        Instrument::Own { sound, .. } => sound.is_some(),
+        Instrument::Kit { .. } => true,
+        Instrument::Sampler { sample, .. } => sample.is_none(),
+        _ => false,
+    };
+    let label = t.instrument.label();
+    let was = Some(&label).filter(|_| known && t.mine.is_none()).and_then(|l| super::instrument_from(l))?;
+    (was != t.instrument).then_some(label)
+}
+
 impl App {
     /// The track being worked on, if it's one whose sound can be.
     fn bench(&self) -> Option<&Track> {
@@ -1167,7 +1181,8 @@ impl App {
             }
             r = r.push(word("Keep going while held", s.hold, hue(Page::Recording), Message::SampleHold(id)));
         }
-        r.push(word("Surprise me", false, GREY, Message::Surprise(id)))
+        r.push(as_it_came(t).map(|_| word("Put it back", false, GREY, Message::PutBack(id))))
+            .push(word("Surprise me", false, GREY, Message::Surprise(id)))
             .push(word_in("Save this sound", WHITE, Message::KeepSound(Some(id))))
             .spacing(20)
             .into()

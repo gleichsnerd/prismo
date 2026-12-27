@@ -3034,6 +3034,38 @@ fn ready_made_by_asking() {
     }
 }
 
+/// A sound that's been changed says so, says it's kept, and can be put back.
+#[test]
+fn a_changed_sound() {
+    use prismo_daw::model::Instrument;
+    use prismo_daw::ui::View;
+    let kept = "Your changes are kept with this song. Save this sound to use it in others.";
+    let own = Instrument::prism(Some("Pluck"));
+    for (inst, knob) in
+        [(own, "f1_cutoff"), (Instrument::sampler("Grand piano"), "cutoff"), (Instrument::kit(), "level")]
+    {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::AddTrack(Kind::Instrument, inst));
+        let id = app.track.unwrap();
+        let _ = app.update(Message::SetView(View::Studio));
+        let was = app.set.tracks[0].instrument.clone();
+        app.status.clear();
+        drive(&mut app, |ui| assert!(ui.find("Put it back").is_err() && ui.find(kept).is_err(), "{knob}"));
+        let p = prismo_daw::params::instrument(&was).iter().find(|p| p.id.contains(knob)).expect(knob);
+        let _ = app.update(Message::InstParam(id, p.id.to_string(), p.min + (p.max - p.min) * 0.37));
+        let _ = app.update(Message::Released);
+        app.status.clear();
+        drive(&mut app, |ui| assert!(ui.find(kept).is_ok()));
+        shot(&app, "studio-changed");
+        drive(&mut app, |ui| {
+            ui.click("Put it back").unwrap();
+        });
+        assert_eq!(app.set.tracks[0].instrument, was);
+        let _ = app.update(Message::Undo);
+        assert_ne!(app.set.tracks[0].instrument, was);
+    }
+}
+
 #[test]
 fn a_crossfader_when_its_wanted() {
     use prismo_daw::ui::View;
