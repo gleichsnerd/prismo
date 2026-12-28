@@ -97,6 +97,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         OpenPalette => ("Find any command by typing what you want to do", ""),
         Help(None) => ("Close this", ""),
         Help(Some(p)) if *p == super::help::SHEET => ("Every shortcut, and what it does", ""),
+        Help(Some(p)) if *p == super::help::REFERENCE => ("Everything you can write in Wish, with examples", ""),
         Help(Some(p)) if *p + 1 == super::help::SHEET => {
             ("Learn to make music by writing code, a little at a time", "")
         }
@@ -332,6 +333,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         SnapshotRemove(_) => ("Forget this mix", ""),
         ScriptRun => ("Run the script. Running it again swaps loops over in time", ""),
         ScriptStop => ("Stop the script's loops", ""),
+        CodeLine(..) => ("Go to the line that's gone wrong", ""),
         ScriptBake => ("Write what the script plays into clips you can edit", ""),
         SaveWish(_) => ("Save this script as a file", ""),
         UseScript(_) => ("Copy it into the Wish tab, ready to run", ""),

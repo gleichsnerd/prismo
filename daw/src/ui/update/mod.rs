@@ -18,7 +18,7 @@ mod notes;
 mod playing;
 mod recording;
 mod recordings;
-mod scripts;
+pub(super) mod scripts;
 mod setup;
 mod song;
 mod sounds;
@@ -561,6 +561,7 @@ fn area(message: &Message) -> Area {
         | M::ScriptRun
         | M::ScriptStop
         | M::ScriptBake
+        | M::CodeLine(..)
         | M::ReplInput(..)
         | M::ReplRun => Area::Scripts,
     }

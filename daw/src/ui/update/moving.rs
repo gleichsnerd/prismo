@@ -199,7 +199,7 @@ impl App {
     fn set_mod_expression(&mut self, track: u64, m: u64, text: String) {
         let table = wish::Runtime::new().table(&text, 256);
         if let Err(e) = &table {
-            self.status = format!("Wish: {e}");
+            self.status = e.to_string();
         }
         self.gesture(|s| {
             if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m))

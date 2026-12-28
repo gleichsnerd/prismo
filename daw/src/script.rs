@@ -7,12 +7,12 @@
 //! by [`apply`]. The same pieces render a script offline ([`bake`]).
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use rtrb::Producer;
-use wish::{Call, Event, ParamInfo, Runtime, TrackInfo};
+use wish::{Call, Event, Names, ParamInfo, Runtime, Said, TrackInfo, Trouble};
 
 use crate::audio::Shared;
 use crate::model::{Instrument, Kind, Marker, Note, Set};
@@ -43,7 +43,7 @@ pub enum ToScript {
 
 pub enum FromScript {
     Calls(Vec<Call>),
-    Log(Vec<String>),
+    Log(Vec<Said>),
     Loops(Vec<String>),
 }
 
@@ -72,12 +72,42 @@ pub fn runtime() -> Runtime {
         }
     }
     w.set_patches(params, factory);
+    w.set_names(Names {
+        instrument: Some(is_a_sound),
+        instruments: Some(crate::ui::choices),
+        device: Some(|kind| crate::devices::spec(kind).is_some()),
+        devices: crate::devices::all().iter().map(|d| d.kind.to_string()).collect(),
+    });
     w
+}
+
+/// Whether there's an instrument of this name, and a sound if it's one of the synth's.
+fn is_a_sound(label: &str) -> bool {
+    match crate::ui::instrument_from(label) {
+        Some(Instrument::Prism { patch: Some(p), .. }) => {
+            crate::instrument::PRISM_PATCHES.iter().any(|x| x.0 == p) || crate::sounds::SYNTH.iter().any(|x| x.1 == p)
+        }
+        i => i.is_some(),
+    }
+}
+
+/// The ids of an instrument's parameters, kept from one time to the next.
+fn param_ids(i: &Instrument) -> Option<Arc<[String]>> {
+    static KNOWN: OnceLock<Mutex<HashMap<usize, Arc<[String]>>>> = OnceLock::new();
+    let specs = crate::params::instrument(i);
+    // (A plugin that couldn't be loaded has none, which says nothing of what it has.)
+    if specs.is_empty() {
+        return None;
+    }
+    let mut known = KNOWN.get_or_init(Default::default).lock().ok()?;
+    let ids = known.entry(specs.as_ptr() as usize).or_insert_with(|| specs.iter().map(|p| p.id.clone()).collect());
+    Some(ids.clone())
 }
 
 pub fn tracks(set: &Set) -> Vec<TrackInfo> {
     set.tracks
         .iter()
+        .chain([&set.master])
         .map(|t| TrackInfo {
             name: t.name.clone(),
             kind: format!("{:?}", t.kind).to_lowercase(),
@@ -86,6 +116,7 @@ pub fn tracks(set: &Set) -> Vec<TrackInfo> {
             pan: t.pan,
             mute: t.mute,
             solo: t.solo,
+            params: (t.kind == Kind::Instrument).then(|| param_ids(&t.instrument)).flatten(),
         })
         .collect()
 }
@@ -138,21 +169,12 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                     match from_ui.try_recv() {
                         Ok(ToScript::Run(src)) => {
                             w.set_tracks(tracks(&set));
-                            match w.run(&src, "script") {
-                                Ok(()) => {
-                                    let _ =
-                                        to_ui.send(FromScript::Log(vec![format!("ran · {} loops", w.loops().len())]));
-                                }
-                                Err(e) => {
-                                    let _ = to_ui.send(FromScript::Log(vec![e]));
-                                }
-                            }
+                            let _ = to_ui.send(FromScript::Log(vec![ran(&mut w, &src)]));
                             let _ = to_ui.send(FromScript::Loops(w.loops()));
                         }
                         Ok(ToScript::Eval(line)) => {
                             w.set_tracks(tracks(&set));
-                            let r = w.eval(&line).unwrap_or_else(|e| e);
-                            let _ = to_ui.send(FromScript::Log(vec![format!("> {line}"), r]));
+                            let _ = to_ui.send(FromScript::Log(typed(&mut w, &line)));
                             let _ = to_ui.send(FromScript::Loops(w.loops()));
                         }
                         Ok(ToScript::Stop) => {
@@ -224,6 +246,29 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
         })
         .expect("the script thread starts");
     Script { tx, rx }
+}
+
+/// Run a song's script, and how that went.
+pub fn ran(w: &mut Runtime, source: &str) -> Said {
+    match w.run(source, "script") {
+        Ok(()) => Said::Words(match w.loops().len() {
+            1 => "Ran it: 1 loop".into(),
+            n => format!("Ran it: {n} loops"),
+        }),
+        Err(e) => Said::Trouble(e),
+    }
+}
+
+/// Run a line that's been typed: the line, what it said, and what it came to.
+pub fn typed(w: &mut Runtime, line: &str) -> Vec<Said> {
+    let came_to = match w.eval(line) {
+        Ok(v) => Said::Words(v),
+        Err(e) => Said::Trouble(e),
+    };
+    let mut all = vec![Said::Words(format!("> {line}"))];
+    all.extend(w.take_log());
+    all.extend(Some(came_to).filter(|c| *c != Said::Words(String::new())));
+    all
 }
 
 /// A note's name as Wish writes it (c3 is 60).
@@ -347,10 +392,11 @@ fn ident(name: &str) -> String {
 pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
     let mut problems = Vec::new();
     let id_of = |set: &Set, name: &str| set.tracks.iter().find(|t| t.name == name).map(|t| t.id);
+    let master = |n: &str| (n == "Master").then_some(crate::model::MASTER);
     for c in calls {
         match c {
             Call::Tempo(b) => set.tempo = b.clamp(20.0, 400.0),
-            Call::Volume(n, v) | Call::Pan(n, v) => match id_of(set, n) {
+            Call::Volume(n, v) | Call::Pan(n, v) => match id_of(set, n).or(master(n)) {
                 Some(id) => {
                     let t = set.track_mut(id).unwrap();
                     if matches!(c, Call::Volume(..)) {
@@ -359,14 +405,14 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                         t.pan = v.clamp(-1.0, 1.0)
                     }
                 }
-                None => problems.push(format!("no track {n}")),
+                None => problems.push(format!("There's no track called {n}")),
             },
-            Call::Mute(n, v) | Call::Solo(n, v) => match id_of(set, n) {
+            Call::Mute(n, v) | Call::Solo(n, v) => match id_of(set, n).or(master(n)) {
                 Some(id) => {
                     let t = set.track_mut(id).unwrap();
                     if matches!(c, Call::Mute(..)) { t.mute = *v } else { t.solo = *v }
                 }
-                None => problems.push(format!("no track {n}")),
+                None => problems.push(format!("There's no track called {n}")),
             },
             Call::Instrument(n, label) => match (id_of(set, n), crate::ui::instrument_from(label)) {
                 (Some(id), Some(inst)) => {
@@ -374,7 +420,7 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                     t.instrument = inst;
                     t.mine = label.strip_prefix(crate::mine::MINE).map(Into::into);
                 }
-                _ => problems.push(format!("can't set {n} to {label}")),
+                _ => problems.push(format!("{n} can't be set to {label}")),
             },
             Call::Patch(n, base, values) => match id_of(set, n) {
                 Some(id) => {
@@ -382,11 +428,11 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                     t.instrument = Instrument::Prism { patch: base.clone(), values: values.clone(), drawn: None };
                     t.mine = None;
                 }
-                None => problems.push(format!("no track {n}")),
+                None => problems.push(format!("There's no track called {n}")),
             },
             Call::Param(n, pid, v) => match id_of(set, n) {
                 Some(id) => set.track_mut(id).unwrap().instrument.set_value(pid, *v),
-                None => problems.push(format!("no track {n}")),
+                None => problems.push(format!("There's no track called {n}")),
             },
             Call::Clip(n, start, length, notes, name) => match player(set, n).map(|t| t.id) {
                 Some(id) => {
@@ -407,7 +453,7 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                             .collect();
                     }
                 }
-                None => problems.push(format!("no track called {n} that plays notes")),
+                None => problems.push(format!("There's no track called {n} that plays notes")),
             },
             Call::Add(n, label) => {
                 if id_of(set, n).is_none() {
@@ -423,15 +469,12 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                     set.add_track_of(n, kind, inst);
                 }
             }
-            Call::Device(n, kind) => {
-                let id = if n == "Master" { Some(crate::model::MASTER) } else { id_of(set, n) };
-                match id {
-                    Some(id) if crate::devices::spec(kind).is_some() => {
-                        set.add_device(id, kind);
-                    }
-                    _ => problems.push(format!("can't put {kind} on {n}")),
+            Call::Device(n, kind) => match id_of(set, n).or(master(n)) {
+                Some(id) if crate::devices::spec(kind).is_some() => {
+                    set.add_device(id, kind);
                 }
-            }
+                _ => problems.push(format!("{kind} can't be put on {n}")),
+            },
             Call::Marker(n, b) => {
                 set.markers.push(Marker { beat: *b, name: n.clone() });
                 set.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
@@ -442,17 +485,23 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
     problems
 }
 
-/// Run a script against a set and write what its loops play from `from` to `to` into clips
-/// (one per track, named "Wish"): a script frozen into the arrangement, and how a script
-/// renders offline. Returns the log.
 /// A clip written as Wish: `code` is the body of a loop as long as the clip, `t` its cursor;
 /// what it plays on `track` becomes the clip's notes. `round` picks which time round (each one
-/// rolls its chances again).
-pub fn clip_notes(set: &Set, track: u64, code: &str, length: f64, round: u32) -> Result<Vec<Note>, String> {
+/// rolls its chances again). With the notes, whatever's amiss that didn't stop them.
+pub fn clip_notes(
+    set: &Set,
+    track: u64,
+    code: &str,
+    length: f64,
+    round: u32,
+) -> Result<(Vec<Note>, Option<Trouble>), Trouble> {
     let mut w = runtime();
     w.set_tracks(tracks(set));
     let here = set.track(track).map(|t| t.name.clone()).unwrap_or_default();
-    let src = format!("local here = {here:?}\nseq.loop(\"__clip\", {{every = {length}}}, function(t)\n{code}\nend)");
+    // By itself first, so that what's said of it is about what was written and no more. And then
+    // what's put round it is on its first line, so that the lines are counted as they're seen.
+    w.check(code, "clip")?;
+    let src = format!("local here = {here:?} seq.loop(\"clip\", {{every = {length}}}, function(t) {code}\nend)");
     w.run(&src, "clip")?;
     let _ = w.take_calls();
     w.seek(0.0);
@@ -461,8 +510,9 @@ pub fn clip_notes(set: &Set, track: u64, code: &str, length: f64, round: u32) ->
         let _ = w.tick(0.0, from);
     }
     let events = w.tick(from, from + length);
-    if let Some(e) = w.take_log().into_iter().next() {
-        return Err(e);
+    let said = w.take_log().into_iter().find_map(|s| if let Said::Trouble(t) = s { Some(t) } else { None });
+    if said.as_ref().is_some_and(|t| t.within.is_some()) {
+        return Err(said.map(|t| Trouble { within: None, ..t }).unwrap_or_default());
     }
     let mut notes = vec![];
     for e in &events {
@@ -473,28 +523,22 @@ pub fn clip_notes(set: &Set, track: u64, code: &str, length: f64, round: u32) ->
             notes.push(Note { key, start: beat - from, length: len, velocity, ..Default::default() });
         }
     }
-    Ok(notes)
+    Ok((notes, said))
 }
 
-pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<String>, String> {
+/// Run a script against a set and write what its loops play from `from` to `to` into clips
+/// (one per track, named "Wish"): a script frozen into the arrangement, and how a script
+/// renders offline. Returns the log.
+pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<Said>, Trouble> {
     let mut w = runtime();
     w.set_tracks(tracks(set));
     w.run(source, "script")?;
-    let mut log = apply(set, &w.take_calls());
+    let mut log = w.take_log();
+    log.extend(apply(set, &w.take_calls()).into_iter().map(Said::Words));
     w.set_tracks(tracks(set));
     w.seek(from);
     let events = w.tick(from, to);
     log.extend(w.take_log());
-    for e in &events {
-        if let Event::Note { track, .. } = e
-            && player(set, track).is_none()
-        {
-            let said = format!("no track called {track} that plays notes");
-            if !log.contains(&said) {
-                log.push(said);
-            }
-        }
-    }
     let mut by_track: HashMap<u64, Vec<Note>> = HashMap::new();
     for e in &events {
         if let Some(Played::Note { track, beat, key, velocity, length }) = resolve(set, e)
@@ -530,7 +574,7 @@ mod tests {
         s.add_track_of("Drums", Kind::Audio, Instrument::kit());
         let src = "seq.loop(\"d\", {every = 1}, function(t) t:play(\"Drums\", \"c1\") end)";
         let log = bake(&mut s, src, 0.0, 4.0).unwrap();
-        assert!(s.tracks[0].clips.is_empty() && log.len() == 1 && log[0].contains("Drums"), "{log:?}");
+        assert!(s.tracks[0].clips.is_empty() && log.len() == 1 && log[0].to_string().contains("Drums"), "{log:?}");
         s.add_track_of("Drums", Kind::Instrument, Instrument::kit());
         assert!(bake(&mut s, src, 0.0, 4.0).unwrap().is_empty());
         assert!(s.tracks[0].clips.is_empty() && s.tracks[1].clips[0].notes.len() == 4);
@@ -628,7 +672,7 @@ mod tests {
             let mut s = Set::demo();
             let before: usize = s.tracks.iter().map(|t| t.clips.len()).sum();
             let log = bake(&mut s, code, 0.0, 8.0).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert!(!log.iter().any(|l| l.contains("error") || l.contains("attempt")), "{name}: {log:?}");
+            assert!(!log.iter().any(|l| matches!(l, Said::Trouble(_))), "{name}: {log:?}");
             let _ = before;
         }
     }

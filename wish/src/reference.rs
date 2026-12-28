@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! Everything there is to write in Wish: what Prismo's Help shows, what docs/reference.md is
+//! made from (`make docs`), and where a misspelt name's meaning is looked up. The tests run
+//! every example here, and hold the list to what there really is.
+
+/// Some of Wish that goes together.
+pub struct Section {
+    pub title: &'static str,
+    pub about: &'static str,
+    pub entries: &'static [Entry],
+}
+
+/// One thing to write.
+pub struct Entry {
+    /// How it's written, with what goes in it.
+    pub how: &'static str,
+    pub what: &'static str,
+    /// What can go in its braces, and what each does.
+    pub options: &'static [(&'static str, &'static str)],
+    pub example: &'static str,
+}
+
+impl Entry {
+    /// Its name alone: "t:play".
+    pub fn name(&self) -> &'static str {
+        self.how.split(['(', ' ']).next().unwrap_or(self.how)
+    }
+}
+
+/// Every name there is.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    SECTIONS.iter().flat_map(|s| s.entries).map(Entry::name)
+}
+
+const fn e(how: &'static str, what: &'static str, example: &'static str) -> Entry {
+    Entry { how, what, options: &[], example }
+}
+
+const fn with(
+    how: &'static str,
+    what: &'static str,
+    options: &'static [(&'static str, &'static str)],
+    example: &'static str,
+) -> Entry {
+    Entry { how, what, options, example }
+}
+
+pub const SECTIONS: &[Section] = &[
+    Section {
+        title: "Loops",
+        about: "A loop is some code that runs every so many beats while the song plays. Run it again with the same name \
+                and the new one takes over on its next turn.",
+        entries: &[
+            with(
+                "seq.loop(name, {every = beats}, function(t) … end)",
+                "Starts a loop, or changes the one with that name.",
+                &[
+                    ("every", "how many beats before it goes round again (1)"),
+                    ("offset", "how many beats later than the bar it starts (0)"),
+                ],
+                "seq.loop(\"hats\", {every = 1}, function(t)\n  t:play(\"Drums\", \"f#1\")\nend)",
+            ),
+            e("seq.stop(name)", "Stops a loop. With no name, stops them all.", "seq.stop(\"hats\")"),
+            e("seq.loops()", "The names of the loops that are running.", "print(#seq.loops())"),
+            e("seq.tempo(bpm)", "Sets how fast the song goes, in beats a minute.", "seq.tempo(118)"),
+        ],
+    },
+    Section {
+        title: "In a loop",
+        about: "t is where the loop has got to. It starts at the beginning of each turn, and what you play goes there. \
+                A track is its name, or what host.track gives you.",
+        entries: &[
+            with(
+                "t:play(track, note, {…})",
+                "Plays a note, or a chord if you give it a list.",
+                &[
+                    ("len", "how long it lasts, in beats (0.25)"),
+                    ("vel", "how hard it's played, from 0 to 1 (0.8)"),
+                    ("at", "how many beats after t (0)"),
+                ],
+                "seq.loop(\"chord\", {every = 4}, function(t)\n  t:play(\"Pad\", {\"a2\", \"c3\", \"e3\"}, {len = 3.5, vel = 0.6})\nend)",
+            ),
+            with(
+                "t:steps(track, steps, {…})",
+                "Plays a row of notes, spread evenly over the loop. ~ is a rest, and notes in [ ] share one step.",
+                &[
+                    ("len", "how much of its step each note fills (0.9)"),
+                    ("vel", "how hard they're played, from 0 to 1 (0.8)"),
+                    ("over", "how many beats they're spread over (the whole loop)"),
+                ],
+                "seq.loop(\"bass\", {every = 4}, function(t)\n  t:steps(\"Bass\", \"a1 ~ a1 [c2 e2]\")\nend)",
+            ),
+            with(
+                "t:euclid(track, note, hits, steps, {…})",
+                "Plays one note so many times, spread as evenly as they'll go over so many steps.",
+                &[
+                    ("rotate", "starts so many steps further round (0)"),
+                    ("len", "how much of its step each note fills (0.5)"),
+                    ("vel", "how hard it's played, from 0 to 1 (0.8)"),
+                    ("over", "how many beats they're spread over (the whole loop)"),
+                ],
+                "seq.loop(\"kick\", {every = 4}, function(t)\n  t:euclid(\"Drums\", \"c1\", 5, 16)\nend)",
+            ),
+            e(
+                "t:wait(beats)",
+                "Moves t on, so what comes next plays later.",
+                "seq.loop(\"two\", {every = 2}, function(t)\n  t:play(\"Bass\", \"a1\"):wait(1.5):play(\"Bass\", \"c2\")\nend)",
+            ),
+            e(
+                "t:at(beat)",
+                "Moves t to a beat of the loop, counting from 0.",
+                "seq.loop(\"late\", {every = 4}, function(t)\n  t:at(3):play(\"Keys\", \"e4\")\nend)",
+            ),
+            e(
+                "t:every(n, offset)",
+                "True on every nth turn, from the first. With an offset, from that many turns later.",
+                "seq.loop(\"fill\", {every = 4}, function(t)\n  if t:every(4, 3) then t:steps(\"Drums\", \"d1 d1 d1 d1\") end\nend)",
+            ),
+            e(
+                "t:chance(p)",
+                "True some of the time: 0 is never, 0.5 is half the time and 1 is always.",
+                "seq.loop(\"maybe\", {every = 1}, function(t)\n  if t:chance(0.3) then t:play(\"Keys\", \"g4\") end\nend)",
+            ),
+            e(
+                "t:pick(list)",
+                "One of a list, at random.",
+                "seq.loop(\"tune\", {every = 1}, function(t)\n  t:play(\"Keys\", t:pick({\"e4\", \"g4\", \"a4\"}))\nend)",
+            ),
+            e(
+                "t:rand(low, high)",
+                "A number at random between two. With none, it's between 0 and 1.",
+                "seq.loop(\"soft\", {every = 1}, function(t)\n  t:play(\"Keys\", \"e4\", {vel = t:rand(0.3, 0.7)})\nend)",
+            ),
+            e(
+                "t:set(track, control, value)",
+                "Sets one of a sound's controls at that moment.",
+                "seq.loop(\"dark\", {every = 8}, function(t)\n  t:set(\"Bass\", \"f1_cutoff\", 300)\nend)",
+            ),
+            with(
+                "t:ramp(track, control, from, to, {…})",
+                "Moves one of a sound's controls smoothly from one value to another.",
+                &[
+                    ("over", "how many beats it takes (the whole loop)"),
+                    ("steps", "how many small moves it's made of (16)"),
+                ],
+                "seq.loop(\"open\", {every = 8}, function(t)\n  t:ramp(\"Bass\", \"f1_cutoff\", 300, 2400)\nend)",
+            ),
+            e(
+                "t.n",
+                "How many turns the loop has had: 0 on the first.",
+                "seq.loop(\"roots\", {every = 4}, function(t)\n  local roots = {\"a1\", \"f1\", \"c2\", \"g1\"}\n  t:play(\"Bass\", roots[t.n % 4 + 1], {len = 3})\nend)",
+            ),
+            e(
+                "t.period",
+                "How many beats long the loop is.",
+                "seq.loop(\"hold\", {every = 8}, function(t)\n  t:play(\"Pad\", \"a2\", {len = t.period})\nend)",
+            ),
+            e(
+                "t.start",
+                "The beat of the song that this turn began on.",
+                "seq.loop(\"later\", {every = 4}, function(t)\n  if t.start >= 16 then t:play(\"Keys\", \"c4\") end\nend)",
+            ),
+            e(
+                "t.pos",
+                "The beat of the song that t is at now.",
+                "seq.loop(\"where\", {every = 4}, function(t)\n  t:wait(1)\n  print(t.pos)\nend)",
+            ),
+        ],
+    },
+    Section {
+        title: "Notes and patterns",
+        about: "A note is a letter, then # or b if it needs one, then a number for how high: c3 is middle C. The kit's \
+                drums are notes too: c1 is the kick, d1 the snare and f#1 the closed hat.",
+        entries: &[
+            e(
+                "key(note)",
+                "A note's number, from 0 to 127. Add 12 and it's an octave higher.",
+                "print(key(\"c3\") + 12)",
+            ),
+            e(
+                "pattern.parse(steps)",
+                "Turns a row of notes into a list, to change before t:steps plays it.",
+                "local riff = pattern.parse(\"a1 ~ c2 e2\")",
+            ),
+            e("pattern.rev(list)", "The same list backwards.", "local back = pattern.rev(pattern.parse(\"a1 c2 e2\"))"),
+            e(
+                "pattern.rotate(list, n)",
+                "The same list, begun n steps further on.",
+                "local later = pattern.rotate(pattern.parse(\"a1 c2 e2 g2\"), 1)",
+            ),
+            e(
+                "pattern.euclid(hits, steps, rotate)",
+                "A list of true and false, with the trues spread as evenly as they'll go.",
+                "local beat = pattern.euclid(3, 8)",
+            ),
+        ],
+    },
+    Section {
+        title: "Sounds",
+        about: "A patch is all the settings of one of Prismo's own synth sounds. Changing one is heard once you give it \
+                to a track.",
+        entries: &[
+            e(
+                "patch.load(name)",
+                "One of Prismo's sounds, to change.",
+                "local p = patch.load(\"Reese\")\nhost.track(\"Bass\").patch = p",
+            ),
+            e("patch.new()", "A plain sound to build up from.", "local p = patch.new()"),
+            e(
+                "p.control = value",
+                "Changes one of a sound's controls. Those with choices take the choice's name.",
+                "local p = patch.new()\np.f1_cutoff = 1200\np.f1_type = \"ladder\"",
+            ),
+            e(
+                "p.group.control = value",
+                "The same, a group at a time: p.a, p.f1, p.lfo[3], p.fx[2].",
+                "local p = patch.new()\np.a.unison = 7",
+            ),
+            e(
+                "p:mutate(amount, group)",
+                "A new sound that's a little different: 0.05 is a nudge, and 0.5 is wild. With a group, only that changes.",
+                "local odd = patch.load(\"Reese\"):mutate(0.1, \"f1\")",
+            ),
+            e(
+                "patch.morph(a, b, t)",
+                "A sound between two others: 0 is the first, and 1 the second.",
+                "local half = patch.morph(patch.new(), patch.load(\"Reese\"), 0.5)",
+            ),
+            e(
+                "p:copy()",
+                "The same sound again, to change on its own.",
+                "local p = patch.load(\"Reese\")\nlocal q = p:copy()",
+            ),
+            e(
+                "p:values()",
+                "The controls that have been changed, and what to.",
+                "print(patch.load(\"Reese\"):values().f1_cutoff)",
+            ),
+            e("patch.params()", "The names of all the controls there are.", "print(#patch.params())"),
+        ],
+    },
+    Section {
+        title: "Your song",
+        about: "host is Prismo itself. What it does to your song can be undone like anything else.",
+        entries: &[
+            e(
+                "host.track(name)",
+                "One of your tracks. The mixer's last one is \"Master\".",
+                "local bass = host.track(\"Bass\")",
+            ),
+            e(
+                "host.tracks()",
+                "The names of all your tracks.",
+                "for i, name in ipairs(host.tracks()) do print(name) end",
+            ),
+            e(
+                "host.add(name, sound)",
+                "Adds a track, if there isn't one with that name. The sound is as it's called in Prismo, or a patch, or \
+                 \"Audio\".",
+                "host.add(\"Lead\", \"Prism · Pluck\")\nhost.add(\"More drums\", \"Kit\")",
+            ),
+            e("host.marker(name, beat)", "Names a part of the song, from that beat on.", "host.marker(\"Drop\", 16)"),
+            e("host.tempo(bpm)", "The same as seq.tempo.", "host.tempo(96)"),
+            e("host.command(name)", "Does anything that Find can, by its name there.", "host.command(\"Undo\")"),
+            e("host.play()", "Plays the song.", "host.play()"),
+            e("host.stop()", "Stops it.", "host.stop()"),
+            e("host.has(name)", "Whether host can do something, by name.", "print(host.has(\"marker\"))"),
+        ],
+    },
+    Section {
+        title: "A track",
+        about: "What you can do with a track from host.track or host.add. Read any of these too: print(track.volume).",
+        entries: &[
+            e(
+                "track.volume = dB",
+                "How loud it is: 0 is as it was made, and -70 is silent.",
+                "host.track(\"Bass\").volume = -6",
+            ),
+            e(
+                "track.pan = place",
+                "Where it is: -1 is left, 0 the middle and 1 right.",
+                "host.track(\"Keys\").pan = 0.3",
+            ),
+            e("track.mute = true", "Silences it.", "host.track(\"Pad\").mute = true"),
+            e("track.solo = true", "Silences all the others.", "host.track(\"Bass\").solo = false"),
+            e(
+                "track.instrument = sound",
+                "What it plays with, as it's called in Prismo.",
+                "host.track(\"Keys\").instrument = \"Prism · Pluck\"",
+            ),
+            e(
+                "track.patch = patch",
+                "What it plays with, from a patch.",
+                "host.track(\"Bass\").patch = patch.load(\"Reese\")",
+            ),
+            e("track.name", "What it's called.", "print(host.track(\"Bass\").name)"),
+            e(
+                "track.kind",
+                "What it's for: \"instrument\", \"audio\", \"group\" or \"return\".",
+                "print(host.track(\"Bass\").kind)",
+            ),
+            e(
+                "track:clip(start, length, notes, name)",
+                "Adds a clip. Its notes are a row of steps, or a list with each one's note, start, length and how hard.",
+                "local bass = host.track(\"Bass\")\nbass:clip(0, 4, \"a1 ~ c2 e2\")\nbass:clip(4, 4, {{\"a1\", 0, 2, 0.9}, {\"e2\", 2, 1}}, \"Answer\")",
+            ),
+            e(
+                "track:set(control, value)",
+                "Sets one of its sound's controls.",
+                "host.track(\"Bass\"):set(\"f1_cutoff\", 800)",
+            ),
+            e("track:device(kind)", "Adds an effect.", "host.track(\"Master\"):device(\"limiter\")"),
+        ],
+    },
+    Section {
+        title: "A MIDI controller",
+        about: "Say what the knobs and keys of a controller do. It goes on until you run something else in their place, \
+                or clear it.",
+        entries: &[
+            e(
+                "midi.cc(number, function(v) … end, channel)",
+                "What a knob or slider does. v goes from 0 to 1.",
+                "midi.cc(21, function(v)\n  host.track(\"Bass\").volume = -40 + v * 40\nend)",
+            ),
+            e(
+                "midi.note(function(note, vel, on) … end, channel)",
+                "What a key does as it's pressed (on is true) and let go.",
+                "midi.note(function(note, vel, on)\n  if on then print(note) end\nend)",
+            ),
+            e(
+                "midi.on(function(status, a, b) … end)",
+                "Everything it sends, just as it comes.",
+                "midi.on(function(status, a, b) print(status, a, b) end)",
+            ),
+            e("midi.clear()", "Forgets all of these.", "midi.clear()"),
+        ],
+    },
+    Section {
+        title: "Wish itself",
+        about: "Wish is the language Lua with all this added, so everything in Lua works too. A script that runs for \
+                more than a few seconds is stopped.",
+        entries: &[
+            e("-- words", "A comment: Wish leaves it alone.", "-- the quiet part"),
+            e("local name = value", "Gives something a name, to use again.", "local root = \"a1\""),
+            e("print(…)", "Writes in the console, to see what something is.", "print(\"here\", 1 + 1)"),
+            e(
+                "if … then … else … end",
+                "Does one thing or another. == asks if two are the same, and ~= if they aren't.",
+                "if #host.tracks() == 0 then\n  print(\"empty\")\nelse\n  print(\"not empty\")\nend",
+            ),
+            e(
+                "for i = 1, 4 do … end",
+                "Does something so many times.",
+                "for i = 1, 4 do\n  host.marker(\"Part \" .. i, (i - 1) * 16)\nend",
+            ),
+            e(
+                "for i, x in ipairs(list) do … end",
+                "Does something with each thing in a list.",
+                "for i, note in ipairs({\"a1\", \"c2\"}) do\n  print(i, note)\nend",
+            ),
+            e("a .. b", "Joins words together.", "print(\"Part \" .. 2)"),
+        ],
+    },
+];
+
+/// The whole of it as a page to read.
+pub fn page() -> String {
+    let mut out = String::from(
+        "# Everything you can write in Wish\n\n\
+         <!-- Made from src/reference.rs by `make docs`. Change it there. -->\n\n\
+         This is in Prismo as well: press **?**, then **Wish reference**. What's in brackets after an option is what \
+         you get if you leave it out.\n\n",
+    );
+    for s in SECTIONS {
+        out += &format!("- [{}](#{})\n", s.title, s.title.to_lowercase().replace(' ', "-"));
+    }
+    for s in SECTIONS {
+        out += &format!("\n## {}\n\n{}\n", s.title, s.about);
+        for e in s.entries {
+            out += &format!("\n### `{}`\n\n{}\n", e.how, e.what);
+            if !e.options.is_empty() {
+                out += "\n";
+                e.options.iter().for_each(|(name, what)| out += &format!("- `{name}`: {what}\n"));
+            }
+            out += &format!("\n```lua\n{}\n```\n", e.example);
+        }
+    }
+    out
+}

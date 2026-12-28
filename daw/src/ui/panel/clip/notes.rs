@@ -190,8 +190,12 @@ impl App {
 
     /// The clip as code, to change it that way.
     fn code_box(&self) -> Element<'_, Message> {
-        let code =
-            iced::widget::text_editor(&self.clip_code).on_action(Message::ClipCode).font(MONO).size(12).height(96);
+        let code = iced::widget::text_editor(&self.clip_code)
+            .id(update::scripts::CLIP_CODE)
+            .on_action(Message::ClipCode)
+            .font(MONO)
+            .size(12)
+            .height(96);
         let line = row![
             say::page("This clip's notes as Wish", &self.clip_code, code),
             column![
@@ -200,7 +204,8 @@ impl App {
             ]
             .spacing(4),
         ];
-        container(line.spacing(8)).padding([0, 10]).into()
+        let trouble = self.clip_trouble.as_ref().map(|t| script::trouble(t, true));
+        container(iced::widget::column![line.spacing(8), trouble].spacing(6)).padding([0, 10]).into()
     }
 
     // ---- the strip under the notes

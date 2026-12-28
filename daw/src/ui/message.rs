@@ -887,6 +887,8 @@ pub enum Message {
     ScriptRun,
     ScriptStop,
     ScriptBake,
+    /// To a line of the script, or of the open clip's (true): the one something's wrong with.
+    CodeLine(bool, usize),
     ReplInput(String),
     ReplRun,
 }
