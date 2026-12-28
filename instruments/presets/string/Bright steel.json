@@ -8,7 +8,7 @@
   "detune": 6.0,
   "impulse": 0.85,
   "damp": 180.0,
-  "level": 0.699999988079071,
+  "level": 1.0,
   "env_attack": 0.5,
   "env_decay": 1000.0,
   "env_sustain": 1.0,

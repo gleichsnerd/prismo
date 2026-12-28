@@ -7,7 +7,7 @@
   "rattle": 0.1,
   "head": 1.0,
   "blare": 0.3,
-  "level": 0.699999988079071,
+  "level": 0.47,
   "env_attack": 250.0,
   "env_decay": 400.0,
   "env_sustain": 0.8500000238418579,

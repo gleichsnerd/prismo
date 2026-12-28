@@ -471,6 +471,19 @@ pub fn surprise(inst: &Instrument, seed: u64) -> Instrument {
                     turn(id, octaves, part);
                 }
             }
+            Instrument::Model { model, .. } => {
+                // What's its own; how it comes and goes and how loud it is are as they were.
+                for p in crate::params::main(inst).iter().filter(|p| !p.stepped()) {
+                    match p.id.as_str() {
+                        "level" | "env_attack" => {}
+                        "env_release" => turn(&p.id, 0.6, 0.0),
+                        // Its tones have to stay in tune with each other.
+                        "frequency" if model == "fm" => {}
+                        _ if p.log => turn(&p.id, 0.8, 0.0),
+                        _ => turn(&p.id, 0.0, 0.25),
+                    }
+                }
+            }
             Instrument::Own { .. } => {
                 for t in 2..=4 {
                     turn(&format!("t{t}_decay"), 1.5, 0.0);

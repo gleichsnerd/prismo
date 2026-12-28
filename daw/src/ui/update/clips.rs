@@ -396,7 +396,7 @@ impl App {
             let mut keys: Vec<u8> = clip.notes.iter().map(|n| n.key).collect();
             if keys.is_empty() {
                 keys.extend(match t.instrument {
-                    Instrument::Kit { .. } => [42, 42],
+                    _ if t.instrument.is_drums() => [42, 42],
                     // Where a first line's shown, to be filled in.
                     _ if low => [36, 48],
                     _ => [62, 62],

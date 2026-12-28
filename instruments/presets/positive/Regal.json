@@ -7,7 +7,7 @@
   "chiff": 0.1,
   "wind": 0.3,
   "tremulant": 0.0,
-  "level": 0.699999988079071,
+  "level": 0.25,
   "env_attack": 18.0,
   "env_decay": 100.0,
   "env_sustain": 1.0,

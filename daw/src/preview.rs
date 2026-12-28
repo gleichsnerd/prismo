@@ -28,14 +28,14 @@ pub enum Hear {
 impl Hear {
     /// Whether a track can take it, dragged there (what it can't gets a track of its own).
     pub fn suits(&self, t: &crate::model::Track) -> bool {
-        use crate::model::{Instrument, Kind};
+        use crate::model::Kind;
         match self {
             Hear::Sound(_) | Hear::Plugin { plays: true, .. } => t.kind == Kind::Instrument,
             Hear::Plugin { .. } => true,
             Hear::File(_) => t.kind == Kind::Audio,
             Hear::Pattern(i) => {
                 let drums = crate::patterns::ALL.get(*i).is_some_and(|p| p.part == crate::patterns::Part::Drums);
-                t.kind == Kind::Instrument && matches!(t.instrument, Instrument::Kit { .. }) == drums
+                t.kind == Kind::Instrument && t.instrument.is_drums() == drums
             }
         }
     }
@@ -74,7 +74,7 @@ fn phrase(inst: Instrument, tempo: f64) -> Set {
     let chopped = matches!(&inst, Instrument::Sampler { sample: Some(r), .. } if !r.chops.is_empty());
     let notes: &[(u8, f64, f64)] = if chopped {
         crate::studio::Tune::Order.notes(false)
-    } else if matches!(inst, Instrument::Kit { .. }) {
+    } else if inst.is_drums() {
         &[
             (36, 0.0, 0.25),
             (40, 0.0, 0.25),
@@ -107,7 +107,28 @@ fn phrase(inst: Instrument, tempo: f64) -> Set {
         ]
     };
     let mut s = Set { tempo, ..Set::default() };
+    let speaks = inst.wants_voice();
     let t = s.add_track("Preview", inst);
+    if speaks {
+        // It has nothing to say by itself: a beat says it, unheard but for that.
+        let beat = s.add_track("Voice", Instrument::kit());
+        if let Some(c) = s.add_clip(beat, 0.0, 4.0).and_then(|c| s.clip_mut(c)) {
+            let hit = |i: u8| Note {
+                key: if i % 4 == 2 { 38 } else { 42 + 4 * (i % 2) },
+                start: i as f64 * 0.5,
+                length: 0.25,
+                velocity: 0.9,
+                ..Default::default()
+            };
+            c.notes = (0..8).map(hit).collect();
+        }
+        if let Some(b) = s.track_mut(beat) {
+            b.mute = true;
+        }
+        if let Some(v) = s.track_mut(t).and_then(|t| t.instrument.voice_mut()) {
+            *v = Some(beat);
+        }
+    }
     if let Some(clip) = s.add_clip(t, 0.0, 4.0).and_then(|c| s.clip_mut(c)) {
         clip.notes = notes
             .iter()

@@ -128,6 +128,7 @@ pub(super) fn as_it_came(t: &Track) -> Option<String> {
     let known = match &t.instrument {
         Instrument::Prism { patch, .. } => patch.is_some(),
         Instrument::Own { sound, .. } => sound.is_some(),
+        Instrument::Model { .. } => true,
         Instrument::Kit { .. } => true,
         Instrument::Sampler { sample, .. } => sample.is_none(),
         _ => false,

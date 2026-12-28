@@ -7,7 +7,7 @@
   "rate": 4.0,
   "chorus": 1.0,
   "swamp": 0.8,
-  "level": 0.699999988079071,
+  "level": 1.0,
   "env_attack": 5.0,
   "env_decay": 100.0,
   "env_sustain": 1.0,

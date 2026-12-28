@@ -192,6 +192,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "MoveMarker" => "Move where a part begins",
         "SendPre" => "Change what a shared effect gets",
         "Sidechain" => "Choose what an effect listens to",
+        "SpeaksWith" => "Choose what a vocoder speaks with",
         "SliceEvery" | "SliceTransients" => "Slice a recording",
         "Snap" | "Grid" => "Change what clips snap to",
         "SnapshotRecall" | "SnapshotLaunch" => "Go to a saved mix",

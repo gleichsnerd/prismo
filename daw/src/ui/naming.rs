@@ -10,6 +10,7 @@ pub(super) fn called_after(inst: &Instrument) -> String {
         Instrument::Prism { patch, .. } => crate::sounds::group(patch.as_deref()).into(),
         i @ Instrument::Own { .. } => i.label().split(" · ").next().unwrap_or("Synth").into(),
         Instrument::Kit { .. } => "Drums".into(),
+        Instrument::Model { model, .. } => crate::models::get(model).map_or(model.clone(), |m| m.name.clone()),
         Instrument::Sampler { instrument, .. } if crate::real::INSTRUMENTS.contains(&instrument.as_str()) => {
             instrument.clone()
         }
