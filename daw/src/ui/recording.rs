@@ -27,10 +27,12 @@ struct PlayedOn {
 }
 
 /// A recording of a track, finished and read back.
-struct Taken {
-    track: u64,
-    file: PathBuf,
-    audio: Arc<Audio>,
+pub(super) struct Taken {
+    pub(super) track: u64,
+    pub(super) file: PathBuf,
+    pub(super) audio: Arc<Audio>,
+    /// Its file stopped before the recording did.
+    pub(super) cut: bool,
 }
 
 impl Taken {
@@ -41,14 +43,14 @@ impl Taken {
 
 /// What came of a recording.
 #[derive(Default)]
-struct Recorded {
+pub(super) struct Recorded {
     /// The new clips.
-    made: Vec<u64>,
+    pub(super) made: Vec<u64>,
     /// Notes put into clips that were there, with the clip.
     fresh: Vec<(u64, Note)>,
     /// What's said of those.
     added: Option<String>,
-    sounds: Vec<(u64, Arc<Audio>)>,
+    pub(super) sounds: Vec<(u64, Arc<Audio>)>,
     /// How many recordings it took the place of, and how many of those were kept as takes.
     gone: usize,
     kept: usize,
@@ -85,8 +87,14 @@ impl Recorded {
     }
 
     /// `at`: the beat it began at, how late it came in, and its rate.
-    fn lay_sound(&mut self, s: &mut Set, taken: &Taken, folder: Option<&Path>, (from, late, rate): (f64, f64, f64)) {
-        let Taken { track, file, audio } = taken;
+    pub(super) fn lay_sound(
+        &mut self,
+        s: &mut Set,
+        taken: &Taken,
+        folder: Option<&Path>,
+        (from, late, rate): (f64, f64, f64),
+    ) {
+        let Taken { track, file, audio, .. } = taken;
         let id = s.new_id();
         // One beside the project is written without its folder, so that they can be moved together.
         let beside = folder.and_then(|f| file.strip_prefix(f).ok()).unwrap_or(file);
@@ -230,6 +238,7 @@ impl App {
         self.status.clear();
         let end = self.playhead;
         let played = self.played_on_each(end);
+        let files: Vec<PathBuf> = self.rec_files.iter().map(|f| f.file.clone()).collect();
         let sounds = self.close_takes();
         let mut done = self.lay_recorded(&played, &sounds);
         let mut lately = done.made.clone();
@@ -239,6 +248,7 @@ impl App {
             }
         }
         self.played = Some((lately, std::time::Instant::now()));
+        forget_unfinished(&files);
         self.fresh = std::mem::take(&mut done.fresh);
         // With a clip looped to be built up, adding is what's meant; if it's only that the song goes
         // round, it may be another try.
@@ -298,24 +308,17 @@ impl App {
         let files = std::mem::take(&mut self.rec_files);
         let frames = std::mem::take(&mut self.rec_frames) / 2 / files.len().max(1);
         let mut taken = vec![];
-        for TakeFile { track, file, w, .. } in files {
-            let Some(mut w) = w else { continue };
-            // Whole frames only, or the file can't be finished.
-            if w.len() % 2 == 1 {
-                let _ = w.write_sample(0.0f32);
-            }
-            let finished = w.finalize();
+        for mut take in files {
+            let whole = take.finish();
+            let TakeFile { track, file, .. } = take;
             if frames == 0 {
                 self.status = "Nothing was recorded: it was stopped before it began".into();
                 let _ = std::fs::remove_file(&file);
-            } else if let Err(e) = finished {
-                // What there is of it is kept: it may still be saved by hand.
-                self.status = format!("Couldn't finish the recording ({e}). What there is: {}", file.display());
             } else if self.set.track(track).is_none() {
                 self.status = format!("Its track is gone. The recording is in {}", file.display());
             } else {
                 match pool::load(&file, self.rate) {
-                    Ok(audio) => taken.push(Taken { track, file, audio: Arc::new(audio) }),
+                    Ok(audio) => taken.push(Taken { track, file, audio: Arc::new(audio), cut: !whole }),
                     Err(e) => self.status = format!("Couldn't read the recording back: {e}"),
                 }
             }
@@ -352,6 +355,11 @@ impl App {
         // A Mac that hasn't let Prismo hear hands it silence, and says nothing.
         if !sounds.is_empty() && sounds.iter().all(|t| t.is_silent()) {
             self.status = format!("Couldn't hear anything. {}", mic_help());
+            return;
+        }
+        if sounds.iter().any(|t| t.cut) {
+            self.status =
+                "Couldn't record all of it: the disk may be full. What was recorded before that is here".into();
             return;
         }
         if nothing_played && self.view != View::Clips {

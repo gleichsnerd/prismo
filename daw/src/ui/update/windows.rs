@@ -59,6 +59,7 @@ impl App {
                 self.dirty = true;
                 self.after_history();
                 self.status = "That's how it was last. Save to keep it, or Undo to go back".into();
+                self.bring_back_takes();
                 return self.load_sounds();
             }
             Err(e) => self.status = format!("Couldn't open the backup: {e}"),

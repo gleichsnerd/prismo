@@ -127,9 +127,7 @@ impl App {
                 let more = if i == 0 { String::new() } else { format!("-{}", i + 1) };
                 let file = dir.join(format!("{}-{}-{stamp}{more}.wav", sanitize(&self.set.name), sanitize(&name)));
                 match hound::WavWriter::create(&file, spec) {
-                    Ok(w) => {
-                        self.rec_files.push(TakeFile { track: *id, file, w: Some(w), wave: vec![], coming: (0.0, 0) })
-                    }
+                    Ok(w) => self.rec_files.push(TakeFile::new(*id, file, Some(w))),
                     Err(e) => {
                         self.rec_files.clear();
                         self.status = format!("Can't record to disk: {e}");

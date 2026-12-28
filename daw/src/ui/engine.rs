@@ -537,21 +537,8 @@ impl App {
         if self.recording {
             self.rec_audio_from = p.shared.rec_from();
         }
-        while let Ok(x) = p.audio.pop() {
-            // A frame of each track in turn, left and right.
-            if !self.rec_files.is_empty() {
-                let i = self.rec_frames / 2 % self.rec_files.len();
-                if let Some(w) = &mut self.rec_files[i].w {
-                    let _ = w.write_sample(x);
-                }
-                let (f, each) = (&mut self.rec_files[i], self.rate as usize * 2 / WAVES);
-                f.coming = (f.coming.0.max(x.abs()), f.coming.1 + 1);
-                if f.coming.1 >= each {
-                    f.wave.push(std::mem::take(&mut f.coming).0);
-                }
-                self.rec_frames += 1;
-            }
-        }
+        let came: Vec<f32> = std::iter::from_fn(|| p.audio.pop().ok()).collect();
+        self.take_in(&came);
         if self.playing {
             self.peaked(loudest);
         }

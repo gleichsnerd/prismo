@@ -531,7 +531,7 @@ fn a_silent_microphone_is_said() {
         for i in 0..48000 {
             w.write_sample((i as f32 * 0.05).sin() * loud).unwrap();
         }
-        app.rec_files = vec![TakeFile { track: id, file, w: Some(w), wave: vec![], coming: (0.0, 0) }];
+        app.rec_files = vec![TakeFile::new(id, file, Some(w))];
         (app.rec_frames, app.recording, app.playing, app.playhead) = (48000, true, true, 4.0);
         let _ = app.update(Message::Stop);
         assert!(app.status.starts_with(says), "{loud}: {}", app.status);
@@ -546,7 +546,7 @@ fn silence_is_said_while_it_records() {
     let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
     let track = app.track.unwrap();
     app.set.track_mut(track).unwrap().arm = true;
-    let take = |wave| TakeFile { track, file: PathBuf::new(), w: None, wave, coming: (0.0, 0) };
+    let take = |wave| TakeFile::heard(track, wave);
     (app.recording, app.playing, app.rec_from, app.playhead) = (true, true, Some(0.0), 2.0);
     app.status = app.recording_line();
     app.rec_files = vec![take(vec![0.0; WAVES])];
@@ -585,7 +585,7 @@ fn again_is_instead() {
         for i in 0..app.rate as usize * 4 {
             w.write_sample((i as f32 * 0.05).sin() * loud).unwrap();
         }
-        app.rec_files = vec![TakeFile { track: id, file, w: Some(w), wave: vec![], coming: (0.0, 0) }];
+        app.rec_files = vec![TakeFile::new(id, file, Some(w))];
         (app.rec_frames, app.recording, app.playing) = (app.rate as usize * 4, true, true);
         (app.rec_audio_from, app.playhead) = (0.0, 4.0);
         let _ = app.update(Message::Stop);
@@ -648,7 +648,7 @@ fn a_recording_is_seen_as_it_comes() {
     let mut app = App::new(Set { looping: true, loop_end: 4.0, tempo: 120.0, ..Set::default() }, None, false);
     let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
     let track = app.track.unwrap();
-    app.rec_files = vec![TakeFile { track, file: PathBuf::new(), w: None, wave: vec![0.5; 170], coming: (0.0, 0) }];
+    app.rec_files = vec![TakeFile::heard(track, vec![0.5; 170])];
     (app.recording, app.rec_from, app.playhead) = (true, Some(2.0), 3.0);
     let seen = |app: &App| app.recording_waves().first().map(|w| w.1.len());
     assert_eq!((app.recording_span(), seen(&app)), (Some((2.0, 3.0)), Some(25)), "half a second");
@@ -794,4 +794,75 @@ fn letters_are_there_to_record_with() {
     app.track = app.set.tracks.last().map(|t| t.id);
     app.letters_to_play();
     assert!(!app.piano_on());
+}
+
+/// A song with a track being recorded on, and that much of it come in so far.
+fn singing(file: &std::path::Path, secs: f64) -> (App, u64) {
+    let mut app = App::new(Set { looping: false, ..Set::default() }, None, false);
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let id = app.track.unwrap();
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: app.rate as u32,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    app.rec_files = vec![TakeFile::new(id, file.into(), Some(hound::WavWriter::create(file, spec).unwrap()))];
+    (app.recording, app.playing, app.rec_audio_from, app.playhead) = (true, true, 4.0, 8.0);
+    app.path = Some(file.with_file_name("song.prismo"));
+    let sung: Vec<f32> = (0..(app.rate * secs) as usize * 2).map(|i| (i as f32 * 0.05).sin() * 0.2).collect();
+    app.take_in(&sung);
+    (app, id)
+}
+
+/// Prismo or the computer stops in the middle of a take: it's in the song when that's opened again.
+#[test]
+fn a_take_cut_off_comes_back() {
+    let dir = std::env::temp_dir().join(format!("prismo-cut-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for track_saved in [true, false] {
+        let file = dir.join(format!("Song-Audio-176670000{}.wav", track_saved as u8));
+        let (mut app, id) = singing(&file, 3.5);
+        let saved = if track_saved { app.set.to_json() } else { Set::default().to_json() };
+        let song = app.path.clone().unwrap();
+        // Gone, with nothing finished.
+        std::mem::forget(std::mem::take(&mut app.rec_files));
+        drop(app);
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::Opened(Some((song.clone(), saved.clone()))));
+        let t = &app.set.tracks[0];
+        assert!(app.status.starts_with("Prismo stopped while you were recording"), "{}", app.status);
+        assert_eq!((t.clips.len(), t.clips[0].start, t.id == id || !track_saved), (1, 4.0, true));
+        let secs = app.pool.sounds.values().next().unwrap().frames as f64 / app.rate;
+        assert_eq!(secs, 3.0, "all but the last moment");
+        // Only the once, and it can be taken out again.
+        let _ = app.update(Message::Undo);
+        assert!(app.set.tracks.iter().all(|t| t.clips.is_empty()));
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::Opened(Some((song, saved))));
+        assert_eq!(app.status, "Opened");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// With no room left on the disk, that's said there and then, not after it's all been sung.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_is_said_at_once() {
+    let (mut app, _) = singing(std::path::Path::new("/dev/full"), 1.5);
+    assert!(app.status.starts_with("Can't record any more") && footer::bad_news(&app.status), "{}", app.status);
+    app.rec_files.clear();
+}
+
+/// What was recorded before it filled up is kept, and it's said that it isn't all of it.
+#[test]
+fn what_there_was_room_for_is_kept() {
+    let dir = std::env::temp_dir().join(format!("prismo-room-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut app, id) = singing(&dir.join("Song-Audio-1766700009.wav"), 2.0);
+    app.rec_files[0].fill_up();
+    let _ = app.update(Message::Stop);
+    assert!(app.status.starts_with("Couldn't record all of it"), "{}", app.status);
+    assert_eq!(app.set.track(id).unwrap().clips.len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
 }

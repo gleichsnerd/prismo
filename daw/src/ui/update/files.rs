@@ -178,6 +178,10 @@ impl App {
                 } else {
                     "Opened".into()
                 };
+                // With a later backup to go to, they're for that.
+                if self.newer.is_none() {
+                    self.bring_back_takes();
+                }
                 return self.load_sounds();
             }
             Err(e) => self.status = format!("Couldn't open it: {e}"),
@@ -328,6 +332,7 @@ impl App {
             self.dirty = true;
             self.after_history();
             self.status = "Here it is, as it was. Press Save to keep it".into();
+            self.bring_back_takes();
             return self.load_sounds();
         }
         self.home = true;
