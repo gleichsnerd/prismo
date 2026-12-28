@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The shawm keeps its own note. Its reed overblew on most notes, so the octave above drowned the note and it
+  sounded shrill. It also speaks when played softly now. The crumhorn is unchanged.
 - The presets are about as loud as each other, and as Prism's sounds: they ranged over 30 dB. Only `level` changed,
   in 42 of the 61. A project made with one before keeps the level it had.
 
