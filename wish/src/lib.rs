@@ -9,11 +9,22 @@
 //! notes and parameter moves at beats, which the host schedules to the frame. What scripts ask
 //! of the app comes back as [`Call`]s, for the host to carry out on its own thread.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
+//!
+//! What goes wrong comes back as a [`Trouble`]: the line, what's the matter and what to try.
 
-use mlua::{Function, Lua, Table, Value};
+pub mod reference;
+mod trouble;
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use mlua::{Error, Function, HookTriggers, Lua, Table, Value, VmState};
+
+pub use trouble::Trouble;
+use trouble::{line_now, listed, near};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -55,6 +66,32 @@ pub enum Call {
     Stop,
 }
 
+/// What a script says as it goes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Said {
+    /// What it printed, and what the app has to say about it.
+    Words(String),
+    Trouble(Trouble),
+}
+
+impl fmt::Display for Said {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Said::Words(w) => f.write_str(w),
+            Said::Trouble(t) => t.fmt(f),
+        }
+    }
+}
+
+/// How long a script may run before it's taken to be going round for ever.
+const RUN: Duration = Duration::from_secs(3);
+/// And a loop's turn, or what a controller's knob does.
+const TURN: Duration = Duration::from_secs(1);
+/// The most a script may hold in memory.
+const ROOM: usize = 512 << 20;
+/// The most notes and moves that are asked for at once.
+const MOST: usize = 200_000;
+
 /// A track as scripts see it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrackInfo {
@@ -65,6 +102,27 @@ pub struct TrackInfo {
     pub pan: f32,
     pub mute: bool,
     pub solo: bool,
+    /// The ids of its sound's parameters. None: whatever's set is taken as right.
+    pub params: Option<std::sync::Arc<[String]>>,
+}
+
+impl TrackInfo {
+    /// "instrument" if it plays notes, as those that don't say do.
+    fn kind(&self) -> &str {
+        if self.kind.is_empty() { "instrument" } else { &self.kind }
+    }
+}
+
+/// What the app has, by name, for a script's mistakes to be told from its wishes.
+#[derive(Clone, Default)]
+pub struct Names {
+    /// Whether an instrument's name is one.
+    pub instrument: Option<fn(&str) -> bool>,
+    /// The instruments there are to suggest, asked for once there's one that isn't.
+    pub instruments: Option<fn() -> Vec<String>>,
+    /// The devices there are, and whether one that isn't among them is one too.
+    pub device: Option<fn(&str) -> bool>,
+    pub devices: Vec<String>,
 }
 
 /// A parameter scripts can set on a patch.
@@ -81,31 +139,235 @@ pub struct ParamInfo {
 struct State {
     events: Vec<Event>,
     calls: Vec<Call>,
-    log: Vec<String>,
+    log: Vec<Said>,
+    /// What's been said since the script was run, so that a loop doesn't say it every time round.
+    told: HashSet<Trouble>,
     tracks: Vec<TrackInfo>,
+    /// Tracks the script has asked for that aren't there yet: name and kind.
+    added: Vec<(String, String)>,
+    /// It's asked for a command, which may do anything to the tracks.
+    unsure: bool,
+    names: Names,
     params: Vec<ParamInfo>,
     factory: HashMap<String, Vec<(String, f32)>>,
     seed: u32,
 }
 
+impl State {
+    /// What kind of track has this name: one that plays notes, if several have it.
+    fn kind(&self, name: &str) -> Option<String> {
+        let mut called = self.tracks.iter().filter(|t| t.name == name).map(TrackInfo::kind);
+        let first = called.next();
+        let kind = if called.any(|k| k == "instrument") { Some("instrument") } else { first };
+        let kind = kind.or(self.added.iter().find(|a| a.0 == name).map(|a| a.1.as_str()));
+        kind.or(self.unsure.then_some("instrument")).map(str::to_string)
+    }
+
+    fn track_names(&self, that_play: bool) -> Vec<String> {
+        let there = self.tracks.iter().map(|t| (&t.name, t.kind()));
+        let all = there.chain(self.added.iter().map(|(n, k)| (n, k.as_str())));
+        all.filter(|(_, k)| *k != "master" && (!that_play || *k == "instrument")).map(|(n, _)| n.clone()).collect()
+    }
+
+    fn tell(&mut self, t: Trouble) {
+        if self.told.insert(t.clone()) {
+            self.log.push(Said::Trouble(t));
+        }
+    }
+
+    fn play(&mut self, e: Event) -> mlua::Result<()> {
+        if self.events.len() >= MOST {
+            let hint = "Is something being played over and over?";
+            let t = Trouble::new("That's more notes and moves than can be played at once", Some(hint.into()));
+            return Err(Error::external(t));
+        }
+        self.events.push(e);
+        Ok(())
+    }
+}
+
 pub struct Runtime {
     lua: Lua,
     state: Rc<RefCell<State>>,
-}
-
-fn err(e: mlua::Error) -> String {
-    // the first line says what went wrong; drop Lua's traceback
-    let s = e.to_string();
-    s.lines().next().unwrap_or("").trim().to_string()
+    /// When what's running has gone on too long.
+    until: Rc<Cell<Option<Instant>>>,
 }
 
 impl Runtime {
     pub fn new() -> Runtime {
         let lua = Lua::new();
         let state = Rc::new(RefCell::new(State { seed: 0x2545F491, ..State::default() }));
+        let until = Rc::new(Cell::new(None));
         Self::bind(&lua, &state).expect("Wish's primitives bind");
+        Self::bind_trouble(&lua, &state, &until).expect("Wish's primitives bind");
         lua.load(include_str!("prelude.lua")).set_name("=prelude").exec().expect("Wish's prelude loads");
-        Runtime { lua, state }
+        // What never ends is stopped.
+        let end = until.clone();
+        lua.set_global_hook(HookTriggers::new().every_nth_instruction(10_000), move |lua, _| {
+            if end.get().is_some_and(|t: Instant| Instant::now() > t) {
+                let hint = "Does it go round for ever? A while needs something in it that changes, or a break";
+                let t = Trouble::new("This was stopped, as it went on too long", Some(hint.into()));
+                return Err(Error::external(Trouble { endless: true, ..t }.placed(lua)));
+            }
+            Ok(VmState::Continue)
+        })
+        .expect("Wish can watch how long it runs");
+        let _ = lua.set_memory_limit(ROOM);
+        Runtime { lua, state, until }
+    }
+
+    /// Do something of the script's, for no longer than it may take.
+    fn within<T>(&self, time: Duration, source: &str, f: impl FnOnce(&Lua) -> mlua::Result<T>) -> Result<T, Trouble> {
+        self.until.set(Some(Instant::now() + time));
+        let r = f(&self.lua).map_err(|e| Trouble::from_lua(&e, source));
+        self.until.set(None);
+        if r.as_ref().is_err_and(|t| t.endless) {
+            let _ = self.lua.gc_collect();
+        }
+        r
+    }
+
+    /// The primitives that say what's gone wrong, and those that find out.
+    fn bind_trouble(
+        lua: &Lua,
+        state: &Rc<RefCell<State>>,
+        until: &Rc<Cell<Option<Instant>>>,
+    ) -> mlua::Result<()> {
+        let g = lua.globals();
+        // What it says, and what to try.
+        type Words = (String, Option<String>);
+        g.set(
+            "__fail",
+            lua.create_function(|lua, (what, hint): Words| -> mlua::Result<()> {
+                Err(Error::external(Trouble::new(what, hint).placed(lua)))
+            })?,
+        )?;
+        let s = state.clone();
+        g.set(
+            "__warn",
+            lua.create_function(move |lua, (what, hint): Words| {
+                let line = line_now(lua);
+                s.borrow_mut().tell(Trouble { line, ..Trouble::new(what, hint) });
+                Ok(())
+            })?,
+        )?;
+        // An error on its way out of a loop, while where it was can still be told.
+        g.set(
+            "__caught",
+            lua.create_function(|lua, e: Value| {
+                let t = match &e {
+                    Value::Error(e) => Trouble::from_lua(e, ""),
+                    e => Trouble::from_words(&show(e)),
+                };
+                Ok(Value::Error(Box::new(Error::external(t.placed(lua)))))
+            })?,
+        )?;
+        // And said: in which loop, and whether that goes on as it was. True if it never ended.
+        let s = state.clone();
+        g.set(
+            "__tell",
+            lua.create_function(move |_, (e, within, as_before): (Value, Option<String>, Option<bool>)| {
+                let mut t = match &e {
+                    Value::Error(e) => Trouble::from_lua(e, ""),
+                    e => Trouble::from_words(&show(e)),
+                };
+                let more = match as_before {
+                    Some(true) => Some("Until it's put right, it plays as it did before"),
+                    _ if t.endless && within.is_some() => Some("The loop's been stopped"),
+                    _ => None,
+                };
+                if let Some(more) = more {
+                    t.hint = Some(t.hint.map_or(more.to_string(), |h| {
+                        if h.ends_with('?') { format!("{h} {more}") } else { format!("{h}. {more}") }
+                    }));
+                }
+                t.within = within;
+                let endless = t.endless;
+                s.borrow_mut().tell(t);
+                Ok(endless)
+            })?,
+        )?;
+        let end = until.clone();
+        g.set(
+            "__begin",
+            lua.create_function(move |_, ()| {
+                end.set(Some(Instant::now() + TURN));
+                Ok(())
+            })?,
+        )?;
+        let end = until.clone();
+        g.set("__late", lua.create_function(move |_, ()| Ok(end.get().is_some_and(|t| Instant::now() > t)))?)?;
+        // How much has been played, and back to there.
+        let s = state.clone();
+        g.set("__mark", lua.create_function(move |_, ()| Ok(s.borrow().events.len()))?)?;
+        let s = state.clone();
+        g.set(
+            "__rewind",
+            lua.create_function(move |_, n: usize| {
+                s.borrow_mut().events.truncate(n);
+                Ok(())
+            })?,
+        )?;
+        g.set(
+            "__near",
+            lua.create_function(|_, (word, names): (String, Vec<String>)| {
+                Ok(near(&word, names.iter().map(String::as_str)).map(str::to_string))
+            })?,
+        )?;
+        g.set("__words", lua.create_function(|_, v: Value| Ok(show(&v)))?)?;
+        g.set("__listed", lua.create_function(|_, names: Vec<String>| Ok(listed(&names)))?)?;
+        let s = state.clone();
+        g.set("__kind", lua.create_function(move |_, name: String| Ok(s.borrow().kind(&name)))?)?;
+        let s = state.clone();
+        g.set("__track_names", lua.create_function(move |_, play: bool| Ok(s.borrow().track_names(play)))?)?;
+        let s = state.clone();
+        g.set(
+            "__factory_names",
+            lua.create_function(move |_, ()| {
+                let mut v: Vec<String> = s.borrow().factory.keys().cloned().collect();
+                v.sort();
+                Ok(v)
+            })?,
+        )?;
+        // These say nothing of a name that's right, and the nearest to one that isn't ("" if
+        // there's none).
+        let s = state.clone();
+        g.set(
+            "__control",
+            lua.create_function(move |_, (track, id): (String, String)| {
+                let s = s.borrow();
+                let known = s.tracks.iter().find(|t| t.name == track).and_then(|t| t.params.as_ref());
+                Ok(known.filter(|p| !p.contains(&id)).map(|p| {
+                    near(&id, p.iter().map(String::as_str)).unwrap_or_default().to_string()
+                }))
+            })?,
+        )?;
+        let wrong = |is: Option<fn(&str) -> bool>, all: &[String], name: &str| {
+            let ok = all.iter().any(|n| n == name) || is.is_none_or(|f| f(name));
+            (!ok).then(|| near(name, all.iter().map(String::as_str)).unwrap_or_default().to_string())
+        };
+        let s = state.clone();
+        g.set(
+            "__instrument",
+            lua.create_function(move |_, name: String| {
+                let n = &s.borrow().names;
+                if n.instrument.is_none_or(|is| is(&name)) {
+                    return Ok(None);
+                }
+                Ok(wrong(n.instrument, &n.instruments.map(|all| all()).unwrap_or_default(), &name))
+            })?,
+        )?;
+        let s = state.clone();
+        g.set(
+            "__device",
+            lua.create_function(move |_, name: String| {
+                let n = &s.borrow().names;
+                Ok(wrong(n.device, &n.devices, &name))
+            })?,
+        )?;
+        let s = state.clone();
+        g.set("__device_names", lua.create_function(move |_, ()| Ok(s.borrow().names.devices.clone()))?)?;
+        Ok(())
     }
 
     fn bind(lua: &Lua, state: &Rc<RefCell<State>>) -> mlua::Result<()> {
@@ -114,29 +376,27 @@ impl Runtime {
         g.set(
             "__note",
             lua.create_function(move |_, (track, beat, key, vel, len): (String, f64, i64, f32, f64)| {
-                s.borrow_mut().events.push(Event::Note {
+                s.borrow_mut().play(Event::Note {
                     track,
                     beat,
                     key: key.clamp(0, 127) as u8,
                     velocity: vel.clamp(0.0, 1.0),
                     length: len.max(1.0 / 128.0),
-                });
-                Ok(())
+                })
             })?,
         )?;
         let s = state.clone();
         g.set(
             "__param",
             lua.create_function(move |_, (track, id, value, beat): (String, String, f32, f64)| {
-                s.borrow_mut().events.push(Event::Param { track, id, value, beat });
-                Ok(())
+                s.borrow_mut().play(Event::Param { track, id, value, beat })
             })?,
         )?;
         let s = state.clone();
         g.set(
             "__log",
             lua.create_function(move |_, msg: String| {
-                s.borrow_mut().log.push(msg);
+                s.borrow_mut().log.push(Said::Words(msg));
                 Ok(())
             })?,
         )?;
@@ -211,7 +471,19 @@ impl Runtime {
             "__call",
             lua.create_function(move |_, args: mlua::Variadic<Value>| {
                 let c = to_call(&args).map_err(mlua::Error::runtime)?;
-                s.borrow_mut().calls.push(c);
+                let mut s = s.borrow_mut();
+                match &c {
+                    Call::Command(_) => s.unsure = true,
+                    Call::Add(name, what) if s.kind(name).is_none() || s.unsure => {
+                        let kind = match what.as_str() {
+                            "Audio" | "Group" | "Return" => what.to_lowercase(),
+                            _ => "instrument".into(),
+                        };
+                        s.added.push((name.clone(), kind));
+                    }
+                    _ => {}
+                }
+                s.calls.push(c);
                 Ok(())
             })?,
         )?;
@@ -220,7 +492,14 @@ impl Runtime {
 
     /// What the set's tracks are now.
     pub fn set_tracks(&mut self, tracks: Vec<TrackInfo>) {
-        self.state.borrow_mut().tracks = tracks;
+        let mut s = self.state.borrow_mut();
+        s.added.retain(|a| !tracks.iter().any(|t| t.name == a.0));
+        s.tracks = tracks;
+    }
+
+    /// The instruments and devices the app has.
+    pub fn set_names(&mut self, names: Names) {
+        self.state.borrow_mut().names = names;
     }
 
     /// The parameters patches have (Prism's) and the factory patches by name.
@@ -232,34 +511,58 @@ impl Runtime {
 
     /// Run a script: its loops join (or replace, by name) the running ones. A script that fails
     /// changes nothing it hadn't done before the error.
-    pub fn run(&mut self, source: &str, name: &str) -> Result<(), String> {
-        self.lua.load(source).set_name(format!("={name}")).exec().map_err(err)
+    pub fn run(&mut self, source: &str, name: &str) -> Result<(), Trouble> {
+        self.asked();
+        self.within(RUN, source, |lua| lua.load(source).set_name(format!("={name}")).exec())
+    }
+
+    /// Whether some code can be read, without running it.
+    pub fn check(&self, source: &str, name: &str) -> Result<(), Trouble> {
+        self.within(RUN, source, |lua| lua.load(source).set_name(format!("={name}")).into_function().map(|_| ()))
+    }
+
+    /// Something's newly asked for: what was said before may be said again.
+    fn asked(&mut self) {
+        let mut s = self.state.borrow_mut();
+        s.told.clear();
+        s.unsure = false;
     }
 
     /// A shape from an expression of `x` (0 .. 1): `n` values, each clamped to -1 .. 1 (a
     /// modulator's table).
-    pub fn table(&mut self, expr: &str, n: usize) -> Result<Vec<f32>, String> {
-        let f: mlua::Function = self
-            .lua
-            .load(format!("return function(x) return ({expr}) end"))
-            .set_name("=shape")
-            .eval()
-            .map_err(err)?;
-        (0..n)
-            .map(|i| {
-                let v: f64 = f.call(i as f64 / n as f64).map_err(err)?;
-                Ok(if v.is_finite() { v.clamp(-1.0, 1.0) as f32 } else { 0.0 })
-            })
-            .collect()
+    pub fn table(&mut self, expr: &str, n: usize) -> Result<Vec<f32>, Trouble> {
+        if expr.trim().is_empty() {
+            return Err(Trouble::new("There's no shape here yet", Some("For example: math.sin(x * 2 * math.pi)".into())));
+        }
+        // By itself first, so that what's said of it is about what was written and no more.
+        self.check(&format!("return {expr}"), "shape")?;
+        self.within(TURN, expr, |lua| {
+            let f: Function =
+                lua.load(format!("return function(x) return ({expr}\n) end")).set_name("=shape").eval()?;
+            (0..n)
+                .map(|i| {
+                    let v: Value = f.call(i as f64 / n as f64)?;
+                    let v = match v {
+                        Value::Integer(i) => i as f64,
+                        Value::Number(v) => v,
+                        v => {
+                            let what = format!("A shape has to come to a number, and this comes to {}", show(&v));
+                            return Err(Error::external(Trouble::new(what, None)));
+                        }
+                    };
+                    Ok(if v.is_finite() { v.clamp(-1.0, 1.0) as f32 } else { 0.0 })
+                })
+                .collect()
+        })
     }
 
     /// Evaluate an expression or statement (the REPL): its value, printed.
-    pub fn eval(&mut self, line: &str) -> Result<String, String> {
-        let as_expr = self.lua.load(format!("return {line}")).set_name("=repl").eval::<mlua::MultiValue>();
-        let values = match as_expr {
-            Ok(v) => v,
-            Err(_) => self.lua.load(line).set_name("=repl").eval::<mlua::MultiValue>().map_err(err)?,
-        };
+    pub fn eval(&mut self, line: &str) -> Result<String, Trouble> {
+        self.asked();
+        // Something with a value, if it can be read as that.
+        let value = format!("return {line}");
+        let source = if self.check(&value, "repl").is_ok() { &value } else { line };
+        let values = self.within(RUN, line, |lua| lua.load(source).set_name("=repl").eval::<mlua::MultiValue>())?;
         Ok(values.iter().map(show).collect::<Vec<_>>().join("  "))
     }
 
@@ -267,9 +570,9 @@ impl Runtime {
     pub fn tick(&mut self, from: f64, to: f64) -> Vec<Event> {
         let f: Result<Function, _> = self.lua.globals().get::<Table>("seq").and_then(|s| s.get("__tick"));
         if let Ok(f) = f
-            && let Err(e) = f.call::<()>((from, to))
+            && let Err(e) = self.within(TURN, "", |_| f.call::<()>((from, to)))
         {
-            self.state.borrow_mut().log.push(err(e));
+            self.state.borrow_mut().tell(e);
         }
         let mut ev = std::mem::take(&mut self.state.borrow_mut().events);
         ev.sort_by(|a, b| a.beat().total_cmp(&b.beat()));
@@ -293,14 +596,13 @@ impl Runtime {
         self.lua.load("return seq.loops()").eval::<Vec<String>>().unwrap_or_default()
     }
 
-    /// Events a script made outside loops (its top level) and the calls it made.
     /// A MIDI message from a controller, for the script's `midi` handlers.
     pub fn midi(&mut self, m: [u8; 3]) {
         let f: Result<Function, _> = self.lua.globals().get::<Table>("midi").and_then(|s| s.get("__dispatch"));
         if let Ok(f) = f
-            && let Err(e) = f.call::<()>((m[0], m[1], m[2]))
+            && let Err(e) = self.within(TURN, "", |_| f.call::<()>((m[0], m[1], m[2])))
         {
-            self.state.borrow_mut().log.push(err(e));
+            self.state.borrow_mut().tell(e);
         }
     }
 
@@ -313,11 +615,13 @@ impl Runtime {
             .unwrap_or(false)
     }
 
+    /// The calls the script's made of the app.
     pub fn take_calls(&mut self) -> Vec<Call> {
         std::mem::take(&mut self.state.borrow_mut().calls)
     }
 
-    pub fn take_log(&mut self) -> Vec<String> {
+    /// What it's said: what it printed, and what's gone wrong.
+    pub fn take_log(&mut self) -> Vec<Said> {
         std::mem::take(&mut self.state.borrow_mut().log)
     }
 }
@@ -339,7 +643,9 @@ fn show(v: &Value) -> String {
             let items: Vec<String> = t.clone().sequence_values::<Value>().filter_map(|x| x.ok()).map(|x| show(&x)).take(32).collect();
             if items.is_empty() { "{…}".into() } else { format!("{{{}}}", items.join(", ")) }
         }
-        other => format!("{other:?}"),
+        Value::Function(_) => "a function".into(),
+        Value::Error(e) => Trouble::from_lua(e, "").to_string(),
+        other => other.type_name().into(),
     }
 }
 
@@ -452,7 +758,7 @@ mod tests {
         assert_eq!(notes(&w.tick(2.0, 3.0)), [(2.0, 62)]);
         w.run(r#"seq.loop("x", {every = 1}, function(t) error("oops") end)"#, "c").unwrap();
         assert_eq!(notes(&w.tick(3.0, 4.0)), [(3.0, 62)], "still the last good one");
-        assert!(w.take_log().iter().any(|l| l.contains("oops")));
+        assert!(w.take_log().iter().any(|l| l.to_string().contains("oops")));
         assert!(w.run("this is not lua", "d").is_err());
         seq_stop(&mut w);
         assert!(w.tick(4.0, 8.0).is_empty());
@@ -531,10 +837,10 @@ mod tests {
         let clip = calls.iter().find_map(|c| if let Call::Clip(_, s, l, n, _) = c { Some((*s, *l, n.clone())) } else { None }).unwrap();
         assert_eq!(clip.2.len(), 3);
         assert_eq!(clip.2[1].1, 2.0);
-        assert_eq!(w.take_log(), ["done  2"]);
+        assert_eq!(w.take_log(), [Said::Words("done  2".into())]);
         // a mutation stays in range and moves something
         w.run("local p = patch.new():mutate(0.5); assert(p.f1_cutoff >= 20 and p.f1_cutoff <= 20000)", "m").unwrap();
-        assert!(w.run("patch.load('nope')", "e").unwrap_err().contains("no patch"));
+        assert!(w.run("patch.load('nope')", "e").unwrap_err().what.contains("no patch"));
     }
 
     #[test]
