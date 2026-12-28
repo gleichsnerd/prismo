@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Ten factory patches that began as Pocketry instruments: Twin sines, Slow pulse, Two decays, Drifting
+  saws, Squeezed saw, Saw cluster, Wide trio, Bent sine, Strand seven and Drum box.
+- Two factory wavetables they play, Squeeze and Strands, made by `tools/make_tables.py`.
 - A limiter for the end of a mix: `prismo_limiter_new`, `prismo_limiter_process` and friends.
   It was the DAW's own; now the DAW and the handheld app share it.
 - Preset converters for Serum 2, theRiser and AIR Iona, and `serum_compare` to measure them, moved here

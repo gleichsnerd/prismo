@@ -41,7 +41,7 @@ plugins and the DAW skip them so far.
 
 A **wavetable** is one of:
 
-- a factory table by name: `"Formant"` (Bell, Formant, Harmonics);
+- a factory table by name: `"Formant"` (Bell, Formant, Harmonics, Squeeze, Strands);
 - a WAV file, by a path relative to the patch: `"tables/my-table.wav"`, or
   `{"file": "tables/my-table.wav", "frame_len": 1024}`. The single-cycle length
   comes from `frame_len`, else the file's `clm` chunk, else 2048;

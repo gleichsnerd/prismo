@@ -1,0 +1,23 @@
+{
+ "version": 1,
+ "module": "prism",
+ "name": "Strand seven",
+ "values": {
+  "a_random": 0,
+  "b_random": 0,
+  "c_random": 0,
+  "f1_type": 1,
+  "a_level": 1,
+  "a_position": 0.07071,
+  "f1_cutoff": 8000,
+  "f1_reso": 0.1,
+  "env_attack": 3,
+  "env_decay": 900,
+  "env_sustain": 0.7,
+  "env_release": 300,
+  "out_gain": 1.3
+ },
+ "wavetables": {
+  "a": "Strands"
+ }
+}

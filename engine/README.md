@@ -129,8 +129,8 @@ and optionally the wavetables to load.
 }
 ```
 
-Six factory patches live in [`presets/`](presets), and three factory
-wavetables in [`wavetables/`](wavetables). Wavetable WAVs are single cycles
+Sixteen factory patches live in [`presets/`](presets), and five factory
+wavetables in [`wavetables/`](wavetables) (`tools/make_tables.py` makes Squeeze and Strands). Wavetable WAVs are single cycles
 back to back; the cycle length comes from the file's `clm ` chunk (as most
 wavetable editors write it), else 2048.
 

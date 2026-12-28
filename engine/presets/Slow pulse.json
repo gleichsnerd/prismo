@@ -1,0 +1,28 @@
+{
+ "version": 1,
+ "module": "prism",
+ "name": "Slow pulse",
+ "values": {
+  "a_random": 0,
+  "b_random": 0,
+  "c_random": 0,
+  "f1_type": 1,
+  "a_level": 0.8,
+  "a_position": 0.796,
+  "b_level": 0.108,
+  "b_octave": -1,
+  "b_position": 0.92,
+  "f1_cutoff": 4500,
+  "f1_reso": 0.14,
+  "f1_drive": 0.345,
+  "lfo1_rate": 1.41,
+  "mod1_source": 4,
+  "mod1_dest": 4,
+  "mod1_amount": 0.0375,
+  "env_attack": 3,
+  "env_decay": 700,
+  "env_sustain": 0.7,
+  "env_release": 250,
+  "out_gain": 5.4
+ }
+}

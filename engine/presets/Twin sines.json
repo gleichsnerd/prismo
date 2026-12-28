@@ -1,0 +1,26 @@
+{
+ "version": 1,
+ "module": "prism",
+ "name": "Twin sines",
+ "values": {
+  "a_random": 0,
+  "b_random": 0,
+  "c_random": 0,
+  "f1_type": 0,
+  "a_level": 0.8,
+  "a_position": 0,
+  "a_unison": 2,
+  "a_detune": 3.5,
+  "a_width": 1,
+  "b_level": 0.2,
+  "b_position": 0.5,
+  "b_unison": 2,
+  "b_detune": 3.5,
+  "b_width": 1,
+  "env_attack": 5,
+  "env_decay": 600,
+  "env_sustain": 1,
+  "env_release": 250,
+  "out_gain": -0.6
+ }
+}
