@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "module": "field",
+ "name": "Snare roll",
+ "values": {
+  "drum": 0.0,
+  "tension": 0.55,
+  "snares": 0.85,
+  "muffle": 0.0,
+  "roll": 0.6,
+  "flam": 0.0,
+  "level": 0.800000011920929
+ }
+}

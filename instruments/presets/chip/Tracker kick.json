@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "module": "chip",
+ "name": "Tracker kick",
+ "values": {
+  "wave": 2.0,
+  "arp": 0.0,
+  "arp_speed": 25.0,
+  "sweep": -24.0,
+  "sweep_time": 70.0,
+  "crunch": 0.6,
+  "level": 0.9,
+  "env_attack": 1.0,
+  "env_decay": 140.0,
+  "env_sustain": 0.0,
+  "env_release": 30.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

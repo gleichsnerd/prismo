@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "module": "harp",
+ "name": "Elven court",
+ "values": {
+  "tone": 0.35,
+  "decay": 6.0,
+  "body": 0.6,
+  "shimmer": 0.5,
+  "run": 0.0,
+  "level": 0.699999988079071,
+  "env_attack": 0.5,
+  "env_decay": 8000.0,
+  "env_sustain": 1.0,
+  "env_release": 2500.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

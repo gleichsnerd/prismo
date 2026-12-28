@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "module": "chip",
+ "name": "Arcade arpeggio",
+ "values": {
+  "wave": 1.0,
+  "arp": 2.0,
+  "arp_speed": 14.0,
+  "sweep": 0.0,
+  "sweep_time": 150.0,
+  "crunch": 0.3,
+  "level": 0.699999988079071,
+  "env_attack": 1.0,
+  "env_decay": 300.0,
+  "env_sustain": 0.699999988079071,
+  "env_release": 80.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

@@ -38,7 +38,7 @@ case "$REF" in
 esac
 
 # The engines are the ones beside this folder, never Pocketry's copies of them.
-for part in engine kit sampler; do
+for part in engine kit sampler instruments; do
   rm -rf "$TO/prismo-$part"
   ln -s "../../../$part" "$TO/prismo-$part"
 done

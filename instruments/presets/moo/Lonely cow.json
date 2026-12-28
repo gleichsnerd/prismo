@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "module": "moo",
+ "name": "Lonely cow",
+ "values": {
+  "lowing": 0.8,
+  "cud": 0.30000001192092896,
+  "herd": 1.0,
+  "pasture": 0.6,
+  "level": 0.699999988079071,
+  "env_attack": 60.0,
+  "env_decay": 900.0,
+  "env_sustain": 0.800000011920929,
+  "env_release": 350.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

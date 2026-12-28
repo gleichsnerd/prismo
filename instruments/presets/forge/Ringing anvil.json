@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "module": "forge",
+ "name": "Ringing anvil",
+ "values": {
+  "strike": 0.0,
+  "metal": 1.0,
+  "weight": 0.3,
+  "damp": 0.0,
+  "level": 0.800000011920929
+ }
+}

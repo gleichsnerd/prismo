@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "module": "goose",
+ "name": "Polite",
+ "values": {
+  "honk": 0.5,
+  "anger": 0.0,
+  "honks": 1.0,
+  "flap": 0.0,
+  "level": 0.699999988079071,
+  "env_attack": 2.0,
+  "env_decay": 100.0,
+  "env_sustain": 1.0,
+  "env_release": 60.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

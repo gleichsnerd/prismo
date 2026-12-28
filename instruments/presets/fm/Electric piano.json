@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "module": "fm",
+ "name": "Electric piano",
+ "values": {
+  "amount": 0.35,
+  "frequency": 1.0,
+  "topology": 0.0,
+  "detune": 4.0,
+  "feedback": 0.1,
+  "fade": 600.0,
+  "level": 0.699999988079071,
+  "env_attack": 2.0,
+  "env_decay": 800.0,
+  "env_sustain": 0.699999988079071,
+  "env_release": 400.0,
+  "glide": 0.0
+ }
+}

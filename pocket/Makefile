@@ -14,7 +14,8 @@
 PYTHON  ?= python3
 POCKET  := build/pocketry
 SOURCES := $(wildcard ../engine/src/*.[ch] ../engine/src/*/*.[ch] ../engine/include/*.h ../kit/src/*.[ch] ../kit/include/*.h \
-                      ../sampler/src/*.[ch] ../sampler/include/*.h)
+                      ../sampler/src/*.[ch] ../sampler/include/*.h \
+                      ../instruments/src/*.[ch] ../instruments/include/*.h)
 export PYTHONPATH := $(abspath $(POCKET))
 
 .PHONY: all fetch run test package sounds clean

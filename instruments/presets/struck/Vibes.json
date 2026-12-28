@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "module": "struck",
+ "name": "Vibes",
+ "values": {
+  "material": 0.5,
+  "hardness": 0.5,
+  "size": 0.8,
+  "position": 0.25,
+  "level": 0.699999988079071,
+  "env_attack": 0.5,
+  "env_decay": 6000.0,
+  "env_sustain": 1.0,
+  "env_release": 3000.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}
