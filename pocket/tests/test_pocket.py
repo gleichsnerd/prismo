@@ -29,6 +29,7 @@ spec = importlib.util.spec_from_file_location("prismo_main", APP / "main.py")
 pt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pt)
 import kits  # noqa: E402
+import models  # noqa: E402
 import player  # noqa: E402
 import prismo_set  # noqa: E402
 for p in SHARED:
@@ -565,6 +566,81 @@ class Tracks(unittest.TestCase):
         self.assertEqual((d.voices[2].slot, d.voices[2].source), ("t2", None))
         self.assertEqual(len(d.tapes.real), 17)
 
+    def test_prismo_instruments(self):
+        d, v = self.d, self.d.voices[2]
+        d.stop()
+        self.blank(2, pt.SOUND)
+        for group, name, what in models.sounds():
+            d.use(v, name, group)
+            mid = what["source"]["model"]
+            self.assertEqual((v.slot, v.lanes[0].slot, v.model), (f"n{mid}2", f"n{mid}2", mid))
+            self.assertEqual(self.d.params[f"{v.slot}.level"].value, v.sound["level"])
+            self.engine.note_on(d.hand_keys(v)[0], .8, slot=self.engine.slot(v.slot).index)
+            self.assertGreater(render(self.engine, 40), .02, name)
+            self.engine.all_notes_off(slot=self.engine.slot(v.slot).index)
+        # one that's gone back to is silent till it's played, and as it was made
+        d.use(v, "Elven court", "Strings")
+        self.engine.note_on(60, 1, slot=self.engine.slot(v.slot).index)
+        render(self.engine, 10)
+        d.use(v, "Glass pad", "Pad")
+        self.assertEqual((v.slot, v.source), ("t2", None))
+        render(self.engine, 200)
+        d.use(v, "Elven court", "Strings")
+        self.assertLess(render(self.engine, 20), .001)
+        self.app.undo()
+        self.app.undo()
+        self.assertEqual((v.slot, v.name), ("nharp2", "Elven court"))
+        # undone from one of its own pages, a synth has one of a synth's
+        d.use(v, "Glass pad", "Pad")
+        d.use(v, "Elven court", "Strings")
+        d.view = d.views()[1]
+        self.app.undo()
+        self.app._draw(time.monotonic())
+        self.assertIn(d.view, d.views())
+
+    def test_every_control_of_an_instrument(self):
+        d, v = self.d, self.d.voices[1]
+        self.blank(1, pt.SOUND)
+        for mid, m in models.MODELS.items():
+            name = next(iter(m["sounds"]), f"{models.PLAIN} {mid}")
+            d.use(v, name, m["group"])
+            specs = d.model_specs[mid]
+            self.assertLessEqual({pid for pid, _n in m["controls"]}, set(specs), mid)
+            for values in m["sounds"].values():
+                self.assertLessEqual(set(values), set(specs), mid)
+            for view in d.views()[:-1]:
+                d.view = view
+                self.app._draw(time.monotonic())
+                for i, dial in enumerate(d.dials()):
+                    if dial.says:
+                        for at in (0.0, 1.0):
+                            d.turn(i, at)
+                            self.assertAlmostEqual(d.dials()[i].at, at, places=3, msg=(mid, dial.name))
+            d.use(v, name, m["group"])
+            d.surprise(3)
+            self.assertNotEqual(v.sound, models.base(v.source), mid)
+            self.assertEqual(v.sound["level"], models.base(v.source)["level"])
+        d.keep("Mine")
+        kept = dict(v.sound), dict(v.source)
+        d.use(v, "Mine", "Yours")
+        self.assertEqual((v.sound, v.source), kept)
+
+    def test_an_instrument_in_a_song_frozen_and_with_a_step_of_its_own(self):
+        d, v = self.d, self.d.voices[1]
+        self.blank(1, pt.CLOSE)
+        d.use(v, "Elven court", "Strings")
+        d.dialset[pt.CLOSE] = 2
+        self.press("A")
+        self.assertEqual([x.name for x in d.dials()], ["Fingers", "Ring", "Echo", "Room"])
+        d.turn(0, 1.0)
+        self.assertGreater(v.lanes[0].steps[0].locks["nharp1.tone"], v.sound["tone"])
+        d.freeze(v)
+        self.assertTrue(v.ready)
+        was = self.d.to_dict()
+        d.use(v, "Glass pad", "Pad")
+        d.load(was)
+        self.assertEqual((v.slot, v.source["sound"], v.sound), ("nharp1", "Elven court", was["voices"][1]["sound"]))
+
     def test_a_recording_of_yours(self):
         d, path = self.d, self.wav()
         self.blank(1, pt.SOUND)
@@ -817,6 +893,41 @@ class Tracks(unittest.TestCase):
         self.assertGreater(len(locks), 10)
         self.assertTrue(all("t3.f1_cutoff" in x for x in locks))
 
+    def test_instruments_go_to_the_daw_and_back(self):
+        d = self.d
+        self.song()
+        for v, (group, name) in zip(d.voices[1:], (("Strings", "Elven court"), ("Wind", "War horn"), ("Synth", "Plain digital"), ("Drone", "Monastery"))):
+            d.use(v, name, group)
+        d.become(d.voices[1], {**d.voices[1].sound, "shimmer": .9}, "shimmer")
+        path = Path(self.tmp.name) / "Band.prismo"
+        _path, lost = prismo_set.save(d, path)
+        self.assertFalse([x for x in lost if "sound" in x], lost)
+        doc = json.loads(path.read_text())
+        self.assertEqual(doc["version"], 3)
+        got = [t["instrument"] for t in doc["tracks"] if t["instrument"]["kind"] == "model"]
+        self.assertEqual(got[0], {"kind": "model", "model": "harp", "sound": "Elven court", "values": [["shimmer", .9]]})
+        self.assertEqual(got[2], {"kind": "model", "model": "digital", "values": [["level", models.MODELS["digital"]["level"]]]})
+        was = {v.model: dict(v.sound) for v in d.voices[1:5]}
+        self.assertEqual(prismo_set.read(d, path), [])
+        self.assertEqual({v.model: v.sound for v in d.voices[1:] if v.model}, was)
+
+    def test_a_song_of_the_daws(self):
+        """What the DAW saves now: one of its own synth sounds by name, an instrument, and one that's no use here."""
+        def track(i, name, instrument):
+            return {"id": i, "name": name, "kind": "instrument", "instrument": instrument, "volume": -6.0, "pan": 0.0,
+                    "clips": [{"id": 10 + i, "name": "", "start": 0.0, "length": 4.0, "notes": [{"key": 60, "start": 0.0, "length": 1.0, "velocity": .8}]}]}
+        path = Path(self.tmp.name) / "Daw.prismo"
+        path.write_text(json.dumps({"version": 3, "name": "Daw", "tempo": 100.0, "tracks": [
+            track(1, "Low", {"kind": "prism", "patch": "Round bass", "values": []}),
+            track(2, "Horn", {"kind": "model", "model": "carnyx", "sound": "War horn", "values": [["growl", 9.0], ["nothing", 1.0]]}),
+            track(3, "Robot", {"kind": "model", "model": "vocoder", "values": []})]}))
+        d = self.d
+        self.assertEqual(prismo_set.read(d, path), ["Robot's sound"])
+        low, horn = d.voices[1:3]
+        round_bass = next(x for _g, n, x in d.sounds if n == "Round bass")
+        self.assertAlmostEqual(d.studio.at(low.sound, "out_gain") - d.studio.at(round_bass, "out_gain"), models.LEVELS["Round bass"], places=3)
+        self.assertEqual((horn.model, horn.name, horn.sound["growl"]), ("carnyx", "War horn", 1.0))
+
     def test_a_set_saved_where_its_recordings_already_are(self):
         d, here = self.d, Path(self.tmp.name)
         d.col = 5
@@ -834,6 +945,11 @@ class Tracks(unittest.TestCase):
             f.write_text(bad)
             with self.assertRaises(ValueError):
                 prismo_set.read(self.d, f)
+
+    def test_the_village_fair_is_all_here(self):
+        self.assertEqual(prismo_set.read(self.d, ROOT.parent / "daw" / "examples" / "village-fair.prismo"), [])
+        self.assertEqual([v.model for v in self.d.voices[1:]], ["harp", "shawm", "gurdy", "field", "carnyx", "moo"])
+        self.assertEqual(self.d.pump, 0)              # nothing in it makes room for the kick
 
     # -- live ------------------------------------------------------------------------------------------------
     def roll(self, beats):

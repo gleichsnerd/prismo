@@ -15,18 +15,12 @@ pub(super) fn kind_of(label: &str) -> (&'static str, &str) {
     let (group, name) = label.split_once(" · ").unwrap_or(("", label));
     let kind = match group {
         "Mine" => "Mine",
-        "Bass" => "Bass",
-        "Keys" => "Keys",
-        "Pad" => "Pad",
-        "Lead" => "Lead",
-        "Pluck" => "Pluck",
-        "Effect" => "Effect",
         "My gear" => "My gear",
         "Real" => "Real",
         // The sampler's two
         "Sampler" if name == "Keys" => "Keys",
         "Sampler" => "Pad",
-        _ => "Synth",
+        _ => crate::sounds::GROUPS.into_iter().find(|g| *g == group).unwrap_or("Synth"),
     };
     (kind, name)
 }

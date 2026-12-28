@@ -41,6 +41,12 @@ def glue(x: float) -> dict:
     return {"glue.makeup": x * LOUDEST, "glue.threshold": -10 - x * 14}
 
 
+def unglued(params) -> None:
+    """As if it weren't there, for a song that has none. Turning its dial up brings it back."""
+    params.set("glue.makeup", 0)
+    params.set("glue.threshold", 0)
+
+
 def fresh(params) -> None:
     for pid, x in {**START, **tail(.5), **room(.72)}.items():
         params.set(pid, x)

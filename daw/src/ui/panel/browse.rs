@@ -229,7 +229,7 @@ impl App {
         let choose = |kind: &'static str| {
             small(kind, self.browse_group == kind, AMBER(), Message::BrowseGroup(kind.to_string()))
         };
-        row(kinds.map(choose)).spacing(4).into()
+        row(kinds.map(choose)).spacing(4).wrap().into()
     }
 
     /// The words things have been starred with.

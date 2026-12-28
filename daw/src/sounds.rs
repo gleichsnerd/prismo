@@ -14,8 +14,8 @@ use crate::model::Instrument;
 
 /// What kind of sound it is, in the order they're listed.
 pub const GROUPS: [&str; 14] = [
-    "Bass", "Keys", "Pad", "Lead", "Pluck", "Effect", "Drums", "Synth", "Strings", "Wind", "Organ", "Struck", "Animals",
-    "Drone",
+    "Bass", "Keys", "Pad", "Lead", "Pluck", "Effect", "Drums", "Synth", "Strings", "Wind", "Organ", "Struck",
+    "Animals", "Drone",
 ];
 
 /// A synth sound: its group, its name, and what it changes.

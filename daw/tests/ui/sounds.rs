@@ -744,3 +744,45 @@ fn the_main_drums_first() {
     let m = drive(&mut app, |ui| click(ui, at(&App::new(Set::demo(), None, false), 1, 9)));
     assert_eq!(key(&m), rim, "still there");
 }
+
+/// Prismo Instruments: among the sounds, with their own controls, and a vocoder that asks whose voice it has.
+#[test]
+fn prismo_instruments_are_sounds_like_any_other() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (pad, bass) = (app.set.tracks[0].id, app.set.tracks[1].id);
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    drive(&mut app, |ui| {
+        ui.click("Instruments").unwrap();
+    });
+    drive(&mut app, |ui| {
+        ui.click("Strings").unwrap();
+    });
+    assert_eq!(app.can_hear().len(), 12, "each of the four, and its two sounds");
+    drive(&mut app, |_| {});
+    shot(&app, "browse-strings");
+    let _ = app.update(Message::SetInstrument(pad, "Strings · Harp: Elven court".into()));
+    assert_eq!(app.set.tracks[0].instrument, Instrument::model("harp", Some("Elven court")));
+    let _ = app.update(Message::OpenTrack(pad));
+    shot(&app, "sound-harp");
+    let _ = app.update(Message::SetInstrument(pad, "Synth · Vocoder".into()));
+    shot(&app, "sound-vocoder");
+    drive(&mut app, |ui| {
+        ui.find("Speaks with").expect("somewhere to choose its voice");
+    });
+    let _ = app.update(Message::SpeaksWith(pad, Some(bass)));
+    assert_eq!(app.set.tracks[0].instrument.voice(), Some(bass));
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks[0].instrument.voice(), None);
+}
+
+/// The song that comes with it, made of them, opens with all it needs.
+#[test]
+fn the_village_fair() {
+    let text = include_str!("../../examples/village-fair.prismo");
+    let set = Set::from_json(text).unwrap();
+    for t in set.tracks.iter().filter(|t| !t.clips.is_empty()) {
+        let Instrument::Model { model, sound: Some(s), .. } = &t.instrument else { panic!("{}", t.name) };
+        assert!(prismo_daw::models::sound(model, s).is_some(), "{}", t.name);
+    }
+    shot(&App::new(set, None, false), "village-fair");
+}

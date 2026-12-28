@@ -16,6 +16,8 @@ import ctypes
 import hashlib
 import json
 
+import models
+
 from pocketry.audio.host.native import Engine
 from pocketry.audio.host.params import ParamStore
 from pocketry.audio.host.samples import Sample
@@ -56,10 +58,12 @@ def play(voice, values: dict, zones, steps: dict, bpm: float, rate: float, said=
     e = Engine(RATE, 512)
     out = []
     try:
-        module = "sampled" if voice.source else "prism"
+        module = voice.model or ("sampled" if voice.source else "prism")
         if plug:
             module = "mpc"
             e.load_plugin("pk_mpc")
+        elif voice.model:
+            e.load_plugin("pk_prismo_instruments")
         elif voice.source:
             e.load_plugin("pk_sampled")
         else:
@@ -73,7 +77,7 @@ def play(voice, values: dict, zones, steps: dict, bpm: float, rate: float, said=
             params.set(f"{voice.slot}.{pid}", v)
         if plug:
             plug(e, voice.slot)
-        e.set_polyphony(slot.index, 6)
+        e.set_polyphony(slot.index, 0 if voice.model in models.RINGS else 6)
         buf = (ctypes.c_float * 1024)()
         budget = ROOM * RATE
         for n, (key, st) in enumerate(steps.items()):

@@ -498,7 +498,11 @@ pub fn full_name(inst: &crate::model::Instrument, id: &str) -> Option<String> {
     }
     let p = &instrument(inst)[index_of(inst, id)?];
     // (One that begins with where it is has said so.)
-    Some(if p.group.is_empty() || p.label.starts_with(&p.group) { p.label.clone() } else { format!("{} · {}", p.group, p.label) })
+    Some(if p.group.is_empty() || p.label.starts_with(&p.group) {
+        p.label.clone()
+    } else {
+        format!("{} · {}", p.group, p.label)
+    })
 }
 
 /// Where a parameter id sits in its instrument's list.

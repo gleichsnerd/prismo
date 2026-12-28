@@ -11,7 +11,7 @@ or windows, so it can be saved, undone, compared and tested by itself.
 - `edit.rs` has the edits as plain functions on a `Set`: split, join, quantize, slice.
 - `mend.rs` makes sure of a song as it's opened and saved: no number in it is one that can't be.
 - `time.rs` turns beats into seconds, through the song's changes of speed.
-- `patterns.rs`, `chords.rs` and `drums.rs` know about music; `library.rs`, `real.rs` and `sounds.rs` about sounds.
+- `patterns.rs`, `chords.rs` and `drums.rs` know about music; `library.rs`, `real.rs`, `models.rs` (Prismo Instruments) and `sounds.rs` about sounds.
 
 ## The sound
 

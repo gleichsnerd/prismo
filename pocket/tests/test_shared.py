@@ -16,9 +16,10 @@ import make_library  # noqa: E402
 class Shared(unittest.TestCase):
     def test_the_synth_sounds_are_the_daws(self):
         self.assertEqual(make_library.LIBRARY.read_text(), make_library.library(), "the DAW's sounds have changed: make sounds")
+        self.assertEqual(make_library.MODELS.read_text(), make_library.models(), "the instruments' sounds have changed: make sounds")
 
     def test_the_engines_are_the_ones_beside_us(self):
-        for part in ("engine", "kit", "sampler"):
+        for part in ("engine", "kit", "sampler", "instruments"):
             self.assertEqual((POCKET / "build" / "pocketry" / f"prismo-{part}").resolve(), (POCKET.parent / part).resolve())
 
     def test_the_package_takes_the_daws_recordings(self):

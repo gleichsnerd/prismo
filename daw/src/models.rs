@@ -83,7 +83,11 @@ const ALL: &[About] = &[
             ("drones", "Drones", "How loud the strings are that hold one note under the tune"),
             ("drone_note", "Drone note", "The note the drones hold"),
             ("buzz", "Buzz", "How much the loose bridge rattles"),
-            ("coup", "Buzz every", "The wheel's jerked this often, which makes the buzz a rhythm. Off is a steady buzz"),
+            (
+                "coup",
+                "Buzz every",
+                "The wheel's jerked this often, which makes the buzz a rhythm. Off is a steady buzz",
+            ),
             ("action", "Works", "The hiss of the wheel, and the clack of the keys on the string"),
         ],
     },
@@ -151,7 +155,11 @@ const ALL: &[About] = &[
         group: "Organ",
         level: 0.47,
         words: &[
-            ("stops", "Pipes", "Which pipes play: soft wooden flutes, open metal ones, a buzzing reed, or many at once"),
+            (
+                "stops",
+                "Pipes",
+                "Which pipes play: soft wooden flutes, open metal ones, a buzzing reed, or many at once",
+            ),
             ("chiff", "Chiff", "The breathy spit as each pipe starts to speak"),
             ("wind", "Wind", "The hiss of the bellows, and how much the pitch sags when many notes are held"),
             ("tremulant", "Tremble", "Shakes the wind, so the sound trembles"),
@@ -247,12 +255,7 @@ const ALL: &[About] = &[
             ("swamp", "Swamp", "How much of the night there is around them"),
         ],
     },
-    About {
-        id: "drone",
-        group: "Drone",
-        level: 0.7,
-        words: &[],
-    },
+    About { id: "drone", group: "Drone", level: 0.7, words: &[] },
     About {
         id: "vocoder",
         group: "Synth",
@@ -270,7 +273,11 @@ const ALL: &[About] = &[
         level: 0.7,
         words: &[
             ("amount", "Metal", "How hard its tones bend each other: from pure to bright and buzzing"),
-            ("frequency", "Colour", "Which tones do the bending. Whole and half numbers are musical, between is like bells"),
+            (
+                "frequency",
+                "Colour",
+                "Which tones do the bending. Whole and half numbers are musical, between is like bells",
+            ),
             ("topology", "Wiring", "Which tone bends which. Organ has none bend, and brings them in one by one"),
             ("detune", "Detune", "How far its tones are from being in tune: a shimmer, then a beating"),
             ("feedback", "Grit", "How much the top tone bends itself: rough, then noise"),
@@ -305,7 +312,12 @@ const ALL: &[About] = &[
 
 /// The drone's controls that have a name of their own, and which part of it they're in.
 const DRONE: &[(&str, &str, &str, &str)] = &[
-    ("grain_size", "Grain length", "Grains", "How long each grain of sound is, for a layer that's set to Grains or Held"),
+    (
+        "grain_size",
+        "Grain length",
+        "Grains",
+        "How long each grain of sound is, for a layer that's set to Grains or Held",
+    ),
     ("grain_density", "Grains", "Grains", "How many grains sound at once"),
     ("grain_scatter", "Scatter", "Grains", "How far from each other the grains are taken"),
     ("grain_jitter", "Jitter", "Grains", "How much the grains' pitch strays"),
@@ -519,7 +531,8 @@ fn sounds() -> &'static HashMap<(&'static str, &'static str), Sound> {
         let read = |json: &str| {
             let v = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
             let all = v.get("values").and_then(|v| v.as_object()).cloned().unwrap_or_default();
-            let all: Vec<(String, f32)> = all.iter().filter_map(|(k, v)| Some((k.clone(), v.as_f64()? as f32))).collect();
+            let all: Vec<(String, f32)> =
+                all.iter().filter_map(|(k, v)| Some((k.clone(), v.as_f64()? as f32))).collect();
             let by_id = all.iter().cloned().collect();
             (all, by_id)
         };
