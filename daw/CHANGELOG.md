@@ -2,6 +2,11 @@
 
 ## 0.3.0
 
+- Wish says what's wrong in plain words: the line, what's the matter and what to try, under the
+  code with a button to the line. A misspelt track, control or sound is said, where it used to be
+  silent. Code that never ends is stopped, where it used to freeze Prismo.
+- Wish reference, in Help: everything you can write, with an example of each.
+- `host.track("Master")` can be turned up, down and muted from a script.
 - The parts of a song: double-click along the top to name one, drag its flag to where it
   begins, and right-click it to play it twice, move it earlier or later, or take it out,
   music and all. They're called parts everywhere now.

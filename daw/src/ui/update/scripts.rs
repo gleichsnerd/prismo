@@ -5,6 +5,10 @@
 use super::super::*;
 use super::elsewhere;
 
+/// The two places code is written, by the names they're found by.
+pub(in crate::ui) const SCRIPT: &str = "script";
+pub(in crate::ui) const CLIP_CODE: &str = "clip code";
+
 impl App {
     pub(super) fn scripts_message(&mut self, message: Message) -> Task<Message> {
         match message {
@@ -19,6 +23,7 @@ impl App {
             Message::ScriptRun => self.run_script(),
             Message::ScriptStop => self.stop_script(),
             Message::ScriptBake => self.bake_script(),
+            Message::CodeLine(clip, line) => return self.go_to_line(clip, line),
             Message::ReplInput(s) => self.repl = s,
             Message::ReplRun => self.run_typed_line(),
             other => elsewhere(&other),
@@ -28,6 +33,7 @@ impl App {
 
     fn write_clip_as_wish(&mut self) {
         self.clip_wish = !self.clip_wish;
+        self.clip_trouble = None;
         let drums = self.open_clip().is_some_and(|(t, _)| matches!(t.instrument, Instrument::Kit { .. }));
         let code = self.open_clip().and_then(|(_, c)| c.script.clone()).unwrap_or_else(|| {
             if drums {
@@ -44,7 +50,7 @@ impl App {
         self.clip_round = if again { self.clip_round + 1 } else { 0 };
         let code = self.clip_code.text();
         match crate::script::clip_notes(&self.set, t, &code, c.extent(), self.clip_round) {
-            Ok(notes) => {
+            Ok((notes, amiss)) => {
                 let n = notes.len();
                 self.edit(|s| {
                     if let Some(cl) = s.clip_mut(c.id) {
@@ -53,9 +59,13 @@ impl App {
                     }
                 });
                 self.notes.clear();
-                self.status = format!("Wish wrote {n} notes");
+                self.clip_trouble = amiss;
+                self.status = if n == 1 { "Wish wrote 1 note".into() } else { format!("Wish wrote {n} notes") };
             }
-            Err(e) => self.status = format!("Wish: {e}"),
+            Err(e) => {
+                self.clip_trouble = Some(e);
+                self.status = "The notes are as they were: the code needs putting right".into();
+            }
         }
     }
 
@@ -74,6 +84,7 @@ impl App {
     fn use_script(&mut self, src: String) {
         self.edit(|s| s.script = src.clone());
         self.editor = iced::widget::text_editor::Content::with_text(&src);
+        self.script_trouble = None;
         self.tab = Tab::Script;
     }
 
@@ -119,6 +130,7 @@ impl App {
 
     fn run_script(&mut self) {
         self.set.script = self.editor.text();
+        self.script_trouble = None;
         // The one there is to try has tracks to play on, or it'd be silent.
         let has = |s: &Set, n: &str| s.tracks.iter().any(|t| t.name == n);
         let bare = !(has(&self.set, "Drums") && has(&self.set, "Bass"));
@@ -143,17 +155,44 @@ impl App {
                 // No audio: run it here for what it does to the set.
                 let mut w = crate::script::runtime();
                 w.set_tracks(crate::script::tracks(&self.set));
-                match w.run(&src, "script") {
-                    Ok(()) => {
-                        let calls = w.take_calls();
-                        self.apply_calls(calls);
-                        self.script_log.extend(w.take_log());
-                        self.loops = w.loops();
-                    }
-                    Err(e) => self.script_log.push(e),
+                let how = crate::script::ran(&mut w, &src);
+                let mut said = w.take_log();
+                said.push(how);
+                self.hear_script(said);
+                let calls = w.take_calls();
+                self.apply_calls(calls);
+                self.loops = w.loops();
+            }
+        }
+    }
+
+    /// What a script's said, in the console. The first thing that's wrong is put by the code, too.
+    pub(in crate::ui) fn hear_script(&mut self, said: Vec<Said>) {
+        for s in &said {
+            if let Said::Trouble(t) = s
+                && t.line.is_some()
+                && self.script_trouble.is_none()
+            {
+                self.script_trouble = Some(t.clone());
+                if !(self.panel && self.tab == Tab::Script) {
+                    self.status = format!("Something's wrong in the Wish tab, on line {}", t.line.unwrap_or(1));
                 }
             }
         }
+        self.script_log.extend(said);
+        let over = self.script_log.len().saturating_sub(400);
+        self.script_log.drain(..over);
+    }
+
+    /// Pick out a line of the code, to put it right.
+    fn go_to_line(&mut self, clip: bool, line: usize) -> Task<Message> {
+        use iced::widget::text_editor::{Action, Cursor, Motion, Position};
+        let (code, id) = if clip { (&mut self.clip_code, CLIP_CODE) } else { (&mut self.editor, SCRIPT) };
+        let line = line.clamp(1, code.line_count().max(1)) - 1;
+        code.move_to(Cursor { position: Position { line, column: 0 }, selection: None });
+        // (This brings it into sight as well.)
+        code.perform(Action::Select(Motion::End));
+        iced::widget::operation::focus(id)
     }
 
     fn stop_script(&mut self) {
@@ -177,13 +216,12 @@ impl App {
             Ok(l) => log = l,
             Err(e) => failed = Some(e),
         });
-        match failed {
-            Some(e) => self.script_log.push(e),
-            None => {
-                self.script_log.extend(log);
-                self.script_log.push(format!("What it played is in clips now, from beat {from} to {to}"));
-            }
-        }
+        self.script_trouble = None;
+        log.push(match failed {
+            Some(e) => Said::Trouble(e),
+            None => Said::Words(format!("What it played is in clips now, from beat {from} to {to}")),
+        });
+        self.hear_script(log);
     }
 
     fn run_typed_line(&mut self) {
@@ -198,9 +236,7 @@ impl App {
             None => {
                 let mut w = crate::script::runtime();
                 w.set_tracks(crate::script::tracks(&self.set));
-                let r = w.eval(&line).unwrap_or_else(|e| e);
-                self.script_log.push(format!("> {line}"));
-                self.script_log.push(r);
+                self.hear_script(crate::script::typed(&mut w, &line));
                 let calls = w.take_calls();
                 self.apply_calls(calls);
             }

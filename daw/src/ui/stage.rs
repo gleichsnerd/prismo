@@ -145,7 +145,7 @@ impl App {
         }
 
         // The Wish prompt
-        let last: Vec<String> = self.script_log.iter().rev().take(3).rev().cloned().collect();
+        let last: Vec<String> = self.script_log.iter().rev().take(3).rev().map(wish::Said::to_string).collect();
         let prompt = column![
             text(last.join("\n")).size(11).font(MONO).color(DIM()),
             text_input(

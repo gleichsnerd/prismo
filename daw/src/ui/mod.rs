@@ -80,6 +80,8 @@ pub use windows::*;
 use iced::widget::{container, opaque, stack};
 use iced::{Element, Fill, Subscription, Task, Theme, keyboard};
 
+use wish::{Said, Trouble};
+
 use crate::audio::{self, Command, Handle, Output, RecNote};
 use crate::devices::Loudness;
 use crate::edit;
@@ -397,7 +399,10 @@ pub struct App {
     script: Option<crate::script::Script>,
     pub editor: iced::widget::text_editor::Content,
     pub repl: String,
-    pub script_log: Vec<String>,
+    pub script_log: Vec<Said>,
+    /// What's wrong with the script, since it was last run; and with the open clip's.
+    pub script_trouble: Option<Trouble>,
+    pub clip_trouble: Option<Trouble>,
     pub loops: Vec<String>,
 }
 
@@ -666,6 +671,8 @@ impl App {
             editor: iced::widget::text_editor::Content::new(),
             repl: String::new(),
             script_log: Vec::new(),
+            script_trouble: None,
+            clip_trouble: None,
             loops: Vec::new(),
         };
         app.start_script();
@@ -1044,14 +1051,18 @@ impl App {
                         Some((_, _, m)) => {
                             let _ = self.update(m);
                         }
-                        None => problems.push(format!("no command {name}")),
+                        None => {
+                            let near = palette::matches(self, name).into_iter().next();
+                            let near = near.map_or(String::new(), |(n, ..)| format!(". Did you mean \"{n}\"?"));
+                            problems.push(format!("Find has nothing called {name}{near}"));
+                        }
                     }
                 }
                 _ => {}
             }
         }
         self.edit(|s| problems.extend(crate::script::apply(s, &calls)));
-        self.script_log.extend(problems);
+        self.script_log.extend(problems.into_iter().map(Said::Words));
         self.after_history();
     }
 }

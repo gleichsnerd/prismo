@@ -100,6 +100,8 @@ fn devices_and_the_mixer() {
     shot(&app, "help-song");
     let _ = app.update(Message::Help(Some(prismo_daw::ui::help::TOUR.len())));
     shot(&app, "help-wish");
+    let _ = app.update(Message::Help(Some(prismo_daw::ui::help::REFERENCE)));
+    shot(&app, "help-reference");
     let _ = app.update(Message::Help(None));
     let _ = app.update(Message::SetView(View::Mixer));
     let _ = app.update(Message::SetTab(Tab::Song));
@@ -110,7 +112,7 @@ fn devices_and_the_mixer() {
     let _ = app.update(Message::ScriptRun);
     let _ = app.update(Message::ReplInput("host.tracks()".into()));
     let _ = app.update(Message::ReplRun);
-    assert!(app.script_log.iter().any(|l| l.contains("Pad")), "{:?}", app.script_log);
+    assert!(app.script_log.iter().any(|l| l.to_string().contains("Pad")), "{:?}", app.script_log);
     let before = app.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>();
     let _ = app.update(Message::ScriptBake);
     assert!(app.set.tracks.iter().map(|t| t.clips.len()).sum::<usize>() > before, "{:?}", app.script_log);
@@ -758,4 +760,23 @@ fn a_track_is_renamed_in_the_mixer() {
     let _ = app.update(Message::SetView(View::Clips));
     let _ = app.update(Message::Rename(Some(bass)));
     assert_eq!((app.renaming, app.view), (Some(bass), View::Arrange));
+}
+
+/// Code that's gone wrong, in the Wish tab and in a clip.
+#[test]
+fn wish_says_whats_wrong() {
+    let mut app = App::new(Set::demo(), None, false);
+    app.panel = true;
+    let script = "seq.loop(\"bass\", {every = 4}, function(t)\n  t:steps(\"Bass\", \"a1 ~ a1 c2\")\nend)\n\nseq.lop(\"hats\", {every = 1}, function(t)\n  t:play(\"Drums\", \"f#1\")\nend)\n";
+    let _ = app.update(Message::UseScript(script.into()));
+    let _ = app.update(Message::ScriptRun);
+    let _ = app.update(Message::CodeLine(false, 5));
+    shot(&app, "trouble-wish");
+    let c = app.set.tracks[0].clips[0].id;
+    let _ = app.update(Message::OpenClip(c));
+    let _ = app.update(Message::ClipWish);
+    app.clip_code = iced::widget::text_editor::Content::with_text("t:steps(here, \"c3 ~ e3 h3\")");
+    let _ = app.update(Message::ClipRun(false));
+    assert!(app.clip_trouble.is_some());
+    shot(&app, "trouble-clip");
 }

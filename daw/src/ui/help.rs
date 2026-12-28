@@ -155,6 +155,43 @@ pub const LESSONS: &[(&str, &str, &str)] = &[
 
 /// The page that's the sheet of shortcuts.
 pub const SHEET: usize = TOUR.len() + 1;
+/// And the one that's everything there is to write in Wish.
+pub const REFERENCE: usize = SHEET + 1;
+
+/// Everything there is to write: how it's written and what it does, and beside that an example.
+fn reference<'a>() -> Element<'a, Message> {
+    let mut all = column![text("Everything you can write in Wish").size(22).font(SANS).color(VIOLET())].spacing(26);
+    for s in wish::reference::SECTIONS {
+        let about = text(s.about).size(13).font(SANS).color(DIM());
+        let mut c = column![text(s.title).size(17).font(SANS).color(AMBER()), about].spacing(10);
+        for e in s.entries {
+            let options = e.options.iter().map(|(name, what)| {
+                row![
+                    text(*name).size(12).font(MONO).color(MINT()).width(56),
+                    text(*what).size(12).font(SANS).color(DIM()).width(Fill)
+                ]
+                .into()
+            });
+            let says = column![
+                text(e.how).size(13).font(MONO).color(TEXT()),
+                text(e.what).size(13).font(SANS),
+                iced::widget::Column::with_children(options).spacing(2),
+            ];
+            let example = container(text(e.example).size(12).font(MONO).color(DIM()))
+                .padding([7, 10])
+                .width(Fill)
+                .style(|_| iced::widget::container::Style {
+                    background: Some(iced::Background::Color(LANE_BG())),
+                    border: iced::Border { color: LINE(), width: 1.0, radius: 6.0.into() },
+                    ..Default::default()
+                });
+            c = c.push(row![says.spacing(4).width(Fill), example].spacing(18));
+        }
+        all = all.push(c);
+    }
+    // (Room on the right for the scroller.)
+    scrollable(container(all).padding(iced::Padding::ZERO.right(16))).height(560).into()
+}
 
 impl App {
     pub fn help_view(&self, page: usize) -> Element<'_, Message> {
@@ -210,13 +247,16 @@ impl App {
             }
             c = c.push(small("Shortcuts", false, VIOLET(), Message::Help(Some(SHEET))));
             scrollable(c).height(520).into()
+        } else if page == REFERENCE {
+            reference()
         } else {
             self.sheet()
         };
         let tabs = row![
             small("Tour", page < n, VIOLET(), Message::Help(Some(0))),
             small("Wish lessons", page == n, VIOLET(), Message::Help(Some(n))),
-            small("Shortcuts", page > n, VIOLET(), Message::Help(Some(SHEET))),
+            small("Wish reference", page == REFERENCE, VIOLET(), Message::Help(Some(REFERENCE))),
+            small("Shortcuts", page == SHEET, VIOLET(), Message::Help(Some(SHEET))),
             small("First steps", false, AMBER(), Message::FirstSteps(true)),
             iced::widget::Space::new().width(Fill),
             button(text("Close").size(12).font(SANS))

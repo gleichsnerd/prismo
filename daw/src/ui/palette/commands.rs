@@ -224,6 +224,7 @@ fn help(list: &mut List) {
     list.add_all([
         ("Save this mix, to come back to", Message::SnapshotTake),
         ("Help: the tour and Wish lessons", Message::Help(Some(0))),
+        ("Wish reference: everything you can write", Message::Help(Some(ui::help::REFERENCE))),
         ("First steps: a guided start", Message::FirstSteps(true)),
         ("Browse sounds, instruments and plugins", Message::SetTab(Tab::Browse)),
     ]);

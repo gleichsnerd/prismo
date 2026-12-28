@@ -551,18 +551,17 @@ impl App {
         }
         // What the script thread says.
         let mut calls = vec![];
+        let mut said = vec![];
         if let Some(s) = &self.script {
             while let Ok(m) = s.rx.try_recv() {
                 match m {
                     crate::script::FromScript::Calls(c) => calls.extend(c),
-                    crate::script::FromScript::Log(l) => self.script_log.extend(l),
+                    crate::script::FromScript::Log(l) => said.extend(l),
                     crate::script::FromScript::Loops(l) => self.loops = l,
                 }
             }
         }
-        if self.script_log.len() > 400 {
-            self.script_log.drain(..self.script_log.len() - 400);
-        }
+        self.hear_script(said);
         if !calls.is_empty() {
             self.apply_calls(calls);
         }

@@ -13,3 +13,4 @@ mod note_copies;
 mod steps;
 mod stray;
 mod takes;
+mod wish_trouble;

@@ -11,7 +11,7 @@ host.track("Bass").patch = p
 seq.tempo(118)
 seq.loop("bass", {every = 4}, function(t)
   t:steps("Bass", "a1 ~ a1 c2 ~ e2 ~ g1")
-  if t:every(4) then t:ramp("Bass", "f1.cutoff", 400, 2000) end
+  if t:every(4) then t:ramp("Bass", "f1_cutoff", 400, 2000) end
 end)
 ```
 
@@ -21,6 +21,27 @@ tab (loops, REPL, bake into clips); `prismo --wish SONG.wish OUT.wav` renders a
 whole song from a script — try [examples/night-drive.wish](examples/night-drive.wish).
 Scripts run on their own thread, a little ahead of the playhead, and hand the
 player timestamped notes and parameter moves through a lock-free queue; never
-on the audio thread. [docs/design.md](docs/design.md) has the longer design.
+on the audio thread.
+
+- [docs/reference.md](docs/reference.md): everything you can write, with an
+  example of each. It's in Prismo's Help too. Both come from
+  `src/reference.rs`; after changing that, `make docs` writes the page again.
+- [docs/design.md](docs/design.md): the longer design.
+
+## When something's wrong
+
+A script that goes wrong says which line, what's the matter there and what to
+try: `Line 5: There's nothing called seq.lop. Did you mean seq.loop?` In Prismo
+that's under the code, with a button to the line.
+
+- A loop that breaks goes on playing as it did before the change.
+- A slip, such as a track that isn't there, is said once and the rest plays on.
+- A script that never ends is stopped after three seconds, and a loop's turn
+  after one.
+
+Wish's own functions say these with `__fail` and `__warn` in `src/prelude.lua`;
+`src/trouble.rs` puts what Lua says into the same words.
+
+`make test` runs the tests.
 
 License: GPL-3.0-or-later, as the rest of Prismo.

@@ -84,7 +84,7 @@ fn every_button_explains_itself() {
             let _ = app.view();
         }
     }
-    for p in 0..prismo_daw::ui::help::TOUR.len() + 2 {
+    for p in 0..prismo_daw::ui::help::TOUR.len() + 3 {
         let _ = app.update(Message::Help(Some(p)));
         let _ = app.view();
     }
