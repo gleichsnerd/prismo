@@ -13,6 +13,7 @@ import math
 import shutil
 from pathlib import Path
 
+import effects
 import kits
 from studio import WAVE
 
@@ -179,20 +180,11 @@ def build(desk, folder: str = "Recordings") -> tuple:
             else:
                 instrument = {"kind": "prism", "patch": None, "values": [[k, x] for k, x in sorted(v.sound.items())]}
             tracks.append(track(tid, name, v.i, "instrument", instrument, strip, clips, auto, [] if v.drums else ducked(strip)))
-    hz = lambda x, lo, hi: math.log(x / lo) / math.log(hi / lo)          # noqa: E731
+    ours = lambda kind: {"id": next(ids), "kind": kind, "on": True, "params": effects.device(desk, kind)}      # noqa: E731
     none = {"kind": "kit", "values": []}
-    tracks.append(track(ECHO, "Echo", 5, "return", none, "echo_bus", [], devices=[
-        {"id": next(ids), "kind": "delay", "on": True,
-         "params": [1.0, .5, .5, prm["echo.feedback"].value, hz(prm["echo.tone"].value, 200, 20000), .5, prm["echo.sync"].value / 15]}]))
-    size = prm["room.size"].value
-    tracks.append(track(ROOM, "Room", 6, "return", none, "room_bus", [], devices=[
-        {"id": next(ids), "kind": "reverb", "on": True,
-         "params": [1.0, size, .15 + size * .5, prm["room.damp"].value, prm["room.predelay"].value / 250, 1.0, .5]},
-        *ducked("room_bus")]))
-    glue = [{"id": next(ids), "kind": "compressor", "on": True,
-             "params": [prm["glue.threshold"].value, prm["glue.ratio"].value, prm["glue.attack"].value, prm["glue.release"].value, 6.0,
-                        prm["glue.makeup"].value, 1.0]},
-            {"id": next(ids), "kind": "limiter", "on": True, "params": [0.0, prm["ceiling.ceiling"].value, 100.0]}]
+    tracks.append(track(ECHO, "Echo", 5, "return", none, "echo_bus", [], devices=[ours(effects.DELAY)]))
+    tracks.append(track(ROOM, "Room", 6, "return", none, "room_bus", [], devices=[ours(effects.HALL), *ducked("room_bus")]))
+    glue = [ours(effects.GLUE), ours(effects.LIMITER)]
     master = {"id": 0, "name": "Master", "color": 0, "kind": "master", "instrument": none, "devices": glue, "volume": 0.0, "pan": 0.0,
               "mute": False, "solo": False, "arm": False, "sends": [], "clips": [], "automation": [], "folded": False}
     return {"version": 2, "name": desk.app.project_name, "tempo": desk.music.transport.bpm, "beats_per_bar": 4, "tempo_changes": [],
@@ -351,6 +343,13 @@ def read(desk, path) -> list:
         seq.swing = 50 + 25 * min(1.0, max(0.0, float(doc.get("swing", 0))))
         if doc.get("tempo_changes"):
             lost.add("its changes of tempo")
+        for t, kinds, strip in [(t, (effects.DELAY, effects.HALL), True) for t in doc["tracks"] if t.get("kind") == "return"] + \
+                [(doc.get("master") or {}, (effects.GLUE, effects.LIMITER), False)]:
+            for d in t.get("devices") or []:
+                if d["kind"] in kinds and d.get("on", True):
+                    effects.take(desk, d["kind"], d.get("params") or [])
+                    if strip:
+                        prm.set(f"{effects.SLOTS[d['kind']]}_bus.level", max(-70.0, min(6.0, float(t.get("volume", 0)))))
         song = [SongEntry({t.name: 0 for t in seq.tracks}, 1) for _ in cuts]
         for v, from_ in [(desk.voices[0], drums)] + [(desk.voices[k + 1], [t]) for k, t in enumerate(synths)]:
             if not from_:

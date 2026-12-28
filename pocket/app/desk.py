@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 import akai
+import effects
 import freeze
 import kits
 import tapes
@@ -35,8 +36,8 @@ from pocketry.audio import Audio, Music
 from pocketry.audio.host import profile
 from pocketry.audio.host.mixer import fader_db, fader_position
 from pocketry.audio.host.watch import Watch
-from pocketry.audio.host.recorded import load_layers, load_zones
 from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
+from pocketry.prismo import Prismo, load_layers, load_zones
 
 log = logging.getLogger("pocketry")
 HERE = Path(__file__).resolve().parent
@@ -172,13 +173,13 @@ class Desk:
         # lumps, and sharing it over the cores only pays with time to get going. (A key's heard within 1/30 s.)
         block = max(BLOCK, int(profile.load().get("audio", {}).get("block", 0)))
         self.audio = audio = Audio(app, status=None, block=block)
+        Prismo(audio)
         audio.load_plugin("pk_prism")
+        audio.load_plugin("pk_prismo_fx")
         audio.load_plugin("pk_kit")
         audio.load_plugin("pk_sampled")
         audio.load_plugin("pk_mpc")
-        audio.load_plugin("pk_fx")
         audio.load_plugin("pk_fxtime")
-        audio.load_plugin("pk_hall")
         # seven channels on three cores, the fourth left for the screen; so each Prism keeps to one
         if audio.engine.set_threads(min(2, (os.cpu_count() or 1) - 1)):
             audio.profile = {**(audio.profile or {}), "prism": {**(audio.profile or {}).get("prism", {}), "threads": 0}}
@@ -201,12 +202,12 @@ class Desk:
             audio.mixer.channel(7, "kick_ch")
             for n in range(SYNTHS):
                 audio.mixer.channel(n + 1, f"t{n + 1}_ch")
-            audio.add("delay", "echo", "a")
-            audio.add("hall", "room", "b")
+            audio.add("prismo_delay", "echo", "a")
+            audio.add("prismo_hall", "room", "b")
             audio.mixer.bus("a", "echo_bus")
             audio.mixer.bus("b", "room_bus")
-            audio.add("comp", "glue", "master")
-            audio.add("limiter", "ceiling", "master")
+            audio.add("prismo_comp", "glue", "master")
+            audio.add("prismo_limiter", "ceiling", "master")
             audio.add_punch_in("punch")
             for n in range(SYNTHS):
                 audio.set_polyphony(f"t{n + 1}", VOICES)
@@ -1395,9 +1396,9 @@ class Desk:
         val = lambda pid: self.params[pid].value                       # noqa: E731
         if self.col == 7:
             echo = min(range(len(ECHO)), key=lambda i: abs(ECHO[i][0] - val("echo.sync")))
-            return [Dial("Echo time", echo / 5, ECHO[echo][1]), Dial("Echo tail", val("echo.feedback") / .9, percent(val("echo.feedback") / .9)),
+            return [Dial("Echo time", echo / 5, ECHO[echo][1]), Dial("Echo tail", effects.tail_of(self.params), percent(effects.tail_of(self.params))),
                     Dial("Room size", val("room.size"), percent(val("room.size"))),
-                    Dial("Glue", val("glue.makeup") / 9, percent(val("glue.makeup") / 9))]
+                    Dial("Glue", min(1.0, val("glue.makeup") / effects.LOUDEST), percent(min(1.0, val("glue.makeup") / effects.LOUDEST)))]
         v = self.voices[self.col]
         if which > 1 and v.fx:
             return akai.dials(self.rack.get(v.fx["uid"]), v.fx["values"], which - 2)
@@ -1514,10 +1515,9 @@ class Desk:
 
     def _turn_mix(self, which: int, i: int, x: float) -> None:
         if self.col == 7:
-            pid, value = (("echo.sync", ECHO[round(x * 5)][0]), ("echo.feedback", x * .9), ("room.size", x), ("glue.makeup", x * 9))[i]
-            self.params.set(pid, value)
-            if i == 3:                       # louder is also squeezed harder
-                self.params.set("glue.threshold", -10 - x * 14)
+            turned = {"echo.sync": ECHO[round(x * 5)][0]} if i == 0 else (effects.tail, effects.room, effects.glue)[i - 1](x)
+            for pid, value in turned.items():
+                self.params.set(pid, value)
             return
         v = self.voices[self.col]
         if which > 1:
@@ -1699,11 +1699,7 @@ class Desk:
                 for s in v.strips:
                     for what in ("level", "pan", "send_a", "send_b", "eq_low", "eq_mid", "eq_high", "mute", "solo"):
                         self.params.set(f"{s}.{what}", 0.0)
-            for pid, x in {"echo.mix": 1, "echo.sync": 8, "echo.feedback": .45, "echo.tone": 2600, "echo.pingpong": 1,
-                           "room.mix": 1, "room.size": .72, "room.damp": .5, "room.predelay": 24, "glue.threshold": -12,
-                           "glue.ratio": 2, "glue.attack": 22, "glue.release": 160, "glue.makeup": 1.2, "ceiling.ceiling": -.8,
-                           "echo_bus.level": -5, "room_bus.level": -4}.items():
-                self.params.set(pid, x)
+            effects.fresh(self.params)
             self.use(self.voices[0], "Deep")
             for v, (g, n) in zip(self.voices[1:], START):
                 self.use(v, n, g)
@@ -1721,9 +1717,13 @@ class Desk:
         return {"voices": [{"sound": dict(v.sound), "name": v.name, "group": v.group, "edited": v.edited, "octave": v.octave, "source": v.source, "frozen": v.frozen, "fx": v.fx,
                             "toy": v.toy.to_dict()}
                            for v in self.voices], "key": self.key, "scale": self.scale, "pump": self.pump, "part": self.part,
-                "song": [e.to_dict() for e in self.seq.song], "light": list(self.light), "corners": [[n, x] for n, x in self.corners]}
+                "song": [e.to_dict() for e in self.seq.song], "light": list(self.light), "corners": [[n, x] for n, x in self.corners],
+                "effects": "prismo"}
 
     def load(self, d: dict) -> None:
+        if d.get("effects") != "prismo":            # its echo, room and glue are Pocketry's
+            with self.app.history.paused():
+                effects.from_before(self.params)
         for v, s in zip(self.voices, d.get("voices", ())):
             v.name, v.group, v.edited = str(s.get("name", "")), str(s.get("group", "")), bool(s.get("edited"))
             v.octave = min(6, max(0, int(s.get("octave", 3))))

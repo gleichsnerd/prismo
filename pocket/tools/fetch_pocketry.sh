@@ -6,7 +6,7 @@
 #   tools/fetch_pocketry.sh                          the version in pocketry.ref, from GitHub
 #   POCKETRY=/path/to/pocketry tools/fetch_pocketry.sh    a checkout of yours, as it's committed
 #
-# pocketry.ref is a tag (v0.26.0) or a commit. A tag has to be the version Pocketry itself says it is.
+# pocketry.ref is a tag (v0.27.0) or a commit. A tag has to be the version Pocketry itself says it is.
 set -eu
 cd "$(dirname "$0")/.."
 REF=$(cat pocketry.ref)

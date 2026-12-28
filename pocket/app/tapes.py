@@ -18,12 +18,12 @@ import threading
 import zipfile
 from pathlib import Path
 
-from pocketry.audio.host import instruments
 from pocketry.audio.host import kit as slicing
 from pocketry.audio.host.multisample import root_from_name
 from pocketry.audio.host.pitch import detect
-from pocketry.audio.host.recorded import FORWARD, Zone
 from pocketry.audio.host.samples import load_sample
+from pocketry.prismo import instruments
+from pocketry.prismo.recorded import FORWARD, Zone
 
 log = logging.getLogger("pocketry")
 HERE = Path(__file__).resolve().parent

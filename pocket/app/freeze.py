@@ -18,10 +18,10 @@ import json
 
 from pocketry.audio.host.native import Engine
 from pocketry.audio.host.params import ParamStore
-from pocketry.audio.host.recorded import Zone, load_zones
 from pocketry.audio.host.samples import Sample
 from pocketry.audio.sequencing.clock import Transport
 from pocketry.audio.sequencing.sequencer import Sequencer, Step
+from pocketry.prismo import Zone, load_zones
 
 RATE, MOST, TAIL = 48000, 128, 6.0
 ROOM = 80.0                        # seconds of stereo a track may keep: about 30 MB

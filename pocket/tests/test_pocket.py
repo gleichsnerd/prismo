@@ -470,6 +470,54 @@ class Tracks(unittest.TestCase):
             for c in t["clips"]:
                 self.assertTrue(all(0 <= n["start"] < c["length"] and n["length"] > 0 for n in c["notes"]))
 
+    def test_the_effects_go_to_the_daw_and_back_as_they_are(self):
+        d = self.d
+        d.page, d.col = pt.MIX, 7
+        for i, x in enumerate((1.0, .8, .3, .6)):
+            d._turn_mix(0, i, x)
+        d.params.set("room_bus.level", -21)
+        was = {k: x for k, x in d.params.to_dict().items() if k.partition(".")[0] in ("echo", "room", "glue", "ceiling")}
+        path, _lost = prismo_set.save(d, Path(self.tmp.name) / "x.prismo")
+        doc = json.loads(path.read_text())
+        chain = {x["kind"]: x["params"] for t in [*doc["tracks"], doc["master"]] for x in t["devices"]}
+        self.assertTrue({"delay", "hall", "comp", "limiter"} <= set(chain))
+        self.assertEqual([len(chain[k]) for k in ("delay", "hall", "comp", "limiter")], [11, 11, 11, 3])
+        self.assertAlmostEqual(chain["delay"][6], 12 / 15, 5)                    # two beats, as the DAW counts them
+        self.assertAlmostEqual(chain["comp"][1], (10 + .6 * 14) / 60, 5)         # its threshold goes down as it's turned up
+        prismo_set.read(d, path)
+        for k, x in was.items():
+            self.assertAlmostEqual(d.params[k].value, x, delta=max(.001, abs(x) * .001), msg=k)
+        self.assertEqual(d.params["room_bus.level"].value, -21)
+
+    def test_the_dials_say_what_was_turned(self):
+        d = self.d
+        d.page, d.col = pt.MIX, 7
+        for i, x in enumerate((.4, .7, .25, .5)):
+            d._turn_mix(0, i, x)
+        self.assertEqual([round(q.at, 3) for q in d._mix_dials(0)], [.4, .7, .25, .5])
+
+    def test_a_song_from_before_keeps_its_echo_and_room(self):
+        """Songs from when these were Pocketry's effects: the dials are where they were, and its levels are matched."""
+        d = self.d
+        self.app.save("Before")
+        path = self.app.projects_dir / "Before.json"
+        doc = json.loads(path.read_text())
+        del doc["desk"]["effects"]
+        old = doc["parameters"]
+        for k in [k for k in old if k.partition(".")[0] in ("echo", "room", "glue", "ceiling")]:
+            del old[k]
+        old.update({"echo.mix": 1, "echo.sync": 6, "echo.feedback": .63, "echo.tone": 2600, "echo.pingpong": 1, "echo.time": 350,
+                    "room.mix": 1, "room.size": .5, "room.damp": .5, "room.predelay": 24, "glue.threshold": -17, "glue.ratio": 2,
+                    "glue.attack": 22, "glue.release": 160, "glue.makeup": 4.5, "ceiling.ceiling": -.8,
+                    "echo_bus.level": -5, "room_bus.level": -4})
+        path.write_text(json.dumps(doc))
+        for _ in range(2):                                   # and once it's saved again it's left as it is
+            self.app.load(path)
+            d.page, d.col = pt.MIX, 7
+            self.assertEqual([round(q.at, 3) for q in d._mix_dials(0)], [.2, .7, .5, .5])
+            self.assertEqual((d.params["echo_bus.level"].value, d.params["room_bus.level"].value), (-6.5, -18))
+            self.app.save("Before")
+
     def test_the_wav_is_the_whole_song(self):
         d = self.d
         d.seq.song = d.seq.song[:1]

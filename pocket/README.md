@@ -19,6 +19,8 @@ To put it on a Brick, unzip the package in the firmware's ports folder. Your sou
 - **The engines** are [engine/](../engine), [kit/](../kit) and [sampler/](../sampler), as they are in this checkout.
 - **The recordings** are the DAW's own file, and the synth sounds are the DAW's too: `make sounds` brings them across
   after a change to `daw/src/sounds.rs`, and a test fails until it's done.
+- **The mixer's effects** are the engine's own delay, hall, glue and limiter (`app/effects.py`), so a song sounds the
+  same here and in the DAW.
 - **[Pocketry](https://github.com/gleichsnerd/pocketry)** gives it the screens, buttons, sequencer and sound card. It's
   fetched into `build/` at the version in `pocketry.ref`.
 
@@ -28,7 +30,7 @@ and `make test` leave it out; `make pocket` builds it.
 ## Moving up to a newer Pocketry
 
 1. Read "Moving up" in Pocketry's `CHANGELOG.md`.
-2. Put the new version in `pocketry.ref`, such as `v0.27.0`. A tag that isn't the version Pocketry says it is gets
+2. Put the new version in `pocketry.ref`, such as `v0.28.0`. A tag that isn't the version Pocketry says it is gets
    refused.
 3. `make test`
 

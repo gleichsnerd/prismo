@@ -34,8 +34,8 @@ from pictures import GREY, WHITE, dim  # noqa: E402
 from player import SCALES  # noqa: E402
 
 from pocketry.audio.host.mixer import fader_position  # noqa: E402
-from pocketry.audio.host import instruments  # noqa: E402
 from pocketry.core import App  # noqa: E402
+from pocketry.prismo import instruments  # noqa: E402
 from pocketry.core.ui import (Column, Draw, List, Screen, TextEntry, component, use_app, use_state, use_theme,  # noqa: E402
                               use_watch)
 
