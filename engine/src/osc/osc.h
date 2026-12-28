@@ -13,6 +13,7 @@ typedef struct { /* one oscillator, worked out for a voice's next CR samples */
     float amp, l_amp[UNI], r_amp[UNI];
     double inc[UNI];
     const float *ta, *tb;
+    const float *mixed;       /* both at once, when that's been worked out (pmixed) */
     int len;
     float ff;
     int wm[2], src;

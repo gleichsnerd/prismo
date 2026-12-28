@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "module": "carnyx",
+ "name": "War horn",
+ "values": {
+  "growl": 0.45,
+  "rattle": 0.4,
+  "head": 0.6,
+  "blare": 0.6,
+  "level": 0.699999988079071,
+  "env_attack": 90.0,
+  "env_decay": 400.0,
+  "env_sustain": 0.8500000238418579,
+  "env_release": 350.0,
+  "glide": 0.0,
+  "play_mode": 2.0
+ }
+}

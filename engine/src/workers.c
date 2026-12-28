@@ -26,7 +26,6 @@ static int take_voices(engine *m, unsigned gen, float *buf, float *sbuf, unsigne
 static void *worker_main(void *arg) {
     pworker *w = (pworker *)arg;
     engine *m = w->m;
-    pe_thread_rt();
     unsigned seen = 0;
     for (;;) {
         pe_lock(&m->mu);
@@ -48,7 +47,7 @@ void pe_workers_stop(engine *m) {
     pe_unlock(&m->mu);
     for (int i = 0; i < m->nworkers; i++) pe_thread_join(m->wk[i].th);
     m->nworkers = 0;
-    m->quit = 0;
+    m->quit = m->placed = 0;
 }
 void pe_workers_start(engine *m, int n) {
     pe_workers_stop(m);
@@ -78,6 +77,11 @@ void pe_play_voices(engine *m, float *io, int frames, const route_t *routes, int
         for (int k = 0; k < nv; k++) pe_voice_render(m, list[k], io, m->sendbuf, frames, routes, nr, free_now, loud);
         return;
     }
+    if (!m->placed || !pe_thread_same(m->under, pe_thread_me())) {
+        pe_thread th[MAX_WORKERS];
+        for (int i = 0; i < m->nworkers; i++) th[i] = m->wk[i].th;
+        m->under = pe_thread_me(), m->placed = 1, pe_thread_under(th, m->nworkers);
+    }
     memcpy(m->job_list, list, sizeof(list));
     m->job_n = nv, m->job_frames = frames, m->job_routes = routes, m->job_nr = nr, m->job_free = free_now;
     pe_lock(&m->mu);
@@ -90,8 +94,8 @@ void pe_play_voices(engine *m, float *io, int frames, const route_t *routes, int
     pe_unlock(&m->mu);
     unsigned mine = gen; /* io is the audio thread's own, already cleared: it's this round's */
     take_voices(m, gen, io, m->sendbuf, &mine, loud);
-    while ((int)atomic_load_explicit(&m->finished, memory_order_acquire) < nv) { /* only voices under way */
-    }
+    for (unsigned spins = 1; (int)atomic_load_explicit(&m->finished, memory_order_acquire) < nv; spins++) /* only voices under way */
+        if ((spins & 4095u) == 0) pe_thread_yield();
     for (int i = 0; i < m->nworkers; i++) {
         pworker *w = &m->wk[i];
         if (w->buf_gen != gen) continue;

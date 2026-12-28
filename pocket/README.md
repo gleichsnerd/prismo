@@ -1,0 +1,42 @@
+# Prismo in your hands
+
+Prismo for handhelds: a tracker's grid under your thumbs, four dials under the sticks, and Prismo's synth, drums,
+recordings and mixer behind them. It opens and saves the DAW's `.prismo` sets. Played on a TrimUI Brick Pro.
+
+```sh
+cd pocket
+make run        # in a window on this computer
+make test
+make package    # build/dist/prismo-linux-aarch64.zip
+```
+
+It needs Python 3 with pygame (`PYTHON=` says which); `make test` needs numpy too, and `make package` ziglang.
+
+To put it on a Brick, unzip the package in the firmware's ports folder. Your sounds and songs there stay.
+
+## What it's built from
+
+- **The engines** are [engine/](../engine), [kit/](../kit) and [sampler/](../sampler), as they are in this checkout.
+- **The recordings** are the DAW's own file, and the synth sounds are the DAW's too: `make sounds` brings them across
+  after a change to `daw/src/sounds.rs`, and a test fails until it's done.
+- **The mixer's effects** are the engine's own delay, hall, glue and limiter (`app/effects.py`), so a song sounds the
+  same here and in the DAW.
+- **[Pocketry](https://github.com/gleichsnerd/pocketry)** gives it the screens, buttons, sequencer and sound card. It's
+  fetched into `build/` at the version in `pocketry.ref`.
+
+Pocketry is a private repository for now, so this folder only builds for those who can read it. The top-level `make`
+and `make test` leave it out; `make pocket` builds it.
+
+## Moving up to a newer Pocketry
+
+1. Read "Moving up" in Pocketry's `CHANGELOG.md`.
+2. Put the new version in `pocketry.ref`, such as `v0.28.0`. A tag that isn't the version Pocketry says it is gets
+   refused.
+3. `make test`
+
+To try changes to Pocketry before they have a version, commit them in your checkout and point at it:
+`make test POCKETRY=/path/to/pocketry`.
+
+## License
+
+GPL-3.0-or-later, as the rest of Prismo.

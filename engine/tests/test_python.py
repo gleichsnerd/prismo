@@ -108,6 +108,38 @@ class SynthTest(unittest.TestCase):
         out = s.play(57, seconds=0.3, release=0.05)
         self.assertGreater(rms(out), 0.01)
 
+    def test_patch_with_everything_beside_it(self):
+        """A patch's multisample, noise, drawn LFO and impulse play as they do loaded by hand, and the next
+        patch is rid of the impulse."""
+        def tone(path, hz, right=1.0):
+            x = [0.5 * math.sin(2 * math.pi * hz * i / 48000) for i in range(24000)]
+            wav.write(path, [v for y in x for v in (y, right * y)], 48000, 2)
+
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "samples").mkdir()
+            tone(d / "samples/low.wav", 110, right=0.0)
+            tone(d / "samples/high.wav", 880)
+            wav.write(d / "click.wav", [0.0, 0.0] * 12000 + [1.0, 1.0], 48000, 2)
+            zones = [{"path": "samples/low.wav", "root": 45, "lo": 0, "hi": 60, "vlo": 0, "vhi": 1},
+                     {"path": "samples/high.wav", "root": 81, "lo": 61, "hi": 127, "vlo": 0, "vhi": 1}]
+            patch = {"values": {"a_type": 1, "fx1_type": 0}, "samples": {"a": zones}, "noise": "samples/low.wav",
+                     "lfo_shapes": {"3": [0, 1, -1]}, "irs": {"2": "click.wav"}}
+            s = self.s
+            s.load_patch(patch, base=d)
+            out = s.play(45, seconds=0.2, release=0.05)
+            left, right = out[0:19200:2], out[1:19200:2]
+            self.assertGreater(rms(left), 0.01)
+            self.assertLess(rms(right), 0.1 * rms(left))        # a recording on the left stays there
+            crossings = sum(1 for a, b in zip(left, left[1:]) if a <= 0 < b)
+            self.assertAlmostEqual(crossings / 0.2, 110, delta=10)
+            s.reset()
+            wet = {"values": {"fx2_type": 14, "fx2_mix": 1.0, "amp_release": 0.01}, "irs": {"2": "click.wav"}}
+            s.load_patch(wet, base=d)
+            out = s.play(60, seconds=0.1, release=0.4)
+            self.assertLess(rms(out, 0, 9600), 0.1 * rms(out, 26000, 32000))   # heard a quarter second late
+            with self.assertRaises((ValueError, OSError)):
+                s.load_patch({"noise": "gone.wav"}, base=d)
 
     def test_note_mod(self):
         s = self.s

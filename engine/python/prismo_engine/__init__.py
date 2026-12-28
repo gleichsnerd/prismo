@@ -92,6 +92,20 @@ def _mono(a) -> list:
     return [sum(a[i * c:(i + 1) * c]) / c for i in range(a.frames)]
 
 
+def _mid_side(a: "wav.Audio") -> tuple:
+    """A recording's (left + right) / 2, and (left - right) / 2 if it has two channels."""
+    if a.channels != 2:
+        return a.mono(), None
+    left, right = a.samples[0::2], a.samples[1::2]
+    return array("f", ((x + y) / 2 for x, y in zip(left, right))), array("f", ((x - y) / 2 for x, y in zip(left, right)))
+
+
+def _beside(base, path) -> Path:
+    """A path in a patch: from the patch's own folder, unless it's absolute."""
+    p = Path(path)
+    return p if base is None or p.is_absolute() else Path(base) / p
+
+
 # ---- the C API -------------------------------------------------------------------------------
 
 class _Param(C.Structure):
@@ -402,11 +416,30 @@ class Synth:
                                               float(a.sample_rate), float(root)) != 0:
             raise ValueError(f"{path}: sample refused")
 
+    def load_sample_files(self, osc, zones, base=None) -> None:
+        """A multisample: a list of {"path", "root", "lo", "hi", "vlo", "vhi"} (keys, and velocities 0-1).
+        If any of its files is stereo, it plays in stereo."""
+        placed, audio, sides, wide = [], array("f"), array("f"), False
+        for z in zones:
+            a = wav.read(_beside(base, z["path"]))
+            mid, side = _mid_side(a)
+            placed.append(Zone(float(z.get("root", 60)), len(audio), a.frames, float(z.get("lo", 0)), float(z.get("hi", 127)),
+                               float(z.get("vlo", 0.0)), float(z.get("vhi", 1.0)), float(a.sample_rate)))
+            audio.extend(mid)
+            sides.extend(side if side is not None else array("f", bytes(4 * a.frames)))
+            wide = wide or side is not None
+        self.load_sample(osc, placed, audio, sides if wide else None)
+
     def load_noise_file(self, path) -> None:
+        """A recording for the noise source, stereo if it is."""
         a = wav.read(path)
-        ptr, n, _keep = _floats(a.mono())
+        mid, side = _mid_side(a)
+        ptr, n, _keep = _floats(mid)
         if self._lib.prismo_load_noise(self._p, ptr, n, float(a.sample_rate)) != 0:
             raise ValueError(f"{path}: noise sample refused")
+        if side is not None:
+            sp, sn, _keep2 = _floats(side)
+            self._lib.prismo_load_noise_side(self._p, sp, sn)
 
     def draw_lfo(self, lfo: int, points) -> None:
         """LFO `lfo` (1-10)'s DRAWN shape: points from -1 to 1 across a cycle."""
@@ -428,12 +461,12 @@ class Synth:
         return self._lib.prismo_readout(self._p, int(what))
 
     # patches
-    def load_patch(self, patch) -> dict:
-        """A patch: a dict, a JSON file, or a factory patch by name. Parameters it leaves out go back to
+    def load_patch(self, patch, base=None) -> dict:
+        """A patch: a dict (`base`: the folder its files are in), a JSON file, or a factory patch by name. Parameters it leaves out go back to
         their defaults. Its wavetables (a factory table by name, a WAV beside the patch, or audio carried
-        in the patch) and samples (a WAV, or carried audio) are loaded; an oscillator it gives no table
-        plays the built-in one. Returns the dict."""
-        base = None
+        in the patch), samples (a WAV, carried audio, or a list of zones), noise recording, drawn LFO
+        shapes and impulse responses are loaded; an oscillator it gives no table plays the built-in
+        one. Returns the dict."""
         if isinstance(patch, dict):
             doc = patch
         else:
@@ -461,20 +494,30 @@ class Synth:
                 a = _carried(table)
                 self.load_wavetable(osc, a if a.channels == 1 else _mono(a), table.get("frame_len", 2048))
         for osc, sample in (doc.get("samples") or {}).items():
+            if isinstance(sample, list):
+                self.load_sample_files(osc, sample, base)
+                continue
             if isinstance(sample, str):
                 sample = {"file": sample}
             root = float(sample.get("root", 60))
             if "file" in sample:
-                p = Path(sample["file"])
-                if base is not None and not p.is_absolute():
-                    p = Path(base) / p
-                self.load_sample_file(osc, p, root)
+                self.load_sample_file(osc, _beside(base, sample["file"]), root)
             else:
                 a = _carried(sample)
                 ptr, _n, _keep = _floats(a)
                 if self._lib.prismo_load_sample_simple(self._p, _osc(osc), ptr, a.frames, a.channels,
                                                       float(a.rate), root) != 0:
                     raise ValueError(f"sample for {osc!r} refused")
+        if doc.get("noise"):
+            self.load_noise_file(_beside(base, doc["noise"]))
+        for lfo, points in (doc.get("lfo_shapes") or {}).items():
+            self.draw_lfo(int(lfo), points)
+        irs = {int(slot): path for slot, path in (doc.get("irs") or {}).items()}
+        for slot in range(1, 13):
+            if slot in irs:
+                self.load_impulse_file(slot, _beside(base, irs[slot]))
+            else:
+                self._lib.prismo_load_impulse(self._p, slot - 1, None, 0, 0, 0.0)
         return doc
 
     def save_patch(self, path, name: str | None = None, only_changed: bool = True) -> dict:

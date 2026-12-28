@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! Effects for a track's chain. Fifteen are Prismo Engine's rack effects, run standalone
-//! (`prismo_fx_*`); the rest are here in Rust: a parametric EQ, a compressor that can listen to
-//! another track, a limiter, a gate, and three that only look (a tuner, a spectrum and a
-//! loudness meter: they pass the sound through and send it to the window).
+//! (`prismo_fx_*`), and so is the limiter (`prismo_limiter_*`); the rest are here in Rust: a
+//! parametric EQ, a compressor that can listen to another track, a gate, and three that only
+//! look (a tuner, a spectrum and a loudness meter: they pass the sound through and send it to
+//! the window).
 
 use std::collections::HashMap;
 use std::f32::consts::PI;
@@ -482,7 +483,7 @@ impl Running {
         Some(match kind {
             "eq4" => Running::Eq(Eq::new(rate)),
             "compressor" => Running::Comp(Comp::new(rate)),
-            "limiter" => Running::Limiter(Limiter::new(rate)),
+            "limiter" => Running::Limiter(Limiter::new(rate)?),
             "gate" => Running::Gate(Gate::new(rate)),
             _ => match crate::effects::Effect::new(kind, rate) {
                 Some(e) => Running::Effect(Box::new(e)),
@@ -776,57 +777,34 @@ impl Comp {
     }
 }
 
-/// A lookahead brickwall-ish limiter: the gain falls ahead of a peak and rises after it.
+/// The engine's limiter (`prismo_limiter_*`): the gain falls ahead of a peak and rises after it.
 pub struct Limiter {
-    rate: f32,
-    delay: Vec<f32>,
-    w: usize,
-    env: f32,
-    hold: Vec<f32>,
+    of: *mut ffi::prismo_limiter,
     pub gr: f32,
 }
 
-const LOOK_MS: f32 = 1.5;
-
 impl Limiter {
-    pub fn new(rate: f32) -> Limiter {
-        let n = ((LOOK_MS * 0.001 * rate) as usize).max(1);
-        Limiter { rate, delay: vec![0.0; n * 2], w: 0, env: 1.0, hold: vec![1.0; n], gr: 0.0 }
+    pub fn new(rate: f32) -> Option<Limiter> {
+        let of = unsafe { ffi::prismo_limiter_new(rate) };
+        (!of.is_null()).then_some(Limiter { of, gr: 0.0 })
     }
     pub fn latency(&self) -> usize {
-        self.hold.len()
+        unsafe { ffi::prismo_limiter_latency(self.of) as usize }
     }
     pub fn process(&mut self, io: &mut [f32], p: &[f32]) {
         if p.len() < 3 {
             return;
         }
-        let (gain, ceil) = (db(p[0]), db(p[1]));
-        let rel = coef(p[2], self.rate);
-        let n = self.hold.len();
-        let attack = coef(LOOK_MS * 0.5, self.rate);
-        let mut least = 1f32;
-        for i in 0..io.len() / 2 {
-            let (l, r) = (io[2 * i] * gain, io[2 * i + 1] * gain);
-            let peak = l.abs().max(r.abs());
-            // The gain this sample needs, held over the lookahead window.
-            let need = if peak > ceil { ceil / peak } else { 1.0 };
-            self.hold[self.w] = need;
-            let target = self.hold.iter().copied().fold(1.0, f32::min);
-            self.env = if target < self.env {
-                target + (self.env - target) * attack
-            } else {
-                target + (self.env - target) * rel
-            };
-            let (dl, dr) = (self.delay[2 * self.w], self.delay[2 * self.w + 1]);
-            self.delay[2 * self.w] = l;
-            self.delay[2 * self.w + 1] = r;
-            self.w = (self.w + 1) % n;
-            let g = self.env.min(target.max(self.env));
-            io[2 * i] = (dl * g).clamp(-ceil, ceil);
-            io[2 * i + 1] = (dr * g).clamp(-ceil, ceil);
-            least = least.min(g);
+        unsafe {
+            ffi::prismo_limiter_process(self.of, io.as_mut_ptr(), (io.len() / 2) as i32, p[0], p[1], p[2]);
+            self.gr = ffi::prismo_limiter_reduction(self.of);
         }
-        self.gr = -to_db(least);
+    }
+}
+
+impl Drop for Limiter {
+    fn drop(&mut self) {
+        unsafe { ffi::prismo_limiter_free(self.of) }
     }
 }
 
@@ -1011,7 +989,7 @@ mod tests {
 
     #[test]
     fn limiter_holds_the_ceiling() {
-        let mut l = Limiter::new(48000.0);
+        let mut l = Limiter::new(48000.0).unwrap();
         let mut io = sine(100.0, 2.0, 48000);
         l.process(&mut io, &[6.0, -1.0, 100.0]);
         assert!(peak(&io) <= db(-1.0) + 1e-4, "{}", peak(&io));

@@ -91,6 +91,7 @@ typedef struct {
     } gr[NOSC][GR_MAX];
     float gr_due[NOSC];       /* samples until the next grain */
     double scan[NOSC];        /* GRANULAR, SPECTRAL: seconds of the sample SCAN has moved through */
+    struct { int uni, stack, placed; float det, spread, inc[UNI], width, pan, l[UNI], r[UNI]; } uc[NOSC]; /* what unison's copies came to, last block */
     float rise, fall;         /* RISE: 0-1 from the note's start; FALL: 0-1 from its release */
 } pvoice;
 typedef struct {
@@ -106,12 +107,20 @@ typedef struct { /* a thread that takes voices when there are some to take */
     float sbuf[4 * CHUNK]; /* what its voices' sources send the buses themselves: bus 1 L R, then bus 2 */
     unsigned buf_gen; /* the round its buffer holds */
 } pworker;
+/* A table between two of its frames, worked out once and kept while nothing moves its POSITION: a read is
+ * then two neighbours of one table and not of two. Each level's has its first sample again at the end. */
+#define MIX_LEVELS 12
+typedef struct {
+    struct { const float *a, *b; float f; } made[MIX_LEVELS], asked[MIX_LEVELS]; /* what each level holds; what was last wanted of it */
+    float t[2 * WT_N + 2 * MIX_LEVELS];
+} pmixed;
 typedef struct engine {
     float sr, bpm, p[P_COUNT];
     int max_block;
     prismo_streams streams; /* where streamed sounds are read from (block NULL: none) */
     pe_poly poly;
     float *mip[NOSC];
+    pmixed mixed[NOSC];
     int frames[NOSC];
     float *spec[NOSC];        /* SPECTRAL: the sample's spectrum along it, as a table of its own */
     int spec_frames[NOSC];
@@ -142,7 +151,8 @@ typedef struct engine {
     /* voices over cores (pe_set_limits' worker threads): each round the audio thread posts
      * the voices to play; whoever is free takes the next by ticket (round << 8 | index), the
      * audio thread too, so it only ever waits for a voice already being played */
-    int nworkers, quit;
+    int nworkers, quit, placed;
+    pe_thread_id under; /* the thread the workers run just under: whichever's rendering */
     pworker wk[MAX_WORKERS];
     pe_mutex mu;
     pe_cond go;

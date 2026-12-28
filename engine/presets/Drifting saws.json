@@ -1,0 +1,29 @@
+{
+ "version": 1,
+ "module": "prism",
+ "name": "Drifting saws",
+ "values": {
+  "a_random": 1,
+  "b_random": 0,
+  "c_random": 0,
+  "f1_type": 1,
+  "a_level": 0.8,
+  "a_position": 0.5,
+  "a_unison": 2,
+  "a_detune": 4,
+  "a_width": 1,
+  "drift": 12.4,
+  "f1_cutoff": 3167,
+  "f1_reso": 0.62,
+  "f1_key": 1,
+  "lfo1_rate": 5.1,
+  "mod1_source": 4,
+  "mod1_dest": 31,
+  "mod1_amount": 0.00025,
+  "env_attack": 5,
+  "env_decay": 800,
+  "env_sustain": 0.8,
+  "env_release": 300,
+  "out_gain": 1.9
+ }
+}

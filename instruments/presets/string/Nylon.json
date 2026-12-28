@@ -1,0 +1,17 @@
+{
+ "version": 1,
+ "module": "string",
+ "name": "Nylon",
+ "values": {
+  "tension": 0.5,
+  "decay": 2.0,
+  "detune": 6.0,
+  "impulse": 0.35,
+  "damp": 180.0,
+  "level": 0.699999988079071,
+  "env_attack": 0.5,
+  "env_decay": 1000.0,
+  "env_sustain": 1.0,
+  "env_release": 10000.0
+ }
+}

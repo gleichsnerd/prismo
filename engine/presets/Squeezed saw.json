@@ -1,0 +1,30 @@
+{
+ "version": 1,
+ "module": "prism",
+ "name": "Squeezed saw",
+ "values": {
+  "a_random": 0,
+  "b_random": 0,
+  "c_random": 0,
+  "f1_type": 1,
+  "a_level": 0.914,
+  "a_position": 0.1935,
+  "a_pan": -0.126,
+  "b_level": 0.228,
+  "b_position": 0.1935,
+  "b_fine": 2.7,
+  "b_pan": 0.516,
+  "b_phase": 0.31,
+  "f1_cutoff": 5000,
+  "f1_reso": 0.35,
+  "env_attack": 3,
+  "env_decay": 700,
+  "env_sustain": 0.7,
+  "env_release": 300,
+  "out_gain": 2.1
+ },
+ "wavetables": {
+  "a": "Squeeze",
+  "b": "Squeeze"
+ }
+}

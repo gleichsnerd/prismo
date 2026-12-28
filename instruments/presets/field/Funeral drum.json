@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "module": "field",
+ "name": "Funeral drum",
+ "values": {
+  "drum": 0.0,
+  "tension": 0.35,
+  "snares": 0.0,
+  "muffle": 0.8,
+  "roll": 0.0,
+  "flam": 0.0,
+  "level": 0.800000011920929
+ }
+}

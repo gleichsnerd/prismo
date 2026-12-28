@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "module": "moo",
+ "name": "Busy barn",
+ "values": {
+  "lowing": 0.4,
+  "cud": 0.6,
+  "herd": 4.0,
+  "pasture": 0.2,
+  "level": 0.699999988079071,
+  "env_attack": 60.0,
+  "env_decay": 900.0,
+  "env_sustain": 0.800000011920929,
+  "env_release": 350.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

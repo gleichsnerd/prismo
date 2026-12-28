@@ -1,0 +1,23 @@
+{
+ "version": 1,
+ "module": "prism",
+ "name": "Bent sine",
+ "values": {
+  "a_random": 0,
+  "b_random": 0,
+  "c_random": 0,
+  "f1_type": 0,
+  "a_level": 1,
+  "a_position": 0,
+  "a_phase": 0.75,
+  "a_warp_mode": 4,
+  "a_warp": -0.326,
+  "a_warp2_mode": 1,
+  "a_warp2": -0.072,
+  "env_attack": 2,
+  "env_decay": 900,
+  "env_sustain": 0.6,
+  "env_release": 300,
+  "out_gain": 1.5
+ }
+}

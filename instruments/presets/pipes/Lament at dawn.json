@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "module": "pipes",
+ "name": "Lament at dawn",
+ "values": {
+  "chanter": 0.4,
+  "drones": 0.75,
+  "drone_note": 43.0,
+  "grace": 55.0,
+  "bag": 0.45,
+  "level": 0.6000000238418579,
+  "env_attack": 15.0,
+  "env_decay": 100.0,
+  "env_sustain": 1.0,
+  "env_release": 120.0,
+  "glide": 0.0,
+  "play_mode": 2.0
+ }
+}

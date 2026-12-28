@@ -1,0 +1,27 @@
+{
+ "version": 1,
+ "module": "organ",
+ "name": "Jazz club",
+ "values": {
+  "bar1": 8.0,
+  "bar2": 8.0,
+  "bar3": 8.0,
+  "bar4": 0.0,
+  "bar5": 0.0,
+  "bar6": 0.0,
+  "bar7": 0.0,
+  "bar8": 0.0,
+  "bar9": 0.0,
+  "percussion": 2.0,
+  "click": 0.4,
+  "rotary": 1.0,
+  "drive": 0.20000000298023224,
+  "level": 0.699999988079071,
+  "env_attack": 3.0,
+  "env_decay": 50.0,
+  "env_sustain": 1.0,
+  "env_release": 25.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

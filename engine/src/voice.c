@@ -311,6 +311,40 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                 done_[w] = 1;
             }
             for (int w = 0; w < NOSC; w++) memcpy(v->prev[w], om[w], sizeof(float) * (size_t)n);
+#if PE_SIMD
+            /* the usual voice: one or two of the plain filters, one after the other, nothing sent anywhere on
+             * the way. Left and right go through together, and what the filters are is settled once a block. */
+            if (!m->src_sends && (serial || !f1.type || !f2.type) && pe_filt_plain(&f1) && pe_filt_plain(&f2)) {
+                float in[4][2 * CR] = {{0}}; /* F1, F2, FILTERS, DIRECT; left and right in turn */
+                int fed[4] = {0};
+                for (int w = 0; w < NOSC; w++)
+                    if (o[w].n && oroute[w] < 4) pe_feed(in[oroute[w]], ol[w], orr[w], 1.f, 1.f, n), fed[oroute[w]] = 1;
+                if (sub > 0.f && sub_route < 4) pe_feed(in[sub_route], om[3], om[3], sub_g[0], sub_g[1], n), fed[sub_route] = 1;
+                if (noise > 0.f && nz_route < 4) pe_feed(in[nz_route], nz[0], nz[1], nz_g[0], nz_g[1], n), fed[nz_route] = 1;
+                if (fed[R_F1])
+                    for (int j = 0; j < 2 * n; j++) in[R_BOTH][j] += in[R_F1][j];
+                float *y1 = in[R_BOTH], *y2 = in[R_F2];
+                pe_filt_block(&f1, v, 0, y1, flev[0], n);
+                for (int j = 0; j < n; j++) v->fout[0][j] = 0.5f * (y1[2 * j] + y1[2 * j + 1]);
+                const float g1 = m->p[P_BUS + BS_FOUT], g2 = m->p[P_BUS + BS_FOUT + 1];
+                float *out = in[R_DIRECT];
+                if (f2.type) {
+                    for (int j = 0; j < 2 * n; j++) y2[j] += y1[j];
+                    pe_filt_block(&f2, v, 1, y2, flev[1], n);
+                    for (int j = 0; j < 2 * n; j++) out[j] += y2[j] * g2;
+                } else { /* (with no second filter the first is what goes on) */
+                    for (int j = 0; j < 2 * n; j++) out[j] += y1[j] * g1 + flev[1] * y2[j] * g2, y2[j] = flev[1] * (y2[j] + y1[j]);
+                }
+                for (int j = 0; j < n; j++) v->fout[1][j] = 0.5f * (y2[2 * j] + y2[2 * j + 1]);
+                for (int j = 0; j < n; j++) {
+                    const float e = (curved ? amp0 + (amp1 - amp0) * (float)(j + 1) / (float)n : poly_voice_adsr(pv, &ampenv)) *
+                                    pv->vel * level * amp_mod;
+                    io[2 * (at + j)] += out[2 * j] * e;
+                    io[2 * (at + j) + 1] += out[2 * j + 1] * e;
+                    if (e > *loud) *loud = e;
+                }
+            } else
+#endif
             for (int j = 0; j < n; j++) {
                 const int i = at + j;
                 float bus[5][2] = {{0}}; /* F1, F2, FILTERS, DIRECT, and NONE (which goes nowhere) */

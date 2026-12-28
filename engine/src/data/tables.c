@@ -53,6 +53,7 @@ void pe_table_drop(struct tbuild *b) {
 }
 static void table_take(engine *m, int w, float *mip, int count) {
     pe_free_table(m->mip[w]);
+    memset(m->mixed[w].made, 0, sizeof m->mixed[w].made);
     m->mip[w] = mip;
     m->frames[w] = count;
 }

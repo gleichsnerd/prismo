@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "module": "brass",
+ "name": "Muted cornet",
+ "values": {
+  "pitches": 1.0,
+  "key": 34.0,
+  "lips": 0.5,
+  "blat": 0.3,
+  "mute": 0.8,
+  "level": 0.699999988079071,
+  "env_attack": 25.0,
+  "env_decay": 300.0,
+  "env_sustain": 0.800000011920929,
+  "env_release": 120.0,
+  "glide": 0.0,
+  "play_mode": 1.0
+ }
+}

@@ -63,7 +63,7 @@ automation like a change from the DAW's own controls.
 | **Notes** | CLAP notes (preferred), MIDI and MPE, each landing on the frame the host puts it. Note-end events tell the host when a voice is done. |
 | **Expression** | CLAP note expressions drive the engine's per-note controls: TUNING → bend, PRESSURE → pressure, BRIGHTNESS → slide, by key or note id. |
 | **MPE (MIDI)** | Lower zone: channel 1 is the master (bend ±2, pressure and CC74 for every voice); channels 2–16 steer their own notes (bend ±48, pressure, CC74 → slide). Poly aftertouch → pressure. |
-| **Parameters** | Every engine parameter, grouped by section, with named choices, plus **A/B/C TABLE**: each oscillator's wavetable (built in, Bell, Formant, Harmonics, or the patch's own). |
+| **Parameters** | Every engine parameter, grouped by section, with named choices, plus **A/B/C TABLE**: each oscillator's wavetable (built in, Bell, Formant, Harmonics, Squeeze, Strands, or the patch's own). |
 | **Modulation** | Every continuous parameter takes the host's modulation, an offset that leaves the knob alone. The oscillators', filters', envelopes' and LFOs' parameters also take it **per note** (CLAP polyphonic modulation), the way a matrix route of the same size would. |
 | **Presets** | The six factory patches in the host's browser, with patch files kept in `~/Documents/Prismo`. A patch file can name WAV tables and samples beside it. |
 | **State** | A [Prismo patch](../docs/patch-format.md), every value written, with any table or sample carried inside. |

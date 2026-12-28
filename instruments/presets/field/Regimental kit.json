@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "module": "field",
+ "name": "Regimental kit",
+ "values": {
+  "drum": 5.0,
+  "tension": 0.5,
+  "snares": 0.75,
+  "muffle": 0.0,
+  "roll": 0.0,
+  "flam": 0.0,
+  "level": 0.800000011920929
+ }
+}

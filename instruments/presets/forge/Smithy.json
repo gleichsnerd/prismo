@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "module": "forge",
+ "name": "Smithy",
+ "values": {
+  "strike": 5.0,
+  "metal": 0.6,
+  "weight": 0.5,
+  "damp": 0.0,
+  "level": 0.800000011920929
+ }
+}

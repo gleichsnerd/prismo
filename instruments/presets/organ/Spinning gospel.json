@@ -1,0 +1,27 @@
+{
+ "version": 1,
+ "module": "organ",
+ "name": "Spinning gospel",
+ "values": {
+  "bar1": 8.0,
+  "bar2": 8.0,
+  "bar3": 8.0,
+  "bar4": 8.0,
+  "bar5": 0.0,
+  "bar6": 4.0,
+  "bar7": 0.0,
+  "bar8": 0.0,
+  "bar9": 0.0,
+  "percussion": 0.0,
+  "click": 0.30000001192092896,
+  "rotary": 2.0,
+  "drive": 0.5,
+  "level": 0.699999988079071,
+  "env_attack": 3.0,
+  "env_decay": 50.0,
+  "env_sustain": 1.0,
+  "env_release": 25.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

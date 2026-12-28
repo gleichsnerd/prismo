@@ -5,7 +5,7 @@
  * Windows' own; none on the web (PRISMO_NO_THREADS, automatic under Emscripten and WASI), where
  * everything happens on the calling thread.
  *
- * A worker should run at the audio thread's priority where it may (pe_thread_rt): it is part of
+ * A worker runs just under the thread that renders (pe_thread_under), never over it: it is part of
  * the audio thread's work, just elsewhere. */
 #ifndef PRISMO_UTIL_THREADS_H
 #define PRISMO_UTIL_THREADS_H
@@ -21,6 +21,11 @@ typedef int pe_cond;
 static inline int pe_thread_start(pe_thread *t, void *(*fn)(void *), void *arg) { (void)t, (void)fn, (void)arg; return -1; }
 static inline void pe_thread_join(pe_thread t) { (void)t; }
 static inline void pe_thread_rt(void) {}
+static inline void pe_thread_under(const pe_thread *t, int n) { (void)t, (void)n; }
+typedef int pe_thread_id;
+static inline pe_thread_id pe_thread_me(void) { return 0; }
+static inline int pe_thread_same(pe_thread_id a, pe_thread_id b) { return a == b; }
+static inline void pe_thread_yield(void) {}
 static inline void pe_mutex_init(pe_mutex *m) { (void)m; }
 static inline void pe_mutex_free(pe_mutex *m) { (void)m; }
 static inline void pe_lock(pe_mutex *m) { (void)m; }
@@ -57,6 +62,14 @@ static inline void pe_thread_join(pe_thread t) {
     CloseHandle(t);
 }
 static inline void pe_thread_rt(void) { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); }
+static inline void pe_thread_under(const pe_thread *t, int n) {
+    const int mine = GetThreadPriority(GetCurrentThread());
+    for (int i = 0; i < n; i++) SetThreadPriority(t[i], mine == THREAD_PRIORITY_TIME_CRITICAL ? THREAD_PRIORITY_HIGHEST : mine);
+}
+typedef DWORD pe_thread_id;
+static inline pe_thread_id pe_thread_me(void) { return GetCurrentThreadId(); }
+static inline int pe_thread_same(pe_thread_id a, pe_thread_id b) { return a == b; }
+static inline void pe_thread_yield(void) { SwitchToThread(); }
 static inline void pe_mutex_init(pe_mutex *m) { InitializeSRWLock(m); }
 static inline void pe_mutex_free(pe_mutex *m) { (void)m; }
 static inline void pe_lock(pe_mutex *m) { AcquireSRWLockExclusive(m); }
@@ -73,11 +86,31 @@ typedef pthread_mutex_t pe_mutex;
 typedef pthread_cond_t pe_cond;
 static inline int pe_thread_start(pe_thread *t, void *(*fn)(void *), void *arg) { return pthread_create(t, NULL, fn, arg); }
 static inline void pe_thread_join(pe_thread t) { pthread_join(t, NULL); }
-static inline void pe_thread_rt(void) { /* real-time where allowed (as root on a handheld); else as it is */
+static inline void pe_thread_rt(void) { /* the audio thread: real-time where allowed (as root on a handheld); else as it is */
     struct sched_param sp;
-    sp.sched_priority = sched_get_priority_max(SCHED_FIFO) - 2;
+    sp.sched_priority = sched_get_priority_max(SCHED_FIFO) - 9;
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
 }
+/* A helper: just under the thread that's calling, whatever that is. Never over it: a helper waiting on the
+ * audio thread, on the same core and ahead of it, keeps it from the very thing that's waited for, until the
+ * system steps in a tenth of a second later. */
+static inline void pe_thread_under(const pe_thread *t, int n) {
+    struct sched_param sp;
+    int policy = SCHED_OTHER;
+#if defined(__linux__) /* asked of the system: the C library remembers what it was last told, which may be old */
+    policy = sched_getscheduler(0) & ~0x40000000;
+    if (policy < 0 || sched_getparam(0, &sp) != 0) return;
+#else
+    if (pthread_getschedparam(pthread_self(), &policy, &sp) != 0) return;
+#endif
+    if (policy == SCHED_FIFO || policy == SCHED_RR) sp.sched_priority = sp.sched_priority > 1 ? sp.sched_priority - 1 : 1;
+    else policy = SCHED_OTHER, sp.sched_priority = 0;
+    for (int i = 0; i < n; i++) pthread_setschedparam(t[i], policy, &sp);
+}
+typedef pthread_t pe_thread_id;
+static inline pe_thread_id pe_thread_me(void) { return pthread_self(); }
+static inline int pe_thread_same(pe_thread_id a, pe_thread_id b) { return pthread_equal(a, b); }
+static inline void pe_thread_yield(void) { sched_yield(); }
 static inline void pe_mutex_init(pe_mutex *m) { pthread_mutex_init(m, NULL); }
 static inline void pe_mutex_free(pe_mutex *m) { pthread_mutex_destroy(m); }
 static inline void pe_lock(pe_mutex *m) { pthread_mutex_lock(m); }

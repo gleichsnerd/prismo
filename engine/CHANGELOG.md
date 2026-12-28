@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- Ten factory patches that began as Pocketry instruments: Twin sines, Slow pulse, Two decays, Drifting
+  saws, Squeezed saw, Saw cluster, Wide trio, Bent sine, Strand seven and Drum box.
+- Two factory wavetables they play, Squeeze and Strands, made by `tools/make_tables.py`.
+- A limiter for the end of a mix: `prismo_limiter_new`, `prismo_limiter_process` and friends.
+  It was the DAW's own; now the DAW and the handheld app share it.
+- Preset converters for Serum 2, theRiser and AIR Iona, and `serum_compare` to measure them, moved here
+  from Pocketry (`tools/`, [docs/converting.md](docs/converting.md)).
+- Python: `load_patch` also loads a patch's multisamples, noise, drawn LFO shapes and impulse responses.
+  Noise recorded in stereo plays in stereo, and FLAC, AIFF, OGG and MP3 are read where `soundfile` is installed.
+- `make race` plays the engine under ThreadSanitizer, and `tools/bench_patches.py` times whole folders of patches.
+- Faster: `make bench` takes about two thirds of the time, and patches with a hall reverb
+  save the most. The hall, the 12 and 24 dB, band, notch and formant filters, wavetable reads
+  and unison's copies are worked out four samples at a time or kept from one block to the next.
+- Renders are no longer bit for bit those of 1.3.0. Differences are rounding, below -90 dB,
+  except the hall's: its drift kept time by adding up tiny steps, which rounding pulled off its
+  rate, and now keeps to it. Levels are the same.
+- Worker threads run just under the thread that renders, never over it. A worker ahead of
+  the audio thread on one core could hold it up for a tenth of a second at a time.
+
 ## 1.3.0
 
 - Standalone effects: `prismo_fx_new`, `prismo_fx_process` and friends run any of the

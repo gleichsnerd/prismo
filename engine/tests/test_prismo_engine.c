@@ -400,6 +400,35 @@ static void test_note_mod(void) {
     }
 }
 
+static void test_limiter(void) {
+    enum { N = 9600 };
+    static float io[2 * N], quiet[2 * N];
+    CHECK(prismo_limiter_new(0.f) == NULL);
+    prismo_limiter *l = prismo_limiter_new(RATE);
+    CHECK(l != NULL);
+    const int late = prismo_limiter_latency(l);
+    CHECK(late == 72);
+    for (int i = 0; i < N; i++) io[2 * i] = quiet[2 * i] = 0.2f * sinf(0.05f * i), io[2 * i + 1] = quiet[2 * i + 1] = -io[2 * i];
+    prismo_limiter_process(l, io, N, 0.f, -1.f, 100.f);
+    float off = 0.f;
+    for (int i = 0; i < 2 * (N - late); i++) off = fmaxf(off, fabsf(io[i + 2 * late] - quiet[i]));
+    CHECK(off < 1e-6f); /* under the ceiling: only later */
+    CHECK(prismo_limiter_reduction(l) == 0.f);
+    prismo_limiter_reset(l);
+    /* loud, with lone peaks, a block at a time */
+    for (int i = 0; i < N; i++) io[2 * i] = 1.5f * sinf(0.02f * i) + (i % 997 == 0 ? 3.f : 0.f), io[2 * i + 1] = 0.5f * io[2 * i];
+    float most = 0.f, peak = 0.f;
+    for (int at = 0; at < N; at += 100) {
+        prismo_limiter_process(l, io + 2 * at, 100, 6.f, -1.f, 100.f);
+        most = fmaxf(most, prismo_limiter_reduction(l));
+    }
+    for (int i = 0; i < 2 * N; i++) peak = fmaxf(peak, fabsf(io[i]));
+    CHECK(peak <= powf(10.f, -1.f / 20.f) + 1e-6f && peak > 0.85f);
+    CHECK(most > 9.f);
+    prismo_limiter_free(l);
+    prismo_limiter_free(NULL);
+}
+
 int main(void) {
     test_lifetime_and_params();
     test_playing();
@@ -410,6 +439,7 @@ int main(void) {
     test_every_effect();
     test_note_mod();
     test_standalone_effects();
+    test_limiter();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

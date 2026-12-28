@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "module": "harp",
+ "name": "Glissando",
+ "values": {
+  "tone": 0.5,
+  "decay": 4.0,
+  "body": 0.4,
+  "shimmer": 0.7,
+  "run": 6.0,
+  "level": 0.699999988079071,
+  "env_attack": 0.5,
+  "env_decay": 8000.0,
+  "env_sustain": 1.0,
+  "env_release": 2500.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

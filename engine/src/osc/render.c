@@ -25,6 +25,16 @@ void pe_osc_block(engine *m, pvoice *v, int w, const osc_now *o, int n, const fl
                     const v4f vff = v4f_splat(ff), vla = v4f_splat(la), vra = v4f_splat(ra),
                                  vma = v4f_splat(ma), vsc = v4f_splat(scale);
                     v4u p4 = v4u_splat(ph) + (v4u){0u, inc, 2u * inc, 3u * inc};
+                    if (o->mixed)
+                        for (; i + 4 <= n; i += 4) {
+                            v4f a0, a1;
+                            v4f_pairs(o->mixed, p4 >> sh, &a0, &a1);
+                            const v4f s = a0 + (a1 - a0) * (v4u_to_f((p4 << lg) >> 8) * vsc);
+                            v4f_add_to(L + i, s * vla);
+                            v4f_add_to(R + i, s * vra);
+                            v4f_add_to(mono + i, s * vma);
+                            p4 += step;
+                        }
                     for (; i + 4 <= n; i += 4) {
                         v4u i0 = p4 >> sh, i1 = (i0 + one) & m4;
                         v4f fr = v4u_to_f((p4 << lg) >> 8) * vsc;
@@ -91,10 +101,17 @@ void pe_osc_block(engine *m, pvoice *v, int w, const osc_now *o, int n, const fl
                         v4f x = q * vlen;
                         v4u ix = v4f_to_u(x), i0 = ix & m4, i1 = (i0 + one) & m4;
                         v4f fr = x - v4u_to_f(ix);
-                        v4f a0 = v4f_gather(ta, i0), a1 = v4f_gather(ta, i1);
-                        v4f b0 = v4f_gather(tb, i0), b1 = v4f_gather(tb, i1);
-                        v4f a = a0 + (a1 - a0) * fr, b = b0 + (b1 - b0) * fr;
-                        v4f s = (a + (b - a) * vff) * mask;
+                        v4f s;
+                        if (o->mixed) {
+                            v4f a0, a1;
+                            v4f_pairs(o->mixed, i0, &a0, &a1);
+                            s = (a0 + (a1 - a0) * fr) * mask;
+                        } else {
+                            v4f a0 = v4f_gather(ta, i0), a1 = v4f_gather(ta, i1);
+                            v4f b0 = v4f_gather(tb, i0), b1 = v4f_gather(tb, i1);
+                            v4f a = a0 + (a1 - a0) * fr, b = b0 + (b1 - b0) * fr;
+                            s = (a + (b - a) * vff) * mask;
+                        }
                         if (o->outwarp) {
                             float t[4];
                             v4f_store(t, s);

@@ -29,6 +29,22 @@ static inline float uni_spread(int u, int n, float shape) {
     if (shape == 1.f || shape <= 0.f) return s;
     return (s < 0.f ? -1.f : 1.f) * powf(fabsf(s), shape);
 }
+/* The table a block reads, between its two frames, if it was the same one last time it was asked for (so a
+ * POSITION on the move never has it made); NULL: read both. Not while voices are played on other threads. */
+static const float *mixed_table(engine *m, int w, int level, const osc_now *o) {
+    pmixed *x = &m->mixed[w];
+    if (m->nworkers || level < 0 || level >= MIX_LEVELS || o->ff == 0.f) return NULL;
+    float *t = x->t + wt_offset(level) + 2 * level;
+    if (x->made[level].a == o->ta && x->made[level].b == o->tb && x->made[level].f == o->ff) return t;
+    if (x->asked[level].a != o->ta || x->asked[level].b != o->tb || x->asked[level].f != o->ff) {
+        x->asked[level].a = o->ta, x->asked[level].b = o->tb, x->asked[level].f = o->ff;
+        return NULL;
+    }
+    for (int i = 0; i < o->len; i++) t[i] = o->ta[i] + (o->tb[i] - o->ta[i]) * o->ff;
+    t[o->len] = t[0];
+    x->made[level].a = o->ta, x->made[level].b = o->tb, x->made[level].f = o->ff;
+    return t;
+}
 void pe_osc_setup(engine *m, pvoice *v, int w, float note, const float *mod, int n, osc_now *o) {
     const int base = P_A + w * OSC_N;
     const float *q = m->p + base;
@@ -137,9 +153,12 @@ void pe_osc_setup(engine *m, pvoice *v, int w, float note, const float *mod, int
         o->len = WT_N >> level;
         o->ta = mipw + (size_t)f0 * 2 * WT_N + wt_offset(level);
         o->tb = mipw + (size_t)f1 * 2 * WT_N + wt_offset(level);
+        o->mixed = mixed_table(m, w, level, o);
+        const int still = m->p[P_BUS + BS_DRIFT] <= 0.f; /* each copy's share of the pitch is as it was unless something moves it */
+        const int kept = still && v->uc[w].uni == uni && v->uc[w].stack == stack && v->uc[w].det == det && v->uc[w].spread == q[OSC_SPREAD];
         const float drift = m->p[P_BUS + BS_DRIFT];
         for (int u = 0; u < uni; u++) {
-            float spread = uni_spread(u, uni, q[OSC_SPREAD]), wander = 0.f;
+            float spread = kept ? 0.f : uni_spread(u, uni, q[OSC_SPREAD]), wander = 0.f;
             if (drift > 0.f) { /* each copy glides toward a point of its own choosing, then picks another */
                 if ((v->drift_left[w][u] -= (float)n / m->sr) <= 0.f) {
                     v->drift_to[w][u] = urand(&v->rng) * 2.f - 1.f;
@@ -148,9 +167,12 @@ void pe_osc_setup(engine *m, pvoice *v, int w, float note, const float *mod, int
                 v->drift[w][u] += (v->drift_to[w][u] - v->drift[w][u]) * (1.f - expf(-(float)n / (0.06f * m->sr)));
                 wander = drift * v->drift[w][u];
             }
-            o->inc[u] = hz * powf(2.f, (spread * det + wander) / 1200.f + stack_iv(stack, u) / 12.f) / m->sr;
+            const float share = kept ? v->uc[w].inc[u] : powf(2.f, (spread * det + wander) / 1200.f + stack_iv(stack, u) / 12.f);
+            v->uc[w].inc[u] = share;
+            o->inc[u] = hz * share / m->sr;
             o->inc32[u] = (uint32_t)(o->inc[u] * 4294967296.0);
         }
+        v->uc[w].uni = still ? uni : 0, v->uc[w].stack = stack, v->uc[w].det = det, v->uc[w].spread = q[OSC_SPREAD];
         o->lenlog = 11 - level;
         o->kind = 1;
         if (v->age == 0.f && mod[D_OPHASE0 + w] != 0.f) /* the note's first step: PHASE moved by its routes */
@@ -187,15 +209,22 @@ void pe_osc_setup(engine *m, pvoice *v, int w, float note, const float *mod, int
     }
     o->plain = o->fm == 0.f && o->self_fm == 0.f && o->eo == 0.f && !o->outwarp && !o->lut[0] && !o->lut[1] && o->sync[0] == 0.f &&
                o->sync[1] == 0.f && o->pwm[0] == 0.f && o->pwm[1] == 0.f && o->flip[0] == 0.f && o->flip[1] == 0.f;
+    const int placed = v->uc[w].placed == uni && v->uc[w].width == width && v->uc[w].pan == pan;
+    v->uc[w].placed = uni, v->uc[w].width = width, v->uc[w].pan = pan;
     for (int u = 0; u < uni; u++) {
+        if (placed) {
+            o->l_amp[u] = v->uc[w].l[u] * norm * wt[u] * o->amp, o->r_amp[u] = v->uc[w].r[u] * norm * wt[u] * o->amp;
+            continue;
+        }
         /* copies spread evenly from left to right; WIDTH past 1 moves them out to the sides,
          * every other one left and right, all the way at 2 */
         float spread = uni > 1 ? (float)u / (uni - 1) * 2.f - 1.f : 0.f;
         if (uni > 1 && width > 1.f) spread += (width - 1.f) * ((u & 1 ? 1.f : -1.f) - spread);
         float p = clampf(pan + spread * fminf(width, 1.f), -1.f, 1.f);
         float a = (p + 1.f) * 0.25f * (float)M_PI; /* equal power */
-        o->l_amp[u] = cosf(a) * 1.4142f * norm * wt[u] * o->amp;
-        o->r_amp[u] = sinf(a) * 1.4142f * norm * wt[u] * o->amp;
+        v->uc[w].l[u] = cosf(a) * 1.4142f, v->uc[w].r[u] = sinf(a) * 1.4142f;
+        o->l_amp[u] = v->uc[w].l[u] * norm * wt[u] * o->amp;
+        o->r_amp[u] = v->uc[w].r[u] * norm * wt[u] * o->amp;
     }
     o->n = uni;
 }

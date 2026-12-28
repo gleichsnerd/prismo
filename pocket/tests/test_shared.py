@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 River Gleichsner and the Prismo contributors
+"""What the app shares with the rest of Prismo stays the same as it is there:
+the DAW's synth sounds and recordings, and the engines beside this folder.
+make test        (in pocket/)
+"""
+import sys
+import unittest
+from pathlib import Path
+
+POCKET = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(POCKET / "tools"))
+import make_library  # noqa: E402
+
+
+class Shared(unittest.TestCase):
+    def test_the_synth_sounds_are_the_daws(self):
+        self.assertEqual(make_library.LIBRARY.read_text(), make_library.library(), "the DAW's sounds have changed: make sounds")
+
+    def test_the_engines_are_the_ones_beside_us(self):
+        for part in ("engine", "kit", "sampler"):
+            self.assertEqual((POCKET / "build" / "pocketry" / f"prismo-{part}").resolve(), (POCKET.parent / part).resolve())
+
+    def test_the_package_takes_the_daws_recordings(self):
+        named = [ln for ln in (POCKET / "app" / "uses.txt").read_text().splitlines() if ln and not ln.startswith("#")]
+        self.assertIn((POCKET.parent / "daw" / "recordings" / "recordings.zip").resolve(), [(POCKET / "app" / n).resolve() for n in named])
+
+
+if __name__ == "__main__":
+    unittest.main()

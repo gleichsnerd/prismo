@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "module": "chip",
+ "name": "Tracker snare",
+ "values": {
+  "wave": 4.0,
+  "arp": 0.0,
+  "arp_speed": 25.0,
+  "sweep": 0.0,
+  "sweep_time": 150.0,
+  "crunch": 0.5,
+  "level": 0.7,
+  "env_attack": 1.0,
+  "env_decay": 150.0,
+  "env_sustain": 0.0,
+  "env_release": 60.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

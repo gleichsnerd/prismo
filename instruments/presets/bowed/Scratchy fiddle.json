@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "module": "bowed",
+ "name": "Scratchy fiddle",
+ "values": {
+  "pressure": 0.9,
+  "speed": 0.8,
+  "position": 0.08,
+  "body": 0.3,
+  "level": 0.699999988079071,
+  "env_attack": 120.0,
+  "env_decay": 300.0,
+  "env_sustain": 1.0,
+  "env_release": 180.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

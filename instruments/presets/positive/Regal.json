@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "module": "positive",
+ "name": "Regal",
+ "values": {
+  "stops": 2.0,
+  "chiff": 0.1,
+  "wind": 0.3,
+  "tremulant": 0.0,
+  "level": 0.699999988079071,
+  "env_attack": 18.0,
+  "env_decay": 100.0,
+  "env_sustain": 1.0,
+  "env_release": 140.0,
+  "glide": 0.0,
+  "play_mode": 0.0
+ }
+}

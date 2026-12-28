@@ -152,7 +152,7 @@ static void test_tables_and_samples(const clap_plugin_factory_t *f) {
     double v;
     CHECK(pp->value_to_text(p, a_table, 0, text, sizeof text) && !strcmp(text, "BUILT-IN"), "built in first (%s)", text);
     CHECK(pp->text_to_value(p, a_table, "formant", &v) && v == 2, "a factory table by name (%g)", v);
-    CHECK(pp->text_to_value(p, a_table, "PATCH", &v) && v == 4, "and the patch's own last (%g)", v);
+    CHECK(pp->text_to_value(p, a_table, "PATCH", &v) && v == 6, "and the patch's own last (%g)", v);
 
     /* a note's random phases depend on the notes before it, so each sound is compared on an
      * instance that has played nothing else */
@@ -200,7 +200,7 @@ static void test_tables_and_samples(const clap_plugin_factory_t *f) {
     CHECK(pl->from_location(p, CLAP_PRESET_DISCOVERY_LOCATION_FILE, path, NULL), "load a patch file");
     CHECK(preset_loaded == 1 && preset_errors == 0, "the host is told it loaded");
     run(p, NULL, BLOCK, 120);
-    CHECK(value(pp, p, a_table) == 4, "A plays the patch's table (%g)", value(pp, p, a_table));
+    CHECK(value(pp, p, a_table) == 6, "A plays the patch's table (%g)", value(pp, p, a_table));
     CHECK(param_value_of(pp, p, "C TABLE") == 1, "C plays Bell");
     CHECK(param_value_of(pp, p, "B TABLE") == 0, "B is back to built in");
     CHECK(fabs(param_value_of(pp, p, "B LEVEL") - 0.8) < 1e-6, "with the patch's values");
@@ -231,7 +231,7 @@ static void test_tables_and_samples(const clap_plugin_factory_t *f) {
     static float fresh[BLOCK * 16];
     play_into(q, fresh, 16, 57);
     CHECK(!memcmp(other, fresh, sizeof fresh), "and sounds the same");
-    CHECK(value(qp, q, a_table) == 4, "the table choice too");
+    CHECK(value(qp, q, a_table) == 6, "the table choice too");
     q->stop_processing(q);
     q->deactivate(q);
     q->destroy(q);
@@ -240,7 +240,7 @@ static void test_tables_and_samples(const clap_plugin_factory_t *f) {
     preset_errors = 0;
     CHECK(!pl->from_location(p, CLAP_PRESET_DISCOVERY_LOCATION_FILE, "/nonexistent/x.json", NULL), "a missing file");
     CHECK(preset_errors == 1, "the host is told");
-    CHECK(value(pp, p, a_table) == 4, "and nothing changed");
+    CHECK(value(pp, p, a_table) == 6, "and nothing changed");
     /* a WAV named in state (no folder) is skipped, the rest loads */
     CHECK(load_text(st, p, "{\"values\": {}, \"wavetables\": {\"a\": \"gone.wav\"}}"), "a missing table");
     run(p, NULL, BLOCK, 120);
@@ -417,8 +417,8 @@ static void test_presets(const clap_plugin_entry_t *entry, const clap_plugin_fac
     clap_preset_discovery_metadata_receiver_t rc = {NULL, rc_error, rc_begin, rc_id, rc_pack, rc_flags,
                                                     rc_str, rc_str, rc_times, rc_str, rc_extra};
     CHECK(prov->get_metadata(prov, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, NULL, &rc), "factory metadata");
-    CHECK(synth_presets == 6 && kit_presets == 1 && sampler_presets == 2 && factory_flags == 9,
-          "six patches, a kit and two instruments (%d, %d, %d)", synth_presets, kit_presets, sampler_presets);
+    CHECK(synth_presets == 16 && kit_presets == 1 && sampler_presets == 2 && factory_flags == 19,
+          "sixteen patches, a kit and two instruments (%d, %d, %d)", synth_presets, kit_presets, sampler_presets);
     char path[256];
     snprintf(path, sizeof path, "%s/kit.json", tmpdir);
     CHECK(prov->get_metadata(prov, CLAP_PRESET_DISCOVERY_LOCATION_FILE, path, &rc) &&
