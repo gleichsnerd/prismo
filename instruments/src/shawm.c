@@ -22,7 +22,9 @@
  *
  * The conical bore is STK's Saxofony arrangement (two delay lines either
  * side of the reed), the cylinder STK's Clarinet; the drift and vibrato
- * are wave.h's player.
+ * are wave.h's player. The cone also loses its top on every trip, at a
+ * multiple of the note, or the reed overblows: the octave takes over and
+ * the note turns shrill.
  *
  * readouts: 0 the loudest voice's breath pressure (0..1), 1 its level.
  */
@@ -44,6 +46,7 @@ static const pi_param_info shawm_params[shawm_COUNT] = {
 typedef struct {
     pi_wline up, down;      /* the bore either side of the reed (the cylinder uses `up` only) */
     float zero;             /* the bore's loss: a one-zero average */
+    pi_onepole wall;        /* the cone's loss, which follows the note */
     pi_dcblock dc;
     pi_onepole bell, hp;
     pi_drift drift;
@@ -78,8 +81,10 @@ static void shawm_process(void *self, float *io, int frames) {
     const float bite = m->p[shawm_BITE], size = m->p[shawm_SIZE], breath = m->p[shawm_BREATH];
     const float amp = PI_POLY_LEVEL(shawm, m) * (capped ? 0.55f : 0.5f);
     /* the reed: a stiffer pinch shuts it sooner */
-    const float slope = capped ? -(0.28f + 0.12f * bite) : (0.29f + 0.06f * bite); /* inside where a reed speaks */
-    const float offset = 0.7f;
+    const float slope = capped ? -(0.28f + 0.12f * bite) : (0.47f + 0.06f * bite); /* inside where a reed speaks */
+    const float offset = capped ? 0.7f : 0.5f;
+    const float wall_hz = 8.f + 6.f * bite; /* the cone's loss, in multiples of the note */
+    const float wall_k = 2.f * (float)M_PI * wall_hz;
     const float c = 0.62f - 0.24f * size; /* the bore's losses: a bigger bore is darker */
     const float bell_k = 1.f - expf(-2.f * (float)M_PI * ((6500.f - 5600.f * size) * (0.7f + 0.6f * bite)) / m->sr);
     const float hp_k = 1.f - expf(-2.f * (float)M_PI * (90.f + 60.f * (1.f - size)) / m->sr);
@@ -91,16 +96,20 @@ static void shawm_process(void *self, float *io, int frames) {
         if (pi_voice_idle(v)) continue;
         sh_voice *s = &m->v[vi];
         const float note = pi_poly_note(&m->poly, vi, PI_POLY_GLIDE(shawm, m), frames);
-        float len = 0.f;
+        float len = 0.f, wall = 1.f;
         for (int i = 0; i < frames; i++) {
             if ((i & 15) == 0) { /* the player's pitch, retuned every 16 samples */
                 float bend = 0.f;
                 for (int k = 0; k < 16; k++) bend = pi_drift_step(&s->drift, m->sr, 0.4f + breath, 0.12f * breath, 5.2f);
                 float hz = pi_note_hz(note + bend);
-                len = capped ? 0.5f * m->sr / hz - 0.6f : m->sr / hz - 0.5f; /* the loss filter and reed add a little */
+                const float period = m->sr / hz;
+                /* the loss filters and reed add a little */
+                len = capped ? 0.5f * period - 0.6f : period * (1.f - 1.f / wall_k) - 0.5f;
+                wall = 1.f - expf(-wall_k / period);
             }
             float e = pi_voice_adsr(v, &env);
-            float press = (0.5f + 0.32f * v->vel + 0.12f * bite) * e;
+            /* a cone speaks its own note over a narrower range of breath than a cylinder */
+            float press = capped ? (0.5f + 0.32f * v->vel + 0.12f * bite) * e : (0.64f + 0.16f * v->vel + 0.08f * bite) * e;
             press += press * breath * 0.18f * pi_noise(&m->rng); /* the air in it */
             float tg = s->tongue * tongue;
             if (s->tongue > 1e-4f) { /* the tongue lets the reed go: a push of air, and its spit */
@@ -118,11 +127,11 @@ static void shawm_process(void *self, float *io, int frames) {
                 pi_wline_in(&s->up, press + diff * pi_reed(diff, offset, slope));
                 out = back;
             } else { /* a cone: the reed between two lengths of bore, STK Saxofony */
-                const float pos = 0.2f;
+                const float pos = 0.4f;
                 float b0 = pi_wline_out(&s->up, len * (1.f - pos));
                 float lp = c * b0 + (1.f - c) * s->zero;
                 s->zero = b0;
-                float temp = -0.95f * lp;
+                float temp = -0.95f * pi_onepole_run(&s->wall, lp, wall);
                 out = temp - pi_wline_out(&s->down, len * pos);
                 float diff = press - out;
                 pi_wline_in(&s->down, temp);
@@ -133,7 +142,7 @@ static void shawm_process(void *self, float *io, int frames) {
             y = pi_onepole_run(&s->bell, y, bell_k);
             y -= pi_onepole_run(&s->hp, y, hp_k) * 0.6f;
             y += tg * 0.05f * pi_noise(&m->rng); /* the "t" itself */
-            y = pi_soft(y * 1.6f) * amp;
+            y = pi_soft(y * 1.6f) * amp * (capped ? 1.f : 0.45f + 0.7f * v->vel); /* a steadier breath, so touch sets the loudness */
             io[2 * i] += y;
             io[2 * i + 1] += y;
             if (fabsf(y) > loud) {

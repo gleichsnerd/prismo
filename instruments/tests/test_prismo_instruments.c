@@ -16,6 +16,7 @@ static int failures = 0, checks = 0;
     } while (0)
 
 #define RATE 48000
+#define PI 3.14159265358979323846
 #define BLOCK 256
 #define SECOND (RATE / BLOCK * BLOCK)
 static float a[2 * 4 * SECOND], b[2 * 4 * SECOND];
@@ -165,12 +166,47 @@ static void test_samples(void) {
     prismo_instrument_free(p);
 }
 
+/* how much of one frequency is in the left channel */
+static double tone_at(const float *x, int from, int n, double hz) {
+    double re = 0.0, im = 0.0;
+    for (int i = 0; i < n; i++) {
+        const double window = 0.5 - 0.5 * cos(2.0 * PI * i / n), turn = 2.0 * PI * hz * i / RATE;
+        re += window * x[2 * (from + i)] * cos(turn);
+        im += window * x[2 * (from + i)] * sin(turn);
+    }
+    return sqrt(re * re + im * im) / n;
+}
+
+/* a reed that overblows sounds the octave above, shrill, in place of its note */
+static void test_shawm_keeps_its_note(void) {
+    static const float velocities[] = {0.3f, 0.7f, 1.f}, bites[] = {0.f, 0.6f, 1.f};
+    for (int key = 48; key <= 84; key += 3) {
+        for (int n = 0; n < 9; n++) {
+            prismo_instrument *p = prismo_instrument_new("shawm", RATE, BLOCK);
+            prismo_instrument_set_by_id(p, "breath", 0.f); /* no vibrato, to measure one pitch */
+            prismo_instrument_set_by_id(p, "bite", bites[n / 3]);
+            prismo_instrument_note_on(p, key, velocities[n % 3]);
+            prismo_instrument_render(p, a, SECOND);
+            const double hz = 440.0 * pow(2.0, (key - 69) / 12.0);
+            double note = 0.0, octave = 0.0;
+            for (int cents = -40; cents <= 40; cents += 4) {
+                const double near = hz * pow(2.0, cents / 1200.0);
+                note = fmax(note, tone_at(a, SECOND / 2, SECOND / 4, near));
+                octave = fmax(octave, tone_at(a, SECOND / 2, SECOND / 4, 2.0 * near));
+            }
+            CHECK(note > 0.002 && note > octave, "shawm");
+            prismo_instrument_free(p);
+        }
+    }
+}
+
 int main(void) {
     test_list();
     test_every_instrument();
     test_extremes();
     test_notes();
     test_samples();
+    test_shawm_keeps_its_note();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;
 }
