@@ -35,7 +35,7 @@
   "mod3_dest": 16,
   "mod3_amount": 0.2,
   "env_attack": 0.5,
-  "env_decay": 20000,
+  "env_decay": 10000,
   "env_sustain": 0,
   "env_release": 1500,
   "out_gain": 6
