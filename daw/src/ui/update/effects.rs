@@ -29,6 +29,7 @@ impl App {
             Message::MoveDevice(id, by) => self.move_device(id, by),
             Message::DeviceParam(id, p, v) => self.set_device_param(id, p, v),
             Message::Sidechain(id, label) => self.set_sidechain(id, label),
+            Message::SpeaksWith(track, with) => self.speak_with(track, with),
             Message::AddNoteFx(track, does) => self.add_note_fx(track, does),
             Message::NoteFx(track, new) => self.set_note_fx(track, new),
             Message::RemoveNoteFx(track, id) => self.remove_note_fx(track, id),
@@ -223,6 +224,17 @@ impl App {
                 d.sidechain = to;
             }
         });
+    }
+
+    fn speak_with(&mut self, track: u64, with: Option<u64>) {
+        self.edit(|s| {
+            if let Some(v) = s.track_mut(track).and_then(|t| t.instrument.voice_mut()) {
+                *v = with.filter(|w| *w != track);
+            }
+        });
+        if let Some(t) = with.and_then(|w| self.set.track(w)) {
+            self.status = format!("Play some notes while {} plays. Mute it to hear only what they make of it", t.name);
+        }
     }
 
     fn add_note_fx(&mut self, track: u64, does: crate::notefx::Does) {

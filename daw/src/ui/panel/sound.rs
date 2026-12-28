@@ -15,18 +15,12 @@ pub(super) fn kind_of(label: &str) -> (&'static str, &str) {
     let (group, name) = label.split_once(" · ").unwrap_or(("", label));
     let kind = match group {
         "Mine" => "Mine",
-        "Bass" => "Bass",
-        "Keys" => "Keys",
-        "Pad" => "Pad",
-        "Lead" => "Lead",
-        "Pluck" => "Pluck",
-        "Effect" => "Effect",
         "My gear" => "My gear",
         "Real" => "Real",
         // The sampler's two
         "Sampler" if name == "Keys" => "Keys",
         "Sampler" => "Pad",
-        _ => "Synth",
+        _ => crate::sounds::GROUPS.into_iter().find(|g| *g == group).unwrap_or("Synth"),
     };
     (kind, name)
 }
@@ -357,6 +351,9 @@ impl App {
         if let crate::model::Instrument::Gear { channel, program, hear, ms, port, .. } = &t.instrument {
             head = head.push(self.gear_line(id, (*channel, *program, *hear, *ms), port));
         }
+        if t.instrument.wants_voice() {
+            head = head.push(self.speaks_with(t));
+        }
         let empty = (specs.is_empty() && main.is_empty())
             .then(|| dim("It has no controls to show here. Its window has them all"));
         // The scroll bar has room of its own beside them.
@@ -460,6 +457,36 @@ impl App {
             list = list.push(line);
         }
         list.into()
+    }
+
+    /// Whose sound a vocoder speaks with.
+    fn speaks_with<'a>(&'a self, t: &'a Track) -> Element<'a, Message> {
+        use crate::ui::tips::Nth;
+        let (id, with) = (t.id, t.instrument.voice());
+        let others: Vec<&Track> = self.set.tracks.iter().filter(|x| x.id != id).collect();
+        let ids: Vec<Option<u64>> = std::iter::once(None).chain(others.iter().map(|x| Some(x.id))).collect();
+        let names = std::iter::once("Nothing yet".to_string()).chain(others.iter().map(|x| x.name.clone()));
+        let all: Vec<Nth> = names.enumerate().map(|(i, n)| Nth(i, n)).collect();
+        let now = ids.iter().position(|x| *x == with).unwrap_or(0);
+        let now = all.get(now).cloned();
+        row![
+            dim("Speaks with"),
+            tip(
+                pick_list(all, now, move |n| Message::SpeaksWith(id, ids.get(n.0).copied().flatten()))
+                    .named("Speaks with")
+                    .text_size(11)
+                    .padding([4, 7])
+                    .menu_height(260)
+                    .style(picker),
+                "The track whose sound it makes into notes: a voice or a beat works best",
+                "",
+                Position::Top
+            ),
+            with.is_none().then(|| dim("It's silent till it has something to speak with. Choose a track, then play")),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
     }
 
     /// How gear's played, and where its sound comes back.

@@ -521,6 +521,18 @@ pub enum Instrument {
         #[serde(default)]
         values: Vec<(String, f32)>,
     },
+    /// One of Prismo Instruments (models.rs), by the library's id for it, with one of its sounds
+    /// (None: as the library has it), and values by id.
+    Model {
+        model: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sound: Option<String>,
+        #[serde(default)]
+        values: Vec<(String, f32)>,
+        /// The track a vocoder speaks with.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        voice: Option<u64>,
+    },
     /// A synth or drum machine outside the computer.
     Gear {
         port: String,
@@ -584,6 +596,14 @@ impl Instrument {
                     None => format!("Synth · {}", synth.plain()),
                 }
             }
+            Instrument::Model { model, sound, .. } => {
+                let known = crate::models::get(model);
+                let (group, name) = known.map_or(("Synth", model.as_str()), |m| (m.group, m.name.as_str()));
+                match sound {
+                    Some(s) => format!("{group} · {name}: {s}"),
+                    None => format!("{group} · {name}"),
+                }
+            }
             Instrument::Gear { port, .. } => format!("{GEAR}{port}"),
             Instrument::Plugin { name, .. } => format!("Plugin · {name}"),
         }
@@ -597,6 +617,44 @@ impl Instrument {
             let sound = synth.sounds().iter().find(|s| s.1 == name).map(|s| s.1.to_string());
             (sound.is_some() || synth.plain() == name).then_some(Instrument::Own { synth, sound, values: vec![] })
         })
+    }
+    /// One of Prismo Instruments, by its id and one of its sounds.
+    pub fn model(id: &str, sound: Option<&str>) -> Instrument {
+        // One with no sound chosen says how loud it is, for whatever else opens the song (the
+        // library itself would have it another way).
+        let level = || crate::models::get(id)?.specs.iter().find(|p| p.id == "level");
+        let values = sound.is_none().then(level).flatten().map(|p| (p.id.clone(), p.def)).into_iter().collect();
+        Instrument::Model { model: id.into(), sound: sound.map(Into::into), values, voice: None }
+    }
+    /// The same by what it's called: "Harp", or "Harp: Elven court".
+    pub fn model_named(group: &str, name: &str) -> Option<Instrument> {
+        let (name, sound) = name.split_once(": ").map_or((name, None), |(n, s)| (n, Some(s)));
+        let m = crate::models::all().iter().find(|m| m.group == group && m.name == name)?;
+        sound.is_none_or(|s| crate::models::sound(m.id, s).is_some()).then(|| Instrument::model(m.id, sound))
+    }
+    /// Whether each key's a drum of its own, and not a note of a tune.
+    pub fn is_drums(&self) -> bool {
+        match self {
+            Instrument::Kit { .. } => true,
+            // Set to one drum, the keys tune it.
+            Instrument::Model { model, .. } => match model.as_str() {
+                "field" => self.at("drum", 5.0) > 4.5,
+                "forge" => self.at("strike", 5.0) > 4.5,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+    /// Whether it makes nothing of its own: it speaks with another track's sound.
+    pub fn wants_voice(&self) -> bool {
+        matches!(self, Instrument::Model { model, .. } if model == "vocoder")
+    }
+    /// The track it speaks with.
+    pub fn voice(&self) -> Option<u64> {
+        if let Instrument::Model { voice, .. } = self { *voice } else { None }
+    }
+    pub fn voice_mut(&mut self) -> Option<&mut Option<u64>> {
+        if let Instrument::Model { voice, .. } = self { Some(voice) } else { None }
     }
     pub fn kit() -> Instrument {
         Instrument::Kit { name: None, values: vec![] }
@@ -621,6 +679,7 @@ impl Instrument {
             | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
             | Instrument::Own { values, .. }
+            | Instrument::Model { values, .. }
             | Instrument::Gear { values, .. }
             | Instrument::Plugin { values, .. } => values,
         }
@@ -631,6 +690,7 @@ impl Instrument {
             | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
             | Instrument::Own { values, .. }
+            | Instrument::Model { values, .. }
             | Instrument::Gear { values, .. }
             | Instrument::Plugin { values, .. } => values,
         }
@@ -644,6 +704,10 @@ impl Instrument {
             }
             (Instrument::Kit { name: a, .. }, Instrument::Kit { name: b, .. }) => a == b,
             (Instrument::Own { synth: a, sound: x, .. }, Instrument::Own { synth: b, sound: y, .. }) => {
+                a == b && x == y
+            }
+            // (Whose voice it is, is the plan's to know.)
+            (Instrument::Model { model: a, sound: x, .. }, Instrument::Model { model: b, sound: y, .. }) => {
                 a == b && x == y
             }
             (

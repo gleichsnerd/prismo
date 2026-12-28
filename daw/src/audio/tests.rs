@@ -2277,3 +2277,88 @@ fn writes_a_wav() {
     assert_eq!(w.len(), 44 + 16);
     assert_eq!(f32::from_le_bytes(w[48..52].try_into().unwrap()), 0.5);
 }
+
+/// Prismo Instruments beside the DAW's own sounds. What's struck is short, so it's its peak that
+/// says when it's too loud; and a tracker's drums and a pond at night are as quiet as they like.
+#[test]
+fn the_instruments_are_as_loud_as_the_rest() {
+    let mut bad = vec![];
+    for m in crate::models::all().iter().filter(|m| m.id != "vocoder") {
+        for sound in std::iter::once(None).chain(crate::models::sounds_of(m.id).map(Some)) {
+            let i = Instrument::model(m.id, sound);
+            let label = i.label();
+            let mut s = plays(i);
+            if s.tracks[0].instrument.is_drums() {
+                let notes = s.tracks[0].clips[0].notes.iter_mut();
+                notes.enumerate().for_each(|(k, n)| n.key = 36 + (k % 8) as u8);
+            }
+            let out = bounce(&s, &none(), 48000.0, 0.0);
+            let loud = crate::export::loudness(&out, 48000);
+            let peak = out.iter().fold(0f32, |p, x| p.max(x.abs()));
+            let least = match m.group {
+                "Struck" | "Animals" => -36.0,
+                _ if ["snare", "hat", "kick"].iter().any(|d| label.ends_with(d)) => -36.0,
+                _ => -23.0,
+            };
+            // (A storm's weather is louder than anything, and doesn't mind the level.)
+            let most = if label.ends_with("Night storm") { -13.0 } else { -14.0 };
+            if !(least..=most).contains(&loud) || peak > 1.25 {
+                bad.push(format!("{label}: {loud:.1}, peaks at {peak:.2}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A vocoder makes what it's given into its notes, heard or not, and is silent with nothing to say.
+#[test]
+fn a_vocoder_speaks_with_another_track() {
+    let mut s = plays(Instrument::model("vocoder", None));
+    let alone = bounce(&s, &none(), 48000.0, 0.0);
+    assert!(alone.iter().all(|x| x.abs() < 1e-6));
+    // Its voice comes after it in the song: it's still this moment's it hears, not the last one's.
+    let voice = s.add_track("Voice", Instrument::prism(Some("Wide saws")));
+    let c = s.add_clip(voice, 1.0, 1.0).unwrap();
+    s.clip_mut(c).unwrap().notes.push(Note { key: 48, start: 0.0, length: 1.0, velocity: 0.8, ..Default::default() });
+    s.track_mut(voice).unwrap().mute = true;
+    *s.tracks[0].instrument.voice_mut().unwrap() = Some(voice);
+    let out = bounce(&s, &none(), 48000.0, 0.0);
+    let level = |beat: f64| {
+        let i = (beat * 24000.0) as usize * 2;
+        (out[i..i + 9600].iter().map(|x| x * x).sum::<f32>() / 9600.0).sqrt()
+    };
+    assert!(level(0.5) < 1e-5, "before it speaks: {}", level(0.5));
+    assert!((0.01..0.5).contains(&level(1.4)), "as it speaks: {}", level(1.4));
+    // Opened again, it still knows whose voice it is; and it forgets a track that's gone.
+    let again = Set::from_json(&s.to_json()).unwrap();
+    assert_eq!(again.tracks[0].instrument, s.tracks[0].instrument);
+}
+
+/// A key that's turned by a drawn line, bent and pressed doesn't upset any of them.
+#[test]
+fn the_instruments_take_what_a_player_does() {
+    for m in crate::models::all() {
+        let mut r = crate::instrument::Running::new(&Instrument::model(m.id, None), 48000.0).unwrap();
+        let mut out = vec![0f32; 512];
+        r.set_tempo(93.0);
+        for round in 0..40 {
+            if round % 8 == 0 {
+                r.note_on(48 + round, 0.8);
+            }
+            r.pitch_bend(round as f32 * 0.1);
+            r.control(Ctl::Pressure, 0.5);
+            r.control(Ctl::WHEEL, 0.5);
+            for what in Expression::ALL {
+                r.expression(48, what, 0.5);
+            }
+            for (i, p) in m.specs.iter().enumerate().skip(round as usize % 5).step_by(5) {
+                if p.id != "level" {
+                    r.set_param(i, if round % 2 == 0 { p.min } else { p.max }, false);
+                }
+            }
+            r.render_add(&mut out, 256);
+        }
+        assert!(out.iter().all(|x| x.is_finite()), "{}", m.id);
+        r.all_notes_off();
+    }
+}

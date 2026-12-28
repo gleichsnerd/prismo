@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The presets are about as loud as each other, and as Prism's sounds: they ranged over 30 dB. Only `level` changed,
+  in 42 of the 61. A project made with one before keeps the level it had.
+
 ## 0.1.0
 
 First release. These instruments were part of Pocketry and now live here,

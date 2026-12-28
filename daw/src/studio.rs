@@ -90,7 +90,9 @@ pub fn pages(inst: &Instrument) -> &'static [Page] {
         Instrument::Sampler { .. } => &[Recording, Light, Shape, Space, Player, Tape],
         Instrument::Own { synth: Synth::Bodies, .. } => &[Body, Space, Player, Tape],
         Instrument::Own { synth: Synth::Fm, .. } => &[Tones, Shape, Space, Player, Tape],
-        Instrument::Gear { .. } | Instrument::Plugin { .. } => &[Space, Player, Tape],
+        // The drums have no envelope: a hit's as long as it is.
+        Instrument::Model { .. } if spec(inst, "env_attack").is_some() => &[Shape, Space, Player, Tape],
+        Instrument::Model { .. } | Instrument::Gear { .. } | Instrument::Plugin { .. } => &[Space, Player, Tape],
     }
 }
 
@@ -937,7 +939,7 @@ impl Tune {
     }
     pub fn all(inst: &Instrument) -> &'static [Tune] {
         match inst {
-            Instrument::Kit { .. } => &[Tune::Beat, Tune::Player],
+            i if i.is_drums() => &[Tune::Beat, Tune::Player],
             Instrument::Sampler { sample: Some(r), .. } if !r.chops.is_empty() => &[Tune::Order, Tune::Player],
             _ => &[Tune::Notes, Tune::Chords, Tune::Long, Tune::Player],
         }

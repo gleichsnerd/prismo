@@ -16,9 +16,10 @@ To put it on a Brick, unzip the package in the firmware's ports folder. Your sou
 
 ## What it's built from
 
-- **The engines** are [engine/](../engine), [kit/](../kit) and [sampler/](../sampler), as they are in this checkout.
+- **The engines** are [engine/](../engine), [kit/](../kit), [sampler/](../sampler) and [instruments/](../instruments), as they are in this
+  checkout. A track can play any of the instruments but the vocoder.
 - **The recordings** are the DAW's own file, and the synth sounds are the DAW's too: `make sounds` brings them across
-  after a change to `daw/src/sounds.rs`, and a test fails until it's done.
+  after a change to `daw/src/sounds.rs`, `daw/src/models.rs` or `instruments/presets/`, and a test fails until it's done.
 - **The mixer's effects** are the engine's own delay, hall, glue and limiter (`app/effects.py`), so a song sounds the
   same here and in the DAW.
 - **[Pocketry](https://github.com/gleichsnerd/pocketry)** gives it the screens, buttons, sequencer and sound card. It's

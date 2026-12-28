@@ -96,6 +96,10 @@ impl Job<'_> {
         }
         match slot.kind {
             Kind::Instrument => {
+                // A vocoder's given what it speaks with, and puts its own sound in its place.
+                if let Some(k) = slot.voice.filter(|k| *k != si && *k < self.slots) {
+                    buf.copy_from_slice(self.other(self.pre, k));
+                }
                 self.play_notes(strip, track, buf);
             }
             Kind::Audio => {

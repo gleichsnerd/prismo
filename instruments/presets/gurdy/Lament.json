@@ -9,7 +9,7 @@
   "drone_note": 38.0,
   "buzz": 0.0,
   "coup": 0.0,
-  "level": 0.699999988079071,
+  "level": 0.25,
   "env_attack": 250.0,
   "env_decay": 200.0,
   "env_sustain": 1.0,

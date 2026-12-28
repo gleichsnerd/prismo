@@ -15,13 +15,15 @@ from pathlib import Path
 
 import effects
 import kits
-from studio import WAVE
+import models
+from studio import WAVE, library
 
 from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
 
 
 ECHO, ROOM = 90, 91              # the returns' ids
 SILENT = -60.0
+VERSION = 3                      # of the format: the newest it reads, and what it writes
 
 
 def _db(gain: float) -> float:
@@ -167,6 +169,13 @@ def build(desk, folder: str = "Recordings") -> tuple:
                     lost.add(f"{v.name}'s recordings")
                 values = [[k if k == "volume" else f"pad{k[1:].replace('_', '.', 1)}", x] for k, x in sorted(v.sound.items())]
                 instrument = {"kind": "kit", "values": values, **({"name": v.name} if v.name in desk.tapes.kits else {})}
+            elif v.model:
+                base = desk.base(v.source)
+                instrument = {"kind": "model", "model": v.model, "values": [[k, x] for k, x in sorted(v.sound.items()) if x != base.get(k)]}
+                if v.source.get("sound"):
+                    instrument["sound"] = v.source["sound"]
+                else:                                 # it says how loud it is, as the DAW's own do
+                    instrument["values"] = [[k, x] for k, x in sorted({**base, **v.sound}.items())]
             elif v.source:
                 values = [] if v.akai else [[k, x] for k, x in sorted(v.sound.items())]
                 if v.source["kind"] in ("font", "akai"):          # not something Prismo has: its notes go, to a piano of its own
@@ -187,7 +196,7 @@ def build(desk, folder: str = "Recordings") -> tuple:
     glue = [ours(effects.GLUE), ours(effects.LIMITER)]
     master = {"id": 0, "name": "Master", "color": 0, "kind": "master", "instrument": none, "devices": glue, "volume": 0.0, "pan": 0.0,
               "mute": False, "solo": False, "arm": False, "sends": [], "clips": [], "automation": [], "folded": False}
-    return {"version": 2, "name": desk.app.project_name, "tempo": desk.music.transport.bpm, "beats_per_bar": 4, "tempo_changes": [],
+    return {"version": VERSION, "name": desk.app.project_name, "tempo": desk.music.transport.bpm, "beats_per_bar": 4, "tempo_changes": [],
             "meters": [], "markers": [{"beat": s, "name": f"Part {k + 1}"} for k, s in enumerate(starts)], "swing": 0.0,
             "loop_start": 0.0, "loop_end": beat, "looping": False, "metronome": False, "count_in": 0, "punch": False,
             "tracks": tracks, "master": master, "sounds": [], "next_id": next(ids), "snap": 1.0}, sorted(lost), files
@@ -278,7 +287,7 @@ def _steps(notes: list, start: float, count: int, drums: bool) -> dict:
     return out
 
 
-def _instrument(desk, voice, t: dict, folder: Path, lost: set) -> tuple:
+def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VERSION) -> tuple:
     """(values, recording, name, group) for one of the set's tracks."""
     i = t["instrument"]
     values = {k: float(x) for k, x in i.get("values") or []}
@@ -286,11 +295,22 @@ def _instrument(desk, voice, t: dict, folder: Path, lost: set) -> tuple:
         base, name = {}, t["name"]
         if i.get("patch"):
             found = next((p for p in desk.audio.presets.list("prism") if p.factory and p.name == i["patch"]), None)
+            found = ("", "", found) if found else next((s for s in library() if s[1] == i["patch"]), None)
             if found is None:
                 lost.add(f"{i['patch']}'s sound")
             else:
-                base = desk.values_of(("", "", found))
+                base = dict(desk.values_of(found))
+                if version > 2 and i["patch"] in models.LEVELS:      # since then the DAW has them all as loud as each other
+                    base["out_gain"] = desk.studio.at(base, "out_gain") + models.LEVELS[i["patch"]]
         return desk.studio.clean({**base, **values}), None, name, "Prismo"
+    if models.known({**i, "kind": "model"}) and i["kind"] == "model":
+        source = {"kind": "model", "model": i["model"], "sound": i.get("sound")}
+        if source["sound"] and source["sound"] not in models.MODELS[i["model"]]["sounds"]:
+            lost.add(f"{source['sound']}'s sound")
+            source["sound"] = None
+        specs = desk.model_specs[i["model"]]
+        got = {k: min(specs[k].max, max(specs[k].min, x)) for k, x in {**models.base(source), **values}.items() if k in specs}
+        return got, source, source["sound"] or t["name"], models.MODELS[i["model"]]["group"]
     if i["kind"] == "sampler":
         sample = i.get("sample")
         if sample and sample.get("path") and not sample.get("zones"):
@@ -318,8 +338,8 @@ def read(desk, path) -> list:
     faders. What was made here comes back as it was. Returns what couldn't come."""
     path = Path(path)
     doc = json.loads(path.read_text())
-    if not isinstance(doc, dict) or doc.get("version", 0) > 2 or not isinstance(doc.get("tracks"), list):
-        raise ValueError("it's from a newer Prismo" if isinstance(doc, dict) and doc.get("version", 0) > 2 else "it isn't a set")
+    if not isinstance(doc, dict) or doc.get("version", 0) > VERSION or not isinstance(doc.get("tracks"), list):
+        raise ValueError("it's from a newer Prismo" if isinstance(doc, dict) and doc.get("version", 0) > VERSION else "it isn't a set")
     lost: set = set()
     play = [t for t in doc["tracks"] if t.get("kind", "instrument") == "instrument" and t.get("instrument")]
     if any(t.get("kind") == "audio" and t.get("clips") for t in doc["tracks"]):
@@ -350,6 +370,10 @@ def read(desk, path) -> list:
                     effects.take(desk, d["kind"], d.get("params") or [])
                     if strip:
                         prm.set(f"{effects.SLOTS[d['kind']]}_bus.level", max(-70.0, min(6.0, float(t.get("volume", 0)))))
+        if not any(d["kind"] == effects.GLUE and d.get("on", True) for d in (doc.get("master") or {}).get("devices") or []):
+            effects.unglued(prm)
+        if not any(d["kind"] == "compressor" and d.get("sidechain") for t in doc["tracks"] for d in t.get("devices") or []):
+            desk.set_pump(0.0)                       # nothing in it makes room for the kick
         song = [SongEntry({t.name: 0 for t in seq.tracks}, 1) for _ in cuts]
         for v, from_ in [(desk.voices[0], drums)] + [(desk.voices[k + 1], [t]) for k, t in enumerate(synths)]:
             if not from_:
@@ -372,8 +396,9 @@ def read(desk, path) -> list:
                 v.name, v.group, v.edited = known if known in dict(kits.KITS) else "Its own", "Drums", False
                 desk.put_sound(v, {k: x for k, x in {**base, **values}.items() if k in desk.kit_specs and x != desk.kit_specs[k].default})
             else:
-                values, source, name, group = _instrument(desk, v, from_[0], path.parent, lost)
+                values, source, name, group = _instrument(desk, v, from_[0], path.parent, lost, doc.get("version", 0))
                 desk.put_state(v, (values, name, group, False, source))
+                v.octave = desk.octave_for(group, name, v, source)
             lanes = {}
             for a in (a for t in from_ for a in t.get("automation") or [] if a.get("on", True) and a.get("points")):
                 g = a["target"]

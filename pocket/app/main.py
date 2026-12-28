@@ -25,6 +25,7 @@ import pygame  # noqa: E402
 
 import akai  # noqa: E402
 import kits  # noqa: E402
+import models  # noqa: E402
 import pictures  # noqa: E402
 import prismo_set  # noqa: E402
 import starter  # noqa: E402
@@ -366,20 +367,24 @@ def draw_tape(d, surf, r, t):
 
 
 def draw_knobs(d, surf, r, t):
-    """An Akai plugin: all its controls, four to a row, the four the sticks turn lit."""
+    """An Akai plugin or one of Prismo Instruments: all its controls, four to a row, the four the sticks turn lit."""
     v, small, c = d.voice, t.font("xs"), d.tint()
     p, at = d.plugin(), d.knobs()
-    if p is None:
+    if v.model:
+        specs, pages = d.model_specs[v.model], models.pages(v.model)
+    elif p is not None:
+        pages = p.pages
+    else:
         words(surf, small, "It isn't on this machine" if d.rack.known.is_set() else "Looking for it...", r.centerx, r.centery, GREY, 0)
         return
     rows, high = max(1, r.h // 32), 32
-    top = max(0, min(len(p.pages) - rows, at - rows // 2))
-    for k, four in enumerate(p.pages[top:top + rows]):
+    top = max(0, min(len(pages) - rows, at - rows // 2))
+    for k, four in enumerate(pages[top:top + rows]):
         y, on = r.y + k * high, top + k == at
         if on:
             pygame.draw.rect(surf, (14, 16, 27), (r.x, y, r.w, high - 3))
             pygame.draw.line(surf, c, (r.x, y), (r.x, y + high - 4), 2)
-        for i, (n, dial) in enumerate(zip(four, akai.dials(p, v.sound, top + k))):
+        for i, (n, dial) in enumerate(zip(four, models.dials(specs, v.model, v.sound, top + k) if v.model else akai.dials(p, v.sound, top + k))):
             x, wide = r.x + 8 + i * r.w / 4, r.w / 4 - 18
             clip = surf.get_clip()
             surf.set_clip(pygame.Rect(x, y, wide, high).clip(clip))
@@ -458,7 +463,7 @@ def Body(d):
     def painter(surf, r, states):
         clip = surf.get_clip()
         surf.set_clip(r.clip(clip))
-        if d.page == SOUND and d.voice.akai and d.view != "Player":
+        if d.page == SOUND and (d.voice.akai or d.voice.model) and d.view != "Player":
             draw_knobs(d, surf, r, t)
         elif d.page == SOUND and d.voice.source and not d.voice.drums and d.view != "Player":
             draw_tape(d, surf, r, t)
@@ -552,7 +557,7 @@ def Foot(d):
                 words(surf, small, "Writing" if d.writing else "Playing", r.x, r.y + 7, PAGE_TINT[MIX] if d.writing else SOFT)
                 hint = "SELECT write or just play   SELECT+<> step   MENU done"
             else:
-                what = {"Blend": "corner   sticks move it", "Player": "toy   START play"}.get(d.view, "its next program" if d.voice.akai else "next one" if d.voice.source and d.voice.source["kind"] != "mine" else "way to play it" if d.voice.source else "kind")
+                what = {"Blend": "corner   sticks move it", "Player": "toy   START play"}.get(d.view, "its next program" if d.voice.akai else "next sound" if d.voice.model else "next one" if d.voice.source and d.voice.source["kind"] != "mine" else "way to play it" if d.voice.source else "kind")
                 hint = MORE.get(d.view, MORE[SOUND]) if d.select is not None else f"SELECT {what}   L2R2 picture   hold SELECT: more"
         elif d.page == SOUND:
             hint = "<>v^ pad   A hit   L2R2 dials   SELECT next kit   SELECT+<> track"
@@ -606,7 +611,7 @@ def Sounds(d, only=None):
             d.put_state(v, before[0])
         v.octave = before[1]
         if keep:
-            v.octave = d.octave_for(now[2], now[1], v)
+            v.octave = d.octave_for(now[2], now[1], v, now[4])
             d.become(v, now[0], f"to {now[1]}", name=now[1], group=now[2], edited=now[3], source=now[4])
         elif before[2] and not v.frozen:
             d.freeze(v)

@@ -108,6 +108,8 @@ pub struct Slot {
     pub sends: Vec<(usize, bool)>,
     /// Each device's sidechain source slot, by device index.
     pub keys: Vec<Option<usize>>,
+    /// The slot its instrument speaks with (a vocoder's).
+    pub voice: Option<usize>,
     /// Automation: lane index and what it moves.
     pub lanes: Vec<(usize, Moves)>,
     /// What its clips move while they play.
@@ -230,6 +232,7 @@ pub fn plan(set: &Set) -> Plan {
                 })
                 .collect();
             let keys = t.devices.iter().map(|d| d.sidechain.and_then(index)).collect();
+            let voice = t.instrument.voice().filter(|_| t.kind == Kind::Instrument).and_then(index);
             let moves = |target: &Target| {
                 Some(match target {
                     Target::Volume => Moves::Volume,
@@ -307,7 +310,7 @@ pub fn plan(set: &Set) -> Plan {
                 _ if set.source(t.id).is_some_and(|s| s.mute) && !t.hears.is_some_and(|h| h.made) => false,
                 _ => !t.mute && (!any_solo || soloed(t.id)),
             };
-            Slot { id: t.id, kind: t.kind, out, sends, keys, lanes, carries, mods, audible }
+            Slot { id: t.id, kind: t.kind, out, sends, keys, voice, lanes, carries, mods, audible }
         })
         .collect();
     // A group routed into itself or round in a circle plays into the master instead.
@@ -354,7 +357,8 @@ pub fn plan(set: &Set) -> Plan {
         }
         k
     };
-    order.sort_by_key(|&i| after(i));
+    // And what speaks with another's sound after the rest, to have it as it's made.
+    order.sort_by_key(|&i| (after(i), slots[i].voice.is_some()));
     let mut groups: Vec<usize> = (0..n).filter(|&i| slots[i].kind == Kind::Group).collect();
     groups.sort_by_key(|&i| std::cmp::Reverse(depth(i)));
     order.extend(groups);
@@ -391,7 +395,7 @@ fn pulls(slots: &[Slot], order: &[usize]) -> Vec<Vec<Pull>> {
 }
 
 /// Which slots wait for which: a bus for what plays into it; and wherever one slot listens to
-/// another (a sidechain, a follower), whichever is later in the order for the earlier. A
+/// another (a sidechain, a vocoder, a follower), whichever is later in the order for the earlier. A
 /// listener that comes first hears the other's last block, so the other mustn't start this one
 /// until it has.
 fn graph(set: &Set, slots: &[Slot], order: &[usize], pulls: &[Vec<Pull>]) -> Graph {
@@ -419,7 +423,7 @@ fn graph(set: &Set, slots: &[Slot], order: &[usize], pulls: &[Vec<Pull>]) -> Gra
         if let Some(k) = set.behind(t).and_then(|id| slots.iter().position(|s| s.id == id)) {
             edge(k, i);
         }
-        for k in slots[i].keys.iter().flatten() {
+        for k in slots[i].keys.iter().chain([&slots[i].voice]).flatten() {
             edge(i, *k);
         }
         for m in &t.mods {

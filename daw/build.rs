@@ -1,5 +1,5 @@
 // Prismo's engines, compiled into the DAW from their sources beside it in the monorepo:
-// Prismo Engine (Prism), Prismo Sampler and Prismo Kit, all C11.
+// Prismo Engine (Prism), Prismo Sampler, Prismo Kit and Prismo Instruments, all C11.
 use std::path::{Path, PathBuf};
 
 fn sources(dir: &Path) -> Vec<PathBuf> {
@@ -57,12 +57,37 @@ fn link() {
     println!("cargo:rerun-if-changed=vendor/link/include/ableton/LinkAudio.hpp");
 }
 
+/// The instruments' factory sounds, as a table of (instrument, name, JSON).
+fn presets() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../instruments/presets");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let inside = |dir: &Path| {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+        v.sort();
+        v
+    };
+    let mut table = String::from("pub const FACTORY: &[(&str, &str, &str)] = &[\n");
+    for of in inside(&dir).into_iter().filter(|p| p.is_dir()) {
+        println!("cargo:rerun-if-changed={}", of.display());
+        for file in inside(&of).into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
+            let (of, name) = (of.file_name().unwrap().to_str().unwrap(), file.file_stem().unwrap().to_str().unwrap());
+            let file = file.canonicalize().unwrap();
+            table.push_str(&format!("    ({of:?}, {name:?}, include_str!({:?})),\n", file.to_str().unwrap()));
+        }
+    }
+    table.push_str("];\n");
+    std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("instrument_presets.rs"), table).unwrap();
+}
+
 fn main() {
     link();
+    presets();
     build("prismo_engine", "engine/src", &["engine/include", "engine/src"]);
     build("prismo_sampler", "sampler/src", &["sampler/include", "sampler/src"]);
     build("prismo_kit", "kit/src", &["kit/include", "kit/src", "sampler/include"]);
+    build("prismo_instruments", "instruments/src", &["instruments/include", "instruments/src"]);
     println!("cargo:rerun-if-changed=../engine/include/prismo_engine.h");
     println!("cargo:rerun-if-changed=../sampler/include/prismo_sampler.h");
     println!("cargo:rerun-if-changed=../kit/include/prismo_kit.h");
+    println!("cargo:rerun-if-changed=../instruments/include/prismo_instruments.h");
 }

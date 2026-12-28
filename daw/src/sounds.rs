@@ -13,7 +13,10 @@ use std::sync::OnceLock;
 use crate::model::Instrument;
 
 /// What kind of sound it is, in the order they're listed.
-pub const GROUPS: [&str; 8] = ["Bass", "Keys", "Pad", "Lead", "Pluck", "Effect", "Drums", "Synth"];
+pub const GROUPS: [&str; 14] = [
+    "Bass", "Keys", "Pad", "Lead", "Pluck", "Effect", "Drums", "Synth", "Strings", "Wind", "Organ", "Struck",
+    "Animals", "Drone",
+];
 
 /// A synth sound: its group, its name, and what it changes.
 pub const SYNTH: &[(&str, &str, &str)] = &[
@@ -669,6 +672,7 @@ fn of(inst: &Instrument) -> Option<&'static Sound> {
         Instrument::Prism { patch: Some(p), .. } => all().get(&(false, p.clone())),
         Instrument::Kit { name: Some(n), .. } => all().get(&(true, n.clone())),
         Instrument::Own { sound: Some(n), .. } => own().get(n),
+        Instrument::Model { model, sound: Some(n), .. } => crate::models::sound(model, n),
         _ => None,
     }
 }

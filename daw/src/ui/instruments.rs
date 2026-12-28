@@ -16,6 +16,10 @@ pub fn choices() -> Vec<String> {
         for s in crate::model::Synth::ALL.into_iter().flat_map(|s| s.sounds()).filter(|s| s.0 == g) {
             v.push(format!("{g} · {}", s.1));
         }
+        for m in crate::models::all().iter().filter(|m| m.group == g) {
+            v.push(Instrument::model(m.id, None).label());
+            v.extend(crate::models::sounds_of(m.id).map(|s| Instrument::model(m.id, Some(s)).label()));
+        }
         if g == "Drums" {
             v.push(Instrument::kit().label());
             v.extend(sounds::KITS.iter().map(|k| Instrument::drums(k.0).label()));
@@ -105,7 +109,7 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
     if group != "Prism" && !crate::sounds::GROUPS.contains(&group) {
         return None;
     }
-    if let Some(i) = Instrument::own(name) {
+    if let Some(i) = Instrument::own(name).or_else(|| Instrument::model_named(group, name)) {
         return Some(i);
     }
     let name = crate::model::SOUNDS.iter().find(|(_, plain)| *plain == name).map_or(name, |(n, _)| *n);
@@ -297,7 +301,7 @@ impl App {
     pub(super) fn try_sound(&mut self, id: u64) {
         if let Some(t) = self.set.track(id) {
             let low = t.name.to_lowercase().contains("bass") || t.instrument.label().starts_with("Bass");
-            let key = if low || matches!(t.instrument, Instrument::Kit { .. }) { 36 } else { 60 };
+            let key = if low || t.instrument.is_drums() { 36 } else { 60 };
             self.sound_note(id, key);
         }
     }

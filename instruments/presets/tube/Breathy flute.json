@@ -7,7 +7,7 @@
   "breath": 0.5,
   "stiffness": 0.4,
   "noise": 0.45,
-  "level": 0.699999988079071,
+  "level": 0.145,
   "env_attack": 40.0,
   "env_decay": 200.0,
   "env_sustain": 1.0,

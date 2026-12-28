@@ -178,6 +178,7 @@ impl App {
         let at = match self.playable().map(|t| &t.instrument) {
             // Sixteen drums, sixteen keys: there's nowhere else to go.
             Some(Instrument::Kit { .. }) => return 36,
+            Some(i) if i.is_drums() => 36,
             Some(i) if i.label().starts_with("Bass") => 36,
             _ => 60,
         };

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! The C engines' public APIs, as much of them as the DAW uses: Prismo Engine
-//! (`engine/include/prismo_engine.h`), Prismo Sampler and Prismo Kit.
+//! (`engine/include/prismo_engine.h`), Prismo Sampler, Prismo Kit and Prismo Instruments.
 #![allow(non_camel_case_types)]
 
 use std::ffi::{c_char, c_float, c_int};
@@ -20,6 +20,11 @@ pub struct prismo_kit {
 }
 
 #[repr(C)]
+pub struct prismo_instrument {
+    _private: [u8; 0],
+}
+
+#[repr(C)]
 pub struct prismo_param {
     pub id: *const c_char,
     pub label: *const c_char,
@@ -29,6 +34,20 @@ pub struct prismo_param {
     pub def: c_float,
     pub flags: c_int,
 }
+
+#[repr(C)]
+pub struct prismo_instrument_param {
+    pub id: *const c_char,
+    pub label: *const c_char,
+    pub unit: *const c_char,
+    pub min: c_float,
+    pub max: c_float,
+    pub def: c_float,
+    pub flags: c_int,
+}
+pub const PRISMO_INSTRUMENT_LOG: c_int = 1;
+pub const PRISMO_INSTRUMENT_STEPPED: c_int = 2;
+pub const PRISMO_INSTRUMENT_TOGGLE: c_int = 4;
 
 #[repr(C)]
 pub struct prismo_fx {
@@ -187,6 +206,27 @@ unsafe extern "C" {
     pub fn prismo_sampler_note_off(s: *mut prismo_sampler, note: c_int);
     pub fn prismo_sampler_all_notes_off(s: *mut prismo_sampler);
     pub fn prismo_sampler_render_add(s: *mut prismo_sampler, out: *mut c_float, frames: c_int);
+
+    // Prismo Instruments
+    pub fn prismo_instruments_count() -> c_int;
+    pub fn prismo_instruments_name(index: c_int) -> *const c_char;
+    pub fn prismo_instruments_param_count(index: c_int) -> c_int;
+    pub fn prismo_instruments_params(index: c_int) -> *const prismo_instrument_param;
+    pub fn prismo_instruments_samples(index: c_int) -> c_int;
+    pub fn prismo_instruments_find(id: *const c_char) -> c_int;
+    pub fn prismo_instrument_new(id: *const c_char, sample_rate: c_float, max_block: c_int) -> *mut prismo_instrument;
+    pub fn prismo_instrument_free(p: *mut prismo_instrument);
+    pub fn prismo_instrument_set(p: *mut prismo_instrument, param: c_int, value: c_float);
+    pub fn prismo_instrument_set_tempo(p: *mut prismo_instrument, bpm: c_float);
+    pub fn prismo_instrument_note_on(p: *mut prismo_instrument, note: c_int, velocity: c_float);
+    pub fn prismo_instrument_note_off(p: *mut prismo_instrument, note: c_int);
+    pub fn prismo_instrument_all_off(p: *mut prismo_instrument);
+    pub fn prismo_instrument_bend(p: *mut prismo_instrument, semitones: c_float);
+    pub fn prismo_instrument_note_bend(p: *mut prismo_instrument, note: c_int, semitones: c_float);
+    pub fn prismo_instrument_pressure(p: *mut prismo_instrument, note: c_int, amount: c_float);
+    pub fn prismo_instrument_slide(p: *mut prismo_instrument, note: c_int, amount: c_float);
+    pub fn prismo_instrument_tune(p: *mut prismo_instrument, note: c_int, semitones: c_float);
+    pub fn prismo_instrument_render_add(p: *mut prismo_instrument, io: *mut c_float, frames: c_int);
 
     // Prismo Kit
     pub fn prismo_kit_new(sample_rate: c_float, max_block: c_int) -> *mut prismo_kit;

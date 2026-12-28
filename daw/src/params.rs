@@ -31,6 +31,9 @@ pub struct ParamSpec {
     /// What it says at or below the first value, or at or above the second: "Off", "Open".
     #[serde(default)]
     pub ends: Vec<(f32, f32, String)>,
+    /// What it does, where its name alone wouldn't say (tips::explains).
+    #[serde(skip)]
+    pub about: &'static str,
 }
 
 /// What the ends of a 0..1 control mean, and the way between them; the unit is the spec's.
@@ -79,6 +82,7 @@ impl ParamSpec {
             hidden: false,
             real: None,
             ends: Vec::new(),
+            about: "",
         }
     }
     pub fn log(mut self) -> Self {
@@ -211,7 +215,7 @@ fn trimmed(v: f32, digits: usize) -> String {
 }
 
 /// An engine's shouted name as a person writes it: "WARP MODE" is "Warp mode", an LFO is an LFO.
-fn spoken(s: &str) -> String {
+pub(crate) fn spoken(s: &str) -> String {
     const LETTERS: &[&str] =
         &["LFO", "FM", "PM", "AM", "RM", "EQ", "PWM", "FX", "A", "B", "C", "F1", "F2", "BPM", "DC"];
     if s.chars().any(|c| c.is_lowercase()) {
@@ -476,6 +480,7 @@ pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         Instrument::Sampler { .. } => &all[2],
         Instrument::Own { synth: crate::model::Synth::Bodies, .. } => crate::bodies::main(),
         Instrument::Own { synth: crate::model::Synth::Fm, .. } => crate::fm::main(),
+        Instrument::Model { model, .. } => crate::models::get(model).map_or(&[], |m| &m.main),
         Instrument::Gear { port, .. } if crate::volts::pair(port).is_some() => crate::volts::specs(),
         Instrument::Gear { .. } => crate::gear::main(),
         Instrument::Plugin { .. } => &[],
@@ -492,7 +497,12 @@ pub fn full_name(inst: &crate::model::Instrument, id: &str) -> Option<String> {
         return Some(p.label.clone());
     }
     let p = &instrument(inst)[index_of(inst, id)?];
-    Some(if p.group.is_empty() { p.label.clone() } else { format!("{} · {}", p.group, p.label) })
+    // (One that begins with where it is has said so.)
+    Some(if p.group.is_empty() || p.label.starts_with(&p.group) {
+        p.label.clone()
+    } else {
+        format!("{} · {}", p.group, p.label)
+    })
 }
 
 /// Where a parameter id sits in its instrument's list.
@@ -508,6 +518,7 @@ pub fn index_of(inst: &crate::model::Instrument, id: &str) -> Option<usize> {
         crate::model::Instrument::Kit { .. } => 1,
         crate::model::Instrument::Sampler { .. } => 2,
         crate::model::Instrument::Own { .. }
+        | crate::model::Instrument::Model { .. }
         | crate::model::Instrument::Gear { .. }
         | crate::model::Instrument::Plugin { .. } => {
             return instrument(inst).iter().position(|p| p.id == id);
@@ -523,6 +534,7 @@ pub fn instrument(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         crate::model::Instrument::Kit { .. } => kit(),
         crate::model::Instrument::Sampler { .. } => sampler(),
         crate::model::Instrument::Own { synth, .. } => synth.specs(),
+        crate::model::Instrument::Model { model, .. } => crate::models::get(model).map_or(&[], |m| &m.specs),
         crate::model::Instrument::Gear { port, .. } if crate::volts::pair(port).is_some() => crate::volts::specs(),
         crate::model::Instrument::Gear { .. } => crate::gear::specs(),
         crate::model::Instrument::Plugin { path, id, .. } => plugin(path, id),

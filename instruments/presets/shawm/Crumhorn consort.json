@@ -7,7 +7,7 @@
   "bite": 0.45,
   "size": 0.5,
   "breath": 0.15,
-  "level": 0.699999988079071,
+  "level": 0.195,
   "env_attack": 40.0,
   "env_decay": 250.0,
   "env_sustain": 0.8500000238418579,

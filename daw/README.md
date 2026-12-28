@@ -42,6 +42,9 @@ it.
   ring; four tones that bend each other any way you like (FM); any CLAP or VST3 instrument. Keep sounds of your own, and
   play any recording on the keys, or several: each finds its own note and plays the keys
   near it, soft ones and hard ones apart, or in turns.
+- **Prismo Instruments**: harp, fiddle and hurdy-gurdy, war horns, shawms and bagpipes, organs,
+  field drums and a forge, a cow, a goose and a pond of frogs, drones, and a vocoder that speaks with
+  any track. Their songs play on a handheld too (`examples/village-fair.prismo`).
 - **Your gear**: play a synth or drum machine from a track over MIDI, with its knobs;
   bring its sound back in, lined up with the rest, to mix and record; send the song's beat
   to what keeps time; put a pedal or a rack box in a track's effects.
@@ -146,7 +149,7 @@ Trying it with somebody new, or for the first time on a Mac? [Trying it out](doc
 to look for.
 
 Needs Rust 1.90 or newer and a C and C++ compiler (the engines are compiled in from
-`../engine`, `../sampler` and `../kit`). On Linux, also the ALSA, xkbcommon
+`../engine`, `../sampler`, `../kit` and `../instruments`). On Linux, also the ALSA, xkbcommon
 and Wayland development packages (`libasound2-dev libxkbcommon-dev
 libwayland-dev` on Debian and Ubuntu).
 

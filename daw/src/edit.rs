@@ -61,7 +61,7 @@ fn has_tune(t: &crate::model::Track) -> bool {
     t.kind == crate::model::Kind::Instrument
         && !t.name.to_lowercase().contains("drum")
         && match &t.instrument {
-            Instrument::Kit { .. } => false,
+            i if i.is_drums() => false,
             Instrument::Sampler { sample: Some(r), .. } => r.chops.is_empty(),
             _ => true,
         }
@@ -639,6 +639,7 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
         t.devices.iter_mut().filter_map(|d| d.sidechain.as_mut()).for_each(to);
         t.sends.iter_mut().for_each(|s| to(&mut s.to));
         t.hears.iter_mut().for_each(|h| to(&mut h.track));
+        t.instrument.voice_mut().and_then(|v| v.as_mut()).into_iter().for_each(to);
     }
     set.tracks.splice(at..at, copies);
     made.get(&id).copied()
@@ -1785,7 +1786,7 @@ pub fn role(t: &crate::model::Track) -> Role {
             _ => Role::Tune,
         };
     }
-    if matches!(t.instrument, Instrument::Kit { .. }) || is(&["drum", "perc"]) {
+    if t.instrument.is_drums() || is(&["drum", "perc"]) {
         return Role::Drums;
     }
     let notes: Vec<&Note> = t.clips.iter().flat_map(|c| &c.notes).collect();

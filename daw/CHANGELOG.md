@@ -7,6 +7,12 @@
   silent. Code that never ends is stopped, where it used to freeze Prismo.
 - Wish reference, in Help: everything you can write, with an example of each.
 - `host.track("Master")` can be turned up, down and muted from a script.
+- Prismo Instruments are among the sounds: harp, bowed strings and hurdy-gurdy, bugle, carnyx, shawm and
+  bagpipes, organs, struck bars, field drums and a forge, a cow, a goose and frogs, drones, chip, FM and
+  digital, sixty-one sounds in all and each one's own controls, with what they do. They're as loud as the rest.
+- A vocoder, which speaks with any other track you choose ("Speaks with", in Sound), heard or muted.
+- `examples/village-fair.prismo` is a song made of them. It plays on a handheld as it does here.
+
 - The parts of a song: double-click along the top to name one, drag its flag to where it
   begins, and right-click it to play it twice, move it earlier or later, or take it out,
   music and all. They're called parts everywhere now.

@@ -139,7 +139,7 @@ pub(super) fn part_for(t: &Track) -> crate::patterns::Part {
     const ONE: [&str; 5] = ["Lead", "Real · Saxophone", "Real · Recorder", "Real · Ocarina", "Real · Harmonica"];
     let sound = t.instrument.label();
     match &t.instrument {
-        crate::model::Instrument::Kit { .. } => Part::Drums,
+        i if i.is_drums() => Part::Drums,
         _ if sound.starts_with("Bass") => Part::Bass,
         _ if t.name.starts_with(Part::Melody.name()) || ONE.iter().any(|o| sound.starts_with(o)) => Part::Melody,
         _ => Part::Chords,

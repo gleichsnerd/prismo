@@ -1,11 +1,12 @@
 # Set format
 
-A Prismo set (a DAW project) is a JSON file. Version 2 (a version 1 set
-opens as it is; everything version 2 adds is optional). The core:
+A Prismo set (a song, in the DAW or on a handheld) is a JSON file. Version 3
+(older ones open as they are; everything since version 1 is optional). The
+core:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "name": "First light",
   "tempo": 112.0,
   "beats_per_bar": 4,
@@ -51,6 +52,12 @@ opens as it is; everything version 2 adds is optional). The core:
   - `{"kind": "kit"}`: Prismo Kit's synthesized kit, pads by note from C1 (36).
   - `{"kind": "sampler", "instrument": "Keys"}`: Prismo Sampler with a
     built-in instrument (`Keys` or `Choir`).
+  - `{"kind": "model", "model": "harp", "sound": NAME, "values": [[ID, VALUE],
+    ...], "voice": TRACK}`: one of Prismo Instruments, by its id
+    ([parameters.md](../instruments/docs/parameters.md)). `sound` is one of its
+    presets in `instruments/presets` (left out: as the library has it), and
+    `values` go on top. `voice` is for the vocoder: the track it speaks with,
+    left out for none.
   - `{"kind": "plugin", "path": FILE, "id": PLUGIN_ID, "name": NAME, "state":
     BASE64 or null, "values": [...]}`: a CLAP or VST3 plugin (by its file's
     extension), its state as the plugin saved it.
@@ -100,3 +107,9 @@ On a clip:
   `script`: Wish that writes its notes.
 
 On a note: `chance` (0..1, default 1) and `flam` (default false).
+
+## What version 3 changed
+
+The DAW's own sounds were made as loud as each other. A Prism `patch` in a
+version 3 set is turned up or down by `LEVEL` in `daw/src/sounds.rs`, unless
+`values` has an `out_gain`; in an older set it's as loud as it was.

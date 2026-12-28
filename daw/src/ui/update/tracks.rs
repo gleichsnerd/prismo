@@ -335,6 +335,9 @@ impl App {
                     t.output = of;
                 }
                 t.sends.retain(|x| x.to != id);
+                if let Some(v) = t.instrument.voice_mut().filter(|v| **v == Some(id)) {
+                    *v = None;
+                }
                 for d in &mut t.devices {
                     if d.sidechain == Some(id) {
                         d.sidechain = None;

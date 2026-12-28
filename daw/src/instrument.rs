@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! A track's instrument, running: one of the three C engines, made from a track's
+//! A track's instrument, running: one of the C engines, made from a track's
 //! [`model::Instrument`]. Made and freed on the UI thread; played on the audio thread, which
 //! only calls note and render functions (none of them allocate).
 
@@ -33,6 +33,7 @@ pub enum Engine {
     Bodies(Box<crate::bodies::Bodies>),
     Fm(Box<crate::fm::Fm>),
     Gear(Box<crate::gear::Gear>),
+    Model(Box<crate::models::Playing>),
     /// A hosted plugin (in `Running::plugin`).
     None,
 }
@@ -63,7 +64,7 @@ impl Drop for Running {
                 Engine::Prism(p) => ffi::prismo_free(p),
                 Engine::Kit(k) => ffi::prismo_kit_free(k),
                 Engine::Sampler(s) => ffi::prismo_sampler_free(s),
-                Engine::Bodies(_) | Engine::Fm(_) | Engine::Gear(_) => {}
+                Engine::Bodies(_) | Engine::Fm(_) | Engine::Gear(_) | Engine::Model(_) => {}
             }
         }
     }
@@ -171,6 +172,21 @@ impl Running {
                     r.apply(inst, values);
                     Some(r)
                 }
+                model::Instrument::Model { model, values, .. } => {
+                    let mut r = Running {
+                        engine: Engine::Model(Box::new(crate::models::Playing::new(model, rate)?)),
+                        plugin: None,
+                        tuning: [0.0; 128],
+                        tuned: [0.0; 128],
+                        bend: 0.0,
+                        wheel: 0.0,
+                        vibrato: 0.0,
+                        rate: rate as f64,
+                    };
+                    r.apply(inst, crate::sounds::values(inst));
+                    r.apply(inst, values);
+                    Some(r)
+                }
                 model::Instrument::Gear { port, channel, program, hear, ms, values } => {
                     let mut r = Running {
                         engine: Engine::Gear(Box::new(crate::gear::Gear::new(
@@ -259,7 +275,7 @@ impl Running {
     }
 
     /// Set parameter `i` of the instrument's list (params::instrument): Prism's by engine index,
-    /// the kit's own then each pad's, the sampler's. `now` skips Prism's smoothing.
+    /// the kit's own then each pad's, the sampler's. `now` skips the smoothing there is.
     pub fn set_param(&mut self, i: usize, v: f32, now: bool) {
         if let Some(p) = &mut self.plugin {
             p.set_param(i, v);
@@ -291,6 +307,7 @@ impl Running {
                 Engine::Bodies(ref mut b) => b.set(i, v),
                 Engine::Fm(ref mut f) => f.set(i, v),
                 Engine::Gear(ref mut g) => g.set(i, v),
+                Engine::Model(ref mut m) => m.set(i, v, now),
             }
         }
     }
@@ -306,6 +323,10 @@ impl Running {
             g.control(ctl, v);
             return;
         }
+        if let (Ctl::Pressure, Engine::Model(m)) = (ctl, &mut self.engine) {
+            m.pressure(None, v);
+            return;
+        }
         match (ctl, &self.engine) {
             (Ctl::Bend, _) => self.pitch_bend(v * 2.0),
             (Ctl::Pressure, Engine::Prism(p)) => unsafe { ffi::prismo_pressure(*p, -1, v) },
@@ -317,7 +338,9 @@ impl Running {
                 }
                 self.set_wheel(if used { 0.0 } else { v });
             }
-            (Ctl::WHEEL, Engine::Sampler(_) | Engine::Bodies(_) | Engine::Fm(_)) => self.set_wheel(v),
+            (Ctl::WHEEL, Engine::Sampler(_) | Engine::Bodies(_) | Engine::Fm(_) | Engine::Model(_)) => {
+                self.set_wheel(v)
+            }
             _ => {}
         }
     }
@@ -348,13 +371,14 @@ impl Running {
                 Engine::Bodies(ref mut b) => b.pitch_bend(semitones),
                 Engine::Fm(ref mut f) => f.pitch_bend(semitones),
                 Engine::Gear(ref mut g) => g.pitch_bend(semitones),
+                Engine::Model(ref mut m) => m.pitch_bend(semitones),
                 Engine::Kit(_) => {}
             }
         }
     }
 
-    /// MPE: one note's bend (semitones), pressure and slide (0 .. 1). Prism takes them; the
-    /// others play on without.
+    /// MPE: one note's bend (semitones), pressure and slide (0 .. 1). Prism and the
+    /// instruments take them; the others play on without.
     pub fn expression(&mut self, key: u8, what: Expression, v: f32) {
         if let Some(p) = &mut self.plugin {
             p.expression(key, what, v);
@@ -363,6 +387,9 @@ impl Running {
         match (&mut self.engine, what) {
             (Engine::Bodies(b), Expression::Bend) => b.note_bend(key, v),
             (Engine::Fm(f), Expression::Bend) => f.note_bend(key, v),
+            (Engine::Model(m), Expression::Bend) => m.note_bend(key, v),
+            (Engine::Model(m), Expression::Pressure) => m.pressure(Some(key), v),
+            (Engine::Model(m), Expression::Slide) => m.slide(key, v),
             _ => {}
         }
         if let Engine::Prism(p) = self.engine {
@@ -401,6 +428,7 @@ impl Running {
                     Engine::Sampler(s) => ffi::prismo_sampler_tune(s, k as i32, off),
                     Engine::Bodies(ref mut b) => b.tune(k, off),
                     Engine::Fm(ref mut f) => f.tune(k, off),
+                    Engine::Model(ref mut m) => m.tune(k, off),
                     _ => {}
                 }
             }
@@ -414,6 +442,7 @@ impl Running {
                 Engine::Bodies(ref mut b) => b.note_on(key & 127, velocity),
                 Engine::Fm(ref mut f) => f.note_on(key & 127, velocity),
                 Engine::Gear(ref mut g) => g.note_on(key, velocity),
+                Engine::Model(ref mut m) => m.note_on(key & 127, velocity),
             }
         }
     }
@@ -432,6 +461,7 @@ impl Running {
                 Engine::Bodies(ref mut b) => b.note_off(key),
                 Engine::Fm(ref mut f) => f.note_off(key),
                 Engine::Gear(ref mut g) => g.note_off(key),
+                Engine::Model(ref mut m) => m.note_off(key),
             }
         }
     }
@@ -450,6 +480,7 @@ impl Running {
                 Engine::Bodies(ref mut b) => b.all_notes_off(),
                 Engine::Fm(ref mut f) => f.all_notes_off(),
                 Engine::Gear(ref mut g) => g.all_notes_off(),
+                Engine::Model(ref mut m) => m.all_notes_off(),
             }
         }
     }
@@ -457,6 +488,9 @@ impl Running {
     pub fn set_tempo(&mut self, bpm: f32) {
         if let Engine::Prism(p) = self.engine {
             unsafe { ffi::prismo_set_tempo(p, bpm) }
+        }
+        if let Engine::Model(m) = &mut self.engine {
+            m.set_tempo(bpm);
         }
     }
 
@@ -482,6 +516,7 @@ impl Running {
                 Engine::Bodies(ref mut b) => b.render_add(out, frames),
                 Engine::Fm(ref mut f) => f.render_add(out, frames),
                 Engine::Gear(ref mut g) => g.render(frames),
+                Engine::Model(ref mut m) => m.render_add(out, frames),
             }
         }
     }

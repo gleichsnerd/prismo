@@ -503,6 +503,8 @@ pub enum Message {
     MoveDevice(u64, i32),
     DeviceParam(u64, usize, f32),
     Sidechain(u64, String),
+    /// The track a track's vocoder speaks with.
+    SpeaksWith(u64, Option<u64>),
     InstParam(u64, String, f32),
     InstGroup(String),
     /// Every effect to choose from, or the few that most songs use.

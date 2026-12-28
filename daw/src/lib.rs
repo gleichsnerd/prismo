@@ -34,6 +34,7 @@ pub mod mend;
 pub mod midi;
 pub mod mine;
 pub mod model;
+pub mod models;
 pub mod network;
 pub mod notefx;
 pub mod opened;

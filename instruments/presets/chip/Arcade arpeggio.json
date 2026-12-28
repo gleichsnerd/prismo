@@ -9,7 +9,7 @@
   "sweep": 0.0,
   "sweep_time": 150.0,
   "crunch": 0.3,
-  "level": 0.699999988079071,
+  "level": 0.55,
   "env_attack": 1.0,
   "env_decay": 300.0,
   "env_sustain": 0.699999988079071,

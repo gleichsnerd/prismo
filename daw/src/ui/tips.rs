@@ -598,7 +598,7 @@ impl std::fmt::Display for Said {
 /// What a control does. One inside an instrument is explained by where it is, for there the same word
 /// can mean another thing.
 pub fn explains(p: &crate::params::ParamSpec) -> Option<&'static str> {
-    inner(&p.group, &p.label).or_else(|| control(&p.label))
+    (!p.about.is_empty()).then_some(p.about).or_else(|| inner(&p.group, &p.label)).or_else(|| control(&p.label))
 }
 
 /// The controls of the synth's, the sampler's and the drum kit's own pages.
