@@ -170,6 +170,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "Arpeggio" | "Chop" | "Ornament" | "Strum" | "Chord" => "Rework the notes",
         "SwapChord" => "Change a chord",
         "Idea" => "Try an idea",
+        "BringIn" => "Bring in tracks",
         "ImportedProject" | "Opened" | "OpenPath" => "Open a project",
         "Newer" | "RestoreAutosave" => "Go to a later version",
         "KeepSoundAs" | "KeepSound" => "Save a sound",

@@ -580,6 +580,18 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
             let _ = a.update(Message::MoreTracks(true));
         }),
     );
+    for picked in [false, true] {
+        add(
+            format!("tracks from another song, {picked}"),
+            Box::new(move |a| {
+                let mut other =
+                    prismo_daw::bring::Other::new(Set::demo(), std::path::Path::new("/old/tune.prismo"), &[]);
+                other.song.tempo = 90.0;
+                let _ = a.update(Message::BringRead(Some(Box::new(Ok(other)))));
+                let _ = a.update(Message::BringAll(picked));
+            }),
+        );
+    }
     add(
         "first steps, done".into(),
         Box::new(|a| {

@@ -679,6 +679,16 @@ pub enum Message {
     ExportedProject(Result<PathBuf, String>),
     /// Read a DAWproject from another DAW.
     ImportProject,
+    /// Bring in tracks from another song: choose its file, or this one; what was read; one of its tracks,
+    /// all of them or none; what's on them too, or only their sounds; and do it, or don't.
+    BringFind,
+    BringFrom(PathBuf),
+    BringRead(Option<Box<Result<crate::bring::Other, String>>>),
+    BringPick(u64),
+    BringAll(bool),
+    BringBare(bool),
+    BringIn,
+    BringOff,
     ImportedProject(Option<Result<(Set, Vec<String>), String>>),
     /// What a look round the window found; look again; go on to the next control or back.
     Seen(Vec<say::Node>),

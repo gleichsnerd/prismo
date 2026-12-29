@@ -171,7 +171,7 @@ impl App {
             }
         }
         // Something's in front: only what closes it, or replaces it, gets through.
-        let front = self.export.is_some() || self.help.is_some() || self.home || self.closing.is_some();
+        let front = self.in_front() || self.home;
         let through = ["Escape", "?", "F1", "F11", "Cmd+K", "Cmd+N", "Cmd+O", "Cmd+Q"];
         if self.closing.is_some() && keys != "Escape" {
             return Task::none();
@@ -448,6 +448,9 @@ impl App {
         }
         if self.export.is_some() {
             return over(page, "Export", self.export_view(), 90.0);
+        }
+        if let Some(other) = &self.bringing {
+            return over(page, "Tracks from another song", self.bring_view(other), 70.0);
         }
         match &self.palette {
             Some(_) => {

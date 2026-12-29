@@ -152,7 +152,10 @@ pub(super) const ASKED: &[(&[&str], &[&str])] = &[
     (&["sheet music", "print", "score", "notation"], &["export a midi"]),
     (&["lost my", "find my song", "disappeared"], &["open a project", "history", "show where"]),
     (&["old song", "last song", "my songs"], &["open a project", "start screen"]),
-    (&["another song"], &["copy", "paste", "open a project"]),
+    (
+        &["another song", "other song", "other project", "another project", "import track", "reuse", "borrow"],
+        &["bring in tracks", "copy", "open a project"],
+    ),
     (&["drum fill"], &["ready-made beats", "split clips"]),
     (&["note louder", "note quieter", "louder note", "one note"], &["how hard each", "add velocity"]),
     (&["mute a note", "silence a note"], &["clip editor"]),

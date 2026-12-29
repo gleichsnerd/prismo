@@ -134,6 +134,7 @@ impl App {
             || self.menu.take().is_some()
             || self.palette.take().is_some()
             || self.export.take().is_some()
+            || self.bringing.take().is_some()
             || self.closing.take().is_some()
         {
             self.leaving = None;

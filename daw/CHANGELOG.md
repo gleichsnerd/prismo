@@ -2,6 +2,10 @@
 
 ## 0.3.0
 
+- Bring in tracks from another song (From a song, under your tracks; or Take tracks, beside a project in Browse):
+  choose some, and they come with their sounds, effects, layers, notes, automation and recordings, and the shared
+  effects they go through. Or only their sounds, to play something new on. From Prismo's songs, Ableton Live sets
+  and DAWprojects. It says what they listened to that isn't coming.
 - Wish says what's wrong in plain words: the line, what's the matter and what to try, under the
   code with a button to the line. A misspelt track, control or sound is said, where it used to be
   silent. Code that never ends is stopped, where it used to freeze Prismo.

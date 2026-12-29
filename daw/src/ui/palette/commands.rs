@@ -177,6 +177,7 @@ fn project(app: &App, list: &mut List) {
         ("Export a MIDI file", Message::ExportMidi),
         ("Export a DAWproject (for other DAWs)", Message::ExportProject),
         ("Open a project from another DAW (Ableton Live set, DAWproject)", Message::ImportProject),
+        ("Bring in tracks from another song", Message::BringFind),
         ("Export the song as audio", Message::ExportOpen),
         ("Export each track separately (stems)", Message::ExportStems),
     ]);

@@ -309,6 +309,7 @@ impl App {
                 } else {
                     row![
                         small("Sound file…", false, MINT(), Message::ImportAudio),
+                        small("From a song…", false, MINT(), Message::BringFind),
                         small("More…", false, BLUE(), Message::MoreTracks(true)),
                     ]
                 }

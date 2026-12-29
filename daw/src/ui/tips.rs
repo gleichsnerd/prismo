@@ -233,6 +233,16 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ImportAudio => ("Bring in a sound file. You can drag files onto the window, too", ""),
         ImportMidi => ("Bring in the notes from a MIDI file", ""),
         ImportProject => ("Open an Ableton Live set, or a DAWproject from Bitwig, Studio One or Cubase", ""),
+        BringFind | BringFrom(_) => {
+            ("Choose tracks of another song, and have them in this one: sounds, effects, notes and recordings", "")
+        }
+        BringPick(_) => ("Bring this track in, or leave it. A group brings all that's in it", ""),
+        BringAll(true) => ("Choose every track", ""),
+        BringAll(false) => ("Choose none of them", ""),
+        BringBare(false) => ("The tracks with all that's on them, at the same bars", ""),
+        BringBare(true) => ("Empty tracks that sound the same, to play something new on", ""),
+        BringIn => ("Put them under the tracks you have. The other song stays as it is", ""),
+        BringOff => ("Leave this song as it is", ""),
         Mute(_) => ("Mute: silence this track", "M"),
         Cue(_) => ("Hear this track in your headphones, whatever its fader does", ""),
         MatchTwins => ("The same clip is on this track elsewhere. This gives those the changes you've made here", ""),
@@ -960,6 +970,8 @@ pub fn stays(m: &Message) -> bool {
             | DeviceOn(_)
             | StepInput
             | ExportDither
+            | BringPick(_)
+            | BringBare(_)
             | BrowseShelf(_)
             | BrowseGroup(_)
             | SampleFolder(_)

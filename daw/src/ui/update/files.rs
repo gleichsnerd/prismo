@@ -80,6 +80,27 @@ impl App {
             }
             Message::ImportProject => return self.import_project(),
             Message::CameRead => self.came = None,
+            Message::BringFind => return self.find_other_song(),
+            Message::BringFrom(p) => return self.read_other_song(p),
+            Message::BringRead(None) => {}
+            Message::BringRead(Some(read)) => self.show_other_song(*read),
+            Message::BringPick(id) => {
+                if let Some(other) = &mut self.bringing {
+                    other.pick(id);
+                }
+            }
+            Message::BringAll(all) => {
+                if let Some(other) = &mut self.bringing {
+                    other.picked = if all { other.tracks().map(|t| t.id).collect() } else { vec![] };
+                }
+            }
+            Message::BringBare(bare) => {
+                if let Some(other) = &mut self.bringing {
+                    other.bare = bare;
+                }
+            }
+            Message::BringOff => self.bringing = None,
+            Message::BringIn => return self.bring_in_tracks(),
             Message::ImportedProject(Some(Ok((song, left)))) => return self.use_imported(song, &left),
             Message::ImportedProject(Some(Err(e))) => self.status = format!("Couldn't open it: {e}"),
             Message::ImportedProject(None) => {}
@@ -608,6 +629,87 @@ impl App {
         self.after_history();
         self.show_start();
         self.status = "Opened. Save keeps it as a Prismo project; the original stays as it was".into();
+        self.load_sounds()
+    }
+
+    fn find_other_song(&mut self) -> Task<Message> {
+        // Where the songs are, if this is one of them.
+        let dir = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+        Task::perform(
+            async move {
+                let all = ["prismo", "json", "als", "dawproject"];
+                let mut f = rfd::AsyncFileDialog::new().add_filter("Songs", &all);
+                if let Some(d) = dir {
+                    f = f.set_directory(d);
+                }
+                Some(f.pick_file().await?.path().to_path_buf())
+            },
+            |p| p.map_or(Message::BringRead(None), Message::BringFrom),
+        )
+    }
+
+    fn read_other_song(&mut self, p: PathBuf) -> Task<Message> {
+        self.status = format!("Reading {}…", file_name(&p));
+        Task::perform(
+            async move {
+                let read = move || {
+                    let (song, left) = if foreign(&p) {
+                        bring_in(&p)?
+                    } else {
+                        (Set::from_json(&std::fs::read_to_string(&p).map_err(|e| e.to_string())?)?, vec![])
+                    };
+                    Ok(crate::bring::Other::new(song, &p, &left))
+                };
+                Some(Box::new(tokio::task::spawn_blocking(read).await.unwrap_or_else(|e| Err(e.to_string()))))
+            },
+            Message::BringRead,
+        )
+    }
+
+    fn show_other_song(&mut self, read: Result<crate::bring::Other, String>) {
+        self.status = match read {
+            Err(e) => format!("Couldn't read it: {e}"),
+            Ok(other) if other.tracks().next().is_none() => format!("There are no tracks in {}", other.name),
+            Ok(other) => {
+                self.home = false;
+                let say = format!("Choose what to bring in from {}", other.name);
+                self.bringing = Some(Box::new(other));
+                say
+            }
+        };
+    }
+
+    fn bring_in_tracks(&mut self) -> Task<Message> {
+        let Some(other) = self.bringing.take_if(|o| !o.picked.is_empty()) else { return Task::none() };
+        let home = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+        let mut got = crate::bring::Brought::default();
+        self.edit(|s| {
+            got = crate::bring::bring(s, &other, home.as_deref());
+            // In a song with nothing else in it, all there is goes round.
+            if got.speed && s.looping {
+                let bar = time::bar_of(s, 0.0).2;
+                let end = s.tracks.iter().flat_map(|t| &t.clips).map(|c| c.start + c.length).fold(0.0, f64::max);
+                if end > 0.0 {
+                    (s.loop_start, s.loop_end) = (0.0, (end / bar - 1e-6).ceil() * bar);
+                }
+            }
+        });
+        // A number that was used before Undo isn't that sound any more.
+        got.sounds.iter().for_each(|id| drop(self.pool.sounds.remove(id)));
+        self.after_history();
+        self.track = got.tracks.first().copied().or(self.track);
+        let name = |id: &u64| self.set.track(*id).map(|t| t.name.clone());
+        let shared = |id: &&u64| self.set.track(**id).is_some_and(|t| t.kind == Kind::Return);
+        let (with, tracks): (Vec<&u64>, Vec<&u64>) = got.tracks.iter().partition(shared);
+        let names: Vec<String> = tracks.into_iter().filter_map(name).collect();
+        let what = match &names[..] {
+            [one] => format!("{one} is in, from {}", other.name),
+            [a, b] => format!("{a} and {b} are in, from {}", other.name),
+            all => format!("{} tracks are in, from {}", all.len(), other.name),
+        };
+        let with: Vec<String> = with.into_iter().filter_map(name).collect();
+        let with = if with.is_empty() { String::new() } else { format!(", with {}", with.join(" and ")) };
+        self.status = format!("{what}{with}. Undo ({}) takes out what came", tips::keys("Cmd+Z"));
         self.load_sounds()
     }
 

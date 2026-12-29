@@ -516,6 +516,14 @@ fn area(message: &Message) -> Area {
         | M::ExportProject
         | M::ExportedProject(..)
         | M::ImportProject
+        | M::BringFind
+        | M::BringFrom(..)
+        | M::BringRead(..)
+        | M::BringPick(..)
+        | M::BringAll(..)
+        | M::BringBare(..)
+        | M::BringIn
+        | M::BringOff
         | M::CameRead
         | M::ImportedProject(..)
         | M::ExportMidi

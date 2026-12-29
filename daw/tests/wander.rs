@@ -82,6 +82,7 @@ fn elsewhere(m: &Message) -> bool {
             | ImportAudio
             | ImportMidi
             | ImportProject
+            | BringFind
             | ExportMidi
             | ExportProject
             | ExportStems

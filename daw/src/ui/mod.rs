@@ -213,6 +213,8 @@ pub struct App {
     pub apart: Option<Arc<std::sync::atomic::AtomicU32>>,
     /// What didn't come over from another DAW's project, to be read.
     came: Option<String>,
+    /// Another song, to choose tracks from.
+    pub bringing: Option<Box<crate::bring::Other>>,
     pub all_fx: bool,
     /// Who the song keeps time with, and what's been agreed with them.
     pub with: With,
@@ -592,6 +594,7 @@ impl App {
             apart: None,
             library_wants: crate::library::wanting(&library_dir()),
             came: None,
+            bringing: None,
             all_fx: false,
             with: With::Alone,
             lead: None,

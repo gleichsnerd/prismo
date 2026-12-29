@@ -22,7 +22,8 @@ it.
   comped; bars put in, taken out or repeated on every track; a group's tracks
   edited as one; automation that bends, on a track or inside a clip; a clip turned
   into audio where it is, or a whole track frozen; a loop laid out as a song, start to
-  end, in one press; a clip's copies changed to match it.
+  end, in one press; a clip's copies changed to match it; tracks brought in from another song, with all that's
+  theirs or only their sounds.
 - **Clips**: a grid to play live from, with scenes, launch timing, clips that lead to
   others, recording into squares, and performances recorded onto the timeline.
 - **MIDI editing**: the song's key worked out, and its notes lit; ready-made tunes, chords
