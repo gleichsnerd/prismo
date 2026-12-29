@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 use super::*;
+use crate::model::{AudioPart, Take};
 
 fn starts(app: &App, track: usize) -> Vec<f64> {
     let mut v: Vec<f64> = app.set.tracks[track].clips.iter().map(|c| c.start).collect();
@@ -107,4 +108,59 @@ fn copies_make_a_row() {
     let was = app.set.clone();
     let _ = app.update(Message::Paste);
     assert!(app.set == was && app.status.contains("notes go on a synth"), "{}", app.status);
+}
+
+/// A recording that's copied is the same recording in another song, whatever has its number there.
+#[test]
+fn a_recording_goes_to_another_song() {
+    let dir = std::env::temp_dir().join(format!("prismo-between-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Recordings")).unwrap();
+    let song = |name: &str| {
+        let wav = dir.join(format!("Recordings/{name}.wav"));
+        pool::write_wav(&wav, &vec![0.2f32; 9600], 48000).unwrap();
+        let mut s = Set::default();
+        let t = s.add_track_of("Voice", Kind::Audio, Instrument::kit());
+        let sound = s.new_id();
+        s.sounds.push(Sound { id: sound, name: name.into(), path: format!("Recordings/{name}.wav") });
+        let c = s.add_clip(t, 0.0, 2.0).unwrap();
+        s.clip_mut(c).unwrap().audio = Some(AudioPart { sound, ..Default::default() });
+        // A take of it, too, is of the same file.
+        let take = Take { name: "Take 1".into(), notes: vec![], audio: s.clip(c).unwrap().1.audio.clone() };
+        s.clip_mut(c).unwrap().takes.push(take);
+        let p = dir.join(format!("{name}.prismo"));
+        std::fs::write(&p, s.to_json()).unwrap();
+        (s, p)
+    };
+    let ((mine, at), (_, other)) = (song("mine"), song("other"));
+    for grid in [false, true] {
+        let mut app = App::new(mine.clone(), Some(at.clone()), false);
+        let _ = app.update(Message::SelectClip(Some(mine.tracks[0].clips[0].id)));
+        let _ = app.update(Message::Copy);
+        // Here, it's the sound it was.
+        let _ = app.update(Message::Paste);
+        assert_eq!((app.set.sounds.len(), app.set.tracks[0].clips.len()), (1, 2));
+        app.dirty = false;
+        let _ = app.update(Message::OpenPath(other.clone()));
+        let was = app.set.clone();
+        app.track = Some(app.set.tracks[0].id);
+        if grid {
+            let _ = app.update(Message::SetView(View::Clips));
+            app.launcher.at = Some((app.set.tracks[0].id, 0));
+        }
+        let _ = app.update(Message::Paste);
+        let t = &app.set.tracks[0];
+        let new = if grid { &t.slots[0].clip } else { t.clips.last().unwrap() };
+        for a in [new.audio.as_ref(), new.takes[0].audio.as_ref()] {
+            let sound = app.set.sound(a.unwrap().sound).expect("it's in the song");
+            assert_eq!(resolve(&dir, &sound.path), dir.join("Recordings/mine.wav"), "grid: {grid}");
+        }
+        assert_eq!(app.set.sounds.len(), 2);
+        // Once is enough for the file, and it's all one step.
+        let _ = app.update(Message::Undo);
+        assert_eq!(app.set, was);
+        let _ = app.update(Message::Paste);
+        let _ = app.update(Message::Paste);
+        assert_eq!(app.set.sounds.len(), 2);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

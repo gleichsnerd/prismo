@@ -87,6 +87,8 @@ impl App {
         let at = self.in_step(&onto);
         let audio = clips.iter().any(|(_, c)| c.audio.is_some());
         let mut made = vec![];
+        let (files, folder) = (self.copied_sounds.clone(), self.folder());
+        let mut new = vec![];
         self.edit(|s| {
             for (row, mut c) in clips {
                 let i = (base + row).clamp(0, order.len() as i32 - 1) as usize;
@@ -96,6 +98,7 @@ impl App {
                     if c.audio.is_some() { t.kind == Kind::Audio } else { t.kind == Kind::Instrument }
                 });
                 if fits {
+                    new.extend(own_sounds(s, &mut c, &files, &folder));
                     c.id = s.new_id();
                     made.push(c.id);
                     s.track_mut(tid).unwrap().clips.push(c);
@@ -111,6 +114,7 @@ impl App {
             return Task::none();
         }
         self.selected = made;
+        let read = self.read_pasted(&new);
         if (at - self.playhead).abs() > 1e-5 {
             let bar = crate::time::bar_of(&self.set, at + 1e-6).0 + 1;
             self.status = match self.copied_from {
@@ -126,9 +130,9 @@ impl App {
         let end = ends.fold(at, f64::max);
         self.see_chosen();
         if !self.playing {
-            return self.update(Message::Seek(end));
+            return Task::batch([read, self.update(Message::Seek(end))]);
         }
-        Task::none()
+        read
     }
 
     fn paste_notes(&mut self) {
@@ -170,6 +174,7 @@ impl App {
                 (row, Clip { start: c.start - lo, ..c.clone() })
             })
             .collect();
+        self.note_sounds();
         let (cut, whole) = (cut, self.selected.clone());
         let task = if cut { self.update(Message::DeleteSelected) } else { Task::none() };
         // A stretch marked in a recording is what goes, and that says so itself.

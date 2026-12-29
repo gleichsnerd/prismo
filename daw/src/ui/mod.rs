@@ -155,6 +155,8 @@ pub struct App {
     pub open: Option<u64>,
     pub notes: Vec<usize>,
     clipboard: Vec<(i32, Clip)>,
+    /// The sounds in it, by where their files are: in another song, their numbers are other sounds'.
+    copied_sounds: Vec<Sound>,
     /// Where in the song what's copied began: so its copy's as much in step.
     copied_from: Began,
     /// A clip made longer than what's in it: which, how long it was, and how long it is.
@@ -519,6 +521,7 @@ impl App {
             open: None,
             notes: Vec::new(),
             clipboard: Vec::new(),
+            copied_sounds: Vec::new(),
             copied_from: Began::Anywhere,
             stretched: None,
             note_clipboard: (Vec::new(), 0.0),
@@ -939,8 +942,8 @@ impl App {
             self.closing = Some(false);
             return Task::none();
         }
-        if self.grid_instead(&message) {
-            return Task::none();
+        if let Some(task) = self.grid_instead(&message) {
+            return task;
         }
         // What's about the song's own loop, or all of the song, isn't about a clip that's going round.
         if let Some((_, alone)) = self.clip_loops() {
