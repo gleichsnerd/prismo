@@ -271,14 +271,28 @@ impl App {
 
     /// Put a clip in a square, chosen and open.
     fn grid_put(&mut self, track: u64, row: usize, clip: Clip) -> u64 {
-        let mut id = 0;
+        self.grid_put_from(track, row, clip, &[]).0
+    }
+
+    /// The same with one that's been copied, and maybe in another song: `files` are its sounds. Those that
+    /// are new here are to be read.
+    fn grid_put_from(
+        &mut self,
+        track: u64,
+        row: usize,
+        mut clip: Clip,
+        files: &[crate::model::Sound],
+    ) -> (u64, Vec<u64>) {
+        let (mut id, mut new) = (0, vec![]);
+        let base = self.folder();
         self.edit(|s| {
+            new = super::own_sounds(s, &mut clip, files, &base);
             id = s.new_id();
             let scene = scene(s, row);
             s.put_in_slot(track, scene, Clip { id, ..round(clip) });
         });
         self.grid_choose(track, row);
-        id
+        (id, new)
     }
 
     /// An empty square pressed: a clip to fill, or on an armed track, a recording.
@@ -834,12 +848,12 @@ impl App {
         self.grid_choose(track, row);
     }
 
-    /// Keys that do something else here than on the timeline.
-    pub(super) fn grid_instead(&mut self, m: &Message) -> bool {
+    /// Keys that do something else here than on the timeline: what's still to be done, if it's one.
+    pub(super) fn grid_instead(&mut self, m: &Message) -> Option<Task<Message>> {
         if self.view != View::Clips || self.in_notes() || self.on_notes() {
-            return false;
+            return None;
         }
-        let Some((track, row)) = self.launcher.at else { return false };
+        let Some((track, row)) = self.launcher.at else { return None };
         let clip = there(&self.set, track, row).cloned();
         match (m, clip) {
             (Message::DeleteSelected, Some(c)) => {
@@ -858,25 +872,28 @@ impl App {
             (Message::Copy, Some(c)) => {
                 self.note_clipboard.0.clear();
                 self.clipboard = vec![(0, c)];
+                self.note_sounds();
                 self.status = "Copied. Choose another square, then paste".into();
             }
             (Message::Cut, Some(c)) => {
                 self.note_clipboard.0.clear();
                 self.clipboard = vec![(0, c)];
+                self.note_sounds();
                 return self.grid_instead(&Message::DeleteSelected);
             }
             (Message::Paste, _) => {
-                let Some((_, c)) = self.clipboard.first().cloned() else { return false };
+                let Some((_, c)) = self.clipboard.first().cloned() else { return None };
                 let audio = self.set.track(track).is_some_and(|t| t.kind == Kind::Audio);
                 if audio != c.audio.is_some() {
                     self.status = "Recordings go on audio tracks, and notes on the others".into();
-                    return true;
+                    return Some(Task::none());
                 }
-                self.grid_put(track, row, c);
+                let (_, new) = self.grid_put_from(track, row, c, &self.copied_sounds.clone());
+                return Some(self.read_pasted(&new));
             }
-            _ => return false,
+            _ => return None,
         }
-        true
+        Some(Task::none())
     }
 
     /// What was just added to the timeline goes in the chosen square instead, if this is where

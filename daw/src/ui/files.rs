@@ -115,6 +115,29 @@ pub(super) fn resolve(base: &Path, p: &str) -> PathBuf {
     if p.is_absolute() { p } else { base.join(p) }
 }
 
+/// Have a clip that was copied play the sounds it did, in whichever song it's put: `files` are those, by where
+/// they are, and `base` the folder of this one. The numbers of any that are new to it.
+pub(super) fn own_sounds(set: &mut Set, clip: &mut Clip, files: &[Sound], base: &Path) -> Vec<u64> {
+    let mut new = vec![];
+    for a in clip.audio.iter_mut().chain(clip.takes.iter_mut().filter_map(|t| t.audio.as_mut())) {
+        let Some(was) = files.iter().find(|s| s.id == a.sound) else { continue };
+        let same = |s: &&Sound| resolve(base, &s.path) == Path::new(&was.path);
+        if set.sound(a.sound).filter(same).is_some() {
+            continue;
+        }
+        a.sound = match set.sounds.iter().find(same) {
+            Some(s) => s.id,
+            None => {
+                let id = set.new_id();
+                set.sounds.push(Sound { id, ..was.clone() });
+                new.push(id);
+                id
+            }
+        };
+    }
+    new
+}
+
 /// A name for a file somebody will see: as it is, but for what no file can have in its name.
 pub(crate) fn file_safe(s: &str) -> String {
     let s: String = s.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
@@ -476,6 +499,32 @@ impl App {
         .spacing(10)
         .align_y(iced::Alignment::Center);
         Some(container(line).padding([6, 12]).width(Fill).style(style::panel).into())
+    }
+
+    /// The folder this song's in, which its sounds' paths are from.
+    pub(super) fn folder(&self) -> PathBuf {
+        self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default()
+    }
+
+    /// Where the sounds of what's just been copied are.
+    pub(super) fn note_sounds(&mut self) {
+        let base = self.folder();
+        let parts =
+            |c: &Clip| c.audio.iter().chain(c.takes.iter().filter_map(|t| t.audio.as_ref())).map(|a| a.sound).collect();
+        let used: Vec<u64> = self.clipboard.iter().flat_map(|(_, c)| -> Vec<u64> { parts(c) }).collect();
+        let whole = |s: &Sound| Sound { path: resolve(&base, &s.path).to_string_lossy().into_owned(), ..s.clone() };
+        self.copied_sounds = self.set.sounds.iter().filter(|s| used.contains(&s.id)).map(whole).collect();
+    }
+
+    /// Read the sounds that came with what was pasted.
+    pub(super) fn read_pasted(&mut self, new: &[u64]) -> Task<Message> {
+        if new.is_empty() {
+            return Task::none();
+        }
+        // A number that was used before Undo isn't that sound any more.
+        self.pool.sounds.retain(|id, _| !new.contains(id));
+        self.pool.variants.retain(|v, _| !new.contains(&v.sound));
+        self.load_sounds()
     }
 
     /// Read the set's sounds into the pool (on a worker).

@@ -82,6 +82,8 @@
 - While you drag a clip it says where it would start, and while you stretch it, how long it is: in green on a bar and amber off one.
 - Copies stay in sight: the timeline moves only as far as it has to.
 - A pasted clip is in step with the song: one that began a bar begins one again, wherever in the bar you clicked.
+- A recording copied in one song and pasted in another is the same recording there: it used to play whatever that
+  song had under the same number, or nothing.
 - After a split, only the part after the cut is chosen, so Delete takes out that and not both.
 - Escape while you're typing a name gives back the old one.
 - Right-click a clip to split it there, or to leave that bar empty. One press of Escape closes Find while you're typing in it.
