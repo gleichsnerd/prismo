@@ -264,6 +264,7 @@ class Desk:
         self.waves = Waves(self.studio)
         self.corners = [(n, next(x for g, m, x in self.sounds if m == n)) for n in CORNERS]
         self.light, self.corner = (.5, .5), 0
+        self._corner_group: dict = {}     # {corner: the group its sound was chosen from}
         self.live = Live(self)
         self.toying = None            # the track its toy is playing
         # where we are
@@ -326,7 +327,8 @@ class Desk:
         return bool(e.mutes.get(voice.lanes[0].name))
 
     def sync(self) -> None:
-        """The part on screen is what the tracks show and, outside the song, play."""
+        """The part on screen is what the tracks show and, outside the song, play. (In the song, each
+        part says for itself who's silent.)"""
         with self.seq._lock:
             if not self.seq.song:
                 self.seq.song = [SongEntry({}, 1)]
@@ -335,7 +337,7 @@ class Desk:
             if self.toying:
                 v.toy.scale, v.toy.keys = self.scale, self.hand_keys(v)
             for v in self.voices:
-                p, m = self.pattern_of(v), self.muted(v) or v is self.toying
+                p, m = self.pattern_of(v), v is self.toying or self.muted(v) and not self.seq.song_mode
                 for t in v.lanes:
                     if t.pattern != p:
                         t.pattern = p
@@ -616,7 +618,8 @@ class Desk:
                         st = v.lanes[was].steps[r]
                         if st.on:
                             v.lanes[to].edit(r, merge=False, on=True, notes=[kits.FIRST + to], velocity=st.velocity,
-                                             gate=st.gate, chance=st.chance, comps=st.comps)
+                                             gate=st.gate, chance=st.chance, comps=st.comps, offset=st.offset,
+                                             locks={self._pads_own(pid, to): x for pid, x in st.locks.items()})
                             v.lanes[was].clear(r)
                 v.lane = to
                 self.hear(v, [kits.FIRST + to])
@@ -639,12 +642,29 @@ class Desk:
             self.hear(v, v.last)
         self.touch()
 
+    @staticmethod
+    def _pads_own(pid: str, pad: int) -> str:
+        """The same control of another pad."""
+        return f"{'kick' if pad == 0 else 'kit'}.p{pad + 1}_{pid.partition('_')[2]}"
+
+    def edit_steps(self, label: str, change, merge=None) -> None:
+        """Change every note an edit is for, as one thing to undo. A run of them with the same `merge` is one too."""
+        t = self.lane()
+        rows = [r for r in self.rows() if t.steps[r].on]
+
+        def go():
+            for r in rows:
+                change(t.steps[r])
+        t._edit(label, rows, go, merge=merge and ("steps", t.name, t.pattern, tuple(rows), *merge))
+
     def stretch(self, by: int) -> None:
-        for r in self.rows():
-            st = self.lane().steps[r]
-            if st.on:
-                g = st.gate + by if st.gate >= 1 else 1.0 + (by if by > 0 else 0) if by > 0 else .5
-                self.lane().edit(r, gate=float(max(.5, min(LONGEST, g if g >= 1 else .5))))
+        """Longer or shorter by a step; the shortest is half of one."""
+        def change(st):
+            if by > 0:
+                st.gate = min(LONGEST, st.gate + by) if st.gate >= 1 else 1.0
+            elif st.gate > .5:
+                st.gate = st.gate + by if st.gate + by >= 1 else .5
+        self.edit_steps("length", change)
         self.touch()
 
     def copy(self) -> None:
@@ -679,11 +699,12 @@ class Desk:
         self.touch()
 
     def _rehomed(self, step: Step, v: Voice) -> Step:
-        """A step carried to another track: its own controls are that track's now."""
+        """A step carried to another track: its own controls are that track's now, those it has."""
         s = copy.deepcopy(step)
         if not v.drums:
-            s.locks = {f"{v.slot}{'_ch' if k.partition('.')[0].endswith('_ch') else ''}.{k.partition('.')[2]}": x
-                       for k, x in s.locks.items()}
+            locks = {f"{v.strips[0] if k.partition('.')[0].endswith('_ch') else v.slot}.{k.partition('.')[2]}": x
+                     for k, x in s.locks.items()}
+            s.locks = {k: x for k, x in locks.items() if k in self.params}
         return s
 
     def set_length(self, voice: Voice, n: int) -> None:
@@ -765,8 +786,8 @@ class Desk:
     def play(self, song: bool) -> None:
         self.stop()
         self.live.clear()
-        self.sync()
         self.seq.song_mode = song
+        self.sync()
         if song:
             self.seq.jump_to_part(self.part)
         self.music.play(count_in=0)
@@ -933,6 +954,7 @@ class Desk:
         """Point a track at a recording, or back at its synth. The recording's read beside the music."""
         if source == voice.source:
             return
+        self.thaw(voice)                            # what's frozen is what it played before
         was, voice.source = voice.source, copy.deepcopy(source)
         voice.asked += 1
         if voice.drums:
@@ -1080,15 +1102,7 @@ class Desk:
         v = self.voice
         try:
             home = self.app.user_dir / "recordings"
-            to = home / path.name
-            if home not in path.parents and not (to.is_file() and to.stat().st_size == path.stat().st_size):
-                home.mkdir(parents=True, exist_ok=True)
-                n = 2
-                while to.exists():
-                    to, n = home / f"{path.stem} {n}{path.suffix}", n + 1
-                shutil.copy2(path, to)
-            elif home in path.parents:
-                to = path
+            to = path if home in path.parents else tapes.bring(path, home)
             source = self.tapes.source_for(to, self.app.relative(to))
         except (OSError, ValueError, EOFError) as exc:
             log.warning("recording: %s", exc)
@@ -1302,10 +1316,12 @@ class Desk:
                     group="Blend")
 
     def step_corner(self, by: int) -> None:
-        names = [(s[0], s[1]) for s in self.all_sounds()]
-        here = next((i for i, n in enumerate(names) if n[1] == self.corners[self.corner][0]), 0)
-        g, n = names[(here + by) % len(names)]
-        self.corners[self.corner] = (n, self.values_of(next(s for s in self.all_sounds() if (s[0], s[1]) == (g, n))))
+        synths = [s for s in self.all_sounds() if not isinstance(s[2], Path) and not (isinstance(s[2], dict) and "source" in s[2])]
+        name = self.corners[self.corner][0]
+        here = [i for i, s in enumerate(synths) if s[1] == name]        # one of yours may be called what another is
+        here = next((i for i in here if synths[i][0] == self._corner_group.get(self.corner)), here[0] if here else 0)
+        to = synths[(here + by) % len(synths)]           # (a recording or an instrument can't be blended)
+        self.corners[self.corner], self._corner_group[self.corner] = (to[1], self.values_of(to)), to[0]
         self.move_light(0, 0)
 
     def write_toy(self) -> None:
@@ -1571,7 +1587,20 @@ class Desk:
             if n != self.entry.repeats:
                 self.song_edit("times", lambda song: setattr(self.entry, "repeats", n), merge=("times", self.part))
         else:
-            self.change("pump", lambda: self.pump, self.set_pump, round(x, 3), ("pump",))
+            to = round(x, 3)
+            if to != self.pump:
+                self.change("pump", self._pumping, lambda s: self.set_pump(s) if s == to else self._put_pumping(s), to, ("pump",))
+
+    def _pumping(self) -> tuple:
+        """How far each makes room for the kick, however it came to: a track's own may have been turned since."""
+        ducks = [f"{s}.{what}" for s in (*(v.strips[0] for v in self.voices[1:]), "room_bus") for what in ("duck", "duck_from", "duck_release")]
+        return self.pump, {pid: self.params[pid].value for pid in ducks}
+
+    def _put_pumping(self, was: tuple) -> None:
+        self.pump = was[0]
+        with self.app.history.paused():
+            for pid, x in was[1].items():
+                self.params.set(pid, x)
 
     def set_pump(self, x: float) -> None:
         """How far everything makes room for the kick: each by as much as it does."""
@@ -1587,8 +1616,12 @@ class Desk:
     def _turn_mix(self, which: int, i: int, x: float) -> None:
         if self.col == 7:
             turned = {"echo.sync": ECHO[round(x * 5)][0]} if i == 0 else (effects.tail, effects.room, effects.glue)[i - 1](x)
-            for pid, value in turned.items():
-                self.params.set(pid, value)
+            def put(values):
+                with self.app.history.paused():
+                    for pid, value in values.items():
+                        self.params.set(pid, value)
+            self.change(("echo time", "echo tail", "room", "glue")[i], lambda: {pid: self.params[pid].value for pid in turned}, put, turned,
+                        ("all of it", i))
             return
         v = self.voices[self.col]
         if which > 1:
@@ -1604,7 +1637,9 @@ class Desk:
         elif v.drums:
             return
         else:
-            self.params.set(f"{v.strips[0]}.duck_from", 8)
+            if self._ch(v, "duck_from") != 8:
+                with self.app.history.paused():      # with no more to it than the dial
+                    self._set_ch(v, "duck_from", 8)
             what, value = "duck", x * PUMP
         self._set_ch(v, what, value)
 
@@ -1625,34 +1660,31 @@ class Desk:
                             setattr(t, what, value)
                 self.change(what, lambda: getattr(v.lanes[0], what), put, value, (what, v.i))
             return
-        t = self.lane()
-        for r in self.rows():
-            st = t.steps[r]
-            if not st.on:
-                continue
-            if which == 0:
-                if i == 3:
-                    n = 1 + round(x * 7)
-                    comps = {k: c for k, c in st.comps.items() if k != "repeat"}
-                    t.edit(r, comps={**comps, **({"repeat": float(n)} if n > 1 else {})})
-                else:
-                    t.edit(r, **({"velocity": max(.05, x)}, {"gate": gate_of(x)}, {"chance": max(.05, x)})[i])
-            elif which == 1:
-                name = ("bend", "vibrato", "strum", "every")[i]
-                value = (round(x * 24 - 12), x * 2 if x > .02 else 0, 0 if abs(x - .5) < .04 else x * 2 - 1, 1 + round(x * 7))[i]
-                comps = {k: c for k, c in st.comps.items() if k != name}
-                t.edit(r, comps={**comps, **({name: float(value)} if value and (name != "every" or value > 1) else {})})
-            else:
-                colours = self._colours()
-                if i >= len(colours):
-                    return
-                _n, pid, how, far = colours[i]
-                p, d = self.params[pid], (x - .5) * 2 * far
-                locks = {k: y for k, y in st.locks.items() if k != pid}
-                if abs(x - .5) > .02:
-                    y = p.value * 2 ** d if how == "times" else p.value + d * self._whole(p, how)
-                    locks[pid] = min(p.spec.max, max(p.spec.min, y))
-                t.edit(r, locks=locks)
+        name = self._step_dials(which)[i].name
+        if not name:
+            return                               # it has nothing on this dial
+        if which == 0 and i < 3:
+            what, value = (("velocity", max(.05, x)), ("gate", gate_of(x)), ("chance", max(.05, x)))[i]
+
+            def change(st):
+                setattr(st, what, value)
+        elif which < 2:
+            what, value = (("repeat", 1 + round(x * 7)) if which == 0 else
+                           (("bend", round(x * 24 - 12)), ("vibrato", x * 2 if x >= .025 else 0), ("strum", 0 if abs(x - .5) < .04 else x * 2 - 1),
+                            ("every", 1 + round(x * 7)))[i])
+            plain = value == (1 if what in ("repeat", "every") else 0)
+
+            def change(st):
+                st.comps = {**{k: c for k, c in st.comps.items() if k != what}, **({} if plain else {what: float(value)})}
+        else:
+            _n, pid, how, far = self._colours()[i]
+            p, d = self.params[pid], (x - .5) * 2 * far
+            y = p.value * 2 ** d if how == "times" else p.value + d * self._whole(p, how)
+            own = {pid: min(p.spec.max, max(p.spec.min, y))} if abs(x - .5) > .02 else {}
+
+            def change(st):
+                st.locks = {**{k: x for k, x in st.locks.items() if k != pid}, **own}
+        self.edit_steps(name.lower(), change, merge=(which, i))
 
     # -- every frame ------------------------------------------------------------------------------------------------------------
     def heard(self) -> list:
@@ -1770,6 +1802,7 @@ class Desk:
             self.mark = None
             self.live.clear()
             for v in self.voices:
+                v.toy = Player()
                 self.thaw(v, say=False)
                 self.set_fx(v, None)
                 for s in v.strips:

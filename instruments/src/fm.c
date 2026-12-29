@@ -99,7 +99,7 @@ typedef struct {
 static inline float fm_sin(const fm_mod *m, float cycles) {
     cycles -= floorf(cycles);
     float x = cycles * FM_TABLE;
-    int i = (int)x;
+    int i = x < FM_TABLE ? (int)x : FM_TABLE - 1; /* a hair below a whole cycle rounds up to one */
     float f = x - (float)i;
     return m->table[i] + (m->table[i + 1] - m->table[i]) * f;
 }

@@ -52,6 +52,9 @@ int prismo_limiter_latency(const prismo_limiter *l) { return l->n; }
 float prismo_limiter_reduction(const prismo_limiter *l) { return SEEN(l->gr); }
 
 void prismo_limiter_process(prismo_limiter *l, float *io, int frames, float gain_db, float ceiling_db, float release_ms) {
+    /* a control that isn't a number, or is past any use, would stay in the delay line */
+    gain_db = isnan(gain_db) ? 0.f : fminf(fmaxf(gain_db, -120.f), 120.f);
+    ceiling_db = isnan(ceiling_db) ? 0.f : fminf(fmaxf(ceiling_db, -120.f), 24.f);
     const float gain = fx_db(gain_db), ceil = fx_db(ceiling_db);
     const float down = lm_coef(PRISMO_LIMITER_MS * 0.5f, l->sr), up = lm_coef(release_ms, l->sr);
     float most = 1.f;

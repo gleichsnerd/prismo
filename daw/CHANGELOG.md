@@ -5,6 +5,12 @@
 - Wish says what's wrong in plain words: the line, what's the matter and what to try, under the
   code with a button to the line. A misspelt track, control or sound is said, where it used to be
   silent. Code that never ends is stopped, where it used to freeze Prismo.
+- Wish's loops play every beat once when the song loops, or is moved about: the first beat of each round used to
+  be lost. A loop that's given another length stays on the bars, one can stop itself, and a sound between two
+  others is right where one of them was put back to its start.
+- A trimmed clip's takes are trimmed with it, and a recording dragged out to before it begins stays where it was.
+- Clips moved together stop together at the start of the song, or at the first and last tracks, where they used to
+  run into each other. A repeating recording that's cut plays on from there when it's told not to repeat.
 - Wish reference, in Help: everything you can write, with an example of each.
 - `host.track("Master")` can be turned up, down and muted from a script.
 - Prismo Instruments are among the sounds: harp, bowed strings and hurdy-gurdy, bugle, carnyx, shawm and

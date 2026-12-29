@@ -94,3 +94,44 @@ fn a_silent_part_is_explained() {
     assert!(app.nothing_here().unwrap().contains("Every clip is muted"));
     assert_eq!(App::new(Set::default(), None, false).nothing_here(), None, "that's said another way");
 }
+
+/// A square that goes with its row isn't still open below.
+#[test]
+fn a_row_goes_with_whats_open_in_it() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::GridFromSong);
+    let row = app.set.tracks.iter().flat_map(|t| &t.slots).next().map(|s| (s.scene, s.clip.id)).unwrap();
+    let _ = app.update(Message::OpenClip(row.1));
+    let at = app.set.scenes.iter().position(|s| s.id == row.0).unwrap();
+    let _ = app.update(Message::SceneDelete(at));
+    assert!(app.set.clip(row.1).is_none());
+    assert_eq!((app.open, app.selected.contains(&row.1)), (None, false));
+}
+
+/// A cut clip that goes round starts inside what's left when that's made shorter.
+#[test]
+fn a_cut_loop_made_shorter_still_goes_round() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    let c = app.set.add_clip(t, 400.0, 8.0).unwrap();
+    crate::edit::set_looping(&mut app.set, c, true);
+    app.set.clip_mut(c).unwrap().length = 16.0;
+    let right = crate::edit::split(&mut app.set, c, 406.0).unwrap();
+    let _ = app.update(Message::OpenClip(right));
+    let _ = app.update(Message::ClipBars(-1));
+    let l = app.set.clip(right).unwrap().1.looped.unwrap();
+    assert_eq!((l.from, l.end), (2.0, 4.0));
+}
+
+/// The one that moves a control by itself is there to be heard, or it's said that it can't be.
+#[test]
+fn motion_past_what_a_track_can_have() {
+    let mut app = App::new(Set::demo(), None, false);
+    let t = app.set.tracks[0].id;
+    for _ in 0..crate::audio::MAX_MODS {
+        let _ = app.update(Message::AddModOf(t, "Knob".into()));
+    }
+    let _ = app.update(Message::ModRoute(t, Target::Volume));
+    assert_eq!(app.set.track(t).unwrap().mods.len(), crate::audio::MAX_MODS);
+    assert!(app.status.contains("all the moving parts"), "{}", app.status);
+}

@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
 from pathlib import Path
 
 import effects
 import kits
 import models
+import tapes
+from desk import PUMP
 from studio import WAVE, library
 
 from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
@@ -23,6 +24,7 @@ from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
 
 ECHO, ROOM = 90, 91              # the returns' ids
 SILENT = -60.0
+DUCK_FROM, DUCK_BY = -18.0, .6    # a compressor's threshold, for a track that makes room for the kick by so many dB
 VERSION = 3                      # of the format: the newest it reads, and what it writes
 
 
@@ -46,6 +48,8 @@ def notes_of(desk, voice, lane, part: int, start: float) -> tuple:
         for pid, value in st.locks.items():
             if pid.partition(".")[0] not in (*voice.slots, *voice.strips):
                 continue                             # left from another sound the track had
+            if pid not in desk.params:
+                continue
             locks.append((pid, at, end, value))
         if not st.on:
             continue
@@ -102,8 +106,9 @@ def _lane(target: dict, base: float, moves: list) -> dict:
     return {"target": target, "points": [{"beat": round(b, 5), "value": round(v, 5)} for b, v in points], "on": True}
 
 
-def build(desk, folder: str = "Recordings") -> tuple:
-    """(the set as a dict, [what it couldn't carry], [the recordings it plays, to go in `folder` beside it])"""
+def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
+    """(the set as a dict, [what it couldn't carry], [the recordings it plays, to go in `folder` beside it]).
+    `place` says what each is called there."""
     seq, prm = desk.seq, desk.params
     ids = iter(range(100, 10 ** 6))
     starts, beat = [], 0.0
@@ -132,7 +137,7 @@ def build(desk, folder: str = "Recordings") -> tuple:
         if amount < .3:
             return []
         return [{"id": next(ids), "kind": "compressor", "on": True, "sidechain": 1,
-                 "params": [-18.0 - amount * .6, 3.0, .5, prm[f"{strip}.duck_release"].value, 6.0, 0.0, 1.0]}]
+                 "params": [DUCK_FROM - amount * DUCK_BY, 3.0, .5, prm[f"{strip}.duck_release"].value, 6.0, 0.0, 1.0]}]
 
     for v in desk.voices:
         for part_of in (("Kick", v.lanes[:1], "kick_ch"), (f"{v.name} drums", v.lanes[1:], "kit_ch")) if v.drums else \
@@ -184,7 +189,7 @@ def build(desk, folder: str = "Recordings") -> tuple:
                 if v.source["kind"] == "mine":
                     path = desk.app.resolve(v.source["path"])
                     files.append(path)
-                    instrument["sample"] = {"path": f"{folder}/{path.name}", "note": v.source.get("note", 60), "hold": bool(v.source.get("hold")),
+                    instrument["sample"] = {"path": f"{folder}/{place(path)}", "note": v.source.get("note", 60), "hold": bool(v.source.get("hold")),
                                             "chops": list(v.source.get("chops") or [])}
             else:
                 instrument = {"kind": "prism", "patch": None, "values": [[k, x] for k, x in sorted(v.sound.items())]}
@@ -205,12 +210,7 @@ def build(desk, folder: str = "Recordings") -> tuple:
 def save(desk, path) -> tuple:
     path = Path(path)
     folder = "Recordings"                # where Prismo looks, beside a set
-    doc, lost, files = build(desk, folder)
-    for f in files:
-        to = path.parent / folder / f.name
-        to.parent.mkdir(exist_ok=True)
-        if not (to.exists() and to.samefile(f)):     # on a Mac or Windows, "recordings" is the same folder
-            shutil.copy2(f, to)
+    doc, lost, _files = build(desk, folder, lambda f: tapes.bring(f, path.parent / folder).name)
     path.write_text(json.dumps(doc))
     return path, lost
 
@@ -317,11 +317,7 @@ def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VE
             path = Path(sample["path"])
             path = path if path.is_absolute() else folder / path
             if path.is_file():
-                home = desk.app.user_dir / "recordings"
-                home.mkdir(parents=True, exist_ok=True)
-                if path.parent != home and not ((home / path.name).is_file() and (home / path.name).stat().st_size == path.stat().st_size):
-                    shutil.copy2(path, home / path.name)
-                source = {"kind": "mine", "path": desk.app.relative(home / path.name), "note": float(sample.get("note", 60)),
+                source = {"kind": "mine", "path": desk.app.relative(tapes.bring(path, desk.app.user_dir / "recordings")), "note": float(sample.get("note", 60)),
                           "hold": bool(sample.get("hold")), "chops": [float(x) for x in sample.get("chops") or []]}
                 return {**desk.tapes.base(source), **values}, source, path.stem, "Recording"
             lost.add(path.name)
@@ -331,6 +327,14 @@ def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VE
     lost.add(f"{t['name']}'s sound")
     group, name = "Keys", "Glass keys"
     return desk.sound_of(next(s for s in desk.all_sounds() if s[1] == name))[0], None, name, group
+
+
+def _duck(t: dict) -> float:
+    """How many dB a set's track makes room for the kick by."""
+    for d in t.get("devices") or []:
+        if d["kind"] == "compressor" and d.get("sidechain") and d.get("on", True) and d.get("params"):
+            return min(PUMP, max(0.0, (DUCK_FROM - d["params"][0]) / DUCK_BY))
+    return 0.0
 
 
 def read(desk, path) -> list:
@@ -372,8 +376,12 @@ def read(desk, path) -> list:
                         prm.set(f"{effects.SLOTS[d['kind']]}_bus.level", max(-70.0, min(6.0, float(t.get("volume", 0)))))
         if not any(d["kind"] == effects.GLUE and d.get("on", True) for d in (doc.get("master") or {}).get("devices") or []):
             effects.unglued(prm)
-        if not any(d["kind"] == "compressor" and d.get("sidechain") for t in doc["tracks"] for d in t.get("devices") or []):
-            desk.set_pump(0.0)                       # nothing in it makes room for the kick
+        pumps = {"room_bus": max([_duck(t) for t in doc["tracks"] if returns.get(t.get("id")) == "send_b"], default=0.0),
+                 **{desk.voices[k + 1].strips[0]: _duck(t) for k, t in enumerate(synths)}}
+        desk.set_pump(min(1.0, max(pumps["room_bus"] / .7, *pumps.values()) / PUMP))
+        for strip, amount in pumps.items():          # each by its own compressor
+            prm.set(f"{strip}.duck", amount)
+            prm.set(f"{strip}.duck_from", 8 if amount else 0)
         song = [SongEntry({t.name: 0 for t in seq.tracks}, 1) for _ in cuts]
         for v, from_ in [(desk.voices[0], drums)] + [(desk.voices[k + 1], [t]) for k, t in enumerate(synths)]:
             if not from_:

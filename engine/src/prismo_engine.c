@@ -170,8 +170,11 @@ static void glide(prismo *p) {
 
 /* ---- playing --------------------------------------------------------------- */
 
+static float within(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; } /* NaN stays NaN */
+#define BEND_MOST 96.f /* semitones, either way: the sampler's limit too */
+
 static void queue_event(prismo *p, int type, int note, float value) {
-    if (!p) return;
+    if (!p || !isfinite(value)) return;
     pe_event ev = {type, note, value, 0};
     if (p->queued < PRISMO_QUEUE) p->queue[p->queued++] = ev;
 }
@@ -184,13 +187,13 @@ void prismo_note_off(prismo *p, int note) {
     if (note >= 0 && note <= 127) queue_event(p, EV_NOTE_OFF, note, 0.f);
 }
 void prismo_all_notes_off(prismo *p) { queue_event(p, EV_ALL_OFF, 0, 0.f); }
-void prismo_pitch_bend(prismo *p, float semitones) { queue_event(p, EV_BEND, 0, semitones); }
-void prismo_note_bend(prismo *p, int note, float semitones) { queue_event(p, EV_NOTE_BEND, note, semitones); }
-void prismo_pressure(prismo *p, int note, float amount) { queue_event(p, EV_PRESSURE, note, amount); }
-void prismo_slide(prismo *p, int note, float amount) { queue_event(p, EV_SLIDE, note, amount); }
-void prismo_tune(prismo *p, int note, float semitones) { queue_event(p, EV_TUNE, note, semitones); }
+void prismo_pitch_bend(prismo *p, float semitones) { queue_event(p, EV_BEND, 0, within(semitones, -BEND_MOST, BEND_MOST)); }
+void prismo_note_bend(prismo *p, int note, float semitones) { queue_event(p, EV_NOTE_BEND, note, within(semitones, -BEND_MOST, BEND_MOST)); }
+void prismo_pressure(prismo *p, int note, float amount) { queue_event(p, EV_PRESSURE, note, within(amount, 0.f, 1.f)); }
+void prismo_slide(prismo *p, int note, float amount) { queue_event(p, EV_SLIDE, note, within(amount, 0.f, 1.f)); }
+void prismo_tune(prismo *p, int note, float semitones) { queue_event(p, EV_TUNE, note, within(semitones, -BEND_MOST, BEND_MOST)); }
 void prismo_note_mod(prismo *p, int note, int index, float amount) {
-    if (!p || note > 127 || pe_note_dest(index) < 0) return;
+    if (!p || note > 127 || pe_note_dest(index) < 0 || !isfinite(amount)) return;
     /* into the matrix's units, from the value as set (not where a glide has got to): a share of
      * the range, or for a LOG parameter a share of its octaves */
     const prismo_param *in = &pe_params[index];
@@ -214,7 +217,7 @@ int prismo_note_sounding(const prismo *p, int note) {
 int prismo_param_per_note(int index) { return pe_note_dest(index) >= 0; }
 void prismo_set_polyphony(prismo *p, int voices) { queue_event(p, EV_POLYPHONY, 0, (float)(voices < 0 ? 0 : voices)); }
 void prismo_set_tempo(prismo *p, float bpm) {
-    if (p && bpm > 0.f) p->eng->bpm = bpm;
+    if (p && bpm > 0.f) p->eng->bpm = within(bpm, 1.f, 9999.f);
 }
 
 void prismo_render_add(prismo *p, float *out, int frames) {

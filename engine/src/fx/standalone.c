@@ -48,9 +48,9 @@ void prismo_fx_process(prismo_fx *f, int type, float *io, int frames, const floa
                        float wet_lo, float wet_hi) {
     if (!f || !io || !knobs || frames <= 0) return;
     float k[FX_KNOBS];
-    for (int i = 0; i < FX_KNOBS; i++) k[i] = knobs[i] < 0.f ? 0.f : (knobs[i] > 1.f ? 1.f : knobs[i]);
-    mix = mix < 0.f ? 0.f : (mix > 1.f ? 1.f : mix);
-    if (!(bpm > 0.f)) bpm = 120.f;
+    for (int i = 0; i < FX_KNOBS; i++) k[i] = knobs[i] > 0.f ? fminf(knobs[i], 1.f) : 0.f; /* and NaN is 0 */
+    mix = mix > 0.f ? fminf(mix, 1.f) : 0.f;
+    bpm = bpm > 0.f ? fminf(fmaxf(bpm, 1.f), 9999.f) : 120.f;
     for (int done = 0; done < frames;) {
         int n = frames - done < f->block ? frames - done : f->block;
         pe_fx_run(&f->slot, type, io + 2 * done, f->wet, n, k, mix, bpm, wet_lo, wet_hi);

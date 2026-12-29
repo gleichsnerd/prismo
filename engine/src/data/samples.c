@@ -10,7 +10,7 @@ static int stream_frames(const engine *m, int stream) {
 }
 static float *copy_of(const float *x, int n) {
     float *c = (float *)malloc(sizeof(float) * (size_t)n);
-    if (c) memcpy(c, x, sizeof(float) * (size_t)n);
+    for (int i = 0; c && i < n; i++) c[i] = isfinite(x[i]) ? x[i] : 0.f; /* one bad frame would ring on in a filter for ever */
     return c;
 }
 
@@ -26,7 +26,9 @@ int pe_load_sample(engine *m, int w, const prismo_zone *zones, int n, const floa
         const prismo_zone *r = &zones[k];
         z[k] = (pzone){r->root, r->key_lo, r->key_hi, r->vel_lo, r->vel_hi, r->sample_rate > 0.f ? r->sample_rate : m->sr,
                        r->start, r->length};
-        if (z[k].start < 0 || z[k].len < 2 || z[k].start + z[k].len > audio_frames) return -1;
+        if (z[k].start < 0 || z[k].len < 2 || z[k].start > audio_frames - z[k].len) return -1;
+        if (!isfinite(z[k].root) || !(z[k].sr <= 4e6f)) return -1;
+        z[k].root = fminf(fmaxf(z[k].root, -128.f), 256.f);
     }
     float *copy = NULL;
     if (stream < 0 && n > 0) {
@@ -75,7 +77,7 @@ int pe_load_noise(engine *m, const float *audio, int frames, float rate, int str
     m->nz_audio = copy, m->nz_side = NULL, m->nz_side_stream = -1;
     m->nz_stream = stream;
     m->nz_frames = n >= 2 ? n : 0;
-    m->nz_rate = rate > 0.f ? rate : m->sr;
+    m->nz_rate = rate > 0.f && rate <= 4e6f ? rate : m->sr;
     poly_reset(&m->poly);
     return 0;
 }

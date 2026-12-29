@@ -21,6 +21,7 @@ use super::Message;
 use super::menus::{Menu, MenuOf};
 use super::neon::mix;
 use super::style::*;
+use crate::edit;
 use crate::model::{Clip, Kind, Set, Target, Track};
 use crate::pool::Pool;
 use crate::preview::Hear;
@@ -637,7 +638,8 @@ impl Lanes<'_> {
                 let now = self.row_at(p.y).unwrap_or(if p.y < 0.0 { 0 } else { self.rows.len().saturating_sub(1) });
                 // Count only track rows.
                 let tracks = |i: usize| self.rows[..i].iter().filter(|r| r.lane.is_none()).count() as i32;
-                *rows = tracks(now) - tracks(*row);
+                let order: Vec<u64> = self.track_rows().iter().map(|r| r.track).collect();
+                (*by, *rows) = edit::as_far(self.set, self.selected, *by, tracks(now) - tracks(*row), &order);
             }
             Drag::Trim { clip, left, start, length } => {
                 let (_, c) = self.set.clip(*clip)?;

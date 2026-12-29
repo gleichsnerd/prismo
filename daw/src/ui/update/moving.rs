@@ -5,6 +5,8 @@
 use super::super::*;
 use super::elsewhere;
 
+const FULL: &str = "This track has all the moving parts it can. Remove one under Motion first";
+
 impl App {
     pub(super) fn moving_message(&mut self, message: Message) -> Task<Message> {
         match message {
@@ -86,6 +88,7 @@ impl App {
             self.mod_sel = Some(made);
             return self.show_motion();
         }
+        self.status = FULL.into();
 
         Task::none()
     }
@@ -241,7 +244,7 @@ impl App {
         let up = range.place(now) <= 0.5;
         let known = knob.is_some();
         if !known && t.mods.len() >= crate::audio::MAX_MODS {
-            self.status = "This track has all the moving parts it can. Remove one under Motion first".into();
+            self.status = FULL.into();
             return Task::none();
         }
         let mut chosen = (0, String::new());
@@ -273,14 +276,19 @@ impl App {
     }
 
     fn route_modulator(&mut self, track: u64, target: Target) -> Task<Message> {
+        // A knob of one's own moves nothing by itself: it's chosen another way.
+        let moves = |m: &Modulator| m.turned().is_none();
+        let full = |t: &crate::model::Track| t.mods.len() >= crate::audio::MAX_MODS && !t.mods.iter().any(moves);
+        if self.set.track(track).is_some_and(full) {
+            self.status = FULL.into();
+            return Task::none();
+        }
         let what = target.clone();
         let sel = self.mod_sel;
         let mut chosen = 0;
         self.edit(|s| {
             let fresh = s.next_id;
             let Some(t) = s.track_mut(track) else { return };
-            // A knob of one's own moves nothing by itself: it's chosen another way.
-            let moves = |m: &Modulator| m.turned().is_none();
             let sel = sel.and_then(|m| t.mods.iter().position(|x| x.id == m && moves(x)));
             let i = match sel.or_else(|| t.mods.iter().position(moves)) {
                 Some(i) => i,

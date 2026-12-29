@@ -592,6 +592,10 @@ impl App {
                     Some(l) => {
                         let once = (c.length - (l.end - l.start)).abs() < 1e-6;
                         l.end = (l.end + by).max(l.start + bar);
+                        // One that was cut sets off from inside what's left.
+                        if l.from >= l.end {
+                            l.from = l.start + (l.from - l.start).rem_euclid(l.end - l.start);
+                        }
                         if once {
                             c.length = l.end - l.start;
                         }

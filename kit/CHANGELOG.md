@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `prismo_kit_locate` holds a beat past a thousand million to that, instead of overflowing.
 - Sample rates up to 4 MHz (was 1 MHz): plugin hosts and validators ask for odd ones.
 - The public symbols are exported only from shared builds (`PRISMO_KIT_SHARED`).
 
