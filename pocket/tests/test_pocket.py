@@ -30,6 +30,7 @@ sys.path[1:1] = SHARED
 spec = importlib.util.spec_from_file_location("prismo_main", APP / "main.py")
 pt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pt)
+import heard  # noqa: E402
 import kits  # noqa: E402
 import models  # noqa: E402
 import player  # noqa: E402
@@ -38,9 +39,11 @@ for p in SHARED:
     if p in sys.path:
         sys.path.remove(p)
 
+import numpy as np  # noqa: E402
 import pygame  # noqa: E402
 
 from pocketry.core.input import InputEvent  # noqa: E402
+from pocketry.core.settings import Settings  # noqa: E402
 
 BUF = (ctypes.c_float * 1024)()
 
@@ -61,10 +64,12 @@ class Tracks(unittest.TestCase):
         def init(app, *a, **kw):
             real(app, *a, **kw)
             app.user_dir = app.projects_dir = here
+            app.settings = Settings(here / "settings.json")
             app.autosave.dir = here / "autosave"     # nothing kept in the example's own folder
         with mock.patch.object(pt.App, "__init__", init):
             self.app, self.d = pt.make_app()
         self.d.audio.backend.pause()
+        self.d.outlet.stand_aside(True)                    # these listen to the song as it's mixed
         self.d.patient = True                              # what's done beside is done when it's asked for
         self.engine = self.d.audio.engine
         self.app.push(pt.Main(self.d, pt.Pad(self.d)))
@@ -873,6 +878,7 @@ class Tracks(unittest.TestCase):
         def init(app, *a, **kw):
             real(app, *a, **kw)
             app.user_dir = app.projects_dir = here
+            app.settings = Settings(here / "settings.json")
             app.autosave.dir = here / "autosave"
         self.assertEqual(self.app.settings.get("open_unsaved"), "Never saved")
         with mock.patch.object(pt.App, "__init__", init):
@@ -951,8 +957,56 @@ class Tracks(unittest.TestCase):
         self.assertEqual(prismo_set.read(d, path), ["Robot's sound"])
         low, horn = d.voices[1:3]
         round_bass = next(x for _g, n, x in d.sounds if n == "Round bass")
-        self.assertAlmostEqual(d.studio.at(low.sound, "out_gain") - d.studio.at(round_bass, "out_gain"), models.LEVELS["Round bass"], places=3)
+        self.assertAlmostEqual(d.studio.at(low.sound, "out_gain"), d.studio.at(round_bass, "out_gain"), places=3)
         self.assertEqual((horn.model, horn.name, horn.sound["growl"]), ("carnyx", "War horn", 1.0))
+
+    def test_the_synths_sounds_are_as_loud_as_the_daws(self):
+        raw = {s[1]: s[2] for s in pt.prismo_set.library()}
+        d = self.d
+        for name, by in (("Metal bass", 3.0), ("Vocal lead", -3.5)):
+            here = next(x for _g, n, x in d.sounds if n == name)
+            self.assertAlmostEqual(d.studio.at(here, "out_gain") - d.studio.at(d.studio.clean(raw[name]), "out_gain"), by, places=3)
+        reese = next(x for _g, n, x in d.sounds if n == "Growling bass")       # it has another name here
+        plain = next(p for p in d.audio.presets.list("prism") if p.factory and p.name == "Reese").read()["values"]
+        self.assertAlmostEqual(d.studio.at(reese, "out_gain") - d.studio.at(d.studio.clean(plain), "out_gain"), 6.0, places=3)
+
+    def test_its_louder_and_otherwise_the_same(self):
+        d, e, got = self.d, self.engine, []
+        d.fresh()
+        d.use(d.voices[1], "Round bass", "Bass")
+        d.col = 1
+        key, slot = d.hand_keys()[0], e.slot(d.voices[1].slot).index
+        self.assertEqual(key, 45)                               # it sounds an octave down, at 55 Hz
+        for aside in (True, False):
+            d.outlet.stand_aside(aside)
+            e.reset()
+            e.note_on(key, .8, slot=slot)
+            out = []
+            for _ in range(64):
+                e.render_f32(BUF, 512)
+                out += BUF[0:1024:2]
+            e.note_off(key, slot=slot)
+            render(e, 100)
+            spectrum = np.abs(np.fft.rfft(np.array(out[-16384:]) * np.hanning(16384)))
+            got.append(np.array([spectrum[int(k * 55 * 16384 / 48000) - 3:][:7].max() for k in (1, 2, 3)]))
+            self.assertLess(max(map(abs, out)), .9)
+        up = 20 * np.log10(got[1] / got[0])
+        for x in up[:2]:
+            self.assertAlmostEqual(x, heard.GAIN, delta=1)
+
+    def test_how_its_heard_is_no_songs(self):
+        self.assertFalse([k for k in self.d.params.to_dict() if k.startswith("heard")])
+        self.assertEqual([x["kind"] for x in prismo_set.build(self.d)[0]["master"]["devices"]], ["comp", "limiter"])
+
+    def test_a_wav_is_as_its_mixed(self):
+        d, seen = self.d, []
+        with mock.patch.object(d.outlet, "stand_aside", seen.append):
+            with mock.patch.object(d.music, "bounce", lambda **k: (seen.append("made"), k["done"](None))):
+                pt.render(d)
+            self.assertEqual(seen, [True, "made", False])
+            with mock.patch.object(d.music, "bounce", side_effect=RuntimeError):
+                self.assertRaises(RuntimeError, pt.render, d)
+            self.assertEqual(seen[3:], [True, False])
 
     def test_a_set_saved_where_its_recordings_already_are(self):
         d, here = self.d, Path(self.tmp.name)

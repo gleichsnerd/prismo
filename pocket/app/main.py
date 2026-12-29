@@ -431,7 +431,7 @@ def draw_mix(d, surf, r, t):
         rail = box.x + 15
         pygame.draw.line(surf, (38, 42, 56), (rail, top), (rail, top + tall))
         if i == 7:
-            got = [min(1.0, x_) for x_ in d.audio.engine.peaks()]
+            got = [min(1.0, x_) for x_ in d.outlet.peaks()]
             place, off, solo = .75, False, False
         else:
             v = d.voices[i]
@@ -896,14 +896,19 @@ def render(d) -> None:
     """The whole song into a WAV, faster than it plays."""
     d.stop()
     d.app.toast("Making the WAV...", 30)
+    d.outlet.stand_aside(True)
 
     def done(result):
+        d.outlet.stand_aside(False)
         d.app.toast(f"Made {Path(result[0]).name} in user/bounces" if result and not isinstance(result, BaseException) else "The WAV couldn't be made", 5)
     d.seq.song_mode = True
     for t in d.seq.tracks:
         t.mute = False                          # as the song has it: not as the part on screen does, or a toy
     try:
         d.music.bounce(background=True, done=done, tail=4.0)       # (it plays a copy, taken now)
+    except BaseException:
+        d.outlet.stand_aside(False)
+        raise
     finally:
         d.seq.song_mode = False
         d.sync()

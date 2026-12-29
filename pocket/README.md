@@ -26,6 +26,7 @@ firmware's ports folder. Either way, your sounds and songs there stay.
   after a change to `daw/src/sounds.rs`, `daw/src/models.rs` or `instruments/presets/`, and a test fails until it's done.
 - **The mixer's effects** are the engine's own delay, hall, glue and limiter (`app/effects.py`), so a song sounds the
   same here and in the DAW.
+- **What you hear** is turned up on its way out (`app/heard.py`). WAVs, songs and sets are as they're mixed.
 - **[Pocketry](https://github.com/gleichsnerd/pocketry)** gives it the screens, buttons, sequencer and sound card. It's
   fetched into `build/` at the version in `pocketry.ref`.
 
