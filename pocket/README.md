@@ -21,7 +21,8 @@ firmware's ports folder. Either way, your sounds and songs there stay.
 ## What it's built from
 
 - **The engines** are [engine/](../engine), [kit/](../kit), [sampler/](../sampler) and [instruments/](../instruments), as they are in this
-  checkout. A track can play any of the instruments but the vocoder.
+  checkout. A track can play any of the instruments but the vocoder. A drone takes up to four recordings of yours, from
+  "Recordings in the drone" in the menu.
 - **The recordings** are the DAW's own file, and the synth sounds are the DAW's too: `make sounds` brings them across
   after a change to `daw/src/sounds.rs`, `daw/src/models.rs` or `instruments/presets/`, and a test fails until it's done.
 - **The mixer's effects** are the engine's own delay, hall, glue and limiter (`app/effects.py`), so a song sounds the

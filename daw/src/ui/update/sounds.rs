@@ -50,6 +50,7 @@ impl App {
             },
             Message::SampleNote(id, k) => self.set_sample_note(id, k),
             Message::SampleHold(id) => self.set_sample_hold(id),
+            Message::Drone(id, d) => return self.drone(id, d),
             Message::InstParam(track, id, v) => self.set_instrument_param(track, id, v),
             Message::DrumFrom(track, key, from) => self.take_drum_from_kit(track, key, from),
             Message::PadSound(key) => self.give_pad_own_sound(key),

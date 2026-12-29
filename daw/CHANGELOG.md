@@ -16,6 +16,8 @@
 - Prismo Instruments are among the sounds: harp, bowed strings and hurdy-gurdy, bugle, carnyx, shawm and
   bagpipes, organs, struck bars, field drums and a forge, a cow, a goose and frogs, drones, chip, FM and
   digital, sixty-one sounds in all and each one's own controls, with what they do. They're as loud as the rest.
+- A drone takes recordings of yours, up to four, for its layers to play: Add, in Sound, or Into the drone, in
+  Browse. Each one's note is found, and you can change it. They go to a handheld and back with the song.
 - A vocoder, which speaks with any other track you choose ("Speaks with", in Sound), heard or muted.
 - `examples/village-fair.prismo` is a song made of them. It plays on a handheld as it does here.
 

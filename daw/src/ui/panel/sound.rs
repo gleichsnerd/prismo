@@ -354,6 +354,9 @@ impl App {
         if t.instrument.wants_voice() {
             head = head.push(self.speaks_with(t));
         }
+        if t.instrument.given().1 > 0 {
+            head = head.push(self.drone_line(t));
+        }
         let empty = (specs.is_empty() && main.is_empty())
             .then(|| dim("It has no controls to show here. Its window has them all"));
         // The scroll bar has room of its own beside them.

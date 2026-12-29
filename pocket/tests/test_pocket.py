@@ -672,6 +672,126 @@ class Tracks(unittest.TestCase):
         d.load(was)
         self.assertEqual((v.slot, v.source["sound"], v.sound), ("nharp1", "Elven court", was["voices"][1]["sound"]))
 
+    def drone(self, **values):
+        """A drone on track 1 with nothing in it but what's said, and dry."""
+        d = self.d
+        self.blank(1, pt.SOUND)
+        d.use(d.voices[1], "Monastery", "Drone")
+        none = ("_type", "_beat", "_swell", "_pitch", "_mode")
+        off = {k: 0.0 for k in d.model_specs["drone"] if k.endswith(none) or k.startswith("bed") or k in ("reverb_mix", "delay_mix", "comb_mix", "tape_wow", "tape_drive")}
+        d.become(d.voices[1], {**d.voices[1].sound, **off, "s1_octave": 0.0, "s1_interval": 0.0, "env_attack": 1.0, **values}, "plain")
+        return d, d.voices[1]
+
+    def test_recordings_in_a_drone(self):
+        d, v = self.drone()
+        d.give(self.wav("Bell C4", 261.63), 1)
+        g = v.source["samples"][0]
+        self.assertEqual((g["n"], g["note"], v.sound["s1_type"], v.name), (1, 60.0, 7.0, "Monastery"))
+        self.assertTrue((Path(self.tmp.name) / "recordings" / "Bell C4.wav").is_file())
+        slot = self.engine.slot(v.slot).index
+
+        def heard(key):
+            self.engine.reset()
+            self.engine.note_on(key, .9, slot=slot)
+            got = self.pitch(.4)
+            self.engine.note_off(key, slot=slot)
+            return got
+        self.assertAlmostEqual(heard(72) / 523.25, 1, delta=.01)
+        d.tune_given(1, 12)                                     # it's an octave higher than was thought
+        self.assertAlmostEqual(heard(72) / 261.63, 1, delta=.01)
+        self.app.undo()
+        self.assertAlmostEqual(heard(72) / 523.25, 1, delta=.01)
+        for n in (2, 3, 4):
+            d.give(self.wav(f"No{n} C4", 200 + n), n)
+        self.assertEqual([v.sound[f"s{k}_type"] for k in (1, 2, 3, 4)], [7.0, 8.0, 9.0, 10.0])
+        d.take_given(3)
+        self.assertEqual(([g["n"] for g in v.source["samples"]], v.sound["s3_type"]), ([1, 2, 4], 0.0))
+        self.assertEqual([self.engine.readout(slot, 10 + k) > .01 for k in range(4)], [True, True, False, True])
+        d.keep("My drone")
+        d.use(d.voices[2], "My drone", "Yours")
+        self.assertEqual(d.voices[2].source, v.source)
+        d.use(v, "Glass pad", "Pad")                            # and the memory's given back
+        self.assertLess(self.engine.readout(slot, 10), .01)
+        self.app.undo()
+        self.assertGreater(self.engine.readout(slot, 10), .5)
+
+    def test_a_drones_recording_by_ear_and_made_ready(self):
+        d, v = self.drone()
+        path = Path(self.tmp.name) / "hum.wav"                  # quiet, between two notes, with silence round it
+        x = np.zeros(48000 * 4)
+        x[24000:144000] = 600 * np.sin(np.arange(120000) * 440 * 2 ** ((57.3 - 69) / 12) / 48000 * 2 * np.pi)
+
+        def write(data):
+            with wave.open(str(path), "wb") as w:
+                w.setparams((1, 2, 48000, 0, "NONE", ""))
+                w.writeframes(data)
+        write(x.astype("<i2").tobytes())
+        d.give(path, 1)
+        g = v.source["samples"][0]
+        self.assertAlmostEqual(g["note"], 57.3, delta=.05)
+        ready = pt.tapes.load_sample(self.app.resolve(g["path"]))
+        self.assertAlmostEqual(ready.seconds, 2.55, delta=.06)
+        self.assertAlmostEqual(max(ready.data), .7, delta=.01)
+        self.engine.reset()
+        self.engine.note_on(57, .9, slot=self.engine.slot(v.slot).index)
+        self.assertAlmostEqual(self.pitch(.8) / 220, 1, delta=.004)      # in tune, for all it's sharp
+        d.give(self.app.resolve(g["path"]), 2)                  # it's ready: no second copy
+        self.assertEqual(v.source["samples"][1]["path"], g["path"])
+        before = d.state_of(v)
+        write(bytes(96000))
+        d.give(path, 3)
+        self.assertEqual(d.state_of(v), before)
+
+    def test_a_drones_recordings_go_to_the_daw_and_back(self):
+        d, v = self.drone()
+        d.give(self.wav("Bell C4", 261.63), 2)
+        d.page = pt.CLOSE
+        self.press("A")
+        was = json.loads(json.dumps(v.source)), dict(v.sound)
+        folder = Path(self.tmp.name) / "there"
+        folder.mkdir()
+        path, lost = prismo_set.save(d, folder / "Hum.prismo")
+        self.assertFalse([x for x in lost if "sound" in x], lost)
+        inst = next(t["instrument"] for t in json.loads(path.read_text())["tracks"] if t["instrument"].get("model") == "drone")
+        self.assertEqual(inst["samples"], [{"n": 2, "path": "Recordings/Bell C4.wav", "note": 60.0}])
+        self.assertTrue((folder / "Recordings" / "Bell C4.wav").is_file())
+        self.assertEqual(prismo_set.read(d, path), [])
+        back = next(x for x in d.voices if x.model == "drone")
+        self.assertEqual((back.source, back.sound), was)
+        self.assertGreater(self.engine.readout(self.engine.slot(back.slot).index, 11), .5)
+        (folder / "Recordings" / "Bell C4.wav").unlink()        # gone: it opens all the same, and says so
+        self.assertEqual(prismo_set.read(d, path), ["Bell C4.wav"])
+
+    def test_a_drones_recordings_frozen_and_loaded(self):
+        d, v = self.drone()
+        d.give(self.wav("Bell C4", 261.63), 1)
+        d.page = pt.CLOSE
+        self.press("A")
+        d.freeze(v)
+        self.assertTrue(v.ready)
+        self.engine.reset()
+        self.engine.note_on(next(iter(v.ready.values())), .9, slot=self.engine.slot("f1").index)
+        self.assertGreater(render(self.engine, 40), .02)
+        was = json.loads(json.dumps(d.to_dict()))
+        was["voices"][1]["source"]["samples"] += [{"n": 9, "path": "x"}, {"n": "a"}, None, 4]      # what makes no sense is let be
+        d.use(v, "Glass pad", "Pad")
+        d.load(was)
+        self.assertEqual([g["n"] for g in models.given(v.source)], [1])
+        self.assertGreater(self.engine.readout(self.engine.slot(v.slot).index, 10), .5)
+
+    def test_the_page_of_a_drones_recordings(self):
+        d, v = self.drone()
+        d.give(self.wav("Bell C4", 261.63), 1)
+        self.app.push(pt.Given(d))
+        self.frames(1)
+        self.app._draw(time.monotonic())
+        self.press("RIGHT")
+        self.assertEqual(v.source["samples"][0]["note"], 61.0)
+        self.press("X")
+        self.assertNotIn("samples", v.source)
+        self.press("A")                                         # opens the files
+        self.app._draw(time.monotonic())
+
     def test_a_recording_of_yours(self):
         d, path = self.d, self.wav()
         self.blank(1, pt.SOUND)

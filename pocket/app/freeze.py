@@ -52,9 +52,9 @@ def name_of(voice, keys, values: dict) -> str:
     return hashlib.sha1(json.dumps([sorted(keys), sorted(values.items()), voice.source], default=str).encode()).hexdigest()[:20]
 
 
-def play(voice, values: dict, zones, steps: dict, bpm: float, rate: float, said=None, stop=None, plug=None) -> list:
+def play(voice, values: dict, zones, steps: dict, bpm: float, rate: float, said=None, stop=None, plug=None, given=()) -> list:
     """[(key, stereo floats)]: each step, played alone from silence to silence.
-    `plug(engine, slot)` puts an Akai plugin there, for a track that has one."""
+    `plug(engine, slot)` puts an Akai plugin there, for a track that has one. `given`: a drone's recordings."""
     e = Engine(RATE, 512)
     out = []
     try:
@@ -71,6 +71,8 @@ def play(voice, values: dict, zones, steps: dict, bpm: float, rate: float, said=
         slot = e.add(module, voice.slot)
         if zones is not None:
             load_zones(e, voice.slot, zones)
+        for n, sound, note in given:
+            models.give(e, voice.slot, n, sound, note)
         params = ParamStore(e)
         params.register_slot(slot)
         for pid, v in values.items():

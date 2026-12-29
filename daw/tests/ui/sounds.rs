@@ -786,3 +786,62 @@ fn the_village_fair() {
     }
     shot(&App::new(set, None, false), "village-fair");
 }
+
+/// Sound files of one's own in a drone: each goes to a layer that's silent, and they stay with the song.
+#[test]
+fn recordings_in_a_drone() {
+    use prismo_daw::models::layer_plays;
+    use prismo_daw::ui::drone::DroneDo;
+    let dir = std::env::temp_dir().join(format!("prismo-ui-drone-{}", std::process::id()));
+    let mut app = App::new(Set::demo(), Some(dir.join("song.json")), false);
+    let hum = |hz: f32| {
+        let wave = |i: i32| (i as f32 / 48000.0 * hz * std::f32::consts::TAU).sin() * 0.05;
+        let sound: Vec<f32> = (0..48000).flat_map(|i| [wave(i); 2]).collect();
+        Ok(std::sync::Arc::new(prismo_daw::pool::Audio::new(sound)))
+    };
+    let id = app.set.tracks[0].id;
+    let label = Instrument::model("drone", None).label();
+    let _ = app.update(Message::SetInstrument(id, label));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let given = |app: &App| app.set.track(id).unwrap().instrument.given().0.to_vec();
+    let _ = drive(&mut app, |ui| assert!(ui.find("Add a recording…").is_ok()));
+    // The first two layers are its own, so it's the third.
+    let _ = app.update(Message::Drone(id, DroneDo::Read(None, "Rain on tin".into(), hum(220.0))));
+    let g = given(&app);
+    assert_eq!((g.len(), g[0].n, g[0].note.round()), (1, 1, 57.0));
+    assert!(app.status.starts_with("Layer 3 plays Rain on tin"), "{}", app.status);
+    let inst = |app: &App| app.set.track(id).unwrap().instrument.clone();
+    let plays = |app: &App| (1..=4).map(|l| layer_plays(&inst(app), l)).collect::<Vec<_>>();
+    assert_eq!(plays(&app), [None, None, Some(1), None]);
+    let _ = app.update(Message::Drone(id, DroneDo::Read(None, "Bell C5".into(), hum(523.25))));
+    let _ = app.update(Message::Drone(id, DroneDo::Read(None, "Third".into(), hum(300.0))));
+    assert!(app.status.contains("Every layer's in use"), "{}", app.status);
+    let notes: Vec<_> = given(&app).iter().map(|g| (g.n, g.note.round())).collect();
+    assert_eq!(notes, [(1, 57.0), (2, 72.0), (3, 62.0)]);
+    shot(&app, "drone-recordings");
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+    // Another note, and back again; one that can't be read changes nothing.
+    let _ = app.update(Message::Drone(id, DroneDo::Note(2, 60)));
+    assert_eq!(given(&app)[1].note.round(), 60.0);
+    let _ = app.update(Message::Undo);
+    assert_eq!(given(&app)[1].note.round(), 72.0);
+    let _ = app.update(Message::Drone(id, DroneDo::Read(None, "Bad".into(), Err("it isn't a sound file".into()))));
+    assert!(given(&app).len() == 3 && app.status.contains("Bad"));
+    // As code, as a file, and from a folder that's moved, it's the same.
+    let i = inst(&app);
+    let mut back = prismo_daw::ui::instrument_from(&prismo_daw::ui::written(&i)).unwrap();
+    *back.values_mut() = i.values().to_vec();
+    assert_eq!(back, i);
+    assert_eq!(Set::from_json(&app.set.to_json()).unwrap().track(id).unwrap().instrument, i);
+    let to = dir.join("new/Recordings");
+    std::fs::create_dir_all(dir.join("new")).unwrap();
+    std::fs::rename(dir.join("Recordings"), &to).unwrap();
+    let mut s = app.set.clone();
+    assert_eq!(prismo_daw::mine::locate(&mut s, &dir).len(), 1);
+    assert!(prismo_daw::mine::locate(&mut s, &dir.join("new")).is_empty());
+    assert!(s.track(id).unwrap().instrument.files().iter().all(|f| std::path::Path::new(f).starts_with(&to)));
+    // Taken out, its layer's off.
+    let _ = app.update(Message::Drone(id, DroneDo::Take(1)));
+    assert_eq!((given(&app).len(), layer_plays(&inst(&app), 3)), (2, None));
+    let _ = std::fs::remove_dir_all(&dir);
+}

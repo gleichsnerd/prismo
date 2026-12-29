@@ -374,6 +374,10 @@ const DRONE_MAIN: &[&str] = &[
     "s1_level",
     "s2_type",
     "s2_level",
+    "s3_type",
+    "s3_level",
+    "s4_type",
+    "s4_level",
     "filter_cutoff",
     "lfo1_swell",
     "bed1_level",
@@ -399,8 +403,23 @@ fn choice(c: &str) -> String {
         "PLAY" => "As it is".into(),
         "GRAIN" => "Grains".into(),
         "FREEZE" => "Held".into(),
-        _ => spoken(c),
+        _ => match c.strip_prefix("SAMPLE ") {
+            Some(n) => format!("Recording {n}"),
+            None => spoken(c),
+        },
     }
+}
+
+/// How many layers a drone has, and what a layer's set to for its first recording: the next is one more.
+pub const LAYERS: usize = 4;
+pub const RECORDING: f32 = 7.0;
+
+/// The recording one of a drone's layers (from 1) plays, from 1, if it's one of those it plays.
+pub fn layer_plays(inst: &crate::model::Instrument, layer: usize) -> Option<u8> {
+    let id = format!("s{layer}_type");
+    let def = crate::params::instrument(inst).iter().find(|p| p.id == id)?.def;
+    let kind = inst.at(&id, def).round();
+    (inst.given().1 > 0 && kind >= RECORDING).then(|| (kind - RECORDING) as u8 + 1)
 }
 
 /// A control's name, which part of the instrument it's in, and what it does.
@@ -442,6 +461,8 @@ pub struct Model {
     pub name: String,
     /// Where it's listed (sounds::GROUPS).
     pub group: &'static str,
+    /// How many recordings it can be given.
+    pub takes: usize,
     /// Every control, in the library's order.
     pub specs: Vec<ParamSpec>,
     /// The first page's.
@@ -477,7 +498,7 @@ fn read(a: &'static About) -> Option<Model> {
         (at, text(ffi::prismo_instruments_name(at)), std::slice::from_raw_parts(list, n))
     };
     let takes = unsafe { ffi::prismo_instruments_samples(at) };
-    let specs: Vec<ParamSpec> = params.iter().map(|p| control(a, &name, p, takes)).collect();
+    let specs: Vec<ParamSpec> = params.iter().map(|p| control(a, &name, p)).collect();
     // What's its own, then how each note comes and goes.
     let own = specs.iter().map(|p| p.id.as_str()).filter(|id| a.words.iter().any(|w| w.0 == *id));
     let own: Vec<&str> = if a.id == "drone" { DRONE_MAIN.to_vec() } else { own.collect() };
@@ -490,12 +511,11 @@ fn read(a: &'static About) -> Option<Model> {
         Some(p)
     });
     let main = main.collect();
-    Some(Model { id: a.id, name, group: a.group, specs, main })
+    Some(Model { id: a.id, name, group: a.group, takes: takes.max(0) as usize, specs, main })
 }
 
-/// A control, from the library's own account of it. `takes` is how many recordings it can be given:
-/// nothing gives it any here, so they aren't among what there is to choose.
-fn control(a: &About, name: &str, p: &ffi::prismo_instrument_param, takes: i32) -> ParamSpec {
+/// A control, from the library's own account of it.
+fn control(a: &About, name: &str, p: &ffi::prismo_instrument_param) -> ParamSpec {
     let (id, unit) = (text(p.id), text(p.unit));
     let (label, group, about) = worded(a, name, &id, &text(p.label));
     let mut s = ParamSpec::new(&id, &label, &unit, p.min, p.max, p.def);
@@ -506,7 +526,7 @@ fn control(a: &About, name: &str, p: &ffi::prismo_instrument_param, takes: i32) 
     s.log = p.flags & ffi::PRISMO_INSTRUMENT_LOG != 0 && p.min > 0.0;
     let whole = || (p.min.round() as i32)..=(p.max.round() as i32);
     if unit.contains('|') {
-        s.choices = unit.split('|').filter(|c| takes == 0 || !c.starts_with("SAMPLE ")).map(choice).collect();
+        s.choices = unit.split('|').map(choice).collect();
         s.max = p.min + s.choices.len().max(1) as f32 - 1.0;
         s.unit.clear();
     } else if p.flags & ffi::PRISMO_INSTRUMENT_TOGGLE != 0 {
@@ -586,6 +606,19 @@ impl Playing {
         let mut new = Playing { p, at, moving: 0, share: 1.0 - (-(STEP as f32) / (SETTLES * rate)).exp() };
         specs.iter().enumerate().for_each(|(i, s)| new.set(i, s.def, true));
         Some(new)
+    }
+
+    /// Give it a recording, `n` from 1, that sounds `note` as it is.
+    pub fn give(&mut self, n: u8, a: &crate::pool::Audio, note: f32, rate: f32) {
+        let mono: Vec<f32> = a.data.chunks_exact(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+        // No longer than the handheld app has it, or a song would go round at another point there.
+        let frames = mono.len().min((crate::mine::LONGEST_DRONE * rate as f64) as usize) as i32;
+        let root = note.round();
+        // It wants a whole note: what's left over is made up in how fast it's read.
+        let rate = rate * 2f32.powf((root - note) / 12.0);
+        unsafe {
+            ffi::prismo_instrument_load_sample(self.p, n as i32 - 1, mono.as_ptr(), frames, rate, root as i32);
+        }
     }
 
     pub fn set(&mut self, i: usize, v: f32, now: bool) {
@@ -716,6 +749,35 @@ mod tests {
                 let p = crate::params::instrument(&i).iter().find(|p| p.id == *id).unwrap_or_else(|| panic!("{id}"));
                 assert!((p.min - 1e-3..=p.max + 1e-3).contains(v), "{label}: {id} {v}");
             }
+        }
+    }
+
+    /// A drone's recording is in tune whatever note it's of, and one it hasn't got is silent.
+    #[test]
+    fn a_drone_plays_what_its_given() {
+        let rate = 48000.0;
+        let index = |id: &str| get("drone").unwrap().specs.iter().position(|s| s.id == id).unwrap();
+        let hz = 440.0 * 2f32.powf((57.3 - 69.0) / 12.0);
+        let hum: Vec<f32> =
+            (0..96000).flat_map(|i| [(i as f32 / rate * hz * std::f32::consts::TAU).sin() * 0.5; 2]).collect();
+        let heard = |given: bool, key: u8| {
+            let mut p = Playing::new("drone", rate).unwrap();
+            let quiet = ["s2_type", "s1_beat", "lfo1_swell", "reverb_mix", "delay_mix"];
+            quiet.iter().for_each(|id| p.set(index(id), 0.0, true));
+            p.set(index("s1_type"), RECORDING + 1.0, true);
+            p.set(index("env_attack"), 1.0, true);
+            if given {
+                p.give(2, &crate::pool::Audio::new(hum.clone()), 57.3, rate);
+            }
+            p.note_on(key, 0.9);
+            let mut out = vec![0.0; 2 * 48000];
+            out.chunks_exact_mut(512).for_each(|b| p.render_add(b, 256));
+            out.chunks(2).map(|f| f[0]).skip(12000).take(24000).collect::<Vec<f32>>()
+        };
+        assert!(heard(false, 57).iter().all(|x| x.abs() < 1e-4));
+        for (key, want) in [(57, 220.0), (69, 440.0)] {
+            let got = crate::ui::yin(&heard(true, key)[..8192], rate).unwrap();
+            assert!((got / want - 1.0).abs() < 0.004, "{key}: {got}");
         }
     }
 

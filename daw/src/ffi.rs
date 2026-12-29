@@ -217,6 +217,14 @@ unsafe extern "C" {
     pub fn prismo_instrument_new(id: *const c_char, sample_rate: c_float, max_block: c_int) -> *mut prismo_instrument;
     pub fn prismo_instrument_free(p: *mut prismo_instrument);
     pub fn prismo_instrument_set(p: *mut prismo_instrument, param: c_int, value: c_float);
+    pub fn prismo_instrument_load_sample(
+        p: *mut prismo_instrument,
+        which: c_int,
+        mono: *const c_float,
+        frames: c_int,
+        sample_rate: c_float,
+        root: c_int,
+    ) -> c_int;
     pub fn prismo_instrument_set_tempo(p: *mut prismo_instrument, bpm: c_float);
     pub fn prismo_instrument_note_on(p: *mut prismo_instrument, note: c_int, velocity: c_float);
     pub fn prismo_instrument_note_off(p: *mut prismo_instrument, note: c_int);

@@ -215,6 +215,12 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Surprise(_) => {
             ("Change this sound by chance into one like it. Press again for another. Undo brings it back", "")
         }
+        Drone(_, super::drone::DroneDo::Pick(None)) => {
+            ("Have a layer play a sound file of yours, for as long as a key's held", "")
+        }
+        Drone(_, super::drone::DroneDo::Pick(Some(_))) => ("Choose another sound file in place of this one", ""),
+        Drone(_, super::drone::DroneDo::Take(_)) => ("Take this recording out", ""),
+        Drone(_, super::drone::DroneDo::File(..)) => ("Have a layer of the drone play it", ""),
         SampleHold(_) => ("Keep sounding for as long as the key's held, or play once", ""),
         KeysFromFile(_) => ("Make an instrument of it: play it high and low on the keys", ""),
         ForgetSound(_) => ("Delete it from your sounds. Songs that use it keep it", ""),

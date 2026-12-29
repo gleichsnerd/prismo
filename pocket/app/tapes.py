@@ -14,12 +14,16 @@ from __future__ import annotations
 import filecmp
 import json
 import logging
+import math
 import os
 import shutil
 import threading
 import zipfile
 from pathlib import Path
 
+import models
+
+from pocketry.audio.host import edit
 from pocketry.audio.host import kit as slicing
 from pocketry.audio.host.multisample import root_from_name
 from pocketry.audio.host.pitch import detect
@@ -34,6 +38,7 @@ if not PACK.is_file():
     PACK = HERE.parent.parent / "daw" / "recordings" / "recordings.zip"
 FIRST, PIECES = 60, 16             # a chopped recording's keys
 LONGEST = 30.0                     # seconds of one of yours that are kept in memory
+LONGEST_DRONE = 60.0               # and of one a drone's given; the DAW keeps to it too
 KINDS = (".wav", ".flac", ".mp3", ".ogg")
 WAYS = ("Across the notes", "Goes round while held", "Cut at its hits", "Cut in 16")
 BASE = {"filter": 1.0}             # a filter that's all the way open, so a step can close it
@@ -172,13 +177,43 @@ class Tapes:
             return [(i, s, x["soft"], x["hard"], x["take"]) for (i, x), s in zip(all_, self._files([x["file"] for _i, x in all_]))]
         return self._keep(("kit", name), make)
 
-    def source_for(self, path: Path, stored: str) -> dict:
-        """One of yours, its note found: in its name, else by ear."""
+    def note_of(self, path: Path) -> float:
+        """The note a recording sounds: in its name, else by ear."""
         note = root_from_name(str(path))
         if note is None:
             found = detect(load_sample(path, LONGEST))
             note = round(found.note, 2) if found is not None else 60
-        return {"kind": "mine", "path": stored, "note": float(note), "hold": False, "chops": []}
+        return float(note)
+
+    def source_for(self, path: Path, stored: str) -> dict:
+        """One of yours."""
+        return {"kind": "mine", "path": stored, "note": self.note_of(path), "hold": False, "chops": []}
+
+    def for_drone(self, path: Path, home: Path) -> Path:
+        """A copy of a recording ready for a drone, as the DAW makes one: the quiet at both ends cut, a good level.
+        One that's ready and at home already is used as it is."""
+        s = load_sample(path, LONGEST_DRONE + 30)
+        top = edit.peak(s)
+        if top < 1e-4:
+            raise ValueError("there's nothing to hear in it")
+        many = max(1, s.frames // 256)
+        loud = [i for i, (lo, hi) in enumerate(s.peaks(many)) if max(-lo, hi) > top * .02]
+        rate, size = s.sample_rate, s.frames / many
+        a = max(0, int(loud[0] * size - .003 * rate))
+        b = min(s.frames, int((loud[-1] + 1) * size + .05 * rate), a + int(LONGEST_DRONE * rate))
+        if home in path.parents and abs(top - .7) < .01 and b - a > s.frames - .1 * rate:
+            return path
+        cut = edit.fade(edit.normalize(edit.trim(s, a / s.frames, b / s.frames), 20 * math.log10(.7)), .002, .01)
+        made = slicing.write_wav(self.cache / f"{path.stem}.wav", cut.data, cut.frames, cut.sample_rate)
+        try:
+            return bring(made, home)
+        finally:
+            made.unlink()
+
+    def given(self, source: dict, resolve=Path):
+        """The recordings one of Prismo Instruments has been given, one by one: (n, the sound, its note)."""
+        for g in models.given(source):
+            yield g["n"], load_sample(resolve(g["path"]), LONGEST_DRONE), g["note"]
 
     def way(self, source: dict, way: int, path: Path) -> dict:
         """The same recording played another of the WAYS."""

@@ -44,7 +44,8 @@ it.
   near it, soft ones and hard ones apart, or in turns.
 - **Prismo Instruments**: harp, fiddle and hurdy-gurdy, war horns, shawms and bagpipes, organs,
   field drums and a forge, a cow, a goose and a pond of frogs, drones, and a vocoder that speaks with
-  any track. Their songs play on a handheld too (`examples/village-fair.prismo`).
+  any track. A drone's layers can play recordings of yours. Their songs play on a handheld too
+  (`examples/village-fair.prismo`).
 - **Your gear**: play a synth or drum machine from a track over MIDI, with its knobs;
   bring its sound back in, lined up with the rest, to mix and record; send the song's beat
   to what keeps time; put a pedal or a rack box in a track's effects.

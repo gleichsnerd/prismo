@@ -12,6 +12,7 @@ mod bringing;
 mod bubble;
 pub mod clips;
 pub mod decks;
+pub mod drone;
 mod engine;
 mod files;
 mod footer;
@@ -433,6 +434,7 @@ const NO_SOUND_IN: &str = "Can't hear anything yet";
 const OPENING: &str = "Getting the microphone. Allow it if you're asked, and recording starts";
 
 const OUTSIDE: &str = "Outside · ";
+const GIVEN: &str = "With recordings · ";
 const RECORDED: &str = "Recording · ";
 const SEVERAL: &str = "Recordings · ";
 const DRAWN: &str = "Drawn · ";

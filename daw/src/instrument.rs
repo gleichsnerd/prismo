@@ -172,9 +172,16 @@ impl Running {
                     r.apply(inst, values);
                     Some(r)
                 }
-                model::Instrument::Model { model, values, .. } => {
+                model::Instrument::Model { model, values, samples, .. } => {
+                    let mut playing = crate::models::Playing::new(model, rate)?;
+                    for g in samples {
+                        // One that isn't there is silent, and comes back with its file.
+                        if let Ok(a) = crate::mine::recording(&g.path, rate) {
+                            playing.give(g.n, &a, g.note, rate);
+                        }
+                    }
                     let mut r = Running {
-                        engine: Engine::Model(Box::new(crate::models::Playing::new(model, rate)?)),
+                        engine: Engine::Model(Box::new(playing)),
                         plugin: None,
                         tuning: [0.0; 128],
                         tuned: [0.0; 128],

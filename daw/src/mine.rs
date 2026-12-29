@@ -15,8 +15,10 @@ use crate::model::{Instrument, Kind, Modulator, Recorded, Set, Target, Zone};
 /// What their names start with where sounds are listed.
 pub const MINE: &str = "Mine · ";
 
-/// The longest recording that becomes an instrument, in seconds.
+/// The longest recording that becomes an instrument, in seconds; and the longest a drone's given,
+/// which the handheld app keeps to as well.
 pub const LONGEST: f64 = 30.0;
+pub const LONGEST_DRONE: f64 = 60.0;
 
 #[derive(Serialize, Deserialize)]
 struct Kept {
@@ -58,16 +60,16 @@ pub fn keep(name: &str, inst: &Instrument, mods: &[Modulator]) -> Result<(), Str
     }
     std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     let mut inst = inst.clone();
-    if let Instrument::Sampler { instrument, sample: Some(r), .. } = &mut inst {
-        // Its recordings stay with it, whatever becomes of the song it's from.
-        for path in r.files_mut() {
-            let from = PathBuf::from(&*path);
-            if from.parent() != Some(dir().as_path()) {
-                let to = free_path(&dir(), name);
-                std::fs::copy(&from, &to).map_err(|e| format!("its recording: {e}"))?;
-                *path = to.to_string_lossy().into_owned();
-            }
+    // Its recordings stay with it, whatever becomes of the song it's from.
+    for path in inst.files_mut() {
+        let from = PathBuf::from(&*path);
+        if from.parent() != Some(dir().as_path()) {
+            let to = free_path(&dir(), name);
+            std::fs::copy(&from, &to).map_err(|e| format!("its recording: {e}"))?;
+            *path = to.to_string_lossy().into_owned();
         }
+    }
+    if let Instrument::Sampler { instrument, sample: Some(r), .. } = &mut inst {
         if let Some(z) = r.zones.first() {
             r.path = z.path.clone();
         }
@@ -136,7 +138,12 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
 /// A recording made ready to be an instrument: the quiet at both ends cut, a good level, and
 /// the note it sounds (a MIDI note, with cents as its fraction), if it has one.
 pub fn prepare(audio: &[f32], rate: f64) -> Option<(Vec<f32>, Option<f32>)> {
-    let most = ((LONGEST * rate) as usize * 2).min(audio.len() / 2 * 2);
+    prepare_up_to(LONGEST, audio, rate)
+}
+
+/// The same, of no more than so many seconds.
+pub fn prepare_up_to(longest: f64, audio: &[f32], rate: f64) -> Option<(Vec<f32>, Option<f32>)> {
+    let most = ((longest * rate) as usize * 2).min(audio.len() / 2 * 2);
     let peak = audio.iter().fold(0f32, |m, x| m.max(x.abs()));
     if peak < 1e-4 {
         return None;
@@ -204,12 +211,11 @@ pub fn recording(path: &str, rate: f32) -> Result<Arc<crate::pool::Audio>, Strin
 pub fn locate(set: &mut Set, base: &Path) -> Vec<String> {
     let mut lost = Vec::new();
     for t in &mut set.tracks {
-        let Instrument::Sampler { instrument, sample: Some(r), .. } = &mut t.instrument else { continue };
         if t.kind != Kind::Instrument {
             continue;
         }
         let mut gone = false;
-        for path in r.files_mut() {
+        for path in t.instrument.files_mut() {
             if Path::new(&*path).exists() {
                 continue;
             }
@@ -220,7 +226,10 @@ pub fn locate(set: &mut Set, base: &Path) -> Vec<String> {
             }
         }
         if gone {
-            lost.push(instrument.clone());
+            lost.push(match &t.instrument {
+                Instrument::Sampler { instrument, .. } => instrument.clone(),
+                i => i.label(),
+            });
         }
     }
     lost

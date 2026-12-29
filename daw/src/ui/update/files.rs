@@ -684,25 +684,21 @@ impl App {
         }
         let mut keys = vec![];
         for t in &self.set.tracks {
-            if let Instrument::Sampler { sample: Some(r), .. } = &t.instrument {
-                for (i, src) in r.files().into_iter().map(PathBuf::from).enumerate() {
-                    if src.parent() == Some(dir.as_path()) {
-                        continue;
-                    }
-                    let stem = src.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let dst = crate::mine::free_path(&dir, &stem);
-                    if std::fs::copy(&src, &dst).is_ok() {
-                        moved += 1;
-                        keys.push((t.id, i, dst.to_string_lossy().into_owned()));
-                    }
+            for (i, src) in t.instrument.files().into_iter().map(PathBuf::from).enumerate() {
+                if src.parent() == Some(dir.as_path()) {
+                    continue;
+                }
+                let stem = src.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let dst = crate::mine::free_path(&dir, &stem);
+                if std::fs::copy(&src, &dst).is_ok() {
+                    moved += 1;
+                    keys.push((t.id, i, dst.to_string_lossy().into_owned()));
                 }
             }
         }
         self.edit(|x| {
             for (id, i, p) in keys {
-                if let Some(Instrument::Sampler { sample: Some(r), .. }) = x.track_mut(id).map(|t| &mut t.instrument)
-                    && let Some(f) = r.files_mut().into_iter().nth(i)
-                {
+                if let Some(f) = x.track_mut(id).and_then(|t| t.instrument.files_mut().into_iter().nth(i)) {
                     *f = p;
                 }
             }

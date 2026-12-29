@@ -282,6 +282,7 @@ class Desk:
         self.patient = False          # wait for what's done beside (tests)
         self.closed = False
         self._handing = threading.Lock()
+        self._given: dict = {}        # {slot: {n: (file, note)}}: the recordings its drones have now
         self.when_in = None           # what to do when a recording's been read
         self._kit = ""                # the recorded kit the drums have
         self.scale, self.key, self.pump = 5, 9, .55
@@ -986,6 +987,9 @@ class Desk:
             if old != new:
                 self.audio.engine.reset_slot(self.audio.engine.slot(slot).index)
             self._wake(slot)
+            if models.given(source) or self._given.get(slot):
+                self.audio.loading.add(slot)
+                self._beside(lambda: self._give(voice, slot, source, asked))
             return
         akais = source["kind"] == "akai"
         self._wake(slot)
@@ -1019,6 +1023,41 @@ class Desk:
                 self.version += 1
         self._beside(get)
 
+    def _give(self, voice: Voice, slot: str, source: dict, asked: int) -> None:
+        """See that a drone has the recordings its source says, and no others."""
+        want = {g["n"]: (g["path"], g["note"]) for g in models.given(source)}
+        engine = self.audio.engine
+        try:
+            if not self.patient:
+                time.sleep(.12)                      # (as set_source does)
+            with self._handing:
+                if voice.asked != asked:
+                    return
+                have = self._given.setdefault(slot, {})
+                for n in [n for n in have if n not in want]:
+                    models.give(engine, slot, n, None, 60)
+                    del have[n]
+                for g in models.given(source):
+                    n = g["n"]
+                    if have.get(n) == want[n]:
+                        continue
+                    try:
+                        for _n, sound, note in self.tapes.given({**source, "samples": [g]}, self.app.resolve):
+                            models.give(engine, slot, n, sound, note)
+                        have[n] = want[n]
+                    except (OSError, ValueError, EOFError) as exc:
+                        log.warning("recording: %s", exc)
+                        self.app.toast(f"{Path(g['path']).name} can't be read, so it's silent", 5)
+                        if have.pop(n, None):
+                            models.give(engine, slot, n, None, 60)
+        finally:
+            if voice.asked == asked:
+                self.audio.loading.discard(slot)
+                if self.when_in:
+                    self.when_in()
+                self.when_in = None
+            self.version += 1
+
     def _wake(self, slot: str, on: bool = True) -> None:
         self.audio.engine.set_bypass(self.audio.engine.slot(slot).index, not on)
 
@@ -1029,7 +1068,10 @@ class Desk:
                 if still():
                     if slot[0] in "mx":
                         self.rack.put(self.audio.engine, slot, None)
-                    elif slot[0] != "n":
+                    elif slot[0] == "n":
+                        for n in self._given.pop(slot, {}):
+                            models.give(self.audio.engine, slot, n, None, 60)
+                    else:
                         load_zones(self.audio.engine, slot, [])
                     self._wake(slot, False)
         self._beside(go)
@@ -1119,6 +1161,41 @@ class Desk:
         self.become(v, self.tapes.base(source), f"to {path.stem}", name=path.stem, group="Recording", source=source, edited=False)
         self.settle()
 
+    # -- a drone's recordings ------------------------------------------------------------------------------
+    def give(self, path: Path, n: int) -> None:
+        """A recording of yours into the track's drone, as its nth, and a layer to play it."""
+        v = self.voice
+        try:
+            to = self.tapes.for_drone(path, self.app.user_dir / "recordings")
+            new = {"n": n, "path": self.app.relative(to), "note": self.tapes.note_of(to)}
+        except (OSError, ValueError, EOFError) as exc:
+            log.warning("recording: %s", exc)
+            self.app.toast("There's nothing to hear in it" if "hear" in str(exc) else "That can't be read")
+            return
+        specs, sound = self.specs_of(v), dict(v.sound)
+        layer = models.layer_for(sound, specs, n)
+        if layer:
+            sound[f"s{layer}_type"] = float(models.RECORDING + n - 1)
+            if sound.get(f"s{layer}_level", 1) < .001:
+                sound[f"s{layer}_level"] = .5
+        have = [g for g in models.given(v.source) if g["n"] != n]
+        self.become(v, sound, f"to {path.stem}", source=models.with_given(v.source, [*have, new]))
+        self.settle()
+        self.app.toast(f"Layer {layer} plays {path.stem} now" if layer else f"Every layer's in use: set one to Recording {n}", 4)
+
+    def take_given(self, n: int) -> None:
+        """Take one out. The layers that played it are off."""
+        v, specs = self.voice, self.specs_of(self.voice)
+        off = {f"s{k}_type": 0.0 for k in range(1, models.LAYERS + 1) if models.plays(v.sound, specs, k) == n}
+        self.become(v, {**v.sound, **off}, "a recording out",
+                    source=models.with_given(v.source, [g for g in models.given(v.source) if g["n"] != n]))
+
+    def tune_given(self, n: int, by: int) -> None:
+        """The note one sounds, a key higher or lower."""
+        v = self.voice
+        new = [{**g, "note": min(127.0, max(0.0, g["note"] + by))} if g["n"] == n else g for g in models.given(v.source)]
+        self.become(v, v.sound, "its note", source=models.with_given(v.source, new), merge=("given", v.i, n))
+
     # -- frozen tracks -----------------------------------------------------------------------------------------
     def freeze(self, voice: Voice) -> None:
         """Make a track's sounds beforehand, beside the music; it changes over when they're all there."""
@@ -1149,7 +1226,8 @@ class Desk:
                     def said(n, of):
                         voice.freezing = f"{n} of {of}"
                         self.version += 1
-                    clips = freeze.play(voice, values, zones, steps, bpm, t.rate, said, stale, plug)
+                    given = list(self.tapes.given(source, self.app.resolve)) if voice.model else ()
+                    clips = freeze.play(voice, values, zones, steps, bpm, t.rate, said, stale, plug, given)
                     if clips and not stale():
                         freeze.save(folder, name, clips)
                 if clips and not stale():
