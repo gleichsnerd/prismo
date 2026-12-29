@@ -823,6 +823,7 @@ static void post_run(drone *m, float *io, const float *dry, const float *beds, i
             m->dl_time += (target - m->dl_time) * 0.0005f;
             float rp = (float)m->dl_w - m->dl_time;
             while (rp < 0.f) rp += m->dl_n;
+            if (rp >= m->dl_n) rp = 0.f; /* a hair under 0 rounds up to the very end */
             int i0 = (int)rp;
             float fr = rp - i0;
             int i1 = i0 + 1 < m->dl_n ? i0 + 1 : 0;
@@ -932,7 +933,7 @@ static void drone_process(void *self, float *io, int frames) {
                         if (rp < 0.f) rp += COMB;
                         int i0 = (int)rp;
                         float fr = rp - i0;
-                        float d = b[i0] + (b[(i0 + 1) & (COMB - 1)] - b[i0]) * fr;
+                        float d = b[i0 & (COMB - 1)] + (b[(i0 + 1) & (COMB - 1)] - b[i0 & (COMB - 1)]) * fr;
                         b[v->comb_w] = pi_soft(y[c] + cfb * d);
                         y[c] += (d - y[c]) * cmix;
                     }
