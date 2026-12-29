@@ -264,6 +264,7 @@ class Desk:
         self.waves = Waves(self.studio)
         self.corners = [(n, next(x for g, m, x in self.sounds if m == n)) for n in CORNERS]
         self.light, self.corner = (.5, .5), 0
+        self._corner_group: dict = {}     # {corner: the group its sound was chosen from}
         self.live = Live(self)
         self.toying = None            # the track its toy is playing
         # where we are
@@ -953,6 +954,7 @@ class Desk:
         """Point a track at a recording, or back at its synth. The recording's read beside the music."""
         if source == voice.source:
             return
+        self.thaw(voice)                            # what's frozen is what it played before
         was, voice.source = voice.source, copy.deepcopy(source)
         voice.asked += 1
         if voice.drums:
@@ -1100,15 +1102,7 @@ class Desk:
         v = self.voice
         try:
             home = self.app.user_dir / "recordings"
-            to = home / path.name
-            if home not in path.parents and not (to.is_file() and to.stat().st_size == path.stat().st_size):
-                home.mkdir(parents=True, exist_ok=True)
-                n = 2
-                while to.exists():
-                    to, n = home / f"{path.stem} {n}{path.suffix}", n + 1
-                shutil.copy2(path, to)
-            elif home in path.parents:
-                to = path
+            to = path if home in path.parents else tapes.bring(path, home)
             source = self.tapes.source_for(to, self.app.relative(to))
         except (OSError, ValueError, EOFError) as exc:
             log.warning("recording: %s", exc)
@@ -1322,10 +1316,12 @@ class Desk:
                     group="Blend")
 
     def step_corner(self, by: int) -> None:
-        names = [(s[0], s[1]) for s in self.all_sounds()]
-        here = next((i for i, n in enumerate(names) if n[1] == self.corners[self.corner][0]), 0)
-        g, n = names[(here + by) % len(names)]
-        self.corners[self.corner] = (n, self.values_of(next(s for s in self.all_sounds() if (s[0], s[1]) == (g, n))))
+        synths = [s for s in self.all_sounds() if not isinstance(s[2], Path) and not (isinstance(s[2], dict) and "source" in s[2])]
+        name = self.corners[self.corner][0]
+        here = [i for i, s in enumerate(synths) if s[1] == name]        # one of yours may be called what another is
+        here = next((i for i in here if synths[i][0] == self._corner_group.get(self.corner)), here[0] if here else 0)
+        to = synths[(here + by) % len(synths)]           # (a recording or an instrument can't be blended)
+        self.corners[self.corner], self._corner_group[self.corner] = (to[1], self.values_of(to)), to[0]
         self.move_light(0, 0)
 
     def write_toy(self) -> None:
@@ -1674,7 +1670,7 @@ class Desk:
                 setattr(st, what, value)
         elif which < 2:
             what, value = (("repeat", 1 + round(x * 7)) if which == 0 else
-                           (("bend", round(x * 24 - 12)), ("vibrato", x * 2 if x > .02 else 0), ("strum", 0 if abs(x - .5) < .04 else x * 2 - 1),
+                           (("bend", round(x * 24 - 12)), ("vibrato", x * 2 if x >= .025 else 0), ("strum", 0 if abs(x - .5) < .04 else x * 2 - 1),
                             ("every", 1 + round(x * 7)))[i])
             plain = value == (1 if what in ("repeat", "every") else 0)
 

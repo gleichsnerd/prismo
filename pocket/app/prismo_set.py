@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
 from pathlib import Path
 
 import effects
 import kits
 import models
+import tapes
 from desk import PUMP
 from studio import WAVE, library
 
@@ -106,8 +106,9 @@ def _lane(target: dict, base: float, moves: list) -> dict:
     return {"target": target, "points": [{"beat": round(b, 5), "value": round(v, 5)} for b, v in points], "on": True}
 
 
-def build(desk, folder: str = "Recordings") -> tuple:
-    """(the set as a dict, [what it couldn't carry], [the recordings it plays, to go in `folder` beside it])"""
+def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
+    """(the set as a dict, [what it couldn't carry], [the recordings it plays, to go in `folder` beside it]).
+    `place` says what each is called there."""
     seq, prm = desk.seq, desk.params
     ids = iter(range(100, 10 ** 6))
     starts, beat = [], 0.0
@@ -188,7 +189,7 @@ def build(desk, folder: str = "Recordings") -> tuple:
                 if v.source["kind"] == "mine":
                     path = desk.app.resolve(v.source["path"])
                     files.append(path)
-                    instrument["sample"] = {"path": f"{folder}/{path.name}", "note": v.source.get("note", 60), "hold": bool(v.source.get("hold")),
+                    instrument["sample"] = {"path": f"{folder}/{place(path)}", "note": v.source.get("note", 60), "hold": bool(v.source.get("hold")),
                                             "chops": list(v.source.get("chops") or [])}
             else:
                 instrument = {"kind": "prism", "patch": None, "values": [[k, x] for k, x in sorted(v.sound.items())]}
@@ -209,12 +210,7 @@ def build(desk, folder: str = "Recordings") -> tuple:
 def save(desk, path) -> tuple:
     path = Path(path)
     folder = "Recordings"                # where Prismo looks, beside a set
-    doc, lost, files = build(desk, folder)
-    for f in files:
-        to = path.parent / folder / f.name
-        to.parent.mkdir(exist_ok=True)
-        if not (to.exists() and to.samefile(f)):     # on a Mac or Windows, "recordings" is the same folder
-            shutil.copy2(f, to)
+    doc, lost, _files = build(desk, folder, lambda f: tapes.bring(f, path.parent / folder).name)
     path.write_text(json.dumps(doc))
     return path, lost
 
@@ -321,11 +317,7 @@ def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VE
             path = Path(sample["path"])
             path = path if path.is_absolute() else folder / path
             if path.is_file():
-                home = desk.app.user_dir / "recordings"
-                home.mkdir(parents=True, exist_ok=True)
-                if path.parent != home and not ((home / path.name).is_file() and (home / path.name).stat().st_size == path.stat().st_size):
-                    shutil.copy2(path, home / path.name)
-                source = {"kind": "mine", "path": desk.app.relative(home / path.name), "note": float(sample.get("note", 60)),
+                source = {"kind": "mine", "path": desk.app.relative(tapes.bring(path, desk.app.user_dir / "recordings")), "note": float(sample.get("note", 60)),
                           "hold": bool(sample.get("hold")), "chops": [float(x) for x in sample.get("chops") or []]}
                 return {**desk.tapes.base(source), **values}, source, path.stem, "Recording"
             lost.add(path.name)

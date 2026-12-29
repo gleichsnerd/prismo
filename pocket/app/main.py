@@ -927,7 +927,7 @@ class Pad:
     def __init__(self, desk):
         self.d = desk
         self.a = None            # A is down: whether anything's been done with it
-        self.pressing = False    # a fill or a stutter is held
+        self.pressing = set()    # L2 a fill, R2 a stutter: those held
         self.was_on = False      # and whether there was a note there already
 
     def __call__(self, ev) -> bool:
@@ -939,10 +939,9 @@ class Pad:
             if ev.kind != "repeat":
                 d.note(b, HAND.index(b), press)
             return True
-        if b in ("L2", "R2") and (self.pressing or (d.page == SONG and d.live.on and d.select is None)):
+        if b in ("L2", "R2") and (b in self.pressing or (ev.kind != "release" and d.page == SONG and d.live.on and d.select is None)):
             if ev.kind != "repeat":
-                self.pressing = press
-                (d.live.fill if b == "L2" else d.live.stutter)(press)
+                self.hold(b, press)
             return True
         if ev.kind == "release":
             if b == "A" and self.a is not None:
@@ -971,6 +970,8 @@ class Pad:
                 d.version += 1
                 return True
             d.let_go()
+            for held in list(self.pressing):    # it won't be here to be told when they're let go
+                self.hold(held, False)
             d.select = self.a = None
             d.app.push(Settings(d))
             return True
@@ -992,6 +993,10 @@ class Pad:
             self.shoulder(1 if b == "R2" else -1)
             return True
         return getattr(self, {SONG: "song", GRID: "grid", CLOSE: "close", SOUND: "pads", MIX: "mix"}[d.page])(b, press)
+
+    def hold(self, b, press) -> None:
+        (self.pressing.add if press else self.pressing.discard)(b)
+        (self.d.live.fill if b == "L2" else self.d.live.stutter)(press)
 
     def select(self, ev) -> bool:
         d = self.d

@@ -7,12 +7,14 @@ make test        (in pocket/)
 import ctypes
 import importlib.util
 import json
+import math
 import os
 import random
 import sys
 import tempfile
 import time
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
@@ -556,9 +558,7 @@ class Tracks(unittest.TestCase):
 
     # -- recordings -----------------------------------------------------------------------------------
     def wav(self, name="Bell C4", freq=261.63, seconds=1.2, hits=1):
-        import math
         import struct
-        import wave
         path = Path(self.tmp.name) / f"{name}.wav"
         n = int(seconds * 48000)
         each = n // hits
@@ -1221,6 +1221,92 @@ class Tracks(unittest.TestCase):
         self.d.voices[1].toy.toy = "Rain"
         self.d.fresh()
         self.assertEqual(self.d.voices[1].toy.toy, "Dots")
+
+    def test_a_corner_of_blend_is_always_a_synth_sound(self):
+        self.blank(page=pt.SOUND)
+        d = self.d
+        d.view = "Blend"
+        for b in ("L1", "R1"):
+            seen = set()
+            for _ in range(len(d.all_sounds())):
+                self.holding("SELECT", b)
+                seen.add(d.corners[d.corner][0])
+            self.assertGreater(len(seen), 20)
+            self.assertTrue(seen <= {s[1] for s in d.sounds if "source" not in s[2]})
+        d.use(d.voice, "Glass keys")
+        d.keep("Glass keys")                                 # one of yours, by the same name
+        synths = {s[1] for s in d.sounds if "source" not in s[2]}
+        seen = set()
+        for _ in range(len(d.all_sounds())):
+            self.holding("SELECT", "R1")
+            seen.add(d.corners[d.corner][0])
+        self.assertEqual(seen, synths)
+
+    def test_a_frozen_recording_changed_for_another_is_the_other(self):
+        self.blank()
+        d, v, here = self.d, self.d.voices[1], Path(self.tmp.name)
+        for name, hz in (("one C4.wav", 262), ("two C4.wav", 330)):
+            self.recorded(here / name, hz)
+        d.bring(here / "one C4.wav")
+        self.press("A")
+        d.freeze(v)
+        self.assertTrue(v.ready)
+        d.bring(here / "two C4.wav")
+        self.assertFalse(v.ready or v.frozen or v.lanes[0].stand_in)
+
+    @staticmethod
+    def recorded(path, hz):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(path), "wb") as w:
+            w.setparams((1, 2, 48000, 0, "NONE", ""))
+            w.writeframes(b"".join(int(9000 * math.sin(i * hz / 48000 * 2 * math.pi)).to_bytes(2, "little", signed=True) for i in range(9600)))
+
+    def test_two_recordings_by_one_name_are_both_kept(self):
+        d, here = self.d, Path(self.tmp.name)
+        home = here / "recordings"
+        for folder, hz in (("a", 262), ("b", 330)):          # as long as each other, too
+            self.recorded(here / folder / "take C4.wav", hz)
+        paths = []
+        for col, folder in ((1, "a"), (2, "b"), (3, "a")):
+            d.col = col
+            d.bring(here / folder / "take C4.wav")
+            paths.append(self.app.resolve(d.voice.source["path"]))
+        self.assertEqual([p.name for p in paths], ["take C4.wav", "take C4 2.wav", "take C4.wav"])
+        self.assertEqual(paths[1].read_bytes(), (here / "b" / "take C4.wav").read_bytes())
+        # a set that has another by that name, from a computer: ours stays as it was, and its own is played
+        self.recorded(here / "set" / "Recordings" / "take C4.wav", 440)
+        theirs, ours = (here / "set" / "Recordings" / "take C4.wav").read_bytes(), paths[0].read_bytes()
+        d.voices[1].lanes[0].edit(0, on=True, notes=[60])
+        path, _lost = prismo_set.save(d, here / "set" / "x.prismo")
+        self.assertEqual((here / "set" / "Recordings" / "take C4.wav").read_bytes(), theirs)
+        doc = json.loads(path.read_text())
+        sample = next(t["instrument"]["sample"] for t in doc["tracks"] if t["instrument"].get("sample"))
+        self.assertEqual((path.parent / sample["path"]).read_bytes(), ours)
+        sample["path"] = "Recordings/take C4.wav"
+        path.write_text(json.dumps(doc))
+        prismo_set.read(d, path)
+        self.assertEqual((home / "take C4.wav").read_bytes(), ours)
+        self.assertEqual(self.app.resolve(d.voices[1].source["path"]).read_bytes(), theirs)
+
+    def test_a_stutter_ends_when_the_menu_opens_or_the_page_turns(self):
+        d = self.d
+        effect = lambda: d.params["punch.effect"].value                 # noqa: E731
+        d.page = pt.SONG
+        self.press("Y", "START")
+        self.down("L2")
+        self.down("R2")
+        self.assertTrue(effect() and d.live.filling)
+        self.press("R1")
+        self.up("L2")
+        self.up("R2")
+        self.assertFalse(effect() or d.live.filling)
+        self.press("L1", "Y")
+        self.down("R2")
+        d.live.on = False                                    # MENU leaves live play first, then opens
+        self.press("MENU")
+        self.assertFalse(effect())
+        self.assertEqual(len(self.app.screens), 2)
+        d.stop()
 
     def test_buttons_at_random(self):
         dice, d = random.Random(7), self.d
