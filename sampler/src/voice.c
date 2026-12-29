@@ -94,6 +94,14 @@ void voice_start(prismo_sampler *s, voice *v, int zi, int note, float velocity, 
     reader_drop(&v->rd);
 }
 
+/* the zone it's playing is about to become `z`: loop, or stop looping, as that one says */
+void voice_rezone(voice *v, const zone *z) {
+    int mode = z->z.loop_mode;
+    v->looping = mode != PRISMO_SAMPLER_LOOP_OFF && !(mode == PRISMO_SAMPLER_LOOP_SUSTAIN && v->released);
+    v->in_loop = v->looping && (v->in_loop || (v->pos >= z->loop_start && v->pos < z->loop_end));
+    if (mode != PRISMO_SAMPLER_LOOP_PINGPONG) v->dir = 1;
+}
+
 void voice_release(prismo_sampler *s, voice *v) {
     if (!v->active || v->released) return;
     v->released = 1;
@@ -151,7 +159,8 @@ void voice_render(prismo_sampler *s, voice *v, float *L, float *R, int frames) {
     const int hq = (int)P[P_QUALITY] == QUALITY_HIGH;
     const int ftype = (int)P[P_FILTER];
     const double conv = (double)sm->rate / s->rate;
-    const float note_pitch = z->z.key_track * ((float)v->note - z->z.root) + z->z.tune + s->key_tune[v->note & 127];
+    const float note_pitch =
+        clampf(z->z.key_track * ((float)v->note - z->z.root) + z->z.tune, -240.f, 240.f) + s->key_tune[v->note & 127];
     const float gain = v->gain * z->gain;
     const float pl = z->pan_l, pr = z->pan_r;
 

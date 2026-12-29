@@ -429,6 +429,49 @@ static void test_limiter(void) {
     prismo_limiter_free(NULL);
 }
 
+/* what a host can send by mistake: nothing crashes, and nothing sticks once it has passed */
+static void test_bad_numbers(void) {
+    const float bad[] = {NAN, INFINITY, -INFINITY, 1e30f, -1e30f};
+    static float out[2 * 512], tone[4096], knobs[PRISMO_FX_KNOBS];
+    for (int i = 0; i < 4096; i++) tone[i] = 0.5f * sinf(0.05f * (float)i);
+    tone[100] = NAN;
+    int fine = 1;
+    for (int b = 0; b < 5; b++) {
+        prismo *p = prismo_new(48000.f, 512);
+        prismo_zone z = {60.f, 0.f, 127.f, 0.f, 1.f, 100, 0x7fffffff, 48000.f};
+        CHECK(prismo_load_sample(p, 0, &z, 1, tone, 4096) == -1);
+        prismo_load_sample_simple(p, 0, tone, 4096, 1, 48000.f, bad[b]);
+        prismo_load_sample_simple(p, 1, tone, 4096, 1, bad[b], 60.f);
+        prismo_note_on(p, 60, 0.8f);
+        prismo_pitch_bend(p, bad[b]), prismo_note_bend(p, 60, bad[b]), prismo_tune(p, 60, bad[b]);
+        prismo_pressure(p, 60, bad[b]), prismo_slide(p, -1, bad[b]), prismo_set_tempo(p, bad[b]);
+        for (int k = 0; k < 20; k++) {
+            prismo_render(p, out, 512);
+            for (int i = 0; i < 1024; i++) fine &= isfinite(out[i]) != 0;
+        }
+        prismo_free(p);
+
+        for (int t = 0; t < PRISMO_FX_TYPES; t++) {
+            prismo_fx *f = prismo_fx_new(48000.f, 512);
+            for (int i = 0; i < PRISMO_FX_KNOBS; i++) knobs[i] = bad[b];
+            for (int k = 0; k < 4; k++) {
+                for (int i = 0; i < 512; i++) out[2 * i] = out[2 * i + 1] = 0.3f * sinf(0.05f * (float)i);
+                prismo_fx_process(f, t, out, 512, knobs, bad[b], bad[b], 20.f, 20000.f);
+                for (int i = 0; i < 1024; i++) fine &= isfinite(out[i]) != 0;
+            }
+            prismo_fx_free(f);
+        }
+        prismo_limiter *l = prismo_limiter_new(48000.f);
+        for (int k = 0; k < 4; k++) {
+            for (int i = 0; i < 1024; i++) out[i] = 0.3f;
+            prismo_limiter_process(l, out, 512, k ? 0.f : bad[b], k ? 0.f : bad[b], k ? 100.f : bad[b]);
+            for (int i = 0; i < 1024; i++) fine &= isfinite(out[i]) != 0;
+        }
+        prismo_limiter_free(l);
+    }
+    CHECK(fine);
+}
+
 int main(void) {
     test_lifetime_and_params();
     test_playing();
@@ -440,6 +483,7 @@ int main(void) {
     test_note_mod();
     test_standalone_effects();
     test_limiter();
+    test_bad_numbers();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

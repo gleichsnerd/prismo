@@ -41,7 +41,7 @@ void seq_wrap(prismo_kit *k) {
 
 /* the same answer for the same step on the same time round, however the time is cut up */
 static float chance_roll(uint32_t seed, int64_t cycle, int pad, int step) {
-    uint32_t h = seed ^ (uint32_t)(cycle * 0x9E3779B1u) ^ (uint32_t)(pad * 0x85EBCA77u) ^ (uint32_t)(step * 0xC2B2AE3Du);
+    uint32_t h = seed ^ ((uint32_t)cycle * 0x9E3779B1u) ^ (uint32_t)(pad * 0x85EBCA77u) ^ (uint32_t)(step * 0xC2B2AE3Du);
     h ^= h >> 16, h *= 0x7FEB352Du, h ^= h >> 15, h *= 0x846CA68Bu, h ^= h >> 16;
     return (h >> 8) * (1.f / 16777216.f);
 }
@@ -157,7 +157,7 @@ void prismo_kit_queue_pattern(prismo_kit *k, int pattern) {
 
 void prismo_kit_locate(prismo_kit *k, double beat) {
     if (!k || beat != beat) return;
-    if (beat < 0.0) beat = 0.0;
+    beat = beat < 0.0 ? 0.0 : beat > 1e9 ? 1e9 : beat; /* a thousand years of song: more would overflow the count */
     double len = seq_cycle_beats(k, k->cur);
     double c = floor(beat / len);
     k->cycle = (int64_t)c;
