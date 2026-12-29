@@ -834,7 +834,6 @@ def Settings(d):
             ("Undo", app.history.undo_label or "nothing", app.undo, None), ("Redo", app.history.redo_label or "nothing", app.redo, None),
             ("Key", NOTES[d.key], lambda: key(1), key), ("Scale", SCALES[d.scale][0], lambda: scale(1), scale),
             ("Tempo", f"{d.music.transport.bpm:.0f}", lambda: tempo(1), tempo),
-            ("Listening on", d.outlet.way, lambda: d.outlet.step(1), d.outlet.step),
             ("Save the song", app.project_name, lambda: app.push(TextEntry("Save as", app.project_name, app.save)), None),
             ("Open a song", "", lambda: app.push(Songs(d)), None), ("New song", "", new, None), ("The song it came with", "", demo, None),
             ("Make a WAV", "the whole song", leave(lambda: render(d)), None),

@@ -67,8 +67,7 @@ class Tracks(unittest.TestCase):
         with mock.patch.object(pt.App, "__init__", init):
             self.app, self.d = pt.make_app()
         self.d.audio.backend.pause()
-        self.new_way = self.d.outlet.way
-        self.d.outlet.choose(heard.PLAIN)                  # these listen to the song, and not to what's done for a speaker
+        self.d.outlet.stand_aside(True)                    # these listen to the song as it's mixed
         self.d.patient = True                              # what's done beside is done when it's asked for
         self.engine = self.d.audio.engine
         self.app.push(pt.Main(self.d, pt.Pad(self.d)))
@@ -971,57 +970,43 @@ class Tracks(unittest.TestCase):
         plain = next(p for p in d.audio.presets.list("prism") if p.factory and p.name == "Reese").read()["values"]
         self.assertAlmostEqual(d.studio.at(reese, "out_gain") - d.studio.at(d.studio.clean(plain), "out_gain"), 6.0, places=3)
 
-    def low_note(self, way):
-        """How strong a low bass note is above 350 Hz, and the most there is of it at all."""
-        d, e = self.d, self.engine
+    def test_its_louder_and_otherwise_the_same(self):
+        d, e, got = self.d, self.engine, []
         d.fresh()
-        d.use(d.voices[1], "Deep sub", "Bass")
-        d.outlet.choose(way)
+        d.use(d.voices[1], "Round bass", "Bass")
         d.col = 1
-        slot = e.slot(d.voices[1].slot).index
-        render(e, 20)
-        e.note_on(d.hand_keys()[0], .8, slot=slot)
-        got = []
-        for _ in range(64):
-            e.render_f32(BUF, 512)
-            got += BUF[0:1024:2]
-        e.note_off(d.hand_keys()[0], slot=slot)
-        render(e, 100)
-        spectrum = np.abs(np.fft.rfft(np.array(got[-16384:]) * np.hanning(16384))) ** 2
-        return spectrum[int(350 * 16384 / 48000):].sum(), max(map(abs, got))
+        key, slot = d.hand_keys()[0], e.slot(d.voices[1].slot).index
+        self.assertEqual(key, 45)                               # it sounds an octave down, at 55 Hz
+        for aside in (True, False):
+            d.outlet.stand_aside(aside)
+            e.reset()
+            e.note_on(key, .8, slot=slot)
+            out = []
+            for _ in range(64):
+                e.render_f32(BUF, 512)
+                out += BUF[0:1024:2]
+            e.note_off(key, slot=slot)
+            render(e, 100)
+            spectrum = np.abs(np.fft.rfft(np.array(out[-16384:]) * np.hanning(16384)))
+            got.append(np.array([spectrum[int(k * 55 * 16384 / 48000) - 3:][:7].max() for k in (1, 2, 3)]))
+            self.assertLess(max(map(abs, out)), .9)
+        up = 20 * np.log10(got[1] / got[0])
+        for x in up[:2]:
+            self.assertAlmostEqual(x, heard.GAIN, delta=1)
 
-    def test_a_small_speaker_can_play_the_bass(self):
-        speaker, plain, phones = (self.low_note(way) for way in ("Speaker", "As it's mixed", "Headphones"))
-        self.assertGreater(speaker[0], plain[0] * 100)           # 20 dB of what it can play
-        self.assertGreater(phones[1], plain[1] * 1.6)
-        self.assertGreaterEqual(self.d.octave_for("Bass", "Deep sub", self.d.voices[1]), 2)
-
-    def test_how_its_heard_is_this_machines_and_no_songs(self):
-        d = self.d
-        before = json.dumps(prismo_set.build(d)[0]["master"], sort_keys=True)
-        self.assertEqual(self.new_way, "Speaker")
-        d.outlet.choose("Speaker")
-        self.assertFalse([k for k in d.params.to_dict() if k.startswith("heard")])
-        d.outlet.step(1)
-        self.assertEqual((d.outlet.way, self.app.settings["listening"]), ("Headphones", "Headphones"))
-        now = json.loads(before)
-        got = prismo_set.build(d)[0]["master"]
-        self.assertEqual([x["params"] for x in got["devices"]], [x["params"] for x in now["devices"]])
+    def test_how_its_heard_is_no_songs(self):
+        self.assertFalse([k for k in self.d.params.to_dict() if k.startswith("heard")])
+        self.assertEqual([x["kind"] for x in prismo_set.build(self.d)[0]["master"]["devices"]], ["comp", "limiter"])
 
     def test_a_wav_is_as_its_mixed(self):
-        d, seen, off, real = self.d, [], {}, self.engine.set_bypass
-        spy = mock.patch.object(self.engine, "set_bypass", lambda i, on: (off.__setitem__(i, on), real(i, on)))
-        spy.start()
-        self.addCleanup(spy.stop)
-        bypassed = lambda: [off[self.engine.slot(s).index] for s in heard.SLOTS]      # noqa: E731
-        d.outlet.choose("Speaker")
-        with mock.patch.object(d.music, "bounce", lambda **k: (seen.append(bypassed()), d.outlet.step(1), seen.append(bypassed()), k["done"](None))):
-            pt.render(d)
-        self.assertEqual(seen, [[True] * 3, [True] * 3])
-        self.assertEqual(bypassed(), [True, True, False])        # headphones, as was chosen meanwhile
-        with mock.patch.object(d.music, "bounce", side_effect=RuntimeError):
-            self.assertRaises(RuntimeError, pt.render, d)
-        self.assertEqual(bypassed(), [True, True, False])
+        d, seen = self.d, []
+        with mock.patch.object(d.outlet, "stand_aside", seen.append):
+            with mock.patch.object(d.music, "bounce", lambda **k: (seen.append("made"), k["done"](None))):
+                pt.render(d)
+            self.assertEqual(seen, [True, "made", False])
+            with mock.patch.object(d.music, "bounce", side_effect=RuntimeError):
+                self.assertRaises(RuntimeError, pt.render, d)
+            self.assertEqual(seen[3:], [True, False])
 
     def test_a_set_saved_where_its_recordings_already_are(self):
         d, here = self.d, Path(self.tmp.name)
