@@ -163,8 +163,9 @@ impl App {
         if self.shelf_shows("Projects") {
             for path in recent().into_iter().filter(|p| self.asked_for(&p.to_string_lossy())) {
                 let name = stem(&path);
+                let some = small("Take tracks…", false, MINT(), Message::BringFrom(path.clone()));
                 let open = small("Open", false, VIOLET(), Message::OpenPath(path));
-                found.add(self.browse_line(name, "Project", None, row![open]));
+                found.add(self.browse_line(name, "Project", None, row![some, open].spacing(5)));
             }
         }
         let instead = (found.count == 0 && !self.browse_query.is_empty()).then(|| self.nothing_found());

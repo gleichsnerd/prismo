@@ -84,8 +84,8 @@ impl App {
         })
     }
 
-    fn in_front(&self) -> bool {
-        self.export.is_some() || self.help.is_some() || self.closing.is_some()
+    pub(super) fn in_front(&self) -> bool {
+        self.export.is_some() || self.bringing.is_some() || self.help.is_some() || self.closing.is_some()
     }
 
     fn ask(&self, key: u64, a: Ask) -> Task<Message> {

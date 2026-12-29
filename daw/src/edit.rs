@@ -616,7 +616,7 @@ pub fn move_clips(set: &mut Set, clips: &[u64], by: f64, rows: i32, order: &[u64
 }
 
 /// What a copy's called: the next number after its name that no track has. A copy of "Pad 2" is "Pad 3".
-fn next_name(set: &Set, name: &str) -> String {
+pub(crate) fn next_name(set: &Set, name: &str) -> String {
     let stem = match name.rsplit_once(' ') {
         Some((stem, n)) if n.parse::<u32>().is_ok() && !stem.is_empty() => stem,
         _ => name,
@@ -661,9 +661,15 @@ pub fn duplicate_track(set: &mut Set, id: u64) -> Option<u64> {
 
 /// One track, as another with ids of its own.
 fn copy_of(set: &mut Set, id: u64) -> Option<Track> {
-    let mut t = set.track(id)?.clone();
+    let t = set.track(id)?.clone();
+    let name = next_name(set, &t.name);
+    Some(Track { name, ..renew(set, t) })
+}
+
+/// A track with ids of its own, and all that's on it, whichever song it's from. What points inside it
+/// (its automation, its modulators) still does.
+pub(crate) fn renew(set: &mut Set, mut t: Track) -> Track {
     t.id = set.new_id();
-    t.name = next_name(set, &t.name);
     t.arm = false;
     t.solo = false;
     for f in &mut t.note_fx {
@@ -699,7 +705,7 @@ fn copy_of(set: &mut Set, id: u64) -> Option<Track> {
             *knob = *new;
         }
     }
-    Some(t)
+    t
 }
 
 /// How many effects from `i` go together: a split and all in it, or one.

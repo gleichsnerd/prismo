@@ -3,6 +3,7 @@
 //! The bottom panel: a page each for the chosen track's sound and effects, the open clip, the song, and so on.
 //! Each page is a file of its own here; this one has the frame round them, and what several of them use.
 
+mod bring;
 mod browse;
 mod clip;
 mod effects;

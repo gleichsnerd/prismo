@@ -441,3 +441,79 @@ fn exporting_asks_only_what_matters() {
     });
     shot(&app, "export-a-loop");
 }
+
+/// Do something that's finished elsewhere, to its end.
+fn wait(app: &mut App, m: Message) {
+    use iced_test::futures::futures::StreamExt;
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let task = app.update(m);
+    let all = rt.block_on(iced_test::runtime::task::into_stream(task).expect("work").collect::<Vec<_>>());
+    for a in all {
+        if let iced_test::runtime::Action::Output(m) = a {
+            let _ = app.update(m);
+        }
+    }
+}
+
+/// Choosing tracks of another song, and having them here with their sounds.
+#[test]
+fn tracks_from_another_song() {
+    let dir = std::env::temp_dir().join(format!("prismo-bring-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Recordings")).unwrap();
+    prismo_daw::pool::write_wav(&dir.join("Recordings/hum.wav"), &vec![0.2f32; 2 * 48000], 48000).unwrap();
+    // The other song: the demo, with a recording, and effects it shares.
+    let mut old = Set { tempo: 90.0, ..Set::demo() };
+    let hum = old.new_id();
+    old.sounds.push(prismo_daw::model::Sound { id: hum, name: "hum".into(), path: "Recordings/hum.wav".into() });
+    let voice = old.add_track_of("Humming", Kind::Audio, Instrument::kit());
+    let c = old.add_clip(voice, 0.0, 1.5).unwrap();
+    old.clip_mut(c).unwrap().audio = Some(prismo_daw::model::AudioPart { sound: hum, ..Default::default() });
+    let room = old.add_track_of("Big room", Kind::Return, Instrument::kit());
+    old.add_device(room, "reverb").unwrap();
+    old.track_mut(voice).unwrap().sends.push(prismo_daw::model::Send { to: room, level: -9.0, pre: false });
+    let file = dir.join("Old tune.prismo");
+    std::fs::write(&file, old.to_json()).unwrap();
+
+    let mut app = App::new(Set::demo(), None, false);
+    let was = app.set.clone();
+    wait(&mut app, Message::BringFrom(file.clone()));
+    assert!(app.bringing.is_some() && app.set == was, "{}", app.status);
+    drive(&mut app, |ui| {
+        ui.click("Humming").unwrap();
+    });
+    shot(&app, "bring-tracks");
+    drive(&mut app, |ui| {
+        assert!(ui.find("With the shared effects they go through: Big room").is_ok());
+        assert!(ui.find("Old tune goes at 90. Here, what you bring goes at 112, as this song does").is_ok());
+        assert!(ui.find("Bring it in").is_ok());
+    });
+    wait(&mut app, Message::BringIn);
+    assert!(app.bringing.is_none());
+    let new = app.set.tracks.iter().find(|t| t.name == "Humming").unwrap().clone();
+    assert_eq!(app.track, Some(new.id));
+    assert_eq!(app.set.tracks.len(), was.tracks.len() + 2);
+    assert!(app.status.starts_with("Humming is in, from Old tune, with Big room"), "{}", app.status);
+    let sound = new.clips[0].audio.as_ref().unwrap().sound;
+    assert_eq!(app.set.sound(sound).unwrap().path, dir.join("Recordings/hum.wav").to_string_lossy());
+    shot(&app, "bring-tracks-done");
+    drive(&mut app, |ui| assert!(ui.find("hum.wav is missing").is_err()));
+    // One step to undo.
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set, was);
+    // From an Ableton Live set, too, and Escape leaves it.
+    let live = dir.join("Live one.als");
+    std::fs::write(
+        &live,
+        "<Ableton><LiveSet><Tracks><MidiTrack Id=\"1\"><Name><UserName Value=\"Low end\"/></Name></MidiTrack></Tracks></LiveSet></Ableton>",
+    )
+    .unwrap();
+    wait(&mut app, Message::BringFrom(live));
+    drive(&mut app, |ui| assert!(ui.find("Low end").is_ok() && ui.find("Bring in from Live one").is_ok()));
+    key(&mut app, "Escape");
+    assert!(app.bringing.is_none() && app.set == was);
+    // A file that isn't a song is said to be no such thing.
+    std::fs::write(&file, "nonsense").unwrap();
+    wait(&mut app, Message::BringFrom(file));
+    assert!(app.bringing.is_none() && app.status.starts_with("Couldn't read it"), "{}", app.status);
+    let _ = std::fs::remove_dir_all(&dir);
+}

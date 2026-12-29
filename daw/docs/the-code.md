@@ -9,6 +9,7 @@ A song is a `Set` (`src/model.rs`): tracks, clips, notes, effects. It's plain da
 or windows, so it can be saved, undone, compared and tested by itself.
 
 - `edit.rs` has the edits as plain functions on a `Set`: split, join, quantize, slice.
+- `bring.rs` puts another song's tracks in this one, with all that goes along with them.
 - `mend.rs` makes sure of a song as it's opened and saved: no number in it is one that can't be.
 - `time.rs` turns beats into seconds, through the song's changes of speed.
 - `patterns.rs`, `chords.rs` and `drums.rs` know about music; `library.rs`, `real.rs`, `models.rs` (Prismo Instruments) and `sounds.rs` about sounds.
