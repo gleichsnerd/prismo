@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The hall at a SIZE under 20 could read a few samples of leftover memory as sound, at random: a click, or
+  the output stuck at full level until the effect was reset. Only builds since 1.3.0 had it.
+- Numbers that aren't (NaN, infinities) and ones far out of range are turned away or held to what makes
+  sense: bends to 96 semitones, pressure and slide to 0..1, tempo to 1..9999, and the standalone effects'
+  and the limiter's controls. A sample with such a root note crashed; one in its audio plays as silence.
 - Ten factory patches that began as Pocketry instruments: Twin sines, Slow pulse, Two decays, Drifting
   saws, Squeezed saw, Saw cluster, Wide trio, Bent sine, Strand seven and Drum box.
 - Two factory wavetables they play, Squeeze and Strands, made by `tools/make_tables.py`.

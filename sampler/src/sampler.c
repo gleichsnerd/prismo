@@ -129,11 +129,14 @@ int prismo_sampler_set_zone(prismo_sampler *s, int index, const prismo_sampler_z
     if (!s || index < 0 || index >= s->zone_count) return -1;
     zone resolved;
     if (zone_resolve(s, z, &resolved)) return -1;
-    if (resolved.z.sample != s->zones[index].z.sample)
-        for (int i = 0; i < PRISMO_SAMPLER_MAX_VOICES; i++) {
-            voice *v = &s->voices[i];
-            if (v->active && v->zone == index) v->active = 0; /* its audio is gone from under it */
-        }
+    for (int i = 0; i < PRISMO_SAMPLER_MAX_VOICES; i++) {
+        voice *v = &s->voices[i];
+        if (!v->active || v->zone != index) continue;
+        if (resolved.z.sample != s->zones[index].z.sample)
+            v->active = 0; /* its audio is gone from under it */
+        else
+            voice_rezone(v, &resolved);
+    }
     s->zones[index] = resolved;
     return 0;
 }

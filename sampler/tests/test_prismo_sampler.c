@@ -429,6 +429,34 @@ static void test_loops(void) {
     NEAR(out[0], 0.9f, 1e-6);
     CHECK(voices(s) == 0);
     free(out);
+
+    /* the loop changed under a held note: turned off it plays out, turned on it's taken up */
+    prismo_sampler_all_sound_off(s);
+    z.start = 0;
+    for (int mode = PRISMO_SAMPLER_LOOP_FORWARD; mode <= PRISMO_SAMPLER_LOOP_SUSTAIN; mode++) {
+        z.loop_mode = mode;
+        prismo_sampler_set_zone(s, 0, &z);
+        prismo_sampler_note_on(s, 60, 1.f);
+        free(play(s, 1000));
+        CHECK(voices(s) == 1);
+        z.loop_mode = PRISMO_SAMPLER_LOOP_OFF;
+        prismo_sampler_set_zone(s, 0, &z);
+        out = play(s, 1000);
+        CHECK(finite_all(out, 1000) && voices(s) == 0);
+        free(out);
+    }
+    prismo_sampler_note_on(s, 60, 1.f);
+    free(play(s, 300));
+    z.loop_mode = PRISMO_SAMPLER_LOOP_FORWARD;
+    prismo_sampler_set_zone(s, 0, &z);
+    out = play(s, 2000);
+    NEAR(out[2 * 500], 0.2f, 1e-6);
+    CHECK(voices(s) == 1);
+    free(out);
+
+    /* numbers that aren't are turned away */
+    z.root = INFINITY;
+    CHECK(prismo_sampler_set_zone(s, 0, &z) == -1);
     free(r);
     prismo_sampler_free(s);
 }

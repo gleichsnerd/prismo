@@ -143,6 +143,7 @@ int zones_for_note(prismo_sampler *s, int note, float velocity, int trigger, int
 
 /* voice.c */
 void voice_start(prismo_sampler *s, voice *v, int zone, int note, float velocity, float gain);
+void voice_rezone(voice *v, const zone *z);
 void voice_release(prismo_sampler *s, voice *v);
 void voice_kill(prismo_sampler *s, voice *v);
 void voice_render(prismo_sampler *s, voice *v, float *l, float *r, int frames);

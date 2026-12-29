@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A zone changed while it sounds takes its loop up, or drops it, there and then. Turning a loop off under
+  a held note used to leave a voice that never ended and put NaN into the output.
+- A zone whose root, tune or key tracking isn't finite is refused.
 - `prismo_sampler_share_samples`: play another sampler's samples without a copy of them.
 - Loading is over twice as fast again: the band-limited copies are built a tap at a time over
   runs of frames, which compilers turn into vector instructions. The sound is the same.

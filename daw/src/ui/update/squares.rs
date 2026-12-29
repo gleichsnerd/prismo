@@ -80,5 +80,6 @@ impl App {
                 }
             }
         });
+        self.after_history();
     }
 }

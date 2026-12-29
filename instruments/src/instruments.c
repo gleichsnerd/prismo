@@ -84,26 +84,29 @@ int prismo_instrument_set_by_id(prismo_instrument *p, const char *id, float valu
 float prismo_instrument_get(const prismo_instrument *p, int param) {
     return param >= 0 && param < p->d->num_params ? p->value[param] : 0.f;
 }
+static float within(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; } /* NaN stays NaN */
+#define BEND_MOST 96.f /* semitones, either way */
+
 void prismo_instrument_set_tempo(prismo_instrument *p, float bpm) {
-    if (bpm > 0.f) p->ctx.bpm = bpm;
+    if (bpm > 0.f) p->ctx.bpm = within(bpm, 1.f, 9999.f);
 }
 
 static void send(prismo_instrument *p, int type, int note, float value) {
-    p->d->event(p->self, &(pi_event){type, note, value});
+    if (isfinite(value)) p->d->event(p->self, &(pi_event){type, note, value});
 }
 static int is_note(int note) { return note >= 0 && note < 128; }
 void prismo_instrument_note_on(prismo_instrument *p, int note, float velocity) {
-    if (is_note(note)) send(p, PI_EV_NOTE_ON, note, velocity);
+    if (is_note(note)) send(p, PI_EV_NOTE_ON, note, within(velocity, 0.f, 1.f));
 }
 void prismo_instrument_note_off(prismo_instrument *p, int note) {
     if (is_note(note)) send(p, PI_EV_NOTE_OFF, note, 0.f);
 }
 void prismo_instrument_all_off(prismo_instrument *p) { send(p, PI_EV_ALL_OFF, -1, 0.f); }
-void prismo_instrument_bend(prismo_instrument *p, float semitones) { send(p, PI_EV_BEND, -1, semitones); }
-void prismo_instrument_note_bend(prismo_instrument *p, int note, float semitones) { send(p, PI_EV_NOTE_BEND, note, semitones); }
-void prismo_instrument_pressure(prismo_instrument *p, int note, float amount) { send(p, PI_EV_PRESSURE, note, amount); }
-void prismo_instrument_slide(prismo_instrument *p, int note, float amount) { send(p, PI_EV_SLIDE, note, amount); }
-void prismo_instrument_tune(prismo_instrument *p, int note, float semitones) { send(p, PI_EV_TUNE, note, semitones); }
+void prismo_instrument_bend(prismo_instrument *p, float semitones) { send(p, PI_EV_BEND, -1, within(semitones, -BEND_MOST, BEND_MOST)); }
+void prismo_instrument_note_bend(prismo_instrument *p, int note, float semitones) { send(p, PI_EV_NOTE_BEND, note, within(semitones, -BEND_MOST, BEND_MOST)); }
+void prismo_instrument_pressure(prismo_instrument *p, int note, float amount) { send(p, PI_EV_PRESSURE, note, within(amount, 0.f, 1.f)); }
+void prismo_instrument_slide(prismo_instrument *p, int note, float amount) { send(p, PI_EV_SLIDE, note, within(amount, 0.f, 1.f)); }
+void prismo_instrument_tune(prismo_instrument *p, int note, float semitones) { send(p, PI_EV_TUNE, note, within(semitones, -BEND_MOST, BEND_MOST)); }
 void prismo_instrument_polyphony(prismo_instrument *p, int voices) { send(p, PI_EV_POLYPHONY, -1, (float)voices); }
 
 void prismo_instrument_render_add(prismo_instrument *p, float *io, int frames) {

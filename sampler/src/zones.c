@@ -11,7 +11,7 @@ int zone_resolve(const prismo_sampler *s, const prismo_sampler_zone *in, zone *o
     if (!in || in->sample < 0 || in->sample >= s->sample_count) return -1;
     const prismo_sampler_zone *z = in;
     if (!(z->key_lo <= z->key_hi) || !(z->vel_lo <= z->vel_hi)) return -1;
-    if (z->root != z->root || z->tune != z->tune || z->key_track != z->key_track) return -1;
+    if (!isfinite(z->root) || !isfinite(z->tune) || !isfinite(z->key_track)) return -1;
     if (z->loop_mode < PRISMO_SAMPLER_LOOP_OFF || z->loop_mode > PRISMO_SAMPLER_LOOP_SUSTAIN) return -1;
     if (z->trigger != PRISMO_SAMPLER_TRIGGER_ATTACK && z->trigger != PRISMO_SAMPLER_TRIGGER_RELEASE) return -1;
     int frames = s->samples[z->sample].frames;

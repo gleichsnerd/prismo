@@ -149,6 +149,83 @@ fn resolve(set: &Set, e: &Event) -> Option<Played> {
     }
 }
 
+/// Beats to ask the loops for. Afresh: they start again from its first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Piece {
+    from: f64,
+    to: f64,
+    afresh: bool,
+}
+
+/// How far the loops have been asked, so that each beat's asked for once, a little before it's played.
+#[derive(Default)]
+struct Asked {
+    until: Option<f64>,
+    /// That's in the next time round the song's loop, and the playhead's still in this one.
+    round: bool,
+    /// Where the playhead was last.
+    last: f64,
+}
+
+impl Asked {
+    /// The song isn't playing: it will from here.
+    fn stopped(&mut self, beat: f64) {
+        *self = Asked { until: None, round: false, last: beat };
+    }
+
+    /// What there is to ask, with the playhead at `beat`, for everything until `ahead` beats after it.
+    /// It's looked at now and then, so it may have been going for `late` beats when it's first seen.
+    fn next(&mut self, beat: f64, ahead: f64, late: f64, round: Option<(f64, f64)>) -> Vec<Piece> {
+        let last = std::mem::replace(&mut self.last, beat);
+        let back = beat < last - 1e-3;
+        let round = round.filter(|r| beat < r.1);
+        let asked = self.until.filter(|until| match (self.round, back) {
+            // Round it goes, to what's been asked for already.
+            (true, true) => round.is_some_and(|r| beat >= r.0 && beat <= until + late),
+            (true, false) => round.is_some(),
+            (false, back) => !back && beat <= until + late,
+        });
+        self.round &= !back && asked.is_some();
+        let afresh = asked.is_none();
+        let from = asked.unwrap_or_else(|| {
+            let started = self.until.is_none() && (last..last + 0.25).contains(&beat);
+            let from = if started { last } else { beat - late };
+            // Not from before a loop that it's only now gone round.
+            round.filter(|r| beat >= r.0).map_or(from, |r| from.max(r.0)).max(0.0)
+        });
+        let mut pieces = vec![];
+        let mut ask = |from: f64, to: f64, afresh: bool| {
+            if to > from {
+                pieces.push(Piece { from, to, afresh });
+            }
+        };
+        let to = match round {
+            Some((start, end)) => {
+                let to = beat + ahead.min(end - start);
+                let over = start + (to - end).max(0.0);
+                if self.round {
+                    ask(from, over, false);
+                    over.max(from)
+                } else if to > end {
+                    ask(from, end, afresh);
+                    ask(start, over, true);
+                    self.round = true;
+                    over
+                } else {
+                    ask(from, to, afresh);
+                    to.max(from)
+                }
+            }
+            None => {
+                ask(from, beat + ahead, afresh);
+                (beat + ahead).max(from)
+            }
+        };
+        self.until = Some(to);
+        pieces
+    }
+}
+
 /// Start the script thread: it follows `shared`'s playhead and sends what loops play to
 /// `out` (the player's script ring).
 pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rate: f64) -> Script {
@@ -159,8 +236,7 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
         .spawn(move || {
             let mut w = runtime();
             let mut set = Arc::new(Set::default());
-            let mut horizon: Option<f64> = None;
-            let mut last = 0.0f64;
+            let mut asked = Asked::default();
             let lookahead = 0.12; // seconds
             let _ = rate;
             loop {
@@ -179,7 +255,6 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                         }
                         Ok(ToScript::Stop) => {
                             w.stop();
-                            horizon = None;
                             let _ = to_ui.send(FromScript::Loops(vec![]));
                         }
                         Ok(ToScript::Midi(m)) => w.midi(m),
@@ -195,41 +270,20 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                 if let (Some(sh), Some(out)) = (&shared, &mut out) {
                     let beat = sh.beat();
                     if !sh.playing() {
-                        horizon = None;
+                        asked.stopped(beat);
                     } else {
-                        if beat < last - 1e-3 || horizon.is_none() {
-                            // A jump (or a start): begin here.
-                            w.seek(beat);
-                            horizon = Some(beat);
-                        }
-                        last = beat;
-                        let ahead = lookahead * crate::time::tempo_at(&set, beat) / 60.0;
-                        let mut from = horizon.unwrap();
-                        let to = beat + ahead;
-                        // Inside a loop, the window wraps round it.
-                        let looping = set.looping && set.loop_end > set.loop_start && !set.punch;
-                        let mut pieces = vec![];
-                        if looping && from < set.loop_end && to >= set.loop_end {
-                            pieces.push((from, set.loop_end));
-                            pieces.push((set.loop_start, set.loop_start + (to - set.loop_end)));
-                            from = set.loop_start + (to - set.loop_end);
-                            horizon = Some(from);
-                        } else if to > from {
-                            pieces.push((from, to));
-                            horizon = Some(to);
-                        }
-                        for (i, (a, b)) in pieces.iter().enumerate() {
-                            if i > 0 {
-                                w.seek(*a);
+                        let per_second = crate::time::tempo_at(&set, beat) / 60.0;
+                        let round = (set.looping && set.loop_end > set.loop_start && !set.punch)
+                            .then_some((set.loop_start, set.loop_end));
+                        for piece in asked.next(beat, lookahead * per_second, 0.03 * per_second, round) {
+                            if piece.afresh {
+                                w.seek(piece.from);
                             }
-                            for e in w.tick(*a, *b) {
+                            for e in w.tick(piece.from, piece.to) {
                                 if let Some(p) = resolve(&set, &e) {
                                     let _ = out.push(p);
                                 }
                             }
-                        }
-                        if looping && pieces.len() > 1 {
-                            last = set.loop_start;
                         }
                     }
                 }
@@ -640,6 +694,57 @@ mod tests {
         }
         assert!(heard > 0.01, "the loop's kick plays: {heard}");
         let _ = t;
+    }
+
+    #[test]
+    fn each_beat_is_asked_for_once() {
+        let piece = |from, to, afresh| Piece { from, to, afresh };
+        let mut a = Asked::default();
+        a.stopped(0.0);
+        let on = Some((0.0, 4.0));
+        // Seen a little after it began, it's from where it did.
+        assert_eq!(a.next(0.125, 0.5, 0.0625, on), [piece(0.0, 0.625, true)]);
+        assert_eq!(a.next(0.25, 0.5, 0.0625, on), [piece(0.625, 0.75, false)]);
+        assert_eq!(a.next(0.25, 0.5, 0.0625, on), []);
+        // Held up for so long that it's past what was asked for: from here, and nothing that's gone.
+        assert_eq!(a.next(3.25, 0.5, 0.0625, on), [piece(3.1875, 3.75, true)]);
+        // Into the next time round, and then only what's new of that.
+        assert_eq!(a.next(3.75, 0.5, 0.0625, on), [piece(3.75, 4.0, false), piece(0.0, 0.25, true)]);
+        assert_eq!(a.next(3.875, 0.5, 0.0625, on), [piece(0.25, 0.375, false)]);
+        assert_eq!(a.next(0.125, 0.5, 0.0625, on), [piece(0.375, 0.625, false)]);
+        // Taken back by hand.
+        assert_eq!(a.next(0.25, 0.5, 0.0625, None), [piece(0.625, 0.75, false)]);
+        assert_eq!(a.next(0.0, 0.5, 0.0625, None), [piece(0.0, 0.5, true)]);
+    }
+
+    /// A loop plays its notes once each, on every time round the song's own.
+    #[test]
+    fn a_loop_goes_round_with_the_song() {
+        let mut s = Set { tempo: 240.0, looping: true, loop_start: 0.0, loop_end: 2.0, ..Set::default() };
+        s.add_track("Lead", Instrument::kit());
+        let (mut p, mut h) = crate::audio::player(48000.0);
+        let (to, from) = rtrb::RingBuffer::new(4096);
+        h.send(crate::audio::Command::Script(from));
+        let (instruments, devices) = crate::audio::engines(&s, 48000.0);
+        let (set, plan) = (Arc::new(s.clone()), Arc::new(crate::plan::plan(&s)));
+        h.send(crate::audio::Command::Song { set, plan, instruments, devices, values: vec![] });
+        let script = spawn(Some(h.shared.clone()), Some(to), 48000.0);
+        script.tx.send(ToScript::Set(Arc::new(s))).unwrap();
+        let src = r#"seq.loop("k", {every = 1}, function(t) t:play("Lead", 37, {len = 0.05}) end)"#;
+        script.tx.send(ToScript::Run(src.into())).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        h.send(crate::audio::Command::Play);
+        // Two seconds of it, as fast as it's heard: four times round, two hits in each.
+        let (began, mut all) = (std::time::Instant::now(), vec![]);
+        for i in 0..400 {
+            let mut out = vec![0f32; 2 * 240];
+            p.process(&mut out);
+            all.extend(out);
+            std::thread::sleep(Duration::from_millis(5 * (i + 1)).saturating_sub(began.elapsed()));
+        }
+        let on = crate::edit::onsets(&all, 48000.0);
+        assert!((7..=8).contains(&on.len()), "{on:?}");
+        assert!(on.windows(2).all(|w| (w[1] - w[0] - 0.25).abs() < 0.03), "a hit every beat: {on:?}");
     }
 
     #[test]

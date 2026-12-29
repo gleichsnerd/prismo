@@ -200,12 +200,66 @@ static void test_shawm_keeps_its_note(void) {
     }
 }
 
+/* the longest reverb, small and large, with all its shimmer dies away once the keys are up */
+static void test_drone_dies_away(void) {
+    for (int size = 0; size < 2; size++) {
+        prismo_instrument *p = prismo_instrument_new("drone", RATE, BLOCK);
+        prismo_instrument_set_by_id(p, "reverb_size", (float)size), prismo_instrument_set_by_id(p, "reverb_decay", 40.f);
+        prismo_instrument_set_by_id(p, "reverb_shimmer", 1.f), prismo_instrument_set_by_id(p, "reverb_mix", 1.f);
+        prismo_instrument_set_by_id(p, "reverb_damp", 0.f), prismo_instrument_set_by_id(p, "env_release", 100.f);
+        for (int k = 0; k < 4; k++) prismo_instrument_note_on(p, 36 + 7 * k, 1.f);
+        memset(a, 0, sizeof a), memset(b, 0, sizeof b);
+        play(p, a, 4 * SECOND, BLOCK);
+        prismo_instrument_all_off(p);
+        play(p, b, 4 * SECOND, BLOCK);
+        const double after = rms(b, SECOND, SECOND);
+        for (int k = 0; k < 3; k++) memset(b, 0, sizeof b), play(p, b, 4 * SECOND, BLOCK);
+        CHECK(sane(a, 4 * SECOND, 20.f) && rms(b, 3 * SECOND, SECOND) < 0.7 * after, "drone");
+        prismo_instrument_free(p);
+    }
+}
+
+/* grains longer than the sample they're cut from read the sample, and nothing past its end */
+static void test_drone_short_sample(void) {
+    static float wave[4000];
+    for (int i = 0; i < 4000; i++) wave[i] = 0.5f * (float)sin(2 * PI * 440 * i / RATE);
+    for (int mode = 1; mode < 3; mode++) {
+        prismo_instrument *p = prismo_instrument_new("drone", RATE, BLOCK);
+        prismo_instrument_load_sample(p, 0, wave, 4000, RATE, 60);
+        prismo_instrument_set_by_id(p, "s1_type", 7.f), prismo_instrument_set_by_id(p, "s1_mode", (float)mode);
+        prismo_instrument_set_by_id(p, "s2_type", 0.f), prismo_instrument_set_by_id(p, "grain_jitter", 1.f);
+        prismo_instrument_set_by_id(p, "grain_size", 1000.f), prismo_instrument_set_by_id(p, "reverb_mix", 0.f);
+        prismo_instrument_note_on(p, 84, 1.f);
+        memset(a, 0, sizeof a);
+        play(p, a, 4 * SECOND, BLOCK);
+        CHECK(sane(a, 4 * SECOND, 2.f) && rms(a, SECOND, SECOND) > 0.002, "drone");
+        prismo_instrument_free(p);
+    }
+}
+
+/* a bar bent down two octaves while it rings gets no louder */
+static void test_struck_bends_down(void) {
+    prismo_instrument *p = prismo_instrument_new("struck", RATE, BLOCK);
+    prismo_instrument_set_by_id(p, "material", 1.f);
+    prismo_instrument_note_on(p, 72, 1.f);
+    memset(a, 0, sizeof a);
+    play(p, a, SECOND, BLOCK);
+    for (int k = 1; k <= 24; k++) prismo_instrument_bend(p, (float)-k), play(p, a + 2 * (SECOND + (k - 1) * BLOCK), BLOCK, BLOCK);
+    memset(b, 0, sizeof b);
+    play(p, b, SECOND, BLOCK);
+    CHECK(rms(b, 0, SECOND / 4) < 1.2 * rms(a, SECOND / 2, SECOND / 4) && rms(b, 0, SECOND / 4) > 0.002, "struck");
+    prismo_instrument_free(p);
+}
+
 int main(void) {
     test_list();
     test_every_instrument();
     test_extremes();
     test_notes();
     test_samples();
+    test_drone_dies_away();
+    test_drone_short_sample();
+    test_struck_bends_down();
     test_shawm_keeps_its_note();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;

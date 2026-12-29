@@ -43,6 +43,7 @@ typedef struct {
     float sr, p[struck_COUNT];
     pi_poly poly;
     float y1[PI_POLY_VOICES][MODES], y2[PI_POLY_VOICES][MODES];
+    float w[PI_POLY_VOICES][MODES], r[PI_POLY_VOICES][MODES]; /* each one's turn and fall per sample, as last played */
     float hit[PI_POLY_VOICES];   /* the mallet's push, decaying */
     float click[PI_POLY_VOICES];
     float spot[PI_POLY_VOICES];                     /* this stroke's landing, about POSITION */
@@ -53,6 +54,7 @@ typedef struct {
 static void struck_init(struck *m) {
     memset(m->y1, 0, sizeof(m->y1));
     memset(m->y2, 0, sizeof(m->y2));
+    memset(m->w, 0, sizeof(m->w));
     memset(m->hit, 0, sizeof(m->hit));
     memset(m->click, 0, sizeof(m->click));
     memset(m->spot, 0, sizeof(m->spot));
@@ -77,6 +79,12 @@ static void struck_start(struck *m, int i, int fresh) {
         m->ws[i][k] = sinf(ph);
     }
 }
+/* a resonance ringing on at another pitch, as loud as it was: its last two samples, moved to where the new
+ * pitch would have had them (left alone, a bend down would grow louder by as much as it's lower) */
+static void st_retune(float y1, float *y2, float w0, float r0, float w, float r) {
+    const float turn = (r0 * *y2 - y1 * cosf(w0)) / sinf(w0);
+    *y2 = (y1 * cosf(w) + turn * sinf(w)) / r;
+}
 /* a fixed number in -1..1 for each note and overtone: the casting */
 static inline float st_cast(int note, int k) {
     uint32_t h = (uint32_t)note * 2654435761u ^ (uint32_t)(k + 1) * 40503u;
@@ -99,7 +107,7 @@ static void struck_process(void *self, float *io, int frames) {
     for (int vi = 0; vi < PI_POLY_VOICES; vi++) {
         pi_voice *v = &m->poly.v[vi];
         if (pi_voice_idle(v)) continue;
-        const float hz = pi_note_hz(pi_poly_note(&m->poly, vi, PI_POLY_GLIDE(struck, m), frames));
+        const float hz = fmaxf(8.f, pi_note_hz(pi_poly_note(&m->poly, vi, PI_POLY_GLIDE(struck, m), frames)));
         float b1[MODES], b2[MODES], g[MODES], rc[MODES], rs[MODES], depth[MODES];
         const float cast = mat < 0.5f ? 0.f : fminf(1.f, (mat - 0.5f) * 2.f); /* wood is cut, not cast */
         const float spot = clampf(pos + m->spot[vi], 0.02f, 0.5f);
@@ -120,6 +128,8 @@ static void struck_process(void *self, float *io, int frames) {
                 continue;
             }
             float r = expf(-1.f / (dec * m->sr));
+            if (m->w[vi][k] > 0.f && m->w[vi][k] != w) st_retune(m->y1[vi][k], &m->y2[vi][k], m->w[vi][k], m->r[vi][k], w, r);
+            m->w[vi][k] = w, m->r[vi][k] = r;
             b1[k] = 2.f * r * cosf(w);
             b2[k] = -r * r;
             /* where it is struck, and how hard the mallet (soft: the top stays quiet) */

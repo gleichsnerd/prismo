@@ -11,9 +11,11 @@ A chopped one plays a piece a key from C4 up, as it does in Prismo.
 """
 from __future__ import annotations
 
+import filecmp
 import json
 import logging
 import os
+import shutil
 import threading
 import zipfile
 from pathlib import Path
@@ -35,6 +37,18 @@ LONGEST = 30.0                     # seconds of one of yours that are kept in me
 KINDS = (".wav", ".flac", ".mp3", ".ogg")
 WAYS = ("Across the notes", "Goes round while held", "Cut at its hits", "Cut in 16")
 BASE = {"filter": 1.0}             # a filter that's all the way open, so a step can close it
+
+
+def bring(path: Path, home: Path) -> Path:
+    """A copy of a file in a folder, and where it is. One that's there already is used; another by the same name is left alone."""
+    home.mkdir(parents=True, exist_ok=True)
+    to, n = home / path.name, 2
+    while to.exists():
+        if to.samefile(path) or filecmp.cmp(path, to, shallow=False):
+            return to
+        to, n = home / f"{path.stem} {n}{path.suffix}", n + 1
+    shutil.copy2(path, to)
+    return to
 
 
 class Tapes:

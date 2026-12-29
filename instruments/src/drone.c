@@ -186,6 +186,7 @@ typedef struct {
     float *wow, *dl[2], *rv[RV_LINES], *sh, *ap[4];
     int wow_w, dl_n, dl_w, rv_w[RV_LINES], sh_w, ap_w[4];
     float dl_time, dl_lp[2], rv_lp[RV_LINES], rv_mph, sh_ph, sh_out, wow_ph[2];
+    float rv_size, rv_t60, rv_shim, rv_g[RV_LINES], sh_fb, sh_dc; /* see reverb_set */
     float show[4];
     float buf[2 * CR], beds[2 * CR];
     float outpk; /* the loudest sample post_run wrote this call */
@@ -429,6 +430,8 @@ static inline void src_grains(drone *m, srcst *s, const srcnow *o, float in, flo
     if (--s->until <= 0.f) {
         float size = g[G_SIZE] * 0.001f * m->sr;
         if (!o->smp && size > RING / 3) size = RING / 3;
+        if (o->smp) size = fminf(size, (float)((o->smp->frames - 2) / o->sinc[0])); /* no longer than there is to read */
+        if (size < 1.f) size = 1.f;
         s->until = size / g[G_DENSITY];
         for (int k = 0; k < GRAINS; k++) {
             grain *gr = &s->g[k];
@@ -443,6 +446,7 @@ static inline void src_grains(drone *m, srcst *s, const srcnow *o, float in, flo
             float scat = g[G_SCATTER] * (urand(&m->rng) - 0.5f);
             if (o->smp) {
                 rate *= o->sinc[0];
+                size = fmaxf(1.f, fminf(size, (float)((o->smp->frames - 2) / rate)));
                 double span = o->smp->frames - size * rate - 2;
                 gr->pos = span > 0 ? clampf(pos + (freeze ? 0.1f : 1.f) * scat * 0.3f, 0.f, 1.f) * span : 0.0;
             } else if (freeze) {
@@ -475,9 +479,8 @@ static inline void src_grains(drone *m, srcst *s, const srcnow *o, float in, flo
         float x;
         if (o->smp) {
             double p = gr->pos;
-            if (p < 0) p = 0;
+            p = p < 0 ? 0 : fmin(p, o->smp->frames - 2);
             int i = (int)p;
-            if (i >= o->smp->frames - 1) i = o->smp->frames - 2;
             float fr = (float)(p - i);
             float x0 = smp_at(m, o->smp, &gr->rd, i);
             x = x0 + (smp_at(m, o->smp, &gr->rd, i + 1) - x0) * fr;
@@ -696,12 +699,27 @@ static void beds_run(drone *m, float *out, int n) {
 static const int RV_LEN[RV_LINES] = {1557, 1617, 1491, 1422, 1277, 1356, 1188, 1116};
 static const int AP_LEN[4] = {142, 107, 379, 277};
 
+/* What the lines keep each time round, and how much shimmer goes back in: the less they lose (1 - g^2 of
+ * their power), the less they can take before it comes back louder than it went, for ever. The limit only
+ * bites on a long decay in a small room. */
+static void reverb_set(drone *m, float size, float t60, float shim) {
+    float kept = 0.f;
+    m->rv_size = size, m->rv_t60 = t60, m->rv_shim = shim;
+    for (int i = 0; i < RV_LINES; i++) {
+        float len = (float)RV_LEN[i] * size * m->sr / 48000.f;
+        m->rv_g[i] = powf(10.f, -3.f * len / (t60 * m->sr));
+        kept += m->rv_g[i] * m->rv_g[i] / RV_LINES;
+    }
+    m->sh_fb = fminf(shim * 0.6f, 8.f * (1.f - kept));
+}
+
 static void reverb_run(drone *m, float in_l, float in_r, float *l, float *r) {
     const float size = 0.5f + 2.f * m->p[drone_REVERB];
     const float t60 = m->p[drone_REVERB + 1];
     const float damp = 1.f - 0.9f * m->p[drone_REVERB + 2];
     const float shim = m->p[drone_REVERB + 3];
-    float x = 0.5f * (in_l + in_r) + shim * 0.6f * m->sh_out;
+    if (size != m->rv_size || t60 != m->rv_t60 || shim != m->rv_shim) reverb_set(m, size, t60, shim);
+    float x = 0.5f * (in_l + in_r) + m->sh_fb * m->sh_out;
     for (int a = 0; a < 4; a++) { /* diffuse what comes in */
         float *b = m->ap[a];
         int len = AP_LEN[a], w = m->ap_w[a];
@@ -735,9 +753,7 @@ static void reverb_run(drone *m, float in_l, float in_r, float *l, float *r) {
                 h[j] = u + v, h[j + len] = u - v;
             }
     for (int i = 0; i < RV_LINES; i++) {
-        float len = (float)RV_LEN[i] * size * m->sr / 48000.f;
-        float g = powf(10.f, -3.f * len / (t60 * m->sr));
-        float y = h[i] * 0.35355f * g; /* 1/sqrt(8) keeps the mix lossless */
+        float y = h[i] * 0.35355f * m->rv_g[i]; /* 1/sqrt(8) keeps the mix lossless */
         m->rv_lp[i] += (y - m->rv_lp[i]) * damp;
         m->rv[i][m->rv_w[i]] = m->rv_lp[i] + x * ((i & 1) ? -0.5f : 0.5f);
         m->rv_w[i] = (m->rv_w[i] + 1) & (RV_MAX - 1);
@@ -745,7 +761,9 @@ static void reverb_run(drone *m, float in_l, float in_r, float *l, float *r) {
     *l = (out[0] - out[2] + out[4] - out[6]) * 0.5f;
     *r = (out[1] - out[3] + out[5] - out[7]) * 0.5f;
     if (shim > 0.f) { /* an octave up of what rings, fed back in: two heads, crossfaded */
-        m->sh[m->sh_w] = 0.5f * (*l + *r);
+        float in = 0.5f * (*l + *r);
+        m->sh_dc += (in - m->sh_dc) * (130.f / m->sr); /* not what's under 20 Hz: an octave up from nothing is nothing */
+        m->sh[m->sh_w] = in - m->sh_dc;
         m->sh_ph += 1.f / (SH_N / 2);
         if (m->sh_ph >= 1.f) m->sh_ph -= 1.f;
         float y = 0.f;
@@ -805,6 +823,7 @@ static void post_run(drone *m, float *io, const float *dry, const float *beds, i
             m->dl_time += (target - m->dl_time) * 0.0005f;
             float rp = (float)m->dl_w - m->dl_time;
             while (rp < 0.f) rp += m->dl_n;
+            if (rp >= m->dl_n) rp = 0.f; /* a hair under 0 rounds up to the very end */
             int i0 = (int)rp;
             float fr = rp - i0;
             int i1 = i0 + 1 < m->dl_n ? i0 + 1 : 0;
@@ -914,7 +933,7 @@ static void drone_process(void *self, float *io, int frames) {
                         if (rp < 0.f) rp += COMB;
                         int i0 = (int)rp;
                         float fr = rp - i0;
-                        float d = b[i0] + (b[(i0 + 1) & (COMB - 1)] - b[i0]) * fr;
+                        float d = b[i0 & (COMB - 1)] + (b[(i0 + 1) & (COMB - 1)] - b[i0 & (COMB - 1)]) * fr;
                         b[v->comb_w] = pi_soft(y[c] + cfb * d);
                         y[c] += (d - y[c]) * cmix;
                     }

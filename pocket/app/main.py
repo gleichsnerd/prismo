@@ -12,6 +12,7 @@ Studio and Prismo's drums behind them.
 
     make run        (in pocket/)
 """
+import logging
 import sys
 from pathlib import Path
 
@@ -40,6 +41,7 @@ from pocketry.prismo import instruments  # noqa: E402
 from pocketry.core.ui import (Column, Draw, List, Screen, TextEntry, component, use_app, use_state, use_theme,  # noqa: E402
                               use_watch)
 
+log = logging.getLogger("pocketry")
 HAND = ("LEFT", "DOWN", "UP", "RIGHT", "Y", "B", "X", "A")      # lowest note first
 GLYPHS = {"LEFT": "<", "DOWN": "v", "UP": "^", "RIGHT": ">"}
 MOVES = {"LEFT": (-1, 0), "RIGHT": (1, 0), "UP": (0, -1), "DOWN": (0, 1)}
@@ -748,12 +750,14 @@ def Songs(d):
     def go(i):
         name = files[i][0]
         d.stop()
-        app.autosave.save()                     # what's open now can be come back to
+        app.autosave.save()                     # what's open now can be come back to, and may be what's asked for
+        app.autosave.settle()
         if name in kept:
             app._load_guarded(kept[name])
-        if name in changed:
+        auto = app.autosave.newer_than(app.projects_dir / f"{name}.json")
+        if auto is not None:
             app.project_name = name
-            app.autosave.recover(loose[name])
+            app.autosave.recover(auto)
         app.pop()
         app.pop()
     return Screen(List(rows or [("No songs kept yet", "")], index=0, on_select=go if files else lambda i: app.pop()),
@@ -870,10 +874,17 @@ def open_set(d, path) -> None:
     app = d.app
     d.stop()
     app.autosave.save()
+    was, dirty = app._doc(), app.autosave.dirty
     try:
         lost = prismo_set.read(d, path)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        app.toast(f"That set can't be opened: {exc}", 5)
+    except Exception as exc:  # noqa: BLE001 -- a set may be wrong in any way, and what's open mustn't suffer for it
+        log.warning("set: %s: %r", path.name, exc)
+        with app.history.paused():
+            for key, (_dump, load) in app._project_parts.items():
+                load(was[key])
+        app.history.clear()                     # (what it would undo was the song before it was put back)
+        app.autosave.dirty = dirty
+        app.toast(f"That set can't be opened: {exc}" if isinstance(exc, (OSError, ValueError)) else "That set can't be opened: it's damaged", 5)
         return
     app.history.clear()
     app.project_name = unused(app, path.stem)
@@ -884,19 +895,23 @@ def open_set(d, path) -> None:
 def render(d) -> None:
     """The whole song into a WAV, faster than it plays."""
     d.stop()
-    d.seq.song_mode = True
     d.app.toast("Making the WAV...", 30)
     d.outlet.stand_aside(True)
 
     def done(result):
         d.outlet.stand_aside(False)
-        d.seq.song_mode = False
         d.app.toast(f"Made {Path(result[0]).name} in user/bounces" if result and not isinstance(result, BaseException) else "The WAV couldn't be made", 5)
+    d.seq.song_mode = True
+    for t in d.seq.tracks:
+        t.mute = False                          # as the song has it: not as the part on screen does, or a toy
     try:
-        d.music.bounce(background=True, done=done, tail=4.0)
+        d.music.bounce(background=True, done=done, tail=4.0)       # (it plays a copy, taken now)
     except BaseException:
         d.outlet.stand_aside(False)
         raise
+    finally:
+        d.seq.song_mode = False
+        d.sync()
 
 
 def to_prismo(d) -> None:
@@ -917,7 +932,7 @@ class Pad:
     def __init__(self, desk):
         self.d = desk
         self.a = None            # A is down: whether anything's been done with it
-        self.pressing = False    # a fill or a stutter is held
+        self.pressing = set()    # L2 a fill, R2 a stutter: those held
         self.was_on = False      # and whether there was a note there already
 
     def __call__(self, ev) -> bool:
@@ -929,10 +944,9 @@ class Pad:
             if ev.kind != "repeat":
                 d.note(b, HAND.index(b), press)
             return True
-        if b in ("L2", "R2") and (self.pressing or (d.page == SONG and d.live.on and d.select is None)):
+        if b in ("L2", "R2") and (b in self.pressing or (ev.kind != "release" and d.page == SONG and d.live.on and d.select is None)):
             if ev.kind != "repeat":
-                self.pressing = press
-                (d.live.fill if b == "L2" else d.live.stutter)(press)
+                self.hold(b, press)
             return True
         if ev.kind == "release":
             if b == "A" and self.a is not None:
@@ -961,6 +975,8 @@ class Pad:
                 d.version += 1
                 return True
             d.let_go()
+            for held in list(self.pressing):    # it won't be here to be told when they're let go
+                self.hold(held, False)
             d.select = self.a = None
             d.app.push(Settings(d))
             return True
@@ -982,6 +998,10 @@ class Pad:
             self.shoulder(1 if b == "R2" else -1)
             return True
         return getattr(self, {SONG: "song", GRID: "grid", CLOSE: "close", SOUND: "pads", MIX: "mix"}[d.page])(b, press)
+
+    def hold(self, b, press) -> None:
+        (self.pressing.add if press else self.pressing.discard)(b)
+        (self.d.live.fill if b == "L2" else self.d.live.stutter)(press)
 
     def select(self, ev) -> bool:
         d = self.d

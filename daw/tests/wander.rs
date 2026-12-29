@@ -330,6 +330,8 @@ fn a_wanderer_breaks_nothing() {
                     .iter()
                     .any(|w| s.starts_with(w))
             });
+            // The speed, pressed again at once, goes with the press before: they're one step.
+            let again = what.iter().all(|m| matches!(m, Message::Nudge(_)));
             let _ = app.update(Message::Released);
             // Without a clip that goes round while it's worked on: that's no part of the song.
             let (before, had) = (app.kept(), app.history_names().len());
@@ -348,6 +350,9 @@ fn a_wanderer_breaks_nothing() {
             if app.kept() != before && !steps_about && !app.recording && !app.taking_square() {
                 let (now, n) = (app.kept(), app.history_names().len().saturating_sub(had));
                 changed += 1;
+                if again && n == 0 {
+                    continue;
+                }
                 for _ in 0..n {
                     let _ = app.update(Message::Undo);
                 }
