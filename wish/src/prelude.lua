@@ -419,7 +419,12 @@ function own_seq.loop(name, opts, fn)
   local every = above(opts.every or 1, 0, "every", "{every = 4}")
   local old = loops[name]
   local l = old or {n = 0}
-  l.fn, l.every, l.offset = fn, every, opts.offset or 0
+  local offset = tonumber(opts.offset or 0)
+  -- one that goes round differently from now on is still on the grid
+  if l.next and (l.every ~= every or l.offset ~= offset) then
+    l.next = math.ceil((l.next - offset) / every - 1e-9) * every + offset
+  end
+  l.fn, l.every, l.offset = fn, every, offset
   if not old then
     order[#order + 1] = name
     l.next = nil -- placed on the grid at the next tick
@@ -459,7 +464,8 @@ function own_seq.__tick(from, to)
         return caught(fn, __caught, setmetatable({start = l.next, pos = l.next, period = l.every, n = l.n, name = name}, Cursor))
       end
       local guard = 0
-      while l.next < to and guard < 4096 do
+      -- (it may stop itself, or start again under its own name)
+      while loops[name] == l and l.next < to and guard < 4096 do
         local so_far = __mark()
         local ok, err = turn(l.fn)
         if ok then
@@ -620,8 +626,10 @@ function own_patch.morph(a, b, t)
   local va, vb = rawget(a, "__values"), rawget(b, "__values")
   for id, p in pairs(info()) do
     local x, y = va[id] or p.def, vb[id] or p.def
-    if x ~= p.def or y ~= p.def then
-      if p.choices then out[id] = (t < 0.5) and x or y else out[id] = x + (y - x) * t end
+    -- one that's been put back to where it starts is said too: the sound it's made from may not have it there
+    if va[id] or vb[id] then
+      if p.choices then out[id] = (t < 0.5) and x or y
+      else out[id] = math.max(p.min, math.min(p.max, x + (y - x) * t)) end
     end
   end
   return make(rawget(a, "__base"), out)

@@ -554,21 +554,35 @@ pub fn trim(set: &mut Set, clip: u64, start: f64, length: f64) {
         return;
     }
     if delta != 0.0 {
-        for n in &mut x.notes {
-            n.start -= delta;
-        }
-        x.notes.retain(|n| n.start >= -1e-9);
         lines_in(x).for_each(|p| *p = piece(p, delta, f64::MAX));
-        if let Some(p) = &mut x.audio {
-            p.offset = (p.offset + audio_shift).max(0.0);
+        // Its takes with it: another chosen later is in the same place. From before a sound begins
+        // it's quiet till it does.
+        let takes = x.takes.iter_mut().map(|t| (&mut t.notes, &mut t.audio));
+        for (notes, audio) in takes.chain([(&mut x.notes, &mut x.audio)]) {
+            notes.iter_mut().for_each(|n| n.start -= delta);
+            notes.retain(|n| n.start >= -1e-9);
+            if let Some(p) = audio {
+                p.offset += audio_shift;
+            }
         }
     }
+}
+
+/// How far clips can go together, of so many beats and rows: they stop where the first of them has to, and
+/// so stay as they are to each other.
+pub fn as_far(set: &Set, clips: &[u64], by: f64, rows: i32, order: &[u64]) -> (f64, i32) {
+    let found = || clips.iter().filter_map(|c| set.clip(*c));
+    let first = found().map(|(_, c)| c.start).reduce(f64::min).unwrap_or(0.0);
+    let on = || found().filter_map(|(t, _)| order.iter().position(|x| *x == t.id)).map(|i| i as i32);
+    let (top, bottom) = (on().min().unwrap_or(0), on().max().unwrap_or(0));
+    (by.max(-first), rows.min(order.len() as i32 - 1 - bottom).max(-top))
 }
 
 /// Move clips by a number of beats and track rows (among `order`, the tracks as shown). A clip
 /// only lands on a track that plays its kind; others stay on their track. With `copy` the
 /// originals stay and moved copies are made. Returns the moved (or new) clips' ids.
 pub fn move_clips(set: &mut Set, clips: &[u64], by: f64, rows: i32, order: &[u64], copy: bool) -> Vec<u64> {
+    let (by, rows) = as_far(set, clips, by, rows, order);
     let mut moved = Vec::new();
     let mut taken: Vec<(u64, Clip)> = Vec::new();
     for &id in clips {
@@ -1028,14 +1042,19 @@ pub fn clear(set: &mut Set, track: u64, from: f64, to: f64) {
 }
 
 /// Set a clip going round (all of it, to begin with), or stop it: then its repeats stay, as
-/// notes; a recording goes back to being played once.
+/// notes; a recording goes back to being played once, from where it set off.
 pub fn set_looping(set: &mut Set, clip: u64, on: bool) {
+    let Some((_, c)) = set.clip(clip) else { return };
+    let from = c.looped.map_or(0.0, |l| if l.from < l.end { l.from } else { 0.0 });
+    let into = sound_seconds(set, c, c.start + from);
     let Some(c) = set.clip_mut(clip) else { return };
     match (on, c.looped) {
         (true, None) => c.looped = Some(Looped { start: 0.0, end: c.length, from: 0.0 }),
         (false, Some(l)) if c.audio.is_some() => {
             c.looped = None;
-            c.length = c.length.min(l.end);
+            c.length = c.length.min(l.end - from);
+            let takes = c.takes.iter_mut().filter_map(|t| t.audio.as_mut());
+            takes.chain(c.audio.as_mut()).for_each(|p| p.offset += into);
         }
         (false, Some(_)) => *c = c.written_out(),
         _ => {}
@@ -3049,6 +3068,40 @@ mod tests {
     }
 
     #[test]
+    fn trimming_keeps_takes_in_place() {
+        let (mut s, _, c) = set_with_clip();
+        let x = s.clip_mut(c).unwrap();
+        let other = x.notes.iter().map(|n| Note { key: n.key + 1, ..n.clone() }).collect();
+        let take = |name: &str, notes| Take { name: name.into(), notes, audio: None };
+        x.takes = vec![take("Take 1", other), take("Take 2", x.notes.clone())];
+        trim(&mut s, c, 6.0, 6.0);
+        assert_eq!(s.clip(c).unwrap().1.playing(), Some(1), "still the one playing");
+        let at = |s: &Set| s.clip(c).unwrap().1.notes.iter().map(|n| n.start).collect::<Vec<_>>();
+        let was = at(&s);
+        use_take(&mut s, c, 0);
+        assert_eq!(at(&s), was);
+    }
+
+    #[test]
+    fn trimming_keeps_a_sound_in_place() {
+        let mut s = Set::default();
+        let t = s.add_track_of("V", Kind::Audio, Instrument::kit());
+        let c = s.add_clip(t, 4.0, 4.0).unwrap();
+        let part = |offset| AudioPart { sound: 1, offset, ..Default::default() };
+        let take = |k, offset| Take { name: format!("Take {k}"), notes: vec![], audio: Some(part(offset)) };
+        let x = s.clip_mut(c).unwrap();
+        (x.audio, x.takes) = (Some(part(0.0)), vec![take(1, 0.0), take(2, 5.0)]);
+        // 120 bpm: a beat is half a second. Later, then from before the sound begins, then back.
+        for (start, want) in [(6.0, 1.0), (2.0, -1.0), (4.0, 0.0)] {
+            trim(&mut s, c, start, 8.0 - start);
+            let x = s.clip(c).unwrap().1;
+            assert!((x.audio.as_ref().unwrap().offset - want).abs() < 1e-9, "from beat {start}");
+            assert!((x.takes[1].audio.as_ref().unwrap().offset - 5.0 - want).abs() < 1e-9);
+            assert_eq!(x.playing(), Some(0));
+        }
+    }
+
+    #[test]
     fn moves_across_tracks_of_the_right_kind() {
         let (mut s, a, c) = set_with_clip();
         let au = s.add_track_of("Audio", Kind::Audio, Instrument::kit());
@@ -3062,6 +3115,32 @@ mod tests {
         let copies = duplicate(&mut s, &ids);
         assert_eq!(s.clip(copies[0]).unwrap().1.start, 14.0);
         assert_eq!(s.track(b).unwrap().clips.len(), 2);
+    }
+
+    #[test]
+    fn clips_moved_together_stay_as_they_were() {
+        let (mut s, a, c) = set_with_clip();
+        let b = s.add_track("B", Instrument::kit());
+        let d = s.add_clip(b, 8.0, 4.0).unwrap();
+        // As far as the first of them can go, and no closer together.
+        move_clips(&mut s, &[c, d], -6.0, -1, &[a, b], false);
+        assert_eq!((s.clip(c).unwrap().1.start, s.clip(d).unwrap().1.start), (0.0, 4.0));
+        assert_eq!((s.clip(c).unwrap().0.id, s.clip(d).unwrap().0.id), (a, b));
+    }
+
+    #[test]
+    fn a_cut_recording_stops_repeating_where_it_was() {
+        let mut s = Set::default();
+        let t = s.add_track_of("V", Kind::Audio, Instrument::kit());
+        let c = s.add_clip(t, 0.0, 4.0).unwrap();
+        s.clip_mut(c).unwrap().audio = Some(AudioPart { sound: 1, ..Default::default() });
+        set_looping(&mut s, c, true);
+        s.clip_mut(c).unwrap().length = 8.0;
+        let r = split(&mut s, c, 6.0).unwrap();
+        set_looping(&mut s, r, false);
+        let x = s.clip(r).unwrap().1;
+        // 120 bpm: beat 2 of it is a second in, and there are two beats left.
+        assert_eq!((x.audio.as_ref().unwrap().offset, x.length), (1.0, 2.0));
     }
 
     #[test]

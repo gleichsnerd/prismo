@@ -563,6 +563,9 @@ impl Player {
                 self.rebase(b.max(0.0));
                 self.release_all();
                 self.launch = None;
+                // Scripts are asked again from there.
+                self.pending.clear();
+                while self.script_in.as_mut().is_some_and(|rx| rx.pop().is_ok()) {}
             }
             Command::Launch(b) => {
                 if self.playing {
@@ -1323,11 +1326,17 @@ impl Player {
         if !self.playing {
             self.pending.clear();
         }
+        let set = &self.set;
+        let round = (set.looping && set.loop_end > set.loop_start && !set.punch && b0 < set.loop_end)
+            .then_some((set.loop_start, set.loop_end));
+        // One for the next time round the loop comes before the playhead, but it's sooner that way than it's
+        // late.
+        let next_round = |b: f64| round.is_some_and(|(from, to)| b >= from && (b - from) + (to - b0) < b0 - b);
         let mut k = 0;
         while k < self.pending.len() {
             let e = self.pending[k];
             let b = e.beat();
-            if block.frame(b) >= block.end() {
+            if block.frame(b) >= block.end() || next_round(b) {
                 k += 1;
                 continue;
             }

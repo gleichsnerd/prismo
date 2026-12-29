@@ -764,6 +764,35 @@ mod tests {
         assert!(w.tick(4.0, 8.0).is_empty());
     }
 
+    #[test]
+    fn a_loop_thats_changed_stays_on_the_grid() {
+        let mut w = Runtime::new();
+        w.run(r#"seq.loop("x", {every = 1}, function(t) t:play("A", 60) end)"#, "a").unwrap();
+        assert_eq!(w.tick(0.0, 3.0).len(), 3);
+        w.run(r#"seq.loop("x", {every = 4}, function(t) t:play("A", 62) end)"#, "b").unwrap();
+        assert_eq!(notes(&w.tick(3.0, 9.0)), [(4.0, 62), (8.0, 62)]);
+        w.run(r#"seq.loop("x", {every = 4, offset = 2}, function(t) t:play("A", 62) end)"#, "c").unwrap();
+        assert_eq!(notes(&w.tick(9.0, 20.0)), [(14.0, 62), (18.0, 62)]);
+    }
+
+    #[test]
+    fn a_loop_can_stop_itself() {
+        let mut w = Runtime::new();
+        w.run(r#"seq.loop("x", {every = 1}, function(t) t:play("A", 60); seq.stop("x") end)"#, "a").unwrap();
+        assert_eq!(notes(&w.tick(0.0, 4.0)), [(0.0, 60)]);
+    }
+
+    #[test]
+    fn between_two_sounds() {
+        let mut w = Runtime::new();
+        let cutoff = ParamInfo { id: "cut".into(), min: 0.0, max: 100.0, def: 50.0, choices: vec![] };
+        w.set_patches(vec![cutoff], HashMap::from([("Low".to_string(), vec![("cut".to_string(), 10.0)])]));
+        // Put back to where it starts, it isn't where the sound it's made from had it.
+        w.run(r#"p = patch.load("Low"); p.cut = 50; q = patch.new()"#, "a").unwrap();
+        assert_eq!(w.eval("patch.morph(p, q, 0.5):values().cut").unwrap(), "50");
+        assert_eq!(w.eval(r#"patch.morph(q, patch.load("Low"), -9):values().cut"#).unwrap(), "100", "no further than it goes");
+    }
+
     fn seq_stop(w: &mut Runtime) {
         w.stop();
     }
