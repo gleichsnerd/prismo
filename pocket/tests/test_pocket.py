@@ -151,6 +151,32 @@ class Tracks(unittest.TestCase):
         self.holding("A", "RIGHT", "RIGHT", "RIGHT")         # held and pushed: longer, and still there
         self.assertEqual((len(t.steps[0].notes), t.steps[0].gate), (2, 4.0))
 
+    def test_a_long_note_goes_on_showing_on_the_next_steps(self):
+        self.blank(1)
+        d, v = self.d, self.d.voices[1]
+        lane, r = v.lanes[0], pygame.Rect(0, 0, 640, 360)
+        lane.length = 48
+
+        def drawn(draw, row):
+            d.row = row
+            d.version += 1
+            surf = pygame.Surface(r.size)
+            draw(d, surf, r, self.app.theme)
+            return pygame.image.tobytes(surf, "RGB")
+
+        def with_gate(gate, **comps):
+            lane.edit(14, merge=False, on=True, notes=[d.pitch], velocity=.8, gate=gate, comps=comps)
+            return [[drawn(draw, row) for row in (16, 32)] for draw in (pt.draw_grid, pt.draw_close)]
+
+        short, over, far = with_gate(2.0), with_gate(6.0), with_gate(30.0)
+        for a, b, c in zip(short, over, far):
+            self.assertNotEqual(a[0], b[0])                  # four steps of it are on the second sixteen
+            self.assertEqual(a[1], b[1])                     # and none on the third
+            self.assertNotEqual(b[0], c[0])
+            self.assertNotEqual(a[1], c[1])                  # a longer one goes right across to it
+        self.assertEqual([s for s, _st in v.held_into(d.pattern_of(v), 16)], [14])
+        self.assertEqual(with_gate(6.0, repeat=2), short)    # repeats stay in their own step
+
     def test_drums_are_a_lane_a_pad(self):
         self.blank(0, pt.CLOSE)
         d, v = self.d, self.d.voices[0]

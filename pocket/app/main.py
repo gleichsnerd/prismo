@@ -186,6 +186,18 @@ def draw_grid(d, surf, r, t):
     sel = set(d.rows()) if d.mark is not None else ()
     small, mono = t.font("xs"), t.font("sm", "mono")
 
+    def shade(v, hits):
+        loud = max(st.velocity * (.55 + .45 * st.chance) for _n, st in hits)
+        return dim(GREY, .7) if d.muted(v) else dim(v.tint, .35 + .65 * loud)
+
+    def carried(v):
+        """The bar of the note held longest from the steps before these, as cell gives one: [] or [it]."""
+        held = v.held_into(d.pattern_of(v), bases[v.i])
+        if not held:
+            return []
+        s, st = max(held, key=lambda one: one[0] + one[1].gate)
+        return [(top, top + min(WINDOW, max(.4, s + st.gate - bases[v.i])) * h - 2, dim(shade(v, [(0, st)]), .6))]
+
     def cell(v, i):
         """One step's words, and a bar down its side for as long as it lasts: (top, bottom, colour) or None."""
         x, p, s, y, here, bar = x0 + v.i * w, d.pattern_of(v), bases[v.i] + i, top + i * h, v.i == d.col, None
@@ -193,8 +205,7 @@ def draw_grid(d, surf, r, t):
         if here and s in sel:
             pygame.draw.rect(surf, dim(v.tint, .24), (x, y, w - 3, h))
         if hits:
-            loud = max(st.velocity * (.55 + .45 * st.chance) for _n, st in hits)
-            c = dim(GREY, .7) if d.muted(v) else dim(v.tint, .35 + .65 * loud)
+            c = shade(v, hits)
             words(surf, small if v.drums else mono, cell_text(d, v, hits), x + 5, y + h / 2, c)
             if not v.drums:
                 bar = (y + 2, y + min(WINDOW - i, max(.4, hits[0][1].gate)) * h - 2, dim(c, .6))
@@ -216,7 +227,7 @@ def draw_grid(d, surf, r, t):
             x, here = x0 + v.i * w, v.i == d.col
             words(surf, small, short(v.name, 8), x + 2, r.y + 6, v.tint if here else dim(v.tint, .6))
             words(surf, small, letter(d.pattern_of(v)), x + w - 6, r.y + 6, WHITE if here else GREY, -1)
-            bars.append([b for i in range(min(WINDOW, v.length - bases[v.i])) if (b := cell(v, i))])
+            bars.append(carried(v) + [b for i in range(min(WINDOW, v.length - bases[v.i])) if (b := cell(v, i))])
             for a, b, c in bars[-1]:
                 pygame.draw.line(surf, c, (x + 1, a), (x + 1, b), 2)
         _grid.update(key=key, layer=surf.subsurface(r).copy(), bars=bars)
@@ -274,9 +285,19 @@ def draw_close(d, surf, r, t):
         if s >= v.length:
             pygame.draw.rect(surf, (8, 9, 15), (x + 1, r.y, w, r.h))
     p, off = d.pattern_of(v), [0, 0]
+
+    def shade(st):
+        return dim(GREY, .7) if d.muted(v) else dim(v.tint, (.35 + .65 * st.velocity) * (.5 + .5 * st.chance))
+
+    for s, st in v.held_into(p, win):                  # begun on the steps before these, and still going
+        for key in st.notes:
+            if key in y_of:
+                pygame.draw.rect(surf, shade(st), (x0, y_of[key] + 1, min(r.right - x0, max(3, (s + st.gate - win) * w - 1)), h - 3))
+            else:
+                off[key > shown[-1]] += 1
     for s in range(win, min(v.length, win + WINDOW)):
         for _n, st in v.hits(p, s):
-            c = dim(GREY, .7) if d.muted(v) else dim(v.tint, (.35 + .65 * st.velocity) * (.5 + .5 * st.chance))
+            c = shade(st)
             for key in st.notes:
                 x = x0 + (s - win) * w
                 if key not in y_of:

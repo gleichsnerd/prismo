@@ -136,6 +136,14 @@ class Voice:
         """[(lane, Step)] sounding at a step of a pattern."""
         return [(n, t.pattern_steps(p)[step]) for n, t in enumerate(self.lanes) if t.pattern_steps(p)[step].on]
 
+    def held_into(self, p: int, step: int) -> list:
+        """[(where it began, Step)] of the notes begun before a step of a pattern and still held at it."""
+        if self.drums or step >= self.lanes[0].pattern_length(p):
+            return []
+        steps = self.lanes[0].pattern_steps(p)
+        return [(s, st) for s, st in enumerate(steps[:step])
+                if st.on and s + st.gate > step and int(st.comps.get("repeat", 1)) == 1]     # repeats end with their step
+
     def used(self, p: int) -> bool:
         return any(t.pattern_used(p) for t in self.lanes)
 
