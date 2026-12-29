@@ -59,11 +59,13 @@ static inline void hl_put(float *ring, int n, int at, const float *in, int count
 }
 /* a line's next run, its delay going from d0 to d1 (as fx_cubic_read, one sample after another) */
 static inline void hl_drift(const float *ring, int n, int w, float d0, float d1, float *out, int count) {
-    float got[HL_RUN + 16];
+    float got[2 * HL_RUN];
     const float far = d0 > d1 ? d0 : d1;
     const int back = (int)far + 3;                       /* got[0] is this long before w */
-    hl_take(ring, n, hl_back(w, back, n), got, count + 8 < back ? count + 8 : back);
     const float step = (d1 - d0) / (float)count, base = (float)back - d0;
+    /* a delay that shrinks reads faster than it's played: a small hall's by up to a fifth, so 50 at most */
+    const int need = (int)(base + (float)(count - 1) * (1.f - step)) + 4;
+    hl_take(ring, n, hl_back(w, back, n), got, need < back ? need : back);
     const v4f half = v4f_splat(.5f), two = v4f_splat(2.f), c25 = v4f_splat(2.5f), c15 = v4f_splat(1.5f);
     v4f p = v4f_splat(base) + (v4f){0.f, 1.f, 2.f, 3.f} * v4f_splat(1.f - step);
     const v4f on = v4f_splat(4.f * (1.f - step));

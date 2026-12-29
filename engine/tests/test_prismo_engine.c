@@ -472,6 +472,35 @@ static void test_bad_numbers(void) {
     CHECK(fine);
 }
 
+/* leaves the stack full of a number, for the next call to find in anything it doesn't fill itself */
+static __attribute__((noinline)) void litter(float with) {
+    volatile float mess[16384];
+    for (int i = 0; i < 16384; i++) mess[i] = with;
+    (void)mess[0];
+}
+
+/* an effect hears its input and its past, never what was lying about in memory (a small hall did) */
+static void test_effects_fill_what_they_read(void) {
+    static float out[2][2 * 512];
+    float knobs[PRISMO_FX_KNOBS];
+    for (int t = 1; t < PRISMO_FX_TYPES; t++)
+        for (int size = 0; size < 3; size++) {
+            prismo_fx *f[2] = {prismo_fx_new(48000.f, 512), prismo_fx_new(48000.f, 512)};
+            for (int i = 0; i < PRISMO_FX_KNOBS; i++) knobs[i] = 0.5f;
+            knobs[0] = 0.5f * (float)size;
+            int same = 1;
+            for (int k = 0; k < 60; k++)
+                for (int w = 0; w < 2; w++) {
+                    for (int i = 0; i < 1024; i++) out[w][i] = k < 20 ? 0.3f * sinf(0.05f * (float)(k * 512 + i / 2)) : 0.f;
+                    litter(w ? 1e6f : 0.f);
+                    prismo_fx_process(f[w], t, out[w], 512, knobs, 1.f, 120.f, 20.f, 20000.f);
+                    if (w) same &= memcmp(out[0], out[1], sizeof out[0]) == 0;
+                }
+            CHECK(same);
+            prismo_fx_free(f[0]), prismo_fx_free(f[1]);
+        }
+}
+
 int main(void) {
     test_lifetime_and_params();
     test_playing();
@@ -484,6 +513,7 @@ int main(void) {
     test_standalone_effects();
     test_limiter();
     test_bad_numbers();
+    test_effects_fill_what_they_read();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }
