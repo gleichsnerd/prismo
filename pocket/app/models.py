@@ -5,9 +5,13 @@
 A track's source is then {"kind": "model", "model": "harp", "sound": "Elven court" or None}, and its
 sound that instrument's own controls. What they're called and what sounds they have is models.json,
 which tools/make_library.py brings from the DAW, so a song has the same ones in both.
+
+A drone can be given recordings, for any of its layers to play: its source then has
+"samples": [{"n": 1 to 4, "path": FILE, "note": 60.0}].
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import random
 from pathlib import Path
@@ -17,10 +21,14 @@ from studio import Dial, norm, percent
 GOT = json.loads((Path(__file__).resolve().parent / "models.json").read_text())
 MODELS = GOT["models"]
 LEVELS = GOT["levels"]                       # how much the DAW turns each of its own sounds up or down, in dB
+GIVE = 7300.0                                # what a drone's recording starts with, on its way in (Pocketry's)
 PAGE = "Controls"
 PLAIN = "Plain"                              # what one with no sounds of its own is listed as
 KITS = ("field", "forge")                    # these have a drum or a tool on each of the low keys
 RINGS = ("harp", "string", "struck")         # and these ring on under what's played next: they're light, so they may
+TAKES = {"drone": 4}                         # how many recordings of yours one can be given
+LAYERS = 4                                   # a drone's
+RECORDING = 7                                # what a layer's set to for its first recording; the next is one more
 OPENS = ("tone", "brightness", "chanter", "filter_cutoff", "hardness", "tension", "blat", "blare", "bite")
 
 
@@ -44,6 +52,52 @@ def known(source) -> bool:
     return isinstance(source, dict) and source.get("kind") == "model" and source.get("model") in MODELS
 
 
+def given(source) -> list:
+    """The recordings it's been given that make sense, in order."""
+    if not known(source):
+        return []
+    out = {}
+    for g in source.get("samples") or []:
+        try:
+            n, note = int(g["n"]), float(g.get("note", 60))
+            if 1 <= n <= TAKES.get(source["model"], 0) and 0 <= note <= 127:
+                out[n] = {"n": n, "path": str(g["path"]), "note": note}
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return [out[n] for n in sorted(out)]
+
+
+def with_given(source: dict, samples: list) -> dict:
+    out = {k: x for k, x in source.items() if k != "samples"}
+    return {**out, "samples": sorted(samples, key=lambda g: g["n"])} if samples else out
+
+
+def plays(values: dict, specs: dict, layer: int) -> int:
+    """The recording one of a drone's layers (from 1) plays, from 1; 0 if it's something else."""
+    pid = f"s{layer}_type"
+    return max(0, round(values.get(pid, specs[pid].default)) - RECORDING + 1)
+
+
+def layer_for(values: dict, specs: dict, n: int) -> int | None:
+    """The layer to play a new recording: one that's waiting for it, or the first that's silent."""
+    at = lambda pid: values.get(pid, specs[pid].default)                 # noqa: E731
+    waiting = next((k for k in range(1, LAYERS + 1) if plays(values, specs, k) == n), None)
+    return waiting or next((k for k in range(1, LAYERS + 1) if round(at(f"s{k}_type")) == 0 or at(f"s{k}_level") < .001), None)
+
+
+def give(engine, slot: str, n: int, sample, note: float) -> None:
+    """Put a recording in an instrument, or (None) take it out and give back its memory."""
+    head = (ctypes.c_float * 4)(GIVE, n - 1, round(note), 0)
+    frames = sample.frames if sample else 64
+    buf = (ctypes.c_float * (4 + frames))()
+    # It wants a whole note: what's left over is made up in how fast it's read.
+    head[3] = (sample.sample_rate if sample else 48000) * 2 ** ((round(note) - note) / 12)
+    ctypes.memmove(buf, head, 16)
+    if sample:
+        ctypes.memmove(ctypes.addressof(buf) + 16, sample.data, 4 * frames)
+    engine.load_sample(engine.slot(slot).index, buf, 4 + frames, head[3])
+
+
 def pages(model: str) -> list:
     """Its controls in fours, the ones that are its own first."""
     ids = [pid for pid, _name in MODELS[model]["controls"]]
@@ -55,14 +109,13 @@ def name_of(model: str, spec) -> str:
 
 
 def most(spec) -> float:
-    """As far as it goes. (The drone can play recordings, which there's no way to give it here.)"""
-    named = [c for c in spec.choices if not c.startswith("SAMPLE ")]
-    return spec.min + len(named) - 1 if named else spec.max
+    """As far as it goes."""
+    return spec.min + len(spec.choices) - 1 if spec.choices else spec.max
 
 
 def said(spec, x: float) -> str:
     if spec.choices:
-        return spec.choices[min(len(spec.choices) - 1, max(0, round(x - spec.min)))].capitalize()
+        return spec.choices[min(len(spec.choices) - 1, max(0, round(x - spec.min)))].replace("SAMPLE", "RECORDING").capitalize()
     if spec.unit == "note":
         return f"{('C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B')[round(x) % 12]}{round(x) // 12 - 1}"
     if spec.stepped:

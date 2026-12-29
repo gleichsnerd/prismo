@@ -445,6 +445,16 @@ impl Recorded {
     }
 }
 
+/// A recording a drone's been given, for any of its layers to play.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Given {
+    /// Which of its recordings it is, from 1.
+    pub n: u8,
+    pub path: String,
+    /// The MIDI note it sounds as it is (cents as the fraction).
+    pub note: f32,
+}
+
 /// What gear's names start with where sounds are listed.
 pub const GEAR: &str = "My gear · ";
 
@@ -532,6 +542,9 @@ pub enum Instrument {
         /// The track a vocoder speaks with.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         voice: Option<u64>,
+        /// The recordings a drone's been given, in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        samples: Vec<Given>,
     },
     /// A synth or drum machine outside the computer.
     Gear {
@@ -624,7 +637,7 @@ impl Instrument {
         // library itself would have it another way).
         let level = || crate::models::get(id)?.specs.iter().find(|p| p.id == "level");
         let values = sound.is_none().then(level).flatten().map(|p| (p.id.clone(), p.def)).into_iter().collect();
-        Instrument::Model { model: id.into(), sound: sound.map(Into::into), values, voice: None }
+        Instrument::Model { model: id.into(), sound: sound.map(Into::into), values, voice: None, samples: vec![] }
     }
     /// The same by what it's called: "Harp", or "Harp: Elven court".
     pub fn model_named(group: &str, name: &str) -> Option<Instrument> {
@@ -655,6 +668,31 @@ impl Instrument {
     }
     pub fn voice_mut(&mut self) -> Option<&mut Option<u64>> {
         if let Instrument::Model { voice, .. } = self { Some(voice) } else { None }
+    }
+    /// The recordings it's been given, and how many it can take.
+    pub fn given(&self) -> (&[Given], usize) {
+        match self {
+            Instrument::Model { model, samples, .. } => (samples, crate::models::get(model).map_or(0, |m| m.takes)),
+            _ => (&[], 0),
+        }
+    }
+    pub fn given_mut(&mut self) -> Option<&mut Vec<Given>> {
+        if let Instrument::Model { samples, .. } = self { Some(samples) } else { None }
+    }
+    /// The files of one's own it plays.
+    pub fn files(&self) -> Vec<&String> {
+        match self {
+            Instrument::Sampler { sample: Some(r), .. } => r.files(),
+            Instrument::Model { samples, .. } => samples.iter().map(|g| &g.path).collect(),
+            _ => vec![],
+        }
+    }
+    pub fn files_mut(&mut self) -> Vec<&mut String> {
+        match self {
+            Instrument::Sampler { sample: Some(r), .. } => r.files_mut(),
+            Instrument::Model { samples, .. } => samples.iter_mut().map(|g| &mut g.path).collect(),
+            _ => vec![],
+        }
     }
     pub fn kit() -> Instrument {
         Instrument::Kit { name: None, values: vec![] }
@@ -707,9 +745,10 @@ impl Instrument {
                 a == b && x == y
             }
             // (Whose voice it is, is the plan's to know.)
-            (Instrument::Model { model: a, sound: x, .. }, Instrument::Model { model: b, sound: y, .. }) => {
-                a == b && x == y
-            }
+            (
+                Instrument::Model { model: a, sound: x, samples: s, .. },
+                Instrument::Model { model: b, sound: y, samples: t, .. },
+            ) => a == b && x == y && s == t,
             (
                 Instrument::Sampler { instrument: a, sample: x, .. },
                 Instrument::Sampler { instrument: b, sample: y, .. },

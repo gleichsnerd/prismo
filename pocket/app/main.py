@@ -725,6 +725,39 @@ def Files(d, title, kinds, take):
 
 
 @component
+def Given(d):
+    """The recordings in the track's drone, for its layers to play."""
+    app, v = use_app(), d.voice
+    use_watch(lambda: d.version)
+    at, set_at = use_state(0)
+    have = {g["n"]: g for g in models.given(v.source)}
+    rows = []
+    for n in range(1, models.TAKES[v.model] + 1):
+        g = have.get(n)
+        rows.append((f"{n}  {Path(g['path']).stem}", f"sounds {d.key_name(round(g['note']))}") if g else (f"{n}", "choose a file"))
+
+    def go(i):
+        app.push(Files(d, f"Recording {i + 1}", tapes.KINDS, lambda path: d.give(path, i + 1)))
+
+    def on_button(ev):
+        if ev.kind == "release":
+            return False
+        if ev.button in ("LEFT", "RIGHT") and at + 1 in have:
+            d.tune_given(at + 1, 1 if ev.button == "RIGHT" else -1)
+        elif ev.button == "X" and ev.kind == "press" and at + 1 in have:
+            d.take_given(at + 1)
+        elif ev.button in ("B", "MENU") and ev.kind == "press":
+            app.pop()
+        elif ev.button == "START" and ev.kind == "press":
+            d.toggle(False)
+        else:
+            return False
+        return True
+    return Screen(List(rows, index=at, on_change=set_at, on_select=go), title="Recordings in the drone",
+                  hints="A choose   left right its note   X take out   B back", on_button=on_button)
+
+
+@component
 def Effects(d):
     """Akai effects and their programs, one to go after this track."""
     app, v = use_app(), d.voice
@@ -829,6 +862,8 @@ def Settings(d):
             app.toast("Put MPC plugins in user/VST2 Plugins" if d.rack.known.is_set() else "Still looking at the plugins", 5)
     rows = [("Sounds for this track", v.name, sound(lambda: app.push(Sounds(d))), None),
             ("A SoundFont, SFZ or MPC kit" if v.drums else "A SoundFont, SFZ or MPC program", "", sound(lambda: app.push(Files(d, "An instrument", instruments.KINDS, instrument))), None),
+            *([("Recordings in the drone", f"{len(models.given(v.source))} of {models.TAKES[v.model]}", sound(lambda: app.push(Given(d))), None)]
+              if v.model in models.TAKES else []),
             *([] if v.drums else [("A recording of yours", "WAV, FLAC, MP3 or OGG", sound(lambda: app.push(Files(d, "A recording", tapes.KINDS, d.bring))), None),
                                   ("Unfreeze this track" if v.frozen else "Freeze this track", "plays live again" if v.frozen else "for less work",
                                    sound(leave(lambda: d.thaw(v) if v.frozen else d.freeze(v))), None)]),

@@ -57,7 +57,10 @@ core:
     ([parameters.md](../instruments/docs/parameters.md)). `sound` is one of its
     presets in `instruments/presets` (left out: as the library has it), and
     `values` go on top. `voice` is for the vocoder: the track it speaks with,
-    left out for none.
+    left out for none. A drone can have `"samples": [{"n": 1, "path": FILE,
+    "note": 57.3}, ...]`: the recordings it's been given, 1 to 4, which its
+    layers play as SAMPLE 1 to 4. `path` is relative to the set's folder when
+    it's under it, and `note` is the note the recording sounds, cents and all.
   - `{"kind": "plugin", "path": FILE, "id": PLUGIN_ID, "name": NAME, "state":
     BASE64 or null, "values": [...]}`: a CLAP or VST3 plugin (by its file's
     extension), its state as the plugin saved it.

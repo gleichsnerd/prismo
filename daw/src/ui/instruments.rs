@@ -48,6 +48,11 @@ pub fn written(i: &Instrument) -> String {
             };
             format!("{OUTSIDE}{}", serde_json::to_string(&i).unwrap_or_default())
         }
+        Instrument::Model { samples, .. } if !samples.is_empty() => {
+            let mut i = i.clone();
+            i.values_mut().clear();
+            format!("{GIVEN}{}", serde_json::to_string(&i).unwrap_or_default())
+        }
         Instrument::Sampler { sample: Some(r), instrument, .. } if !r.zones.is_empty() => {
             format!("{SEVERAL}{instrument} · {}", serde_json::to_string(r).unwrap_or_default())
         }
@@ -71,7 +76,7 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
     if let Some(port) = label.strip_prefix(crate::model::GEAR) {
         return Some(Instrument::gear(port));
     }
-    if let Some(i) = label.strip_prefix(OUTSIDE) {
+    if let Some(i) = label.strip_prefix(OUTSIDE).or(label.strip_prefix(GIVEN)) {
         return serde_json::from_str(i).ok();
     }
     if let Some(r) = label.strip_prefix(SEVERAL) {

@@ -181,6 +181,10 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
                     instrument["sound"] = v.source["sound"]
                 else:                                 # it says how loud it is, as the DAW's own do
                     instrument["values"] = [[k, x] for k, x in sorted({**base, **v.sound}.items())]
+                for g in models.given(v.source):
+                    path = desk.app.resolve(g["path"])
+                    files.append(path)
+                    instrument.setdefault("samples", []).append({**g, "path": f"{folder}/{place(path)}"})
             elif v.source:
                 values = [] if v.akai else [[k, x] for k, x in sorted(v.sound.items())]
                 if v.source["kind"] in ("font", "akai"):          # not something Prismo has: its notes go, to a piano of its own
@@ -308,6 +312,15 @@ def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VE
         if source["sound"] and source["sound"] not in models.MODELS[i["model"]]["sounds"]:
             lost.add(f"{source['sound']}'s sound")
             source["sound"] = None
+        have = []
+        for g in models.given(i):
+            path = Path(g["path"])
+            path = path if path.is_absolute() else folder / path
+            if path.is_file():
+                have.append({**g, "path": desk.app.relative(tapes.bring(path, desk.app.user_dir / "recordings"))})
+            else:
+                lost.add(path.name)
+        source = models.with_given(source, have)
         specs = desk.model_specs[i["model"]]
         got = {k: min(specs[k].max, max(specs[k].min, x)) for k, x in {**models.base(source), **values}.items() if k in specs}
         return got, source, source["sound"] or t["name"], models.MODELS[i["model"]]["group"]

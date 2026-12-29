@@ -177,6 +177,11 @@ fn instrument(inst: &mut Instrument) {
             (z.soft, z.hard) = (z.soft.min(127), z.hard.min(127));
         }
     }
+    let takes = inst.given().1;
+    if let Some(given) = inst.given_mut() {
+        given.retain(|g| (1..=takes).contains(&(g.n as usize)));
+        given.iter_mut().for_each(|g| g.note.within(0.0, 127.0, 60.0));
+    }
     let specs = crate::params::instrument(inst);
     values(inst.values_mut(), specs);
 }
