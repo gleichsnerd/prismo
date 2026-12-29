@@ -1050,6 +1050,178 @@ class Tracks(unittest.TestCase):
         self.assertEqual(d.params["punch.effect"].value, 0)
 
     # -- anything at all -----------------------------------------------------------------------------
+    # -- what went wrong once ------------------------------------------------------------
+    def notes_sent(self, slot, beats):
+        """How many notes the song gives a slot in its first beats, from the top."""
+        d, got = self.d, []
+        d.seq.jump_to_part(0)
+        d.music.play(count_in=0)
+        real, index = self.engine.note_on, self.engine.slot(slot).index
+        try:
+            self.engine.note_on = lambda n, v, slot=0, when=None, **k: got.append(slot) or True
+            d.seq.advance(d.music.transport.frame_at(beats - .1))
+        finally:
+            self.engine.note_on = real
+            d.stop()
+        return got.count(index)
+
+    def test_silent_in_one_part_is_heard_in_the_others(self):
+        self.blank()
+        d = self.d
+        self.press("A")
+        d.page = pt.SONG
+        self.press("X")                                      # the same again
+        d.part = 0
+        d.set_mute(d.voices[1], True)
+        d.seq.song_mode = True
+        for part in (0, 1):                                  # whichever's on screen
+            d.part = part
+            d.sync()
+            self.assertEqual(self.notes_sent("t1", 8), 1, part)
+        d.part, d.seq.song_mode = 0, False
+        d.sync()
+        self.assertTrue(d.voices[1].lanes[0].mute)           # round and round, the part's own
+        taken = []
+        with mock.patch.object(d.music, "bounce", lambda **k: taken.append((d.seq.song_mode, [t.mute for t in d.seq.tracks]))):
+            pt.render(d)                                     # and the WAV's as the song is
+            d.part, d.page, d.view = 1, pt.SOUND, "Player"
+            d.sync()
+            self.assertIs(d.toying, d.voices[1])
+            pt.render(d)
+        for whole, mutes in taken:
+            self.assertTrue(whole)
+            self.assertFalse(any(mutes))
+        self.assertFalse(d.seq.song_mode)
+
+    def test_a_damaged_set_leaves_the_song_alone(self):
+        d, here = self.d, Path(self.tmp.name)
+        good = json.loads(prismo_set.save(d, here / "good.prismo")[0].read_text())
+        d.voices[1].lanes[0].edit(0, on=True, notes=[41])
+        was, name = self.song(), self.app.project_name
+
+        def no_key(x):
+            next(c for t in x["tracks"] for c in t["clips"] if c["notes"])["notes"][0].pop("key")
+        for wrong in (lambda x: x["tracks"][2].update(automation=[{"target": {"of": "send"}, "points": [{"beat": 0, "value": 0}]}]),
+                      lambda x: x["tracks"].append("a track"), no_key, lambda x: x.update(tempo="fast"),
+                      lambda x: x["master"].update(devices=[7])):
+            x = json.loads(json.dumps(good))
+            wrong(x)
+            (here / "bad.prismo").write_text(json.dumps(x))
+            pt.open_set(d, here / "bad.prismo")
+            self.assertIn("can't be opened", self.app._toast[0])
+            self.assertEqual((self.song(), self.app.project_name), (was, name))
+
+    def test_opening_the_song_thats_open_keeps_whats_not_saved(self):
+        self.blank()
+        self.press("A")
+        self.app.save("Mine")
+        time.sleep(.02)
+        self.press("DOWN", "A")
+        self.app.push(pt.Settings(self.d))
+        self.app.push(pt.Songs(self.d))
+        self.press("A")
+        self.assertEqual(self.app.project_name, "Mine")
+        self.assertTrue(self.d.voices[1].lanes[0].steps[1].on)
+
+    def test_an_edit_to_many_steps_is_undone_at_once(self):
+        self.blank()
+        t = self.d.voices[1].lanes[0]
+        self.press(*"A DOWN A DOWN A DOWN A".split())
+        self.d.mark = 0
+        for which, at in ((0, (0, 1, 2, 3)), (1, (0, 1, 2, 3)), (2, (0, 1))):
+            self.d.dialset[pt.GRID] = which
+            for i in at:
+                self.app.history.seal()
+                was = [s.to_dict() for s in t.steps]
+                for x in (.9, .8, .7):
+                    self.d.turn(i, x)
+                self.assertTrue(all(t.steps[r].to_dict() != was[r] for r in range(4)), (which, i))
+                self.app.undo()
+                self.assertEqual([s.to_dict() for s in t.steps], was, (which, i))
+        self.d.page = pt.CLOSE
+        self.holding("A", "RIGHT")
+        self.assertEqual([s.gate for s in t.steps[:4]], [2.0] * 4)
+        self.app.undo()
+        self.assertEqual([s.gate for s in t.steps[:4]], [1.0] * 4)
+
+    def test_lengths_go_up_and_down_a_step_at_a_time(self):
+        self.blank(2, pt.CLOSE)
+        self.press("A")
+        got = []
+        for b in ("RIGHT", "LEFT", "LEFT", "LEFT", "RIGHT", "RIGHT"):
+            self.holding("A", b)
+            got.append(self.d.step().gate)
+        self.assertEqual(got, [2.0, 1.0, .5, .5, 1.0, 2.0])
+        self.d.lane().edit(0, gate=.2)
+        self.holding("A", "LEFT")
+        self.assertEqual(self.d.step().gate, .2)             # shorter never makes it longer
+
+    def test_a_hit_takes_its_own_controls_to_another_pad(self):
+        self.blank(0)
+        d = self.d
+        self.press("A")
+        d.lane().edit(0, locks={"kick.p1_tune": 5.0}, offset=.2)
+        self.holding("A", "UP")
+        st = d.voices[0].lanes[1].steps[0]
+        self.assertEqual((st.locks, st.offset), ({"kit.p2_tune": 5.0}, .2))
+        self.holding("A", "DOWN")
+        self.assertEqual(d.voices[0].lanes[0].steps[0].locks, {"kick.p1_tune": 5.0})
+
+    def test_steps_pasted_onto_another_kind_of_track(self):
+        self.blank()
+        d = self.d
+        self.press("A")
+        d.lane().edit(0, locks={"t1_ch.send_a": .9, "t1.f1_cutoff": 500.0})
+        d.copy()
+        for col, group in ((2, "Real"), (3, "Wind")):
+            v = d.voices[col]
+            e = next(s for s in d.all_sounds() if s[0] == group and isinstance(s[2], dict) and "source" in s[2])
+            d.use(v, e[1], group)
+            d.col = col
+            d.settle()
+            d.paste()
+            self.assertEqual(d.step().locks, {f"{v.strips[0]}.send_a": .9})
+        d.step().locks[f"{v.slot}.f1_cutoff"] = 500.0        # as songs from before this have
+        prismo_set.build(d)
+
+    def test_the_pump_goes_to_the_daw_and_back_and_is_undone(self):
+        d = self.d
+        d.set_pump(.3)
+        d.params.set("t4_ch.duck", 9.0)
+        ducks = {f"{s}.duck": d.params[f"{s}.duck"].value for s in ("t1_ch", "t2_ch", "t3_ch", "t4_ch", "room_bus")}
+        path, _lost = prismo_set.save(d, Path(self.tmp.name) / "p.prismo")
+        self.app.history.clear()
+        d.page = pt.SONG
+        for x in (.8, .85, .9):
+            d.turn(3, x)
+        self.assertNotAlmostEqual(d.params["t4_ch.duck"].value, 9.0)
+        self.app.undo()
+        self.assertAlmostEqual(d.pump, .3)
+        for pid, x in ducks.items():
+            self.assertAlmostEqual(d.params[pid].value, x, 3)
+        self.app.redo()
+        self.assertAlmostEqual(d.pump, .9)
+        prismo_set.read(d, path)
+        for pid, x in ducks.items():
+            self.assertAlmostEqual(d.params[pid].value, x, 3, pid)
+
+    def test_a_dial_for_all_of_it_is_one_undo(self):
+        d = self.d
+        d.page, d.col = pt.MIX, 7
+        for i in range(4):
+            self.app.history.clear()
+            was = {k: v for k, v in d.params.to_dict().items() if k.partition(".")[0] in ("echo", "room", "glue")}
+            for x in (.1, .15, .2):
+                d.turn(i, x)
+            self.app.undo()
+            self.assertEqual({k: d.params[k].value for k in was}, was, i)
+            self.assertFalse(self.app.history.can_undo)
+
+    def test_a_new_song_has_new_toys(self):
+        self.d.voices[1].toy.toy = "Rain"
+        self.d.fresh()
+        self.assertEqual(self.d.voices[1].toy.toy, "Dots")
+
     def test_buttons_at_random(self):
         dice, d = random.Random(7), self.d
         buttons = ("UP", "DOWN", "LEFT", "RIGHT", "A", "B", "X", "Y", "L1", "R1", "L2", "R2", "START", "SELECT")

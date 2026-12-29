@@ -16,6 +16,7 @@ from pathlib import Path
 import effects
 import kits
 import models
+from desk import PUMP
 from studio import WAVE, library
 
 from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
@@ -23,6 +24,7 @@ from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
 
 ECHO, ROOM = 90, 91              # the returns' ids
 SILENT = -60.0
+DUCK_FROM, DUCK_BY = -18.0, .6    # a compressor's threshold, for a track that makes room for the kick by so many dB
 VERSION = 3                      # of the format: the newest it reads, and what it writes
 
 
@@ -46,6 +48,8 @@ def notes_of(desk, voice, lane, part: int, start: float) -> tuple:
         for pid, value in st.locks.items():
             if pid.partition(".")[0] not in (*voice.slots, *voice.strips):
                 continue                             # left from another sound the track had
+            if pid not in desk.params:
+                continue
             locks.append((pid, at, end, value))
         if not st.on:
             continue
@@ -132,7 +136,7 @@ def build(desk, folder: str = "Recordings") -> tuple:
         if amount < .3:
             return []
         return [{"id": next(ids), "kind": "compressor", "on": True, "sidechain": 1,
-                 "params": [-18.0 - amount * .6, 3.0, .5, prm[f"{strip}.duck_release"].value, 6.0, 0.0, 1.0]}]
+                 "params": [DUCK_FROM - amount * DUCK_BY, 3.0, .5, prm[f"{strip}.duck_release"].value, 6.0, 0.0, 1.0]}]
 
     for v in desk.voices:
         for part_of in (("Kick", v.lanes[:1], "kick_ch"), (f"{v.name} drums", v.lanes[1:], "kit_ch")) if v.drums else \
@@ -333,6 +337,14 @@ def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VE
     return desk.sound_of(next(s for s in desk.all_sounds() if s[1] == name))[0], None, name, group
 
 
+def _duck(t: dict) -> float:
+    """How many dB a set's track makes room for the kick by."""
+    for d in t.get("devices") or []:
+        if d["kind"] == "compressor" and d.get("sidechain") and d.get("on", True) and d.get("params"):
+            return min(PUMP, max(0.0, (DUCK_FROM - d["params"][0]) / DUCK_BY))
+    return 0.0
+
+
 def read(desk, path) -> list:
     """Open a set here: its notes on the nearest steps, its time cut into parts, its sounds, its
     faders. What was made here comes back as it was. Returns what couldn't come."""
@@ -372,8 +384,12 @@ def read(desk, path) -> list:
                         prm.set(f"{effects.SLOTS[d['kind']]}_bus.level", max(-70.0, min(6.0, float(t.get("volume", 0)))))
         if not any(d["kind"] == effects.GLUE and d.get("on", True) for d in (doc.get("master") or {}).get("devices") or []):
             effects.unglued(prm)
-        if not any(d["kind"] == "compressor" and d.get("sidechain") for t in doc["tracks"] for d in t.get("devices") or []):
-            desk.set_pump(0.0)                       # nothing in it makes room for the kick
+        pumps = {"room_bus": max([_duck(t) for t in doc["tracks"] if returns.get(t.get("id")) == "send_b"], default=0.0),
+                 **{desk.voices[k + 1].strips[0]: _duck(t) for k, t in enumerate(synths)}}
+        desk.set_pump(min(1.0, max(pumps["room_bus"] / .7, *pumps.values()) / PUMP))
+        for strip, amount in pumps.items():          # each by its own compressor
+            prm.set(f"{strip}.duck", amount)
+            prm.set(f"{strip}.duck_from", 8 if amount else 0)
         song = [SongEntry({t.name: 0 for t in seq.tracks}, 1) for _ in cuts]
         for v, from_ in [(desk.voices[0], drums)] + [(desk.voices[k + 1], [t]) for k, t in enumerate(synths)]:
             if not from_:
