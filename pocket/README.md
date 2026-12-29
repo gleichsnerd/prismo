@@ -8,11 +8,15 @@ cd pocket
 make run        # in a window on this computer
 make test
 make package    # build/dist/prismo-linux-aarch64.zip
+make brick      # the same, then onto your Brick
 ```
 
 It needs Python 3 with pygame (`PYTHON=` says which); `make test` needs numpy too, and `make package` ziglang.
 
-To put it on a Brick, unzip the package in the firmware's ports folder. Your sounds and songs there stay.
+`make brick` builds the package and puts it on a Brick running KNULLI, over Wi-Fi. It needs
+[uv](https://docs.astral.sh/uv/), which brings the Python, pygame and ziglang. Close Prismo on the Brick first. If
+`KNULLI.local` isn't found, give the address: `make brick BRICK=root@192.168.1.20`. By hand, unzip the package in the
+firmware's ports folder. Either way, your sounds and songs there stay.
 
 ## What it's built from
 

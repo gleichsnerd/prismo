@@ -5,15 +5,19 @@
 #   make clean
 #   make <part>    engine, sampler, kit, instruments, plugin, daw (wish once it exists)
 #   make pocket    the handheld app, which only builds with access to Pocketry: see pocket/README.md
+#   make brick     build the handheld app and put it on your Brick
 
 PARTS := $(filter-out pocket,$(patsubst %/Makefile,%,$(wildcard */Makefile)))
 
-.PHONY: all test clean pocket $(PARTS)
+.PHONY: all test clean pocket brick $(PARTS)
 
 all: $(PARTS)
 
 $(PARTS) pocket:
 	$(MAKE) -C $@
+
+brick:
+	$(MAKE) -C pocket brick
 
 test:
 	@for p in $(PARTS); do echo "== $$p"; $(MAKE) -C $$p test || exit 1; done
