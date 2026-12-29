@@ -429,7 +429,7 @@ def draw_mix(d, surf, r, t):
         rail = box.x + 15
         pygame.draw.line(surf, (38, 42, 56), (rail, top), (rail, top + tall))
         if i == 7:
-            got = [min(1.0, x_) for x_ in d.audio.engine.peaks()]
+            got = [min(1.0, x_) for x_ in d.outlet.peaks()]
             place, off, solo = .75, False, False
         else:
             v = d.voices[i]
@@ -834,6 +834,7 @@ def Settings(d):
             ("Undo", app.history.undo_label or "nothing", app.undo, None), ("Redo", app.history.redo_label or "nothing", app.redo, None),
             ("Key", NOTES[d.key], lambda: key(1), key), ("Scale", SCALES[d.scale][0], lambda: scale(1), scale),
             ("Tempo", f"{d.music.transport.bpm:.0f}", lambda: tempo(1), tempo),
+            ("Listening on", d.outlet.way, lambda: d.outlet.step(1), d.outlet.step),
             ("Save the song", app.project_name, lambda: app.push(TextEntry("Save as", app.project_name, app.save)), None),
             ("Open a song", "", lambda: app.push(Songs(d)), None), ("New song", "", new, None), ("The song it came with", "", demo, None),
             ("Make a WAV", "the whole song", leave(lambda: render(d)), None),
@@ -886,11 +887,17 @@ def render(d) -> None:
     d.stop()
     d.seq.song_mode = True
     d.app.toast("Making the WAV...", 30)
+    d.outlet.stand_aside(True)
 
     def done(result):
+        d.outlet.stand_aside(False)
         d.seq.song_mode = False
         d.app.toast(f"Made {Path(result[0]).name} in user/bounces" if result and not isinstance(result, BaseException) else "The WAV couldn't be made", 5)
-    d.music.bounce(background=True, done=done, tail=4.0)
+    try:
+        d.music.bounce(background=True, done=done, tail=4.0)
+    except BaseException:
+        d.outlet.stand_aside(False)
+        raise
 
 
 def to_prismo(d) -> None:

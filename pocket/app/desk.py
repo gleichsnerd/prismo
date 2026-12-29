@@ -28,6 +28,7 @@ import freeze
 import kits
 import models
 import tapes
+from heard import Heard
 from live import Live
 from player import DOTS, SCALES, TOYS, Player
 from studio import BLEND, Dial, HUES, LIGHT, MOTION, PLAYER, SHAPE, SPACE, SURPRISE, WAVE, Studio, library, norm, percent, shares
@@ -56,7 +57,7 @@ GROUPS = ("Yours", "Real", "Akai", "Bass", "Keys", "Pad", "Lead", "Pluck", "Effe
 FACTORY = {"Reese": ("Bass", "Growling bass"), "Wobble": ("Bass", "Wobble"), "Glass pad": ("Pad", "Glass pad"),
            "Wide saws": ("Lead", "Wide saws"), "Pluck": ("Pluck", "Pluck"), "Comb bell": ("Keys", "Bell")}
 LOW = ("Upright piano", "Grand piano", "Pipe organ", "Harp", "Saxophone", "Harmonica", "Marimba", "Vibraphone", "Strumstick")
-OCTAVES = {"Bass": 1, "Pad": 3, "Keys": 3, "Lead": 4, "Pluck": 3, "Effect": 3, "Akai": 3,
+OCTAVES = {"Bass": 2, "Pad": 3, "Keys": 3, "Lead": 4, "Pluck": 3, "Effect": 3, "Akai": 3,
            "Strings": 3, "Wind": 3, "Organ": 3, "Struck": 4, "Animals": 2, "Drone": 2, "Synth": 3}
 START = (("Bass", "Round bass"), ("Pad", "Film strings"), ("Keys", "Glass keys"), ("Lead", "Soft flute"),
          ("Pluck", "Echo pluck"), ("Pad", "Voices"))
@@ -233,6 +234,7 @@ class Desk:
             audio.add("prismo_comp", "glue", "master")
             audio.add("prismo_limiter", "ceiling", "master")
             audio.add_punch_in("punch")
+            self.outlet = Heard(audio)
             for n in range(SYNTHS):
                 audio.set_polyphony(f"t{n + 1}", VOICES)
         self.params = audio.params
@@ -256,10 +258,10 @@ class Desk:
             home.mkdir(parents=True, exist_ok=True)
         self.kit_specs = {p.id: p for p in audio.engine.slot("kit").module.params}
         self.studio = Studio(specs)
-        self.sounds = [(g, n, self.studio.clean(v)) for g, n, v in library()]
+        self.sounds = [(g, n, self.levelled(n, self.studio.clean(v))) for g, n, v in library()]
         for p in audio.presets.list("prism"):
             if p.factory and p.name in FACTORY:
-                self.sounds.append((*FACTORY[p.name], self.studio.clean(p.read()["values"])))
+                self.sounds.append((*FACTORY[p.name], self.levelled(p.name, self.studio.clean(p.read()["values"]))))
         self.sounds += models.sounds()
         self.waves = Waves(self.studio)
         self.corners = [(n, next(x for g, m, x in self.sounds if m == n)) for n in CORNERS]
@@ -857,6 +859,11 @@ class Desk:
         real += [("Akai", p.name, {"source": {"kind": "akai", "uid": p.uid, "name": p.name, "program": 0}}) for p in self.rack.all(False)]
         real += [e for f, got in self.tapes.shelf for e in self.from_file(f, got, False)]
         return yours + real + sorted(self.sounds, key=lambda s: GROUPS.index(s[0]))
+
+    def levelled(self, name: str, values: dict) -> dict:
+        """One of the DAW's sounds, as loud beside the others as the DAW has it."""
+        by = models.LEVELS.get(name)
+        return {**values, "out_gain": self.studio.at(values, "out_gain") + by} if by else values
 
     def from_file(self, path: Path, choices: list, drums: bool) -> list:
         """What a file has for a track, as all_sounds has them. (An .sfz doesn't say if it's drums, so it's for both.)"""
@@ -1669,7 +1676,7 @@ class Desk:
             self._load_at, self._load_said = self.now, self.audio.engine.load()
         self.sync()
         self._look()
-        self.level = max(min(1.0, max(self.audio.engine.peaks()) * 1.6), self.level * .88)
+        self.level = max(min(1.0, max(self.outlet.peaks()) * 1.6), self.level * .88)
         v = self.voices[min(self.col, 6)]
         if not v.drums and not v.source:
             self.swing = (self.swing + dt * self.studio.speed(v.sound, self.music.transport.bpm)) % 1000

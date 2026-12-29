@@ -11,7 +11,7 @@ from pocketry.audio.sequencing.sequencer import SongEntry, Step
 
 _AT = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 CHORDS = (("A", "A3 C4 E4"), ("F", "A3 C4 F4"), ("D", "A3 D4 F4"), ("E", "G3 B3 E4"))
-ROOTS = (33, 29, 26, 28)
+ROOTS = (45, 41, 38, 40)
 
 
 def n(name: str) -> int:
