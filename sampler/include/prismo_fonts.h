@@ -100,7 +100,7 @@ PRISMO_SAMPLER_API int prismo_font_give(const prismo_font_sound *x, prismo_sampl
 /* The sound as JSON, so that nobody has to know how the structures above are laid out:
  * {"missing": 0, "values": {ID: VALUE}, "sources": [{"path", "packed", "channels", "frames", "rate"}],
  *  "places": [{"source", "rests", "root", "tune", "key_track", "key_lo", "key_hi", "vel_lo", "vel_hi", "gain_db", "pan",
- *              "start", "end", "loop_mode", "loop_start", "loop_end", "loop_fade", "trigger", "one_shot",
+ *              "key_fade_lo", "key_fade_hi", "vel_fade_lo", "vel_fade_hi", "start", "end", "loop_mode", "loop_start", "loop_end", "loop_fade", "trigger", "one_shot",
  *              "rr_group", "rr_slot", "choke_group"}]}
  * It's the sound's, and gone with it. NULL if memory runs out. */
 PRISMO_SAMPLER_API const char *prismo_font_json(prismo_font_sound *x);

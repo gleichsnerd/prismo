@@ -75,6 +75,7 @@ static void put_place(text *t, const prismo_font_place *p) {
         double v;
     } all[] = {{"source", p->source}, {"rests", p->rests}, {"root", z->root}, {"tune", z->tune}, {"key_track", z->key_track},
                {"key_lo", z->key_lo}, {"key_hi", z->key_hi}, {"vel_lo", z->vel_lo}, {"vel_hi", z->vel_hi}, {"gain_db", z->gain_db},
+               {"key_fade_lo", z->key_fade_lo}, {"key_fade_hi", z->key_fade_hi}, {"vel_fade_lo", z->vel_fade_lo}, {"vel_fade_hi", z->vel_fade_hi},
                {"pan", z->pan}, {"start", z->start}, {"end", z->end}, {"loop_mode", z->loop_mode}, {"loop_start", z->loop_start},
                {"loop_end", z->loop_end}, {"loop_fade", p->loop_fade}, {"trigger", z->trigger}, {"one_shot", z->one_shot},
                {"rr_group", z->rr_group}, {"rr_slot", z->rr_slot}, {"choke_group", z->choke_group}};
@@ -147,7 +148,6 @@ static void whole(numbers *n, int *x) {
 }
 
 static void all_of(numbers *n, prismo_sampler_zone *z, prismo_sampler_shape *s, prismo_sampler_motion *m) {
-    real(n, &z->key_fade_lo), real(n, &z->key_fade_hi), real(n, &z->vel_fade_lo), real(n, &z->vel_fade_hi);
     whole(n, &z->trigger), real(n, &z->release_decay_db);
     float *shape[] = {&s->delay, &s->amp_attack, &s->amp_hold, &s->amp_decay, &s->amp_release, &s->amp_sustain, &s->vel_amp, &s->cutoff,
                       &s->resonance, &s->fenv_amount, &s->fenv_attack, &s->fenv_decay, &s->fenv_release, &s->fenv_sustain};
