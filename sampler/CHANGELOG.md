@@ -2,6 +2,9 @@
 
 ## Unreleased (0.3.0)
 
+- `prismo_fonts.h`: SoundFonts (.sf2, .sf3) and .sfz files read for the sampler, in `fonts/`. It was the DAW's own,
+  in Rust; now the DAW and the Brick app read them with the same code.
+- `make sanitize` runs the tests under the address and undefined behaviour sanitizers.
 - `prismo_sampler_shape_zone`: a zone can have envelopes, a filter and a wait of its own, as so much
   more or less than the instrument's. The instrument's controls still turn all of them together.
 - `prismo_sampler_move_zone`: a zone can have three LFOs of its own (vibrato, tremolo, the filter's) and

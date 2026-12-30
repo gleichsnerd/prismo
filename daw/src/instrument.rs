@@ -400,7 +400,7 @@ impl Running {
     /// Where a controller is when nothing moves it.
     pub fn rest(&self, ctl: Ctl) -> f32 {
         match (ctl, &self.engine) {
-            (Ctl::Cc(n), Engine::Sampler(_, Some(font))) => font.begins(n).unwrap_or(ctl.rest()),
+            (Ctl::Cc(n), Engine::Sampler(_, Some(font))) => font.begins(n),
             _ => ctl.rest(),
         }
     }

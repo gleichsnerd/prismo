@@ -136,9 +136,6 @@ pub struct prismo_sampler_shape {
     pub fenv_sustain: c_float,
 }
 
-pub const PRISMO_SAMPLER_TRIGGER_CONTROL: c_int = 2;
-pub const PRISMO_SAMPLER_MAX_ROUTES: usize = 64;
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct prismo_sampler_lfo {
@@ -175,6 +172,36 @@ pub struct prismo_sampler_route {
     pub both_ways: c_int,
     pub by: c_int,
     pub amount: c_float,
+}
+
+#[repr(C)]
+pub struct prismo_font {
+    _p: [u8; 0],
+}
+#[repr(C)]
+pub struct prismo_font_sound {
+    _p: [u8; 0],
+}
+
+#[repr(C)]
+pub struct prismo_font_source {
+    pub path: *const c_char,
+    pub packed: c_int,
+    pub channels: c_int,
+    pub frames: c_int,
+    pub rate: c_float,
+}
+
+#[repr(C)]
+pub struct prismo_font_place {
+    pub source: c_int,
+    pub rests: c_int,
+    pub loop_fade: c_float,
+    pub zone: prismo_sampler_zone,
+    pub shape: prismo_sampler_shape,
+    pub motion: prismo_sampler_motion,
+    pub routes: *const prismo_sampler_route,
+    pub route_count: c_int,
 }
 
 #[repr(C)]
@@ -278,14 +305,37 @@ unsafe extern "C" {
         sample_rate: c_float,
     ) -> c_int;
     pub fn prismo_sampler_sample_count(s: *const prismo_sampler) -> c_int;
-    pub fn prismo_sampler_shape_zone(s: *mut prismo_sampler, index: c_int, shape: *const prismo_sampler_shape)
-    -> c_int;
-    pub fn prismo_sampler_move_zone(s: *mut prismo_sampler, index: c_int, m: *const prismo_sampler_motion) -> c_int;
-    pub fn prismo_sampler_route_zone(
+    pub fn prismo_font_open(path: *const c_char, why: *mut c_char, size: c_int) -> *mut prismo_font;
+    pub fn prismo_font_close(f: *mut prismo_font);
+    pub fn prismo_font_count(f: *const prismo_font) -> c_int;
+    pub fn prismo_font_id(f: *const prismo_font, i: c_int) -> *const c_char;
+    pub fn prismo_font_name(f: *const prismo_font, i: c_int) -> *const c_char;
+    pub fn prismo_font_file_count(f: *mut prismo_font) -> c_int;
+    pub fn prismo_font_file(f: *const prismo_font, i: c_int) -> *const c_char;
+    pub fn prismo_font_read(
+        f: *mut prismo_font,
+        id: *const c_char,
+        why: *mut c_char,
+        size: c_int,
+    ) -> *mut prismo_font_sound;
+    pub fn prismo_font_sound_free(x: *mut prismo_font_sound);
+    pub fn prismo_font_source_count(x: *const prismo_font_sound) -> c_int;
+    pub fn prismo_font_source_at(x: *const prismo_font_sound, i: c_int) -> *const prismo_font_source;
+    pub fn prismo_font_audio(x: *const prismo_font_sound, i: c_int, out: *mut c_float) -> c_int;
+    pub fn prismo_font_packed(x: *const prismo_font_sound, i: c_int, out: *mut c_void) -> c_int;
+    pub fn prismo_font_place_count(x: *const prismo_font_sound) -> c_int;
+    pub fn prismo_font_place_at(x: *const prismo_font_sound, i: c_int) -> *const prismo_font_place;
+    pub fn prismo_font_missing(x: *const prismo_font_sound) -> c_int;
+    pub fn prismo_font_value_count(x: *const prismo_font_sound) -> c_int;
+    pub fn prismo_font_value_id(x: *const prismo_font_sound, i: c_int) -> *const c_char;
+    pub fn prismo_font_value(x: *const prismo_font_sound, i: c_int) -> c_float;
+    pub fn prismo_font_begins(x: *const prismo_font_sound, controller: c_int) -> c_float;
+    pub fn prismo_font_listens(x: *const prismo_font_sound, controller: c_int) -> c_int;
+    pub fn prismo_font_give(
+        x: *const prismo_font_sound,
         s: *mut prismo_sampler,
-        index: c_int,
-        routes: *const prismo_sampler_route,
-        count: c_int,
+        samples: *const c_int,
+        rates: *const c_float,
     ) -> c_int;
     pub fn prismo_sampler_sustain(s: *mut prismo_sampler, down: c_int);
     pub fn prismo_sampler_control(s: *mut prismo_sampler, from: c_int, value: c_float);

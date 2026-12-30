@@ -177,6 +177,14 @@ fn play_with(path: &Path, choice: &Choice, note: i32, hit: f32, moved: &[(i32, f
     (out.iter().step_by(2).copied().collect(), out.iter().skip(1).step_by(2).copied().collect())
 }
 
+fn read(path: &Path, preset: &str) -> Sound {
+    Font::open(path).unwrap().read(preset).unwrap()
+}
+
+fn missing(s: &Sound) -> i32 {
+    unsafe { ffi::prismo_font_missing(s.0) }
+}
+
 fn level(x: &[f32]) -> f32 {
     (x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32).sqrt()
 }
@@ -196,8 +204,8 @@ fn a_soundfont() {
     assert!(instrument(&p, &all[2]).is_drums() && !instrument(&p, &all[0]).is_drums());
 
     // The two sides are one place on the keys, still on their own sides, and held by their loop.
-    let keys = parse(&p, "0:4").unwrap();
-    assert_eq!((keys.places.len(), keys.missing), (1, 0));
+    let keys = read(&p, "0:4");
+    assert_eq!((keys.places().count(), missing(&keys)), (1, 0));
     let (l, r) = play(&p, &all[0], 71, 1.0);
     let late = 40000..47000;
     assert!((hz(&l[late.clone()]) - 480.0).abs() < 8.0, "{}", hz(&l[late.clone()]));
@@ -208,11 +216,13 @@ fn a_soundfont() {
     assert!((hz(&up[late.clone()]) - 960.0).abs() < 8.0);
 
     // Four tenths of the 30 dB that's said in all, for the soft one; and the hard one's darker.
-    let layers = parse(&p, "0:5").unwrap();
-    let gain = |i: usize| layers.places[i].zone.gain_db - layers.places[1].zone.gain_db;
+    let layers = read(&p, "0:5");
+    let layers: Vec<_> = layers.places().collect();
+    let gain = |i: usize| layers[i].zone.gain_db - layers[1].zone.gain_db;
     assert!((gain(0) + 8.0).abs() < 0.01, "{}", gain(0));
-    assert!((layers.places[1].env.cutoff - 261.6).abs() < 1.0);
-    assert_eq!(layers.places[0].zone.tune, 12.0);
+    let dark = settings(&p, "0:5").into_iter().find(|v| v.0 == "cutoff").unwrap().1;
+    assert!((dark - 261.6).abs() < 1.0 && layers[0].shape.cutoff > 6.0);
+    assert_eq!(layers[0].zone.tune, 12.0);
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -259,8 +269,8 @@ fn an_sfz() {
     std::fs::write(&p, text).unwrap();
     let all = contents(&p).unwrap();
     assert_eq!((all.len(), all[0].name.as_str()), (1, "Two"));
-    let parsed = parse(&p, "").unwrap();
-    assert_eq!((parsed.places.len(), parsed.missing), (2, 1));
+    let parsed = read(&p, "");
+    assert_eq!((parsed.places().count(), missing(&parsed)), (2, 1));
     assert_eq!(files_of(&p).len(), 4);
     for (note, want) in [(59, 240.0), (47, 120.0), (71, 480.0)] {
         let (l, _) = play(&p, &all[0], note, 0.3);
@@ -283,7 +293,7 @@ fn ways_to_play_an_sfz() {
     std::fs::write(&p, text).unwrap();
     let all = contents(&p).unwrap();
     assert_eq!(all.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Bow (Long)", "Bow (Pluck)"]);
-    assert_eq!(all.iter().map(|c| parse(&p, &c.id).unwrap().places.len()).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(all.iter().map(|c| read(&p, &c.id).places().count()).collect::<Vec<_>>(), [2, 1]);
     // One that includes itself comes to an end.
     std::fs::write(d.join("round.sfz"), "#include \"round.sfz\"\n<region> sample=a.wav\n").unwrap();
     assert!(contents(&d.join("round.sfz")).is_ok());
@@ -334,7 +344,7 @@ fn brought_along() {
     let to = d.join("song/Samples");
     let (at, copied) = bring(&p, &to).unwrap();
     assert_eq!((at.as_path(), copied), (to.join("One/programs/One.sfz").as_path(), 2));
-    assert_eq!(parse(&at, "").unwrap().missing, 0);
+    assert_eq!(missing(&read(&at, "")), 0);
     assert_eq!(bring(&p, &to).unwrap(), (at, 0));
     // Another of the same name is kept apart.
     std::fs::write(&p, "<region> sample=../Samples/a.wav key=60").unwrap();
