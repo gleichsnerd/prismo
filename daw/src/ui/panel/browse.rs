@@ -387,6 +387,9 @@ impl App {
     fn list_samples<'a>(&'a self, found: &mut Found<'a>) {
         // Into the drone that's chosen, if it is one.
         let drone = self.track.and_then(|t| self.set.track(t)).filter(|t| t.instrument.given().1 > 0).map(|t| t.id);
+        // Or for the synth that is to make a wave of.
+        let synth = self.track.and_then(|t| self.set.track(t)).map(|t| &t.instrument);
+        let synth = synth.is_some_and(|i| matches!(i, Instrument::Prism { .. }));
         // Or for its Convolution to sound like, if it has one.
         let rooms = self.convolution();
         for (i, path) in self.browse_files().enumerate() {
@@ -397,6 +400,10 @@ impl App {
                 .push(small("More like it", false, VIOLET(), alike))
                 .push(drone.map(|id| {
                     small("Into the drone", false, AMBER(), Message::Drone(id, DroneDo::File(None, path.clone())))
+                }))
+                .push(synth.then(|| {
+                    let wave = Message::StudioWave(super::super::waves::WaveDo::Sample(path.clone()));
+                    small("Into the synth", false, AMBER(), wave)
                 }))
                 .push(
                     rooms.map(|id| small("As the room", false, AMBER(), Message::Room(id, RoomDo::File(path.clone())))),

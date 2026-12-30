@@ -26,7 +26,17 @@ impl App {
             Message::StudioKeep => self.keep_player(),
             Message::StudioTape(d) => self.tape_do(d),
             Message::StudioWave(waves::WaveDo::Pick) => return self.pick_wave_file(),
+            Message::StudioWave(waves::WaveDo::PickSample) => {
+                self.studio.wants = crate::studio::recorded::From::Table;
+                return self.pick_wave_sample();
+            }
+            Message::StudioWave(waves::WaveDo::Sample(p)) => return self.read_wave_sample(p),
+            Message::StudioWave(waves::WaveDo::From(from)) => return self.wave_from(from),
             Message::StudioWave(w) => self.studio_wave(w),
+            Message::StudioWaveOf(o, w) => {
+                self.studio.osc = o;
+                return self.update(Message::StudioWave(w));
+            }
             Message::StudioChop(on) => self.studio_chop(on),
             Message::StudioPiece(i) => self.studio_piece(i),
             Message::StudioSample(down) => self.sample(down),
@@ -91,6 +101,29 @@ impl App {
                 Some(read.unwrap_or_else(|e| Err(e.to_string())))
             },
             |t| t.map_or(Message::Noop, |t| Message::StudioWave(waves::WaveDo::Read(t))),
+        )
+    }
+
+    pub(in crate::ui) fn pick_wave_sample(&mut self) -> Task<Message> {
+        Task::perform(
+            rfd::AsyncFileDialog::new()
+                .add_filter("Audio", &["wav", "aif", "aiff", "flac", "mp3", "ogg"])
+                .pick_file(),
+            |f| f.map_or(Message::Noop, |f| Message::StudioWave(waves::WaveDo::Sample(f.path().to_path_buf()))),
+        )
+    }
+
+    fn read_wave_sample(&mut self, p: PathBuf) -> Task<Message> {
+        let (rate, name) = (self.rate, drone::called(&p.to_string_lossy()));
+        self.heard = None;
+        self.send(Command::Preview(None));
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || pool::load(&p, rate).map(Arc::new))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()))
+            },
+            move |a| Message::StudioWave(waves::WaveDo::SampleRead(name.clone(), a)),
         )
     }
 

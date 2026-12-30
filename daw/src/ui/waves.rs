@@ -5,6 +5,7 @@
 //! What's done with them is studio.rs's; the waves themselves are waveform.rs's.
 
 use std::path::{Path as FilePath, PathBuf};
+use std::sync::Arc;
 
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke};
@@ -13,6 +14,7 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector};
 use super::Message;
 use super::neon::*;
 use super::style::alpha;
+use crate::studio::recorded;
 use crate::waveform::{self, Change, MOST, PARTIALS, POINTS, Table};
 
 /// What's asked of the waves.
@@ -39,6 +41,14 @@ pub enum WaveDo {
     /// Choose a sound file to make a table of.
     Pick,
     Read(Result<Table, String>),
+    /// Make it from a recording: the one it has, or one that's asked for.
+    From(recorded::From),
+    /// Choose a recording for it.
+    PickSample,
+    Sample(PathBuf),
+    SampleRead(String, Result<Arc<crate::pool::Audio>, String>),
+    /// The note it sounds.
+    SampleNote(u8),
 }
 
 /// A table from a sound file: as it is, if it's a table already, else what the sound does.

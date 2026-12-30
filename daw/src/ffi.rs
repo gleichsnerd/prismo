@@ -235,6 +235,15 @@ unsafe extern "C" {
         frame_len: c_int,
         count: c_int,
     ) -> c_int;
+    pub fn prismo_load_sample_simple(
+        p: *mut prismo,
+        osc: c_int,
+        audio: *const c_float,
+        frames: c_int,
+        channels: c_int,
+        sample_rate: c_float,
+        root: c_float,
+    ) -> c_int;
 
     pub fn prismo_pitch_bend(p: *mut prismo, semitones: c_float);
     pub fn prismo_note_bend(p: *mut prismo, note: c_int, semitones: c_float);

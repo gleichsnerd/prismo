@@ -359,6 +359,11 @@ impl App {
         if t.instrument.given().1 > 0 {
             head = head.push(self.drone_line(t));
         }
+        if let Some(o) = (0..3).find(|o| crate::studio::recorded::waiting(&t.instrument, *o)) {
+            let says = format!("Wave {} is silent till it has a recording", crate::studio::waves::NAMES[o]);
+            let choose = Message::StudioWaveOf(o, super::super::waves::WaveDo::PickSample);
+            head = head.push(row![dim(says), small("Choose one…", false, MINT(), choose)].spacing(8));
+        }
         let empty = (specs.is_empty() && main.is_empty())
             .then(|| dim("It has no controls to show here. Its window has them all"));
         // The scroll bar has room of its own beside them.

@@ -133,7 +133,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
             ("Pendulums: each rings as it passes the middle, and they fall in and out of step", "")
         }
         StudioToy(crate::selfplay::Toy::Frog) => ("Wander: leaps from note to note as it likes", ""),
-        StudioWave(w) => {
+        StudioWave(w) | StudioWaveOf(_, w) => {
             use super::waves::WaveDo::*;
             match w {
                 Edit(true) => ("Draw the waves, turn their harmonics up and down, and add more", ""),
@@ -145,6 +145,9 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
                 Of(_) => ("Wave C, to work on. Each wave has its own table, dials and movement", ""),
                 Another => ("Another wave under this one, with a table of its own. A sound can have three", ""),
                 TakeOut => ("Leave this wave out of the sound. It's as it was if you add it again", ""),
+                PickSample => ("Choose a sound file for this wave to be made from", ""),
+                Sample(_) => ("Make a wave of the synth's from it: played as it is, as a cloud, or just its tone", ""),
+                From(_) => ("What this wave's made from", ""),
                 Pick => ("Make a table from a recording, or open a wavetable file from another synth", ""),
                 _ => ("", ""),
             }

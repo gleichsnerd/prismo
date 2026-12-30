@@ -196,6 +196,78 @@ fn several_waves_in_a_sound() {
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
 
+/// A recording in place of a table: as it is, as a cloud, or its tone.
+#[test]
+fn a_wave_made_from_a_recording() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::studio::recorded::{From, from, waiting};
+    use prismo_daw::ui::waves::WaveDo;
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(None)));
+    let id = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(id));
+    let _ = app.update(Message::SetView(View::Studio));
+    let inst = |app: &App| app.set.track(id).unwrap().instrument.clone();
+    let ask = |app: &mut App, w| {
+        let _ = app.update(Message::StudioWave(w));
+    };
+    let click = |app: &mut App, what: &str| {
+        let _ = drive(app, |ui| {
+            let _ = ui.click(what).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        });
+    };
+    let bell = |hz: f32| -> std::sync::Arc<prismo_daw::pool::Audio> {
+        let x = |i: usize| {
+            let t = i as f32 / 48000.0;
+            (t * hz * 6.2832).sin() * (0.4 + 0.3 * (t * 9.0).sin()) + (t * hz * 3.0 * 6.2832).sin() * 0.2 * (-t).exp()
+        };
+        std::sync::Arc::new(prismo_daw::pool::Audio::new((0..144000).flat_map(|i| [x(i); 2]).collect::<Vec<f32>>()))
+    };
+    // Asked for with nothing to make it from, it's the file that's asked for, and nothing's changed yet.
+    ask(&mut app, WaveDo::From(From::Grains));
+    assert_eq!(from(&inst(&app), 0), From::Table);
+    ask(&mut app, WaveDo::SampleRead("Bell".into(), Ok(bell(220.0))));
+    let i = inst(&app);
+    assert!(from(&i, 0) == From::Grains && i.sample(0).unwrap().note.round() == 57.0, "{:?}", i.samples());
+    click(&mut app, "Back and forth");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    shot(&app, "wave-cloud");
+    ask(&mut app, WaveDo::From(From::Tone));
+    shot(&app, "wave-tone");
+    ask(&mut app, WaveDo::From(From::Whole));
+    click(&mut app, "Round");
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.2), (1, 0.4), (2, 0.8)]));
+    let _ = app.update(Message::Released);
+    shot(&app, "wave-whole");
+    ask(&mut app, WaveDo::SampleNote(60));
+    assert_eq!(inst(&app).sample(0).unwrap().note.round(), 60.0);
+    // Another wave has a recording of its own, or a table.
+    click(&mut app, "Add another");
+    ask(&mut app, WaveDo::SampleRead("Bowl".into(), Ok(bell(330.0))));
+    assert!(from(&inst(&app), 1) == From::Whole && inst(&app).samples().len() == 2);
+    let small = Size::new(1100.0, 700.0);
+    let _ = app.update(Message::Resized(small));
+    let mut ui = Simulator::with_size(settings(), small, app.view());
+    let snap = ui.snapshot(&app.theme()).unwrap();
+    let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui/wave-whole-small.png");
+    let _ = std::fs::remove_file(f.with_file_name("wave-whole-small-tiny-skia.png"));
+    assert!(snap.matches_image(f).unwrap());
+    drop(ui);
+    let _ = app.update(Message::Resized(SIZE));
+    ask(&mut app, WaveDo::Table(Some("Voices")));
+    assert!(from(&inst(&app), 1) == From::Table && inst(&app).sample(1).is_some(), "kept, to go back to");
+    // Chosen among all the controls, it says what it's waiting for.
+    let _ = app.update(Message::InstParam(id, "c_type".into(), 2.0));
+    assert!(waiting(&inst(&app), 2));
+    let _ = app.update(Message::SetView(View::Arrange));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    let _ = app.update(Message::Resized(SIZE));
+    let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+    assert!(ui.find("Wave C is silent till it has a recording").is_ok());
+    drop(ui);
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
 #[test]
 fn the_player_and_the_tape() {
     let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());

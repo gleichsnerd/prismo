@@ -112,6 +112,13 @@ impl Running {
                         let count = d.waves.len() as i32;
                         ffi::prismo_load_wavetable(p, osc as i32, table.as_ptr(), len, count);
                     }
+                    for g in inst.samples() {
+                        // One that isn't there is silent, and comes back with its file.
+                        if let Ok(a) = crate::mine::recording(&g.path, rate) {
+                            let frames = (a.data.len() / 2) as i32;
+                            ffi::prismo_load_sample_simple(p, g.n as i32 - 1, a.data.as_ptr(), frames, 2, rate, g.note);
+                        }
+                    }
                     let mut r = Running {
                         engine: Engine::Prism(p),
                         plugin: None,

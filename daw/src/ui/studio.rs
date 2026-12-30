@@ -23,7 +23,7 @@ use super::{App, Message};
 use crate::audio::Command;
 use crate::model::{Instrument, Kind, Note, Track};
 use crate::selfplay::{MOODS, Player, ROWS, TOYS, Toy};
-use crate::studio::{self, Dial, Looped, Page, Tune, mover, osc};
+use crate::studio::{self, Dial, Looped, Page, Tune, mover, osc, recorded};
 use crate::tape::{LAYERS, Layer, Tape};
 use crate::waveform::{self, Change, Table};
 
@@ -73,7 +73,9 @@ pub struct Studio {
     editing: bool,
     straight: bool,
     /// Which of the sound's waves is being worked on (0: A).
-    osc: usize,
+    pub(super) osc: usize,
+    /// What the wave's to be made into, once there's a recording to make it from.
+    pub(super) wants: recorded::From,
     /// Which of the instrument's recordings is chosen.
     pub zone: usize,
     /// What the last surprise came from.
@@ -107,6 +109,7 @@ impl Default for Studio {
             editing: false,
             straight: false,
             osc: 0,
+            wants: recorded::From::Table,
             zone: 0,
             seed: 1,
             pad: 0,
@@ -396,7 +399,9 @@ impl App {
     fn editing(&self) -> bool {
         self.studio.editing
             && self.page() == Some(Page::Wave)
-            && self.bench().is_some_and(|t| t.instrument.table(self.osc()).is_some())
+            && self.bench().is_some_and(|t| {
+                t.instrument.table(self.osc()).is_some() && !recorded::from(&t.instrument, self.osc()).recorded()
+            })
     }
 
     /// Another table (None: the synth's own), with the dial at one of its waves.
@@ -407,10 +412,9 @@ impl App {
             let Some(t) = s.track_mut(id) else { return };
             let place = table.as_ref().zip(on).map(|(t, i)| t.place(i));
             t.instrument.set_table(o, table);
-            if t.instrument.at(&osc(o, "type"), 0.0) != 0.0 {
-                // It played a sample before, say.
-                t.instrument.set_value(&osc(o, "type"), 0.0);
-            }
+            // It played a recording before, say.
+            let back = recorded::make(&t.instrument, o, recorded::From::Table);
+            back.iter().for_each(|(id, x)| t.instrument.set_value(id, *x));
             if let Some(x) = place {
                 t.instrument.set_value(&osc(o, "position"), x);
             }
@@ -501,8 +505,75 @@ impl App {
                 self.set_table(Some(t), Some(0));
             }
             WaveDo::Read(Err(e)) => self.status = format!("Couldn't make waves of it: {e}"),
-            WaveDo::Add | WaveDo::Remove(_) | WaveDo::Move(..) | WaveDo::Pick => {}
+            WaveDo::SampleRead(name, Ok(a)) => self.give_wave(&name, &a.data),
+            WaveDo::SampleRead(name, Err(e)) => self.status = format!("Couldn't read {name}: {e}"),
+            WaveDo::SampleNote(key) => {
+                let o = self.osc();
+                let Some(id) = self.bench().map(|t| t.id) else { return };
+                self.edit(|s| {
+                    let Some(inst) = s.track_mut(id).map(|t| &mut t.instrument) else { return };
+                    if let Some(mut g) = inst.sample(o).cloned() {
+                        // How far it is from a note is still so.
+                        g.note = key as f32 + (g.note - g.note.round());
+                        inst.set_sample(o, Some(g));
+                    }
+                });
+                self.hear_turning();
+            }
+            WaveDo::Add | WaveDo::Remove(_) | WaveDo::Move(..) => {}
+            // (These ask for a file first.)
+            WaveDo::Pick | WaveDo::PickSample | WaveDo::Sample(_) | WaveDo::From(_) => {}
         }
+    }
+
+    /// Have the wave made from its recording another way, or from one that's asked for.
+    pub(super) fn wave_from(&mut self, from: recorded::From) -> iced::Task<Message> {
+        let o = self.osc();
+        let Some(i) = self.bench().map(|t| &t.instrument) else { return iced::Task::none() };
+        if from.recorded() && i.sample(o).is_none() {
+            self.studio.wants = from;
+            return self.pick_wave_sample();
+        }
+        let v = recorded::make(i, o, from);
+        self.studio.editing = false;
+        self.studio_set(v);
+        iced::Task::none()
+    }
+
+    /// A recording for the wave being worked on, made ready and kept with the song.
+    fn give_wave(&mut self, name: &str, audio: &[f32]) {
+        let o = self.osc();
+        let Some(id) = self.bench().map(|t| t.id) else { return };
+        let long = audio.len() as f64 / 2.0 / self.rate > crate::mine::LONGEST;
+        let Some((audio, heard)) = crate::mine::prepare(audio, self.rate) else {
+            self.status = "There's nothing to hear in it".into();
+            return;
+        };
+        let dir = self.recordings_dir();
+        let path = crate::mine::free_path(&dir, name);
+        if let Err(e) = std::fs::create_dir_all(&dir)
+            .map_err(|e| e.to_string())
+            .and_then(|_| crate::pool::write_wav(&path, &audio, self.rate as u32))
+        {
+            self.status = format!("Couldn't write its recording: {e}");
+            return;
+        }
+        let note = crate::mine::which_note(name, heard);
+        let new = crate::model::Given { n: o as u8 + 1, path: path.to_string_lossy().into_owned(), note };
+        let wants = self.studio.wants;
+        self.edit(|s| {
+            let Some(inst) = s.track_mut(id).map(|t| &mut t.instrument) else { return };
+            if !recorded::from(inst, o).recorded() || wants.recorded() {
+                let to = if wants.recorded() { wants } else { recorded::From::Whole };
+                recorded::make(inst, o, to).iter().for_each(|(k, x)| inst.set_value(k, *x));
+            }
+            inst.set_sample(o, Some(new));
+        });
+        self.studio.wants = recorded::From::Table;
+        self.studio.editing = false;
+        let cut = if long { format!(" (its first {:.0} seconds)", crate::mine::LONGEST) } else { String::new() };
+        self.status = format!("Wave {} is made from {name}{cut} now", studio::waves::NAMES[o]);
+        self.hear_turning();
     }
 
     /// What's said over the picture, if there's room.
@@ -512,6 +583,7 @@ impl App {
             (Page::Player | Page::Tape | Page::Wave | Page::Motion | Page::Light, _) if self.size.0 < 1400.0 => "",
             // The words for its waves are there.
             (Page::Wave, _) if !self.editing() && (1..3).any(|o| studio::waves::there(&t.instrument, o)) => "",
+            (Page::Wave, i) if recorded::from(i, self.osc()).recorded() => "Drag to where in the recording it is.",
             (Page::Wave, _) if self.editing() => "Draw on the wave, or drag its harmonics up and down.",
             (Page::Recording, i) if !studio::chops(i).is_empty() => "A piece a key. Click one to hear it.",
             _ => page.about(),
@@ -1007,6 +1079,7 @@ impl App {
             (Page::Recording, Instrument::Sampler { instrument, sample, .. }) => format!("{instrument} {sample:?}"),
             _ => return Rc::default(),
         };
+        let key = format!("{key} {:?}", t.instrument.samples());
         let tables = [0, 1, 2].map(|o| t.instrument.table(o).cloned());
         let same = |a: &Option<Table>, b: &Option<Table>| match (a, b) {
             (Some(a), Some(b)) => a.is(b),
@@ -1015,7 +1088,10 @@ impl App {
         let mut had = self.studio.lines.borrow_mut();
         if had.0 != key || !had.1.iter().zip(&tables).all(|(a, b)| same(a, b)) {
             let lines = match page {
-                Page::Wave => studio::waves(&t.instrument, self.osc()),
+                Page::Wave => match recorded::from(&t.instrument, self.osc()) {
+                    recorded::From::Table | recorded::From::Tone => studio::waves(&t.instrument, self.osc()),
+                    _ => tape_of(t.instrument.sample(self.osc()).map(|g| &*g.path)),
+                },
                 _ => tape(&t.instrument),
             };
             *had = (key, tables, Rc::new(lines));
@@ -1049,6 +1125,7 @@ impl App {
             dials: dials.clone(),
             inst: t.instrument.clone(),
             pad: self.studio.pad,
+            part: o,
             deep: if wave && o == 0 { dials[3].at } else { 0.0 },
             lines: self.lines(t, page),
             sound: self.tap.iter().rev().take(1024).rev().copied().collect(),
@@ -1123,9 +1200,8 @@ impl App {
             }
             _ => picture,
         };
-        let loud = if wave { studio::waves::loud(&t.instrument, o) } else { None };
-        let faders = self
-            .studio_faders(dials.into_iter().enumerate().chain(loud.map(|d| (studio::waves::LOUD, d))).collect(), c);
+        let beside = if wave { studio::waves::beside(&t.instrument, o) } else { vec![] };
+        let faders = self.studio_faders(dials.into_iter().enumerate().chain(beside).collect(), c);
         let moved = (wave && matches!(t.instrument, Instrument::Prism { .. })).then(|| self.wave_mover(t, c));
         let about = row![]
             .push((wave && matches!(t.instrument, Instrument::Prism { .. })).then(|| self.which_wave(t, c)))
@@ -1191,7 +1267,11 @@ impl App {
         };
         let says = text(if narrow { "Moved by" } else { "What moves the wave" }).size(14).font(SANS).color(GREY);
         if mover::only_one(&t.instrument, o) {
-            let why = text("nothing can: it needs another wave to go to").size(14).font(SANS).color(GREY);
+            let why = match recorded::from(&t.instrument, o) {
+                recorded::From::Whole => "nothing can while the recording's played as it is",
+                _ => "nothing can: it needs another wave to go to",
+            };
+            let why = text(why).size(14).font(SANS).color(GREY);
             return container(row![says, why].spacing(20)).padding([7, 0]).into();
         }
         let line = row![says, words(mover::movers(&t.instrument, o)), Space::new().width(Fill)]
@@ -1324,6 +1404,16 @@ impl App {
         }
         if let (Page::Wave, Instrument::Prism { .. }) = (page, &t.instrument) {
             r = r.push(self.tables(t.instrument.table(self.osc()))).push(gap());
+            let from = recorded::from(&t.instrument, self.osc());
+            if from.recorded() {
+                r = r.push(self.wave_sample(t, narrow));
+            }
+            for (name, on, v) in recorded::ways(&t.instrument, self.osc()) {
+                r = r.push(word(name, on, c, Message::StudioSet(v)));
+            }
+            if matches!(from, recorded::From::Whole | recorded::From::Grains) {
+                return r.into();
+            }
         }
         for (i, (name, on, values)) in kinds(&t.instrument, page, self.part(page)).into_iter().enumerate() {
             // Motion's are two lots: what it moves, and how.
@@ -1333,7 +1423,7 @@ impl App {
             r = r.push(word(name, on, c, Message::StudioSet(values)));
         }
         match (page, &t.instrument) {
-            (Page::Wave, Instrument::Prism { .. }) => {
+            (Page::Wave, i @ Instrument::Prism { .. }) if !recorded::from(i, self.osc()).recorded() => {
                 r = r.push(gap()).push(word_in("Edit the waves", WHITE, Message::StudioWave(WaveDo::Edit(true))));
             }
             (Page::Recording, Instrument::Sampler { sample: Some(s), .. }) => {
@@ -1575,17 +1665,27 @@ impl App {
     /// The tables to pick from.
     fn tables(&self, now: Option<&Table>) -> Element<'_, Message> {
         const OWN: &str = "Its own waves";
+        let from = self.bench().map_or(recorded::From::Table, |t| recorded::from(&t.instrument, self.osc()));
+        let recorded = recorded::From::RECORDED.iter().find(|r| r.0 == from);
         let mut all: Vec<Choice> = vec![Choice(OWN.into())];
+        all.extend(recorded::From::RECORDED.iter().map(|r| Choice(r.1.into())));
         all.extend(waveform::TABLES.iter().map(|t| Choice(t.0.into())));
-        let now = Choice(now.map_or(OWN.into(), |t| t.name.clone()));
+        let now = match recorded {
+            Some(r) => Choice(r.1.into()),
+            None => Choice(now.map_or(OWN.into(), |t| t.name.clone())),
+        };
         if !all.contains(&now) {
             all.insert(0, now.clone());
         }
         let says = waveform::TABLES.iter().find(|t| t.0 == now.0).map_or("The waves this sound goes between", |t| t.1);
+        let says = recorded.map_or(says, |r| r.2);
         super::tips::tip(
             pick_list(all, Some(now), |c: Choice| {
                 if c.0 == OWN {
                     return Message::StudioWave(WaveDo::Table(None));
+                }
+                if let Some(r) = recorded::From::RECORDED.iter().find(|r| r.1 == c.0) {
+                    return Message::StudioWave(WaveDo::From(r.0));
                 }
                 match waveform::TABLES.iter().find(|t| t.0 == c.0) {
                     Some(t) => Message::StudioWave(WaveDo::Table(Some(t.0))),
@@ -1603,6 +1703,30 @@ impl App {
             "",
             iced::widget::tooltip::Position::Top,
         )
+    }
+
+    /// The recording a wave's made from, to choose another, and the note it sounds.
+    fn wave_sample(&self, t: &Track, narrow: bool) -> Element<'_, Message> {
+        let ask = Message::StudioWave;
+        let Some(g) = t.instrument.sample(self.osc()) else {
+            return word_in("Choose a recording…", WHITE, ask(WaveDo::PickSample)).into();
+        };
+        let name = super::widgets::short(&super::drone::called(&g.path));
+        let note = |k: u8| Choice(super::roll::key_name(k));
+        let now = note(g.note.round().clamp(0.0, 127.0) as u8);
+        let notes: Vec<Choice> = (24..=96).map(note).collect();
+        let pick = pick_list(notes, Some(now), move |n: Choice| {
+            let k = (24..=96).find(|k| super::roll::key_name(*k) == n.0).unwrap_or(60);
+            Message::StudioWave(WaveDo::SampleNote(k))
+        });
+        let note = super::tips::tip(
+            pick.named("Its note").text_size(14).padding([4, 0]).menu_height(260).style(plain(WHITE)).menu_style(drop),
+            "The note the recording sounds. If it plays out of tune with the song, change this",
+            "",
+            iced::widget::tooltip::Position::Top,
+        );
+        let name = if narrow { "Another…".to_string() } else { format!("{name}…") };
+        row![word_in(name, WHITE, ask(WaveDo::PickSample)), note].spacing(10).align_y(Alignment::Center).into()
     }
 
     /// What there is to edit a wave with.
@@ -1963,6 +2087,16 @@ fn tape(inst: &Instrument) -> Vec<[f32; studio::POINTS]> {
             out
         }
     };
+    outline(&audio)
+}
+
+/// The same, of a sound file.
+fn tape_of(path: Option<&str>) -> Vec<[f32; studio::POINTS]> {
+    let read = path.and_then(|p| crate::mine::recording(p, 48000.0).ok());
+    read.map_or(vec![], |a| outline(&a.data))
+}
+
+fn outline(audio: &[f32]) -> Vec<[f32; studio::POINTS]> {
     // Four lines' worth of points, end to end: finer than one.
     let n = studio::POINTS * 4;
     let step = (audio.len() / n).max(1);

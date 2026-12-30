@@ -7,7 +7,7 @@
 
 use std::f32::consts::TAU;
 
-use super::{Dial, Values, at, free_route, one, osc, percent, plain, spec};
+use super::{Dial, Values, at, free_route, one, osc, percent, plain, recorded, spec};
 use crate::model::Instrument;
 
 /// The first of the Wave page's dials that's one of these: they come after its four.
@@ -80,9 +80,10 @@ pub fn mover(inst: &Instrument, o: usize) -> Mover {
     routes(inst, o).next().map_or(Mover::Nothing, |n| mover_of(at(inst, &format!("mod{n}_source")) as i32))
 }
 
-/// Whether there's only one wave, so nowhere to go.
+/// Whether there's only one wave, so nowhere to go; or a recording that's played as it is.
 pub fn only_one(inst: &Instrument, o: usize) -> bool {
-    inst.table(o).is_some_and(|t| t.waves.len() == 1)
+    let from = recorded::from(inst, o);
+    from == recorded::From::Whole || from == recorded::From::Table && inst.table(o).is_some_and(|t| t.waves.len() == 1)
 }
 
 /// The first of these that nothing in the sound listens to. None: they're all taken, and it's the

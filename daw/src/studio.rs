@@ -8,6 +8,7 @@
 use crate::model::{Instrument, Synth};
 
 pub mod mover;
+pub mod recorded;
 pub mod waves;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -515,6 +516,7 @@ pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Valu
     if page == Page::Wave && i >= mover::FIRST {
         return match i {
             waves::LOUD => waves::set_loud(inst, pad, x),
+            waves::LAST => waves::turn_last(inst, pad, x.clamp(0.0, 1.0)),
             _ => mover::turn(inst, pad, i - mover::FIRST, x),
         };
     }
@@ -803,7 +805,10 @@ pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
     let near = (0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap_or(0);
     let mut out = Instrument::prism(None);
     // A drawn wave can't be between: the nearest's.
-    (0..3).for_each(|o| out.set_table(o, corners[near].table(o).cloned()));
+    for o in 0..3 {
+        out.set_table(o, corners[near].table(o).cloned());
+        out.set_sample(o, corners[near].sample(o).cloned());
+    }
     let specs = crate::params::instrument(&out);
     // The group ("fx3", "mod12") and what of it, for the numbered ones.
     fn numbered(id: &str) -> Option<(&'static str, usize, &str)> {

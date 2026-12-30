@@ -4,13 +4,15 @@
 //! own. They're the engine's oscillators A, B and C (`o`: 0, 1, 2). A is always there to work on;
 //! the others are when they can be heard.
 
-use super::{Dial, Values, at, one, osc, plain, spec};
+use super::{Dial, Values, at, one, osc, plain, recorded, spec};
 use crate::model::Instrument;
 
 pub const NAMES: [&str; 3] = ["A", "B", "C"];
 
 /// The dial for how loud a wave is beside the others: it comes after what moves it.
 pub const LOUD: usize = 8;
+/// Its fourth dial, where a recording's own have taken all four.
+pub const LAST: usize = 9;
 
 /// The engine's destinations for how loud each is.
 const LEVEL: [f32; 3] = [1.0, 8.0, 32.0];
@@ -76,26 +78,19 @@ fn pitch(inst: &Instrument, o: usize) -> f32 {
     at(inst, &osc(o, "octave")) * 12.0 + at(inst, &osc(o, "semi"))
 }
 
-/// Its four dials: the first wave's last is the note under it, the others' is how high they are.
-pub(super) fn dials(inst: &Instrument, o: usize) -> [Dial; 4] {
+pub(super) fn thick(inst: &Instrument, o: usize) -> Dial {
     let (voices, detune) = (at(inst, &osc(o, "unison")).round(), at(inst, &osc(o, "detune")));
-    let position = osc(o, "position");
-    let mut wave = plain(inst, &position, "Wave", "From one wave to the next");
-    // The first of them isn't "off".
-    wave.says = match inst.table(o) {
-        Some(t) if t.waves.len() == 1 => "Only one".into(),
-        _ => format!("{:.0}%", at(inst, &position) * 100.0),
-    };
-    let mut twist = plain(inst, &osc(o, "warp"), "Twist", "Bends the wave out of shape");
-    let v = at(inst, &osc(o, "warp"));
-    twist.says = if v.abs() < 0.005 { "Straight".into() } else { format!("{:+.0}%", v * 100.0) };
-    let thick = Dial {
+    Dial {
         name: "Thick",
         at: if voices < 2.0 { 0.0 } else { ((detune - 4.0) / 36.0).clamp(0.02, 1.0) },
         says: if voices < 2.0 { "One voice".into() } else { format!("{voices:.0} voices") },
         about: "More copies of it, further out of tune",
-    };
-    let last = if o == 0 {
+    }
+}
+
+/// The first wave's last dial is the note under it, the others' is how high they are.
+fn last(inst: &Instrument, o: usize) -> Dial {
+    if o == 0 {
         plain(inst, "sub_level", "Deep", "Adds the note an octave down")
     } else {
         let p = pitch(inst, o);
@@ -110,11 +105,45 @@ pub(super) fn dials(inst: &Instrument, o: usize) -> [Dial; 4] {
             },
             about: "How far above or below the first wave it is, in semitones",
         }
+    }
+}
+
+/// The dials that come after its four, each with its number.
+pub fn beside(inst: &Instrument, o: usize) -> Vec<(usize, Dial)> {
+    let full = recorded::from(inst, o) == recorded::From::Grains;
+    full.then(|| (LAST, last(inst, o))).into_iter().chain(loud(inst, o).map(|d| (LOUD, d))).collect()
+}
+
+/// Its four dials.
+/// What a recording's own dials leave no room for goes after them (`beside`).
+pub(super) fn dials(inst: &Instrument, o: usize) -> [Dial; 4] {
+    if let Some(mut d) = recorded::dials(inst, o) {
+        d.push(last(inst, o));
+        d.truncate(4);
+        if let Ok(d) = d.try_into() {
+            return d;
+        }
+    }
+    let position = osc(o, "position");
+    let mut wave = plain(inst, &position, "Wave", "From one wave to the next");
+    // The first of them isn't "off".
+    wave.says = match inst.table(o) {
+        Some(t) if t.waves.len() == 1 => "Only one".into(),
+        _ => format!("{:.0}%", at(inst, &position) * 100.0),
     };
-    [wave, twist, thick, last]
+    let mut twist = plain(inst, &osc(o, "warp"), "Twist", "Bends the wave out of shape");
+    let v = at(inst, &osc(o, "warp"));
+    twist.says = if v.abs() < 0.005 { "Straight".into() } else { format!("{:+.0}%", v * 100.0) };
+    if recorded::from(inst, o).recorded() {
+        (wave.name, wave.about) = ("Place", "Where in the recording its tone's taken from");
+    }
+    [wave, twist, thick(inst, o), last(inst, o)]
 }
 
 pub(super) fn turn(inst: &Instrument, o: usize, i: usize, x: f32) -> Values {
+    if let Some(v) = recorded::turn(inst, o, i, x) {
+        return v;
+    }
     let set = |id: &str, x: f32| spec(inst, id).map_or(vec![], |p| one(id, p.from_norm(x)));
     match i {
         0 => set(&osc(o, "position"), x),
@@ -130,13 +159,17 @@ pub(super) fn turn(inst: &Instrument, o: usize, i: usize, x: f32) -> Values {
         }
         2 if x < 0.02 => one(osc(o, "unison"), 1.0),
         2 => vec![(osc(o, "unison"), 2.0 + (x * 5.0).round()), (osc(o, "detune"), 4.0 + x * 36.0)],
-        _ if o == 0 => set("sub_level", x),
-        _ => {
-            let p = ((x * 2.0 - 1.0) * FAR).round();
-            let octave = (p / 12.0).trunc();
-            vec![(osc(o, "octave"), octave), (osc(o, "semi"), p - octave * 12.0)]
-        }
+        _ => turn_last(inst, o, x),
     }
+}
+
+pub(super) fn turn_last(inst: &Instrument, o: usize, x: f32) -> Values {
+    if o == 0 {
+        return spec(inst, "sub_level").map_or(vec![], |p| one("sub_level", p.from_norm(x)));
+    }
+    let p = ((x * 2.0 - 1.0) * FAR).round();
+    let octave = (p / 12.0).trunc();
+    vec![(osc(o, "octave"), octave), (osc(o, "semi"), p - octave * 12.0)]
 }
 
 #[cfg(test)]

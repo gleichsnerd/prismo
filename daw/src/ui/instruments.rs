@@ -53,7 +53,7 @@ pub fn written(i: &Instrument) -> String {
             i.values_mut().clear();
             format!("{}{} · {name}", Instrument::font_kind(path), serde_json::to_string(&i).unwrap_or_default())
         }
-        Instrument::Model { samples, .. } if !samples.is_empty() => {
+        Instrument::Model { samples, .. } | Instrument::Prism { samples, .. } if !samples.is_empty() => {
             let mut i = i.clone();
             i.values_mut().clear();
             format!("{GIVEN}{}", serde_json::to_string(&i).unwrap_or_default())

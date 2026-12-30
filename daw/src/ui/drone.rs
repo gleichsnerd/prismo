@@ -28,7 +28,7 @@ pub enum DroneDo {
 }
 
 /// What a recording's called: its file, without the ending.
-fn called(path: &str) -> String {
+pub(super) fn called(path: &str) -> String {
     let name = crate::lost::name(path);
     name.rsplit_once('.').map_or(name, |n| n.0).to_string()
 }

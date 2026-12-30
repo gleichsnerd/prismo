@@ -452,7 +452,7 @@ impl Recorded {
     }
 }
 
-/// A recording a drone's been given, for any of its layers to play.
+/// A recording a drone's been given, for any of its layers to play; or one of a synth's oscillators.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Given {
     /// Which of its recordings it is, from 1.
@@ -518,6 +518,9 @@ pub enum Instrument {
         /// And of B's and C's.
         #[serde(default, skip_serializing_if = "none_of")]
         others: [Option<crate::waveform::Table>; 2],
+        /// The recordings its oscillators play in place of a table (`n`: 1 for A, 2 for B, 3 for C).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        samples: Vec<Given>,
     },
     /// Prismo Kit's sixteen synthesized pads, by note (C1 up). Values by id; a pad's as
     /// "pad3.decay" (pads counted from 1).
@@ -724,7 +727,9 @@ impl Instrument {
         match self {
             Instrument::Sampler { sample: Some(r), .. } => r.files(),
             Instrument::Font { path, .. } => vec![path],
-            Instrument::Model { samples, .. } => samples.iter().map(|g| &g.path).collect(),
+            Instrument::Model { samples, .. } | Instrument::Prism { samples, .. } => {
+                samples.iter().map(|g| &g.path).collect()
+            }
             _ => vec![],
         }
     }
@@ -732,7 +737,9 @@ impl Instrument {
         match self {
             Instrument::Sampler { sample: Some(r), .. } => r.files_mut(),
             Instrument::Font { path, .. } => vec![path],
-            Instrument::Model { samples, .. } => samples.iter_mut().map(|g| &mut g.path).collect(),
+            Instrument::Model { samples, .. } | Instrument::Prism { samples, .. } => {
+                samples.iter_mut().map(|g| &mut g.path).collect()
+            }
             _ => vec![],
         }
     }
@@ -751,7 +758,8 @@ impl Instrument {
         Instrument::Sampler { instrument: name.into(), values: vec![], sample: None }
     }
     pub fn prism(patch: Option<&str>) -> Instrument {
-        Instrument::Prism { patch: patch.map(Into::into), values: vec![], drawn: None, others: [None, None] }
+        let patch = patch.map(Into::into);
+        Instrument::Prism { patch, values: vec![], drawn: None, others: [None, None], samples: vec![] }
     }
     /// The wavetable that's in place of an oscillator's own (0: A, 1: B, 2: C).
     pub fn table(&self, osc: usize) -> Option<&crate::waveform::Table> {
@@ -765,6 +773,19 @@ impl Instrument {
         } else if let Some(x) = others.get_mut(osc - 1) {
             *x = table;
         }
+    }
+    /// The recording an oscillator has to play, and all of them.
+    pub fn sample(&self, osc: usize) -> Option<&Given> {
+        self.samples().iter().find(|g| g.n as usize == osc + 1)
+    }
+    pub fn samples(&self) -> &[Given] {
+        if let Instrument::Prism { samples, .. } = self { samples } else { &[] }
+    }
+    pub fn set_sample(&mut self, osc: usize, sample: Option<Given>) {
+        let Instrument::Prism { samples, .. } = self else { return };
+        samples.retain(|g| g.n as usize != osc + 1);
+        samples.extend(sample.map(|g| Given { n: osc as u8 + 1, ..g }));
+        samples.sort_by_key(|g| g.n);
     }
     pub fn values(&self) -> &[(String, f32)] {
         match self {
@@ -795,9 +816,9 @@ impl Instrument {
     pub fn same_base(&self, other: &Instrument) -> bool {
         match (self, other) {
             (
-                Instrument::Prism { patch: a, drawn: x, others: m, .. },
-                Instrument::Prism { patch: b, drawn: y, others: n, .. },
-            ) => a == b && x == y && m == n,
+                Instrument::Prism { patch: a, drawn: x, others: m, samples: s, .. },
+                Instrument::Prism { patch: b, drawn: y, others: n, samples: t, .. },
+            ) => a == b && x == y && m == n && s == t,
             (Instrument::Kit { name: a, .. }, Instrument::Kit { name: b, .. }) => a == b,
             (Instrument::Own { synth: a, sound: x, .. }, Instrument::Own { synth: b, sound: y, .. }) => {
                 a == b && x == y

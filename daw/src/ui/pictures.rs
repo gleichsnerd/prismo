@@ -18,7 +18,7 @@ use super::style::alpha;
 use crate::mine::Edge;
 use crate::model::{Instrument, Zone};
 use crate::selfplay::{Player, ROWS, Toy};
-use crate::studio::{self, Dial, Page};
+use crate::studio::{self, Dial, Page, recorded};
 use crate::tape::{LAYERS, Tape};
 
 /// The lines of a wave or a recording, as they're worked out.
@@ -34,6 +34,8 @@ pub(super) struct Picture {
     pub dials: [Dial; 4],
     pub inst: Instrument,
     pub pad: usize,
+    /// Which of the sound's waves is being worked on.
+    pub part: usize,
     /// How much of the note below there is, under a wave.
     pub deep: f32,
     pub lines: Lines,
@@ -145,6 +147,11 @@ impl Picture {
         let (x, y) = ((p.x / s.width).clamp(0.0, 1.0), (p.y / s.height).clamp(0.0, 1.0));
         let across = ((x - 0.01) / 0.98).clamp(0.0, 1.0);
         Message::StudioTurn(match self.page {
+            // A recording lies along the picture.
+            Page::Wave if self.lying() => match recorded::from(&self.inst, self.part) {
+                recorded::From::Grains => vec![(0, across), (1, ((0.9 - y) / 0.8).clamp(0.0, 1.0))],
+                _ => vec![(0, across)],
+            },
             Page::Wave => {
                 let (z, u) = Self::off_row(s, p);
                 vec![(0, z), (1, u)]
@@ -809,6 +816,77 @@ impl Picture {
 
     // ---- a recording
 
+    /// Whether the wave's a recording, drawn from its start to its end.
+    fn lying(&self) -> bool {
+        matches!(recorded::from(&self.inst, self.part), recorded::From::Whole | recorded::From::Grains)
+    }
+
+    /// A recording a wave's made from: where it starts and goes round, or where the pieces come from.
+    fn draw_wave_recording(&self, f: &mut Frame, s: Size, c: Color) {
+        let all: Vec<f32> = self.lines.iter().flatten().copied().collect();
+        if all.is_empty() {
+            let says = match self.inst.sample(self.part) {
+                None => "It needs a recording. Choose one above, or press Into the synth beside a sound in Browse",
+                Some(_) => "Its recording couldn't be found",
+            };
+            return say(f, says, Point::new(s.width * 0.5, s.height * 0.5), GREY, 14.0, 0);
+        }
+        let at = |what: &str| studio::at(&self.inst, &studio::osc(self.part, what));
+        let cloud = recorded::from(&self.inst, self.part) == recorded::From::Grains;
+        let round = !cloud && at("loop") > 0.5;
+        let (from, to) = (at("loop_start").min(at("loop_end")), at("loop_start").max(at("loop_end")));
+        let place = self.heard.unwrap_or(self.dials[0].at);
+        // How far either side of its place a piece may come from.
+        let wide = if cloud { 0.01 + at("blend") * 0.25 } else { 0.0 };
+        let (mid, high) = (s.height * 0.5, s.height * 0.36 * (1.0 + 0.1 * self.level()));
+        let x = |t: f32| s.width * (0.01 + 0.98 * t);
+        let bars = ((s.width * 0.98 / 5.0) as usize).clamp(1, all.len());
+        thin(f, Point::new(x(0.0), mid), Point::new(x(1.0), mid), hair(0.16));
+        for i in 0..bars {
+            let t = i as f32 / bars as f32;
+            let part = &all[i * all.len() / bars..((i + 1) * all.len() / bars).max(i * all.len() / bars + 1)];
+            let h = (part.iter().fold(0f32, |m, v| m.max(*v)) * high).max(0.8);
+            let used = match cloud {
+                true => (-((t - place) / wide).powi(2)).exp(),
+                false if t < self.dials[0].at && !(round && t >= from) => 0.0,
+                false if round && t > to => 0.0,
+                false => 1.0,
+            };
+            f.fill_rectangle(Point::new(x(t) - 2.0, mid - h - 3.0), Size::new(6.0, h * 2.0 + 6.0), alpha(c, 0.09 * used));
+            let color = if used < 0.05 { alpha(GREY, 0.35) } else { alpha(c, 0.35 + 0.55 * used) };
+            f.fill_rectangle(Point::new(x(t), mid - h), Size::new(2.0, h * 2.0), color);
+        }
+        if round {
+            for t in [from, to] {
+                thin(f, Point::new(x(t), mid - high * 1.05), Point::new(x(t), mid + high * 1.05), c);
+            }
+            thin(f, Point::new(x(from), mid + high * 1.05), Point::new(x(to), mid + high * 1.05), c);
+        }
+        if let Some((lo, hi)) = self.reach.filter(|_| cloud) {
+            let y = mid + high * 1.12;
+            trace(f, &Path::line(Point::new(x(lo), y), Point::new(x(hi), y)), c, 1.6, 0.55);
+            spark(f, Point::new(x(place), y), c, 5.0, 1.0);
+        }
+        if cloud {
+            // The pieces: more of them the bigger the crowd, longer the bigger the grain.
+            let n = (4.0 + self.dials[2].at * 40.0) as usize;
+            let long = 4.0 + self.dials[1].at * 60.0;
+            for k in 0..n {
+                let any = |by: f32| ((k as f32 * by + 4.1).sin() * 43758.547).rem_euclid(1.0);
+                let life = (self.time * (0.6 + any(3.7)) + any(9.1)).rem_euclid(1.0);
+                let p = Point::new(x((place + (any(12.9) * 2.0 - 1.0) * wide).clamp(0.0, 1.0)), 0.0);
+                let y = mid + (any(5.3) * 2.0 - 1.0) * high * 0.9;
+                let lit = (PI * life).sin();
+                let line = Path::line(Point::new(p.x - long / 2.0, y), Point::new(p.x + long / 2.0, y));
+                f.stroke(&line, super::neon::round(alpha(mix(c, WHITE, 0.5), lit), 2.0));
+            }
+        }
+        let start = x(self.dials[0].at);
+        let y = if cloud { s.height * (0.9 - 0.8 * self.dials[1].at) } else { mid - high * 1.15 };
+        thin(f, Point::new(start, mid - high * 1.15), Point::new(start, mid + high * 1.15), WHITE);
+        grip(f, Point::new(start, y), c);
+    }
+
     fn draw_recording(&self, f: &mut Frame, s: Size, c: Color) {
         let all: Vec<f32> = self.lines.iter().flatten().copied().collect();
         if all.is_empty() {
@@ -1407,6 +1485,7 @@ impl canvas::Program<Message> for Picture {
             return vec![f.into_geometry()];
         }
         match self.page {
+            Page::Wave if self.lying() => self.draw_wave_recording(&mut f, s, c),
             Page::Wave => self.draw_wave(&mut f, s, c),
             Page::Light => self.draw_light(&mut f, s, c),
             Page::Shape => self.draw_shape(&mut f, s, c),

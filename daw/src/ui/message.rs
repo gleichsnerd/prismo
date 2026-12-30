@@ -840,6 +840,8 @@ pub enum Message {
     StudioTape(studio::TapeDo),
     /// The wavetable, picked or edited.
     StudioWave(waves::WaveDo),
+    /// The same, of a wave that isn't the one being worked on.
+    StudioWaveOf(usize, waves::WaveDo),
     /// A recording chopped into pieces or put back together, and a piece to hear.
     StudioChop(bool),
     StudioPiece(usize),

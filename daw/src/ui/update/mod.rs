@@ -248,6 +248,7 @@ fn area(message: &Message) -> Area {
         | M::StudioKeep
         | M::StudioTape(..)
         | M::StudioWave(..)
+        | M::StudioWaveOf(..)
         | M::StudioChop(..)
         | M::StudioPiece(..)
         | M::StudioSample(..)

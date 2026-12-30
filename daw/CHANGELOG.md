@@ -2,6 +2,11 @@
 
 ## 0.3.0
 
+- A wave can be made from a recording, on the Studio's Wave page: under the list of tables, choose it whole (played
+  higher and lower by the keys, once or round and round), as a cloud of tiny pieces, or just its tone, held still at
+  one moment. Any of a sound's three waves can have one, and the place in a cloud or a tone can be moved by itself as a
+  table is. Into the synth, beside a sound in Browse, does it too. These were among the synth's controls before, with
+  no way to give them a recording, so they were silent; now it says so and asks for one.
 - Up to three waves in a sound, on the Studio's Wave page: press Add another, and A, B and C choose the one you're
   working on. Each has its own table, ready-made, drawn or from a recording, its own dials, pitch and loudness, and
   is moved along by something of its own. Take it out leaves one out, and keeps it for if you want it back.
