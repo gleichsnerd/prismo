@@ -168,7 +168,8 @@ pub(super) const ASKED: &[(&[&str], &[&str])] = &[
         &["left ear", "right ear", "to the left", "to the right", "one side"],
         &["add utility", "draw changes to the track's pan", "add auto pan"],
     ),
-    (&["soundfont", "sf2", "kontakt"], &["add a sampler", "look for plugins", "add a piano"]),
+    (&["soundfont", "sound font", "sf2", "sf3", "sfz"], &["bring in a soundfont"]),
+    (&["kontakt"], &["bring in a soundfont", "look for plugins", "add a sampler"]),
     (
         &["beat drop", "the drop", "build up", "buildup"],
         &["make it a song", "new track: effect · rising", "leave a bar empty"],

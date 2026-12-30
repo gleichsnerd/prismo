@@ -13,11 +13,13 @@ int zone_resolve(const prismo_sampler *s, const prismo_sampler_zone *in, zone *o
     if (!(z->key_lo <= z->key_hi) || !(z->vel_lo <= z->vel_hi)) return -1;
     if (!isfinite(z->root) || !isfinite(z->tune) || !isfinite(z->key_track)) return -1;
     if (z->loop_mode < PRISMO_SAMPLER_LOOP_OFF || z->loop_mode > PRISMO_SAMPLER_LOOP_SUSTAIN) return -1;
-    if (z->trigger != PRISMO_SAMPLER_TRIGGER_ATTACK && z->trigger != PRISMO_SAMPLER_TRIGGER_RELEASE) return -1;
+    if (z->trigger < PRISMO_SAMPLER_TRIGGER_ATTACK || z->trigger > PRISMO_SAMPLER_TRIGGER_CONTROL) return -1;
     int frames = s->samples[z->sample].frames;
 
     memset(out, 0, sizeof *out);
     out->z = *z;
+    prismo_sampler_shape_init(&out->shape);
+    prismo_sampler_motion_init(&out->motion);
     out->start = clampi(z->start, 0, frames - 1);
     out->end = z->end <= 0 || z->end > frames ? frames : z->end;
     if (out->end <= out->start) return -1;
@@ -111,7 +113,7 @@ int zones_for_note(prismo_sampler *s, int note, float velocity, int trigger, int
     float key = (float)note;
     for (int i = 0; i < s->zone_count && n < cap; i++) {
         const prismo_sampler_zone *z = &s->zones[i].z;
-        if (z->trigger != trigger) continue;
+        if (z->trigger != trigger || !routes_play(s, &s->zones[i], note, velocity)) continue;
         if (key < z->key_lo || key > z->key_hi || velocity < z->vel_lo || velocity > z->vel_hi) continue;
         float g = edge_gain(key, z->key_lo, z->key_hi, z->key_fade_lo, z->key_fade_hi) *
                   edge_gain(velocity, z->vel_lo, z->vel_hi, z->vel_fade_lo, z->vel_fade_hi);

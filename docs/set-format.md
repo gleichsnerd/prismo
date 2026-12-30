@@ -52,6 +52,12 @@ core:
   - `{"kind": "kit"}`: Prismo Kit's synthesized kit, pads by note from C1 (36).
   - `{"kind": "sampler", "instrument": "Keys"}`: Prismo Sampler with a
     built-in instrument (`Keys` or `Choir`).
+  - `{"kind": "font", "path": FILE, "preset": ID, "name": NAME, "values":
+    [[ID, VALUE], ...]}`: a sound of a SoundFont (`.sf2`, `.sf3`) or an `.sfz`,
+    played by Prismo Sampler. `preset` is `BANK:PROGRAM` in a SoundFont; in an
+    `.sfz` it's the key that switches to it, or empty if there's only the one
+    way to play it. `name` is what it's called. `values` are the sampler's
+    parameters: what the file says of them, till they're turned.
   - `{"kind": "model", "model": "harp", "sound": NAME, "values": [[ID, VALUE],
     ...], "voice": TRACK}`: one of Prismo Instruments, by its id
     ([parameters.md](../instruments/docs/parameters.md)). `sound` is one of its

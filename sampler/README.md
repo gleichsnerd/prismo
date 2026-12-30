@@ -35,6 +35,8 @@ prismo_sampler_free(s);
 | **Drums** | One-shots that ignore note off, and **choke groups**: a closed hat cuts the open one, with a 5 ms fade rather than a click. |
 | **Release triggers** | Zones that play on note off, for key-up noises and release tails, quieter the longer the key was held. |
 | **Voice** | Amp and filter envelopes (attack, hold, decay, sustain, release); a filter (low pass 12 and 24 dB, high pass, band pass, notch) with key tracking, velocity and envelope amounts; glide; start offset by velocity; sustain pedal; pitch bend. |
+| **Shapes** | A zone can differ from the instrument in its envelopes, filter and velocity response, or begin a little later, as SoundFont and SFZ zones do (`prismo_sampler_shape_zone`). The instrument's own controls still move every zone. |
+| **Motion** | LFOs and a pitch envelope for each zone (`prismo_sampler_move_zone`), and what wheels, pedals, pressure, velocity and the key do to it (`prismo_sampler_route_zone`, `prismo_sampler_control`). |
 | **Performance** | Up to 256 voices; the oldest released voice is stolen first, with a fade. Hermite interpolation at high quality, linear at draft. 64 looping stereo voices take about 7% of one core (`make bench`). Nothing on the audio path allocates or locks. |
 
 Every parameter is in [docs/parameters.md](docs/parameters.md).
@@ -80,6 +82,7 @@ without a browser.
 | `include/prismo_sampler.h` | the whole public API |
 | `src/sampler.c` | lifetime, notes, voice allocation, the render loop |
 | `src/zones.c` | checking zones; choosing what a note plays: ranges, crossfades, round robin |
+| `src/routes.c` | what moves in a zone: LFOs, and routes from wheels, pedals, velocity and the key |
 | `src/voice.c` | one voice: pitch and glide, loops, envelopes, filter |
 | `src/sample.c` | samples in memory and on streams, their band-limited copies, reading them |
 | `src/params.c` | the parameter table |

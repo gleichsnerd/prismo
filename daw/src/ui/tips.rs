@@ -221,6 +221,12 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Drone(_, super::drone::DroneDo::Pick(Some(_))) => ("Choose another sound file in place of this one", ""),
         Drone(_, super::drone::DroneDo::Take(_)) => ("Take this recording out", ""),
         Drone(_, super::drone::DroneDo::File(..)) => ("Have a layer of the drone play it", ""),
+        Font(super::fonts::FontDo::Pick) => {
+            ("Bring in instruments from a SoundFont (.sf2, .sf3) or an SFZ file. The file stays where it is", "")
+        }
+        Font(super::fonts::FontDo::Show(None)) => ("The sounds of every file", ""),
+        Font(super::fonts::FontDo::Show(_)) => ("Only this file's sounds", ""),
+        Font(super::fonts::FontDo::Forget(_)) => ("Take it off this list. The file isn't deleted", ""),
         SampleHold(_) => ("Keep sounding for as long as the key's held, or play once", ""),
         KeysFromFile(_) => ("Make an instrument of it: play it high and low on the keys", ""),
         ForgetSound(_) => ("Delete it from your sounds. Songs that use it keep it", ""),
@@ -979,6 +985,7 @@ pub fn stays(m: &Message) -> bool {
             | BringPick(_)
             | BringBare(_)
             | BrowseShelf(_)
+            | Font(super::fonts::FontDo::Show(_))
             | BrowseGroup(_)
             | SampleFolder(_)
             | SampleKind(_)

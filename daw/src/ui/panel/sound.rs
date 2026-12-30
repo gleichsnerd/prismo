@@ -17,6 +17,8 @@ pub(super) fn kind_of(label: &str) -> (&'static str, &str) {
         "Mine" => "Mine",
         "My gear" => "My gear",
         "Real" => "Real",
+        "SoundFont" => "SoundFont",
+        "SFZ" => "SFZ",
         // The sampler's two
         "Sampler" if name == "Keys" => "Keys",
         "Sampler" => "Pad",
@@ -718,7 +720,10 @@ impl App {
         let label = inst.label();
         let kind = kind_of(&label).0;
         let mut v: Vec<String> = Vec::new();
-        if !matches!(inst, crate::model::Instrument::Plugin { .. }) {
+        if matches!(inst, crate::model::Instrument::Font { .. }) {
+            v = self.font_menu(inst);
+            v.extend(t.mine.is_some().then(|| t.sound()));
+        } else if !matches!(inst, crate::model::Instrument::Plugin { .. }) {
             v.extend(self.choices.iter().filter(|c| kind_of(c).0 == kind).cloned());
             if kind != "Mine" {
                 v.extend(self.choices.iter().filter(|c| kind_of(c).0 == "Mine").cloned());

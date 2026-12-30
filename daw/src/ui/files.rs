@@ -207,7 +207,7 @@ pub(crate) fn sanitize(s: &str) -> String {
 pub fn for_a_song(p: &Path) -> bool {
     const ALL: [&str; 15] =
         ["wav", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "mp4", "mov", "m4v", "mkv", "webm", "avi", "mid", "midi"];
-    ALL.iter().any(|e| has_ext(p, e))
+    ALL.iter().any(|e| has_ext(p, e)) || crate::fonts::is_font(p)
 }
 
 /// Whether it's another DAW's project.

@@ -171,12 +171,24 @@ impl App {
                     self.plugins.insert(owner, ui);
                 }
             }
+            // And a SoundFont's still looked into, for what else is in it and whether it's there at all.
+            let mut wanted = vec![];
+            for t in self.set.all_tracks() {
+                if let Instrument::Font { path, preset, name, .. } = &t.instrument
+                    && !self.fonts.iter().any(|f| f.path == Path::new(path))
+                    && !self.fonts_lost.iter().any(|l| (&l.0, &l.1) == (path, preset))
+                {
+                    wanted.push((path.clone(), preset.clone(), name.clone()));
+                }
+            }
+            self.fetch_fonts(wanted);
             return;
         }
         let Some(player) = &mut self.player else { return };
         player.collect();
         let mut instruments = Vec::new();
         let mut values = Vec::new();
+        let mut wanted = Vec::new();
         for t in self.set.all_tracks() {
             if t.kind != Kind::Instrument {
                 continue;
@@ -207,6 +219,15 @@ impl App {
                     self.sent.insert(t.id, t.instrument.clone());
                 }
                 _ => {
+                    // Read first, and it's played once it has been.
+                    if let Instrument::Font { path, preset, name, .. } = &t.instrument
+                        && crate::fonts::ready(path, preset).is_none()
+                    {
+                        if !self.fonts_lost.iter().any(|l| (&l.0, &l.1) == (path, preset)) {
+                            wanted.push((path.clone(), preset.clone(), name.clone()));
+                        }
+                        continue;
+                    }
                     let made = if matches!(t.instrument, Instrument::Plugin { .. }) {
                         Running::new_plugin(&t.instrument, player.rate as f32).map(|(r, ui)| (r, Some(ui)))
                     } else {
@@ -286,6 +307,7 @@ impl App {
         if !player.send(song) {
             self.status = "The audio thread is behind".into();
         }
+        self.fetch_fonts(wanted);
     }
 
     /// Put a track's instrument controls a modulator moved back where they rest (after it stops

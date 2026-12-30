@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 /// The most sound files that are listed.
 const MOST: usize = 500_000;
+/// And of SoundFonts and .sfz files, which are each looked into.
+const MOST_FONTS: usize = 5_000;
 
 /// The kinds a sound file can be, by the words in its name or its folder's.
 pub const KINDS: &[(&str, &[&str])] = &[
@@ -186,7 +188,13 @@ pub fn like(name: &str, more: &str, q: &str) -> bool {
 
 /// The sound files in these folders: each with how many folders deep to look.
 pub fn find(dirs: &[(PathBuf, usize)]) -> Vec<Found> {
+    find_all(dirs).0
+}
+
+/// The same, and the SoundFonts and .sfz files.
+pub fn find_all(dirs: &[(PathBuf, usize)]) -> (Vec<Found>, Vec<PathBuf>) {
     let mut out: Vec<Found> = vec![];
+    let mut fonts: Vec<PathBuf> = vec![];
     for (d, deep) in dirs {
         let mut left = vec![(d.clone(), 0)];
         while let Some((d, at)) = left.pop() {
@@ -202,6 +210,10 @@ pub fn find(dirs: &[(PathBuf, usize)]) -> Vec<Found> {
                     if at < *deep {
                         left.push((e.path(), at + 1));
                     }
+                } else if crate::fonts::is_font(&e.path()) {
+                    if fonts.len() < MOST_FONTS {
+                        fonts.push(e.path());
+                    }
                 } else if is_sound(&e.path()) {
                     out.push(Found::new(e.path()));
                 }
@@ -210,7 +222,9 @@ pub fn find(dirs: &[(PathBuf, usize)]) -> Vec<Found> {
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out.dedup_by(|a, b| a.path == b.path);
-    out
+    fonts.sort();
+    fonts.dedup();
+    (out, fonts)
 }
 
 pub fn is_sound(p: &Path) -> bool {
@@ -223,6 +237,8 @@ pub fn is_sound(p: &Path) -> bool {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shelf {
     pub folders: Vec<PathBuf>,
+    /// SoundFonts and .sfz files.
+    pub fonts: Vec<PathBuf>,
     /// What's starred, and the words it's been given.
     pub stars: BTreeMap<String, String>,
 }
@@ -233,6 +249,8 @@ impl Shelf {
         for l in s.lines() {
             if let Some(f) = l.strip_prefix("folder ") {
                 out.folders.push(f.into());
+            } else if let Some(f) = l.strip_prefix("font ") {
+                out.fonts.push(f.into());
             } else if let Some(x) = l.strip_prefix("star ") {
                 let (key, tags) = x.split_once('\t').unwrap_or((x, ""));
                 out.stars.insert(key.into(), tags.into());
@@ -243,8 +261,9 @@ impl Shelf {
 
     pub fn write(&self) -> String {
         let folders = self.folders.iter().map(|f| format!("folder {}\n", f.display()));
+        let fonts = self.fonts.iter().map(|f| format!("font {}\n", f.display()));
         let stars = self.stars.iter().map(|(k, t)| format!("star {k}\t{t}\n"));
-        folders.chain(stars).collect()
+        folders.chain(fonts).chain(stars).collect()
     }
 
     pub fn starred(&self, key: &str) -> bool {
@@ -328,6 +347,7 @@ mod tests {
     #[test]
     fn kept_as_it_was() {
         let mut s = Shelf { folders: vec!["/Volumes/Big disk/packs".into()], ..Shelf::default() };
+        s.fonts.push("/Volumes/Big disk/General MIDI.sf2".into());
         s.star("sound:Pad: Glass pad");
         s.star("file:/a/b c.wav");
         s.tag("file:/a/b c.wav", "Dark, for the drop");

@@ -48,6 +48,11 @@ pub fn written(i: &Instrument) -> String {
             };
             format!("{OUTSIDE}{}", serde_json::to_string(&i).unwrap_or_default())
         }
+        Instrument::Font { path, name, .. } => {
+            let mut i = i.clone();
+            i.values_mut().clear();
+            format!("{}{} · {name}", Instrument::font_kind(path), serde_json::to_string(&i).unwrap_or_default())
+        }
         Instrument::Model { samples, .. } if !samples.is_empty() => {
             let mut i = i.clone();
             i.values_mut().clear();
@@ -78,6 +83,14 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
     }
     if let Some(i) = label.strip_prefix(OUTSIDE).or(label.strip_prefix(GIVEN)) {
         return serde_json::from_str(i).ok();
+    }
+    if let Some(r) = label.strip_prefix(crate::model::FONT).or(label.strip_prefix(crate::model::SFZ)) {
+        // (What it's called comes after, for whoever reads it.)
+        let mut i: Instrument = serde_json::Deserializer::from_str(r).into_iter().next()?.ok()?;
+        if let Instrument::Font { path, preset, values, .. } = &mut i {
+            *values = crate::fonts::settings(Path::new(path), preset);
+        }
+        return Some(i);
     }
     if let Some(r) = label.strip_prefix(SEVERAL) {
         let (name, r) = r.split_once(" · ")?;

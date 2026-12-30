@@ -787,7 +787,17 @@ impl App {
         let mut keys = vec![];
         for t in &self.set.tracks {
             for (i, src) in t.instrument.files().into_iter().map(PathBuf::from).enumerate() {
-                if src.parent() == Some(dir.as_path()) {
+                if src.parent() == Some(dir.as_path()) || src.starts_with(&dir) && crate::fonts::is_font(&src) {
+                    continue;
+                }
+                if crate::fonts::is_font(&src) {
+                    match crate::fonts::bring(&src, &dir) {
+                        Ok((to, copied)) => {
+                            moved += copied;
+                            keys.push((t.id, i, to.to_string_lossy().into_owned()));
+                        }
+                        Err(_) => left += 1,
+                    }
                     continue;
                 }
                 let stem = src.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

@@ -3,6 +3,7 @@
 //! Browse: sounds, tunes, files, scripts and projects, to hear and to use.
 
 use super::super::drone::DroneDo;
+use super::super::fonts::SHELF as FONTS;
 use super::sound::{kind_of, plugin_key};
 use iced::widget::column;
 
@@ -127,7 +128,7 @@ impl App {
     }
 
     /// Whether something's to be listed: on the shelf of what's starred, only that is.
-    pub(super) fn on_shelf(&self, key: &str) -> bool {
+    pub(in crate::ui) fn on_shelf(&self, key: &str) -> bool {
         self.browse_shelf != "Starred" || self.shows_star(key)
     }
 
@@ -137,7 +138,8 @@ impl App {
         let sounds = self.browse_sounds().filter(|_| on("Instruments")).map(|c| Hear::Sound(c.clone()));
         let files = self.browse_files().filter(|_| on("Samples")).map(|p| Hear::File(p.clone()));
         let tunes = self.browse_patterns().filter(|_| on("Beats & tunes")).map(|(i, _)| Hear::Pattern(i));
-        sounds.chain(tunes).chain(files).collect()
+        let fonts = self.browse_fonts().map(|(_, s)| Hear::Sound(s.label.clone()));
+        sounds.chain(fonts).chain(tunes).chain(files).collect()
     }
 
     /// Everything to bring in: instruments and patches, plugins, sounds, scripts, sets.
@@ -145,6 +147,9 @@ impl App {
         let mut found = Found::default();
         if self.shelf_shows("Instruments") {
             self.list_instruments(&mut found);
+        }
+        if self.shelf_shows(FONTS) {
+            self.list_fonts(&mut |line, sound| if sound { found.add(line) } else { found.say(line) });
         }
         if self.shelf_shows("Beats & tunes") {
             self.list_patterns(&mut found);
@@ -197,7 +202,7 @@ impl App {
         // There once something is.
         let starred = (shelf == "Starred" || !self.shelf.stars.is_empty()).then(|| choose("Starred", AMBER()));
         let mut shelves = row![starred].spacing(4);
-        for name in ["All", "Instruments", "Beats & tunes", "Plugins", "Samples", "Scripts", "Projects"] {
+        for name in ["All", "Instruments", FONTS, "Beats & tunes", "Plugins", "Samples", "Scripts", "Projects"] {
             shelves = shelves.push(choose(name, VIOLET()));
         }
         let search = text_input("Search", &self.browse_query)
@@ -215,6 +220,7 @@ impl App {
             } else {
                 "The bass lines, chords and melodies all fit together, over any beat."
             })),
+            FONTS => head.push(self.font_files()),
             "Starred" => head.push(self.star_tags()),
             "Samples" => head
                 .push(self.sample_folders())
@@ -428,7 +434,7 @@ impl App {
     }
 
     /// One thing in the list. `hold`: what's heard, or dragged onto the song.
-    fn browse_line<'a>(
+    pub(in crate::ui) fn browse_line<'a>(
         &'a self,
         name: String,
         kind: &'static str,

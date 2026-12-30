@@ -74,6 +74,23 @@ fn phrase(inst: Instrument, tempo: f64) -> Set {
     let chopped = matches!(&inst, Instrument::Sampler { sample: Some(r), .. } if !r.chops.is_empty());
     let notes: &[(u8, f64, f64)] = if chopped {
         crate::studio::Tune::Order.notes(false)
+    } else if matches!(inst, Instrument::Font { .. }) && inst.is_drums() {
+        // (Kick, snare and hats where General MIDI has them.)
+        &[
+            (36, 0.0, 0.25),
+            (42, 0.0, 0.25),
+            (42, 0.5, 0.25),
+            (38, 1.0, 0.25),
+            (42, 1.0, 0.25),
+            (42, 1.5, 0.25),
+            (36, 2.0, 0.25),
+            (42, 2.0, 0.25),
+            (36, 2.5, 0.25),
+            (42, 2.5, 0.25),
+            (38, 3.0, 0.25),
+            (42, 3.0, 0.25),
+            (46, 3.5, 0.5),
+        ]
     } else if inst.is_drums() {
         &[
             (36, 0.0, 0.25),

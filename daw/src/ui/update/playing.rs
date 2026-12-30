@@ -229,6 +229,7 @@ impl App {
         if self.view == View::Studio {
             self.studio_tick();
         }
+        self.fonts_arrived();
         self.tick()
     }
 

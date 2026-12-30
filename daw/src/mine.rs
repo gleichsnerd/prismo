@@ -60,8 +60,10 @@ pub fn keep(name: &str, inst: &Instrument, mods: &[Modulator]) -> Result<(), Str
     }
     std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     let mut inst = inst.clone();
-    // Its recordings stay with it, whatever becomes of the song it's from.
-    for path in inst.files_mut() {
+    // Its recordings stay with it, whatever becomes of the song it's from. (A SoundFont stays where it is:
+    // it's big, and not the song's.)
+    let own = !matches!(inst, Instrument::Font { .. });
+    for path in inst.files_mut().into_iter().filter(|_| own) {
         let from = PathBuf::from(&*path);
         if from.parent() != Some(dir().as_path()) {
             let to = free_path(&dir(), name);
@@ -220,7 +222,12 @@ pub fn locate(set: &mut Set, base: &Path) -> Vec<String> {
                 continue;
             }
             let name = Path::new(&*path).file_name().unwrap_or_default().to_owned();
-            match ["Recordings", "Samples", ""].iter().map(|d| base.join(d).join(&name)).find(|p| p.is_file()) {
+            // (An .sfz has its recordings about it, so it's in a folder of its own.)
+            let parts: Vec<_> = Path::new(&*path).components().collect();
+            let deeper =
+                (2..=5.min(parts.len())).map(|n| base.join(parts[parts.len() - n..].iter().collect::<PathBuf>()));
+            let beside = ["Recordings", "Samples", ""].iter().map(|d| base.join(d).join(&name));
+            match beside.chain(deeper).find(|p| p.is_file()) {
                 Some(p) => *path = p.to_string_lossy().into_owned(),
                 None => gone = true,
             }

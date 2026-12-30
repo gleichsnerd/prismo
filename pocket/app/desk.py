@@ -1106,12 +1106,16 @@ class Desk:
         if not got:
             self.app.toast("It has no drums" if self.voice.drums else "It's drums: it goes on the drum track", 4)
             return []
+        self.shelve(path)
+        return got
+
+    def shelve(self, path: Path) -> None:
+        """Have an instrument that's elsewhere among the sounds."""
         others = list(self.app.settings.get("instruments") or [])
         if self.shelf_dir not in path.parents and self.app.relative(path) not in others:
             self.app.settings["instruments"] = [*others, self.app.relative(path)][-20:]
         if path not in [f for f, _c in self.tapes.shelf]:
             self.tapes.shelf.append((path, self.tapes.inside(path)))
-        return got
 
     # -- an Akai effect after a track -------------------------------------------------------------------------
     def set_fx(self, voice: Voice, fx: dict | None) -> None:

@@ -126,6 +126,9 @@ impl App {
         }
         let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         self.home = false;
+        if crate::fonts::is_font(&p) {
+            return self.update(Message::Font(super::super::fonts::FontDo::Add(p)));
+        }
         match ext.as_str() {
             "wav" | "aif" | "aiff" | "flac" | "mp3" | "ogg" | "m4a" if self.on_keys_page() => {
                 return self.update(Message::ZonesFromFiles(vec![p], false));
@@ -143,7 +146,7 @@ impl App {
             "mid" | "midi" => return self.update(Message::MidiFile(std::fs::read(&p).ok())),
             "prismo" | "json" | "als" | "dawproject" | "wish" => return self.update(Message::OpenPath(p)),
             _ => self.status =
-                "Prismo can take sound files, folders of them, films, MIDI files, Live sets, DAWprojects and its own"
+                "Prismo can take sound files, folders of them, SoundFonts and SFZ, films, MIDI files, Live sets, DAWprojects and its own"
                     .into(),
         }
 
@@ -233,7 +236,7 @@ impl App {
     }
 
     fn open_shelf(&mut self, s: String) -> Task<Message> {
-        let scan = (s == "Samples" || s == "Starred") && !self.scanned;
+        let scan = ["Samples", "Starred", super::super::fonts::SHELF].contains(&s.as_str()) && !self.scanned;
         self.browse_shelf = s;
         self.sort_tunes(false);
         self.pick_samples();
@@ -257,10 +260,16 @@ impl App {
             dirs.push((h.join("Music"), 3));
             dirs.push((h.join("Samples"), 3));
         }
-        Task::perform(
-            async move { tokio::task::spawn_blocking(move || crate::shelf::find(&dirs)).await.unwrap_or_default() },
-            Message::BrowseFound,
-        )
+        let kept = self.shelf.fonts.clone();
+        let look = move || {
+            let (sounds, fonts) = crate::shelf::find_all(&dirs);
+            (sounds, App::read_fonts(kept, fonts))
+        };
+        let look = async move { tokio::task::spawn_blocking(look).await.unwrap_or_default() };
+        Task::perform(look, |found| found).then(|(sounds, fonts)| {
+            Task::done(Message::Font(super::super::fonts::FontDo::Found(fonts)))
+                .chain(Task::done(Message::BrowseFound(sounds)))
+        })
     }
 
     fn show_scanned(&mut self, mut list: Vec<crate::shelf::Found>) {
@@ -379,6 +388,11 @@ impl App {
         self.browse_shelf = "Instruments".into();
         self.browse_group = "All".into();
         self.browse_query.clear();
+        // The rest of a SoundFont's are with it.
+        if let Some(Instrument::Font { path, .. }) = self.set.track(id).map(|t| &t.instrument) {
+            self.browse_shelf = super::super::fonts::SHELF.into();
+            self.font = Some(path.into());
+        }
         self.status = "Press Hear to listen, then Use to put it on the track".into();
     }
 

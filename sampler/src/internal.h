@@ -4,6 +4,7 @@
  *
  *   sample.c   samples in memory and on streams, their band-limited copies, reading them
  *   zones.c    which zones a note plays: ranges, crossfades, round robin, choke groups
+ *   routes.c   what LFOs, wheels, pedals and velocity move in a zone
  *   voice.c    one voice: pitch, interpolation, loops, envelopes, filter
  *   params.c   the parameter table
  *   sampler.c  lifetime, notes, the render loop
@@ -51,7 +52,16 @@ typedef struct zone {
     float pan_l, pan_r;  /* pan law for mono, balance for stereo */
     int start, end;      /* resolved: 0 <= start < end <= frames */
     int loop_start, loop_end, loop_fade; /* resolved, inside start..end; loop_end > loop_start */
+    prismo_sampler_shape shape;
+    prismo_sampler_motion motion;
+    int moves; /* it has some */
+    prismo_sampler_route *routes;
+    int route_count;
 } zone;
+
+/* What routes add up to: each of PRISMO_SAMPLER_TO_* up to the envelopes' times, with the level as a gain
+ * (TO_GAIN's in it). */
+#define SUMS PRISMO_SAMPLER_TO_ATTACK
 
 /* ---- envelopes ---- */
 enum { ENV_IDLE, ENV_ATTACK, ENV_HOLD, ENV_DECAY, ENV_SUSTAIN, ENV_RELEASE };
@@ -80,10 +90,18 @@ typedef struct voice {
     double pos;          /* in frames of the sample, always level 0's scale */
     int dir;             /* +1 forward, -1 back (ping-pong) */
     int looping;         /* wrap at the loop end while this is set */
+    int wait;            /* frames before it begins */
     int in_loop;         /* has reached the loop start (ping-pong reflects only once inside) */
     float glide;         /* semitones still to glide, toward 0 */
     float glide_step;
-    env amp, fenv;
+    env amp, fenv, penv;
+    int penv_wait;
+    float lfo_age;            /* seconds since it began */
+    float lfo_phase[PRISMO_SAMPLER_LFOS];
+    float to[SUMS], now[SUMS]; /* where the routes are taking it, and where it's got to */
+    unsigned heard;           /* the s->turns `to` is from */
+    int settled;              /* `now` has got there */
+    float moved_level;        /* the level the last step ended at */
     float z1[2][2], z2[2][2]; /* filter state: [stage][channel] */
     reader rd;
 } voice;
@@ -107,6 +125,8 @@ struct prismo_sampler {
     float bend;
     float key_tune[128];     /* how far each key is from equal temperament, in semitones */
     int pedal;
+    float controls[PRISMO_SAMPLER_FROM_PRESSURE + 1];
+    unsigned turns;          /* goes up as one of those moves */
     uint32_t rng;
     int rr_count[RR_GROUPS];
     int rr_last[RR_GROUPS];
@@ -134,6 +154,13 @@ void sample_read(prismo_sampler *s, const sample *sm, reader *rd, double pos, in
 void reader_drop(reader *rd);
 /* which band-limited copy to read for a playback ratio */
 int sample_level_for(const sample *sm, double ratio);
+
+/* routes.c */
+void routes_sum(const prismo_sampler *s, const zone *z, int note, float velocity, float *to);
+/* how many times as long one of the times (TO_ATTACK ...) is */
+float routes_time(const prismo_sampler *s, const zone *z, int note, float velocity, int to);
+int routes_play(const prismo_sampler *s, const zone *z, int note, float velocity);
+void zones_free(prismo_sampler *s);
 
 /* zones.c */
 int zone_resolve(const prismo_sampler *s, const prismo_sampler_zone *in, zone *out);

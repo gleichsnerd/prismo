@@ -30,6 +30,8 @@ prismo_sampler *prismo_sampler_new(float sample_rate, int max_block) {
         prismo_sampler_free(s);
         return NULL;
     }
+    s->controls[7] = s->controls[11] = 1.f;
+    s->controls[8] = s->controls[10] = 0.5f;
     prismo_sampler_defaults(s);
     prismo_sampler_reset(s);
     return s;
@@ -38,7 +40,7 @@ prismo_sampler *prismo_sampler_new(float sample_rate, int max_block) {
 void prismo_sampler_free(prismo_sampler *s) {
     if (!s) return;
     sample_free_all(s);
-    free(s->zones);
+    zones_free(s);
     free(s->bus_l);
     free(s->bus_r);
     free(s->sub_tune);
@@ -137,7 +139,28 @@ int prismo_sampler_set_zone(prismo_sampler *s, int index, const prismo_sampler_z
         else
             voice_rezone(v, &resolved);
     }
+    const zone *was = &s->zones[index];
+    resolved.shape = was->shape;
+    resolved.motion = was->motion, resolved.moves = was->moves;
+    resolved.routes = was->routes, resolved.route_count = was->route_count;
     s->zones[index] = resolved;
+    return 0;
+}
+
+void prismo_sampler_shape_init(prismo_sampler_shape *p) {
+    if (!p) return;
+    memset(p, 0, sizeof *p);
+    p->amp_decay = p->amp_release = p->fenv_decay = p->fenv_release = 1.f;
+}
+
+int prismo_sampler_shape_zone(prismo_sampler *s, int index, const prismo_sampler_shape *p) {
+    if (!s || !p || index < 0 || index >= s->zone_count) return -1;
+    const float all[] = {p->delay,       p->amp_attack,  p->amp_hold,   p->amp_decay,    p->amp_release,
+                         p->amp_sustain, p->vel_amp,     p->cutoff,     p->resonance,    p->fenv_amount,
+                         p->fenv_attack, p->fenv_decay,  p->fenv_release, p->fenv_sustain};
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++)
+        if (!isfinite(all[i])) return -1;
+    s->zones[index].shape = *p;
     return 0;
 }
 
@@ -153,9 +176,7 @@ void prismo_sampler_clear(prismo_sampler *s) {
     if (!s) return;
     prismo_sampler_all_sound_off(s);
     sample_free_all(s);
-    free(s->zones);
-    s->zones = NULL;
-    s->zone_count = 0;
+    zones_free(s);
     s->last_zone = -1;
     memset(s->rr_count, 0, sizeof s->rr_count);
 }
@@ -240,6 +261,29 @@ void prismo_sampler_note_off(prismo_sampler *s, int note) {
     float held = (float)(s->clock - s->key_time[note]) / s->rate;
     for (int k = 0; k < n; k++) gain[k] *= db_to_gain(-s->zones[which[k]].z.release_decay_db * held);
     play_zones(s, note, velocity, which, gain, n);
+}
+
+void prismo_sampler_control(prismo_sampler *s, int from, float value) {
+    if (!s || from < 0 || from > PRISMO_SAMPLER_FROM_PRESSURE || value != value) return;
+    value = clampf(value, 0.f, 1.f);
+    float was = s->controls[from];
+    if (was == value) return;
+    s->controls[from] = value;
+    s->turns++;
+    /* what plays as it gets there, if it wasn't there already */
+    int which[MAX_LAYERS], n = 0;
+    float gain[MAX_LAYERS];
+    for (int i = 0; i < s->zone_count && n < MAX_LAYERS; i++) {
+        const zone *z = &s->zones[i];
+        if (z->z.trigger != PRISMO_SAMPLER_TRIGGER_CONTROL) continue;
+        int note = clampi((int)z->z.root, 0, 127), comes = 0;
+        for (int k = 0; k < z->route_count; k++) {
+            const prismo_sampler_route *r = &z->routes[k];
+            if (r->to == PRISMO_SAMPLER_TO_PLAYS && r->from == from && (was < r->lo || was > r->hi)) comes = 1;
+        }
+        if (comes && routes_play(s, z, note, 1.f)) which[n] = i, gain[n++] = 1.f;
+    }
+    for (int k = 0; k < n; k++) play_zones(s, clampi((int)s->zones[which[k]].z.root, 0, 127), 1.f, &which[k], &gain[k], 1);
 }
 
 void prismo_sampler_all_notes_off(prismo_sampler *s) {

@@ -42,7 +42,8 @@ it.
   Sampler built in; strings, bars, bells, bowls and electric pianos worked out as they
   ring; four tones that bend each other any way you like (FM); any CLAP or VST3 instrument. Keep sounds of your own, and
   play any recording on the keys, or several: each finds its own note and plays the keys
-  near it, soft ones and hard ones apart, or in turns.
+  near it, soft ones and hard ones apart, or in turns. SoundFonts (.sf2, .sf3) and .sfz instruments, every
+  sound in them.
 - **Prismo Instruments**: harp, fiddle and hurdy-gurdy, war horns, shawms and bagpipes, organs,
   field drums and a forge, a cow, a goose and a pond of frogs, drones, and a vocoder that speaks with
   any track. A drone's layers can play recordings of yours. Their songs play on a handheld too

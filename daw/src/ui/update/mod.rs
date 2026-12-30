@@ -265,6 +265,7 @@ fn area(message: &Message) -> Area {
         | M::SampleNote(..)
         | M::SampleHold(..)
         | M::Drone(..)
+        | M::Font(..)
         | M::InstParam(..)
         | M::DrumFrom(..)
         | M::PadSound(..)

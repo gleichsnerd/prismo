@@ -32,7 +32,7 @@ extern "C" {
 #endif
 
 #define PRISMO_SAMPLER_VERSION_MAJOR 0
-#define PRISMO_SAMPLER_VERSION_MINOR 2
+#define PRISMO_SAMPLER_VERSION_MINOR 3
 #define PRISMO_SAMPLER_VERSION_PATCH 0
 
 #if defined(_WIN32) && defined(PRISMO_SAMPLER_SHARED)
@@ -109,7 +109,8 @@ enum {
 };
 enum {
     PRISMO_SAMPLER_TRIGGER_ATTACK = 0, /* plays on note on */
-    PRISMO_SAMPLER_TRIGGER_RELEASE = 1 /* plays on note off: key-up noises, release tails */
+    PRISMO_SAMPLER_TRIGGER_RELEASE = 1, /* plays on note off: key-up noises, release tails */
+    PRISMO_SAMPLER_TRIGGER_CONTROL = 2  /* plays as a controller comes to where the zone plays (see routes): a pedal's thump */
 };
 
 typedef struct prismo_sampler_zone {
@@ -144,6 +145,106 @@ PRISMO_SAMPLER_API int prismo_sampler_add_zone(prismo_sampler *s, const prismo_s
 PRISMO_SAMPLER_API int prismo_sampler_set_zone(prismo_sampler *s, int index, const prismo_sampler_zone *z);
 PRISMO_SAMPLER_API int prismo_sampler_get_zone(const prismo_sampler *s, int index, prismo_sampler_zone *z);
 PRISMO_SAMPLER_API int prismo_sampler_zone_count(const prismo_sampler *s);
+
+/* How a zone's envelopes and filter differ from the instrument's own (the parameters below), for
+ * instruments whose zones each have theirs: SoundFonts, SFZ. The parameters still turn all of them
+ * together. */
+typedef struct prismo_sampler_shape {
+    float delay;                       /* seconds before it begins */
+    float amp_attack, amp_hold;        /* seconds more than amp_attack and amp_hold (or less) */
+    float amp_decay, amp_release;      /* times as long as amp_decay and amp_release */
+    float amp_sustain;                 /* added to amp_sustain */
+    float vel_amp;                     /* added to vel_amp */
+    float cutoff;                      /* octaves over cutoff */
+    float resonance;                   /* added to resonance */
+    float fenv_amount;                 /* octaves added to fenv_amount */
+    float fenv_attack;                 /* seconds more than fenv_attack */
+    float fenv_decay, fenv_release;    /* times as long as fenv_decay and fenv_release */
+    float fenv_sustain;                /* added to fenv_sustain */
+} prismo_sampler_shape;
+/* Fill `p` with no difference at all, which is what a zone has until it's given another. */
+PRISMO_SAMPLER_API void prismo_sampler_shape_init(prismo_sampler_shape *p);
+/* Give a zone its shape (copied), for the notes after this. It keeps it through
+ * prismo_sampler_set_zone. Returns 0, or -1 if there's no such zone or a number isn't one. */
+PRISMO_SAMPLER_API int prismo_sampler_shape_zone(prismo_sampler *s, int index, const prismo_sampler_shape *p);
+
+/* ---- what moves by itself, and what a wheel or a pedal moves --------------- */
+
+enum { PRISMO_SAMPLER_WAVE_SINE = 0, PRISMO_SAMPLER_WAVE_TRIANGLE, PRISMO_SAMPLER_WAVE_SQUARE, PRISMO_SAMPLER_WAVE_SAW };
+#define PRISMO_SAMPLER_LFOS 3
+/* A wave each note starts from the beginning of. */
+typedef struct prismo_sampler_lfo {
+    int wave;          /* PRISMO_SAMPLER_WAVE_* */
+    float delay, fade; /* seconds before it begins, and that it takes to come in */
+    float rate;        /* times a second */
+    float pitch;       /* semitones each way: vibrato */
+    float level;       /* dB each way: tremolo */
+    float cutoff;      /* octaves each way */
+} prismo_sampler_lfo;
+typedef struct prismo_sampler_motion {
+    prismo_sampler_lfo lfo[PRISMO_SAMPLER_LFOS];
+    float penv_amount; /* semitones an envelope of its own moves the pitch, and that envelope */
+    float penv_delay, penv_attack, penv_hold, penv_decay, penv_sustain, penv_release;
+} prismo_sampler_motion;
+/* Fill `m` with stillness, which is what a zone has until it's given some. */
+PRISMO_SAMPLER_API void prismo_sampler_motion_init(prismo_sampler_motion *m);
+/* Give a zone its motion (copied), for the notes after this. Returns 0, or -1. */
+PRISMO_SAMPLER_API int prismo_sampler_move_zone(prismo_sampler *s, int index, const prismo_sampler_motion *m);
+
+enum { /* what a route comes from: a MIDI controller by its number, 0 to 127, or one of these */
+    PRISMO_SAMPLER_FROM_PRESSURE = 128,
+    PRISMO_SAMPLER_FROM_VELOCITY, /* of the note */
+    PRISMO_SAMPLER_FROM_KEY,      /* 0..1 from key 0 to key 127 */
+    PRISMO_SAMPLER_FROM_NOTHING,  /* always 1 */
+    PRISMO_SAMPLER_FROMS
+};
+enum { /* how it gets from 0 to 1 */
+    PRISMO_SAMPLER_CURVE_LINEAR = 0,
+    PRISMO_SAMPLER_CURVE_CONCAVE, /* slow, then fast: a loudness in dB, as SoundFont has it */
+    PRISMO_SAMPLER_CURVE_CONVEX,  /* fast, then slow */
+    PRISMO_SAMPLER_CURVE_SWITCH,  /* 0 below half way, 1 from there */
+    PRISMO_SAMPLER_CURVE_POWER,   /* a square root: two that cross over stay as loud */
+    PRISMO_SAMPLER_CURVE_SQUARE
+};
+enum { /* where a route goes */
+    PRISMO_SAMPLER_TO_PITCH = 0, /* semitones */
+    PRISMO_SAMPLER_TO_LEVEL,     /* dB */
+    PRISMO_SAMPLER_TO_PAN,       /* -1..1 */
+    PRISMO_SAMPLER_TO_CUTOFF,    /* octaves */
+    PRISMO_SAMPLER_TO_RESONANCE,
+    PRISMO_SAMPLER_TO_FENV,      /* octaves of fenv_amount */
+    PRISMO_SAMPLER_TO_PENV,      /* semitones of penv_amount */
+    PRISMO_SAMPLER_TO_LFO_PITCH, /* the first LFO's pitch; the second's and third's are the next two. And so on: */
+    PRISMO_SAMPLER_TO_LFO_LEVEL = PRISMO_SAMPLER_TO_LFO_PITCH + PRISMO_SAMPLER_LFOS,
+    PRISMO_SAMPLER_TO_LFO_CUTOFF = PRISMO_SAMPLER_TO_LFO_LEVEL + PRISMO_SAMPLER_LFOS,
+    PRISMO_SAMPLER_TO_LFO_RATE = PRISMO_SAMPLER_TO_LFO_CUTOFF + PRISMO_SAMPLER_LFOS, /* added to it */
+    /* doublings of a time, as it is when the note begins */
+    PRISMO_SAMPLER_TO_ATTACK = PRISMO_SAMPLER_TO_LFO_RATE + PRISMO_SAMPLER_LFOS,
+    PRISMO_SAMPLER_TO_HOLD,
+    PRISMO_SAMPLER_TO_DECAY,
+    PRISMO_SAMPLER_TO_RELEASE,
+    PRISMO_SAMPLER_TO_FENV_ATTACK,
+    PRISMO_SAMPLER_TO_FENV_DECAY,
+    PRISMO_SAMPLER_TO_FENV_RELEASE,
+    PRISMO_SAMPLER_TO_GAIN,      /* times the level, not added to it: 0 is silence */
+    PRISMO_SAMPLER_TO_PLAYS,     /* the zone's only played while `from` is between lo and hi */
+    PRISMO_SAMPLER_TOS
+};
+typedef struct prismo_sampler_route {
+    int from, to, curve;
+    float lo, hi;  /* where along `from`, 0..1, it's 0 and where it's 1; lo over hi turns it about */
+    int both_ways; /* nonzero: -1..1 rather than 0..1 */
+    int by;        /* another `from` its amount is multiplied by, or PRISMO_SAMPLER_FROM_NOTHING */
+    float amount;  /* how far it goes */
+} prismo_sampler_route;
+#define PRISMO_SAMPLER_MAX_ROUTES 64
+/* Give a zone its routes (copied), in place of any it had. Not while rendering. Returns 0, or -1. */
+PRISMO_SAMPLER_API int prismo_sampler_route_zone(prismo_sampler *s, int index, const prismo_sampler_route *routes, int count);
+/* Move a controller, 0..1: a MIDI one or PRISMO_SAMPLER_FROM_PRESSURE. The notes that are sounding go with it,
+ * over a few milliseconds. The volume and expression pedals (7 and 11) begin at 1, the balance (8 and 10) in the middle, the
+ * rest at 0; prismo_sampler_reset leaves them where they are. */
+PRISMO_SAMPLER_API void prismo_sampler_control(prismo_sampler *s, int from, float value);
+
 /* Remove every zone and sample and silence every voice. */
 PRISMO_SAMPLER_API void prismo_sampler_clear(prismo_sampler *s);
 

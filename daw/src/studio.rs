@@ -88,6 +88,7 @@ pub fn pages(inst: &Instrument) -> &'static [Page] {
             &[Recording, Keys, Light, Shape, Space, Player, Tape]
         }
         Instrument::Sampler { .. } => &[Recording, Light, Shape, Space, Player, Tape],
+        Instrument::Font { .. } => &[Light, Shape, Space, Player, Tape],
         Instrument::Own { synth: Synth::Bodies, .. } => &[Body, Space, Player, Tape],
         Instrument::Own { synth: Synth::Fm, .. } => &[Tones, Shape, Space, Player, Tape],
         // The drums have no envelope: a hit's as long as it is.
@@ -350,13 +351,13 @@ fn controls(inst: &Instrument, page: Page, pad: usize) -> Option<[(String, &'sta
             c(&format!("pad{}.drive", pad + 1), "Grit", "Rougher and fuller"),
             c(&format!("pad{}.level", pad + 1), "Loudness", "This drum against the others"),
         ],
-        (Page::Light, Instrument::Sampler { .. }) => [
+        (Page::Light, Instrument::Sampler { .. } | Instrument::Font { .. }) => [
             c("cutoff", "Brightness", "How much light gets through"),
             c("resonance", "Edge", "A ring at the edge of the light"),
             c("fenv_amount", "Pluck", "How far each note opens it"),
             c("fenv_decay", "Pluck time", "How long that takes to close"),
         ],
-        (Page::Shape, Instrument::Sampler { .. }) => [
+        (Page::Shape, Instrument::Sampler { .. } | Instrument::Font { .. }) => [
             c("amp_attack", "Fade in", "How gently a note starts"),
             c("amp_decay", "Settle", "How long it takes to settle"),
             c("amp_sustain", "Hold", "How loud it stays while the key's held"),
@@ -504,8 +505,10 @@ fn before(inst: &Instrument, page: Page, i: usize) -> Values {
             let (_, to, far) = MOVES[moves(inst)];
             set_route(inst, LFO1, to, 0.3 * far)
         }
-        (Page::Shape, 1, Instrument::Sampler { .. }) if at(inst, "amp_sustain") > 0.99 => v(&[("amp_sustain", 0.5)]),
-        (Page::Shape, 1, Instrument::Sampler { .. }) => vec![],
+        (Page::Shape, 1, Instrument::Sampler { .. } | Instrument::Font { .. }) if at(inst, "amp_sustain") > 0.99 => {
+            v(&[("amp_sustain", 0.5)])
+        }
+        (Page::Shape, 1, Instrument::Sampler { .. } | Instrument::Font { .. }) => vec![],
         (Page::Shape, 1, _) if at(inst, "env_sustain") > 0.99 => v(&[("env_sustain", 0.5)]),
         (Page::Tones, 0 | 2 | 3, _) => {
             let mut all = if none("2>1") { v(&[("2>1", 0.3)]) } else { vec![] };
@@ -515,7 +518,7 @@ fn before(inst: &Instrument, page: Page, i: usize) -> Values {
             all
         }
         // It opens a filter, which has to be there, and to be closed.
-        (Page::Light, 2 | 3, Instrument::Sampler { .. }) => {
+        (Page::Light, 2 | 3, Instrument::Sampler { .. } | Instrument::Font { .. }) => {
             let mut all = if filtering(inst, 0) { vec![] } else { v(&[("filter", 2.0), ("cutoff", 700.0)]) };
             if i == 3 && none("fenv_amount") {
                 all.extend(v(&[("fenv_amount", 3.0)]));

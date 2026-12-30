@@ -873,6 +873,8 @@ pub enum Message {
     SampleHold(u64),
     /// A drone's recordings: one more, or another in place of one it has.
     Drone(u64, drone::DroneDo),
+    /// SoundFonts and .sfz files.
+    Font(fonts::FontDo),
     /// A shortcut pressed: what it does waits on whether a box is being typed in.
     KeyAsked(String),
     /// A shortcut, by its keys.

@@ -86,8 +86,12 @@ impl Ctl {
     pub const WHEEL: Ctl = Ctl::Cc(1);
     /// Where it rests when nobody touches it.
     pub fn rest(self) -> f32 {
-        // Volume and expression pedals are open until they're moved.
-        if matches!(self, Ctl::Cc(7 | 11)) { 1.0 } else { 0.0 }
+        match self {
+            // Volume and expression pedals are open until they're moved, and a balance is in the middle.
+            Ctl::Cc(7 | 11) => 1.0,
+            Ctl::Cc(8 | 10) => 0.5,
+            _ => 0.0,
+        }
     }
     pub fn low(self) -> f32 {
         if self == Ctl::Bend { -1.0 } else { 0.0 }
@@ -458,6 +462,10 @@ pub struct Given {
 /// What gear's names start with where sounds are listed.
 pub const GEAR: &str = "My gear · ";
 
+/// What sounds from SoundFonts and .sfz files start with.
+pub const FONT: &str = "SoundFont · ";
+pub const SFZ: &str = "SFZ · ";
+
 /// The DAW's own synths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -522,6 +530,17 @@ pub enum Instrument {
         /// A recording it plays instead.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sample: Option<Recorded>,
+    },
+    /// A sound in a SoundFont or an .sfz (fonts.rs), played by Prismo Sampler, and values by id: all
+    /// the file has itself, too, so they're known without it.
+    Font {
+        path: String,
+        /// Which of its sounds: "bank:program", or the key that switches to it ("" where there's one).
+        #[serde(default)]
+        preset: String,
+        name: String,
+        #[serde(default)]
+        values: Vec<(String, f32)>,
     },
     /// One of the DAW's own synths, with one of its sounds (None: a plain one), and values by id.
     Own {
@@ -602,6 +621,7 @@ impl Instrument {
                 format!("Real · {instrument}")
             }
             Instrument::Sampler { instrument, .. } => format!("Sampler · {instrument}"),
+            Instrument::Font { path, name, .. } => format!("{}{name}", Instrument::font_kind(path)),
             Instrument::Own { synth, sound, .. } => {
                 let known = sound.as_deref().and_then(|n| synth.sounds().iter().find(|x| x.1 == n));
                 match known {
@@ -620,6 +640,10 @@ impl Instrument {
             Instrument::Gear { port, .. } => format!("{GEAR}{port}"),
             Instrument::Plugin { name, .. } => format!("Plugin · {name}"),
         }
+    }
+    /// What the names of a file's sounds start with where they're listed.
+    pub fn font_kind(path: &str) -> &'static str {
+        if path.to_ascii_lowercase().ends_with(".sfz") { SFZ } else { FONT }
     }
     pub fn gear(port: &str) -> Instrument {
         Instrument::Gear { port: port.into(), channel: 0, program: None, hear: None, ms: 0.0, values: vec![] }
@@ -649,6 +673,12 @@ impl Instrument {
     pub fn is_drums(&self) -> bool {
         match self {
             Instrument::Kit { .. } => true,
+            Instrument::Font { path, preset, name, .. } => {
+                // A SoundFont has its kits in a bank of their own; an .sfz can only be gone by its name.
+                let drums = ["drum", "drums", "drumkit", "kit", "percussion", "perc"];
+                let mut words = name.split(|c: char| !c.is_alphabetic()).map(str::to_lowercase);
+                preset.starts_with("128:") || Self::font_kind(path) == SFZ && words.any(|w| drums.contains(&w.as_str()))
+            }
             // Set to one drum, the keys tune it.
             Instrument::Model { model, .. } => match model.as_str() {
                 "field" => self.at("drum", 5.0) > 4.5,
@@ -683,6 +713,7 @@ impl Instrument {
     pub fn files(&self) -> Vec<&String> {
         match self {
             Instrument::Sampler { sample: Some(r), .. } => r.files(),
+            Instrument::Font { path, .. } => vec![path],
             Instrument::Model { samples, .. } => samples.iter().map(|g| &g.path).collect(),
             _ => vec![],
         }
@@ -690,6 +721,7 @@ impl Instrument {
     pub fn files_mut(&mut self) -> Vec<&mut String> {
         match self {
             Instrument::Sampler { sample: Some(r), .. } => r.files_mut(),
+            Instrument::Font { path, .. } => vec![path],
             Instrument::Model { samples, .. } => samples.iter_mut().map(|g| &mut g.path).collect(),
             _ => vec![],
         }
@@ -716,6 +748,7 @@ impl Instrument {
             Instrument::Prism { values, .. }
             | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
+            | Instrument::Font { values, .. }
             | Instrument::Own { values, .. }
             | Instrument::Model { values, .. }
             | Instrument::Gear { values, .. }
@@ -727,6 +760,7 @@ impl Instrument {
             Instrument::Prism { values, .. }
             | Instrument::Kit { values, .. }
             | Instrument::Sampler { values, .. }
+            | Instrument::Font { values, .. }
             | Instrument::Own { values, .. }
             | Instrument::Model { values, .. }
             | Instrument::Gear { values, .. }
@@ -753,6 +787,9 @@ impl Instrument {
                 Instrument::Sampler { instrument: a, sample: x, .. },
                 Instrument::Sampler { instrument: b, sample: y, .. },
             ) => a == b && x == y,
+            (Instrument::Font { path: a, preset: x, .. }, Instrument::Font { path: b, preset: y, .. }) => {
+                a == b && x == y
+            }
             (
                 Instrument::Plugin { path: a, id: x, state: s, .. },
                 Instrument::Plugin { path: b, id: y, state: t, .. },

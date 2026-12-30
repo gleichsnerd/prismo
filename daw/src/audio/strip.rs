@@ -242,6 +242,8 @@ impl Strip {
 
     /// Keep only the moves that change something, and put back what no clip moves any more.
     pub(super) fn settle(&mut self) {
+        let inst = &self.inst;
+        let rest = |ctl: Ctl| inst.as_ref().map_or(ctl.rest(), |i| i.rest(ctl));
         let mut i = 0;
         while i < self.moved.len() {
             let (ctl, v) = self.moved[i];
@@ -250,15 +252,15 @@ impl Strip {
                 continue;
             }
             self.moved.swap_remove(i);
-            if v != ctl.rest() {
-                self.moves.push((ctl, ctl.rest()));
+            if v != rest(ctl) {
+                self.moves.push((ctl, rest(ctl)));
             }
         }
         let moved = &mut self.moved;
         self.moves.retain(|(ctl, v)| match moved.iter_mut().find(|m| m.0 == *ctl) {
             Some(m) => std::mem::replace(&mut m.1, *v) != *v,
             None => {
-                if *v != ctl.rest() && moved.len() < moved.capacity() {
+                if *v != rest(*ctl) && moved.len() < moved.capacity() {
                     moved.push((*ctl, *v));
                 }
                 true
@@ -270,7 +272,7 @@ impl Strip {
     pub(super) fn rest(&mut self) {
         for (ctl, _) in self.moved.drain(..) {
             if let Some(i) = &mut self.inst {
-                i.control(ctl, ctl.rest());
+                i.control(ctl, i.rest(ctl));
             }
         }
     }

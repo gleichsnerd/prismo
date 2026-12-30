@@ -422,3 +422,98 @@ fn a_double_click_in_browse_adds_it() {
     click(&mut app, "Trap");
     assert!(clips(&app) > was, "{}", app.status);
 }
+
+/// An .sfz with two ways to be played, and its one recording, in a folder of its own.
+fn an_sfz(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("prismo-ui-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("lib")).unwrap();
+    let tone: Vec<f32> = (0..96000).map(|i| (i as f32 / 2.0 * 0.03).sin() * 0.4).collect();
+    std::fs::write(dir.join("lib/a.wav"), prismo_daw::audio::wav(&tone, 48000)).unwrap();
+    let text = "<global> sample=a.wav\n<group> sw_last=1 sw_label=Long\n<region>\n<group> sw_last=2 sw_label=Pluck\n<region>\n";
+    std::fs::write(dir.join("lib/Fiddle.sfz"), text).unwrap();
+    dir
+}
+
+/// Till what's read in the background has been.
+fn wait_for(app: &mut App, done: impl Fn(&App) -> bool) {
+    for _ in 0..500 {
+        let _ = app.update(Message::Tick);
+        if done(app) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("it never came: {}", app.status);
+}
+
+/// A SoundFont or an .sfz is chosen, heard, given to a track, saved and found again.
+#[test]
+fn instruments_from_a_file() {
+    use prismo_daw::ui::fonts::FontDo;
+    let dir = an_sfz("font");
+    let path = dir.join("lib/Fiddle.sfz");
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let _ = app.update(Message::BrowseShelf("SoundFonts".into()));
+    shot(&app, "shelf-fonts-none");
+    let _ = app.update(Message::Font(FontDo::Read(path.clone(), prismo_daw::fonts::contents(&path))));
+    assert_eq!(app.can_hear().len(), 2);
+    shot(&app, "shelf-fonts");
+    assert_eq!(app.can_hear()[1].name(), "Fiddle (Pluck)");
+
+    // On a new track, named for it. It's read in its own time.
+    let before = app.set.tracks.len();
+    drive(&mut app, |ui| {
+        ui.click("New track").unwrap();
+    });
+    let t = app.set.tracks[before].clone();
+    assert_eq!((t.name.as_str(), t.instrument.label().as_str()), ("Fiddle (Long)", "SFZ · Fiddle (Long)"));
+    assert!(!t.instrument.values().is_empty());
+    shot(&app, "font-track");
+
+    // The rest of the file is what's next to it.
+    let _ = app.update(Message::SetInstrument(t.id, "SFZ · Fiddle (Pluck)".into()));
+    let now = app.set.track(t.id).unwrap().instrument.clone();
+    assert!(matches!(&now, Instrument::Font { preset, .. } if preset == "2"), "{now:?}");
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.track(t.id).unwrap().instrument, t.instrument);
+
+    // Copied beside the song, it's there wherever the two are taken.
+    let song = dir.join("song/Tune.prismo");
+    std::fs::create_dir_all(song.parent().unwrap()).unwrap();
+    app.path = Some(song.clone());
+    let _ = app.update(Message::Collect);
+    assert!(dir.join("song/Samples/Fiddle/a.wav").is_file(), "{}", app.status);
+    std::fs::rename(dir.join("song"), dir.join("moved")).unwrap();
+    std::fs::remove_dir_all(dir.join("lib")).unwrap();
+    let mut set = Set::from_json(&std::fs::read_to_string(dir.join("moved/Tune.prismo")).unwrap()).unwrap();
+    assert!(prismo_daw::mine::locate(&mut set, &dir.join("moved")).is_empty());
+    let Instrument::Font { path, .. } = &set.track(t.id).unwrap().instrument else { panic!() };
+    assert_eq!(std::path::Path::new(path), dir.join("moved/Samples/Fiddle/Fiddle.sfz"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A song that's opened has what's in its files read; one that's gone is said to be, once.
+#[test]
+fn songs_with_files() {
+    let dir = an_sfz("gone");
+    let path = dir.join("lib/Fiddle.sfz");
+    let all = prismo_daw::fonts::contents(&path).unwrap();
+    let mut set = Set::demo();
+    set.tracks[0].instrument = prismo_daw::fonts::instrument(&path, &all[0]);
+    let bass = set.tracks[1].id;
+    let mut app = App::new(set.clone(), None, false);
+    let _ = app.update(Message::SetInstrument(bass, "Synth · Bell".into()));
+    wait_for(&mut app, |a| a.status == "Fiddle (Long) is ready");
+    assert_eq!(app.fonts[0].sounds.len(), 2);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    let Instrument::Font { path, .. } = &mut set.tracks[0].instrument else { panic!() };
+    path.push_str(".gone.sfz");
+    let mut app = App::new(set, None, false);
+    let _ = app.update(Message::SetInstrument(bass, "Synth · Bell".into()));
+    wait_for(&mut app, |a| a.status.starts_with("Couldn't read Fiddle (Long)"));
+    let _ = app.update(Message::SetInstrument(bass, "Synth · Bell".into()));
+    assert!(!app.status.starts_with("Reading"), "{}", app.status);
+}
