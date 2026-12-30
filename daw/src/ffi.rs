@@ -136,6 +136,47 @@ pub struct prismo_sampler_shape {
     pub fenv_sustain: c_float,
 }
 
+pub const PRISMO_SAMPLER_TRIGGER_CONTROL: c_int = 2;
+pub const PRISMO_SAMPLER_MAX_ROUTES: usize = 64;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct prismo_sampler_lfo {
+    pub wave: c_int,
+    pub delay: c_float,
+    pub fade: c_float,
+    pub rate: c_float,
+    pub pitch: c_float,
+    pub level: c_float,
+    pub cutoff: c_float,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct prismo_sampler_motion {
+    pub lfo: [prismo_sampler_lfo; 3],
+    pub penv_amount: c_float,
+    pub penv_delay: c_float,
+    pub penv_attack: c_float,
+    pub penv_hold: c_float,
+    pub penv_decay: c_float,
+    pub penv_sustain: c_float,
+    pub penv_release: c_float,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct prismo_sampler_route {
+    pub from: c_int,
+    pub to: c_int,
+    pub curve: c_int,
+    pub lo: c_float,
+    pub hi: c_float,
+    pub both_ways: c_int,
+    pub by: c_int,
+    pub amount: c_float,
+}
+
 #[repr(C)]
 pub struct prismo_sampler_streams {
     pub block_frames: c_int,
@@ -239,6 +280,15 @@ unsafe extern "C" {
     pub fn prismo_sampler_sample_count(s: *const prismo_sampler) -> c_int;
     pub fn prismo_sampler_shape_zone(s: *mut prismo_sampler, index: c_int, shape: *const prismo_sampler_shape)
     -> c_int;
+    pub fn prismo_sampler_move_zone(s: *mut prismo_sampler, index: c_int, m: *const prismo_sampler_motion) -> c_int;
+    pub fn prismo_sampler_route_zone(
+        s: *mut prismo_sampler,
+        index: c_int,
+        routes: *const prismo_sampler_route,
+        count: c_int,
+    ) -> c_int;
+    pub fn prismo_sampler_sustain(s: *mut prismo_sampler, down: c_int);
+    pub fn prismo_sampler_control(s: *mut prismo_sampler, from: c_int, value: c_float);
     pub fn prismo_sampler_zone_init(z: *mut prismo_sampler_zone, sample: c_int);
     pub fn prismo_sampler_add_zone(s: *mut prismo_sampler, z: *const prismo_sampler_zone) -> c_int;
     pub fn prismo_sampler_set_by_id(s: *mut prismo_sampler, id: *const c_char, value: c_float) -> c_int;

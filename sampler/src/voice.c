@@ -94,11 +94,27 @@ void voice_start(prismo_sampler *s, voice *v, int zi, int note, float velocity, 
         v->glide = s->last_key - (float)note;
         v->glide_step = fabsf(v->glide) / (P[P_GLIDE] * s->rate);
     }
-    env_set(&v->amp, s->rate, seconds(P[P_AMP_A] + sh->amp_attack), seconds(P[P_AMP_H] + sh->amp_hold),
-            seconds(P[P_AMP_D] * sh->amp_decay), clampf(P[P_AMP_S] + sh->amp_sustain, 0.f, 1.f),
-            seconds(P[P_AMP_R] * sh->amp_release));
-    env_set(&v->fenv, s->rate, seconds(P[P_FENV_A] + sh->fenv_attack), 0.f, seconds(P[P_FENV_D] * sh->fenv_decay),
-            clampf(P[P_FENV_S] + sh->fenv_sustain, 0.f, 1.f), seconds(P[P_FENV_R] * sh->fenv_release));
+#define TIMES(to) routes_time(s, z, note, velocity, PRISMO_SAMPLER_TO_##to)
+    env_set(&v->amp, s->rate, seconds((P[P_AMP_A] + sh->amp_attack) * TIMES(ATTACK)),
+            seconds((P[P_AMP_H] + sh->amp_hold) * TIMES(HOLD)), seconds(P[P_AMP_D] * sh->amp_decay * TIMES(DECAY)),
+            clampf(P[P_AMP_S] + sh->amp_sustain, 0.f, 1.f), seconds(P[P_AMP_R] * sh->amp_release * TIMES(RELEASE)));
+    env_set(&v->fenv, s->rate, seconds((P[P_FENV_A] + sh->fenv_attack) * TIMES(FENV_ATTACK)), 0.f,
+            seconds(P[P_FENV_D] * sh->fenv_decay * TIMES(FENV_DECAY)), clampf(P[P_FENV_S] + sh->fenv_sustain, 0.f, 1.f),
+            seconds(P[P_FENV_R] * sh->fenv_release * TIMES(FENV_RELEASE)));
+#undef TIMES
+    if (z->moves || z->route_count) {
+        const prismo_sampler_motion *m = &z->motion;
+        env_set(&v->penv, s->rate, seconds(m->penv_attack), seconds(m->penv_hold), seconds(m->penv_decay),
+                clampf(m->penv_sustain, 0.f, 1.f), seconds(m->penv_release));
+        v->penv_wait = (int)(seconds(m->penv_delay) * s->rate);
+        v->lfo_age = 0.f;
+        memset(v->lfo_phase, 0, sizeof v->lfo_phase);
+        routes_sum(s, z, note, velocity, v->to);
+        memcpy(v->now, v->to, sizeof v->now);
+        v->heard = s->turns;
+        v->settled = 1;
+        v->moved_level = v->to[PRISMO_SAMPLER_TO_LEVEL];
+    }
     reader_drop(&v->rd);
 }
 
@@ -116,10 +132,84 @@ void voice_release(prismo_sampler *s, voice *v) {
     if (s->zones[v->zone].z.loop_mode == PRISMO_SAMPLER_LOOP_SUSTAIN) v->looping = 0;
     env_release(&v->amp);
     env_release(&v->fenv);
+    env_release(&v->penv);
 }
 
 void voice_kill(prismo_sampler *s, voice *v) {
     if (v->active && v->kill_step == 0.f) v->kill_step = 1.f / (KILL_SECONDS * s->rate);
+}
+
+/* ---- what moves it ------------------------------------------------------------------------- */
+
+typedef struct moved {
+    float pitch, cutoff, resonance, fenv;
+    float level, step; /* as the step begins, and what it goes up by each frame */
+    float l, r;        /* balance */
+} moved;
+
+/* from -1 to 1, beginning at 0 on the way up */
+static float wave_at(int wave, float x) {
+    switch (wave) {
+    case PRISMO_SAMPLER_WAVE_TRIANGLE: return x < 0.25f ? 4.f * x : x < 0.75f ? 2.f - 4.f * x : 4.f * x - 4.f;
+    case PRISMO_SAMPLER_WAVE_SQUARE: return x < 0.5f ? 1.f : -1.f;
+    case PRISMO_SAMPLER_WAVE_SAW: return x < 0.5f ? 2.f * x : 2.f * x - 2.f;
+    default: return sinf(2.f * (float)M_PI * x);
+    }
+}
+
+/* where a voice's LFOs, pitch envelope and routes have it for the next `n` frames */
+static void voice_move(prismo_sampler *s, voice *v, const zone *z, int n, moved *m) {
+    enum { LFOS = PRISMO_SAMPLER_LFOS };
+    if (v->heard != s->turns) {
+        routes_sum(s, z, v->note, v->velocity, v->to);
+        v->heard = s->turns;
+        v->settled = 0;
+    }
+    if (!v->settled) {
+        float k = 1.f - expf(-(float)n / (0.01f * s->rate)), far = 0.f;
+        for (int i = 0; i < SUMS; i++) {
+            float d = v->to[i] - v->now[i];
+            v->now[i] = fabsf(d) < 1e-5f ? v->to[i] : v->now[i] + d * k;
+            far += fabsf(v->to[i] - v->now[i]);
+        }
+        v->settled = far == 0.f;
+    }
+    const float *now = v->now;
+    m->pitch = now[PRISMO_SAMPLER_TO_PITCH];
+    m->cutoff = now[PRISMO_SAMPLER_TO_CUTOFF];
+    m->resonance = now[PRISMO_SAMPLER_TO_RESONANCE];
+    m->fenv = now[PRISMO_SAMPLER_TO_FENV];
+    float pan = clampf(now[PRISMO_SAMPLER_TO_PAN], -1.f, 1.f), db = 0.f;
+    m->l = pan > 0.f ? 1.f - pan : 1.f;
+    m->r = pan < 0.f ? 1.f + pan : 1.f;
+
+    float dt = (float)n / s->rate;
+    v->lfo_age += dt;
+    for (int i = 0; i < LFOS && z->moves; i++) {
+        const prismo_sampler_lfo *f = &z->motion.lfo[i];
+        float t = v->lfo_age - f->delay;
+        if (t <= 0.f) continue;
+        v->lfo_phase[i] += fminf(dt, t) * clampf(f->rate + now[PRISMO_SAMPLER_TO_LFO_RATE + i], 0.f, 200.f);
+        v->lfo_phase[i] -= floorf(v->lfo_phase[i]);
+        float x = wave_at(f->wave, v->lfo_phase[i]) * (f->fade > t ? t / f->fade : 1.f);
+        m->pitch += x * (f->pitch + now[PRISMO_SAMPLER_TO_LFO_PITCH + i]);
+        m->cutoff += x * (f->cutoff + now[PRISMO_SAMPLER_TO_LFO_CUTOFF + i]);
+        db += x * (f->level + now[PRISMO_SAMPLER_TO_LFO_LEVEL + i]);
+    }
+    float bends = z->motion.penv_amount + now[PRISMO_SAMPLER_TO_PENV];
+    if (bends != 0.f) {
+        m->pitch += bends * v->penv.level;
+        for (int i = 0; i < n; i++) {
+            if (v->penv_wait > 0 && v->penv.stage != ENV_RELEASE)
+                v->penv_wait--;
+            else
+                env_next(&v->penv);
+        }
+    }
+    float level = now[PRISMO_SAMPLER_TO_LEVEL] * (db != 0.f ? db_to_gain(clampf(db, -96.f, 24.f)) : 1.f);
+    m->level = v->moved_level;
+    m->step = (level - m->level) / (float)n;
+    v->moved_level = level;
 }
 
 /* ---- rendering ---------------------------------------------------------------------------- */
@@ -172,6 +262,7 @@ void voice_render(prismo_sampler *s, voice *v, float *L, float *R, int frames) {
     const float gain = v->gain * z->gain;
     const float pl = z->pan_l, pr = z->pan_r;
     const prismo_sampler_shape *sh = &z->shape;
+    const int moves = z->moves || z->route_count;
 
     if (v->wait > 0) {
         /* let go of (or cut) before it began: it never does */
@@ -189,15 +280,17 @@ void voice_render(prismo_sampler *s, voice *v, float *L, float *R, int frames) {
             float d = v->glide_step * n;
             v->glide = fabsf(v->glide) <= d ? 0.f : v->glide - (v->glide > 0.f ? d : -d);
         }
-        double ratio = conv * exp2((double)(note_pitch + s->sub_tune[j] + v->glide) / 12.0);
+        moved mv = {0};
+        if (moves) voice_move(s, v, z, n, &mv);
+        double ratio = conv * exp2((double)(note_pitch + s->sub_tune[j] + v->glide + clampf(mv.pitch, -96.f, 96.f)) / 12.0);
         int lv = hq ? sample_level_for(sm, ratio) : 0;
         /* the filter for this step */
         svf_coef fc;
         if (ftype != FILTER_OFF) {
             float oct = P[P_KEY_TRACK] * ((float)v->note - 60.f) / 12.f + P[P_VEL_CUTOFF] * (v->velocity - 1.f) +
-                        (P[P_FENV_AMOUNT] + sh->fenv_amount) * v->fenv.level + sh->cutoff;
+                        (P[P_FENV_AMOUNT] + sh->fenv_amount + mv.fenv) * v->fenv.level + sh->cutoff + mv.cutoff;
             fc = svf_make(s->sub_cut[j] * exp2f(clampf(oct, -12.f, 12.f)), s->rate,
-                          clampf(s->smooth[P_RESONANCE] + sh->resonance, 0.f, 1.f));
+                          clampf(s->smooth[P_RESONANCE] + sh->resonance + mv.resonance, 0.f, 1.f));
         }
         for (int i = off; i < off + n; i++) {
             float l, r;
@@ -224,6 +317,10 @@ void voice_render(prismo_sampler *s, voice *v, float *L, float *R, int frames) {
                 v->kill -= v->kill_step;
                 if (v->kill <= 0.f) v->active = 0, v->kill = 0.f;
                 a *= v->kill;
+            }
+            if (moves) {
+                a *= mv.level += mv.step;
+                l *= mv.l, r *= mv.r;
             }
             L[i] += l * a * pl;
             R[i] += r * a * pr;

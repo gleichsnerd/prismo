@@ -621,6 +621,10 @@ impl Player {
             }
             Command::Pedal(down) => {
                 self.pedal = down;
+                let set = self.set.clone();
+                let live = Live { any: any_armed(&set), focus: self.focus, who: self.who };
+                let along = self.strips.iter_mut().filter(|s| along_live(&set, live, s.id));
+                along.filter_map(|s| s.inst.as_mut()).for_each(|i| i.pedal(down));
                 if !down {
                     let kept = std::mem::take(&mut self.kept);
                     for key in (0..128u8).filter(|k| kept >> k & 1 == 1) {
@@ -637,7 +641,7 @@ impl Player {
                             self.strips.iter_mut().find(|s| s.id == self.focus).and_then(|s| s.inst.as_mut())
                     {
                         i.control(Ctl::Bend, 0.0);
-                        i.control(Ctl::WHEEL, 0.0);
+                        i.control(Ctl::WHEEL, i.rest(Ctl::WHEEL));
                     }
                     self.focus = id;
                 }

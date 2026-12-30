@@ -7,6 +7,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::ffi;
+
+use super::routes::{self, Route, route};
 use super::{
     BAND_PASS, Choice, Env, HIGH_PASS, LOW_PASS, NOTCH, OPEN, Parsed, Place, Source, resonance, strength, zone,
 };
@@ -27,7 +30,7 @@ struct Region {
 struct File {
     regions: Vec<Region>,
     /// Where each controller is to begin with.
-    knobs: HashMap<u32, f32>,
+    knobs: Vec<(i32, f32)>,
 }
 
 fn num(s: &str) -> Option<f32> {
@@ -185,7 +188,7 @@ fn read(path: &Path, beside: &Beside) -> Result<(File, Vec<PathBuf>), String> {
     const LEVELS: [&str; 4] = ["global", "master", "group", "region"];
     let mut said: [Said; 4] = Default::default();
     let (mut at, mut control) = (None, Said::new());
-    let mut file = File { regions: vec![], knobs: HashMap::from([(7, 100.0), (10, 64.0), (11, 127.0)]) };
+    let mut file = File { regions: vec![], knobs: vec![] };
     let finish = |said: &[Said; 4], control: &Said, file: &mut File| {
         let mut all = said[0].clone();
         said[1..].iter().for_each(|s| all.extend(s.iter().map(|(k, v)| (k.clone(), v.clone()))));
@@ -220,9 +223,9 @@ fn read(path: &Path, beside: &Beside) -> Result<(File, Vec<PathBuf>), String> {
                 }
                 Some(_) => {
                     if let Some(cc) = name.strip_prefix("set_cc").and_then(|n| n.parse().ok()) {
-                        file.knobs.insert(cc, num(value).unwrap_or(0.0));
+                        file.knob(cc, num(value).unwrap_or(0.0) / 127.0);
                     } else if let Some(cc) = name.strip_prefix("set_hdcc").and_then(|n| n.parse().ok()) {
-                        file.knobs.insert(cc, num(value).unwrap_or(0.0) * 127.0);
+                        file.knob(cc, num(value).unwrap_or(0.0));
                     }
                     control.insert(name, value.into());
                 }
@@ -334,6 +337,193 @@ fn own(path: &Path) -> Own {
     look().unwrap_or_default()
 }
 
+// ---- what moves
+
+/// Which of the sampler's sources a controller's number is. Those over 127 are .sfz's own.
+fn controller(n: &str) -> Option<i32> {
+    match n.parse().ok()? {
+        n @ 0..=127 => Some(n),
+        129 | 130 => Some(routes::PRESSURE),
+        131 => Some(routes::VELOCITY),
+        133 => Some(routes::KEY),
+        _ => None,
+    }
+}
+
+/// What a controller moves, and which one: "cutoff_oncc74", "pitchlfo_depthcc1", "cutoff_chanaft".
+fn moved(name: &str) -> Option<(&str, i32)> {
+    if let Some(what) = name.strip_suffix("chanaft") {
+        return Some((what.trim_end_matches('_'), routes::PRESSURE));
+    }
+    let digits = name.len() - name.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    let (what, n) = name.split_at(name.len() - digits);
+    let what = what.strip_suffix("_oncc").or(what.strip_suffix("_cc")).or(what.strip_suffix("cc"))?;
+    Some((what, controller(n)?))
+}
+
+impl Region {
+    /// Its LFOs, its pitch envelope, and what's done to it by controllers and by how hard a key's hit.
+    fn moves(&self, env: &Env) -> (ffi::prismo_sampler_motion, Vec<Route>) {
+        let mut m = ffi::prismo_sampler_motion::default();
+        let time = |k: &str| self.num(k, 0.0).clamp(0.0, 100.0);
+        // The first three LFOs that are said anything of, by the start of their names.
+        let mut lfos: Vec<&str> = vec![];
+        let mut names: Vec<&String> = self.said.keys().collect();
+        names.sort();
+        for name in &names {
+            let Some((lfo, _)) = name.split_once('_').filter(|(l, _)| is_lfo(l)) else { continue };
+            if !lfos.contains(&lfo) && lfos.len() < m.lfo.len() {
+                lfos.push(lfo);
+            }
+        }
+        for (to, name) in m.lfo.iter_mut().zip(&lfos) {
+            let n = |what: &str| self.num(&format!("{name}_{what}"), 0.0);
+            let depth = n("depth");
+            *to = ffi::prismo_sampler_lfo {
+                wave: match self.get(&format!("{name}_wave")).and_then(num).map(|w| w as i32) {
+                    Some(0) => routes::TRIANGLE,
+                    Some(2..=5) => routes::BLOCKY,
+                    Some(6 | 7) => routes::SAW,
+                    _ => routes::SINE,
+                },
+                delay: n("delay").clamp(0.0, 100.0),
+                fade: n("fade").clamp(0.0, 100.0),
+                rate: n("freq").clamp(0.0, 200.0),
+                pitch: (if *name == "pitchlfo" { depth } else { n("pitch") }) / 100.0,
+                level: if *name == "amplfo" { depth } else { n("volume") + in_db(n("amplitude")) },
+                cutoff: (if *name == "fillfo" { depth } else { n("cutoff") }) / 1200.0,
+            };
+        }
+        m.penv_amount = self.num("pitcheg_depth", 0.0) / 100.0;
+        (m.penv_delay, m.penv_attack) = (time("pitcheg_delay"), time("pitcheg_attack"));
+        (m.penv_hold, m.penv_decay) = (time("pitcheg_hold"), time("pitcheg_decay"));
+        m.penv_sustain = (self.num("pitcheg_sustain", 100.0) / 100.0).clamp(0.0, 1.0);
+        m.penv_release = time("pitcheg_release");
+
+        let mut all = vec![];
+        for name in names {
+            let v = self.num(name, 0.0);
+            if let Some((what, from)) = moved(name) {
+                let Some((to, amount)) = self.reaches(what, v, env, &lfos) else { continue };
+                let curve = name.rsplit_once("cc").map_or(String::new(), |(_, n)| format!("{what}_curvecc{n}"));
+                let mut r = route(from, to, amount);
+                match self.get(&curve).and_then(num).map(|c| c as i32) {
+                    Some(1) => r.both_ways = 1,
+                    Some(2) => (r.lo, r.hi) = (1.0, 0.0),
+                    Some(3) => (r.lo, r.hi, r.both_ways) = (1.0, 0.0, 1),
+                    Some(4) => r.curve = routes::SQUARE,
+                    Some(5) => r.curve = routes::POWER,
+                    Some(6) => (r.lo, r.hi, r.curve) = (1.0, 0.0, routes::POWER),
+                    _ => {}
+                }
+                all.push(r);
+            } else if let Some((env_name, what)) = name.split_once("_vel2")
+                && let Some((to, amount)) = self.reaches(&format!("{env_name}_{what}"), v, env, &lfos)
+            {
+                all.push(route(routes::VELOCITY, to, amount));
+            }
+        }
+        if let Some(v) = self.get("pitch_veltrack").and_then(num) {
+            all.push(route(routes::VELOCITY, routes::PITCH, v / 100.0));
+        }
+        self.when(&mut all);
+        // The volume and expression pedals do what they do everywhere, unless they've another job here.
+        for cc in [7, 11] {
+            if !all.iter().any(|r| r.from == cc) {
+                all.push(Route { curve: routes::SQUARE, ..route(cc, routes::GAIN, 1.0) });
+            }
+        }
+        (m, all)
+    }
+
+    /// Where something that's added to goes in the sampler, and how far.
+    fn reaches(&self, what: &str, v: f32, env: &Env, lfos: &[&str]) -> Option<(i32, f32)> {
+        // Times are added to in seconds here, and doubled there.
+        let longer = |t: f32| ((t + v).max(0.001) / t).log2();
+        Some(match what {
+            "tune" | "pitch" => (routes::PITCH, v / 100.0),
+            "volume" | "gain" => (routes::LEVEL, v),
+            "amplitude" => (routes::GAIN, v / 100.0),
+            "pan" => (routes::PAN, v / 100.0),
+            "cutoff" => (routes::CUTOFF, v / 1200.0),
+            "resonance" => {
+                let from = self.num("resonance", 0.0);
+                (routes::RESONANCE, resonance(from + v) - resonance(from))
+            }
+            "ampeg_attack" => (routes::ATTACK, longer(env.attack)),
+            "ampeg_hold" if env.hold > 0.0 => (routes::HOLD, longer(env.hold)),
+            "ampeg_decay" => (routes::DECAY, longer(env.decay)),
+            "ampeg_release" => (routes::RELEASE, longer(env.release)),
+            "fileg_attack" => (routes::SWEEP_ATTACK, longer(env.sweep_attack)),
+            "fileg_decay" => (routes::SWEEP_DECAY, longer(env.sweep_decay)),
+            "fileg_release" => (routes::SWEEP_RELEASE, longer(env.sweep_release)),
+            "fileg_depth" => (routes::SWEEP, v / 1200.0),
+            "pitcheg_depth" => (routes::PITCH_ENV, v / 100.0),
+            _ => {
+                let (name, part) = what.split_once('_')?;
+                let n = lfos.iter().position(|l| *l == name)? as i32;
+                match (part, name) {
+                    ("freq", _) => (routes::LFO_RATE + n, v),
+                    ("pitch", _) | ("depth", "pitchlfo") => (routes::LFO_PITCH + n, v / 100.0),
+                    ("volume", _) | ("depth", "amplfo") => (routes::LFO_LEVEL + n, v),
+                    ("amplitude", _) => (routes::LFO_LEVEL + n, in_db(v)),
+                    ("cutoff", _) | ("depth", "fillfo") => (routes::LFO_CUTOFF + n, v / 1200.0),
+                    _ => return None,
+                }
+            }
+        })
+    }
+
+    /// Where controllers have to be for it to be played, and where they fade it in and out.
+    fn when(&self, all: &mut Vec<Route>) {
+        const ENDS: [(&str, &str); 6] = [
+            ("locc", "hicc"),
+            ("on_locc", "on_hicc"),
+            ("start_locc", "start_hicc"),
+            ("lohdcc", "hihdcc"),
+            ("on_lohdcc", "on_hihdcc"),
+            ("start_lohdcc", "start_hihdcc"),
+        ];
+        let numbers = |a: &str, b: &str| {
+            let mut n: Vec<&str> = self.said.keys().filter_map(|k| k.strip_prefix(a).or(k.strip_prefix(b))).collect();
+            n.sort();
+            n.dedup();
+            n.into_iter().filter_map(|n| Some((n.to_string(), controller(n)?))).collect::<Vec<_>>()
+        };
+        let at = |k: &str, n: &str| self.get(&format!("{k}{n}")).and_then(num);
+        for (a, b) in ENDS {
+            // Halfway to the next of the 128 there are, so that it's the same whoever rounds it.
+            let (whole, over) = if a.contains("hd") { (1.0, 1e-5) } else { (127.0, 0.5) };
+            for (n, from) in numbers(a, b) {
+                let (lo, hi) = (at(a, &n).unwrap_or(0.0), at(b, &n).unwrap_or(whole));
+                let (lo, hi) = ((lo - over) / whole, (hi + over) / whole);
+                all.push(Route { lo, hi, ..route(from, routes::PLAYS, 1.0) });
+            }
+        }
+        let even = self.get("xf_cccurve") == Some("gain");
+        let curve = if even { routes::LINEAR } else { routes::POWER };
+        for (a, b, out) in [("xfin_locc", "xfin_hicc", false), ("xfout_locc", "xfout_hicc", true)] {
+            for (n, from) in numbers(a, b) {
+                let (lo, hi) = (at(a, &n).unwrap_or(0.0) / 127.0, at(b, &n).unwrap_or(127.0) / 127.0);
+                if hi > lo {
+                    let (lo, hi) = if out { (hi, lo) } else { (lo, hi) };
+                    all.push(Route { lo, hi, curve, ..route(from, routes::GAIN, 1.0) });
+                }
+            }
+        }
+    }
+}
+
+fn is_lfo(name: &str) -> bool {
+    ["pitchlfo", "amplfo", "fillfo"].contains(&name)
+        || name.strip_prefix("lfo").is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// So many percent more, in decibels.
+fn in_db(percent: f32) -> f32 {
+    20.0 * (1.0 + percent / 100.0).max(0.01).log10()
+}
+
 // ---- what's played
 
 impl Region {
@@ -343,39 +533,18 @@ impl Region {
     fn num(&self, k: &str, plain: f32) -> f32 {
         self.get(k).and_then(num).unwrap_or(plain)
     }
-    /// What controllers at rest add up to, of something each of them can add to.
-    fn by_knobs(&self, what: &str, knobs: &HashMap<u32, f32>, each: &mut dyn FnMut(f32, f32)) {
-        for (k, v) in &self.said {
-            let cc = k.strip_prefix(what).and_then(|r| r.strip_prefix("_oncc").or(r.strip_prefix("_cc")));
-            // (One that isn't said to be anywhere may be meant to be turned first: it's let be.)
-            if let Some(at) = cc.and_then(|n| n.parse().ok()).and_then(|n: u32| knobs.get(&n)) {
-                each(num(v).unwrap_or(0.0), at / 127.0);
-            }
-        }
+    /// Whether it's played at all: when a key's pressed or let go of, or a pedal is.
+    fn plays(&self) -> bool {
+        let trigger = self.get("trigger").unwrap_or("attack");
+        let after_another = |k: &String| k.starts_with("sw_down") || k.starts_with("sw_previous");
+        ["attack", "first", "release", "release_key"].contains(&trigger)
+            && self.get("end") != Some("-1")
+            && !self.said.keys().any(after_another)
     }
 
-    /// Whether it's played when a key's pressed or let go of, with every controller at rest: not one
-    /// that waits for a pedal, say.
-    fn plays(&self, knobs: &HashMap<u32, f32>) -> bool {
-        let trigger = self.get("trigger").unwrap_or("attack");
-        if !["attack", "first", "release", "release_key"].contains(&trigger) || self.get("end") == Some("-1") {
-            return false;
-        }
-        for (k, v) in &self.said {
-            if ["on_locc", "on_hicc", "start_locc", "start_hicc", "sw_down", "sw_previous"]
-                .iter()
-                .any(|p| k.starts_with(p))
-            {
-                return false;
-            }
-            let cc = |p| k.strip_prefix(p).and_then(|n: &str| n.parse::<u32>().ok());
-            let at = |n| knobs.get(&n).copied().unwrap_or(0.0);
-            let v = num(v).unwrap_or(0.0);
-            if cc("locc").is_some_and(|n| at(n) < v) || cc("hicc").is_some_and(|n| at(n) > v) {
-                return false;
-            }
-        }
-        true
+    /// Whether it's a controller that plays it, not a key.
+    fn by_pedal(&self) -> bool {
+        self.said.keys().any(|k| k.starts_with("on_") || k.starts_with("start_"))
     }
 
     /// The key that switches to it.
@@ -385,11 +554,18 @@ impl Region {
 }
 
 impl File {
+    fn knob(&mut self, cc: i32, at: f32) {
+        if (0..routes::PRESSURE).contains(&cc) {
+            self.knobs.retain(|k| k.0 != cc);
+            self.knobs.push((cc, at.clamp(0.0, 1.0)));
+        }
+    }
+
     /// Its ways of being played, each behind a key that switches to it: the one it begins with first.
     fn switches(&self) -> Vec<(i32, Option<String>)> {
         let mut all: Vec<(i32, Option<String>)> = vec![];
         let mut first = None;
-        for r in self.regions.iter().filter(|r| r.plays(&self.knobs)) {
+        for r in self.regions.iter().filter(|r| r.plays()) {
             first = first.or(r.get("sw_default").and_then(key));
             let Some(k) = r.switch() else { continue };
             let label = r.get("sw_label").map(String::from);
@@ -441,7 +617,7 @@ pub(super) fn parse(path: &Path, preset: &str) -> Result<Parsed, String> {
     let mut out = Parsed::default();
     let mut found = HashMap::<String, Option<(PathBuf, Own)>>::new();
     let mut groups = Groups::default();
-    for r in file.regions.iter().filter(|r| r.plays(&file.knobs)) {
+    for r in file.regions.iter().filter(|r| r.plays()) {
         if r.switch().is_some_and(|k| Some(k) != switch) {
             continue;
         }
@@ -456,11 +632,14 @@ pub(super) fn parse(path: &Path, preset: &str) -> Result<Parsed, String> {
             out.missing += 1;
             continue;
         };
-        if let Some(p) = place(r, &file.knobs, file_at, *own, &mut groups) {
+        if let Some(p) = place(r, file_at, *own, &mut groups) {
             out.random |= r.get("lorand").is_some() || r.get("hirand").is_some();
             out.places.push(p);
         }
     }
+    out.knobs = file.knobs;
+    let more = routes::opened(out.places.iter().map(|p| &p.routes), &out.knobs);
+    out.knobs.extend(more);
     for p in &mut out.places {
         p.zone.choke_group = groups.cuts(p.zone.choke_group);
     }
@@ -497,11 +676,13 @@ impl Groups {
     }
 }
 
-fn place(r: &Region, knobs: &HashMap<u32, f32>, file: &Path, own: Own, groups: &mut Groups) -> Option<Place> {
+fn place(r: &Region, file: &Path, own: Own, groups: &mut Groups) -> Option<Place> {
     let mut z = zone();
     let one = r.get("key").and_then(key);
     let end = |k: &str, plain: i32| r.get(k).and_then(key).unwrap_or(one.unwrap_or(plain));
     let (lo, hi) = (end("lokey", 0), end("hikey", 127));
+    // (A pedal's noise is often put on no key at all.)
+    let (lo, hi) = if r.by_pedal() { (0, 127) } else { (lo, hi) };
     if hi < 0 || lo > hi {
         return None;
     }
@@ -539,32 +720,31 @@ fn place(r: &Region, knobs: &HashMap<u32, f32>, file: &Path, own: Own, groups: &
     z.tune = r.num("transpose", 0.0) + r.num("tune", 0.0) / 100.0;
     let levels = ["volume", "group_volume", "master_volume", "global_volume"];
     z.gain_db = levels.iter().map(|k| r.num(k, 0.0)).sum();
-    let mut db = 0.0;
-    for what in ["volume", "gain"] {
-        r.by_knobs(what, knobs, &mut |v, at| db += v * at);
-    }
-    let mut times = r.num("amplitude", 100.0).max(0.0) / 100.0;
-    r.by_knobs("amplitude", knobs, &mut |v, at| times *= (v * at / 100.0).max(0.0));
-    z.gain_db = (z.gain_db + db + 20.0 * times.max(1e-6).log10()).clamp(-96.0, 24.0);
+    let times = r.num("amplitude", 100.0).max(0.0) / 100.0;
+    z.gain_db = (z.gain_db + 20.0 * times.max(1e-6).log10()).clamp(-96.0, 24.0);
     z.pan = (r.num("pan", 0.0) / 100.0).clamp(-1.0, 1.0);
 
     let frame = |k: &str| r.get(k).and_then(|v| v.trim().parse::<f64>().ok()).map(|v| v.clamp(0.0, 2e9) as i32);
     z.start = frame("offset").unwrap_or(0);
     z.end = frame("end").map_or(0, |e| e + 1);
-    let let_go = r.get("trigger").is_some_and(|t| t.starts_with("release"));
+    let by_pedal = r.by_pedal();
+    let let_go = !by_pedal && r.get("trigger").is_some_and(|t| t.starts_with("release"));
     let round = own.round;
     z.loop_start = frame("loop_start").or(round.map(|r| r.0)).unwrap_or(0);
     z.loop_end = frame("loop_end").or(round.map(|r| r.1)).map_or(0, |e| e + 1);
     let mode = r.get("loop_mode").unwrap_or(if round.is_some() { "loop_continuous" } else { "no_loop" });
     z.loop_mode = match mode {
         // Nothing would ever stop it.
-        _ if let_go => 0,
+        _ if let_go || by_pedal => 0,
         "loop_continuous" if r.get("loop_type") == Some("alternate") => 2,
         "loop_continuous" => 1,
         "loop_sustain" => 3,
         _ => 0,
     };
-    z.one_shot = (mode == "one_shot") as i32;
+    z.one_shot = (mode == "one_shot" || by_pedal) as i32;
+    if by_pedal {
+        z.trigger = ffi::PRISMO_SAMPLER_TRIGGER_CONTROL;
+    }
     if let_go {
         z.trigger = 1;
         z.release_decay_db = r.num("rt_decay", 0.0).max(0.0);
@@ -599,8 +779,7 @@ fn place(r: &Region, knobs: &HashMap<u32, f32>, file: &Path, own: Own, groups: &
     let filter = if r.num("cutoff", 0.0) > 0.0 { filter } else { 0.0 };
     // How hard a key's hit adds to it from the bottom, where the sampler takes away from the top.
     let by_hit = r.num("fil_veltrack", 0.0) / 1200.0;
-    let mut cutoff = r.num("cutoff", OPEN) * 2f32.powf(by_hit.clamp(-10.0, 10.0));
-    r.by_knobs("cutoff", knobs, &mut |v, at| cutoff *= 2f32.powf(v.clamp(-12000.0, 12000.0) * at / 1200.0));
+    let cutoff = r.num("cutoff", OPEN) * 2f32.powf(by_hit.clamp(0.0, 10.0));
     let time = |k: &str, plain: f32| r.num(k, plain).clamp(0.0, 100.0);
     let part = |k: &str, plain: f32| (r.num(k, plain) / 100.0).clamp(0.0, 1.0);
     let plain = Env::default();
@@ -623,7 +802,15 @@ fn place(r: &Region, knobs: &HashMap<u32, f32>, file: &Path, own: Own, groups: &
         sweep_sustain: part("fileg_sustain", 100.0),
         sweep_release: time("fileg_release", 0.0).max(plain.sweep_release),
     };
-    Some(Place { source: Source::File(file.to_path_buf()), zone: z, env, fade: r.num("loop_crossfade", 0.0).max(0.0) })
+    let (motion, mut routes) = r.moves(&env);
+    if by_hit < 0.0 {
+        routes.push(route(routes::VELOCITY, routes::CUTOFF, by_hit.max(-10.0)));
+    }
+    if filter == 0.0 {
+        routes.retain(|r| !routes::filters(std::slice::from_ref(r)));
+    }
+    let source = Source::File(file.to_path_buf());
+    Some(Place { source, zone: z, env, fade: r.num("loop_crossfade", 0.0).max(0.0), motion, routes })
 }
 
 /// A side that fades in from one place to another begins at the first and takes till the second.

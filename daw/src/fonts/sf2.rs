@@ -7,6 +7,9 @@
 
 use std::path::Path;
 
+use crate::ffi;
+
+use super::routes::{self, Route, route};
 use super::{Choice, Env, LOW_PASS, OPEN, Parsed, Place, Raw, Source, resonance, strength, zone};
 
 const START: u16 = 0;
@@ -14,11 +17,19 @@ const END: u16 = 1;
 const LOOP: u16 = 2;
 const LOOP_END: u16 = 3;
 const START_COARSE: u16 = 4;
+/// How far the first LFO moves the pitch, the second does, and the filter's envelope does.
+const WOBBLE: u16 = 5;
+const VIBRATO: u16 = 6;
+const PITCH_SWEEP: u16 = 7;
 const CUTOFF: u16 = 8;
 const RESONANCE: u16 = 9;
+const WOBBLE_CUTOFF: u16 = 10;
 const SWEEP: u16 = 11;
 const END_COARSE: u16 = 12;
+const TREMOLO: u16 = 13;
 const PAN: u16 = 17;
+/// The first LFO's delay and rate, and then the second's.
+const LFOS: u16 = 21;
 /// The filter's envelope: delay, attack, hold, decay, sustain, release from here; and the loudness's.
 const SWEEP_ENV: u16 = 25;
 const ENV: u16 = 33;
@@ -47,6 +58,57 @@ const NOT_IN_A_PRESET: [u16; 13] =
 /// What's said of a zone, by generator.
 type Said = [Option<i16>; MANY];
 
+/// A modulator: what it's from, where it goes, how much, and a second one it's multiplied by.
+#[derive(Clone, Copy, PartialEq)]
+struct Mod {
+    from: u16,
+    to: u16,
+    amount: i16,
+    by: u16,
+    bent: u16,
+}
+
+impl Mod {
+    /// Two of these are one, and the nearer to the sample is the one that's heeded.
+    fn same(&self, o: &Mod) -> bool {
+        (self.from, self.to, self.by, self.bent) == (o.from, o.to, o.by, o.bent)
+    }
+}
+
+/// How hard a key's hit makes it louder.
+const HIT: Mod = Mod { from: 0x502, to: QUIETER, amount: 960, by: 0, bent: 0 };
+/// What every instrument has unless it says otherwise: that, the wheel's vibrato and pressure's, and the
+/// volume and expression pedals. (The balance and the pitch wheel are the track's. Being hit softly
+/// making it darker is in the specification too, but what fonts are made with leaves that out.)
+const PLAIN: [Mod; 5] = [
+    HIT,
+    Mod { from: 0x81, to: VIBRATO, amount: 50, by: 0, bent: 0 },
+    Mod { from: 0x0d, to: VIBRATO, amount: 50, by: 0, bent: 0 },
+    Mod { from: 0x587, to: QUIETER, amount: 960, by: 0, bent: 0 },
+    Mod { from: 0x58b, to: QUIETER, amount: 960, by: 0, bent: 0 },
+];
+
+/// A zone of a preset or an instrument.
+struct Zone {
+    said: Said,
+    mods: Vec<Mod>,
+}
+
+/// A modulator's source: which it is, whether it goes from most to least, and both ways, and its curve.
+fn source(x: u16) -> Option<(i32, bool, bool, i32)> {
+    let n = (x & 0x7f) as i32;
+    let from = match (x & 0x80 != 0, n) {
+        (true, 0..=119) => n,
+        (false, 0) => routes::NOTHING,
+        (false, 2) => routes::VELOCITY,
+        (false, 3) => routes::KEY,
+        (false, 10 | 13) => routes::PRESSURE,
+        _ => return None,
+    };
+    let curve = (x >> 10) as i32;
+    (curve < 4).then_some((from, x & 0x100 != 0, x & 0x200 != 0, curve))
+}
+
 struct Head {
     name: String,
     start: usize,
@@ -74,13 +136,68 @@ pub(super) struct Font {
     map: memmap2::Mmap,
     phdr: Chunk,
     pbag: Chunk,
+    pmod: Chunk,
     pgen: Chunk,
     inst: Chunk,
     ibag: Chunk,
+    imod: Chunk,
     igen: Chunk,
     shdr: Chunk,
     smpl: Chunk,
     sm24: Chunk,
+}
+
+/// The modulators of one level with those of the next in, which come before their like.
+fn over(all: &[Mod], more: Vec<Mod>) -> Vec<Mod> {
+    all.iter().filter(|m| !more.iter().any(|x| x.same(m))).copied().chain(more.iter().copied()).collect()
+}
+
+impl Mod {
+    /// As the sampler has them. `rings` is the filter's resonance in dB, and `rates` the LFOs'.
+    fn routes(&self, rings: f32, rates: [f32; 2]) -> Vec<Route> {
+        let (Some(mut a), Some(mut b)) = (source(self.from), source(self.by)) else { return vec![] };
+        // Only one of the two can have a curve: the other's as it comes.
+        let as_it_comes = |s: &(i32, bool, bool, i32)| (s.1, s.2, s.3) == (false, false, routes::LINEAR);
+        if !as_it_comes(&b) {
+            (a, b) = (b, a);
+        }
+        if !as_it_comes(&b) || self.bent != 0 || self.amount == 0 {
+            return vec![];
+        }
+        let x = self.amount as f32;
+        let faster = |n: usize| rates[n] * (2f32.powf(x.clamp(-12000.0, 12000.0) / 1200.0) - 1.0);
+        let doubled = x / 1200.0;
+        let to = match self.to {
+            WOBBLE => vec![(routes::LFO_PITCH, x / 100.0)],
+            VIBRATO => vec![(routes::LFO_PITCH + 1, x / 100.0)],
+            PITCH_SWEEP => vec![(routes::PITCH_ENV, x / 100.0)],
+            CUTOFF => vec![(routes::CUTOFF, doubled)],
+            RESONANCE => {
+                vec![(routes::RESONANCE, resonance(rings + x / 10.0) - resonance(rings)), (routes::LEVEL, -x / 20.0)]
+            }
+            WOBBLE_CUTOFF => vec![(routes::LFO_CUTOFF, doubled)],
+            SWEEP => vec![(routes::SWEEP, doubled)],
+            TREMOLO => vec![(routes::LFO_LEVEL, x / 10.0)],
+            PAN => vec![(routes::PAN, x / 500.0)],
+            22 => vec![(routes::LFO_RATE, faster(0))],
+            24 => vec![(routes::LFO_RATE + 1, faster(1))],
+            26 => vec![(routes::SWEEP_ATTACK, doubled)],
+            28 => vec![(routes::SWEEP_DECAY, doubled)],
+            30 => vec![(routes::SWEEP_RELEASE, doubled)],
+            34 => vec![(routes::ATTACK, doubled)],
+            35 => vec![(routes::HOLD, doubled)],
+            36 => vec![(routes::DECAY, doubled)],
+            38 => vec![(routes::RELEASE, doubled)],
+            QUIETER => vec![(routes::LEVEL, -x / 10.0)],
+            COARSE => vec![(routes::PITCH, x)],
+            FINE => vec![(routes::PITCH, x / 100.0)],
+            _ => vec![],
+        };
+        let (lo, hi) = if a.1 { (1.0, 0.0) } else { (0.0, 1.0) };
+        let whole =
+            |(to, amount)| Route { lo, hi, curve: a.3, both_ways: a.2 as i32, by: b.0, ..route(a.0, to, amount) };
+        to.into_iter().map(whole).collect()
+    }
 }
 
 const DAMAGED: &str = "the SoundFont is damaged";
@@ -126,9 +243,11 @@ impl Font {
             map,
             phdr: none,
             pbag: none,
+            pmod: none,
             pgen: none,
             inst: none,
             ibag: none,
+            imod: none,
             igen: none,
             shdr: none,
             smpl: none,
@@ -153,9 +272,11 @@ impl Font {
             match &name {
                 b"phdr" => self.phdr = c,
                 b"pbag" => self.pbag = c,
+                b"pmod" => self.pmod = c,
                 b"pgen" => self.pgen = c,
                 b"inst" => self.inst = c,
                 b"ibag" => self.ibag = c,
+                b"imod" => self.imod = c,
                 b"igen" => self.igen = c,
                 b"shdr" => self.shdr = c,
                 b"smpl" => self.smpl = c,
@@ -218,8 +339,8 @@ impl Font {
     }
 
     /// The zones from one bag to another, with what's said for all of them put in.
-    fn zones(&self, bags: Chunk, gens: Chunk, from: usize, to: usize, last: u16) -> Result<Vec<Said>, String> {
-        let (mut out, mut common): (Vec<Said>, Said) = (vec![], [None; MANY]);
+    fn zones(&self, [bags, gens, mods]: [Chunk; 3], from: usize, to: usize, last: u16) -> Result<Vec<Zone>, String> {
+        let (mut out, mut common, mut common_mods) = (vec![], [None; MANY], vec![]);
         for i in from..to {
             let first = u16_at(self.row(bags, 4, i)?, 0) as usize;
             let end = u16_at(self.row(bags, 4, i + 1)?, 0) as usize;
@@ -231,25 +352,38 @@ impl Font {
                     *x = Some(u16_at(r, 2) as i16);
                 }
             }
+            let own = self.mods(mods, u16_at(self.row(bags, 4, i)?, 2), u16_at(self.row(bags, 4, i + 1)?, 2));
             if said[last as usize].is_some() {
-                out.push(said);
+                out.push(Zone { said, mods: over(&common_mods, own) });
             } else if i == from {
-                common = said;
+                (common, common_mods) = (said, own);
             }
         }
         Ok(out)
+    }
+
+    /// Modulators from one to another. A font without them, or with some that are damaged, does without.
+    fn mods(&self, all: Chunk, from: u16, to: u16) -> Vec<Mod> {
+        let mut out: Vec<Mod> = vec![];
+        for r in (from..to).map_while(|i| self.row(all, 10, i as usize).ok()) {
+            let n = |at| u16_at(r, at);
+            let m = Mod { from: n(0), to: n(2), amount: n(4) as i16, by: n(6), bent: n(8) };
+            out.retain(|x| !x.same(&m));
+            out.push(m);
+        }
+        out
     }
 
     pub fn parse(&self, preset: &str) -> Result<Parsed, String> {
         let is = |i: &usize| self.preset(*i).is_ok_and(|(program, bank, _)| format!("{bank}:{program}") == preset);
         let i = (0..self.count()).find(is).ok_or("that sound isn't in the SoundFont")?;
         let mut out = Parsed::default();
-        for p in self.zones(self.pbag, self.pgen, self.preset(i)?.2, self.preset(i + 1)?.2, INSTRUMENT)? {
-            let n = p[INSTRUMENT as usize].unwrap_or(0) as u16 as usize;
+        for p in self.zones([self.pbag, self.pgen, self.pmod], self.preset(i)?.2, self.preset(i + 1)?.2, INSTRUMENT)? {
+            let n = p.said[INSTRUMENT as usize].unwrap_or(0) as u16 as usize;
             let first = |i| Ok::<_, String>(u16_at(self.row(self.inst, 22, i)?, 20) as usize);
-            for z in self.zones(self.ibag, self.igen, first(n)?, first(n + 1)?, SAMPLE)? {
-                let keys = meet(p[KEYS as usize], z[KEYS as usize]);
-                let hits = meet(p[STRENGTHS as usize], z[STRENGTHS as usize]);
+            for z in self.zones([self.ibag, self.igen, self.imod], first(n)?, first(n + 1)?, SAMPLE)? {
+                let keys = meet(p.said[KEYS as usize], z.said[KEYS as usize]);
+                let hits = meet(p.said[STRENGTHS as usize], z.said[STRENGTHS as usize]);
                 let (Some(keys), Some(hits)) = (keys, hits) else { continue };
                 if out.places.len() > 4 * crate::ffi::PRISMO_SAMPLER_MAX_ZONES {
                     return Err(DAMAGED.into());
@@ -261,10 +395,18 @@ impl Font {
             }
         }
         self.pair(&mut out.places);
+        out.knobs = routes::opened(out.places.iter().map(|p| &p.routes), &[]);
         Ok(out)
     }
 
-    fn place(&self, p: &Said, z: &Said, keys: (i32, i32), hits: (i32, i32)) -> Result<Option<Place>, String> {
+    fn place(
+        &self,
+        preset: &Zone,
+        instrument: &Zone,
+        keys: (i32, i32),
+        hits: (i32, i32),
+    ) -> Result<Option<Place>, String> {
+        let (p, z) = (&preset.said, &instrument.said);
         // The instrument's, or what it is if nobody says; and what the preset adds.
         let get = |g: u16, plain: i32| {
             let more = if NOT_IN_A_PRESET.contains(&g) { None } else { p[g as usize] };
@@ -327,9 +469,20 @@ impl Font {
             let t = get(at, -12000);
             if t <= -11950.0 { 0.0 } else { seconds(t + get(by, 0) * mid) }
         };
+        // What the preset's modulators say is besides what the instrument's do.
+        let mut mods = over(&PLAIN, instrument.mods.clone());
+        mods.extend(&preset.mods);
+        let plain_hit = mods.iter().filter(|m| m.same(&HIT)).map(|m| m.amount as i32).sum::<i32>() == 960;
+        if plain_hit {
+            // The sampler's own control for it does that, and can be turned.
+            mods.retain(|m| !m.same(&HIT));
+        }
+        let rings = get(RESONANCE, 0) / 10.0;
+        let rate = |n: u16| 8.176 * 2f32.powf(get(LFOS + 2 * n + 1, 0).clamp(-16000.0, 4500.0) / 1200.0);
+        let routes: Vec<Route> = mods.iter().flat_map(|m| m.routes(rings, [rate(0), rate(1)])).collect();
         let cutoff = get(CUTOFF, 13500);
         let sweep = get(SWEEP, 0) / 1200.0;
-        let filtered = cutoff < 13500.0 || sweep != 0.0;
+        let filtered = cutoff < 13500.0 || sweep != 0.0 || get(WOBBLE_CUTOFF, 0) != 0.0 || routes::filters(&routes);
         // Theirs count to 100 dB down, the sampler's to 60.
         const TO_60: f32 = 0.6;
         // The filter's falls in a straight line, where the sampler's has most of its fall at first: as much
@@ -349,6 +502,7 @@ impl Font {
                 x => 10f32.powf(-x.max(0.0) / 200.0),
             },
             release: (TO_60 * time(ENV + 5)).max(0.01),
+            vel_amp: if plain_hit { 1.0 } else { 0.0 },
             filter: if filtered { LOW_PASS } else { 0.0 },
             cutoff: if filtered { (8.176 * 2f32.powf(cutoff / 1200.0)).clamp(20.0, OPEN) } else { OPEN },
             resonance: resonance(get(RESONANCE, 0) / 10.0),
@@ -359,7 +513,27 @@ impl Font {
             sweep_release: (STRAIGHT * sweep_rest * time(SWEEP_ENV + 5)).max(0.01),
             ..Env::default()
         };
-        Ok(Some(Place { source: Source::Inside(id, None), zone: to, env, fade: 0.0 }))
+        let lfo = |n: u16, pitch: u16| ffi::prismo_sampler_lfo {
+            wave: routes::TRIANGLE,
+            delay: time(LFOS + 2 * n),
+            rate: rate(n),
+            pitch: get(pitch, 0) / 100.0,
+            ..Default::default()
+        };
+        let (mut first, second) = (lfo(0, WOBBLE), lfo(1, VIBRATO));
+        first.level = get(TREMOLO, 0) / 10.0;
+        first.cutoff = get(WOBBLE_CUTOFF, 0) / 1200.0;
+        let motion = ffi::prismo_sampler_motion {
+            lfo: [first, second, Default::default()],
+            penv_amount: get(PITCH_SWEEP, 0) / 100.0,
+            penv_delay: time(SWEEP_ENV),
+            penv_attack: EARLY * time(SWEEP_ENV + 1),
+            penv_hold: time(SWEEP_ENV + 2),
+            penv_decay: (STRAIGHT * (1.0 - sweep_rest) * time(SWEEP_ENV + 3)).max(0.001),
+            penv_sustain: sweep_rest,
+            penv_release: env.sweep_release,
+        };
+        Ok(Some(Place { source: Source::Inside(id, None), zone: to, env, fade: 0.0, motion, routes }))
     }
 
     /// A left and a right that go together become one in stereo: half the work to play.
@@ -383,6 +557,8 @@ impl Font {
                     && y.zone.pan == -x.zone.pan
                     && z == x.zone
                     && y.env == x.env
+                    && y.motion == x.motion
+                    && y.routes == x.routes
                     && other
             };
             let Some(j) = (i + 1..places.len()).find(goes) else { continue };

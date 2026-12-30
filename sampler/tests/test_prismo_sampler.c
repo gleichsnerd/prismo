@@ -972,8 +972,153 @@ static void test_shapes(void) {
     free(hi);
 }
 
+/* how far the pitch goes to either side of `hz`, in semitones, over windows of 20 ms */
+static void swing(const float *x, int frames, double hz, double *lo, double *hi) {
+    *lo = 99, *hi = -99;
+    for (int at = 0; at + 960 <= frames; at += 240) {
+        double st = 12 * log2(freq_of(x, at, 960) / hz);
+        if (st < *lo) *lo = st;
+        if (st > *hi) *hi = st;
+    }
+}
+
+static void test_motion(void) {
+    prismo_sampler *s = plain();
+    float *sine = make_sine(1000, RATE, 48000 * 4), *dc = make_dc(0.5f, 48000 * 4);
+    prismo_sampler_zone z;
+    prismo_sampler_zone_init(&z, prismo_sampler_add_sample(s, sine, 48000 * 4, 1, RATE));
+    z.key_track = 0, z.key_hi = 59;
+    CHECK(prismo_sampler_add_zone(s, &z) == 0);
+    z.sample = prismo_sampler_add_sample(s, dc, 48000 * 4, 1, RATE);
+    z.key_lo = 60, z.key_hi = 127;
+    CHECK(prismo_sampler_add_zone(s, &z) == 1);
+
+    /* vibrato: nothing, then half a semitone each way, five times a second */
+    prismo_sampler_motion m;
+    prismo_sampler_motion_init(&m);
+    m.lfo[0].delay = 0.5f, m.lfo[0].rate = 5.f, m.lfo[0].pitch = 0.5f;
+    CHECK(prismo_sampler_move_zone(s, 0, &m) == 0);
+    CHECK(prismo_sampler_move_zone(s, 2, &m) == -1);
+    double lo, hi;
+    prismo_sampler_note_on(s, 40, 1.f);
+    float *x = play(s, 48000);
+    swing(x, 23000, 1000, &lo, &hi);
+    NEAR(lo, 0, 0.03);
+    NEAR(hi, 0, 0.03);
+    swing(x + 2 * 25000, 22000, 1000, &lo, &hi);
+    NEAR(lo, -0.5, 0.06);
+    NEAR(hi, 0.5, 0.06);
+    free(x);
+    prismo_sampler_all_sound_off(s);
+
+    /* the wheel brings more in, and the notes that are down go with it */
+    prismo_sampler_route r = {.from = 1, .to = PRISMO_SAMPLER_TO_LFO_PITCH + 1, .hi = 1.f, .by = PRISMO_SAMPLER_FROM_NOTHING, .amount = 1.f};
+    prismo_sampler_motion_init(&m);
+    m.lfo[1].wave = PRISMO_SAMPLER_WAVE_TRIANGLE, m.lfo[1].rate = 5.f;
+    prismo_sampler_move_zone(s, 0, &m);
+    CHECK(prismo_sampler_route_zone(s, 0, &r, 1) == 0);
+    prismo_sampler_note_on(s, 40, 1.f);
+    x = play(s, 24000);
+    swing(x, 23000, 1000, &lo, &hi);
+    NEAR(hi - lo, 0, 0.05);
+    free(x);
+    prismo_sampler_control(s, 1, 1.f);
+    x = play(s, 48000);
+    swing(x + 2 * 4800, 40000, 1000, &lo, &hi);
+    NEAR(lo, -1, 0.12);
+    NEAR(hi, 1, 0.12);
+    free(x);
+    prismo_sampler_all_sound_off(s);
+
+    /* tremolo, and a pitch envelope that falls an octave */
+    prismo_sampler_motion_init(&m);
+    m.lfo[2].wave = PRISMO_SAMPLER_WAVE_SQUARE, m.lfo[2].rate = 2.f, m.lfo[2].level = 6.f;
+    prismo_sampler_move_zone(s, 1, &m);
+    prismo_sampler_note_on(s, 80, 1.f);
+    x = play(s, 24000);
+    NEAR(x[2 * 6000], 0.5 * 1.9953, 0.01);
+    NEAR(x[2 * 18000], 0.5 / 1.9953, 0.01);
+    free(x);
+    prismo_sampler_all_sound_off(s);
+    prismo_sampler_motion_init(&m);
+    m.penv_amount = 12.f, m.penv_decay = 0.1f;
+    prismo_sampler_move_zone(s, 0, &m);
+    prismo_sampler_control(s, 1, 0.f);
+    prismo_sampler_note_on(s, 40, 1.f);
+    x = play(s, 24000);
+    CHECK(freq_of(x, 0, 300) > 1700);
+    NEAR(freq_of(x, 12000, 9600), 1000, 2);
+    free(x);
+    prismo_sampler_all_sound_off(s);
+
+    /* an expression pedal in dB, a crossfade, a time that goes by how hard it's hit */
+    prismo_sampler_motion_init(&m);
+    prismo_sampler_move_zone(s, 1, &m);
+    const int none = PRISMO_SAMPLER_FROM_NOTHING;
+    prismo_sampler_route rs[3] = {
+        {.from = 11, .to = PRISMO_SAMPLER_TO_LEVEL, .curve = PRISMO_SAMPLER_CURVE_CONCAVE, .lo = 1.f, .hi = 0.f, .by = none, .amount = -96.f},
+        {.from = 20, .to = PRISMO_SAMPLER_TO_GAIN, .curve = PRISMO_SAMPLER_CURVE_POWER, .lo = 0.5f, .hi = 0.f, .by = none, .amount = 1.f},
+        {.from = PRISMO_SAMPLER_FROM_VELOCITY, .to = PRISMO_SAMPLER_TO_ATTACK, .lo = 1.f, .hi = 0.f, .by = none, .amount = 4.f},
+    };
+    CHECK(prismo_sampler_route_zone(s, 1, rs, 3) == 0);
+    prismo_sampler_set_by_id(s, "amp_attack", 0.01f);
+    prismo_sampler_note_on(s, 80, 0.5f);
+    x = play(s, 9600);
+    NEAR(x[2 * 960], 0.25, 0.02); /* four times as long at half the strength */
+    NEAR(x[2 * 9000], 0.5, 0.001);
+    free(x);
+    prismo_sampler_control(s, 11, 0.5f);
+    x = play(s, 9600);
+    NEAR(20 * log10(x[2 * 9000] / 0.5), -12.04, 0.1);
+    double jump = 0;
+    for (int i = 1; i < 9600; i++) jump = fmax(jump, fabs(x[2 * i] - x[2 * i - 2]));
+    CHECK(jump < 0.002); /* it slides there */
+    free(x);
+    prismo_sampler_control(s, 20, 0.25f);
+    x = play(s, 9600);
+    NEAR(20 * log10(x[2 * 9000] / 0.5), -12.04 - 3.01, 0.1);
+    free(x);
+    prismo_sampler_control(s, 20, 1.f);
+    x = play(s, 9600);
+    NEAR(x[2 * 9000], 0, 1e-4);
+    free(x);
+    prismo_sampler_all_sound_off(s);
+
+    /* a zone that's for the pedal, and one that's the pedal's own noise */
+    prismo_sampler_route on = {.from = 64, .to = PRISMO_SAMPLER_TO_PLAYS, .lo = 0.5f, .hi = 1.f, .by = none};
+    CHECK(prismo_sampler_route_zone(s, 0, &on, 1) == 0);
+    prismo_sampler_note_on(s, 40, 1.f);
+    CHECK(prismo_sampler_readout(s, PRISMO_SAMPLER_READ_VOICES) == 0);
+    prismo_sampler_control(s, 64, 1.f);
+    CHECK(prismo_sampler_readout(s, PRISMO_SAMPLER_READ_VOICES) == 0);
+    prismo_sampler_note_on(s, 40, 1.f);
+    CHECK(prismo_sampler_readout(s, PRISMO_SAMPLER_READ_VOICES) == 1);
+    prismo_sampler_all_sound_off(s);
+    prismo_sampler_get_zone(s, 0, &z);
+    z.trigger = PRISMO_SAMPLER_TRIGGER_CONTROL;
+    CHECK(prismo_sampler_set_zone(s, 0, &z) == 0); /* it keeps its routes */
+    prismo_sampler_control(s, 64, 0.f);
+    CHECK(prismo_sampler_readout(s, PRISMO_SAMPLER_READ_VOICES) == 0);
+    prismo_sampler_control(s, 64, 0.8f);
+    prismo_sampler_control(s, 64, 0.9f);
+    CHECK(prismo_sampler_readout(s, PRISMO_SAMPLER_READ_VOICES) == 1);
+
+    /* what isn't a route isn't taken */
+    r.to = PRISMO_SAMPLER_TOS;
+    CHECK(prismo_sampler_route_zone(s, 0, &r, 1) == -1);
+    r.to = 0, r.amount = NAN;
+    CHECK(prismo_sampler_route_zone(s, 0, &r, 1) == -1);
+    m.lfo[0].rate = INFINITY;
+    CHECK(prismo_sampler_move_zone(s, 0, &m) == -1);
+    prismo_sampler_control(s, 500, 1.f);
+    prismo_sampler_control(s, 1, NAN);
+    prismo_sampler_free(s);
+    free(sine), free(dc);
+}
+
 int main(void) {
     test_shapes();
+    test_motion();
     test_lifetime_and_params();
     test_samples_and_zones();
     test_pitch();

@@ -86,8 +86,12 @@ impl Ctl {
     pub const WHEEL: Ctl = Ctl::Cc(1);
     /// Where it rests when nobody touches it.
     pub fn rest(self) -> f32 {
-        // Volume and expression pedals are open until they're moved.
-        if matches!(self, Ctl::Cc(7 | 11)) { 1.0 } else { 0.0 }
+        match self {
+            // Volume and expression pedals are open until they're moved, and a balance is in the middle.
+            Ctl::Cc(7 | 11) => 1.0,
+            Ctl::Cc(8 | 10) => 0.5,
+            _ => 0.0,
+        }
     }
     pub fn low(self) -> f32 {
         if self == Ctl::Bend { -1.0 } else { 0.0 }

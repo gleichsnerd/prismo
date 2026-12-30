@@ -369,10 +369,39 @@ impl Running {
                 }
                 self.set_wheel(if used { 0.0 } else { v });
             }
+            (Ctl::Pressure, Engine::Sampler(s, Some(_))) => unsafe { ffi::prismo_sampler_control(*s, 128, v) },
+            (Ctl::Cc(n), Engine::Sampler(s, Some(font))) => {
+                let (s, own) = (*s, font.wheel);
+                unsafe {
+                    ffi::prismo_sampler_control(s, n as i32, v);
+                    if n == 64 {
+                        ffi::prismo_sampler_sustain(s, (v >= 0.5) as i32);
+                    }
+                }
+                if ctl == Ctl::WHEEL {
+                    self.set_wheel(if own { 0.0 } else { v });
+                }
+            }
             (Ctl::WHEEL, Engine::Sampler(..) | Engine::Bodies(_) | Engine::Fm(_) | Engine::Model(_)) => {
                 self.set_wheel(v)
             }
             _ => {}
+        }
+    }
+
+    /// The sustain pedal under a foot. Whoever plays it holds the notes: this is for what else a file's
+    /// own instrument does with it, like its thump.
+    pub fn pedal(&mut self, down: bool) {
+        if let (None, Engine::Sampler(s, Some(_))) = (&self.plugin, &self.engine) {
+            unsafe { ffi::prismo_sampler_control(*s, 64, down as i32 as f32) };
+        }
+    }
+
+    /// Where a controller is when nothing moves it.
+    pub fn rest(&self, ctl: Ctl) -> f32 {
+        match (ctl, &self.engine) {
+            (Ctl::Cc(n), Engine::Sampler(_, Some(font))) => font.begins(n).unwrap_or(ctl.rest()),
+            _ => ctl.rest(),
         }
     }
 

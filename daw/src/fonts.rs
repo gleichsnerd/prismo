@@ -5,8 +5,9 @@
 //! a filter, and played by Prismo Sampler. Songs keep where the file is and which of its sounds
 //! they use; the file stays where it was.
 //!
-//! What isn't played: their LFOs, a SoundFont's own modulators, and an .sfz's effects and curves.
+//! What isn't played: an .sfz's effects, its equalizer and the curves it draws itself.
 
+mod routes;
 mod sf2;
 mod sfz;
 
@@ -19,6 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use crate::ffi;
 use crate::instrument::Holds;
 use crate::model::Instrument;
+use routes::Route;
 
 pub const KINDS: [&str; 3] = ["sf2", "sf3", "sfz"];
 
@@ -243,6 +245,9 @@ struct Place {
     env: Env,
     /// How long its loop takes to fade into itself, in seconds.
     fade: f32,
+    /// Its vibrato and the like, and what wheels, pedals and how it's hit do to it.
+    motion: ffi::prismo_sampler_motion,
+    routes: Vec<Route>,
 }
 
 #[derive(Default)]
@@ -250,6 +255,8 @@ struct Parsed {
     places: Vec<Place>,
     /// Turns are taken by chance.
     random: bool,
+    /// Where controllers are to begin with.
+    knobs: Vec<(i32, f32)>,
     /// Places that are left out: their recording isn't there, or it's made in a way of its own.
     missing: usize,
 }
@@ -258,7 +265,8 @@ impl Env {
     /// The controls' own place: as the zone nearest the middle of the keyboard has them. What another
     /// has of its own is said as so much more or less than that.
     fn middle(p: &Parsed) -> Env {
-        let attack = |p: &&Place| p.zone.trigger == 0;
+        let knobs = &p.knobs;
+        let attack = |p: &&Place| p.zone.trigger == 0 && routes::rests(&p.routes, knobs);
         let far = |p: &&Place| {
             let z = &p.zone;
             let off = if z.key_lo <= 60.0 && 60.0 <= z.key_hi { 0.0 } else { 1000.0 };
@@ -447,6 +455,14 @@ unsafe extern "C" fn stream_block(user: *mut c_void, stream: i32, block: i32) ->
     s.map[HEAD + (c * s.frames + at) * 4..].as_ptr() as *const f32
 }
 
+/// A place as the sampler takes it.
+struct Zone {
+    zone: ffi::prismo_sampler_zone,
+    shape: ffi::prismo_sampler_shape,
+    motion: ffi::prismo_sampler_motion,
+    routes: Vec<Route>,
+}
+
 /// One of a file's sounds, ready to be played by as many tracks as like.
 pub struct Loaded {
     /// Its recordings that are in memory, in a sampler that's only there to hold them.
@@ -454,7 +470,10 @@ pub struct Loaded {
     /// And those that aren't. (Boxed: the samplers that play them know them by where they are.)
     #[allow(clippy::box_collection)]
     streams: Box<Vec<Stream>>,
-    zones: Vec<(ffi::prismo_sampler_zone, ffi::prismo_sampler_shape)>,
+    zones: Vec<Zone>,
+    knobs: Vec<(i32, f32)>,
+    /// Whether the wheel does something of the file's own.
+    pub wheel: bool,
     /// How many of its places are silent.
     pub missing: usize,
 }
@@ -481,13 +500,28 @@ impl Loaded {
                     ffi::prismo_sampler_add_sample_stream(s, left, right, x.rate);
                 }
             }
-            for (z, shape) in &self.zones {
-                let i = ffi::prismo_sampler_add_zone(s, z);
-                if i >= 0 {
-                    ffi::prismo_sampler_shape_zone(s, i, shape);
+            for z in &self.zones {
+                let i = ffi::prismo_sampler_add_zone(s, &z.zone);
+                if i < 0 {
+                    continue;
+                }
+                ffi::prismo_sampler_shape_zone(s, i, &z.shape);
+                if z.motion != Default::default() {
+                    ffi::prismo_sampler_move_zone(s, i, &z.motion);
+                }
+                if !z.routes.is_empty() {
+                    ffi::prismo_sampler_route_zone(s, i, z.routes.as_ptr(), z.routes.len() as i32);
                 }
             }
+            for (cc, at) in &self.knobs {
+                ffi::prismo_sampler_control(s, *cc, *at);
+            }
         }
+    }
+
+    /// Where it has a controller when nobody's moved it, if it says.
+    pub fn begins(&self, cc: u8) -> Option<f32> {
+        self.knobs.iter().rev().find(|k| k.0 == cc as i32).map(|k| k.1)
     }
 
     /// Whether any of it is played from disk.
@@ -617,7 +651,9 @@ fn make(path: &Path, preset: &str, room: usize) -> Result<Loaded, String> {
         let mut z = p.zone;
         z.sample = if disk { in_memory + i } else { i };
         z.loop_fade = (p.fade as f64 * rate) as i32;
-        zones.push((z, p.env.shape(&middle)));
+        let (shape, routes) =
+            (p.env.shape(&middle), p.routes.iter().take(ffi::PRISMO_SAMPLER_MAX_ROUTES).copied().collect());
+        zones.push(Zone { zone: z, shape, motion: p.motion, routes });
     }
     if zones.is_empty() {
         return Err(if parsed.missing > 0 {
@@ -626,7 +662,8 @@ fn make(path: &Path, preset: &str, room: usize) -> Result<Loaded, String> {
             "there's nothing in it to play".into()
         });
     }
-    Ok(Loaded { holds, streams, zones, missing: parsed.missing })
+    let wheel = zones.iter().any(|z| routes::wheeled(&z.routes));
+    Ok(Loaded { holds, streams, zones, knobs: parsed.knobs, wheel, missing: parsed.missing })
 }
 
 /// Which sound of which file, as it is now.

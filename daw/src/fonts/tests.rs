@@ -28,6 +28,9 @@ fn wav(path: &Path, mono: &[f32]) {
 
 type Gens<'a> = &'a [(u16, i16)];
 
+/// Five of these in a row are a modulator's five numbers, not generators.
+const MOD: u16 = 1000;
+
 fn chunk(name: &[u8], body: &[u8]) -> Vec<u8> {
     let mut c = [name, &(body.len() as u32).to_le_bytes(), body].concat();
     c.resize(c.len().next_multiple_of(2), 0);
@@ -40,22 +43,30 @@ fn named(name: &str) -> Vec<u8> {
     n
 }
 
-/// Rows of names, each with some zones, as the tables have them: names, bags, and what's said.
-fn tables(all: &[(Vec<u8>, &[Gens])], after: &[u8]) -> [Vec<u8>; 3] {
-    let [mut heads, mut bags, mut gens] = [vec![], vec![], vec![]];
-    let (mut bag, mut gn) = (0u16, 0u16);
+/// Rows of names, each with some zones, as the tables have them: names, bags, what's said, and modulators.
+fn tables(all: &[(Vec<u8>, &[Gens])], after: &[u8]) -> [Vec<u8>; 4] {
+    let [mut heads, mut bags, mut gens, mut mods] = [vec![], vec![], vec![], vec![]];
+    let count = |gens: &Vec<u8>, mods: &Vec<u8>| {
+        [(gens.len() as u16 / 4).to_le_bytes(), (mods.len() as u16 / 10).to_le_bytes()].concat()
+    };
+    let mut bag = 0u16;
     for (head, zones) in all {
         heads.extend([head, &bag.to_le_bytes()[..], after].concat());
         for z in *zones {
-            bags.extend([gn.to_le_bytes(), [0; 2]].concat());
-            z.iter().for_each(|(g, x)| gens.extend([g.to_le_bytes(), x.to_le_bytes()].concat()));
+            bags.extend(count(&gens, &mods));
+            for (g, x) in *z {
+                match *g {
+                    MOD => mods.extend(x.to_le_bytes()),
+                    g => gens.extend([g.to_le_bytes(), x.to_le_bytes()].concat()),
+                }
+            }
             bag += 1;
-            gn += z.len() as u16;
         }
     }
-    bags.extend([gn.to_le_bytes(), [0; 2]].concat());
+    bags.extend(count(&gens, &mods));
     gens.extend([0; 4]);
-    [heads, bags, gens]
+    mods.extend([0; 10]);
+    [heads, bags, gens, mods]
 }
 
 /// `presets`: name, program, bank and zones. `samples`: a name, its sound, the other side of it and
@@ -70,7 +81,7 @@ fn soundfont(
     ps.push((head("EOP", 0, 0), &[]));
     let mut is: Vec<(Vec<u8>, &[Gens])> = instruments.iter().map(|z| (named("one"), *z)).collect();
     is.push((named("EOI"), &[]));
-    let ([phdr, pbag, pgen], [inst, ibag, igen]) = (tables(&ps, &[0; 12]), tables(&is, &[]));
+    let ([phdr, pbag, pgen, pmod], [inst, ibag, igen, imod]) = (tables(&ps, &[0; 12]), tables(&is, &[]));
     let (mut smpl, mut shdr) = (vec![], vec![]);
     for (name, x, link, kind) in samples {
         let from = (smpl.len() / 2) as u32;
@@ -93,11 +104,11 @@ fn soundfont(
         &[
             (b"phdr", &phdr),
             (b"pbag", &pbag),
-            (b"pmod", &vec![0; 10]),
+            (b"pmod", &pmod),
             (b"pgen", &pgen),
             (b"inst", &inst),
             (b"ibag", &ibag),
-            (b"imod", &vec![0; 10]),
+            (b"imod", &imod),
             (b"igen", &igen),
             (b"shdr", &shdr),
         ],
@@ -133,6 +144,11 @@ fn made(at: &Path) -> PathBuf {
 
 /// A note for a second, then half of one more: both sides.
 fn play(path: &Path, choice: &Choice, note: i32, hit: f32) -> (Vec<f32>, Vec<f32>) {
+    play_with(path, choice, note, hit, &[])
+}
+
+/// The same, with some controllers moved first.
+fn play_with(path: &Path, choice: &Choice, note: i32, hit: f32, moved: &[(i32, f32)]) -> (Vec<f32>, Vec<f32>) {
     let inst = instrument(path, choice);
     let Instrument::Font { path, preset, .. } = &inst else { panic!() };
     let sound = load(path, preset).unwrap();
@@ -146,6 +162,7 @@ fn play(path: &Path, choice: &Choice, note: i32, hit: f32) -> (Vec<f32>, Vec<f32
             assert!(at >= 0, "{k:?}");
             ffi::prismo_sampler_set(s, at, *v);
         }
+        moved.iter().for_each(|(cc, at)| ffi::prismo_sampler_control(s, *cc, *at));
         ffi::prismo_sampler_note_on(s, note, hit);
         for n in [RATE as usize, RATE as usize / 2] {
             let mut b = vec![0f32; n * 2];
@@ -324,5 +341,123 @@ fn brought_along() {
     assert_eq!(bring(&p, &to).unwrap().0, to.join("One 2/programs/One.sfz"));
     let sf = made(&d);
     assert_eq!(bring(&sf, &to).unwrap(), (to.join("Made.sf2"), 1));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// How far the pitch goes from the lowest to the highest, in semitones: by how long each turn takes.
+fn swing(x: &[f32]) -> f32 {
+    let mut ups = vec![];
+    for (i, w) in x.windows(2).enumerate() {
+        if w[0] < 0.0 && w[1] >= 0.0 {
+            ups.push(i as f32 + w[0] / (w[0] - w[1]));
+        }
+    }
+    let turns: Vec<f32> = ups.windows(5).map(|w| w[4] - w[0]).collect();
+    let (lo, hi) = turns.iter().fold((f32::MAX, 0f32), |(a, b), t| (a.min(*t), b.max(*t)));
+    12.0 * (hi / lo).log2()
+}
+
+fn db(a: &[f32], b: &[f32]) -> f32 {
+    20.0 * (level(a) / level(b)).log10()
+}
+
+#[test]
+fn what_moves_in_a_soundfont() {
+    let d = dir("sf2-moves");
+    let m = |from: u16, to: i16, amount: i16| [from as i16, to, amount, 0, 0].map(|x| (MOD, x));
+    // Six turns a second of half a semitone each way from the second LFO, on a tone that goes round.
+    let shaken = [(54, 1), (6, 50), (24, -548), (53, 0)];
+    // Half as much for being hit softly, and an octave up as controller 20 goes.
+    let own = [&m(0x502, 48, 480)[..], &m(0x94, 51, 12), &[(54, 1), (53, 0)]].concat();
+    let breath = [&m(0x582, 48, 960)[..], &[(54, 1), (53, 0)]].concat();
+    // The preset's are besides: another octave.
+    let more = [&m(0x94, 51, 12)[..], &[(41, 1)]].concat();
+    let bytes = soundfont(
+        &[
+            ("Shaken", 0, 0, &[&[(41, 0)]]),
+            ("Own", 1, 0, &[&[(41, 1)]]),
+            ("More", 2, 0, &[&more]),
+            ("Breath", 3, 0, &[&[(41, 2)]]),
+        ],
+        &[&[&shaken], &[&own], &[&breath]],
+        &[("L", tone(480.0), 0, 1)],
+    );
+    let p = d.join("Moves.sf2");
+    std::fs::write(&p, bytes).unwrap();
+    let all = contents(&p).unwrap();
+    let held = 10000..46000;
+    let one =
+        |i: usize, hit: f32, moved: &[(i32, f32)]| play_with(&p, &all[i], 71, hit, moved).0[held.clone()].to_vec();
+
+    let shaken = one(0, 1.0, &[]);
+    assert!((swing(&shaken) - 1.0).abs() < 0.12, "{}", swing(&shaken));
+    // The wheel's is half a semitone more each way, which every font has.
+    let more = one(0, 1.0, &[(1, 1.0)]);
+    assert!((swing(&more) - 2.0).abs() < 0.2, "{}", swing(&more));
+    let still = one(1, 1.0, &[]);
+    assert!(swing(&still) < 0.05);
+
+    // Half the strength is 12 dB less, and 6 where it says half of that. So is half the expression pedal.
+    assert!((db(&one(0, 0.5, &[]), &shaken) + 12.04).abs() < 0.3);
+    assert!((db(&one(1, 0.5, &[]), &still) + 6.02).abs() < 0.3);
+    assert!((db(&one(1, 1.0, &[(11, 0.5)]), &still) + 12.04).abs() < 0.3);
+
+    assert!((hz(&one(1, 1.0, &[(20, 1.0)])) - 960.0).abs() < 8.0);
+    assert!((hz(&one(2, 1.0, &[(20, 1.0)])) - 1920.0).abs() < 16.0);
+
+    // One that's silent till it's blown is heard all the same, and goes with the breath once there's some.
+    let open = one(3, 1.0, &[]);
+    assert!(db(&open, &still).abs() < 0.3);
+    assert!((db(&one(3, 1.0, &[(2, 0.5)]), &still) + 12.04).abs() < 0.3);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn what_moves_in_an_sfz() {
+    let d = dir("sfz-moves");
+    wav(&d.join("a.wav"), &tone(480.0));
+    wav(&d.join("b.wav"), &tone(960.0));
+    let p = d.join("Moves.sfz");
+    let held = 10000..46000;
+    let one = |text: &str, hit: f32, moved: &[(i32, f32)]| {
+        let text = format!("<global> pitch_keycenter=71 loop_mode=loop_continuous loop_start=0 loop_end=47999\n{text}");
+        std::fs::write(&p, text).unwrap();
+        // (Written twice in a moment, it could be taken for the one before.)
+        LOADED.lock().unwrap().retain(|x| x.0.0 != p.to_string_lossy());
+        play_with(&p, &contents(&p).unwrap()[0], 71, hit, moved).0[held.clone()].to_vec()
+    };
+    let a = "<region> sample=a.wav";
+    let still = one(a, 1.0, &[]);
+    for text in ["pitchlfo_freq=6 pitchlfo_depth=50", "lfo02_freq=6 lfo02_wave=0 lfo02_pitch=50"] {
+        let by = swing(&one(&format!("{a} {text}"), 1.0, &[]));
+        assert!((by - 1.0).abs() < 0.12, "{text}: {by}");
+    }
+    let wheel = format!("{a} pitchlfo_freq=6 pitchlfo_depthcc1=50");
+    assert!(swing(&one(&wheel, 1.0, &[])) < 0.05);
+    assert!((swing(&one(&wheel, 1.0, &[(1, 1.0)])) - 1.0).abs() < 0.12);
+    // A tremolo of 12 dB up and down is as loud as this on the whole.
+    let shaken = one(&format!("{a} amplfo_freq=6 amplfo_depth=12"), 0.5, &[]);
+    assert!(db(&shaken, &one(a, 0.5, &[])) > 3.0);
+
+    // Layers the wheel goes from one to the other of, as loud on the way.
+    let both = "<region> sample=a.wav xfout_locc1=0 xfout_hicc1=127\n<region> sample=b.wav xfin_locc1=0 xfin_hicc1=127";
+    for (at, up) in [(0.0, 480.0), (1.0, 960.0)] {
+        let x = one(both, 1.0, &[(1, at)]);
+        assert!((hz(&x) - up).abs() < 8.0, "{at}: {}", hz(&x));
+    }
+    assert!(db(&one(both, 1.0, &[(1, 0.5)]), &still).abs() < 0.5);
+
+    // Where its controllers are to begin with, and one for each side of the pedal.
+    let set = format!("<control> set_cc20=127\n{a} tune_oncc20=1200");
+    assert!((hz(&one(&set, 1.0, &[])) - 960.0).abs() < 8.0);
+    let pedal = "<region> sample=a.wav hicc64=63\n<region> sample=b.wav locc64=64";
+    assert!((hz(&one(pedal, 1.0, &[])) - 480.0).abs() < 8.0);
+    assert!((hz(&one(pedal, 1.0, &[(64, 1.0)])) - 960.0).abs() < 8.0);
+
+    // The thump of a pedal is on no key, and is heard as it goes down.
+    let thump =
+        "<region> sample=a.wav key=100\n<region> sample=b.wav on_locc64=64 on_hicc64=127 hikey=-1 loop_mode=no_loop";
+    assert!(level(&one(thump, 1.0, &[])) < 1e-4);
+    assert!((hz(&one(thump, 1.0, &[(64, 1.0)])) - 960.0).abs() < 8.0);
     let _ = std::fs::remove_dir_all(&d);
 }
