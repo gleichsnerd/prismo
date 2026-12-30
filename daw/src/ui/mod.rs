@@ -15,6 +15,7 @@ pub mod decks;
 pub mod drone;
 mod engine;
 mod files;
+pub mod fonts;
 mod footer;
 pub mod grid;
 pub mod guide;
@@ -200,6 +201,12 @@ pub struct App {
     /// The user's folders and stars, and the sounds that have been looked for.
     pub shelf: crate::shelf::Shelf,
     scanned: bool,
+    /// The SoundFonts and .sfz files there are, and the one whose sounds are listed.
+    pub fonts: Vec<fonts::FontFile>,
+    pub font: Option<PathBuf>,
+    /// Sounds of theirs being read for tracks to play, and those that couldn't be.
+    fonts_coming: Vec<fonts::Coming>,
+    fonts_lost: Vec<(String, String)>,
     /// Those to list, of all there are, and how many more there'd be.
     pub picked: Vec<usize>,
     pub picked_of: usize,
@@ -588,6 +595,10 @@ impl App {
             lost: vec![],
             shelf: crate::shelf::Shelf::read(&std::fs::read_to_string(data_dir().join("shelf")).unwrap_or_default()),
             scanned: false,
+            fonts: vec![],
+            font: None,
+            fonts_coming: vec![],
+            fonts_lost: vec![],
             picked: vec![],
             picked_of: 0,
             sample_folder: None,

@@ -338,7 +338,7 @@ impl App {
         // Whether there's sound or not.
         let backup = iced::time::every(Duration::from_secs(4)).map(|_| Message::BackUp);
         let closes = Subscription::batch([closes, making, looking, film, backup]);
-        if self.player.is_some() || !self.plugins.is_empty() || self.air.radio.is_some() {
+        if self.player.is_some() || !self.plugins.is_empty() || !self.fonts_coming.is_empty() || self.air.radio.is_some() {
             Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {
             Subscription::batch([keys, closes])

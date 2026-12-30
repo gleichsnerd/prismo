@@ -392,7 +392,7 @@ pub fn needs(inst: &crate::model::Instrument, id: &str) -> Option<(&'static str,
     const FILTER: &str = "That needs a filter, so there's one on now";
     match (inst, id) {
         (Instrument::Prism { .. }, "f1_cutoff" | "f1_reso") if off("f1_type") => Some(("f1_type", 1.0, FILTER)),
-        (Instrument::Sampler { .. }, "cutoff" | "resonance") if off("filter") => Some(("filter", 1.0, FILTER)),
+        (Instrument::Sampler { .. } | Instrument::Font { .. }, "cutoff" | "resonance") if off("filter") => Some(("filter", 1.0, FILTER)),
         (Instrument::Prism { .. }, "a_detune" | "a_width") if inst.at("a_unison", 1.0) < 1.5 => {
             Some(("a_unison", 2.0, "That's how far apart its voices are, so there are two now"))
         }
@@ -477,7 +477,7 @@ pub fn main(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
         Instrument::Prism { .. } if inst.at("env_sustain", 1.0) < 0.02 => &all[3],
         Instrument::Prism { .. } => &all[0],
         Instrument::Kit { .. } => &all[1],
-        Instrument::Sampler { .. } => &all[2],
+        Instrument::Sampler { .. } | Instrument::Font { .. } => &all[2],
         Instrument::Own { synth: crate::model::Synth::Bodies, .. } => crate::bodies::main(),
         Instrument::Own { synth: crate::model::Synth::Fm, .. } => crate::fm::main(),
         Instrument::Model { model, .. } => crate::models::get(model).map_or(&[], |m| &m.main),
@@ -516,7 +516,7 @@ pub fn index_of(inst: &crate::model::Instrument, id: &str) -> Option<usize> {
     let k = match inst {
         crate::model::Instrument::Prism { .. } => 0,
         crate::model::Instrument::Kit { .. } => 1,
-        crate::model::Instrument::Sampler { .. } => 2,
+        crate::model::Instrument::Sampler { .. } | crate::model::Instrument::Font { .. } => 2,
         crate::model::Instrument::Own { .. }
         | crate::model::Instrument::Model { .. }
         | crate::model::Instrument::Gear { .. }
@@ -532,7 +532,7 @@ pub fn instrument(inst: &crate::model::Instrument) -> &'static [ParamSpec] {
     match inst {
         crate::model::Instrument::Prism { .. } => prism(),
         crate::model::Instrument::Kit { .. } => kit(),
-        crate::model::Instrument::Sampler { .. } => sampler(),
+        crate::model::Instrument::Sampler { .. } | crate::model::Instrument::Font { .. } => sampler(),
         crate::model::Instrument::Own { synth, .. } => synth.specs(),
         crate::model::Instrument::Model { model, .. } => crate::models::get(model).map_or(&[], |m| &m.specs),
         crate::model::Instrument::Gear { port, .. } if crate::volts::pair(port).is_some() => crate::volts::specs(),

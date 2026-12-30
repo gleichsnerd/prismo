@@ -134,8 +134,12 @@ pub struct Pool {
     pub variants: HashMap<Variant, Arc<Audio>>,
 }
 
-/// Read an audio file (WAV, AIFF, FLAC, MP3, Ogg Vorbis) and bring it to `rate`, stereo.
-pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
+/// What a sound file has in it, as it is: its frames (interleaved, one channel or the first two),
+/// how many channels that is, and its rate.
+pub fn decode(
+    file: Box<dyn symphonia::core::io::MediaSource>,
+    ext: Option<&str>,
+) -> Result<(Vec<f32>, usize, f64), String> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::DecoderOptions;
     use symphonia::core::formats::FormatOptions;
@@ -143,10 +147,9 @@ pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
     use symphonia::core::meta::MetadataOptions;
     use symphonia::core::probe::Hint;
 
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mss = MediaSourceStream::new(file, Default::default());
     let mut hint = Hint::new();
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+    if let Some(ext) = ext {
         hint.with_extension(ext);
     }
     let probed = symphonia::default::get_probe()
@@ -163,6 +166,7 @@ pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| format!("can't decode it: {e}"))?;
     let mut out: Vec<f32> = Vec::new();
+    let mut channels = None;
     loop {
         let packet = match format.next_packet() {
             Ok(p) => p,
@@ -182,14 +186,24 @@ pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
         let ch = spec.channels.count();
         let mut buf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
         buf.copy_interleaved_ref(decoded);
-        for f in buf.samples().chunks(ch.max(1)) {
-            let (l, r) = if ch >= 2 { (f[0], f[1]) } else { (f[0], f[0]) };
-            out.push(l);
-            out.push(r);
+        // (As many all through as there are to begin with.)
+        let keep = *channels.get_or_insert(ch.clamp(1, 2));
+        for f in buf.samples().chunks_exact(ch.max(1)) {
+            out.extend((0..keep).map(|c| f[c.min(ch - 1)]));
         }
     }
     if out.is_empty() {
         return Err("it's empty".into());
+    }
+    Ok((out, channels.unwrap_or(1), src_rate))
+}
+
+/// Read an audio file (WAV, AIFF, FLAC, MP3, Ogg Vorbis) and bring it to `rate`, stereo.
+pub fn load(path: &Path, rate: f64) -> Result<Audio, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let (mut out, channels, src_rate) = decode(Box::new(file), path.extension().and_then(|e| e.to_str()))?;
+    if channels == 1 {
+        out = out.into_iter().flat_map(|x| [x, x]).collect();
     }
     let a = Audio::new(resample(&out, src_rate, rate));
     drop(out);

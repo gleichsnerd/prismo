@@ -51,6 +51,7 @@ typedef struct zone {
     float pan_l, pan_r;  /* pan law for mono, balance for stereo */
     int start, end;      /* resolved: 0 <= start < end <= frames */
     int loop_start, loop_end, loop_fade; /* resolved, inside start..end; loop_end > loop_start */
+    prismo_sampler_shape shape;
 } zone;
 
 /* ---- envelopes ---- */
@@ -80,6 +81,7 @@ typedef struct voice {
     double pos;          /* in frames of the sample, always level 0's scale */
     int dir;             /* +1 forward, -1 back (ping-pong) */
     int looping;         /* wrap at the loop end while this is set */
+    int wait;            /* frames before it begins */
     int in_loop;         /* has reached the loop start (ping-pong reflects only once inside) */
     float glide;         /* semitones still to glide, toward 0 */
     float glide_step;

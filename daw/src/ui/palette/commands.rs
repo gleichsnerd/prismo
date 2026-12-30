@@ -213,6 +213,7 @@ fn drums(app: &App, list: &mut List) {
 fn plugins(app: &App, list: &mut List) {
     list.add("Find a Bluetooth keyboard", Message::BluetoothLook(true));
     list.add("Look for plugins", Message::ScanPlugins);
+    list.add("Bring in a SoundFont or SFZ instrument", Message::Font(super::super::fonts::FontDo::Pick));
     for (i, p) in app.found.iter().enumerate() {
         if p.instrument {
             list.add(format!("New track with {} ({})", p.name, p.vendor), Message::AddPlugin(i, true));

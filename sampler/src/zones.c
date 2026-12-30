@@ -18,6 +18,7 @@ int zone_resolve(const prismo_sampler *s, const prismo_sampler_zone *in, zone *o
 
     memset(out, 0, sizeof *out);
     out->z = *z;
+    prismo_sampler_shape_init(&out->shape);
     out->start = clampi(z->start, 0, frames - 1);
     out->end = z->end <= 0 || z->end > frames ? frames : z->end;
     if (out->end <= out->start) return -1;

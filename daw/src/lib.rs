@@ -23,6 +23,7 @@ pub mod export;
 pub mod ffi;
 pub mod film;
 pub mod fm;
+pub mod fonts;
 pub mod gear;
 pub mod groove;
 pub mod hear;

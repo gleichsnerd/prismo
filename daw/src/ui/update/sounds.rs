@@ -51,6 +51,7 @@ impl App {
             Message::SampleNote(id, k) => self.set_sample_note(id, k),
             Message::SampleHold(id) => self.set_sample_hold(id),
             Message::Drone(id, d) => return self.drone(id, d),
+            Message::Font(f) => return self.font(f),
             Message::InstParam(track, id, v) => self.set_instrument_param(track, id, v),
             Message::DrumFrom(track, key, from) => self.take_drum_from_kit(track, key, from),
             Message::PadSound(key) => self.give_pad_own_sound(key),
@@ -130,7 +131,10 @@ impl App {
     }
 
     fn set_instrument(&mut self, id: u64, label: String) {
-        if let Some(inst) = instrument_from(&label) {
+        let whole = self.font_label(id, &label);
+        if let Some(inst) = instrument_from(whole.as_ref().unwrap_or(&label)) {
+            // As it's called in the track's own list.
+            let label = if matches!(inst, Instrument::Font { .. }) { inst.label() } else { label };
             // What's done next, an effect say, is meant for this track.
             self.track = Some(id);
             let mine = label.strip_prefix(crate::mine::MINE);

@@ -113,7 +113,7 @@ pub fn export(set: &Set, base: Option<&Path>) -> Result<Vec<u8>, String> {
             let clap = match &t.instrument {
                 Instrument::Prism { .. } => Some(("tech.normalvector.prismo", "Prismo")),
                 Instrument::Kit { .. } => Some(("tech.normalvector.prismo.kit", "Prismo Kit")),
-                Instrument::Sampler { .. } => Some(("tech.normalvector.prismo.sampler", "Prismo Sampler")),
+                Instrument::Sampler { .. } | Instrument::Font { .. } => Some(("tech.normalvector.prismo.sampler", "Prismo Sampler")),
                 // It's in no plugin: another program gets the notes.
                 Instrument::Own { .. } | Instrument::Model { .. } | Instrument::Gear { .. } => {
                     Some(("tech.normalvector.prismo", "Prismo"))

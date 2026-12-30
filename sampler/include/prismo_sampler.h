@@ -32,7 +32,7 @@ extern "C" {
 #endif
 
 #define PRISMO_SAMPLER_VERSION_MAJOR 0
-#define PRISMO_SAMPLER_VERSION_MINOR 2
+#define PRISMO_SAMPLER_VERSION_MINOR 3
 #define PRISMO_SAMPLER_VERSION_PATCH 0
 
 #if defined(_WIN32) && defined(PRISMO_SAMPLER_SHARED)
@@ -144,6 +144,28 @@ PRISMO_SAMPLER_API int prismo_sampler_add_zone(prismo_sampler *s, const prismo_s
 PRISMO_SAMPLER_API int prismo_sampler_set_zone(prismo_sampler *s, int index, const prismo_sampler_zone *z);
 PRISMO_SAMPLER_API int prismo_sampler_get_zone(const prismo_sampler *s, int index, prismo_sampler_zone *z);
 PRISMO_SAMPLER_API int prismo_sampler_zone_count(const prismo_sampler *s);
+
+/* How a zone's envelopes and filter differ from the instrument's own (the parameters below), for
+ * instruments whose zones each have theirs: SoundFonts, SFZ. The parameters still turn all of them
+ * together. */
+typedef struct prismo_sampler_shape {
+    float delay;                       /* seconds before it begins */
+    float amp_attack, amp_hold;        /* seconds more than amp_attack and amp_hold (or less) */
+    float amp_decay, amp_release;      /* times as long as amp_decay and amp_release */
+    float amp_sustain;                 /* added to amp_sustain */
+    float vel_amp;                     /* added to vel_amp */
+    float cutoff;                      /* octaves over cutoff */
+    float resonance;                   /* added to resonance */
+    float fenv_amount;                 /* octaves added to fenv_amount */
+    float fenv_attack;                 /* seconds more than fenv_attack */
+    float fenv_decay, fenv_release;    /* times as long as fenv_decay and fenv_release */
+    float fenv_sustain;                /* added to fenv_sustain */
+} prismo_sampler_shape;
+/* Fill `p` with no difference at all, which is what a zone has until it's given another. */
+PRISMO_SAMPLER_API void prismo_sampler_shape_init(prismo_sampler_shape *p);
+/* Give a zone its shape (copied), for the notes after this. It keeps it through
+ * prismo_sampler_set_zone. Returns 0, or -1 if there's no such zone or a number isn't one. */
+PRISMO_SAMPLER_API int prismo_sampler_shape_zone(prismo_sampler *s, int index, const prismo_sampler_shape *p);
 /* Remove every zone and sample and silence every voice. */
 PRISMO_SAMPLER_API void prismo_sampler_clear(prismo_sampler *s);
 

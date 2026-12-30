@@ -137,7 +137,25 @@ int prismo_sampler_set_zone(prismo_sampler *s, int index, const prismo_sampler_z
         else
             voice_rezone(v, &resolved);
     }
+    resolved.shape = s->zones[index].shape;
     s->zones[index] = resolved;
+    return 0;
+}
+
+void prismo_sampler_shape_init(prismo_sampler_shape *p) {
+    if (!p) return;
+    memset(p, 0, sizeof *p);
+    p->amp_decay = p->amp_release = p->fenv_decay = p->fenv_release = 1.f;
+}
+
+int prismo_sampler_shape_zone(prismo_sampler *s, int index, const prismo_sampler_shape *p) {
+    if (!s || !p || index < 0 || index >= s->zone_count) return -1;
+    const float all[] = {p->delay,       p->amp_attack,  p->amp_hold,   p->amp_decay,    p->amp_release,
+                         p->amp_sustain, p->vel_amp,     p->cutoff,     p->resonance,    p->fenv_amount,
+                         p->fenv_attack, p->fenv_decay,  p->fenv_release, p->fenv_sustain};
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++)
+        if (!isfinite(all[i])) return -1;
+    s->zones[index].shape = *p;
     return 0;
 }
 

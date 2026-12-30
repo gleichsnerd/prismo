@@ -15,6 +15,8 @@ pub(super) fn called_after(inst: &Instrument) -> String {
             instrument.clone()
         }
         Instrument::Sampler { .. } => "Sampler".into(),
+        i @ Instrument::Font { .. } if i.is_drums() => "Drums".into(),
+        Instrument::Font { name, .. } => name.clone(),
         Instrument::Plugin { name, .. } | Instrument::Gear { port: name, .. } => name.clone(),
     }
 }

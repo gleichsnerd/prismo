@@ -96,7 +96,7 @@ static void test_lifetime_and_params(void) {
     }
     prismo_sampler *s = prismo_sampler_new(RATE, 256);
     CHECK(s != NULL);
-    CHECK(strcmp(prismo_sampler_version(), "0.2.0") == 0);
+    CHECK(strcmp(prismo_sampler_version(), "0.3.0") == 0);
     int n = prismo_sampler_param_count();
     CHECK(n >= 25);
     CHECK(prismo_sampler_param_info(-1) == NULL && prismo_sampler_param_info(n) == NULL);
@@ -886,7 +886,94 @@ static void test_sharing(void) {
     free(b);
 }
 
+/* zones with envelopes and filters of their own */
+static void test_shapes(void) {
+    prismo_sampler *s = plain();
+    float *dc = make_dc(0.5f, 48000);
+    int smp = prismo_sampler_add_sample(s, dc, 48000, 1, RATE);
+    prismo_sampler_zone z;
+    prismo_sampler_shape p;
+    prismo_sampler_zone_init(&z, smp);
+    z.key_track = 0.f;
+    z.key_hi = 59;
+    CHECK(prismo_sampler_add_zone(s, &z) == 0); /* one as the instrument has it */
+    z.key_lo = 60, z.key_hi = 127;
+    CHECK(prismo_sampler_add_zone(s, &z) == 1);
+    prismo_sampler_shape_init(&p);
+    CHECK(p.amp_decay == 1.f && p.cutoff == 0.f);
+    p.delay = 0.1f;
+    p.amp_attack = 0.2f;
+    p.amp_sustain = -0.5f;
+    p.amp_decay = 0.1f;
+    p.amp_release = 4.f;
+    CHECK(prismo_sampler_shape_zone(s, 1, &p) == 0);
+    CHECK(prismo_sampler_shape_zone(s, 2, &p) == -1);
+    p.cutoff = NAN;
+    CHECK(prismo_sampler_shape_zone(s, 1, &p) == -1);
+    /* a zone that's changed keeps its shape */
+    CHECK(prismo_sampler_set_zone(s, 1, &z) == 0);
+    prismo_sampler_set_by_id(s, "amp_decay", 1.f);
+    prismo_sampler_set_by_id(s, "amp_release", 0.1f);
+
+    prismo_sampler_note_on(s, 40, 1.f);
+    float *x = play(s, 9600);
+    NEAR(x[2 * 100], 0.5, 0.01);
+    NEAR(x[2 * 9000], 0.5, 0.01);
+    prismo_sampler_all_sound_off(s);
+    free(x);
+
+    prismo_sampler_note_on(s, 80, 1.f);
+    x = play(s, 24000);
+    CHECK(x[2 * 4799] == 0.f && x[2 * 4900] > 0.f);  /* it waits a tenth of a second */
+    NEAR(x[2 * (4800 + 4800)], 0.25, 0.01);          /* half way up */
+    NEAR(x[2 * 23000], 0.25, 0.01);                  /* down to a half, ten times as fast */
+    free(x);
+    prismo_sampler_note_off(s, 80);
+    x = play(s, 9600);
+    NEAR(20 * log10(x[2 * 9599] / 0.25), -30, 1);    /* 60 dB takes 0.4 s, not 0.1 */
+    free(x);
+    prismo_sampler_all_sound_off(s);
+
+    /* let go of before it began, it's never heard */
+    prismo_sampler_note_on(s, 80, 1.f);
+    prismo_sampler_note_off(s, 80);
+    x = play(s, 9600);
+    CHECK(rms(x, 9600, 0) == 0 && voices(s) == 0);
+    free(x);
+    prismo_sampler_free(s);
+
+    /* a filter three octaves lower, turned along with the rest */
+    s = plain();
+    float *hi = make_sine(8000, RATE, 48000);
+    smp = prismo_sampler_add_sample(s, hi, 48000, 1, RATE);
+    prismo_sampler_zone_init(&z, smp);
+    z.key_track = 0.f;
+    z.key_hi = 59;
+    prismo_sampler_add_zone(s, &z);
+    z.key_lo = 60, z.key_hi = 127;
+    prismo_sampler_add_zone(s, &z);
+    prismo_sampler_shape_init(&p);
+    p.cutoff = -3.f;
+    prismo_sampler_shape_zone(s, 1, &p);
+    prismo_sampler_set_by_id(s, "filter", 1.f);
+    prismo_sampler_set_by_id(s, "cutoff", 16000.f);
+    free(play(s, 4800));
+    double level[2];
+    for (int i = 0; i < 2; i++) {
+        prismo_sampler_note_on(s, i ? 80 : 40, 1.f);
+        x = play(s, 9600);
+        level[i] = rms(x + 2 * 4800, 4800, 0);
+        free(x);
+        prismo_sampler_all_sound_off(s);
+    }
+    CHECK(level[0] > 0.25 && level[1] < level[0] * 0.15);
+    prismo_sampler_free(s);
+    free(dc);
+    free(hi);
+}
+
 int main(void) {
+    test_shapes();
     test_lifetime_and_params();
     test_samples_and_zones();
     test_pitch();
