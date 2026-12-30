@@ -340,8 +340,14 @@ pub fn encode(audio: &[f32], o: &Options) -> Result<Vec<u8>, String> {
             let q = quantize(audio, bits, o.dither);
             let config = flacenc::config::Encoder::default().into_verified().map_err(|e| format!("{e:?}"))?;
             let source = flacenc::source::MemSource::from_samples(&q, 2, bits as usize, rate as usize);
-            let stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size)
+            let mut stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size)
                 .map_err(|e| format!("{e:?}"))?;
+            // The shortest block leaves out the last one (RFC 9639, 8.2), which flacenc counts. Readers
+            // take that for blocks of many lengths, and find none that fit, or refuse it outright.
+            stream
+                .stream_info_mut()
+                .set_block_sizes(config.block_size, config.block_size)
+                .map_err(|e| e.to_string())?;
             let mut sink = flacenc::bitsink::ByteSink::new();
             stream.write(&mut sink).map_err(|e| format!("{e:?}"))?;
             Ok(sink.as_slice().to_vec())
@@ -434,6 +440,22 @@ mod tests {
         let r = hound::WavReader::new(std::io::Cursor::new(bytes)).unwrap();
         assert_eq!(r.spec().bits_per_sample, 24);
         assert_eq!(r.len() as usize, audio.len());
+    }
+
+    /// A FLAC opens again, all of it, however its length falls into blocks.
+    #[test]
+    fn a_flac_reads_back() {
+        for frames in [1000, 4096, 3 * 4096, 3 * 4096 + 1, 3 * 4096 + 15, 3 * 4096 + 1000, 48000] {
+            let audio: Vec<f32> = (0..frames * 2).map(|i| (i as f32 * 0.03).sin() * 0.5).collect();
+            for (format, close) in [(Format::Flac16, 1e-4), (Format::Flac24, 1e-6)] {
+                let o = Options { format, dither: false, ..Options::default() };
+                let bytes = encode(&audio, &o).unwrap();
+                let (back, channels, rate) =
+                    crate::pool::decode(Box::new(std::io::Cursor::new(bytes)), Some("flac")).unwrap();
+                assert_eq!((back.len(), channels, rate), (audio.len(), 2, o.rate as f64), "{frames}");
+                assert!(back.iter().zip(&audio).all(|(a, b)| (a - b).abs() < close), "{frames}");
+            }
+        }
     }
 
     /// An export's as loud as it says it'll be, whatever the song's peaks, and never over the top.
