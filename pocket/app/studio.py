@@ -17,6 +17,9 @@ WAVE, LIGHT, SHAPE, MOTION, SPACE, BLEND, PLAYER = PAGES = ("Wave", "Light", "Sh
 HUES = {WAVE: (0x19, 0xe8, 0xff), LIGHT: (0xa6, 0x6b, 0xff), SHAPE: (0xff, 0x2d, 0x78), MOTION: (0x2b, 0xff, 0x9a),
         SPACE: (0x5b, 0x8c, 0xff), BLEND: (0xff, 0x4b, 0xe1), PLAYER: (0xff, 0xe6, 0x00)}
 
+WAVES = (WAVE, "Wave B", "Wave C")           # a sound's second and third waves have a page each, when it has them
+HUES.update({page: HUES[WAVE] for page in WAVES[1:]})
+
 ENV2, LFO1, CUTOFF = 2, 4, 17
 REVERB, DELAY, CHORUS = 1, 2, 3
 # what Motion can move: its name, the engine's number for it, how far is far
@@ -27,6 +30,7 @@ FILTERS = (("All of it", 0), ("Keep lows", 2), ("Keep middle", 5), ("Keep highs"
 LIKE = {1: 1, 2: 1, 8: 1, 9: 1, 14: 1, 5: 2, 10: 2, 11: 2, 3: 3, 4: 3, 6: 4, 7: 5, 15: 5, 13: 6}  # filter kind -> FILTERS
 ECHOES = ((3, 0.25, "1/4 beat"), (6, 0.5, "1/2 beat"), (8, 0.75, "3/4 beat"), (9, 1.0, "1 beat"),
           (11, 1.5, "1.5 beats"), (12, 2.0, "2 beats"))
+LEVEL, FAR = (1, 8, 32), 24     # the engine's numbers for how loud A, B and C are; and how far Pitch goes, in semitones
 SYNC_BEATS = (0, .125, 1 / 6, .25, 1 / 3, .375, .5, 2 / 3, .75, 1, 4 / 3, 1.5, 2, 4, 8, 16)
 
 
@@ -173,6 +177,12 @@ class Studio:
         return bpm / 60 / SYNC_BEATS[n] if n else self.at(sound, "lfo1_rate")
 
     # -- the dials --------------------------------------------------------------------
+    def there(self, sound: dict, o: int) -> bool:
+        """Whether a wave (0: A, 1: B, 2: C) is part of the sound: A always is, and one that something turns up."""
+        return o == 0 or self.at(sound, f"{'abc'[o]}_level") > 0 or any(
+            self.at(sound, f"mod{n}_dest") == LEVEL[o] and self.at(sound, f"mod{n}_source") and self.at(sound, f"mod{n}_amount") > 0
+            for n in range(1, 65))
+
     def _plain(self, sound, pid, name, middle=False) -> Dial:
         s, v = self.specs[pid], self.at(sound, pid)
         if s.min == 0 and s.max == 1:
@@ -187,6 +197,15 @@ class Studio:
 
     def dials(self, sound: dict, page: str) -> list:
         p, at = self._plain, lambda pid: self.at(sound, pid)
+        if page in WAVES[1:]:
+            o = "abc"[WAVES.index(page)]
+            wave, twist = p(sound, f"{o}_position", "Wave"), p(sound, f"{o}_warp", "Twist", True)
+            wave.says, warp = f"{at(f'{o}_position') * 100:.0f}%", at(f"{o}_warp")
+            twist.says = "Straight" if abs(warp) < .005 else f"{warp * 100:+.0f}%"
+            up = at(f"{o}_octave") * 12 + at(f"{o}_semi")
+            return [wave, twist, p(sound, f"{o}_level", "Loudness"),
+                    Dial("Pitch", min(1.0, max(0.0, (up / FAR + 1) / 2)),
+                         {0: "The same", 12: "An octave up", -12: "An octave down"}.get(round(up), f"{up:+.0f}"), True)]
         if page == WAVE:
             voices, detune, warp = round(at("a_unison")), at("a_detune"), at("a_warp")
             twist = p(sound, "a_warp", "Twist", True)
@@ -239,6 +258,18 @@ class Studio:
     def _turn(self, sound, page, i, x) -> dict:
         def one(pid, x=x):
             return {pid: from_norm(self.specs[pid], x)}
+        if page in WAVES[1:]:
+            o = "abc"[WAVES.index(page)]
+            if i == 1:
+                out = one(f"{o}_warp", .5 if abs(x - .5) < .012 else x)
+                return out if self.at(sound, f"{o}_warp_mode") else {**out, f"{o}_warp_mode": 1}
+            if i == 2:                        # as quiet as it goes, it's still there to turn up
+                return {f"{o}_level": max(.001 if self.at(sound, f"{o}_level") > 0 else 0.0, x)}
+            if i == 3:
+                up = round((x * 2 - 1) * FAR)
+                octave = int(up / 12)
+                return {f"{o}_octave": octave, f"{o}_semi": up - octave * 12}
+            return one(f"{o}_position")
         if page == WAVE:
             if i == 1:
                 out = one("a_warp", .5 if abs(x - .5) < .012 else x)
@@ -268,8 +299,8 @@ class Studio:
     # -- a page's kinds: what SELECT steps through ----------------------------------------
     def kinds(self, sound: dict, page: str) -> tuple:
         """(names, which one it is now)"""
-        if page == WAVE:
-            mode = self.at(sound, "a_warp_mode")
+        if page in WAVES:
+            mode = self.at(sound, f"{'abc'[WAVES.index(page)]}_warp_mode")
             return [n for n, _ in TWISTS], next((i for i, k in enumerate(TWISTS) if k[1] == mode), None)
         if page == LIGHT:
             return [n for n, _ in FILTERS], LIKE.get(int(self.at(sound, "f1_type")), 0)
@@ -278,9 +309,10 @@ class Studio:
         return [], None
 
     def choose(self, sound: dict, page: str, k: int) -> dict:
-        if page == WAVE:
+        if page in WAVES:
             # straight, every twist sounds the same: give it something to twist
-            return {"a_warp_mode": TWISTS[k][1], **({"a_warp": .35} if abs(self.at(sound, "a_warp")) < .02 else {})}
+            o = "abc"[WAVES.index(page)]
+            return {f"{o}_warp_mode": TWISTS[k][1], **({f"{o}_warp": .35} if abs(self.at(sound, f"{o}_warp")) < .02 else {})}
         if page == LIGHT:
             return {"f1_type": FILTERS[k][1]}
         if page == MOTION:

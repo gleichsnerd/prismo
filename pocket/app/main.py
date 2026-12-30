@@ -30,10 +30,12 @@ import models  # noqa: E402
 import pictures  # noqa: E402
 import prismo_set  # noqa: E402
 import starter  # noqa: E402
+import tables  # noqa: E402
 import tapes  # noqa: E402
 from desk import CLOSE, GRID, MIX, NOTES, PAGES, SONG, SOUND, WINDOW, Desk, letter  # noqa: E402
 from pictures import GREY, WHITE, dim  # noqa: E402
 from player import SCALES  # noqa: E402
+from studio import WAVES  # noqa: E402
 
 from pocketry.audio.host.mixer import fader_position  # noqa: E402
 from pocketry.core import App  # noqa: E402
@@ -473,8 +475,8 @@ def Body(d):
     app, t = use_app(), use_theme()
 
     def watch():
-        if d.page == SOUND and d.view == "Wave" and not d.voice.drums and not d.voice.source:
-            d.waves.step(d.sound)
+        if d.page == SOUND and d.view in WAVES and not d.voice.drums and not d.voice.source:
+            d.waves.step(d.sound, d.voice.tables, d.view)
         if d.page == SOUND:
             live = d.music.playing or d.held or d.level > .004 or d.view in ("Motion", "Space", "Player") or bool(d.waves.todo)
             return d.version, d.waves.version, app.frame_no // 2 if live else -1
@@ -610,7 +612,7 @@ def Sounds(d, only=None):
         g, n, _v = rows[i]
         d._turning.clear()
         values, source = d.sound_of(rows[i])
-        d.put_state(v, (values, n, g, False, source))
+        d.put_state(v, (values, n, g, False, source, d.tables_of(rows[i])))
 
         def listen():
             if d.music.playing:
@@ -635,7 +637,7 @@ def Sounds(d, only=None):
         v.octave = before[1]
         if keep:
             v.octave = d.octave_for(now[2], now[1], v, now[4])
-            d.become(v, now[0], f"to {now[1]}", name=now[1], group=now[2], edited=now[3], source=now[4])
+            d.become(v, now[0], f"to {now[1]}", name=now[1], group=now[2], edited=now[3], source=now[4], own=now[5])
         elif before[2] and not v.frozen:
             d.freeze(v)
         d.view = d.view if d.view in d.views(v) else d.views(v)[0]
@@ -668,6 +670,7 @@ GUIDE = (("L1  R1", "the pages: Song, Grid, Notes, Sound, Mix"), ("Sticks", "the
          ("SELECT + Y", "undo"), ("On Mix: SELECT + X", "freeze the track, or let it play live"),
          ("On Song: Y", "play it live: parts and tracks change on the bar"), ("SELECT + L1  R1", "another sound for this track"), ("SELECT", "silence the track in this part"),
          ("On Sound: SELECT", "the picture's other kinds, corners or toys"),
+         ("On Sound: MENU, Wavetables", "a wavetable file of yours for wave A, B or C"),
          ("On Player: SELECT + START", "put what the toy plays in the pattern"))
 
 
@@ -755,6 +758,38 @@ def Given(d):
         return True
     return Screen(List(rows, index=at, on_change=set_at, on_select=go), title="Recordings in the drone",
                   hints="A choose   left right its note   X take out   B back", on_button=on_button)
+
+
+@component
+def Tables(d):
+    """The wavetables the track's sound plays, one for each of its three waves."""
+    app, v = use_app(), d.voice
+    use_watch(lambda: d.version)
+    at, set_at = use_state(0)
+    level = [d.studio.at(v.sound, f"{o}_level") for o in tables.OSCS]
+    rows = [(f"{o.upper()}  {tables.name_of(own) if own else 'the usual waves'}", f"{x * 100:.0f}%" if d.studio.there(v.sound, k) else "silent")
+            for k, (o, own, x) in enumerate(zip(tables.OSCS, v.tables, level))]
+
+    def go(i):
+        app.push(Files(d, f"A wavetable for {tables.OSCS[i].upper()}", tables.KINDS, lambda path: d.give_table(path, i)))
+
+    def on_button(ev):
+        if ev.kind == "release":
+            return False
+        if ev.button in ("LEFT", "RIGHT"):
+            x = min(1.0, max(0.0, round(level[at] + (.05 if ev.button == "RIGHT" else -.05), 2)))
+            d.become(v, {**v.sound, f"{tables.OSCS[at]}_level": x}, "loudness", merge=("table", v.i, at))
+        elif ev.button == "X" and ev.kind == "press" and v.tables[at]:
+            d.take_table(at)
+        elif ev.button in ("B", "MENU") and ev.kind == "press":
+            app.pop()
+        elif ev.button == "START" and ev.kind == "press":
+            d.toggle(False)
+        else:
+            return False
+        return True
+    return Screen(List(rows, index=at, on_change=set_at, on_select=go), title="Wavetables",
+                  hints="A choose a file   left right loudness   X take out   B back", on_button=on_button)
 
 
 @component
@@ -864,6 +899,8 @@ def Settings(d):
             ("A SoundFont, SFZ or MPC kit" if v.drums else "A SoundFont, SFZ or MPC program", "", sound(lambda: app.push(Files(d, "An instrument", instruments.KINDS, instrument))), None),
             *([("Recordings in the drone", f"{len(models.given(v.source))} of {models.TAKES[v.model]}", sound(lambda: app.push(Given(d))), None)]
               if v.model in models.TAKES else []),
+            *([("Wavetables", ", ".join(tables.name_of(x) for x in v.tables if x) or "the usual waves", sound(lambda: app.push(Tables(d))), None)]
+              if not v.drums and not v.source else []),
             *([] if v.drums else [("A recording of yours", "WAV, FLAC, MP3 or OGG", sound(lambda: app.push(Files(d, "A recording", tapes.KINDS, d.bring))), None),
                                   ("Unfreeze this track" if v.frozen else "Freeze this track", "plays live again" if v.frozen else "for less work",
                                    sound(leave(lambda: d.thaw(v) if v.frozen else d.freeze(v))), None)]),

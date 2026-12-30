@@ -50,7 +50,12 @@ core:
 - `instrument` is one of:
   - `{"kind": "prism", "patch": NAME or null, "values": [[ID, VALUE], ...]}`:
     Prism with a factory patch (or Init, for null), then any values on top, by
-    the engine's parameter ids.
+    the engine's parameter ids. `"drawn"` is a wavetable in place of oscillator A's own,
+    and `"others": [TABLE or null, TABLE or null]` are B's and C's; each is left
+    out for the engine's own. A table is text: `w1.`, its name, then up to 32
+    waves of 512 points, all joined by dots. The name (UTF-8) and each wave
+    (16-bit little-endian) are in URL-safe base64 without padding. The DAW and
+    the handheld app both read and write them.
   - `{"kind": "kit"}`: Prismo Kit's synthesized kit, pads by note from C1 (36).
   - `{"kind": "sampler", "instrument": "Keys"}`: Prismo Sampler with a
     built-in instrument (`Keys` or `Choir`).

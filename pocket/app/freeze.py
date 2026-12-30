@@ -17,6 +17,7 @@ import hashlib
 import json
 
 import models
+import tables
 
 from pocketry.audio.host.native import Engine
 from pocketry.audio.host.params import ParamStore
@@ -49,12 +50,16 @@ def wanted(voice, bpm: float) -> dict:
 
 
 def name_of(voice, keys, values: dict) -> str:
-    return hashlib.sha1(json.dumps([sorted(keys), sorted(values.items()), voice.source], default=str).encode()).hexdigest()[:20]
+    said = [sorted(keys), sorted(values.items()), voice.source]
+    if voice.tables != tables.NONE:
+        said.append(voice.tables)
+    return hashlib.sha1(json.dumps(said, default=str).encode()).hexdigest()[:20]
 
 
-def play(voice, values: dict, zones, steps: dict, bpm: float, rate: float, said=None, stop=None, plug=None, given=()) -> list:
+def play(voice, values: dict, zones, steps: dict, bpm: float, rate: float, said=None, stop=None, plug=None, given=(), own=tables.NONE) -> list:
     """[(key, stereo floats)]: each step, played alone from silence to silence.
-    `plug(engine, slot)` puts an Akai plugin there, for a track that has one. `given`: a drone's recordings."""
+    `plug(engine, slot)` puts an Akai plugin there, for a track that has one. `given`: a drone's recordings.
+    `own`: a synth sound's wavetables."""
     e = Engine(RATE, 512)
     out = []
     try:
@@ -73,6 +78,7 @@ def play(voice, values: dict, zones, steps: dict, bpm: float, rate: float, said=
             load_zones(e, voice.slot, zones)
         for n, sound, note in given:
             models.give(e, voice.slot, n, sound, note)
+        tables.give(e, slot.index, tables.NONE, own)
         params = ParamStore(e)
         params.register_slot(slot)
         for pid, v in values.items():

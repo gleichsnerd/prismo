@@ -10,6 +10,7 @@ import json
 import math
 import os
 import random
+import struct
 import sys
 import tempfile
 import time
@@ -35,6 +36,7 @@ import kits  # noqa: E402
 import models  # noqa: E402
 import player  # noqa: E402
 import prismo_set  # noqa: E402
+import tables  # noqa: E402
 for p in SHARED:
     if p in sys.path:
         sys.path.remove(p)
@@ -791,6 +793,225 @@ class Tracks(unittest.TestCase):
         self.assertNotIn("samples", v.source)
         self.press("A")                                         # opens the files
         self.app._draw(time.monotonic())
+
+    # -- wavetables of one's own ---------------------------------------------------------------------------
+    @staticmethod
+    def table(name="Two", count=2):
+        """A table as text: a sine, then its harmonics one by one."""
+        at = np.arange(tables.POINTS) / tables.POINTS * 2 * np.pi
+        return tables.to_text(name, [list(.9 * np.sin(at * (k + 1))) for k in range(count)])
+
+    def table_file(self, name, each=2048, count=4, clm=None, extra=0):
+        """Waves end to end, each a sine of one more turn than the last."""
+        at = np.arange(each) / each * 2 * np.pi
+        x = np.concatenate([.8 * np.sin(at * (k + 1)) for k in range(count)] + [np.zeros(extra)])
+        data = (x * 32767).astype("<i2").tobytes()
+        said = b"clm " + struct.pack("<I", 48) + (b"<!>%d 10000000 wavetable" % clm).ljust(48) if clm else b""
+        body = b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 44100, 88200, 2, 16) + said + b"data" + struct.pack("<I", len(data)) + data
+        path = Path(self.tmp.name) / f"{name}.wav"
+        path.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+        return path
+
+    def plays(self, slot, key=57, frames=24000):
+        """What a slot plays by itself, on the left."""
+        e = self.engine
+        e.reset()
+        e.note_on(key, .9, slot=e.slot(slot).index)
+        out = []
+        for _ in range(frames // 512):
+            e.render_f32(BUF, 512)
+            out.append(np.array(BUF[0:1024:2]))
+        e.all_notes_off(slot=e.slot(slot).index)
+        return np.concatenate(out)
+
+    def strongest(self, x):
+        """The harmonic of a low A there's most of."""
+        x = x[len(x) // 2:]
+        spectrum = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        return round(np.argmax(spectrum) * 48000 / len(x) / 220)
+
+    BARE = {"a_level": .8, "b_level": 0.0, "c_level": 0.0, "a_random": 0.0, "b_random": 0.0, "c_random": 0.0, "f1_type": 0.0, "env_sustain": 1.0}
+
+    def test_each_wave_plays_its_own_table(self):
+        d, v = self.d, self.d.voices[1]
+        d.use(v, "Glass keys", "Keys")
+        three = [tables.to_text(f"T{h}", [list(.9 * np.sin(np.arange(512) / 512 * 2 * np.pi * h))]) for h in (2, 3, 5)]
+        for o, h in enumerate((2, 3, 5)):
+            alone = {**self.BARE, "a_level": 0.0, f"{'abc'[o]}_level": .8}
+            d.become(v, alone, "bare", own=tuple(three))
+            self.assertEqual(self.strongest(self.plays("t1")), h)
+        d.become(v, self.BARE, "bare", own=tables.NONE)
+        self.assertEqual(self.strongest(self.plays("t1")), 1)      # and the usual ones are back
+        for _ in range(2):
+            self.app.undo()
+        self.assertEqual(v.tables, tuple(three))
+        self.assertEqual(self.strongest(self.plays("t1")), 3)
+
+    def test_a_table_moves_along_its_waves(self):
+        d, v = self.d, self.d.voices[1]
+        d.become(v, {**self.BARE, "a_position": 0.0}, "bare", own=(self.table(count=4), None, None))
+        self.assertEqual(self.strongest(self.plays("t1")), 1)
+        d.become(v, {**v.sound, "a_position": 1.0}, "along")
+        self.assertEqual(self.strongest(self.plays("t1")), 4)
+        self.assertIsNotNone(v.tables[0])                          # a dial leaves the table be
+
+    def test_wavetable_files(self):
+        d, v = self.d, self.d.voices[1]
+        d.col = 1
+        d.become(v, self.BARE, "bare")
+        for name, how, waves in (("plain", {}, 4), ("said", {"each": 1024, "clm": 1024, "extra": 10}, 4), ("small", {"each": 256, "count": 1}, 1),
+                                 ("long", {"count": 256}, 32)):
+            text = tables.from_file(self.table_file(name, **how))
+            self.assertEqual((tables.name_of(text), len(text.split(".")) - 2), (name, waves))
+        d.give_table(self.table_file("Mine"), 0)
+        self.assertEqual((tables.name_of(v.tables[0]), v.edited), ("Mine", True))
+        d.become(v, {**v.sound, "a_position": 1.0}, "along")
+        self.assertEqual(self.strongest(self.plays("t1")), 4)
+        d.give_table(self.table_file("Other"), 1)
+        self.assertEqual((v.sound["b_level"], d.views()[1]), (.5, "Wave B"))
+        was = d.state_of(v)
+        for bad in (self.wav("Bell", 440), self.table_file("much", count=257), self.table_file("cut", extra=7)):
+            d.give_table(bad, 2)
+        torn = Path(self.tmp.name) / "torn.wav"
+        torn.write_bytes(b"RIFF")
+        d.give_table(torn, 2)
+        self.assertEqual(d.state_of(v), was)
+        d.take_table(0)
+        self.assertEqual((v.tables[0], tables.name_of(v.tables[1])), (None, "Other"))
+
+    def test_the_second_and_third_waves_have_dials(self):
+        d, v = self.d, self.d.voices[1]
+        d.page, d.col = pt.SOUND, 1
+        d.become(v, {**self.BARE, "b_level": .5, "c_level": .5}, "three", own=(None, self.table(), self.table("Four", 4)))
+        self.assertEqual(d.views()[:4], ("Wave", "Wave B", "Wave C", "Light"))
+        for page, o in (("Wave B", "b"), ("Wave C", "c")):
+            d.view = page
+            for i in range(4):
+                d.turn(i, .75)
+                self.assertAlmostEqual(d.dials()[i].at, .75, 2)
+            self.assertEqual((d.dials()[3].says, v.sound[f"{o}_octave"]), ("An octave up", 1.0))
+            d.next_kind()
+            self.assertNotIn(f"{o}_warp_mode", {k for k, x in v.sound.items() if x == 0})
+            for _ in range(3):
+                self.frames(1)
+                self.app._draw(time.monotonic())
+            d.turn(2, 0.0)                                         # as low as it goes, it's still there
+            self.assertIn(page, d.views())
+        self.assertNotIn("a_warp", v.sound)
+        d.become(v, {**v.sound, "c_level": 0.0}, "gone")
+        self.assertEqual(d.view, "Wave")
+
+    def test_tables_are_kept(self):
+        d, v = self.d, self.d.voices[1]
+        three = (self.table("One"), None, self.table("Six", 6))
+        d.become(v, {**self.BARE, "c_level": .4}, "own", own=three)
+        d.corners[1] = ("Mine", dict(v.sound), three)
+        sound = self.plays("t1")
+        self.app.save("Kept")
+        d.fresh()
+        self.assertEqual([x.tables for x in d.voices], [tables.NONE] * 7)
+        self.app.load(self.app.projects_dir / "Kept.json")
+        self.assertEqual((v.tables, d.corners[1][2], d.corners[0][2]), (three, three, tables.NONE))
+        self.assertLess(np.abs(self.plays("t1") - sound).max(), 1e-4)
+        d.col = 1
+        d.keep("Mine")
+        d.use(d.voices[2], "Mine", "Yours")
+        self.assertEqual(d.voices[2].tables, three)
+        d.use(d.voices[2], "Elven court", "Strings")               # an instrument has none
+        self.assertEqual(d.voices[2].tables, tables.NONE)
+        self.app.undo()
+        self.assertEqual(d.voices[2].tables, three)
+        was = json.loads(json.dumps(d.to_dict()))
+        was["voices"][1]["tables"] = ["w1.zz", 4, None, "x"]        # what makes no sense is let be
+        d.load(was)
+        self.assertEqual(v.tables, tables.NONE)
+
+    def test_a_kept_sound_with_a_table_in_a_file(self):
+        folder = Path(self.tmp.name) / "presets" / "prism"
+        folder.mkdir(parents=True, exist_ok=True)
+        self.table_file("beside").rename(folder / "beside.wav")
+        folder.joinpath("Brought.json").write_text(json.dumps({"module": "prism", "values": {"c_level": .5},
+                                                               "wavetables": {"a": "beside.wav", "b": "nowhere.wav", "c": "Formant"}}))
+        v = self.d.voices[1]
+        self.d.use(v, "Brought", "Yours")
+        self.assertEqual([t and tables.name_of(t) for t in v.tables], ["beside", None, "Formant"])
+
+    def test_tables_go_to_the_daw_and_back(self):
+        d, v = self.d, self.d.voices[1]
+        d.become(v, {**self.BARE, "b_level": .5}, "own", own=(None, self.table("Bee"), None))
+        d.become(d.voices[2], self.BARE, "own", own=(self.table("Ay"), None, None))
+        for col in (1, 2):
+            d.col, d.page = col, pt.CLOSE
+            self.press("A")
+        path, _lost = prismo_set.save(d, Path(self.tmp.name) / "Own.prismo")
+        doc = json.loads(path.read_text())
+        got = [t["instrument"] for t in doc["tracks"] if t["instrument"].get("drawn") or t["instrument"].get("others")]
+        self.assertEqual([(i.get("drawn"), i.get("others")) for i in got], [(None, [self.table("Bee"), None]), (self.table("Ay"), None)])
+        self.assertEqual(prismo_set.read(d, path), [])
+        self.assertEqual([x.tables for x in d.voices[1:3]], [(None, self.table("Bee"), None), (self.table("Ay"), None, None)])
+        first = next(t for t in doc["tracks"] if t["instrument"].get("others"))
+        first["instrument"].update(drawn=[.5] * 32 + [-.5] * 32, others=["w1.broken", None], samples=[{"n": 3, "path": "x.wav", "note": 60}])      # one drawing, as they first were
+        path.write_text(json.dumps(doc))
+        self.assertEqual(prismo_set.read(d, path), [f"one of {first['name']}'s wavetables", f"the recordings in {first['name']}'s sound"])
+        self.assertEqual((tables.name_of(v.tables[0]), v.tables[1:]), ("Drawn", (None, None)))
+
+    def test_a_frozen_track_has_its_tables(self):
+        d, v = self.d, self.d.voices[1]
+        d.col, d.page = 1, pt.CLOSE
+        d.become(v, self.BARE, "own", own=(tables.to_text("Five", [list(.9 * np.sin(np.arange(512) / 512 * 10 * np.pi))]), None, None))
+        d.pitch = 57
+        self.press("A")
+        d.freeze(v)
+        note = next(iter(v.ready.values()))
+        self.assertEqual(self.strongest(self.plays("f1", note, 4096)), 5)
+        was = v.tables
+        d.take_table(0)
+        self.assertFalse(v.ready)                                  # it's another sound now
+        self.app.undo()
+        self.assertEqual(v.tables, was)
+
+    def test_blending_brings_the_nearests_tables(self):
+        d, v = self.d, self.d.voices[1]
+        d.col, d.page, d.view = 1, pt.SOUND, "Blend"
+        own = (self.table(), None, None)
+        d.corners[3] = ("Mine", dict(self.BARE), own)
+        d.light = (.5, .5)
+        d.move_light(.4, .4)
+        self.assertEqual(v.tables, own)
+        d.move_light(-.8, 0)
+        self.assertEqual(v.tables, tables.NONE)
+
+    def test_the_page_of_wavetables(self):
+        d, v = self.d, self.d.voices[1]
+        d.col = 1
+        d.become(v, self.BARE, "own", own=(self.table(), None, None))
+        self.app.push(pt.Tables(d))
+        self.frames(1)
+        self.app._draw(time.monotonic())
+        self.press("LEFT")
+        self.assertAlmostEqual(v.sound["a_level"], .75)
+        self.press("X")
+        self.assertEqual(v.tables, tables.NONE)
+        self.press("DOWN", "RIGHT")
+        self.assertAlmostEqual(v.sound["b_level"], .05)
+        self.press("A")                                            # opens the files
+        self.app._draw(time.monotonic())
+
+    def test_tables_change_while_the_music_plays(self):
+        """Beside it, as it is on the Brick: the last one asked for is the one that's there."""
+        d, v = self.d, self.d.voices[1]
+        d.patient = False
+        d.become(v, self.BARE, "own")
+        waves = [tables.to_text(f"T{h}", [list(.9 * np.sin(np.arange(512) / 512 * 2 * np.pi * h))] * 32) for h in (2, 3, 4, 5)]
+        self.engine.note_on(57, .9, slot=self.engine.slot("t1").index)
+        for t in waves:
+            d.become(v, self.BARE, "own", own=(t, None, None))
+            self.assertLessEqual(render(self.engine, 2), 1.0)
+        until = time.monotonic() + 10
+        while "t1" in d.audio.loading and time.monotonic() < until:
+            render(self.engine, 1)
+        self.assertNotIn("t1", d.audio.loading)
+        self.assertEqual(self.strongest(self.plays("t1")), 5)
 
     def test_a_recording_of_yours(self):
         d, path = self.d, self.wav()

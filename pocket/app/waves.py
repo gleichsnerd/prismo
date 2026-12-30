@@ -6,7 +6,9 @@ from __future__ import annotations
 import ctypes
 import math
 
+import tables
 from pictures import POINTS
+from studio import WAVE, WAVES
 
 from pocketry.audio.host.native import Engine
 
@@ -25,11 +27,14 @@ class Waves:
         e.load_plugin("pk_prism")
         self.slot = e.add("prism", "bench")
         self.set: dict = {}
+        self.tables = tables.NONE
         self.buf = (ctypes.c_float * 2048)()
         self.lines, self.now, self.peak = [None] * self.ROWS, None, 1e-4
         self.todo, self.like, self.version = [], None, 0
 
-    def put(self, values: dict) -> None:
+    def put(self, values: dict, own: tuple = tables.NONE) -> None:
+        tables.give(self.engine, self.slot.index, self.tables, own)
+        self.tables = own
         specs = self.studio.specs
         for pid in set(values) | set(self.set):
             v = values.get(pid, specs[pid].default)
@@ -50,8 +55,8 @@ class Waves:
                 self.engine.note_off(note, slot=self.slot.index)
         return out
 
-    def _turn(self, bare: dict, position: float) -> list:
-        self.put({**bare, "a_position": position})
+    def _turn(self, bare: dict, position: float, own: tuple) -> list:
+        self.put({**bare, "a_position": position}, own)
         turn, points = 48000 / 110, POINTS      # one turn of a low A, the fourth, once it has settled
         a = self.play(45, 1800, 1800 + 1024)
         out = []
@@ -61,32 +66,37 @@ class Waves:
             out.append(a[k] * (1 - f) + a[k + 1] * f)
         return out
 
-    def step(self, sound: dict) -> None:
-        """Bring the picture a little nearer to the sound: call every frame it shows."""
+    def step(self, sound: dict, own: tuple = tables.NONE, page: str = WAVE) -> None:
+        """Bring the picture a little nearer to the sound, or to one of its waves: call every frame it shows."""
         bare = {k: v for k, v in sound.items() if not k.startswith(("mod", "fx"))}
+        o = WAVES.index(page)
+        if o:                                   # it's drawn as the first is
+            its = {k[2:]: v for k, v in bare.items() if k.startswith(f"{'abc'[o]}_")}
+            bare = {**{k: v for k, v in bare.items() if not k.startswith(("a_", "sub_"))}, **{f"a_{k}": v for k, v in its.items() if f"a_{k}" in self.studio.specs}}
+        own = (own[o], None, None)
         bare.update(self.BARE)
-        at = self.studio.at(sound, "a_position")
+        at = self.studio.at(bare, "a_position")
         like = tuple(sorted((k, round(v, 3)) for k, v in bare.items()
-                            if k.startswith(("a_warp", "sub_")) or k in ("a_type",)))
+                            if k.startswith(("a_warp", "sub_")) or k in ("a_type",))) + own
         if like != self.like:
             self.like, self.todo, self.peak = like, list(range(self.ROWS)), 1e-4
             self._at = None
         if getattr(self, "_at", None) != at:
             self._at = at
-            self.now = self._scaled(self._turn(bare, at))
+            self.now = self._scaled(self._turn(bare, at, own))
         elif self.todo:
             k = self.todo.pop(len(self.todo) // 2)
-            self.lines[k] = self._scaled(self._turn(bare, k / (self.ROWS - 1)))
+            self.lines[k] = self._scaled(self._turn(bare, k / (self.ROWS - 1), own))
 
     def _scaled(self, w: list) -> list:
         self.version += 1
         self.peak = max(self.peak, max(abs(x) for x in w))
         return [x / self.peak for x in w]
 
-    def loudness(self, sound: dict) -> float:
+    def loudness(self, sound: dict, own: tuple = tables.NONE) -> float:
         """How loud held notes are, from silence: long enough for a slow sound to have
         come in, and three of them, since where a voice's waves start is by chance."""
-        self.put(sound)
+        self.put(sound, own)
         total = 0.0
         for note in (52, 57, 64):
             self.engine.reset()

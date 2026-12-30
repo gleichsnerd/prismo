@@ -27,11 +27,12 @@ import effects
 import freeze
 import kits
 import models
+import tables
 import tapes
 from heard import Heard
 from live import Live
 from player import DOTS, SCALES, TOYS, Player
-from studio import BLEND, Dial, HUES, LIGHT, MOTION, PLAYER, SHAPE, SPACE, SURPRISE, WAVE, Studio, library, norm, percent, shares
+from studio import BLEND, Dial, HUES, LIGHT, MOTION, PLAYER, SHAPE, SPACE, SURPRISE, WAVE, WAVES, Studio, library, norm, percent, shares
 from waves import Waves
 
 from pocketry.audio import Audio, Music
@@ -99,6 +100,7 @@ class Voice:
         self.toy = Player()      # what can play it by itself
         self.lane = 0            # the drum lane the cursor's on
         self.source = None       # what it plays in place of a synth sound: a recording (tapes.py), a plugin or an instrument
+        self.tables = tables.NONE     # a synth sound's own wavetables, for A, B and C (tables.py)
         self.asked = 0           # counts changes of recording, so a slow one can't arrive late
         self.frozen = False      # it's meant to be playing ready-made sound
         self.ready: dict = {}    # what's ready-made: {what a step asks: its note}
@@ -264,7 +266,7 @@ class Desk:
                 self.sounds.append((*FACTORY[p.name], self.levelled(p.name, self.studio.clean(p.read()["values"]))))
         self.sounds += models.sounds()
         self.waves = Waves(self.studio)
-        self.corners = [(n, next(x for g, m, x in self.sounds if m == n)) for n in CORNERS]
+        self.corners = [(n, next(x for g, m, x in self.sounds if m == n), tables.NONE) for n in CORNERS]
         self.light, self.corner = (.5, .5), 0
         self._corner_group: dict = {}     # {corner: the group its sound was chosen from}
         self.live = Live(self)
@@ -282,6 +284,7 @@ class Desk:
         self.patient = False          # wait for what's done beside (tests)
         self.closed = False
         self._handing = threading.Lock()
+        self._tabled: dict = {}       # {slot: the wavetables its synth has now}
         self._given: dict = {}        # {slot: {n: (file, note)}}: the recordings its drones have now
         self.when_in = None           # what to do when a recording's been read
         self._kit = ""                # the recorded kit the drums have
@@ -939,6 +942,73 @@ class Desk:
         except (OSError, ValueError):
             return dict(tapes.BASE)                # (it'll be said when its sound's wanted)
 
+    def tables_of(self, entry) -> tuple:
+        """The wavetables one of all_sounds comes with: only yours have any."""
+        if isinstance(entry[2], (dict, Path, type(None))):
+            return tables.NONE
+        try:
+            return tables.from_patch(entry[2].read(), entry[2].path.parent, self.app.resolve)
+        except (OSError, ValueError):
+            return tables.NONE
+
+    def set_tables(self, voice: Voice, three: tuple) -> None:
+        """Give a track's synth these wavetables. They're made ready beside the music, and the old ones play till then."""
+        if voice.drums or three == voice.tables:
+            return
+        self.thaw(voice)
+        voice.tables, slot = three, f"t{voice.i}"
+        if voice.source is None:
+            self.audio.loading.add(slot)
+
+        def go():
+            engine = self.audio.engine
+            with self._handing:                     # what's wanted now, whatever it was when this was asked
+                want, at = voice.tables, engine.slot(slot)
+                have = list(self._tabled.get(slot, tables.NONE))
+                for osc, o in enumerate(tables.OSCS):
+                    if have[osc] == want[osc]:
+                        continue
+                    try:
+                        if want[osc]:
+                            buf, n = tables.packed(want[osc], osc)
+                            self.audio.bindings["prism"].send_wavetable(at, o, buf, n, float(engine.sample_rate))
+                        else:
+                            self.audio.bindings["prism"].clear_wavetable(at, o)
+                        have[osc] = want[osc]
+                    except (OSError, RuntimeError) as exc:
+                        log.warning("wavetable: %s", exc)
+                        self.app.toast(f"{tables.name_of(want[osc])} couldn't be loaded" if want[osc] else "A wavetable couldn't be taken out", 5)
+                self._tabled[slot] = tuple(have)
+            if voice.tables == want:
+                self.audio.loading.discard(slot)
+                if voice.source is None:
+                    if self.when_in:
+                        self.when_in()
+                    self.when_in = None
+            self.version += 1
+        self._beside(go)
+
+    def give_table(self, path: Path, o: int) -> None:
+        """A wavetable file for one of the track's three waves, which is turned up if it was silent."""
+        v = self.voice
+        try:
+            text = tables.from_file(path)
+        except (OSError, ValueError, EOFError) as exc:
+            log.warning("wavetable: %s", exc)
+            self.app.toast("That isn't a wavetable: its waves are 2048 samples long, end to end" if "wavetable" in str(exc) else "That can't be read", 5)
+            return
+        sound = v.sound if self.studio.there(v.sound, o) else {**v.sound, f"{tables.OSCS[o]}_level": .5}
+        sound = {k: x for k, x in sound.items() if k != f"{tables.OSCS[o]}_type"}      # it may have been playing a recording's grains
+        self.become(v, sound, f"to {path.stem}", own=self._with_table(v, o, text))
+
+    def take_table(self, o: int) -> None:
+        """The engine's own waves back."""
+        self.become(self.voice, self.voice.sound, "a wavetable out", own=self._with_table(self.voice, o, None))
+
+    @staticmethod
+    def _with_table(voice: Voice, o: int, text: str | None) -> tuple:
+        return (*voice.tables[:o], text, *voice.tables[o + 1:])
+
     def sound_of(self, entry) -> tuple:
         """(values, a recording or None) of one of all_sounds or all_kits."""
         v = entry[2]
@@ -1212,13 +1282,13 @@ class Desk:
             self.app.toast(f"Too many different notes to freeze ({len(steps)})")
             return
         voice.frozen, voice.freezing = True, "0"
-        values, asked, slot, source = dict(voice.sound), voice.asked, f"f{voice.i}", copy.deepcopy(voice.source)
+        values, asked, slot, source, own = dict(voice.sound), voice.asked, f"f{voice.i}", copy.deepcopy(voice.source), voice.tables
         name = freeze.name_of(voice, steps, values)
         alone = values.get("play_mode", 0) > .5 if voice.model else not voice.source and self.studio.at(values, "play_mode") > .5
         folder = self.app.user_dir / "cache"
 
         def stale():
-            return not voice.frozen or voice.asked != asked or voice.sound != values or self.closed
+            return not voice.frozen or voice.asked != asked or voice.sound != values or voice.tables != own or self.closed
 
         def make():
             try:
@@ -1231,7 +1301,7 @@ class Desk:
                         voice.freezing = f"{n} of {of}"
                         self.version += 1
                     given = list(self.tapes.given(source, self.app.resolve)) if voice.model else ()
-                    clips = freeze.play(voice, values, zones, steps, bpm, t.rate, said, stale, plug, given)
+                    clips = freeze.play(voice, values, zones, steps, bpm, t.rate, said, stale, plug, given, own)
                     if clips and not stale():
                         freeze.save(folder, name, clips)
                 if clips and not stale():
@@ -1321,17 +1391,19 @@ class Desk:
         self._beside(get)
 
     def state_of(self, voice: Voice) -> tuple:
-        return dict(voice.sound), voice.name, voice.group, voice.edited, copy.deepcopy(voice.source)
+        return dict(voice.sound), voice.name, voice.group, voice.edited, copy.deepcopy(voice.source), voice.tables
 
     def put_state(self, voice: Voice, state: tuple) -> None:
         self.set_source(voice, state[4])
-        _s, voice.name, voice.group, voice.edited, _source = state
+        _s, voice.name, voice.group, voice.edited, _source, own = state
+        self.set_tables(voice, own)
         self.put_sound(voice, dict(state[0]))
         self._turning.clear()
         self.see()
 
-    def become(self, voice: Voice, sound: dict, label: str, merge=None, name=None, group=None, edited=True, source=...) -> None:
+    def become(self, voice: Voice, sound: dict, label: str, merge=None, name=None, group=None, edited=True, source=..., own=...) -> None:
         source = voice.source if source is ... else source
+        own = tables.NONE if source else voice.tables if own is ... else own
         if voice.drums:
             sound = {k: v for k, v in sound.items() if v != self.kit_specs[k].default}
         elif source:
@@ -1343,7 +1415,7 @@ class Desk:
         def go(state):
             self.put_state(voice, state)
         was = self.state_of(voice)
-        to = (dict(sound), name or voice.name, group or voice.group, edited, copy.deepcopy(source))
+        to = (dict(sound), name or voice.name, group or voice.group, edited, copy.deepcopy(source), own)
         turning = dict(self._turning)
         self.put_state(voice, to)
         self._turning = turning
@@ -1359,7 +1431,7 @@ class Desk:
         e = next(s for s in self.all_sounds() if s[1] == name and group in (None, s[0]))
         values, source = self.sound_of(e)
         voice.octave = self.octave_for(e[0], name, voice, source)
-        self.become(voice, values, f"to {name}", name=name, group=e[0], edited=False, source=source)
+        self.become(voice, values, f"to {name}", name=name, group=e[0], edited=False, source=source, own=self.tables_of(e))
         self.view = self.view if self.view in self.views(voice) else self.views(voice)[0]
 
     def octave_for(self, group: str, name: str, voice: Voice, source: dict | None = None) -> int:
@@ -1375,7 +1447,9 @@ class Desk:
             return (*(f"{akai.PAGE} {i + 1}" for i in range(akai.pages(self.plugin(v)))), PLAYER)
         if v.model:
             return (*(f"{models.PAGE} {i + 1}" for i in range(len(models.pages(v.model)))), PLAYER)
-        return TAPE_VIEWS if v.source else VIEWS
+        if v.source:
+            return TAPE_VIEWS
+        return (WAVE, *(page for o, page in enumerate(WAVES) if o and self.studio.there(v.sound, o)), *VIEWS[1:])
 
     def knobs(self) -> int:
         """Which four of a plugin's or an instrument's controls the dials are."""
@@ -1400,9 +1474,9 @@ class Desk:
     def move_light(self, dx: float, dy: float) -> None:
         """Blend: the (synth) track's sound becomes what's between the four, where the light is."""
         self.light = (min(1.0, max(0.0, self.light[0] + dx)), min(1.0, max(0.0, self.light[1] + dy)))
-        v = self.voice
+        v, w = self.voice, shares(self.light)
         self.become(v, self.studio.blend([c[1] for c in self.corners], self.light), "blend", merge=("blend", v.i), name="Blend",
-                    group="Blend")
+                    group="Blend", own=self.corners[max(range(4), key=lambda i: w[i])][2])       # the nearest's wavetables
 
     def step_corner(self, by: int) -> None:
         synths = [s for s in self.all_sounds() if not isinstance(s[2], Path) and not (isinstance(s[2], dict) and "source" in s[2])]
@@ -1410,7 +1484,7 @@ class Desk:
         here = [i for i, s in enumerate(synths) if s[1] == name]        # one of yours may be called what another is
         here = next((i for i in here if synths[i][0] == self._corner_group.get(self.corner)), here[0] if here else 0)
         to = synths[(here + by) % len(synths)]           # (a recording or an instrument can't be blended)
-        self.corners[self.corner], self._corner_group[self.corner] = (to[1], self.values_of(to)), to[0]
+        self.corners[self.corner], self._corner_group[self.corner] = (to[1], self.values_of(to), self.tables_of(to)), to[0]
         self.move_light(0, 0)
 
     def write_toy(self) -> None:
@@ -1454,14 +1528,14 @@ class Desk:
                     new[s.id] = min(s.max, max(s.min, new.get(s.id, s.default) + dice.uniform(-by, by)))
             self.become(v, new, "surprise")
             return
-        was = self.waves.loudness(v.sound)
+        was = self.waves.loudness(v.sound, v.tables)
         for _ in range(4):
             new = dict(v.sound)
             for pid, octaves, part in SURPRISE:
                 s = self.studio.specs[pid]
                 x = at(v.sound, pid) * 2 ** (dice.uniform(-1, 1) * octaves) + dice.uniform(-1, 1) * part * (s.max - s.min)
                 new[pid] = min(s.max, max(s.min, x))
-            loud = self.waves.loudness(new)
+            loud = self.waves.loudness(new, v.tables)
             if was < 1e-5 or loud > was * .05:
                 if was > 1e-5:
                     new["out_gain"] = at(v.sound, "out_gain") + 20 * math.log10(was / loud)
@@ -1480,6 +1554,8 @@ class Desk:
             self.app.toast(f"Kept {clean}")
             return
         p = self.audio.presets.save(v.slot, name)
+        if v.tables != tables.NONE:
+            tables.to_patch(p.path, v.tables)
         v.name, v.group, v.edited = p.name, "Yours", False
         self.touch()
         self.app.toast(f"Kept {p.name}")
@@ -1913,9 +1989,9 @@ class Desk:
 
     def to_dict(self) -> dict:
         return {"voices": [{"sound": dict(v.sound), "name": v.name, "group": v.group, "edited": v.edited, "octave": v.octave, "source": v.source, "frozen": v.frozen, "fx": v.fx,
-                            "toy": v.toy.to_dict()}
+                            "toy": v.toy.to_dict(), **({"tables": list(v.tables)} if v.tables != tables.NONE else {})}
                            for v in self.voices], "key": self.key, "scale": self.scale, "pump": self.pump, "part": self.part,
-                "song": [e.to_dict() for e in self.seq.song], "light": list(self.light), "corners": [[n, x] for n, x in self.corners],
+                "song": [e.to_dict() for e in self.seq.song], "light": list(self.light), "corners": [[n, x, *([list(own)] if own != tables.NONE else [])] for n, x, own in self.corners],
                 "effects": "prismo"}
 
     def load(self, d: dict) -> None:
@@ -1933,12 +2009,13 @@ class Desk:
                             (("font",) if v.drums else ("real", "mine", "font", "akai")) else None)
             self.set_fx(v, {"uid": str(fx["uid"]), "name": str(fx["name"]), "program": int(fx.get("program", 0)),
                             "values": {k: float(x) for k, x in fx["values"].items() if k in self.akai_specs}} if isinstance(fx, dict) and not v.drums else None)
+            self.set_tables(v, tables.NONE if v.source else tables.clean(s.get("tables")))
             v.sound = {}
             specs = self.specs_of(v)
             self.put_sound(v, self.studio.clean(got) if not v.drums and not v.source else
                            {k: float(x) for k, x in got.items() if k in specs})
         if len(d.get("corners") or ()) == 4:
-            self.corners = [(str(n), self.studio.clean(x)) for n, x in d["corners"]]
+            self.corners = [(str(n), self.studio.clean(x), tables.clean(own[0] if own else None)) for n, x, *own in d["corners"]]
         light = d.get("light") or (.5, .5)
         self.light = (min(1.0, max(0.0, float(light[0]))), min(1.0, max(0.0, float(light[1]))))
         self.key, self.scale = int(d.get("key", 9)) % 12, min(len(SCALES) - 1, max(0, int(d.get("scale", 5))))

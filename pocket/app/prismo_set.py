@@ -16,6 +16,7 @@ from pathlib import Path
 import effects
 import kits
 import models
+import tables
 import tapes
 from desk import PUMP
 from studio import WAVE, library
@@ -243,6 +244,10 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name, shelve=str) 
                                             "chops": list(v.source.get("chops") or [])}
             else:
                 instrument = {"kind": "prism", "patch": None, "values": [[k, x] for k, x in sorted(v.sound.items())]}
+                if v.tables[0]:
+                    instrument["drawn"] = v.tables[0]
+                if any(v.tables[1:]):
+                    instrument["others"] = list(v.tables[1:])
             tracks.append(track(tid, name, v.i, "instrument", instrument, strip, clips, auto, [] if v.drums else ducked(strip)))
     ours = lambda kind: {"id": next(ids), "kind": kind, "on": True, "params": effects.device(desk, kind)}      # noqa: E731
     none = {"kind": "kit", "values": []}
@@ -360,6 +365,19 @@ def _font(desk, i: dict, folder: Path, lost: set) -> dict | None:
     except (OSError, ValueError):
         return None
     return {"kind": "font", "path": desk.app.relative(path), "preset": preset, "name": i.get("name") or path.stem}
+
+
+def _tables(t: dict, lost: set) -> tuple:
+    """The wavetables of one of the set's synth tracks."""
+    i = t["instrument"]
+    others = i.get("others")
+    said = [i.get("drawn"), *(others if isinstance(others, list) else [])][:3]
+    got = tables.clean(said)
+    if any(a and not b for a, b in zip(said, got)):
+        lost.add(f"one of {t['name']}'s wavetables")
+    if i.get("samples"):                                 # its waves can play recordings too, but not here yet
+        lost.add(f"the recordings in {t['name']}'s sound")
+    return got
 
 
 def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VERSION) -> tuple:
@@ -499,7 +517,7 @@ def read(desk, path) -> list:
                         db = max([x["level"] for x in t.get("sends") or [] if returns.get(x["to"]) == what], default=SILENT)
                         prm.set(f"{s}.{what}", 0.0 if db <= SILENT + .5 else min(1.0, 10 ** (db / 20)))
             if v.drums and kit_from:
-                desk.put_state(v, (kits.kit(kits.KITS[0][0]), kit_from["name"], Path(kit_from["path"]).stem, False, kit_from))
+                desk.put_state(v, (kits.kit(kits.KITS[0][0]), kit_from["name"], Path(kit_from["path"]).stem, False, kit_from, tables.NONE))
             elif v.drums:
                 i = max(from_, key=lambda t: len(t["instrument"].get("values") or []))["instrument"]
                 values = {("p" + k[3:].replace(".", "_", 1)) if k.startswith("pad") else k: float(x) for k, x in i.get("values") or []}
@@ -509,7 +527,8 @@ def read(desk, path) -> list:
                 desk.put_sound(v, {k: x for k, x in {**base, **values}.items() if k in desk.kit_specs and x != desk.kit_specs[k].default})
             else:
                 values, source, name, group = _instrument(desk, v, from_[0], path.parent, lost, doc.get("version", 0))
-                desk.put_state(v, (values, name, group, False, source))
+                own = _tables(from_[0], lost) if from_[0]["instrument"]["kind"] == "prism" else tables.NONE
+                desk.put_state(v, (values, name, group, False, source, own))
                 v.octave = desk.octave_for(group, name, v, source)
             lanes = {}
             for a in (a for t in from_ for a in t.get("automation") or [] if a.get("on", True) and a.get("points")):

@@ -29,6 +29,10 @@ firmware's ports folder. Either way, your sounds and songs there stay.
   same here and in the DAW. A track on a SoundFont or an `.sfz` plays here with the file beside the song, and
   goes back with it. Both read those files with the sampler's own reader (`../sampler/fonts`), so vibrato, wheels and
   pedals are the same too; a MIDI keyboard plugged into the Brick moves them.
+- **Wavetables** of your own (`app/tables.py`) come with a set from the DAW and go back with it, up to three in a
+  sound. "Wavetables" in the menu puts a file on wave A, B or C: a WAV with its waves end to end, 2048 samples each
+  unless it says otherwise, as Serum and others make them. As in the DAW, a table has at most 32 waves of 512 points.
+  Waves B and C have a page each on Sound, beside Wave, when they can be heard.
 - **What you hear** is turned up on its way out (`app/heard.py`). WAVs, songs and sets are as they're mixed.
 - **[Pocketry](https://github.com/gleichsnerd/pocketry)** gives it the screens, buttons, sequencer and sound card. It's
   fetched into `build/` at the version in `pocketry.ref`.

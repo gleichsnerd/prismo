@@ -12,7 +12,7 @@ import math
 import pygame
 
 from player import BOUNCE, DOTS, ORBITS, PENDULUMS, RAIN, ROWS
-from studio import BLEND, HUES, LIGHT, MOTION, PLAYER, SHAPE, SPACE, WAVE, shares
+from studio import BLEND, HUES, LIGHT, MOTION, PLAYER, SHAPE, SPACE, WAVE, WAVES, shares
 
 NIGHT, WHITE, GREY = (3, 4, 9), (244, 247, 255), (112, 118, 136)
 TAU = math.tau
@@ -76,7 +76,7 @@ def rings(surf, at, t, c, flat, size=46):
 def wave(p, surf, r, font, c):
     """Every wave the dial goes through, one behind another; where it is now, lit."""
     lines, now = p.waves.lines, p.waves.now
-    d = p.dials()
+    d, first = p.dials(), p.page == WAVE      # (the others have other dials)
     if not any(lines) or now is None:
         return
     high, n = r.h * .19 * (1 + .25 * p.level), POINTS * 2
@@ -91,7 +91,7 @@ def wave(p, surf, r, font, c):
 
     def lit():
         pts = place(at, now)
-        if d[2].at > 0:                       # how many voices: the same again, to either side
+        if first and d[2].at > 0:             # how many voices: the same again, to either side
             for k in (1, 2):
                 by = k * (2 + d[2].at * 5)
                 for s in (-by, by):
@@ -112,7 +112,7 @@ def wave(p, surf, r, font, c):
         pygame.draw.aalines(surf, dim(c, (.2 + .14 * z + .3 * near) * (.75 if shown else 1)), False, pts)
     if not shown:
         lit()
-    if d[3].at > 0:                           # the note below, a slow swell under it all
+    if first and d[3].at > 0:                 # the note below, a slow swell under it all
         trace(surf, [(r.x + r.w * (.04 + .92 * j / 60), r.bottom - 8 - math.sin(TAU * j / 60) * d[3].at * r.h * .045)
                      for j in range(61)], c, .25 + .7 * d[3].at)
 
@@ -387,7 +387,7 @@ def player(p, surf, r, font, c):
         spark(surf, leap(n, t), c, 4)
 
 
-PICTURES = {WAVE: wave, LIGHT: light, SHAPE: shape, MOTION: motion, SPACE: space, BLEND: blend, PLAYER: player}
+PICTURES = {**dict.fromkeys(WAVES, wave), LIGHT: light, SHAPE: shape, MOTION: motion, SPACE: space, BLEND: blend, PLAYER: player}
 
 
 def draw(p, surf, rect, font) -> None:
