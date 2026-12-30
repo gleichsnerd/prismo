@@ -69,7 +69,7 @@ it.
   drum machine or sequencer sends.
 - **Studio**: make a sound with four dials and a living picture, or blend
   between four. Hold to sample; toys that play by themselves; a tape loop to layer;
-  waves drawn by hand, and moved along by themselves; recordings chopped across the keys.
+  up to three wavetables at once, drawn by hand and moved along by themselves; recordings chopped across the keys.
 - **Layers**: sounds that play along with another, split by key or by how hard it's
   played; any sound on any drum.
 - **Note effects**: arpeggiator, chord, scale, note length, velocity, random and pitch.

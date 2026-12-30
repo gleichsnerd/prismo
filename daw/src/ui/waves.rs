@@ -18,6 +18,10 @@ use crate::waveform::{self, Change, MOST, PARTIALS, POINTS, Table};
 /// What's asked of the waves.
 #[derive(Clone, Debug)]
 pub enum WaveDo {
+    /// Work on another of the sound's waves, add one, or take this one out.
+    Of(usize),
+    Another,
+    TakeOut,
     /// Open the editor, or close it.
     Edit(bool),
     /// One of the tables ready made, or (None) the sound's own.

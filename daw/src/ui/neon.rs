@@ -129,17 +129,28 @@ pub fn say(f: &mut Frame, words: impl Into<String>, at: Point, color: Color, siz
 /// A word that does something: lit if it's what's chosen.
 pub fn word<'a>(label: impl text::IntoFragment<'a>, on: bool, c: Color, m: Message) -> Element<'a, Message> {
     let on = (on || super::tips::stays(&m)).then_some(on);
-    said(label, if on == Some(true) { c } else { GREY }, on, m)
+    said(label, if on == Some(true) { c } else { GREY }, on, 0, m)
+}
+
+/// A letter to press: with room round it, or there'd be nothing to hit.
+pub fn letter<'a>(label: &'a str, on: bool, c: Color, m: Message) -> Element<'a, Message> {
+    said(label, if on { c } else { GREY }, Some(on), 9, m)
 }
 
 /// The same in a colour of its own.
 pub fn word_in<'a>(label: impl text::IntoFragment<'a>, c: Color, m: Message) -> Element<'a, Message> {
-    said(label, c, None, m)
+    said(label, c, None, 0, m)
 }
 
 /// It, and whether it's the one that's on, for who can't see its colour.
-fn said<'a>(label: impl text::IntoFragment<'a>, c: Color, on: Option<bool>, m: Message) -> Element<'a, Message> {
-    let b = button(text(label).size(14).font(SANS).align_x(Alignment::Center)).padding([7, 0]).style(bare(c));
+fn said<'a>(
+    label: impl text::IntoFragment<'a>,
+    c: Color,
+    on: Option<bool>,
+    room: u16,
+    m: Message,
+) -> Element<'a, Message> {
+    let b = button(text(label).size(14).font(SANS).align_x(Alignment::Center)).padding([7, room]).style(bare(c));
     let b = match on {
         Some(on) => b.on(on),
         None => b,

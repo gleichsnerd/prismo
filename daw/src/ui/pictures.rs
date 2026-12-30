@@ -34,6 +34,8 @@ pub(super) struct Picture {
     pub dials: [Dial; 4],
     pub inst: Instrument,
     pub pad: usize,
+    /// How much of the note below there is, under a wave.
+    pub deep: f32,
     pub lines: Lines,
     /// Where the wave's been moved to just now, and the two places it goes between.
     pub heard: Option<f32>,
@@ -281,7 +283,7 @@ impl Picture {
             lit(f);
         }
         // The note below, a slow swell under it all.
-        let deep = self.dials[3].at;
+        let deep = self.deep;
         if deep > 0.0 {
             let line = line_of((0..=120).map(|j| {
                 let x = j as f32 / 120.0;

@@ -97,7 +97,7 @@ impl Running {
         let block = MAX_BLOCK as i32;
         unsafe {
             match inst {
-                model::Instrument::Prism { patch, values, drawn } => {
+                model::Instrument::Prism { patch, values, .. } => {
                     let p = ffi::prismo_new(rate, block);
                     if p.is_null() {
                         return None;
@@ -107,10 +107,10 @@ impl Running {
                     {
                         apply_prism_json(p, json);
                     }
-                    if let Some(d) = drawn {
+                    for (osc, d) in (0..3).filter_map(|o| Some((o, inst.table(o)?))) {
                         let (table, len) = (d.samples(), crate::waveform::POINTS as i32);
                         let count = d.waves.len() as i32;
-                        ffi::prismo_load_wavetable(p, 0, table.as_ptr(), len, count);
+                        ffi::prismo_load_wavetable(p, osc as i32, table.as_ptr(), len, count);
                     }
                     let mut r = Running {
                         engine: Engine::Prism(p),

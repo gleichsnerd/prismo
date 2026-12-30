@@ -488,7 +488,12 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
             Call::Patch(n, base, values) => match id_of(set, n) {
                 Some(id) => {
                     let t = set.track_mut(id).unwrap();
-                    t.instrument = Instrument::Prism { patch: base.clone(), values: values.clone(), drawn: None };
+                    t.instrument = Instrument::Prism {
+                        patch: base.clone(),
+                        values: values.clone(),
+                        drawn: None,
+                        others: [None, None],
+                    };
                     t.mine = None;
                 }
                 None => problems.push(format!("There's no track called {n}")),

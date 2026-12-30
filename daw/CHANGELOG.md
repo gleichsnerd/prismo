@@ -2,6 +2,9 @@
 
 ## 0.3.0
 
+- Up to three waves in a sound, on the Studio's Wave page: press Add another, and A, B and C choose the one you're
+  working on. Each has its own table, ready-made, drawn or from a recording, its own dials, pitch and loudness, and
+  is moved along by something of its own. Take it out leaves one out, and keeps it for if you want it back.
 - The wave moves by itself, on the Studio's Wave page: choose what moves it (Back and forth, Each note, Playing
   harder or the Mod wheel), how far along the waves it goes from where the Wave dial is, and how fast, in time with
   the song if you like. The picture shows it going, and the editor which wave it's at. It has a motion of its own, so

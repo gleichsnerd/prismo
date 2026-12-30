@@ -41,6 +41,10 @@ impl Table {
         change(&mut waves);
         Table::new(YOURS, waves)
     }
+    /// Whether it's the very same one: quicker than looking at every point.
+    pub fn is(&self, other: &Table) -> bool {
+        Arc::ptr_eq(&self.waves, &other.waves)
+    }
     /// Which wave is nearest a place along the dial, and where along it a wave is.
     pub fn nearest(&self, at: f32) -> usize {
         (at.clamp(0.0, 1.0) * (self.waves.len() - 1) as f32).round() as usize

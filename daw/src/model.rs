@@ -515,6 +515,9 @@ pub enum Instrument {
         /// A wavetable (waveform.rs) in place of oscillator A's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         drawn: Option<crate::waveform::Table>,
+        /// And of B's and C's.
+        #[serde(default, skip_serializing_if = "none_of")]
+        others: [Option<crate::waveform::Table>; 2],
     },
     /// Prismo Kit's sixteen synthesized pads, by note (C1 up). Values by id; a pad's as
     /// "pad3.decay" (pads counted from 1).
@@ -607,6 +610,10 @@ pub const SOUNDS: [(&str, &str); 5] = [
     ("Comb bell", "Bell"),
     ("Init", "Plain, to build on"),
 ];
+
+fn none_of(all: &[Option<crate::waveform::Table>; 2]) -> bool {
+    all.iter().all(Option::is_none)
+}
 
 impl Instrument {
     pub fn label(&self) -> String {
@@ -744,7 +751,20 @@ impl Instrument {
         Instrument::Sampler { instrument: name.into(), values: vec![], sample: None }
     }
     pub fn prism(patch: Option<&str>) -> Instrument {
-        Instrument::Prism { patch: patch.map(Into::into), values: vec![], drawn: None }
+        Instrument::Prism { patch: patch.map(Into::into), values: vec![], drawn: None, others: [None, None] }
+    }
+    /// The wavetable that's in place of an oscillator's own (0: A, 1: B, 2: C).
+    pub fn table(&self, osc: usize) -> Option<&crate::waveform::Table> {
+        let Instrument::Prism { drawn, others, .. } = self else { return None };
+        if osc == 0 { drawn.as_ref() } else { others.get(osc - 1)?.as_ref() }
+    }
+    pub fn set_table(&mut self, osc: usize, table: Option<crate::waveform::Table>) {
+        let Instrument::Prism { drawn, others, .. } = self else { return };
+        if osc == 0 {
+            *drawn = table;
+        } else if let Some(x) = others.get_mut(osc - 1) {
+            *x = table;
+        }
     }
     pub fn values(&self) -> &[(String, f32)] {
         match self {
@@ -774,9 +794,10 @@ impl Instrument {
     /// making a new one.
     pub fn same_base(&self, other: &Instrument) -> bool {
         match (self, other) {
-            (Instrument::Prism { patch: a, drawn: x, .. }, Instrument::Prism { patch: b, drawn: y, .. }) => {
-                a == b && x == y
-            }
+            (
+                Instrument::Prism { patch: a, drawn: x, others: m, .. },
+                Instrument::Prism { patch: b, drawn: y, others: n, .. },
+            ) => a == b && x == y && m == n,
             (Instrument::Kit { name: a, .. }, Instrument::Kit { name: b, .. }) => a == b,
             (Instrument::Own { synth: a, sound: x, .. }, Instrument::Own { synth: b, sound: y, .. }) => {
                 a == b && x == y

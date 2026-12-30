@@ -140,6 +140,11 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
                 Edit(false) => ("Back to the whole table", ""),
                 Straight(false) => ("Draw freely. Hold Shift for a straight line", ""),
                 Straight(true) => ("Draw straight lines, from where you press to where you let go", ""),
+                Of(0) => ("Wave A, to work on. Each wave has its own table, dials and movement", ""),
+                Of(1) => ("Wave B, to work on. Each wave has its own table, dials and movement", ""),
+                Of(_) => ("Wave C, to work on. Each wave has its own table, dials and movement", ""),
+                Another => ("Another wave under this one, with a table of its own. A sound can have three", ""),
+                TakeOut => ("Leave this wave out of the sound. It's as it was if you add it again", ""),
                 Pick => ("Make a table from a recording, or open a wavetable file from another synth", ""),
                 _ => ("", ""),
             }

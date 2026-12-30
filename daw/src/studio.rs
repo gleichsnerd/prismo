@@ -8,6 +8,7 @@
 use crate::model::{Instrument, Synth};
 
 pub mod mover;
+pub mod waves;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -160,6 +161,11 @@ pub(crate) fn at(inst: &Instrument, id: &str) -> f32 {
 }
 
 type Values = Vec<(String, f32)>;
+
+/// One of an oscillator's controls, by the engine's id (0: A, 1: B, 2: C).
+pub fn osc(o: usize, what: &str) -> String {
+    format!("{}_{what}", ["a", "b", "c"][o.min(2)])
+}
 
 fn one(id: impl Into<String>, v: f32) -> Values {
     vec![(id.into(), v)]
@@ -375,7 +381,7 @@ fn controls(inst: &Instrument, page: Page, pad: usize) -> Option<[(String, &'sta
     })
 }
 
-/// The four dials of a page. Blend's come from where its light is, not from the sound.
+/// The four dials of a page (`pad`: for which drum, or which of the waves on Wave). Blend's come from where its light is, not from the sound.
 pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
     if let Some(c) = controls(inst, page, pad) {
         let mut d = c.map(|(id, name, about)| plain(inst, &id, name, about));
@@ -389,34 +395,7 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
         return d;
     }
     match page {
-        Page::Wave => {
-            let (voices, detune) = (at(inst, "a_unison").round(), at(inst, "a_detune"));
-            let thick = if voices < 2.0 { 0.0 } else { ((detune - 4.0) / 36.0).clamp(0.02, 1.0) };
-            [
-                {
-                    let mut d = plain(inst, "a_position", "Wave", "From one wave to the next");
-                    // The first of them isn't "off".
-                    d.says = match inst {
-                        Instrument::Prism { drawn: Some(t), .. } if t.waves.len() == 1 => "Only one".into(),
-                        _ => format!("{:.0}%", at(inst, "a_position") * 100.0),
-                    };
-                    d
-                },
-                {
-                    let mut d = plain(inst, "a_warp", "Twist", "Bends the wave out of shape");
-                    let v = at(inst, "a_warp");
-                    d.says = if v.abs() < 0.005 { "Straight".into() } else { format!("{:+.0}%", v * 100.0) };
-                    d
-                },
-                Dial {
-                    name: "Thick",
-                    at: thick,
-                    says: if voices < 2.0 { "One voice".into() } else { format!("{voices:.0} voices") },
-                    about: "More copies of it, further out of tune",
-                },
-                plain(inst, "sub_level", "Deep", "Adds the note an octave down"),
-            ]
-        }
+        Page::Wave => waves::dials(inst, pad),
         Page::Light => {
             let pluck = route(inst, ENV2, CUTOFF).map_or(0.0, |n| at(inst, &format!("mod{n}_amount")).clamp(0.0, 1.0));
             let mut d = [
@@ -531,10 +510,13 @@ fn before(inst: &Instrument, page: Page, i: usize) -> Values {
     }
 }
 
-/// What turning dial `i` of a page to `x` (0 .. 1) sets.
+/// What turning dial `i` of a page (`pad`: of which drum, or of which of the waves on Wave) to `x` (0 .. 1) sets.
 pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values {
     if page == Page::Wave && i >= mover::FIRST {
-        return mover::turn(inst, i - mover::FIRST, x);
+        return match i {
+            waves::LOUD => waves::set_loud(inst, pad, x),
+            _ => mover::turn(inst, pad, i - mover::FIRST, x),
+        };
     }
     let mut first = before(inst, page, i);
     let mut then = inst.clone();
@@ -569,24 +551,7 @@ fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values
         return lit(set(&c[i].0, x));
     }
     match (page, i) {
-        (Page::Wave, 0) => set("a_position", x),
-        (Page::Wave, 1) => {
-            // The middle is easy to find.
-            let x = if (x - 0.5).abs() < 0.02 { 0.5 } else { x };
-            let mut v = set("a_warp", x);
-            if at(inst, "a_warp_mode") == 0.0 {
-                // A way to twist it, or it'd make no difference.
-                v.push(("a_warp_mode".into(), 1.0));
-            }
-            v
-        }
-        (Page::Wave, 2) => {
-            if x < 0.02 {
-                return one("a_unison", 1.0);
-            }
-            vec![("a_unison".into(), 2.0 + (x * 5.0).round()), ("a_detune".into(), 4.0 + x * 36.0)]
-        }
-        (Page::Wave, _) => set("sub_level", x),
+        (Page::Wave, _) => waves::turn(inst, pad, i, x),
         (Page::Light, 0) => lit(set("f1_cutoff", x)),
         (Page::Light, 1) => lit(set("f1_reso", x)),
         (Page::Light, 2) => set("f1_drive", x),
@@ -637,42 +602,51 @@ fn instrument_with(inst: &Instrument, v: Values) -> Instrument {
 pub const WAVES: usize = 16;
 pub const POINTS: usize = 96;
 
-/// One turn of the oscillators' wave, as the engine makes it: at every place along the Wave
+/// One turn of an oscillator's wave, as the engine makes it: at every place along the Wave
 /// dial, then where it is now.
-pub fn waves(inst: &Instrument) -> Vec<[f32; POINTS]> {
+pub fn waves(inst: &Instrument, o: usize) -> Vec<[f32; POINTS]> {
     let as_drawn = |w: Vec<f32>| -> [f32; POINTS] { std::array::from_fn(|i| w[i]) };
-    turns(inst, WAVES, POINTS).into_iter().map(as_drawn).collect()
+    turns(inst, o, WAVES, POINTS).into_iter().map(as_drawn).collect()
 }
 
-/// The synth's own waves as a table, to change.
-pub fn own_table(inst: &Instrument) -> crate::waveform::Table {
+/// An oscillator's own waves as a table, to change.
+pub fn own_table(inst: &Instrument, o: usize) -> crate::waveform::Table {
     let mut plain = inst.clone();
-    plain.set_value("a_warp", 0.0);
-    plain.set_value("a_warp2", 0.0);
+    plain.set_value(&osc(o, "warp"), 0.0);
+    plain.set_value(&osc(o, "warp2"), 0.0);
     plain.set_value("sub_level", 0.0);
     let n = crate::waveform::POINTS;
-    let mut w = turns(&plain, 8, n + 1);
+    let mut w = turns(&plain, o, 8, n + 1);
     w.pop();
     w.iter_mut().for_each(|w| w.truncate(n));
     crate::waveform::Table::new(crate::waveform::YOURS, w)
 }
 
-fn turns(inst: &Instrument, count: usize, points: usize) -> Vec<Vec<f32>> {
+fn turns(inst: &Instrument, o: usize, count: usize, points: usize) -> Vec<Vec<f32>> {
     if !matches!(inst, Instrument::Prism { .. }) {
         return vec![];
     }
     let mut bare = inst.clone();
+    for (what, v) in [
+        ("unison", 1.0),
+        ("random", 0.0),
+        ("phase", 0.0),
+        ("octave", 0.0),
+        ("semi", 0.0),
+        ("fine", 0.0),
+        ("level", 0.8),
+    ] {
+        bare.set_value(&osc(o, what), v);
+    }
+    for other in (0..3).filter(|x| *x != o) {
+        bare.set_value(&osc(other, "level"), 0.0);
+    }
+    if o > 0 {
+        // It goes under the first.
+        bare.set_value("sub_level", 0.0);
+    }
     for (id, v) in [
-        ("a_unison", 1.0),
-        ("a_random", 0.0),
-        ("a_phase", 0.0),
-        ("b_level", 0.0),
-        ("c_level", 0.0),
         ("noise_level", 0.0),
-        ("a_octave", 0.0),
-        ("a_semi", 0.0),
-        ("a_fine", 0.0),
-        ("a_level", 0.8),
         ("sub_octave", 0.0),
         ("f1_type", 0.0),
         ("f2_type", 0.0),
@@ -694,8 +668,8 @@ fn turns(inst: &Instrument, count: usize, points: usize) -> Vec<Vec<f32>> {
             bare.set_value(&format!("fx{n}_type"), 0.0);
         }
     }
-    let now = at(inst, "a_position");
-    let position = crate::params::index_of(&bare, "a_position");
+    let now = at(inst, &osc(o, "position"));
+    let position = crate::params::index_of(&bare, &osc(o, "position"));
     let rate = 48000.0;
     let Some(mut r) = crate::instrument::Running::new(&bare, rate) else { return vec![] };
     // A low A: 110 Hz.
@@ -829,9 +803,7 @@ pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
     let near = (0..4).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap_or(0);
     let mut out = Instrument::prism(None);
     // A drawn wave can't be between: the nearest's.
-    if let (Instrument::Prism { drawn, .. }, Instrument::Prism { drawn: near, .. }) = (&mut out, &corners[near]) {
-        drawn.clone_from(near);
-    }
+    (0..3).for_each(|o| out.set_table(o, corners[near].table(o).cloned()));
     let specs = crate::params::instrument(&out);
     // The group ("fx3", "mod12") and what of it, for the numbered ones.
     fn numbered(id: &str) -> Option<(&'static str, usize, &str)> {
@@ -1069,11 +1041,11 @@ mod tests {
     fn twist_always_twists() {
         let mut i = Instrument::prism(None);
         i.set_value("a_warp_mode", 0.0);
-        let before = waves(&i);
+        let before = waves(&i, 0);
         for (id, v) in turn(&i, Page::Wave, 0, 1, 0.9) {
             i.set_value(&id, v);
         }
-        assert_ne!(before.last(), waves(&i).last());
+        assert_ne!(before.last(), waves(&i, 0).last());
     }
 
     #[test]
@@ -1181,7 +1153,7 @@ mod tests {
     #[test]
     fn the_waves_are_waves() {
         for i in ["Bass · Growling bass", "Synth · Plain, to build on", "Keys · Bell"] {
-            let w = waves(&instrument_from(i).unwrap());
+            let w = waves(&instrument_from(i).unwrap(), 0);
             assert_eq!(w.len(), WAVES + 1);
             for x in &w {
                 let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));

@@ -23,7 +23,7 @@ use super::{App, Message};
 use crate::audio::Command;
 use crate::model::{Instrument, Kind, Note, Track};
 use crate::selfplay::{MOODS, Player, ROWS, TOYS, Toy};
-use crate::studio::{self, Dial, Looped, Page, Tune, mover};
+use crate::studio::{self, Dial, Looped, Page, Tune, mover, osc};
 use crate::tape::{LAYERS, Layer, Tape};
 use crate::waveform::{self, Change, Table};
 
@@ -72,6 +72,8 @@ pub struct Studio {
     /// The wavetable's open to edit, and drawn on in straight lines.
     editing: bool,
     straight: bool,
+    /// Which of the sound's waves is being worked on (0: A).
+    osc: usize,
     /// Which of the instrument's recordings is chosen.
     pub zone: usize,
     /// What the last surprise came from.
@@ -93,7 +95,7 @@ pub struct Studio {
     swing: f32,
     last: Instant,
     /// The picture's lines, and what they were drawn from.
-    lines: RefCell<(String, Lines)>,
+    lines: RefCell<(String, [Option<Table>; 3], Lines)>,
     /// Whether the panel and the keys were showing before.
     before: Option<(bool, bool)>,
 }
@@ -104,6 +106,7 @@ impl Default for Studio {
             page: Page::Wave,
             editing: false,
             straight: false,
+            osc: 0,
             zone: 0,
             seed: 1,
             pad: 0,
@@ -117,7 +120,7 @@ impl Default for Studio {
             notes: Vec::new(),
             swing: 0.0,
             last: Instant::now(),
-            lines: RefCell::new((String::new(), Rc::default())),
+            lines: RefCell::default(),
             before: None,
         }
     }
@@ -288,7 +291,7 @@ impl App {
         }
         for (i, x) in turns {
             let Some(t) = self.bench() else { return };
-            for (p, v) in studio::turn(&t.instrument, page, self.studio.pad, i, x) {
+            for (p, v) in studio::turn(&t.instrument, page, self.part(page), i, x) {
                 let _ = self.update(Message::InstParam(id, p, v));
             }
         }
@@ -373,34 +376,43 @@ impl App {
 
     /// The table that's played: one that's been picked or made, or the synth's own.
     fn table(&self) -> Option<Table> {
-        match &self.bench()?.instrument {
-            Instrument::Prism { drawn: Some(d), .. } => Some(d.clone()),
-            i @ Instrument::Prism { .. } => Some(studio::own_table(i)),
-            _ => None,
-        }
+        let (i, o) = (&self.bench()?.instrument, self.osc());
+        let own = || matches!(i, Instrument::Prism { .. }).then(|| studio::own_table(i, o));
+        i.table(o).cloned().or_else(own)
+    }
+
+    /// The wave being worked on: the one that was chosen, if the sound has it.
+    fn osc(&self) -> usize {
+        let o = self.studio.osc;
+        if self.bench().is_some_and(|t| studio::waves::there(&t.instrument, o)) { o } else { 0 }
+    }
+
+    /// What a page's dials are for, where it has several: which wave, or which drum.
+    fn part(&self, page: Page) -> usize {
+        if page == Page::Wave { self.osc() } else { self.studio.pad }
     }
 
     /// Whether the waves are being edited, rather than gone along.
     fn editing(&self) -> bool {
         self.studio.editing
             && self.page() == Some(Page::Wave)
-            && self.bench().is_some_and(|t| matches!(t.instrument, Instrument::Prism { drawn: Some(_), .. }))
+            && self.bench().is_some_and(|t| t.instrument.table(self.osc()).is_some())
     }
 
     /// Another table (None: the synth's own), with the dial at one of its waves.
     fn set_table(&mut self, table: Option<Table>, on: Option<usize>) {
         let Some(id) = self.bench().map(|t| t.id) else { return };
+        let o = self.osc();
         self.edit(|s| {
             let Some(t) = s.track_mut(id) else { return };
             let place = table.as_ref().zip(on).map(|(t, i)| t.place(i));
-            let Instrument::Prism { drawn, .. } = &mut t.instrument else { return };
-            *drawn = table;
-            if t.instrument.at("a_type", 0.0) != 0.0 {
+            t.instrument.set_table(o, table);
+            if t.instrument.at(&osc(o, "type"), 0.0) != 0.0 {
                 // It played a sample before, say.
-                t.instrument.set_value("a_type", 0.0);
+                t.instrument.set_value(&osc(o, "type"), 0.0);
             }
             if let Some(x) = place {
-                t.instrument.set_value("a_position", x);
+                t.instrument.set_value(&osc(o, "position"), x);
             }
         });
         self.hear_turning();
@@ -408,7 +420,8 @@ impl App {
 
     pub(super) fn studio_wave(&mut self, what: WaveDo) {
         let Some(table) = self.table() else { return };
-        let at = self.bench().map_or(0.0, |t| studio::at(&t.instrument, "a_position"));
+        let position = osc(self.osc(), "position");
+        let at = self.bench().map_or(0.0, |t| studio::at(&t.instrument, &position));
         let (i, n) = (table.nearest(at), table.waves.len());
         // The wave that's chosen, changed.
         let put = |i: usize, w: Vec<f32>| {
@@ -421,10 +434,29 @@ impl App {
         match what {
             WaveDo::Edit(on) => {
                 self.studio.editing = on;
-                let own = matches!(self.bench().map(|t| &t.instrument), Some(Instrument::Prism { drawn: None, .. }));
+                let own = self.bench().is_some_and(|t| t.instrument.table(self.osc()).is_none());
                 if on && own {
                     self.set_table(Some(table), Some(i));
                 }
+            }
+            WaveDo::Of(o) => {
+                self.studio.osc = o;
+                self.studio.editing = false;
+            }
+            WaveDo::Another => {
+                let Some((o, v)) = self.bench().and_then(|t| studio::waves::add(&t.instrument)) else { return };
+                self.studio_set(v);
+                self.studio.osc = o;
+                self.studio.editing = false;
+            }
+            WaveDo::TakeOut => {
+                let o = self.osc();
+                let Some(v) = self.bench().filter(|_| o > 0).map(|t| studio::waves::take_out(&t.instrument, o)) else {
+                    return;
+                };
+                self.studio_set(v);
+                self.studio.osc = 0;
+                self.studio.editing = false;
             }
             WaveDo::Table(name) => {
                 self.studio.editing = false;
@@ -432,7 +464,7 @@ impl App {
             }
             WaveDo::Select(k) => {
                 if let Some(id) = self.bench().map(|t| t.id) {
-                    let _ = self.update(Message::InstParam(id, "a_position".into(), table.place(k)));
+                    let _ = self.update(Message::InstParam(id, position, table.place(k)));
                     let _ = self.update(Message::Released);
                     self.hear_turning();
                 }
@@ -478,6 +510,8 @@ impl App {
         match (page, &t.instrument) {
             (Page::Tape, _) if self.size.0 < 1800.0 && !self.studio.machine.tape.empty() => "",
             (Page::Player | Page::Tape | Page::Wave | Page::Motion | Page::Light, _) if self.size.0 < 1400.0 => "",
+            // The words for its waves are there.
+            (Page::Wave, _) if !self.editing() && (1..3).any(|o| studio::waves::there(&t.instrument, o)) => "",
             (Page::Wave, _) if self.editing() => "Draw on the wave, or drag its harmonics up and down.",
             (Page::Recording, i) if !studio::chops(i).is_empty() => "A piece a key. Click one to hear it.",
             _ => page.about(),
@@ -961,23 +995,32 @@ impl App {
     /// The lines a page's picture needs, worked out again only when what they show changes.
     fn lines(&self, t: &Track, page: Page) -> Lines {
         let key = match (page, &t.instrument) {
-            (Page::Wave, Instrument::Prism { patch, values, drawn }) => {
-                let shapes = |id: &str| id.starts_with("a_") && !matches!(id, "a_unison" | "a_detune" | "a_width");
+            (Page::Wave, Instrument::Prism { patch, values, .. }) => {
+                // (The others may bend it.)
+                let shapes = |id: &str| {
+                    ["a_", "b_", "c_"].iter().any(|o| id.starts_with(o))
+                        && !["_unison", "_detune", "_width", "_level"].iter().any(|w| id.ends_with(w))
+                };
                 let v: Vec<_> = values.iter().filter(|(id, _)| shapes(id) || id.starts_with("sub_")).collect();
-                format!("{patch:?} {v:?} {drawn:?}")
+                format!("{} {patch:?} {v:?}", self.osc())
             }
             (Page::Recording, Instrument::Sampler { instrument, sample, .. }) => format!("{instrument} {sample:?}"),
             _ => return Rc::default(),
         };
+        let tables = [0, 1, 2].map(|o| t.instrument.table(o).cloned());
+        let same = |a: &Option<Table>, b: &Option<Table>| match (a, b) {
+            (Some(a), Some(b)) => a.is(b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
         let mut had = self.studio.lines.borrow_mut();
-        if had.0 != key {
+        if had.0 != key || !had.1.iter().zip(&tables).all(|(a, b)| same(a, b)) {
             let lines = match page {
-                Page::Wave => studio::waves(&t.instrument),
+                Page::Wave => studio::waves(&t.instrument, self.osc()),
                 _ => tape(&t.instrument),
             };
-            *had = (key, Rc::new(lines));
+            *had = (key, tables, Rc::new(lines));
         }
-        had.1.clone()
+        had.2.clone()
     }
 
     pub fn studio_view(&self) -> Element<'_, Message> {
@@ -997,15 +1040,16 @@ impl App {
         let dials = self.studio_dials(t, page);
         let notes = self.showing();
         let time = self.studio.began.elapsed().as_secs_f32();
-        let wave = page == Page::Wave;
-        let heard = wave.then(|| mover::heard(&t.instrument, self.set.tempo, &notes, time)).flatten();
+        let (wave, o) = (page == Page::Wave, self.osc());
+        let heard = wave.then(|| mover::heard(&t.instrument, o, self.set.tempo, &notes, time)).flatten();
         let picture = Picture {
             page,
             heard,
-            reach: wave.then(|| mover::reach(&t.instrument)).flatten(),
+            reach: wave.then(|| mover::reach(&t.instrument, o)).flatten(),
             dials: dials.clone(),
             inst: t.instrument.clone(),
             pad: self.studio.pad,
+            deep: if wave && o == 0 { dials[3].at } else { 0.0 },
             lines: self.lines(t, page),
             sound: self.tap.iter().rev().take(1024).rev().copied().collect(),
             spectrum: self.spectrum.clone(),
@@ -1032,11 +1076,11 @@ impl App {
         let picture: Element<_> = match (self.editing() && self.studio.taking.is_none()).then(|| self.table()).flatten()
         {
             Some(table) => {
-                let twisted =
-                    studio::at(&t.instrument, "a_warp").abs() > 0.005 && studio::at(&t.instrument, "a_warp_mode") > 0.0;
+                let now = |what: &str| studio::at(&t.instrument, &osc(o, what));
+                let twisted = now("warp").abs() > 0.005 && now("warp_mode") > 0.0;
                 iced::widget::canvas(Editor {
                     table,
-                    at: studio::at(&t.instrument, "a_position"),
+                    at: now("position"),
                     straight: self.studio.straight,
                     moved: heard,
                     heard: picture.lines.last().filter(|_| twisted).map(|w| w.to_vec()),
@@ -1079,9 +1123,14 @@ impl App {
             }
             _ => picture,
         };
-        let faders = self.studio_faders(dials.into(), 0, c);
+        let loud = if wave { studio::waves::loud(&t.instrument, o) } else { None };
+        let faders = self
+            .studio_faders(dials.into_iter().enumerate().chain(loud.map(|d| (studio::waves::LOUD, d))).collect(), c);
         let moved = (wave && matches!(t.instrument, Instrument::Prism { .. })).then(|| self.wave_mover(t, c));
-        let about = row![text(self.about(t, page)).size(14).font(SANS).color(GREY), Space::new().width(Fill)]
+        let about = row![]
+            .push((wave && matches!(t.instrument, Instrument::Prism { .. })).then(|| self.which_wave(t, c)))
+            .push(text(self.about(t, page)).size(14).font(SANS).color(GREY))
+            .push(Space::new().width(Fill))
             .push(self.studio_kinds(t, page))
             .align_y(Alignment::Center);
         let bench = column![head, about, picture, faders].push(moved).push(self.studio_keys(t, c)).spacing(8);
@@ -1093,14 +1142,14 @@ impl App {
             .into()
     }
 
-    /// Dials side by side, the first of them the page's `from`th.
-    fn studio_faders(&self, dials: Vec<Dial>, from: usize, c: Color) -> Element<'_, Message> {
+    /// Dials side by side, each with its number on the page.
+    fn studio_faders(&self, dials: Vec<(usize, Dial)>, c: Color) -> Element<'_, Message> {
         let mut r = row![].spacing(if self.size.0 < 1250.0 { 26 } else { 42 });
-        for (i, dial) in dials.into_iter().enumerate() {
+        for (i, dial) in dials {
             let about = dial.about;
             r = r.push(
                 container(super::tips::tip(
-                    iced::widget::canvas(Fader { i: from + i, dial, hue: c }).width(Fill).height(56),
+                    iced::widget::canvas(Fader { i, dial, hue: c }).width(Fill).height(56),
                     about,
                     "",
                     iced::widget::tooltip::Position::Top,
@@ -1111,9 +1160,28 @@ impl App {
         r.into()
     }
 
+    /// The waves the sound's made of, to choose the one to work on, and another to add.
+    fn which_wave(&self, t: &Track, c: Color) -> Element<'_, Message> {
+        let ask = Message::StudioWave;
+        let now = self.osc();
+        let mut r = row![text("Wave").size(14).font(SANS).color(GREY)].spacing(6).align_y(Alignment::Center);
+        for (o, name) in studio::waves::NAMES.iter().enumerate().filter(|x| studio::waves::there(&t.instrument, x.0)) {
+            r = r.push(letter(name, o == now, c, ask(WaveDo::Of(o))));
+        }
+        if !self.editing() {
+            let more = studio::waves::add(&t.instrument).is_some();
+            r = r
+                .push(Space::new().width(2))
+                .push(more.then(|| word_in("Add another", WHITE, ask(WaveDo::Another))))
+                .push((more && now > 0).then(|| Space::new().width(4)))
+                .push((now > 0).then(|| word_in("Take it out", GREY, ask(WaveDo::TakeOut))));
+        }
+        container(r).padding(iced::Padding::ZERO.right(20)).into()
+    }
+
     /// What moves the wave by itself, and dials for how.
     fn wave_mover(&self, t: &Track, c: Color) -> Element<'_, Message> {
-        let narrow = self.size.0 < 1250.0;
+        let (narrow, o) = (self.size.0 < 1250.0, self.osc());
         let words = |all: Vec<mover::Word>| {
             let mut r = row![].spacing(if narrow { 13 } else { 20 });
             for (name, about, on, v) in all {
@@ -1122,16 +1190,16 @@ impl App {
             r
         };
         let says = text(if narrow { "Moved by" } else { "What moves the wave" }).size(14).font(SANS).color(GREY);
-        if mover::only_one(&t.instrument) {
+        if mover::only_one(&t.instrument, o) {
             let why = text("nothing can: it needs another wave to go to").size(14).font(SANS).color(GREY);
             return container(row![says, why].spacing(20)).padding([7, 0]).into();
         }
-        let line = row![says, words(mover::movers(&t.instrument)), Space::new().width(Fill)]
-            .push(words(mover::ways(&t.instrument)))
+        let line = row![says, words(mover::movers(&t.instrument, o)), Space::new().width(Fill)]
+            .push(words(mover::ways(&t.instrument, o)))
             .spacing(if narrow { 13 } else { 24 })
             .align_y(Alignment::Center);
         // While they're drawn on in a small window, the waves need the room more.
-        let mut dials = mover::dials(&t.instrument);
+        let mut dials = mover::dials(&t.instrument, o);
         if self.editing() && self.size.1 < 800.0 {
             dials.clear();
         }
@@ -1141,7 +1209,10 @@ impl App {
         // Each under one of the four above.
         let fill = 4 - dials.len().min(4);
         let dials = row![
-            container(self.studio_faders(dials, mover::FIRST, c)).width(iced::Length::FillPortion(4 - fill as u16))
+            container(
+                self.studio_faders(dials.into_iter().enumerate().map(|(i, d)| (mover::FIRST + i, d)).collect(), c)
+            )
+            .width(iced::Length::FillPortion(4 - fill as u16))
         ]
         .push((fill > 0).then(|| Space::new().width(iced::Length::FillPortion(fill as u16))));
         column![line, dials].spacing(4).into()
@@ -1251,10 +1322,10 @@ impl App {
         if self.editing() {
             return self.wave_tools(r, c);
         }
-        if let (Page::Wave, Instrument::Prism { drawn, .. }) = (page, &t.instrument) {
-            r = r.push(self.tables(drawn.as_ref())).push(gap());
+        if let (Page::Wave, Instrument::Prism { .. }) = (page, &t.instrument) {
+            r = r.push(self.tables(t.instrument.table(self.osc()))).push(gap());
         }
-        for (i, (name, on, values)) in kinds(&t.instrument, page, self.studio.pad).into_iter().enumerate() {
+        for (i, (name, on, values)) in kinds(&t.instrument, page, self.part(page)).into_iter().enumerate() {
             // Motion's are two lots: what it moves, and how.
             if page == Page::Motion && i == studio::MOVES.len() {
                 r = r.push(gap());
@@ -1608,7 +1679,7 @@ impl App {
             Page::Player => return self.studio.player.dials(),
             Page::Tape => return self.tape_dials(),
             Page::Space if !matches!(t.instrument, Instrument::Prism { .. }) => return studio::track_space(&t.devices),
-            _ => return studio::dials(&t.instrument, page, self.studio.pad),
+            _ => return studio::dials(&t.instrument, page, self.part(page)),
         }
         let share = studio::shares(self.studio.blend.as_ref().map_or((0.0, 0.0), |b| b.at));
         [0, 1, 2, 3].map(|i| Dial {
@@ -1811,7 +1882,7 @@ fn kinds(inst: &Instrument, page: Page, pad: usize) -> Kinds {
     };
     match (page, inst) {
         (Page::Wave, _) => of(
-            "a_warp_mode".into(),
+            osc(pad, "warp_mode"),
             &[("Bend", 1.0), ("Pinch", 3.0), ("Mirror", 5.0), ("Growl", 9.0), ("Fold", 13.0), ("Crush", 7.0)],
         ),
         (Page::Light, Instrument::Prism { .. }) => {

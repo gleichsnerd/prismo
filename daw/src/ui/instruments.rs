@@ -69,7 +69,11 @@ pub fn written(i: &Instrument) -> String {
             };
             format!("{RECORDED}{} · {how} · {}", r.note, r.path)
         }
-        Instrument::Prism { drawn: Some(d), .. } => format!("{DRAWN}{} · {}", d.to_text(), i.label()),
+        Instrument::Prism { .. } if (0..3).any(|o| i.table(o).is_some()) => {
+            // One for each oscillator that has one, A's first.
+            let all = [0, 1, 2].map(|o| i.table(o).map(|t| t.to_text()).unwrap_or_default()).join(",");
+            format!("{DRAWN}{} · {}", all.trim_end_matches(','), i.label())
+        }
         _ => i.label(),
     }
 }
@@ -106,11 +110,9 @@ pub fn instrument_from(label: &str) -> Option<Instrument> {
         let sample = Some(crate::model::Recorded { path: path.into(), note, hold, chops, zones: vec![], turns: false });
         return Some(Instrument::Sampler { instrument: name, values: vec![], sample });
     }
-    if let Some((wave, base)) = label.strip_prefix(DRAWN).and_then(|r| r.split_once(" · ")) {
+    if let Some((waves, base)) = label.strip_prefix(DRAWN).and_then(|r| r.split_once(" · ")) {
         let mut i = instrument_from(base)?;
-        if let Instrument::Prism { drawn, .. } = &mut i {
-            *drawn = crate::waveform::Table::from_text(wave);
-        }
+        waves.split(',').take(3).enumerate().for_each(|(o, w)| i.set_table(o, crate::waveform::Table::from_text(w)));
         return Some(i);
     }
     // The names before the comma are as scripts and older versions have them.

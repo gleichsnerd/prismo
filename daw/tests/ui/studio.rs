@@ -96,26 +96,26 @@ fn the_wave_moves_by_itself() {
         });
     };
     // This one's wave moves as it comes, and that's seen here.
-    assert!(matches!(mover::mover(&inst(&app)), Mover::Round(_)));
+    assert!(matches!(mover::mover(&inst(&app), 0), Mover::Round(_)));
     click(&mut app, "Nothing");
-    assert_eq!(mover::mover(&inst(&app)), Mover::Nothing);
+    assert_eq!(mover::mover(&inst(&app), 0), Mover::Nothing);
     click(&mut app, "Back and forth");
-    assert!(matches!(mover::mover(&inst(&app)), Mover::Round(_)));
+    assert!(matches!(mover::mover(&inst(&app), 0), Mover::Round(_)));
     click(&mut app, "In time");
     std::thread::sleep(std::time::Duration::from_millis(400));
     shot(&app, "wave-moves");
     click(&mut app, "Each note");
-    assert!(matches!(mover::mover(&inst(&app)), Mover::Note(_)));
+    assert!(matches!(mover::mover(&inst(&app), 0), Mover::Note(_)));
     // Its dials are under the page's own four.
     let _ = drive(&mut app, |ui| {
         press(ui, Point::new(172.0 + 259.0, 793.0));
         release(ui, Point::new(172.0 + 259.0, 793.0));
     });
-    let far = mover::dials(&inst(&app))[0].at;
+    let far = mover::dials(&inst(&app), 0)[0].at;
     assert!((far - 0.9).abs() < 0.02, "{far}");
     shot(&app, "wave-moves-note");
     let _ = app.update(Message::Undo);
-    assert!((mover::dials(&inst(&app))[0].at - far).abs() > 0.02, "a turn's a step to undo");
+    assert!((mover::dials(&inst(&app), 0)[0].at - far).abs() > 0.02, "a turn's a step to undo");
     let _ = app.update(Message::StudioWave(WaveDo::Edit(true)));
     shot(&app, "wave-moves-edit");
     for (edit, name) in [(true, "wave-moves-edit-small"), (false, "wave-moves-small")] {
@@ -134,11 +134,65 @@ fn the_wave_moves_by_itself() {
     }
     let _ = app.update(Message::Resized(SIZE));
     click(&mut app, "Nothing");
-    assert_eq!(mover::mover(&inst(&app)), Mover::Nothing);
+    assert_eq!(mover::mover(&inst(&app), 0), Mover::Nothing);
     // One wave has nowhere to go, and it says so.
     let one = prismo_daw::waveform::Table::new("One", vec![prismo_daw::waveform::shape("Saw")]);
     let _ = app.update(Message::StudioWave(WaveDo::Read(Ok(one))));
     let _ = drive(&mut app, |ui| assert!(ui.find("Back and forth").is_err()));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
+#[test]
+fn several_waves_in_a_sound() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::studio::{mover, waves};
+    use prismo_daw::ui::waves::WaveDo;
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(None)));
+    let id = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(id));
+    let _ = app.update(Message::SetView(View::Studio));
+    let inst = |app: &App| app.set.track(id).unwrap().instrument.clone();
+    let click = |app: &mut App, what: &str| {
+        let _ = drive(app, |ui| {
+            let _ = ui.click(what).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        });
+    };
+    let _ = app.update(Message::StudioWave(WaveDo::Table(Some("Voices"))));
+    click(&mut app, "Add another");
+    let _ = app.update(Message::StudioWave(WaveDo::Table(Some("Bells"))));
+    let names = |i: &Instrument| [0, 1, 2].map(|o| i.table(o).map(|t| t.name.clone()).unwrap_or_default());
+    assert_eq!(names(&inst(&app)), ["Voices", "Bells", ""]);
+    click(&mut app, "Back and forth");
+    let i = inst(&app);
+    assert!(mover::mover(&i, 0) == mover::Mover::Nothing && mover::mover(&i, 1) != mover::Mover::Nothing);
+    let _ = app.update(Message::StudioTurn(vec![(3, 0.75), (waves::LOUD, 0.6)]));
+    let _ = app.update(Message::Released);
+    assert_eq!((inst(&app).at("b_octave", 0.0), inst(&app).at("b_level", 0.0)), (1.0, 0.6));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    shot(&app, "waves-two");
+    // Drawing on one leaves the other.
+    click(&mut app, "Edit the waves");
+    let _ = app.update(Message::StudioWave(WaveDo::Shape("Square")));
+    assert_eq!(names(&inst(&app)), ["Voices", "Yours", ""]);
+    let _ = app.update(Message::StudioWave(WaveDo::Edit(false)));
+    click(&mut app, "Add another");
+    let small = Size::new(1100.0, 700.0);
+    for (edit, name) in [(false, "waves-three-small"), (true, "waves-three-edit-small")] {
+        let _ = app.update(Message::StudioWave(WaveDo::Edit(edit)));
+        let _ = app.update(Message::Resized(small));
+        let mut ui = Simulator::with_size(settings(), small, app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/{name}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("{name}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+    }
+    let _ = app.update(Message::Resized(SIZE));
+    let _ = app.update(Message::StudioWave(WaveDo::Edit(false)));
+    click(&mut app, "Take it out");
+    assert!(waves::there(&inst(&app), 1) && !waves::there(&inst(&app), 2));
+    let _ = app.update(Message::Undo);
+    assert!(waves::there(&inst(&app), 2));
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
 
