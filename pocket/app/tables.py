@@ -6,9 +6,9 @@ A table is kept as the DAW keeps it (daw/src/waveform.rs), so it's the same one 
 its name, then up to 32 waves of 512 points, 16 bits each. A track has three of those, or None where it plays the
 engine's own.
 
-A sound made in the DAW can have more that isn't played here yet: recordings its waves are made from, tables they
-morph to, and LFOs drawn by hand. That comes along as a fourth, JSON as text, so it goes wherever the tables go
-and is all there when the DAW has the sound again.
+A sound made in the DAW can have more: tables its waves morph to, LFOs drawn by hand, and recordings its waves are
+made from, which aren't played here yet. That comes along as a fourth, JSON as text, so it goes wherever the tables
+go and is all there when the DAW has the sound again.
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ import functools
 import json
 import math
 import sys
+import time
 from pathlib import Path
 
 from pocketry.audio.host import wavetables
@@ -33,6 +34,10 @@ KINDS = (".wav",)
 SECONDS = 12.0                    # more than a file of as many waves as there can be lasts
 GIVE = (7178.0, 7179.0, 7190.0)   # what a table for A, B or C starts with, on its way to an engine (Pocketry's)
 BUILTIN = 7202.0
+MORPH = (7203.0, 7204.0, 7205.0)  # a table for each to morph to
+LFO = 7193.0                      # and an LFO's drawing
+UNDRAWN = (-1.0, 1.0, -1.0)       # which is this till it's drawn
+COMMIT, PENDING = 7196.0, 25      # take in what's been made beside the sound; how many still are
 
 
 def _pack(data: bytes) -> str:
@@ -131,7 +136,7 @@ def with_rest(three: tuple, more) -> tuple:
 
 
 def rest(own: tuple) -> dict:
-    """What a sound has that only the DAW plays: {"samples", "shapes", "morphs"}, those there are, as a song has them."""
+    """What else a sound from the DAW has: {"samples", "shapes", "morphs"}, those there are, as a song has them."""
     return json.loads(own[3]) if len(own) > 3 else {}
 
 
@@ -241,15 +246,39 @@ def _samples(text: str) -> array.array:
     return array.array("f", [x / 32767 for x in whole])
 
 
-def packed(text: str, osc: int):
-    """What an engine's load_sample takes, and how long it is."""
-    data = array.array("f", [GIVE[osc], POINTS]) + _samples(text)
-    return (ctypes.c_float * len(data)).from_buffer(data), len(data)
+def parts(own: tuple) -> dict:
+    """All of it that an engine's given, each by itself: {("wave" | "morph", 0 to 2): a table, ("lfo", 1 to 10): points}."""
+    more = rest(own)
+    out = {("wave", o): t for o, t in enumerate(own[:3]) if t}
+    out.update({("morph", m["n"] - 1): read(m["table"]) for m in more.get("morphs", [])})
+    out.update({("lfo", s["lfo"]): tuple(s["points"]) for s in more.get("shapes", [])})
+    return out
+
+
+def packed(kind: str, n: int, what):
+    """One of those as an engine's load_sample takes it, and how long that is; or, for None, what takes it out again."""
+    if kind == "lfo":
+        data = [LFO, n - 1, *(what or UNDRAWN)]
+    elif what:
+        data = array.array("f", [(GIVE if kind == "wave" else MORPH)[n], POINTS]) + _samples(what)
+        return (ctypes.c_float * len(data)).from_buffer(data), len(data)
+    else:
+        data = [BUILTIN, n] if kind == "wave" else [MORPH[n], 0]
+    return (ctypes.c_float * len(data))(*data), len(data)
+
+
+def changes(now: dict, want: dict) -> list:
+    """[(kind, n, what it's to be, or None)]: what's to be given to an engine that has `now`."""
+    return [(*k, want.get(k)) for k in {**now, **want} if now.get(k) != want.get(k)]
 
 
 def give(engine, slot: int, now: tuple, want: tuple) -> None:
-    """Change an engine's tables there and then: for one that nothing's playing on."""
-    for osc, (a, b) in enumerate(zip(now[:3], want[:3])):
-        if a != b:
-            buf, n = packed(b, osc) if b else ((ctypes.c_float * 2)(BUILTIN, osc), 2)
-            engine.load_sample(slot, buf, n, float(engine.sample_rate))
+    """Change an engine's tables and drawn LFOs there and then: for one that nothing's playing on."""
+    changed = changes(parts(now), parts(want))
+    for each in changed:
+        engine.load_sample(slot, *packed(*each), float(engine.sample_rate))
+    if any(kind == "morph" and what for kind, _n, what in changed):          # these are made beside it whether that's wanted or not
+        until = time.monotonic() + 30
+        while engine.readout(slot, PENDING) > 0 and time.monotonic() < until:
+            time.sleep(.002)
+        engine.load_sample(slot, (ctypes.c_float * 2)(COMMIT, 0), 2, float(engine.sample_rate))

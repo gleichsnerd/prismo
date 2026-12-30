@@ -31,6 +31,7 @@ import pictures  # noqa: E402
 import prismo_set  # noqa: E402
 import starter  # noqa: E402
 import tables  # noqa: E402
+import check  # noqa: E402
 import tapes  # noqa: E402
 from desk import CLOSE, GRID, MIX, NOTES, PAGES, SONG, SOUND, WINDOW, Desk, letter  # noqa: E402
 from pictures import GREY, WHITE, dim  # noqa: E402
@@ -881,6 +882,10 @@ def Settings(d):
         app.project_name = unused(app, "Night bus")
         app.pop()
 
+    def test():
+        check.start(d)
+        app.project_name = unused(app, check.NAME)
+
     def opened(path):
         app.pop()
         open_set(d, path)
@@ -924,6 +929,7 @@ def Settings(d):
             ("Tempo", f"{d.music.transport.bpm:.0f}", lambda: tempo(1), tempo),
             ("Save the song", app.project_name, lambda: app.push(TextEntry("Save as", app.project_name, app.save)), None),
             ("Open a song", "", lambda: app.push(Songs(d)), None), ("New song", "", new, None), ("The song it came with", "", demo, None),
+            ("The test song", "plays, and notes what it costs", leave(test), None),
             ("Make a WAV", "the whole song", leave(lambda: render(d)), None),
             ("Open in Prismo on a computer", "makes a .prismo", leave(lambda: to_prismo(d)), None),
             ("Open a set from Prismo", "a .prismo", lambda: app.push(Files(d, "A set from Prismo", (".prismo",), opened)), None),
@@ -973,9 +979,9 @@ def open_set(d, path) -> None:
     app.history.clear()
     app.project_name = unused(app, path.stem)
     d.touch()
-    kept = [v.name for v in d.voices if tables.rest(v.tables)]
+    kept = [v.name for v in d.voices if any(tables.recorded(v.tables, o) for o in range(3))]
     app.toast(f"Opened {path.stem}" + (f" (without {', '.join(lost)})" if lost else "")
-              + (f". Some of {', '.join(kept)} is only heard in the DAW, and kept for it" if kept else ""), 6)
+              + (f". The recordings in {', '.join(kept)} are only heard in the DAW, and kept for it" if kept else ""), 6)
 
 
 def render(d) -> None:

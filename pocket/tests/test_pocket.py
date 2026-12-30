@@ -33,6 +33,7 @@ spec = importlib.util.spec_from_file_location("prismo_main", APP / "main.py")
 pt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pt)
 import heard  # noqa: E402
+import check  # noqa: E402
 import kits  # noqa: E402
 import models  # noqa: E402
 import player  # noqa: E402
@@ -956,12 +957,42 @@ class Tracks(unittest.TestCase):
         self.assertEqual(prismo_set.read(d, path), [f"one of {first['name']}'s wavetables", "x.wav"])
         self.assertEqual((tables.name_of(v.tables[0]), v.tables[1:3]), ("Drawn", (None, None)))
 
+    def test_a_wave_morphs_to_another_table(self):
+        d, v = self.d, self.d.voices[1]
+        sines = {h: tables.to_text(f"T{h}", [list(.9 * np.sin(np.arange(512) / 512 * 2 * np.pi * h))]) for h in (2, 3, 5)}
+        own = lambda h, to: tables.with_rest((sines[h], None, None), {"morphs": [{"n": 1, "table": sines[to]}]})      # noqa: E731
+        d.become(v, {**self.BARE, "a_morph": 1.0}, "own", own=own(2, 3))
+        self.assertEqual(self.strongest(self.plays("t1")), 3)
+        d.become(v, {**self.BARE, "a_morph": 0.0}, "none of it")
+        self.assertEqual(self.strongest(self.plays("t1")), 2)
+        d.become(v, {**self.BARE, "a_morph": 1.0}, "another", own=own(2, 5))
+        self.assertEqual(self.strongest(self.plays("t1")), 5)
+        d.waves.put(v.sound, v.tables)                             # the picture's of what's heard
+        self.assertEqual(self.strongest(np.array(d.waves.play(57, 24000, 24000))), 5)
+        d.become(v, {**self.BARE, "a_morph": 1.0}, "nowhere to go", own=(sines[2], None, None))
+        self.assertEqual(self.strongest(self.plays("t1")), 2)
+        self.app.undo()
+        self.assertEqual(self.strongest(self.plays("t1")), 5)
+
+    def test_an_lfo_goes_as_its_drawn(self):
+        """Loud for the first quarter of each turn, and quiet for the rest; a triangle again when that's taken away."""
+        d, v = self.d, self.d.voices[1]
+        moved = {**self.BARE, "a_position": 0.0, "lfo2_shape": 7.0, "lfo2_rate": 2.0, "lfo2_mode": 1.0, "mod1_source": 5.0, "mod1_dest": 29.0, "mod1_amount": 1.0}
+        d.become(v, moved, "undrawn")
+        plain = self.plays("t1")
+        points = [1.0] * 32 + [-1.0] * 96
+        d.become(v, moved, "drawn", own=tables.with_rest(tables.NONE, {"shapes": [{"lfo": 2, "points": points}]}))
+        loud = [np.abs(self.plays("t1")[i * 6000 + 1500:i * 6000 + 4500]).max() for i in range(4)]      # half a second: a quarter each
+        self.assertGreater(loud[0], 10 * max(loud[1:]))
+        d.become(v, moved, "undrawn", own=tables.NONE)
+        self.assertLess(np.abs(self.plays("t1") - plain).max(), 1e-4)
+
     def daw_only(self, path="Recordings/Choir.wav"):
-        """What a sound can have that only the DAW plays."""
+        """What a sound from the DAW can have besides its tables."""
         return {"samples": [{"n": 1, "path": path, "note": 57.0}], "shapes": [{"lfo": 2, "points": [0.0, 1.0, -0.25]}],
                 "morphs": [{"n": 2, "table": self.table("Bells")}]}
 
-    def test_what_only_the_daw_plays_goes_there_and_back(self):
+    def test_all_of_a_daws_sound_goes_there_and_back(self):
         d, v = self.d, self.d.voices[1]
         d.become(v, {**self.BARE, "a_type": 2.0, "b_level": .5, "b_morph": .5, "lfo2_shape": 7.0, "lfo2_fast": 1.0}, "own", own=(None, self.table("Bee"), None))
         d.col, d.page = 1, pt.CLOSE
@@ -992,7 +1023,7 @@ class Tracks(unittest.TestCase):
         values = dict(got["values"])
         self.assertEqual([values[k] for k in ("a_type", "b_morph", "lfo2_shape", "lfo2_fast", "f1_cutoff")], [2.0, .5, 7.0, 1.0, 900.0])
 
-    def test_what_only_the_daw_plays_stays_with_its_sound(self):
+    def test_all_of_a_daws_sound_stays_with_it(self):
         d, v = self.d, self.d.voices[1]
         d.col = 1
         own = tables.with_rest((self.table("Ay"), None, None), self.daw_only())
@@ -1928,6 +1959,78 @@ class Tracks(unittest.TestCase):
         while self.app.history.can_undo:                     # and all of it can be taken back
             self.app.history.undo()
         self.app._draw(time.monotonic())
+
+
+    # -- the test song ----------------------------------------------------------------
+    def checked(self, until=lambda c: False):
+        """The test song played through as fast as it can be mixed, by its own clock. What it wrote."""
+        d, now = self.d, [100.0]
+        d.audio.backend.resume()
+        with mock.patch.object(check, "time", mock.Mock(monotonic=lambda: now[0], strftime=time.strftime)):
+            check.start(d)
+            for e in d.seq.song:
+                e.repeats = 1
+            for i in range(9000):
+                if not d.check.running or until(d.check):
+                    break
+                d.seq.advance()
+                self.engine.render_f32(BUF, 512)
+                now[0] += 512 / 48000
+                if i % 2 == 0:
+                    self.frames(1)
+                    d.check.frame()
+            d.check.frame()
+        files = sorted((self.app.user_dir / "tests").glob("*.txt"))
+        self.assertFalse((self.app.user_dir / "tests" / "tone.wav").exists())
+        return files[-1].read_text()
+
+    def test_the_test_song_measures_every_part(self):
+        said = self.checked()
+        self.assertIn("It played to the end.", said)
+        for name in check.PARTS:
+            self.assertIn(name, said)
+        for _type, name in check.KINDS:
+            self.assertIn(f"a recording, {name}", said)
+        self.assertEqual(self.d.check.stage, "done")
+        self.assertNotIn("a_type", self.d.voices[1].sound)         # the bass is a bass again
+
+    def test_every_part_of_the_test_song_sounds(self):
+        d = self.d
+        check.write(d)
+        d.audio.backend.resume()
+        for k in range(1, 7):
+            for v in d.voices:
+                for s in v.strips:
+                    d.params.set(f"{s}.mute", float(v.i != k))
+            d.part = max(0, k - 1)
+            d.play(True)
+            top = 0.0
+            for _ in range(100):
+                d.seq.advance()
+                top = max(top, render(self.engine, 1))
+            d.stop()
+            render(self.engine, 60)
+            self.assertGreater(top, .02, d.voices[k].name)
+            self.assertLess(top, 1.0)
+
+    def test_stopping_the_test_song_keeps_what_it_has(self):
+        def stop(c):
+            if c.said == 2 and len(c.now.loads) > 5:
+                self.d.stop()
+            return False
+        said = self.checked(stop)
+        self.assertIn("Stopped before the end.", said)
+        self.assertIn(check.PARTS[2], said)
+        self.assertNotIn(check.PARTS[3], said)
+
+    def test_opening_something_else_ends_the_test(self):
+        def other(c):
+            if c.stage == "held" and self.d.voices[1].name == "Plain bass":
+                self.d.fresh()
+            return False
+        said = self.checked(other)
+        self.assertIn("Something else", said)
+        self.assertNotIn("a_type", self.d.voices[1].sound)
 
 
 if __name__ == "__main__":

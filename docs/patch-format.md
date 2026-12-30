@@ -34,7 +34,7 @@ a synth patch (`"prism"`), a kit (`"kit"`) and a sampler instrument (`"sampler"`
 | `noise` | Optional: a WAV for the noise source, played when its type is SAMPLE, by a path relative to the patch. |
 | `lfo_shapes` | Optional: drawn shapes, by LFO number (`"1"` to `"10"`): each a list of points from -1 to 1 spread over one cycle, played when that LFO's shape is DRAWN. |
 | `irs` | Optional: impulse responses, by effect slot (`"1"` to `"12"`): each a WAV by a path relative to the patch, played when that slot's effect is CONVOLVE. |
-| `daw` | Optional: what a sound from a song of the DAW's has that the handheld app doesn't play and keeps for it: `samples`, `shapes` and `morphs`, as in [set-format.md](set-format.md). Written by the handheld app. |
+| `daw` | Optional: what a sound from a song of the DAW's has besides its tables: `samples`, `shapes` and `morphs`, as in [set-format.md](set-format.md). Written by the handheld app. |
 | `converted_from` | Optional: what a converter made this patch from, and its notes on what didn't come across. |
 
 The Python bindings, the converters and Pocketry read `noise`, `lfo_shapes`, `irs` and lists of zones. The

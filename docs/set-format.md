@@ -60,8 +60,8 @@ core:
     turn into (`n`: 1 for A, 2 for B, 3 for C), as far as `a_morph` and the others say.
     `"samples": [{"n": 1, "path": FILE, "note": 60.0}, ...]` are recordings its oscillators
     play or are made from (`note`: the one it sounds as it is), and `"shapes": [{"lfo": 1,
-    "points": [-1..1, ...]}, ...]` the LFOs drawn by hand. Only the DAW plays these three;
-    the handheld app keeps them, and writes them back.
+    "points": [-1..1, ...]}, ...]` the LFOs drawn by hand. The handheld app plays the
+    last two; it keeps `samples` without playing them, and writes all three back.
   - `{"kind": "kit"}`: Prismo Kit's synthesized kit, pads by note from C1 (36).
   - `{"kind": "sampler", "instrument": "Keys"}`: Prismo Sampler with a
     built-in instrument (`Keys` or `Choir`).

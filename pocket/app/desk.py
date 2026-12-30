@@ -283,8 +283,9 @@ class Desk:
         self.version = 0
         self.patient = False          # wait for what's done beside (tests)
         self.closed = False
+        self.check = None             # the test song, while it's measured (check.py)
         self._handing = threading.Lock()
-        self._tabled: dict = {}       # {slot: the wavetables its synth has now}
+        self._tabled: dict = {}       # {slot: the wavetables and drawn LFOs its synth has now (tables.parts)}
         self._given: dict = {}        # {slot: {n: (file, note)}}: the recordings its drones have now
         self.when_in = None           # what to do when a recording's been read
         self._kit = ""                # the recorded kit the drums have
@@ -311,6 +312,7 @@ class Desk:
                            + f" {self.page} frozen {sum(bool(v.ready) for v in self.voices)}")
         app.project_part("desk", self.to_dict, self.load)
         app.on_frame(self.frame)
+        app.on_frame(lambda: self.check and self.check.frame())
         app.on_shutdown(self.waves.engine.close)
         app.on_shutdown(lambda: setattr(self, "closed", True))
 
@@ -964,21 +966,19 @@ class Desk:
             engine = self.audio.engine
             with self._handing:                     # what's wanted now, whatever it was when this was asked
                 want, at = voice.tables, engine.slot(slot)
-                have = list(self._tabled.get(slot, tables.NONE))
-                for osc, o in enumerate(tables.OSCS):
-                    if have[osc] == want[osc]:
-                        continue
+                have, prism, rate = dict(self._tabled.get(slot, {})), self.audio.bindings["prism"], float(engine.sample_rate)
+                for kind, n, what in tables.changes(have, tables.parts(want)):
                     try:
-                        if want[osc]:
-                            buf, n = tables.packed(want[osc], osc)
-                            self.audio.bindings["prism"].send_wavetable(at, o, buf, n, float(engine.sample_rate))
-                        else:
-                            self.audio.bindings["prism"].clear_wavetable(at, o)
-                        have[osc] = want[osc]
+                        buf, size = tables.packed(kind, n, what)
+                        if what and kind != "lfo":
+                            (prism.send_wavetable if kind == "wave" else prism.send_morph)(at, tables.OSCS[n], buf, size, rate)
+                        else:                       # (cheap: nothing's to be made)
+                            engine.load_sample(at.index, buf, size, rate)
+                        have[(kind, n)] = what
                     except (OSError, RuntimeError) as exc:
-                        log.warning("wavetable: %s", exc)
-                        self.app.toast(f"{tables.name_of(want[osc])} couldn't be loaded" if want[osc] else "A wavetable couldn't be taken out", 5)
-                self._tabled[slot] = tuple(have)
+                        log.warning("%s %d: %s", kind, n, exc)
+                        self.app.toast(f"Some of {voice.name} couldn't be loaded", 5)
+                self._tabled[slot] = {k: x for k, x in have.items() if x}
             if voice.tables == want:
                 self.audio.loading.discard(slot)
                 if voice.source is None:
