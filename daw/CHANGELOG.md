@@ -9,7 +9,8 @@
 - SoundFonts (.sf2, .sf3) and .sfz instruments: drop one on the window, or choose it under SoundFonts in Browse, where
   every sound in it is listed to hear, star, and play on a track. Each keeps its own layers, loops, envelopes and
   filter, and has the sampler's controls on top. A big one plays from disk. "Save with all its sounds" copies it beside the
-  song, an .sfz with its recordings. (Their vibrato and what they do with a pedal or a wheel aren't read yet.)
+  song, an .sfz with its recordings. They keep their own vibrato and tremolo, and what the wheel, pedals, pressure
+  and a harder touch do to them. The Brick app plays such tracks too, and hands them back as they were.
 - Wish says what's wrong in plain words: the line, what's the matter and what to try, under the
   code with a button to the line. A misspelt track, control or sound is said, where it used to be
   silent. Code that never ends is stopped, where it used to freeze Prismo.

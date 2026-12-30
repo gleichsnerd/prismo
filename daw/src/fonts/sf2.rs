@@ -173,6 +173,7 @@ impl Mod {
             PITCH_SWEEP => vec![(routes::PITCH_ENV, x / 100.0)],
             CUTOFF => vec![(routes::CUTOFF, doubled)],
             RESONANCE => {
+                let x = x.max(-10.0 * rings.max(0.0));
                 vec![(routes::RESONANCE, resonance(rings + x / 10.0) - resonance(rings)), (routes::LEVEL, -x / 20.0)]
             }
             WOBBLE_CUTOFF => vec![(routes::LFO_CUTOFF, doubled)],
@@ -193,7 +194,11 @@ impl Mod {
             FINE => vec![(routes::PITCH, x / 100.0)],
             _ => vec![],
         };
-        let (lo, hi) = if a.1 { (1.0, 0.0) } else { (0.0, 1.0) };
+        let (lo, mut hi) = if a.1 { (1.0, 0.0) } else { (0.0, 1.0) };
+        if self.to == RESONANCE && x < 0.0 && a.3 == routes::LINEAR && !a.2 {
+            // It can't ring less than not at all: that's as far as it goes.
+            hi = lo + (hi - lo) * (rings / (-x / 10.0)).clamp(0.01, 1.0);
+        }
         let whole =
             |(to, amount)| Route { lo, hi, curve: a.3, both_ways: a.2 as i32, by: b.0, ..route(a.0, to, amount) };
         to.into_iter().map(whole).collect()
