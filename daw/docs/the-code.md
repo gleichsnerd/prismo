@@ -21,6 +21,8 @@ of it, and `card.rs` is the sound card. It has its own copy of the song and is s
 changes. **Nothing on that thread may allocate, free, lock or wait.** Whatever takes thought is worked out beforehand:
 
 - `plan.rs` works out the order the tracks are played in and what's sent where.
+- `fonts.rs` makes sampler instruments of SoundFonts (`fonts/sf2.rs`) and .sfz files (`fonts/sfz.rs`), and
+  `ui/fonts.rs` lists them in Browse and reads them in the background.
 - `pool.rs` reads sound files, and `stretch.rs` fits them to the song's speed.
 - `instrument.rs` runs a track's sound, and `devices.rs` its effects. Both call the C engines through `ffi.rs`, or a
   plugin through `clap_host.rs`, `vst3_host.rs` or `au_host.rs`.

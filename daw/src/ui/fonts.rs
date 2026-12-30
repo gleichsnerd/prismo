@@ -134,7 +134,8 @@ impl App {
                 self.keep_shelf();
                 self.fonts.retain(|f| f.path != p);
                 self.font = None;
-                self.status = format!("{} is off the list. The file's still there, and songs that use it keep it", file_name(&p));
+                self.status =
+                    format!("{} is off the list. The file's still there, and songs that use it keep it", file_name(&p));
             }
         }
         Task::none()
@@ -261,7 +262,8 @@ impl App {
                 small(format!("Use on {}", t.name), false, VIOLET(), Message::UseInstrument(s.label.clone(), false))
             });
             let new = small("New track", false, MINT(), Message::UseInstrument(s.label.clone(), true));
-            let line = self.browse_line(s.name.clone(), f.kind(), Some(Hear::Sound(s.label.clone())), row![new, use_here]);
+            let line =
+                self.browse_line(s.name.clone(), f.kind(), Some(Hear::Sound(s.label.clone())), row![new, use_here]);
             add(line, true);
         }
         let of = self.browse_fonts().count();
@@ -286,7 +288,8 @@ impl App {
         // A folder of a thousand is for searching.
         let shown = |f: &&FontFile| self.fonts.len() <= 40 || f.sounds.len() > 1 || chosen == Some(&f.path);
         for f in self.fonts.iter().filter(shown).take(60) {
-            line = line.push(small(widgets::short(&f.name), chosen == Some(&f.path), MINT(), show(Some(f.path.clone()))));
+            line =
+                line.push(small(widgets::short(&f.name), chosen == Some(&f.path), MINT(), show(Some(f.path.clone()))));
         }
         line = line.push(small("Choose a file…", false, MINT(), Message::Font(FontDo::Pick)));
         if let Some(p) = chosen.filter(|p| self.shelf.fonts.contains(p)) {

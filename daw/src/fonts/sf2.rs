@@ -41,21 +41,8 @@ const ROOT: u16 = 58;
 const MANY: usize = 61;
 
 /// What a preset can't say: it's for the instrument alone.
-const NOT_IN_A_PRESET: [u16; 13] = [
-    START,
-    END,
-    LOOP,
-    LOOP_END,
-    START_COARSE,
-    END_COARSE,
-    LOOP_COARSE,
-    LOOP_END_COARSE,
-    KEY_IS,
-    47,
-    MODE,
-    CHOKE,
-    ROOT,
-];
+const NOT_IN_A_PRESET: [u16; 13] =
+    [START, END, LOOP, LOOP_END, START_COARSE, END_COARSE, LOOP_COARSE, LOOP_END_COARSE, KEY_IS, 47, MODE, CHOKE, ROOT];
 
 /// What's said of a zone, by generator.
 type Said = [Option<i16>; MANY];
@@ -175,7 +162,10 @@ impl Font {
                 b"sm24" => self.sm24 = c,
                 _ => {}
             }
-            at = at.saturating_add(8).saturating_add(len).saturating_add(len & 1);
+            at = at.saturating_add(8).saturating_add(len);
+            // An odd one has a byte after it to make it even, but some programs leave it out.
+            let left_out = lists && at.checked_add(4).and_then(|e| self.map.get(at..e)) == Some(b"LIST");
+            at = at.saturating_add(if left_out { 0 } else { len & 1 });
         }
     }
 
@@ -319,7 +309,9 @@ impl Font {
         }
         // It's said in hundredths of a bel, but what the first cards did, and so what every font is
         // made for, is four tenths of that.
-        to.gain_db = -0.04 * get(QUIETER, 0).max(0.0);
+        to.gain_db = -0.04 * get(QUIETER, 0);
+        // A filter that rings is turned down for it, by half of what it adds at its corner.
+        to.gain_db -= get(RESONANCE, 0).clamp(0.0, 960.0) / 20.0;
         // As loud wherever it is between the two: the sampler turns one side down, so the rest is its level.
         let turn = (get(PAN, 0).clamp(-500.0, 500.0) / 1000.0 + 0.5) * std::f32::consts::FRAC_PI_2;
         let (l, r) = (turn.cos(), turn.sin());
@@ -340,6 +332,12 @@ impl Font {
         let filtered = cutoff < 13500.0 || sweep != 0.0;
         // Theirs count to 100 dB down, the sampler's to 60.
         const TO_60: f32 = 0.6;
+        // The filter's falls in a straight line, where the sampler's has most of its fall at first: as much
+        // time for it as leaves it open for as long on the whole.
+        const STRAIGHT: f32 = 3.5;
+        // And it rises most of the way at once, where the sampler's takes all of its time.
+        const EARLY: f32 = 0.36;
+        let sweep_rest = kept(SWEEP_ENV + 4);
         let env = Env {
             delay: time(ENV),
             attack: time(ENV + 1).max(0.001),
@@ -355,10 +353,10 @@ impl Font {
             cutoff: if filtered { (8.176 * 2f32.powf(cutoff / 1200.0)).clamp(20.0, OPEN) } else { OPEN },
             resonance: resonance(get(RESONANCE, 0) / 10.0),
             sweep,
-            sweep_attack: (time(SWEEP_ENV) + time(SWEEP_ENV + 1)).max(0.001),
-            sweep_decay: (time(SWEEP_ENV + 2) + TO_60 * time(SWEEP_ENV + 3)).max(0.001),
-            sweep_sustain: kept(SWEEP_ENV + 4),
-            sweep_release: (TO_60 * time(SWEEP_ENV + 5)).max(0.01),
+            sweep_attack: (time(SWEEP_ENV) + EARLY * time(SWEEP_ENV + 1)).max(0.001),
+            sweep_decay: (time(SWEEP_ENV + 2) + STRAIGHT * (1.0 - sweep_rest) * time(SWEEP_ENV + 3)).max(0.001),
+            sweep_sustain: sweep_rest,
+            sweep_release: (STRAIGHT * sweep_rest * time(SWEEP_ENV + 5)).max(0.01),
             ..Env::default()
         };
         Ok(Some(Place { source: Source::Inside(id, None), zone: to, env, fade: 0.0 }))
@@ -377,7 +375,9 @@ impl Font {
                 let (x, y) = (&places[i], &places[*j]);
                 let mut z = y.zone;
                 z.pan = x.zone.pan;
-                let other = self.head(h.link).is_ok_and(|o| o.rate == h.rate && o.end.checked_sub(o.start) == Some(h.end - h.start));
+                let other = self
+                    .head(h.link)
+                    .is_ok_and(|o| o.rate == h.rate && o.end.checked_sub(o.start) == Some(h.end - h.start));
                 !gone[*j]
                     && y.source == Source::Inside(h.link, None)
                     && y.zone.pan == -x.zone.pan

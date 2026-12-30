@@ -601,8 +601,7 @@ fn make(path: &Path, preset: &str, room: usize) -> Result<Loaded, String> {
             }
             Got::Memory(r) => {
                 let (n, ch) = ((r.data.len() / r.channels) as i32, r.channels as i32);
-                let i =
-                    unsafe { ffi::prismo_sampler_add_sample(holds.0, r.data.as_ptr(), n, ch, r.rate as f32) };
+                let i = unsafe { ffi::prismo_sampler_add_sample(holds.0, r.data.as_ptr(), n, ch, r.rate as f32) };
                 (i >= 0).then_some((false, i, r.rate))
             }
         });

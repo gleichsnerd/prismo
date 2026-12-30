@@ -505,7 +505,9 @@ fn before(inst: &Instrument, page: Page, i: usize) -> Values {
             let (_, to, far) = MOVES[moves(inst)];
             set_route(inst, LFO1, to, 0.3 * far)
         }
-        (Page::Shape, 1, Instrument::Sampler { .. } | Instrument::Font { .. }) if at(inst, "amp_sustain") > 0.99 => v(&[("amp_sustain", 0.5)]),
+        (Page::Shape, 1, Instrument::Sampler { .. } | Instrument::Font { .. }) if at(inst, "amp_sustain") > 0.99 => {
+            v(&[("amp_sustain", 0.5)])
+        }
         (Page::Shape, 1, Instrument::Sampler { .. } | Instrument::Font { .. }) => vec![],
         (Page::Shape, 1, _) if at(inst, "env_sustain") > 0.99 => v(&[("env_sustain", 0.5)]),
         (Page::Tones, 0 | 2 | 3, _) => {

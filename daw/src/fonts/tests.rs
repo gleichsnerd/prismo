@@ -88,17 +88,20 @@ fn soundfont(
         let body: Vec<u8> = all.iter().flat_map(|(n, b)| chunk(n, b)).collect();
         chunk(b"LIST", &[kind, &body].concat())
     };
-    let tables = list(b"pdta", &[
-        (b"phdr", &phdr),
-        (b"pbag", &pbag),
-        (b"pmod", &vec![0; 10]),
-        (b"pgen", &pgen),
-        (b"inst", &inst),
-        (b"ibag", &ibag),
-        (b"imod", &vec![0; 10]),
-        (b"igen", &igen),
-        (b"shdr", &shdr),
-    ]);
+    let tables = list(
+        b"pdta",
+        &[
+            (b"phdr", &phdr),
+            (b"pbag", &pbag),
+            (b"pmod", &vec![0; 10]),
+            (b"pgen", &pgen),
+            (b"inst", &inst),
+            (b"ibag", &ibag),
+            (b"imod", &vec![0; 10]),
+            (b"igen", &igen),
+            (b"shdr", &shdr),
+        ],
+    );
     chunk(b"RIFF", &[b"sfbk".to_vec(), list(b"sdta", &[(b"smpl", &smpl)]), tables].concat())
 }
 

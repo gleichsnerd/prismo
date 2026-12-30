@@ -7,7 +7,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::{BAND_PASS, Choice, Env, HIGH_PASS, LOW_PASS, NOTCH, OPEN, Parsed, Place, Source, resonance, strength, zone};
+use super::{
+    BAND_PASS, Choice, Env, HIGH_PASS, LOW_PASS, NOTCH, OPEN, Parsed, Place, Source, resonance, strength, zone,
+};
 
 type Said = HashMap<String, String>;
 
@@ -513,19 +515,17 @@ fn place(r: &Region, knobs: &HashMap<u32, f32>, file: &Path, own: Own, groups: &
     // Where it fades in and out, over keys and over how hard they're hit.
     let shift = r.up as f32;
     let k = |n: &str| r.get(n).and_then(key).map(|k| k as f32 + shift);
-    fade((k("xfin_lokey"), k("xfin_hikey")), (k("xfout_lokey"), k("xfout_hikey")), [
-        &mut z.key_lo,
-        &mut z.key_hi,
-        &mut z.key_fade_lo,
-        &mut z.key_fade_hi,
-    ]);
+    fade(
+        (k("xfin_lokey"), k("xfin_hikey")),
+        (k("xfout_lokey"), k("xfout_hikey")),
+        [&mut z.key_lo, &mut z.key_hi, &mut z.key_fade_lo, &mut z.key_fade_hi],
+    );
     let v = |n: &str| r.get(n).and_then(num).map(|v| v / 127.0);
-    fade((v("xfin_lovel"), v("xfin_hivel")), (v("xfout_lovel"), v("xfout_hivel")), [
-        &mut z.vel_lo,
-        &mut z.vel_hi,
-        &mut z.vel_fade_lo,
-        &mut z.vel_fade_hi,
-    ]);
+    fade(
+        (v("xfin_lovel"), v("xfin_hivel")),
+        (v("xfout_lovel"), v("xfout_hivel")),
+        [&mut z.vel_lo, &mut z.vel_hi, &mut z.vel_fade_lo, &mut z.vel_fade_hi],
+    );
     if z.key_lo > z.key_hi || z.vel_lo > z.vel_hi {
         return None;
     }

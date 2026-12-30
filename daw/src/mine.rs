@@ -224,7 +224,8 @@ pub fn locate(set: &mut Set, base: &Path) -> Vec<String> {
             let name = Path::new(&*path).file_name().unwrap_or_default().to_owned();
             // (An .sfz has its recordings about it, so it's in a folder of its own.)
             let parts: Vec<_> = Path::new(&*path).components().collect();
-            let deeper = (2..=5.min(parts.len())).map(|n| base.join(parts[parts.len() - n..].iter().collect::<PathBuf>()));
+            let deeper =
+                (2..=5.min(parts.len())).map(|n| base.join(parts[parts.len() - n..].iter().collect::<PathBuf>()));
             let beside = ["Recordings", "Samples", ""].iter().map(|d| base.join(d).join(&name));
             match beside.chain(deeper).find(|p| p.is_file()) {
                 Some(p) => *path = p.to_string_lossy().into_owned(),

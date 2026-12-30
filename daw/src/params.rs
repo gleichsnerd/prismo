@@ -392,7 +392,9 @@ pub fn needs(inst: &crate::model::Instrument, id: &str) -> Option<(&'static str,
     const FILTER: &str = "That needs a filter, so there's one on now";
     match (inst, id) {
         (Instrument::Prism { .. }, "f1_cutoff" | "f1_reso") if off("f1_type") => Some(("f1_type", 1.0, FILTER)),
-        (Instrument::Sampler { .. } | Instrument::Font { .. }, "cutoff" | "resonance") if off("filter") => Some(("filter", 1.0, FILTER)),
+        (Instrument::Sampler { .. } | Instrument::Font { .. }, "cutoff" | "resonance") if off("filter") => {
+            Some(("filter", 1.0, FILTER))
+        }
         (Instrument::Prism { .. }, "a_detune" | "a_width") if inst.at("a_unison", 1.0) < 1.5 => {
             Some(("a_unison", 2.0, "That's how far apart its voices are, so there are two now"))
         }
