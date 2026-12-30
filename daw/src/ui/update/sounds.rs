@@ -40,12 +40,17 @@ impl App {
             Message::StudioMoves(i) => self.studio.moves = i,
             Message::StudioGo(page, o, i) => {
                 self.studio_page(page);
-                if page == crate::studio::Page::Wave {
-                    self.studio.osc = o;
+                match page {
+                    crate::studio::Page::Wave => self.studio.osc = o,
+                    crate::studio::Page::Light => self.studio.filter = o,
+                    crate::studio::Page::Effects => self.studio.effect = o,
+                    _ => {}
                 }
                 self.studio.moves = i;
             }
             Message::StudioShape(d) => self.studio_shape(d),
+            Message::StudioFilter(d) => self.studio_filter(d),
+            Message::StudioEffect(d) => self.studio_effect(d),
             Message::StudioChop(on) => self.studio_chop(on),
             Message::StudioPiece(i) => self.studio_piece(i),
             Message::StudioSample(down) => self.sample(down),

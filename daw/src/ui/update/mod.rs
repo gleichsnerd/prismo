@@ -251,6 +251,8 @@ fn area(message: &Message) -> Area {
         | M::StudioMoves(..)
         | M::StudioGo(..)
         | M::StudioShape(..)
+        | M::StudioFilter(..)
+        | M::StudioEffect(..)
         | M::StudioWaveOf(..)
         | M::StudioChop(..)
         | M::StudioPiece(..)

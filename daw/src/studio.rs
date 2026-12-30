@@ -7,6 +7,7 @@
 
 use crate::model::{Instrument, Synth};
 
+pub mod effects;
 pub mod mover;
 pub mod recorded;
 pub mod shapes;
@@ -28,6 +29,8 @@ pub enum Page {
     Motion,
     /// Echo and room
     Space,
+    /// All that's done to it after, in order.
+    Effects,
     /// Four sounds, and anywhere between them.
     Blend,
     /// What rings, and where it's struck.
@@ -52,6 +55,7 @@ impl Page {
             Page::Shape => "Shape",
             Page::Motion => "Motion",
             Page::Space => "Space",
+            Page::Effects => "Effects",
             Page::Keys => "Keys",
             Page::Body => "Body",
             Page::Tones => "Tones",
@@ -70,6 +74,7 @@ impl Page {
             Page::Shape => "How a note begins, holds and ends. Drag the points.",
             Page::Motion => "It moves the sound by itself. Drag down for slower, out for further.",
             Page::Space => "The room it's in. Drag across for echo, up for a bigger room.",
+            Page::Effects => "It goes through these in order. Drag one to put it before another.",
             Page::Blend => "A sound in each corner. Drag the light anywhere between them.",
             Page::Body => "Drag along it to where it's struck, and up to strike it harder.",
             Page::Tones => "One tone bends another. Drag up for more, across for another colour.",
@@ -84,7 +89,7 @@ impl Page {
 pub fn pages(inst: &Instrument) -> &'static [Page] {
     use Page::*;
     match inst {
-        Instrument::Prism { .. } => &[Wave, Light, Shape, Motion, Space, Blend, Player, Tape],
+        Instrument::Prism { .. } => &[Wave, Light, Shape, Motion, Space, Effects, Blend, Player, Tape],
         Instrument::Kit { .. } => &[Hit, Light, Space, Player, Tape],
         Instrument::Sampler { sample: Some(r), .. } if !r.zones.is_empty() => {
             &[Keys, Light, Shape, Space, Player, Tape]
@@ -115,7 +120,8 @@ pub struct Dial {
 // What the engine's numbers mean (prismo_engine.h).
 const ENV2: f32 = 2.0;
 const LFO1: f32 = 4.0;
-const CUTOFF: f32 = 17.0;
+/// The two filters' brightness.
+const CUTOFF: [f32; 2] = [17.0, 21.0];
 const DELAY: i32 = 2;
 const REVERB: i32 = 1;
 const CHORUS: i32 = 3;
@@ -152,7 +158,7 @@ pub fn track_space(devices: &[crate::model::Device]) -> [Dial; 4] {
 
 /// What Motion can move: its name, the engine's number for it, and how far is far.
 pub const MOVES: [(&str, f32, f32); 4] =
-    [("Brightness", CUTOFF, 0.6), ("Pitch", 31.0, 0.02), ("Loudness", 29.0, 0.9), ("Wave", 4.0, 0.6)];
+    [("Brightness", CUTOFF[0], 0.6), ("Pitch", 31.0, 0.02), ("Loudness", 29.0, 0.9), ("Wave", 4.0, 0.6)];
 
 fn spec<'a>(inst: &Instrument, id: &str) -> Option<&'a crate::params::ParamSpec> {
     crate::params::index_of(inst, id).map(|i| &crate::params::instrument(inst)[i])
@@ -399,11 +405,13 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
     match page {
         Page::Wave => waves::dials(inst, pad),
         Page::Light => {
-            let pluck = route(inst, ENV2, CUTOFF).map_or(0.0, |n| at(inst, &format!("mod{n}_amount")).clamp(0.0, 1.0));
+            let f = |what: &str| filter(pad, what);
+            let pluck = route(inst, ENV2, CUTOFF[pad.min(1)])
+                .map_or(0.0, |n| at(inst, &format!("mod{n}_amount")).clamp(0.0, 1.0));
             let mut d = [
-                plain(inst, "f1_cutoff", "Brightness", "How much light gets through"),
-                plain(inst, "f1_reso", "Edge", "A ring at the edge of the light"),
-                plain(inst, "f1_drive", "Grit", "Rougher and fuller"),
+                plain(inst, &f("cutoff"), "Brightness", "How much light gets through"),
+                plain(inst, &f("reso"), "Edge", "A ring at the edge of the light"),
+                plain(inst, &f("drive"), "Grit", "Rougher and fuller"),
                 Dial { name: "Pluck", at: pluck, says: percent(pluck), about: "How far each note opens it" },
             ];
             if !filtering(inst, pad) {
@@ -428,6 +436,11 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
                 },
                 plain(inst, "lfo1_smooth", "Soften", "Rounds its corners off"),
             ]
+        }
+        Page::Effects => {
+            let mut four = effects::dials(inst, pad).into_iter().map(|d| d.1);
+            let none = || Dial { name: "", at: 0.0, says: String::new(), about: "" };
+            std::array::from_fn(|_| four.next().unwrap_or_else(none))
         }
         Page::Space => {
             let time = effect(inst, DELAY).map(|n| at(inst, &format!("fx{n}_f")));
@@ -466,6 +479,28 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
     }
 }
 
+/// One of a filter's controls, by the engine's id (0: the first, 1: the second).
+pub fn filter(which: usize, what: &str) -> String {
+    format!("f{}_{what}", which.min(1) + 1)
+}
+
+/// Whether the sound has a second filter.
+pub fn two_filters(inst: &Instrument) -> bool {
+    matches!(inst, Instrument::Prism { .. }) && filtering(inst, 1)
+}
+
+/// A second one after the first, that leaves the lowest out to begin with. What went through
+/// the first alone goes through both.
+pub fn add_filter(inst: &Instrument) -> Values {
+    let mut v: Values = [("type", 4.0), ("cutoff", 200.0), ("reso", 0.2), ("drive", 0.0), ("mix", 1.0), ("out", 1.0)]
+        .map(|(k, x)| (filter(1, k), x))
+        .into();
+    v.push(("route".into(), 0.0));
+    let ways = ["a_route", "b_route", "c_route", "sub_route", "noise_route"];
+    v.extend(ways.iter().filter(|id| at(inst, id) == 0.0).map(|id| (id.to_string(), 2.0)));
+    v
+}
+
 /// Whether its filter (a drum's, for a kit) does anything.
 pub fn filtering(inst: &Instrument, pad: usize) -> bool {
     at(inst, &filter_id(inst, pad)) > 0.0
@@ -473,7 +508,7 @@ pub fn filtering(inst: &Instrument, pad: usize) -> bool {
 
 fn filter_id(inst: &Instrument, pad: usize) -> String {
     match inst {
-        Instrument::Prism { .. } => "f1_type".into(),
+        Instrument::Prism { .. } => filter(pad, "type"),
         Instrument::Kit { .. } => format!("pad{}.filter", pad + 1),
         _ => "filter".into(),
     }
@@ -537,9 +572,10 @@ fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values
             v.insert(0, (filter_id(inst, pad), if matches!(inst, Instrument::Kit { .. }) { 1.0 } else { 2.0 }));
             if i == 1 {
                 // And its edge is no use where nobody can hear it.
-                let id = if matches!(inst, Instrument::Prism { .. }) { "f1_cutoff" } else { "cutoff" };
+                let prism = matches!(inst, Instrument::Prism { .. });
+                let id = if prism { filter(pad, "cutoff") } else { "cutoff".into() };
                 if !matches!(inst, Instrument::Kit { .. }) {
-                    v.push((id.into(), 3000.0));
+                    v.push((id, 3000.0));
                 }
             }
         }
@@ -555,10 +591,11 @@ fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values
     }
     match (page, i) {
         (Page::Wave, _) => waves::turn(inst, pad, i, x),
-        (Page::Light, 0) => lit(set("f1_cutoff", x)),
-        (Page::Light, 1) => lit(set("f1_reso", x)),
-        (Page::Light, 2) => set("f1_drive", x),
-        (Page::Light, _) => set_route(inst, ENV2, CUTOFF, x),
+        (Page::Light, 0) => lit(set(&filter(pad, "cutoff"), x)),
+        (Page::Light, 1) => lit(set(&filter(pad, "reso"), x)),
+        (Page::Light, 2) => set(&filter(pad, "drive"), x),
+        (Page::Light, _) => set_route(inst, ENV2, CUTOFF[pad.min(1)], x),
+        (Page::Effects, _) => effects::turn(inst, pad, i, x),
         (Page::Motion, 0) => {
             let mut v = set("lfo1_rate", x);
             v.push(("lfo1_sync".into(), 0.0));
@@ -714,7 +751,7 @@ fn turns(inst: &Instrument, o: usize, count: usize, points: usize) -> Vec<Vec<f3
 pub fn light(inst: &Instrument, pad: usize, hz: f32) -> f32 {
     let kind = at(inst, &filter_id(inst, pad)).round() as i32;
     let (cut, edge) = match inst {
-        Instrument::Prism { .. } => (at(inst, "f1_cutoff"), at(inst, "f1_reso")),
+        Instrument::Prism { .. } => (at(inst, &filter(pad, "cutoff")), at(inst, &filter(pad, "reso"))),
         Instrument::Kit { .. } => {
             (at(inst, &format!("pad{}.cutoff", pad + 1)), at(inst, &format!("pad{}.resonance", pad + 1)))
         }
@@ -1058,7 +1095,9 @@ mod tests {
     #[test]
     fn every_dial_goes_where_it_is_turned() {
         for inst in some() {
-            for &page in pages(&inst).iter().filter(|p| of_its_own(&inst, **p)) {
+            // (An effect's are as many as it has: effects.rs turns them all.)
+            let there = |p: &&Page| of_its_own(&inst, **p) && **p != Page::Effects;
+            for &page in pages(&inst).iter().filter(there) {
                 for i in 0..4 {
                     for x in [0.0, 0.31, 0.5, 0.9] {
                         let mut t = inst.clone();
@@ -1088,9 +1127,14 @@ mod tests {
                 if page == Page::Motion {
                     set(&mut from, turn(&inst, page, 0, 1, 0.8));
                 }
+                let part = usize::from(page == Page::Effects);
+                if page == Page::Effects {
+                    let (_, v) = effects::add(&from, "distortion").unwrap();
+                    set(&mut from, v);
+                }
                 let mut to = from.clone();
-                let x = if dials(&from, page, 0)[i].at > 0.5 { 0.2 } else { 0.9 };
-                set(&mut to, turn(&from, page, 0, i, x));
+                let x = if dials(&from, page, part)[i].at > 0.5 { 0.2 } else { 0.9 };
+                set(&mut to, turn(&from, page, part, i, x));
                 let (a, b) = (level(&from), level(&to));
                 let d: f32 = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).sum::<f32>() / a.len() as f32;
                 assert!(d > 1e-5, "{page:?} {i} makes no difference");

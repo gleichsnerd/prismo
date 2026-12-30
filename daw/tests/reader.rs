@@ -550,6 +550,7 @@ fn places() -> Vec<(String, Box<dyn Fn() -> App>)> {
         Page::Shape,
         Page::Motion,
         Page::Space,
+        Page::Effects,
         Page::Blend,
         Page::Body,
         Page::Tones,

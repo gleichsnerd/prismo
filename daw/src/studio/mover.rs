@@ -8,8 +8,8 @@
 use std::f32::consts::TAU;
 
 use super::{
-    Dial, Page, Values, at, dials as page_dials, effect, filtering, free_route, one, osc, percent, plain, recorded,
-    shapes, spec, waves,
+    CUTOFF, Dial, Page, Values, at, dials as page_dials, effect, effects, filtering, free_route, one, osc, percent,
+    plain, recorded, shapes, spec, waves,
 };
 use crate::model::Instrument;
 
@@ -18,7 +18,6 @@ pub const FIRST: usize = 4;
 
 /// The engine's destinations for A's, B's and C's POSITION.
 const POSITION: [f32; 3] = [4.0, 11.0, 35.0];
-const CUTOFF: f32 = 17.0;
 const VELOCITY: i32 = 8;
 const KEY: i32 = 9;
 const CHANCE: i32 = 14;
@@ -59,6 +58,13 @@ pub struct To {
     settled: bool,
 }
 
+impl To {
+    /// What it turns, whatever page it's on.
+    pub fn turns(&self) -> i32 {
+        self.dest as i32
+    }
+}
+
 /// How a wave's dials go: their destinations for A, B and C.
 const WARP: [f32; 3] = [5.0, 12.0, 36.0];
 const WARP2: [f32; 3] = [39.0, 40.0, 41.0];
@@ -78,6 +84,7 @@ pub fn to(inst: &Instrument, page: Page, part: usize, i: usize) -> Option<To> {
     }
     let dial = match (page, i) {
         (Page::Wave, waves::LOUD | waves::LAST) => waves::beside(inst, part).into_iter().find(|d| d.0 == i)?.1,
+        (Page::Effects, _) => effects::dials(inst, part).into_iter().find(|d| d.0 == i)?.1,
         (Page::Wave | Page::Light | Page::Shape | Page::Space, 0..4) => page_dials(inst, page, part)[i].clone(),
         _ => return None,
     };
@@ -100,7 +107,8 @@ pub fn to(inst: &Instrument, page: Page, part: usize, i: usize) -> Option<To> {
             ("Deep", _) => to(SUB),
             _ => return None,
         },
-        (Page::Light, 0..3) if filtering(inst, 0) => to(CUTOFF + i as f32),
+        (Page::Light, 0..3) if filtering(inst, part) => to(CUTOFF[part.min(1)] + i as f32),
+        (Page::Effects, _) => to(effects::dest(inst, part, i)?),
         (Page::Shape, _) => To { settled: true, ..to(AMP + i as f32) },
         (Page::Space, _) => {
             let n = effect(inst, [super::DELAY, super::REVERB, 0, super::CHORUS][i]).filter(|_| i != 2)?;
@@ -140,7 +148,7 @@ pub type Word = (&'static str, &'static str, bool, Values);
 fn routes(inst: &Instrument, to: To) -> impl Iterator<Item = usize> + '_ {
     (1..=64).filter(move |n| {
         at(inst, &format!("mod{n}_dest")) == to.dest
-            && (to.dest != CUTOFF || at(inst, &format!("mod{n}_source")) != super::ENV2)
+            && (!CUTOFF.contains(&to.dest) || at(inst, &format!("mod{n}_source")) != super::ENV2)
             && at(inst, &format!("mod{n}_source")) != 0.0
             && at(inst, &format!("mod{n}_amount")) != 0.0
     })
@@ -215,7 +223,7 @@ fn move_with(inst: &Instrument, to: To, what: Mover) -> Values {
         }
         Mover::Note(_) => {
             // (The brightness has Pluck's already.)
-            let own = if to.dest == CUTOFF { &ENVELOPES[..2] } else { &ENVELOPES[..] };
+            let own = if CUTOFF.contains(&to.dest) { &ENVELOPES[..2] } else { &ENVELOPES[..] };
             let Some((e, source)) = unused(&bare, own) else {
                 return share(&bare, to, v, own[own.len() - 1].1, far);
             };

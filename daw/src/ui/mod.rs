@@ -11,6 +11,7 @@ mod arranging;
 mod bluetooth;
 mod bringing;
 mod bubble;
+pub mod chain;
 pub mod clips;
 pub mod decks;
 pub mod drone;

@@ -167,6 +167,7 @@ impl Picture {
                 vec![(0, (x - 0.02) / 0.48), (1, ((0.88 - y) / 0.76).clamp(0.0, 1.0))]
             }
             Page::Tones => vec![(0, across), (1, ((0.9 - y) / 0.8).clamp(0.0, 1.0))],
+            Page::Effects => vec![],
             Page::Space => vec![(0, across), (1, ((0.92 - y) / 0.84).clamp(0.0, 1.0))],
             Page::Recording => vec![(0, across)],
             Page::Hit => vec![(1, across), (0, ((0.9 - y) / 0.8).clamp(0.0, 1.0))],
@@ -334,6 +335,12 @@ impl Picture {
                 &p,
                 Stroke::default().with_width(1.6).with_color(alpha(c, 0.1 + 0.2 * v + 0.6 * live * v.min(1.0))),
             );
+        }
+        // The other filter, if there are two.
+        if studio::two_filters(&self.inst) {
+            let other = |t: f32| studio::light(&self.inst, 1 - self.pad.min(1), 20.0 * 1000f32.powf(t));
+            let curve = line_of((0..=160).map(|i| Point::new(x(i as f32 / 160.0), y(other(i as f32 / 160.0)))));
+            f.stroke(&curve, round(alpha(c, 0.45), 1.6));
         }
         // Rougher, the more grit there is.
         let grit = if matches!(self.inst, Instrument::Prism { .. }) { self.dials[2].at } else { 0.0 };
@@ -1482,6 +1489,8 @@ impl canvas::Program<Message> for Picture {
             Page::Shape => self.draw_shape(&mut f, s, c),
             Page::Motion => self.draw_motion(&mut f, s, c),
             Page::Space => self.draw_space(&mut f, s, c),
+            // It has a picture of its own (chain.rs).
+            Page::Effects => {}
             Page::Blend => self.draw_blend(&mut f, s, c),
             Page::Recording => self.draw_recording(&mut f, s, c),
             Page::Keys => self.draw_keys(&mut f, s, c),

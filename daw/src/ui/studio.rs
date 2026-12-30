@@ -13,6 +13,7 @@ use std::time::Instant;
 use iced::widget::{Space, column, container, row, text};
 use iced::{Alignment, Color, Element, Fill};
 
+use super::chain::{Chain, EffectDo};
 use super::neon::*;
 use super::panel::pick_sound;
 use super::pictures::{Lines, Picture};
@@ -24,7 +25,7 @@ use super::{App, Message};
 use crate::audio::Command;
 use crate::model::{Instrument, Kind, Note, Track};
 use crate::selfplay::{MOODS, Player, ROWS, TOYS, Toy};
-use crate::studio::{self, Dial, Looped, Page, Tune, mover, osc, recorded, shapes};
+use crate::studio::{self, Dial, Looped, Page, Tune, effects, mover, osc, recorded, shapes};
 use crate::tape::{LAYERS, Layer, Tape};
 use crate::waveform::{self, Change, Table};
 
@@ -75,6 +76,9 @@ pub struct Studio {
     straight: bool,
     /// Which of the sound's waves is being worked on (0: A).
     pub(super) osc: usize,
+    /// Which filter's being worked on, and which effect (by its place, from 1).
+    pub(super) filter: usize,
+    pub effect: usize,
     /// Which of the page's dials has what moves it shown.
     pub(super) moves: usize,
     /// The way it moves is open to draw on, in so many steps (0: smoothly).
@@ -116,6 +120,8 @@ impl Default for Studio {
             straight: false,
             osc: 0,
             wants: recorded::From::Table,
+            filter: 0,
+            effect: 1,
             moves: 0,
             drawing: false,
             steps: 0,
@@ -411,7 +417,97 @@ impl App {
 
     /// What a page's dials are for, where it has several: which wave, or which drum.
     fn part(&self, page: Page) -> usize {
-        if page == Page::Wave { self.osc() } else { self.studio.pad }
+        let Some(i) = self.bench().map(|t| &t.instrument) else { return 0 };
+        match (page, i) {
+            (Page::Wave, _) => self.osc(),
+            (Page::Light, Instrument::Prism { .. }) => self.studio.filter.min(usize::from(studio::two_filters(i))),
+            (Page::Effects, _) => {
+                let (all, n) = (effects::chain(i), self.studio.effect);
+                if all.contains(&n) { n } else { all.first().copied().unwrap_or(1) }
+            }
+            _ => self.studio.pad,
+        }
+    }
+
+    pub(super) fn studio_filter(&mut self, what: FilterDo) {
+        let Some(i) = self.bench().map(|t| t.instrument.clone()) else { return };
+        match what {
+            FilterDo::Of(n) => self.studio.filter = n,
+            FilterDo::Another => {
+                self.studio_set(studio::add_filter(&i));
+                self.studio.filter = 1;
+            }
+            FilterDo::TakeOut => {
+                self.studio_set(vec![(studio::filter(1, "type"), 0.0)]);
+                self.studio.filter = 0;
+            }
+            FilterDo::Beside(on) => self.studio_set(vec![("route".into(), f32::from(u8::from(on)))]),
+        }
+    }
+
+    pub(super) fn studio_effect(&mut self, what: EffectDo) {
+        let Some(i) = self.bench().map(|t| t.instrument.clone()) else { return };
+        let (all, n) = (effects::chain(&i), self.part(Page::Effects));
+        let at = all.iter().position(|x| *x == n);
+        // Another place among them for one that's there (None: out).
+        let order = |from: usize, to: Option<usize>| {
+            let mut all = all.clone();
+            let x = all.remove(from);
+            if let Some(to) = to {
+                all.insert(to.min(all.len()), x);
+            }
+            all
+        };
+        match (what, at) {
+            (EffectDo::Of(n), _) => {
+                (self.studio.effect, self.studio.moves, self.studio.drawing) = (n, 0, false);
+            }
+            (EffectDo::Add(kind), _) => {
+                let Some((n, v)) = effects::add(&i, kind) else { return };
+                self.arrange_effects(&all, v);
+                (self.studio.effect, self.studio.moves, self.studio.drawing) = (n, 0, false);
+            }
+            (EffectDo::On(x), Some(_)) => self.studio_set(vec![(format!("fx{n}_place"), x)]),
+            (EffectDo::TakeOut, Some(at)) => {
+                self.arrange_effects(&order(at, None), vec![]);
+                (self.studio.effect, self.studio.moves, self.studio.drawing) = (at.max(1), 0, false);
+            }
+            (EffectDo::Earlier, Some(at)) if at > 0 => self.put_effect(&order(at, Some(at - 1)), n),
+            (EffectDo::Later, Some(at)) if at + 1 < all.len() => self.put_effect(&order(at, Some(at + 1)), n),
+            (EffectDo::Put(from, to), _) => {
+                let Some(from) = all.iter().position(|x| *x == from) else { return };
+                self.put_effect(&order(from, Some(to)), all[from]);
+            }
+            _ => {}
+        }
+    }
+
+    fn put_effect(&mut self, order: &[usize], n: usize) {
+        self.arrange_effects(order, vec![]);
+        self.studio.effect = order.iter().position(|x| *x == n).map_or(1, |k| k + 1);
+    }
+
+    /// The effects in another order, with whatever's drawn for them in the song.
+    fn arrange_effects(&mut self, order: &[usize], and: Vec<(String, f32)>) {
+        let Some(id) = self.bench().map(|t| t.id) else { return };
+        self.edit(|s| {
+            let Some(t) = s.track_mut(id) else { return };
+            let v = effects::arranged(&t.instrument, order);
+            v.iter().chain(&and).for_each(|(p, v)| t.instrument.set_value(p, *v));
+            t.effects_carried(order);
+            s.mappings.retain_mut(|m| {
+                let crate::model::Target::Instrument { id: control } = &mut m.target else { return true };
+                if m.track != id {
+                    return true;
+                }
+                let new = effects::carried(control, order);
+                new.is_some_and(|new| {
+                    *control = new;
+                    true
+                })
+            });
+        });
+        self.hear_turning();
     }
 
     /// Whether the waves are being edited, rather than gone along.
@@ -645,6 +741,11 @@ impl App {
             // The words for its waves are there.
             (Page::Wave, _) if !self.editing() && (1..3).any(|o| studio::waves::there(&t.instrument, o)) => "",
             _ if self.shaping().is_some() => "",
+            (Page::Light, i) if studio::two_filters(i) => "",
+            (Page::Effects, i) if effects::chain(i).is_empty() => {
+                "Nothing's done to it yet. Add an effect, and it's here."
+            }
+            (Page::Effects, _) => "",
             (Page::Wave, i) if recorded::from(i, self.osc()).recorded() => "Drag to where in the recording it is.",
             (Page::Wave, _) if self.editing() => "Draw on the wave, or drag its harmonics up and down.",
             (Page::Recording, i) if !studio::chops(i).is_empty() => "A piece a key. Click one to hear it.",
@@ -1187,7 +1288,7 @@ impl App {
             reach: wave.then(|| mover::reach(&t.instrument, own)).flatten(),
             dials: dials.clone(),
             inst: t.instrument.clone(),
-            pad: self.studio.pad,
+            pad: self.part(page),
             part: o,
             deep: if wave && o == 0 { dials[3].at } else { 0.0 },
             lines: self.lines(t, page),
@@ -1237,6 +1338,9 @@ impl App {
                     .height(Fill)
                     .into()
             }
+            None if page == Page::Effects && self.studio.taking.is_none() => {
+                iced::widget::canvas(self.chain(t, c)).width(Fill).height(Fill).into()
+            }
             None => iced::widget::canvas(picture).width(Fill).height(Fill).into(),
         };
         // What goes round the picture: its corners' sounds for Blend, the drums for a kit.
@@ -1271,7 +1375,14 @@ impl App {
             _ => picture,
         };
         let beside = if wave { studio::waves::beside(&t.instrument, o) } else { vec![] };
-        let faders = self.studio_faders(dials.into_iter().enumerate().chain(beside).collect(), c);
+        let faders: Element<_> = if page == Page::Effects {
+            // As many as it has, four to a line, each under one of the four above.
+            let all = effects::dials(&t.instrument, self.part(page));
+            let lines = all.chunks(if all.len() > 8 { 5 } else { 4 });
+            column(lines.map(|l| self.studio_faders(l.to_vec(), c))).spacing(2).into()
+        } else {
+            self.studio_faders(dials.into_iter().enumerate().chain(beside).collect(), c)
+        };
         let moved = match (page, self.moving_to()) {
             (Page::Motion, _) => self.also_moving(t),
             (_, Some(to)) => Some(self.mover(t, to, c)),
@@ -1286,6 +1397,11 @@ impl App {
         };
         let about = row![]
             .push((wave && matches!(t.instrument, Instrument::Prism { .. })).then(|| self.which_wave(t, c)))
+            .push(
+                (page == Page::Light && matches!(t.instrument, Instrument::Prism { .. }))
+                    .then(|| self.which_filter(t, c)),
+            )
+            .push((page == Page::Effects).then(|| self.which_effect(t, c)))
             .push(text(self.about(t, page)).size(14).font(SANS).color(GREY))
             .push(Space::new().width(Fill))
             .push(self.studio_kinds(t, page))
@@ -1347,6 +1463,77 @@ impl App {
         container(r).padding(iced::Padding::ZERO.right(20)).into()
     }
 
+    /// The sound's filters: one, or two and how they go together.
+    fn which_filter(&self, t: &Track, c: Color) -> Element<'_, Message> {
+        let ask = Message::StudioFilter;
+        let mut r = row![].spacing(if self.size.0 < 1250.0 { 10 } else { 16 }).align_y(Alignment::Center);
+        if studio::two_filters(&t.instrument) {
+            let (now, beside) = (self.part(Page::Light), studio::at(&t.instrument, "route") > 0.5);
+            r = r
+                .push(text("Filter").size(14).font(SANS).color(GREY))
+                .push(row![
+                    letter("1", now == 0, c, ask(FilterDo::Of(0))),
+                    letter("2", now == 1, c, ask(FilterDo::Of(1)))
+                ])
+                .push(word("In a row", !beside, c, ask(FilterDo::Beside(false))))
+                .push(word("Side by side", beside, c, ask(FilterDo::Beside(true))))
+                .push((now == 1).then(|| word_in("Take it out", GREY, ask(FilterDo::TakeOut))));
+        } else {
+            r = r.push(word_in("Add another filter", WHITE, ask(FilterDo::Another)));
+        }
+        container(r).padding(iced::Padding::ZERO.right(20)).into()
+    }
+
+    /// The effect that's being worked on, and another to add.
+    fn which_effect(&self, t: &Track, _: Color) -> Element<'_, Message> {
+        let i = &t.instrument;
+        let all = effects::chain(i);
+        let now = self.part(Page::Effects);
+        let name = |n: &usize, k: usize| Named(*n as u64, format!("{}  {}", k + 1, effects::name(i, *n)));
+        let there: Vec<Named> = all.iter().enumerate().map(|(k, n)| name(n, k)).collect();
+        let at = all.iter().position(|n| *n == now).map(|k| name(&now, k));
+        let kinds: Vec<Named> = effects::all().enumerate().map(|(k, d)| Named(k as u64, d.name.into())).collect();
+        let add = pick_list(kinds, None::<Named>, |n| {
+            let kind = effects::all().nth(n.0 as usize).map_or("", |d| d.kind);
+            Message::StudioEffect(EffectDo::Add(kind))
+        });
+        let mut r = row![].spacing(10).align_y(Alignment::Center);
+        if !all.is_empty() {
+            let pick = pick_list(there, at, |n| Message::StudioEffect(EffectDo::Of(n.0 as usize)));
+            r = r.push(
+                pick.named("Effect").text_size(14).padding([4, 6]).width(180).style(plain(WHITE)).menu_style(drop),
+            );
+        }
+        if all.len() < effects::MOST {
+            r = r.push(
+                add.named("Add an effect")
+                    .placeholder("Add an effect")
+                    .text_size(14)
+                    .padding([4, 6])
+                    .width(140)
+                    .menu_height(320)
+                    .style(plain(WHITE))
+                    .menu_style(drop),
+            );
+        }
+        container(r).padding(iced::Padding::ZERO.right(20)).into()
+    }
+
+    /// The effects in order, to choose one and to move it.
+    fn chain(&self, t: &Track, c: Color) -> Chain {
+        let i = &t.instrument;
+        let link = |n: usize| super::chain::Link {
+            n,
+            name: effects::name(i, n),
+            kind: crate::devices::inside(i, n).map_or("", |d| d.kind),
+            mix: studio::at(i, &format!("fx{n}_mix")),
+            moving: (0..=effects::MORE + 5)
+                .filter_map(|k| mover::to(i, Page::Effects, n, k))
+                .any(|to| mover::mover(i, to) != mover::Mover::Nothing),
+        };
+        Chain { all: effects::chain(i).into_iter().map(link).collect(), now: self.part(Page::Effects), hue: c }
+    }
+
     /// The page to draw how something moves on.
     fn shape_sheet(&self, t: &Track, l: usize, notes: &[(u8, f32, f32)], time: f32, c: Color) -> Sheet {
         let i = &t.instrument;
@@ -1402,16 +1589,28 @@ impl App {
         let i = &t.instrument;
         let mut r = row![container(text("Also moving").size(14).font(SANS).color(GREY)).padding([7, 0])].spacing(20);
         let mut any = false;
-        for page in [Page::Wave, Page::Light, Page::Shape, Page::Space] {
-            let waves = (0..3).filter(|o| studio::waves::there(i, *o));
-            let parts: Vec<usize> = if page == Page::Wave { waves.collect() } else { vec![0] };
-            for (o, k) in parts.iter().flat_map(|o| (0..=studio::waves::LAST).map(move |k| (*o, k))) {
+        let mut seen = vec![];
+        for page in [Page::Wave, Page::Light, Page::Shape, Page::Space, Page::Effects] {
+            let parts: Vec<usize> = match page {
+                Page::Wave => (0..3).filter(|o| studio::waves::there(i, *o)).collect(),
+                Page::Light if studio::two_filters(i) => vec![0, 1],
+                Page::Effects => effects::chain(i),
+                _ => vec![0],
+            };
+            for (o, k) in parts.iter().flat_map(|o| (0..=effects::MORE + 5).map(move |k| (*o, k))) {
                 let Some(to) = mover::to(i, page, o, k) else { continue };
                 if matches!(mover::mover(i, to), mover::Mover::Nothing | mover::Mover::Round(1)) {
                     continue;
                 }
+                // Space's are effects too.
+                if seen.contains(&to.turns()) {
+                    continue;
+                }
+                seen.push(to.turns());
                 let name = match parts.len() {
+                    _ if page == Page::Effects => format!("{} {}", effects::name(i, o), to.name.to_lowercase()),
                     1 => to.name.to_string(),
+                    _ if page == Page::Light => format!("{} {}", to.name, o + 1),
                     _ => format!("{} {}", to.name, studio::waves::NAMES[o]),
                 };
                 (any, r) = (true, r.push(word_in(name, hue(page), Message::StudioGo(page, o, k))));
@@ -1602,6 +1801,22 @@ impl App {
             r = r.push(word(name, on, c, Message::StudioSet(values)));
         }
         match (page, &t.instrument) {
+            (Page::Effects, i) if !effects::chain(i).is_empty() => {
+                let ask = Message::StudioEffect;
+                let (all, now) = (effects::chain(i), self.part(page));
+                let on = studio::at(i, &format!("fx{now}_place"));
+                for (name, x, _) in effects::PLACES {
+                    r = r.push(word(name, on == x, c, ask(EffectDo::On(x))));
+                }
+                r = r.push(gap());
+                if all.first() != Some(&now) {
+                    r = r.push(word_in("Earlier", WHITE, ask(EffectDo::Earlier)));
+                }
+                if all.last() != Some(&now) {
+                    r = r.push(word_in("Later", WHITE, ask(EffectDo::Later)));
+                }
+                r = r.push(word_in("Take it out", GREY, ask(EffectDo::TakeOut)));
+            }
             (Page::Motion, _) => r = r.push(self.draw_it(t, 1, c)),
             (Page::Wave, i @ Instrument::Prism { .. }) if !recorded::from(i, self.osc()).recorded() => {
                 r = r.push(gap()).push(word_in("Edit the waves", WHITE, Message::StudioWave(WaveDo::Edit(true))));
@@ -2178,6 +2393,16 @@ fn blends(label: &str) -> bool {
 
 type Kinds = Vec<(&'static str, bool, Vec<(String, f32)>)>;
 
+/// What's asked of a sound's filters.
+#[derive(Clone, Copy, Debug)]
+pub enum FilterDo {
+    Of(usize),
+    Another,
+    TakeOut,
+    /// Each hears the whole sound, or the second what the first lets through.
+    Beside(bool),
+}
+
 /// What a page can be, besides how much: by its name, whether it's that now, and what it sets.
 fn kinds(inst: &Instrument, page: Page, pad: usize) -> Kinds {
     let of = |id: String, all: &[(&'static str, f32)]| -> Kinds {
@@ -2190,8 +2415,9 @@ fn kinds(inst: &Instrument, page: Page, pad: usize) -> Kinds {
             &[("Bend", 1.0), ("Pinch", 3.0), ("Mirror", 5.0), ("Growl", 9.0), ("Fold", 13.0), ("Crush", 7.0)],
         ),
         (Page::Light, Instrument::Prism { .. }) => {
+            let id = studio::filter(pad, "type");
             let mut v = of(
-                "f1_type".into(),
+                id.clone(),
                 &[
                     ("All of it", 0.0),
                     ("Keep lows", 2.0),
@@ -2203,7 +2429,7 @@ fn kinds(inst: &Instrument, page: Page, pad: usize) -> Kinds {
                 ],
             );
             // The engine has more kinds than this: each lights up the one it's like.
-            let like = match inst.at("f1_type", 2.0) as i32 {
+            let like = match studio::at(inst, &id) as i32 {
                 1 | 2 | 8 | 9 | 14 => 1,
                 5 | 10 | 11 => 2,
                 3 | 4 => 3,

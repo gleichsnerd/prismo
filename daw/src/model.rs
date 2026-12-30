@@ -1377,6 +1377,24 @@ impl Track {
             together: false,
         }
     }
+    /// The synth's effects are in another order: what's drawn or moved for them goes along, and
+    /// what was for one that's gone goes too.
+    pub fn effects_carried(&mut self, order: &[usize]) {
+        let keep = |t: &mut Target| match t {
+            Target::Instrument { id } => match crate::studio::effects::carried(id, order) {
+                Some(new) => {
+                    *id = new;
+                    true
+                }
+                None => false,
+            },
+            _ => true,
+        };
+        self.automation.retain_mut(|l| keep(&mut l.target));
+        self.mods.iter_mut().for_each(|m| m.routes.retain_mut(|r| keep(&mut r.target)));
+        let clips = self.clips.iter_mut().chain(self.slots.iter_mut().map(|s| &mut s.clip));
+        clips.for_each(|c| c.carries.retain_mut(|l| keep(&mut l.target)));
+    }
     pub fn lane(&self, t: &Target) -> Option<&Lane> {
         self.automation.iter().find(|l| &l.target == t)
     }

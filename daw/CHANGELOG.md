@@ -2,6 +2,12 @@
 
 ## 0.3.0
 
+- A second filter, on the Studio's Light page: press Add another filter, and 1 and 2 choose the one you're working on.
+  The second hears what the first lets through (In a row), or each hears the whole sound (Side by side).
+- All of a sound's own effects have a page in the Studio, Effects: up to twelve, in the order the sound goes through
+  them. Add one from the list, drag it before or after another, and turn all of its dials, which can move by
+  themselves as the rest do. One can be on only the lows, the middle, the highs, the centre or the sides. What's drawn
+  or moved for an effect goes along when it's put somewhere else.
 - Any of the synth's dials in the Studio can move by itself, as the wave does: press its name, and choose what moves
   it. How far it goes is under its line, with a dot where it is now. Each has a motion of its own, so several go at
   once, and the Motion page lists what else is moving, to go to. How a note begins and ends can follow how hard you

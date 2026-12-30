@@ -844,6 +844,8 @@ pub enum Message {
     StudioMoves(usize),
     StudioGo(crate::studio::Page, usize, usize),
     StudioShape(shaping::ShapeDo),
+    StudioFilter(studio::FilterDo),
+    StudioEffect(chain::EffectDo),
     /// The same, of a wave that isn't the one being worked on.
     StudioWaveOf(usize, waves::WaveDo),
     /// A recording chopped into pieces or put back together, and a piece to hear.

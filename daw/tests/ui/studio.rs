@@ -298,6 +298,106 @@ fn drawn_motion_and_dials_that_move() {
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
 
+/// Two filters, and the effects in order.
+#[test]
+fn filters_and_effects_in_the_studio() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::model::{Lane, Target};
+    use prismo_daw::studio::{self, Page, effects, mover};
+    use prismo_daw::ui::chain::EffectDo;
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(None)));
+    let id = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(id));
+    let _ = app.update(Message::SetView(View::Studio));
+    let _ = app.update(Message::StudioPage(Page::Light));
+    let inst = |app: &App| app.set.track(id).unwrap().instrument.clone();
+    let click = |app: &mut App, what: &str| {
+        let _ = drive(app, |ui| {
+            let _ = ui.click(what).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        });
+    };
+    let small_shot = |app: &mut App, name: &str| {
+        let small = Size::new(1100.0, 700.0);
+        let _ = app.update(Message::Resized(small));
+        let mut ui = Simulator::with_size(settings(), small, app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/{name}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("{name}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+        drop(ui);
+        let _ = app.update(Message::Resized(SIZE));
+    };
+    // A second filter, with dials and movement of its own.
+    let first = inst(&app).at("f1_cutoff", 0.0);
+    click(&mut app, "Add another filter");
+    assert!(studio::two_filters(&inst(&app)));
+    let _ = app.update(Message::StudioTurn(vec![(0, 0.5), (3, 0.4)]));
+    let _ = app.update(Message::Released);
+    click(&mut app, "Back and forth");
+    let i = inst(&app);
+    assert_eq!(i.at("f1_cutoff", 0.0), first, "the first is as it was");
+    assert!((i.at("f2_cutoff", 0.0) - 632.0).abs() < 10.0, "{}", i.at("f2_cutoff", 0.0));
+    assert!(mover::lfo(&i, mover::to(&i, Page::Light, 1, 0).unwrap()).is_some());
+    assert_eq!(mover::mover(&i, mover::to(&i, Page::Light, 0, 0).unwrap()), mover::Mover::Nothing);
+    shot(&app, "two-filters");
+    small_shot(&mut app, "two-filters-small");
+    click(&mut app, "Side by side");
+    assert_eq!(inst(&app).at("route", 0.0), 1.0);
+    click(&mut app, "Take it out");
+    assert!(!studio::two_filters(&inst(&app)));
+    // Effects: none yet, then a few.
+    let _ = app.update(Message::StudioPage(Page::Effects));
+    shot(&app, "effects-none");
+    for kind in ["distortion", "delay", "reverb"] {
+        let _ = app.update(Message::StudioEffect(EffectDo::Add(kind)));
+    }
+    assert_eq!(app.studio.effect, 3);
+    let _ = app.update(Message::StudioEffect(EffectDo::Of(1)));
+    click(&mut app, "Each note");
+    let _ = app.update(Message::StudioTurn(vec![(effects::MORE, 0.7)]));
+    let _ = app.update(Message::Released);
+    click(&mut app, "Highs");
+    assert_eq!(inst(&app).at("fx1_place", 0.0), 5.0);
+    let lane = Lane { target: Target::Instrument { id: "fx1_a".into() }, points: vec![], on: true };
+    app.set.track_mut(id).unwrap().automation.push(lane);
+    shot(&app, "effects");
+    small_shot(&mut app, "effects-small");
+    // Dragged past the others: it's last, still what's worked on, and what moves it and what's
+    // drawn for it are there too.
+    let before = inst(&app);
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(300.0, 360.0));
+        let p = Point::new(780.0, 370.0);
+        ui.point_at(p);
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+        release(ui, p);
+    });
+    let i = inst(&app);
+    let names = |i: &Instrument| effects::chain(i).into_iter().map(|n| effects::name(i, n)).collect::<Vec<_>>();
+    assert_eq!(names(&i), ["Delay", "Reverb", "Distortion"]);
+    assert_eq!((app.studio.effect, i.at("fx3_place", 0.0)), (3, 5.0));
+    assert!(matches!(mover::mover(&i, mover::to(&i, Page::Effects, 3, 0).unwrap()), mover::Mover::Note(_)));
+    assert_eq!(app.set.track(id).unwrap().automation[0].target, Target::Instrument { id: "fx3_a".into() });
+    let _ = app.update(Message::Undo);
+    assert_eq!(inst(&app), before);
+    let _ = app.update(Message::StudioEffect(EffectDo::Of(1)));
+    click(&mut app, "Later");
+    assert_eq!(names(&inst(&app)), ["Delay", "Distortion", "Reverb"]);
+    click(&mut app, "Take it out");
+    assert_eq!(names(&inst(&app)), ["Delay", "Reverb"]);
+    assert!(app.set.track(id).unwrap().automation.is_empty());
+    // All there's room for.
+    for d in effects::all().chain(effects::all()).take(10) {
+        let _ = app.update(Message::StudioEffect(EffectDo::Add(d.kind)));
+    }
+    assert_eq!(effects::chain(&inst(&app)).len(), effects::MOST);
+    small_shot(&mut app, "effects-full-small");
+    shot(&app, "effects-full");
+    let _ = app.update(Message::StudioPage(Page::Motion));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
 /// A recording in place of a table: as it is, as a cloud, or its tone.
 #[test]
 fn a_wave_made_from_a_recording() {

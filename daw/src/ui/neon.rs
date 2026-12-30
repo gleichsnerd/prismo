@@ -33,6 +33,7 @@ pub fn hue(p: Page) -> Color {
         Page::Shape => color!(0xff2d78),
         Page::Motion => color!(0x2bff9a),
         Page::Space => color!(0x5b8cff),
+        Page::Effects => color!(0xffd23f),
         Page::Blend => color!(0xff4be1),
         Page::Player => color!(0xffe600),
         Page::Tape => color!(0xff8a1f),

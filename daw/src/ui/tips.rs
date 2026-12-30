@@ -154,6 +154,27 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         }
         StudioMoves(_) => ("What moves this dial by itself", ""),
         StudioGo(..) => ("Something moves this by itself. Go to it", ""),
+        StudioFilter(d) => {
+            use super::studio::FilterDo::*;
+            match d {
+                Of(_) => ("Work on this filter", ""),
+                Another => ("A second filter: two kinds at once, or one after the other", ""),
+                TakeOut => ("Take this filter out of the sound", ""),
+                Beside(false) => ("The second hears what the first lets through", ""),
+                Beside(true) => ("Each hears the whole sound, and both are heard", ""),
+            }
+        }
+        StudioEffect(d) => {
+            use super::chain::EffectDo::*;
+            match d {
+                Of(_) => ("Work on this effect", ""),
+                TakeOut => ("Take this effect out of the sound", ""),
+                Earlier => ("The sound goes through it sooner", ""),
+                Later => ("The sound goes through it later", ""),
+                On(x) => (crate::studio::effects::PLACES.iter().find(|p| p.1 == *x).map_or("", |p| p.2), ""),
+                Add(_) | Put(..) => ("", ""),
+            }
+        }
         StudioShape(d) => {
             use super::shaping::ShapeDo::*;
             match d {
