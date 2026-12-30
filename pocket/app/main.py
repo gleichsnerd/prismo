@@ -677,7 +677,8 @@ GUIDE = (("L1  R1", "the pages: Song, Grid, Notes, Sound, Mix"), ("Sticks", "the
 @component
 def Guide():
     app = use_app()
-    return Screen(List(list(GUIDE), index=0, on_select=lambda i: app.pop()), title="What the buttons do", hints="A back")
+    at, set_at = use_state(0)
+    return Screen(List(list(GUIDE), index=at, on_change=set_at, on_select=lambda i: app.pop()), title="What the buttons do", hints="A back")
 
 
 def places(d) -> list:
@@ -802,38 +803,44 @@ def Effects(d):
     """Akai effects and their programs, one to go after this track."""
     app, v = use_app(), d.voice
     rows = [("None", "", None, 0)] + [(q["name"], p.name, p.uid, n) for p in d.rack.all(True) for n, q in enumerate(p.programs)]
-    here = next((i for i, x in enumerate(rows) if v.fx and x[2:] == (v.fx["uid"], v.fx["program"])), 0)
+    at, set_at = use_state(next((i for i, x in enumerate(rows) if v.fx and x[2:] == (v.fx["uid"], v.fx["program"])), 0))
 
     def go(i):
         d.use_fx(v, rows[i][2], rows[i][3])
         app.pop()
-    return Screen(List([(x[0], x[1]) for x in rows], index=here, on_select=go), title=f"An effect after track {v.i + 1}",
+    return Screen(List([(x[0], x[1]) for x in rows], index=at, on_change=set_at, on_select=go), title=f"An effect after track {v.i + 1}",
                   hints="A put it there   B back   its dials are on Mix")
+
+
+def songs(app) -> list:
+    """The songs there are, the last one changed first: [(name, how it's kept)]."""
+    kept = {f.stem: f.stat().st_mtime for f in app.projects_dir.glob("*.json")}
+    loose = {f.stem: f.stat().st_mtime for f in app.autosave.dir.glob("*.json")}
+    names = sorted({**loose, **kept}, key=lambda n: -max(kept.get(n, 0), loose.get(n, 0)))
+    return [(n, "not saved yet" if n not in kept else "with changes not saved" if loose.get(n, 0) > kept[n] else "") for n in names]
 
 
 @component
 def Songs(d):
     app = use_app()
-    kept = {f.stem: f for f in app.projects_dir.glob("*.json")}
-    loose = {f.stem: f for f in app.autosave.dir.glob("*.json")}
-    changed = {n for n, f in loose.items() if n not in kept or f.stat().st_mtime > kept[n].stat().st_mtime}
-    files = sorted({**loose, **kept}.items(), key=lambda x: -max(f[x[0]].stat().st_mtime for f in (kept, loose) if x[0] in f))
-    rows = [(n, "not saved yet" if n not in kept else "with changes not saved" if n in changed else "") for n, _f in files]
+    rows, _ = use_state(lambda: songs(app))         # as they were when it opened: saving one meanwhile doesn't move them
+    at, set_at = use_state(0)
 
     def go(i):
-        name = files[i][0]
+        name = rows[i][0]
         d.stop()
         app.autosave.save()                     # what's open now can be come back to, and may be what's asked for
         app.autosave.settle()
-        if name in kept:
-            app._load_guarded(kept[name])
-        auto = app.autosave.newer_than(app.projects_dir / f"{name}.json")
+        kept = app.projects_dir / f"{name}.json"
+        if kept.is_file():
+            app._load_guarded(kept)
+        auto = app.autosave.newer_than(kept)
         if auto is not None:
             app.project_name = name
             app.autosave.recover(auto)
         app.pop()
         app.pop()
-    return Screen(List(rows or [("No songs kept yet", "")], index=0, on_select=go if files else lambda i: app.pop()),
+    return Screen(List(rows or [("No songs kept yet", "")], index=at, on_change=set_at, on_select=go if rows else lambda i: app.pop()),
                   title="Open a song", hints="A open   B back")
 
 

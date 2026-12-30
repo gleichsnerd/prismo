@@ -4,6 +4,7 @@ by hand, copying, undo all the way back, songs that come back as they were,
 the mix, a set for Prismo, and a lot of buttons pressed at random.
 make test        (in pocket/)
 """
+import ast
 import ctypes
 import importlib.util
 import json
@@ -1695,6 +1696,24 @@ class Tracks(unittest.TestCase):
         self.press("A")
         self.assertEqual(self.app.project_name, "Mine")
         self.assertTrue(self.d.voices[1].lanes[0].steps[1].on)
+
+    def test_any_song_can_be_opened(self):
+        for name in ("One", "Two", "Three"):
+            self.app.save(name)
+            time.sleep(.02)
+        for buttons, name in (("DOWN DOWN A", "One"), ("UP UP A", "Two"), ("A", "Three")):
+            self.app.push(pt.Settings(self.d))
+            self.app.push(pt.Songs(self.d))
+            self.app._draw(time.monotonic())
+            self.press(*buttons.split())
+            self.assertEqual(self.app.project_name, name)
+
+    def test_every_list_moves(self):
+        """A list told where its cursor is has to be told where it goes, or up and down do nothing."""
+        source = Path(pt.__file__).read_text()
+        for call in (n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "List"):
+            said = {k.arg for k in call.keywords}
+            self.assertTrue("index" not in said or "on_change" in said, f"main.py:{call.lineno}")
 
     def test_an_edit_to_many_steps_is_undone_at_once(self):
         self.blank()
