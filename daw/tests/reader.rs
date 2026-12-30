@@ -101,6 +101,13 @@ fn pages() -> Vec<(String, App)> {
         let _ = a.update(Message::SetTab(Tab::Devices));
         let _ = a.update(Message::AddMod(t, false));
     });
+    add("an effect's two settings", &|a| {
+        let t = a.set.tracks[0].id;
+        let d = a.set.add_device(t, "delay").unwrap();
+        for m in [Message::Compare(d), Message::DeviceParam(d, 0, 0.9), Message::Released] {
+            let _ = a.update(m);
+        }
+    });
     add("song's changes", &|a| {
         let _ = a.update(Message::SetTab(Tab::Song));
         let _ = a.update(Message::AddMeter);

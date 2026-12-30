@@ -37,6 +37,7 @@ fn something_of_everything() -> Set {
         let _ = app.update(message);
     }
     let mut set = app.set;
+    set.tracks[0].devices[0].swap();
     set.tracks[0].lane_mut(&Target::Volume).points.push(Point { beat: 1.0, value: -3.0, bend: 0.0 });
     set
 }

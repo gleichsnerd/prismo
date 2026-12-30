@@ -26,6 +26,9 @@ impl App {
             }
             Message::RemoveDevice(id) => self.remove_device(id),
             Message::DeviceOn(id) => self.toggle_device(id),
+            Message::Compare(id) => self.compare(id),
+            Message::CompareCopy(id) => self.copy_to_other(id),
+            Message::CompareKeep(id) => self.keep_heard(id),
             Message::MoveDevice(id, by) => self.move_device(id, by),
             Message::DeviceParam(id, p, v) => self.set_device_param(id, p, v),
             Message::Sidechain(id, label) => self.set_sidechain(id, label),
@@ -181,6 +184,101 @@ impl App {
                 d.on = !d.on;
             }
         });
+    }
+
+    /// Go to an effect's other settings. Going there and straight back leaves nothing to undo, or the
+    /// history would be full of it.
+    fn compare(&mut self, id: u64) {
+        self.capture_compared(id);
+        let Some((track, d)) = self.set.device(id) else { return };
+        let (track, on, new) = (track.id, d.on, d.other.is_none());
+        let swap = |s: &mut Set| {
+            if let Some(d) = s.device_mut(id) {
+                d.swap();
+            }
+        };
+        self.step_done();
+        let back = !new
+            && self.compared.take() == Some((id, self.edits))
+            && self.history.names().next().is_some_and(|n| *n == self.doing);
+        if back {
+            self.quietly(swap);
+            self.history.forget_last();
+            self.dirty = true;
+            self.edits += 1;
+        } else {
+            self.edit(swap);
+            self.compared = (!new).then_some((id, self.edits));
+        }
+        if new {
+            // It may have been asked for by name, with something else on show.
+            (self.track, self.tab, self.panel) = (Some(track), Tab::Devices, true);
+        }
+        let Some((_, d)) = self.set.device(id) else { return };
+        let (heard, _) = d.letters();
+        self.status = if !on {
+            format!("This is {heard}, but the effect's off. Turn it on to hear it")
+        } else if new {
+            "This is B, and starts the same as A. Change it, then press A or B to go back and forth".into()
+        } else if self.is_same(d) {
+            format!("This is {heard}. A and B are the same so far: change one of them")
+        } else {
+            format!("This is {heard}")
+        };
+    }
+
+    fn copy_to_other(&mut self, id: u64) {
+        self.capture_compared(id);
+        self.edit(|s| {
+            if let Some(d) = s.device_mut(id)
+                && let Some(o) = &mut d.other
+            {
+                o.params.clone_from(&d.params);
+                o.state.clone_from(&d.state);
+            }
+        });
+        if let Some((heard, other)) = self.set.device(id).map(|(_, d)| d.letters()) {
+            self.status = format!("{other} is the same as {heard} now. Undo brings back what it was");
+        }
+    }
+
+    fn keep_heard(&mut self, id: u64) {
+        self.capture_compared(id);
+        let Some((heard, other)) = self.set.device(id).map(|(_, d)| d.letters()) else { return };
+        self.edit(|s| {
+            if let Some(d) = s.device_mut(id) {
+                d.other = None;
+            }
+        });
+        self.status = format!("Kept {heard}. Undo brings {other} back");
+    }
+
+    /// A plugin keeps its settings to itself: have them in the song before they're put by.
+    fn capture_compared(&mut self, id: u64) {
+        let Some(p) = self.plugins.get(&id) else { return };
+        // What's been turned in its own window, too. What a line or an LFO moves rests where it did.
+        if self.player.is_some()
+            && let Some((t, _)) = self.set.device(id)
+        {
+            let moved = panel::effects::moving(t, id);
+            let is: Vec<(usize, f32)> =
+                p.params.iter().enumerate().filter_map(|(i, q)| Some((i, p.value(q.id)?))).collect();
+            if let Some(d) = self.set.device_mut(id) {
+                for (i, v) in is.into_iter().filter(|(i, _)| !moved.contains(i)) {
+                    if let Some(x) = d.params.get_mut(i) {
+                        *x = v;
+                    }
+                }
+            }
+        }
+        self.capture_states();
+    }
+
+    /// The same for every one being compared, before Undo or Redo puts another song in this one's place.
+    pub(super) fn capture_all_compared(&mut self) {
+        let devices = self.set.all_tracks().flat_map(|t| &t.devices);
+        let ids: Vec<u64> = devices.filter(|d| d.other.is_some()).map(|d| d.id).collect();
+        ids.into_iter().for_each(|id| self.capture_compared(id));
     }
 
     fn move_device(&mut self, id: u64, by: i32) {

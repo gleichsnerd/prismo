@@ -6,6 +6,10 @@
   choose some, and they come with their sounds, effects, layers, notes, automation and recordings, and the shared
   effects they go through. Or only their sounds, to play something new on. From Prismo's songs, Ableton Live sets
   and DAWprojects. It says what they listened to that isn't coming.
+- Compare two ways of setting an effect: A/B, on its card. B starts as a copy of A; change it, and press A or B to go
+  back and forth as the song plays. Copy one to the other to go on from there, or keep the one you like. Both are
+  saved with the song. Other makers' plugins have it too. A line drawn for a control moves it in both, and what a
+  compressor listens to is the same for both.
 - Find sounds like one you have, by what they sound like and not what they're called: More like it, beside a sound
   file in Browse, or Find sounds like it, in the menu of a recording or of a kit's drum. The nearest are first, and
   any of them can take that one's place, just as loud: in one clip, everywhere the song plays it, or as that drum.

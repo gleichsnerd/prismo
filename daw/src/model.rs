@@ -853,6 +853,43 @@ pub struct Device {
     /// ends the split).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<u8>,
+    /// Its other settings, while two are being compared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<Box<Other>>,
+}
+
+/// The settings an effect isn't using, of the two being compared. Where it is, whether it's on and
+/// what it listens to are the same for both.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Other {
+    /// Whether these are A, and what's heard is B.
+    #[serde(default)]
+    pub a: bool,
+    pub params: Vec<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+}
+
+impl Device {
+    /// Hear its other settings, and put these by. With none yet, they begin as a copy of these.
+    pub fn swap(&mut self) {
+        let o = self.other.get_or_insert_with(|| {
+            Box::new(Other { a: false, params: self.params.clone(), state: self.state.clone() })
+        });
+        o.a = !o.a;
+        std::mem::swap(&mut o.params, &mut self.params);
+        std::mem::swap(&mut o.state, &mut self.state);
+    }
+
+    /// Whether it's B that's heard.
+    pub fn is_b(&self) -> bool {
+        self.other.as_ref().is_some_and(|o| o.a)
+    }
+
+    /// The letter of the settings that are heard, and of the others.
+    pub fn letters(&self) -> (&'static str, &'static str) {
+        if self.is_b() { ("B", "A") } else { ("A", "B") }
+    }
 }
 
 /// A send from a track to a return track.
@@ -1946,7 +1983,16 @@ impl Set {
         {
             params[mix] = params[mix].max(0.3);
         }
-        t.devices.push(Device { id, kind: kind.into(), params, on: true, sidechain: None, state: None, part: None });
+        t.devices.push(Device {
+            id,
+            kind: kind.into(),
+            params,
+            on: true,
+            sidechain: None,
+            state: None,
+            part: None,
+            other: None,
+        });
         Some(id)
     }
 
@@ -1978,6 +2024,7 @@ impl Set {
                 sidechain: None,
                 state: None,
                 part: Some(part),
+                other: None,
             },
         );
         Some(id)
@@ -2214,6 +2261,13 @@ impl History {
         self.redo_names.clear();
         self.redo_to.clear();
         self.redo_files.clear();
+    }
+    /// The last step's been put back by hand: it's no step any more.
+    pub fn forget_last(&mut self) {
+        self.undo.pop();
+        self.undo_names.pop();
+        self.undo_to.pop();
+        self.undo_files.pop();
     }
     /// The last step put another song in place of the one kept in `file`.
     pub fn was_in(&mut self, file: File) {

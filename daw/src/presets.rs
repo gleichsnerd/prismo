@@ -405,7 +405,7 @@ fn made(kind: &str, set: Set) -> Option<Device> {
         let i = find(&spec.params, label)?;
         params[i] = value(&spec.params[i], *v)?;
     }
-    Some(Device { id: 0, kind: kind.into(), params, on: true, sidechain: None, state: None, part })
+    Some(Device { id: 0, kind: kind.into(), params, on: true, sidechain: None, state: None, part, other: None })
 }
 
 /// The ready-made settings an effect has, by name.
@@ -467,7 +467,8 @@ pub fn keep(kind: Option<&str>, name: &str, devices: &[Device]) -> Result<(), St
     // What one listens to is a track of this song's, and means nothing in another. One effect by itself is no
     // part of anything.
     let part = |d: &Device| d.part.filter(|_| kind.is_none());
-    let devices = devices.iter().map(|d| Device { id: 0, sidechain: None, part: part(d), ..d.clone() }).collect();
+    let devices =
+        devices.iter().map(|d| Device { id: 0, sidechain: None, part: part(d), other: None, ..d.clone() }).collect();
     let text = serde_json::to_string_pretty(&Kept { name: name.into(), devices }).map_err(|e| e.to_string())?;
     let file = file(kind, name);
     let part = file.with_extension("part");

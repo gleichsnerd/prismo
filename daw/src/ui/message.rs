@@ -504,6 +504,12 @@ pub enum Message {
     AddDevice(u64, String),
     RemoveDevice(u64),
     DeviceOn(u64),
+    /// Hear an effect's other settings (A or B). With none yet, they begin as these.
+    Compare(u64),
+    /// Make the settings that aren't heard the same as those that are.
+    CompareCopy(u64),
+    /// Keep the settings that are heard, and be done comparing.
+    CompareKeep(u64),
     MoveDevice(u64, i32),
     DeviceParam(u64, usize, f32),
     Sidechain(u64, String),

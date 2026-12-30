@@ -487,6 +487,50 @@ fn sends_in_plain_words() {
     assert!(app.set.tracks[0].sends.is_empty());
 }
 
+/// Two ways of setting an effect, by its buttons.
+#[test]
+fn comparing_an_effect() {
+    let mut app = App::new(Set::demo(), None, false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::SelectTrack(bass));
+    let _ = app.update(Message::AddDevice(bass, "Reverb".into()));
+    let _ = app.update(Message::AddDevice(bass, "Compressor".into()));
+    let d = app.set.track(bass).unwrap().devices[0].id;
+    let is = |app: &App| app.set.device(d).unwrap().1.clone();
+    let a = is(&app).params;
+    shot(&app, "ab-before");
+    let _ = app.update(Message::Compare(d));
+    shot(&app, "ab-same");
+    let _ = app.update(Message::DeviceParam(d, 0, 0.9));
+    let _ = app.update(Message::Released);
+    shot(&app, "ab-two");
+    let press = |app: &mut App, name: &str| {
+        let _ = drive(app, |ui| {
+            let _ = ui.click(name).unwrap();
+        });
+    };
+    press(&mut app, "A");
+    assert_eq!(is(&app).params, a);
+    press(&mut app, "A");
+    assert_eq!(is(&app).params[0], 0.9);
+    press(&mut app, "B");
+    press(&mut app, "Copy to B");
+    assert_eq!(is(&app).other.unwrap().params, a);
+    press(&mut app, "Keep A");
+    assert_eq!((is(&app).params, is(&app).other), (a, None));
+    for (kind, has) in [("tuner", false), ("spectrum", false), ("looper", false), ("split", false), ("eq4", true)] {
+        let _ = app.update(Message::AddDevice(app.set.tracks[2].id, kind.into()));
+        let offered = Simulator::with_size(settings(), SIZE, app.view()).find("A/B").is_ok();
+        assert_eq!(offered, has, "{kind}");
+    }
+    // The tallest has room for it.
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let _ = app.update(Message::AddDevice(app.track.unwrap(), "eq4".into()));
+    let d = app.set.track(app.track.unwrap()).unwrap().devices[0].id;
+    let _ = app.update(Message::Compare(d));
+    shot(&app, "ab-eq");
+}
+
 /// An effect's knob that couldn't be heard says why, or is made to be.
 #[test]
 fn effects_say_why_theyre_quiet() {

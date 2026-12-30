@@ -122,6 +122,10 @@ pub struct App {
     /// What each track's running engine was made from, and the devices the player has.
     sent: HashMap<u64, Instrument>,
     sent_devices: HashSet<u64>,
+    /// Whether it's B that each plugin effect has been given, of two settings being compared.
+    sent_b: HashMap<u64, bool>,
+    /// The effect last gone back and forth between A and B on, and how many edits there had been.
+    compared: Option<(u64, u64)>,
     /// Where each box outside is plugged in and how long it takes, as the player has it.
     boxes: std::collections::HashMap<u64, [u32; 2]>,
     pub plan: Plan,
@@ -509,6 +513,8 @@ impl App {
             making: HashSet::new(),
             sent: HashMap::new(),
             sent_devices: HashSet::new(),
+            sent_b: HashMap::new(),
+            compared: None,
             boxes: Default::default(),
             plan: Plan::default(),
             playhead: 0.0,
@@ -824,6 +830,7 @@ impl App {
     }
 
     fn after_history(&mut self) {
+        self.compared = None;
         self.selected.retain(|c| self.set.clip(*c).is_some());
         if self.open.is_some_and(|c| self.set.clip(c).is_none()) {
             self.open = None;

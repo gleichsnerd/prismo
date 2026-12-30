@@ -26,6 +26,16 @@ pub(super) fn moved(t: &Track) -> impl Iterator<Item = &Target> {
     t.mods.iter().filter(|m| m.on).flat_map(|m| &m.routes).map(|r| &r.target)
 }
 
+/// Which of an effect's controls a line or something else moves.
+pub(in crate::ui) fn moving(t: &Track, id: u64) -> Vec<usize> {
+    let lines = t.automation.iter().filter(|l| !l.points.is_empty()).map(|l| &l.target);
+    let of = |g: &Target| match *g {
+        Target::Device { device, param } if device == id => Some(param),
+        _ => None,
+    };
+    lines.chain(moved(t)).filter_map(of).collect()
+}
+
 pub(super) const EFFECTS_W: f32 = 340.0;
 
 pub(super) const READY_W: f32 = 400.0;
@@ -79,6 +89,14 @@ pub(super) fn looper_face<'a>(id: u64, col: iced::Color) -> Element<'a, Message>
     .into()
 }
 
+/// Whether an effect has settings to compare. One that only shows something hasn't, a looper's are what it
+/// has recorded, and a box outside is how it's plugged in. A split's are those of the effects in it.
+pub(in crate::ui) fn comparable(d: &Device) -> bool {
+    !matches!(d.kind.as_str(), "looper" | "outside" | "split")
+        && (d.kind.starts_with("clap:")
+            || crate::devices::spec(&d.kind).is_some_and(|s| !s.analyzer && s.params.iter().any(|p| !p.hidden)))
+}
+
 pub(super) fn device_width(kind: &str) -> f32 {
     if kind == "spectrum" {
         return 380.0;
@@ -90,7 +108,7 @@ pub(super) fn device_width(kind: &str) -> f32 {
     let knobs = (if shown > 8 { 5.0 } else { 4.0 }) * (widgets::KNOB_W + 2.0) + 20.0;
     // And room for its name beside all its buttons.
     let name = crate::devices::spec(kind).map_or(0, |s| s.name.chars().count());
-    knobs.max(name as f32 * 7.8 + 262.0)
+    knobs.max(name as f32 * 7.8 + 302.0)
 }
 
 pub(super) const NOTE_FX_W: f32 = 176.0;
@@ -658,21 +676,18 @@ impl App {
         if self.plugins.contains_key(&id) {
             head = head.push(small("Window", false, MINT(), Message::PluginWindow(id))).push(self.preset_picker(id));
         }
-        let automated: Vec<usize> =
-            t.automation
-                .iter()
-                .filter(|l| !l.points.is_empty())
-                .map(|l| &l.target)
-                .chain(moved(t))
-                .filter_map(|g| {
-                    if let Target::Device { device, param } = *g { (device == id).then_some(param) } else { None }
-                })
-                .collect();
+        let automated = moving(t, id);
         let visible: Vec<(usize, &ParamSpec)> = spec.params.iter().enumerate().filter(|(_, p)| !p.hidden).collect();
         if !self.plugins.contains_key(&id) && !visible.is_empty() && d.kind != "looper" {
             head = head.push(self.fx_picker(of, Some(&d.kind), "Presets"));
         }
+        if comparable(d) && d.other.is_none() {
+            head = head.push(small("A/B", false, AMBER(), Message::Compare(id)));
+        }
         let mut body = column![head].spacing(6);
+        if d.other.is_some() {
+            body = body.push(self.compare_row(d));
+        }
         if self.keeping_fx.as_ref().is_some_and(|k| k.0 == of) {
             body = body.push(self.fx_name(Some(&d.kind)));
         }
@@ -806,6 +821,24 @@ impl App {
             body = body.push(scrollable(grid).height(Length::Fixed((KNOB_H + 2.0) * rows.len().min(3) as f32)));
         }
         self.effect_card(body.into(), &d.kind)
+    }
+
+    /// The two settings being compared: which is heard, and what to do with them. Either letter goes to the
+    /// other, so that it can be done over and over without looking.
+    fn compare_row<'a>(&self, d: &Device) -> Element<'a, Message> {
+        let id = d.id;
+        let (heard, other) = d.letters();
+        let mut r = row![
+            small("A", heard == "A", AMBER(), Message::Compare(id)),
+            small("B", heard == "B", AMBER(), Message::Compare(id)),
+            Space::new().width(Fill),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        if !self.is_same(d) {
+            r = r.push(small(format!("Copy to {other}"), false, VIOLET(), Message::CompareCopy(id)));
+        }
+        r.push(small(format!("Keep {heard}"), false, MINT(), Message::CompareKeep(id))).into()
     }
 
     /// Settings to choose from: one's own, then the ready-made.

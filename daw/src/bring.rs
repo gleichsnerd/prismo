@@ -145,7 +145,7 @@ pub struct Brought {
 
 /// Whether two shared effects would sound the same.
 fn same_effects(a: &[Device], b: &[Device]) -> bool {
-    let plain = |d: &Device| Device { id: 0, sidechain: None, ..d.clone() };
+    let plain = |d: &Device| Device { id: 0, sidechain: None, other: None, ..d.clone() };
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| plain(a) == plain(b))
 }
 

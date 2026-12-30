@@ -6,7 +6,7 @@
 mod bring;
 mod browse;
 mod clip;
-mod effects;
+pub(in crate::ui) mod effects;
 mod export;
 mod find;
 mod history;

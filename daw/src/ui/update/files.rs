@@ -433,6 +433,7 @@ impl App {
             Some("") => format!("Undone. Redo ({}) does it again", tips::keys("Shift+Cmd+Z")),
             Some(w) => format!("Undone: {w}. Redo ({}) does it again", tips::keys("Shift+Cmd+Z")),
         };
+        self.capture_all_compared();
         if let Some(s) = self.history.undo(&self.to_keep(self.set.clone())) {
             let seen = self.notes_seen();
             self.set = s;
@@ -455,6 +456,7 @@ impl App {
             Some("") => "Done again".into(),
             Some(w) => format!("Done again: {w}"),
         };
+        self.capture_all_compared();
         if let Some(s) = self.history.redo(&self.to_keep(self.set.clone())) {
             let seen = self.notes_seen();
             self.set = s;

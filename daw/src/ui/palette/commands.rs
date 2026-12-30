@@ -404,6 +404,14 @@ fn less_of(track: &Track, list: &mut List) {
             let less = Message::LessOf(device.id, param, now * 0.6);
             list.add(format!("Less {}: turn it down, on this track", spec.name), less);
         }
+        if ui::panel::effects::comparable(device) {
+            let what = if device.other.is_some() {
+                "hear its other settings"
+            } else {
+                "try other settings, and go back and forth"
+            };
+            list.add(format!("Compare {} (A/B): {what}", spec.name), Message::Compare(device.id));
+        }
         let off = format!("Take off {}: remove the effect from this track", spec.name);
         list.add(off, Message::RemoveDevice(device.id));
     }

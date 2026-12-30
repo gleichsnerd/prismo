@@ -135,6 +135,7 @@ impl App {
     pub(super) fn sync(&mut self) {
         self.stale = true;
         self.plan = plan::plan(&self.set);
+        self.load_compared();
         // An audio track armed: now there's a use for the input.
         let comes_back = |t: &crate::model::Track| {
             matches!(t.instrument, Instrument::Gear { hear: Some(_), .. })
@@ -308,6 +309,29 @@ impl App {
             self.status = "The audio thread is behind".into();
         }
         self.fetch_fonts(wanted);
+    }
+
+    /// Plugins whose other settings (A or B) are to be heard now are given them, whether it was a
+    /// button that said so or Undo.
+    fn load_compared(&mut self) {
+        use base64::Engine as _;
+        for d in self.set.all_tracks().flat_map(|t| &t.devices) {
+            // (One that's yet to be loaded will be with what's to be heard.)
+            let was = self.sent_b.insert(d.id, d.is_b());
+            if was.is_some_and(|b| b != d.is_b())
+                && let Some(p) = self.plugins.get(&d.id)
+                && let Some(state) = &d.state
+                && let Ok(state) = base64::engine::general_purpose::STANDARD.decode(state)
+            {
+                p.load_state(&state);
+            }
+        }
+    }
+
+    /// Whether an effect's two settings are the same, as far as can be told: a plugin may have more
+    /// than it shows.
+    pub(super) fn is_same(&self, d: &crate::model::Device) -> bool {
+        !self.plugins.contains_key(&d.id) && d.other.as_ref().is_some_and(|o| o.params == d.params)
     }
 
     /// Put a track's instrument controls a modulator moved back where they rest (after it stops

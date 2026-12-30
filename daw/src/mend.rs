@@ -189,7 +189,8 @@ fn instrument(inst: &mut Instrument) {
 
 fn device(d: &mut Device) {
     let specs = crate::devices::spec(&d.kind).map_or(&[][..], |s| &s.params);
-    for (i, v) in d.params.iter_mut().enumerate() {
+    let other = d.other.iter_mut().flat_map(|o| o.params.iter_mut().enumerate());
+    for (i, v) in d.params.iter_mut().enumerate().chain(other) {
         match specs.get(i) {
             Some(s) => v.within(s.min, s.max, s.def),
             None => v.within(f32::MIN, f32::MAX, 0.0),
