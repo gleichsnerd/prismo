@@ -208,16 +208,14 @@ pub fn recording(path: &str, rate: f32) -> Result<Arc<crate::pool::Audio>, Strin
     Ok(a)
 }
 
-/// Find a song's instruments' recordings if its folder has moved: beside it, by name. Says
-/// which are nowhere.
+/// Find the recordings a song's instruments and effects play if its folder has moved: beside it, by
+/// name. Says which instruments' are nowhere, and which rooms.
 pub fn locate(set: &mut Set, base: &Path) -> Vec<String> {
     let mut lost = Vec::new();
-    for t in &mut set.tracks {
-        if t.kind != Kind::Instrument {
-            continue;
-        }
+    for t in set.all_tracks_mut() {
+        let sounds = if t.kind == Kind::Instrument { t.instrument.files().len() } else { 0 };
         let mut gone = false;
-        for path in t.instrument.files_mut() {
+        for (i, path) in t.files_mut().into_iter().enumerate() {
             if Path::new(&*path).exists() {
                 continue;
             }
@@ -229,7 +227,8 @@ pub fn locate(set: &mut Set, base: &Path) -> Vec<String> {
             let beside = ["Recordings", "Samples", ""].iter().map(|d| base.join(d).join(&name));
             match beside.chain(deeper).find(|p| p.is_file()) {
                 Some(p) => *path = p.to_string_lossy().into_owned(),
-                None => gone = true,
+                None if i < sounds => gone = true,
+                None => lost.push(crate::rooms::called(path)),
             }
         }
         if gone {

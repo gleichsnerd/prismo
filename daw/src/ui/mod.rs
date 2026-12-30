@@ -40,6 +40,7 @@ pub mod pictures;
 mod playing;
 mod recording;
 pub mod roll;
+pub mod room;
 mod round;
 mod said;
 pub mod say;
@@ -124,6 +125,8 @@ pub struct App {
     sent_devices: HashSet<u64>,
     /// Where each box outside is plugged in and how long it takes, as the player has it.
     boxes: std::collections::HashMap<u64, [u32; 2]>,
+    /// The room each Convolution plays through, as the player has it.
+    rooms: HashMap<u64, Option<String>>,
     pub plan: Plan,
     pub playhead: f64,
     pub playing: bool,
@@ -510,6 +513,7 @@ impl App {
             sent: HashMap::new(),
             sent_devices: HashSet::new(),
             boxes: Default::default(),
+            rooms: HashMap::new(),
             plan: Plan::default(),
             playhead: 0.0,
             playing: false,

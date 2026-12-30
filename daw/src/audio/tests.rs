@@ -1005,6 +1005,25 @@ fn effects_dont_jump_out() {
             all.push((format!("{} / {n}", d.name), crate::presets::get(Some(d.kind), n).unwrap()));
         }
     }
+    // And Convolution in a stairwell, a closet and a cathedral.
+    let mut seed = 1u32;
+    let mut files = vec![];
+    for ring in [1.5f32, 0.2, 8.0] {
+        let file = std::env::temp_dir().join(format!("prismo-jump-{ring}-{}.wav", std::process::id()));
+        let clap = (0..(ring * sr) as usize * 2).map(|i| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            ((seed >> 16) as f32 / 32768.0 - 1.0) * 10f32.powf(-3.0 * (i / 2) as f32 / sr / ring)
+        });
+        crate::pool::write_wav(&file, &clap.collect::<Vec<_>>(), 48000).unwrap();
+        let mut s = Set::default();
+        let id = s.add_track_of("x", Kind::Audio, Instrument::kit());
+        let d = s.add_device(id, "convolve").unwrap();
+        let path = file.to_string_lossy().into_owned();
+        crate::rooms::read(&path, 48000.0).unwrap();
+        s.device_mut(d).unwrap().set_room(Some(path));
+        files.push(file);
+        all.push((format!("Convolution, {ring} s"), s.track(id).unwrap().devices.clone()));
+    }
     let dry = [loud(&sung, &[]), loud(&pad, &[])];
     let mut bad = vec![];
     for (name, ds) in all {
@@ -1013,6 +1032,7 @@ fn effects_dont_jump_out() {
             bad.push(format!("{name}: {more:+.1?} dB"));
         }
     }
+    files.iter().for_each(|f| drop(std::fs::remove_file(f)));
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -2538,4 +2558,47 @@ fn the_instruments_take_what_a_player_does() {
         assert!(out.iter().all(|x| x.is_finite()), "{}", m.id);
         r.all_notes_off();
     }
+}
+
+/// Convolution with a room rings as it does: a click comes back as the room's own recording, for as long,
+/// and about as loud as the plain reverb it is without one.
+#[test]
+fn convolution_rings_like_its_room() {
+    let file = std::env::temp_dir().join(format!("prismo-convolve-{}.wav", std::process::id()));
+    // Two echoes, a third of a second and one and a quarter after the clap, each on its own side.
+    let mut x = vec![0f32; 48000 * 2 * 2];
+    x[4800 * 2] = 0.9;
+    x[4800 * 2 + 1] = 0.9;
+    x[(4800 + 16000) * 2] = 0.6;
+    x[(4800 + 60000) * 2 + 1] = 0.6;
+    crate::pool::write_wav(&file, &x, 48000).unwrap();
+    let at = crate::effects::At::still(120.0, 48000.0);
+    let ring = |room: Option<String>| {
+        let mut s = Set::default();
+        let t = s.add_track_of("x", Kind::Audio, Instrument::kit());
+        let id = s.add_device(t, "convolve").unwrap();
+        let mut d = s.device(id).unwrap().1.clone();
+        d.room = room;
+        d.params[0] = 1.0;
+        d.params[1] = 1.0;
+        (d.params[3], d.params[4]) = (0.0, 1.0);
+        let (mut r, _) = crate::devices::Running::for_device(&d, 48000.0).unwrap();
+        let mut io = vec![0f32; 48000 * 2 * 2];
+        (io[0], io[1]) = (1.0, 1.0);
+        io.chunks_mut(1024).for_each(|b| r.process(b, &d.params, None, at));
+        io
+    };
+    let io = ring(Some(file.to_string_lossy().into_owned()));
+    let loudest = |from: usize, side: usize| {
+        let far = |i: &usize| io[i * 2 + side].abs();
+        (from..from + 8000).max_by(|a, b| far(a).total_cmp(&far(b))).unwrap()
+    };
+    // The clap's a thousandth of a second in, and the effect takes 256 frames.
+    let first = loudest(0, 0);
+    assert!((256..=320).contains(&first), "{first}");
+    assert_eq!((loudest(12000, 0), loudest(56000, 1)), (first + 16000, first + 60000));
+    assert!(io[(first + 16000) * 2 + 1].abs() < 0.01 * io[(first + 16000) * 2].abs(), "it's on one side");
+    // Without one, or with one that's gone, it's what it always was.
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(ring(None), ring(Some(file.to_string_lossy().into_owned())));
 }

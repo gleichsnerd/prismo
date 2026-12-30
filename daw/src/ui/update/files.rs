@@ -808,7 +808,23 @@ impl App {
                 }
             }
         }
+        let mut rooms = vec![];
+        for d in self.set.all_tracks().flat_map(|t| &t.devices) {
+            let Some(src) = &d.room else { continue };
+            match crate::lost::bring(Path::new(src), &dir) {
+                Ok((to, copied)) => {
+                    moved += copied as usize;
+                    rooms.push((d.id, to.to_string_lossy().into_owned()));
+                }
+                Err(_) => left += 1,
+            }
+        }
         self.edit(|x| {
+            for (id, p) in rooms {
+                if let Some(d) = x.device_mut(id) {
+                    d.room = Some(p);
+                }
+            }
             for (id, i, p) in keys {
                 if let Some(f) = x.track_mut(id).and_then(|t| t.instrument.files_mut().into_iter().nth(i)) {
                     *f = p;

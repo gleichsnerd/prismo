@@ -405,7 +405,7 @@ fn made(kind: &str, set: Set) -> Option<Device> {
         let i = find(&spec.params, label)?;
         params[i] = value(&spec.params[i], *v)?;
     }
-    Some(Device { id: 0, kind: kind.into(), params, on: true, sidechain: None, state: None, part })
+    Some(Device { id: 0, kind: kind.into(), params, on: true, sidechain: None, state: None, room: None, part })
 }
 
 /// The ready-made settings an effect has, by name.

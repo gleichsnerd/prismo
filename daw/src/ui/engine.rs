@@ -145,6 +145,7 @@ impl App {
         {
             o.listen();
         }
+        self.rooms_changed();
         if self.player.is_none() {
             // No sound card: plugins still load, for their controls and windows.
             let mut want: Vec<(u64, Option<Instrument>, Option<crate::model::Device>)> = Vec::new();

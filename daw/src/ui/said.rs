@@ -186,6 +186,7 @@ pub(super) fn step_name(m: &Message) -> String {
             "Change a track's recordings"
         }
         "Drone" => "Change a drone's recordings",
+        "Room" => "Change the room",
         "KeysFromClip" => "Make a recording playable",
         "RecordFrom" => "Choose what a track records",
         "RenameMarker" => "Rename a part",

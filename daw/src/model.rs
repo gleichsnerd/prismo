@@ -849,10 +849,33 @@ pub struct Device {
     /// A plugin's saved state (base64).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    /// The recording of a room Convolution plays through (see rooms.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
     /// Which part it treats of the split before it in the chain (None: all of the sound, which
     /// ends the split).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<u8>,
+}
+
+impl Device {
+    /// Give Convolution a room, or none. The first is heard whole and as it was recorded, and without
+    /// one the knobs that shape it go back to where they came: they mean other things to a plain reverb.
+    pub fn set_room(&mut self, room: Option<String>) {
+        if room.is_some() != self.room.is_some()
+            && let Some(spec) = crate::devices::spec(&self.kind)
+        {
+            for (p, v) in spec.params.iter().zip(&mut self.params) {
+                *v = match p.label.as_str() {
+                    "Length" | "High cut" if room.is_some() => p.max,
+                    "Low cut" if room.is_some() => p.min,
+                    "Length" | "High cut" | "Low cut" => p.def,
+                    _ => continue,
+                };
+            }
+        }
+        self.room = room;
+    }
 }
 
 /// A send from a track to a return track.
@@ -1181,6 +1204,15 @@ fn no_side(s: &i8) -> bool {
 }
 
 impl Track {
+    /// The files of one's own it plays: its sound's, and its effects' rooms.
+    pub fn files(&self) -> Vec<&String> {
+        let sound = if self.kind == Kind::Instrument { self.instrument.files() } else { vec![] };
+        sound.into_iter().chain(self.devices.iter().filter_map(|d| d.room.as_ref())).collect()
+    }
+    pub fn files_mut(&mut self) -> Vec<&mut String> {
+        let sound = if self.kind == Kind::Instrument { self.instrument.files_mut() } else { vec![] };
+        sound.into_iter().chain(self.devices.iter_mut().filter_map(|d| d.room.as_mut())).collect()
+    }
     /// Where its first clip begins and its last one ends.
     pub fn span(&self) -> Option<(f64, f64)> {
         let begins = self.clips.iter().map(|c| c.start).min_by(f64::total_cmp)?;
@@ -1661,6 +1693,10 @@ impl Set {
         self.tracks.iter().chain(std::iter::once(&self.master))
     }
 
+    pub fn all_tracks_mut(&mut self) -> impl Iterator<Item = &mut Track> {
+        self.tracks.iter_mut().chain(std::iter::once(&mut self.master))
+    }
+
     pub fn new_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -1946,7 +1982,16 @@ impl Set {
         {
             params[mix] = params[mix].max(0.3);
         }
-        t.devices.push(Device { id, kind: kind.into(), params, on: true, sidechain: None, state: None, part: None });
+        t.devices.push(Device {
+            id,
+            kind: kind.into(),
+            params,
+            on: true,
+            sidechain: None,
+            state: None,
+            room: None,
+            part: None,
+        });
         Some(id)
     }
 
@@ -1977,6 +2022,7 @@ impl Set {
                 on: true,
                 sidechain: None,
                 state: None,
+                room: None,
                 part: Some(part),
             },
         );

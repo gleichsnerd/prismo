@@ -411,8 +411,8 @@ impl App {
     pub(super) fn see_whats_lost(&mut self) -> Task<Message> {
         let mut lost: Vec<String> =
             self.set.sounds.iter().filter(|s| !self.pool.sounds.contains_key(&s.id)).map(|s| s.path.clone()).collect();
-        for t in self.set.tracks.iter().filter(|t| t.kind == Kind::Instrument) {
-            lost.extend(t.instrument.files().into_iter().filter(|p| !Path::new(p).exists()).map(String::from));
+        for t in self.set.all_tracks() {
+            lost.extend(t.files().into_iter().filter(|p| !Path::new(p).exists()).map(String::from));
         }
         lost.sort();
         lost.dedup();
@@ -448,8 +448,8 @@ impl App {
             for s in self.set.sounds.iter_mut().filter(|s| s.path == *was) {
                 s.path = near.to_string_lossy().into_owned();
             }
-            for t in &mut self.set.tracks {
-                for f in t.instrument.files_mut().into_iter().filter(|f| *f == was) {
+            for t in self.set.all_tracks_mut() {
+                for f in t.files_mut().into_iter().filter(|f| *f == was) {
                     *f = now.to_string_lossy().into_owned();
                 }
             }
@@ -472,9 +472,9 @@ impl App {
             return None;
         }
         // Only what this song still has a use for: it may be another by now.
-        let plays = |t: &crate::model::Track, p: &str| t.instrument.files().iter().any(|f| *f == p);
+        let plays = |t: &crate::model::Track, p: &str| t.files().iter().any(|f| *f == p);
         let used =
-            |p: &&String| self.set.sounds.iter().any(|s| s.path == **p) || self.set.tracks.iter().any(|t| plays(t, p));
+            |p: &&String| self.set.sounds.iter().any(|s| s.path == **p) || self.set.all_tracks().any(|t| plays(t, p));
         let names: Vec<&str> = self.lost.iter().filter(used).map(|p| crate::lost::name(p)).collect();
         let what = match &names[..] {
             [one] => format!("{one} is missing"),

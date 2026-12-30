@@ -95,7 +95,8 @@ On a track:
 - `kind`: `instrument`, `audio`, `group`, `return` or `master`; `output`: the
   group it plays into (else the master); `arm`, `folded`.
 - `devices` `[{id, kind, params: [...], on, sidechain: TRACK or null, state:
-  BASE64 or null}]`: `kind` names a built-in device (`eq4`, `compressor`,
+  BASE64 or null, room: FILE}]`: `room` is the recording of a room `convolve`
+  plays through (left out: it's a plain reverb), and `kind` names a built-in device (`eq4`, `compressor`,
   `reverb`…) or a plugin as `clap:ID@PATH`.
 - `sends` `[{to, level, pre}]`: to a return, level in dB, before the fader or
   after.

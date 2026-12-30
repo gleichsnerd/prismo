@@ -805,3 +805,59 @@ fn a_track_is_played_early_or_late() {
     let back: Set = serde_json::from_str(&serde_json::to_string(&app.set).unwrap()).unwrap();
     assert_eq!(back.track(pad).unwrap().shift, 100.0);
 }
+
+/// A room of one's own in Convolution: chosen, shown, undone, taken out, and found again with the song.
+#[test]
+fn a_room_in_convolution() {
+    use prismo_daw::ui::room::RoomDo;
+    let dir = std::env::temp_dir().join(format!("prismo-ui-room-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Stairwell.wav");
+    let mut seed = 1u32;
+    let clap: Vec<f32> = (0..48000 * 3)
+        .map(|i| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            ((seed >> 16) as f32 / 32768.0 - 1.0) * (-(i as f32) / 20000.0).exp()
+        })
+        .collect();
+    prismo_daw::pool::write_wav(&file, &clap, 48000).unwrap();
+    let mut app = App::new(Set::demo(), Some(dir.join("song.json")), false);
+    let id = app.set.tracks[0].id;
+    app.set.tracks[0].devices.clear();
+    let _ = app.update(Message::AddDevice(id, "convolve".into()));
+    let of = app.set.tracks[0].devices[0].id;
+    let room = |app: &App| app.set.device(of).unwrap().1.room.clone();
+    // With none it's a plain reverb.
+    drive(&mut app, |ui| assert!(ui.find("Choose a room…").is_ok()));
+    shot(&app, "room-none");
+    let read = |p: &std::path::Path| {
+        Message::Room(of, RoomDo::Read(p.into(), prismo_daw::rooms::read(&p.to_string_lossy(), 48000.0)))
+    };
+    let _ = app.update(read(&dir.join("nowhere.wav")));
+    assert!(room(&app).is_none() && app.status.contains("Couldn't read nowhere"), "{}", app.status);
+    let _ = app.update(read(&file));
+    assert_eq!(room(&app).as_deref(), file.to_str());
+    // All of it, as it was recorded.
+    let knobs = |app: &App| app.set.device(of).unwrap().1.params[1..5].to_vec();
+    assert_eq!(knobs(&app), [1.0, 0.5, 0.0, 1.0]);
+    drive(&mut app, |ui| assert!(ui.find("Stairwell").is_ok() && ui.find("Choose a room…").is_err()));
+    shot(&app, "room");
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+    let _ = app.update(Message::Undo);
+    assert!(room(&app).is_none());
+    let _ = app.update(Message::Redo);
+    // It's saved in the song, copied beside it when that's asked for, and found where the song has gone.
+    assert_eq!(Set::from_json(&app.set.to_json()).unwrap(), app.set);
+    let _ = app.update(Message::Collect);
+    let to = dir.join("Samples/Stairwell.wav");
+    assert_eq!(room(&app).as_deref(), to.to_str(), "{}", app.status);
+    std::fs::create_dir_all(dir.join("new")).unwrap();
+    std::fs::rename(dir.join("Samples"), dir.join("new/Samples")).unwrap();
+    let mut s = app.set.clone();
+    assert_eq!(prismo_daw::mine::locate(&mut s, &dir.join("elsewhere")), ["Stairwell"]);
+    assert!(prismo_daw::mine::locate(&mut s, &dir.join("new")).is_empty());
+    assert!(s.device(of).unwrap().1.room.as_ref().unwrap().contains("new"));
+    let _ = app.update(Message::Room(of, RoomDo::Leave));
+    assert!(room(&app).is_none() && knobs(&app) == [0.5; 4]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

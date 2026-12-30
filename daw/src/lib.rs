@@ -50,6 +50,7 @@ pub mod presets;
 pub mod preview;
 pub mod reader;
 pub mod real;
+pub mod rooms;
 pub mod sandbox;
 pub mod script;
 pub mod selfplay;

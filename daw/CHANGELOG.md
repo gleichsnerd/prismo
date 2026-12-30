@@ -6,6 +6,10 @@
   choose some, and they come with their sounds, effects, layers, notes, automation and recordings, and the shared
   effects they go through. Or only their sounds, to play something new on. From Prismo's songs, Ableton Live sets
   and DAWprojects. It says what they listened to that isn't coming.
+- Convolution plays through a room of your own: press Choose a room, or As the room beside a sound file in Browse.
+  It can be an impulse response, or a clap you recorded in a stairwell: the quiet before it and the hiss after are
+  cut. Its card shows how the room rings and for how long, and saved settings keep it. "Save with all its sounds"
+  copies it beside the song. Without a room it's the plain reverb it always was, and it says so.
 - Find sounds like one you have, by what they sound like and not what they're called: More like it, beside a sound
   file in Browse, or Find sounds like it, in the menu of a recording or of a kit's drum. The nearest are first, and
   any of them can take that one's place, just as loud: in one clip, everywhere the song plays it, or as that drum.

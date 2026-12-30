@@ -5,6 +5,7 @@
 use super::super::alike::{AlikeDo, Of};
 use super::super::drone::DroneDo;
 use super::super::fonts::SHELF as FONTS;
+use super::super::room::RoomDo;
 use super::sound::{kind_of, plugin_key};
 use iced::widget::column;
 
@@ -386,6 +387,8 @@ impl App {
     fn list_samples<'a>(&'a self, found: &mut Found<'a>) {
         // Into the drone that's chosen, if it is one.
         let drone = self.track.and_then(|t| self.set.track(t)).filter(|t| t.instrument.given().1 > 0).map(|t| t.id);
+        // Or for its Convolution to sound like, if it has one.
+        let rooms = self.convolution();
         for (i, path) in self.browse_files().enumerate() {
             let alike = Message::Alike(AlikeDo::To(Of::File(path.clone())));
             let actions = row(self.instead(path))
@@ -394,7 +397,10 @@ impl App {
                 .push(small("More like it", false, VIOLET(), alike))
                 .push(drone.map(|id| {
                     small("Into the drone", false, AMBER(), Message::Drone(id, DroneDo::File(None, path.clone())))
-                }));
+                }))
+                .push(
+                    rooms.map(|id| small("As the room", false, AMBER(), Message::Room(id, RoomDo::File(path.clone())))),
+                );
             found.add(self.browse_line(
                 stem(path),
                 self.likeness(i).unwrap_or("Sound"),

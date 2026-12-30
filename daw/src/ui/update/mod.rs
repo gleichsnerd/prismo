@@ -287,6 +287,7 @@ fn area(message: &Message) -> Area {
         | M::MoveDevice(..)
         | M::DeviceParam(..)
         | M::Sidechain(..)
+        | M::Room(..)
         | M::SpeaksWith(..)
         | M::AddNoteFx(..)
         | M::NoteFx(..)

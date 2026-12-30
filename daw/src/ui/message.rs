@@ -877,6 +877,8 @@ pub enum Message {
     SampleHold(u64),
     /// A drone's recordings: one more, or another in place of one it has.
     Drone(u64, drone::DroneDo),
+    /// The room Convolution plays through.
+    Room(u64, room::RoomDo),
     /// SoundFonts and .sfz files.
     Font(fonts::FontDo),
     /// Finding sounds like one there is.

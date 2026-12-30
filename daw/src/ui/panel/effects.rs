@@ -5,6 +5,7 @@
 use super::sound::{INSTRUMENT_W, LAYER_W, layer_card};
 use iced::widget::column;
 
+use super::super::room::needs_room;
 use super::*;
 
 /// The knobs a modulator has: rate and phase (an LFO), attack, decay, sustain, release.
@@ -668,7 +669,8 @@ impl App {
                     if let Target::Device { device, param } = *g { (device == id).then_some(param) } else { None }
                 })
                 .collect();
-        let visible: Vec<(usize, &ParamSpec)> = spec.params.iter().enumerate().filter(|(_, p)| !p.hidden).collect();
+        let visible: Vec<(usize, &ParamSpec)> =
+            (spec.params.iter().enumerate()).filter(|(_, p)| !p.hidden && !needs_room(d, p)).collect();
         if !self.plugins.contains_key(&id) && !visible.is_empty() && d.kind != "looper" {
             head = head.push(self.fx_picker(of, Some(&d.kind), "Presets"));
         }
@@ -717,6 +719,7 @@ impl App {
                 );
             }
             "looper" => body = body.push(looper_face(id, col)),
+            "convolve" => body = body.push(self.room_face(d, col)),
             "outside" => {
                 let fresh = d.params.get(4).is_some_and(|ms| *ms == 0.0);
                 body = body.push(small("Line it up", fresh, AMBER(), Message::LineUpBox(id)));
