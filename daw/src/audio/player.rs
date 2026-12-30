@@ -51,6 +51,11 @@ pub struct Player {
     pub(super) mpe_key: [Option<u8>; 16],
     /// The set's slowest path, in frames.
     pub(super) latency: usize,
+    /// Where the song was, for sound that's still on its way out.
+    pub(super) past: Past,
+    /// The click, as late as the song is.
+    pub(super) click_line: Vec<f32>,
+    pub(super) click_at: usize,
     pub(super) rec_started: bool,
     pub(super) click_left: u32,
     pub(super) click_phase: f32,
@@ -215,15 +220,18 @@ impl Player {
     }
 
     /// Delay compensation: every source held back so that its sound, through its own chain and
-    /// the groups it plays into, reaches the master as late as the slowest path's. (Returns are
-    /// left as they are.)
+    /// the groups it plays into, reaches the master as late as the slowest path's; and those that
+    /// are to be played later or earlier than they're written, by as much more or less. (Returns
+    /// are left as they are.)
     pub(super) fn compensate(&mut self, set: &Set, plan: &Plan) {
-        let mut own: Vec<usize> = self
+        // How late each one's instrument makes it, and its effects.
+        let made = |s: &Strip| s.inst.as_ref().map_or(0, |i| i.latency());
+        let mut own: Vec<(usize, usize)> = self
             .strips
             .iter_mut()
             .map(|s| {
                 let devices = set.track(s.id).map_or(&[][..], |t| &t.devices[..]);
-                s.inst.as_ref().map(|i| i.latency()).unwrap_or(0) + late(&mut s.devs, devices)
+                (made(s), late(&mut s.devs, devices))
             })
             .collect();
         // An output of a plugin's as late as that makes it.
@@ -231,15 +239,16 @@ impl Player {
             if t.kind == Kind::Audio
                 && let Some(k) = set.behind(t).and_then(|id| self.strips.iter().position(|s| s.id == id))
             {
-                own[i] += self.strips[k].inst.as_ref().map_or(0, |i| i.latency());
+                own[i].0 += made(&self.strips[k]);
             }
         }
+        // From its effects' beginning to the end.
         let path = |si: usize| -> usize {
-            let mut l = own.get(si).copied().unwrap_or(0);
+            let mut l = own.get(si).map_or(0, |o| o.1);
             let mut at = plan.slots.get(si).and_then(|s| s.out);
             let mut d = 0;
             while let Some(g) = at {
-                l += own.get(g).copied().unwrap_or(0);
+                l += own.get(g).map_or(0, |o| o.1);
                 at = plan.slots.get(g).and_then(|s| s.out);
                 d += 1;
                 if d > plan.slots.len() {
@@ -248,22 +257,34 @@ impl Player {
             }
             l
         };
-        let sources: Vec<usize> =
-            (0..plan.slots.len()).filter(|&i| matches!(plan.slots[i].kind, Kind::Instrument | Kind::Audio)).collect();
-        let most = sources.iter().map(|&i| path(i)).max().unwrap_or(0);
-        for (i, s) in self.strips.iter_mut().enumerate() {
-            let want = if sources.contains(&i) { (most - path(i)).min(MAX_DELAY - 1) } else { 0 };
-            if want != s.delay {
-                s.delay = want;
-                s.line.fill(0.0);
-                s.line_at = 0;
+        let shift = |si: usize| -> i64 {
+            let ms = plan.slots.get(si).map_or(0.0, |s| set.shift_of(s.id));
+            (ms as f64 / 1000.0 * self.rate).round() as i64
+        };
+        let source = |i: usize| matches!(plan.slots[i].kind, Kind::Instrument | Kind::Audio);
+        // One that's early has all the others wait for it.
+        let most = (0..plan.slots.len()).filter(|&i| source(i)).map(|i| (own[i].0 + path(i)) as i64 - shift(i)).max();
+        let all = (path(plan.master()) as i64).max(most.unwrap_or(0));
+        let playing = self.clock > 0;
+        for (i, s) in self.strips.iter_mut().enumerate().take(plan.slots.len()) {
+            let behind = (all + shift(i) - path(i) as i64).max(0) as usize;
+            s.hold(if source(i) { behind.saturating_sub(own[i].0) } else { 0 }, playing);
+            s.behind = if source(i) { own[i].0 + s.delay } else { behind };
+            // Whoever records it has it where it's heard to be, early or late.
+            if let Some((id, held)) = self.shared.held.get(i) {
+                let late = all - (path(i) - own[i].1) as i64;
+                id.store(s.id, Ordering::Relaxed);
+                store(held, (late as f64 / self.rate) as f32);
             }
         }
-        self.latency = path(plan.master()).max(most);
-        let all = self.latency;
-        for s in &mut self.strips {
+        for (id, _) in self.shared.held.iter().skip(plan.slots.len()) {
+            id.store(u64::MAX, Ordering::Relaxed);
+        }
+        let all = all as usize;
+        self.latency = all;
+        for (i, s) in self.strips.iter_mut().enumerate() {
             if let Some(Engine::Gear(g)) = s.inst.as_mut().map(|i| &mut i.engine) {
-                g.behind(all);
+                g.behind((all as i64 + shift(i)).max(0) as usize);
             }
         }
         self.beats.iter_mut().for_each(|b| b.behind(all));
@@ -485,7 +506,7 @@ impl Player {
         for slot in &plan.slots {
             let mut strip = match self.spare.iter().position(|s| s.id == slot.id) {
                 Some(i) => self.spare.swap_remove(i),
-                None => Strip::new(slot.id),
+                None => Strip::new(slot.id, self.rate),
             };
             if let Some(i) = instruments.iter().position(|(id, _)| *id == slot.id) {
                 let (_, inst) = instruments.swap_remove(i);
@@ -544,6 +565,7 @@ impl Player {
                 // Expect the worst until it's been measured.
                 self.work = 1.0;
                 self.click_left = 0;
+                self.click_line.fill(0.0);
             }
             Command::Stop => {
                 self.playing = false;
@@ -770,16 +792,22 @@ impl Player {
     /// What's played on a keyboard goes to the window: into the recording if there is one, and
     /// anyway, in case it was good.
     pub(super) fn keep(&mut self, any: bool, key: u8, velocity: f32, on: bool, what: Played) {
-        let mut note = RecNote { beat: self.beat(), pass: self.pass, key, velocity, on, what, who: self.who };
+        // It was played to what was heard, and that's as late as the song is.
+        let now = Was { beat: self.beat(), lead: self.lead, pass: self.pass };
+        let heard = self.past.at(self.clock.saturating_sub(self.latency as u64));
+        let was = heard.filter(|_| self.playing && self.latency > 0).unwrap_or(now);
+        let mut note = RecNote { beat: was.beat, pass: was.pass, key, velocity, on, what, who: self.who };
         if any && self.recording_now() {
-            let _ = self.notes_out.push(note);
+            // (What was heard just before it began is meant for where it did.)
+            let from = self.record.filter(|_| was.pass == 0 && was.lead == now.lead).unwrap_or(f64::MIN);
+            let _ = self.notes_out.push(RecNote { beat: note.beat.max(from), ..note });
         } else if any && let Some(from) = self.record.filter(|f| (0.0..0.3).contains(&(f - note.beat))) {
             // The first note's often a little early: it's meant for the beat it was early for.
             if !self.set.punch || from >= self.set.loop_start {
                 let _ = self.notes_out.push(RecNote { beat: from, ..note });
             }
         }
-        note.beat = if self.playing { self.run() } else { self.clock as f64 / self.rate };
+        note.beat = if self.playing { was.beat + was.lead } else { self.clock as f64 / self.rate };
         let _ = self.heard_out.push(Heard { note, playing: self.playing });
     }
 
@@ -933,21 +961,8 @@ impl Player {
             per_frame,
             n,
             bpm: time::tempo_at(set, b0) as f32,
-            now: {
-                let (bars, bar, _) = time::bar_of(set, b0.max(0.0));
-                let (num, den) = time::meter_at_bar(set, bars);
-                crate::wire::Now {
-                    // As it really goes, with somebody else's beat to keep to.
-                    tempo: if self.playing { per_frame * 60.0 * self.rate } else { time::tempo_at(set, b0) },
-                    beat: b0,
-                    per_frame: if self.playing { per_frame } else { 0.0 },
-                    bar,
-                    bars: bars as i32,
-                    num: num as u16,
-                    den: den as u16,
-                    playing: self.playing as u32,
-                }
-            },
+            past: &self.past,
+            now: where_at(set, b0, self.playing.then_some(per_frame), self.rate),
             clock: self.clock,
             rate: self.rate,
             lead: self.lead,
@@ -1168,6 +1183,8 @@ impl Player {
             strip.events.sort_by_key(|e| (e.frame, e.on));
         }
         self.note_effects(&set, block);
+        let was = Was { beat: b0, lead: self.lead, pass: self.pass };
+        self.past.block(self.clock, was, if self.playing { per_frame } else { 0.0 });
         self.tracks(&set, &plan, &pool, b0, per_frame, n);
         if rec && self.recorded.n > 0 {
             self.send_recording(&set, &plan, block);
@@ -1518,14 +1535,16 @@ impl Player {
     pub(super) fn play_click(&mut self, set: &Set, out: &mut [f32], block: Block) {
         let Block { b0, per_frame, n, .. } = block;
         let counting = self.counts && self.record.is_some_and(|r| b0 < r);
-        if !self.playing || !(set.metronome || self.click || counting) {
+        if !self.playing {
             return;
         }
+        let clicks = set.metronome || self.click || counting;
+        let late = self.latency.min(self.click_line.len() - 1);
         let step = time::click_step(set, b0.max(0.0));
         let mut next = ((b0 - 1e-9) / step).ceil() * step;
         for i in 0..n {
             let b = b0 + i as f64 * per_frame;
-            if b + 1e-9 >= next {
+            if clicks && b + 1e-9 >= next {
                 let accent = if next < 0.0 {
                     next.rem_euclid(set.beats_per_bar.max(1) as f64).abs() < 1e-6
                 } else {
@@ -1536,16 +1555,22 @@ impl Player {
                 self.click_accent = accent;
                 next += time::click_step(set, next.max(0.0) + 1e-6);
             }
-            if self.click_left > 0 {
+            let mut v = 0.0;
+            if clicks && self.click_left > 0 {
                 let hz = if self.click_accent { 1760.0 } else { 1320.0 };
                 self.click_phase += hz / self.rate as f32;
                 let env = self.click_left as f32 / (0.03 * self.rate) as f32;
-                let v = 0.25 * env * env * (self.click_phase * std::f32::consts::TAU).sin();
-                let to = if self.cue.is_some() { &mut self.cue_buf[..] } else { &mut out[..] };
-                to[i * 2] += v;
-                to[i * 2 + 1] += v;
+                v = 0.25 * env * env * (self.click_phase * std::f32::consts::TAU).sin();
                 self.click_left -= 1;
             }
+            // With the song, which may be late.
+            let (w, len) = (self.click_at, self.click_line.len());
+            self.click_line[w] = v;
+            let v = self.click_line[(w + len - late) % len];
+            self.click_at = (w + 1) % len;
+            let to = if self.cue.is_some() { &mut self.cue_buf[..] } else { &mut out[..] };
+            to[i * 2] += v;
+            to[i * 2 + 1] += v;
         }
     }
 

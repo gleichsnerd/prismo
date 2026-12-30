@@ -282,6 +282,11 @@ pub const SECTIONS: &[Section] = &[
                 "Where it is: -1 is left, 0 the middle and 1 right.",
                 "host.track(\"Keys\").pan = 0.3",
             ),
+            e(
+                "track.shift = ms",
+                "How many milliseconds later it plays than it's written, up to 100. Below 0 is earlier.",
+                "host.track(\"Keys\").shift = -15",
+            ),
             e("track.mute = true", "Silences it.", "host.track(\"Pad\").mute = true"),
             e("track.solo = true", "Silences all the others.", "host.track(\"Bass\").solo = false"),
             e(

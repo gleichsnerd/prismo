@@ -13,7 +13,7 @@ use super::say::{button, pick_list, slider, vertical_slider};
 use super::style::*;
 use super::widgets::Meter;
 use super::{App, Message};
-use crate::model::{Kind, Track};
+use crate::model::{Kind, MOST_SHIFT, Track};
 
 pub(super) const STRIP: f32 = 112.0;
 
@@ -57,6 +57,7 @@ impl App {
             dim("Effects"),
             self.effects_of(t),
             self.sends_of(t),
+            self.timing_of(t),
             (t.kind == Kind::Master).then(|| self.loudness()),
         ];
         // What's over the faders has the same room on every track, however much it is: faders as loud
@@ -212,6 +213,26 @@ impl App {
             );
         }
         Some(column![dim("Shared effects"), list].spacing(5).align_x(Alignment::Center).into())
+    }
+
+    /// How early or late it's played. Few want this either: it's there on the track that's chosen, and
+    /// wherever it's been moved.
+    fn timing_of(&self, t: &Track) -> Option<Element<'_, Message>> {
+        let id = t.id;
+        if !t.can_shift() || self.track != Some(id) && t.shift == 0.0 {
+            return None;
+        }
+        let timing = slider(-MOST_SHIFT..=MOST_SHIFT, t.shift, move |ms| Message::Shift(id, ms))
+            .rests(0.0)
+            .named("Timing")
+            .shows(super::say::early_or_late)
+            .step(1.0_f32)
+            .on_release(Message::Released)
+            .style(fader(BLUE()));
+        let about = "Play this track a little earlier (left) or later (right). Double-click: as it's written";
+        let now = text(super::say::early_or_late(t.shift)).size(11).font(MONO).color(DIM());
+        let timing = super::tips::tip(timing, about, "", Position::Bottom);
+        Some(column![dim("Timing"), timing, now].spacing(3).align_x(Alignment::Center).into())
     }
 
     fn loudness(&self) -> Element<'_, Message> {

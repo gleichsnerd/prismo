@@ -735,7 +735,12 @@ pub fn button<'a>(content: impl Into<Element<'a, Message>>) -> Button<'a> {
 }
 
 impl<'a> Button<'a> {
-    dressed!(width(v: impl Into<Length>), height(v: impl Into<Length>), padding(v: impl Into<iced::Padding>), clip(v: bool));
+    dressed!(
+        width(v: impl Into<Length>),
+        height(v: impl Into<Length>),
+        padding(v: impl Into<iced::Padding>),
+        clip(v: bool)
+    );
     pub fn style(mut self, f: impl Fn(&Theme, w::button::Status) -> w::button::Style + 'a) -> Self {
         self.inner = self.inner.style(f);
         self
@@ -1181,6 +1186,15 @@ pub fn side(v: f32) -> String {
         0 => "middle".into(),
         n if n < 0 => format!("{}% left", -n),
         n => format!("{n}% right"),
+    }
+}
+
+/// How early or late, in milliseconds.
+pub fn early_or_late(ms: f32) -> String {
+    match ms.round() as i32 {
+        0 => "as written".into(),
+        n if n < 0 => format!("{} ms early", -n),
+        n => format!("{n} ms late"),
     }
 }
 

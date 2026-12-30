@@ -26,6 +26,8 @@ changes. **Nothing on that thread may allocate, free, lock or wait.** Whatever t
 - `pool.rs` reads sound files, and `stretch.rs` fits them to the song's speed.
 - `instrument.rs` runs a track's sound, and `devices.rs` its effects. Both call the C engines through `ffi.rs`, or a
   plugin through `clap_host.rs`, `vst3_host.rs` or `au_host.rs`.
+- `audio/past.rs` remembers where the song was a moment ago, for sound that's been held back so that every track is
+  heard together (`compensate` in `audio/player.rs` works out how long), or that's played early or late.
 - `cores.rs` shares the tracks among several cores.
 
 What's finished with is sent back to be freed by the window's thread.

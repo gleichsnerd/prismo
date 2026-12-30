@@ -94,6 +94,7 @@ fn track(t: &mut Track) {
     loudness(&mut t.volume);
     t.pan.within(-1.0, 1.0, 0.0);
     t.side = t.side.clamp(-1, 1);
+    t.shift.within(-crate::model::MOST_SHIFT, crate::model::MOST_SHIFT, 0.0);
     t.sends.iter_mut().for_each(|s| loudness(&mut s.level));
     instrument(&mut t.instrument);
     t.note_fx.iter_mut().for_each(|f| note_effect(&mut f.does));

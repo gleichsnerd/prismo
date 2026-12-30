@@ -37,6 +37,10 @@ pub(super) const ALSO: &[(&str, &str)] = &[
     ("repeat clips", "again"),
     ("loop on", "repeat again cycle"),
     ("have another kit's", "different new swap replace choose pick drum sound"),
+    (
+        "play the track a little",
+        "timing nudge ms milliseconds offset shift ahead behind late early rush drag lay back laid",
+    ),
     ("undo", "mistake back wrong oops"),
     ("history", "mistake back restore earlier crash recover recovery backup autosave lost everything"),
     (

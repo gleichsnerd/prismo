@@ -15,6 +15,7 @@
 mod bounce;
 mod card;
 mod clips;
+mod past;
 mod player;
 mod strip;
 #[cfg(test)]
@@ -25,10 +26,11 @@ pub use self::bounce::{Engines, bounce, bounce_on, engines, fit, stems, wav};
 pub use self::card::{AudioSetup, InputState, NEXT, Output, Resampler, channels, inputs, open, open_with, outputs};
 use self::clips::*;
 pub use self::clips::{fill_variants, wanted_variants};
+use self::past::{Past, Was};
 pub use self::player::Player;
 use self::player::*;
 use self::strip::*;
-use self::track::Job;
+use self::track::{Job, where_at};
 
 use crate::network::{NETS, Sink, Source as Sound};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -50,8 +52,11 @@ pub const MAX_SLOTS: usize = 256;
 const MAX_DEVICES: usize = 32;
 /// Modulators a track can have running.
 pub const MAX_MODS: usize = 16;
-/// The most delay compensation a strip gives, in frames.
-const MAX_DELAY: usize = 16384;
+/// The most a strip's sound is held back, in frames: for what other tracks' effects take, and for
+/// one being played as late as can be while another's as early.
+fn most_delay(rate: f64) -> usize {
+    16384 + (4.0 * crate::model::MOST_SHIFT as f64 / 1000.0 * rate).ceil() as usize
+}
 
 type Sides = [Vec<f32>; crate::effects::PARTS];
 
@@ -296,6 +301,8 @@ pub struct Shared {
     grid: Vec<[AtomicU64; 3]>,
     /// How late what's recorded comes, in seconds: by the sound card, then each from the network.
     late: [AtomicU32; 1 + NETS],
+    /// Each slot's track, and how late it plays, in seconds.
+    held: Vec<(AtomicU64, AtomicU32)>,
 }
 
 impl Default for Shared {
@@ -312,6 +319,7 @@ impl Default for Shared {
             run: AtomicU64::new(0),
             grid: (0..MAX_SLOTS + 1).map(|_| std::array::from_fn(|_| AtomicU64::new(0))).collect(),
             late: std::array::from_fn(|_| AtomicU32::new(0)),
+            held: (0..MAX_SLOTS + 1).map(|_| (AtomicU64::new(0), AtomicU32::new(0))).collect(),
         }
     }
 }
@@ -349,8 +357,13 @@ impl Shared {
         let i = match from {
             From::Main | From::One(_) | From::Pair(_) => 0,
             From::Net(i) => 1 + i as usize,
-            // Played here: it's never late.
-            From::Track(_) | From::Out(..) => return 0.0,
+            // Played here: as late as it's held back to be with the rest.
+            From::Track(id) => {
+                let of = self.held.iter().find(|(t, _)| t.load(Ordering::Relaxed) == id);
+                return of.map_or(0.0, |(_, l)| load(l) as f64);
+            }
+            // Taken before that.
+            From::Out(..) => return 0.0,
         };
         self.late.get(i).map_or(0.0, |l| load(l) as f64)
     }
@@ -531,6 +544,9 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         mpe: false,
         mpe_key: [None; 16],
         latency: 0,
+        past: Past::new(),
+        click_line: vec![0.0; most_delay(rate)],
+        click_at: 0,
         rec_started: false,
         click_left: 0,
         click_phase: 0.0,

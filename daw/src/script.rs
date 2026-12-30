@@ -15,7 +15,7 @@ use rtrb::Producer;
 use wish::{Call, Event, Names, ParamInfo, Runtime, Said, TrackInfo, Trouble};
 
 use crate::audio::Shared;
-use crate::model::{Instrument, Kind, Marker, Note, Set};
+use crate::model::{Instrument, Kind, MOST_SHIFT, Marker, Note, Set};
 
 /// What the script thread sends the player: notes and parameter moves at beats.
 #[derive(Clone, Copy, Debug)]
@@ -114,6 +114,7 @@ pub fn tracks(set: &Set) -> Vec<TrackInfo> {
             instrument: t.instrument.label(),
             volume: t.volume,
             pan: t.pan,
+            shift: t.shift,
             mute: t.mute,
             solo: t.solo,
             params: (t.kind == Kind::Instrument).then(|| param_ids(&t.instrument)).flatten(),
@@ -357,6 +358,9 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
         if t.pan != 0.0 {
             head.push_str(&format!("\n{}.pan = {}", ident(&t.name), num(t.pan as f64)));
         }
+        if t.shift != 0.0 {
+            head.push_str(&format!("\n{}.shift = {}", ident(&t.name), num(t.shift as f64)));
+        }
         head.push('\n');
         if t.kind == Kind::Instrument && !matches!(t.instrument, Instrument::Plugin { .. }) {
             for (id, v) in t.instrument.values() {
@@ -459,6 +463,11 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                         t.pan = v.clamp(-1.0, 1.0)
                     }
                 }
+                None => problems.push(format!("There's no track called {n}")),
+            },
+            Call::Shift(n, ms) => match id_of(set, n).and_then(|id| set.track_mut(id)) {
+                Some(t) if t.can_shift() => t.shift = ms.clamp(-MOST_SHIFT, MOST_SHIFT),
+                Some(_) => problems.push(format!("{n} is shared, so it can't be played earlier or later")),
                 None => problems.push(format!("There's no track called {n}")),
             },
             Call::Mute(n, v) | Call::Solo(n, v) => match id_of(set, n).or(master(n)) {

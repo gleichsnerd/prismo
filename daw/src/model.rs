@@ -12,6 +12,9 @@ use crate::instrument::Expression;
 
 pub const FORMAT_VERSION: u32 = 3;
 
+/// The most a track can be played early or late, in milliseconds.
+pub const MOST_SHIFT: f32 = 100.0;
+
 /// Where a new track that plays an instrument starts (dB): several together leave room, where at
 /// full volume four are already too loud.
 pub const ROOM: f32 = -6.0;
@@ -1138,6 +1141,10 @@ pub struct Track {
     /// Which end of the crossfader it's on: -1 its left, 1 its right, 0 neither.
     #[serde(default, skip_serializing_if = "no_side")]
     pub side: i8,
+    /// Milliseconds it's played later than it's written, or earlier (below 0). A group's goes for
+    /// all that's in it.
+    #[serde(default, skip_serializing_if = "nothing")]
+    pub shift: f32,
     /// Heard in the headphones, before its fader (where there are some set up).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cue: bool,
@@ -1209,6 +1216,7 @@ impl Track {
             mute: false,
             solo: false,
             side: 0,
+            shift: 0.0,
             cue: false,
             arm: false,
             from: From::Main,
@@ -1231,6 +1239,10 @@ impl Track {
         }
         self.automation.push(Lane { target: t.clone(), points: vec![], on: true });
         self.automation.last_mut().unwrap()
+    }
+    /// Whether it can be played early or late: what's shared, and the song itself, can't.
+    pub fn can_shift(&self) -> bool {
+        matches!(self.kind, Kind::Instrument | Kind::Audio | Kind::Group)
     }
     /// How loud a new one of its kind is.
     pub fn usual_volume(&self) -> f32 {
@@ -1848,6 +1860,18 @@ impl Set {
     /// The line of the timeline's grid nearest a beat (the beat itself, if it's off).
     pub fn near(&self, beat: f64) -> f64 {
         if self.snap <= 0.0 { beat } else { (beat / self.snap).round() * self.snap }
+    }
+
+    /// How late a track's heard in all, in milliseconds: by its own, and those of the groups it's in.
+    pub fn shift_of(&self, id: u64) -> f32 {
+        let mut all = 0.0;
+        let mut at = self.track(id);
+        for _ in 0..64 {
+            let Some(t) = at else { break };
+            all += if t.can_shift() { t.shift } else { 0.0 };
+            at = t.output.and_then(|g| self.track(g));
+        }
+        all.clamp(-2.0 * MOST_SHIFT, 2.0 * MOST_SHIFT)
     }
 
     /// The mix as it is now.

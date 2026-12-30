@@ -43,6 +43,8 @@ core:
   the set, a note's `start` from the start of its clip. Notes past a clip's
   `length` don't play; a note that runs past it is cut at the clip's end.
 - `volume` is in dB (-60 and below is silent); `pan` runs -1 (left) to 1.
+- `shift` is how many milliseconds later than it's written a track is played, up
+  to 100, or earlier (below 0). A group's goes for all that's in it. Left out, it's 0.
 - `color` indexes the DAW's track colours. `id`s are unique across tracks and
   clips; `next_id` is the next one to hand out.
 - `instrument` is one of:

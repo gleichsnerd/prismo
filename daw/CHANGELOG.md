@@ -6,6 +6,12 @@
   choose some, and they come with their sounds, effects, layers, notes, automation and recordings, and the shared
   effects they go through. Or only their sounds, to play something new on. From Prismo's songs, Ableton Live sets
   and DAWprojects. It says what they listened to that isn't coming.
+- A track can be played up to 100 ms earlier or later than it's written: Timing, on its strip in the mixer. Strings
+  that are slow to speak can start ahead of the beat, and a snare can sit behind it. A group's goes for all that's in
+  it. Ableton sets bring their track delays, and Wish has `track.shift`.
+- Where an effect or a plugin takes time and the rest of the song waits for it, what's drawn for the faders and effects
+  now waits too, and so do the click, sidechains and what's in time with the beat. Notes recorded then, and tracks
+  recorded from other tracks, land where they were heard.
 - The sound library's sounds open. Nearly all of them were FLACs that Prismo wrote with a wrong length in the header
   and then couldn't read, and so were songs exported as FLAC. The ones you have already open too: nothing needs making
   again.
