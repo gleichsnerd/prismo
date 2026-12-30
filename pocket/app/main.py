@@ -767,7 +767,12 @@ def Tables(d):
     use_watch(lambda: d.version)
     at, set_at = use_state(0)
     level = [d.studio.at(v.sound, f"{o}_level") for o in tables.OSCS]
-    rows = [(f"{o.upper()}  {tables.name_of(own) if own else 'the usual waves'}", f"{x * 100:.0f}%" if d.studio.there(v.sound, k) else "silent")
+
+    def named(k, o, own):
+        if d.studio.at(v.sound, f"{o}_type") > .5 and tables.recorded(v.tables, k):
+            return "a recording, heard in the DAW"
+        return tables.name_of(own) if own else "the usual waves"
+    rows = [(f"{o.upper()}  {named(k, o, own)}", f"{x * 100:.0f}%" if d.studio.there(v.sound, k) else "silent")
             for k, (o, own, x) in enumerate(zip(tables.OSCS, v.tables, level))]
 
     def go(i):
@@ -899,7 +904,7 @@ def Settings(d):
             ("A SoundFont, SFZ or MPC kit" if v.drums else "A SoundFont, SFZ or MPC program", "", sound(lambda: app.push(Files(d, "An instrument", instruments.KINDS, instrument))), None),
             *([("Recordings in the drone", f"{len(models.given(v.source))} of {models.TAKES[v.model]}", sound(lambda: app.push(Given(d))), None)]
               if v.model in models.TAKES else []),
-            *([("Wavetables", ", ".join(tables.name_of(x) for x in v.tables if x) or "the usual waves", sound(lambda: app.push(Tables(d))), None)]
+            *([("Wavetables", ", ".join(tables.name_of(x) for x in v.tables[:3] if x) or "the usual waves", sound(lambda: app.push(Tables(d))), None)]
               if not v.drums and not v.source else []),
             *([] if v.drums else [("A recording of yours", "WAV, FLAC, MP3 or OGG", sound(lambda: app.push(Files(d, "A recording", tapes.KINDS, d.bring))), None),
                                   ("Unfreeze this track" if v.frozen else "Freeze this track", "plays live again" if v.frozen else "for less work",
@@ -961,7 +966,9 @@ def open_set(d, path) -> None:
     app.history.clear()
     app.project_name = unused(app, path.stem)
     d.touch()
-    app.toast(f"Opened {path.stem}" + (f" (without {', '.join(lost)})" if lost else ""), 6)
+    kept = [v.name for v in d.voices if tables.rest(v.tables)]
+    app.toast(f"Opened {path.stem}" + (f" (without {', '.join(lost)})" if lost else "")
+              + (f". Some of {', '.join(kept)} is only heard in the DAW, and kept for it" if kept else ""), 6)
 
 
 def render(d) -> None:

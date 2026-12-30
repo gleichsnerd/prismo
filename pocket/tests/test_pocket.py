@@ -952,8 +952,86 @@ class Tracks(unittest.TestCase):
         first = next(t for t in doc["tracks"] if t["instrument"].get("others"))
         first["instrument"].update(drawn=[.5] * 32 + [-.5] * 32, others=["w1.broken", None], samples=[{"n": 3, "path": "x.wav", "note": 60}])      # one drawing, as they first were
         path.write_text(json.dumps(doc))
-        self.assertEqual(prismo_set.read(d, path), [f"one of {first['name']}'s wavetables", f"the recordings in {first['name']}'s sound"])
-        self.assertEqual((tables.name_of(v.tables[0]), v.tables[1:]), ("Drawn", (None, None)))
+        self.assertEqual(prismo_set.read(d, path), [f"one of {first['name']}'s wavetables", "x.wav"])
+        self.assertEqual((tables.name_of(v.tables[0]), v.tables[1:3]), ("Drawn", (None, None)))
+
+    def daw_only(self, path="Recordings/Choir.wav"):
+        """What a sound can have that only the DAW plays."""
+        return {"samples": [{"n": 1, "path": path, "note": 57.0}], "shapes": [{"lfo": 2, "points": [0.0, 1.0, -0.25]}],
+                "morphs": [{"n": 2, "table": self.table("Bells")}]}
+
+    def test_what_only_the_daw_plays_goes_there_and_back(self):
+        d, v = self.d, self.d.voices[1]
+        d.become(v, {**self.BARE, "a_type": 2.0, "b_level": .5, "b_morph": .5, "lfo2_shape": 7.0, "lfo2_fast": 1.0}, "own", own=(None, self.table("Bee"), None))
+        d.col, d.page = 1, pt.CLOSE
+        self.press("A")
+        away = Path(self.tmp.name) / "away"
+        (away / "Recordings").mkdir(parents=True)
+        self.wav("Choir").rename(away / "Recordings" / "Choir.wav")
+        path, _lost = prismo_set.save(d, away / "Song.prismo")
+        doc = json.loads(path.read_text())
+        sound = lambda doc: next(t["instrument"] for t in doc["tracks"] if t["instrument"].get("others"))      # noqa: E731
+        sound(doc).update(self.daw_only())
+        path.write_text(json.dumps(doc))
+        self.assertEqual(prismo_set.read(d, path), [])
+        self.assertEqual(tables.name_of(v.tables[1]), "Bee")
+        self.assertTrue(tables.recorded(v.tables, 0) and not tables.recorded(v.tables, 1))
+        self.assertLessEqual(render(self.engine, 4), 1.0)
+        # Turned here, kept as a song of ours, and opened again: all of it's still there.
+        d.become(v, {**v.sound, "f1_cutoff": 900.0}, "turned")
+        self.app.save("Kept")
+        d.fresh()
+        self.app.load(self.app.projects_dir / "Kept.json")
+        home = Path(self.tmp.name) / "home"
+        home.mkdir()
+        back, lost = prismo_set.save(d, home / "Song.prismo")
+        got = sound(json.loads(back.read_text()))
+        self.assertEqual((lost, {k: got[k] for k in tables.REST}, got["others"]), ([], self.daw_only(), sound(doc)["others"]))
+        self.assertTrue((home / "Recordings" / "Choir.wav").is_file())
+        values = dict(got["values"])
+        self.assertEqual([values[k] for k in ("a_type", "b_morph", "lfo2_shape", "lfo2_fast", "f1_cutoff")], [2.0, .5, 7.0, 1.0, 900.0])
+
+    def test_what_only_the_daw_plays_stays_with_its_sound(self):
+        d, v = self.d, self.d.voices[1]
+        d.col = 1
+        own = tables.with_rest((self.table("Ay"), None, None), self.daw_only())
+        d.become(v, {**self.BARE, "a_type": 1.0}, "own", own=own)
+        d.keep("Mine")
+        d.use(d.voices[2], "Mine", "Yours")
+        self.assertEqual(d.voices[2].tables, own)
+        d.corners[1] = ("Mine", dict(v.sound), own)
+        d.load(json.loads(json.dumps(d.to_dict())))
+        self.assertEqual((v.tables, d.corners[1][2]), (own, own))
+        self.app.push(pt.Tables(d))
+        self.frames(1)
+        self.app._draw(time.monotonic())
+        d.give_table(self.table_file("New"), 2)                    # another wave's table leaves it be
+        self.assertEqual((tables.name_of(v.tables[2]), tables.rest(v.tables)), ("New", self.daw_only()))
+        self.app.undo()
+        self.assertEqual(v.tables, own)
+        d.use(v, "Glass keys", "Keys")                             # and another sound hasn't got it
+        self.assertEqual(v.tables, tables.NONE)
+
+    def test_what_makes_no_sense_isnt_kept(self):
+        bad = {"samples": [{"n": 4, "path": "x", "note": 60}, {"n": 1}, 3], "shapes": [{"lfo": 0, "points": [0, 1]}, {"lfo": 1, "points": [0, 9]}, {"lfo": 1, "points": "no"}],
+               "morphs": [{"n": 1, "table": "w1.zz"}], "else": [1]}
+        self.assertEqual(tables.with_rest(tables.NONE, bad), tables.NONE)
+        for x in ("{", 4, "[1]", None):
+            self.assertEqual(tables.clean([None, None, None, x]), tables.NONE)
+
+    def test_a_recording_that_isnt_there_is_still_looked_for(self):
+        d, v = self.d, self.d.voices[1]
+        d.become(v, {**self.BARE, "a_type": 1.0}, "own", own=(self.table(), None, None))
+        d.col, d.page = 1, pt.CLOSE
+        self.press("A")
+        path, _lost = prismo_set.save(d, Path(self.tmp.name) / "Song.prismo")
+        doc = json.loads(path.read_text())
+        next(t for t in doc["tracks"] if t["instrument"].get("drawn"))["instrument"].update(self.daw_only("Recordings/Gone.wav"))
+        path.write_text(json.dumps(doc))
+        self.assertEqual(prismo_set.read(d, path), ["Gone.wav"])
+        path, _lost = prismo_set.save(d, path)
+        got = next(t["instrument"] for t in json.loads(path.read_text())["tracks"] if t["instrument"].get("samples"))
+        self.assertEqual(got["samples"], self.daw_only("Recordings/Gone.wav")["samples"])
 
     def test_a_frozen_track_has_its_tables(self):
         d, v = self.d, self.d.voices[1]

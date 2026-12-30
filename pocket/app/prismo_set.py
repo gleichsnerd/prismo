@@ -246,8 +246,14 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name, shelve=str) 
                 instrument = {"kind": "prism", "patch": None, "values": [[k, x] for k, x in sorted(v.sound.items())]}
                 if v.tables[0]:
                     instrument["drawn"] = v.tables[0]
-                if any(v.tables[1:]):
-                    instrument["others"] = list(v.tables[1:])
+                if any(v.tables[1:3]):
+                    instrument["others"] = list(v.tables[1:3])
+                instrument.update(tables.rest(v.tables))
+                for g in instrument.get("samples", []):
+                    path = desk.app.resolve(g["path"])
+                    if path.is_file():                # (one that isn't is still where the set said)
+                        files.append(path)
+                        g["path"] = f"{folder}/{place(path)}"
             tracks.append(track(tid, name, v.i, "instrument", instrument, strip, clips, auto, [] if v.drums else ducked(strip)))
     ours = lambda kind: {"id": next(ids), "kind": kind, "on": True, "params": effects.device(desk, kind)}      # noqa: E731
     none = {"kind": "kit", "values": []}
@@ -367,17 +373,24 @@ def _font(desk, i: dict, folder: Path, lost: set) -> dict | None:
     return {"kind": "font", "path": desk.app.relative(path), "preset": preset, "name": i.get("name") or path.stem}
 
 
-def _tables(t: dict, lost: set) -> tuple:
-    """The wavetables of one of the set's synth tracks."""
+def _tables(desk, t: dict, folder: Path, lost: set) -> tuple:
+    """The wavetables of one of the set's synth tracks, and what else its sound has that's only kept here."""
     i = t["instrument"]
     others = i.get("others")
     said = [i.get("drawn"), *(others if isinstance(others, list) else [])][:3]
     got = tables.clean(said)
     if any(a and not b for a, b in zip(said, got)):
         lost.add(f"one of {t['name']}'s wavetables")
-    if i.get("samples"):                                 # its waves can play recordings too, but not here yet
-        lost.add(f"the recordings in {t['name']}'s sound")
-    return got
+    own = tables.with_rest(got, i)
+    more = tables.rest(own)
+    for g in more.get("samples", []):
+        path = Path(g["path"])
+        path = path if path.is_absolute() else folder / path
+        if path.is_file():
+            g["path"] = desk.app.relative(tapes.bring(path, desk.app.user_dir / "recordings"))
+        else:
+            lost.add(path.name)
+    return tables.with_rest(got, more)
 
 
 def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VERSION) -> tuple:
@@ -527,7 +540,7 @@ def read(desk, path) -> list:
                 desk.put_sound(v, {k: x for k, x in {**base, **values}.items() if k in desk.kit_specs and x != desk.kit_specs[k].default})
             else:
                 values, source, name, group = _instrument(desk, v, from_[0], path.parent, lost, doc.get("version", 0))
-                own = _tables(from_[0], lost) if from_[0]["instrument"]["kind"] == "prism" else tables.NONE
+                own = _tables(desk, from_[0], path.parent, lost) if from_[0]["instrument"]["kind"] == "prism" else tables.NONE
                 desk.put_state(v, (values, name, group, False, source, own))
                 v.octave = desk.octave_for(group, name, v, source)
             lanes = {}

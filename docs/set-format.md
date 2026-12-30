@@ -57,7 +57,11 @@ core:
     (16-bit little-endian) are in URL-safe base64 without padding. The DAW and
     the handheld app both read and write them.
     `"morphs": [{"n": 1, "table": TABLE}, ...]` are the second tables its oscillators
-    turn into (`n`: 1 for A, 2 for B, 3 for C), as far as `a_morph` and the others say. Only the DAW plays them.
+    turn into (`n`: 1 for A, 2 for B, 3 for C), as far as `a_morph` and the others say.
+    `"samples": [{"n": 1, "path": FILE, "note": 60.0}, ...]` are recordings its oscillators
+    play or are made from (`note`: the one it sounds as it is), and `"shapes": [{"lfo": 1,
+    "points": [-1..1, ...]}, ...]` the LFOs drawn by hand. Only the DAW plays these three;
+    the handheld app keeps them, and writes them back.
   - `{"kind": "kit"}`: Prismo Kit's synthesized kit, pads by note from C1 (36).
   - `{"kind": "sampler", "instrument": "Keys"}`: Prismo Sampler with a
     built-in instrument (`Keys` or `Choir`).

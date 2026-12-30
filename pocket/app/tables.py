@@ -5,6 +5,10 @@
 A table is kept as the DAW keeps it (daw/src/waveform.rs), so it's the same one in a song in both: text, "w1.",
 its name, then up to 32 waves of 512 points, 16 bits each. A track has three of those, or None where it plays the
 engine's own.
+
+A sound made in the DAW can have more that isn't played here yet: recordings its waves are made from, tables they
+morph to, and LFOs drawn by hand. That comes along as a fourth, JSON as text, so it goes wherever the tables go
+and is all there when the DAW has the sound again.
 """
 from __future__ import annotations
 
@@ -22,6 +26,7 @@ from pocketry.audio.host.samples import load_sample
 
 OSCS = "abc"
 NONE = (None, None, None)
+REST = ("samples", "shapes", "morphs")       # what else there can be, by the names a song has for them
 POINTS, MOST = 512, 32            # a wave's points, and a table's waves: the DAW's
 EACH, FILE_MOST = 2048, 256       # and a file's, if it doesn't say
 KINDS = (".wav",)
@@ -88,10 +93,51 @@ def read(x) -> str | None:
     return None
 
 
-def clean(three) -> tuple:
-    """Three tables out of whatever was kept."""
-    three = list(three) if isinstance(three, (list, tuple)) else []
-    return tuple(read(x) for x in (three + [None] * 3)[:3])
+def clean(kept) -> tuple:
+    """Three tables out of whatever was kept, and the rest of the sound if there's any."""
+    kept = list(kept) if isinstance(kept, (list, tuple)) else []
+    try:
+        more = json.loads(kept[3]) if len(kept) > 3 else None
+    except (TypeError, ValueError):
+        more = None
+    return with_rest(tuple(read(x) for x in (kept + [None] * 3)[:3]), more)
+
+
+def _number(x, low: float, high: float) -> bool:
+    return isinstance(x, (int, float)) and low <= x <= high
+
+
+def _makes_sense(kind: str, x) -> bool:
+    if not isinstance(x, dict):
+        return False
+    if kind == "samples":
+        return x.get("n") in (1, 2, 3) and isinstance(x.get("path"), str) and _number(x.get("note"), 0, 127)
+    if kind == "shapes":
+        points = x.get("points")
+        return x.get("lfo") in range(1, 11) and isinstance(points, list) and 2 <= len(points) <= 4096 and all(_number(p, -1, 1) for p in points)
+    return x.get("n") in (1, 2, 3) and read(x.get("table")) is not None
+
+
+def with_rest(three: tuple, more) -> tuple:
+    """Tables, and what else a synth sound in a song of the DAW's has: as much of it as makes sense."""
+    more = more if isinstance(more, dict) else {}
+    kept = {}
+    for kind in REST:
+        got = more.get(kind)
+        good = [x for x in got if _makes_sense(kind, x)] if isinstance(got, list) else []
+        if good:
+            kept[kind] = good
+    return (*three[:3], json.dumps(kept, sort_keys=True)) if kept else tuple(three[:3])
+
+
+def rest(own: tuple) -> dict:
+    """What a sound has that only the DAW plays: {"samples", "shapes", "morphs"}, those there are, as a song has them."""
+    return json.loads(own[3]) if len(own) > 3 else {}
+
+
+def recorded(own: tuple, o: int) -> bool:
+    """Whether a wave's been given a recording."""
+    return any(g["n"] == o + 1 for g in rest(own).get("samples", []))
 
 
 def fitted(w) -> list:
@@ -172,11 +218,11 @@ def from_patch(doc: dict, folder: Path, resolve=Path) -> tuple:
         except (OSError, ValueError, KeyError, TypeError, StopIteration):
             pass
         out.append(text)
-    return tuple(out)
+    return with_rest(tuple(out), doc.get("daw"))
 
 
 def to_patch(path: Path, three: tuple) -> None:
-    """Put tables in a synth patch that's been kept, carried in it."""
+    """Put tables in a synth patch that's been kept, carried in it, and the rest beside them."""
     from pocketry.core.files import write_json_atomic
     doc = json.loads(path.read_text())
     doc["wavetables"] = {}
@@ -185,6 +231,8 @@ def to_patch(path: Path, three: tuple) -> None:
             data = _samples(text)
             doc["wavetables"][o] = {"name": name_of(text), "frame_len": POINTS, "channels": 1, "rate": 0, "frames": len(data),
                                     "f32": base64.b64encode(_little(data).tobytes()).decode()}
+    if rest(three):
+        doc["daw"] = rest(three)
     write_json_atomic(path, doc)
 
 
@@ -201,7 +249,7 @@ def packed(text: str, osc: int):
 
 def give(engine, slot: int, now: tuple, want: tuple) -> None:
     """Change an engine's tables there and then: for one that nothing's playing on."""
-    for osc, (a, b) in enumerate(zip(now, want)):
+    for osc, (a, b) in enumerate(zip(now[:3], want[:3])):
         if a != b:
             buf, n = packed(b, osc) if b else ((ctypes.c_float * 2)(BUILTIN, osc), 2)
             engine.load_sample(slot, buf, n, float(engine.sample_rate))

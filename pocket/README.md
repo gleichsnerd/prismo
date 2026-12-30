@@ -33,6 +33,8 @@ firmware's ports folder. Either way, your sounds and songs there stay.
   sound. "Wavetables" in the menu puts a file on wave A, B or C: a WAV with its waves end to end, 2048 samples each
   unless it says otherwise, as Serum and others make them. As in the DAW, a table has at most 32 waves of 512 points.
   Waves B and C have a page each on Sound, beside Wave, when they can be heard.
+- What only the DAW plays in a synth sound (recordings its waves are made from, tables they morph to, LFOs drawn by
+  hand) isn't heard here, but it's kept with the sound and goes back with the set.
 - **What you hear** is turned up on its way out (`app/heard.py`). WAVs, songs and sets are as they're mixed.
 - **[Pocketry](https://github.com/gleichsnerd/pocketry)** gives it the screens, buttons, sequencer and sound card. It's
   fetched into `build/` at the version in `pocketry.ref`.
