@@ -46,6 +46,7 @@ from pocketry.core.ui import (Column, Draw, List, Screen, TextEntry, component, 
 
 log = logging.getLogger("pocketry")
 HAND = ("LEFT", "DOWN", "UP", "RIGHT", "Y", "B", "X", "A")      # lowest note first
+BENT = ("DOWN", "UP", "B", "X", "A")      # those that still play with SELECT held, for the sticks to bend
 GLYPHS = {"LEFT": "<", "DOWN": "v", "UP": "^", "RIGHT": ">"}
 MOVES = {"LEFT": (-1, 0), "RIGHT": (1, 0), "UP": (0, -1), "DOWN": (0, 1)}
 SOFT = (190, 196, 212)
@@ -507,13 +508,14 @@ def Dials(d):
     t = use_theme()
 
     def watch():
-        return d.version, tuple(sorted(d._turning))
+        return d.version, tuple(sorted(d._turning)), d._bent
 
     def painter(surf, r, states):
         c = pictures.HUES.get(d.view, d.tint()) if d.page == SOUND and not d.voice.drums else d.tint()
         w, small = r.w / 4, t.font("xs")
-        for i, dial in enumerate(d.dials()):
-            x, wide, on = r.x + i * w, w - 12, i in d._turning
+        bending = d.bending()                    # SELECT's held, and the sticks play the sound
+        for i, dial in enumerate(bending or d.dials()):
+            x, wide, on = r.x + i * w, w - 12, bool(d._bent[i % 2]) if bending else i in d._turning
             words(surf, t.font("sm"), dial.name, x, r.y + 8, WHITE if on else SOFT)
             words(surf, small, dial.says or "nothing here", x, r.y + 23, c if on else dim(GREY, 1 if dial.says else .5))
             words(surf, small, "LR"[i // 2] + "\u2192\u2191"[i % 2], x + wide, r.y + 8, dim(GREY, .7), -1)
@@ -577,7 +579,8 @@ def Foot(d):
                 if lit:
                     pygame.draw.rect(surf, dim(c, .3), box)
                 pygame.draw.rect(surf, c if lit else (44, 48, 64), box, 1)
-                words(surf, small, GLYPHS.get(b, b), box.x + 6, box.centery, WHITE if lit else SOFT)
+                off = d.select is not None and not d.hands and b not in BENT
+                words(surf, small, GLYPHS.get(b, b), box.x + 6, box.centery, WHITE if lit else dim(GREY, .5) if off else SOFT)
                 words(surf, small, kits.SHORT[key - 36] if d.voice.drums else d.key_name(key).replace("Cut ", ""), box.right - 4, box.centery, c if lit else GREY, -1)
             if d.hands:
                 words(surf, small, "Writing" if d.writing else "Playing", r.x, r.y + 7, PAGE_TINT[MIX] if d.writing else SOFT)
@@ -671,6 +674,8 @@ GUIDE = (("L1  R1", "the pages: Song, Grid, Notes, Sound, Mix"), ("Sticks", "the
          ("SELECT + Y", "undo"), ("On Mix: SELECT + X", "freeze the track, or let it play live"),
          ("On Song: Y", "play it live: parts and tracks change on the bar"), ("SELECT + L1  R1", "another sound for this track"), ("SELECT", "silence the track in this part"),
          ("On Sound: SELECT", "the picture's other kinds, corners or toys"),
+         ("  hold it, and the sticks", "sideways bends the sound, up and down opens and closes it"),
+         ("  and A  B  X  ^ v", "notes to bend"),
          ("On Sound: MENU, Wavetables", "a wavetable file of yours for wave A, B or C"),
          ("On Player: SELECT + START", "put what the toy plays in the pattern"))
 
@@ -1072,6 +1077,10 @@ class Pad:
             return True
         if d.select is not None:
             d.select = True
+            if b in BENT and d.page == SOUND and not d.voice.drums:
+                if press:
+                    d.note(b, HAND.index(b), True)
+                return True
             return self.with_select(b, press)
         if b in ("L1", "R1") and press:
             d.let_go()

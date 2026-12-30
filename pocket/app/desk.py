@@ -300,7 +300,8 @@ class Desk:
         self._turning: dict = {}
         self._idle = 0.0
         self.select = None            # SELECT is down: whether anything's been done with it
-        self._bent = (0.0, 0.0)
+        self._bent = (0.0, 0.0)      # what the sticks do to a sound while SELECT's held: semitones, and how far it's opened
+        self._bending = None         # whose sound that is
         self._load_said, self._load_at = 0.0, 0.0
         self._lock = threading.RLock()
         seq.player = ToyPlayer(self)
@@ -1399,6 +1400,8 @@ class Desk:
         return dict(voice.sound), voice.name, voice.group, voice.edited, copy.deepcopy(voice.source), voice.tables
 
     def put_state(self, voice: Voice, state: tuple) -> None:
+        if self._bending is voice:              # by the sticks: let go before it's another sound
+            self._unbend()
         self.set_source(voice, state[4])
         _s, voice.name, voice.group, voice.edited, _source, own = state
         self.set_tables(voice, own)
@@ -1908,29 +1911,62 @@ class Desk:
                 self.turn(i, x)
 
     def _perform(self, sticks) -> None:
-        """SELECT held on a synth's Sound page: the sticks play it."""
+        """SELECT held on a synth's Sound page: the sticks play it. Either one bends it sideways and opens it upwards."""
         v = self.voices[min(self.col, 6)]
-        lx, _ly, _rx, ry = sticks if self.page == SOUND and not v.drums else (0, 0, 0, 0)
-        if lx or ry:
+        lx, ly, rx, ry = sticks if self.page == SOUND and not v.drums else (0, 0, 0, 0)
+        if lx or ly or rx or ry:
             self.select = True
-        bent = (round(lx * 2, 2), round(ry, 2))
-        if bent != self._bent and not v.drums:
-            e = self.audio.engine
-            slot = e.slot(v.slot).index
-            e.bend(bent[0], slot=slot)
-            if v.akai:
-                k = akai.opener(self.plugin(v))
-                if k is not None:
-                    e.set_param(slot, k, min(akai.FULL, max(0, v.sound.get(f"c{k}", 0) + bent[1] * akai.FULL * .4)))
-            elif v.model:
-                specs = self.model_specs[v.model]
-                s = specs[models.opener(specs, v.model)]
-                at = norm(s, v.sound.get(s.id, s.default)) + bent[1] * .5
-                e.set_param(slot, s.index, models.value_at(s, min(1.0, max(0.0, at))))
-            else:
-                s = self.tape_specs["cutoff"] if v.source else self.studio.specs["f1_cutoff"]
-                e.set_param(slot, s.index, min(s.max, max(s.min, v.sound.get(s.id, s.default) * 2 ** (3 * bent[1]))))
-            self._bent = bent
+        x, y = (min(1.0, max(-1.0, a + b)) for a, b in ((lx, rx), (ly, ry)))
+        bent = (round(x * 2, 2), round(y, 2))
+        if self._bending not in (None, v):        # another track's shown now: the last one's let go
+            self._unbend()
+        if bent != self._bent:
+            self._bend(v, bent)
+            self._bending, self._bent = v if any(bent) else None, bent
+
+    def _unbend(self) -> None:
+        self._bend(self._bending, (0.0, 0.0))
+        self._bending, self._bent = None, (0.0, 0.0)
+
+    def _opens(self, v: Voice) -> tuple:
+        """(the control that opens a sound, what it's called), or (None, "")."""
+        if v.akai:
+            plugin = self.plugin(v)
+            k = akai.opener(plugin)
+            return (None, "") if k is None else (k, plugin.controls[k]["name"])
+        if v.model:
+            specs = self.model_specs[v.model]
+            s = specs[models.opener(specs, v.model)]
+            return s, models.name_of(v.model, s)
+        if v.source:
+            return self.tape_specs["cutoff"], "Brightness"
+        if self.studio.at(v.sound, "f1_type") == 0:      # no filter to open: it goes through its wave
+            return self.studio.specs["a_position"], "Wave"
+        return self.studio.specs["f1_cutoff"], "Brightness"
+
+    def _bend(self, v: Voice, bent: tuple) -> None:
+        e = self.audio.engine
+        slot = e.slot(v.slot).index
+        e.bend(bent[0], slot=slot)
+        s, _name = self._opens(v)
+        if s is None:
+            return
+        if v.akai:
+            e.set_param(slot, s, min(akai.FULL, max(0, v.sound.get(f"c{s}", 0) + bent[1] * akai.FULL * .4)))
+        elif v.model or s.id == "a_position":
+            at = min(1.0, max(0.0, norm(s, v.sound.get(s.id, s.default)) + bent[1] * .5))
+            e.set_param(slot, s.index, models.value_at(s, at))
+        else:
+            e.set_param(slot, s.index, min(s.max, max(s.min, v.sound.get(s.id, s.default) * 2 ** (3 * bent[1]))))
+
+    def bending(self) -> list:
+        """The four dials while the sticks play the sound, or [] when they don't."""
+        if self.select is None or self.page != SOUND or self.voice.drums:
+            return []
+        (by, far), (s, name) = self._bent, self._opens(self.voice)
+        bend = Dial("Bend", (by / 2 + 1) / 2, f"{by:+.1f} st" if by else "As it is", True)
+        opens = Dial(name, (far + 1) / 2, f"{far * 100:+.0f}%" if far else "As it is", True) if s is not None else Dial("", 0.0, "")
+        return [bend, opens] * 2
 
     @property
     def player(self) -> Player:

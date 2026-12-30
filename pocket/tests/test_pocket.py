@@ -1153,6 +1153,59 @@ class Tracks(unittest.TestCase):
         self.assertNotIn("t1", d.audio.loading)
         self.assertEqual(self.strongest(self.plays("t1")), 5)
 
+    def test_sticks_play_the_sound_with_select(self):
+        d = self.d
+        d.page, d.view, d.col = pt.SOUND, "Wave", 4
+        d.settle()
+        v, was, e = d.voice, dict(d.voice.sound), self.engine
+        slot, bends, turned = e.slot(v.slot).index, [], {}
+        bend, set_param = e.bend, e.set_param
+        e.bend = lambda by, **where: (bends.append((where["slot"], by)), bend(by, **where))[1]
+        e.set_param = lambda s, i, x, *a, **kw: (turned.__setitem__((s, i), x), set_param(s, i, x, *a, **kw))[1]
+        cutoff, wave = (slot, d.studio.specs["f1_cutoff"].index), (slot, d.studio.specs["a_position"].index)
+        self.down("SELECT")
+        self.assertEqual([x.name for x in d.bending()], ["Bend", "Brightness"] * 2)
+        self.down("A")                                       # a note to bend, with SELECT down already
+        self.assertIn("A", d.held)
+        for side in ("left", "right"):                       # either stick, either way
+            for push in ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)):
+                self.stick[side] = push
+                self.frames(1)
+                self.app._draw(time.monotonic())
+                self.assertEqual(bends[-1], (slot, push[0] * 2))
+                self.assertAlmostEqual(turned[cutoff], min(20000, was["f1_cutoff"] * 8 ** push[1]), delta=1)
+                self.assertEqual([x.at for x in d.bending()], [(push[0] + 1) / 2, (push[1] + 1) / 2] * 2)
+            self.stick[side] = (0.0, 0.0)
+        self.up("A")
+        self.assertFalse(d.held)
+        self.stick["left"] = (1.0, 0.0)
+        self.frames(1)
+        self.press("RIGHT")                                  # to the next track: this one's let go, that one's bent
+        self.frames(1)
+        self.assertEqual(bends[-2:], [(slot, 0.0), (e.slot(d.voice.slot).index, 2.0)])
+        self.press("LEFT")
+        self.frames(1)
+        d.use(v, "Grand piano", "Real")                      # another sound, somewhere else in the engine
+        self.frames(1)
+        self.assertEqual(bends[-2:], [(slot, 0.0), (e.slot(v.slot).index, 2.0)])
+        self.app.undo()
+        self.frames(1)
+        self.assertEqual(bends[-1], (slot, 2.0))
+        self.up("SELECT")
+        self.stick["left"] = (0.0, 0.0)
+        self.frames(1)
+        self.assertEqual(bends[-1], (slot, 0.0))
+        self.assertEqual((v.sound, d.view, d.bending()), (was, "Wave", []))    # none of it's kept
+        d.become(v, {**v.sound, "f1_type": 0, "a_position": .5}, "sound")      # no filter: it goes through the wave
+        self.down("SELECT")
+        self.stick["right"] = (0.0, 1.0)
+        self.frames(1)
+        self.assertEqual((turned[wave], d.bending()[1].name), (1.0, "Wave"))
+        self.stick["right"] = (0.0, 0.0)
+        self.frames(1)
+        self.assertEqual(turned[wave], .5)
+        self.up("SELECT")
+
     def test_a_recording_of_yours(self):
         d, path = self.d, self.wav()
         self.blank(1, pt.SOUND)
