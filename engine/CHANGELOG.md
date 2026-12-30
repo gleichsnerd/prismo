@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Modulation as fast as sound. OSC A, B and C, SUB, NOISE, FILTER 1 and FILTER 2 are sources in the matrix, and
+  LFOs have FAST, which takes RATE 25 times higher, up to 1000 Hz (not while they're in time with the song). A
+  voice with one of these in use is worked out every 4 samples and not every 32, which costs about three times
+  as much; the rest play exactly as they did.
+- MORPH, from an oscillator's wavetable to a second one: `prismo_load_morph`, `a_morph` to `c_morph`, and
+  A, B and C MORPH among the matrix's destinations. Python: `Synth.load_morph`.
 - The hall at a SIZE under 20 could read a few samples of leftover memory as sound, at random: a click, or
   the output stuck at full level until the effect was reset. Only builds since 1.3.0 had it.
 - Numbers that aren't (NaN, infinities) and ones far out of range are turned away or held to what makes

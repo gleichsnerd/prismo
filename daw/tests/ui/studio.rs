@@ -398,6 +398,72 @@ fn filters_and_effects_in_the_studio() {
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
 
+/// A table that turns into another, and dials moved as fast as sound.
+#[test]
+fn a_morph_and_movement_as_fast_as_sound() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::studio::{Page, mover, waves};
+    use prismo_daw::ui::waves::WaveDo;
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(None)));
+    let id = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(id));
+    let _ = app.update(Message::SetView(View::Studio));
+    let inst = |app: &App| app.set.track(id).unwrap().instrument.clone();
+    let click = |app: &mut App, what: &str| {
+        let _ = drive(app, |ui| {
+            let _ = ui.click(what).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        });
+    };
+    let small_shot = |app: &mut App, name: &str| {
+        let small = Size::new(1100.0, 700.0);
+        let _ = app.update(Message::Resized(small));
+        let mut ui = Simulator::with_size(settings(), small, app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/{name}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("{name}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+        drop(ui);
+        let _ = app.update(Message::Resized(SIZE));
+    };
+    let _ = app.update(Message::StudioWave(WaveDo::Table(Some("Voices"))));
+    let before = inst(&app);
+    let _ = app.update(Message::StudioWave(WaveDo::Morph(Some("Bells".into()))));
+    let i = inst(&app);
+    assert_eq!((i.morph(0).unwrap().name.as_str(), i.at("a_morph", 0.0)), ("Bells", 0.5));
+    assert_eq!(i.table(0).unwrap().name, "Voices");
+    let _ = app.update(Message::Undo);
+    assert_eq!(inst(&app), before, "one step");
+    let _ = app.update(Message::Redo);
+    // Its dial moves by itself like the rest.
+    let _ = app.update(Message::StudioMoves(waves::MORPH));
+    click(&mut app, "Back and forth");
+    let to = mover::to(&inst(&app), Page::Wave, 0, waves::MORPH).unwrap();
+    let l = mover::lfo(&inst(&app), to).unwrap();
+    shot(&app, "morph");
+    // Up to a tone.
+    let _ = app.update(Message::StudioTurn(vec![(mover::FIRST + 1, 1.0)]));
+    let _ = app.update(Message::Released);
+    assert!((mover::speed(&inst(&app), l, 120.0) - 1000.0).abs() < 1.0);
+    small_shot(&mut app, "morph-small");
+    // Another wave's table can be what it goes to.
+    let _ = app.update(Message::StudioWave(WaveDo::Another));
+    let _ = app.update(Message::StudioWave(WaveDo::Morph(Some("What A has".into()))));
+    assert_eq!(inst(&app).morph(1).unwrap().name, "Voices");
+    let _ = app.update(Message::StudioWave(WaveDo::Morph(None)));
+    assert!(inst(&app).morph(1).is_none() && inst(&app).morph(0).is_some());
+    // And one wave can move another.
+    let _ = app.update(Message::StudioWave(WaveDo::Of(0)));
+    click(&mut app, "Sound");
+    let wave = mover::wave(&inst(&app), 0);
+    assert_eq!(mover::mover(&inst(&app), wave), mover::Mover::Sound(36));
+    shot(&app, "moved-by-sound");
+    small_shot(&mut app, "moved-by-sound-small");
+    click(&mut app, "Filter 1");
+    assert_eq!(mover::mover(&inst(&app), wave), mover::Mover::Sound(40));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
 /// A recording in place of a table: as it is, as a cloud, or its tone.
 #[test]
 fn a_wave_made_from_a_recording() {

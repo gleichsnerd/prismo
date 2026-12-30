@@ -53,7 +53,7 @@ float pe_lfo_hz(engine *m, int l, float mod) {
         float bpm = m->bpm > 0.f ? m->bpm : 120.f;
         hz = bpm / 60.f / division_beats[sync];
     } else {
-        hz = q[LP_RATE];
+        hz = q[LP_RATE] * (lfo_fast(m, l) ? 25.f : 1.f);
     }
     return hz * powf(2000.f, mod); /* the whole range, 0.02..40 Hz, is about 2000x */
 }
@@ -80,6 +80,20 @@ float pe_lfo_value(const engine *m, int l, float ph, float held, float prev, con
     case LS_ROSSLER: return clampf(x[0] / 12.f, -1.f, 1.f);
     default: return sinf(2.f * (float)M_PI * ph);
     }
+}
+/* A FAST LFO that's FREE, this many cycles after the block began: the shared one's phase, worked
+ * out where each voice has got to. Its random steps are picked by which cycle it's in. */
+float pe_lfo_free(engine *m, int l, float cycles) {
+    float ph = m->lfo_was[l] + cycles, turn = floorf(ph);
+    float held = m->lfo_held_was[l], prev = m->lfo_prev_was[l];
+    if (turn > 0.f) {
+        uint32_t s = m->lfo_seed + (uint32_t)turn * 2654435761u + (uint32_t)l * 40503u;
+        uint32_t before = s - 2654435761u;
+        prev = turn > 1.f ? (urand(&before), urand(&before) * 2.f - 1.f) : held;
+        held = (urand(&s), urand(&s) * 2.f - 1.f);
+    }
+    ph += m->p[P_LFO + LP_N * l + LP_PHASE] - turn;
+    return pe_lfo_value(m, l, ph - floorf(ph), held, prev, m->lfo_x[l]);
 }
 /* Move an LFO on by `cycles` of its own: phase, random steps and chaos (ONCE: stop at the end). */
 void pe_lfo_advance(engine *m, uint32_t *rng, int l, float *ph, float *held, float *prev, float *x, float cycles, int once) {

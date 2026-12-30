@@ -185,6 +185,8 @@ fn layers_and_drums_of_their_own() {
 
 #[test]
 fn a_knob_of_ones_own() {
+    // (Where sounds are kept is one place for all the tests.)
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("prismo-ui-knob-{}", std::process::id()));
     prismo_daw::mine::keep_in(dir.join("sounds"));
     let mut app = App::new(Set::demo(), Some(dir.join("song.json")), false);

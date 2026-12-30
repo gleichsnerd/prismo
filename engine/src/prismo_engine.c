@@ -250,6 +250,11 @@ int prismo_load_wavetable(prismo *p, int osc, const float *frames, int frame_len
     return pe_load_table(p->eng, osc, frames, frame_len, frame_count) < 0 ? -1 : 0;
 }
 
+int prismo_load_morph(prismo *p, int osc, const float *frames, int frame_len, int frame_count) {
+    if (!p || (frames && !table_ok(osc, frames, frame_len, frame_count))) return -1;
+    return pe_load_morph(p->eng, osc, frames, frame_len, frame_count) < 0 ? -1 : 0;
+}
+
 int prismo_load_wavetable_later(prismo *p, int osc, const float *frames, int frame_len, int frame_count) {
     if (!p || !table_ok(osc, frames, frame_len, frame_count)) return -1;
     return pe_load_table_later(p->eng, osc, frames, frame_len, frame_count) < 0 ? -1 : 0;

@@ -112,6 +112,11 @@ impl Running {
                         let count = d.waves.len() as i32;
                         ffi::prismo_load_wavetable(p, osc as i32, table.as_ptr(), len, count);
                     }
+                    for m in inst.morphs() {
+                        let (table, len) = (m.table.samples(), crate::waveform::POINTS as i32);
+                        let count = m.table.waves.len() as i32;
+                        ffi::prismo_load_morph(p, m.n as i32 - 1, table.as_ptr(), len, count);
+                    }
                     for s in inst.shapes() {
                         ffi::prismo_draw_lfo(p, s.lfo as i32 - 1, s.points.as_ptr(), s.points.len() as i32);
                     }

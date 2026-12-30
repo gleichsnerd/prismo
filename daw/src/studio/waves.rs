@@ -14,6 +14,9 @@ pub const LOUD: usize = 8;
 /// Its fourth dial, where a recording's own have taken all four.
 pub const LAST: usize = 9;
 
+/// How far it's gone from its own table to a second one: after an effect's dials, so no number's two things.
+pub const MORPH: usize = 16;
+
 /// The engine's destinations for how loud each is.
 const LEVEL: [f32; 3] = [1.0, 8.0, 32.0];
 /// As quiet as a dial turns it while it's still there to turn up again: too little to hear.
@@ -108,10 +111,19 @@ fn last(inst: &Instrument, o: usize) -> Dial {
     }
 }
 
+/// Whether it has a second table to go to. (A recording has nothing to morph.)
+pub fn morphs(inst: &Instrument, o: usize) -> bool {
+    inst.morph(o).is_some() && recorded::from(inst, o) == recorded::From::Table
+}
+
 /// The dials that come after its four, each with its number.
 pub fn beside(inst: &Instrument, o: usize) -> Vec<(usize, Dial)> {
     let full = recorded::from(inst, o) == recorded::From::Grains;
-    full.then(|| (LAST, last(inst, o))).into_iter().chain(loud(inst, o).map(|d| (LOUD, d))).collect()
+    let morph = morphs(inst, o).then(|| {
+        let about = "From its own waves to the ones it morphs to";
+        (MORPH, plain(inst, &osc(o, "morph"), "Morph", about))
+    });
+    full.then(|| (LAST, last(inst, o))).into_iter().chain(morph).chain(loud(inst, o).map(|d| (LOUD, d))).collect()
 }
 
 /// Its four dials.
@@ -218,6 +230,31 @@ mod tests {
         i.set_value("a_warp_mode", 10.0);
         i.set_value("a_warp_src", 1.0);
         assert_eq!(add(&i).unwrap().0, 2);
+    }
+
+    #[test]
+    fn one_table_morphs_to_another() {
+        let mut i = Instrument::prism(None);
+        i.set_table(0, made("Voices"));
+        assert!(beside(&i, 0).is_empty());
+        let plain = i.clone();
+        i.set_morph(0, made("Bells"));
+        assert!(apart(&plain, &i) < 1e-6, "none of it yet");
+        assert_eq!(beside(&i, 0)[0].1.name, "Morph");
+        let all = instrument_with(&i, turn(&i, Page::Wave, 0, MORPH, 1.0));
+        let mut bells = plain.clone();
+        bells.set_table(0, made("Bells"));
+        assert!(apart(&all, &bells) < apart(&plain, &bells) / 20.0, "all the way there");
+        let half = instrument_with(&i, turn(&i, Page::Wave, 0, MORPH, 0.5));
+        assert!(apart(&half, &all) > 1e-3 && apart(&half, &plain) > 1e-3);
+        // It moves by itself like any other, and it's kept.
+        let to = mover::to(&half, Page::Wave, 0, MORPH).unwrap();
+        let press = |i: &Instrument, w: &str| mover::movers(i, to).into_iter().find(|x| x.0 == w).unwrap().3;
+        assert!(apart(&half, &instrument_with(&half, press(&half, "Each note"))) > 1e-4);
+        let written = serde_json::to_string(&half).unwrap();
+        let kept: Instrument = serde_json::from_str(&written).unwrap();
+        assert!(kept.morph(0).is_some() && serde_json::to_string(&kept).unwrap() == written);
+        assert!(!half.same_base(&plain));
     }
 
     #[test]

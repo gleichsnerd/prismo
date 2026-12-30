@@ -28,6 +28,7 @@
 #define NMAC 8
 #define NMOD 64
 #define CR 32         /* samples between modulation updates */
+#define CR_FAST 4     /* and between them when something moves as fast as sound does */
 #define COMB_MAX 4096 /* the comb's longest delay: below 12 Hz at 48 kHz */
 #define LFO_TAB 256
 #define LUT_N 256    /* a phase warp, as a curve this many steps long */
@@ -92,6 +93,8 @@ typedef struct {
     float gr_due[NOSC];       /* samples until the next grain */
     double scan[NOSC];        /* GRANULAR, SPECTRAL: seconds of the sample SCAN has moved through */
     struct { int uni, stack, placed; float det, spread, inc[UNI], width, pan, l[UNI], r[UNI]; } uc[NOSC]; /* what unison's copies came to, last block */
+    float heard[7], amp_was;  /* the audio sources: what each came to over the last few samples; AMP's, to go on from */
+    struct { const float *ta, *tb, *ua, *ub; float ff, gg, morph; } mo[NOSC]; /* what `between` holds */
     float rise, fall;         /* RISE: 0-1 from the note's start; FALL: 0-1 from its release */
 } pvoice;
 typedef struct {
@@ -120,6 +123,9 @@ typedef struct engine {
     prismo_streams streams; /* where streamed sounds are read from (block NULL: none) */
     pe_poly poly;
     float *mip[NOSC];
+    float *mip2[NOSC];        /* a second table for MORPH to go to (NULL: none) */
+    int frames2[NOSC];
+    float *between;           /* each voice's own mixture of the two, while there are two: WT_N + 1 for each oscillator */
     pmixed mixed[NOSC];
     int frames[NOSC];
     float *spec[NOSC];        /* SPECTRAL: the sample's spectrum along it, as a table of its own */
@@ -134,6 +140,9 @@ typedef struct engine {
     float *combs;
     float lfo_ph[NLFO], lfo_held[NLFO], lfo_prev[NLFO], lfo_x[NLFO][3]; /* the FREE ones */
     float press, slide;
+    float lfo_was[NLFO], lfo_held_was[NLFO], lfo_prev_was[NLFO]; /* the same as this block began, for the FAST ones */
+    uint32_t lfo_seed;
+    int quick, at0;  /* something moves at audio speed; how far into the block the voices have got */
     uint32_t rng, lfo_rng; /* lfo_rng: the FREE LFOs' own, so they never move the notes' random starts */
     int newest, max_uni, alt; /* ALTERNATE: flips with each note */
     float max_ir;
@@ -215,6 +224,7 @@ const float *pe_builtin_table(int *frames);
 void pe_free_table(float *t);
 void pe_table_drop(struct tbuild *b);
 int pe_load_table(engine *m, int osc, const float *frames, int frame_len, int count);
+int pe_load_morph(engine *m, int osc, const float *frames, int frame_len, int count);
 int pe_load_table_later(engine *m, int osc, const float *frames, int frame_len, int count);
 int pe_commit_tables(engine *m);
 int pe_builtin_back(engine *m, int osc);

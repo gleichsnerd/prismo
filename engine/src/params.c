@@ -83,6 +83,14 @@ const prismo_param pe_params[P_COUNT] = {
     {"rise_time", "RISE TIME", "ms", 10.f, 120000.f, 4000.f, PRISMO_PARAM_LOG},
     {"rise_sync", "RISE SYNC", "OFF|1 BEAT|2 BEATS|1 BAR|2 BARS|4 BARS|8 BARS|16 BARS|32 BARS", 0.f, 8.f, 0.f, PRISMO_PARAM_STEPPED},
     {"fall_time", "FALL TIME", "ms", 10.f, 30000.f, 500.f, PRISMO_PARAM_LOG},
+    /* an LFO's RATE times 25, up to 1000 Hz: fast enough to be heard as a tone (not when it's in time) */
+#define FAST_PARAM(n) {"lfo" #n "_fast", "LFO " #n " FAST", "OFF|ON", 0.f, 1.f, 0.f, PRISMO_PARAM_STEPPED}
+    FAST_PARAM(1), FAST_PARAM(2), FAST_PARAM(3), FAST_PARAM(4), FAST_PARAM(5), FAST_PARAM(6), FAST_PARAM(7),
+    FAST_PARAM(8), FAST_PARAM(9), FAST_PARAM(10),
+    /* from an oscillator's own wavetable to its second one (prismo_load_morph), at the same POSITION */
+    {"a_morph", "A MORPH", "", 0.f, 1.f, 0.f, 0},
+    {"b_morph", "B MORPH", "", 0.f, 1.f, 0.f, 0},
+    {"c_morph", "C MORPH", "", 0.f, 1.f, 0.f, 0},
     POLY_PARAMS(2.f, 400.f, 0.8f, 300.f),
 };
 

@@ -10,6 +10,9 @@ static inline int unipolar(int s) {
            s == S_WHEEL || s == S_ALT || s == S_ONE;
 }
 static inline int lfo_src(int l) { return l < 4 ? S_LFO1 + l : S_LFO5 + (l - 4); }
+static inline int lfo_fast(const engine *m, int l) { /* FAST, and not in time with the song */
+    return m->p[P_LATE + LT_FAST + l] >= 0.5f && m->p[P_LFO + LP_N * l + LP_SYNC] < 0.5f;
+}
 static inline int macro_src(int k) { return k < 4 ? S_MACRO1 + k : S_MACRO5 + (k - 4); }
 
 static inline float route_value(const route_t *r, const float *src) {
@@ -25,12 +28,13 @@ static inline float route_value(const route_t *r, const float *src) {
 }
 static inline int dest_is_fx(int d) { /* the rack's, sends included */
     return (d >= D_FX_MIX && d < D_AMPENV) || (d >= D_FX_C && d < D_F_LEVEL) || (d >= D_FX_OUT && d < D_AMP_CURVE) ||
-           (d >= D_FX_WLO && d < D_COUNT);
+           (d >= D_FX_WLO && d < D_MORPH0);
 }
 
 /* modulation.c */
 float pe_env_step(env *e, int gate, const float *q, float sr, int n);
 float pe_lfo_hz(engine *m, int l, float mod);
+float pe_lfo_free(engine *m, int l, float cycles);
 float pe_lfo_value(const engine *m, int l, float ph, float held, float prev, const float *x);
 void pe_lfo_advance(engine *m, uint32_t *rng, int l, float *ph, float *held, float *prev, float *x,
                     float cycles, int once);

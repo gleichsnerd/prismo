@@ -40,14 +40,17 @@
  *   LFO 1-10: RATE, SYNC, SHAPE (SINE, TRIANGLE, SAW UP, SAW DOWN, SQUARE,
  *     RANDOM, SMOOTH, DRAWN, LORENZ, ROSSLER), MODE (FREE: one for all;
  *     NOTE: each note's own; ONCE: one cycle a note, then held), PHASE,
- *     RISE (a fade in, ms) and SMOOTH.
+ *     RISE (a fade in, ms), SMOOTH and FAST (RATE 25 times higher, to 1000 Hz).
  *   MACRO 1-8.
  *   MOD 1-64: SOURCE, DEST, AMOUNT, AUX (a second source the route is
  *     multiplied by), CURVE (bends the source), BIPOLAR (a 0..1 source made
  *     -1..1). An amount of 1 moves a control across its whole range
  *     (logarithmically where it is LOG); pitch, 48 semitones; FINE, 100
  *     cents; AMP and PAN, their whole swing; an effect's knob, its range.
- *     Routes to the effects follow the newest note's sources.
+ *     Routes to the effects follow the newest note's sources. OSC A-C, SUB,
+ *     NOISE and FILTER 1-2 are what the voice itself is playing: with one of
+ *     those or a FAST LFO in use, voices are worked out CR_FAST samples at a
+ *     time and not CR, so what's moved moves as fast as sound.
  *   FX 1-12: TYPE, MIX, A-F (fx/fx.h says what each does).
  *   then LEVEL, the amp envelope, GLIDE and PLAY MODE.
  *
@@ -92,9 +95,10 @@ void pe_destroy(engine *m) {
     for (int w = 0; w < NOSC; w++) pe_table_drop(&m->bld[w]), pe_free_table(m->spec[w]);
     pe_cond_free(&m->go);
     pe_mutex_free(&m->mu);
-    for (int w = 0; w < NOSC; w++) pe_free_table(m->mip[w]), free(m->smp[w].audio), free(m->smp[w].side);
+    for (int w = 0; w < NOSC; w++) pe_free_table(m->mip[w]), pe_free_table(m->mip2[w]), free(m->smp[w].audio), free(m->smp[w].side);
     free(m->nz_audio), free(m->nz_side);
     free(m->combs);
+    free(m->between);
     for (int s = 0; s < FX_SLOTS; s++) pe_fx_free(&m->fx[s]);
     free(m);
 }

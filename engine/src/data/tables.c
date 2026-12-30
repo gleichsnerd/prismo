@@ -56,6 +56,7 @@ static void table_take(engine *m, int w, float *mip, int count) {
     memset(m->mixed[w].made, 0, sizeof m->mixed[w].made);
     m->mip[w] = mip;
     m->frames[w] = count;
+    for (int i = 0; i < POLY_VOICES; i++) memset(&m->v[i].mo[w], 0, sizeof m->v[i].mo[w]);
 }
 
 int pe_load_table(engine *m, int w, const float *frames, int flen, int count) {
@@ -64,6 +65,21 @@ int pe_load_table(engine *m, int w, const float *frames, int flen, int count) {
     float *mip = pe_wt_load(frames, flen, count, &made);
     if (!mip) return -1;
     table_take(m, w, mip, made);
+    return 0;
+}
+
+/* the table MORPH goes to; NULL frames: none, and MORPH does nothing */
+int pe_load_morph(engine *m, int w, const float *frames, int flen, int count) {
+    if (w < 0 || w >= NOSC) return -1;
+    int made = 0;
+    float *mip = NULL;
+    if (frames) {
+        if (!m->between) m->between = (float *)calloc((size_t)POLY_VOICES * NOSC * (WT_N + 1), sizeof(float));
+        if (!m->between || !(mip = pe_wt_load(frames, flen, count, &made))) return -1;
+    }
+    pe_free_table(m->mip2[w]);
+    m->mip2[w] = mip, m->frames2[w] = made;
+    for (int i = 0; i < POLY_VOICES; i++) memset(&m->v[i].mo[w], 0, sizeof m->v[i].mo[w]);
     return 0;
 }
 

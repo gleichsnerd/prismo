@@ -53,6 +53,7 @@ void pe_voice_start(engine *m, int i, int fresh) {
     v->nz_pos = m->nz_frames > 0 ? fmodf(m->p[P_NOISE + NZ_PHASE] + nr, 1.f) * (m->nz_frames - 1) : 0.0;
     v->age = 0.f;
     v->rise = v->fall = 0.f;
+    v->amp_was = -1.f; /* (nothing to go on from yet) */
     for (int w = 0; w < NOSC; w++) v->scan[w] = 0.0;
     for (int l = 0; l < NLFO; l++) {
         const float *lq = m->p + P_LFO + LP_N * l;
@@ -67,6 +68,7 @@ void pe_voice_start(engine *m, int i, int fresh) {
     memset(v->wst, 0, sizeof(v->wst));
     memset(v->prev, 0, sizeof(v->prev));
     memset(v->fout, 0, sizeof(v->fout));
+    memset(v->heard, 0, sizeof(v->heard));
     memset(v->lfo_x, 0, sizeof(v->lfo_x));
     memset(v->lfo_sm, 0, sizeof(v->lfo_sm));
     v->noise_lp[0] = v->noise_lp[1] = 0.f;
@@ -84,13 +86,16 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
      * newest voice works all of them out, for the views) */
     uint64_t used = 0;
     for (int r = 0; r < nr; r++) used |= 1ull << routes[r].src | 1ull << routes[r].aux;
-    if (vi == m->newest) used = ~0ull;
+    const uint64_t shown = vi == m->newest ? ~0ull : used;
+    const int step = m->quick ? CR_FAST : CR;
     {
         poly_voice *pv = &m->poly.v[vi];
         pvoice *v = &m->v[vi];
         const float note = poly_note(&m->poly, vi, POLY_GLIDE(m), frames);
-        for (int at = 0; at < frames; at += CR) {
-            const int n = frames - at < CR ? frames - at : CR;
+        for (int at = 0; at < frames; at += step) {
+            const int n = frames - at < step ? frames - at : step;
+            /* what's only shown keeps its slow pace while the rest goes fast */
+            const int slow = at % CR == 0, slow_n = frames - at < CR ? frames - at : CR;
             float *src = v->src;
             memset(src, 0, sizeof(float) * S_COUNT);
             src[S_ENV1] = pv->env;
@@ -114,6 +119,7 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                 if (!pv->gate) v->fall = fminf(1.f, v->fall + (float)n / (m->sr * fmaxf(aq[AE_FALL] / 1000.f, 0.001f)));
                 src[S_RISE] = v->rise, src[S_FALL] = v->fall;
             }
+            for (int k = 0; k < 7; k++) src[S_AUDIO + k] = v->heard[k];
             src[S_BEND] = clampf(bend, -1.f, 1.f);
             float mod[D_COUNT] = {0};
             /* three passes: what the plain sources move (envelope times among it), then the
@@ -121,7 +127,8 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
             for (int pass = 0; pass < 3; pass++) {
                 if (pass == 1) { /* envelopes, with what moves their times */
                     for (int e = 0; e < NENV; e++) {
-                        if (!(used >> (e == 0 ? S_ENV2 : e == 1 ? S_ENV3 : S_ENV4) & 1u)) continue;
+                        const int s = e == 0 ? S_ENV2 : e == 1 ? S_ENV3 : S_ENV4, live = (int)(used >> s & 1u);
+                        if (!live && !(slow && (shown >> s & 1u))) continue;
                         float q[EP_N];
                         const int b = P_ENV + EP_N * e;
                         for (int k = 0; k < EP_N; k++) q[k] = m->p[b + k];
@@ -130,18 +137,19 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                         q[EP_S] = modded(m, b + EP_S, mod[D_ENV + 4 * e + 2]);
                         q[EP_R] = modded(m, b + EP_R, mod[D_ENV + 4 * e + 3]);
                         for (int k = 0; k < 3; k++) q[EP_CA + k] = modded(m, b + EP_CA + k, mod[D_ENV_CURVE + 3 * e + k]);
-                        float lv = pe_env_step(&v->e[e], pv->gate, q, m->sr, n);
-                        src[e == 0 ? S_ENV2 : e == 1 ? S_ENV3 : S_ENV4] = lv;
+                        float lv = pe_env_step(&v->e[e], pv->gate, q, m->sr, live ? n : slow_n);
+                        src[s] = lv;
                     }
                 }
                 if (pass == 2) { /* LFOs, with what moves their rates */
                     for (int l = 0; l < NLFO; l++) {
-                        if (!(used >> lfo_src(l) & 1u)) continue;
+                        const int live = (int)(used >> lfo_src(l) & 1u), ln = live ? n : slow_n;
+                        if (!live && !(slow && (shown >> lfo_src(l) & 1u))) continue;
                         const float *lq = m->p + P_LFO + LP_N * l;
                         int mode = (int)(lq[LP_MODE] + 0.5f);
                         float val;
                         if (mode == 0) {
-                            val = free_now[l];
+                            val = live && lfo_fast(m, l) ? pe_lfo_free(m, l, pe_lfo_hz(m, l, 0.f) * (float)(m->at0 + at) / m->sr) : free_now[l];
                         } else {
                             float hz = pe_lfo_hz(m, l, mod[d_lfo(l)]);
                             float ph = v->lfo_ph[l] >= 1.f ? 0.9999f : v->lfo_ph[l];
@@ -149,12 +157,12 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                             val = pe_lfo_value(m, l, ph, v->lfo_held[l],
                                             v->lfo_prev[l], v->lfo_x[l]);
                             pe_lfo_advance(m, &v->rng, l, &v->lfo_ph[l], &v->lfo_held[l], &v->lfo_prev[l], v->lfo_x[l],
-                                        hz * (float)n / m->sr, mode == 2);
+                                        hz * (float)ln / m->sr, mode == 2);
                         }
                         if (lq[LP_RISE] > 0.f) val *= clampf(v->age * 1000.f / lq[LP_RISE], 0.f, 1.f);
                         const float smooth = modded(m, P_LFO + LP_N * l + LP_SMOOTH, mod[D_LFO_SMOOTH0 + l]);
                         if (smooth > 0.f) {
-                            float a = 1.f - expf(-(float)n / (m->sr * 0.25f * smooth * smooth + 1e-6f));
+                            float a = 1.f - expf(-(float)ln / (m->sr * 0.25f * smooth * smooth + 1e-6f));
                             v->lfo_sm[l] += (val - v->lfo_sm[l]) * a;
                             val = v->lfo_sm[l];
                         }
@@ -169,7 +177,7 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                     mod[d] += route_value(&routes[r], src);
                 }
             }
-            if (vi == m->newest) {
+            if (vi == m->newest && slow) {
                 for (int l = 0; l < NLFO; l++) SHOW(m->show_lfo[l], src[lfo_src(l)]);
                 SHOW(m->show_env[0], src[S_ENV1]), SHOW(m->show_env[1], src[S_ENV2]);
                 SHOW(m->show_env[2], src[S_ENV3]), SHOW(m->show_env[3], src[S_ENV4]);
@@ -205,7 +213,10 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
             bal[NOSC + 1] = modded(m, P_NOISE + NZ_BALANCE, mod[D_BALANCE0 + 4]);
             int oroute[NOSC];
             for (int w = 0; w < NOSC; w++) oroute[w] = (int)(m->p[P_A + w * OSC_N + OSC_ROUTE] + 0.5f);
-            const float amp_mod = clampf(1.f + mod[D_AMP], 0.f, 2.f);
+            /* AMP at audio speed goes in a line from where it was: in steps it would buzz */
+            const float amp_mod = clampf(1.f + mod[D_AMP], 0.f, 2.f), amp_from = m->quick && v->amp_was >= 0.f ? v->amp_was : amp_mod;
+            const float amp_step = (amp_mod - amp_from) / (float)n;
+            v->amp_was = amp_mod;
             /* the amp envelope with a hold or curves: worked out per block, like the others, and
              * ramped across it; it keeps the voice's stage, which says when the voice is free */
             const float *aq = m->p + P_AMPENV;
@@ -233,7 +244,7 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
              * after the one it takes FM, AM or RING from where they don't take from each other */
             float om[5][CR], ol[NOSC][CR], orr[NOSC][CR], nz[2][CR];
             /* a warp may take the sub or noise as its source while they're silent in the mix */
-            int src_sub = 0, src_nz = 0;
+            int src_sub = m->quick && mod[D_SUB] != 0.f, src_nz = 0; /* (nor may the sub lose its place) */
             for (int w = 0; w < NOSC; w++)
                 if (o[w].n && o[w].needs_src) src_sub |= o[w].src == 3, src_nz |= o[w].src == 4;
             if (sub > 0.f || src_sub) {
@@ -311,6 +322,12 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                 done_[w] = 1;
             }
             for (int w = 0; w < NOSC; w++) memcpy(v->prev[w], om[w], sizeof(float) * (size_t)n);
+            if (used >> S_AUDIO)
+                for (int k = 0; k < 5; k++) { /* as loud as it is itself, not as it's turned up */
+                    float sum = 0.f;
+                    for (int i = 0; i < n; i++) sum += om[k][i];
+                    v->heard[k] = clampf(sum / ((float)n * (k < NOSC && o[k].n ? o[k].amp : 1.f)), -1.f, 1.f);
+                }
 #if PE_SIMD
             /* the usual voice: one or two of the plain filters, one after the other, nothing sent anywhere on
              * the way. Left and right go through together, and what the filters are is settled once a block. */
@@ -338,7 +355,7 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                 for (int j = 0; j < n; j++) v->fout[1][j] = 0.5f * (y2[2 * j] + y2[2 * j + 1]);
                 for (int j = 0; j < n; j++) {
                     const float e = (curved ? amp0 + (amp1 - amp0) * (float)(j + 1) / (float)n : poly_voice_adsr(pv, &ampenv)) *
-                                    pv->vel * level * amp_mod;
+                                    pv->vel * level * (amp_from + amp_step * (float)(j + 1));
                     io[2 * (at + j)] += out[2 * j] * e;
                     io[2 * (at + j) + 1] += out[2 * j + 1] * e;
                     if (e > *loud) *loud = e;
@@ -388,7 +405,7 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                     if (t == FT_COMB || t == FT_COMBN || t == FT_DIFFUSE) v->comb_at[w] = (v->comb_at[w] + 1) % COMB_MAX;
                 }
                 float e = (curved ? amp0 + (amp1 - amp0) * (float)(j + 1) / (float)n : poly_voice_adsr(pv, &ampenv)) *
-                          pv->vel * level * amp_mod;
+                          pv->vel * level * (amp_from + amp_step * (float)(j + 1));
                 io[2 * i] += y[0] * e;
                 io[2 * i + 1] += y[1] * e;
                 if (m->src_sends) { /* the sources' own sends: each as the voice plays it, at the voice's level */
@@ -406,6 +423,12 @@ void pe_voice_render(engine *m, int vi, float *io, float *sx, int frames, const 
                 }
                 if (e > *loud) *loud = e;
             }
+            if (used >> (S_AUDIO + 5))
+                for (int k = 0; k < 2; k++) {
+                    float sum = 0.f;
+                    for (int i = 0; i < n; i++) sum += v->fout[k][i];
+                    v->heard[5 + k] = clampf(sum / (float)n, -1.f, 1.f);
+                }
             if (vi == m->newest) {
                 static const int SHOW_POS[NOSC] = {0, 4, 6};
                 for (int w = 0; w < NOSC; w++)

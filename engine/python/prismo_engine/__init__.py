@@ -140,7 +140,7 @@ def _api():
         "prismo_pressure": (None, [P, I, F]), "prismo_slide": (None, [P, I, F]), "prismo_tune": (None, [P, I, F]),
         "prismo_set_polyphony": (None, [P, I]), "prismo_set_tempo": (None, [P, F]),
         "prismo_render": (None, [P, FP, I]), "prismo_render_add": (None, [P, FP, I]),
-        "prismo_load_wavetable": (I, [P, I, FP, I, I]), "prismo_load_wavetable_later": (I, [P, I, FP, I, I]),
+        "prismo_load_wavetable": (I, [P, I, FP, I, I]), "prismo_load_wavetable_later": (I, [P, I, FP, I, I]), "prismo_load_morph": (I, [P, I, FP, I, I]),
         "prismo_commit_wavetables": (I, [P]), "prismo_note_mod": (None, [P, I, I, F]), "prismo_note_sounding": (I, [P, I]), "prismo_builtin_wavetable": (I, [P, I]), "prismo_wavetables_pending": (I, [P]),
         "prismo_load_sample": (I, [P, I, C.POINTER(_Zone), I, FP, I]),
         "prismo_load_sample_side": (I, [P, I, FP, I]),
@@ -355,6 +355,12 @@ class Synth:
         """A wavetable for oscillator 'a', 'b' or 'c': single cycles of `frame_len` samples, back to back."""
         ptr, n, _keep = _floats(frames)
         if self._lib.prismo_load_wavetable(self._p, _osc(osc), ptr, int(frame_len), n // int(frame_len)) != 0:
+            raise ValueError("wavetable refused: frame_len must be a power of two from 64 to 4096")
+
+    def load_morph(self, osc, frames, frame_len: int = 2048) -> None:
+        """A second wavetable for the oscillator's MORPH to go to; None takes it away."""
+        ptr, n, _keep = (None, 0, None) if frames is None else _floats(frames)
+        if self._lib.prismo_load_morph(self._p, _osc(osc), ptr, int(frame_len), n // int(frame_len)) != 0:
             raise ValueError("wavetable refused: frame_len must be a power of two from 64 to 4096")
 
     def builtin_wavetable(self, osc) -> None:

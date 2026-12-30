@@ -56,6 +56,8 @@ core:
     waves of 512 points, all joined by dots. The name (UTF-8) and each wave
     (16-bit little-endian) are in URL-safe base64 without padding. The DAW and
     the handheld app both read and write them.
+    `"morphs": [{"n": 1, "table": TABLE}, ...]` are the second tables its oscillators
+    turn into (`n`: 1 for A, 2 for B, 3 for C), as far as `a_morph` and the others say. Only the DAW plays them.
   - `{"kind": "kit"}`: Prismo Kit's synthesized kit, pads by note from C1 (36).
   - `{"kind": "sampler", "instrument": "Keys"}`: Prismo Sampler with a
     built-in instrument (`Keys` or `Choir`).

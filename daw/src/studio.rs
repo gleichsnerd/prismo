@@ -420,7 +420,7 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
             d
         }
         Page::Motion => {
-            let mut speed = plain(inst, "lfo1_rate", "Speed", "How fast it goes");
+            let mut speed = mover::speed_dial(inst, 1, true);
             let sync = at(inst, "lfo1_sync");
             if let Some(p) = spec(inst, "lfo1_sync").filter(|_| sync > 0.5) {
                 speed.says = format!("{} note", p.show(sync)).replace("bar note", "bar");
@@ -553,6 +553,7 @@ pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Valu
         return match i {
             waves::LOUD => waves::set_loud(inst, pad, x),
             waves::LAST => waves::turn_last(inst, pad, x.clamp(0.0, 1.0)),
+            waves::MORPH => one(osc(pad, "morph"), x.clamp(0.0, 1.0)),
             _ => mover::turn(inst, mover::wave(inst, pad), i - mover::FIRST, x),
         };
     }
@@ -597,7 +598,7 @@ fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values
         (Page::Light, _) => set_route(inst, ENV2, CUTOFF[pad.min(1)], x),
         (Page::Effects, _) => effects::turn(inst, pad, i, x),
         (Page::Motion, 0) => {
-            let mut v = set("lfo1_rate", x);
+            let mut v = mover::set_speed(inst, 1, x, true);
             v.push(("lfo1_sync".into(), 0.0));
             v
         }
@@ -845,6 +846,7 @@ pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
     // A drawn wave can't be between: the nearest's.
     for o in 0..3 {
         out.set_table(o, corners[near].table(o).cloned());
+        out.set_morph(o, corners[near].morph(o).cloned());
         out.set_sample(o, corners[near].sample(o).cloned());
     }
     corners[near].shapes().iter().for_each(|s| out.set_shape(s.clone()));

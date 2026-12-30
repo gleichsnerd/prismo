@@ -107,7 +107,7 @@ pub struct Studio {
     swing: f32,
     last: Instant,
     /// The picture's lines, and what they were drawn from.
-    lines: RefCell<(String, [Option<Table>; 3], Lines)>,
+    lines: RefCell<(String, [Option<Table>; 6], Lines)>,
     /// Whether the panel and the keys were showing before.
     before: Option<(bool, bool)>,
 }
@@ -622,6 +622,23 @@ impl App {
             WaveDo::Table(name) => {
                 self.studio.editing = false;
                 self.set_table(name.and_then(waveform::made), None);
+            }
+            WaveDo::Morph(name) => {
+                let (o, Some((id, i))) = (self.osc(), self.bench().map(|t| (t.id, t.instrument.clone()))) else {
+                    return;
+                };
+                let theirs = |n: &str| (0..3).find(|x| wave_s(*x) == n).and_then(|x| i.table(x).cloned());
+                let table = name.and_then(|n| waveform::made(&n).or_else(|| theirs(&n)));
+                let start = table.is_some() && studio::at(&i, &osc(o, "morph")) == 0.0;
+                self.edit(|s| {
+                    let Some(t) = s.track_mut(id) else { return };
+                    if start {
+                        t.instrument.set_value(&osc(o, "morph"), 0.5);
+                    }
+                    t.instrument.set_morph(o, table);
+                });
+                self.studio.moves = 0;
+                self.hear_turning();
             }
             WaveDo::Select(k) => {
                 if let Some(id) = self.bench().map(|t| t.id) {
@@ -1243,7 +1260,10 @@ impl App {
             _ => return Rc::default(),
         };
         let key = format!("{key} {:?}", t.instrument.samples());
-        let tables = [0, 1, 2].map(|o| t.instrument.table(o).cloned());
+        let tables: [_; 6] = std::array::from_fn(|k| match k {
+            0..3 => t.instrument.table(k).cloned(),
+            _ => t.instrument.morph(k - 3).cloned(),
+        });
         let same = |a: &Option<Table>, b: &Option<Table>| match (a, b) {
             (Some(a), Some(b)) => a.is(b),
             (a, b) => a.is_none() && b.is_none(),
@@ -1369,6 +1389,15 @@ impl App {
                 .spacing(4)
                 .into()
             }
+            (Page::Wave, _)
+                if !self.editing()
+                    && shaping.is_none()
+                    && self.studio.taking.is_none()
+                    && matches!(t.instrument, Instrument::Prism { .. })
+                    && recorded::from(&t.instrument, o) == recorded::From::Table =>
+            {
+                column![row![Space::new().width(Fill), self.morph_to(t)], picture].into()
+            }
             (Page::Hit | Page::Light, _) if matches!(t.instrument, Instrument::Kit { .. }) => {
                 row![self.pads(c), picture].spacing(20).into()
             }
@@ -1461,6 +1490,37 @@ impl App {
                 .push((now > 0).then(|| word_in("Take it out", GREY, ask(WaveDo::TakeOut))));
         }
         container(r).padding(iced::Padding::ZERO.right(20)).into()
+    }
+
+    /// The second table a wave goes to, if it's to go to one.
+    fn morph_to(&self, t: &Track) -> Element<'_, Message> {
+        const NONE: &str = "Nothing";
+        let (i, o) = (&t.instrument, self.osc());
+        let mut all = vec![Choice(NONE.into())];
+        all.extend((0..3).filter(|x| i.table(*x).is_some()).map(|x| Choice(wave_s(x))));
+        all.extend(waveform::TABLES.iter().map(|t| Choice(t.0.into())));
+        let now = Choice(i.morph(o).map_or(NONE.into(), |t| t.name.clone()));
+        if !all.contains(&now) {
+            all.insert(1, now.clone());
+        }
+        let was = now.0.clone();
+        let pick = pick_list(all, Some(now), move |c: Choice| match c.0 {
+            c if c == was => Message::Noop,
+            c => Message::StudioWave(WaveDo::Morph(Some(c).filter(|c| c != NONE))),
+        });
+        let pick = pick.named("Morph to").text_size(14).padding([4, 6]).width(150).menu_height(320);
+        row![
+            text("Morph to").size(14).font(SANS).color(GREY),
+            super::tips::tip(
+                pick.style(plain(WHITE)).menu_style(drop),
+                "Another table for its waves to turn into, as far as the Morph dial says",
+                "",
+                iced::widget::tooltip::Position::Top,
+            )
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
     }
 
     /// The sound's filters: one, or two and how they go together.
@@ -1597,7 +1657,7 @@ impl App {
                 Page::Effects => effects::chain(i),
                 _ => vec![0],
             };
-            for (o, k) in parts.iter().flat_map(|o| (0..=effects::MORE + 5).map(move |k| (*o, k))) {
+            for (o, k) in parts.iter().flat_map(|o| (0..=studio::waves::MORPH).map(move |k| (*o, k))) {
                 let Some(to) = mover::to(i, page, o, k) else { continue };
                 if matches!(mover::mover(i, to), mover::Mover::Nothing | mover::Mover::Round(1)) {
                     continue;
@@ -1624,7 +1684,7 @@ impl App {
         let (narrow, o) = (self.size.0 < 1250.0, self.osc());
         let waves = self.page() == Some(Page::Wave) && to.name == "Wave";
         let words = |all: Vec<mover::Word>| {
-            let mut r = row![].spacing(if narrow { 13 } else { 20 });
+            let mut r = row![].spacing(if narrow { 10 } else { 20 });
             for (name, about, on, v) in all {
                 r = r.push(word(name, on, c, Message::StudioMover(about, v)));
             }
@@ -1645,7 +1705,7 @@ impl App {
             .push(Space::new().width(Fill))
             .push(words(ways))
             .push(mover::lfo(&t.instrument, to).map(|l| self.draw_it(t, l, c)))
-            .spacing(if narrow { 13 } else { 24 })
+            .spacing(if narrow { 10 } else { 24 })
             .align_y(Alignment::Center);
         // While they're drawn on in a small window, the waves need the room more.
         let mut dials = mover::dials(&t.instrument, to);
@@ -2392,6 +2452,11 @@ fn blends(label: &str) -> bool {
 }
 
 type Kinds = Vec<(&'static str, bool, Vec<(String, f32)>)>;
+
+/// What a wave's own table is called in the list of those to morph to.
+fn wave_s(o: usize) -> String {
+    format!("What {} has", studio::waves::NAMES[o])
+}
 
 /// What's asked of a sound's filters.
 #[derive(Clone, Copy, Debug)]

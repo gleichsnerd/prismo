@@ -45,12 +45,35 @@ static const float *mixed_table(engine *m, int w, int level, const osc_now *o) {
     x->made[level].a = o->ta, x->made[level].b = o->tb, x->made[level].f = o->ff;
     return t;
 }
+/* MORPH: the two tables' waves at this POSITION, mixed into one of the voice's own, which is kept
+ * while nothing moves. (Their harmonics line up: every table is made the same way.) */
+static void morphed(engine *m, pvoice *v, int w, float at, float morph, int level, osc_now *o) {
+    const float pos = at * (float)(m->frames2[w] - 1);
+    int g0 = (int)pos;
+    if (g0 > m->frames2[w] - 2) g0 = m->frames2[w] - 2 < 0 ? 0 : m->frames2[w] - 2;
+    const int g1 = m->frames2[w] > 1 ? g0 + 1 : g0;
+    const float gg = m->frames2[w] > 1 ? clampf(pos - (float)g0, 0.f, 1.f) : 0.f;
+    const float *ua = m->mip2[w] + (size_t)g0 * 2 * WT_N + wt_offset(level), *ub = m->mip2[w] + (size_t)g1 * 2 * WT_N + wt_offset(level);
+    float *t = m->between + ((size_t)(v - m->v) * NOSC + (size_t)w) * (WT_N + 1);
+    if (v->mo[w].ta != o->ta || v->mo[w].tb != o->tb || v->mo[w].ua != ua || v->mo[w].ub != ub || v->mo[w].ff != o->ff ||
+        v->mo[w].gg != gg || v->mo[w].morph != morph) {
+        const float a = (1.f - morph) * (1.f - o->ff), b = (1.f - morph) * o->ff, c = morph * (1.f - gg), d = morph * gg;
+        const float *ta = o->ta, *tb = o->tb;
+        for (int i = 0; i < o->len; i++) t[i] = a * ta[i] + b * tb[i] + c * ua[i] + d * ub[i];
+        t[o->len] = t[0];
+        v->mo[w].ta = ta, v->mo[w].tb = tb, v->mo[w].ua = ua, v->mo[w].ub = ub;
+        v->mo[w].ff = o->ff, v->mo[w].gg = gg, v->mo[w].morph = morph;
+    }
+    o->ta = o->tb = o->mixed = t;
+    o->ff = 0.f;
+}
 void pe_osc_setup(engine *m, pvoice *v, int w, float note, const float *mod, int n, osc_now *o) {
     const int base = P_A + w * OSC_N;
     const float *q = m->p + base;
     o->amp = modded(m, base + OSC_LEVEL, mod[D_LEVEL[w]]);
     o->n = 0, o->kind = 0;
-    if (o->amp <= 0.0001f) return;
+    /* silent, it's not worked out; but one that's only silent for part of each cycle goes on round, or its pitch would drop */
+    if (o->amp <= 0.0001f && !(m->quick && mod[D_LEVEL[w]] != 0.f)) return;
     if ((float)v->key < q[OSC_KEY_LO] || (float)v->key > q[OSC_KEY_HI]) return; /* outside its keys */
     const int type = (int)(q[OSC_TYPE] + 0.5f);
     int sample = type == T_SAMPLE || type == T_GRAIN;
@@ -153,7 +176,9 @@ void pe_osc_setup(engine *m, pvoice *v, int w, float note, const float *mod, int
         o->len = WT_N >> level;
         o->ta = mipw + (size_t)f0 * 2 * WT_N + wt_offset(level);
         o->tb = mipw + (size_t)f1 * 2 * WT_N + wt_offset(level);
-        o->mixed = mixed_table(m, w, level, o);
+        const float morph = type == T_TABLE && m->mip2[w] ? modded(m, P_LATE + LT_MORPH + w, mod[D_MORPH0 + w]) : 0.f;
+        if (morph > 0.f) morphed(m, v, w, at, morph, level, o);
+        else o->mixed = mixed_table(m, w, level, o);
         const int still = m->p[P_BUS + BS_DRIFT] <= 0.f; /* each copy's share of the pitch is as it was unless something moves it */
         const int kept = still && v->uc[w].uni == uni && v->uc[w].stack == stack && v->uc[w].det == det && v->uc[w].spread == q[OSC_SPREAD];
         const float drift = m->p[P_BUS + BS_DRIFT];

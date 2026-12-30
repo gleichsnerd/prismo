@@ -150,7 +150,7 @@ fn number(d: &(&str, i32, i32), n: usize) -> i32 {
 }
 
 /// Which place a destination's in, and which of DESTS it is.
-fn place_of(dest: i32) -> Option<(usize, usize)> {
+pub(super) fn place_of(dest: i32) -> Option<(usize, usize)> {
     (1..=MOST).find_map(|n| DESTS.iter().position(|d| number(d, n) == dest).map(|k| (n, k)))
 }
 

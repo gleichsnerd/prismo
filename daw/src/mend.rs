@@ -183,9 +183,10 @@ fn instrument(inst: &mut Instrument) {
         given.retain(|g| (1..=takes).contains(&(g.n as usize)));
         given.iter_mut().for_each(|g| g.note.within(0.0, 127.0, 60.0));
     }
-    if let Instrument::Prism { samples, shapes, .. } = inst {
+    if let Instrument::Prism { samples, shapes, morphs, .. } = inst {
         samples.retain(|g| (1..=3).contains(&g.n));
         samples.iter_mut().for_each(|g| g.note.within(0.0, 127.0, 60.0));
+        morphs.retain(|m| (1..=3).contains(&m.n));
         shapes.retain(|s| (1..=10).contains(&s.lfo) && (2..=4096).contains(&s.points.len()));
         shapes.iter_mut().flat_map(|s| &mut s.points).for_each(|v| v.within(-1.0, 1.0, 0.0));
     }

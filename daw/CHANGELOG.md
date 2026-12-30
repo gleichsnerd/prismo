@@ -2,6 +2,12 @@
 
 ## 0.3.0
 
+- One table can turn into another, on the Studio's Wave page: Morph to, over the picture, chooses a second one (ready
+  made, or what another of the sound's waves has), and the Morph dial goes from the first to it. It can move by itself
+  as any dial can, so a voice becomes a bell as a note goes on.
+- Dials can move as fast as sound. Speed goes on up to 1000 Hz, where going back and forth is a tone of its own; and
+  Sound, beside Back and forth and the rest, moves a dial with one of the sound's own waves, its noise or what comes
+  out of a filter: growls, bells and metal. An effect's dials keep to what they can follow, 40 Hz.
 - A second filter, on the Studio's Light page: press Add another filter, and 1 and 2 choose the one you're working on.
   The second hears what the first lets through (In a row), or each hears the whole sound (Side by side).
 - All of a sound's own effects have a page in the Studio, Effects: up to twelve, in the order the sound goes through

@@ -501,7 +501,118 @@ static void test_effects_fill_what_they_read(void) {
         }
 }
 
+#define TURN 6.283185307179586
+/* how much of one frequency there is on the left */
+static double tone(const float *io, int n, double hz) {
+    double re = 0., im = 0.;
+    for (int i = 0; i < n; i++) {
+        const double w = 0.5 - 0.5 * cos(TURN * i / n);
+        re += w * io[2 * i] * cos(TURN * hz * i / RATE), im += w * io[2 * i] * sin(TURN * hz * i / RATE);
+    }
+    return 4. / n * sqrt(re * re + im * im);
+}
+
+/* modulation as fast as sound: an LFO at 1000 Hz, and an oscillator or a filter as a source */
+static prismo *one_sine(void) {
+    prismo *p = prismo_new(RATE, 256);
+    prismo_set_by_id(p, "a_position", 0.f);
+    prismo_set_by_id(p, "a_random", 0.f);
+    prismo_set_choice(p, "f1_type", "OFF");
+    return p;
+}
+static void test_audio_speed(void) {
+    const int n = 24000;
+    for (int mode = 0; mode < 2; mode++) {
+        prismo *p = one_sine();
+        prismo_set_by_id(p, "lfo1_mode", (float)mode);
+        prismo_set_choice(p, "mod1_source", "LFO 1");
+        prismo_set_choice(p, "mod1_dest", "AMP");
+        prismo_set_by_id(p, "mod1_amount", 0.5f);
+        prismo_set_by_id(p, "lfo1_rate", 40.f);
+        prismo_set_by_id(p, "lfo1_fast", 1.f);
+        prismo_note_on(p, 69, 1.f);
+        free(play(p, 4800));
+        float *out = play(p, n);
+        const double at = tone(out, n, 440.);
+        CHECK(at > 0.05);
+        CHECK(fabs(tone(out, n, 1440.) / at - 0.25) < 0.02); /* the sidebands, a quarter as loud each */
+        CHECK(fabs(tone(out, n, 560.) / at - 0.25) < 0.02);
+        CHECK(tone(out, n, 12000. - 440.) / at < 0.01); /* and next to nothing from going in steps */
+        free(out);
+        prismo_free(p);
+    }
+    /* B, heard by nobody (ROUTE NONE), moves how loud A is; then the filter A goes through is moved by itself */
+    for (int k = 0; k < 2; k++) {
+        prismo *p = one_sine();
+        prismo_set_by_id(p, "b_level", 0.5f);
+        prismo_set_by_id(p, "b_position", 0.f);
+        prismo_set_by_id(p, "b_octave", 1.f);
+        prismo_set_choice(p, "b_route", "NONE");
+        if (k) prismo_set_choice(p, "f1_type", "LOW 12");
+        prismo_set_by_id(p, "f1_cutoff", 600.f);
+        prismo_set_choice(p, "mod1_source", k ? "FILTER 1" : "OSC B");
+        prismo_set_choice(p, "mod1_dest", k ? "F1 CUTOFF" : "A LEVEL");
+        prismo_set_by_id(p, "mod1_amount", 0.f);
+        prismo_note_on(p, 69, 1.f);
+        free(play(p, 4800));
+        float *out = play(p, n);
+        const double plain = tone(out, n, 1320.) + tone(out, n, 880.);
+        free(out);
+        prismo_set_now(p, prismo_param_find("mod1_amount"), k ? 0.5f : 1.f);
+        free(play(p, 4800));
+        out = play(p, n);
+        CHECK(tone(out, n, 1320.) + tone(out, n, 880.) > 10. * plain + 0.002);
+        if (!k) { /* B out of tune with it now: A's silent for part of each cycle, and keeps its own pitch */
+            prismo_set_by_id(p, "b_semi", 6.f);
+            free(play(p, 24000));
+            free(out);
+            out = play(p, n);
+            CHECK(tone(out, n, 440.) > 0.05 && tone(out, n, 880. * sqrt(2.) - 440.) > 0.02);
+        }
+        free(out);
+        prismo_free(p);
+    }
+}
+
+/* MORPH: from an oscillator's table to its second one */
+static void test_morph(void) {
+    enum { LEN = 2048 };
+    static float saw[LEN], two[2 * LEN];
+    for (int i = 0; i < LEN; i++) {
+        saw[i] = 1.f - 2.f * (float)i / LEN;
+        two[i] = sinf((float)TURN * 2.f * (float)i / LEN), two[LEN + i] = sinf((float)TURN * 3.f * (float)i / LEN);
+    }
+    const int n = 9600;
+    float *got[4];
+    for (int k = 0; k < 4; k++) { /* the second one alone; morphed all the way; not at all; half way */
+        prismo *p = one_sine();
+        CHECK(prismo_load_wavetable(p, PRISMO_OSC_A, k ? saw : two, LEN, k ? 1 : 2) == 0);
+        if (k) CHECK(prismo_load_morph(p, PRISMO_OSC_A, two, LEN, 2) == 0);
+        prismo_set_by_id(p, "a_position", 0.3f);
+        prismo_set_by_id(p, "a_morph", k == 1 ? 1.f : k == 3 ? 0.5f : 0.f);
+        prismo_note_on(p, 45, 1.f);
+        free(play(p, 24000)); /* (its controls glide to where they're set) */
+        got[k] = play(p, n);
+        if (k == 3) { /* taken away, it's its own table again */
+            CHECK(prismo_load_morph(p, PRISMO_OSC_A, NULL, 0, 0) == 0);
+            float *out = play(p, n);
+            CHECK(fabs(tone(out, n, 110.) / tone(got[2], n, 110.) - 1.) < 0.02);
+            free(out);
+        }
+        CHECK(prismo_load_morph(p, 3, two, LEN, 2) == -1);
+        prismo_free(p);
+    }
+    float worst = 0.f;
+    for (int i = 0; i < 2 * n; i++) worst = fmaxf(worst, fabsf(got[0][i] - got[1][i]));
+    CHECK(worst < 1e-4f);
+    CHECK(tone(got[1], n, 110.) < 0.001 && tone(got[2], n, 110.) > 0.05);
+    CHECK(fabs(tone(got[3], n, 110.) / tone(got[2], n, 110.) - 0.5) < 0.02);
+    for (int k = 0; k < 4; k++) free(got[k]);
+}
+
 int main(void) {
+    test_audio_speed();
+    test_morph();
     test_lifetime_and_params();
     test_playing();
     test_glide();

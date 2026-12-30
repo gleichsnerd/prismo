@@ -73,6 +73,7 @@ void pe_play_voices(engine *m, float *io, int frames, const route_t *routes, int
                                          ((int)(q[OSC_TYPE] + 0.5f) == T_SAMPLE ? 2 : 1) +
                                          ((int)(q[OSC_TYPE] + 0.5f) == T_GRAIN ? 8 : 0);
     }
+    if (m->quick) copies += 12; /* the smaller steps are work of their own */
     if (m->nworkers == 0 || nv < 2 || nv * (copies + 2) < SHARE_FROM) {
         for (int k = 0; k < nv; k++) pe_voice_render(m, list[k], io, m->sendbuf, frames, routes, nr, free_now, loud);
         return;

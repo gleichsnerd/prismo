@@ -38,6 +38,8 @@ pub enum WaveDo {
     Move(usize, usize),
     /// Draw freely, or in straight lines.
     Straight(bool),
+    /// A second table to morph to: a ready-made one, or what one of the sound's waves has ("Wave B's").
+    Morph(Option<String>),
     /// Choose a sound file to make a table of.
     Pick,
     Read(Result<Table, String>),

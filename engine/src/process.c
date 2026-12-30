@@ -94,10 +94,20 @@ void pe_process(engine *m, float *io, int frames) {
         if (s > S_OFF && s < S_COUNT && d > D_OFF && d < D_COUNT && q[MP_AMT] != 0.f)
             routes[nr++] = (route_t){s, d, a > S_OFF && a < S_COUNT ? a : S_OFF, (int)(q[MP_BIP] + 0.5f), q[MP_AMT], q[MP_CURVE]};
     }
+    /* something that moves as fast as sound does has the voices worked out in smaller steps */
+    m->quick = 0;
+    for (int r = 0; r < nr; r++)
+        for (int k = 0; k < 2; k++) {
+            const int s = k ? routes[r].aux : routes[r].src;
+            m->quick |= s >= S_AUDIO;
+            for (int l = 0; l < NLFO; l++) m->quick |= s == lfo_src(l) && lfo_fast(m, l);
+        }
     /* the FREE LFOs move once for everyone */
     float free_now[NLFO];
+    m->lfo_seed = m->lfo_rng;
     for (int l = 0; l < NLFO; l++) {
         const float *lq = m->p + P_LFO + LP_N * l;
+        m->lfo_was[l] = m->lfo_ph[l], m->lfo_held_was[l] = m->lfo_held[l], m->lfo_prev_was[l] = m->lfo_prev[l];
         float ph = m->lfo_ph[l] + lq[LP_PHASE];
         free_now[l] = pe_lfo_value(m, l, ph - floorf(ph), m->lfo_held[l], m->lfo_prev[l], m->lfo_x[l]);
         pe_lfo_advance(m, &m->lfo_rng, l, &m->lfo_ph[l], &m->lfo_held[l], &m->lfo_prev[l], m->lfo_x[l], pe_lfo_hz(m, l, 0.f) * (float)frames / m->sr, 0);
@@ -135,6 +145,7 @@ void pe_process(engine *m, float *io, int frames) {
         m->src_sends = 0;
         for (int i = 0; i < 14; i++) m->src_sends |= m->p[P_BUS + BS_SRC + i] > 0.f;
         if (m->src_sends) memset(m->sendbuf, 0, sizeof(m->sendbuf));
+        m->at0 = at;
         if (busy) pe_play_voices(m, m->mixbuf, n, routes, nr, free_now, &loud);
         /* RACK DRIVE: the rack hears the voices louder and gives back as much less, so its
          * compressors, drives and thresholds meet a hotter signal at the same loudness */

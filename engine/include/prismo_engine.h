@@ -141,6 +141,9 @@ PRISMO_API void prismo_render_add(prismo *p, float *out, int frames);
 
 enum { PRISMO_OSC_A = 0, PRISMO_OSC_B = 1, PRISMO_OSC_C = 2 };
 
+/* A second wavetable for an oscillator, for its MORPH to go to: at 0 it plays its own table, at 1 this
+ * one, and between them a mixture, both at the same POSITION. As prismo_load_wavetable; NULL takes it away. */
+PRISMO_API int prismo_load_morph(prismo *p, int osc, const float *frames, int frame_len, int frame_count);
 /* A wavetable for an oscillator: `frame_count` single cycles of `frame_len`
  * samples each, one after another. `frame_len` is a power of two from 64 to
  * 4096; at most 256 frames are used. POSITION scans through them. */

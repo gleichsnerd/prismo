@@ -80,7 +80,7 @@ pub fn written(i: &Instrument) -> String {
 
 /// Whether there's more to it than a name can say: recordings, or something drawn.
 fn whole(i: &Instrument) -> bool {
-    !i.given().0.is_empty() || !i.samples().is_empty() || !i.shapes().is_empty()
+    !i.given().0.is_empty() || !i.samples().is_empty() || !i.shapes().is_empty() || !i.morphs().is_empty()
 }
 
 pub fn instrument_from(label: &str) -> Option<Instrument> {

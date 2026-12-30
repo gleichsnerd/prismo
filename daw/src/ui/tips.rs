@@ -148,6 +148,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
                 PickSample => ("Choose a sound file for this wave to be made from", ""),
                 Sample(_) => ("Make a wave of the synth's from it: played as it is, as a cloud, or just its tone", ""),
                 From(_) => ("What this wave's made from", ""),
+                Morph(_) => ("Another table for its waves to turn into, as far as the Morph dial says", ""),
                 Pick => ("Make a table from a recording, or open a wavetable file from another synth", ""),
                 _ => ("", ""),
             }
@@ -702,6 +703,9 @@ fn inner(group: &str, label: &str) -> Option<&'static str> {
         "Decay curve" | "Curve d" => "The shape of the fall to where it's held. Up drops at once, down lingers",
         "Release curve" | "Curve r" => "The shape of the last fall. Up drops at once, down lingers",
         "Rate" if lfo => "How fast it goes round, when Sync is off",
+        "Fast" if lfo => {
+            "Goes round 25 times as fast as its Rate says, up to a tone. Not when it's in time with the song"
+        }
         "Sync" if lfo => "Goes round in time with the song, once in this long. Off to set the rate yourself",
         "Shape" if lfo => "The path it follows as it goes round",
         "Mode" if lfo => "Free runs all the time, Note starts over with each note, Once goes round a single time",
@@ -710,6 +714,9 @@ fn inner(group: &str, label: &str) -> Option<&'static str> {
         "Smooth" if lfo => "Rounds off its corners and jumps",
         "Type" if osc => "Where its sound comes from: a wavetable, a recording, grains of one, or its spectrum",
         "Type" if group == "Noise" => "Plain noise, or a recording",
+        "Morph" => {
+            "How far its waves have turned into its second table's, if it has one. The Studio's Wave page gives it one"
+        }
         "Position" => "Which of its waves is heard, or where in the recording",
         "Warp" => "How far the wave's bent, in the way Warp mode says. For grains, how long each one is",
         "Warp mode" => "The way the wave's bent out of shape by Warp",

@@ -511,6 +511,14 @@ impl Synth {
     }
 }
 
+/// A second table for one of the synth's oscillators, that its Morph goes to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Morph {
+    /// 1 for A, 2 for B, 3 for C.
+    pub n: u8,
+    pub table: crate::waveform::Table,
+}
+
 /// What plays a track's notes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -532,6 +540,9 @@ pub enum Instrument {
         /// The ways its LFOs go, where they're drawn.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         shapes: Vec<Shape>,
+        /// The tables its oscillators morph to (`n`: 1 for A, 2 for B, 3 for C).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        morphs: Vec<Morph>,
     },
     /// Prismo Kit's sixteen synthesized pads, by note (C1 up). Values by id; a pad's as
     /// "pad3.decay" (pads counted from 1).
@@ -770,7 +781,15 @@ impl Instrument {
     }
     pub fn prism(patch: Option<&str>) -> Instrument {
         let patch = patch.map(Into::into);
-        Instrument::Prism { patch, values: vec![], drawn: None, others: [None, None], samples: vec![], shapes: vec![] }
+        Instrument::Prism {
+            patch,
+            values: vec![],
+            drawn: None,
+            others: [None, None],
+            samples: vec![],
+            shapes: vec![],
+            morphs: vec![],
+        }
     }
     /// The wavetable that's in place of an oscillator's own (0: A, 1: B, 2: C).
     pub fn table(&self, osc: usize) -> Option<&crate::waveform::Table> {
@@ -784,6 +803,19 @@ impl Instrument {
         } else if let Some(x) = others.get_mut(osc - 1) {
             *x = table;
         }
+    }
+    /// The table an oscillator morphs to, if it has one.
+    pub fn morph(&self, osc: usize) -> Option<&crate::waveform::Table> {
+        self.morphs().iter().find(|m| m.n as usize == osc + 1).map(|m| &m.table)
+    }
+    pub fn morphs(&self) -> &[Morph] {
+        if let Instrument::Prism { morphs, .. } = self { morphs } else { &[] }
+    }
+    pub fn set_morph(&mut self, osc: usize, table: Option<crate::waveform::Table>) {
+        let Instrument::Prism { morphs, .. } = self else { return };
+        morphs.retain(|m| m.n as usize != osc + 1);
+        morphs.extend(table.map(|table| Morph { n: osc as u8 + 1, table }));
+        morphs.sort_by_key(|m| m.n);
     }
     /// The recording an oscillator has to play, and all of them.
     pub fn sample(&self, osc: usize) -> Option<&Given> {
@@ -840,9 +872,9 @@ impl Instrument {
     pub fn same_base(&self, other: &Instrument) -> bool {
         match (self, other) {
             (
-                Instrument::Prism { patch: a, drawn: x, others: m, samples: s, shapes: c, .. },
-                Instrument::Prism { patch: b, drawn: y, others: n, samples: t, shapes: d, .. },
-            ) => a == b && x == y && m == n && s == t && c == d,
+                Instrument::Prism { patch: a, drawn: x, others: m, samples: s, shapes: c, morphs: e, .. },
+                Instrument::Prism { patch: b, drawn: y, others: n, samples: t, shapes: d, morphs: f, .. },
+            ) => a == b && x == y && m == n && s == t && c == d && e == f,
             (Instrument::Kit { name: a, .. }, Instrument::Kit { name: b, .. }) => a == b,
             (Instrument::Own { synth: a, sound: x, .. }, Instrument::Own { synth: b, sound: y, .. }) => {
                 a == b && x == y
