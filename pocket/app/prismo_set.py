@@ -21,7 +21,7 @@ from desk import PUMP
 from studio import WAVE, library
 
 from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
-from pocketry.prismo.instruments import GM_PADS, _note
+from pocketry.prismo.instruments import GM_PADS
 
 
 ECHO, ROOM = 90, 91              # the returns' ids
@@ -264,7 +264,7 @@ def save(desk, path) -> tuple:
     def shelve(f):
         try:
             return tapes.bring_instrument(f, path.parent / SHELF).relative_to(path.parent).as_posix()
-        except FileNotFoundError:                # it's gone: the set says where it was
+        except (FileNotFoundError, ValueError):  # it's gone, or damaged: the set says where it was
             return str(f)
     doc, lost, _files = build(desk, folder, lambda f: tapes.bring(f, path.parent / folder).name, shelve)
     path.write_text(json.dumps(doc))
@@ -348,16 +348,18 @@ def _font(desk, i: dict, folder: Path, lost: set) -> dict | None:
     path = _find(i.get("path", ""), folder)
     if path is None:
         return None
+    preset = str(i.get("preset", ""))
     try:
-        if str(i.get("preset", "")) not in [c.id for c in desk.tapes.inside(path)] and path.suffix.lower() != ".sfz":
-            return None
+        if preset not in [c.id for c in desk.tapes.inside(path)]:
+            if path.suffix.lower() != ".sfz":
+                return None
+            if preset:                                   # the file's changed since: it's played as it begins
+                lost.add(f"{i.get('name') or path.stem}'s way of playing")
+                preset = ""
         desk.shelve(path)
-        way = str(i.get("preset", ""))
-        if way and path.suffix.lower() == ".sfz" and way not in [str(_note(k)) for k in re.findall(r"sw_default=(\S+)", path.read_text(errors="replace"))]:
-            lost.add(f"{i.get('name') or path.stem}'s way of playing")      # it's played here as it begins
     except (OSError, ValueError):
         return None
-    return {"kind": "font", "path": desk.app.relative(path), "preset": str(i.get("preset", "")), "name": i.get("name") or path.stem}
+    return {"kind": "font", "path": desk.app.relative(path), "preset": preset, "name": i.get("name") or path.stem}
 
 
 def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VERSION) -> tuple:

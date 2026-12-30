@@ -936,6 +936,41 @@ class Tracks(unittest.TestCase):
         self.assertEqual(prismo_set.read(d, gone), ["One's sound"])
         self.assertEqual(d.voices[1].name, "Glass keys")
 
+    def test_a_fonts_own_vibrato_wheel_and_ways(self):
+        import test_instruments as ti
+        from pocketry.audio.host.midi import MidiMessage
+        d, home = self.d, Path(self.tmp.name) / "lib"
+        ti.wav(home / "a.wav", 400, seconds=2)
+        ti.wav(home / "b.wav", 800, seconds=2)
+        (home / "Reed.sfz").write_text("<global> sw_lokey=24 sw_hikey=25 sw_default=24\n"
+                                       "<region> sample=a.wav sw_last=24 sw_label=Plain lfo01_freq=6 lfo01_pitch_oncc1=100\n"
+                                       "<region> sample=b.wav sw_last=25 sw_label=Shaking lfo01_freq=6 lfo01_pitch=100\n")
+        i = {"kind": "font", "path": str(home / "Reed.sfz"), "name": "Reed", "values": []}
+        path = self.daw_set(("Reed", {**i, "preset": "24"}, [60]), ("Shaking", {**i, "preset": "25"}, [60]), ("Gone", {**i, "preset": "26"}, [60]))
+        self.assertEqual(prismo_set.read(d, path), ["Reed's way of playing"])
+        self.assertEqual([v.source["preset"] for v in d.voices[1:4]], ["24", "25", ""])
+
+        def spread(v):
+            """How far its pitch goes, in cents, and about where it is."""
+            slot = self.engine.slot(v.slot).index
+            self.engine.reset()
+            self.engine.note_on(60, .9, slot=slot)
+            buf, left = (ctypes.c_float * 1024)(), []
+            for _ in range(90):
+                self.engine.render_f32(buf, 512)
+                left += buf[0::2]
+            left = left[4800:]
+            ups = [i + a / (a - b) for i, (a, b) in enumerate(zip(left, left[1:])) if a < 0 <= b]
+            hz = sorted(48000 * 8 / (b - a) for a, b in zip(ups, ups[8:]))
+            return 1200 * math.log2(hz[-1] / hz[0]), hz[len(hz) // 2]
+        self.assertLess(spread(d.voices[1])[0], 10)
+        shaking, hz = spread(d.voices[2])
+        self.assertGreater(shaking, 120)
+        self.assertAlmostEqual(hz, 800, delta=60)
+        d.audio.note_slot = d.voices[1].slot
+        d.audio._midi_note(MidiMessage("cc", 0, 1, 127))
+        self.assertGreater(spread(d.voices[1])[0], 120)
+
     def test_an_akai_plugin_and_an_effect(self):
         import test_instruments as ti
         if not hasattr(ti.Plugins, "setUpClass") or getattr(ti.Plugins, "__unittest_skip__", False):

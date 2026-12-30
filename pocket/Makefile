@@ -19,7 +19,7 @@ PORTS   ?= /userdata/roms/ports
 ZIP     := build/dist/prismo-linux-aarch64.zip
 POCKET  := build/pocketry
 SOURCES := $(wildcard ../engine/src/*.[ch] ../engine/src/*/*.[ch] ../engine/include/*.h ../kit/src/*.[ch] ../kit/include/*.h \
-                      ../sampler/src/*.[ch] ../sampler/include/*.h \
+                      ../sampler/src/*.[ch] ../sampler/fonts/*.[ch] ../sampler/include/*.h \
                       ../instruments/src/*.[ch] ../instruments/include/*.h)
 export PYTHONPATH := $(abspath $(POCKET))
 
