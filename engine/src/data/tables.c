@@ -31,7 +31,7 @@ __attribute__((destructor)) static void free_builtin(void) {
 void pe_free_table(float *t) {
     if (t != g_builtin) free(t);
 }
-/* a table built off to the side: one thread per oscillator, started by pe_load_table_later */
+/* a table built off to the side: one thread each, started by pe_load_table_later */
 static void *table_builder(void *arg) {
     struct tbuild *b = (struct tbuild *)arg;
     int count = 0;
@@ -68,18 +68,26 @@ int pe_load_table(engine *m, int w, const float *frames, int flen, int count) {
     return 0;
 }
 
+static void morph_take(engine *m, int w, float *mip, int count) {
+    pe_free_table(m->mip2[w]);
+    m->mip2[w] = mip, m->frames2[w] = count;
+    for (int i = 0; i < POLY_VOICES; i++) memset(&m->v[i].mo[w], 0, sizeof m->v[i].mo[w]);
+}
+static int morph_room(engine *m) { /* where each voice's mixture goes */
+    if (!m->between) m->between = (float *)calloc((size_t)POLY_VOICES * NOSC * (WT_N + 1), sizeof(float));
+    return m->between ? 0 : -1;
+}
+
 /* the table MORPH goes to; NULL frames: none, and MORPH does nothing */
 int pe_load_morph(engine *m, int w, const float *frames, int flen, int count) {
     if (w < 0 || w >= NOSC) return -1;
     int made = 0;
     float *mip = NULL;
     if (frames) {
-        if (!m->between) m->between = (float *)calloc((size_t)POLY_VOICES * NOSC * (WT_N + 1), sizeof(float));
-        if (!m->between || !(mip = pe_wt_load(frames, flen, count, &made))) return -1;
+        if (morph_room(m) || !(mip = pe_wt_load(frames, flen, count, &made))) return -1;
     }
-    pe_free_table(m->mip2[w]);
-    m->mip2[w] = mip, m->frames2[w] = made;
-    for (int i = 0; i < POLY_VOICES; i++) memset(&m->v[i].mo[w], 0, sizeof m->v[i].mo[w]);
+    pe_table_drop(&m->bld[NOSC + w]);
+    morph_take(m, w, mip, made);
     return 0;
 }
 
@@ -94,8 +102,18 @@ int pe_builtin_back(engine *m, int w) {
     return 0;
 }
 
+/* what's been made for a place in bld put to use */
+static void built_take(engine *m, int w) {
+    struct tbuild *b = &m->bld[w];
+    if (w < NOSC) table_take(m, w, b->result, b->count);
+    else morph_take(m, w - NOSC, b->result, b->count);
+    b->result = NULL;
+    atomic_store(&b->state, 0);
+}
+
+/* w: an oscillator, for its own table; or NOSC on from it, for the one it morphs to */
 int pe_load_table_later(engine *m, int w, const float *frames, int flen, int count) {
-    if (w < 0 || w >= NOSC || count < 1) return -1;
+    if (w < 0 || w >= 2 * NOSC || count < 1 || (w >= NOSC && morph_room(m))) return -1;
     struct tbuild *b = &m->bld[w];
     pe_table_drop(b); /* one still being made for this oscillator: superseded */
     b->data = (float *)malloc(sizeof(float) * (size_t)flen * (size_t)count);
@@ -109,20 +127,18 @@ int pe_load_table_later(engine *m, int w, const float *frames, int flen, int cou
     }
     table_builder(b); /* no threads: made now, swapped in now */
     if (atomic_load(&b->state) != 2) return pe_table_drop(b), -1;
-    table_take(m, w, b->result, b->count), b->result = NULL;
-    atomic_store(&b->state, 0);
+    built_take(m, w);
     return 0;
 }
 
 int pe_commit_tables(engine *m) {
     int bad = 0;
-    for (int w = 0; w < NOSC; w++) {
+    for (int w = 0; w < 2 * NOSC; w++) {
         struct tbuild *b = &m->bld[w];
         int st = atomic_load_explicit(&b->state, memory_order_acquire);
         if (st == 2) {
             table_settle(b);
-            table_take(m, w, b->result, b->count), b->result = NULL;
-            atomic_store(&b->state, 0);
+            built_take(m, w);
         } else if (st == 3) {
             pe_table_drop(b), bad = 1;
         }
@@ -132,6 +148,6 @@ int pe_commit_tables(engine *m) {
 
 int pe_tables_pending(engine *m) {
     int k = 0;
-    for (int w = 0; w < NOSC; w++) k += atomic_load_explicit(&m->bld[w].state, memory_order_acquire) == 1;
+    for (int w = 0; w < 2 * NOSC; w++) k += atomic_load_explicit(&m->bld[w].state, memory_order_acquire) == 1;
     return k;
 }

@@ -92,7 +92,8 @@ float pe_readout(engine *m, int what) {
 void pe_destroy(engine *m) {
     if (!m) return;
     pe_workers_stop(m);
-    for (int w = 0; w < NOSC; w++) pe_table_drop(&m->bld[w]), pe_free_table(m->spec[w]);
+    for (int w = 0; w < 2 * NOSC; w++) pe_table_drop(&m->bld[w]);
+    for (int w = 0; w < NOSC; w++) pe_free_table(m->spec[w]);
     pe_cond_free(&m->go);
     pe_mutex_free(&m->mu);
     for (int w = 0; w < NOSC; w++) pe_free_table(m->mip[w]), pe_free_table(m->mip2[w]), free(m->smp[w].audio), free(m->smp[w].side);

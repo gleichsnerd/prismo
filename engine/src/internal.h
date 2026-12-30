@@ -176,7 +176,7 @@ typedef struct engine {
         float *data, *result; /* the frames given; the table made from them */
         int flen, n, count;   /* frame length and frames given; frames made */
         atomic_int state; /* 0 nothing, 1 being made, 2 ready, 3 failed */
-    } bld[NOSC];
+    } bld[2 * NOSC]; /* each oscillator's own table, then the ones MORPH goes to */
 } engine;
 extern const prismo_param pe_params[P_COUNT];
 /* the matrix destination that moves parameter `param` for one voice, or -1 */

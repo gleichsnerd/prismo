@@ -140,7 +140,7 @@ def _api():
         "prismo_pressure": (None, [P, I, F]), "prismo_slide": (None, [P, I, F]), "prismo_tune": (None, [P, I, F]),
         "prismo_set_polyphony": (None, [P, I]), "prismo_set_tempo": (None, [P, F]),
         "prismo_render": (None, [P, FP, I]), "prismo_render_add": (None, [P, FP, I]),
-        "prismo_load_wavetable": (I, [P, I, FP, I, I]), "prismo_load_wavetable_later": (I, [P, I, FP, I, I]), "prismo_load_morph": (I, [P, I, FP, I, I]),
+        "prismo_load_wavetable": (I, [P, I, FP, I, I]), "prismo_load_wavetable_later": (I, [P, I, FP, I, I]), "prismo_load_morph": (I, [P, I, FP, I, I]), "prismo_load_morph_later": (I, [P, I, FP, I, I]),
         "prismo_commit_wavetables": (I, [P]), "prismo_note_mod": (None, [P, I, I, F]), "prismo_note_sounding": (I, [P, I]), "prismo_builtin_wavetable": (I, [P, I]), "prismo_wavetables_pending": (I, [P]),
         "prismo_load_sample": (I, [P, I, C.POINTER(_Zone), I, FP, I]),
         "prismo_load_sample_side": (I, [P, I, FP, I]),

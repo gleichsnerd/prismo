@@ -600,6 +600,19 @@ static void test_morph(void) {
             free(out);
         }
         CHECK(prismo_load_morph(p, 3, two, LEN, 2) == -1);
+        CHECK(prismo_load_morph_later(p, 3, two, LEN, 2) == -1);
+        if (k == 1) { /* made beside the sound: nothing changes till it's taken in, and then it's the same one */
+            CHECK(prismo_load_morph(p, PRISMO_OSC_A, NULL, 0, 0) == 0);
+            CHECK(prismo_load_morph_later(p, PRISMO_OSC_A, two, LEN, 2) == 0);
+            for (int spins = 0; prismo_wavetables_pending(p) && spins < 5000; spins++) nanosleep(&(struct timespec){0, 1000000}, NULL);
+            CHECK(prismo_wavetables_pending(p) == 0);
+            float *before = play(p, n);
+            CHECK(prismo_commit_wavetables(p) == 0);
+            float *after = play(p, n);
+            CHECK(tone(before, n, 110.) > 0.05 && tone(after, n, 110.) < 0.001);
+            free(before), free(after);
+            CHECK(prismo_load_morph_later(p, PRISMO_OSC_B, two, LEN, 2) == 0); /* freed while it's being made */
+        }
         prismo_free(p);
     }
     float worst = 0.f;

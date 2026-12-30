@@ -153,6 +153,8 @@ PRISMO_API int prismo_load_wavetable(prismo *p, int osc, const float *frames, in
  * by prismo_commit_wavetables, which takes every table that is ready; one not
  * ready yet waits for the next commit. Without threads it is built at once. */
 PRISMO_API int prismo_load_wavetable_later(prismo *p, int osc, const float *frames, int frame_len, int frame_count);
+/* prismo_load_morph the same way: swapped in with the rest. */
+PRISMO_API int prismo_load_morph_later(prismo *p, int osc, const float *frames, int frame_len, int frame_count);
 /* Swap in every table that is ready: 0, or -1 if one of them failed. Cheap: a
  * render loop may call it every block. */
 PRISMO_API int prismo_commit_wavetables(prismo *p);

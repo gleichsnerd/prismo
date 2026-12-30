@@ -6,7 +6,7 @@
   LFOs have FAST, which takes RATE 25 times higher, up to 1000 Hz (not while they're in time with the song). A
   voice with one of these in use is worked out every 4 samples and not every 32, which costs about three times
   as much; the rest play exactly as they did.
-- MORPH, from an oscillator's wavetable to a second one: `prismo_load_morph`, `a_morph` to `c_morph`, and
+- MORPH, from an oscillator's wavetable to a second one: `prismo_load_morph` (and `prismo_load_morph_later`, beside the sound), `a_morph` to `c_morph`, and
   A, B and C MORPH among the matrix's destinations. Python: `Synth.load_morph`.
 - The hall at a SIZE under 20 could read a few samples of leftover memory as sound, at random: a click, or
   the output stuck at full level until the effect was reset. Only builds since 1.3.0 had it.
