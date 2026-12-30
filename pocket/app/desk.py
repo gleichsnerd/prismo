@@ -967,17 +967,22 @@ class Desk:
             with self._handing:                     # what's wanted now, whatever it was when this was asked
                 want, at = voice.tables, engine.slot(slot)
                 have, prism, rate = dict(self._tabled.get(slot, {})), self.audio.bindings["prism"], float(engine.sample_rate)
-                for kind, n, what in tables.changes(have, tables.parts(want)):
+                for kind, n, what in tables.changes(have, tables.parts(tables.placed(want, self.app.resolve))):
                     try:
+                        if kind == "recording":
+                            have.pop((kind, n), None)
+                            tables.give_recording(engine, at.index, n, what)
+                            have[(kind, n)] = what
+                            continue
                         buf, size = tables.packed(kind, n, what)
                         if what and kind != "lfo":
                             (prism.send_wavetable if kind == "wave" else prism.send_morph)(at, tables.OSCS[n], buf, size, rate)
                         else:                       # (cheap: nothing's to be made)
                             engine.load_sample(at.index, buf, size, rate)
                         have[(kind, n)] = what
-                    except (OSError, RuntimeError) as exc:
+                    except (OSError, RuntimeError, ValueError, EOFError) as exc:
                         log.warning("%s %d: %s", kind, n, exc)
-                        self.app.toast(f"Some of {voice.name} couldn't be loaded", 5)
+                        self.app.toast(f"{Path(what[0]).name} can't be read, so it's silent" if kind == "recording" else f"Some of {voice.name} couldn't be loaded", 5)
                 self._tabled[slot] = {k: x for k, x in have.items() if x}
             if voice.tables == want:
                 self.audio.loading.discard(slot)
@@ -1301,7 +1306,7 @@ class Desk:
                         voice.freezing = f"{n} of {of}"
                         self.version += 1
                     given = list(self.tapes.given(source, self.app.resolve)) if voice.model else ()
-                    clips = freeze.play(voice, values, zones, steps, bpm, t.rate, said, stale, plug, given, own)
+                    clips = freeze.play(voice, values, zones, steps, bpm, t.rate, said, stale, plug, given, tables.placed(own, self.app.resolve))
                     if clips and not stale():
                         freeze.save(folder, name, clips)
                 if clips and not stale():
@@ -1528,14 +1533,15 @@ class Desk:
                     new[s.id] = min(s.max, max(s.min, new.get(s.id, s.default) + dice.uniform(-by, by)))
             self.become(v, new, "surprise")
             return
-        was = self.waves.loudness(v.sound, v.tables)
+        own = tables.unrecorded(v.tables)            # (they'd take too long to read in)
+        was = self.waves.loudness(v.sound, own)
         for _ in range(4):
             new = dict(v.sound)
             for pid, octaves, part in SURPRISE:
                 s = self.studio.specs[pid]
                 x = at(v.sound, pid) * 2 ** (dice.uniform(-1, 1) * octaves) + dice.uniform(-1, 1) * part * (s.max - s.min)
                 new[pid] = min(s.max, max(s.min, x))
-            loud = self.waves.loudness(new, v.tables)
+            loud = self.waves.loudness(new, own)
             if was < 1e-5 or loud > was * .05:
                 if was > 1e-5:
                     new["out_gain"] = at(v.sound, "out_gain") + 20 * math.log10(was / loud)

@@ -6,9 +6,9 @@ A table is kept as the DAW keeps it (daw/src/waveform.rs), so it's the same one 
 its name, then up to 32 waves of 512 points, 16 bits each. A track has three of those, or None where it plays the
 engine's own.
 
-A sound made in the DAW can have more: tables its waves morph to, LFOs drawn by hand, and recordings its waves are
-made from, which aren't played here yet. That comes along as a fourth, JSON as text, so it goes wherever the tables
-go and is all there when the DAW has the sound again.
+A sound made in the DAW can have more: tables its waves morph to, LFOs drawn by hand, and recordings its waves play or
+are made from. That comes along as a fourth, JSON as text, so it goes wherever the tables go and is all there when the
+DAW has the sound again.
 """
 from __future__ import annotations
 
@@ -17,14 +17,17 @@ import base64
 import ctypes
 import functools
 import json
+import logging
 import math
 import sys
 import time
 from pathlib import Path
 
 from pocketry.audio.host import wavetables
+from pocketry.audio.host.native import engine_lib
 from pocketry.audio.host.samples import load_sample
 
+log = logging.getLogger("pocketry")
 OSCS = "abc"
 NONE = (None, None, None)
 REST = ("samples", "shapes", "morphs")       # what else there can be, by the names a song has for them
@@ -37,6 +40,8 @@ BUILTIN = 7202.0
 MORPH = (7203.0, 7204.0, 7205.0)  # a table for each to morph to
 LFO = 7193.0                      # and an LFO's drawing
 UNDRAWN = (-1.0, 1.0, -1.0)       # which is this till it's drawn
+RECORDING, SIDE = 7191.0, 7200.0  # a recording, in the middle, and what its left has that its right hasn't
+LONGEST = 60.0                    # seconds of one that are kept in memory
 COMMIT, PENDING = 7196.0, 25      # take in what's been made beside the sound; how many still are
 
 
@@ -246,12 +251,27 @@ def _samples(text: str) -> array.array:
     return array.array("f", [x / 32767 for x in whole])
 
 
+def placed(own: tuple, resolve) -> tuple:
+    """The same with its recordings where they really are, for an engine."""
+    more = rest(own)
+    for g in more.get("samples", []):
+        g["path"] = str(resolve(g["path"]))
+    return with_rest(own, more)
+
+
+def unrecorded(own: tuple) -> tuple:
+    """The same without its recordings."""
+    return with_rest(own, {k: x for k, x in rest(own).items() if k != "samples"})
+
+
 def parts(own: tuple) -> dict:
-    """All of it that an engine's given, each by itself: {("wave" | "morph", 0 to 2): a table, ("lfo", 1 to 10): points}."""
+    """All of it that an engine's given, each by itself: {("wave" | "morph", 0 to 2): a table, ("lfo", 1 to 10): points,
+    ("recording", 0 to 2): (where it is, its note)}."""
     more = rest(own)
     out = {("wave", o): t for o, t in enumerate(own[:3]) if t}
     out.update({("morph", m["n"] - 1): read(m["table"]) for m in more.get("morphs", [])})
     out.update({("lfo", s["lfo"]): tuple(s["points"]) for s in more.get("shapes", [])})
+    out.update({("recording", g["n"] - 1): (g["path"], g["note"]) for g in more.get("samples", [])})
     return out
 
 
@@ -267,16 +287,53 @@ def packed(kind: str, n: int, what):
     return (ctypes.c_float * len(data))(*data), len(data)
 
 
+def give_recording(engine, slot: int, n: int, what) -> None:
+    """One of the waves' recordings, held in memory, or None for none. OSError or ValueError if it can't be read, and
+    then the wave has none."""
+    rate, sound = float(engine.sample_rate), None
+    try:
+        if what:
+            path, note = what
+            sound = load_sample(path, LONGEST)
+            if sound.frames < 2:
+                raise ValueError(f"{Path(path).name} is empty")
+    except (OSError, ValueError, EOFError):
+        what = None
+        raise
+    finally:
+        if not what:
+            engine.load_sample(slot, (ctypes.c_float * 3)(RECORDING, n, 0), 3, rate)
+    if not what:
+        return
+    size = 11 + sound.frames
+    buf = (ctypes.c_float * size)(RECORDING, n, 1, note, 0, 127, 0, 1, 0, sound.frames, sound.sample_rate)
+    ctypes.memmove(ctypes.byref(buf, 44), sound.data, 4 * sound.frames)
+    engine.load_sample(slot, buf, size, rate)
+    del buf
+    both = load_sample(path, LONGEST, stereo=True)
+    if both.channels == 2 and both.frames == sound.frames:
+        side = (ctypes.c_float * (2 + sound.frames))(SIDE, n)
+        engine_lib().pk_f32_to_side_f32(both.data, sound.frames, ctypes.cast(ctypes.byref(side, 8), ctypes.POINTER(ctypes.c_float)))
+        engine.load_sample(slot, side, len(side), rate)
+
+
 def changes(now: dict, want: dict) -> list:
     """[(kind, n, what it's to be, or None)]: what's to be given to an engine that has `now`."""
     return [(*k, want.get(k)) for k in {**now, **want} if now.get(k) != want.get(k)]
 
 
 def give(engine, slot: int, now: tuple, want: tuple) -> None:
-    """Change an engine's tables and drawn LFOs there and then: for one that nothing's playing on."""
+    """Change all an engine has of these there and then: for one that nothing's playing on. (A recording that can't be
+    read is silent.)"""
     changed = changes(parts(now), parts(want))
-    for each in changed:
-        engine.load_sample(slot, *packed(*each), float(engine.sample_rate))
+    for kind, n, what in changed:
+        if kind == "recording":
+            try:
+                give_recording(engine, slot, n, what)
+            except (OSError, ValueError, EOFError) as exc:
+                log.warning("recording: %s", exc)
+        else:
+            engine.load_sample(slot, *packed(kind, n, what), float(engine.sample_rate))
     if any(kind == "morph" and what for kind, _n, what in changed):          # these are made beside it whether that's wanted or not
         until = time.monotonic() + 30
         while engine.readout(slot, PENDING) > 0 and time.monotonic() < until:

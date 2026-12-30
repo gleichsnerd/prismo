@@ -33,8 +33,8 @@ firmware's ports folder. Either way, your sounds and songs there stay.
   sound. "Wavetables" in the menu puts a file on wave A, B or C: a WAV with its waves end to end, 2048 samples each
   unless it says otherwise, as Serum and others make them. As in the DAW, a table has at most 32 waves of 512 points.
   Waves B and C have a page each on Sound, beside Wave, when they can be heard.
-- **Tables they morph to and LFOs drawn by hand** come with a synth sound from the DAW, and play. Recordings its waves
-  are made from aren't heard here yet, but they're kept with the sound and go back with the set.
+- **Tables they morph to, LFOs drawn by hand and recordings** its waves play, or are made from as grains or a held tone,
+  come with a synth sound from the DAW, play, and go back with it. A recording is held in memory, up to a minute of it.
 - **The test song** (`app/check.py`, in the menu) plays a part for each of the synth's dearer tricks, then all of them,
   and then a recording as each kind of wave. It takes a minute and a half, and writes what each took to a file in
   `user/tests`: processor, late sound, frames, memory. START stops it. `user/perf.csv` has the same for ordinary playing,

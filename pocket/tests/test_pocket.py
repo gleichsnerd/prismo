@@ -987,6 +987,36 @@ class Tracks(unittest.TestCase):
         d.become(v, moved, "undrawn", own=tables.NONE)
         self.assertLess(np.abs(self.plays("t1") - plain).max(), 1e-4)
 
+    def test_a_recording_plays_as_a_wave(self):
+        """As it is, at its own note; as grains; and as its tone. Its two sides stay apart, and it goes when it's taken out."""
+        d, v = self.d, self.d.voices[1]
+        path = self.app.user_dir / "Two sides.wav"
+        t = np.arange(48000 * 10) / 48000                          # longer than what the synth would have streamed
+        both = np.stack([np.sin(2 * np.pi * 220 * t), np.sin(2 * np.pi * 330 * t)], 1)
+        with wave.open(str(path), "wb") as f:
+            f.setparams((2, 2, 48000, 0, "NONE", ""))
+            f.writeframes((both * 12000).astype("<i2").tobytes())
+        own = tables.with_rest(tables.NONE, {"samples": [{"n": 1, "path": path.name, "note": 57.0}]})
+        with mock.patch.object(self.app, "resolve", lambda p: self.app.user_dir / p):
+            d.become(v, {**self.BARE, "a_type": 1.0}, "a recording", own=own)
+        self.assertNotIn("t1", d.audio.loading)
+
+        def pitch(x):
+            return np.abs(np.fft.rfft(x[4096:20480] * np.hanning(16384))).argmax() * 48000 / 16384
+        self.assertAlmostEqual(pitch(self.plays("t1")), 220, delta=5)
+        heard = np.abs(np.fft.rfft(self.plays("t1")[4096:20480] * np.hanning(16384)))
+        self.assertLess(heard[110:116].max(), heard[72:78].max() * .05)      # (the left, with none of the right in it)
+        self.assertAlmostEqual(pitch(self.plays("t1", 69)), 440, delta=5)
+        for kind in (2.0, 3.0):
+            d.become(v, {**self.BARE, "a_type": kind}, "a recording", own=own)
+            self.assertGreater(np.abs(self.plays("t1")).max(), .01, kind)
+        d.become(v, {**self.BARE, "a_type": 1.0}, "none", own=tables.NONE)
+        self.assertLess(np.abs(self.plays("t1")).max(), 1e-4)
+        with mock.patch.object(self.app, "toast") as said:          # one that isn't there is silent, and says so
+            d.become(v, {**self.BARE, "a_type": 1.0}, "gone", own=tables.with_rest(tables.NONE, {"samples": [{"n": 1, "path": "/no/Gone.wav", "note": 57.0}]}))
+        self.assertTrue(any("Gone.wav" in str(c) for c in said.call_args_list))
+        self.assertLess(np.abs(self.plays("t1")).max(), 1e-4)
+
     def daw_only(self, path="Recordings/Choir.wav"):
         """What a sound from the DAW can have besides its tables."""
         return {"samples": [{"n": 1, "path": path, "note": 57.0}], "shapes": [{"lfo": 2, "points": [0.0, 1.0, -0.25]}],

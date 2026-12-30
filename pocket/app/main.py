@@ -772,7 +772,7 @@ def Tables(d):
 
     def named(k, o, own):
         if d.studio.at(v.sound, f"{o}_type") > .5 and tables.recorded(v.tables, k):
-            return "a recording, heard in the DAW"
+            return Path(next(g["path"] for g in tables.rest(v.tables)["samples"] if g["n"] == k + 1)).stem
         return tables.name_of(own) if own else "the usual waves"
     rows = [(f"{o.upper()}  {named(k, o, own)}", f"{x * 100:.0f}%" if d.studio.there(v.sound, k) else "silent")
             for k, (o, own, x) in enumerate(zip(tables.OSCS, v.tables, level))]
@@ -979,9 +979,7 @@ def open_set(d, path) -> None:
     app.history.clear()
     app.project_name = unused(app, path.stem)
     d.touch()
-    kept = [v.name for v in d.voices if any(tables.recorded(v.tables, o) for o in range(3))]
-    app.toast(f"Opened {path.stem}" + (f" (without {', '.join(lost)})" if lost else "")
-              + (f". The recordings in {', '.join(kept)} are only heard in the DAW, and kept for it" if kept else ""), 6)
+    app.toast(f"Opened {path.stem}" + (f" (without {', '.join(lost)})" if lost else ""), 6)
 
 
 def render(d) -> None:

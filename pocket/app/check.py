@@ -159,7 +159,7 @@ class Check:
 
     def __init__(self, d):
         self.d, self.stage, self.since, self.now, self.lines, self.said = d, "loading", time.monotonic(), None, [], None
-        self.made, self.kind, self.problem = None, 0, ""
+        self.made, self.kind, self.problem, self.since_loading = None, 0, "", None
         write(d)
 
     @property
@@ -218,7 +218,7 @@ class Check:
     def _record_one(self) -> None:
         """Make a recording and give it to a synth, beside everything else."""
         d = self.d
-        self.before, d_path = memory(), d.app.user_dir / "tests" / "tone.wav"
+        d_path = d.app.user_dir / "tests" / "tone.wav"
         d.app.toast("Test: a recording as a wave", 4)
 
         def go():
@@ -230,8 +230,6 @@ class Check:
                     f.setparams((2, 2, RATE, 0, "NONE", ""))
                     for _ in range(20):
                         f.writeframes(one.tobytes())
-                with d._handing:
-                    d.audio.bindings["prism"].load_sample("t1", "a", str(d_path), roots={str(d_path): 57})
                 self.made = True
             except Exception as exc:  # noqa: BLE001 -- said in what's written
                 self.problem, self.made = repr(exc), False
@@ -254,8 +252,19 @@ class Check:
             return
         if not self._ours():
             return
+        d = self.d
+        if self.since_loading is None:
+            self.since_loading, self.before = time.monotonic(), memory()
+            d.set_tables(d.voices[1], tables.with_rest(tables.NONE, {"samples": [{"n": 1, "path": str(d.app.user_dir / "tests" / "tone.wav"), "note": 57.0}]}))
+        if "t1" in d.audio.loading:
+            if time.monotonic() - self.since_loading > WAIT:
+                self._finish("The recording took too long to load.")
+            return
+        if ("recording", 0) not in d._tabled.get("t1", {}):
+            self._finish("The recording couldn't be loaded.")
+            return
         after = memory()
-        self.lines.append(f"A recording of 20 seconds took {after[0] - self.before[0]:.0f} MB and {time.monotonic() - self.since:.1f} s to load")
+        self.lines.append(f"A recording of 20 seconds took {after[0] - self.before[0]:.0f} MB and {time.monotonic() - self.since_loading:.1f} s to load")
         self._hold(0)
         self._go("held")
 
@@ -290,11 +299,9 @@ class Check:
         self.now = None
         try:
             d.audio.engine.all_notes_off(slot=d.audio.engine.slot("t1").index)
-            if self.made:
-                with d._handing:
-                    d.audio.bindings["prism"].load_sample("t1", "a", None)
-                if d.voices[1].name == "Plain bass":          # still ours, and not another song's
-                    d.put_sound(d.voices[1], d.studio.clean(sounds()[0][1]))
+            if self.made and d.voices[1].name == "Plain bass":          # still ours, and not another song's
+                d.set_tables(d.voices[1], tables.NONE)
+                d.put_sound(d.voices[1], d.studio.clean(sounds()[0][1]))
             (d.app.user_dir / "tests" / "tone.wav").unlink(missing_ok=True)
         except (OSError, RuntimeError, KeyError) as exc:
             log.warning("test song: %r", exc)
