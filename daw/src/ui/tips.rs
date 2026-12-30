@@ -152,6 +152,20 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
                 _ => ("", ""),
             }
         }
+        StudioMoves(_) => ("What moves this dial by itself", ""),
+        StudioGo(..) => ("Something moves this by itself. Go to it", ""),
+        StudioShape(d) => {
+            use super::shaping::ShapeDo::*;
+            match d {
+                Open(_) => ("Draw how it goes there and back", ""),
+                Close => ("Back to the picture. It goes on as it's drawn", ""),
+                Steps(0) => ("Draw as smoothly as you like. Hold Shift for a straight line", ""),
+                Steps(_) => ("Draw in this many steps, each one level: good for rhythms", ""),
+                Once(_, true) => ("Each note goes through it once, and stays at the end", ""),
+                Once(_, false) => ("Over and over, for as long as a note lasts", ""),
+                Put(..) | Use(..) => ("", ""),
+            }
+        }
         StudioChop(true) => ("Cut it where each sound in it starts, a piece a key. Good for beats", ""),
         StudioChop(false) => ("One sound, high and low on the keys", ""),
         StudioMood(_) => ("Which notes it uses", ""),

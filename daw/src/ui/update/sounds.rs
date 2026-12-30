@@ -37,6 +37,15 @@ impl App {
                 self.studio.osc = o;
                 return self.update(Message::StudioWave(w));
             }
+            Message::StudioMoves(i) => self.studio.moves = i,
+            Message::StudioGo(page, o, i) => {
+                self.studio_page(page);
+                if page == crate::studio::Page::Wave {
+                    self.studio.osc = o;
+                }
+                self.studio.moves = i;
+            }
+            Message::StudioShape(d) => self.studio_shape(d),
             Message::StudioChop(on) => self.studio_chop(on),
             Message::StudioPiece(i) => self.studio_piece(i),
             Message::StudioSample(down) => self.sample(down),
@@ -106,9 +115,7 @@ impl App {
 
     pub(in crate::ui) fn pick_wave_sample(&mut self) -> Task<Message> {
         Task::perform(
-            rfd::AsyncFileDialog::new()
-                .add_filter("Audio", &["wav", "aif", "aiff", "flac", "mp3", "ogg"])
-                .pick_file(),
+            rfd::AsyncFileDialog::new().add_filter("Audio", &["wav", "aif", "aiff", "flac", "mp3", "ogg"]).pick_file(),
             |f| f.map_or(Message::Noop, |f| Message::StudioWave(waves::WaveDo::Sample(f.path().to_path_buf()))),
         )
     }

@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! What moves the wave by itself, along the table and back: something going round and round, each
-//! note's own shape, how hard it's played, or the wheel. The Wave dial is where it starts, and
-//! How far is where it goes from there. In the engine it's an ordinary modulation of an
-//! oscillator's POSITION (`o`: 0 for A, 1 for B, 2 for C), with an LFO or an envelope nothing else is using, so Motion and Pluck go on as they were.
+//! What moves a dial by itself: something going round and round, each note's own shape, how hard
+//! it's played, or the wheel. The dial is where it starts, and How far is where it goes from there.
+//! In the engine it's an ordinary modulation of what the dial turns, with an LFO or an envelope
+//! nothing else is using, so Motion and Pluck go on as they were, and every dial can move at once.
 
 use std::f32::consts::TAU;
 
-use super::{Dial, Values, at, free_route, one, osc, percent, plain, recorded, spec};
+use super::{
+    Dial, Page, Values, at, dials as page_dials, effect, filtering, free_route, one, osc, percent, plain, recorded,
+    shapes, spec, waves,
+};
 use crate::model::Instrument;
 
-/// The first of the Wave page's dials that's one of these: they come after its four.
+/// The first of a page's dials that's one of these: they come after its four.
 pub const FIRST: usize = 4;
 
 /// The engine's destinations for A's, B's and C's POSITION.
 const POSITION: [f32; 3] = [4.0, 11.0, 35.0];
+const CUTOFF: f32 = 17.0;
 const VELOCITY: i32 = 8;
+const KEY: i32 = 9;
+const CHANCE: i32 = 14;
 const WHEEL: i32 = 32;
 /// The engine's sources, by the LFO's or envelope's own number. The first LFO is Motion's, and
 /// the second envelope Pluck's, so they're the last to be asked for.
@@ -35,6 +41,81 @@ const SHAPES: [(&str, f32, f32); 5] =
 const BEATS: [f64; 16] =
     [0.0, 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0, 4.0 / 3.0, 1.5, 2.0, 4.0, 8.0, 16.0];
 
+/// A dial that can be moved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct To {
+    /// The dial's name.
+    pub name: &'static str,
+    /// The engine's number for what it turns.
+    dest: f32,
+    /// Where the dial is, 0 .. 1.
+    from: f32,
+    /// How far along the dial an amount of 1 goes.
+    dial: f32,
+    /// The most How far can be, and what it is to begin with.
+    most: f32,
+    first: f32,
+    /// It's settled as a note begins: only what's known by then can move it.
+    settled: bool,
+}
+
+/// How a wave's dials go: their destinations for A, B and C.
+const WARP: [f32; 3] = [5.0, 12.0, 36.0];
+const WARP2: [f32; 3] = [39.0, 40.0, 41.0];
+const DETUNE: [f32; 3] = [6.0, 13.0, 37.0];
+const PITCH: [f32; 3] = [2.0, 9.0, 33.0];
+const LEVEL: [f32; 3] = [1.0, 8.0, 32.0];
+const START: [f32; 3] = [62.0, 63.0, 64.0];
+const SUB: f32 = 15.0;
+const AMP: f32 = 103.0;
+/// Semitones an amount of 1 moves a pitch.
+const SEMITONES: f32 = 48.0;
+
+/// Dial `i` of a page, as something to move. None: nothing in the synth can.
+pub fn to(inst: &Instrument, page: Page, part: usize, i: usize) -> Option<To> {
+    if !matches!(inst, Instrument::Prism { .. }) {
+        return None;
+    }
+    let dial = match (page, i) {
+        (Page::Wave, waves::LOUD | waves::LAST) => waves::beside(inst, part).into_iter().find(|d| d.0 == i)?.1,
+        (Page::Wave | Page::Light | Page::Shape | Page::Space, 0..4) => page_dials(inst, page, part)[i].clone(),
+        _ => return None,
+    };
+    let to = |dest: f32| To { name: dial.name, dest, from: dial.at, dial: 1.0, most: 1.0, first: 0.5, settled: false };
+    let o = part.min(2);
+    Some(match (page, i) {
+        (Page::Wave, waves::LOUD) => to(LEVEL[o]),
+        (Page::Wave, _) => match (dial.name, recorded::from(inst, o)) {
+            ("Wave" | "Place", _) => to(POSITION[o]),
+            ("Start", _) => To { settled: true, ..to(START[o]) },
+            // (A twist that's off is one that isn't there to move.)
+            ("Twist", _) if at(inst, &osc(o, "warp_mode")) > 0.0 => to(WARP[o]),
+            ("Grain", _) => to(WARP[o]),
+            ("Crowd", _) => to(WARP2[o]),
+            // How far out of tune they are, which is some of what the dial does.
+            ("Thick", _) if at(inst, &osc(o, "unison")) > 1.5 => {
+                To { dial: 200.0 / 36.0, most: 36.0 / 200.0, first: 18.0 / 200.0, ..to(DETUNE[o]) }
+            }
+            ("Pitch", _) => To { most: 24.0 / SEMITONES, first: 2.0 / SEMITONES, ..to(PITCH[o]) },
+            ("Deep", _) => to(SUB),
+            _ => return None,
+        },
+        (Page::Light, 0..3) if filtering(inst, 0) => to(CUTOFF + i as f32),
+        (Page::Shape, _) => To { settled: true, ..to(AMP + i as f32) },
+        (Page::Space, _) => {
+            let n = effect(inst, [super::DELAY, super::REVERB, 0, super::CHORUS][i]).filter(|_| i != 2)?;
+            to(if n <= 8 { 64.0 + n as f32 } else { 80.0 + n as f32 })
+        }
+        _ => return None,
+    })
+}
+
+/// A wave's place along its table.
+pub fn wave(inst: &Instrument, o: usize) -> To {
+    let from = at(inst, &osc(o, "position"));
+    To { name: "Wave", dest: POSITION[o.min(2)], from, dial: 1.0, most: 1.0, first: 0.5, settled: false }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mover {
     Nothing,
@@ -44,6 +125,10 @@ pub enum Mover {
     Note(usize),
     Harder,
     Wheel,
+    /// How high up the keys it is.
+    Higher,
+    /// Somewhere else for each note.
+    Chance,
     /// Something chosen among all its controls that has no word here.
     Else,
 }
@@ -51,10 +136,11 @@ pub enum Mover {
 /// A word to press: its name, what it does, whether it's so now, and what it sets.
 pub type Word = (&'static str, &'static str, bool, Values);
 
-/// The modulations that move the wave.
-fn routes(inst: &Instrument, o: usize) -> impl Iterator<Item = usize> + '_ {
+/// The modulations that move it. (Light's Pluck has a dial of its own.)
+fn routes(inst: &Instrument, to: To) -> impl Iterator<Item = usize> + '_ {
     (1..=64).filter(move |n| {
-        at(inst, &format!("mod{n}_dest")) == POSITION[o]
+        at(inst, &format!("mod{n}_dest")) == to.dest
+            && (to.dest != CUTOFF || at(inst, &format!("mod{n}_source")) != super::ENV2)
             && at(inst, &format!("mod{n}_source")) != 0.0
             && at(inst, &format!("mod{n}_amount")) != 0.0
     })
@@ -71,13 +157,20 @@ fn mover_of(source: i32) -> Mover {
         1 => Mover::Note(1),
         VELOCITY => Mover::Harder,
         WHEEL => Mover::Wheel,
+        KEY => Mover::Higher,
+        CHANCE => Mover::Chance,
         _ => Mover::Else,
     }
 }
 
-/// What moves the wave now (the first, if several do).
-pub fn mover(inst: &Instrument, o: usize) -> Mover {
-    routes(inst, o).next().map_or(Mover::Nothing, |n| mover_of(at(inst, &format!("mod{n}_source")) as i32))
+/// What moves it now (the first, if several do).
+pub fn mover(inst: &Instrument, to: To) -> Mover {
+    routes(inst, to).next().map_or(Mover::Nothing, |n| mover_of(at(inst, &format!("mod{n}_source")) as i32))
+}
+
+/// The LFO that moves it, if one does.
+pub fn lfo(inst: &Instrument, to: To) -> Option<usize> {
+    if let Mover::Round(l) = mover(inst, to) { Some(l) } else { None }
 }
 
 /// Whether there's only one wave, so nowhere to go; or a recording that's played as it is.
@@ -99,11 +192,12 @@ fn unused(inst: &Instrument, all: &[(usize, i32)]) -> Option<(usize, i32)> {
 }
 
 /// Have this move it instead of whatever did, as far as that went.
-fn move_with(inst: &Instrument, o: usize, what: Mover) -> Values {
-    let was: Vec<usize> = routes(inst, o).collect();
+fn move_with(inst: &Instrument, to: To, what: Mover) -> Values {
+    let was: Vec<usize> = routes(inst, to).collect();
     // Towards wherever there's more room, if it wasn't going anywhere.
     let far = was.first().map(|n| at(inst, &format!("mod{n}_amount"))).filter(|a| a.abs() > LEAST);
-    let far = far.unwrap_or(if at(inst, &osc(o, "position")) > 0.5 { -0.5 } else { 0.5 });
+    let far =
+        far.unwrap_or(if to.from > 0.5 && to.dest != PITCH[1] && to.dest != PITCH[2] { -to.first } else { to.first });
     let mut v: Values = vec![];
     for n in &was {
         v.push((format!("mod{n}_source"), 0.0));
@@ -113,14 +207,18 @@ fn move_with(inst: &Instrument, o: usize, what: Mover) -> Values {
     v.iter().for_each(|(id, x)| bare.set_value(id, *x));
     let source = match what {
         Mover::Round(_) => {
-            let Some((l, source)) = unused(&bare, &LFOS) else { return share(&bare, o, v, LFOS[9].1, far) };
+            let Some((l, source)) = unused(&bare, &LFOS) else { return share(&bare, to, v, LFOS[9].1, far) };
             let settings = [("rate", 0.5), ("sync", 0.0), ("mode", 1.0), ("rise", 0.0), ("smooth", 0.0)];
             v.extend(settings.map(|(k, x)| (format!("lfo{l}_{k}"), x)));
             v.extend(shape(l, 0));
             source
         }
         Mover::Note(_) => {
-            let Some((e, source)) = unused(&bare, &ENVELOPES) else { return share(&bare, o, v, ENVELOPES[2].1, far) };
+            // (The brightness has Pluck's already.)
+            let own = if to.dest == CUTOFF { &ENVELOPES[..2] } else { &ENVELOPES[..] };
+            let Some((e, source)) = unused(&bare, own) else {
+                return share(&bare, to, v, own[own.len() - 1].1, far);
+            };
             let settings = [("attack", 5.0), ("hold", 0.0), ("decay", 900.0), ("sustain", 0.0), ("release", 400.0)];
             v.extend(settings.map(|(k, x)| (format!("env{e}_{k}"), x)));
             v.extend(["curve_a", "curve_d", "curve_r"].map(|k| (format!("env{e}_{k}"), 0.0)));
@@ -128,21 +226,24 @@ fn move_with(inst: &Instrument, o: usize, what: Mover) -> Values {
         }
         Mover::Harder => VELOCITY,
         Mover::Wheel => WHEEL,
+        Mover::Higher => KEY,
+        Mover::Chance => CHANCE,
         Mover::Nothing | Mover::Else => return v,
     };
-    share(&bare, o, v, source, far)
+    share(&bare, to, v, source, far)
 }
 
 /// `v`, and this source moving it as well.
-fn share(bare: &Instrument, o: usize, mut v: Values, source: i32, far: f32) -> Values {
+fn share(bare: &Instrument, to: To, mut v: Values, source: i32, far: f32) -> Values {
     let Some(n) = free_route(bare) else { return vec![] };
     let route = [
         ("source", source as f32),
-        ("dest", POSITION[o]),
+        ("dest", to.dest),
         ("amount", far),
         ("aux", 0.0),
         ("curve", 0.0),
-        ("bipolar", ONE_WAY),
+        // The keys go either side of middle C, and chance either side of the dial.
+        ("bipolar", if source == KEY || source == CHANCE { 0.0 } else { ONE_WAY }),
     ];
     v.extend(route.map(|(k, x)| (format!("mod{n}_{k}"), x)));
     v
@@ -153,19 +254,23 @@ fn shape(lfo: usize, i: usize) -> Values {
 }
 
 /// What can move it.
-pub fn movers(inst: &Instrument, o: usize) -> Vec<Word> {
-    let now = mover(inst, o);
+pub fn movers(inst: &Instrument, to: To) -> Vec<Word> {
+    let now = mover(inst, to);
     let word = |name, about, what: Mover| {
         let on = std::mem::discriminant(&now) == std::mem::discriminant(&what);
-        (name, about, on, if on { vec![] } else { move_with(inst, o, what) })
+        (name, about, on, if on { vec![] } else { move_with(inst, to, what) })
     };
-    let mut v = vec![
-        word("Nothing", "The wave stays where the Wave dial is", Mover::Nothing),
-        word("Back and forth", "It goes along the waves and back, over and over", Mover::Round(0)),
-        word("Each note", "Every note goes along the waves in its own time, and settles", Mover::Note(0)),
-        word("Playing harder", "The harder you play, the further along the waves it is", Mover::Harder),
-        word("Mod wheel", "Your keyboard's wheel goes along the waves", Mover::Wheel),
-    ];
+    let mut v = vec![word("Nothing", "It stays where its dial is", Mover::Nothing)];
+    if !to.settled {
+        v.push(word("Back and forth", "It goes from the dial and back, over and over", Mover::Round(0)));
+        v.push(word("Each note", "Every note takes it there in its own time, and lets it settle", Mover::Note(0)));
+    }
+    v.push(word("Playing harder", "The harder you play, the further from the dial it is", Mover::Harder));
+    v.push(word("Mod wheel", "Your keyboard's wheel moves it", Mover::Wheel));
+    if to.settled {
+        v.push(word("Higher keys", "Further one way for high notes, and the other for low ones", Mover::Higher));
+        v.push(word("Chance", "Somewhere a little different for every note", Mover::Chance));
+    }
     if now == Mover::Else {
         v.push(("Something else", "Chosen under Modulation, among all its controls", true, vec![]));
     }
@@ -173,10 +278,10 @@ pub fn movers(inst: &Instrument, o: usize) -> Vec<Word> {
 }
 
 /// How it goes round, if that's what it does: its shape, and whether it's in time with the song.
-pub fn ways(inst: &Instrument, o: usize) -> Vec<Word> {
-    let Mover::Round(l) = mover(inst, o) else { return vec![] };
+pub fn ways(inst: &Instrument, to: To) -> Vec<Word> {
+    let Mover::Round(l) = mover(inst, to) else { return vec![] };
     let now = at(inst, &format!("lfo{l}_shape"));
-    let about = "How it goes along the waves and back";
+    let about = "How it goes there and back";
     let mut v: Vec<Word> = SHAPES.iter().enumerate().map(|(i, s)| (s.0, about, now == s.1, shape(l, i))).collect();
     let sync = format!("lfo{l}_sync");
     let timed = at(inst, &sync) > 0.5;
@@ -186,19 +291,24 @@ pub fn ways(inst: &Instrument, o: usize) -> Vec<Word> {
 }
 
 /// The dials for what moves it: none if nothing does.
-pub fn dials(inst: &Instrument, o: usize) -> Vec<Dial> {
-    let Some(n) = routes(inst, o).next() else { return vec![] };
+pub fn dials(inst: &Instrument, to: To) -> Vec<Dial> {
+    let Some(n) = routes(inst, to).next() else { return vec![] };
     let far = at(inst, &format!("mod{n}_amount"));
+    let says = match far {
+        f if f.abs() < 0.005 * to.most => "Nowhere".into(),
+        f if PITCH.contains(&to.dest) => format!("{:+.1} semitones", f * SEMITONES),
+        f => format!("{:+.0}%", f * to.dial * 100.0),
+    };
     let mut v = vec![Dial {
         name: "How far",
-        at: (far + 1.0) / 2.0,
-        says: if far.abs() < 0.005 { "Nowhere".into() } else { format!("{:+.0}%", far * 100.0) },
-        about: "How far along the waves it goes from the Wave dial. Left of the middle, it goes back towards the first",
+        at: ((far / to.most + 1.0) / 2.0).clamp(0.0, 1.0),
+        says,
+        about: "How far it goes from where the dial is. Left of the middle, it goes the other way",
     }];
-    match mover(inst, o) {
+    match mover(inst, to) {
         Mover::Round(l) => {
             let sync = at(inst, &format!("lfo{l}_sync"));
-            let mut speed = plain(inst, &format!("lfo{l}_rate"), "Speed", "How fast it goes along and back");
+            let mut speed = plain(inst, &format!("lfo{l}_rate"), "Speed", "How fast it goes there and back");
             if let Some(p) = spec(inst, &format!("lfo{l}_sync")).filter(|_| sync > 0.5) {
                 speed.at = (15.0 - sync) / 14.0;
                 speed.says = format!("{} note", p.show(sync)).replace("BAR note", "bar").replace("bar note", "bar");
@@ -223,16 +333,16 @@ pub fn dials(inst: &Instrument, o: usize) -> Vec<Dial> {
 }
 
 /// What turning dial `i` of them to `x` (0 .. 1) sets.
-pub fn turn(inst: &Instrument, o: usize, i: usize, x: f32) -> Values {
+pub fn turn(inst: &Instrument, to: To, i: usize, x: f32) -> Values {
     let x = x.clamp(0.0, 1.0);
     let set = |id: String, x: f32| spec(inst, &id).map_or(vec![], |p| one(id.as_str(), p.from_norm(x)));
-    match (i, mover(inst, o)) {
+    match (i, mover(inst, to)) {
         (_, Mover::Nothing) => vec![],
         (0, _) => {
-            let Some(n) = routes(inst, o).next() else { return vec![] };
-            let far = x * 2.0 - 1.0;
+            let Some(n) = routes(inst, to).next() else { return vec![] };
+            let far = (x * 2.0 - 1.0) * to.most;
             // The middle is easy to find, and it's still there to turn up again.
-            one(format!("mod{n}_amount"), if far.abs() < 0.03 { LEAST } else { far })
+            one(format!("mod{n}_amount"), if far.abs() < 0.03 * to.most { LEAST } else { far })
         }
         (1, Mover::Round(l)) if at(inst, &format!("lfo{l}_sync")) > 0.5 => {
             one(format!("lfo{l}_sync"), 15.0 - (x * 14.0).round())
@@ -259,10 +369,11 @@ pub fn speed(inst: &Instrument, lfo: usize, tempo: f64) -> f32 {
 type Newest = Option<(f32, f32)>;
 
 /// An LFO, -1 .. 1, this many times round. A likeness of its random ones.
-fn going_round(shape: i32, turns: f32) -> f32 {
+pub fn going_round(inst: &Instrument, lfo: usize, turns: f32) -> f32 {
     let t = turns.rem_euclid(1.0);
     let any = |k: f32| ((k * 12.9898 + 4.1).sin() * 43758.547).rem_euclid(1.0) * 2.0 - 1.0;
-    match shape {
+    match at(inst, &format!("lfo{lfo}_shape")) as i32 {
+        7 => shapes::value(inst, lfo, t),
         1 => 1.0 - 4.0 * (t - 0.5).abs(),
         2 => 2.0 * t - 1.0,
         3 => 1.0 - 2.0 * t,
@@ -303,12 +414,14 @@ fn source(inst: &Instrument, from: i32, tempo: f64, note: Newest, time: f32) -> 
             }
             let rise = get("rise") / 1000.0;
             let much = note.filter(|_| rise > 0.0).map_or(1.0, |n| (n.0 / rise).min(1.0));
-            (going_round(get("shape") as i32, turns + get("phase")) * much, true)
+            (going_round(inst, l, turns + get("phase")) * much, true)
         }
         Mover::Note(e) => (note.map_or(0.0, |n| risen(inst, e, n)), false),
         // As it's played here, near enough.
         Mover::Harder => (if note.is_some() { 0.8 } else { 0.0 }, false),
         Mover::Wheel => (at(inst, "mod_wheel"), false),
+        // Middle C, and a note like any other.
+        Mover::Higher | Mover::Chance => (0.0, true),
         _ => match from {
             10..=13 => (at(inst, &format!("macro{}", from - 9)), false),
             22..=25 => (at(inst, &format!("macro{}", from - 17)), false),
@@ -317,12 +430,12 @@ fn source(inst: &Instrument, from: i32, tempo: f64, note: Newest, time: f32) -> 
     }
 }
 
-/// Where along the waves it is just now, if anything moves it. `notes` are (key, age, held);
+/// Where along its dial it is just now, if anything moves it. `notes` are (key, age, held);
 /// `time` is what goes on when there are none.
-pub fn heard(inst: &Instrument, o: usize, tempo: f64, notes: &[(u8, f32, f32)], time: f32) -> Option<f32> {
+pub fn heard(inst: &Instrument, to: To, tempo: f64, notes: &[(u8, f32, f32)], time: f32) -> Option<f32> {
     let newest = notes.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|n| (n.1, n.2));
     let mut by = None;
-    for n in routes(inst, o) {
+    for n in routes(inst, to) {
         let get = |k: &str| at(inst, &format!("mod{n}_{k}"));
         let value = |from: i32| source(inst, from, tempo, newest, time);
         let (mut v, both) = value(get("source") as i32);
@@ -339,15 +452,16 @@ pub fn heard(inst: &Instrument, o: usize, tempo: f64, notes: &[(u8, f32, f32)], 
         }
         *by.get_or_insert(0.0) += v * get("amount");
     }
-    by.map(|b: f32| (at(inst, &osc(o, "position")) + b).clamp(0.0, 1.0))
+    by.map(|b: f32| (to.from + b * to.dial).clamp(0.0, 1.0))
 }
 
-/// How far each way it goes, as places along the waves.
-pub fn reach(inst: &Instrument, o: usize) -> Option<(f32, f32)> {
-    let n = routes(inst, o).next()?;
+/// How far each way it goes, as places along its dial.
+pub fn reach(inst: &Instrument, to: To) -> Option<(f32, f32)> {
+    let n = routes(inst, to).next()?;
     let get = |k: &str| at(inst, &format!("mod{n}_{k}"));
-    let (from, far) = (at(inst, &osc(o, "position")), get("amount"));
-    let swings = matches!(mover(inst, o), Mover::Round(_)) && get("bipolar") as i32 != 2 || get("bipolar") as i32 == 1;
+    let (from, far) = (to.from, get("amount") * to.dial);
+    let both = matches!(mover(inst, to), Mover::Round(_) | Mover::Higher | Mover::Chance);
+    let swings = both && get("bipolar") as i32 != 2 || get("bipolar") as i32 == 1;
     let other = if swings { from - far } else { from };
     let to = from + far;
     Some((other.min(to).clamp(0.0, 1.0), other.max(to).clamp(0.0, 1.0)))
@@ -359,13 +473,13 @@ mod tests {
     use super::*;
 
     fn pressed(i: &Instrument, name: &str) -> Instrument {
-        let all = movers(i, 0).into_iter().chain(ways(i, 0));
+        let all = movers(i, wave(&i, 0)).into_iter().chain(ways(i, wave(&i, 0)));
         let (.., v) = all.into_iter().find(|w| w.0 == name).unwrap_or_else(|| panic!("no {name}"));
         instrument_with(i, v)
     }
 
     fn lit(i: &Instrument) -> Vec<&'static str> {
-        movers(i, 0).into_iter().filter(|w| w.2).map(|w| w.0).collect()
+        movers(i, wave(&i, 0)).into_iter().filter(|w| w.2).map(|w| w.0).collect()
     }
 
     /// How unlike two sounds are.
@@ -377,12 +491,12 @@ mod tests {
     #[test]
     fn each_can_be_chosen_and_nothing_puts_it_back() {
         let plain = Instrument::prism(None);
-        assert_eq!((lit(&plain), dials(&plain, 0).len()), (vec!["Nothing"], 0));
+        assert_eq!((lit(&plain), dials(&plain, wave(&plain, 0)).len()), (vec!["Nothing"], 0));
         let mut i = plain.clone();
         for (name, n) in [("Back and forth", 4), ("Each note", 4), ("Playing harder", 1), ("Mod wheel", 1)] {
             i = pressed(&i, name);
-            assert_eq!((lit(&i), dials(&i, 0).len()), (vec![name], n));
-            assert_eq!(routes(&i, 0).count(), 1, "one at a time");
+            assert_eq!((lit(&i), dials(&i, wave(&i, 0)).len()), (vec![name], n));
+            assert_eq!(routes(&i, wave(&i, 0)).count(), 1, "one at a time");
         }
         let still = pressed(&i, "Nothing");
         assert_eq!(lit(&still), ["Nothing"]);
@@ -408,19 +522,31 @@ mod tests {
             for d in 0..4 {
                 for x in [0.0, 0.3, 0.5, 0.9] {
                     let t = instrument_with(&i, super::super::turn(&i, Page::Wave, 0, FIRST + d, x));
-                    assert!((dials(&t, 0)[d].at - x).abs() < 0.03, "{name} {d}: {x} is {}", dials(&t, 0)[d].at);
+                    assert!(
+                        (dials(&t, wave(&t, 0))[d].at - x).abs() < 0.03,
+                        "{name} {d}: {x} is {}",
+                        dials(&t, wave(&t, 0))[d].at
+                    );
                     assert_eq!(lit(&t), [name], "still there to turn");
                 }
-                let t = instrument_with(&i, turn(&i, 0, d, 0.93));
+                let t = instrument_with(&i, turn(&i, wave(&i, 0), d, 0.93));
                 assert!(apart(&i, &t) > 1e-5, "{name} {d} makes no difference");
             }
         }
         let timed = pressed(&pressed(&Instrument::prism(None), "Back and forth"), "In time");
         for x in [0.0, 0.5, 1.0] {
-            let t = instrument_with(&timed, turn(&timed, 0, 1, x));
-            assert!((dials(&t, 0)[1].at - x).abs() < 0.04 && at(&t, "lfo2_sync") > 0.5);
+            let t = instrument_with(&timed, turn(&timed, wave(&timed, 0), 1, x));
+            assert!((dials(&t, wave(&t, 0))[1].at - x).abs() < 0.04 && at(&t, "lfo2_sync") > 0.5);
         }
-        assert_eq!(dials(&instrument_with(&timed, turn(&timed, 0, 1, 0.0)), 0)[1].says.to_lowercase(), "4 bar");
+        assert_eq!(
+            {
+                let t = instrument_with(&timed, turn(&timed, wave(&timed, 0), 1, 0.0));
+                dials(&t, wave(&t, 0))
+            }[1]
+            .says
+            .to_lowercase(),
+            "4 bar"
+        );
     }
 
     /// The wave and the brightness can move at once, each at its own speed.
@@ -432,13 +558,13 @@ mod tests {
         let (rate, decay) = (at(&i, "lfo1_rate"), at(&i, "env2_decay"));
         for name in ["Back and forth", "Each note"] {
             i = pressed(&i, name);
-            i = instrument_with(&i, turn(&i, 0, 1, 0.9));
+            i = instrument_with(&i, turn(&i, wave(&i, 0), 1, 0.9));
             assert_eq!((moves(&i), at(&i, "lfo1_rate"), at(&i, "env2_decay")), (0, rate, decay));
             assert!((moving(&i) - 0.7).abs() < 0.01);
         }
         // What Motion does to the wave is seen here too, and can be turned.
         let i = instrument_with(&Instrument::prism(None), super::super::move_this(&Instrument::prism(None), 3));
-        assert_eq!(mover(&i, 0), Mover::Round(1));
+        assert_eq!(mover(&i, wave(&i, 0)), Mover::Round(1));
     }
 
     #[test]
@@ -446,19 +572,66 @@ mod tests {
         for from in [0.0, 0.2, 0.9] {
             let mut plain = Instrument::prism(None);
             plain.set_value("a_position", from);
-            assert_eq!(heard(&plain, 0, 120.0, &[], 1.0), None);
+            assert_eq!(heard(&plain, wave(&plain, 0), 120.0, &[], 1.0), None);
             for name in ["Back and forth", "Each note"] {
                 let i = pressed(&plain, name);
-                let (lo, hi) = reach(&i, 0).unwrap();
+                let (lo, hi) = reach(&i, wave(&i, 0)).unwrap();
                 assert!((hi - lo - 0.5).abs() < 0.01, "there's room for all of it: {lo} {hi}");
                 let seen: Vec<f32> = (0..400)
                     .map(|k| k as f32 * 0.01)
-                    .map(|t| heard(&i, 0, 120.0, &[(60, t, 9.0)], 0.0).unwrap())
+                    .map(|t| heard(&i, wave(&i, 0), 120.0, &[(60, t, 9.0)], 0.0).unwrap())
                     .collect();
                 assert!((seen[0] - from).abs() < 0.01, "a note begins at the dial: {}", seen[0]);
                 let (a, b) = seen.iter().fold((1f32, 0f32), |m, x| (m.0.min(*x), m.1.max(*x)));
                 assert!((a - lo).abs() < 0.02 && (b - hi).abs() < 0.02, "{name}: {a} {b} is {lo} {hi}");
             }
+        }
+    }
+
+    /// Every dial there is to move, moved each way there is, is heard, and all of them at once.
+    #[test]
+    fn any_dial_moves() {
+        let plain = Instrument::prism(None);
+        let mut full = plain.clone();
+        for (id, v) in [("b_level", 0.6), ("a_unison", 3.0), ("a_warp_mode", 9.0), ("sub_level", 0.3), ("a_warp", 0.2)]
+        {
+            full.set_value(id, v);
+        }
+        for (page, i) in [(Page::Light, 0), (Page::Space, 0), (Page::Space, 1), (Page::Space, 3)] {
+            full = instrument_with(&full, super::super::turn(&full, page, 0, i, 0.4));
+        }
+        let places = [(Page::Wave, 0), (Page::Wave, 1), (Page::Light, 0), (Page::Shape, 0), (Page::Space, 0)];
+        let all: Vec<_> = places
+            .iter()
+            .flat_map(|(page, o)| (0..=waves::LOUD).map(move |i| (*page, *o, i)))
+            .filter(|(p, o, i)| to(&full, *p, *o, *i).is_some())
+            .collect();
+        assert_eq!(all.len(), 5 + 4 + 3 + 4 + 3, "{all:?}");
+        let mut every = full.clone();
+        for (page, o, i) in &all {
+            let there = |x: &Instrument| to(x, *page, *o, *i).unwrap();
+            let names: Vec<_> = movers(&full, there(&full)).into_iter().map(|w| w.0).collect();
+            for name in names.into_iter().filter(|n| !matches!(*n, "Nothing" | "Mod wheel")) {
+                let press = |x: &Instrument| {
+                    instrument_with(x, movers(x, there(x)).into_iter().find(|w| w.0 == name).unwrap().3)
+                };
+                let mut t = press(&full);
+                if name == "Higher keys" {
+                    // Heard away from middle C.
+                    t = instrument_with(&t, turn(&t, there(&t), 0, 1.0));
+                }
+                assert!(apart(&full, &t) > 1e-6, "{page:?} {o} {i} {name}");
+                assert!(reach(&t, there(&t)).is_some());
+                let d = &dials(&t, there(&t))[0];
+                let u = instrument_with(&t, turn(&t, there(&t), 0, 0.2));
+                assert!((dials(&u, there(&u))[0].at - 0.2).abs() < 0.01, "{} {}", d.name, d.at);
+                if matches!(name, "Back and forth" | "Playing harder") {
+                    every = press(&every);
+                }
+            }
+        }
+        for (page, o, i) in &all {
+            assert_ne!(mover(&every, to(&every, *page, *o, *i).unwrap()), Mover::Nothing, "{page:?} {o} {i}");
         }
     }
 }

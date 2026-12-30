@@ -235,6 +235,7 @@ unsafe extern "C" {
         frame_len: c_int,
         count: c_int,
     ) -> c_int;
+    pub fn prismo_draw_lfo(p: *mut prismo, lfo: c_int, points: *const c_float, count: c_int) -> c_int;
     pub fn prismo_load_sample_simple(
         p: *mut prismo,
         osc: c_int,

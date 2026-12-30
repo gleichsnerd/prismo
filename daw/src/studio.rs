@@ -9,6 +9,7 @@ use crate::model::{Instrument, Synth};
 
 pub mod mover;
 pub mod recorded;
+pub mod shapes;
 pub mod waves;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -517,7 +518,7 @@ pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Valu
         return match i {
             waves::LOUD => waves::set_loud(inst, pad, x),
             waves::LAST => waves::turn_last(inst, pad, x.clamp(0.0, 1.0)),
-            _ => mover::turn(inst, pad, i - mover::FIRST, x),
+            _ => mover::turn(inst, mover::wave(inst, pad), i - mover::FIRST, x),
         };
     }
     let mut first = before(inst, page, i);
@@ -809,6 +810,7 @@ pub fn blend(corners: &[Instrument; 4], place: (f32, f32)) -> Instrument {
         out.set_table(o, corners[near].table(o).cloned());
         out.set_sample(o, corners[near].sample(o).cloned());
     }
+    corners[near].shapes().iter().for_each(|s| out.set_shape(s.clone()));
     let specs = crate::params::instrument(&out);
     // The group ("fx3", "mod12") and what of it, for the numbered ones.
     fn numbered(id: &str) -> Option<(&'static str, usize, &str)> {

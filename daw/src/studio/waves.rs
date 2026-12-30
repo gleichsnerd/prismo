@@ -244,19 +244,19 @@ mod tests {
     fn each_moves_by_itself() {
         let mut i = three();
         for (o, name) in ["Each note", "Back and forth", "Each note"].iter().enumerate() {
-            let v = mover::movers(&i, o).into_iter().find(|w| w.0 == *name).unwrap().3;
+            let v = mover::movers(&i, mover::wave(&i, o)).into_iter().find(|w| w.0 == *name).unwrap().3;
             i = instrument_with(&i, v);
         }
-        let all = [0, 1, 2].map(|o| mover::mover(&i, o));
+        let all = [0, 1, 2].map(|o| mover::mover(&i, mover::wave(&i, o)));
         assert_eq!(all, [mover::Mover::Note(3), mover::Mover::Round(2), mover::Mover::Note(4)]);
         let faster = instrument_with(&i, turn(&i, Page::Wave, 1, mover::FIRST + 1, 0.9));
-        assert_eq!(mover::dials(&faster, 0), mover::dials(&i, 0));
+        assert_eq!(mover::dials(&faster, mover::wave(&faster, 0)), mover::dials(&i, mover::wave(&i, 0)));
         // With every envelope taken, one's shared, and goes on as it was.
         i = instrument_with(&i, turn(&i, Page::Light, 0, 3, 0.5));
         let was = at(&i, "env2_decay");
-        let v = mover::movers(&i, 1).into_iter().find(|w| w.0 == "Each note").unwrap().3;
+        let v = mover::movers(&i, mover::wave(&i, 1)).into_iter().find(|w| w.0 == "Each note").unwrap().3;
         i = instrument_with(&i, v);
-        assert_eq!((mover::mover(&i, 1), at(&i, "env2_decay")), (mover::Mover::Note(2), was));
+        assert_eq!((mover::mover(&i, mover::wave(&i, 1)), at(&i, "env2_decay")), (mover::Mover::Note(2), was));
     }
 
     #[test]

@@ -462,6 +462,14 @@ pub struct Given {
     pub note: f32,
 }
 
+/// The way an LFO goes, drawn by hand: one time round, -1 .. 1.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shape {
+    /// Which it's for, from 1.
+    pub lfo: u8,
+    pub points: Vec<f32>,
+}
+
 /// What gear's names start with where sounds are listed.
 pub const GEAR: &str = "My gear · ";
 
@@ -521,6 +529,9 @@ pub enum Instrument {
         /// The recordings its oscillators play in place of a table (`n`: 1 for A, 2 for B, 3 for C).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         samples: Vec<Given>,
+        /// The ways its LFOs go, where they're drawn.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        shapes: Vec<Shape>,
     },
     /// Prismo Kit's sixteen synthesized pads, by note (C1 up). Values by id; a pad's as
     /// "pad3.decay" (pads counted from 1).
@@ -759,7 +770,7 @@ impl Instrument {
     }
     pub fn prism(patch: Option<&str>) -> Instrument {
         let patch = patch.map(Into::into);
-        Instrument::Prism { patch, values: vec![], drawn: None, others: [None, None], samples: vec![] }
+        Instrument::Prism { patch, values: vec![], drawn: None, others: [None, None], samples: vec![], shapes: vec![] }
     }
     /// The wavetable that's in place of an oscillator's own (0: A, 1: B, 2: C).
     pub fn table(&self, osc: usize) -> Option<&crate::waveform::Table> {
@@ -780,6 +791,19 @@ impl Instrument {
     }
     pub fn samples(&self) -> &[Given] {
         if let Instrument::Prism { samples, .. } = self { samples } else { &[] }
+    }
+    /// The way one of its LFOs (from 1) goes, if it's been drawn.
+    pub fn shape(&self, lfo: usize) -> Option<&Shape> {
+        self.shapes().iter().find(|s| s.lfo as usize == lfo)
+    }
+    pub fn shapes(&self) -> &[Shape] {
+        if let Instrument::Prism { shapes, .. } = self { shapes } else { &[] }
+    }
+    pub fn set_shape(&mut self, shape: Shape) {
+        let Instrument::Prism { shapes, .. } = self else { return };
+        shapes.retain(|s| s.lfo != shape.lfo);
+        shapes.push(shape);
+        shapes.sort_by_key(|s| s.lfo);
     }
     pub fn set_sample(&mut self, osc: usize, sample: Option<Given>) {
         let Instrument::Prism { samples, .. } = self else { return };
@@ -816,9 +840,9 @@ impl Instrument {
     pub fn same_base(&self, other: &Instrument) -> bool {
         match (self, other) {
             (
-                Instrument::Prism { patch: a, drawn: x, others: m, samples: s, .. },
-                Instrument::Prism { patch: b, drawn: y, others: n, samples: t, .. },
-            ) => a == b && x == y && m == n && s == t,
+                Instrument::Prism { patch: a, drawn: x, others: m, samples: s, shapes: c, .. },
+                Instrument::Prism { patch: b, drawn: y, others: n, samples: t, shapes: d, .. },
+            ) => a == b && x == y && m == n && s == t && c == d,
             (Instrument::Kit { name: a, .. }, Instrument::Kit { name: b, .. }) => a == b,
             (Instrument::Own { synth: a, sound: x, .. }, Instrument::Own { synth: b, sound: y, .. }) => {
                 a == b && x == y

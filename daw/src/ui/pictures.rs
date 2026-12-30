@@ -121,20 +121,7 @@ impl Picture {
 
     /// Where Motion's shape is, -1 .. 1, this far round.
     fn wave_at(&self, t: f32) -> f32 {
-        let t = t.rem_euclid(1.0);
-        match self.inst.at("lfo1_shape", 0.0) as i32 {
-            1 => 1.0 - 4.0 * (t - 0.5).abs(),
-            2 => 2.0 * t - 1.0,
-            3 => 1.0 - 2.0 * t,
-            4 => {
-                if t < 0.5 {
-                    1.0
-                } else {
-                    -1.0
-                }
-            }
-            _ => (TAU * t).sin(),
-        }
+        studio::mover::going_round(&self.inst, 1, t)
     }
 
     /// The light's (or the ringing's) handle on Light.
@@ -852,7 +839,11 @@ impl Picture {
                 false if round && t > to => 0.0,
                 false => 1.0,
             };
-            f.fill_rectangle(Point::new(x(t) - 2.0, mid - h - 3.0), Size::new(6.0, h * 2.0 + 6.0), alpha(c, 0.09 * used));
+            f.fill_rectangle(
+                Point::new(x(t) - 2.0, mid - h - 3.0),
+                Size::new(6.0, h * 2.0 + 6.0),
+                alpha(c, 0.09 * used),
+            );
             let color = if used < 0.05 { alpha(GREY, 0.35) } else { alpha(c, 0.35 + 0.55 * used) };
             f.fill_rectangle(Point::new(x(t), mid - h), Size::new(2.0, h * 2.0), color);
         }

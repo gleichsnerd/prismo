@@ -46,6 +46,7 @@ mod said;
 pub mod say;
 pub mod score;
 pub mod screen;
+pub mod shaping;
 mod shelves;
 pub mod stage;
 pub mod studio;

@@ -2,6 +2,13 @@
 
 ## 0.3.0
 
+- Any of the synth's dials in the Studio can move by itself, as the wave does: press its name, and choose what moves
+  it. How far it goes is under its line, with a dot where it is now. Each has a motion of its own, so several go at
+  once, and the Motion page lists what else is moving, to go to. How a note begins and ends can follow how hard you
+  play, how high the key is, or chance.
+- Draw how something goes back and forth: Draw it, beside Swing, Rise and the rest. Draw it freely, in straight lines
+  (hold Shift), or in 4, 8 or 16 level steps for a rhythm; or begin from a shape that's made already. It goes round
+  and round, or once for each note. Drawn was among the synth's controls before, with nowhere to draw it.
 - A wave can be made from a recording, on the Studio's Wave page: under the list of tables, choose it whole (played
   higher and lower by the keys, once or round and round), as a cloud of tiny pieces, or just its tone, held still at
   one moment. Any of a sound's three waves can have one, and the place in a cloud or a tone can be moved by itself as a

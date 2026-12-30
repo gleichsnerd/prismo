@@ -247,6 +247,17 @@ pub struct Fader {
     pub i: usize,
     pub dial: Dial,
     pub hue: Color,
+    pub moves: Option<Moves>,
+}
+
+/// How a dial that can move by itself is moving.
+#[derive(Clone, Copy, Default)]
+pub struct Moves {
+    /// It's the one whose movement is shown.
+    pub chosen: bool,
+    /// Where it's got to, and the two places it goes between, if something moves it.
+    pub heard: Option<f32>,
+    pub reach: Option<(f32, f32)>,
 }
 
 #[derive(Default)]
@@ -260,6 +271,8 @@ pub struct Sliding {
 
 /// Where its line is, down from the top.
 const LINE_AT: f32 = 38.0;
+/// Its name is over this: pressed, it says what moves it.
+const NAME: f32 = 24.0;
 
 impl canvas::Program<Message> for Fader {
     type State = Sliding;
@@ -276,6 +289,9 @@ impl canvas::Program<Message> for Fader {
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
+                if self.moves.is_some_and(|m| !m.chosen) && p.y < NAME {
+                    return Some(Action::publish(Message::StudioMoves(self.i)).and_capture());
+                }
                 // Near its handle, it's taken hold of; on the line, it comes to where you pressed.
                 let on_line = (p.y - LINE_AT).abs() < 14.0 && (p.x - self.dial.at * bounds.width).abs() > 12.0;
                 let at = if on_line { (p.x / bounds.width).clamp(0.0, 1.0) } else { self.dial.at };
@@ -309,7 +325,27 @@ impl canvas::Program<Message> for Fader {
         let mut f = Frame::new(r, bounds.size());
         let on = s.from.is_some() || cursor.is_over(bounds);
         let (w, y) = (bounds.width, LINE_AT);
-        say(&mut f, self.dial.name, Point::new(0.0, 12.0), WHITE, 15.0, 1);
+        let mut left = 0.0;
+        if let Some(m) = self.moves {
+            // A little wave beside its name: lit if something moves it.
+            let over = cursor.position_in(bounds).is_some_and(|p| p.y < NAME);
+            let c = match (m.reach.is_some(), m.chosen || over) {
+                (true, _) => self.hue,
+                (_, true) => WHITE,
+                _ => alpha(GREY, 0.55),
+            };
+            let line = line_of((0..=16).map(|i| {
+                let t = i as f32 / 16.0;
+                Point::new(1.0 + 13.0 * t, 12.5 - (std::f32::consts::TAU * t).sin() * 4.0)
+            }));
+            if m.chosen {
+                trace(&mut f, &line, c, 1.6, 1.0);
+            } else {
+                f.stroke(&line, round(c, 1.4));
+            }
+            left = 21.0;
+        }
+        say(&mut f, self.dial.name, Point::new(left, 12.0), WHITE, 15.0, 1);
         f.fill_text(Text {
             content: self.dial.says.clone(),
             position: Point::new(w, 12.0),
@@ -329,6 +365,15 @@ impl canvas::Program<Message> for Fader {
             }
             f.stroke(&p, round(self.hue, 2.0));
         }
+        if let Some((lo, hi)) = self.moves.and_then(|m| m.reach) {
+            // Under it, how far it goes, and where it is.
+            let y = y + 14.0;
+            thin(&mut f, Point::new(lo * w, y), Point::new(hi * w, y), alpha(self.hue, 0.7));
+            if let Some(at) = self.moves.and_then(|m| m.heard) {
+                f.fill(&Path::circle(Point::new((at * w).clamp(3.0, w - 3.0), y), 5.0), alpha(self.hue, 0.3));
+                f.fill(&Path::circle(Point::new((at * w).clamp(3.0, w - 3.0), y), 2.6), WHITE);
+            }
+        }
         let x = x.clamp(1.5, w - 1.5);
         let (tall, wide) = if on { (22.0, 4.0) } else { (18.0, 3.0) };
         for (more, a) in [(12.0, 0.1), (6.0, 0.25)] {
@@ -343,7 +388,12 @@ impl canvas::Program<Message> for Fader {
     }
 
     fn mouse_interaction(&self, s: &Sliding, bounds: Rectangle, cursor: Cursor) -> Interaction {
-        if s.from.is_some() || cursor.is_over(bounds) {
+        if s.from.is_none()
+            && self.moves.is_some_and(|m| !m.chosen)
+            && cursor.position_in(bounds).is_some_and(|p| p.y < NAME)
+        {
+            Interaction::Pointer
+        } else if s.from.is_some() || cursor.is_over(bounds) {
             Interaction::ResizingHorizontally
         } else {
             Interaction::default()

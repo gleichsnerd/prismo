@@ -112,6 +112,9 @@ impl Running {
                         let count = d.waves.len() as i32;
                         ffi::prismo_load_wavetable(p, osc as i32, table.as_ptr(), len, count);
                     }
+                    for s in inst.shapes() {
+                        ffi::prismo_draw_lfo(p, s.lfo as i32 - 1, s.points.as_ptr(), s.points.len() as i32);
+                    }
                     for g in inst.samples() {
                         // One that isn't there is silent, and comes back with its file.
                         if let Ok(a) = crate::mine::recording(&g.path, rate) {

@@ -25,7 +25,11 @@ impl From {
     pub const RECORDED: [(From, &'static str, &'static str); 3] = [
         (From::Whole, "Recording: whole", "A recording, played higher and lower by the keys"),
         (From::Grains, "Recording: cloud", "Tiny pieces of a recording, overlapping: it can hang in one place"),
-        (From::Tone, "Recording: tone", "What a recording sounds like at one moment, held. The Place dial goes through it"),
+        (
+            From::Tone,
+            "Recording: tone",
+            "What a recording sounds like at one moment, held. The Place dial goes through it",
+        ),
     ];
     fn number(self) -> f32 {
         self as u8 as f32
@@ -226,7 +230,7 @@ mod tests {
     fn its_place_moves_by_itself() {
         for new in [From::Grains, From::Tone] {
             let i = with(new, "moves");
-            let v = mover::movers(&i, 0).into_iter().find(|w| w.0 == "Each note").unwrap().3;
+            let v = mover::movers(&i, mover::wave(&i, 0)).into_iter().find(|w| w.0 == "Each note").unwrap().3;
             assert!(!mover::only_one(&i, 0) && apart(&i, &instrument_with(&i, v)) > 1e-4, "{new:?}");
         }
         // One that's played as it is has no place to move.

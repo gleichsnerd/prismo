@@ -48,8 +48,8 @@ fn the_studio() {
     assert!((after[0].at - 0.09).abs() < 0.03, "{:?} {:?}", before[0], after[0]);
     // A dial comes to where its line's pressed, and goes on from there.
     let _ = drive(&mut app, |ui| {
-        press(ui, Point::new(172.0 + 144.0, 793.0));
-        let p = Point::new(172.0 + 216.0, 793.0);
+        press(ui, Point::new(172.0 + 144.0, 692.0));
+        let p = Point::new(172.0 + 216.0, 692.0);
         ui.point_at(p);
         ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
         release(ui, p);
@@ -96,26 +96,29 @@ fn the_wave_moves_by_itself() {
         });
     };
     // This one's wave moves as it comes, and that's seen here.
-    assert!(matches!(mover::mover(&inst(&app), 0), Mover::Round(_)));
+    assert!(matches!(mover::mover(&inst(&app), mover::wave(&inst(&app), 0)), Mover::Round(_)));
     click(&mut app, "Nothing");
-    assert_eq!(mover::mover(&inst(&app), 0), Mover::Nothing);
+    assert_eq!(mover::mover(&inst(&app), mover::wave(&inst(&app), 0)), Mover::Nothing);
     click(&mut app, "Back and forth");
-    assert!(matches!(mover::mover(&inst(&app), 0), Mover::Round(_)));
+    assert!(matches!(mover::mover(&inst(&app), mover::wave(&inst(&app), 0)), Mover::Round(_)));
     click(&mut app, "In time");
     std::thread::sleep(std::time::Duration::from_millis(400));
     shot(&app, "wave-moves");
     click(&mut app, "Each note");
-    assert!(matches!(mover::mover(&inst(&app), 0), Mover::Note(_)));
+    assert!(matches!(mover::mover(&inst(&app), mover::wave(&inst(&app), 0)), Mover::Note(_)));
     // Its dials are under the page's own four.
     let _ = drive(&mut app, |ui| {
         press(ui, Point::new(172.0 + 259.0, 793.0));
         release(ui, Point::new(172.0 + 259.0, 793.0));
     });
-    let far = mover::dials(&inst(&app), 0)[0].at;
+    let far = mover::dials(&inst(&app), mover::wave(&inst(&app), 0))[0].at;
     assert!((far - 0.9).abs() < 0.02, "{far}");
     shot(&app, "wave-moves-note");
     let _ = app.update(Message::Undo);
-    assert!((mover::dials(&inst(&app), 0)[0].at - far).abs() > 0.02, "a turn's a step to undo");
+    assert!(
+        (mover::dials(&inst(&app), mover::wave(&inst(&app), 0))[0].at - far).abs() > 0.02,
+        "a turn's a step to undo"
+    );
     let _ = app.update(Message::StudioWave(WaveDo::Edit(true)));
     shot(&app, "wave-moves-edit");
     for (edit, name) in [(true, "wave-moves-edit-small"), (false, "wave-moves-small")] {
@@ -134,7 +137,7 @@ fn the_wave_moves_by_itself() {
     }
     let _ = app.update(Message::Resized(SIZE));
     click(&mut app, "Nothing");
-    assert_eq!(mover::mover(&inst(&app), 0), Mover::Nothing);
+    assert_eq!(mover::mover(&inst(&app), mover::wave(&inst(&app), 0)), Mover::Nothing);
     // One wave has nowhere to go, and it says so.
     let one = prismo_daw::waveform::Table::new("One", vec![prismo_daw::waveform::shape("Saw")]);
     let _ = app.update(Message::StudioWave(WaveDo::Read(Ok(one))));
@@ -165,7 +168,10 @@ fn several_waves_in_a_sound() {
     assert_eq!(names(&inst(&app)), ["Voices", "Bells", ""]);
     click(&mut app, "Back and forth");
     let i = inst(&app);
-    assert!(mover::mover(&i, 0) == mover::Mover::Nothing && mover::mover(&i, 1) != mover::Mover::Nothing);
+    assert!(
+        mover::mover(&i, mover::wave(&i, 0)) == mover::Mover::Nothing
+            && mover::mover(&i, mover::wave(&i, 1)) != mover::Mover::Nothing
+    );
     let _ = app.update(Message::StudioTurn(vec![(3, 0.75), (waves::LOUD, 0.6)]));
     let _ = app.update(Message::Released);
     assert_eq!((inst(&app).at("b_octave", 0.0), inst(&app).at("b_level", 0.0)), (1.0, 0.6));
@@ -193,6 +199,102 @@ fn several_waves_in_a_sound() {
     assert!(waves::there(&inst(&app), 1) && !waves::there(&inst(&app), 2));
     let _ = app.update(Message::Undo);
     assert!(waves::there(&inst(&app), 2));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
+/// The way something moves, drawn by hand; and any dial moved by itself.
+#[test]
+fn drawn_motion_and_dials_that_move() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::studio::{Page, mover, shapes, waves};
+    use prismo_daw::ui::shaping::ShapeDo;
+    let mut app = App::new(Set::default(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(None)));
+    let id = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(id));
+    let _ = app.update(Message::SetView(View::Studio));
+    let inst = |app: &App| app.set.track(id).unwrap().instrument.clone();
+    let click = |app: &mut App, what: &str| {
+        let _ = drive(app, |ui| {
+            let _ = ui.click(what).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        });
+    };
+    let small_shot = |app: &mut App, name: &str| {
+        let small = Size::new(1100.0, 700.0);
+        let _ = app.update(Message::Resized(small));
+        let mut ui = Simulator::with_size(settings(), small, app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/{name}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("{name}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+        drop(ui);
+        let _ = app.update(Message::Resized(SIZE));
+    };
+    // The wave goes back and forth as it's drawn.
+    click(&mut app, "Back and forth");
+    click(&mut app, "Draw it");
+    let l = mover::lfo(&inst(&app), mover::wave(&inst(&app), 0)).unwrap();
+    assert!(inst(&app).shape(l).is_none());
+    let _ = app.update(Message::StudioShape(ShapeDo::Steps(8)));
+    let before = inst(&app);
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(400.0, 200.0));
+        let p = Point::new(900.0, 430.0);
+        ui.point_at(p);
+        ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+        release(ui, p);
+    });
+    let drawn = shapes::points(&inst(&app), l);
+    assert_ne!(drawn, shapes::points(&before, l));
+    let levels = drawn[..drawn.len() - 1].chunks(16).filter(|c| c.windows(2).all(|w| w[0] == w[1])).count();
+    assert!(levels >= 3, "level steps: {drawn:?}");
+    shot(&app, "draw-motion");
+    small_shot(&mut app, "draw-motion-small");
+    let _ = app.update(Message::StudioShape(ShapeDo::Use(l, "Gallop")));
+    click(&mut app, "Once a note");
+    assert!(shapes::once(&inst(&app), l));
+    let _ = app.update(Message::Undo);
+    assert!(!shapes::once(&inst(&app), l));
+    click(&mut app, "Done");
+    // Another dial, by its name: under the picture, second along.
+    let _ = app.update(Message::StudioMoves(1));
+    click(&mut app, "Each note");
+    let i = inst(&app);
+    let twist = mover::to(&i, Page::Wave, 0, 1).unwrap();
+    assert!(matches!(mover::mover(&i, twist), mover::Mover::Note(_)));
+    assert_eq!(mover::lfo(&i, mover::wave(&i, 0)), Some(l), "the wave goes on as it did");
+    let _ = app.update(Message::StudioTurn(vec![(mover::FIRST, 0.8)]));
+    let _ = app.update(Message::Released);
+    let i = inst(&app);
+    assert!((mover::dials(&i, mover::to(&i, Page::Wave, 0, 1).unwrap())[0].at - 0.8).abs() < 0.01);
+    shot(&app, "moves-twist");
+    // On the other pages too.
+    for (page, k, how) in [(Page::Light, 0, "Back and forth"), (Page::Shape, 3, "Playing harder")] {
+        let _ = app.update(Message::StudioPage(page));
+        let _ = app.update(Message::StudioMoves(k));
+        click(&mut app, how);
+        let i = inst(&app);
+        assert_ne!(mover::mover(&i, mover::to(&i, page, 0, k).unwrap()), mover::Mover::Nothing);
+        shot(&app, &format!("moves-{}", page.name().to_lowercase()));
+        small_shot(&mut app, &format!("moves-{}-small", page.name().to_lowercase()));
+    }
+    // An effect that isn't there can't be moved, till it is.
+    let _ = app.update(Message::StudioPage(Page::Space));
+    assert!(mover::to(&inst(&app), Page::Space, 0, 1).is_none());
+    let _ = app.update(Message::StudioTurn(vec![(1, 0.5)]));
+    let _ = app.update(Message::Released);
+    let _ = app.update(Message::StudioMoves(1));
+    click(&mut app, "Mod wheel");
+    // Motion says what else moves, and goes to it.
+    let _ = app.update(Message::StudioPage(Page::Motion));
+    shot(&app, "also-moving");
+    click(&mut app, "Fade out");
+    assert_eq!(app.studio.page, Page::Shape);
+    let _ = app.update(Message::StudioPage(Page::Motion));
+    click(&mut app, "Draw it");
+    shot(&app, "draw-motion-page");
+    assert_eq!(inst(&app).at("lfo1_shape", 0.0), shapes::DRAWN);
+    assert!(waves::there(&inst(&app), 0));
     assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
 }
 

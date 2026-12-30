@@ -53,7 +53,7 @@ pub fn written(i: &Instrument) -> String {
             i.values_mut().clear();
             format!("{}{} · {name}", Instrument::font_kind(path), serde_json::to_string(&i).unwrap_or_default())
         }
-        Instrument::Model { samples, .. } | Instrument::Prism { samples, .. } if !samples.is_empty() => {
+        Instrument::Model { .. } | Instrument::Prism { .. } if whole(i) => {
             let mut i = i.clone();
             i.values_mut().clear();
             format!("{GIVEN}{}", serde_json::to_string(&i).unwrap_or_default())
@@ -76,6 +76,11 @@ pub fn written(i: &Instrument) -> String {
         }
         _ => i.label(),
     }
+}
+
+/// Whether there's more to it than a name can say: recordings, or something drawn.
+fn whole(i: &Instrument) -> bool {
+    !i.given().0.is_empty() || !i.samples().is_empty() || !i.shapes().is_empty()
 }
 
 pub fn instrument_from(label: &str) -> Option<Instrument> {

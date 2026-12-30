@@ -840,6 +840,10 @@ pub enum Message {
     StudioTape(studio::TapeDo),
     /// The wavetable, picked or edited.
     StudioWave(waves::WaveDo),
+    /// What moves another of the page's dials, or one on another page (and of which wave).
+    StudioMoves(usize),
+    StudioGo(crate::studio::Page, usize, usize),
+    StudioShape(shaping::ShapeDo),
     /// The same, of a wave that isn't the one being worked on.
     StudioWaveOf(usize, waves::WaveDo),
     /// A recording chopped into pieces or put back together, and a piece to hear.
