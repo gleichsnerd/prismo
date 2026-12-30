@@ -12,6 +12,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::dawproject::{El, color_index, lin_to_db, parse_but};
+use crate::model::MOST_SHIFT;
 use crate::model::{
     AudioPart, Clip, Instrument, Kind, Looped, Marker, MeterChange, Note, Pin, Point, Recorded, Send, Set, Sound,
     Stretch, Target, TempoChange, Zone,
@@ -311,12 +312,20 @@ impl Opening {
         t.volume = num(m, "Volume/Manual").map_or(0.0, level);
         t.pan = num(m, "Pan/Manual").unwrap_or(0.0).clamp(-1.0, 1.0) as f32;
         t.mute = yes(m, "Speaker/Manual") == Some(false);
+        // In milliseconds, or in samples, of which a second has as many as Live was set to: it doesn't say.
+        let late = num(el, "TrackDelay/Value").unwrap_or(0.0);
+        let late = if yes(el, "TrackDelay/IsValueSampleBased") == Some(true) { late / 44.1 } else { late };
+        let far = late.abs() > MOST_SHIFT as f64 && t.can_shift();
+        t.shift = if t.can_shift() { late.clamp(-MOST_SHIFT as f64, MOST_SHIFT as f64) as f32 } else { 0.0 };
         t.solo = yes(m, "SoloSink") == Some(true);
         t.sends = sends;
         for (target, points) in lanes {
             t.lane_mut(&target).points = points;
         }
         let name = t.name.clone();
+        if far {
+            self.left.push(format!("some of the track delay on {name}, which was {late:.0} ms"));
+        }
         let mut lost = false;
         for d in at(el, "DeviceChain/DeviceChain/Devices").map_or(&[][..], |d| &d.kids).iter().flat_map(straight) {
             // What makes the sound is seen to with the instrument.
@@ -1010,12 +1019,15 @@ mod tests {
         let events = sound(0, looped(2.0, 6.0, 0.0, false), warp)
             + &sound(4, looped(1.0, 3.0, 0.0, false), "<IsWarped Value=\"false\"/>");
         let audio = format!(
-            "<AudioTrack Id=\"6\"><Name>{}</Name>{}<DeviceChain>{}<MainSequencer><Sample><ArrangerAutomation><Events>{events}</Events></ArrangerAutomation></Sample></MainSequencer></DeviceChain></AudioTrack>",
+            "<AudioTrack Id=\"6\"><TrackDelay><Value Value=\"-12\"/><IsValueSampleBased Value=\"false\"/></TrackDelay><Name>{}</Name>{}<DeviceChain>{}<MainSequencer><Sample><ArrangerAutomation><Events>{events}</Events></ArrangerAutomation></Sample></MainSequencer></DeviceChain></AudioTrack>",
             v("EffectiveName", "Loop"),
             v("TrackGroupId", -1),
             strip(0.0, "")
         );
-        let group = format!("<GroupTrack Id=\"4\"><Name>{}</Name></GroupTrack>", v("UserName", "All drums"));
+        let group = format!(
+            "<GroupTrack Id=\"4\"><TrackDelay><Value Value=\"441\"/><IsValueSampleBased Value=\"true\"/></TrackDelay><Name>{}</Name></GroupTrack>",
+            v("UserName", "All drums")
+        );
         let ret = format!(
             "<ReturnTrack Id=\"7\"><Name>{}</Name><DeviceChain><DeviceChain><Devices><Vocoder/></Devices></DeviceChain></DeviceChain></ReturnTrack>",
             v("UserName", "Echo")
@@ -1027,6 +1039,9 @@ mod tests {
         assert_eq!((s.name.as_str(), s.tempo, s.beats_per_bar), ("My tune", 100.0, 3));
         assert_eq!(s.tempo_changes, [TempoChange { beat: 8.0, bpm: 140.0, smooth: false }]);
         assert_eq!((s.markers.len(), s.scenes.len()), (1, 3));
+        // Track delays, in milliseconds or in samples.
+        let shift = |n: &str| s.tracks.iter().find(|t| t.name == n).unwrap().shift;
+        assert_eq!(["Drums", "Loop", "All drums"].map(shift), [0.0, -12.0, 10.0]);
         assert_eq!((s.scenes[0].name.as_str(), s.scenes[2].name.as_str()), ("Intro", "Big"));
         let names: Vec<_> = s.tracks.iter().map(|t| (t.name.as_str(), t.kind)).collect();
         assert_eq!(

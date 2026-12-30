@@ -248,6 +248,9 @@ fn chosen_track(app: &App, list: &mut List) {
         ("Draw changes to the track's volume over the song", there(Message::ShowLane(track, "Volume".into()))),
         ("Draw changes to the track's pan over the song", there(Message::ShowLane(track, "Pan".into()))),
     ]);
+    if app.set.track(track).is_some_and(|t| t.can_shift()) {
+        list.add("Play the track a little earlier or later (track delay)", Message::ShowShift(track));
+    }
     if app.set.track(track).is_some_and(|t| t.kind == Kind::Instrument) {
         for effect in crate::notefx::Does::all() {
             let name = format!("Add {}: {}", effect.name(), effect.words().to_lowercase());

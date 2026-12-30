@@ -9,6 +9,7 @@ use super::*;
 /// The plan's graph decides who runs when, and that's what makes this sound: a track writes only
 /// its own strip, `bufs` and `pre`, and reads another's only when the graph has an edge between
 /// them (it pulls from it, or listens to it), so never while that other one is playing.
+#[derive(Clone, Copy)]
 pub(super) struct Job<'a> {
     pub(super) set: &'a Set,
     pub(super) plan: &'a Plan,
@@ -18,6 +19,7 @@ pub(super) struct Job<'a> {
     pub(super) n: usize,
     pub(super) bpm: f32,
     pub(super) now: crate::wire::Now,
+    pub(super) past: &'a Past,
     pub(super) clock: u64,
     pub(super) rate: f64,
     pub(super) lead: f64,
@@ -44,7 +46,48 @@ pub(super) struct Levels {
     pub(super) sends: [f32; MAX_SENDS],
 }
 
+impl Levels {
+    /// The one that something moves, if it's one of these.
+    fn of(&mut self, moves: &Moves) -> Option<&mut f32> {
+        match moves {
+            Moves::Volume => Some(&mut self.volume),
+            Moves::Pan => Some(&mut self.pan),
+            Moves::Send(k) => self.sends.get_mut(*k),
+            _ => None,
+        }
+    }
+}
+
+/// Where the song is at a beat, as plugins are told. (`per_frame`: how fast it's going, if it is.)
+pub(super) fn where_at(set: &Set, beat: f64, per_frame: Option<f64>, rate: f64) -> crate::wire::Now {
+    let (bars, bar, _) = time::bar_of(set, beat.max(0.0));
+    let (num, den) = time::meter_at_bar(set, bars);
+    crate::wire::Now {
+        // As it really goes, with somebody else's beat to keep to.
+        tempo: per_frame.map_or_else(|| time::tempo_at(set, beat), |p| p * 60.0 * rate),
+        beat,
+        per_frame: per_frame.unwrap_or(0.0),
+        bar,
+        bars: bars as i32,
+        num: num as u16,
+        den: den as u16,
+        playing: per_frame.is_some() as u32,
+    }
+}
+
 impl Job<'_> {
+    /// The same block for sound that's this late: what it goes through is where it was then.
+    fn late(&self, by: usize) -> Self {
+        let Some(was) = self.past.at(self.clock.saturating_sub(by as u64)).filter(|_| by > 0) else { return *self };
+        Job {
+            b0: was.beat,
+            lead: was.lead,
+            bpm: time::tempo_at(self.set, was.beat) as f32,
+            now: where_at(self.set, was.beat, self.playing.then_some(self.per_frame), self.rate),
+            ..*self
+        }
+    }
+
     /// Another slot's block, before its fader or after.
     pub(super) fn other(&self, of: *mut Vec<f32>, k: usize) -> &[f32] {
         assert!(k < self.slots);
@@ -87,7 +130,9 @@ impl Job<'_> {
         let plan = self.plan;
         let slot = &plan.slots[si];
         let Some(track) = self.set.track(slot.id) else { return };
-        strip.wires().for_each(|p| p.begin(self.now));
+        // What's done to the sound is done when it's heard, and that can be later than it's played.
+        let then = self.late(strip.behind);
+        strip.begin(self.now, then.now);
         let behind = self.set.behind(track).and_then(|id| plan.slot_of(id)).filter(|k| *k < self.slots && *k != si);
         // The graph has it play before this one.
         let behind = behind.map(|k| unsafe { &*self.strips.add(k) });
@@ -114,10 +159,26 @@ impl Job<'_> {
             }
         }
 
-        self.modulate(si, strip, track, buf);
-        let levels = self.levels(slot, strip, track);
-        self.run_effects(si, strip, track, buf);
-        strip.wait(buf);
+        // A source is moved as it's played, and then waits; a bus is given what's waited already.
+        let source = matches!(slot.kind, Kind::Instrument | Kind::Audio);
+        let modv = if source {
+            self.modulate(si, strip, track, buf);
+            self.move_instrument(slot, strip, track);
+            strip.wait(buf);
+            let mut modv = strip.modulated(self.clock);
+            // One that follows another track hears that as late already.
+            for (mi, m) in track.mods.iter().enumerate().take(MAX_MODS) {
+                if matches!(m.source, Source::Follower { track: Some(id), .. } if id != track.id) {
+                    modv[mi] = strip.modv[mi];
+                }
+            }
+            modv
+        } else {
+            then.modulate(si, strip, track, buf);
+            strip.modv
+        };
+        let levels = then.levels(slot, strip.on, track, &modv);
+        then.run_effects(si, strip, track, &modv, buf);
         pre.copy_from_slice(buf);
         if slot.id == self.watch {
             strip.heard.extend(buf.chunks_exact(2).map(|f| 0.5 * (f[0] + f[1])));
@@ -311,84 +372,77 @@ impl Job<'_> {
         }
     }
 
+    /// The instrument's own controls: as what's drawn says, then what the clip says, then moved by the
+    /// modulators.
+    pub(super) fn move_instrument(&self, slot: &Slot, strip: &mut Strip, track: &Track) {
+        let Strip { inst: Some(inst), auto, modv, on, .. } = strip else { return };
+        for (li, moves) in &slot.lanes {
+            let Moves::Instrument(index) = moves else { continue };
+            let Some(v) = track.automation.get(*li).and_then(|l| l.at(self.b0)) else { continue };
+            match auto.iter_mut().find(|(i, _)| i == index) {
+                Some((_, last)) if *last == v => continue,
+                Some((_, last)) => *last = v,
+                None => {
+                    if auto.len() < auto.capacity() {
+                        auto.push((*index, v));
+                    }
+                }
+            }
+            inst.set_param(*index, v, false);
+        }
+        for c in &slot.carries {
+            let Moves::Instrument(index) = &c.moves else { continue };
+            // With none playing it goes back to where it's set.
+            let v = self.carried(track, *on, &c.target).map(|v| c.lo + (c.hi - c.lo) * v);
+            let Some(v) = v.or((!c.lane).then_some(c.base)) else { continue };
+            let known = auto.iter().position(|(i, _)| i == index);
+            if known.map_or(v != c.base, |i| auto[i].1 != v) {
+                match known {
+                    Some(i) => auto[i].1 = v,
+                    None if auto.len() < auto.capacity() => auto.push((*index, v)),
+                    None => {}
+                }
+                inst.set_param(*index, v, false);
+            }
+        }
+        for r in &slot.mods {
+            let Moves::Instrument(index) = r.moves else { continue };
+            let by = r.depth * modv.get(r.m).copied().unwrap_or(0.0);
+            let base = auto.iter().find(|(i, _)| *i == index).map_or(r.base, |(_, v)| *v);
+            inst.set_param(index, r.range.moved(base, by), false);
+        }
+    }
+
     /// The faders as they are at the block's start: as they're set, then as what's drawn says, then what the
-    /// clip says, then moved by the modulators. The instrument's own controls are moved along with them.
-    pub(super) fn levels(&self, slot: &Slot, strip: &mut Strip, track: &Track) -> Levels {
-        let b0 = self.b0;
+    /// clip says, then moved by the modulators.
+    pub(super) fn levels(&self, slot: &Slot, on: On, track: &Track, modv: &[f32]) -> Levels {
         let mut at = Levels { volume: track.volume, pan: track.pan, sends: [0.0; MAX_SENDS] };
         for (level, send) in at.sends.iter_mut().zip(&track.sends) {
             *level = send.level;
         }
         for (li, moves) in &slot.lanes {
-            let Some(v) = track.automation.get(*li).and_then(|l| l.at(b0)) else { continue };
-            match moves {
-                Moves::Volume => at.volume = v,
-                Moves::Pan => at.pan = v,
-                Moves::Send(k) if *k < MAX_SENDS => at.sends[*k] = v,
-                Moves::Instrument(index) => {
-                    if let Some(inst) = &mut strip.inst {
-                        match strip.auto.iter_mut().find(|(i, _)| i == index) {
-                            Some((_, last)) if *last == v => {}
-                            Some((_, last)) => {
-                                *last = v;
-                                inst.set_param(*index, v, false);
-                            }
-                            None => {
-                                if strip.auto.len() < strip.auto.capacity() {
-                                    strip.auto.push((*index, v));
-                                }
-                                inst.set_param(*index, v, false);
-                            }
-                        }
-                    }
-                }
-                _ => {}
+            let Some(v) = track.automation.get(*li).and_then(|l| l.at(self.b0)) else { continue };
+            if let Some(level) = at.of(moves) {
+                *level = v;
             }
         }
         // What the clip that's playing moves, over that.
         for c in &slot.carries {
-            let v = self.carried(track, strip.on, &c.target).map(|v| c.lo + (c.hi - c.lo) * v);
-            match (&c.moves, v) {
-                (Moves::Volume, Some(v)) => at.volume = v,
-                (Moves::Pan, Some(v)) => at.pan = v,
-                (Moves::Send(k), Some(v)) if *k < MAX_SENDS => at.sends[*k] = v,
-                (Moves::Instrument(index), v) => {
-                    // With none playing it goes back to where it's set.
-                    let Some(v) = v.or((!c.lane).then_some(c.base)) else { continue };
-                    let known = strip.auto.iter().position(|(i, _)| i == index);
-                    if known.map_or(v != c.base, |i| strip.auto[i].1 != v)
-                        && let Some(inst) = &mut strip.inst
-                    {
-                        match known {
-                            Some(i) => strip.auto[i].1 = v,
-                            None if strip.auto.len() < strip.auto.capacity() => strip.auto.push((*index, v)),
-                            None => {}
-                        }
-                        inst.set_param(*index, v, false);
-                    }
-                }
-                _ => {}
+            if let Some(level) = at.of(&c.moves)
+                && let Some(v) = self.carried(track, on, &c.target)
+            {
+                *level = c.lo + (c.hi - c.lo) * v;
             }
         }
         for r in &slot.mods {
-            let by = r.depth * strip.modv.get(r.m).copied().unwrap_or(0.0);
-            match r.moves {
-                Moves::Volume => at.volume = r.range.moved(at.volume, by),
-                Moves::Pan => at.pan = r.range.moved(at.pan, by),
-                Moves::Send(k) if k < MAX_SENDS => at.sends[k] = r.range.moved(at.sends[k], by),
-                Moves::Instrument(index) => {
-                    let base = strip.auto.iter().find(|(i, _)| *i == index).map(|(_, v)| *v).unwrap_or(r.base);
-                    if let Some(inst) = &mut strip.inst {
-                        inst.set_param(index, r.range.moved(base, by), false);
-                    }
-                }
-                _ => {}
+            if let Some(level) = at.of(&r.moves) {
+                *level = r.range.moved(*level, r.depth * modv.get(r.m).copied().unwrap_or(0.0));
             }
         }
         at
     }
 
-    pub(super) fn run_effects(&self, si: usize, strip: &mut Strip, track: &Track, buf: &mut [f32]) {
+    pub(super) fn run_effects(&self, si: usize, strip: &mut Strip, track: &Track, modv: &[f32], buf: &mut [f32]) {
         let slot = &self.plan.slots[si];
         let (b0, bpm) = (self.b0, self.bpm);
         let at = crate::effects::At { bpm, beat: self.playing.then_some(b0), step: bpm as f64 / 60.0 / self.rate };
@@ -426,7 +480,7 @@ impl Job<'_> {
             let np = d.params.len().min(strip.params.len());
             let params = &mut strip.params[..np];
             params.copy_from_slice(&d.params[..np]);
-            self.set_device(slot, track, strip.on, &strip.modv, di, params);
+            self.set_device(slot, track, strip.on, modv, di, params);
             let key = match slot.keys.get(di).copied().flatten() {
                 Some(k) if k != si && k < self.slots => Some(self.other(self.pre, k)),
                 _ => None,

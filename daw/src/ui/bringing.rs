@@ -35,7 +35,7 @@ impl App {
             }
             // They go on through what the track had, at its level.
             if let Some(g) = s.track_mut(group) {
-                (g.volume, g.pan, g.output) = (track.volume, track.pan, track.output);
+                (g.volume, g.pan, g.shift, g.output) = (track.volume, track.pan, track.shift, track.output);
             }
             if let Some(c) = s.clip_mut(id) {
                 c.mute = true;
@@ -72,6 +72,8 @@ impl App {
         x.slots.clear();
         x.sends.clear();
         (x.volume, x.pan, x.mute, x.solo, x.output) = (0.0, 0.0, false, false, None);
+        // So does how early or late it is.
+        x.shift = 0.0;
         // Its fader and pan go on being the track's.
         let fader = |g: &Target| matches!(g, Target::Volume | Target::Pan | Target::Send { .. });
         x.automation.retain(|l| !fader(&l.target));

@@ -422,6 +422,10 @@ pub enum Message {
     Arm(u64),
     Volume(u64, f32),
     Pan(u64, f32),
+    /// A track later than it's written, or earlier, in milliseconds.
+    Shift(u64, f32),
+    /// To where that's done, for this track.
+    ShowShift(u64),
     Released,
     /// A change that's all there is to it, by a control that's pressed and not held.
     Once(Box<Message>),

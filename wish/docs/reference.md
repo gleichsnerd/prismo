@@ -448,6 +448,14 @@ Where it is: -1 is left, 0 the middle and 1 right.
 host.track("Keys").pan = 0.3
 ```
 
+### `track.shift = ms`
+
+How many milliseconds later it plays than it's written, up to 100. Below 0 is earlier.
+
+```lua
+host.track("Keys").shift = -15
+```
+
 ### `track.mute = true`
 
 Silences it.

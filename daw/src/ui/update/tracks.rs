@@ -4,6 +4,7 @@
 
 use super::super::*;
 use super::elsewhere;
+use crate::model::MOST_SHIFT;
 
 impl App {
     pub(super) fn tracks_message(&mut self, message: Message) -> Task<Message> {
@@ -33,6 +34,8 @@ impl App {
             Message::Arm(id) => self.toggle_arm(id),
             Message::Volume(id, v) => self.set_volume(id, v),
             Message::Pan(id, v) => self.set_pan(id, v),
+            Message::Shift(id, ms) => self.set_shift(id, ms),
+            Message::ShowShift(id) => self.show_shift(id),
             Message::Released => self.step_done(),
             Message::Output(id, label) => self.set_output(id, label),
             Message::Fold(id) => self.toggle_fold(id),
@@ -215,6 +218,8 @@ impl App {
         for x in &mut solo.tracks {
             x.solo = x.id == id;
             x.sends.clear();
+            // The new track's early or late in its place.
+            x.shift = 0.0;
         }
         solo.master.devices.clear();
         solo.master.volume = 0.0;
@@ -242,12 +247,14 @@ impl App {
     fn add_frozen_track(&mut self, id: u64, name: String) {
         let new = self.track;
         let was = self.set.track(id).map(|t| t.name.clone()).unwrap_or_default();
+        let shift = self.set.shift_of(id).clamp(-MOST_SHIFT, MOST_SHIFT);
         // One step to undo, with the adding of it.
         let s = &mut self.set;
         {
             let mut sound = None;
             if let Some(n) = new.and_then(|n| s.track_mut(n)) {
                 n.name = name.clone();
+                n.shift = shift;
                 if let Some(c) = n.clips.first_mut() {
                     c.start = 0.0;
                     // Its file's called something safer for a file.
@@ -489,6 +496,29 @@ impl App {
             }
         });
         self.write_auto(id, Target::Pan, v);
+    }
+
+    fn set_shift(&mut self, id: u64, ms: f32) {
+        let ms = ms.clamp(-MOST_SHIFT, MOST_SHIFT);
+        self.gesture(|s| {
+            if let Some(t) = s.track_mut(id).filter(|t| t.can_shift()) {
+                t.shift = ms;
+            }
+        });
+        let Some(t) = self.set.track(id) else { return };
+        self.status = match ms {
+            0.0 => format!("{} plays just as it's written", t.name),
+            _ if ms > 0.0 => format!("{} plays {ms:.0} ms later than it's written", t.name),
+            // The others wait for it, and so does whatever's played by hand.
+            _ => format!("{} plays {:.0} ms early. What you play by hand is heard that much later", t.name, -ms),
+        };
+    }
+
+    fn show_shift(&mut self, id: u64) {
+        self.track = Some(id);
+        self.view = View::Mixer;
+        let name = self.set.track(id).map(|t| t.name.clone()).unwrap_or_default();
+        self.status = format!("Drag Timing on {name}'s strip: left for earlier, right for later");
     }
 
     fn set_output(&mut self, id: u64, label: String) {

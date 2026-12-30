@@ -81,6 +81,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "RemoveTempo" => "Take out a change of speed",
         "Volume" => "Change a volume",
         "Pan" => "Move a sound left or right",
+        "Shift" => "Play a track earlier or later",
         "Mute" => "Mute or unmute",
         "Solo" => "Solo or unsolo",
         "Arm" => "Pick a track to record",

@@ -203,6 +203,8 @@ fn area(message: &Message) -> Area {
         | M::Arm(..)
         | M::Volume(..)
         | M::Pan(..)
+        | M::Shift(..)
+        | M::ShowShift(..)
         | M::Released
         | M::Output(..)
         | M::Fold(..)

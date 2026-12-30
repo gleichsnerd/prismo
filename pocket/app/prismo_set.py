@@ -439,6 +439,8 @@ def read(desk, path) -> list:
     play = [t for t in doc["tracks"] if t.get("kind", "instrument") == "instrument" and t.get("instrument")]
     if any(t.get("kind") == "audio" and t.get("clips") for t in doc["tracks"]):
         lost.add("audio tracks")
+    if any(t.get("shift") for t in doc["tracks"]):
+        lost.add("tracks played early or late")
     drums = [t for t in play if t["instrument"]["kind"] == "kit"]
     kit_from = None
     if not any(c.get("notes") for t in drums for c in t.get("clips") or []):

@@ -2,7 +2,14 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! A track as it's played: its instrument and effects, the notes it holds, and where its fader was.
 
+use std::collections::VecDeque;
+
 use super::*;
+
+/// Frames it takes to go from being held back by so much to being held back by something else.
+const SLIDE: usize = 256;
+/// Blocks a strip's modulators are remembered for.
+const MODDED: usize = 1024;
 
 /// How late a chain makes a sound: its effects one after another, and of a split's parts the
 /// latest (the others are held to be as late). One that's off is passed by, and takes no time.
@@ -163,14 +170,20 @@ pub(super) struct Strip {
     pub(super) envs: [Env; MAX_MODS],
     /// Each modulator's value this block.
     pub(super) modv: [f32; MAX_MODS],
+    /// Each modulator's value a while ago, by the player's clock: for what moves sound that's held back.
+    pub(super) modded: VecDeque<(u64, [f32; MAX_MODS])>,
     /// Delay compensation: frames this strip's sound is held back, and the line holding it.
     pub(super) delay: usize,
     pub(super) line: Vec<f32>,
     pub(super) line_at: usize,
+    /// How far it was held back before that changed, and the frames left of going from one to the other.
+    pub(super) was: (usize, usize),
+    /// How late the sound is that its effects and fader are given, in frames.
+    pub(super) behind: usize,
 }
 
 impl Strip {
-    pub(super) fn new(id: u64) -> Strip {
+    pub(super) fn new(id: u64, rate: f64) -> Strip {
         Strip {
             id,
             inst: None,
@@ -199,19 +212,51 @@ impl Strip {
             auto: Vec::with_capacity(64),
             envs: [Env::default(); MAX_MODS],
             modv: [0.0; MAX_MODS],
+            modded: VecDeque::with_capacity(MODDED),
             delay: 0,
-            line: vec![0.0; MAX_DELAY * 2],
+            line: vec![0.0; most_delay(rate) * 2],
             line_at: 0,
+            was: (0, 0),
+            behind: 0,
         }
     }
 
-    /// What its plugins have besides their sound: its instrument's, then its effects'.
-    pub(super) fn wires(&mut self) -> impl Iterator<Item = &mut crate::clap_host::Processor> {
-        let inst = self.inst.as_mut().and_then(|i| i.plugin.as_deref_mut());
-        inst.into_iter().chain(self.devs.iter_mut().filter_map(|(_, d)| match d {
-            devices::Running::Plugin(p) => Some(&mut **p),
-            _ => None,
-        }))
+    /// Its plugins are told where the song is: its instrument's, and its effects' for the sound they're given.
+    pub(super) fn begin(&mut self, now: crate::wire::Now, then: crate::wire::Now) {
+        if let Some(p) = self.inst.as_mut().and_then(|i| i.plugin.as_deref_mut()) {
+            p.begin(now);
+        }
+        for (_, d) in &mut self.devs {
+            if let devices::Running::Plugin(p) = d {
+                p.begin(then);
+            }
+        }
+    }
+
+    /// Its modulators as they were when the sound that's coming out of the line now was made.
+    pub(super) fn modulated(&mut self, clock: u64) -> [f32; MAX_MODS] {
+        if self.behind == 0 {
+            self.modded.clear();
+            return self.modv;
+        }
+        if self.modded.len() == MODDED {
+            self.modded.pop_front();
+        }
+        self.modded.push_back((clock, self.modv));
+        let then = clock.saturating_sub(self.behind as u64);
+        while self.modded.get(1).is_some_and(|m| m.0 <= then) {
+            self.modded.pop_front();
+        }
+        self.modded.front().map_or(self.modv, |m| m.1)
+    }
+
+    /// Hold it back by this much. One that's playing slides from one to the other, so it doesn't click.
+    pub(super) fn hold(&mut self, delay: usize, playing: bool) {
+        let delay = delay.min(self.line.len() / 2 - 1);
+        if delay != self.delay {
+            self.was = (self.delay, if playing { SLIDE } else { 0 });
+            self.delay = delay;
+        }
     }
 
     /// The notes its plugins made this block.
@@ -336,17 +381,24 @@ impl Strip {
 
     /// Late by as much as the slowest track is, so that they're all together.
     pub(super) fn wait(&mut self, buf: &mut [f32]) {
-        if self.delay == 0 {
-            return;
-        }
         let len = self.line.len() / 2;
         for f in buf.chunks_exact_mut(2) {
             let w = self.line_at;
-            let r = (w + len - self.delay) % len;
             self.line[w * 2] = f[0];
             self.line[w * 2 + 1] = f[1];
-            f[0] = self.line[r * 2];
-            f[1] = self.line[r * 2 + 1];
+            let back = |by: usize| {
+                let r = (w + len - by) % len;
+                [self.line[r * 2], self.line[r * 2 + 1]]
+            };
+            let mut out = back(self.delay);
+            let (was, left) = self.was;
+            if left > 0 {
+                let k = left as f32 / SLIDE as f32;
+                let old = back(was);
+                out = [out[0] + (old[0] - out[0]) * k, out[1] + (old[1] - out[1]) * k];
+                self.was.1 -= 1;
+            }
+            f.copy_from_slice(&out);
             self.line_at = (w + 1) % len;
         }
     }

@@ -216,7 +216,7 @@ local function control(x, id)
   id = name_of(id, "The control", '"f1_cutoff"')
   local near = __control(name, id)
   if near then
-    local own = id == "volume" or id == "pan" or id == "mute" or id == "solo"
+    local own = id == "volume" or id == "pan" or id == "mute" or id == "solo" or id == "shift"
     __warn(name .. "'s sound has no control called " .. id,
       own and "Write host.track(" .. shown(name) .. ")." .. id .. " = …"
         or near ~= "" and "Did you mean " .. near .. "?" or "patch.params() lists a synth's")
@@ -640,8 +640,8 @@ patch = module("patch", own_patch)
 -- ---- host: the app -------------------------------------------------------------------------
 
 local own_host, on_track, Track = {}, {}, {}
-local readable = {name = true, kind = true, instrument = true, volume = true, pan = true, mute = true, solo = true}
-local settable = {"instrument", "mute", "pan", "patch", "solo", "volume"}
+local readable = {name = true, kind = true, instrument = true, volume = true, pan = true, mute = true, solo = true, shift = true}
+local settable = {"instrument", "mute", "pan", "patch", "shift", "solo", "volume"}
 
 -- an instrument by its name, said if there isn't one
 local function instrument(name)
@@ -675,8 +675,8 @@ Track.__newindex = function(self, k, v)
     a_patch(v, "A track's patch", 'host.track("Bass").patch = patch.load("Reese")')
     if __kind(name) then __call("patch", name, rawget(v, "__base"), v:values()) end
     return
-  elseif k == "volume" or k == "pan" then
-    v = number(v, "A track's " .. k, 'host.track("Bass").' .. k .. " = " .. (k == "pan" and "0.3" or "-6"))
+  elseif k == "volume" or k == "pan" or k == "shift" then
+    v = number(v, "A track's " .. k, 'host.track("Bass").' .. k .. " = " .. (k == "pan" and "0.3" or k == "shift" and "10" or "-6"))
   elseif k == "instrument" then
     v = instrument(v)
   elseif k ~= "mute" and k ~= "solo" then

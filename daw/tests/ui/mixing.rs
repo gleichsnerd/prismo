@@ -780,3 +780,28 @@ fn wish_says_whats_wrong() {
     assert!(app.clip_trouble.is_some());
     shot(&app, "trouble-clip");
 }
+
+#[test]
+fn a_track_is_played_early_or_late() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (pad, bass) = (app.set.tracks[0].id, app.set.tracks[1].id);
+    let _ = app.update(Message::ShowShift(bass));
+    assert_eq!((app.track, app.view), (Some(bass), View::Mixer));
+    for ms in [-3.0, -9.0, -15.0] {
+        let _ = app.update(Message::Shift(bass, ms));
+    }
+    let _ = app.update(Message::Released);
+    assert_eq!(app.set.track(bass).unwrap().shift, -15.0);
+    assert!(app.status.contains("15 ms early"), "{}", app.status);
+    shot(&app, "timing");
+    // It's all one step to undo.
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.track(bass).unwrap().shift, 0.0);
+    let _ = app.update(Message::Shift(pad, 500.0));
+    assert_eq!(app.set.track(pad).unwrap().shift, 100.0);
+    // A song without any has nothing of it in its file.
+    let file = serde_json::to_string(&Set::demo()).unwrap();
+    assert!(!file.contains("shift"));
+    let back: Set = serde_json::from_str(&serde_json::to_string(&app.set).unwrap()).unwrap();
+    assert_eq!(back.track(pad).unwrap().shift, 100.0);
+}

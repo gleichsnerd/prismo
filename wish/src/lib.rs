@@ -49,6 +49,8 @@ pub enum Call {
     Tempo(f64),
     Volume(String, f32),
     Pan(String, f32),
+    /// milliseconds later (or earlier, below 0)
+    Shift(String, f32),
     Mute(String, bool),
     Solo(String, bool),
     Instrument(String, String),
@@ -100,6 +102,7 @@ pub struct TrackInfo {
     pub instrument: String,
     pub volume: f32,
     pub pan: f32,
+    pub shift: f32,
     pub mute: bool,
     pub solo: bool,
     /// The ids of its sound's parameters. None: whatever's set is taken as right.
@@ -459,6 +462,7 @@ impl Runtime {
                     e.set("instrument", x.instrument.clone())?;
                     e.set("volume", x.volume)?;
                     e.set("pan", x.pan)?;
+                    e.set("shift", x.shift)?;
                     e.set("mute", x.mute)?;
                     e.set("solo", x.solo)?;
                     t.set(i + 1, e)?;
@@ -674,6 +678,7 @@ fn to_call(a: &[Value]) -> Result<Call, String> {
         "tempo" => Call::Tempo(n(&get(1))?),
         "volume" => Call::Volume(s(&get(1))?, n(&get(2))? as f32),
         "pan" => Call::Pan(s(&get(1))?, n(&get(2))? as f32),
+        "shift" => Call::Shift(s(&get(1))?, n(&get(2))? as f32),
         "mute" => Call::Mute(s(&get(1))?, b(&get(2))),
         "solo" => Call::Solo(s(&get(1))?, b(&get(2))),
         "instrument" => Call::Instrument(s(&get(1))?, s(&get(2))?),
