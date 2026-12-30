@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 import effects
@@ -20,16 +21,45 @@ from desk import PUMP
 from studio import WAVE, library
 
 from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
+from pocketry.prismo.instruments import GM_PADS, _note
 
 
 ECHO, ROOM = 90, 91              # the returns' ids
 SILENT = -60.0
 DUCK_FROM, DUCK_BY = -18.0, .6    # a compressor's threshold, for a track that makes room for the kick by so many dB
 VERSION = 3                      # of the format: the newest it reads, and what it writes
+SHELF = "Samples"                # where instruments go beside a set, as the DAW has them
+# Which pad plays a key of General MIDI's drums that none has: the nearest thing to it
+NEAR = {41: 45, 43: 45, 48: 47, 52: 49, 53: 51, 54: 70, 55: 49, 57: 49, 59: 51, 69: 70, 82: 70}
 
 
 def _db(gain: float) -> float:
     return max(SILENT, 20 * math.log10(max(1e-4, gain)))
+
+
+def _plays_fonts(source: dict | None) -> bool:
+    """Whether a source is one the DAW plays too. (It has no MPC programs.)"""
+    return bool(source) and source["kind"] == "font" and Path(source["path"]).suffix.lower() != ".xpm"
+
+
+def _is_drums(i: dict) -> bool:
+    """Whether a file's sound is a drum kit, as the DAW tells."""
+    if i.get("kind") != "font":
+        return False
+    words = re.split(r"[^a-z]+", str(i.get("name", "")).lower())
+    return str(i.get("preset", "")).startswith("128:") or \
+        Path(i.get("path", "")).suffix.lower() == ".sfz" and bool({"drum", "drums", "drumkit", "kit", "percussion", "perc"} & set(words))
+
+
+def _find(path: str, folder: Path) -> Path | None:
+    """A set's instrument: where it's said to be, or beside the set."""
+    said = Path(path)
+    parts = [p for p in said.parts if p != said.anchor]
+    for at in [folder / said, *(folder / d / said.name for d in (SHELF, "Recordings", "")),
+               *(folder.joinpath(*parts[-n:]) for n in range(2, min(5, len(parts)) + 1))]:
+        if at.is_file():
+            return at
+    return None
 
 
 def notes_of(desk, voice, lane, part: int, start: float) -> tuple:
@@ -106,9 +136,9 @@ def _lane(target: dict, base: float, moves: list) -> dict:
     return {"target": target, "points": [{"beat": round(b, 5), "value": round(v, 5)} for b, v in points], "on": True}
 
 
-def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
+def build(desk, folder: str = "Recordings", place=lambda f: f.name, shelve=str) -> tuple:
     """(the set as a dict, [what it couldn't carry], [the recordings it plays, to go in `folder` beside it]).
-    `place` says what each is called there."""
+    `place` says what each is called there. `shelve` says where a SoundFont or an .sfz is, for the set."""
     seq, prm = desk.seq, desk.params
     ids = iter(range(100, 10 ** 6))
     starts, beat = [], 0.0
@@ -116,6 +146,10 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
         starts.append(beat)
         beat += seq.entry_beats(e)
     lost, tracks, files = set(), [], []
+
+    def font(v, values):
+        s = v.source
+        return {"kind": "font", "path": shelve(desk.app.resolve(s["path"])), "preset": s["preset"], "name": s["name"], "values": values}
 
     def track(tid, name, color, kind, instrument, strip, clips, automation=(), devices=()):
         val = lambda what: prm[f"{strip}.{what}"].value              # noqa: E731
@@ -154,6 +188,8 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
                         moves.setdefault(pid, []).append((starts[k] + a, starts[k] + b, x))
                     if lane.humanize:
                         lost.add("looseness")
+                if v.drums and _plays_fonts(v.source):       # its own keys, not the pads'
+                    notes = [{**n, "key": GM_PADS[n["key"] - kits.FIRST]} for n in notes]
                 if notes:
                     clips.append({"id": next(ids), "name": f"{k + 1} {'ABCDEFGHIJKLMNOP'[desk.pattern_of(v, k)]}", "start": starts[k],
                                   "length": seq.entry_beats(e), "notes": sorted(notes, key=lambda n: (n["start"], n["key"])), "mute": False})
@@ -162,6 +198,9 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
                 slot, _, what = pid.partition(".")
                 if v.akai and slot == v.slot:
                     continue
+                if v.drums and _plays_fonts(v.source) and what not in ("send_a", "send_b"):
+                    lost.add("some of what's automated")
+                    continue
                 if what in ("send_a", "send_b"):
                     auto.append(_lane({"of": "send", "to": ECHO if what == "send_a" else ROOM}, _db(prm[pid].value), [(a, b, _db(x)) for a, b, x in m]))
                 else:
@@ -169,7 +208,12 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
                     auto.append(_lane({"of": "instrument", "id": target}, prm[pid].value, m))
             if v.fx:
                 lost.add(v.fx["name"])
-            if v.drums:
+            if v.drums and _plays_fonts(v.source):
+                instrument = font(v, [])
+                was = {k: x for k, x in kits.kit(kits.KITS[0][0]).items() if x != desk.kit_specs[k].default}
+                if {k: x for k, x in v.sound.items() if x != desk.kit_specs[k].default} != was:
+                    lost.add(f"what's been turned on {v.name}")
+            elif v.drums:
                 if v.source:
                     lost.add(f"{v.name}'s recordings")
                 values = [[k if k == "volume" else f"pad{k[1:].replace('_', '.', 1)}", x] for k, x in sorted(v.sound.items())]
@@ -185,6 +229,8 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
                     path = desk.app.resolve(g["path"])
                     files.append(path)
                     instrument.setdefault("samples", []).append({**g, "path": f"{folder}/{place(path)}"})
+            elif _plays_fonts(v.source):
+                instrument = font(v, [[k, x] for k, x in sorted({**desk.base(v.source), **v.sound}.items())])
             elif v.source:
                 values = [] if v.akai else [[k, x] for k, x in sorted(v.sound.items())]
                 if v.source["kind"] in ("font", "akai"):          # not something Prismo has: its notes go, to a piano of its own
@@ -214,7 +260,13 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name) -> tuple:
 def save(desk, path) -> tuple:
     path = Path(path)
     folder = "Recordings"                # where Prismo looks, beside a set
-    doc, lost, _files = build(desk, folder, lambda f: tapes.bring(f, path.parent / folder).name)
+
+    def shelve(f):
+        try:
+            return tapes.bring_instrument(f, path.parent / SHELF).relative_to(path.parent).as_posix()
+        except FileNotFoundError:                # it's gone: the set says where it was
+            return str(f)
+    doc, lost, _files = build(desk, folder, lambda f: tapes.bring(f, path.parent / folder).name, shelve)
     path.write_text(json.dumps(doc))
     return path, lost
 
@@ -291,6 +343,23 @@ def _steps(notes: list, start: float, count: int, drums: bool) -> dict:
     return out
 
 
+def _font(desk, i: dict, folder: Path, lost: set) -> dict | None:
+    """The source of one of the set's sounds from a file, if it's to be had. From now on it's among the sounds here."""
+    path = _find(i.get("path", ""), folder)
+    if path is None:
+        return None
+    try:
+        if str(i.get("preset", "")) not in [c.id for c in desk.tapes.inside(path)] and path.suffix.lower() != ".sfz":
+            return None
+        desk.shelve(path)
+        way = str(i.get("preset", ""))
+        if way and path.suffix.lower() == ".sfz" and way not in [str(_note(k)) for k in re.findall(r"sw_default=(\S+)", path.read_text(errors="replace"))]:
+            lost.add(f"{i.get('name') or path.stem}'s way of playing")      # it's played here as it begins
+    except (OSError, ValueError):
+        return None
+    return {"kind": "font", "path": desk.app.relative(path), "preset": str(i.get("preset", "")), "name": i.get("name") or path.stem}
+
+
 def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VERSION) -> tuple:
     """(values, recording, name, group) for one of the set's tracks."""
     i = t["instrument"]
@@ -324,6 +393,13 @@ def _instrument(desk, voice, t: dict, folder: Path, lost: set, version: int = VE
         specs = desk.model_specs[i["model"]]
         got = {k: min(specs[k].max, max(specs[k].min, x)) for k, x in {**models.base(source), **values}.items() if k in specs}
         return got, source, source["sound"] or t["name"], models.MODELS[i["model"]]["group"]
+    if i["kind"] == "font":
+        source = _font(desk, i, folder, lost)
+        if source:
+            specs = desk._specs(voice, source)
+            got = {**desk.base(source), **{k: x for k, x in values.items() if k != "polyphony"}}      # (its own: it has less to give)
+            return {k: min(specs[k].max, max(specs[k].min, x)) for k, x in got.items() if k in specs}, source, source["name"], \
+                Path(source["path"]).stem
     if i["kind"] == "sampler":
         sample = i.get("sample")
         if sample and sample.get("path") and not sample.get("zones"):
@@ -362,7 +438,16 @@ def read(desk, path) -> list:
     if any(t.get("kind") == "audio" and t.get("clips") for t in doc["tracks"]):
         lost.add("audio tracks")
     drums = [t for t in play if t["instrument"]["kind"] == "kit"]
-    synths = [t for t in play if t["instrument"]["kind"] != "kit" and any(c.get("notes") for c in t.get("clips") or [])]
+    kit_from = None
+    if not any(c.get("notes") for t in drums for c in t.get("clips") or []):
+        # Then the first of those from a file are the drums here, on the pads; any others are on tracks of their own.
+        of = lambda t: (t["instrument"].get("path"), t["instrument"].get("preset"))      # noqa: E731
+        kits_ = [t for t in play if _is_drums(t["instrument"]) and any(c.get("notes") for c in t.get("clips") or [])]
+        kit_from = _font(desk, kits_[0]["instrument"], path.parent, lost) if kits_ else None
+        if kit_from:
+            drums = [t for t in kits_ if of(t) == of(kits_[0])]
+    ours = {id(t) for t in drums}
+    synths = [t for t in play if t["instrument"]["kind"] != "kit" and id(t) not in ours and any(c.get("notes") for c in t.get("clips") or [])]
     if len(synths) > 6:
         lost.add(f"{len(synths) - 6} of its tracks")
         synths = synths[:6]
@@ -409,7 +494,9 @@ def read(desk, path) -> list:
                     for what in ("send_a", "send_b"):
                         db = max([x["level"] for x in t.get("sends") or [] if returns.get(x["to"]) == what], default=SILENT)
                         prm.set(f"{s}.{what}", 0.0 if db <= SILENT + .5 else min(1.0, 10 ** (db / 20)))
-            if v.drums:
+            if v.drums and kit_from:
+                desk.put_state(v, (kits.kit(kits.KITS[0][0]), kit_from["name"], Path(kit_from["path"]).stem, False, kit_from))
+            elif v.drums:
                 i = max(from_, key=lambda t: len(t["instrument"].get("values") or []))["instrument"]
                 values = {("p" + k[3:].replace(".", "_", 1)) if k.startswith("pad") else k: float(x) for k, x in i.get("values") or []}
                 known = i.get("name")
@@ -437,6 +524,12 @@ def read(desk, path) -> list:
                     lost.add("some of what's automated")
             notes = [{**n, "start": n["start"] + c["start"]} for t in from_ for c in t.get("clips") or [] if not c.get("mute")
                      for n in c.get("notes") or [] if n["start"] < c["length"]]
+            if v.drums and kit_from:
+                pads = {key: kits.FIRST + n for n, key in enumerate(GM_PADS)}
+                there = [{**n, "key": pads[NEAR.get(n["key"], n["key"])]} for n in notes if NEAR.get(n["key"], n["key"]) in pads]
+                if len(there) < len(notes):
+                    lost.add(f"some of {v.name}'s drums")
+                notes = there
             seen: dict = {}
             for part, (a, b) in enumerate(zip(cuts, cuts[1:] + [end])):
                 count = max(1, round((b - a) / STEP))

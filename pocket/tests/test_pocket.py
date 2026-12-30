@@ -863,13 +863,78 @@ class Tracks(unittest.TestCase):
         d.load(doc)
         self.assertEqual((d.voices[2].source["name"], d.voices[0].source["name"], d.voices[0].name), ("Two halves", "Kit", "Kit"))
         self.app.undo()
-        out = prismo_set.build(d)
-        self.assertIn("Two halves's sound", out[1])
+        doc_, lost, _files = prismo_set.build(d)
+        self.assertNotIn("Two halves's sound", lost)
+        self.assertIn("Two halves", [t["instrument"].get("name") for t in doc_["tracks"] if t["instrument"]["kind"] == "font"])
         f.unlink()                                          # gone: it says so, and the song's still there
         d.tapes.kept.clear()
         d.fresh()
         d.load(doc)
         self.assertEqual(d.voices[2].source["name"], "Two halves")
+
+    def daw_set(self, *tracks):
+        """A set as the DAW writes one: (name, instrument, keys), a key a beat, over a bar."""
+        out = Path(self.tmp.name) / "set" / "From there.prismo"
+        out.parent.mkdir(exist_ok=True)
+        note = lambda i, k: {"key": k, "start": float(i % 4), "length": .9, "velocity": .8}          # noqa: E731
+        out.write_text(json.dumps({"version": 3, "tempo": 120, "tracks": [
+            {"id": n + 1, "name": name, "kind": "instrument", "instrument": i, "volume": -6.0,
+             "clips": [{"id": 50 + n, "start": 0.0, "length": 4.0, "notes": [note(k, x) for k, x in enumerate(keys)]}]}
+            for n, (name, i, keys) in enumerate(tracks)]}))
+        return out
+
+    def test_the_daws_soundfonts_play_here_and_go_back(self):
+        import test_instruments as ti
+        d = self.d
+        home = Path(self.tmp.name) / "set"
+        (home / "Samples").mkdir(parents=True)
+        ti.font(home / "Samples" / "Box.sf2")
+        font = lambda preset, name, values=(): {"kind": "font", "path": "/Users/me/Box.sf2", "preset": preset, "name": name, "values": list(values)}  # noqa: E731
+        path = self.daw_set(("Halves", font("0:0", "Two halves", [["amp_attack", .25], ["polyphony", 96.0]]), [60, 72]),
+                            ("Beat", font("128:0", "Kit"), [36, 38, 57, 90]))
+        self.assertEqual(prismo_set.read(d, path), ["some of Kit's drums"])
+        v = d.voices[1]
+        self.assertEqual((v.name, v.source["preset"], v.sound["amp_attack"]), ("Two halves", "0:0", .25))
+        self.assertNotEqual(v.sound.get("polyphony"), 96.0)
+        self.assertEqual(d.voices[0].source["preset"], "128:0")
+        on = [i for i, t in enumerate(d.voices[0].lanes) if any(st.on for st in t.steps)]
+        self.assertEqual([kits.PADS[i] for i in on], ["Kick", "Snare", "Crash"])
+        self.assertIn(("Box", "Two halves"), [(s[0], s[1]) for s in d.all_sounds()])
+        self.engine.note_on(60, .9, slot=self.engine.slot(v.slot).index)
+        self.assertGreater(render(self.engine, 60), .02)
+        # And back: the file beside the set, each sound its own, the drums on the keys they had.
+        there = Path(self.tmp.name) / "back" / "Again.prismo"
+        there.parent.mkdir()
+        _path, lost = prismo_set.save(d, there)
+        self.assertEqual(lost, [])
+        doc = json.loads(there.read_text())
+        fonts = {t["name"]: t for t in doc["tracks"] if t["instrument"]["kind"] == "font"}
+        self.assertEqual({t["instrument"]["path"] for t in fonts.values()}, {"Samples/Box.sf2"})
+        self.assertTrue((there.parent / "Samples" / "Box.sf2").is_file())
+        self.assertEqual(dict(fonts["Two halves"]["instrument"]["values"])["amp_attack"], .25)
+        keys = {n["key"] for name, t in fonts.items() if name != "Two halves" for c in t["clips"] for n in c["notes"]}
+        self.assertEqual(keys, {36, 38, 49})
+        self.assertEqual(prismo_set.read(d, there), [])       # once more, both halves of the drums are one again
+        self.assertEqual((d.voices[0].source["preset"], d.voices[1].name, d.voices[2].source), ("128:0", "Two halves", None))
+
+    def test_an_sfz_goes_with_all_it_plays(self):
+        import test_instruments as ti
+        d, home = self.d, Path(self.tmp.name) / "lib"
+        ti.wav(home / "Samples" / "a.wav", 200)
+        (home / "programs").mkdir()
+        (home / "programs" / "One.sfz").write_text('<control> default_path=../Samples/\n#include "more.txt"\n')
+        (home / "programs" / "more.txt").write_text("<region> sample=a.wav pitch_keycenter=60\n")
+        i = {"kind": "font", "path": str(home / "programs" / "One.sfz"), "preset": "", "name": "One", "values": []}
+        path = self.daw_set(("One", i, [60, 64]))
+        self.assertEqual(prismo_set.read(d, path), [])
+        for _ in range(2):                                    # again changes nothing
+            prismo_set.save(d, path)
+            self.assertEqual(sorted(str(f.relative_to(path.parent)) for f in (path.parent / "Samples").rglob("*") if f.is_file()),
+                             ["Samples/One/Samples/a.wav", "Samples/One/programs/One.sfz", "Samples/One/programs/more.txt"])
+        # Gone from everywhere, it's said to be, and the notes are still here.
+        gone = self.daw_set(("One", {**i, "path": "/nowhere/Two.sfz"}, [60, 64]))
+        self.assertEqual(prismo_set.read(d, gone), ["One's sound"])
+        self.assertEqual(d.voices[1].name, "Glass keys")
 
     def test_an_akai_plugin_and_an_effect(self):
         import test_instruments as ti

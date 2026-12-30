@@ -56,6 +56,52 @@ def bring(path: Path, home: Path) -> Path:
     return to
 
 
+class _Told(instruments._Beside):
+    """Finds an .sfz's files, and remembers which."""
+
+    def __init__(self, home: Path):
+        super().__init__(home)
+        self.all: list = []
+
+    def find(self, name: str, endings=("",)) -> Path | None:
+        at = super().find(name, endings)
+        if at is not None and at not in self.all:
+            self.all.append(at)
+        return at
+
+
+def bring_instrument(path: Path, home: Path) -> Path:
+    """A copy of a SoundFont in a folder, or of an .sfz and all it plays in a folder of its own there, as the DAW
+    has them; and where it is. They're big: one that's there, as long and as old, is taken for the same."""
+    files = _Told(path.parent)
+    if path.suffix.lower() == ".sfz":
+        folder = ""
+        for tag, key, value in instruments._TAG.findall(instruments._sfz_text(path, files, {})):
+            if not tag and key.lower() == "default_path":
+                folder = value.strip()
+            elif not tag and key.lower() == "sample" and value.strip() and not value.startswith("*"):
+                files.find(folder + value.strip())
+    all_ = [path, *files.all]
+    over = Path(os.path.commonpath([f.parent for f in all_]))
+    n = 1
+    while True:
+        stem = path.stem if n == 1 else f"{path.stem} {n}"
+        to = [home / stem / f.relative_to(over) for f in all_] if files.all else [home / f"{stem}{path.suffix}"]
+        if all(not t.exists() or t.samefile(f) or filecmp.cmp(f, t) for f, t in zip(all_, to)):
+            break
+        n += 1
+    for f, t in zip(all_, to):
+        if not t.exists():
+            t.parent.mkdir(parents=True, exist_ok=True)
+            part = t.with_name(t.name + ".part")          # whole, or not there
+            try:
+                shutil.copy2(f, part)
+                part.replace(t)
+            finally:
+                part.unlink(missing_ok=True)
+    return to[0]
+
+
 class Tapes:
     """Reads them, keeping the last few used in memory."""
 
