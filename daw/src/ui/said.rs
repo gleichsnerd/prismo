@@ -181,6 +181,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "NotesHeard" => "Turn a recording into notes",
         "Output" => "Choose where a track goes",
         "DrumFrom" => "Change a drum",
+        "Alike" => "Try a sound like it",
         "PadSound" | "Zone" | "ZonesFromRead" | "KeysFromRead" | "SampleNote" | "SampleHold" | "StudioSample" => {
             "Change a track's recordings"
         }

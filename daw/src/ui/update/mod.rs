@@ -447,6 +447,7 @@ fn area(message: &Message) -> Area {
         | M::SceneName(..)
         | M::SceneDelete(..) => Area::Squares,
         M::BrowseQuery(..)
+        | M::Alike(..)
         | M::Star(..)
         | M::StarTags(..)
         | M::StarTag(..)

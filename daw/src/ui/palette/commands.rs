@@ -5,6 +5,7 @@
 
 use super::big;
 use crate::model::{Instrument, Kind, Track};
+use crate::ui::alike::{AlikeDo, Of};
 use crate::ui::{self, App, Message, Tab, View};
 
 /// What it's called, and what it does.
@@ -207,6 +208,10 @@ fn drums(app: &App, list: &mut List) {
     if let Some((_, clip)) = app.selected.first().and_then(|c| app.set.clip(*c)) {
         let round = Message::SetLoop(clip.start, clip.start + clip.length);
         list.add("Set the song's loop round the chosen clip", round);
+        if clip.audio.is_some() {
+            let alike = Message::Alike(AlikeDo::To(Of::Clip(clip.id)));
+            list.add(format!("Find sounds like {}, to try instead", clip.name), alike);
+        }
     }
 }
 

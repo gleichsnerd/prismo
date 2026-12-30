@@ -24,6 +24,8 @@ changes. **Nothing on that thread may allocate, free, lock or wait.** Whatever t
 - `fonts.rs` makes sampler instruments of SoundFonts and .sfz files, which `../sampler/fonts` reads for it, and
   `ui/fonts.rs` lists them in Browse and reads them in the background.
 - `pool.rs` reads sound files, and `stretch.rs` fits them to the song's speed.
+- `alike.rs` listens to sound files to tell which sound like one another, and `ui/alike.rs` lists them in Browse and
+  puts one in another's place.
 - `instrument.rs` runs a track's sound, and `devices.rs` its effects. Both call the C engines through `ffi.rs`, or a
   plugin through `clap_host.rs`, `vst3_host.rs` or `au_host.rs`.
 - `audio/past.rs` remembers where the song was a moment ago, for sound that's been held back so that every track is

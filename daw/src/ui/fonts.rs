@@ -123,6 +123,7 @@ impl App {
                     self.keep_shelf();
                 }
                 (self.panel, self.tab, self.home) = (true, Tab::Browse, false);
+                self.leave_alike();
                 self.browse_shelf = SHELF.into();
                 self.browse_query.clear();
                 self.font = Some(p);

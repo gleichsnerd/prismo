@@ -9,6 +9,7 @@ use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::widget::{column, container, row, text, tooltip};
 use iced::{Alignment, Color, Element, Point, Rectangle, Renderer, Size, Theme};
 
+use super::alike::{AlikeDo, Of};
 use super::say::button;
 use super::style::*;
 use super::{Message, Tab, View};
@@ -425,6 +426,16 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         FilmOpened(..) | FilmLook | FilmSound(..) | FilmSaved(_) => ("", ""),
         CameRead => ("Put this away", ""),
         LostLater => ("The song opens as it is: those are silent. Opening it again brings this back", ""),
+        Alike(what) => match what {
+            AlikeDo::To(Of::File(_)) => ("List the sounds that sound most like this one, whatever they're called", ""),
+            AlikeDo::To(_) => ("List your sounds that sound most like it, to try in its place", ""),
+            AlikeDo::Hear => ("Hear the one they're like, to compare", ""),
+            AlikeDo::Back => ("List every sound again", ""),
+            AlikeDo::Stop => ("Choose from those that have been listened to. The rest can be another time", ""),
+            AlikeDo::Use(_, false) => ("Put it where the other one is, just as loud. Then try another", ""),
+            AlikeDo::Use(_, true) => ("The same, everywhere the song plays that one from the same place in it", ""),
+            AlikeDo::Known(..) | AlikeDo::Listened | AlikeDo::Ready(..) => ("", ""),
+        },
         Star(_) => ("Keep it on the Starred shelf, or take it off", ""),
         StarTag(_) => ("Show only these", ""),
         AddFolder => ("Any folder of sounds, however big. The files stay where they are", ""),

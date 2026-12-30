@@ -216,6 +216,15 @@ impl MediaSource for Mended {
 /// What a sound file has in it, as it is: its frames (interleaved, one channel or the first two),
 /// how many channels that is, and its rate.
 pub fn decode(file: Box<dyn MediaSource>, ext: Option<&str>) -> Result<(Vec<f32>, usize, f64), String> {
+    decode_some(file, ext, f64::INFINITY)
+}
+
+/// The same, of only its first so many seconds, or a little more.
+pub fn decode_some(
+    file: Box<dyn MediaSource>,
+    ext: Option<&str>,
+    seconds: f64,
+) -> Result<(Vec<f32>, usize, f64), String> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::DecoderOptions;
     use symphonia::core::formats::FormatOptions;
@@ -243,7 +252,7 @@ pub fn decode(file: Box<dyn MediaSource>, ext: Option<&str>) -> Result<(Vec<f32>
         .map_err(|e| format!("can't decode it: {e}"))?;
     let mut out: Vec<f32> = Vec::new();
     let mut channels = None;
-    loop {
+    while (out.len() / channels.unwrap_or(1)) as f64 <= seconds * src_rate {
         let packet = match format.next_packet() {
             Ok(p) => p,
             Err(symphonia::core::errors::Error::IoError(_)) => break,

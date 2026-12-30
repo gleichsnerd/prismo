@@ -23,7 +23,8 @@ impl App {
             Message::FolderAdded(None) => {}
             Message::FolderAdded(Some(dir)) => return self.scan_new_folder(dir),
             Message::MakeLibrary => return self.make_library(),
-            Message::LibraryLook => {}
+            Message::LibraryLook => self.settle_alike(),
+            Message::Alike(what) => return self.alike(what),
             Message::StopLibrary => self.stop_making_library(),
             Message::LibraryMade(how) => return self.finish_library(how),
             Message::DropFolder(dir) => return self.forget_folder(dir),
@@ -37,7 +38,7 @@ impl App {
             }
             Message::BrowseShelf(s) => return self.open_shelf(s),
             Message::BrowseScan => return self.scan_folders(),
-            Message::BrowseFound(list) => self.show_scanned(list),
+            Message::BrowseFound(list) => return self.show_scanned(list),
             Message::Hear(None) => {
                 self.heard = None;
                 self.send(Command::Preview(None));
@@ -236,6 +237,7 @@ impl App {
     }
 
     fn open_shelf(&mut self, s: String) -> Task<Message> {
+        self.leave_alike();
         let scan = ["Samples", "Starred", super::super::fonts::SHELF].contains(&s.as_str()) && !self.scanned;
         self.browse_shelf = s;
         self.sort_tunes(false);
@@ -272,7 +274,7 @@ impl App {
         })
     }
 
-    fn show_scanned(&mut self, mut list: Vec<crate::shelf::Found>) {
+    fn show_scanned(&mut self, mut list: Vec<crate::shelf::Found>) -> Task<Message> {
         // What's starred is there whatever folder it's in.
         for p in self.shelf.stars.keys().filter_map(|k| k.strip_prefix("file:")).map(PathBuf::from) {
             if p.is_file() && list.binary_search_by(|f| f.path.cmp(&p)).is_err() {
@@ -287,6 +289,7 @@ impl App {
         };
         self.samples = list;
         self.pick_samples();
+        self.listen_to_all()
     }
 
     fn play_preview(&mut self, what: Hear, a: Result<Arc<Audio>, String>) {
@@ -382,6 +385,7 @@ impl App {
     }
 
     fn browse_sounds_for(&mut self, id: u64) {
+        self.leave_alike();
         self.track = Some(id);
         self.tab = Tab::Browse;
         self.panel = true;

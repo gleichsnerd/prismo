@@ -317,7 +317,7 @@ impl App {
                 .with(self.main)
                 .filter_map(|(main, (id, _))| (Some(id) == main).then_some(Message::Resizing(id))),
         ]);
-        let making = if self.library.is_some() || self.apart.is_some() {
+        let making = if self.library.is_some() || self.apart.is_some() || self.listening.is_some() {
             iced::time::every(Duration::from_millis(250)).map(|_| Message::LibraryLook)
         } else {
             Subscription::none()

@@ -36,6 +36,7 @@ pub(super) const ALSO: &[(&str, &str)] = &[
     ("duplicate", "copy clone again"),
     ("repeat clips", "again"),
     ("loop on", "repeat again cycle"),
+    ("find sounds like", "similar alike resemble match swap replace another different sample hit one shot"),
     ("have another kit's", "different new swap replace choose pick drum sound"),
     (
         "play the track a little",

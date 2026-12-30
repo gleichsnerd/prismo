@@ -5,6 +5,7 @@
 //! Every edit goes through [`App::edit`], which keeps the undo history and sends the new set to
 //! the player.
 
+pub mod alike;
 pub mod arrange;
 mod arranging;
 mod bluetooth;
@@ -210,6 +211,12 @@ pub struct App {
     /// Those to list, of all there are, and how many more there'd be.
     pub picked: Vec<usize>,
     pub picked_of: usize,
+    /// A sound that others like it are being looked for; what those there are are like; and how listening to
+    /// them is going, and whether it's to be begun again.
+    alike: Option<alike::Looking>,
+    pub ears: Arc<crate::alike::Ears>,
+    pub listening: Option<Arc<crate::library::Going>>,
+    listen_again: bool,
     pub sample_folder: Option<PathBuf>,
     pub sample_kind: Option<u8>,
     pub star_tag: Option<String>,
@@ -601,6 +608,10 @@ impl App {
             fonts_lost: vec![],
             picked: vec![],
             picked_of: 0,
+            alike: None,
+            ears: Arc::new(crate::alike::Ears::new(data_dir().join("prints"))),
+            listening: None,
+            listen_again: false,
             sample_folder: None,
             sample_kind: None,
             star_tag: None,

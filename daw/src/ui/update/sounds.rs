@@ -238,13 +238,20 @@ impl App {
     }
 
     fn play_clip_on_keys(&mut self, id: u64) {
-        let Some((_, c)) = self.set.clip(id) else { return };
-        let Some(part) = &c.audio else { return };
-        let Some(a) = self.pool.sounds.get(&part.sound) else {
-            self.status = "That recording isn't loaded".into();
+        if self.set.clip(id).is_none_or(|(_, c)| c.audio.is_none()) {
             return;
-        };
-        // What the clip plays of it.
+        }
+        match self.played_by(id) {
+            Some((name, cut)) => self.make_keys(&name, &cut),
+            None => self.status = "That recording isn't loaded".into(),
+        }
+    }
+
+    /// What a clip plays of its recording, if that's here, and what the clip's called.
+    pub(in crate::ui) fn played_by(&self, id: u64) -> Option<(String, Vec<f32>)> {
+        let (_, c) = self.set.clip(id)?;
+        let part = c.audio.as_ref()?;
+        let a = self.pool.sounds.get(&part.sound)?;
         let ends = crate::stretch::sound_at(&self.set, c, part, c.length);
         let from = ((part.offset.min(ends).max(0.0) * self.rate) as usize).min(a.frames);
         let to = ((part.offset.max(ends) * self.rate) as usize).min(a.frames);
@@ -252,8 +259,7 @@ impl App {
         if part.reverse {
             cut = cut.chunks_exact(2).rev().flatten().copied().collect();
         }
-        let name = c.name.clone();
-        self.make_keys(&name, &cut);
+        Some((c.name.clone(), cut))
     }
 
     fn pick_recording_for_keys(&mut self) -> Task<Message> {

@@ -879,6 +879,8 @@ pub enum Message {
     Drone(u64, drone::DroneDo),
     /// SoundFonts and .sfz files.
     Font(fonts::FontDo),
+    /// Finding sounds like one there is.
+    Alike(alike::AlikeDo),
     /// A shortcut pressed: what it does waits on whether a box is being typed in.
     KeyAsked(String),
     /// A shortcut, by its keys.

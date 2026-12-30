@@ -2,6 +2,7 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! Browse: sounds, tunes, files, scripts and projects, to hear and to use.
 
+use super::super::alike::{AlikeDo, Of};
 use super::super::drone::DroneDo;
 use super::super::fonts::SHELF as FONTS;
 use super::sound::{kind_of, plugin_key};
@@ -223,6 +224,7 @@ impl App {
             FONTS => head.push(self.font_files()),
             "Starred" => head.push(self.star_tags()),
             "Samples" => head
+                .push(self.alike_line())
                 .push(self.sample_folders())
                 .push(self.library_line())
                 .push((!self.samples.is_empty()).then(|| self.sample_kinds())),
@@ -384,19 +386,27 @@ impl App {
     fn list_samples<'a>(&'a self, found: &mut Found<'a>) {
         // Into the drone that's chosen, if it is one.
         let drone = self.track.and_then(|t| self.set.track(t)).filter(|t| t.instrument.given().1 > 0).map(|t| t.id);
-        for path in self.browse_files() {
-            let actions = row![
-                small("Add", false, MINT(), Message::AddSample(path.clone())),
-                small("Play on the keys", false, VIOLET(), Message::KeysFromFile(path.clone())),
-                drone.map(|id| {
+        for (i, path) in self.browse_files().enumerate() {
+            let alike = Message::Alike(AlikeDo::To(Of::File(path.clone())));
+            let actions = row(self.instead(path))
+                .push(small("Add", false, MINT(), Message::AddSample(path.clone())))
+                .push(small("Play on the keys", false, VIOLET(), Message::KeysFromFile(path.clone())))
+                .push(small("More like it", false, VIOLET(), alike))
+                .push(drone.map(|id| {
                     small("Into the drone", false, AMBER(), Message::Drone(id, DroneDo::File(None, path.clone())))
-                }),
-            ];
-            found.add(self.browse_line(stem(path), "Sound", Some(Hear::File(path.clone())), actions));
+                }));
+            found.add(self.browse_line(
+                stem(path),
+                self.likeness(i).unwrap_or("Sound"),
+                Some(Hear::File(path.clone())),
+                actions,
+            ));
         }
         // Never cut short without a word.
         let (shown, of) = (self.picked.len(), self.picked_of);
-        if of > shown {
+        if self.looks_alike() {
+            found.say(dim(self.how_many_alike()));
+        } else if of > shown {
             found.say(dim(format!("The first {shown} of {of} sounds. Search to see fewer: kick 909, say")));
         }
         if self.browse_shelf == "Samples" {

@@ -6,6 +6,10 @@
   choose some, and they come with their sounds, effects, layers, notes, automation and recordings, and the shared
   effects they go through. Or only their sounds, to play something new on. From Prismo's songs, Ableton Live sets
   and DAWprojects. It says what they listened to that isn't coming.
+- Find sounds like one you have, by what they sound like and not what they're called: More like it, beside a sound
+  file in Browse, or Find sounds like it, in the menu of a recording or of a kit's drum. The nearest are first, and
+  any of them can take that one's place, just as loud: in one clip, everywhere the song plays it, or as that drum.
+  Prismo listens to your sounds the first time, while you go on working, and remembers.
 - A track can be played up to 100 ms earlier or later than it's written: Timing, on its strip in the mixer. Strings
   that are slow to speak can start ahead of the beat, and a snare can sit behind it. A group's goes for all that's in
   it. Ableton sets bring their track delays, and Wish has `track.shift`.

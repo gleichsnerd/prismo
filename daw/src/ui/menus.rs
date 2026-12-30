@@ -5,6 +5,7 @@
 use iced::widget::{Space, column, container, mouse_area, pin, row, text};
 use iced::{Alignment, Element, Fill, Point, Theme};
 
+use super::alike::{AlikeDo, Of};
 use super::arrange::small;
 use super::say::{button, pick_list};
 use super::style::*;
@@ -270,6 +271,9 @@ impl App {
         rows.keyed("Copy", "Cmd+C", [Message::Copy]);
         rows.keyed("Cut", "Cmd+X", [Message::Cut]);
         rows.rule();
+        if clip.audio.is_some() {
+            rows.item("Find sounds like it", [Message::Alike(AlikeDo::To(Of::Clip(id)))]);
+        }
         rows.page("Turn it into\u{2026}", MenuOf::ClipInto(id, at));
         rows.colors(clip.color, Message::ClipColor);
         rows.danger("Delete", "Delete", [Message::DeleteSelected]);
@@ -439,6 +443,7 @@ impl App {
         let has_other = self.drum_layer(track, key).is_some() && now.is_none();
         let words = if has_other { "Show the sound it has" } else { "Any other sound\u{2026}" };
         rows.item(words, [Message::SelectTrack(track), Message::PadSound(key)]);
+        rows.item("Find sounds like it", [Message::Alike(AlikeDo::To(Of::Drum(track, key)))]);
     }
 
     fn square_menu(&self, rows: &mut Rows, track: u64, row: usize) {

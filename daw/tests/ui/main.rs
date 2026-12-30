@@ -4,6 +4,7 @@
 //! they make go back into the app, and screenshots land in `target/ui/` to look at (set
 //! ICED_TEST_BACKEND=tiny-skia to draw them without a GPU).
 
+mod alike;
 mod arrange;
 mod browse;
 mod clip;

@@ -42,6 +42,7 @@ impl App {
     pub(super) fn pick_samples(&mut self) {
         let words = crate::shelf::asked(&self.browse_query);
         let own = self.browse_shelf == "Samples";
+        let nearest = own && self.alike.is_some();
         let mut n = 0;
         let mut picked = vec![];
         for (i, f) in self.samples.iter().enumerate() {
@@ -58,11 +59,11 @@ impl App {
                 continue;
             }
             n += 1;
-            if picked.len() < 300 {
+            if nearest || picked.len() < 300 {
                 picked.push(i);
             }
         }
-        (self.picked, self.picked_of) = (picked, n);
+        (self.picked, self.picked_of) = if nearest { self.nearest(picked) } else { (picked, n) };
     }
 
     /// Whether something's starred, with the word that's been picked if one has.
