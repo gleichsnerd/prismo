@@ -37,6 +37,7 @@ prismo_sampler_free(s);
 | **Voice** | Amp and filter envelopes (attack, hold, decay, sustain, release); a filter (low pass 12 and 24 dB, high pass, band pass, notch) with key tracking, velocity and envelope amounts; glide; start offset by velocity; sustain pedal; pitch bend. |
 | **Shapes** | A zone can differ from the instrument in its envelopes, filter and velocity response, or begin a little later, as SoundFont and SFZ zones do (`prismo_sampler_shape_zone`). The instrument's own controls still move every zone. |
 | **Motion** | LFOs and a pitch envelope for each zone (`prismo_sampler_move_zone`), and what wheels, pedals, pressure, velocity and the key do to it (`prismo_sampler_route_zone`, `prismo_sampler_control`). |
+| **Fonts** | A reader for other programs' instruments, SoundFonts (`.sf2`, `.sf3`) and `.sfz` files (`prismo_fonts.h`): what's in one, where its recordings are, and how each is played. It gives them to a sampler with their envelopes, vibrato, wheels and pedals. Undoing FLAC, MP3 and Ogg is left to the host. |
 | **Performance** | Up to 256 voices; the oldest released voice is stolen first, with a fade. Hermite interpolation at high quality, linear at draft. 64 looping stereo voices take about 7% of one core (`make bench`). Nothing on the audio path allocates or locks. |
 
 Every parameter is in [docs/parameters.md](docs/parameters.md).
@@ -46,12 +47,14 @@ Every parameter is in [docs/parameters.md](docs/parameters.md).
 ```sh
 make            # build/libprismo_sampler.a and .so (or .dylib)
 make test       # the tests
+make sanitize   # and again, under the address and undefined behaviour sanitizers
 make examples   # build/render_keys: builds a small multisampled instrument and writes keys.wav
 make bench      # how much of a core 64 voices take
 make docs       # regenerate docs/parameters.md
 ```
 
-It needs only a C11 compiler.
+It needs only a C11 compiler. `src/` stands alone: leave `fonts/` out where there are no files to read,
+as the web demo does.
 
 `web/build.sh` builds a playable demo page: the sampler compiled to WebAssembly with four
 instruments made in code (keys with layers and round robins, a drum kit with choke groups, a
@@ -79,13 +82,18 @@ without a browser.
 
 | | |
 |---|---|
-| `include/prismo_sampler.h` | the whole public API |
+| `include/prismo_sampler.h` | the sampler's public API |
+| `include/prismo_fonts.h` | the font reader's |
 | `src/sampler.c` | lifetime, notes, voice allocation, the render loop |
 | `src/zones.c` | checking zones; choosing what a note plays: ranges, crossfades, round robin |
 | `src/routes.c` | what moves in a zone: LFOs, and routes from wheels, pedals, velocity and the key |
 | `src/voice.c` | one voice: pitch and glide, loops, envelopes, filter |
 | `src/sample.c` | samples in memory and on streams, their band-limited copies, reading them |
 | `src/params.c` | the parameter table |
+| `fonts/fonts.c`, `fonts/give.c` | the font reader's calls: opening, choosing, handing to a sampler or to another language |
+| `fonts/sf2.c`, `fonts/modulators.c` | SoundFonts, and their modulators |
+| `fonts/sfz.c`, `fonts/text.c`, `fonts/moves.c`, `fonts/beside.c` | .sfz files: their text, what moves, and finding the recordings beside them |
+| `fonts/memory.c`, `fonts/disk.c` | memory that's let go all at once; files with names in any alphabet |
 | `tests/` | the tests (`make test`) |
 
 License: GPL-3.0-or-later, as the rest of Prismo.

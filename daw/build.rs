@@ -83,11 +83,13 @@ fn main() {
     link();
     presets();
     build("prismo_engine", "engine/src", &["engine/include", "engine/src"]);
+    build("prismo_fonts", "sampler/fonts", &["sampler/include", "sampler/fonts"]);
     build("prismo_sampler", "sampler/src", &["sampler/include", "sampler/src"]);
     build("prismo_kit", "kit/src", &["kit/include", "kit/src", "sampler/include"]);
     build("prismo_instruments", "instruments/src", &["instruments/include", "instruments/src"]);
     println!("cargo:rerun-if-changed=../engine/include/prismo_engine.h");
     println!("cargo:rerun-if-changed=../sampler/include/prismo_sampler.h");
+    println!("cargo:rerun-if-changed=../sampler/include/prismo_fonts.h");
     println!("cargo:rerun-if-changed=../kit/include/prismo_kit.h");
     println!("cargo:rerun-if-changed=../instruments/include/prismo_instruments.h");
 }
