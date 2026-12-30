@@ -65,6 +65,8 @@ pub(super) struct Editor {
     pub straight: bool,
     /// What comes out once it's been twisted, if it is.
     pub heard: Option<Vec<f32>>,
+    /// Where along the waves it's been moved to just now, if something moves it.
+    pub moved: Option<f32>,
     pub hue: Color,
 }
 
@@ -393,6 +395,11 @@ impl canvas::Program<Message> for Editor {
             p.close();
         });
         f.fill(&mark, WHITE);
+        // And where it's got to from there.
+        if let Some(z) = self.moved {
+            let x = t.x + at.cell * (z * (n - 1) as f32) + (at.cell - 5.0) / 2.0;
+            trace(f, &Path::line(Point::new(x, t.y), Point::new(x, t.y + t.height)), c, 1.6, 0.9);
+        }
         if let Some(p) = self.cross(&at).filter(|_| landing.is_none_or(|l| l.2.abs() <= 5.0)) {
             let on = over.is_some_and(|q| (p - q).x.hypot((p - q).y) < 11.0);
             f.fill(&Path::circle(p, 8.0), if on { RED } else { NIGHT });

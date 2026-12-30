@@ -220,8 +220,8 @@ pub(super) fn step_name(m: &Message) -> String {
         "AddPlugin" => "Add a plugin",
         "AddSample" | "AudioLoaded" => "Bring in a sound",
         "XyMove" | "XyTarget" => "Change the Stage's box",
-        "StudioSet" | "StudioTurn" | "StudioWave" | "StudioChop" | "StudioCorner" | "StudioBlend" | "StudioMood"
-        | "StudioDot" | "StudioToy" | "StudioTune" | "StudioPiece" => "Change the sound in the Studio",
+        "StudioSet" | "StudioMover" | "StudioTurn" | "StudioWave" | "StudioChop" | "StudioCorner" | "StudioBlend"
+        | "StudioMood" | "StudioDot" | "StudioToy" | "StudioTune" | "StudioPiece" => "Change the sound in the Studio",
         "StudioKeep" | "StudioTape" | "LoopKeep" => "Put it in the song",
         "Gear" => "Change the gear on a track",
         "LostFound" => "Find lost sounds",

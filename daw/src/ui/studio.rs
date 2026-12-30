@@ -23,7 +23,7 @@ use super::{App, Message};
 use crate::audio::Command;
 use crate::model::{Instrument, Kind, Note, Track};
 use crate::selfplay::{MOODS, Player, ROWS, TOYS, Toy};
-use crate::studio::{self, Dial, Looped, Page, Tune};
+use crate::studio::{self, Dial, Looped, Page, Tune, mover};
 use crate::tape::{LAYERS, Layer, Tape};
 use crate::waveform::{self, Change, Table};
 
@@ -995,17 +995,23 @@ impl App {
             pages = pages.push(word_in("Stop the tape", RED, Message::StudioTape(TapeDo::Go(false))));
         }
         let dials = self.studio_dials(t, page);
+        let notes = self.showing();
+        let time = self.studio.began.elapsed().as_secs_f32();
+        let wave = page == Page::Wave;
+        let heard = wave.then(|| mover::heard(&t.instrument, self.set.tempo, &notes, time)).flatten();
         let picture = Picture {
             page,
+            heard,
+            reach: wave.then(|| mover::reach(&t.instrument)).flatten(),
             dials: dials.clone(),
             inst: t.instrument.clone(),
             pad: self.studio.pad,
             lines: self.lines(t, page),
             sound: self.tap.iter().rev().take(1024).rev().copied().collect(),
             spectrum: self.spectrum.clone(),
-            notes: self.showing(),
+            notes,
             swing: self.studio.swing,
-            time: self.studio.began.elapsed().as_secs_f32(),
+            time,
             player: self.tuned(),
             // Still, but not at its very start, while nothing's playing it.
             beat: match self.studio.tune {
@@ -1032,6 +1038,7 @@ impl App {
                     table,
                     at: studio::at(&t.instrument, "a_position"),
                     straight: self.studio.straight,
+                    moved: heard,
                     heard: picture.lines.last().filter(|_| twisted).map(|w| w.to_vec()),
                     hue: c,
                 })
@@ -1072,12 +1079,28 @@ impl App {
             }
             _ => picture,
         };
-        let mut faders = row![].spacing(if self.size.0 < 1250.0 { 26 } else { 42 });
-        for (i, d) in dials.into_iter().enumerate() {
-            let about = d.about;
-            faders = faders.push(
+        let faders = self.studio_faders(dials.into(), 0, c);
+        let moved = (wave && matches!(t.instrument, Instrument::Prism { .. })).then(|| self.wave_mover(t, c));
+        let about = row![text(self.about(t, page)).size(14).font(SANS).color(GREY), Space::new().width(Fill)]
+            .push(self.studio_kinds(t, page))
+            .align_y(Alignment::Center);
+        let bench = column![head, about, picture, faders].push(moved).push(self.studio_keys(t, c)).spacing(8);
+        container(row![container(pages).width(126).padding(iced::padding::top(96)), bench].spacing(18))
+            .padding(iced::Padding { top: 12.0, right: 28.0, bottom: 0.0, left: 28.0 })
+            .width(Fill)
+            .height(Fill)
+            .style(fill(NIGHT))
+            .into()
+    }
+
+    /// Dials side by side, the first of them the page's `from`th.
+    fn studio_faders(&self, dials: Vec<Dial>, from: usize, c: Color) -> Element<'_, Message> {
+        let mut r = row![].spacing(if self.size.0 < 1250.0 { 26 } else { 42 });
+        for (i, dial) in dials.into_iter().enumerate() {
+            let about = dial.about;
+            r = r.push(
                 container(super::tips::tip(
-                    iced::widget::canvas(Fader { i, dial: d, hue: c }).width(Fill).height(56),
+                    iced::widget::canvas(Fader { i: from + i, dial, hue: c }).width(Fill).height(56),
                     about,
                     "",
                     iced::widget::tooltip::Position::Top,
@@ -1085,16 +1108,43 @@ impl App {
                 .width(Fill),
             );
         }
-        let about = row![text(self.about(t, page)).size(14).font(SANS).color(GREY), Space::new().width(Fill)]
-            .push(self.studio_kinds(t, page))
+        r.into()
+    }
+
+    /// What moves the wave by itself, and dials for how.
+    fn wave_mover(&self, t: &Track, c: Color) -> Element<'_, Message> {
+        let narrow = self.size.0 < 1250.0;
+        let words = |all: Vec<mover::Word>| {
+            let mut r = row![].spacing(if narrow { 13 } else { 20 });
+            for (name, about, on, v) in all {
+                r = r.push(word(name, on, c, Message::StudioMover(about, v)));
+            }
+            r
+        };
+        let says = text(if narrow { "Moved by" } else { "What moves the wave" }).size(14).font(SANS).color(GREY);
+        if mover::only_one(&t.instrument) {
+            let why = text("nothing can: it needs another wave to go to").size(14).font(SANS).color(GREY);
+            return container(row![says, why].spacing(20)).padding([7, 0]).into();
+        }
+        let line = row![says, words(mover::movers(&t.instrument)), Space::new().width(Fill)]
+            .push(words(mover::ways(&t.instrument)))
+            .spacing(if narrow { 13 } else { 24 })
             .align_y(Alignment::Center);
-        let bench = column![head, about, picture, faders, self.studio_keys(t, c)].spacing(8);
-        container(row![container(pages).width(126).padding(iced::padding::top(96)), bench].spacing(18))
-            .padding(iced::Padding { top: 12.0, right: 28.0, bottom: 0.0, left: 28.0 })
-            .width(Fill)
-            .height(Fill)
-            .style(fill(NIGHT))
-            .into()
+        // While they're drawn on in a small window, the waves need the room more.
+        let mut dials = mover::dials(&t.instrument);
+        if self.editing() && self.size.1 < 800.0 {
+            dials.clear();
+        }
+        if dials.is_empty() {
+            return line.into();
+        }
+        // Each under one of the four above.
+        let fill = 4 - dials.len().min(4);
+        let dials = row![
+            container(self.studio_faders(dials, mover::FIRST, c)).width(iced::Length::FillPortion(4 - fill as u16))
+        ]
+        .push((fill > 0).then(|| Space::new().width(iced::Length::FillPortion(fill as u16))));
+        column![line, dials].spacing(4).into()
     }
 
     /// Which sound this is, and what can be done with the whole of it.

@@ -7,6 +7,8 @@
 
 use crate::model::{Instrument, Synth};
 
+pub mod mover;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     /// Where the sound starts: an oscillator's wave.
@@ -531,6 +533,9 @@ fn before(inst: &Instrument, page: Page, i: usize) -> Values {
 
 /// What turning dial `i` of a page to `x` (0 .. 1) sets.
 pub fn turn(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values {
+    if page == Page::Wave && i >= mover::FIRST {
+        return mover::turn(inst, i - mover::FIRST, x);
+    }
     let mut first = before(inst, page, i);
     let mut then = inst.clone();
     first.iter().for_each(|(id, x)| then.set_value(id, *x));
@@ -617,6 +622,13 @@ fn turned(inst: &Instrument, page: Page, pad: usize, i: usize, x: f32) -> Values
         (Page::Recording | Page::Keys, _) => set("vel_amp", x),
         _ => vec![],
     }
+}
+
+#[cfg(test)]
+fn instrument_with(inst: &Instrument, v: Values) -> Instrument {
+    let mut i = inst.clone();
+    v.iter().for_each(|(id, x)| i.set_value(id, *x));
+    i
 }
 
 // ---- what the pictures draw
@@ -778,13 +790,7 @@ pub fn envelope(inst: &Instrument) -> (f32, f32, f32, f32) {
 
 /// Motion's turns a second, at this tempo.
 pub fn speed(inst: &Instrument, tempo: f64) -> f32 {
-    // Beats in each of the engine's note lengths.
-    const BEATS: [f64; 16] =
-        [0.0, 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.375, 0.5, 2.0 / 3.0, 0.75, 1.0, 4.0 / 3.0, 1.5, 2.0, 4.0, 8.0, 16.0];
-    match at(inst, "lfo1_sync").round() as usize {
-        0 => at(inst, "lfo1_rate"),
-        n => (tempo / 60.0 / BEATS[n.min(15)]) as f32,
-    }
+    mover::speed(inst, 1, tempo)
 }
 
 // ---- Blend

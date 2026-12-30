@@ -165,6 +165,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
                 Mute(_) | Spin(_) => ("", ""),
             }
         }
+        StudioMover(about, _) => (*about, ""),
         StudioSet(_) => ("Another kind, turned by the same dials", ""),
         SetView(View::Stage) => ("Stage: big buttons for playing live", ""),
         SetView(View::Score) => ("Code: the whole song written as code", ""),

@@ -2,6 +2,10 @@
 
 ## 0.3.0
 
+- The wave moves by itself, on the Studio's Wave page: choose what moves it (Back and forth, Each note, Playing
+  harder or the Mod wheel), how far along the waves it goes from where the Wave dial is, and how fast, in time with
+  the song if you like. The picture shows it going, and the editor which wave it's at. It has a motion of its own, so
+  Motion can move the brightness or the pitch at the same time.
 - Bring in tracks from another song (From a song, under your tracks; or Take tracks, beside a project in Browse):
   choose some, and they come with their sounds, effects, layers, notes, automation and recordings, and the shared
   effects they go through. Or only their sounds, to play something new on. From Prismo's songs, Ableton Live sets

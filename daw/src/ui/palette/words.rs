@@ -68,7 +68,7 @@ pub(super) const ALSO: &[(&str, &str)] = &[
     ("notes into the scale", "key wrong notes"),
     ("humanize", "velocity natural robotic stiff"),
     ("clip editor", "piano roll notes velocity edit"),
-    ("studio", "own create design synthesis synthesizer sound"),
+    ("studio", "own create design synthesis synthesizer sound wavetable modulation modulate position"),
     ("close prismo", "quit exit leave"),
     ("find a sound", "change instrument different another swap preset"),
     ("add a time signature", "3/4 6/8 5/4 waltz meter beats bar"),

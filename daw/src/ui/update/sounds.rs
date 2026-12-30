@@ -16,7 +16,7 @@ impl App {
             Message::StudioPage(p) => self.studio_page(p),
             Message::StudioPad(n) => self.studio_pad(n),
             Message::StudioTurn(t) => self.studio_turn(t),
-            Message::StudioSet(v) => self.studio_set(v),
+            Message::StudioSet(v) | Message::StudioMover(_, v) => self.studio_set(v),
             Message::StudioCorner(i, n) => self.blend_corner(i, n),
             Message::StudioBlend(x, y) => self.blend_drag(x, y),
             Message::StudioTune(t) => self.set_tune(t),

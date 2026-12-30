@@ -35,6 +35,9 @@ pub(super) struct Picture {
     pub inst: Instrument,
     pub pad: usize,
     pub lines: Lines,
+    /// Where the wave's been moved to just now, and the two places it goes between.
+    pub heard: Option<f32>,
+    pub reach: Option<(f32, f32)>,
     /// What's just been heard.
     pub sound: Vec<f32>,
     pub spectrum: Vec<f32>,
@@ -228,10 +231,17 @@ impl Picture {
         let points = |z: f32, w: &dyn Fn(usize) -> f32| -> Vec<Point> {
             (0..=n * turns).map(|j| place(z, j, w(if j == n * turns { n } else { j % n }))).collect()
         };
-        let at = self.dials[0].at;
+        // A wave between the ones there are.
+        let between = |z: f32, j: usize| {
+            let from = z.clamp(0.0, 1.0) * (all.len() - 1) as f32;
+            let (i, t) = (from as usize, from.fract());
+            all[i][j] + (all[(i + 1).min(all.len() - 1)][j] - all[i][j]) * t
+        };
+        let dial = self.dials[0].at;
+        let at = self.heard.unwrap_or(dial);
         let rows = 32;
         let lit = |f: &mut Frame| {
-            let p = points(at, &|j| now[j]);
+            let p = points(at, &|j| if self.heard.is_some() { between(at, j) } else { now[j] });
             // How many voices: the same again, to either side.
             let thick = self.dials[2].at;
             if thick > 0.0 {
@@ -252,10 +262,7 @@ impl Picture {
                 lit(f);
                 shown = true;
             }
-            let from = z * (all.len() - 1) as f32;
-            let (i, t) = (from as usize, from.fract());
-            let next = &all[(i + 1).min(all.len() - 1)];
-            let p = points(z, &|j| all[i][j] + (next[j] - all[i][j]) * t);
+            let p = points(z, &|j| between(z, j));
             if !shown {
                 // What's further off is hidden behind it.
                 let hide = Path::new(|b| {
@@ -283,8 +290,23 @@ impl Picture {
             trace(f, &line, c, 1.6, 0.2 + 0.7 * deep);
         }
         // Where it's held: down the stack, and across for the twist.
-        let (y, w) = Self::row(s, at);
+        let (y, w) = Self::row(s, dial);
         let x = s.width / 2.0 + w * (self.dials[1].at - 0.5);
+        // Down either side, how far it goes from there.
+        if let Some((lo, hi)) = self.reach {
+            for side in [-1.0f32, 1.0] {
+                let edge = |z: f32| {
+                    let (y, w) = Self::row(s, z);
+                    Point::new(s.width / 2.0 + side * (w / 2.0 + 14.0), y)
+                };
+                let line = line_of((0..=24).map(|i| edge(lo + (hi - lo) * i as f32 / 24.0)));
+                trace(f, &line, c, 1.6, 0.55);
+                for z in [lo, hi] {
+                    thin(f, edge(z) - Vector::new(5.0, 0.0), edge(z) + Vector::new(5.0, 0.0), c);
+                }
+                spark(f, edge(at), c, 5.0, 1.0);
+            }
+        }
         thin(f, Point::new((s.width - w) / 2.0, y), Point::new((s.width + w) / 2.0, y), hair(0.22));
         grip(f, Point::new(x, y), c);
     }

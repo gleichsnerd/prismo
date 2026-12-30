@@ -81,6 +81,68 @@ fn the_studio() {
 }
 
 #[test]
+fn the_wave_moves_by_itself() {
+    let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
+    use prismo_daw::studio::mover::{self, Mover};
+    use prismo_daw::ui::waves::WaveDo;
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetView(View::Studio));
+    let inst = |app: &App| app.set.track(pad).unwrap().instrument.clone();
+    let click = |app: &mut App, what: &str| {
+        let _ = drive(app, |ui| {
+            let _ = ui.click(what).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        });
+    };
+    // This one's wave moves as it comes, and that's seen here.
+    assert!(matches!(mover::mover(&inst(&app)), Mover::Round(_)));
+    click(&mut app, "Nothing");
+    assert_eq!(mover::mover(&inst(&app)), Mover::Nothing);
+    click(&mut app, "Back and forth");
+    assert!(matches!(mover::mover(&inst(&app)), Mover::Round(_)));
+    click(&mut app, "In time");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    shot(&app, "wave-moves");
+    click(&mut app, "Each note");
+    assert!(matches!(mover::mover(&inst(&app)), Mover::Note(_)));
+    // Its dials are under the page's own four.
+    let _ = drive(&mut app, |ui| {
+        press(ui, Point::new(172.0 + 259.0, 793.0));
+        release(ui, Point::new(172.0 + 259.0, 793.0));
+    });
+    let far = mover::dials(&inst(&app))[0].at;
+    assert!((far - 0.9).abs() < 0.02, "{far}");
+    shot(&app, "wave-moves-note");
+    let _ = app.update(Message::Undo);
+    assert!((mover::dials(&inst(&app))[0].at - far).abs() > 0.02, "a turn's a step to undo");
+    let _ = app.update(Message::StudioWave(WaveDo::Edit(true)));
+    shot(&app, "wave-moves-edit");
+    for (edit, name) in [(true, "wave-moves-edit-small"), (false, "wave-moves-small")] {
+        let small = Size::new(1100.0, 700.0);
+        let _ = app.update(Message::StudioWave(WaveDo::Edit(edit)));
+        if !edit {
+            let _ = app.update(Message::Resized(SIZE));
+            click(&mut app, "Back and forth");
+        }
+        let _ = app.update(Message::Resized(small));
+        let mut ui = Simulator::with_size(settings(), small, app.view());
+        let snap = ui.snapshot(&app.theme()).unwrap();
+        let f = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/ui/{name}.png"));
+        let _ = std::fs::remove_file(f.with_file_name(format!("{name}-tiny-skia.png")));
+        assert!(snap.matches_image(f).unwrap());
+    }
+    let _ = app.update(Message::Resized(SIZE));
+    click(&mut app, "Nothing");
+    assert_eq!(mover::mover(&inst(&app)), Mover::Nothing);
+    // One wave has nowhere to go, and it says so.
+    let one = prismo_daw::waveform::Table::new("One", vec![prismo_daw::waveform::shape("Saw")]);
+    let _ = app.update(Message::StudioWave(WaveDo::Read(Ok(one))));
+    let _ = drive(&mut app, |ui| assert!(ui.find("Back and forth").is_err()));
+    assert_eq!(prismo_daw::ui::tips::missing(), Vec::<String>::new());
+}
+
+#[test]
 fn the_player_and_the_tape() {
     let _turn = PIANO.lock().unwrap_or_else(|e| e.into_inner());
     use prismo_daw::selfplay::Toy;
@@ -210,6 +272,10 @@ fn drawing_chopping_and_space_for_all() {
     assert_eq!(table(&app), None);
     let _ = drive(&mut app, |ui| {
         let _ = ui.click("Edit the waves").unwrap();
+    });
+    // Still, so there's more room to draw in.
+    let _ = drive(&mut app, |ui| {
+        let _ = ui.click("Nothing").unwrap();
     });
     let before: Table = table(&app).expect("it starts from the waves it had");
     let i = before.nearest(dial(&app));

@@ -827,6 +827,8 @@ pub enum Message {
     StudioPad(usize),
     StudioTurn(Vec<(usize, f32)>),
     StudioSet(Vec<(String, f32)>),
+    /// What moves the wave, or how: what that does, in a sentence, and what it sets.
+    StudioMover(&'static str, Vec<(String, f32)>),
     StudioCorner(usize, String),
     StudioBlend(f32, f32),
     StudioTune(Option<crate::studio::Tune>),

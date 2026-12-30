@@ -238,6 +238,7 @@ fn area(message: &Message) -> Area {
         | M::StudioPad(..)
         | M::StudioTurn(..)
         | M::StudioSet(..)
+        | M::StudioMover(..)
         | M::StudioCorner(..)
         | M::StudioBlend(..)
         | M::StudioTune(..)
