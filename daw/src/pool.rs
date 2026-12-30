@@ -5,8 +5,10 @@
 //! overview each clip draws its waveform from.
 
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
+use symphonia::core::io::MediaSource;
 
 /// Samples in memory, or in a file on disk the system reads in as they're played (long
 /// sounds: they stream from disk rather than sit in memory).
@@ -134,12 +136,86 @@ pub struct Pool {
     pub variants: HashMap<Variant, Arc<Audio>>,
 }
 
+/// A FLAC whose header gives its last block's length as its shortest, as Prismo's own did up to
+/// December 2026: read with the length the others have, without which none of it can be.
+struct Mended {
+    file: Box<dyn MediaSource>,
+    at: u64,
+    shortest: [u8; 2],
+}
+
+/// Where a FLAC's header says how short its blocks get.
+const SHORTEST: u64 = 8;
+
+/// The file, mended if it's one of those.
+fn mended(mut file: Box<dyn MediaSource>) -> std::io::Result<Box<dyn MediaSource>> {
+    if !file.is_seekable() {
+        return Ok(file);
+    }
+    let start = file.stream_position()?;
+    let longest = one_length(&mut file);
+    file.seek(SeekFrom::Start(start))?;
+    Ok(match longest {
+        Some(shortest) if start == 0 => Box::new(Mended { file, at: 0, shortest }),
+        _ => file,
+    })
+}
+
+/// The length of a FLAC's blocks, if they're all the one length and its header says otherwise.
+fn one_length(file: &mut Box<dyn MediaSource>) -> Option<[u8; 2]> {
+    let mut head = [0; 12];
+    file.read_exact(&mut head).ok()?;
+    if !head.starts_with(b"fLaC") || head[8..10] == head[10..12] {
+        return None;
+    }
+    // Past what's said about it, to the first block, which says if they're all one length.
+    file.seek(SeekFrom::Start(4)).ok()?;
+    loop {
+        let mut b = [0; 4];
+        file.read_exact(&mut b).ok()?;
+        file.seek(SeekFrom::Current(u32::from_be_bytes([0, b[1], b[2], b[3]]) as i64)).ok()?;
+        if b[0] & 0x80 != 0 {
+            break;
+        }
+    }
+    let mut sync = [0; 2];
+    file.read_exact(&mut sync).ok()?;
+    (sync == [0xff, 0xf8]).then_some([head[10], head[11]])
+}
+
+impl Read for Mended {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.file.read(buf)?;
+        for (at, b) in (SHORTEST..).zip(self.shortest) {
+            if (self.at..self.at + n as u64).contains(&at) {
+                buf[(at - self.at) as usize] = b;
+            }
+        }
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Mended {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.at = self.file.seek(to)?;
+        Ok(self.at)
+    }
+}
+
+impl MediaSource for Mended {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        self.file.byte_len()
+    }
+}
+
 /// What a sound file has in it, as it is: its frames (interleaved, one channel or the first two),
 /// how many channels that is, and its rate.
-pub fn decode(
-    file: Box<dyn symphonia::core::io::MediaSource>,
-    ext: Option<&str>,
-) -> Result<(Vec<f32>, usize, f64), String> {
+pub fn decode(file: Box<dyn MediaSource>, ext: Option<&str>) -> Result<(Vec<f32>, usize, f64), String> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::DecoderOptions;
     use symphonia::core::formats::FormatOptions;
@@ -147,7 +223,7 @@ pub fn decode(
     use symphonia::core::meta::MetadataOptions;
     use symphonia::core::probe::Hint;
 
-    let mss = MediaSourceStream::new(file, Default::default());
+    let mss = MediaSourceStream::new(mended(file).map_err(|e| e.to_string())?, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = ext {
         hint.with_extension(ext);
@@ -341,6 +417,19 @@ mod tests {
         let y = resample(&x, 44100.0, 48000.0);
         assert_eq!(y.len() / 2, 48000);
         assert!((crossings(&y, 48000.0) / 2.0 - 440.0).abs() < 2.0);
+    }
+
+    /// The FLACs Prismo made before it wrote their headers right still open.
+    #[test]
+    fn a_flac_with_its_last_block_for_its_shortest_opens() {
+        use crate::export::{Format, Options, encode};
+        let x = tone(440.0, 0.5, 48000.0);
+        let mut bytes = encode(&x, &Options { format: Format::Flac16, ..Options::default() }).unwrap();
+        for last in [3u16, 3520] {
+            bytes[8..10].copy_from_slice(&last.to_be_bytes());
+            let (back, ..) = decode(Box::new(std::io::Cursor::new(bytes.clone())), Some("flac")).unwrap();
+            assert_eq!(back.len(), x.len(), "{last}");
+        }
     }
 
     #[test]
