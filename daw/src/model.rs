@@ -849,6 +849,9 @@ pub struct Device {
     /// A plugin's saved state (base64).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    /// The recording of a room Convolution plays through (see rooms.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
     /// Which part it treats of the split before it in the chain (None: all of the sound, which
     /// ends the split).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -868,17 +871,29 @@ pub struct Other {
     pub params: Vec<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<String>,
 }
 
 impl Device {
     /// Hear its other settings, and put these by. With none yet, they begin as a copy of these.
     pub fn swap(&mut self) {
         let o = self.other.get_or_insert_with(|| {
-            Box::new(Other { a: false, params: self.params.clone(), state: self.state.clone() })
+            let (params, state, room) = (self.params.clone(), self.state.clone(), self.room.clone());
+            Box::new(Other { a: false, params, state, room })
         });
         o.a = !o.a;
         std::mem::swap(&mut o.params, &mut self.params);
         std::mem::swap(&mut o.state, &mut self.state);
+        std::mem::swap(&mut o.room, &mut self.room);
+    }
+
+    /// The recordings of rooms it plays through, in either of its settings.
+    pub fn rooms(&self) -> impl Iterator<Item = &String> {
+        self.room.iter().chain(self.other.iter().filter_map(|o| o.room.as_ref()))
+    }
+    pub fn rooms_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.room.iter_mut().chain(self.other.iter_mut().filter_map(|o| o.room.as_mut()))
     }
 
     /// Whether it's B that's heard.
@@ -889,6 +904,26 @@ impl Device {
     /// The letter of the settings that are heard, and of the others.
     pub fn letters(&self) -> (&'static str, &'static str) {
         if self.is_b() { ("B", "A") } else { ("A", "B") }
+    }
+}
+
+impl Device {
+    /// Give Convolution a room, or none. The first is heard whole and as it was recorded, and without
+    /// one the knobs that shape it go back to where they came: they mean other things to a plain reverb.
+    pub fn set_room(&mut self, room: Option<String>) {
+        if room.is_some() != self.room.is_some()
+            && let Some(spec) = crate::devices::spec(&self.kind)
+        {
+            for (p, v) in spec.params.iter().zip(&mut self.params) {
+                *v = match p.label.as_str() {
+                    "Length" | "High cut" if room.is_some() => p.max,
+                    "Low cut" if room.is_some() => p.min,
+                    "Length" | "High cut" | "Low cut" => p.def,
+                    _ => continue,
+                };
+            }
+        }
+        self.room = room;
     }
 }
 
@@ -1218,6 +1253,15 @@ fn no_side(s: &i8) -> bool {
 }
 
 impl Track {
+    /// The files of one's own it plays: its sound's, and its effects' rooms.
+    pub fn files(&self) -> Vec<&String> {
+        let sound = if self.kind == Kind::Instrument { self.instrument.files() } else { vec![] };
+        sound.into_iter().chain(self.devices.iter().flat_map(|d| d.rooms())).collect()
+    }
+    pub fn files_mut(&mut self) -> Vec<&mut String> {
+        let sound = if self.kind == Kind::Instrument { self.instrument.files_mut() } else { vec![] };
+        sound.into_iter().chain(self.devices.iter_mut().flat_map(|d| d.rooms_mut())).collect()
+    }
     /// Where its first clip begins and its last one ends.
     pub fn span(&self) -> Option<(f64, f64)> {
         let begins = self.clips.iter().map(|c| c.start).min_by(f64::total_cmp)?;
@@ -1698,6 +1742,10 @@ impl Set {
         self.tracks.iter().chain(std::iter::once(&self.master))
     }
 
+    pub fn all_tracks_mut(&mut self) -> impl Iterator<Item = &mut Track> {
+        self.tracks.iter_mut().chain(std::iter::once(&mut self.master))
+    }
+
     pub fn new_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -1990,6 +2038,7 @@ impl Set {
             on: true,
             sidechain: None,
             state: None,
+            room: None,
             part: None,
             other: None,
         });
@@ -2023,6 +2072,7 @@ impl Set {
                 on: true,
                 sidechain: None,
                 state: None,
+                room: None,
                 part: Some(part),
                 other: None,
             },

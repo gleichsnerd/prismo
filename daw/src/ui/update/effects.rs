@@ -32,6 +32,7 @@ impl App {
             Message::MoveDevice(id, by) => self.move_device(id, by),
             Message::DeviceParam(id, p, v) => self.set_device_param(id, p, v),
             Message::Sidechain(id, label) => self.set_sidechain(id, label),
+            Message::Room(id, d) => return self.room(id, d),
             Message::SpeaksWith(track, with) => self.speak_with(track, with),
             Message::AddNoteFx(track, does) => self.add_note_fx(track, does),
             Message::NoteFx(track, new) => self.set_note_fx(track, new),
@@ -235,6 +236,7 @@ impl App {
             {
                 o.params.clone_from(&d.params);
                 o.state.clone_from(&d.state);
+                o.room.clone_from(&d.room);
             }
         });
         if let Some((heard, other)) = self.set.device(id).map(|(_, d)| d.letters()) {

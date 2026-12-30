@@ -222,6 +222,11 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Drone(_, super::drone::DroneDo::Pick(Some(_))) => ("Choose another sound file in place of this one", ""),
         Drone(_, super::drone::DroneDo::Take(_)) => ("Take this recording out", ""),
         Drone(_, super::drone::DroneDo::File(..)) => ("Have a layer of the drone play it", ""),
+        Room(_, super::room::RoomDo::Pick) => {
+            ("Choose a recording of a room: a clap or a burst balloon in one, or an impulse response", "")
+        }
+        Room(_, super::room::RoomDo::Leave) => ("Take the room out. It's a plain reverb without one", ""),
+        Room(_, super::room::RoomDo::File(_)) => ("Have Convolution sound like the room this was recorded in", ""),
         Font(super::fonts::FontDo::Pick) => {
             ("Bring in instruments from a SoundFont (.sf2, .sf3) or an SFZ file. The file stays where it is", "")
         }

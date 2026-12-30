@@ -10,6 +10,10 @@
   back and forth as the song plays. Copy one to the other to go on from there, or keep the one you like. Both are
   saved with the song. Other makers' plugins have it too. A line drawn for a control moves it in both, and what a
   compressor listens to is the same for both.
+- Convolution plays through a room of your own: press Choose a room, or As the room beside a sound file in Browse.
+  It can be an impulse response, or a clap you recorded in a stairwell: the quiet before it and the hiss after are
+  cut. Its card shows how the room rings and for how long, and saved settings keep it. "Save with all its sounds"
+  copies it beside the song. Without a room it's the plain reverb it always was, and it says so.
 - Find sounds like one you have, by what they sound like and not what they're called: More like it, beside a sound
   file in Browse, or Find sounds like it, in the menu of a recording or of a kit's drum. The nearest are first, and
   any of them can take that one's place, just as loud: in one clip, everywhere the song plays it, or as that drum.

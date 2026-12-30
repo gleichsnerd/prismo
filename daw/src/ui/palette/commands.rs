@@ -385,6 +385,9 @@ fn effects(app: &App, track: &Track, list: &mut List) {
             list.add(name, Message::AddSend(id, to.name.clone()));
         }
     }
+    if let Some(d) = app.convolution() {
+        list.add("Choose a room for Convolution: a recording of one", Message::Room(d, ui::room::RoomDo::Pick));
+    }
     less_of(track, list);
     for d in crate::devices::all() {
         let words = ui::tips::EFFECTS.iter().flat_map(|e| e.1).find(|e| e.0 == d.kind).map_or(d.family, |e| e.1);

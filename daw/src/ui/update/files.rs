@@ -810,7 +810,24 @@ impl App {
                 }
             }
         }
+        let mut rooms = vec![];
+        for d in self.set.all_tracks().flat_map(|t| &t.devices) {
+            for (i, src) in d.rooms().enumerate() {
+                match crate::lost::bring(Path::new(src), &dir) {
+                    Ok((to, copied)) => {
+                        moved += copied as usize;
+                        rooms.push((d.id, i, to.to_string_lossy().into_owned()));
+                    }
+                    Err(_) => left += 1,
+                }
+            }
+        }
         self.edit(|x| {
+            for (id, i, p) in rooms {
+                if let Some(r) = x.device_mut(id).and_then(|d| d.rooms_mut().nth(i)) {
+                    *r = p;
+                }
+            }
             for (id, i, p) in keys {
                 if let Some(f) = x.track_mut(id).and_then(|t| t.instrument.files_mut().into_iter().nth(i)) {
                     *f = p;

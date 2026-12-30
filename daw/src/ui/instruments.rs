@@ -426,6 +426,7 @@ impl App {
                 self.edit(|s| {
                     if let Some(d) = s.device_mut(id) {
                         d.params = from.params;
+                        d.room = from.room.or(d.room.take());
                     }
                 });
                 self.status = name.into();

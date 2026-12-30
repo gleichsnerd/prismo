@@ -492,10 +492,24 @@ impl Running {
         })
     }
 
+    /// Have Convolution play through a room, till when it's a plain reverb. Not while it's running.
+    fn load_room(&mut self, room: &crate::pool::Audio) {
+        let Running::Engine(f, 14) = self else { return };
+        let longest = crate::rooms::LONGEST as f32;
+        unsafe {
+            let rate = 0.0; // the effect's own
+            ffi::prismo_fx_load_impulse(*f, room.data.as_ptr(), room.frames as i32, 2, rate, longest);
+        }
+    }
+
     /// A device's running end, plugins included (with their UI end).
     pub fn for_device(d: &crate::model::Device, rate: f32) -> Option<(Running, Option<crate::clap_host::Instance>)> {
         let Some((path, id)) = plugin_kind(&d.kind) else {
             let mut r = Running::new(&d.kind, rate)?;
+            // One that can't be read is said to be missing, where the song's others are.
+            if let Some(room) = d.room.as_ref().and_then(|p| crate::rooms::read(p, rate as f64).ok()) {
+                r.load_room(&room);
+            }
             if let Running::Effect(e) = &mut r {
                 match &mut **e {
                     crate::effects::Effect::Looper(l) => l.is(d.id),

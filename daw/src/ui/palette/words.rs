@@ -53,6 +53,8 @@ pub(super) const ALSO: &[(&str, &str)] = &[
     ("add utility", "stereo mono left right wide narrow balance"),
     ("add auto pan", "left right"),
     ("add dimension", "widen wide stereo"),
+    ("add convolution", "impulse response ir own room space church cathedral recording"),
+    ("choose a room", "impulse response ir own space church cathedral reverb convolution load"),
     ("add gate", "noise hiss hum background clean"),
     (
         "make it a song",

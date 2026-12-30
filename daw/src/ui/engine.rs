@@ -146,6 +146,7 @@ impl App {
         {
             o.listen();
         }
+        self.rooms_changed();
         if self.player.is_none() {
             // No sound card: plugins still load, for their controls and windows.
             let mut want: Vec<(u64, Option<Instrument>, Option<crate::model::Device>)> = Vec::new();
@@ -331,7 +332,7 @@ impl App {
     /// Whether an effect's two settings are the same, as far as can be told: a plugin may have more
     /// than it shows.
     pub(super) fn is_same(&self, d: &crate::model::Device) -> bool {
-        !self.plugins.contains_key(&d.id) && d.other.as_ref().is_some_and(|o| o.params == d.params)
+        !self.plugins.contains_key(&d.id) && d.other.as_ref().is_some_and(|o| o.params == d.params && o.room == d.room)
     }
 
     /// Put a track's instrument controls a modulator moved back where they rest (after it stops
