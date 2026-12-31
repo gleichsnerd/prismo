@@ -3,7 +3,8 @@
 """The test song: one part for each of the synth's dearer tricks, then all of them at once, played with
 everything measured. After it, a recording is played as each kind of wave there is, for what that costs.
 
-What it finds is written to user/tests, a file each time, so one can be put beside another.
+What it finds is written to user/tests, a file each time, so one can be put beside another. The song itself
+is never saved, and what was open before it comes back when it ends.
 """
 from __future__ import annotations
 
@@ -163,10 +164,19 @@ class Measure:
 class Check:
     """Plays the test song through once and writes down what it took. START stops it, and what there is by then is kept."""
 
-    def __init__(self, d):
+    def __init__(self, d, name: str = NAME):
+        app = d.app
+        self.name, self.before_it = name, (app._doc(), app.project_name, app.autosave.dirty)
         self.d, self.stage, self.since, self.now, self.lines, self.said = d, "loading", time.monotonic(), None, [], None
         self.made, self.kind, self.problem, self.since_loading = None, 0, "", None
         write(d)
+        app.history.clear()
+        app.project_name = name
+
+    @property
+    def open(self) -> bool:
+        """Whether the test song is what's open. (Whatever else is opened has a name of its own.)"""
+        return self.before_it is not None and self.d.app.project_name == self.name
 
     @property
     def running(self) -> bool:
@@ -244,7 +254,7 @@ class Check:
 
     def _ours(self) -> bool:
         """Whether the test song is still what's open, and left alone."""
-        if self.d.voices[1].name == "Plain bass" and not self.d.music.playing:
+        if self.open and self.d.voices[1].name == "Plain bass" and not self.d.music.playing:
             return True
         self._finish("Something else was played or opened before the end.")
         return False
@@ -299,16 +309,13 @@ class Check:
     def _finish(self, how: str) -> None:
         d = self.d
         self.stage = "done"
-        if d.voices[1].name == "Plain bass":
+        if self.open:
             d.stop()
         if self.now and self.now.frames:
             self._close()
         self.now = None
         try:
             d.audio.engine.all_notes_off(slot=d.audio.engine.slot("t1").index)
-            if self.made and d.voices[1].name == "Plain bass":          # still ours, and not another song's
-                d.set_tables(d.voices[1], tables.NONE)
-                d.put_sound(d.voices[1], d.studio.clean(sounds()[0][1]))
             (d.app.user_dir / "tests" / "tone.wav").unlink(missing_ok=True)
         except (OSError, RuntimeError, KeyError) as exc:
             log.warning("test song: %r", exc)
@@ -317,6 +324,17 @@ class Check:
             d.app.toast(f"The test's done{'' if not how else ' early'}. It's in user/tests", 12)
         except OSError as exc:
             d.app.toast(f"The test's done, but it couldn't be written: {exc}", 8)
+        self._put_back()
+
+    def _put_back(self) -> None:
+        """What was open before the test, unless something else has been opened since."""
+        app, ours = self.d.app, self.open
+        (doc, name, dirty), self.before_it = self.before_it, None
+        if ours:
+            app._load_parts(doc)
+            app.history.clear()
+            app.project_name = name
+            app.autosave.dirty = dirty
 
     def _write(self, how: str) -> None:
         d, audio = self.d, self.d.audio
@@ -336,7 +354,20 @@ class Check:
         path.write_text("\n".join(text))
 
 
-def start(d) -> None:
-    d.app.autosave.save()                     # what's open now can be come back to
-    d.check = Check(d)
-    d.app.history.clear()
+def start(d, name: str = NAME) -> None:
+    d.app.autosave.save()                     # what's open now can be come back to, even if this is never finished
+    d.check = Check(d, name)
+
+
+def never_kept(d) -> None:
+    """Sees to it that no save, asked for or by itself, keeps the test song."""
+    app = d.app
+    save, by_itself = app.save, app.autosave.save
+
+    def asked(name=None):
+        if d.check and d.check.open:
+            app.toast("The test song isn't kept. Yours is back when it ends", 4)
+            return None
+        return save(name)
+    app.save = asked
+    app.autosave.save = lambda *a, **kw: False if d.check and d.check.open else by_itself(*a, **kw)

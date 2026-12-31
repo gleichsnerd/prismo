@@ -28,7 +28,8 @@ log = logging.getLogger("pocketry")
 
 @component
 def Sheet(*children, title, under="", hints="", tabs=(), tab=0, tint=PAGE_TINT[GRID], on_button=None):
-    """A screen over the pages, laid out as they are: what it is, its tabs if it has any, and what the buttons do."""
+    """A screen over the pages, laid out as they are: what it is, its tabs if it has any, and what the buttons do.
+    B and MENU go back from it, unless `on_button` has another use for them."""
     app, t = use_app(), use_theme()
     count = use_watch(lambda: len(app.status_items))
 
@@ -43,9 +44,17 @@ def Sheet(*children, title, under="", hints="", tabs=(), tab=0, tint=PAGE_TINT[G
 
     def foot(surf, r, states):
         caps.hint(surf, t.font("xs"), hints, r.x, r.bottom - 7)
+
+    def button(ev):
+        if on_button and on_button(ev):
+            return True
+        if ev.kind == "press" and ev.button in ("B", "MENU"):
+            app.pop()
+            return True
+        return False
     return Column(Column(Row(Draw(top, watch=lambda: (title, under, tabs, tab, tint), height=40, flex=1), [app.status_items[i]() for i in range(count)]),
                          Column(*children, flex=1), Draw(foot, watch=lambda: hints, height=14), padding=[8, 10], gap="sm", flex=1),
-                  style="screen", width=512, height=384, on_button=on_button)
+                  style="screen", width=512, height=384, on_button=button)
 
 
 def Kinds(names, at, tint, font):
@@ -148,8 +157,7 @@ GUIDE = (("L1  R1", "the pages: Song, Grid, Notes, Sound, Mix"), ("Sticks", "the
 def Guide():
     app = use_app()
     at, set_at = use_state(0)
-    return Sheet(List(list(GUIDE), index=at, on_change=set_at, on_select=lambda i: app.pop()), title="What the buttons do", hints="A back",
-                 on_button=lambda ev: ev.kind == "press" and ev.button in ("B", "MENU") and (app.pop(), True)[1])
+    return Sheet(List(list(GUIDE), index=at, on_change=set_at, on_select=lambda i: app.pop()), title="What the buttons do", hints="B back")
 
 
 @component
@@ -160,9 +168,9 @@ def Extras():
     use_watch(lambda: [flags.on(app, f.key) for f in flags.FLAGS])
 
     def on_button(ev):
-        if ev.kind != "press" or ev.button not in ("LEFT", "RIGHT", "B", "MENU"):
+        if ev.kind != "press" or ev.button not in ("LEFT", "RIGHT"):
             return False
-        app.pop() if ev.button in ("B", "MENU") else flags.switch(app, flags.FLAGS[at].key)
+        flags.switch(app, flags.FLAGS[at].key)
         return True
     return Sheet(List([(f.name, "on" if flags.on(app, f.key) else "off") for f in flags.FLAGS], index=at, on_change=set_at,
                       on_select=lambda i: flags.switch(app, flags.FLAGS[i].key)),
@@ -178,7 +186,7 @@ def places(d) -> list:
 
 @component
 def Files(d, title, kinds, take):
-    """Find a file: A opens a folder or takes a file, B goes up."""
+    """Find a file: A opens a folder or takes a file, B goes up and MENU leaves."""
     app = use_app()
     where, set_where = use_state(None)
     at, set_at = use_state(0)
@@ -238,8 +246,6 @@ def Given(d):
             d.tune_given(at + 1, 1 if ev.button == "RIGHT" else -1)
         elif ev.button == "X" and ev.kind == "press" and at + 1 in have:
             d.take_given(at + 1)
-        elif ev.button in ("B", "MENU") and ev.kind == "press":
-            app.pop()
         elif ev.button == "START" and ev.kind == "press":
             d.toggle(False)
         else:
@@ -275,8 +281,6 @@ def Tables(d):
             d.become(v, {**v.sound, f"{tables.OSCS[at]}_level": x}, "loudness", merge=("table", v.i, at))
         elif ev.button == "X" and ev.kind == "press" and v.tables[at]:
             d.take_table(at)
-        elif ev.button in ("B", "MENU") and ev.kind == "press":
-            app.pop()
         elif ev.button == "START" and ev.kind == "press":
             d.toggle(False)
         else:
@@ -311,7 +315,7 @@ def songs(app) -> list:
 @component
 def Songs(d):
     app = use_app()
-    rows, _ = use_state(lambda: songs(app))         # as they were when it opened: saving one meanwhile doesn't move them
+    rows, set_rows = use_state(lambda: songs(app))         # as they were when it opened: saving one meanwhile doesn't move them
     at, set_at = use_state(0)
 
     def go(i):
@@ -328,8 +332,60 @@ def Songs(d):
             app.autosave.recover(auto)
         app.pop()
         app.pop()
+
+    def gone(name):
+        delete_song(d, name)
+        left = songs(app)
+        set_rows(left)
+        set_at(max(0, min(at, len(left) - 1)))
+
+    def on_button(ev):
+        if ev.button != "X" or ev.kind != "press" or not rows:
+            return False
+        name = rows[at][0]
+        app.push(Sure(f"Delete {name}?", "it's open: an empty song takes its place" if name == app.project_name else "it can't be brought back",
+                      "Delete it", lambda: gone(name)))
+        return True
     return Sheet(List(rows or [("No songs kept yet", "")], index=at, on_change=set_at, on_select=go if rows else lambda i: app.pop()),
-                  title="Open a song", hints="A open   B back")
+                 title="Open a song", hints="A open   X delete   B back" if rows else "B back", on_button=on_button)
+
+
+@component
+def Sure(title, under, yes, do):
+    """Asks before something that can't be undone. It starts on no."""
+    app = use_app()
+    at, set_at = use_state(0)
+
+    def go(i):
+        app.pop()
+        if i:
+            do()
+    return Sheet(List([("Keep it", ""), (yes, "")], index=at, on_change=set_at, on_select=go), title=title, under=under, hints="A choose   B back")
+
+
+def delete_song(d, name: str) -> None:
+    """Take a song off the card, and what's not saved of it. If it's what's open, an empty one is there instead."""
+    app = d.app
+    app.autosave.settle()
+    try:
+        for path in (app.projects_dir / f"{name}.json", app.autosave.path(name)):
+            path.unlink(missing_ok=True)
+    except OSError as exc:
+        app.toast(f"It couldn't be deleted: {exc}", 5)
+        return
+    if app.settings.get("open_unsaved") == name:
+        app.settings["open_unsaved"] = None
+    if app.project_name == name:
+        d.fresh()
+        untouched(app, "New song")
+    app.toast(f"Deleted {name}")
+
+
+def untouched(app, name: str) -> None:
+    """What's open is a song nobody's changed yet: it's not kept until somebody does."""
+    app.history.clear()
+    app.project_name = unused(app, name)
+    app.autosave.dirty = False
 
 
 MENU_TABS = ("Track", "Song", "Files", "Prismo")
@@ -365,20 +421,17 @@ def Settings(d):
     def new():
         app.autosave.save()                     # what's open now can be come back to
         d.fresh()
-        app.history.clear()
-        app.project_name = unused(app, "New song")
+        untouched(app, "New song")
         app.pop()
 
     def demo():
         app.autosave.save()
         starter.write(d)
-        app.history.clear()
-        app.project_name = unused(app, "Night bus")
+        untouched(app, "Night bus")
         app.pop()
 
     def test():
-        check.start(d)
-        app.project_name = unused(app, check.NAME)
+        check.start(d, unused(app, check.NAME))
 
     def opened(path):
         app.pop()
@@ -442,8 +495,6 @@ def Settings(d):
             set_at(0)
         elif ev.button in ("LEFT", "RIGHT") and rows[at][3]:
             rows[at][3](1 if ev.button == "RIGHT" else -1)
-        elif ev.button in ("B", "MENU") and ev.kind == "press":
-            app.pop()
         elif ev.button == "START" and ev.kind == "press":
             d.toggle(False)
         else:

@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import akai
+import check
 import effects
 import flags
 import kits
@@ -144,6 +145,7 @@ class Desk(DeskSteps, DeskSounds, DeskDials):
         self.patient = False          # wait for what's done beside (tests)
         self.closed = False
         self.check = None             # the test song, while it's measured (check.py)
+        check.never_kept(self)
         self._handing = threading.Lock()
         self._tabled: dict = {}       # {slot: the wavetables and drawn LFOs its synth has now (tables.parts)}
         self._given: dict = {}        # {slot: {n: (file, note)}}: the recordings its drones have now

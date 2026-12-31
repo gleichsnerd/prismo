@@ -1827,6 +1827,63 @@ class Tracks(unittest.TestCase):
             self.press(*pressed.split())
             self.assertEqual(self.app.project_name, name)
 
+    def test_every_list_goes_back(self):
+        d = self.d
+        d.use(d.voices[1], "Monastery", "Drone")
+        self.app.save("One")
+        lists = (menu.Given(d), menu.Songs(d), menu.Guide(), menu.Extras(), menu.Files(d, "A file", (".wav",), lambda p: None), menu.Tables(d), menu.Effects(d),
+                 menu.Sounds(d), menu.Settings(d), menu.Sure("Sure?", "", "Yes", self.fail))
+        for one in lists:
+            d.col = 1 if one is lists[0] else 3
+            for button in ("B", "MENU"):
+                self.app.push(one)
+                self.app._draw(time.monotonic())
+                self.press(button)
+                self.assertEqual(len(self.app.screens), 1, (one, button))
+
+    def listed(self):
+        return [name for name, _how in menu.songs(self.app) if name != "settings"]      # (they share a folder here)
+
+    def test_a_song_is_deleted_once_its_been_asked(self):
+        for name in ("One", "Two", "Three"):
+            self.app.save(name)
+            time.sleep(.02)
+        self.d.touch()
+        self.app.autosave.save()                             # Three has changes that aren't saved, too
+        self.app.push(menu.Settings(self.d))
+        self.app.push(menu.Songs(self.d))
+        self.app._draw(time.monotonic())
+        self.press("DOWN", "X", "A")                         # it starts on keeping it
+        self.press("X", "DOWN", "B")
+        self.assertEqual(self.listed(), ["Three", "Two", "One"])
+        self.press("X", "DOWN", "A")
+        self.assertEqual(self.listed(), ["Three", "One"])
+        self.assertEqual(self.app.project_name, "Three")
+        self.press("UP", "X", "DOWN", "A")                   # the one that's open
+        self.assertEqual(self.listed(), ["One"])
+        self.assertEqual(self.app.project_name, "New song")
+        self.app.close()
+        self.assertEqual(self.listed(), ["One"])             # and it doesn't come back
+        self.assertIsNone(self.app.settings.get("open_unsaved"))
+
+    def test_the_last_song_can_be_deleted(self):
+        self.app.save("Only")
+        self.app.push(menu.Settings(self.d))
+        self.app.push(menu.Songs(self.d))
+        self.press("X", "DOWN", "A")
+        self.app._draw(time.monotonic())
+        self.assertEqual(self.listed(), [])
+        self.press("X", "B")
+        self.assertEqual(len(self.app.screens), 2)
+
+    def test_a_song_nobody_touched_isnt_kept(self):
+        for downs in (2, 3):                                 # New song, and the one it came with
+            self.app.push(menu.Settings(self.d))
+            self.press("R1", "R1", *["DOWN"] * downs, "A")
+            self.assertEqual(len(self.app.screens), 1)
+            self.app.autosave.save()
+            self.assertEqual(self.listed(), [])
+
     def test_every_hint_fits(self):
         """Pictures of buttons are wider than their names: none of the lines may run off the screen, or into the load."""
         font, room = self.app.theme.font("xs"), 492 - pages.HINT_AT
@@ -2210,6 +2267,53 @@ class Tracks(unittest.TestCase):
             self.assertIn(f"a recording, {name}", said)
         self.assertEqual(self.d.check.stage, "done")
         self.assertNotIn("a_type", self.d.voices[1].sound)         # the bass is a bass again
+
+    def test_the_test_song_is_never_saved(self):
+        self.blank()
+        self.press("A")
+        self.app.save("Mine")
+        self.press("DOWN", "A")                              # not saved yet
+        was, kept = self.song(), (self.app.projects_dir / "Mine.json").read_bytes()
+
+        def saves(c):
+            self.assertEqual(self.app.project_name, check.NAME)
+            self.app.save("Mine")
+            self.app.save()
+            self.d.touch()
+            self.assertFalse(self.app.autosave.save())
+            if c.said == 1:
+                self.d.stop()
+            return False
+        self.checked(saves)
+        self.assertEqual((self.app.project_name, self.song()), ("Mine", was))
+        self.assertEqual(self.listed(), ["Mine"])
+        self.assertEqual((self.app.projects_dir / "Mine.json").read_bytes(), kept)
+        self.app.save()                                      # and it can be saved again
+        self.assertNotEqual((self.app.projects_dir / "Mine.json").read_bytes(), kept)
+
+    def test_closing_during_the_test_song_comes_back_to_yours(self):
+        self.app.save("Saved")
+        self.app.project_name = "Mine"
+        self.d.touch()
+        check.start(self.d)
+        self.d.touch()
+        self.app.close()
+        self.assertEqual(self.listed(), ["Mine", "Saved"])
+        self.assertEqual(self.app.settings["open_unsaved"], "Mine")
+
+    def test_a_song_opened_during_the_test_song_stays_open(self):
+        self.app.save("Other")
+        self.app.save("Mine")
+        check.start(self.d, menu.unused(self.app, check.NAME))
+        self.d.check.frame()
+        self.app.push(menu.Settings(self.d))
+        self.app.push(menu.Songs(self.d))
+        self.press(*["DOWN"] * self.listed().index("Other"), "A")
+        for _ in range(3):
+            self.d.check.frame()
+        self.assertFalse(self.d.check.running)
+        self.assertEqual(self.app.project_name, "Other")
+        self.assertEqual(sorted(self.listed()), ["Mine", "Other"])
 
     def test_every_part_of_the_test_song_sounds(self):
         d = self.d

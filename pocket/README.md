@@ -42,13 +42,15 @@ firmware's ports folder. Either way, your sounds and songs there stay.
   one for everyone, or put another there, change the list in `app/flags.py`.
 - **The test song** (`app/check.py`; switch it on first) plays a part for each of the synth's dearer tricks, then all of them,
   and then a recording as each kind of wave. It takes a minute and a half, and writes what each took to a file in
-  `user/tests`: processor, late sound, frames, memory. START stops it. `user/perf.csv` has the same for ordinary playing,
+  `user/tests`: processor, late sound, frames, memory. START stops it. It's never saved, and the
+  song you had open comes back when it ends. `user/perf.csv` has the same for ordinary playing,
   a line a second, while Keep a log is on.
 - **The opening** (`app/splash.py`) is the logo on a board of dots, three seconds of it; any button skips it.
   `make splash` draws its dots from `../brand/make_brand.py`, and a test fails until it's done.
 - **What the buttons do** is along the bottom of every page, with the buttons drawn (`app/caps.py`). A hint is a line of
   text such as `"A put   hold A ^v move"`, and a test fails if one's too long for the screen.
-- **MENU** has four tabs, Track, Song, Files and Prismo, and L1 and R1 go between them.
+- **MENU** has four tabs, Track, Song, Files and Prismo, and L1 and R1 go between them. B or MENU goes
+  back from any list. X in "Open a song" deletes one, once you've said so.
 - **What you hear** is turned up on its way out (`app/heard.py`). WAVs, songs and sets are as they're mixed.
 - **[Pocketry](https://github.com/gleichsnerd/pocketry)** gives it the screens, buttons, sequencer and sound card. It's
   fetched into `build/` at the version in `pocketry.ref`.
