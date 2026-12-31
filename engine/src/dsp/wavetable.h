@@ -19,13 +19,6 @@ static inline int wt_offset(int level) { /* where a level starts inside a frame'
     return off;
 }
 
-static inline float wt_read(const float *t, int n, double ph) {
-    double x = ph * n;
-    int i0 = (int)x;
-    float fr = (float)(x - i0);
-    float a = t[i0 & (n - 1)], b = t[(i0 + 1) & (n - 1)];
-    return a + (b - a) * fr;
-}
 /* The level to read for a pitch: the longest whose harmonics all sit below Nyquist. */
 static inline int wt_level(float hz, float sr) {
     int level = 0;

@@ -506,11 +506,6 @@ class Desk:
         self.song_edit("pattern", lambda song: self.entry.patterns.update({t.name: p for t in voice.lanes}),
                        merge=("pattern", self.part, voice.i))
 
-    def new_pattern(self, voice: Voice) -> int | None:
-        """The first pattern nothing uses."""
-        busy = {self.pattern_of(voice, i) for i in range(len(self.seq.song))}
-        return next((p for p in range(PATTERNS) if p not in busy and not voice.used(p)), None)
-
     def set_mute(self, voice: Voice, on: bool) -> None:
         def do(song):
             for t in voice.lanes:
@@ -1246,7 +1241,7 @@ class Desk:
         with self.app.history.paused():
             for pid in {*new, *(was or {}).get("values", {})}:
                 self.params.set(f"{slot}.{pid}", new.get(pid, -1))
-        of = lambda f: f and (f["uid"], f["program"])                     # noqa: E731
+        of = lambda f: f and (f["uid"], f["program"])
         self.dialset[MIX] = min(self.dialset[MIX], 1 + (akai.pages(self.rack.get(fx["uid"])) if fx else 0))
         self.touch()
         if of(was) == of(fx):
@@ -1364,7 +1359,7 @@ class Desk:
                     t.stand_in = lambda step: ((slot, ready[k]) if (k := freeze.ask(step, voice.slot, self.music.transport.bpm, t.rate)) in ready
                                                else None)
                     self.app.toast(f"{voice.name} is frozen")
-            except Exception:  # noqa: BLE001 -- whatever went wrong, it plays live
+            except Exception:  # whatever went wrong, it plays live
                 log.exception("freeze")
                 voice.frozen = False
                 self.app.toast("It couldn't be frozen")
@@ -1688,7 +1683,7 @@ class Desk:
         self.become(v, {**v.sound, pid: value}, "recording", merge=("tape", v.i, pid))
 
     def _mix_dials(self, which: int) -> list:
-        val = lambda pid: self.params[pid].value                       # noqa: E731
+        val = lambda pid: self.params[pid].value
         if self.col == 7:
             echo = min(range(len(ECHO)), key=lambda i: abs(ECHO[i][0] - val("echo.sync")))
             return [Dial("Echo time", echo / 5, ECHO[echo][1]), Dial("Echo tail", effects.tail_of(self.params), percent(effects.tail_of(self.params))),

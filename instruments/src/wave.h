@@ -6,7 +6,6 @@
  *
  *   pi_wline      a fractional delay line (the bore)
  *   pi_reed       a reed's opening against the pressure across it
- *   pi_lip        lips as a tuned two-pole resonance (brass)
  *   pi_onepole    a one-pole lowpass (the bore's losses)
  *   pi_dcblock    removes the steady push of the breath
  *   pi_drift      a player's unsteadiness: slow random wander plus a
@@ -17,8 +16,6 @@
 
 #include "dsp.h"
 
-#include <string.h>
-
 #define PI_WLINE 4096 /* longest bore: about 12 Hz at 48 kHz */
 
 typedef struct {
@@ -26,7 +23,6 @@ typedef struct {
     int w;
 } pi_wline;
 
-static inline void pi_wline_clear(pi_wline *l) { memset(l, 0, sizeof(*l)); }
 /* what went in `d` samples ago (fractional, at least 1) */
 static inline float pi_wline_out(const pi_wline *l, float d) {
     d = clampf(d, 1.f, (float)PI_WLINE - 3.f);
@@ -62,21 +58,6 @@ static inline float pi_dcblock_run(pi_dcblock *d, float x) {
     float y = x - d->x1 + 0.995f * d->y1;
     d->x1 = x;
     d->y1 = y + TINY;
-    return y;
-}
-
-/* lips: a resonance at `hz` the pressure drives (STK Brass's lip filter) */
-typedef struct {
-    float x1, x2, y1, y2;
-} pi_lip;
-static inline float pi_lip_run(pi_lip *l, float x, float hz, float r, float sr) {
-    float a1 = -2.f * r * cosf(2.f * (float)M_PI * hz / sr), a2 = r * r;
-    float g = 0.5f - 0.5f * a2; /* unity-ish gain at the peak */
-    float y = g * (x - l->x2) - a1 * l->y1 - a2 * l->y2;
-    l->x2 = l->x1;
-    l->x1 = x;
-    l->y2 = l->y1;
-    l->y1 = y + TINY;
     return y;
 }
 

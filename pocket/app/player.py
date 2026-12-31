@@ -18,16 +18,6 @@ PACES = (1.0, 2.0, 3.0, 4.0, 6.0, 8.0)   # notes a beat
 DROP = 4.0                               # beats before the balls are dropped again
 MASK = (1 << 64) - 1
 
-# (key, beat, length) over four beats, for a sound that plays high and for a bass
-TUNES = {
-    "A tune": (((57, 0, .4), (60, .5, .4), (64, 1, .4), (67, 1.5, .4), (72, 2, .7), (67, 2.75, .2), (64, 3, .4), (60, 3.5, .4)),
-               ((33, 0, .7), (33, .75, .2), (45, 1.5, .4), (40, 2, .7), (43, 2.75, .2), (45, 3.25, .5))),
-    "Chords": (((57, 0, 1.8), (60, 0, 1.8), (64, 0, 1.8), (53, 2, 1.8), (57, 2, 1.8), (60, 2, 1.8)),
-               ((33, 0, 1.8), (40, 0, 1.8), (29, 2, 1.8), (36, 2, 1.8))),
-    "One note": (((57, 0, 3.2),), ((33, 0, 3.2),)),
-}
-TURN = 4.0
-
 
 def chance(a: int, b: int) -> float:
     """The same number for the same place, 0..1."""
@@ -224,12 +214,3 @@ class Player:
             WANDER: [("Speed", f"{1 / self.hop():.0f} a beat"), ("Daring", f"{d[1] * 100:.0f}%"), ("Rests", _share(d[2])),
                      ("Memory", again)],
         }[self.toy]
-
-
-def tune_notes(name: str, low: bool, start: float, end: float) -> list:
-    out = []
-    for rnd in range(math.floor(start / TURN), math.floor(end / TURN) + 1):
-        for key, at, length in TUNES[name][1 if low else 0]:
-            if start <= at + rnd * TURN < end:
-                out.append((key, at + rnd * TURN, length, .8))
-    return out

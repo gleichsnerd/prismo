@@ -1592,9 +1592,6 @@ fn color_of(hex: u32) -> Color {
     super::style::ink(Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
 }
 
-#[allow(unused)]
-const _ALIGN: alignment::Horizontal = alignment::Horizontal::Left;
-
 #[cfg(test)]
 mod tests {
     use super::*;

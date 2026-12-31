@@ -50,8 +50,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "python")]
-import sounds  # noqa: E402
-from prismo_engine import Synth  # noqa: E402
+import sounds
+from prismo_engine import Synth
 
 
 # -- reading ---------------------------------------------------------------------------
@@ -96,11 +96,11 @@ def _cbor(data: bytes):
         major, ai = b >> 5, b & 31
         if major == 7:
             if ai == 25:
-                v = unpack_from(">e", mv, pos)[0]; pos += 2; return v  # noqa: E702
+                v = unpack_from(">e", mv, pos)[0]; pos += 2; return v
             if ai == 26:
-                v = unpack_from(">f", mv, pos)[0]; pos += 4; return v  # noqa: E702
+                v = unpack_from(">f", mv, pos)[0]; pos += 4; return v
             if ai == 27:
-                v = unpack_from(">d", mv, pos)[0]; pos += 8; return v  # noqa: E702
+                v = unpack_from(">d", mv, pos)[0]; pos += 8; return v
             return {20: False, 21: True, 22: None, 23: None}.get(ai)
         n = arg(ai)
         if major == 0:
@@ -680,7 +680,7 @@ def shape_ir(path: Path, size: float, keep: float = 12.0, sr: float = 48000.0, d
         st = sounds.load(path, 60.0)
         ch = st.channels
         x = st.data.astype(np.float64)
-    except Exception:  # noqa: BLE001 -- no decoder or no numpy: the impulse as it is
+    except Exception:  # no decoder or no numpy: the impulse as it is
         return None
     peak = float(np.abs(x).max())
     if peak > 0:
@@ -870,7 +870,6 @@ def sfz_note(v: str) -> int:
 
 
 # -- effects: Serum's racks into Prism's ---------------------------------------------------------
-SPACE_FX = {"REVERB", "HALL", "DELAY", "CHORUS", "FLANGER", "PHASER", "DIMENSION", "FREQ SHIFT", "CONVOLVE"}
 FX_MIX_DEFAULT = {"REVERB": 0.25, "HALL": 0.25, "DELAY": 0.25, "CHORUS": 0.5, "FLANGER": 0.5, "PHASER": 0.5, "DIMENSION": 0.5,
                   "FREQ SHIFT": 0.5, "CONVOLVE": 0.25}
 # Serum's distortion modes as Prism's shapers (t409, t410): shape (0 tube, 1 soft, 2 hard, 3 diode,
@@ -1656,7 +1655,7 @@ class Convert:
         self.flevel_scale[k] = FLEVEL_ROUTE
         if lo is None:
             return
-        here, slope = lo, 0.0
+        here = lo
         for m in self.doc.values():
             if not (isinstance(m, dict) and m.get("destModuleTypeString") == "VoiceFilter" and
                     int(m.get("destModuleID", -1)) == k and m.get("destModuleParamName") == "kParamLevelOut"):
@@ -2224,29 +2223,6 @@ class Convert:
         self.values[f"{w}_octave"], self.values[f"{w}_semi"] = float(octave), float(clamp(total - 12 * octave, -12, 12))
         self.drop("from a macro to an oscillator's octave or semitone switch: set at the macro's step")
         return True
-
-    def main_share(self) -> float:
-        """How much of the voices goes straight on to the main rack: a source or a filter routed to
-        NONE reaches it only through the FX buses (electric piano sends everything that way)."""
-        def dest(i):
-            return pp(self.doc.get(f"RoutingSlot{i}")).get("kParamRoutingDest", ROUTE_DEFAULT.get(i, "kRoutingDestFilter"))
-        fmain = [0.0 if dest(5 + k) == "kRoutingDestNone" else 1.0 for k in (0, 1)]
-        num = den = 0.0
-        for i in range(5):
-            if not self.source_on(i):
-                continue
-            sh = self.src_share(i)
-            d = dest(i)
-            if d == "kRoutingDestNone":
-                m = 0.0
-            elif d == "kRoutingDestDirect":
-                m = 1.0
-            else:
-                b = clamp(pp(self.doc.get(f"RoutingSlot{i}")).get("kParamFilterBalance", 0.0) / 100, 0, 1)
-                m = (1 - b) * fmain[0] + b * fmain[1]
-            num += sh * m
-            den += sh
-        return clamp(num / den, 0, 1) if den > 0 else 1.0
 
     def src_share(self, i) -> float:
         """Roughly how much of the sound source i (A, B, C, noise, sub) makes: its volume (with

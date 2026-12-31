@@ -338,10 +338,6 @@ impl<M> canvas::Program<M> for Meter {
     }
 }
 
-pub fn color_hex(hex: u32) -> Color {
-    super::style::ink(Color::from_rgb8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8))
-}
-
 /// A sound's shape, bright as far as it's been heard.
 pub struct Wave {
     pub audio: std::sync::Arc<crate::pool::Audio>,
