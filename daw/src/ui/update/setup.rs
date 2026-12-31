@@ -54,9 +54,19 @@ impl App {
             Message::BluetoothJoin(device) => self.join_bluetooth(device, false),
             Message::BluetoothLeave => self.bluetooth_leave(),
             Message::BluetoothWake => self.bluetooth_wake(),
+            Message::Early(what, on) => self.switch_early(what, on),
             other => elsewhere(&other),
         }
         Task::none()
+    }
+
+    fn switch_early(&mut self, what: early::Early, on: bool) {
+        self.early.set(what, on);
+        match what {
+            early::Early::Network => self.net_tick(true),
+            early::Early::Modular => self.look_for_gear(),
+            early::Early::Film | early::Early::Parts => {}
+        }
     }
 
     fn look_for_audio(&mut self) -> Task<Message> {

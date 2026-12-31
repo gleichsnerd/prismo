@@ -143,11 +143,17 @@ impl App {
                 let soon = async { tokio::time::sleep(Duration::from_millis(80)).await };
                 return Task::perform(soon, |_| Message::DroppedAll);
             }
+            "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi"
+                if self.set.film.is_none() && !self.early.has(early::Early::Film) =>
+            {
+                self.status =
+                    "Films are an early feature. Switch them on in Setup, More settings, and drop it again".into();
+            }
             "mp4" | "mov" | "m4v" | "mkv" | "webm" | "avi" => return self.update(Message::FilmFile(p)),
             "mid" | "midi" => return self.update(Message::MidiFile(std::fs::read(&p).ok())),
             "prismo" | "json" | "als" | "dawproject" | "wish" => return self.update(Message::OpenPath(p)),
             _ => self.status =
-                "Prismo can take sound files, folders of them, SoundFonts and SFZ, films, MIDI files, Live sets, DAWprojects and its own"
+                "Prismo can take sound files, folders of them, SoundFonts and SFZ, MIDI files, Live sets, DAWprojects and its own"
                     .into(),
         }
 

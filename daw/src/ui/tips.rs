@@ -498,10 +498,12 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         AllFx(true) => ("Every effect there is, and motion for the knobs", ""),
         AllFx(false) => ("Only the ones most songs use", ""),
         InstGroup(_) => ("Every control this sound has, in groups", ""),
-        MoreTracks(true) => ("A group with one fader, an effect several tracks share, or a film to play to", ""),
+        MoreTracks(true) => ("A group with one fader, or an effect several tracks share", ""),
         MoreTracks(false) => ("Only what most songs need", ""),
         MoreSetup(true) => ("Buffer, sample rate, knobs, playing in time with others and more", ""),
         MoreSetup(false) => ("Only what most people need", ""),
+        Early(_, true) => ("Try it. It works, but it hasn't been tried enough yet", ""),
+        Early(_, false) => ("Put it away again. Songs that have it still play it", ""),
         UseDeck(_, true) => ("Put its pads, faders and lights to work", ""),
         UseDeck(_, false) => ("Leave it alone: it plays notes, like any keyboard", ""),
         MidiRefresh | MidiLook => ("Look again for MIDI keyboards and controllers", ""),
@@ -1062,6 +1064,7 @@ pub fn stays(m: &Message) -> bool {
             | Star(_)
             | TempoSmooth(_)
             | MoreSetup(_)
+            | Early(..)
             | MoreTracks(_)
     )
 }

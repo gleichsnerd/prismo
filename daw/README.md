@@ -6,7 +6,8 @@ it.
 
 ![The Timeline with the demo set](docs/timeline.png)
 
-**Status: 0.3.0.** What's here:
+**Status: 0.3.0.** What's here (four of these are marked *early*: they work, but haven't been tried enough yet, so
+they're off until you switch them on in Setup, More settings, Early features):
 
 - **Five views of one set.** *Arrange* (tracks, clips, automation lanes),
   *Mixer* (a strip per track, group, return and the master), *Stage* (the parts of
@@ -63,7 +64,7 @@ it.
 - **Real instruments**: two pianos, harpsichord, organ, harp, sax, recorder, harmonica, mallets
   and more, and two kits of real drums, recorded note by note and carried in the program. (They're
   from the Versilian Community Sample Library, CC0; `tools/recordings.py` makes the pack.)
-- **Sound over the network** with Live and anything else that has Link Audio: they can take
+- **Sound over the network** (*early*) with Live and anything else that has Link Audio: they can take
   in the song or any track, and audio tracks record theirs, put back in time.
 - **In time with others**: Ableton Link, coming in on their bar; or following the beat a
   drum machine or sequencer sends.
@@ -106,13 +107,13 @@ it.
 - **Without a mouse, or without seeing it**: F6 has Tab go round every control,
   Enter press it and the arrows turn it. VoiceOver, NVDA and Orca are told what
   each is called, does and is set to (through AccessKit; tried on Linux so far).
-- **Taking a recording apart**: right-click one, Turn it into, Its parts, for its
+- **Taking a recording apart** (*early*): right-click one, Turn it into, Its parts, for its
   drums, bass, voice and rest on four tracks. No trained model, so it's rougher
   than those that have one, but the four add up to just what was there.
-- **A film beside the timeline**, or in a window of its own, always where the song
+- **A film beside the timeline** (*early*), or in a window of its own, always where the song
   is. H.264 films need nothing else; with ffmpeg installed it shows nearly any,
   and can save the film again with your music.
-- **Modular synths**, by the spare outputs of a DC-coupled sound card: a volt an
+- **Modular synths** (*early*), by the spare outputs of a DC-coupled sound card: a volt an
   octave on the left, and on the right held, struck, how hard, or a shape.
 - **Files**: `.prismo` projects (plain text: JSON inside, so they diff and
   merge) with autosave and saved versions; `.wish` scripts. The Mac app and

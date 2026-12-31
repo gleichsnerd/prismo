@@ -216,3 +216,31 @@ fn setup_shows_what_matters() {
     app.audio_setup.buffer = Some(512);
     assert!(there(&mut app, "Buffer") && !there(&mut app, "Sample rate"));
 }
+
+/// What's still being tried isn't offered anywhere until it's switched on.
+#[test]
+fn early_features_wait_to_be_asked_for() {
+    use prismo_daw::ui::early::Early;
+    let mut app = App::new(Set::demo(), None, false);
+    let there = |app: &mut App, s: &'static str| {
+        let mut yes = false;
+        drive(app, |ui| yes = ui.find(s).is_ok());
+        yes
+    };
+    let film = |app: &mut App| {
+        let _ = app.update(Message::MoreTracks(true));
+        there(app, "Film\u{2026}")
+    };
+    let _ = app.update(Message::SetTab(Tab::Setup));
+    assert!(!there(&mut app, "Early features") && !film(&mut app));
+    let _ = app.update(Message::MoreSetup(true));
+    shot(&app, "early");
+    for e in Early::ALL {
+        assert!(!app.early.has(e) && there(&mut app, e.name()), "{e:?}");
+        let _ = app.update(Message::Early(e, true));
+        assert!(app.early.has(e));
+    }
+    assert!(film(&mut app));
+    let _ = app.update(Message::Early(Early::Film, false));
+    assert!(!film(&mut app));
+}
