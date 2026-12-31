@@ -17,7 +17,7 @@ or windows, so it can be saved, undone, compared and tested by itself.
 
 ## The sound
 
-`Player` in `audio/` runs on the audio thread: `player.rs` plays the song a block at a time, `track.rs` one track's part
+`Player` in `audio/` runs on the audio thread: `player/` plays the song a block at a time, `track.rs` one track's part
 of it, and `card.rs` is the sound card. It has its own copy of the song and is sent a new one whenever the song
 changes. **Nothing on that thread may allocate, free, lock or wait.** Whatever takes thought is worked out beforehand:
 
@@ -32,7 +32,7 @@ changes. **Nothing on that thread may allocate, free, lock or wait.** Whatever t
   the amp, pitch correction) are in `effects/`. Both call the C engines through `ffi.rs`, or a
   plugin through `clap_host.rs`, `vst3_host.rs` or `au_host.rs`.
 - `audio/past.rs` remembers where the song was a moment ago, for sound that's been held back so that every track is
-  heard together (`compensate` in `audio/player.rs` works out how long), or that's played early or late.
+  heard together (`compensate` in `audio/player/mod.rs` works out how long), or that's played early or late.
 - `cores.rs` shares the tracks among several cores.
 
 What's finished with is sent back to be freed by the window's thread.
@@ -48,8 +48,8 @@ happened, and the view is drawn again from `App` after each one.
 | `message.rs` | every message there is |
 | `update/` | what each message does, a file for each area |
 | `top_bar.rs`, `footer.rs` | the bars along the top and the bottom |
-| `arrange.rs`, `timeline.rs` | the track headers, and the clips beside them |
-| `clips.rs` | the grid of clips to start as you like |
+| `arrange.rs`, `timeline/` | the track headers, and the clips beside them |
+| `clips/` | the grid of clips to start as you like: filling its squares, recording into them, and going to the timeline and back |
 | `mixer.rs`, `stage.rs`, `score.rs` | the other views |
 | `studio/` | the Studio, a file for each of its pages; what its dials do to a sound is in `src/studio.rs` and `src/studio/` |
 | `panel/` | the bottom panel, a file for each of its pages; `panel/clip/` is the clip page |
