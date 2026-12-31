@@ -46,8 +46,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from serum_convert import (FILTER_TYPES, FX_TYPES, LOUDNESS, P_DESTS, P_SOURCES,
-                           clamp, loudness, norm_log, prism_defaults, safe)
+from serum import FILTER_TYPES, FX_TYPES, LOUDNESS, P_DESTS, P_SOURCES, clamp, loudness, norm_log, prism_defaults, safe
 
 
 # -- reading ---------------------------------------------------------------------------

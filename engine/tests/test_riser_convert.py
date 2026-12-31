@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import riser_convert as rc
-import serum_convert as sc
+import serum as sc
 
 
 def tfx(vals):

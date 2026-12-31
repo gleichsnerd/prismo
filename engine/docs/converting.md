@@ -19,7 +19,7 @@ For a Pocketry app, copy the folder into its user folder, under `presets/prism/`
 
 ## Converting Serum 2 presets
 
-`tools/serum_convert.py` reads
+`tools/serum_convert.py` (the work is in `tools/serum/`) reads
 `.SerumPreset` files (a JSON header, then the whole state as zstd-packed
 CBOR: `pip install zstandard`) and writes Prism patches with all of it:
 the three oscillators (wavetables, samples, multisamples from their
