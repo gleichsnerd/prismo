@@ -56,6 +56,7 @@ happened, and the view is drawn again from `App` after each one.
 | `roll.rs`, `grid.rs`, `warp.rs` | the clip page's three editors: notes, drum squares, recordings |
 | `menus.rs` | what a right-click opens |
 | `guide.rs`, `help.rs`, `palette/` | the first steps, the tour, and Find |
+| `places.rs` | what Find can take you to (tracks, clips, knobs, settings), going there with it lit up, and going back |
 | `tips.rs`, `say.rs` | what each control is and does, for tooltips and for screen readers |
 | `keys.rs` | every shortcut |
 | `splash.rs` | the opening, over the start screen; its logo is the Brick's, `pocket/app/splash.png` |
@@ -77,7 +78,8 @@ Add the message to `message.rs`, and the compiler asks for its area. Then the te
 
 - what it does in a few words, in `about` in `tips.rs`;
 - if it can be undone, what that step's called, in `step_name` in `said.rs`;
-- if it should be found by name, a line in `palette/commands.rs`.
+- if it should be found by name, a line in `palette/commands.rs`. (Knobs with a menu, and lines in Setup, are places Find
+  can go to: a new line in Setup or Song goes in the lists at the top of `places.rs` too.)
 
 ## The tests
 

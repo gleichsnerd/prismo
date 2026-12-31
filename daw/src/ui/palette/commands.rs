@@ -133,6 +133,7 @@ fn pages(list: &mut List) {
         ("Find a sound", Message::FindSound),
         ("Play notes with the computer keyboard", Message::TogglePiano),
         ("Tap the tempo", Message::Tap),
+        ("Go back to where you were before Find took you somewhere", Message::GoBack),
         ("Keyboard shortcuts", Message::Help(Some(ui::help::SHEET))),
         ("Sound and effects of the track", Message::SetTab(Tab::Devices)),
         ("Clip editor", Message::SetTab(Tab::Editor)),

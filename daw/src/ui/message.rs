@@ -917,6 +917,15 @@ pub enum Message {
     PaletteQuery(String),
     PaletteRun(usize),
     ClosePalette,
+    /// Where what's picked in Find is, rather than doing it.
+    PaletteWhere,
+    /// Somewhere in the window or the song, to be shown it.
+    GoTo(places::Place),
+    /// To where someone was before that.
+    GoBack,
+    /// Where what was looked for is; and time to look again.
+    Spotted(Option<say::Spotted>),
+    SpotLook,
     // Plugins
     ScanPlugins,
     PluginsFound(Vec<crate::clap_host::Info>),

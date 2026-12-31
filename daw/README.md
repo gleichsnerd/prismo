@@ -127,7 +127,9 @@ they're off until you switch them on in Setup, More settings, Early features):
   EQ Eight and Utility become Prismo's nearest. Live's other instruments and
   effects, and plugins, aren't brought: Prismo lists them when the set opens.
 - **Hardware and workflow**: choice of output, rate and buffer; MIDI input
-  over a wire or Bluetooth, MIDI learn and MPE; undo with named steps; the command palette (Cmd+K) and a sheet of shortcuts (?);
+  over a wire or Bluetooth, MIDI learn and MPE; undo with named steps; Find
+  (Cmd+K), which does anything by name and takes you to any track, clip, knob
+  or setting; a sheet of shortcuts (?);
   dark and paper themes; help (F1).
 
 | | |

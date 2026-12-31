@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! Find (Cmd/Ctrl+K): everything there is to do, by name, narrowed down as it's typed.
+//! Find (Cmd/Ctrl+K): everything there is to do and everywhere there is to go, by name,
+//! narrowed down as it's typed.
 
 mod commands;
 mod search;
@@ -8,10 +9,14 @@ mod words;
 
 use self::commands::Command;
 use self::search::Query;
+use super::places::Place;
 use super::{App, Message, Tab};
 
 /// How many are listed at once.
 pub const SHOWN: usize = 14;
+
+/// Of how many tracks that are named every last knob is looked through.
+const EVERY: usize = 4;
 
 /// A command: what it's called, its keys, and what it does.
 pub type Found = (String, String, Message);
@@ -50,6 +55,11 @@ pub fn matches(app: &App, query: &str) -> Vec<Found> {
     find(app, query).0
 }
 
+/// What a place is called here.
+pub fn called(app: &App, place: &Place) -> Option<String> {
+    app.place_name(place)
+}
+
 /// What can be done that's called this, for someone who looked for it among the sounds: the first few.
 pub fn instead(app: &App, query: &str) -> Vec<(String, Message)> {
     if app.offer.is_some() {
@@ -68,26 +78,44 @@ pub fn find(app: &App, typed: &str) -> (Vec<Found>, How) {
     if let Some((_, offered)) = &app.offer {
         return among_offered(offered, typed);
     }
-    let query = Query::new(typed);
+    let mut query = Query::new(typed);
     let mut all = commands::all(app, !typed.trim().is_empty());
+    // How a place is now takes some working out, and only the first few are to be seen.
+    let keyed = |(i, c): (usize, &Command)| match &c.1 {
+        Message::GoTo(_) if i >= SHOWN => (c.0.clone(), String::new(), c.1.clone()),
+        _ => with_keys(app, c),
+    };
     if query.is_empty() {
         let place = |name: &str| FIRST.iter().position(|f| name == *f || f.contains(' ') && name.starts_with(f));
         all.sort_by_key(|c| place(&c.0).unwrap_or(FIRST.len()));
+        // Where they've been comes before that: it's likely they're going back and forth.
+        let been: Vec<Command> = app.been_places().collect();
+        if !been.is_empty() {
+            all.splice(0..0, been);
+        }
+    } else {
+        query.of_tracks(app);
+        let places = app.all_places(&query.tracks[..query.tracks.len().min(EVERY)]);
+        all.extend(places.into_iter().filter_map(|p| Some((app.place_name(&p)?, Message::GoTo(p)))));
+    }
+    if let Some(bar) = a_bar(app, typed) {
+        let found = query.best(&all, How::Found).map_or(vec![], |f| f.0);
+        return ([&bar].into_iter().chain(found).enumerate().map(keyed).collect(), How::Found);
     }
     // By the words; then by words spelled nearly so; then by most of them.
     for how in [How::Found, How::Near, How::Lost] {
         match query.best(&all, how) {
-            Some((found, How::Found)) => return (found.into_iter().map(with_keys).collect(), How::Found),
+            Some((found, How::Found)) => return (found.into_iter().enumerate().map(keyed).collect(), How::Found),
             // Guesses are few: a long list of them is no help.
             Some((guesses, _)) => {
-                let few = guesses.into_iter().take(5).map(with_keys);
+                let few = guesses.into_iter().take(5).enumerate().map(keyed);
                 return (few.chain([in_browse(typed)]).collect(), How::Near);
             }
             None => {}
         }
     }
     let elsewhere = ELSEWHERE.iter().filter_map(|w| all.iter().find(|c| c.0.starts_with(w)));
-    ([in_browse(typed)].into_iter().chain(elsewhere.map(with_keys)).collect(), How::Lost)
+    ([in_browse(typed)].into_iter().chain(elsewhere.enumerate().map(keyed)).collect(), How::Lost)
 }
 
 /// What's to choose from is only what was offered: the drums to have instead, say.
@@ -102,7 +130,21 @@ fn among_offered(offered: &[Command], typed: &str) -> (Vec<Found>, How) {
     (found, how)
 }
 
-fn with_keys((name, does): &Command) -> Found {
+/// "Bar 9", or only 9, if the song has one.
+fn a_bar(app: &App, typed: &str) -> Option<Command> {
+    let typed = typed.trim().to_lowercase();
+    let n = typed.strip_prefix("go to ").unwrap_or(&typed);
+    let n: u32 = n.strip_prefix("bar ").unwrap_or(n).trim().parse().ok()?;
+    let last = crate::time::position(&app.set, app.set.length()).0;
+    let bar = Place::Bar(n);
+    (1..=last).contains(&n).then(|| Some((app.place_name(&bar)?, Message::GoTo(bar))))?
+}
+
+/// With its keys, or how things are there if it's somewhere to go.
+fn with_keys(app: &App, (name, does): &Command) -> Found {
+    if let Message::GoTo(p) = does {
+        return (name.clone(), app.place_now(p), does.clone());
+    }
     (name.clone(), super::tips::keys(super::keys::of(does).unwrap_or("")), does.clone())
 }
 

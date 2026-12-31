@@ -7,7 +7,8 @@ use iced::{Alignment, Element, Fill, Length};
 
 use super::early::Early;
 use super::panel::pick_sound;
-use super::say::{button, pick_list, slider, text_input};
+use super::places::Place;
+use super::say::{self, button, pick_list, slider, text_input};
 use super::style::*;
 use super::timeline::{self, ADD, LANE, LAST, ROW, RULER};
 use super::tips::{Icon, explained, icon, tip};
@@ -210,9 +211,9 @@ impl App {
                 continue;
             }
             heads = heads.push(match &r.lane {
-                None => super::say::group(
+                None => say::group(
                     self.set.track(r.track).map_or(String::new(), |t| format!("Track {}", t.name)),
-                    self.track_header(r.track),
+                    say::place(Place::Track(r.track), self.track_header(r.track)),
                 ),
                 Some(t) => {
                     super::say::group(timeline::target_name(&self.set, r.track, t), self.lane_header(r.track, t))
@@ -510,9 +511,9 @@ fn volume_and_pan<'a>(t: &Track) -> Element<'a, Message> {
         .width(52);
     let set_to = if t.volume <= -60.0 { "Silent".into() } else { format!("{:+.1}", t.volume) };
     row![
-        tip(volume, "Volume", "", Position::Bottom),
+        say::place(Place::Control(id, Target::Volume), tip(volume, "Volume", "", Position::Bottom)),
         text(set_to).size(11).font(MONO).color(DIM()).width(34),
-        tip(pan, "Pan: left or right", "", Position::Bottom),
+        say::place(Place::Control(id, Target::Pan), tip(pan, "Pan: left or right", "", Position::Bottom)),
     ]
     .spacing(6)
     .align_y(Alignment::Center)

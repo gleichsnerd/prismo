@@ -117,6 +117,16 @@ pub(super) const ALSO: &[(&str, &str)] = &[
     ("browse sounds", "instruments samples presets library loops"),
     ("mixer", "volume levels faders balance"),
     ("save", "keep store"),
+    ("volume:", "level fader loudness"),
+    ("pan:", "balance left right"),
+    ("play through:", "output speakers headphones soundcard device"),
+    ("record from:", "input microphone mic soundcard"),
+    ("play from:", "midi keyboard controller input"),
+    ("colours:", "theme dark light colors"),
+    ("size:", "text font zoom"),
+    ("computer:", "cpu cores"),
+    ("if one crashes:", "plugin sandbox"),
+    ("go back to where", "previous return last"),
 ];
 
 /// What people say when they want something, where the words by themselves would find something else

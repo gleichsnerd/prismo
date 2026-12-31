@@ -24,6 +24,7 @@ use iced::widget as w;
 use iced::{Element, Event, Length, Pixels, Rectangle, Renderer, Size, Theme, Vector};
 
 use super::Message;
+use super::places::Place;
 
 /// Iced's names for how these look, under the same names as the controls.
 pub mod button {
@@ -88,6 +89,8 @@ pub struct Talk {
     pub ask: Option<Ask>,
     /// The answer: messages, with words where there's a choice of them.
     pub answer: Option<Vec<(String, Message)>>,
+    /// Where Find would say it is, if it can go there.
+    pub place: Option<Place>,
 }
 
 impl Talk {
@@ -102,6 +105,7 @@ impl Talk {
             range: None,
             ask: None,
             answer: None,
+            place: None,
         }
     }
     /// With what pressing it does, if that's what's asked.
@@ -318,7 +322,11 @@ pub struct Reveal {
 }
 
 pub fn reveal(n: &Node) -> Reveal {
-    Reveal { walk: Walk::default(), at: n.bounds, scrolls: n.scrolls.clone() }
+    reveal_at(n.bounds, &n.scrolls)
+}
+
+pub fn reveal_at(at: Rectangle, scrolls: &[u32]) -> Reveal {
+    Reveal { walk: Walk::default(), at, scrolls: scrolls.to_vec() }
 }
 
 /// How far to go for `at..at + long` to be in `from..from + wide`, with a little to spare.
@@ -403,6 +411,86 @@ impl Operation<Vec<(String, Message)>> for Do {
     }
 }
 
+/// What's looked for in the window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sought {
+    Place(Place),
+    /// The button that does this, as the message is written out.
+    Press(String),
+}
+
+/// Where it was found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spotted {
+    pub at: Rectangle,
+    /// As much of it as isn't scrolled out of sight.
+    pub seen: Option<Rectangle>,
+    pub scrolls: Vec<u32>,
+}
+
+/// Goes through the window for one thing.
+pub struct Find {
+    walk: Walk,
+    sought: Sought,
+    /// What's scrolled is only seen in these, one inside another; and the one just come to.
+    frames: Vec<Rectangle>,
+    coming: Rectangle,
+    found: Option<Spotted>,
+}
+
+pub fn find(sought: Sought) -> Find {
+    Find { walk: Walk::default(), sought, frames: vec![], coming: Rectangle::default(), found: None }
+}
+
+impl Find {
+    fn note(&mut self, bounds: Rectangle) {
+        if self.found.is_none() {
+            let at = bounds - self.walk.shift;
+            let seen = self.frames.iter().try_fold(at, |r, f| r.intersection(f));
+            self.found = Some(Spotted { at, seen, scrolls: self.walk.scrolls.clone() });
+        }
+    }
+}
+
+impl Operation<Option<Spotted>> for Find {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Option<Spotted>>)) {
+        let by = self.walk.enter();
+        if by.is_some() {
+            self.frames.push(self.coming);
+        }
+        operate(self);
+        if by.is_some() {
+            self.frames.pop();
+        }
+        self.walk.leave(by);
+    }
+    fn scrollable(&mut self, _: Option<&Id>, bounds: Rectangle, _: Rectangle, by: Vector, _: &mut dyn Scrollable) {
+        self.coming = bounds - self.walk.shift;
+        self.walk.comes(by);
+    }
+    fn custom(&mut self, _: Option<&Id>, bounds: Rectangle, state: &mut dyn Any) {
+        if let Some(Here(p)) = state.downcast_ref::<Here>() {
+            if matches!(&self.sought, Sought::Place(s) if s == p) {
+                self.note(bounds);
+            }
+            return;
+        }
+        let Some(t) = state.downcast_mut::<Talk>() else { return };
+        match &self.sought {
+            Sought::Place(s) if t.place.as_ref() == Some(s) => self.note(bounds),
+            Sought::Press(does) => match t.answer.take() {
+                Some(a) if a.iter().any(|(_, m)| format!("{m:?}") == *does) => self.note(bounds),
+                None if self.found.is_none() && t.role == Role::Button && !t.off => t.ask = Some(Ask::Press),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    fn finish(&self) -> Outcome<Option<Spotted>> {
+        Outcome::Some(self.found.clone())
+    }
+}
+
 /// Gathers the words inside something.
 #[derive(Default)]
 struct Words(Vec<String>);
@@ -430,7 +518,12 @@ enum Tells<'a> {
     Row,
     /// It's all there is.
     Whole,
+    /// It's somewhere Find can go to.
+    Here(Place),
 }
+
+/// What says where it is.
+struct Here(Place);
 
 thread_local! {
     /// Whether a click with Ctrl held is a right click, as Macs have it (but nobody tells iced).
@@ -518,6 +611,11 @@ pub fn whole<'a>(inner: impl Into<Element<'a, Message>>) -> Element<'a, Message>
 /// A row that scrolls sideways, and does by an ordinary mouse's wheel, which only goes up and down.
 pub fn sideways<'a>(inner: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     said(inner, Tells::Row)
+}
+
+/// Somewhere Find can go to.
+pub fn place<'a>(at: Place, inner: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    said(inner, Tells::Here(at))
 }
 
 /// What's in front of everything else.
@@ -650,6 +748,10 @@ impl Widget<Message, Theme, Renderer> for Said<'_> {
         let bounds = layout.bounds();
         match &self.tells {
             Tells::Row | Tells::Whole => self.inner.as_widget_mut().operate(tree, layout, renderer, op),
+            Tells::Here(place) => {
+                op.custom(None, bounds, &mut Here(place.clone()));
+                self.inner.as_widget_mut().operate(tree, layout, renderer, op);
+            }
             Tells::Around(role, name) => {
                 op.custom(None, bounds, &mut Talk::new(*role, name.clone()));
                 op.traverse(&mut |op| self.inner.as_widget_mut().operate(tree, layout, renderer, op));

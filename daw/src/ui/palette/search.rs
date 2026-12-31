@@ -6,6 +6,8 @@
 use super::How;
 use super::commands::Command;
 use super::words::{ALSO, ASKED};
+use crate::ui::places::Place;
+use crate::ui::{App, Message};
 
 /// What's only there to make a sentence of it, if there's more.
 const SMALL: &str = "how do i the a an my to can it this is there with of in on for me and or at some please want need \
@@ -17,6 +19,8 @@ const NEW_TRACK: &str = "new track: ";
 pub(super) struct Query {
     typed: String,
     words: Vec<String>,
+    /// The tracks it's likely about: the chosen one, and any it names.
+    pub tracks: Vec<u64>,
 }
 
 impl Query {
@@ -25,7 +29,31 @@ impl Query {
         let words: Vec<String> = typed.split_whitespace().map(String::from).collect();
         let small = |w: &String| SMALL.split_whitespace().any(|s| s == w);
         let telling: Vec<String> = words.iter().filter(|w| !small(w)).cloned().collect();
-        Query { words: if telling.is_empty() { words } else { telling }, typed }
+        Query { words: if telling.is_empty() { words } else { telling }, typed, tracks: vec![] }
+    }
+
+    pub fn of_tracks(&mut self, app: &App) {
+        let named = |name: &str| {
+            let name = name.to_lowercase();
+            self.words.iter().any(|w| w.chars().count() > 2 && parts(&name).any(|x| x.starts_with(w)))
+        };
+        let all = app.set.tracks.iter().chain([&app.set.master]);
+        self.tracks = all.filter(|t| app.track == Some(t.id) || named(&t.name)).map(|t| t.id).collect();
+    }
+
+    /// Whether it's a knob or an effect of some track nobody's asked about (there may be one on each), or
+    /// one that only has the words in where it is.
+    fn is_far(&self, name: &str, m: &Message, how: How) -> bool {
+        let Message::GoTo(p) = m else { return false };
+        let far = |t| !self.tracks.contains(&t) || self.words_named(name, how) == 0;
+        !self.is_empty() && p.part_of().is_some_and(far)
+    }
+
+    /// Whether it's a track, a clip or a knob, and its whole name was typed. (An effect's name is as likely
+    /// to be for adding another.)
+    fn is_named(&self, name: &str, m: &Message) -> bool {
+        matches!(m, Message::GoTo(Place::Track(_) | Place::Clip(_) | Place::Control(..)))
+            && before_colon(name) == self.typed.trim()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -39,13 +67,14 @@ impl Query {
         if scored.is_empty() && !self.is_known() {
             return None;
         }
-        scored.sort_by_key(|(misses, (name, _))| {
+        scored.sort_by_cached_key(|(misses, (name, does))| {
             let name = name.to_lowercase();
             // Of two as good, the one it's the name of, not only in what's said about it. And of
             // those, the one with the very word: a key before a keyboard.
             let unnamed = self.words.len() - self.words_named(&name, how);
             let inexact = self.words.len() - self.words.iter().filter(|w| parts(&name).any(|x| x == *w)).count();
-            (!self.is_called(&name), *misses, unnamed, inexact)
+            let called = self.is_called(&name) || self.is_named(&name, does);
+            (self.is_far(&name, does, how), !called, *misses, unnamed, inexact)
         });
         // What was meant, if it's known, before what the words alone would find.
         let mut found = self.meant(all);

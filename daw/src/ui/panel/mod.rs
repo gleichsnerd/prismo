@@ -26,6 +26,7 @@ pub(super) use self::setup::SAME;
 use self::sound::plugin_key;
 use super::arrange::{color, small};
 use super::grid::Hit;
+use super::places::Place;
 use super::roll;
 use super::say::{button, pick_list, slider, text_input};
 use super::style::*;
@@ -180,8 +181,6 @@ fn heading<'a>(t: &'static str) -> Element<'a, Message> {
 
 /// A setting: its name, its control, and what to know about it.
 pub(super) fn line<'a>(name: &'static str, what: Element<'a, Message>, words: &'static str) -> Element<'a, Message> {
-    row![text(name).size(12).font(SANS).color(TEXT()).width(110), what, dim(words),]
-        .spacing(10)
-        .align_y(Alignment::Center)
-        .into()
+    let line = row![text(name).size(12).font(SANS).color(TEXT()).width(110), what, dim(words),];
+    say::place(Place::Setting(Tab::Setup, name), line.spacing(10).align_y(Alignment::Center))
 }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Find (Cmd+K) takes you to things as well as doing them. Type the name of a track, a clip, a knob, an effect or a
+  setting, or "bar 9", and press Enter: the right page opens, it scrolls into sight and it's lit up for a moment. How
+  each knob is set shows beside its name. For what Find does by itself, press Tab in place of Enter to be shown where
+  its button is, without pressing it. Cmd+B goes back to where you were, and the places you've been are first when Find
+  opens.
 - Prismo opens with its logo on a board of dots: light comes in, the prism splits it, and the colours leave the name
   behind. It takes three seconds and gives way to the start screen; a click or a key goes straight there, and a song
   opened from its file never waits for it. It's the one the Brick has.

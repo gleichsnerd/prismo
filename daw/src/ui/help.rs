@@ -19,7 +19,8 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
          “Stage” and “Code”. Change something in one, and it's changed in all of them.\n\n\
          The panel along the bottom shows whatever you're working on: a track's “Sound & effects”, the “Clip” \
          that's open, or things to add from “Browse”. Press Tab to hide it, and again to have it back.\n\n\
-         Looking for something? Press “Find” and type what you want to do.",
+         Looking for something? Press “Find” and type what you want to do, or the name of a track, a clip or a knob: \
+         it takes you there.",
         Some(View::Arrange),
     ),
     (
