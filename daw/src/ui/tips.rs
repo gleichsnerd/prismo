@@ -410,6 +410,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         SnapshotRemove(_) => ("Forget this mix", ""),
         ScriptRun => ("Run the script. Running it again swaps loops over in time", ""),
         ScriptStop => ("Stop the script's loops", ""),
+        Suggest(_) => ("Hear what this sounds like before you choose it", ""),
         CodeLine(..) => ("Go to the line that's gone wrong", ""),
         ScriptBake => ("Write what the script plays into clips you can edit", ""),
         SaveWish(_) => ("Save this script as a file", ""),

@@ -594,6 +594,7 @@ fn area(message: &Message) -> Area {
         | M::ScriptStop
         | M::ScriptBake
         | M::CodeLine(..)
+        | M::Suggest(..)
         | M::ReplInput(..)
         | M::ReplRun => Area::Scripts,
     }

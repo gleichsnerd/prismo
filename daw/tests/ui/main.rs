@@ -22,6 +22,7 @@ mod sounds;
 mod start;
 mod studio;
 mod tracks;
+mod writing;
 
 use iced::{Point, Settings, Size, mouse};
 use iced_test::simulator::Simulator;

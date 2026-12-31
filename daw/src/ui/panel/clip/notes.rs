@@ -190,14 +190,8 @@ impl App {
 
     /// The clip as code, to change it that way.
     fn code_box(&self) -> Element<'_, Message> {
-        let code = iced::widget::text_editor(&self.clip_code)
-            .id(update::scripts::CLIP_CODE)
-            .on_action(Message::ClipCode)
-            .font(MONO)
-            .size(12)
-            .height(96);
         let line = row![
-            say::page("This clip's notes as Wish", &self.clip_code, code),
+            self.code_editor(true, 96.0),
             column![
                 small("Write the notes", true, MINT(), Message::ClipRun(false)),
                 small("Again", false, VIOLET(), Message::ClipRun(true)),

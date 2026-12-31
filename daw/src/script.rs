@@ -332,6 +332,11 @@ pub fn note_name(k: u8) -> String {
     format!("{}{}", N[k as usize % 12], k as i32 / 12 - 2)
 }
 
+/// And the note a name's of.
+pub fn note_key(name: &str) -> Option<u8> {
+    (0..=127).find(|k| note_name(*k) == name)
+}
+
 /// The song as a Wish script that builds it again: its tracks, devices, markers, and each
 /// section's clips. Sections are the stretches between markers. Audio clips can't be
 /// written as Wish, so they're named in comments.

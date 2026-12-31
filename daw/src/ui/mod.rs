@@ -66,6 +66,7 @@ pub mod waves;
 pub mod why;
 pub mod widgets;
 mod windows;
+pub mod writing;
 
 use arranging::*;
 pub use bluetooth::Air;
@@ -442,6 +443,8 @@ pub struct App {
     pub script_trouble: Option<Trouble>,
     pub clip_trouble: Option<Trouble>,
     pub loops: Vec<String>,
+    /// What could be written next, while there's code being written.
+    pub suggest: Option<writing::Suggest>,
 }
 
 /// Where the pointer last was in the window, for menus that open under it.
@@ -728,6 +731,7 @@ impl App {
             repl: String::new(),
             script_log: Vec::new(),
             script_trouble: None,
+            suggest: None,
             clip_trouble: None,
             loops: Vec::new(),
         };

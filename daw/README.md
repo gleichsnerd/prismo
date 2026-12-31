@@ -99,8 +99,8 @@ they're off until you switch them on in Setup, More settings, Early features):
   drawn into lanes; mix snapshots that launch like sections.
 - **Modulation**: LFOs, envelopes, followers, step sequences and Wish shapes on
   any control.
-- **Wish**: a script per set, live loops, a REPL, controller scripts
-  (`midi.cc(21, ...)`), five lessons in the help.
+- **Wish**: a script per set, live loops, a REPL, coloured code with suggestions
+  as you type, controller scripts (`midi.cc(21, ...)`), five lessons in the help.
 - **Sounds of its own**: 644 drum hits, basses, notes, chords, textures, effects
   and loops in fourteen styles, which Prismo plays and records itself (Browse,
   Samples; or `--library FOLDER`). Nothing's downloaded, and they're free to use

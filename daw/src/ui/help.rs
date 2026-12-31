@@ -174,17 +174,17 @@ fn reference<'a>() -> Element<'a, Message> {
                 .into()
             });
             let says = column![
-                text(e.how).size(13).font(MONO).color(TEXT()),
+                super::writing::coloured(e.how, 13.0),
                 text(e.what).size(13).font(SANS),
                 iced::widget::Column::with_children(options).spacing(2),
             ];
-            let example = container(text(e.example).size(12).font(MONO).color(DIM()))
-                .padding([7, 10])
-                .width(Fill)
-                .style(|_| iced::widget::container::Style {
-                    background: Some(iced::Background::Color(LANE_BG())),
-                    border: iced::Border { color: LINE(), width: 1.0, radius: 6.0.into() },
-                    ..Default::default()
+            let example =
+                container(super::writing::coloured(e.example, 12.0)).padding([7, 10]).width(Fill).style(|_| {
+                    iced::widget::container::Style {
+                        background: Some(iced::Background::Color(LANE_BG())),
+                        border: iced::Border { color: LINE(), width: 1.0, radius: 6.0.into() },
+                        ..Default::default()
+                    }
                 });
             c = c.push(row![says.spacing(4).width(Fill), example].spacing(18));
         }

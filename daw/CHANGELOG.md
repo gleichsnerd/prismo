@@ -16,6 +16,10 @@
   opened from its file never waits for it. It's the one the Brick has.
 - In the Studio, In time and Draw it no longer get squeezed away in a smaller window: below 1440 across, the ways a dial
   can move are a list.
+- Wish is written in colour, in the Wish tab and in a clip's code, and what could come next is listed as you type:
+  functions with what they do and an example, their options, and your own tracks, sounds, effects and controls. Up and
+  Down play a sound or a note as you come to it, and Enter writes it. Ctrl+Space brings the list up anywhere.
+- Cmd+Enter runs the script while you're writing in it, where it used to begin a new line.
 
 ## 0.3.0
 
