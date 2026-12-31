@@ -78,7 +78,7 @@ fn one_records_the_other_over_the_network() {
             state = 1;
         }
         if state == 1 && began.elapsed() > Duration::from_millis(3270) {
-            g.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
+            g.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
             state = 2;
         }
         got.extend(std::iter::from_fn(|| g.audio.pop().ok()));

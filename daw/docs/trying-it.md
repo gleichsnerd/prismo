@@ -55,7 +55,8 @@ the screen and the line at the bottom of the window say most of it.
 - [ ] In an empty song, *Record*, then the red button. The Mac asks about the microphone once.
 - [ ] Say no to that (or switch it off in System Settings). Within a few seconds, the line at the
       bottom says it can't hear anything.
-- [ ] Sing over the demo from the middle. There's a bar to come in on, with no jump and no click.
+- [ ] Sing over the demo from the middle. Four clicks with the song silent, then the song and the
+      recording start together.
 - [ ] Played back, your voice is in time with the song.
 - [ ] Sing it again in the same place. The last try is quiet meanwhile, and the new one plays after.
       Double-click the clip to go back to the one before.

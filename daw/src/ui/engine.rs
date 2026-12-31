@@ -611,7 +611,8 @@ impl App {
         let Some(p) = &mut self.player else { return };
         p.collect();
         let was = std::mem::replace(&mut self.playhead, p.shared.beat());
-        if self.recording && self.playhead < was - 0.01 {
+        // Back at the start of the loop. (Going back for the bar before a recording isn't that.)
+        if self.recording && self.playhead < was - 0.01 && p.shared.recording() {
             self.rec_rounds += 1;
         }
         if !self.recording {
@@ -648,7 +649,7 @@ impl App {
         // The count's over
         if self.recording
             && self.rec_from.is_some_and(|f| self.playhead >= f)
-            && (self.status.ends_with(THEN_PLAY) || self.status == RUN_UP)
+            && (self.status.ends_with(THEN_PLAY) || self.status.ends_with(THEN_SING))
         {
             self.status = self.recording_line();
         }

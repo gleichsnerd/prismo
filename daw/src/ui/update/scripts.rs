@@ -4,23 +4,62 @@
 
 use super::super::*;
 use super::elsewhere;
+use crate::ui::writing::{self, Pick, Suggest};
 
 /// The two places code is written, by the names they're found by.
 pub(in crate::ui) const SCRIPT: &str = "script";
 pub(in crate::ui) const CLIP_CODE: &str = "clip code";
 
+/// What becomes of the list of what could come next, once something's been done to the code.
+#[derive(Clone, Copy, PartialEq)]
+enum Next {
+    /// A letter more: it's looked for.
+    Look,
+    /// A letter fewer: only if it was there already.
+    LookAgain,
+    Leave,
+    Close,
+}
+
+impl Next {
+    fn after(a: &iced::widget::text_editor::Action) -> Next {
+        use iced::widget::text_editor::{Action, Edit};
+        match a {
+            Action::Edit(Edit::Insert(_)) => Next::Look,
+            Action::Edit(Edit::Backspace) => Next::LookAgain,
+            Action::Scroll { .. } => Next::Leave,
+            _ => Next::Close,
+        }
+    }
+}
+
 impl App {
     pub(super) fn scripts_message(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ClipWish => self.write_clip_as_wish(),
-            Message::ClipCode(a) => self.clip_code.perform(a),
-            Message::ClipRun(again) => self.run_clip_script(again),
+            Message::ClipCode(a) => {
+                let how = Next::after(&a);
+                self.clip_code.perform(a);
+                self.suggest_next(true, how);
+            }
+            Message::ClipRun(again) => {
+                self.suggest = None;
+                self.run_clip_script(again);
+            }
             Message::SaveWish(src) => return self.save_script(src),
             Message::UseScript(src) => self.use_script(src),
             Message::WishOpen => return self.open_script_dialog(),
             Message::WishFile(p) => self.open_script(p),
-            Message::ScriptEdit(action) => self.edit_script(action),
-            Message::ScriptRun => self.run_script(),
+            Message::ScriptEdit(action) => {
+                let how = Next::after(&action);
+                self.edit_script(action);
+                self.suggest_next(false, how);
+            }
+            Message::Suggest(pick) => return self.pick_suggestion(pick),
+            Message::ScriptRun => {
+                self.suggest = None;
+                self.run_script();
+            }
             Message::ScriptStop => self.stop_script(),
             Message::ScriptBake => self.bake_script(),
             Message::CodeLine(clip, line) => return self.go_to_line(clip, line),
@@ -29,6 +68,122 @@ impl App {
             other => elsewhere(&other),
         }
         Task::none()
+    }
+
+    fn suggest_next(&mut self, clip: bool, how: Next) {
+        match how {
+            Next::Leave => {}
+            Next::Look => self.look_for_next(clip, false),
+            Next::LookAgain if self.suggest.is_some() => self.look_for_next(clip, false),
+            Next::LookAgain | Next::Close => self.suggest = None,
+        }
+    }
+
+    /// See what could be written where the caret is.
+    fn look_for_next(&mut self, clip: bool, asked: bool) {
+        let code = if clip { &self.clip_code } else { &self.editor };
+        let now = code.cursor();
+        let (line, column) = (now.position.line, now.position.column);
+        let song = writing::Song { app: self, clip };
+        // (A selection's about to be written over, so there's no telling.)
+        let found = now.selection.is_none().then(|| code.text());
+        let found = found.and_then(|text| wish::suggest::suggest(&text, line, column, &song, asked));
+        self.suggest = found.map(|found| {
+            let text = code.line(line).map(|l| l.text.into_owned()).unwrap_or_default();
+            let back = text.get(found.from..column).map_or(0, |t| t.chars().count());
+            Suggest { clip, line, column, found, at: 0, top: 0, back, heard: false }
+        });
+    }
+
+    fn pick_suggestion(&mut self, pick: Pick) -> Task<Message> {
+        if let Pick::Open(clip) = pick {
+            self.look_for_next(clip, true);
+            return Task::none();
+        }
+        let Some(s) = &mut self.suggest else { return Task::none() };
+        match pick {
+            Pick::Open(_) => {}
+            Pick::Look(i) => s.go(i),
+            Pick::Scroll(by) => s.scroll(by),
+            Pick::Step(by) => {
+                // One at a time it goes round. A pageful stops at the end.
+                let last = s.found.all.len() as i32 - 1;
+                let to = s.at as i32 + by;
+                s.go(match by {
+                    1 if to > last => 0,
+                    -1 if to < 0 => last,
+                    _ => to.clamp(0, last),
+                } as usize);
+                return self.hear_suggestion();
+            }
+            Pick::Hear => return self.hear_suggestion(),
+            Pick::Take(i) => return self.take_suggestion(i),
+            Pick::Close => {
+                let heard = s.heard;
+                self.suggest = None;
+                if heard {
+                    return self.update(Message::Hear(None));
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// The one that's picked out, if it's something to hear: a sound, or a note on its track.
+    fn hear_suggestion(&mut self) -> Task<Message> {
+        let Some(s) = &mut self.suggest else { return Task::none() };
+        let one = &s.found.all[s.at];
+        if let Some(what) = writing::sound_of(one) {
+            s.heard = true;
+            return self.update(Message::Hear(Some(what)));
+        }
+        if one.sort == wish::suggest::Sort::Note {
+            let on = match &s.found.track {
+                Some(name) => self.set.tracks.iter().find(|t| t.name == *name).map(|t| t.id),
+                None => self.track,
+            };
+            if let (Some(track), Some(key)) = (on, crate::script::note_key(&one.name)) {
+                self.sound_note(track, key);
+            }
+        }
+        // What was being heard isn't what's picked out now.
+        if std::mem::take(&mut self.suggest.as_mut().unwrap().heard) {
+            return self.update(Message::Hear(None));
+        }
+        Task::none()
+    }
+
+    /// Write one of them, in place of what there was of it.
+    fn take_suggestion(&mut self, i: usize) -> Task<Message> {
+        use iced::widget::text_editor::{Action, Cursor, Edit, Position};
+        let Some(s) = self.suggest.take() else { return Task::none() };
+        let Some(one) = s.found.all.get(i) else { return Task::none() };
+        let code = if s.clip { &mut self.clip_code } else { &mut self.editor };
+        // Other code may have been brought in since.
+        if code.cursor().position != (Position { line: s.line, column: s.column }) {
+            return Task::none();
+        }
+        // Lines after the first go in as far as this one does.
+        let text = code.line(s.line).map(|l| l.text.into_owned()).unwrap_or_default();
+        let margin = &text[..text.len() - text.trim_start().len()];
+        let written = one.text.replace('\n', &format!("\n{margin}"));
+        let before = one.text[..one.caret].replace('\n', &format!("\n{margin}"));
+        let at = |column| Position { line: s.line, column };
+        let selection = (s.found.from != s.found.to).then(|| at(s.found.from));
+        code.move_to(Cursor { position: at(s.found.to), selection });
+        code.perform(Action::Edit(Edit::Paste(Arc::new(written))));
+        let position = match before.rsplit_once('\n') {
+            Some((lines, last)) => Position { line: s.line + lines.matches('\n').count() + 1, column: last.len() },
+            None => at(s.found.from + before.len()),
+        };
+        code.move_to(Cursor { position, selection: None });
+        if !s.clip {
+            self.set.script = self.editor.text();
+            self.dirty = true;
+        }
+        // What goes in its brackets is next.
+        self.look_for_next(s.clip, false);
+        if s.heard { self.update(Message::Hear(None)) } else { Task::none() }
     }
 
     fn write_clip_as_wish(&mut self) {

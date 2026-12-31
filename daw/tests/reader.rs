@@ -12,19 +12,33 @@ use prismo_daw::ui::keys::Act;
 use prismo_daw::ui::say::{self, Ask, Node, Role};
 use prismo_daw::ui::{App, Message, Tab, View};
 
-fn through<T>(app: &App, mut op: impl Operation<T>) -> T {
+fn through<T>(app: &App, op: impl Operation<T>) -> T {
+    through_at(app, iced::Size::new(1480.0, 940.0), op)
+}
+
+fn through_at<T>(app: &App, size: iced::Size, mut op: impl Operation<T>) -> T {
     let mut renderer = iced_test::futures::futures::executor::block_on(<iced::Renderer as Headless>::new(
         prismo_daw::ui::style::SANS,
         13.0.into(),
         Some("tiny-skia"),
     ))
     .expect("a renderer");
-    let mut ui = UserInterface::build(app.view(), iced::Size::new(1480.0, 940.0), Cache::new(), &mut renderer);
+    let mut ui = UserInterface::build(app.view(), size, Cache::new(), &mut renderer);
     ui.operate(&renderer, &mut black_box(&mut op));
     match op.finish() {
         Outcome::Some(t) => t,
         _ => panic!("it came back with nothing"),
     }
+}
+
+/// Words are as wide as they are in the window: without its own fonts, others are measured in their place.
+fn own_fonts() {
+    let settings = iced::Settings {
+        fonts: prismo_daw::ui::style::FONTS.iter().map(|f| (*f).into()).collect(),
+        default_font: prismo_daw::ui::style::SANS,
+        ..Default::default()
+    };
+    drop(iced_test::simulator::Simulator::<Message>::with_settings(settings, iced::widget::Space::new()));
 }
 
 fn look(app: &App) -> Vec<Node> {
@@ -758,6 +772,7 @@ fn op_of(op: &mut say::Reveal) -> impl Operation + '_ {
 /// Whatever size the window is, every button's all there: none off the edge, none squeezed.
 #[test]
 fn every_button_has_its_room() {
+    own_fonts();
     let look_at = |app: &App, size: iced::Size| -> Vec<Node> {
         let mut renderer = iced_test::futures::futures::executor::block_on(<iced::Renderer as Headless>::new(
             prismo_daw::ui::style::SANS,
@@ -1117,4 +1132,29 @@ fn find_shows_where_a_button_is() {
     assert!(show(&mut app, "take out the first bar").is_none());
     assert!(app.tab == Tab::Browse && app.status.contains("no button"), "{}", app.status);
     assert!(app.set == was);
+}
+
+/// Whichever dial it's for, all that can move it fits on its line, to the last word.
+#[test]
+fn what_moves_a_dial_has_its_room() {
+    own_fonts();
+    let mut app = App::new(Set::demo(), None, false);
+    app.track = Some(app.set.tracks[0].id);
+    let _ = app.update(Message::SetView(View::Studio));
+    let mut bad = vec![];
+    for dial in 0..5 {
+        let _ = app.update(Message::StudioMoves(dial));
+        ask(&mut app, "", "Back and forth", Ask::Press);
+        for (w, h) in [(1100.0, 700.0), (1280.0, 800.0), (1366.0, 768.0), (1440.0, 900.0)] {
+            let _ = app.update(Message::Resized(iced::Size::new(w, h)));
+            let all = through_at(&app, iced::Size::new(w, h), say::look());
+            let last = all.iter().find(|n| n.name == "Draw it").map(|n| n.bounds);
+            // Its words on one line, and all of them in the window.
+            if !last.is_some_and(|b| b.width > 40.0 && b.height < 40.0 && b.x + b.width <= w) {
+                bad.push(format!("dial {dial} at {w}: {last:?}"));
+            }
+        }
+        let _ = app.update(Message::Resized(iced::Size::new(1480.0, 940.0)));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

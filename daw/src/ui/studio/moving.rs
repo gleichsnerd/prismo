@@ -5,7 +5,7 @@
 use iced::widget::{Space, column, container, row};
 use iced::{Alignment, Color, Element, Fill};
 
-use super::{Choice, LISTED};
+use super::{Choice, LISTED, WIDE};
 use crate::model::Track;
 use crate::studio::{self, Page, effects, mover, shapes};
 use crate::ui::neon::*;
@@ -148,7 +148,7 @@ impl App {
 
     /// What moves a dial by itself, and dials for how.
     pub(super) fn mover(&self, t: &Track, to: mover::To, c: Color) -> Element<'_, Message> {
-        let (narrow, o) = (self.size.0 < 1250.0, self.osc());
+        let (narrow, o) = (self.size.0 < WIDE, self.osc());
         let waves = self.page() == Some(Page::Wave) && to.name == "Wave";
         let words = |all: Vec<mover::Word>| {
             let mut r = row![].spacing(if narrow { 10 } else { 20 });

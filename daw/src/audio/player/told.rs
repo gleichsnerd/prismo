@@ -138,8 +138,7 @@ impl Player {
                     self.playing = true;
                 }
             }
-            Command::Record { from, count_in, clicks, tracks } => {
-                self.counts = clicks;
+            Command::Record { from, count_in, tracks } => {
                 self.recorded = tracks;
                 self.rebase(from - count_in.max(0.0));
                 self.release_all();
@@ -355,6 +354,11 @@ impl Player {
     /// The next thing played, on the wired input or the one over Bluetooth.
     pub(in crate::audio) fn next_midi(&mut self) -> Option<[u8; 4]> {
         [&mut self.midi_in, &mut self.bluetooth_in].into_iter().flatten().find_map(|c| c.pop().ok())
+    }
+
+    /// Whether it's only counting to where it'll record from: there's the click, and nothing of the song.
+    pub(in crate::audio) fn counting_in(&self) -> bool {
+        self.playing && self.record.is_some_and(|r| self.beat() < r - 1e-9)
     }
 
     pub(in crate::audio) fn recording_now(&self) -> bool {

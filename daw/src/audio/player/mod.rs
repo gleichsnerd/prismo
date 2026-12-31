@@ -26,8 +26,6 @@ pub struct Player {
     pub(super) playing: bool,
     /// Recording from this beat (count-in before it).
     pub(super) record: Option<f64>,
-    /// Whether there's a click till that.
-    pub(super) counts: bool,
     /// The click goes on past the count, for this take.
     pub(super) click: bool,
     /// Where to jump at the next bar line.

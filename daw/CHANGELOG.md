@@ -7,6 +7,10 @@
   each knob is set shows beside its name. For what Find does by itself, press Tab in place of Enter to be shown where
   its button is, without pressing it. Cmd+B goes back to where you were, and the places you've been are first when Find
   opens.
+- Recording along with a song, there are four clicks first with the song silent (a bar of them, whatever the time
+  signature), and then the song and the recording start together, at the start of the song too. It used to be a bar of
+  the song, which looked as if it was recording already and the microphone heard nothing. A red line shows where it
+  starts and counts down to it, and a recording that's stopped in the count, or just after it, says so.
 - Prismo opens with its logo on a board of dots: light comes in, the prism splits it, and the colours leave the name
   behind. It takes three seconds and gives way to the start screen; a click or a key goes straight there, and a song
   opened from its file never waits for it. It's the one the Brick has.
@@ -17,6 +21,12 @@
 - What you turn in a plugin's own window stays turned, and Prismo's knobs follow it, with a step in Undo. A VST3
   effect's used to be put straight back.
 - Putting another sound in a plugin's place closes the window it had, which used to stay, empty.
+- In the Studio, In time and Draw it no longer get squeezed away in a smaller window: below 1440 across, the ways a dial
+  can move are a list.
+- Wish is written in colour, in the Wish tab and in a clip's code, and what could come next is listed as you type:
+  functions with what they do and an example, their options, and your own tracks, sounds, effects and controls. Up and
+  Down play a sound or a note as you come to it, and Enter writes it. Ctrl+Space brings the list up anywhere.
+- Cmd+Enter runs the script while you're writing in it, where it used to begin a new line.
 
 ## 0.3.0
 

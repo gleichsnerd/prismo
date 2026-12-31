@@ -5,6 +5,9 @@
 use super::*;
 use crate::model::Track;
 
+/// What to do about a recording that was stopped while it was still counting.
+const WAIT_FOR_IT: &str = "The clicks are to get ready by: it records after them";
+
 /// How the song's been too loud.
 #[derive(Clone, Copy)]
 pub(super) struct Over {
@@ -312,7 +315,10 @@ impl App {
             let whole = take.finish();
             let TakeFile { track, file, .. } = take;
             if frames == 0 {
-                self.status = "Nothing was recorded: it was stopped before it began".into();
+                self.status = match self.rec_led {
+                    true => format!("Nothing was recorded: it was stopped before it began. {WAIT_FOR_IT}"),
+                    false => "Nothing was recorded: it was stopped before it began".into(),
+                };
                 let _ = std::fs::remove_file(&file);
             } else if self.set.track(track).is_none() {
                 self.status = format!("Its track is gone. The recording is in {}", file.display());
@@ -352,6 +358,12 @@ impl App {
 
     /// Say how it went: what became of it, or what's to be done if nothing did.
     fn say_recorded(&mut self, laid: Option<String>, done: &Recorded, sounds: &[Taken], nothing_played: bool) {
+        // Stopped as soon as it began, by somebody who took the count for the recording.
+        let long = sounds.iter().map(|t| t.audio.frames as f64 / self.rate).reduce(f64::max);
+        if let Some(long) = long.filter(|l| self.rec_led && *l < 1.0) {
+            self.status = format!("Nothing but {long:.1} seconds was recorded. {WAIT_FOR_IT}");
+            return;
+        }
         // A Mac that hasn't let Prismo hear hands it silence, and says nothing.
         if !sounds.is_empty() && sounds.iter().all(|t| t.is_silent()) {
             self.status = format!("Couldn't hear anything. {}", mic_help());
@@ -421,25 +433,42 @@ impl App {
         if self.recording { from.map(|f| (f, self.playhead.max(f))) } else { None }
     }
 
-    /// How much of the song there is to come in on when singing or playing from here, in beats: the bar
-    /// before, if something's heard in it. (Recording only inside the loop, there's what's before that;
-    /// and with it playing already, or a clip going round, it's from there and then.)
-    pub(super) fn run_up(&self, from: f64) -> f64 {
-        let by_hand = |t: &crate::model::Track| t.kind == Kind::Instrument || t.kind == Kind::Audio && t.from.of_card();
+    /// How many clicks there are till it records, while it's only counting.
+    pub fn clicks_to_go(&self) -> Option<u32> {
+        let from = self.rec_from.filter(|_| self.recording && self.rec_led && self.rec_rounds == 0)?;
+        let left = from - self.playhead;
+        (left > 1e-6).then(|| self.clicks_in(left))
+    }
+
+    /// Whether singing or playing from here is along with the song, so that there's a count to come in on:
+    /// something's heard in the bar before or the one after. (Recording only inside the loop, there's what's
+    /// before that; and with it playing already, or a clip going round, it's from there and then.)
+    pub(super) fn comes_in(&self, from: f64) -> bool {
+        let by_hand = |t: &Track| t.kind == Kind::Instrument || t.kind == Kind::Audio && t.from.of_card();
         let sung = self.set.tracks.iter().any(|t| t.arm && by_hand(t));
-        let bar = time::bar_of(&self.set, (from - 1e-6).max(0.0)).2.min(from);
         let going = self.playing || self.looping.is_some();
-        if !sung || going || self.set.punch || self.view == View::Clips || bar < 1.0 {
-            return 0.0;
+        if !sung || going || self.set.punch || self.view == View::Clips {
+            return false;
         }
+        let bar = time::bar_of(&self.set, from.max(0.0)).2;
         let plays = |c: &Clip| {
             !c.mute
                 && (!c.notes.is_empty() || c.audio.is_some())
-                && c.start < from - 1e-6
+                && c.start < from + bar - 1e-6
                 && c.start + c.length > from - bar + 1e-6
         };
-        let heard = self.set.tracks.iter().any(|t| !self.set.muted(t.id) && t.clips.iter().any(plays));
-        if heard { bar } else { 0.0 }
+        self.set.tracks.iter().any(|t| !self.set.muted(t.id) && t.clips.iter().any(plays))
+    }
+
+    /// Whether it's a sound that's recorded, and not keys.
+    pub(super) fn sings(&self) -> bool {
+        self.set.tracks.iter().any(|t| t.arm && t.kind == Kind::Audio)
+    }
+
+    /// How many clicks there are in so many beats, here.
+    pub(super) fn clicks_in(&self, beats: f64) -> u32 {
+        let from = self.rec_from.unwrap_or(self.playhead);
+        (beats / time::click_step(&self.set, from.max(0.0)) - 1e-6).ceil().max(0.0) as u32
     }
 
     /// The tracks being recorded, by name.

@@ -106,7 +106,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         "Click the track you want, and press the red button. Press it again to stop.\n\n\
          An audio track records your voice, or anything you plug in. The others record what you play, on a music \
          keyboard or with the letters on this one. With nothing else to play along to, there are a few clicks \
-         first, and they go on while you play. From the middle of a song, you get a bar of it to come in on.\n\n\
+         first, and they go on while you play. Along with a song, four clicks come first, then the song.\n\n\
          Too high to sing? Open “Song” at the bottom, and “Lower” moves the whole song down to suit you. It's best \
          done before you sing.\n\n\
          A little out of time? Press “Tidy what I played” at the bottom when you've finished.\n\n\
@@ -174,17 +174,17 @@ fn reference<'a>() -> Element<'a, Message> {
                 .into()
             });
             let says = column![
-                text(e.how).size(13).font(MONO).color(TEXT()),
+                super::writing::coloured(e.how, 13.0),
                 text(e.what).size(13).font(SANS),
                 iced::widget::Column::with_children(options).spacing(2),
             ];
-            let example = container(text(e.example).size(12).font(MONO).color(DIM()))
-                .padding([7, 10])
-                .width(Fill)
-                .style(|_| iced::widget::container::Style {
-                    background: Some(iced::Background::Color(LANE_BG())),
-                    border: iced::Border { color: LINE(), width: 1.0, radius: 6.0.into() },
-                    ..Default::default()
+            let example =
+                container(super::writing::coloured(e.example, 12.0)).padding([7, 10]).width(Fill).style(|_| {
+                    iced::widget::container::Style {
+                        background: Some(iced::Background::Color(LANE_BG())),
+                        border: iced::Border { color: LINE(), width: 1.0, radius: 6.0.into() },
+                        ..Default::default()
+                    }
                 });
             c = c.push(row![says.spacing(4).width(Fill), example].spacing(18));
         }

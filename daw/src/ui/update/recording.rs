@@ -99,12 +99,11 @@ impl App {
             self.quietly(|s| s.looping = false);
         }
         let from = if self.set.punch { self.set.loop_start.min(self.playhead) } else { self.playhead };
-        // With nothing to keep time to, there's a bar's count, and a click.
+        // With nothing to keep time to, there's a bar's count, and the click goes on after it. To sing or
+        // play with the song there's a bar's count too, and then the song.
         let click = self.needs_click(from);
-        let bars = if click { self.set.count_in.max(1) } else { self.set.count_in };
+        let bars = if click || self.comes_in(from) { self.set.count_in.max(1) } else { self.set.count_in };
         let count = bars as f64 * time::bar_of(&self.set, from.max(0.0)).2;
-        // To sing, there's some of the song to come in on, if there's any.
-        let lead = if count == 0.0 { self.run_up(from) } else { 0.0 };
         self.rec_notes.clear();
         self.rec_files.clear();
         self.rec_frames = 0;
@@ -137,16 +136,16 @@ impl App {
             }
         }
         self.rec_from = Some(from);
+        self.rec_led = count > 0.0;
         self.recording = true;
         self.playing = true;
-        self.send(Command::Record { from, count_in: count + lead, clicks: lead == 0.0, tracks });
+        self.send(Command::Record { from, count_in: count, tracks });
         self.clicking = click;
         if click {
             self.send(Command::Click(true));
         }
-        self.status = match click {
-            true => format!("{} {THEN_PLAY}", count.round()),
-            false if lead > 0.0 => RUN_UP.into(),
+        self.status = match count > 0.0 {
+            true => format!("{} {}", self.clicks_in(count), if self.sings() { THEN_SING } else { THEN_PLAY }),
             false => self.recording_line(),
         };
 

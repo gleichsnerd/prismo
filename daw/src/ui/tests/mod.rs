@@ -15,3 +15,4 @@ mod steps;
 mod stray;
 mod takes;
 mod wish_trouble;
+mod wish_writing;

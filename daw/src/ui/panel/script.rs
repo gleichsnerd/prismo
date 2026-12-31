@@ -43,21 +43,7 @@ impl App {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        let editor = iced::widget::text_editor(&self.editor)
-            .id(update::scripts::SCRIPT)
-            .on_action(Message::ScriptEdit)
-            .font(MONO)
-            .size(13)
-            .height(Fill)
-            .padding(10)
-            .style(|_, _| iced::widget::text_editor::Style {
-                background: iced::Background::Color(color(0x090b10)),
-                border: iced::Border { color: LINE(), width: 1.0, radius: 6.0.into() },
-                placeholder: DIM(),
-                value: TEXT(),
-                selection: alpha(VIOLET(), 0.35),
-            });
-        let editor = say::page("The song's Wish script", &self.editor, editor);
+        let editor = self.code_editor(false, Fill);
         let mut log = column![].spacing(2);
         for l in self.script_log.iter().rev().take(60).collect::<Vec<_>>().into_iter().rev() {
             let c = match l {

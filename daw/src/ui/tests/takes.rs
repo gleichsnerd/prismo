@@ -421,32 +421,32 @@ fn play_finds_whats_in_the_grid() {
 /// Getting ready to record isn't a step of its own: one Undo's for the recording, and the next for
 /// what was done before it.
 #[test]
-fn there_is_a_run_up_to_sing_from() {
+fn there_is_a_count_to_sing_from() {
     let mut app = App::new(Set::demo(), None, false);
-    assert_eq!(app.run_up(8.0), 0.0, "nothing's to be recorded");
+    assert!(!app.comes_in(8.0), "nothing's to be recorded");
     let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
     let id = app.track.unwrap();
     app.set.track_mut(id).unwrap().arm = true;
-    assert_eq!((app.run_up(8.0), app.run_up(6.0)), (4.0, 4.0));
+    assert!(app.comes_in(8.0) && app.comes_in(6.0));
     // With it playing already, it's from there and then.
     app.playing = true;
-    assert_eq!(app.run_up(8.0), 0.0);
+    assert!(!app.comes_in(8.0));
     app.playing = false;
     // To play with the keys, it's the same: there's the way from the mouse to them, too.
     let mut keys = App::new(Set::demo(), None, false);
     keys.set.tracks[3].arm = true;
-    assert_eq!(keys.run_up(8.0), 4.0);
+    assert!(keys.comes_in(8.0));
     let _ = keys.update(Message::OpenClip(keys.set.tracks[3].clips[0].id));
     keys.playing = true;
     let _ = keys.update(Message::LoopClip);
     keys.playing = false;
-    assert_eq!(keys.run_up(8.0), 0.0, "a clip that goes round comes round again");
-    // From the start there's nothing before it, and near it only that much.
-    assert_eq!((app.run_up(0.0), app.run_up(2.0)), (0.0, 2.0));
+    assert!(!keys.comes_in(8.0), "a clip that goes round comes round again");
+    // From the start too: the count comes before it.
+    assert!(app.comes_in(0.0) && app.comes_in(2.0));
     // Nor is there after the end, or with nothing to be heard.
-    assert_eq!(app.run_up(400.0), 0.0);
+    assert!(!app.comes_in(400.0));
     app.set.tracks.iter_mut().for_each(|t| t.mute = true);
-    assert_eq!(app.run_up(8.0), 0.0);
+    assert!(!app.comes_in(8.0));
 }
 
 #[test]
@@ -656,6 +656,68 @@ fn a_recording_is_seen_as_it_comes() {
     assert_eq!((app.recording_span(), seen(&app)), (Some((0.0, 1.0)), Some(25)));
     app.recording = false;
     assert!(app.recording_waves().is_empty());
+}
+
+/// The bar before a recording is a wait, and looks like one: it isn't the loop come round, with nothing
+/// heard. Stopped too soon, that's said.
+#[test]
+fn the_bar_before_it_records_is_seen_to_be_one() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+    let track = app.track.unwrap();
+    app.set.track_mut(track).unwrap().arm = true;
+    let (mut player, handle) = audio::player_with_input(app.rate, None);
+    app.player = Some(handle);
+    app.sync();
+    let mut out = vec![0.0; 9600];
+    app.send(Command::Seek(8.0));
+    player.process(&mut out);
+    let _ = app.update(Message::Tick);
+    assert_eq!(app.playhead, 8.0);
+    // As the red button does, with a sound card.
+    let tracks = audio::Recorded::of(&app.set);
+    app.rec_files = vec![TakeFile::new(track, PathBuf::new(), None)];
+    (app.recording, app.playing, app.rec_from, app.rec_led) = (true, true, Some(8.0), true);
+    app.send(Command::Record { from: 8.0, count_in: 4.0, tracks });
+    player.process(&mut out);
+    let _ = app.update(Message::Tick);
+    assert_eq!((app.clicks_to_go(), app.recording_span()), (Some(4), Some((8.0, 8.0))));
+    assert_eq!(app.rec_rounds, 0, "it only went back to come in");
+    // A bar at 112 is a little over two seconds.
+    for _ in 0..24 {
+        player.process(&mut out);
+        let _ = app.update(Message::Tick);
+    }
+    assert!(app.clicks_to_go().is_none() && app.recording_span().unwrap().1 > 8.0);
+    // Round the loop, it's counted as it was.
+    for _ in 0..50 {
+        player.process(&mut out);
+        let _ = app.update(Message::Tick);
+    }
+    assert_eq!(app.rec_rounds, 1);
+
+    // Half a second's what was left of a try that was stopped as soon as it began.
+    let dir = std::env::temp_dir().join(format!("prismo-soon-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for frames in [0, 24000] {
+        let mut app = App::new(Set::demo(), None, false);
+        let _ = app.update(Message::AddTrack(Kind::Audio, Instrument::kit()));
+        let id = app.track.unwrap();
+        let file = dir.join(format!("{frames}.wav"));
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: app.rate as u32,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut w = hound::WavWriter::create(&file, spec).unwrap();
+        (0..frames * 2).for_each(|i| w.write_sample((i as f32 * 0.05).sin() * 0.2).unwrap());
+        app.rec_files = vec![TakeFile::new(id, file, Some(w))];
+        (app.rec_frames, app.recording, app.playing, app.rec_led) = (frames * 2, true, true, true);
+        let _ = app.update(Message::Stop);
+        assert!(app.status.starts_with("Nothing") && app.status.contains("get ready by"), "{}", app.status);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// It's the chosen track that's recorded, not the last one that was; but R lit by hand is meant.

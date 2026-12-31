@@ -50,6 +50,11 @@ pub enum How {
     Lost,
 }
 
+/// What each command's called, for a script to say.
+pub fn names(app: &App) -> Vec<String> {
+    commands::all(app, false).into_iter().map(|c| c.0).collect()
+}
+
 /// The commands that answer what was typed, the best first.
 pub fn matches(app: &App, query: &str) -> Vec<Found> {
     find(app, query).0

@@ -19,6 +19,8 @@ pub struct Lanes<'a> {
     pub recording: Option<(f64, f64)>,
     /// How loud what's being recorded has been, by track, a fiftieth of a second each, up to now.
     pub waves: Vec<(u64, &'a [f32])>,
+    /// How many clicks till it records, if it doesn't yet.
+    pub to_go: Option<u32>,
     /// What's being dragged here from Browse.
     pub holding: Option<Hear>,
 }

@@ -941,6 +941,8 @@ pub enum Message {
     ScriptBake,
     /// To a line of the script, or of the open clip's (true): the one something's wrong with.
     CodeLine(bool, usize),
+    /// The list of what could be written next.
+    Suggest(super::writing::Pick),
     ReplInput(String),
     ReplRun,
 }
