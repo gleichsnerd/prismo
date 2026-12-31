@@ -42,6 +42,20 @@ that's under the code, with a button to the line.
 Wish's own functions say these with `__fail` and `__warn` in `src/prelude.lua`;
 `src/trouble.rs` puts what Lua says into the same words.
 
+## While you write
+
+Prismo colours the code, and lists what could come next as you type: Wish's
+functions, each with what it does and an example, their options, and names from
+your song. That's tracks, sounds, effects, controls, and a kit's drums where a
+note goes. Up and Down choose, and play a sound or a note as you come to it;
+Enter or Tab writes it, and Escape puts the list away. Ctrl+Space brings it up
+anywhere.
+
+`src/code.rs` tells a line's words, numbers and text apart, and `src/suggest.rs`
+works out what fits, from the reference and from what the app says it has. Neither
+runs any of the script or knows about Prismo's window, so another editor could
+use them.
+
 ## Other people's scripts
 
 A script can't open files or run programs, so it can't harm the computer it's

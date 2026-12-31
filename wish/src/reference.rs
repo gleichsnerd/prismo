@@ -12,6 +12,7 @@ pub struct Section {
 }
 
 /// One thing to write.
+#[derive(Debug, PartialEq)]
 pub struct Entry {
     /// How it's written, with what goes in it.
     pub how: &'static str,

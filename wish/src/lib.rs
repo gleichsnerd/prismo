@@ -11,7 +11,9 @@
 //!
 //! What goes wrong comes back as a [`Trouble`]: the line, what's the matter and what to try.
 
+pub mod code;
 pub mod reference;
+pub mod suggest;
 mod trouble;
 
 use std::cell::{Cell, RefCell};
