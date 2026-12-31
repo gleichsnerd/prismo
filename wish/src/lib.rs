@@ -20,7 +20,7 @@ use std::fmt;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mlua::{Error, Function, HookTriggers, Lua, Table, Value, VmState};
+use mlua::{Error, Function, HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
 
 pub use trouble::Trouble;
 use trouble::{line_now, listed, near};
@@ -197,7 +197,9 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn new() -> Runtime {
-        let lua = Lua::new();
+        // Only what can't reach files or programs. (Of `os`, the prelude keeps the clock and the date.)
+        let libs = StdLib::COROUTINE | StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH | StdLib::OS;
+        let lua = Lua::new_with(libs, LuaOptions::default()).expect("Lua starts");
         let state = Rc::new(RefCell::new(State { seed: 0x2545F491, ..State::default() }));
         let until = Rc::new(Cell::new(None));
         Self::bind(&lua, &state).expect("Wish's primitives bind");

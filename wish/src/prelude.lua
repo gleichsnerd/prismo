@@ -9,6 +9,32 @@
 
 local caught = xpcall
 
+-- ---- what's left out -------------------------------------------------------------------------
+-- A script may be somebody else's, so none can open files or run programs. What Lua has for that
+-- isn't here, and says so when it's asked for.
+
+local function left_out(name)
+  __fail(name .. " isn't in Wish", "Scripts can't open files or run programs, so that anyone's are safe to run")
+end
+
+local function without(name, kept)
+  return setmetatable(kept, {__index = function(_, k) left_out(name .. "." .. tostring(k)) end})
+end
+
+io = without("io", {})
+os = without("os", {time = os.time, clock = os.clock, date = os.date})
+package = without("package", {})
+debug = without("debug", {})
+for _, name in ipairs({"require", "dofile", "loadfile"}) do
+  _G[name] = function() left_out(name) end
+end
+
+-- Code made by a script is read as words, never as bytes made ready for Lua, which can break out of it.
+local read = load
+function load(code, name, _, ...)
+  return read(code, name, "t", ...)
+end
+
 -- a value as it's talked about
 local function shown(v)
   if v == nil then return "nothing (nil)" end

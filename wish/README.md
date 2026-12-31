@@ -42,6 +42,13 @@ that's under the code, with a button to the line.
 Wish's own functions say these with `__fail` and `__warn` in `src/prelude.lua`;
 `src/trouble.rs` puts what Lua says into the same words.
 
+## Other people's scripts
+
+A script can't open files or run programs, so it can't harm the computer it's
+run on. Lua's `io`, `package`, `debug`, `require`, `dofile` and `loadfile` are
+left out, and of `os` only `time`, `clock` and `date` are there. It can still
+change the song that's open.
+
 `make test` runs the tests.
 
 License: GPL-3.0-or-later, as the rest of Prismo.

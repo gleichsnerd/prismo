@@ -171,8 +171,9 @@ literals, and a pipeline operator for transforms.
 
 ## Open questions
 
-- Sandboxing: what a script from a downloaded patch may do (probably: `patch`
-  only, no files, no `host`).
+- What a script from a downloaded patch may do (probably: `patch` only, no
+  `host`). No script can open files or run programs: see `left_out` in
+  `src/prelude.lua`.
 - State across reloads: which loop-local state survives a redefinition.
 - The DAW's object model, which `host` mirrors; decided with the DAW.
 - MIDI in and out from scripts, and OSC for talking to other tools.
