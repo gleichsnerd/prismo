@@ -27,16 +27,17 @@ if str(HERE) not in sys.path:
 import pygame
 
 import akai
-import flags
 import caps
+import check
+import flags
 import kits
 import models
 import pictures
-import prismo_set
+import set_reader
+import set_writer
+import splash
 import starter
 import tables
-import check
-import splash
 import tapes
 from desk import CLOSE, GRID, MIX, NOTES, PAGES, SONG, SOUND, WINDOW, Desk, letter
 from pictures import GREY, WHITE, dim
@@ -1127,7 +1128,7 @@ def open_set(d, path) -> None:
     app.autosave.save()
     was, dirty = app._doc(), app.autosave.dirty
     try:
-        lost = prismo_set.read(d, path)
+        lost = set_reader.read(d, path)
     except Exception as exc:  # a set may be wrong in any way, and what's open mustn't suffer for it
         log.warning("set: %s: %r", path.name, exc)
         with app.history.paused():
@@ -1169,7 +1170,7 @@ def to_prismo(d) -> None:
     folder = d.app.user_dir / "prismo"
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        path, lost = prismo_set.save(d, folder / f"{d.app.project_name}.prismo")
+        path, lost = set_writer.save(d, folder / f"{d.app.project_name}.prismo")
     except OSError as exc:
         d.app.toast(f"It couldn't be written: {exc}", 5)
         return

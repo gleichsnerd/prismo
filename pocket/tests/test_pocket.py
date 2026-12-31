@@ -32,15 +32,16 @@ sys.path[1:1] = SHARED
 spec = importlib.util.spec_from_file_location("prismo_main", APP / "main.py")
 pt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pt)
-import heard
 import check
 import flags
+import heard
 import kits
 import models
 import pictures
 import player
+import set_reader
+import set_writer
 import splash
-import prismo_set
 import tables
 for p in SHARED:
     if p in sys.path:
@@ -492,7 +493,7 @@ class Tracks(unittest.TestCase):
 
     def test_a_set_for_prismo(self):
         d = self.d
-        path, lost = prismo_set.save(d, Path(self.tmp.name) / "x.prismo")
+        path, lost = set_writer.save(d, Path(self.tmp.name) / "x.prismo")
         doc = json.loads(path.read_text())
         self.assertEqual(lost, [])
         bent = [n for t in doc["tracks"] for c in t["clips"] for n in c["notes"] if "touch" in n]
@@ -518,14 +519,14 @@ class Tracks(unittest.TestCase):
             d._turn_mix(0, i, x)
         d.params.set("room_bus.level", -21)
         was = {k: x for k, x in d.params.to_dict().items() if k.partition(".")[0] in ("echo", "room", "glue", "ceiling")}
-        path, _lost = prismo_set.save(d, Path(self.tmp.name) / "x.prismo")
+        path, _lost = set_writer.save(d, Path(self.tmp.name) / "x.prismo")
         doc = json.loads(path.read_text())
         chain = {x["kind"]: x["params"] for t in [*doc["tracks"], doc["master"]] for x in t["devices"]}
         self.assertTrue({"delay", "hall", "comp", "limiter"} <= set(chain))
         self.assertEqual([len(chain[k]) for k in ("delay", "hall", "comp", "limiter")], [11, 11, 11, 3])
         self.assertAlmostEqual(chain["delay"][6], 12 / 15, 5)                    # two beats, as the DAW counts them
         self.assertAlmostEqual(chain["comp"][1], (10 + .6 * 14) / 60, 5)         # its threshold goes down as it's turned up
-        prismo_set.read(d, path)
+        set_reader.read(d, path)
         for k, x in was.items():
             self.assertAlmostEqual(d.params[k].value, x, delta=max(.001, abs(x) * .001), msg=k)
         self.assertEqual(d.params["room_bus.level"].value, -21)
@@ -757,17 +758,17 @@ class Tracks(unittest.TestCase):
         was = json.loads(json.dumps(v.source)), dict(v.sound)
         folder = Path(self.tmp.name) / "there"
         folder.mkdir()
-        path, lost = prismo_set.save(d, folder / "Hum.prismo")
+        path, lost = set_writer.save(d, folder / "Hum.prismo")
         self.assertFalse([x for x in lost if "sound" in x], lost)
         inst = next(t["instrument"] for t in json.loads(path.read_text())["tracks"] if t["instrument"].get("model") == "drone")
         self.assertEqual(inst["samples"], [{"n": 2, "path": "Recordings/Bell C4.wav", "note": 60.0}])
         self.assertTrue((folder / "Recordings" / "Bell C4.wav").is_file())
-        self.assertEqual(prismo_set.read(d, path), [])
+        self.assertEqual(set_reader.read(d, path), [])
         back = next(x for x in d.voices if x.model == "drone")
         self.assertEqual((back.source, back.sound), was)
         self.assertGreater(self.engine.readout(self.engine.slot(back.slot).index, 11), .5)
         (folder / "Recordings" / "Bell C4.wav").unlink()        # gone: it opens all the same, and says so
-        self.assertEqual(prismo_set.read(d, path), ["Bell C4.wav"])
+        self.assertEqual(set_reader.read(d, path), ["Bell C4.wav"])
 
     def test_a_drones_recordings_frozen_and_loaded(self):
         d, v = self.drone()
@@ -948,16 +949,16 @@ class Tracks(unittest.TestCase):
         for col in (1, 2):
             d.col, d.page = col, pt.CLOSE
             self.press("A")
-        path, _lost = prismo_set.save(d, Path(self.tmp.name) / "Own.prismo")
+        path, _lost = set_writer.save(d, Path(self.tmp.name) / "Own.prismo")
         doc = json.loads(path.read_text())
         got = [t["instrument"] for t in doc["tracks"] if t["instrument"].get("drawn") or t["instrument"].get("others")]
         self.assertEqual([(i.get("drawn"), i.get("others")) for i in got], [(None, [self.table("Bee"), None]), (self.table("Ay"), None)])
-        self.assertEqual(prismo_set.read(d, path), [])
+        self.assertEqual(set_reader.read(d, path), [])
         self.assertEqual([x.tables for x in d.voices[1:3]], [(None, self.table("Bee"), None), (self.table("Ay"), None, None)])
         first = next(t for t in doc["tracks"] if t["instrument"].get("others"))
         first["instrument"].update(drawn=[.5] * 32 + [-.5] * 32, others=["w1.broken", None], samples=[{"n": 3, "path": "x.wav", "note": 60}])      # one drawing, as they first were
         path.write_text(json.dumps(doc))
-        self.assertEqual(prismo_set.read(d, path), [f"one of {first['name']}'s wavetables", "x.wav"])
+        self.assertEqual(set_reader.read(d, path), [f"one of {first['name']}'s wavetables", "x.wav"])
         self.assertEqual((tables.name_of(v.tables[0]), v.tables[1:3]), ("Drawn", (None, None)))
 
     def test_a_wave_morphs_to_another_table(self):
@@ -1033,12 +1034,12 @@ class Tracks(unittest.TestCase):
         away = Path(self.tmp.name) / "away"
         (away / "Recordings").mkdir(parents=True)
         self.wav("Choir").rename(away / "Recordings" / "Choir.wav")
-        path, _lost = prismo_set.save(d, away / "Song.prismo")
+        path, _lost = set_writer.save(d, away / "Song.prismo")
         doc = json.loads(path.read_text())
         sound = lambda doc: next(t["instrument"] for t in doc["tracks"] if t["instrument"].get("others"))
         sound(doc).update(self.daw_only())
         path.write_text(json.dumps(doc))
-        self.assertEqual(prismo_set.read(d, path), [])
+        self.assertEqual(set_reader.read(d, path), [])
         self.assertEqual(tables.name_of(v.tables[1]), "Bee")
         self.assertTrue(tables.recorded(v.tables, 0) and not tables.recorded(v.tables, 1))
         self.assertLessEqual(render(self.engine, 4), 1.0)
@@ -1049,7 +1050,7 @@ class Tracks(unittest.TestCase):
         self.app.load(self.app.projects_dir / "Kept.json")
         home = Path(self.tmp.name) / "home"
         home.mkdir()
-        back, lost = prismo_set.save(d, home / "Song.prismo")
+        back, lost = set_writer.save(d, home / "Song.prismo")
         got = sound(json.loads(back.read_text()))
         self.assertEqual((lost, {k: got[k] for k in tables.REST}, got["others"]), ([], self.daw_only(), sound(doc)["others"]))
         self.assertTrue((home / "Recordings" / "Choir.wav").is_file())
@@ -1089,12 +1090,12 @@ class Tracks(unittest.TestCase):
         d.become(v, {**self.BARE, "a_type": 1.0}, "own", own=(self.table(), None, None))
         d.col, d.page = 1, pt.CLOSE
         self.press("A")
-        path, _lost = prismo_set.save(d, Path(self.tmp.name) / "Song.prismo")
+        path, _lost = set_writer.save(d, Path(self.tmp.name) / "Song.prismo")
         doc = json.loads(path.read_text())
         next(t for t in doc["tracks"] if t["instrument"].get("drawn"))["instrument"].update(self.daw_only("Recordings/Gone.wav"))
         path.write_text(json.dumps(doc))
-        self.assertEqual(prismo_set.read(d, path), ["Gone.wav"])
-        path, _lost = prismo_set.save(d, path)
+        self.assertEqual(set_reader.read(d, path), ["Gone.wav"])
+        path, _lost = set_writer.save(d, path)
         got = next(t["instrument"] for t in json.loads(path.read_text())["tracks"] if t["instrument"].get("samples"))
         self.assertEqual(got["samples"], self.daw_only("Recordings/Gone.wav")["samples"])
 
@@ -1280,7 +1281,7 @@ class Tracks(unittest.TestCase):
         d.load(doc)
         self.assertEqual((d.voices[2].source["name"], d.voices[0].source["name"], d.voices[0].name), ("Two halves", "Kit", "Kit"))
         self.app.undo()
-        doc_, lost, _files = prismo_set.build(d)
+        doc_, lost, _files = set_writer.build(d)
         self.assertNotIn("Two halves's sound", lost)
         self.assertIn("Two halves", [t["instrument"].get("name") for t in doc_["tracks"] if t["instrument"]["kind"] == "font"])
         f.unlink()                                          # gone: it says so, and the song's still there
@@ -1309,7 +1310,7 @@ class Tracks(unittest.TestCase):
         font = lambda preset, name, values=(): {"kind": "font", "path": "/Users/me/Box.sf2", "preset": preset, "name": name, "values": list(values)}
         path = self.daw_set(("Halves", font("0:0", "Two halves", [["amp_attack", .25], ["polyphony", 96.0]]), [60, 72]),
                             ("Beat", font("128:0", "Kit"), [36, 38, 57, 90]))
-        self.assertEqual(prismo_set.read(d, path), ["some of Kit's drums"])
+        self.assertEqual(set_reader.read(d, path), ["some of Kit's drums"])
         v = d.voices[1]
         self.assertEqual((v.name, v.source["preset"], v.sound["amp_attack"]), ("Two halves", "0:0", .25))
         self.assertNotEqual(v.sound.get("polyphony"), 96.0)
@@ -1322,7 +1323,7 @@ class Tracks(unittest.TestCase):
         # And back: the file beside the set, each sound its own, the drums on the keys they had.
         there = Path(self.tmp.name) / "back" / "Again.prismo"
         there.parent.mkdir()
-        _path, lost = prismo_set.save(d, there)
+        _path, lost = set_writer.save(d, there)
         self.assertEqual(lost, [])
         doc = json.loads(there.read_text())
         fonts = {t["name"]: t for t in doc["tracks"] if t["instrument"]["kind"] == "font"}
@@ -1331,7 +1332,7 @@ class Tracks(unittest.TestCase):
         self.assertEqual(dict(fonts["Two halves"]["instrument"]["values"])["amp_attack"], .25)
         keys = {n["key"] for name, t in fonts.items() if name != "Two halves" for c in t["clips"] for n in c["notes"]}
         self.assertEqual(keys, {36, 38, 49})
-        self.assertEqual(prismo_set.read(d, there), [])       # once more, both halves of the drums are one again
+        self.assertEqual(set_reader.read(d, there), [])       # once more, both halves of the drums are one again
         self.assertEqual((d.voices[0].source["preset"], d.voices[1].name, d.voices[2].source), ("128:0", "Two halves", None))
 
     def test_an_sfz_goes_with_all_it_plays(self):
@@ -1343,14 +1344,14 @@ class Tracks(unittest.TestCase):
         (home / "programs" / "more.txt").write_text("<region> sample=a.wav pitch_keycenter=60\n")
         i = {"kind": "font", "path": str(home / "programs" / "One.sfz"), "preset": "", "name": "One", "values": []}
         path = self.daw_set(("One", i, [60, 64]))
-        self.assertEqual(prismo_set.read(d, path), [])
+        self.assertEqual(set_reader.read(d, path), [])
         for _ in range(2):                                    # again changes nothing
-            prismo_set.save(d, path)
+            set_writer.save(d, path)
             self.assertEqual(sorted(str(f.relative_to(path.parent)) for f in (path.parent / "Samples").rglob("*") if f.is_file()),
                              ["Samples/One/Samples/a.wav", "Samples/One/programs/One.sfz", "Samples/One/programs/more.txt"])
         # Gone from everywhere, it's said to be, and the notes are still here.
         gone = self.daw_set(("One", {**i, "path": "/nowhere/Two.sfz"}, [60, 64]))
-        self.assertEqual(prismo_set.read(d, gone), ["One's sound"])
+        self.assertEqual(set_reader.read(d, gone), ["One's sound"])
         self.assertEqual(d.voices[1].name, "Glass keys")
 
     def test_a_fonts_own_vibrato_wheel_and_ways(self):
@@ -1364,7 +1365,7 @@ class Tracks(unittest.TestCase):
                                        "<region> sample=b.wav sw_last=25 sw_label=Shaking lfo01_freq=6 lfo01_pitch=100\n")
         i = {"kind": "font", "path": str(home / "Reed.sfz"), "name": "Reed", "values": []}
         path = self.daw_set(("Reed", {**i, "preset": "24"}, [60]), ("Shaking", {**i, "preset": "25"}, [60]), ("Gone", {**i, "preset": "26"}, [60]))
-        self.assertEqual(prismo_set.read(d, path), ["Reed's way of playing"])
+        self.assertEqual(set_reader.read(d, path), ["Reed's way of playing"])
         self.assertEqual([v.source["preset"] for v in d.voices[1:4]], ["24", "25", ""])
 
         def spread(v):
@@ -1436,7 +1437,7 @@ class Tracks(unittest.TestCase):
         d.load(doc)
         self.assertEqual((v.source["uid"], v.source["program"], v.fx["name"]), ("TsTn", 1, "Half"))
         self.assertTrue(e.readout(e.slot("m2").index, 0) and e.readout(e.slot("x2").index, 0))
-        self.assertTrue({"Tone's sound", "Half"} <= set(prismo_set.build(d)[1]))
+        self.assertTrue({"Tone's sound", "Half"} <= set(set_writer.build(d)[1]))
         d.surprise(3)
         d.use(v, "Glass keys")
         self.assertFalse(e.readout(e.slot("m2").index, 0))  # and it's gone when the track moves on
@@ -1535,7 +1536,7 @@ class Tracks(unittest.TestCase):
         for k, e in enumerate(d.seq.song):
             for v in d.voices:
                 for lane in v.lanes:
-                    got, _locks = prismo_set.notes_of(d, v, lane, k, at)
+                    got, _locks = set_writer.notes_of(d, v, lane, k, at)
                     out |= {(v.i, n["key"], round((at + n["start"]) * 8)) for n in got}
             at += d.seq.entry_beats(e)
         return out
@@ -1547,9 +1548,9 @@ class Tracks(unittest.TestCase):
         d.bring(self.wav("Beat", 180, 1.6, hits=4))
         was, sounds = self.notes(), [(dict(v.sound), v.source) for v in d.voices]
         mix = {k: v for k, v in d.params.to_dict().items() if k.endswith(("_ch.level", "_ch.pan", "_ch.send_a"))}
-        path, _lost = prismo_set.save(d, Path(self.tmp.name) / "There.prismo")
+        path, _lost = set_writer.save(d, Path(self.tmp.name) / "There.prismo")
         d.fresh()
-        lost = prismo_set.read(d, path)
+        lost = set_reader.read(d, path)
         self.assertEqual(lost, [])
         self.assertEqual(self.notes(), was)
         self.assertEqual((d.key, pt.SCALES[d.scale][0], d.music.transport.bpm), (9, "Minor", 104))
@@ -1570,7 +1571,7 @@ class Tracks(unittest.TestCase):
             d.use(v, name, group)
         d.become(d.voices[1], {**d.voices[1].sound, "shimmer": .9}, "shimmer")
         path = Path(self.tmp.name) / "Band.prismo"
-        _path, lost = prismo_set.save(d, path)
+        _path, lost = set_writer.save(d, path)
         self.assertFalse([x for x in lost if "sound" in x], lost)
         doc = json.loads(path.read_text())
         self.assertEqual(doc["version"], 3)
@@ -1578,7 +1579,7 @@ class Tracks(unittest.TestCase):
         self.assertEqual(got[0], {"kind": "model", "model": "harp", "sound": "Elven court", "values": [["shimmer", .9]]})
         self.assertEqual(got[2], {"kind": "model", "model": "digital", "values": [["level", models.MODELS["digital"]["level"]]]})
         was = {v.model: dict(v.sound) for v in d.voices[1:5]}
-        self.assertEqual(prismo_set.read(d, path), [])
+        self.assertEqual(set_reader.read(d, path), [])
         self.assertEqual({v.model: v.sound for v in d.voices[1:] if v.model}, was)
 
     def test_a_song_of_the_daws(self):
@@ -1592,14 +1593,14 @@ class Tracks(unittest.TestCase):
             track(2, "Horn", {"kind": "model", "model": "carnyx", "sound": "War horn", "values": [["growl", 9.0], ["nothing", 1.0]]}),
             track(3, "Robot", {"kind": "model", "model": "vocoder", "values": []})]}))
         d = self.d
-        self.assertEqual(prismo_set.read(d, path), ["Robot's sound"])
+        self.assertEqual(set_reader.read(d, path), ["Robot's sound"])
         low, horn = d.voices[1:3]
         round_bass = next(x for _g, n, x in d.sounds if n == "Round bass")
         self.assertAlmostEqual(d.studio.at(low.sound, "out_gain"), d.studio.at(round_bass, "out_gain"), places=3)
         self.assertEqual((horn.model, horn.name, horn.sound["growl"]), ("carnyx", "War horn", 1.0))
 
     def test_the_synths_sounds_are_as_loud_as_the_daws(self):
-        raw = {s[1]: s[2] for s in pt.prismo_set.library()}
+        raw = {s[1]: s[2] for s in set_reader.library()}
         d = self.d
         for name, by in (("Metal bass", 3.0), ("Vocal lead", -3.5)):
             here = next(x for _g, n, x in d.sounds if n == name)
@@ -1634,7 +1635,7 @@ class Tracks(unittest.TestCase):
 
     def test_how_its_heard_is_no_songs(self):
         self.assertFalse([k for k in self.d.params.to_dict() if k.startswith("heard")])
-        self.assertEqual([x["kind"] for x in prismo_set.build(self.d)[0]["master"]["devices"]], ["comp", "limiter"])
+        self.assertEqual([x["kind"] for x in set_writer.build(self.d)[0]["master"]["devices"]], ["comp", "limiter"])
 
     def test_a_wav_is_as_its_mixed(self):
         d, seen = self.d, []
@@ -1654,7 +1655,7 @@ class Tracks(unittest.TestCase):
         was = kept.read_bytes()
         if not (here / "Recordings").exists():               # on a Mac or Windows they're one folder anyway
             (here / "Recordings").symlink_to(here / "recordings", target_is_directory=True)
-        prismo_set.save(d, here / "There.prismo")
+        set_writer.save(d, here / "There.prismo")
         self.assertEqual(kept.read_bytes(), was)
 
     def test_prismos_own_example_opens(self):
@@ -1662,10 +1663,10 @@ class Tracks(unittest.TestCase):
             f = Path(self.tmp.name) / "bad.prismo"
             f.write_text(bad)
             with self.assertRaises(ValueError):
-                prismo_set.read(self.d, f)
+                set_reader.read(self.d, f)
 
     def test_the_village_fair_is_all_here(self):
-        self.assertEqual(prismo_set.read(self.d, ROOT.parent / "daw" / "examples" / "village-fair.prismo"), [])
+        self.assertEqual(set_reader.read(self.d, ROOT.parent / "daw" / "examples" / "village-fair.prismo"), [])
         self.assertEqual([v.model for v in self.d.voices[1:]], ["harp", "shawm", "gurdy", "field", "carnyx", "moo"])
         self.assertEqual(self.d.pump, 0)              # nothing in it makes room for the kick
 
@@ -1787,7 +1788,7 @@ class Tracks(unittest.TestCase):
 
     def test_a_damaged_set_leaves_the_song_alone(self):
         d, here = self.d, Path(self.tmp.name)
-        good = json.loads(prismo_set.save(d, here / "good.prismo")[0].read_text())
+        good = json.loads(set_writer.save(d, here / "good.prismo")[0].read_text())
         d.voices[1].lanes[0].edit(0, on=True, notes=[41])
         was, name = self.song(), self.app.project_name
 
@@ -1979,14 +1980,14 @@ class Tracks(unittest.TestCase):
             d.paste()
             self.assertEqual(d.step().locks, {f"{v.strips[0]}.send_a": .9})
         d.step().locks[f"{v.slot}.f1_cutoff"] = 500.0        # as songs from before this have
-        prismo_set.build(d)
+        set_writer.build(d)
 
     def test_the_pump_goes_to_the_daw_and_back_and_is_undone(self):
         d = self.d
         d.set_pump(.3)
         d.params.set("t4_ch.duck", 9.0)
         ducks = {f"{s}.duck": d.params[f"{s}.duck"].value for s in ("t1_ch", "t2_ch", "t3_ch", "t4_ch", "room_bus")}
-        path, _lost = prismo_set.save(d, Path(self.tmp.name) / "p.prismo")
+        path, _lost = set_writer.save(d, Path(self.tmp.name) / "p.prismo")
         self.app.history.clear()
         d.page = pt.SONG
         for x in (.8, .85, .9):
@@ -1998,7 +1999,7 @@ class Tracks(unittest.TestCase):
             self.assertAlmostEqual(d.params[pid].value, x, 3)
         self.app.redo()
         self.assertAlmostEqual(d.pump, .9)
-        prismo_set.read(d, path)
+        set_reader.read(d, path)
         for pid, x in ducks.items():
             self.assertAlmostEqual(d.params[pid].value, x, 3, pid)
 
@@ -2074,14 +2075,14 @@ class Tracks(unittest.TestCase):
         self.recorded(here / "set" / "Recordings" / "take C4.wav", 440)
         theirs, ours = (here / "set" / "Recordings" / "take C4.wav").read_bytes(), paths[0].read_bytes()
         d.voices[1].lanes[0].edit(0, on=True, notes=[60])
-        path, _lost = prismo_set.save(d, here / "set" / "x.prismo")
+        path, _lost = set_writer.save(d, here / "set" / "x.prismo")
         self.assertEqual((here / "set" / "Recordings" / "take C4.wav").read_bytes(), theirs)
         doc = json.loads(path.read_text())
         sample = next(t["instrument"]["sample"] for t in doc["tracks"] if t["instrument"].get("sample"))
         self.assertEqual((path.parent / sample["path"]).read_bytes(), ours)
         sample["path"] = "Recordings/take C4.wav"
         path.write_text(json.dumps(doc))
-        prismo_set.read(d, path)
+        set_reader.read(d, path)
         self.assertEqual((home / "take C4.wav").read_bytes(), ours)
         self.assertEqual(self.app.resolve(d.voices[1].source["path"]).read_bytes(), theirs)
 
