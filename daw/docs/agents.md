@@ -64,7 +64,8 @@ These are left to whoever's song it is:
 - whatever opens a window to choose a file, or waits for somebody to go on with it;
 - running the song's own script, which may do more. Send its code as a request, and it's held to these;
 - what's been copied, for pasting;
-- plugins that Prismo hasn't found and the song doesn't have.
+- plugins that aren't in the computer's folders for plugins, unless the song has them. (Nobody's scripts can load
+  those.)
 
 The same goes for `host.command` in a script, and in a loop however much later it comes round. In what's refused,
 `try` says why. Scripts that people run themselves, in the Wish tab, aren't limited.

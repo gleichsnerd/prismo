@@ -290,9 +290,8 @@ impl App {
                 break;
             }
             if !is_action(&part[0]) {
-                let part: Vec<Call> = part.iter().filter(|c| self.may_load(c, whose, &mut problems)).cloned().collect();
                 let mut made = std::mem::take(self.made_by(whose));
-                self.edit(|s| problems.extend(script::apply(s, &part, &mut made)));
+                self.edit(|s| problems.extend(script::apply(s, part, &mut made)));
                 *self.made_by(whose) = made;
                 self.after_history();
                 continue;
@@ -321,23 +320,6 @@ impl App {
             Whose::Own => &mut self.wish_made,
             Whose::Agent => &mut self.agent.made,
         }
-    }
-
-    /// A plugin's a program: an agent can have one that's been found here, or that the song has, and no other.
-    fn may_load(&self, c: &Call, whose: Whose, problems: &mut Vec<String>) -> bool {
-        let (Call::Add(_, label) | Call::Instrument(_, label)) = c else { return true };
-        let Some(Instrument::Plugin { path, .. }) = instrument_from(label) else { return true };
-        let known = self.found.iter().any(|p| p.path == Path::new(&path))
-            || self
-                .set
-                .tracks
-                .iter()
-                .any(|t| matches!(&t.instrument, Instrument::Plugin { path: p, .. } if *p == path));
-        let ok = whose == Whose::Own || known;
-        if !ok {
-            problems.push("That plugin isn't one that Prismo has found or the song has".into());
-        }
-        ok
     }
 
     /// Something in Find, by its name. What it sets going is for later if it's the song's own script that asks, and
@@ -463,7 +445,6 @@ impl App {
         w.run(src, "request").map_err(Wrong::from)?;
         let (calls, mut made) = (w.take_calls(), Made::new());
         let mut problems = vec![];
-        let calls: Vec<Call> = calls.into_iter().filter(|c| self.may_load(c, Whose::Agent, &mut problems)).collect();
         for c in &calls {
             // One that isn't found may be there once the rest's been done.
             if let Call::Command(name) = c

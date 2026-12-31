@@ -760,6 +760,14 @@ fn put_in_part(devices: &mut [Device], id: u64, part: Option<u8>) -> bool {
     true
 }
 
+/// A plugin's a program, and a script can come from anybody: it can have one that's installed, or that the song has
+/// already, and not a file from just anywhere.
+fn may_load(set: &Set, label: &str) -> bool {
+    let Some(Instrument::Plugin { path, .. }) = crate::ui::instrument_from(label) else { return true };
+    crate::clap_host::installed(std::path::Path::new(&path))
+        || set.tracks.iter().any(|t| matches!(&t.instrument, Instrument::Plugin { path: p, .. } if *p == path))
+}
+
 /// Make a script's calls into changes to the set. Returns what it couldn't do.
 pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
     let mut problems = Vec::new();
@@ -768,6 +776,9 @@ pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
     let master = |n: &str| (n == "Master").then_some(crate::model::MASTER);
     for c in calls {
         match c {
+            Call::Add(n, label) | Call::Instrument(n, label) if !may_load(set, label) => problems.push(format!(
+                "{n} can't have that plugin: a script can only load those in the folders where plugins are kept"
+            )),
             Call::Tempo(b) => set.tempo = b.clamp(20.0, 400.0),
             Call::Volume(n, v) | Call::Pan(n, v) => match id_of(set, n).or(master(n)) {
                 Some(id) => {

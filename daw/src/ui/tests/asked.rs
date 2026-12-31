@@ -5,6 +5,7 @@
 use super::*;
 use crate::ask::{Answer, Ask};
 use crate::script::{FromScript, Whose};
+use wish::Call;
 
 fn app() -> App {
     App::new(Set::demo(), None, false)
@@ -164,19 +165,32 @@ fn undo_stays_in_the_song() {
     assert!(why(&app.request(Ask::Redo)).contains("another song"));
 }
 
+/// Nobody's script loads one, whoever ran it: a script can come from anybody.
 #[test]
 fn a_plugin_thats_only_a_file_isnt_loaded() {
     let mut app = app();
-    let i = Instrument::Plugin {
-        path: "/tmp/x.clap".into(),
-        id: "x".into(),
-        name: "X".into(),
-        state: None,
-        values: vec![],
+    let label = |path: &std::path::Path| {
+        let (path, id, name) = (path.to_string_lossy().into_owned(), "x".into(), "X".into());
+        let i = Instrument::Plugin { path, id, name, state: None, values: vec![] };
+        format!("{OUTSIDE}{}", serde_json::to_string(&i).unwrap())
     };
-    let label = format!("{OUTSIDE}{}", serde_json::to_string(&i).unwrap());
-    let a = wish(&mut app, &format!("host.track('Bass').instrument = {label:?}"));
-    assert!(!a.ok, "{a:?}");
+    let folder = crate::clap_host::folders().pop().unwrap();
+    let was = app.set.tracks.clone();
+    for path in ["/tmp/x.clap".into(), "x.clap".into(), folder.join("../x.clap"), folder.clone()] {
+        let l = label(&path);
+        let a = wish(&mut app, &format!("host.track('Bass').instrument = {l:?}"));
+        assert!(!a.ok, "{a:?}");
+        app.apply_calls(vec![Call::Add("New".into(), l.clone()), Call::Instrument("Bass".into(), l)]);
+        assert_eq!(app.set.tracks, was, "{path:?}");
+    }
+    // One that's installed, and then the same again from wherever the song has it.
+    app.apply_calls(vec![Call::Add("New".into(), label(&folder.join("Maker/x.clap")))]);
+    assert_eq!(app.set.tracks.len(), was.len() + 1);
+    let odd = std::path::Path::new("/tmp/odd.clap");
+    let Some(i) = instrument_from(&label(odd)) else { panic!() };
+    app.set.tracks.last_mut().unwrap().instrument = i;
+    app.apply_calls(vec![Call::Add("Newer".into(), label(odd))]);
+    assert_eq!(app.set.tracks.len(), was.len() + 2);
 }
 
 #[test]

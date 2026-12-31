@@ -28,6 +28,8 @@
   - All of it's one step in Undo, in the reference, and in what's listed as you type.
 - `track:device` used to give back the track. Several in a row still work, but `:set` or `:clip` after one has to be
   written on the track. A script that hasn't says so, and what to write.
+- A script can only load plugins from the folders where plugins are kept, or ones the song has already. Before, it
+  could load a file from anywhere, and a plugin is a program.
 - The Code view writes effects with their settings, the Master's too, and says at the end what of the song it can't
   write.
 

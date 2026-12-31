@@ -202,7 +202,17 @@ pub fn folders() -> Vec<PathBuf> {
     v
 }
 
-/// Every plugin in the usual folders (a file that won't load is skipped).
+/// Whether a plugin's one that's installed: in a folder where they're kept, or an Audio Unit. (By its path as it's
+/// written, so one that's a link to where it was built counts, and one that climbs back out of the folder doesn't.)
+pub fn installed(path: &Path) -> bool {
+    crate::au_host::is_au(path)
+        || (!path.components().any(|c| matches!(c, std::path::Component::ParentDir))
+            && folders()
+                .iter()
+                .chain(&crate::vst3_host::folders())
+                .any(|f| f.is_absolute() && path != f && path.starts_with(f)))
+}
+
 /// The plugin files in the usual folders.
 pub fn files() -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -240,6 +250,7 @@ pub fn parse_listing(text: &str) -> Vec<Info> {
         .collect()
 }
 
+/// Every plugin in the usual folders (a file that won't load is skipped).
 pub fn scan() -> Vec<Info> {
     let mut out = Vec::new();
     for dir in folders().into_iter().chain(crate::vst3_host::folders()) {
