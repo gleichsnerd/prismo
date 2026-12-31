@@ -34,7 +34,7 @@ extern "C" {
 #define PRISMO_INSTRUMENTS_API
 #endif
 
-#define PRISMO_INSTRUMENTS_VERSION "0.2.0"
+#define PRISMO_INSTRUMENTS_VERSION "0.2.1"
 
 typedef struct prismo_instrument prismo_instrument;
 

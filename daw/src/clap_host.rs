@@ -518,7 +518,7 @@ pub fn load_clap(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(
             name: c"Prismo".as_ptr(),
             vendor: c"Prismo".as_ptr(),
             url: c"https://github.com/gleichsnerd/prismo".as_ptr(),
-            version: c"0.3.0".as_ptr(),
+            version: c"0.4.0".as_ptr(),
             get_extension: Some(host_get_extension),
             request_restart: Some(host_request_restart),
             request_process: Some(host_request_process),

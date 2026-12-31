@@ -16,11 +16,11 @@ patch format.
 | [**engine/**](engine) | **Prismo Engine**: the synthesizer itself, in portable C, with a C API and Python bindings | 1.4.0 |
 | [**sampler/**](sampler) | **Prismo Sampler**: a multisampling instrument in portable C (zones, round robin, loops, streaming) | 0.3.0 |
 | [**kit/**](kit) | **Prismo Kit**: a drum machine engine in portable C (synthesized and sampled pads, a step sequencer) | 0.2.0 |
-| [**instruments/**](instruments) | **Prismo Instruments**: harp, hurdy-gurdy, war horns, organs, drones, frogs and more in portable C, mostly physical models | 0.2.0 |
+| [**instruments/**](instruments) | **Prismo Instruments**: harp, hurdy-gurdy, war horns, organs, drones, frogs and more in portable C, mostly physical models | 0.2.1 |
 | [**plugin/**](plugin) | **Prismo**, **Prismo Kit** and **Prismo Sampler** as plugins with editors: CLAP, VST3 and AU | 0.3.0 |
-| [**daw/**](daw) | **Prismo**, the DAW: arrange, record, edit, mix and export, with CLAP and VST3 plugins, modulation, Stage and Score views, and Wish, in Rust and iced | 0.3.0 |
+| [**daw/**](daw) | **Prismo**, the DAW: arrange, record, edit, mix and export, with CLAP and VST3 plugins, modulation, Stage and Score views, and Wish, in Rust and iced | 0.4.0 |
 | [**pocket/**](pocket) | **Prismo** for handhelds: a tracker with Prismo's synth, drums and mixer behind it, on [Pocketry](docs/pocketry.md) | goes with the release |
-| [**wish/**](wish) | **Wish**, a language for building patches, live-coding music and automating the DAW | 0.1.0 |
+| [**wish/**](wish) | **Wish**, a language for building patches, live-coding music and automating the DAW | 0.2.0 |
 
 ```
                  wish  ──── patches, sequences, automation ────┐

@@ -6,7 +6,7 @@ it.
 
 ![The Timeline with the demo set](docs/timeline.png)
 
-**Status: 0.3.0.** What's here (four of these are marked *early*: they work, but haven't been tried enough yet, so
+**Status: 0.4.0.** What's here (four of these are marked *early*: they work, but haven't been tried enough yet, so
 they're off until you switch them on in Setup, More settings, Early features):
 
 - **Six views of one set.** *Arrange* (tracks, clips, automation lanes),

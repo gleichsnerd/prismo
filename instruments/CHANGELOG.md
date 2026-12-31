@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - The Synthesis ToolKit (STK) licence goes with the shawm and the pipes, whose reeds follow it.
 

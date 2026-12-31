@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+- Wish scripts can't open files or run programs, so somebody else's can't harm your computer. A script that did either
+  now stops, and says so.
 - Find (Cmd+K) takes you to things as well as doing them. Type the name of a track, a clip, a knob, an effect or a
   setting, or "bar 9", and press Enter: the right page opens, it scrolls into sight and it's lit up for a moment. How
   each knob is set shows beside its name. For what Find does by itself, press Tab in place of Enter to be shown where
