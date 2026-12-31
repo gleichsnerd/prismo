@@ -24,6 +24,10 @@ prismo --wish song.wish song.wav --beats 64               # or a recording
 prismo --report song.wish --beats 64 --picture song.png   # what it sounds like, in words and as a picture
 ```
 
+All of these write over whatever's there, so give each a new name. `--beats` is only for loops: clips play to their own
+end, whatever it says. `--report` takes a `.prismo` as well, and `--bars 9-16` for some of it. To record one that's a
+`.prismo`, it's `prismo --bounce song.prismo song.wav`.
+
 For a song that's a `.prismo` file already, keep it open and send it requests, a line each. It writes to a new file and
 never over theirs:
 
@@ -75,10 +79,17 @@ host.marker("Chorus", 16)
 - **A note** in a list is `{note, start, length, how hard}`, from 0 to 1 for how hard. A string of steps is quicker, and
   every note in it is as hard as the rest, so write what should have some life as a list.
 - **Two notes at once**: two in the list with the same start. In steps, `[a1 c2]` is one after the other in one step.
-- **Clips on a track shouldn't overlap.** Put all that a drum kit plays in a bar into one clip.
-- **c3 is middle C.** Bass is about e1 to g2, chords about c3 to c5, and tunes above them. A drum kit is c1 (kick) to
+- **Clips on a track shouldn't overlap**, and nothing stops you. Put all that a drum kit plays in a bar into one clip.
+- **c3 is middle C**, so a3 is 440 Hz. Bass is about e1 to g2, chords about c3 to c5, and tunes above them. A drum kit is c1 (kick) to
   d#2: wish.md says which is which.
-- **Names of sounds** are whole, as in sounds.md: `"Pad · Warm pad"`. For a sound of its own, use `patch.load`.
+- **The tempo** is `seq.tempo(100)`. It's always in 4/4 from here. For three or six in a bar, count your own beats and
+  tell them so: the report's bars and chords will be out of step with yours.
+- **Other kits** have the same drum, or the nearest they've got, on each note. Report on a bar of each if you're not sure.
+- **Moving a control over time**: `t:ramp` and `t:set` are only for loops that are playing live. In clips and
+  recordings they aren't there. Get it from the sound (an envelope or an LFO), or from how hard the notes are, or have a
+  second brighter track come in.
+- **Names of sounds** are whole, as in sounds.md: `"Pad · Warm pad"`. For a sound of its own, use `patch.load`:
+  `patch.params()` has the names of the controls, and the prismo-sound skill says what they do.
 
 What makes it a song and not a loop:
 
@@ -92,14 +103,17 @@ What makes it a song and not a loop:
 
 ## The mix
 
-Sounds aren't equally loud, so set each `volume` by what the report says of it, not by habit. "Quieter than Balance
+Sounds aren't equally loud, so set each `volume` by what the report says of it, not by habit. It can go up to 6. "Quieter than Balance
 would have it" by 6 dB is a track to turn up by about 6. Then:
 
 - Even isn't the aim, only the start. What leads should be a few dB over, and what's behind it a few under.
 - The whole song at about -14 to -18 LUFS, with its peak under -1 dB, is loud enough.
 - Two tracks in one place: move one by an octave, play them at different times, or cut a few dB from one with `eq4`. Pan
   them apart if they're both high.
-- Too loud, or over 0 dB: turn the tracks down. Then put a `limiter` last on the Master for what's left.
+- Too loud, or over 0 dB: turn the tracks down until it isn't. Only then put a `limiter` last on the Master: with one
+  there the peak always looks right.
+- Tracks that are meant to blend, such as layers of a pad, will always be said to be in one place. Leave those. It
+  matters when one of the two is a tune, a bass or a kick that should be picked out.
 - Little fixes. 3 dB is a lot.
 
 ## A song that's already there

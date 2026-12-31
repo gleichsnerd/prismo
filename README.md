@@ -58,6 +58,8 @@ The C parts need only a C11 compiler; the DAW and Wish need Rust, and the DAW a 
 - **Pocketry** builds the engine from a copy of `engine/`, brought across by
   a sync script (see [docs/pocketry.md](docs/pocketry.md)).
 - **No CI service** for now: `make test` before you push.
+- **Agents** have two ways in: [AGENTS.md](AGENTS.md) is for those that work on the code, and [skills/](skills) teaches
+  Claude to make music with Prismo.
 
 ## License
 

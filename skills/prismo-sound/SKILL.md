@@ -16,9 +16,11 @@ description: Make or change a synth sound in Prismo from a description, such as 
    still or moving, clean or rough, near or far.
 2. **Start from the nearest sound there is** and not from nothing. If it says a real instrument (a harp, a piano, a
    horn), look under Real, Strings, Wind and Struck first: those are models and recordings, and nothing here will make a
-   better one.
-3. **See how it's set** with `p:values()`, then change three to six things that the description asks for.
-4. **Try it low and high**, on its own. A report and a picture of each change say whether it did what you meant.
+   better one. Only what's marked * in sounds.md can go to `patch.load`. The rest go to `host.add` by name, and are
+   changed with effects.
+3. **See how it's set** with the loop below, then change what the description asks for: a few things at first, and more if it
+   needs them.
+4. **Try it low and high**, on its own, and report on each by itself. A report and a picture of each change say whether it did what you meant.
 5. **Offer it** with what you changed and why, in their words. You haven't heard it, so ask how it is, and expect to go
    round again. Two that differ in one clear way are easier to choose from than one.
 
@@ -34,9 +36,19 @@ try:clip(8, 8, {{"c5", 0, 5}})
 ```
 
 ```sh
-prismo --report try.wish --beats 16 --picture try.png             # both notes
-prismo --report try.wish --beats 16 --against before.wish         # what a change did
-prismo --wish try.wish try.wav --beats 16                         # for them to hear
+prismo --report try.wish --bars 1-2                    # the low note
+prismo --report try.wish --bars 3-4 --picture high.png # the high one
+prismo --report try.wish --against before.wish         # what a change did
+prismo --wish try.wish try.wav                         # for them to hear
+prismo --wish try.wish try.prismo                      # and to open in Prismo
+```
+
+This prints what a sound sets. What it leaves alone isn't listed, and a choice is the number of its place in the list in
+controls.md, from 0.
+
+```lua
+local p = patch.load("Bass · Round bass")
+for name, value in pairs(p:values()) do print(name, value) end
 ```
 
 With Prismo connected, `run_wish` puts it on a track of the song that's open, and `report` has `picture`, `track` and
@@ -44,7 +56,7 @@ With Prismo connected, `run_wish` puts it on a track of the song that's open, an
 `track:set("f1_cutoff", 900)` turns one control of whatever a track plays. `p = patch.load(…)` can be read as well,
 which a track's sound can't.
 
-What to look for: it isn't silent at either end, its peak is under 0 dB, it ends when it should (a tail in the picture
+What to look for: the low note and the high one are within 12 dB of each other, its peak is under 0 dB, it ends when it should (a tail in the picture
 that never fades is a `env_release` or an echo that's too long), and the low note isn't mud or the high one a whistle.
 
 ## What the main controls do
@@ -55,7 +67,7 @@ A sound is made in this order: oscillators, filters, how loud it is over time, t
   `a_position` goes through a wavetable, which changes the tone more than anything. `a_unison` is how many copies play,
   and `a_detune` how far apart they are.
 - **Filters F1 and F2.** `f1_type` is what's let through, `f1_cutoff` is where in Hz, and `f1_reso` is a peak there.
-  `f1_key` makes higher notes brighter, so that a sound works up and down the keyboard.
+  PEAK does nothing until `f1_var` is over a half. `f1_key` makes higher notes brighter, so that a sound works up and down the keyboard.
 - **The volume's shape**: `env_attack`, `env_decay`, `env_sustain`, `env_release`, in ms (sustain from 0 to 1).
 - **What moves**: 64 places to join a source to what it moves.
 
@@ -68,6 +80,8 @@ A sound is made in this order: oscillators, filters, how loud it is over time, t
   p.env2_sustain = 0
   ```
 
+  `p.mod[9].amount` and `p.mod9_amount` are the same thing, and so are `p.lfo[3].rate` and `p.lfo3_rate`. An amount of
+  1 is a long way: to PITCH it's 48 semitones, so an octave is 0.25.
   A ready-made sound may be using the first few. Look at `p.mod[1].source` and on for one that's `0`, which is OFF.
 - **Effects**: put them on the track, with `track:device("reverb")`, where they have knobs with real names. The synth has
   a rack of its own (`fx1_type` and on), whose knobs are only letters.
@@ -91,6 +105,9 @@ A sound is made in this order: oscillators, filters, how loud it is over time, t
 | old, worn, lo-fi, tape | `drift` 12; a slow LFO to PITCH, amount under 0.02; `tape`; HIGH 12 and LOW 12 together |
 | lonely, in a big room | `hall` with its mix 0.3 to 0.5; one voice, `a_unison` 1 |
 | gliding, sliding | `play_mode` LEGATO; `glide` 80 to 200 |
+| opening, rising, dawning | `f1_cutoff` low, and ENV 2 to F1 CUTOFF with `env2_attack` 3000 and `env2_sustain` 1 |
+| radio, telephone, far-off | an `eq4` that lets through 400 to 3400 Hz only; a little `distortion`; `noise_level` 0.05 |
+| buzzing, insect | an LFO of 20 Hz or more to AMP, amount 0.3; PEAK at 2000 Hz |
 | gentler, less harsh | an `eq4` down 3 dB at 3000 Hz; less `f1_reso`; lower `f1_cutoff` |
 
 Change one thing at a time when you don't know which it is. The ends of a range are seldom what's wanted: most of what

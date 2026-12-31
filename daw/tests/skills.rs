@@ -148,7 +148,7 @@ fn plays(name: &str, code: &str, beats: f64) {
     let at = dir.join(format!("{}.wish", name.replace(['/', ' '], "-")));
     std::fs::write(&at, code).unwrap();
     let (set, said) = load::script(&at, beats).unwrap_or_else(|e| panic!("{name}: {e}"));
-    assert!(said.is_empty(), "{name}: {said:?}");
+    assert!(said.is_empty() || code.contains("print("), "{name}: {said:?}");
     let song = Song { set, pool: Pool { rate: RATE, ..Pool::default() }, lost: vec![] };
     let report = Listening::to(song, None).unwrap_or_else(|e| panic!("{name}: {e}")).report();
     assert!(report.loudness.is_some_and(|l| l > -40.0), "{name} is silent, or nearly: {:?}", report.loudness);

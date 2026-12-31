@@ -36,6 +36,12 @@
   could load a file from anywhere, and a plugin is a program.
 - The loudness meter read about 0.2 dB low around 1 kHz, and now gives what the standard (BS.1770) does. A song exported
   to a set loudness comes out very slightly quieter than before.
+- `patch.load` takes any of the synth's sounds by its name in Prismo, such as `"Bass · Deep sub"`. It used to have only
+  six. `track:set` takes a choice by its name.
+- A script that's made into clips says so if its loops move controls with `t:set` or `t:ramp`, which clips can't have in
+  them. A control that a new track's sound doesn't have is said too.
+- The closed hat is `e1`, and the reference and the examples now say so. They had it as `f#1`, which is a tom.
+- Two [skills for Claude](../skills/README.md): one writes songs in Wish, and one makes sounds from a description.
 - The Code view writes effects with their settings, the Master's too, and says at the end what of the song it can't
   write.
 

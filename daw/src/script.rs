@@ -833,7 +833,15 @@ pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
                 None => problems.push(format!("There's no track called {n}")),
             },
             Call::Param(n, pid, v) => match id_of(set, n) {
-                Some(id) => set.track_mut(id).unwrap().instrument.set_value(pid, *v),
+                Some(id) => {
+                    let sound = &mut set.track_mut(id).unwrap().instrument;
+                    // (Wish says so itself of a track that was there before the script.)
+                    if param_ids(sound).is_some_and(|all| !all.contains(pid)) {
+                        problems.push(format!("{n}'s sound has no control called {pid}"));
+                    } else {
+                        sound.set_value(pid, *v);
+                    }
+                }
                 None => problems.push(format!("There's no track called {n}")),
             },
             Call::Clip(n, start, length, notes, name, here) => match player(set, n).map(|t| t.id) {
@@ -1017,6 +1025,11 @@ pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<Said>
     w.seek(from);
     let events = w.tick(from, to);
     log.extend(w.take_log());
+    let moved = |e: &wish::Event| matches!(e, wish::Event::Param { .. });
+    if events.iter().any(moved) {
+        let why = "What t:set and t:ramp do is only heard while a loop's playing. It isn't in the clips made of it";
+        log.push(Said::Words(why.into()));
+    }
     let mut by_track: HashMap<u64, Vec<Note>> = HashMap::new();
     for e in &events {
         if let Some(Played::Note { track, beat, key, velocity, length }) = resolve(set, e)
@@ -1056,6 +1069,21 @@ mod tests {
         s.add_track_of("Drums", Kind::Instrument, Instrument::kit());
         assert!(bake(&mut s, src, 0.0, 4.0).unwrap().is_empty());
         assert!(s.tracks[0].clips.is_empty() && s.tracks[1].clips[0].notes.len() == 4);
+    }
+
+    #[test]
+    fn what_isnt_done_is_said() {
+        let said = |src: &str| {
+            let log = bake(&mut Set::default(), src, 0.0, 8.0).unwrap();
+            log.iter().map(|s| s.to_string()).collect::<Vec<_>>().join("\n")
+        };
+        assert!(
+            said("host.add(\"A\", \"Bass · Deep sub\"):set(\"f1_cutof\", 300)").contains("no control called f1_cutof")
+        );
+        assert_eq!(said("host.add(\"A\", \"Bass · Deep sub\"):set(\"f1_type\", \"ladder\")"), "");
+        let ramp = "host.add(\"A\", patch.load(\"Bass · Deep sub\"))\n\
+                    seq.loop(\"a\", {every = 4}, function(t) t:play(\"A\", \"c2\"):ramp(\"A\", \"f1_cutoff\", 90, 900) end)";
+        assert!(said(ramp).contains("t:ramp"), "{}", said(ramp));
     }
 
     #[test]
