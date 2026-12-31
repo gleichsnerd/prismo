@@ -6,7 +6,7 @@
 
 use iced::mouse::{self, Button, Cursor};
 use iced::widget::canvas::{self, Event, Frame, Geometry, Path, Stroke};
-use iced::widget::{column, container, row, scrollable, text};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Fill, Point, Rectangle, Renderer, Size, Theme};
 
 use super::arrange::small;
@@ -83,6 +83,7 @@ impl App {
                     Some(t) => format!("Drag in the box to play with {}", t.name),
                     None => "Pick what the box moves".into(),
                 }),
+                Space::new().width(14),
                 dim("Left to right"),
                 pick_list(targets.clone(), name_of(&self.xy.0), |n| Message::XyTarget(false, n))
                     .named("Left and right moves")
@@ -90,6 +91,7 @@ impl App {
                     .text_size(11)
                     .padding([4, 6])
                     .style(picker),
+                Space::new().width(8),
                 dim("Up and down"),
                 pick_list(targets, name_of(&self.xy.1), |n| Message::XyTarget(true, n))
                     .named("Up and down moves")
