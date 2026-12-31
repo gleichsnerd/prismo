@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! The Studio's page to draw a way of moving on: one time round, from left to right. What's done
-//! with it is studio.rs's; the shapes themselves are studio/shapes.rs's.
+//! with it is studio/moving.rs's; the shapes themselves are src/studio/shapes.rs's.
 
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path};

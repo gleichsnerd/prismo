@@ -2,7 +2,7 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! The Studio's picture of a synth's effects: boxes along a wire that the sound goes down, each
 //! with a likeness of what it does. Press one to work on it, drag it to put it elsewhere. What's
-//! done with that is studio.rs's; the effects themselves are studio/effects.rs's.
+//! done with that is studio/effects.rs's here; the effects themselves are src/studio/effects.rs's.
 
 use std::f32::consts::TAU;
 

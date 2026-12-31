@@ -2,7 +2,7 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! The Studio's wavetable editor: the wave you're on, to draw; its harmonics under it, to drag
 //! up and down; and every wave in the table along the bottom, to pick, add, move and remove.
-//! What's done with them is studio.rs's; the waves themselves are waveform.rs's.
+//! What's done with them is studio/waves.rs's; the waves themselves are src/waveform.rs's.
 
 use std::path::{Path as FilePath, PathBuf};
 use std::sync::Arc;
