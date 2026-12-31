@@ -1467,7 +1467,7 @@ fn latency_is_compensated() {
     s.track_mut(b).unwrap().devices[0].params[1] = 0.0; // ceiling 0 dB: it only delays
     let onset = |s: &Set| {
         let out = bounce(s, &none(), 48000.0, 0.0);
-        out.chunks(2).position(|f| f[0].abs() > 1e-3).unwrap()
+        out.chunks(2).position(|f| f[0].abs() > 1e-5).unwrap()
     };
     let solo = |s: &Set, i: usize| {
         let mut x = s.clone();
