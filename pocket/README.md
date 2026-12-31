@@ -41,6 +41,8 @@ firmware's ports folder. Either way, your sounds and songs there stay.
   and then a recording as each kind of wave. It takes a minute and a half, and writes what each took to a file in
   `user/tests`: processor, late sound, frames, memory. START stops it. `user/perf.csv` has the same for ordinary playing,
   a line a second.
+- **The opening** (`app/splash.py`) is the logo on a board of dots, three seconds of it; any button skips it.
+  `make splash` draws its dots from `../brand/make_brand.py`, and a test fails until it's done.
 - **What you hear** is turned up on its way out (`app/heard.py`). WAVs, songs and sets are as they're mixed.
 - **[Pocketry](https://github.com/gleichsnerd/pocketry)** gives it the screens, buttons, sequencer and sound card. It's
   fetched into `build/` at the version in `pocketry.ref`.

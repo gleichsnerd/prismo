@@ -38,6 +38,7 @@ import kits  # noqa: E402
 import models  # noqa: E402
 import pictures  # noqa: E402
 import player  # noqa: E402
+import splash  # noqa: E402
 import prismo_set  # noqa: E402
 import tables  # noqa: E402
 for p in SHARED:
@@ -2193,6 +2194,26 @@ class Tracks(unittest.TestCase):
         at = d.part, d.row
         self.frames(3)
         self.assertEqual((d.part, d.row), at)
+
+    def test_the_opening_ends_by_itself(self):
+        main = self.app.top
+        self.app.toast("Loaded Night bus", 2)
+        splash.show(self.app)
+        opening, now = self.app.top, time.monotonic()
+        self.assertIsNot(opening, main)
+        for t, over in ((0, False), (1.4, False), (splash.LENGTH - .05, False), (splash.LENGTH + .05, True)):
+            with mock.patch.object(splash.time, "monotonic", lambda t=t: now + t):
+                self.app._draw(now)
+            self.assertIs(self.app.top, main if over else opening, t)
+            self.assertEqual(self.app._toast[0], "Loaded Night bus" if over else "")
+
+    def test_any_button_skips_the_opening_and_does_nothing_else(self):
+        for b in ("A", "B", "X", "Y", "START", "SELECT", "MENU", "L1", "R1", "UP", "LEFT"):
+            splash.show(self.app)
+            was = self.d.page, self.d.col, self.d.row, self.d.part, self.d.playing, self.app.history.can_undo
+            self.press(b)
+            self.assertEqual(len(self.app.screens), 1, b)
+            self.assertEqual((self.d.page, self.d.col, self.d.row, self.d.part, self.d.playing, self.app.history.can_undo), was, b)
 
     def test_stopping_the_test_song_keeps_what_it_has(self):
         def stop(c):

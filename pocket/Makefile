@@ -7,6 +7,7 @@
 #   make package    build/dist/prismo-linux-aarch64.zip, for the TrimUI Brick and others like it
 #   make brick      make package, then put it on the Brick over Wi-Fi; needs only uv. Close Prismo there first
 #   make sounds     bring the DAW's synth sounds across again, after they've changed
+#   make splash     draw the opening's logo again, after a change to brand/make_brand.py
 #   make clean
 #
 # POCKETRY=/path/to/pocketry uses a checkout of yours, as it's committed. PYTHON is any with pygame in it;
@@ -23,7 +24,7 @@ SOURCES := $(wildcard ../engine/src/*.[ch] ../engine/src/*/*.[ch] ../engine/incl
                       ../instruments/src/*.[ch] ../instruments/include/*.h)
 export PYTHONPATH := $(abspath $(POCKET))
 
-.PHONY: all fetch run test package brick sounds clean
+.PHONY: all fetch run test package brick sounds splash clean
 
 all: build/here.stamp
 
@@ -57,6 +58,9 @@ brick:
 
 sounds:
 	$(PYTHON) tools/make_library.py
+
+splash: fetch
+	$(PYTHON) tools/make_splash.py
 
 clean:
 	rm -rf build

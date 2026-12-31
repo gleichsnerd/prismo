@@ -33,6 +33,7 @@ import prismo_set  # noqa: E402
 import starter  # noqa: E402
 import tables  # noqa: E402
 import check  # noqa: E402
+import splash  # noqa: E402
 import tapes  # noqa: E402
 from desk import CLOSE, GRID, MIX, NOTES, PAGES, SONG, SOUND, WINDOW, Desk, letter  # noqa: E402
 from pictures import GREY, WHITE, dim  # noqa: E402
@@ -1392,6 +1393,8 @@ def make_app():
 
 def main() -> None:
     app, desk = make_app()
+    if not app.headless:
+        app.on_start(lambda: splash.show(app))
     app.run(Main(desk, Pad(desk)))
 
 

@@ -56,6 +56,7 @@ files['prismo-app-icon.svg'] = svg(1024, 1024,
     '<g transform="translate(152 172) scale(7.2)">' + mark('url(#g)', CREAM) + '</g>',
     grad('g') + '<linearGradient id="bg" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#231b3d"/><stop offset="1" stop-color="#06070a"/></linearGradient>',
     'Prismo')
-for name, text in files.items():
-    open(os.path.join(OUT, name), 'w').write(text)
-print('\n'.join(files))
+if __name__ == '__main__':
+    for name, text in files.items():
+        open(os.path.join(OUT, name), 'w').write(text)
+    print('\n'.join(files))
