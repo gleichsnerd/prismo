@@ -130,7 +130,7 @@ pub const LESSONS: &[(&str, &str, &str)] = &[
     (
         "1 · A loop",
         "A loop runs every so many beats while the song plays. Steps are written as notes; ~ is a rest.",
-        "seq.loop(\"hats\", {every = 1}, function(t)\n  t:steps(\"Drums\", \"f#1 f#1 f#1 f#1\", {vel = 0.5})\nend)\n",
+        "seq.loop(\"hats\", {every = 1}, function(t)\n  t:steps(\"Drums\", \"e1 e1 e1 e1\", {vel = 0.5})\nend)\n",
     ),
     (
         "2 · Change it while it plays",

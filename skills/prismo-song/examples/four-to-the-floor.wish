@@ -1,0 +1,51 @@
+-- Four to the floor: a kick on every beat, a bass between them, and stabs that open up.
+seq.tempo(124)
+
+local drums = host.add("Drums", "Drum kit")
+local bass = host.add("Bass", "Bass · Acid bass")
+local stabs = host.add("Stabs", "Pluck · Trance pluck")
+drums.volume, bass.volume, stabs.volume = -6, -5, -10
+
+local progression = {{"a2", {"a3", "c4", "e4"}}, {"f2", {"a3", "c4", "f4"}}, {"c2", {"g3", "c4", "e4"}}, {"g2", {"g3", "b3", "d4"}}}
+
+for bar = 0, 23 do
+  local at = bar * 4
+  local quiet = bar >= 16 and bar < 20
+  local root, chord = table.unpack(progression[math.floor(bar / 2) % 4 + 1])
+
+  local n = {}
+  for beat = 0, 3 do
+    if not quiet then n[#n + 1] = {"c1", beat, 0.25, 0.95} end
+    if bar >= 4 then n[#n + 1] = {"f1", beat + 0.5, 0.2, 0.5} end
+    if bar >= 8 and beat % 2 == 1 then n[#n + 1] = {"d#1", beat, 0.25, 0.7} end
+  end
+  if #n > 0 then drums:clip(at, 4, n, "Beat") end
+
+  if bar >= 4 and not quiet then
+    local b = {}
+    for i = 0, 7 do
+      -- Off the beat it's harder. The last is an octave up.
+      b[#b + 1] = {key(root) - 12 + (i == 7 and 12 or 0), i * 0.5 + 0.25, 0.22, i % 2 == 0 and 0.7 or 0.85}
+    end
+    bass:clip(at, 4, b, "Line")
+  end
+
+  if bar >= 8 then
+    local s = {}
+    for _, start in ipairs({0.75, 1.5, 2.75, 3.5}) do
+      for _, note in ipairs(chord) do s[#s + 1] = {note, start, 0.2, start == 1.5 and 0.8 or 0.6} end
+    end
+    stabs:clip(at, 4, s, "Stabs")
+  end
+end
+
+for name, beat in pairs({Kick = 0, Bass = 16, Everything = 32, Break = 64, ["Back in"] = 80}) do
+  host.marker(name, beat)
+end
+
+-- The bass makes way for the kick.
+local duck = bass:device("compressor")
+duck.listens_to = "Drums"
+local echo = stabs:device("delay")
+echo.mix = 0.2
+host.track("Master"):device("limiter")

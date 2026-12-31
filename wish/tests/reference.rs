@@ -19,7 +19,7 @@ fn runtime() -> Runtime {
     };
     w.set_patches(
         vec![p("f1_cutoff", &[]), p("a_unison", &[]), p("f1_type", &["LOW", "LADDER"])],
-        HashMap::from([("Reese".to_string(), vec![("f1_cutoff".to_string(), 400.0)])]),
+        ["Reese", "Bass · Deep sub"].map(|n| (n.to_string(), vec![("f1_cutoff".to_string(), 400.0)])).into(),
     );
     let track = |name: &str| TrackInfo { name: name.into(), ..TrackInfo::default() };
     let knobs = |_: &str| {

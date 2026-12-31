@@ -315,7 +315,9 @@ impl Listening {
 
     /// Whether anything's to be heard of a track in a bar.
     fn sounds(&self, ear: &Ear, bar: u32) -> bool {
+        // (The last step may have the very start of the next bar in it, and a kick's enough to be heard.)
         let sides = self.during(&ear.sides, ear::STEP, Bars { from: bar, to: bar });
+        let sides = &sides[..sides.len().saturating_sub(1)];
         sides.iter().map(|s| s.0).sum::<f32>() / sides.len().max(1) as f32 > ear.least
     }
 

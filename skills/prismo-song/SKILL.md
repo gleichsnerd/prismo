@@ -1,0 +1,112 @@
+---
+name: prismo-song
+description: Write or change a song in Prismo with Wish, its music language. Use for making a beat, loop, song or arrangement in Prismo, for .wish and .prismo files, or for fixing a Prismo song's mix.
+---
+
+# A song in Wish
+
+Wish is Lua with music added. A script adds tracks, puts notes on them and sets the mix, and Prismo plays it.
+
+- [wish.md](wish.md): all that can be written. Look a thing up before you use it, and don't guess a name.
+- [sounds.md](sounds.md): the sounds and effects there are, and the effects' knobs.
+- [examples/](examples): short songs that work.
+
+## How to reach Prismo
+
+**With its MCP tools** (`run_wish`, `report` and so on) you're working on a real song, maybe one that's open in front of
+its owner. Start with `read_song`.
+
+**With only the program**, write a `.wish` file. If `prismo` isn't found, ask where it is.
+
+```sh
+prismo --wish song.wish song.prismo --beats 64            # a project they can open; --beats is how long loops go on for
+prismo --wish song.wish song.wav --beats 64               # or a recording
+prismo --report song.wish --beats 64 --picture song.png   # what it sounds like, in words and as a picture
+```
+
+For a song that's a `.prismo` file already, keep it open and send it requests, a line each. It writes to a new file and
+never over theirs:
+
+```sh
+prismo --headless theirs.prismo --silent <<'END'
+{"do": "song"}
+{"do": "wish", "wish": "host.track('Bass').volume = -9"}
+{"do": "report"}
+{"do": "save", "to": "theirs-changed.prismo"}
+END
+```
+
+## Go round this
+
+1. **Write** one part: the drums, then the bass, then what goes on top.
+2. **Check** it: `check_wish`, or `prismo --wish song.wish` into a new file. A mistake comes with its line and what to
+   try.
+3. **Run** it.
+4. **Read the report.** Is each part there, in the bars it should be? What's under "Worth a listen"?
+5. **Fix** what's wrong and go round again. Then write the next part.
+
+Stop when nothing's broken and it's what was asked for. The report can say that something clips or that two tracks are in
+each other's way. It can't say whether it's good: whoever asked decides that, by listening. Never tell them how it
+sounds as if you'd heard it. Say what you made and what the report found, and what you'd like them to listen for.
+
+## Building a song
+
+Put what's meant to stay in clips, with `track:clip(start, length, notes, name)`. Loops (`seq.loop`) are for playing
+live, or for a part that should come out differently each time.
+
+```lua
+seq.tempo(100)
+host.add("Drums", "Drum kit").volume = -8
+host.add("Bass", "Bass · Round bass").volume = -9
+
+local drums, bass = host.track("Drums"), host.track("Bass")
+local roots = {"a1", "f1", "c2", "g1"}
+for bar = 0, 7 do
+  local at = bar * 4
+  drums:clip(at, 4, "c1 e1 [d1 e1] e1 c1 [e1 c1] d1 e1", "Beat")
+  local r = roots[bar % 4 + 1]
+  bass:clip(at, 4, {{r, 0, 1.4, 0.9}, {r, 1.5, 0.5, 0.7}, {r, 3, 0.8, 0.8}}, "Line")
+end
+host.marker("Verse", 0)
+host.marker("Chorus", 16)
+```
+
+- **Time is in beats from 0.** In 4/4, bar 5 is at beat 16. Inside a clip, notes count from the clip's start.
+- **A note** in a list is `{note, start, length, how hard}`, from 0 to 1 for how hard. A string of steps is quicker, and
+  every note in it is as hard as the rest, so write what should have some life as a list.
+- **Two notes at once**: two in the list with the same start. In steps, `[a1 c2]` is one after the other in one step.
+- **Clips on a track shouldn't overlap.** Put all that a drum kit plays in a bar into one clip.
+- **c3 is middle C.** Bass is about e1 to g2, chords about c3 to c5, and tunes above them. A drum kit is c1 (kick) to
+  d#2: wish.md says which is which.
+- **Names of sounds** are whole, as in sounds.md: `"Pad · Warm pad"`. For a sound of its own, use `patch.load`.
+
+What makes it a song and not a loop:
+
+- Give it parts with markers, eight bars or so each, and have something come in or drop out at every one.
+- Leave space. If everything plays all the time, take something out before turning anything down.
+- Change a repeat a little: a fill in the last bar, another ending to the tune, a note that's missing.
+- Notes that differ in how hard they are, by 0.1 or 0.2, and a few that are early or late by 0.02 of a beat.
+- Chords that move as little as they can from one to the next, not all in root position.
+- Keep the bass and the kick out of each other's way: other beats, or `compressor` on the bass with
+  `listens_to = "Drums"`.
+
+## The mix
+
+Sounds aren't equally loud, so set each `volume` by what the report says of it, not by habit. "Quieter than Balance
+would have it" by 6 dB is a track to turn up by about 6. Then:
+
+- Even isn't the aim, only the start. What leads should be a few dB over, and what's behind it a few under.
+- The whole song at about -14 to -18 LUFS, with its peak under -1 dB, is loud enough.
+- Two tracks in one place: move one by an octave, play them at different times, or cut a few dB from one with `eq4`. Pan
+  them apart if they're both high.
+- Too loud, or over 0 dB: turn the tracks down. Then put a `limiter` last on the Master for what's left.
+- Little fixes. 3 dB is a lot.
+
+## A song that's already there
+
+1. Read it first, all of it: `read_song`, then `as_wish` for the tracks you'll touch.
+2. Change only what was asked for. If the bass is too loud, don't fix the drums: say what else you noticed.
+3. Change what's there, with `host.track("Bass"):find("Line")` and `clip.notes`, and don't write the part again. Never
+   take a track or a clip out unless that's what was asked.
+4. Report on it again, against how it was (`"against": "last_change"`), to see that it did what you meant.
+5. Say what you changed, with the tracks, the bars and the numbers from and to. It can all be undone.

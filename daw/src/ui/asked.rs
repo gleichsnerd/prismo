@@ -110,7 +110,7 @@ impl App {
     /// The same for a report, up to the listening.
     pub(super) fn ready_to_hear(&mut self, what: &Ask) -> Result<ToHear, Wrong> {
         self.starts();
-        if self.home { Err(no_song()) } else { self.to_hear(what) }
+        if self.home { Err(no_song()) } else { self.what_to_hear(what) }
     }
 
     /// An agent's first request: how the song is now is how it was when it started.
@@ -149,7 +149,7 @@ impl App {
             }
             Ask::Sounds { find } => return told(sounds(find.as_deref())),
             Ask::Effects { kind } => return effects(kind.as_deref()).and_then(told),
-            Ask::Report { .. } => return self.to_hear(&what).and_then(ToHear::hear).and_then(told),
+            Ask::Report { .. } => return self.what_to_hear(&what).and_then(ToHear::hear).and_then(told),
             _ => {}
         }
         // A take's a performance: nothing's to change under it.
@@ -555,7 +555,7 @@ impl App {
     }
 
     /// What a report's asked for, ready to be listened to.
-    pub(super) fn to_hear(&mut self, what: &Ask) -> Result<ToHear, Wrong> {
+    pub(super) fn what_to_hear(&mut self, what: &Ask) -> Result<ToHear, Wrong> {
         let Ask::Report { bars, picture, track, against } = what else { unreachable!("it's a report") };
         let bars = some_bars(bars.as_deref())?;
         if let Some(t) = track.as_ref().filter(|t| !self.set.all_tracks().any(|x| x.name == **t)) {

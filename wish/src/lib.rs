@@ -462,14 +462,14 @@ impl Runtime {
             lua.create_function(move |lua, name: String| {
                 let st = s.borrow();
                 match st.factory.iter().find(|(k, _)| k.eq_ignore_ascii_case(&name)) {
-                    Some((_, values)) => {
+                    Some((k, values)) => {
                         let t = lua.create_table()?;
                         for (k, v) in values {
                             t.set(k.clone(), *v)?;
                         }
-                        Ok(Value::Table(t))
+                        Ok((Value::Table(t), Some(k.clone())))
                     }
-                    None => Ok(Value::Nil),
+                    None => Ok((Value::Nil, None)),
                 }
             })?,
         )?;

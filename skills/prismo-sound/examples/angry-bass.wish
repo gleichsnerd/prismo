@@ -1,0 +1,21 @@
+-- "Like the round bass, but angry": the same notes, with more drive and a filter that bites as each begins.
+local p = patch.load("Bass · Round bass")
+p.f1_type = "LADDER"
+p.f1_cutoff = 350
+p.f1_reso = 0.35
+p.f1_drive = 0.5
+p.a_unison = 3
+p.a_detune = 14
+p.env2_attack = 1
+p.env2_decay = 260
+p.env2_sustain = 0
+p.mod[12].source = "ENV 2"
+p.mod[12].dest = "F1 CUTOFF"
+p.mod[12].amount = 0.45
+
+local try = host.add("Angry bass", p)
+try.volume = -8
+local dirt = try:device("distortion")
+dirt.mix = 0.3
+try:clip(0, 4, {{"e1", 0, 1}, {"e1", 1.5, 0.5}, {"g1", 2, 1.5}})
+try:clip(4, 4, {{"e3", 0, 1}, {"g3", 2, 1.5}})

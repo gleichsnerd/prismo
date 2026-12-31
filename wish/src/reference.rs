@@ -60,7 +60,7 @@ pub const SECTIONS: &[Section] = &[
                     ("every", "how many beats before it goes round again (1)"),
                     ("offset", "how many beats later than the bar it starts (0)"),
                 ],
-                "seq.loop(\"hats\", {every = 1}, function(t)\n  t:play(\"Drums\", \"f#1\")\nend)",
+                "seq.loop(\"hats\", {every = 1}, function(t)\n  t:play(\"Drums\", \"e1\")\nend)",
             ),
             e("seq.stop(name)", "Stops a loop. With no name, stops them all.", "seq.stop(\"hats\")"),
             e("seq.loops()", "The names of the loops that are running.", "print(#seq.loops())"),
@@ -172,7 +172,8 @@ pub const SECTIONS: &[Section] = &[
     Section {
         title: "Notes and patterns",
         about: "A note is a letter, then # or b if it needs one, then a number for how high: c3 is middle C. The kit's \
-                drums are notes too: c1 is the kick, d1 the snare and f#1 the closed hat.",
+                drums are notes too, from c1 up: kick, rim, snare, clap, closed hat (e1), open hat, low, mid and high \
+                tom (g#1), crash, ride, cowbell, shaker (c2), boom, another snare and pedal hat (d#2).",
         entries: &[
             e(
                 "key(note)",
@@ -204,8 +205,8 @@ pub const SECTIONS: &[Section] = &[
         entries: &[
             e(
                 "patch.load(name)",
-                "One of Prismo's sounds, to change.",
-                "local p = patch.load(\"Reese\")\nhost.track(\"Bass\").patch = p",
+                "One of the synth's sounds, to change, by the name it has in Prismo.",
+                "local p = patch.load(\"Bass · Deep sub\")\np.f1_cutoff = 600\nhost.track(\"Bass\").patch = p",
             ),
             e("patch.new()", "A plain sound to build up from.", "local p = patch.new()"),
             e(
@@ -317,7 +318,7 @@ pub const SECTIONS: &[Section] = &[
             ),
             e(
                 "track:set(control, value)",
-                "Sets one of its sound's controls.",
+                "Sets one of its sound's controls. Those with choices take the choice's name.",
                 "host.track(\"Bass\"):set(\"f1_cutoff\", 800)",
             ),
             e(

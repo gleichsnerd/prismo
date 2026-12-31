@@ -28,7 +28,7 @@ Starts a loop, or changes the one with that name.
 
 ```lua
 seq.loop("hats", {every = 1}, function(t)
-  t:play("Drums", "f#1")
+  t:play("Drums", "e1")
 end)
 ```
 
@@ -230,7 +230,7 @@ end)
 
 ## Notes and patterns
 
-A note is a letter, then # or b if it needs one, then a number for how high: c3 is middle C. The kit's drums are notes too: c1 is the kick, d1 the snare and f#1 the closed hat.
+A note is a letter, then # or b if it needs one, then a number for how high: c3 is middle C. The kit's drums are notes too, from c1 up: kick, rim, snare, clap, closed hat (e1), open hat, low, mid and high tom (g#1), crash, ride, cowbell, shaker (c2), boom, another snare and pedal hat (d#2).
 
 ### `key(note)`
 
@@ -278,10 +278,11 @@ A patch is all the settings of one of Prismo's own synth sounds. Changing one is
 
 ### `patch.load(name)`
 
-One of Prismo's sounds, to change.
+One of the synth's sounds, to change, by the name it has in Prismo.
 
 ```lua
-local p = patch.load("Reese")
+local p = patch.load("Bass · Deep sub")
+p.f1_cutoff = 600
 host.track("Bass").patch = p
 ```
 
@@ -518,7 +519,7 @@ bass:clip(4, 4, {{"a1", 0, 2, 0.9}, {"e2", 2, 1}}, "Answer")
 
 ### `track:set(control, value)`
 
-Sets one of its sound's controls.
+Sets one of its sound's controls. Those with choices take the choice's name.
 
 ```lua
 host.track("Bass"):set("f1_cutoff", 800)

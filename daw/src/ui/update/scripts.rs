@@ -192,7 +192,7 @@ impl App {
         let drums = self.open_clip().is_some_and(|(t, _)| matches!(t.instrument, Instrument::Kit { .. }));
         let code = self.open_clip().and_then(|(_, c)| c.script.clone()).unwrap_or_else(|| {
             if drums {
-                "-- `here` is this clip's track; t its cursor\nt:euclid(here, \"c1\", 5, 16)\nt:steps(here, \"~ d1 ~ d1\")\nt:steps(here, \"f#1 f#1 f#1 f#1 f#1 f#1 f#1 f#1\", {vel = 0.4})".into()
+                "-- `here` is this clip's track; t its cursor\nt:euclid(here, \"c1\", 5, 16)\nt:steps(here, \"~ d1 ~ d1\")\nt:steps(here, \"e1 e1 e1 e1 e1 e1 e1 e1\", {vel = 0.4})".into()
             } else {
                 "-- `here` is this clip's track; t its cursor\nt:steps(here, \"c3 ~ e3 g3 ~ c4 ~ g3\")\nif t:chance(0.5) then t:at(3):play(here, \"b3\", {len = 0.5}) end".into()
             }

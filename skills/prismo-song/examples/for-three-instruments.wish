@@ -1,0 +1,48 @@
+-- For three instruments: no drums, and a tune over a harp with strings under it.
+seq.tempo(76)
+
+local harp = host.add("Harp", "Strings · Harp")
+local tune = host.add("Tune", "Pluck · Music box")
+local low = host.add("Low", "Pad · String section")
+harp.volume, tune.volume, low.volume = 0, 4, -7
+harp.pan, tune.pan = -0.2, 0.2
+
+-- Dm, Bb, F, C: the lowest note, those above it, and the tune.
+local bars = {
+  {"d2", {"a2", "d3", "f3"}, {{"a4", 0, 2.5}, {"d5", 2.5, 1.5}}},
+  {"a#1", {"f2", "a#2", "d3"}, {{"c5", 0, 1.5}, {"a#4", 1.5, 2.5}}},
+  {"f2", {"a2", "c3", "f3"}, {{"a4", 0, 3.5}}},
+  {"c2", {"g2", "c3", "e3"}, {{"g4", 0, 1.5}, {"e4", 1.5, 2}}},
+}
+
+for time = 0, 3 do
+  for i, b in ipairs(bars) do
+    local at = (time * 4 + i - 1) * 4
+    local root, up, notes = table.unpack(b)
+    -- The last chord of all is left to ring.
+    local last = time == 3 and i == 4
+    if last then root, up, notes = "d2", {"a2", "d3", "f3"}, {{"d4", 0, 4}} end
+    local h = {{root, 0, 3.8, 0.7}}
+    for k, order in ipairs(last and {1, 2, 3} or {1, 2, 3, 2, 3, 2, 1}) do
+      h[#h + 1] = {up[order], k * 0.5, 1.5, 0.4 + 0.05 * order}
+    end
+    harp:clip(at, 4, h, "Broken chords")
+    if time >= 1 then
+      local t = {}
+      for k, n in ipairs(notes) do
+        -- The third time it's an octave higher.
+        t[k] = {key(n[1]) + (time == 2 and 12 or 0), n[2], n[3], k == 1 and 0.75 or 0.6}
+      end
+      tune:clip(at, 4, t, "Tune")
+    end
+    if time >= 2 then low:clip(at, 4, {{root, 0, 4, 0.5}, {up[1], 0, 4, 0.45}}, "Held") end
+  end
+end
+
+host.marker("Harp", 0)
+host.marker("Tune", 16)
+host.marker("Higher", 32)
+host.marker("Home", 48)
+
+host.track("Master"):device("hall").mix = 0.2
+host.track("Master"):device("limiter")

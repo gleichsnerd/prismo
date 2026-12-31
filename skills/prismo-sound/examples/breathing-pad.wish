@@ -1,0 +1,17 @@
+-- "A warm pad that breathes": slow to begin and end, dark, with a filter that opens and shuts by itself.
+local p = patch.load("Pad · Warm pad")
+p.f1_type = "LOW 12"
+p.f1_cutoff = 700
+p.f1_key = 0.5
+p.env_attack = 900
+p.env_release = 1800
+p.drift = 6
+p.lfo[3].rate = 0.15
+p.mod[12].source = "LFO 3"
+p.mod[12].dest = "F1 CUTOFF"
+p.mod[12].amount = 0.2
+
+local try = host.add("Breathing pad", p)
+try.volume = -6
+try:clip(0, 8, {{"c2", 0, 6}})
+try:clip(8, 8, {{"c5", 0, 6}})

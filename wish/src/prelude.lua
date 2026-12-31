@@ -621,13 +621,13 @@ function own_patch.new() return make(nil, {}) end
 -- a factory patch by name
 function own_patch.load(name)
   name = name_of(name, "A sound's name", 'patch.load("Reese")')
-  local v = __factory(name)
+  local v, called = __factory(name)
   if not v then
     local all = __factory_names()
     local near = __near(name, all)
     __fail("There's no patch called " .. name, near and "Did you mean " .. shown(near) .. "?" or #all > 0 and "There's " .. __listed(all) or nil)
   end
-  return make(name, v)
+  return make(called, v)
 end
 
 function own_patch.params() return names_in(info(), "") end
@@ -877,6 +877,7 @@ end
 function on_track:set(id, value)
   local name
   name, id = control(self, id)
+  if type(value) == "string" and info()[id] and info()[id].choices then value = fit(id, value) end
   value = number(value, "What to set " .. id .. " to", 'track:set("f1_cutoff", 800)')
   if __kind(name) then __call("param", name, id, value) end
   return self

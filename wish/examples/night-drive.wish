@@ -20,7 +20,7 @@ local chords = {{"a2", "c3", "e3"}, {"f2", "a2", "c3"}, {"c3", "e3", "g3"}, {"g2
 seq.loop("drums", {every = 4}, function(t)
   t:euclid("Drums", "c1", 5, 16, {vel = 0.95})
   t:steps("Drums", "~ d1 ~ d1", {vel = 0.8})
-  t:steps("Drums", "f#1 f#1 f#1 f#1 f#1 f#1 f#1 [f#1 f#1]", {vel = 0.4})
+  t:steps("Drums", "e1 e1 e1 e1 e1 e1 e1 [e1 e1]", {vel = 0.4})
 end)
 
 seq.loop("pad", {every = 16}, function(t)

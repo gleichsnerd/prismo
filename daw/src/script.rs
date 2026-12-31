@@ -93,15 +93,13 @@ pub fn runtime() -> Runtime {
         .map(|p| ParamInfo { id: p.id.clone(), min: p.min, max: p.max, def: p.def, choices: p.choices.clone() })
         .collect();
     let mut factory = HashMap::new();
-    for (name, json) in crate::instrument::PRISM_PATCHES {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
-            && let Some(values) = v.get("values").and_then(|x| x.as_object())
-        {
-            factory.insert(
-                name.to_string(),
-                values.iter().filter_map(|(k, x)| x.as_f64().map(|f| (k.clone(), f as f32))).collect(),
-            );
-        }
+    let ours = crate::instrument::PRISM_PATCHES.iter().map(|p| p.0);
+    for name in ours.chain(crate::sounds::SYNTH.iter().map(|s| s.1)) {
+        // By its own name, and as it's listed in Prismo.
+        let i = Instrument::prism(Some(name));
+        let values = crate::sounds::values(&i).to_vec();
+        factory.insert(i.label(), values.clone());
+        factory.insert(name.to_string(), values);
     }
     w.set_patches(params, factory);
     w.set_names(Names {
@@ -827,7 +825,8 @@ pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
             Call::Patch(n, base, values) => match id_of(set, n) {
                 Some(id) => {
                     let t = set.track_mut(id).unwrap();
-                    t.instrument = Instrument::prism(base.as_deref());
+                    let listed = base.as_deref().filter(|b| b.contains(" · ")).and_then(crate::ui::instrument_from);
+                    t.instrument = listed.unwrap_or_else(|| Instrument::prism(base.as_deref()));
                     *t.instrument.values_mut() = values.clone();
                     t.mine = None;
                 }

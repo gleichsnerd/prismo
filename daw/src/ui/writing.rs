@@ -139,7 +139,8 @@ impl Known for Song<'_> {
         choices().into_iter().map(|c| Named::new(c, "")).collect()
     }
     fn patches(&self) -> Vec<Named> {
-        PRISM_PATCHES.iter().map(|p| Named::new(p.0, "")).collect()
+        let listed = crate::sounds::SYNTH.iter().map(|s| Named::new(format!("{} · {}", s.0, s.1), ""));
+        PRISM_PATCHES.iter().map(|p| Named::new(p.0, "")).chain(listed).collect()
     }
     fn effects(&self) -> Vec<Named> {
         crate::devices::all().iter().map(|d| Named::new(d.kind, format!("{} · {}.", d.family, d.name))).collect()

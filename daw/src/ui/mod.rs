@@ -1160,7 +1160,7 @@ pub const EXAMPLE: &str = r#"-- Press Run, then Play. These loops play along wit
 -- and running again changes them on their next turn.
 
 seq.loop("hats", {every = 1}, function(t)
-  t:steps("Drums", "c#1 c#1 c#1 [c#1 c#1]", {vel = 0.5})
+  t:steps("Drums", "e1 e1 e1 [e1 e1]", {vel = 0.5})
 end)
 
 seq.loop("bass", {every = 4}, function(t)

@@ -1,0 +1,46 @@
+-- Slow hip hop: a beat that leans back, a round bass and four soft chords.
+seq.tempo(82)
+
+local drums = host.add("Drums", "Drum kit")
+local bass = host.add("Bass", "Bass · Round bass")
+local keys = host.add("Keys", "Keys · Electric keys")
+drums.volume, bass.volume, keys.volume = -4, -7, -7
+
+-- The kick and snare are where they should be. The hats swing: every other one's late.
+local function beat(at, fill)
+  local n = {{"c1", 0, 0.25, 0.9}, {"c1", 1.75, 0.25, 0.6}, {"c1", 2.5, 0.25, 0.8}, {"d1", 1.02, 0.25, 0.8}, {"d1", 3.02, 0.25, 0.85}}
+  for i = 0, 7 do
+    n[#n + 1] = {"e1", i * 0.5 + (i % 2) * 0.07, 0.1, i % 2 == 0 and 0.5 or 0.3}
+  end
+  if fill then
+    n[#n + 1] = {"d1", 3.57, 0.2, 0.4}
+    n[#n + 1] = {"d1", 3.78, 0.2, 0.6}
+  end
+  drums:clip(at, 4, n, fill and "Beat, with a fill" or "Beat")
+end
+
+-- Dm9, G13, Cmaj9, Am7: each moves as little as it can from the one before.
+local chords = {{"f3", "a3", "c4", "e4"}, {"f3", "a3", "b3", "e4"}, {"e3", "g3", "b3", "d4"}, {"e3", "g3", "a3", "c4"}}
+local roots = {"d2", "g2", "c2", "a1"}
+
+for bar = 0, 15 do
+  local at, i = bar * 4, bar % 4 + 1
+  local n = {}
+  for k, note in ipairs(chords[i]) do
+    n[#n + 1] = {note, 0.01 * k, 2.3, 0.55}
+    if bar >= 8 then n[#n + 1] = {note, 2.57, 0.4, 0.35} end
+  end
+  keys:clip(at, 4, n, "Chords")
+  if bar >= 4 then
+    beat(at, i == 4)
+    bass:clip(at, 4, {{roots[i], 0, 1.2, 0.85}, {roots[i], 1.75, 0.5, 0.6}, {roots[i], 2.5, 1, 0.75}}, "Line")
+  end
+end
+
+host.marker("Chords by themselves", 0)
+host.marker("Beat", 16)
+host.marker("Fuller", 32)
+
+local room = keys:device("reverb")
+room.mix, room.decay = 0.18, 1.6
+host.track("Master"):device("limiter")
