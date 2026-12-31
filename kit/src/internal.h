@@ -49,7 +49,7 @@ typedef struct synth_voice {
     int main_env;         /* the one that lasts longest: the voice ends when it has gone */
     float span[2];        /* model timings: clap burst spacing, shaker attack ... */
     float lp, hp_prev, hp; /* noise shaping */
-    svf_coef bp;          /* a band pass, set at the hit */
+    svf_coef bp;          /* a filter, set at the hit */
     float z1, z2;
     float kill, kill_step;
     float gate, gate_k;   /* gate mode: 1 while held, falling once let go */

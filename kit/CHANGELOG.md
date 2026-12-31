@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Kicks and toms no longer click. What strikes them was a bare burst of noise; now it's a thud that gets
+  harder as Snap goes up, and the drum takes two thousandths of a second to start.
 - `prismo_kit_locate` holds a beat past a thousand million to that, instead of overflowing.
 - Sample rates up to 4 MHz (was 1 MHz): plugin hosts and validators ask for odd ones.
 - The public symbols are exported only from shared builds (`PRISMO_KIT_SHARED`).

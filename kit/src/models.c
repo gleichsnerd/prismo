@@ -4,11 +4,11 @@
  * (semitones), decay (seconds to fall 60 dB), and tone and snap (0..1), which each model
  * reads its own way:
  *
- *   kick     tone: how far the pitch falls (0..4 octaves)  snap: the beater click
+ *   kick     tone: how far the pitch falls (0..4 octaves)  snap: the beater, how loud and how hard
  *   snare    tone: the rattle against the body              snap: how bright the rattle is
  *   clap     tone: where it rings (700 Hz..2.2 kHz)         snap: how far apart the claps are
  *   hat      tone: brightness                              snap: noise in the metal
- *   tom      tone: how far the pitch falls                  snap: the stick
+ *   tom      tone: how far the pitch falls                  snap: the stick, how loud and how hard
  *   rim      tone: the high ring against the low knock      snap: the stick
  *   cymbal   tone: brightness                              snap: the stick
  *   cowbell  tone: brightness                              snap: the first knock
@@ -55,6 +55,16 @@ static inline float rnd(synth_voice *v) {
 /* a multiplier that takes an envelope down 60 dB in `seconds` */
 static float fall(float seconds, float rate) { return expf(-6.9078f / (fmaxf(seconds, 1e-4f) * rate)); }
 
+/* What strikes a drum's skin. The noise goes through a low pass that opens with snap: a bare burst of
+ * it reaches as high as we can hear, and is a click beside the drum, louder than it on a small speaker. */
+static svf_coef beater(float snap, float rate) { return svf_make(400.f * exp2f(2.5f * snap), rate, 0.3f); }
+
+/* 0 to 1 over the first two thousandths of a second, level at both ends: a skin takes a moment to move */
+static inline float give(float t) {
+    float x = t * 500.f;
+    return x < 1.f ? x * x * (3.f - 2.f * x) : 1.f;
+}
+
 /* the six square waves of an analogue hat, their ratios to each other */
 static const float metal[6] = {205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f};
 
@@ -76,7 +86,8 @@ void synth_start(synth_voice *v, int model, const float *p, float vel, float rat
         v->f[0] = 50.f * r;
         v->ek[0] = fall(d, rate);              /* body */
         v->ek[1] = expf(-1.f / (0.035f * rate)); /* pitch */
-        v->ek[2] = expf(-1.f / (0.0015f * rate)); /* click */
+        v->ek[2] = expf(-1.f / (0.004f * rate)); /* beater */
+        v->bp = beater(v->snap, rate);
         break;
     case PRISMO_KIT_MODEL_SNARE:
         v->main_env = 1;
@@ -103,7 +114,8 @@ void synth_start(synth_voice *v, int model, const float *p, float vel, float rat
         v->f[0] = 110.f * r;
         v->ek[0] = fall(d, rate);
         v->ek[1] = expf(-1.f / (0.06f * rate));
-        v->ek[2] = expf(-1.f / (0.003f * rate));
+        v->ek[2] = expf(-1.f / (0.005f * rate)); /* stick */
+        v->bp = beater(v->snap, rate);
         break;
     case PRISMO_KIT_MODEL_RIM:
         v->f[0] = 1700.f * r, v->f[1] = 470.f * r;
@@ -159,7 +171,8 @@ void synth_render(synth_voice *v, float *buf, int n, float rate) {
             if (v->ph[0] >= 1.f) v->ph[0] -= 1.f;
             float body = sinf(tau * v->ph[0]);
             body = body * 1.15f / (1.f + 0.15f * fabsf(body)); /* a little round */
-            out = body * e0 + v->snap * 0.6f * e2 * rnd(v);
+            float band, high, thud = svf_run(&v->bp, &v->z1, &v->z2, rnd(v), &band, &high);
+            out = (body * e0 + v->snap * e2 * thud) * give(t);
         } break;
         case PRISMO_KIT_MODEL_SNARE: {
             float bend = 1.f + 0.5f * e2;
@@ -204,7 +217,8 @@ void synth_render(synth_voice *v, float *buf, int n, float rate) {
             float f = v->f[0] * (1.f + 0.8f * v->tone * e1);
             v->ph[0] += f * dt;
             if (v->ph[0] >= 1.f) v->ph[0] -= 1.f;
-            out = 0.9f * sinf(tau * v->ph[0]) * e0 + v->snap * 0.4f * e2 * rnd(v);
+            float band, high, thud = svf_run(&v->bp, &v->z1, &v->z2, rnd(v), &band, &high);
+            out = (0.9f * sinf(tau * v->ph[0]) * e0 + v->snap * 0.7f * e2 * thud) * give(t);
         } break;
         case PRISMO_KIT_MODEL_RIM: {
             v->ph[0] += v->f[0] * dt, v->ph[1] += v->f[1] * dt;

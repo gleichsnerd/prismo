@@ -15,7 +15,7 @@ import pygame
 from player import BOUNCE, DOTS, ORBITS, PENDULUMS, RAIN, ROWS
 from studio import BLEND, HUES, LIGHT, MOTION, PLAYER, SHAPE, SPACE, WAVE, WAVES, shares
 
-NIGHT, WHITE, GREY = (3, 4, 9), (244, 247, 255), (112, 118, 136)
+NIGHT, WHITE, GREY = (3, 4, 9), (244, 247, 255), (138, 145, 166)
 TAU = math.tau
 POINTS = 48            # to one turn of the wave
 
@@ -239,8 +239,8 @@ def _shape(p, surf, r, font, c):
         pygame.draw.line(surf, dim(c, .07 + .26 * (floor - py) / high), (px, floor), (px, py))
     hair(surf, (left, floor), (r.right - 6, floor), .25)
     hair(surf, (hold, y(1) - 6), (hold, floor), .3)
-    say(surf, font, "press", (left, floor + 10), side=1)
-    say(surf, font, "let go", (hold + 4, floor + 10), side=1)
+    say(surf, font, "press", (left + 12, floor + 11), side=1)
+    say(surf, font, "let go", (hold + 4, floor + 11), side=1)
     tube(surf, line, c)
 
 
@@ -313,7 +313,7 @@ def blend(p, surf, r, font, c):
 
 
 def _blend(p, surf, r, font, c):
-    b = r.inflate(-16, -34)
+    b = r.inflate(-16, -46)
     place = lambda x, y: (b.x + b.w * x, b.y + b.h * y)      # noqa: E731
     at = place(*p.light)
     for i in range(25):
@@ -329,7 +329,7 @@ def _blend(p, surf, r, font, c):
         trace(surf, [at, q], c, .12 + .88 * s)
         spark(surf, q, c, 2 + 2.5 * s, .3 + .7 * s)
         name = ("> " if i == p.corner else "") + p.corners[i][0]
-        say(surf, font, name, (q[0], q[1] + (12 if y else -12)), WHITE if i == p.corner else GREY, -1 if x else 1)
+        say(surf, font, name, (q[0], q[1] + (13 if y else -13)), WHITE if i == p.corner else GREY, -1 if x else 1)
     spark(surf, at, c, 5 + 3 * loud(p))
     pygame.draw.circle(surf, c, at, 11, 1)
 

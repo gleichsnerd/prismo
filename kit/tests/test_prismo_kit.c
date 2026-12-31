@@ -190,6 +190,39 @@ static void test_tuning(void) {
     prismo_kit_free(k);
 }
 
+/* a kick or a tom is struck with a thud, not a click: next to nothing of it is high, and less with less snap */
+static double edge(int pad, float snap) {
+    prismo_kit *k = prismo_kit_new(RATE, BLOCK);
+    prismo_kit_pad_set_by_id(k, pad, "snap", snap);
+    prismo_kit_trigger(k, pad, 0.85f);
+    float *out = play(k, 4800, BLOCK);
+    /* what's left of the left channel after three one-pole high passes at 3 kHz, against the whole */
+    const float a = expf(-2.f * (float)M_PI * 3000.f / RATE);
+    float was[3] = {0}, y[3] = {0}, high = 0.f, all = 0.f;
+    for (int i = 0; i < 4800; i++) {
+        float x = out[2 * i];
+        if (fabsf(x) > all) all = fabsf(x);
+        for (int p = 0; p < 3; p++) {
+            y[p] = a * (y[p] + x - was[p]);
+            was[p] = x;
+            x = y[p];
+        }
+        if (fabsf(x) > high) high = fabsf(x);
+    }
+    free(out);
+    prismo_kit_free(k);
+    CHECK(all > 0.1f);
+    return high / all;
+}
+static void test_drums_dont_click(void) {
+    const int pads[] = {0, 6, 7, 8, 13}; /* the kick, the toms and the boom */
+    for (int i = 0; i < 5; i++) {
+        CHECK(edge(pads[i], 0.4f) < 0.02);
+        CHECK(edge(pads[i], 1.f) < 0.15);
+        CHECK(edge(pads[i], 0.f) < edge(pads[i], 0.4f) && edge(pads[i], 0.4f) < edge(pads[i], 1.f));
+    }
+}
+
 static void test_samples_layers_and_round_robin(void) {
     prismo_kit *k = prismo_kit_new(RATE, BLOCK);
     float *soft = dc(0.1f, 4800), *hard = dc(0.4f, 4800), *hard2 = dc(0.3f, 4800);
@@ -461,6 +494,7 @@ int main(void) {
     test_lifetime_and_params();
     test_every_pad_sounds_and_ends();
     test_tuning();
+    test_drums_dont_click();
     test_samples_layers_and_round_robin();
     test_choke_mute_solo_strip();
     test_sequencer_timing();

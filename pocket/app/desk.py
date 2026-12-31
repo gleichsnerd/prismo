@@ -24,6 +24,7 @@ from pathlib import Path
 
 import akai
 import effects
+import flags
 import freeze
 import kits
 import models
@@ -38,7 +39,6 @@ from waves import Waves
 from pocketry.audio import Audio, Music
 from pocketry.audio.host import profile
 from pocketry.audio.host.mixer import fader_db, fader_position
-from pocketry.audio.host.watch import Watch
 from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
 from pocketry.prismo import Prismo, load_layers, load_zones
 
@@ -297,6 +297,7 @@ class Desk:
         self.level, self.swing, self.now = 0.0, 0.0, time.monotonic()
         self.heads, self._now_part, self._sounding = [None] * len(self.voices), None, []
         self.bottom = 0               # the roll's lowest row on screen
+        self._looked = None           # and what it was last put there for
         self._shapes: dict = {}
         self.chord_at = None          # the step a chord is being put into, while its keys are down
         self._turning: dict = {}
@@ -311,7 +312,7 @@ class Desk:
         app.history.clear()
         self.take_in()
         self.look()
-        self.watch = Watch(app, audio, lambda: (f"{'song' if self.seq.song_mode else 'part'} {(self._now_part or 0) + 1}" if self.music.playing else "")
+        self.watch = flags.Log(app, audio, lambda: (f"{'song' if self.seq.song_mode else 'part'} {(self._now_part or 0) + 1}" if self.music.playing else "")
                            + f" {self.page} frozen {sum(bool(v.ready) for v in self.voices)}")
         app.project_part("desk", self.to_dict, self.load)
         app.on_frame(self.frame)
@@ -380,6 +381,10 @@ class Desk:
     def tint(self) -> tuple:
         return self.voices[min(self.col, 6)].tint
 
+    def hue(self, view: str) -> tuple:
+        """A picture's own colour on Sound, or the track's if it hasn't one."""
+        return HUES.get(view, self.tint())
+
     def settle(self) -> None:
         """After moving to another page or track: a pitch and a pad that make sense there."""
         self.sync()
@@ -393,6 +398,17 @@ class Desk:
             if used and not st.on:
                 v.last = list(next(s.notes for s in v.lanes[0].steps[:v.length] if s.on))
         self.version += 1
+
+    def look_at_notes(self, rows: list, many: int) -> None:
+        """On coming to a pattern, the roll opens where its notes are, not where the last one's were."""
+        v = self.voice
+        at = (v.i, self.pattern_of(v))
+        if at == self._looked:
+            return
+        self._looked = at
+        used = [rows.index(n) for st in v.lanes[0].steps[:v.length] if st.on for n in st.notes if n in rows]
+        if used and not v.drums:
+            self.bottom = (min(used) + max(used) + 1 - many) // 2
 
     def shape(self, v: Voice, p: int) -> list:
         """A pattern as sixteen heights (0: nothing there), for the song page."""
@@ -914,7 +930,7 @@ class Desk:
         yours = [("Yours", p.name, p) for p in self.audio.presets.list("prism") if not p.factory]
         yours += [("Yours", f.stem, f) for f in sorted(self.tape_dir.glob("*.json"))]
         real = [("Real", n, {"source": {"kind": "real", "name": n}}) for n in self.tapes.real]
-        real += [("Akai", p.name, {"source": {"kind": "akai", "uid": p.uid, "name": p.name, "program": 0}}) for p in self.rack.all(False)]
+        real += [("Akai", p.name, {"source": {"kind": "akai", "uid": p.uid, "name": p.name, "program": 0}}) for p in self.rack.all(False) if flags.on(self.app, flags.AKAI)]
         real += [e for f, got in self.tapes.shelf for e in self.from_file(f, got, False)]
         return yours + real + sorted(self.sounds, key=lambda s: GROUPS.index(s[0]))
 
@@ -936,7 +952,7 @@ class Desk:
         def go():
             self.tapes.look(self.shelf_dir, [self.app.resolve(p) for p in self.app.settings.get("instruments") or []])
             bad = self.rack.look()
-            for p in bad[:2]:
+            for p in bad[:2] if flags.on(self.app, flags.AKAI) else ():
                 self.app.toast(f"{p.name} can't be used: {p.wrong}", 6)
             self.version += 1
         self._beside(go)
