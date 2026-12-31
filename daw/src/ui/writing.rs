@@ -87,10 +87,24 @@ fn number(v: f32) -> String {
 
 /// A control, and what it can be set to.
 fn control(p: &ParamSpec, by_name: bool) -> Named {
+    named(p, p.id.as_str(), by_name, |v| v)
+}
+
+/// One of an effect's knobs, by what it's called in a script.
+fn knob(p: &ParamSpec, name: &str) -> Named {
+    named(p, name, true, |v| p.said(v))
+}
+
+fn named(p: &ParamSpec, name: &str, by_name: bool, said: impl Fn(f32) -> f32) -> Named {
     let of = if p.group.is_empty() || p.label.starts_with(&p.group) { String::new() } else { format!("{}: ", p.group) };
     let mut what = format!("{of}{}.", p.label);
     if p.choices.is_empty() {
-        what += &format!(" From {} to {}, and {} to begin with.", number(p.min), number(p.max), number(p.def));
+        what += &format!(
+            " From {} to {}, and {} to begin with.",
+            number(said(p.min)),
+            number(said(p.max)),
+            number(said(p.def))
+        );
     } else {
         let few = p.choices.iter().take(6).enumerate();
         let few: Vec<String> = few.map(|(i, c)| if by_name { c.clone() } else { format!("{i} is {c}") }).collect();
@@ -100,7 +114,7 @@ fn control(p: &ParamSpec, by_name: bool) -> Named {
     if !p.about.is_empty() {
         what += &format!(" {}", p.about);
     }
-    Named::new(p.id.as_str(), what)
+    Named::new(name, what)
 }
 
 impl Song<'_> {
@@ -148,6 +162,20 @@ impl Known for Song<'_> {
     }
     fn choices(&self, control: &str) -> Vec<String> {
         crate::params::prism().iter().find(|p| p.id == control).map(|p| p.choices.clone()).unwrap_or_default()
+    }
+    fn knobs(&self, kind: Option<&str>) -> Vec<Named> {
+        let Some(spec) = kind.and_then(crate::devices::spec) else { return vec![] };
+        let all = spec.params.iter().zip(spec.knob_names());
+        all.filter_map(|(p, name)| Some(knob(p, &name?))).collect()
+    }
+    fn knob_choices(&self, kind: Option<&str>, knob: &str) -> Vec<String> {
+        let Some(spec) = kind.and_then(crate::devices::spec) else { return vec![] };
+        let at = spec.knob_names().iter().position(|n| n.as_deref() == Some(knob));
+        at.map(|i| spec.params[i].choices.clone()).unwrap_or_default()
+    }
+    fn clips(&self, track: Option<&str>) -> Vec<Named> {
+        let Some(t) = self.track(track) else { return vec![] };
+        t.clips.iter().map(|c| Named::new(c.name.as_str(), format!("From beat {}.", number(c.start as f32)))).collect()
     }
     fn drums(&self, track: Option<&str>) -> Vec<Named> {
         if !self.track(track).is_some_and(|t| matches!(t.instrument, Instrument::Kit { .. })) {
@@ -284,6 +312,7 @@ fn sort_name(s: Sort) -> &'static str {
         Sort::Control => "control",
         Sort::Choice => "",
         Sort::Effect => "effect",
+        Sort::Clip => "clip",
         Sort::Loop => "loop",
         Sort::Command => "command",
     }

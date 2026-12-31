@@ -12,6 +12,7 @@
 //! What goes wrong comes back as a [`Trouble`]: the line, what's the matter and what to try.
 
 pub mod code;
+mod inside;
 pub mod reference;
 pub mod suggest;
 mod trouble;
@@ -24,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use mlua::{Error, Function, HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
 
+pub use inside::{ClipInfo, EffectInfo, Inside, Kept, Knob, LookIn, NoteInfo};
 pub use trouble::Trouble;
 use trouble::{line_now, listed, near};
 
@@ -58,11 +60,26 @@ pub enum Call {
     /// a track's patch: its factory base, then values by id
     Patch(String, Option<String>, Vec<(String, f32)>),
     Param(String, String, f32),
-    /// a clip: track, start, length, notes (key, start, length, velocity), name
-    Clip(String, f64, f64, Vec<(u8, f64, f64, f32)>, String),
+    /// a clip: track, start, length, notes, name, and the number it goes by till the app has one for it
+    Clip(String, f64, f64, Vec<NoteInfo>, String, i64),
+    ClipName(i64, String),
+    ClipStart(i64, f64),
+    ClipMute(i64, bool),
+    ClipNotes(i64, Vec<NoteInfo>),
+    RemoveClip(i64),
     Add(String, String),
-    /// a device on a track's chain, by kind ("limiter", "reverb", "eq4" …)
-    Device(String, String),
+    /// a track's new name
+    Rename(String, String),
+    RemoveTrack(String),
+    /// a device on a track's chain, by kind ("limiter", "reverb", "eq4" …), and the number it goes by
+    Device(String, String, i64),
+    /// one of its knobs, in the knob's own units, or which of its choices from 0
+    Knob(i64, String, f32),
+    EffectOn(i64, bool),
+    EffectPart(i64, Option<u8>),
+    /// the track it listens to
+    ListensTo(i64, Option<String>),
+    RemoveEffect(i64),
     Command(String),
     Marker(String, f64),
     Play,
@@ -98,6 +115,7 @@ const MOST: usize = 200_000;
 /// A track as scripts see it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrackInfo {
+    pub id: u64,
     pub name: String,
     pub kind: String,
     pub instrument: String,
@@ -127,6 +145,9 @@ pub struct Names {
     /// The devices there are, and whether one that isn't among them is one too.
     pub device: Option<fn(&str) -> bool>,
     pub devices: Vec<String>,
+    /// What a device is called, and its knobs as they are when it's added.
+    pub effect_name: Option<fn(&str) -> Option<String>>,
+    pub knobs: Option<fn(&str) -> Vec<Knob>>,
 }
 
 /// A parameter scripts can set on a patch.
@@ -155,6 +176,8 @@ struct State {
     params: Vec<ParamInfo>,
     factory: HashMap<String, Vec<(String, f32)>>,
     seed: u32,
+    /// What's in the tracks that have been looked in.
+    seen: inside::Seen,
 }
 
 impl State {
@@ -205,6 +228,7 @@ impl Runtime {
         let state = Rc::new(RefCell::new(State { seed: 0x2545F491, ..State::default() }));
         let until = Rc::new(Cell::new(None));
         Self::bind(&lua, &state).expect("Wish's primitives bind");
+        inside::bind(&lua, &state).expect("Wish's primitives bind");
         Self::bind_trouble(&lua, &state, &until).expect("Wish's primitives bind");
         lua.load(include_str!("prelude.lua")).set_name("=prelude").exec().expect("Wish's prelude loads");
         // What never ends is stopped.
@@ -484,7 +508,7 @@ impl Runtime {
                         };
                         s.added.push((name.clone(), kind));
                     }
-                    _ => {}
+                    c => s.follow(c),
                 }
                 s.calls.push(c);
                 Ok(())
@@ -498,6 +522,7 @@ impl Runtime {
         let mut s = self.state.borrow_mut();
         s.added.retain(|a| !tracks.iter().any(|t| t.name == a.0));
         s.tracks = tracks;
+        s.look_again();
     }
 
     /// The instruments and devices the app has.
@@ -671,6 +696,9 @@ fn n(v: &Value) -> Result<f64, String> {
         _ => Err("expected a number".into()),
     }
 }
+fn id(v: &Value) -> Result<i64, String> {
+    Ok(n(v)? as i64)
+}
 fn b(v: &Value) -> bool {
     !matches!(v, Value::Nil | Value::Boolean(false))
 }
@@ -701,26 +729,26 @@ fn to_call(a: &[Value]) -> Result<Call, String> {
             Call::Patch(s(&get(1))?, base, values)
         }
         "clip" => {
-            let mut notes = Vec::new();
-            if let Value::Table(t) = get(4) {
-                for row in t.sequence_values::<Table>().flatten() {
-                    let k: f64 = row.get(1).unwrap_or(60.0);
-                    notes.push((
-                        k.clamp(0.0, 127.0) as u8,
-                        row.get(2).unwrap_or(0.0),
-                        row.get(3).unwrap_or(0.25),
-                        row.get::<f64>(4).unwrap_or(0.8) as f32,
-                    ));
-                }
-            }
             let name = match get(5) {
                 Value::Nil => String::new(),
                 v => s(&v)?,
             };
-            Call::Clip(s(&get(1))?, n(&get(2))?, n(&get(3))?, notes, name)
+            Call::Clip(s(&get(1))?, n(&get(2))?, n(&get(3))?, inside::notes_of(&get(4)), name, id(&get(6))?)
         }
         "add" => Call::Add(s(&get(1))?, s(&get(2))?),
-        "device" => Call::Device(s(&get(1))?, s(&get(2))?),
+        "clip_name" => Call::ClipName(id(&get(1))?, s(&get(2))?),
+        "clip_start" => Call::ClipStart(id(&get(1))?, n(&get(2))?),
+        "clip_mute" => Call::ClipMute(id(&get(1))?, b(&get(2))),
+        "clip_notes" => Call::ClipNotes(id(&get(1))?, inside::notes_of(&get(2))),
+        "remove_clip" => Call::RemoveClip(id(&get(1))?),
+        "rename" => Call::Rename(s(&get(1))?, s(&get(2))?),
+        "remove_track" => Call::RemoveTrack(s(&get(1))?),
+        "device" => Call::Device(s(&get(1))?, s(&get(2))?, id(&get(3))?),
+        "knob" => Call::Knob(id(&get(1))?, s(&get(2))?, n(&get(3))? as f32),
+        "effect_on" => Call::EffectOn(id(&get(1))?, b(&get(2))),
+        "effect_part" => Call::EffectPart(id(&get(1))?, n(&get(2)).ok().map(|p| p as u8)),
+        "listens_to" => Call::ListensTo(id(&get(1))?, s(&get(2)).ok()),
+        "remove_effect" => Call::RemoveEffect(id(&get(1))?),
         "command" => Call::Command(s(&get(1))?),
         "marker" => Call::Marker(s(&get(1))?, n(&get(2))?),
         "play" => Call::Play,
@@ -893,10 +921,10 @@ mod tests {
         assert!(calls.contains(&Call::Tempo(128.0)));
         let clip = calls
             .iter()
-            .find_map(|c| if let Call::Clip(_, s, l, n, _) = c { Some((*s, *l, n.clone())) } else { None })
+            .find_map(|c| if let Call::Clip(_, s, l, n, ..) = c { Some((*s, *l, n.clone())) } else { None })
             .unwrap();
         assert_eq!(clip.2.len(), 3);
-        assert_eq!(clip.2[1].1, 2.0);
+        assert_eq!(clip.2[1].start, 2.0);
         assert_eq!(w.take_log(), [Said::Words("done  2".into())]);
         // a mutation stays in range and moves something
         w.run("local p = patch.new():mutate(0.5); assert(p.f1_cutoff >= 20 and p.f1_cutoff <= 20000)", "m").unwrap();

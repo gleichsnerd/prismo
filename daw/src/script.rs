@@ -7,15 +7,20 @@
 //! by [`apply`]. The same pieces render a script offline ([`bake`]).
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use rtrb::Producer;
-use wish::{Call, Event, Names, ParamInfo, Runtime, Said, TrackInfo, Trouble};
+use wish::{
+    Call, ClipInfo, EffectInfo, Event, Inside, Kept, Knob, LookIn, Names, NoteInfo, ParamInfo, Runtime, Said,
+    TrackInfo, Trouble,
+};
 
 use crate::audio::Shared;
-use crate::model::{Instrument, Kind, MOST_SHIFT, Marker, Note, Set};
+use crate::devices::DeviceSpec;
+use crate::model::{Clip, Device, Instrument, Kind, MOST_SHIFT, Marker, Note, Set, Touch, Track};
 
 /// What the script thread sends the player: notes and parameter moves at beats.
 #[derive(Clone, Copy, Debug)]
@@ -37,6 +42,8 @@ pub enum ToScript {
     Eval(String),
     Stop,
     Set(Arc<Set>),
+    /// The ids of what it's made, by the numbers it gave them.
+    Made(Vec<(i64, u64)>),
     /// A message from a MIDI controller, for the script's handlers.
     Midi([u8; 3]),
 }
@@ -77,6 +84,8 @@ pub fn runtime() -> Runtime {
         instruments: Some(crate::ui::choices),
         device: Some(|kind| crate::devices::spec(kind).is_some()),
         devices: crate::devices::all().iter().map(|d| d.kind.to_string()).collect(),
+        effect_name: Some(|kind| crate::devices::spec(kind).map(|s| s.name.to_string())),
+        knobs: Some(|kind| crate::devices::spec(kind).map(|s| knobs(s, &s.defaults())).unwrap_or_default()),
     });
     w
 }
@@ -104,11 +113,93 @@ fn param_ids(i: &Instrument) -> Option<Arc<[String]>> {
     Some(ids.clone())
 }
 
+/// An effect's knobs as scripts have them.
+fn knobs(spec: &DeviceSpec, values: &[f32]) -> Vec<Knob> {
+    let all = spec.params.iter().zip(spec.knob_names()).enumerate();
+    all.filter_map(|(i, (p, name))| {
+        Some(Knob {
+            name: name?,
+            unit: p.unit.clone(),
+            min: p.said(p.min),
+            max: p.said(p.max),
+            choices: p.choices.clone(),
+            value: p.said(values.get(i).copied().unwrap_or(p.def)),
+        })
+    })
+    .collect()
+}
+
+fn effect_info(set: &Set, d: &Device) -> EffectInfo {
+    let spec = crate::devices::spec(&d.kind);
+    EffectInfo {
+        id: d.id as i64,
+        kind: d.kind.clone(),
+        name: spec.map_or(d.kind.as_str(), |s| s.name).into(),
+        on: d.on,
+        part: d.part.map(|p| p + 1),
+        listens_to: d.sidechain.and_then(|t| set.track(t)).map(|t| t.name.clone()),
+        knobs: spec.map(|s| knobs(s, &d.params)).unwrap_or_default(),
+    }
+}
+
+fn clip_info(c: &Clip) -> ClipInfo {
+    let note = |n: &Note| NoteInfo {
+        key: n.key,
+        start: n.start,
+        length: n.length,
+        velocity: n.velocity,
+        chance: n.chance,
+        flam: n.flam,
+        touch: n.touch.clone().map(|t| Kept(t)),
+    };
+    ClipInfo {
+        id: c.id as i64,
+        name: c.name.clone(),
+        start: c.start,
+        length: c.length,
+        mute: c.mute,
+        recording: c.audio.is_some(),
+        notes: c.notes.iter().map(note).collect(),
+    }
+}
+
+/// A clip's notes, from a script's.
+fn notes_from(notes: &[NoteInfo]) -> Vec<Note> {
+    let note = |n: &NoteInfo| Note {
+        key: n.key,
+        start: n.start,
+        length: n.length,
+        velocity: n.velocity,
+        chance: n.chance,
+        flam: n.flam,
+        touch: n.touch.clone().and_then(|t| t.0.downcast::<Touch>().ok()),
+    };
+    notes.iter().map(note).collect()
+}
+
+/// For a script to look in a song's tracks. A track's only gone through once it does.
+fn look_in(set: Arc<Set>) -> LookIn {
+    Rc::new(move |id| {
+        let Some(t) = set.track(id) else { return Inside::default() };
+        Inside {
+            effects: t.devices.iter().map(|d| effect_info(&set, d)).collect(),
+            clips: t.clips.iter().map(clip_info).collect(),
+        }
+    })
+}
+
+/// Tell a script what's in the song.
+pub fn show(w: &mut Runtime, set: Arc<Set>) {
+    w.set_tracks(tracks(&set));
+    w.set_look_in(look_in(set));
+}
+
 pub fn tracks(set: &Set) -> Vec<TrackInfo> {
     set.tracks
         .iter()
         .chain([&set.master])
         .map(|t| TrackInfo {
+            id: t.id,
             name: t.name.clone(),
             kind: format!("{:?}", t.kind).to_lowercase(),
             instrument: t.instrument.label(),
@@ -245,12 +336,12 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                 loop {
                     match from_ui.try_recv() {
                         Ok(ToScript::Run(src)) => {
-                            w.set_tracks(tracks(&set));
+                            show(&mut w, set.clone());
                             let _ = to_ui.send(FromScript::Log(vec![ran(&mut w, &src)]));
                             let _ = to_ui.send(FromScript::Loops(w.loops()));
                         }
                         Ok(ToScript::Eval(line)) => {
-                            w.set_tracks(tracks(&set));
+                            show(&mut w, set.clone());
                             let _ = to_ui.send(FromScript::Log(typed(&mut w, &line)));
                             let _ = to_ui.send(FromScript::Loops(w.loops()));
                         }
@@ -261,8 +352,9 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                         Ok(ToScript::Midi(m)) => w.midi(m),
                         Ok(ToScript::Set(s)) => {
                             set = s;
-                            w.set_tracks(tracks(&set));
+                            show(&mut w, set.clone());
                         }
+                        Ok(ToScript::Made(ids)) => w.made(&ids),
                         Err(std::sync::mpsc::TryRecvError::Empty) => break,
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
                     }
@@ -347,6 +439,11 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
         let s = format!("{x:.4}");
         s.trim_end_matches('0').trim_end_matches('.').to_string()
     };
+    // One name for each effect in turn, that no track has.
+    let mut effect = "effect".to_string();
+    while set.tracks.iter().any(|t| ident(&t.name) == effect) {
+        effect.push('_');
+    }
     // The set
     let mut head =
         format!("-- {} · {:.0} BPM · {}/4\nseq.tempo({})\n", set.name, set.tempo, set.beats_per_bar, num(set.tempo));
@@ -372,12 +469,37 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
                 head.push_str(&format!("{}:set({}, {})\n", ident(&t.name), q(id), num(*v as f64)));
             }
         }
-        for d in &t.devices {
-            head.push_str(&format!("{}:device({})\n", ident(&t.name), q(&d.kind)));
+        for (on, what) in [(t.mute, "mute"), (t.solo, "solo")] {
+            if on {
+                head.push_str(&format!("{}.{what} = true\n", ident(&t.name)));
+            }
+        }
+        head.push_str(&effects_written(t, &ident(&t.name), &effect));
+    }
+    // The master, if anything's been done to it.
+    let (m, plain) = (&set.master, Set::default().master);
+    for (now, was, what) in [(m.volume, plain.volume, "volume"), (m.pan, plain.pan, "pan")] {
+        if now != was {
+            head.push_str(&format!("host.track(\"Master\").{what} = {}\n", num(now as f64)));
+        }
+    }
+    head.push_str(&effects_written(m, "host.track(\"Master\")", &effect));
+    // Once they're all there, who listens to whom.
+    for t in set.all_tracks() {
+        for (i, d) in t.devices.iter().enumerate() {
+            if let Some(to) = d.sidechain.and_then(|to| set.track(to)) {
+                let of = q(if t.kind == Kind::Master { "Master" } else { &t.name });
+                head.push_str(&format!("host.track({of}):devices()[{}].listens_to = {}\n", i + 1, q(&to.name)));
+            }
         }
     }
     for m in &set.markers {
         head.push_str(&format!("host.marker({}, {})\n", q(&m.name), num(m.beat)));
+    }
+    let left = left_out(set);
+    if !left.is_empty() {
+        head.push_str("-- This isn't all of the song. Wish can't write these yet:\n");
+        left.iter().for_each(|l| head.push_str(&format!("--   {}\n", l.replace('\n', " "))));
     }
     parts.push(("The project".into(), head));
     // Sections: from the start, and from each marker.
@@ -411,11 +533,13 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
                     .iter()
                     .map(|n| {
                         format!(
-                            "{{{}, {}, {}, {}}}",
+                            "{{{}, {}, {}, {}{}{}}}",
                             q(&note_name(n.key)),
                             num(n.start),
                             num(n.length),
-                            num(n.velocity as f64)
+                            num(n.velocity as f64),
+                            if n.chance < 1.0 { format!(", chance = {}", num(n.chance as f64)) } else { String::new() },
+                            if n.flam { ", flam = true" } else { "" }
                         )
                     })
                     .collect();
@@ -428,6 +552,10 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
                     rows.join("\n"),
                     q(&c.name)
                 ));
+                if c.mute {
+                    let t = ident(&t.name);
+                    body.push_str(&format!("{t}:clips()[#{t}:clips()].mute = true\n"));
+                }
             }
         }
         if !body.is_empty() {
@@ -436,6 +564,90 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
         }
     }
     parts
+}
+
+/// A track's effects as Wish, each with what's been changed on it since it was added.
+fn effects_written(t: &Track, track: &str, effect: &str) -> String {
+    let mut out = String::new();
+    // What they'd be, just added.
+    let mut new = Set::default();
+    let on = new.add_track_of("new", t.kind, Instrument::kit());
+    for d in &t.devices {
+        let kind = format!("{:?}", d.kind);
+        let mut lines = vec![];
+        if let Some(spec) = crate::devices::spec(&d.kind)
+            && let Some(was) = new.add_device(on, &d.kind).and_then(|id| new.device(id)).map(|x| x.1.params.clone())
+        {
+            for (i, (p, name)) in spec.params.iter().zip(spec.knob_names()).enumerate() {
+                let (Some(name), Some(v), Some(was)) = (name, d.params.get(i), was.get(i)) else { continue };
+                if (p.to_norm(*v) - p.to_norm(*was)).abs() < 1e-5 {
+                    continue;
+                }
+                let plain = name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') && ident(&name) == name;
+                let of = if plain { format!(".{name}") } else { format!("[{name:?}]") };
+                let said = p.said(*v);
+                let said = p.choices.get(said as usize).map_or(said.to_string(), |c| format!("{c:?}"));
+                lines.push(format!("{effect}{of} = {said}\n"));
+            }
+        }
+        if !d.on {
+            lines.push(format!("{effect}.on = false\n"));
+        }
+        if let Some(part) = d.part {
+            lines.push(format!("{effect}.part = {}\n", part + 1));
+        }
+        let begins = if lines.is_empty() { String::new() } else { format!("{effect} = ") };
+        out += &format!("{begins}{track}:device({kind})\n");
+        out.extend(lines);
+    }
+    out
+}
+
+/// What a song has that can't be written as Wish: a line for each track that has any.
+fn left_out(set: &Set) -> Vec<String> {
+    let mut all = vec![];
+    let mut line = |of: &str, what: &[(bool, &str)]| {
+        let has: Vec<&str> = what.iter().filter(|w| w.0).map(|w| w.1).collect();
+        if !has.is_empty() {
+            all.push(format!("{of}: {}", has.join(", ")));
+        }
+    };
+    let song = [
+        (!set.tempo_changes.is_empty(), "changes of tempo"),
+        (!set.meters.is_empty(), "changes of time signature"),
+        (set.swing != 0.0, "swing"),
+        (set.tuning.is_some(), "tuning"),
+    ];
+    line("The song", &song);
+    for t in set.all_tracks() {
+        let in_clips = |f: &dyn Fn(&Clip) -> bool| t.clips.iter().any(f);
+        let has = [
+            (!t.sends.is_empty(), "sends"),
+            (!t.automation.is_empty(), "automation"),
+            (!t.mods.is_empty(), "motion"),
+            (t.output.is_some(), "the group it's in"),
+            (t.hears.is_some(), "the track it plays along with"),
+            (!t.note_fx.is_empty(), "what its notes go through"),
+            (!t.slots.is_empty(), "clips in the grid"),
+            (in_clips(&|c| c.audio.is_some()), "recordings"),
+            (
+                in_clips(&|c| {
+                    !c.moved.is_empty() || !c.carries.is_empty() || c.notes.iter().any(|n| n.touch.is_some())
+                }),
+                "bends and slides in its clips",
+            ),
+            (in_clips(&|c| c.groove.is_some()), "the feel of its clips"),
+            (
+                t.kind == Kind::Instrument && matches!(t.instrument, Instrument::Plugin { .. }),
+                "what's set in its plugin",
+            ),
+            (t.devices.iter().any(|d| d.state.is_some()), "what's set in its effects' own windows"),
+            (t.devices.iter().any(|d| d.room.is_some()), "the room of its Convolution"),
+            (t.devices.iter().any(|d| d.other.is_some()), "its effects' other settings (A and B)"),
+        ];
+        line(&t.name, &has);
+    }
+    all
 }
 
 /// A track's name as a Lua variable.
@@ -451,10 +663,48 @@ fn ident(name: &str) -> String {
     s
 }
 
+/// What a script's effects and clips became, by the numbers it gave them (below 0).
+pub type Made = HashMap<i64, u64>;
+
+/// Those of what these calls asked for. (0: it couldn't be made.)
+pub fn newly_made(calls: &[Call], made: &Made) -> Vec<(i64, u64)> {
+    let id = |c: &Call| match c {
+        Call::Device(_, _, id) | Call::Clip(.., id) => Some((*id, made.get(id).copied().unwrap_or(0))),
+        _ => None,
+    };
+    calls.iter().filter_map(id).collect()
+}
+
+/// Turn a knob, as a script says it.
+fn turn(d: &mut Device, name: &str, said: f32) -> bool {
+    let Some(spec) = crate::devices::spec(&d.kind) else { return false };
+    let Some(i) = spec.knob_names().iter().position(|n| n.as_deref() == Some(name)) else { return false };
+    let defaults = spec.defaults();
+    d.params.extend(defaults.into_iter().skip(d.params.len()));
+    d.params[i] = spec.params[i].meant(said);
+    true
+}
+
+/// Put an effect in a part of the split before it, if there's one that has it.
+fn put_in_part(devices: &mut [Device], id: u64, part: Option<u8>) -> bool {
+    let Some(i) = devices.iter().position(|d| d.id == id) else { return false };
+    let split = devices[..i].iter().rposition(|d| d.part.is_none()).filter(|s| devices[*s].kind == "split");
+    if devices[i].kind == "split" || part.is_some_and(|p| !(1..=4).contains(&p) || split.is_none()) {
+        return false;
+    }
+    // Taken out of the middle of one, it'd cut the rest off from it.
+    if part.is_none() && devices.get(i + 1).is_some_and(|d| d.part.is_some()) {
+        return false;
+    }
+    devices[i].part = part.map(|p| p - 1);
+    true
+}
+
 /// Make a script's calls into changes to the set. Returns what it couldn't do.
-pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
+pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
     let mut problems = Vec::new();
     let id_of = |set: &Set, name: &str| set.tracks.iter().find(|t| t.name == name).map(|t| t.id);
+    let real = |id: i64, made: &Made| u64::try_from(id).ok().or(made.get(&id).copied()).unwrap_or(0);
     let master = |n: &str| (n == "Master").then_some(crate::model::MASTER);
     for c in calls {
         match c {
@@ -503,23 +753,15 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                 Some(id) => set.track_mut(id).unwrap().instrument.set_value(pid, *v),
                 None => problems.push(format!("There's no track called {n}")),
             },
-            Call::Clip(n, start, length, notes, name) => match player(set, n).map(|t| t.id) {
+            Call::Clip(n, start, length, notes, name, here) => match player(set, n).map(|t| t.id) {
                 Some(id) => {
                     if let Some(c) = set.add_clip(id, *start, length.max(0.25)) {
                         let clip = set.clip_mut(c).unwrap();
                         if !name.is_empty() {
                             clip.name = name.clone();
                         }
-                        clip.notes = notes
-                            .iter()
-                            .map(|(k, s, l, v)| Note {
-                                key: *k,
-                                start: *s,
-                                length: *l,
-                                velocity: *v,
-                                ..Default::default()
-                            })
-                            .collect();
+                        clip.notes = notes_from(notes);
+                        made.insert(*here, c);
                     }
                 }
                 None => problems.push(format!("There's no track called {n} that plays notes")),
@@ -538,9 +780,91 @@ pub fn apply(set: &mut Set, calls: &[Call]) -> Vec<String> {
                     set.add_track_of(n, kind, inst);
                 }
             }
-            Call::Device(n, kind) => match id_of(set, n).or(master(n)) {
+            Call::ClipName(..)
+            | Call::ClipStart(..)
+            | Call::ClipMute(..)
+            | Call::ClipNotes(..)
+            | Call::RemoveClip(_) => {
+                let (Call::ClipName(id, _)
+                | Call::ClipStart(id, _)
+                | Call::ClipMute(id, _)
+                | Call::ClipNotes(id, _)
+                | Call::RemoveClip(id)) = c
+                else {
+                    continue;
+                };
+                let id = real(*id, made);
+                let Some(clip) = set.clip_mut(id) else {
+                    problems.push("A clip that was to be changed isn't in the song any more".into());
+                    continue;
+                };
+                match c {
+                    Call::ClipName(_, name) => clip.name = name.clone(),
+                    Call::ClipStart(_, start) => clip.start = start.max(0.0),
+                    Call::ClipMute(_, mute) => clip.mute = *mute,
+                    Call::ClipNotes(_, notes) => clip.notes = notes_from(notes),
+                    _ => set.tracks.iter_mut().for_each(|t| t.clips.retain(|c| c.id != id)),
+                }
+            }
+            Call::Rename(n, to) => match id_of(set, n).and_then(|id| set.track_mut(id)) {
+                Some(t) => t.name = to.clone(),
+                None => problems.push(format!("There's no track called {n}")),
+            },
+            Call::RemoveTrack(n) => match id_of(set, n) {
+                Some(id) => crate::edit::remove_track(set, id),
+                None => problems.push(format!("There's no track called {n}")),
+            },
+            Call::Knob(..)
+            | Call::EffectOn(..)
+            | Call::EffectPart(..)
+            | Call::ListensTo(..)
+            | Call::RemoveEffect(_) => {
+                let (Call::Knob(id, ..)
+                | Call::EffectOn(id, _)
+                | Call::EffectPart(id, _)
+                | Call::ListensTo(id, _)
+                | Call::RemoveEffect(id)) = c
+                else {
+                    continue;
+                };
+                let id = real(*id, made);
+                let Some(kind) = set.device(id).map(|(_, d)| d.kind.clone()) else {
+                    problems.push("An effect that was to be changed isn't in the song any more".into());
+                    continue;
+                };
+                let name = crate::devices::spec(&kind).map_or(kind.as_str(), |s| s.name);
+                match c {
+                    Call::Knob(_, knob, v) => {
+                        if !set.device_mut(id).is_some_and(|d| turn(d, knob, *v)) {
+                            problems.push(format!("{name} has no knob called {knob}"));
+                        }
+                    }
+                    Call::EffectOn(_, on) => set.device_mut(id).into_iter().for_each(|d| d.on = *on),
+                    Call::EffectPart(_, part) => {
+                        let mut all = set.tracks.iter_mut().chain([&mut set.master]);
+                        if !all.any(|t| put_in_part(&mut t.devices, id, *part)) {
+                            problems.push(format!("{name} can't go there: a part needs a split right before it, and only the last can leave one"));
+                        }
+                    }
+                    Call::ListensTo(_, to) => {
+                        let from = to.as_ref().and_then(|n| id_of(set, n));
+                        if to.is_some() && (from.is_none() || !crate::devices::spec(&kind).is_some_and(|s| s.sidechain))
+                        {
+                            problems.push(format!("{name} can't listen to {}", to.as_deref().unwrap_or_default()));
+                        } else if let Some(d) = set.device_mut(id) {
+                            d.sidechain = from;
+                        }
+                    }
+                    _ => {
+                        crate::edit::remove_device(set, id);
+                    }
+                }
+            }
+            Call::Device(n, kind, here) => match id_of(set, n).or(master(n)) {
                 Some(id) if crate::devices::spec(kind).is_some() => {
-                    set.add_device(id, kind);
+                    if let Some(id) = set.add_device(id, kind) {
+                        made.insert(*here, id);
+                    }
                 }
                 _ => problems.push(format!("{kind} can't be put on {n}")),
             },
@@ -565,7 +889,7 @@ pub fn clip_notes(
     round: u32,
 ) -> Result<(Vec<Note>, Option<Trouble>), Trouble> {
     let mut w = runtime();
-    w.set_tracks(tracks(set));
+    show(&mut w, Arc::new(set.clone()));
     let here = set.track(track).map(|t| t.name.clone()).unwrap_or_default();
     // By itself first, so that what's said of it is about what was written and no more. And then
     // what's put round it is on its first line, so that the lines are counted as they're seen.
@@ -600,11 +924,13 @@ pub fn clip_notes(
 /// renders offline. Returns the log.
 pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<Said>, Trouble> {
     let mut w = runtime();
-    w.set_tracks(tracks(set));
+    show(&mut w, Arc::new(set.clone()));
     w.run(source, "script")?;
     let mut log = w.take_log();
-    log.extend(apply(set, &w.take_calls()).into_iter().map(Said::Words));
-    w.set_tracks(tracks(set));
+    let (calls, mut made) = (w.take_calls(), Made::new());
+    log.extend(apply(set, &calls, &mut made).into_iter().map(Said::Words));
+    w.made(&newly_made(&calls, &made));
+    show(&mut w, Arc::new(set.clone()));
     w.seek(from);
     let events = w.tick(from, to);
     log.extend(w.take_log());
@@ -784,6 +1110,188 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn written(s: &Set) -> String {
+        describe(s).into_iter().map(|(_, b)| b + "\n").collect()
+    }
+
+    fn run(s: &mut Set, src: &str) {
+        let log = bake(s, src, 0.0, 0.0).unwrap_or_else(|t| panic!("{t}\n{src}"));
+        assert!(log.is_empty(), "{log:?}\n{src}");
+    }
+
+    fn alike(a: &Set, b: &Set) {
+        for (t, u) in a.all_tracks().zip(b.all_tracks()) {
+            assert_eq!(t.devices.len(), u.devices.len(), "{}", t.name);
+            for (d, e) in t.devices.iter().zip(&u.devices) {
+                assert_eq!((&d.kind, d.on, d.part), (&e.kind, e.on, e.part));
+                let to = |s: &Set, d: &Device| d.sidechain.and_then(|t| s.track(t)).map(|t| t.name.clone());
+                assert_eq!(to(a, d), to(b, e));
+                let spec = crate::devices::spec(&d.kind).unwrap();
+                for (i, p) in spec.params.iter().enumerate().filter(|(_, p)| !p.hidden) {
+                    let (x, y) = (p.to_norm(d.params[i]), p.to_norm(e.params[i]));
+                    assert!((x - y).abs() < 1e-4, "{} {}: {x} {y}", d.kind, p.label);
+                }
+            }
+        }
+    }
+
+    /// Every knob of every effect can be set, is read back as it was set, and is written in the Code view.
+    #[test]
+    fn a_script_turns_every_knob() {
+        for (kind, spec) in crate::devices::all().iter().map(|s| (s.kind, s)) {
+            let mut s = Set::default();
+            let mut src = format!("host.add(\"T\", \"Kit\")\nlocal fx = host.track(\"T\"):device({kind:?})\n");
+            let shown = spec.params.iter().zip(spec.knob_names());
+            for (i, (p, name)) in shown.enumerate() {
+                assert_eq!(name.is_none(), p.hidden, "{kind} {}", p.label);
+                let Some(name) = name else { continue };
+                assert!(name.starts_with(|c: char| c.is_ascii_lowercase()), "{kind}: {name}");
+                let v = p.from_norm([0.3, 0.8, 0.55][i % 3]);
+                let said = p.said(v);
+                src += &match p.choices.get(said as usize) {
+                    Some(c) => format!("fx.{name} = {c:?} assert(fx.{name} == {c:?})\n"),
+                    None => format!("fx.{name} = {said} assert(fx.{name} == {said}, {name:?} .. fx.{name})\n"),
+                };
+            }
+            run(&mut s, &src);
+            for (i, p) in spec.params.iter().enumerate().filter(|(_, p)| !p.hidden) {
+                let want = p.to_norm(p.from_norm([0.3, 0.8, 0.55][i % 3]));
+                let got = p.to_norm(s.tracks[0].devices[0].params[i]);
+                assert!((want - got).abs() < 1e-4, "{kind} {}: {want} {got}", p.label);
+            }
+            let mut back = Set::default();
+            run(&mut back, &written(&s));
+            alike(&s, &back);
+        }
+    }
+
+    #[test]
+    fn a_songs_effects_are_all_written() {
+        let mut s = Set::demo();
+        let src = r#"
+            local bass, drums = host.track("Bass"), host.track("Drums")
+            bass:device("split").split_into = "Lows and highs"
+            local echo = bass:device("delay")
+            echo.part = 2
+            echo.feedback = 0.6
+            bass:device("compressor").listens_to = "Drums"
+            bass:device("chorus"):device("reverb").on = false
+            local eq = host.track("Master"):device("eq4")
+            eq.band_2_gain = -4.5
+            host.track("Master").volume = -2
+            host.add("Room", "Return"):device("reverb").decay = 3
+            host.add("effect", "Kit"):device("limiter").gain = 6
+            bass.solo = true
+        "#;
+        run(&mut s, src);
+        let bass = s.tracks.iter().find(|t| t.name == "Bass").unwrap();
+        assert!(bass.devices.iter().any(|d| d.part == Some(1)) && bass.devices.iter().any(|d| d.sidechain.is_some()));
+        let src = written(&s);
+        let mut back = Set::default();
+        run(&mut back, &src);
+        alike(&s, &back);
+        assert_eq!(back.master.volume, -2.0);
+        assert!(back.tracks.iter().any(|t| t.name == "Bass" && t.solo));
+        // And what can't be is said, in a comment.
+        assert!(!src.contains("This isn't all"), "{src}");
+        s.tracks[0].automation.push(crate::model::Lane {
+            target: crate::model::Target::Volume,
+            points: vec![],
+            on: true,
+        });
+        s.swing = 0.5;
+        let src = written(&s);
+        assert!(src.contains(&format!("--   {}: automation", s.tracks[0].name)), "{src}");
+        assert!(src.contains("--   The song: swing"));
+    }
+
+    #[test]
+    fn a_clip_goes_up_an_octave_and_nothing_else_changes() {
+        let mut s = Set::demo();
+        let t = s.tracks.iter().position(|t| t.name == "Bass").unwrap();
+        let n = &mut s.tracks[t].clips[0].notes[0];
+        n.chance = 0.4;
+        n.flam = true;
+        let bend = vec![crate::model::Point { beat: 0.0, value: 1.0, bend: 0.0 }];
+        n.touch = Some(Arc::new(Touch { bend, ..Touch::default() }));
+        let name = s.tracks[t].clips[0].name.clone();
+        let mut want = s.clone();
+        want.tracks[t].clips[0].notes.iter_mut().for_each(|n| n.key += 12);
+        let src = format!(
+            "local c = host.track('Bass'):find({name:?}) local notes = c.notes
+            for i, n in ipairs(notes) do n.key = n.key + 12 end c.notes = notes"
+        );
+        run(&mut s, &src);
+        assert_eq!(s, want);
+        // Put back as it was read, it's as it was.
+        run(&mut s, &format!("local c = host.track('Bass'):find({name:?}) c.notes = c.notes"));
+        assert_eq!(s, want);
+    }
+
+    #[test]
+    fn clips_and_tracks_are_moved_named_and_taken_out() {
+        let mut s = Set::demo();
+        let src = r#"
+            local bass = host.track("Bass")
+            bass:clip(32, 4, "c2 e2", "New")
+            local new = bass:find("New")
+            new.start = 40
+            new.mute = true
+            new.name = "Later"
+            bass.name = "Low"
+            for i, c in ipairs(bass:clips()) do if c.name ~= "Later" then c:remove() end end
+            host.track("Pad"):remove()
+        "#;
+        run(&mut s, src);
+        let low = s.tracks.iter().find(|t| t.name == "Low").unwrap();
+        let [c] = low.clips.as_slice() else { panic!("{:?}", low.clips) };
+        assert_eq!((c.name.as_str(), c.start, c.mute, c.notes.len()), ("Later", 40.0, true, 2));
+        assert!(!s.tracks.iter().any(|t| t.name == "Pad"));
+    }
+
+    /// What a script's made, it can go on changing once the song has it.
+    #[test]
+    fn what_a_script_made_stays_its_own() {
+        let (mut s, mut made) = (Set::demo(), Made::new());
+        let script = spawn(None, None, 48000.0);
+        let calls = || loop {
+            if let FromScript::Calls(c) = script.rx.recv_timeout(Duration::from_secs(10)).unwrap() {
+                return c;
+            }
+        };
+        let tell = |m| script.tx.send(m).unwrap();
+        tell(ToScript::Set(Arc::new(s.clone())));
+        tell(ToScript::Run("lim = host.track('Bass'):device('limiter') lim.gain = 3".into()));
+        let first = calls();
+        assert!(apply(&mut s, &first, &mut made).is_empty());
+        tell(ToScript::Set(Arc::new(s.clone())));
+        tell(ToScript::Made(newly_made(&first, &made)));
+        tell(ToScript::Eval("assert(lim.gain == 3) lim.gain = 5".into()));
+        assert!(apply(&mut s, &calls(), &mut made).is_empty());
+        let limiter = s.tracks.iter().find(|t| t.name == "Bass").unwrap().devices.last().unwrap();
+        assert_eq!((limiter.kind.as_str(), limiter.params[0]), ("limiter", 5.0));
+    }
+
+    /// A big song is told to a script at every change, so that's not to take long.
+    #[test]
+    fn a_big_song_is_told_quickly() {
+        let mut s = Set::default();
+        for i in 0..100 {
+            let t = s.add_track(&format!("T{i}"), Instrument::kit());
+            for k in 0..50 {
+                let c = s.add_clip(t, k as f64 * 4.0, 4.0).unwrap();
+                s.clip_mut(c).unwrap().notes =
+                    (0..64).map(|n| Note { start: n as f64 / 16.0, ..Default::default() }).collect();
+            }
+        }
+        let (mut w, s) = (runtime(), Arc::new(s));
+        let began = std::time::Instant::now();
+        (0..20).for_each(|_| show(&mut w, s.clone()));
+        let each = began.elapsed() / 20;
+        assert!(each < Duration::from_millis(5), "{each:?}");
+        w.run("assert(#host.track('T99'):clips() == 50)", "x").unwrap();
     }
 
     #[test]

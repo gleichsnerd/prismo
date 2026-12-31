@@ -2,7 +2,7 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! Tracks: their order, their groups and layers, and the order of their effects.
 
-use crate::model::{Device, Instrument, Kind, Note, Set, Track};
+use crate::model::{Device, Instrument, Kind, Note, Set, Target, Track};
 
 /// What a copy's called: the next number after its name that no track has. A copy of "Pad 2" is "Pad 3".
 pub(crate) fn next_name(set: &Set, name: &str) -> String {
@@ -142,6 +142,38 @@ pub fn remove_effect(devs: &mut Vec<Device>, id: u64) -> Vec<u64> {
     let Some(i) = devs.iter().position(|d| d.id == id) else { return vec![] };
     let n = unit(devs, i);
     devs.drain(i..i + n).map(|d| d.id).collect()
+}
+
+/// Take an effect off whatever track it's on, with what moved it. The ids that went.
+pub fn remove_device(set: &mut Set, id: u64) -> Vec<u64> {
+    let mut gone = vec![];
+    for t in set.tracks.iter_mut().chain(std::iter::once(&mut set.master)) {
+        gone.extend(remove_effect(&mut t.devices, id));
+        t.automation.retain(|l| !matches!(l.target, Target::Device { device, .. } if gone.contains(&device)));
+    }
+    gone
+}
+
+/// Take a track out, and its layers with it: with nothing to play along with, they'd be silent. What's in it
+/// stays, if it's a group, and nothing goes to it or listens to it any more.
+pub fn remove_track(set: &mut Set, id: u64) {
+    let of = set.track(id).and_then(|t| t.output);
+    let layers: Vec<u64> = set.layers(id).map(|t| t.id).collect();
+    set.tracks.retain(|t| t.id != id && !layers.contains(&t.id));
+    for t in &mut set.tracks {
+        if t.output == Some(id) {
+            t.output = of;
+        }
+        t.sends.retain(|x| x.to != id);
+        if let Some(v) = t.instrument.voice_mut().filter(|v| **v == Some(id)) {
+            *v = None;
+        }
+        for d in &mut t.devices {
+            if d.sidechain == Some(id) {
+                d.sidechain = None;
+            }
+        }
+    }
 }
 
 /// Notes heard in a recording, on a track of their own after its: where they are in it, in the

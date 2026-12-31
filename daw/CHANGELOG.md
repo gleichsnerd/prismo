@@ -11,6 +11,19 @@
 - With `--against OLD.prismo` it says only what's different from another version of the song, leaving out what's too
   small to hear.
 
+- Wish can change what's already in a song:
+  - `track:device("eq4")` gives you the effect, to turn its knobs by the names they have here and in the units they
+    show: `eq.band_1_gain = -3`. `track:devices()` has those it has already. They can be switched off, taken off, put
+    in a split's part and set to listen to another track.
+  - `track:clips()` and `track:find("Verse")` give you its clips. Read their notes, change them and put them back, or
+    move, rename, silence or remove the clip. What else a note has (its chance, a flam, its bends) stays with it.
+  - Tracks can be renamed and removed.
+  - All of it's one step in Undo, in the reference, and in what's listed as you type.
+- `track:device` used to give back the track. Several in a row still work, but `:set` or `:clip` after one has to be
+  written on the track.
+- The Code view writes effects with their settings, the Master's too, and says at the end what of the song it can't
+  write.
+
 ## 0.4.0
 
 - Wish scripts can't open files or run programs, so somebody else's can't harm your computer. A script that did either

@@ -28,6 +28,27 @@ pub struct DeviceSpec {
 }
 
 impl DeviceSpec {
+    /// What its knobs are called in Wish, in the order of its parameters: as they're labelled, with _ for what
+    /// can't be in a name. None: it's one that isn't shown.
+    pub fn knob_names(&self) -> Vec<Option<String>> {
+        // What an effect has besides its knobs.
+        let mut taken: Vec<String> =
+            ["on", "part", "kind", "name", "listens_to", "knobs", "remove", "device"].map(String::from).to_vec();
+        let mut name = |p: &ParamSpec| {
+            let whole = format!("{} {}", p.group, p.label).to_lowercase();
+            let words: Vec<&str> = whole.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+            let mut stem = words.join("_");
+            // (The language has some of these for itself.)
+            if wish::code::WORDS.contains(&stem.as_str()) {
+                stem.push('_');
+            }
+            let mut all = std::iter::once(stem.clone()).chain((2..).map(|n| format!("{stem}_{n}")));
+            let new = all.find(|n| !n.is_empty() && !taken.contains(n))?;
+            taken.push(new.clone());
+            Some(new)
+        };
+        self.params.iter().map(|p| if p.hidden { None } else { name(p) }).collect()
+    }
     pub fn defaults(&self) -> Vec<f32> {
         self.params.iter().map(|p| p.def).collect()
     }

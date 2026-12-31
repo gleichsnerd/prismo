@@ -309,7 +309,7 @@ impl App {
             None => {
                 // No audio: run it here for what it does to the set.
                 let mut w = crate::script::runtime();
-                w.set_tracks(crate::script::tracks(&self.set));
+                crate::script::show(&mut w, Arc::new(self.set.clone()));
                 let how = crate::script::ran(&mut w, &src);
                 let mut said = w.take_log();
                 said.push(how);
@@ -390,7 +390,7 @@ impl App {
             }
             None => {
                 let mut w = crate::script::runtime();
-                w.set_tracks(crate::script::tracks(&self.set));
+                crate::script::show(&mut w, Arc::new(self.set.clone()));
                 self.hear_script(crate::script::typed(&mut w, &line));
                 let calls = w.take_calls();
                 self.apply_calls(calls);

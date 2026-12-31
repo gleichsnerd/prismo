@@ -33,6 +33,7 @@ fn runtime() -> Runtime {
         instruments: Some(|| vec!["Kit".into(), "Prism · Pluck".into()]),
         device: Some(|_| false),
         devices: vec!["reverb".into(), "limiter".into()],
+        ..Names::default()
     });
     w
 }

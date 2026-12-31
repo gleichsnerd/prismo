@@ -38,6 +38,17 @@ pub trait Known {
     fn controls(&self, track: Option<&str>) -> Vec<Named>;
     /// What a patch's control can be set to, if that's one of a few things.
     fn choices(&self, control: &str) -> Vec<String>;
+    /// An effect's knobs, by its kind, and what one of them can be. (Of none in particular: there are none.)
+    fn knobs(&self, _kind: Option<&str>) -> Vec<Named> {
+        vec![]
+    }
+    fn knob_choices(&self, _kind: Option<&str>, _knob: &str) -> Vec<String> {
+        vec![]
+    }
+    /// The clips a track has.
+    fn clips(&self, _track: Option<&str>) -> Vec<Named> {
+        vec![]
+    }
     /// The notes that mean something of their own on a track: a kit's drums.
     fn drums(&self, track: Option<&str>) -> Vec<Named>;
     /// The track that `here` is, in a clip's code.
@@ -62,6 +73,7 @@ pub enum Sort {
     Control,
     Choice,
     Effect,
+    Clip,
     Loop,
     Command,
 }
@@ -214,6 +226,11 @@ enum Is {
     Function(String),
     Cursor,
     Track(Option<String>),
+    /// An effect, of this kind.
+    Effect(Option<String>),
+    Clip,
+    /// A list of them.
+    Many(Box<Is>),
     Patch,
     /// Controls of a patch whose names begin alike: "f1", "lfo3".
     Group(String),
@@ -294,6 +311,12 @@ impl<'a> Reader<'a> {
                     while self.named(at) {
                         self.name(self.words[at].text, Is::Unknown);
                         at += if self.text(at + 1) == "," { 2 } else { 1 };
+                    }
+                    // Each of a list of effects or clips is one.
+                    if (self.text(at), self.text(at + 1), self.text(at + 2)) == ("in", "ipairs", "(")
+                        && let Is::Many(one) = self.value(at + 3).0
+                    {
+                        self.name(self.words[at - 1].text, *one);
                     }
                 }
                 "local" if self.named(i + 1) && self.text(i + 2) != "=" => {
@@ -432,6 +455,7 @@ impl<'a> Reader<'a> {
                     let Some(close) = close else { return (is, i) };
                     is = match (open, &is) {
                         ("(", Is::Function(f)) => came_to(f, || self.follow(i + 1, close).0),
+                        ("[", Is::Many(one)) => (**one).clone(),
                         ("[", Is::Group(g)) if close == i + 2 => Is::Group(format!("{g}{}", self.text(i + 1))),
                         _ => Is::Unknown,
                     };
@@ -450,6 +474,8 @@ fn part(of: &Is, sign: &str, name: &str) -> Is {
         Is::Module(m) => format!("{m}{sign}{name}"),
         Is::Cursor => format!("t{sign}{name}"),
         Is::Track(_) => format!("track{sign}{name}"),
+        Is::Effect(_) => format!("effect{sign}{name}"),
+        Is::Clip => format!("clip{sign}{name}"),
         Is::Patch if sign == ":" => format!("p:{name}"),
         Is::Patch => return Is::Group(name.into()),
         Is::Group(g) => return Is::Group(format!("{g}_{name}")),
@@ -462,7 +488,11 @@ fn part(of: &Is, sign: &str, name: &str) -> Is {
 fn came_to(function: &str, first: impl Fn() -> Is) -> Is {
     match function {
         "host.track" | "host.add" => Is::Track(if let Is::Text(name) = first() { Some(name) } else { None }),
-        "track:clip" | "track:set" | "track:device" => Is::Track(None),
+        "track:clip" | "track:set" => Is::Track(None),
+        "track:device" | "effect:device" => Is::Effect(if let Is::Text(kind) = first() { Some(kind) } else { None }),
+        "track:devices" => Is::Many(Box::new(Is::Effect(if let Is::Text(kind) = first() { Some(kind) } else { None }))),
+        "track:find" => Is::Clip,
+        "track:clips" => Is::Many(Box::new(Is::Clip)),
         "patch.load" | "patch.new" | "patch.morph" | "p:mutate" | "p:copy" => Is::Patch,
         "t:play" | "t:steps" | "t:euclid" | "t:wait" | "t:at" | "t:set" | "t:ramp" => Is::Cursor,
         _ => Is::Unknown,
@@ -547,6 +577,11 @@ fn quoted(r: &Reader) -> Option<Quoted> {
             (Is::Track(_), _) if name == "kind" => {
                 one(["instrument", "audio", "group", "return"].map(|k| plain(Sort::Choice, k, "")).to_vec())
             }
+            (Is::Effect(_), _) if name == "listens_to" => one(named(Sort::Track, r.known.tracks())),
+            (Is::Effect(kind), _) => {
+                let all = r.known.knob_choices(kind.as_deref(), name).into_iter();
+                one(all.map(|c| plain(Sort::Choice, c, "")).collect())
+            }
             (_, Is::Group(id)) => one(r.known.choices(&id).into_iter().map(|c| plain(Sort::Choice, c, "")).collect()),
             _ => None,
         };
@@ -583,7 +618,12 @@ fn quoted(r: &Reader) -> Option<Quoted> {
             let others = others.map(|(n, w)| plain(Sort::Sound, n, w));
             of_track(named(Sort::Sound, known.sounds()).into_iter().chain(others).collect(), None)
         }
-        ("track:device", _) => one(named(Sort::Effect, known.effects())),
+        ("track:find", _) => {
+            let track = track();
+            let all = named(Sort::Clip, known.clips(track.as_deref()));
+            of_track(all, track)
+        }
+        ("track:device" | "track:devices" | "effect:device", _) => one(named(Sort::Effect, known.effects())),
         (_, "control") => {
             let track = track();
             of_track(named(Sort::Control, known.controls(track.as_deref())), track)
@@ -725,6 +765,8 @@ fn parts(r: &Reader, is: &Is, sign: &str) -> Vec<Suggestion> {
         Is::Module(m) if sign == "." => m.as_str(),
         Is::Cursor => "t",
         Is::Track(_) => "track",
+        Is::Effect(_) => "effect",
+        Is::Clip => "clip",
         Is::Patch => "p",
         Is::Group(g) if sign == "." => {
             return groups(&r.known.controls(None), &format!("{g}_")).into_iter().map(control).collect();
@@ -737,6 +779,10 @@ fn parts(r: &Reader, is: &Is, sign: &str) -> Vec<Suggestion> {
     if *is == Is::Patch {
         all.extend(groups(&r.known.controls(None), "").into_iter().map(control));
         all.extend(r.known.controls(None).into_iter().map(control));
+    }
+    if let Is::Effect(kind) = is {
+        all.retain(|s| s.name != "effect.knob");
+        all.splice(0..0, r.known.knobs(kind.as_deref()).into_iter().map(control));
     }
     // Those that go with what's been written come first.
     all.sort_by_key(|s| !s.text.starts_with(sign));
@@ -812,6 +858,8 @@ fn anything(r: &Reader, word: &str) -> Vec<Suggestion> {
             }
             Is::Track(None) => "A track, in this script.".into(),
             Is::Patch => "A sound, in this script.".into(),
+            Is::Effect(_) => "An effect, in this script.".into(),
+            Is::Clip => "A clip, in this script.".into(),
             Is::Cursor => "Where the loop has got to.".into(),
             _ => "A name in this script.".into(),
         };
@@ -829,7 +877,8 @@ fn anything(r: &Reader, word: &str) -> Vec<Suggestion> {
     let whole = entries().filter(|e| {
         let n = e.name();
         // Those of a track or a patch need one to be of.
-        !n.starts_with("track") && !n.starts_with("p:") && (in_loop || !n.starts_with("t:") && !n.starts_with("t."))
+        !["track", "effect", "clip", "p:"].iter().any(|of| n.starts_with(of))
+            && (in_loop || !n.starts_with("t:") && !n.starts_with("t."))
     });
     // Lua's own aren't what's most often meant by a letter.
     let whole = whole.filter(|e| word.len() != 1 || !LUA.contains(e)).map(|e| written(e, e.name()));
@@ -927,6 +976,15 @@ mod tests {
         fn choices(&self, control: &str) -> Vec<String> {
             if control == "f1_type" { vec!["LADDER".into(), "SVF".into()] } else { vec![] }
         }
+        fn knobs(&self, kind: Option<&str>) -> Vec<Named> {
+            if kind == Some("reverb") { vec![Named::new("decay", ""), Named::new("mode", "")] } else { vec![] }
+        }
+        fn knob_choices(&self, _: Option<&str>, knob: &str) -> Vec<String> {
+            if knob == "mode" { vec!["Plate".into(), "Room".into()] } else { vec![] }
+        }
+        fn clips(&self, _: Option<&str>) -> Vec<Named> {
+            vec![Named::new("Verse", "")]
+        }
         fn drums(&self, track: Option<&str>) -> Vec<Named> {
             if track == Some("Drums") { vec![Named::new("c1", "Kick"), Named::new("d1", "Snare")] } else { vec![] }
         }
@@ -990,6 +1048,18 @@ mod tests {
     }
 
     #[test]
+    fn effects_and_clips() {
+        let fx = "local r = host.track(\"Bass\"):device(\"reverb\")\n";
+        assert_eq!(names(&format!("{fx}r.dec|")), ["decay"]);
+        assert_eq!(names(&format!("{fx}r.mode = \"|")), ["Plate", "Room"]);
+        assert_eq!(names(&format!("{fx}r.listens_to = \"ba|")), ["Bass"]);
+        assert_eq!(names("host.track(\"Bass\"):devices(\"reverb\")[1].dec|"), ["decay"]);
+        assert_eq!(names("for i, x in ipairs(host.track(\"Bass\"):devices(\"reverb\")) do x.dec|"), ["decay"]);
+        assert_eq!(names("for i, c in ipairs(host.track(\"Bass\"):clips()) do c.no|"), ["clip.notes"]);
+        assert_eq!(names("host.track(\"Bass\"):find(\"Verse\"):rem|"), ["clip:remove"]);
+    }
+
+    #[test]
     fn names_from_the_song() {
         assert_eq!(names("host.track(\"ba|"), ["Bass"]);
         assert_eq!(taken("t:play(\"|\")", "Bass"), "t:play(\"Bass\", |)");
@@ -1002,6 +1072,7 @@ mod tests {
         assert_eq!(names("host.add(\"New\", \"ree|"), ["Prism · Reese"]);
         assert_eq!(names("patch.load(\"|"), ["Reese", "Pluck"]);
         assert_eq!(names("host.track(\"Bass\"):device(\"rev|"), ["reverb"]);
+        assert_eq!(names("host.track(\"Bass\"):find(\"ve|"), ["Verse"]);
         assert_eq!(names("seq.stop(\"|"), ["hats"]);
         assert_eq!(names("local p = patch.new()\np.f1_type = \"|"), ["LADDER", "SVF"]);
         assert_eq!(names("local p = patch.new()\np.f1.type = \"la|"), ["LADDER"]);
@@ -1082,7 +1153,7 @@ mod tests {
         let mut w = crate::Runtime::new();
         for e in entries() {
             let there = match e.name().split_once(['.', ':']) {
-                Some(("t" | "track" | "p", _)) => continue,
+                Some(("t" | "track" | "effect" | "clip" | "p", _)) => continue,
                 Some((m, _)) => format!("assert({m} and {})", e.name()),
                 None => format!("assert({})", e.name()),
             };

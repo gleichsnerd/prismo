@@ -300,7 +300,11 @@ pub const SECTIONS: &[Section] = &[
                 "What it plays with, from a patch.",
                 "host.track(\"Bass\").patch = patch.load(\"Reese\")",
             ),
-            e("track.name", "What it's called.", "print(host.track(\"Bass\").name)"),
+            e(
+                "track.name = name",
+                "What it's called. Loops that play it by its old name need the new one.",
+                "host.track(\"Bass\").name = \"Low end\"",
+            ),
             e(
                 "track.kind",
                 "What it's for: \"instrument\", \"audio\", \"group\" or \"return\".",
@@ -316,7 +320,119 @@ pub const SECTIONS: &[Section] = &[
                 "Sets one of its sound's controls.",
                 "host.track(\"Bass\"):set(\"f1_cutoff\", 800)",
             ),
-            e("track:device(kind)", "Adds an effect.", "host.track(\"Master\"):device(\"limiter\")"),
+            e(
+                "track:device(kind)",
+                "Adds an effect after those it has, and gives it to you to change.",
+                "local eq = host.track(\"Master\"):device(\"eq4\")\neq.band_1_gain = -3",
+            ),
+            e(
+                "track:devices(kind)",
+                "The effects it has, in order: all of them, or only those of a kind.",
+                "for i, effect in ipairs(host.track(\"Bass\"):devices()) do print(i, effect.name) end",
+            ),
+            e(
+                "track:clips()",
+                "The clips it has on the timeline.",
+                "for i, clip in ipairs(host.track(\"Bass\"):clips()) do print(clip.name, clip.start) end",
+            ),
+            e(
+                "track:find(name)",
+                "The clip with that name. Give it a beat instead for the clip that's there.",
+                "local bass = host.track(\"Bass\")\nbass:clip(64, 4, \"a1 ~ c2 e2\", \"Answer\")\nbass:find(\"Answer\").mute = true\nprint(bass:find(65).name)",
+            ),
+            e("track:remove()", "Takes it out of the song, with all that's in it.", "host.track(\"Keys\"):remove()"),
+        ],
+    },
+    Section {
+        title: "An effect",
+        about: "What you can do with an effect from track:device or track:devices. Its knobs have the names they have \
+                in Prismo, in small letters and with _ for a space, and go by what they show: Hz, dB, ms. What's \
+                shown as a percentage goes from 0 to 1.",
+        entries: &[
+            e(
+                "effect.knob = value",
+                "Turns a knob, or reads it. Those with choices take the choice's name.",
+                "local eq = host.track(\"Master\"):device(\"eq4\")\neq.band_1_shape = \"low shelf\"\neq.band_1_freq = 120\neq.band_1_gain = -3\nprint(eq.band_1_gain)",
+            ),
+            e(
+                "effect:knobs()",
+                "The names of its knobs.",
+                "local eq = host.track(\"Master\"):device(\"eq4\")\nfor i, knob in ipairs(eq:knobs()) do print(knob, eq[knob]) end",
+            ),
+            e(
+                "effect.on = true",
+                "Whether it's on.",
+                "for i, effect in ipairs(host.track(\"Bass\"):devices()) do effect.on = false end",
+            ),
+            e(
+                "effect.listens_to = track",
+                "The track that a compressor or a gate goes by, in place of its own. nil puts that back.",
+                "local comp = host.track(\"Bass\"):device(\"compressor\")\ncomp.listens_to = \"Drums\"",
+            ),
+            e(
+                "effect.part = number",
+                "Which part of the split before it it's for, from 1. nil is all of the sound.",
+                "local bass = host.track(\"Bass\")\nbass:device(\"split\")\nlocal echo = bass:device(\"delay\")\necho.part = 2",
+            ),
+            e(
+                "effect.kind",
+                "What it is, as track:device takes it.",
+                "print(host.track(\"Master\"):device(\"limiter\").kind)",
+            ),
+            e("effect.name", "What it's called in Prismo.", "print(host.track(\"Master\"):device(\"limiter\").name)"),
+            e(
+                "effect:device(kind)",
+                "Adds another effect to the same track, so you can write them in a row.",
+                "host.track(\"Pad\"):device(\"chorus\"):device(\"reverb\")",
+            ),
+            e(
+                "effect:remove()",
+                "Takes it off, and what's in it if it's a split.",
+                "for i, effect in ipairs(host.track(\"Bass\"):devices(\"reverb\")) do effect:remove() end",
+            ),
+        ],
+    },
+    Section {
+        title: "A clip",
+        about: "What you can do with a clip from track:find or track:clips. A recording can be moved, silenced and \
+                removed, and has no notes to read.",
+        entries: &[
+            e(
+                "clip.notes = notes",
+                "Its notes, each with a key, start, len and vel, and a chance or flam if it has one. What you read is a \
+                 copy: change it, then put it back. It takes steps in quotes as well.",
+                "local bass = host.track(\"Bass\")\nbass:clip(64, 4, \"a1 ~ c2 e2\", \"Answer\")\nlocal clip = bass:find(\"Answer\")\nlocal notes = clip.notes\nfor i, n in ipairs(notes) do n.key = n.key + 12 end\nclip.notes = notes",
+            ),
+            e(
+                "clip.name = name",
+                "What it's called.",
+                "for i, clip in ipairs(host.track(\"Bass\"):clips()) do clip.name = \"Bass line \" .. i end",
+            ),
+            e(
+                "clip.start = beat",
+                "Where it starts, in beats from the start of the song.",
+                "for i, clip in ipairs(host.track(\"Bass\"):clips()) do clip.start = clip.start + 4 end",
+            ),
+            e(
+                "clip.mute = true",
+                "Silences it.",
+                "for i, clip in ipairs(host.track(\"Bass\"):clips()) do clip.mute = i > 1 end",
+            ),
+            e(
+                "clip.length",
+                "How long it is, in beats.",
+                "for i, clip in ipairs(host.track(\"Bass\"):clips()) do print(clip.length) end",
+            ),
+            e(
+                "clip.kind",
+                "\"notes\" or \"recording\".",
+                "for i, clip in ipairs(host.track(\"Bass\"):clips()) do print(clip.kind) end",
+            ),
+            e(
+                "clip:remove()",
+                "Takes it out of the song.",
+                "for i, clip in ipairs(host.track(\"Bass\"):clips()) do clip:remove() end",
+            ),
         ],
     },
     Section {

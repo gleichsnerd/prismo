@@ -445,6 +445,8 @@ pub struct App {
     pub script_trouble: Option<Trouble>,
     pub clip_trouble: Option<Trouble>,
     pub loops: Vec<String>,
+    /// What its effects and clips became here.
+    wish_made: crate::script::Made,
     /// What could be written next, while there's code being written.
     pub suggest: Option<writing::Suggest>,
 }
@@ -737,6 +739,7 @@ impl App {
             suggest: None,
             clip_trouble: None,
             loops: Vec::new(),
+            wish_made: Default::default(),
         };
         app.start_script();
         app.editor = iced::widget::text_editor::Content::with_text(if app.set.script.is_empty() {
@@ -1134,7 +1137,15 @@ impl App {
                 _ => {}
             }
         }
-        self.edit(|s| problems.extend(crate::script::apply(s, &calls)));
+        let mut made = std::mem::take(&mut self.wish_made);
+        self.edit(|s| problems.extend(crate::script::apply(s, &calls, &mut made)));
+        if let Some(s) = &self.script {
+            let new = crate::script::newly_made(&calls, &made);
+            if !new.is_empty() {
+                let _ = s.tx.send(crate::script::ToScript::Made(new));
+            }
+        }
+        self.wish_made = made;
         self.script_log.extend(problems.into_iter().map(Said::Words));
         self.after_history();
     }

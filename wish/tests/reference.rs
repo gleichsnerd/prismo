@@ -6,7 +6,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use wish::reference::{self, SECTIONS};
-use wish::{ParamInfo, Runtime, TrackInfo};
+use wish::{Knob, Names, ParamInfo, Runtime, TrackInfo};
 
 fn runtime() -> Runtime {
     let mut w = Runtime::new();
@@ -22,6 +22,13 @@ fn runtime() -> Runtime {
         HashMap::from([("Reese".to_string(), vec![("f1_cutoff".to_string(), 400.0)])]),
     );
     let track = |name: &str| TrackInfo { name: name.into(), ..TrackInfo::default() };
+    let knobs = |_: &str| {
+        let shape =
+            Knob { name: "band_1_shape".into(), choices: vec!["Bell".into(), "Low shelf".into()], ..Knob::default() };
+        let knob = |name: &str| Knob { name: name.into(), min: -24.0, max: 20000.0, ..Knob::default() };
+        vec![shape, knob("band_1_freq"), knob("band_1_gain")]
+    };
+    w.set_names(Names { knobs: Some(knobs), ..Names::default() });
     w.set_tracks(["Bass", "Drums", "Keys", "Pad", "Master"].map(track).to_vec());
     w
 }
@@ -41,7 +48,7 @@ fn its_examples_work() {
         assert!(wrong.is_empty(), "{}: {wrong:?}", e.name());
         // The example's of the thing itself, by whatever name it has there.
         let last = e.name().rsplit(['.', ':']).next().unwrap();
-        if e.name().contains(['.', ':']) && !["control", ""].contains(&last) {
+        if e.name().contains(['.', ':']) && !["control", "knob", ""].contains(&last) {
             assert!(e.example.contains(last), "{} isn't in its example", e.name());
         }
     }
@@ -53,7 +60,14 @@ fn everything_is_in_it() {
     let mut there = BTreeSet::from(["key".to_string(), "print".into()]);
     for line in source.lines() {
         let Some(name) = line.strip_prefix("function ").and_then(|l| l.split('(').next()) else { continue };
-        for (own, called) in [("own_", ""), ("cursor:", "t:"), ("on_track:", "track:"), ("Patch:", "p:")] {
+        for (own, called) in [
+            ("own_", ""),
+            ("cursor:", "t:"),
+            ("on_track:", "track:"),
+            ("on_effect:", "effect:"),
+            ("on_clip:", "clip:"),
+            ("Patch:", "p:"),
+        ] {
             if let Some(rest) = name.strip_prefix(own).filter(|r| !r.contains("__")) {
                 there.insert(format!("{called}{rest}"));
             }

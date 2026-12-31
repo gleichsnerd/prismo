@@ -324,34 +324,16 @@ impl App {
     fn remove_track(&mut self, id: u64) {
         let name = self.set.track(id).map(|t| t.name.clone()).unwrap_or_default();
         self.status = format!("Deleted {name}. Undo ({}) brings it back", tips::keys("Cmd+Z"));
-        let of = self.set.track(id).and_then(|t| t.output);
         if self.set.children(id).next().is_some() {
             self.status =
                 format!("Deleted {name}, but not the tracks in it. Undo ({}) brings it back", tips::keys("Cmd+Z"));
         }
-        // With nothing to play along with, its layers would be silent.
-        let layers: Vec<u64> = self.set.layers(id).map(|t| t.id).collect();
-        if !layers.is_empty() {
-            let its = if layers.len() == 1 { "its layer".into() } else { format!("its {} layers", layers.len()) };
+        let layers = self.set.layers(id).count();
+        if layers > 0 {
+            let its = if layers == 1 { "its layer".into() } else { format!("its {layers} layers") };
             self.status = format!("Deleted {name} and {its}. Undo ({}) brings them back", tips::keys("Cmd+Z"));
         }
-        self.edit(|s| {
-            s.tracks.retain(|t| t.id != id && !layers.contains(&t.id));
-            for t in &mut s.tracks {
-                if t.output == Some(id) {
-                    t.output = of;
-                }
-                t.sends.retain(|x| x.to != id);
-                if let Some(v) = t.instrument.voice_mut().filter(|v| **v == Some(id)) {
-                    *v = None;
-                }
-                for d in &mut t.devices {
-                    if d.sidechain == Some(id) {
-                        d.sidechain = None;
-                    }
-                }
-            }
-        });
+        self.edit(|s| edit::remove_track(s, id));
         self.after_history();
     }
 

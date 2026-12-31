@@ -10,6 +10,8 @@ This is in Prismo as well: press **?**, then **Wish reference**. What's in brack
 - [Sounds](#sounds)
 - [Your song](#your-song)
 - [A track](#a-track)
+- [An effect](#an-effect)
+- [A clip](#a-clip)
 - [A MIDI controller](#a-midi-controller)
 - [Wish itself](#wish-itself)
 
@@ -488,12 +490,12 @@ What it plays with, from a patch.
 host.track("Bass").patch = patch.load("Reese")
 ```
 
-### `track.name`
+### `track.name = name`
 
-What it's called.
+What it's called. Loops that play it by its old name need the new one.
 
 ```lua
-print(host.track("Bass").name)
+host.track("Bass").name = "Low end"
 ```
 
 ### `track.kind`
@@ -524,10 +526,196 @@ host.track("Bass"):set("f1_cutoff", 800)
 
 ### `track:device(kind)`
 
-Adds an effect.
+Adds an effect after those it has, and gives it to you to change.
 
 ```lua
-host.track("Master"):device("limiter")
+local eq = host.track("Master"):device("eq4")
+eq.band_1_gain = -3
+```
+
+### `track:devices(kind)`
+
+The effects it has, in order: all of them, or only those of a kind.
+
+```lua
+for i, effect in ipairs(host.track("Bass"):devices()) do print(i, effect.name) end
+```
+
+### `track:clips()`
+
+The clips it has on the timeline.
+
+```lua
+for i, clip in ipairs(host.track("Bass"):clips()) do print(clip.name, clip.start) end
+```
+
+### `track:find(name)`
+
+The clip with that name. Give it a beat instead for the clip that's there.
+
+```lua
+local bass = host.track("Bass")
+bass:clip(64, 4, "a1 ~ c2 e2", "Answer")
+bass:find("Answer").mute = true
+print(bass:find(65).name)
+```
+
+### `track:remove()`
+
+Takes it out of the song, with all that's in it.
+
+```lua
+host.track("Keys"):remove()
+```
+
+## An effect
+
+What you can do with an effect from track:device or track:devices. Its knobs have the names they have in Prismo, in small letters and with _ for a space, and go by what they show: Hz, dB, ms. What's shown as a percentage goes from 0 to 1.
+
+### `effect.knob = value`
+
+Turns a knob, or reads it. Those with choices take the choice's name.
+
+```lua
+local eq = host.track("Master"):device("eq4")
+eq.band_1_shape = "low shelf"
+eq.band_1_freq = 120
+eq.band_1_gain = -3
+print(eq.band_1_gain)
+```
+
+### `effect:knobs()`
+
+The names of its knobs.
+
+```lua
+local eq = host.track("Master"):device("eq4")
+for i, knob in ipairs(eq:knobs()) do print(knob, eq[knob]) end
+```
+
+### `effect.on = true`
+
+Whether it's on.
+
+```lua
+for i, effect in ipairs(host.track("Bass"):devices()) do effect.on = false end
+```
+
+### `effect.listens_to = track`
+
+The track that a compressor or a gate goes by, in place of its own. nil puts that back.
+
+```lua
+local comp = host.track("Bass"):device("compressor")
+comp.listens_to = "Drums"
+```
+
+### `effect.part = number`
+
+Which part of the split before it it's for, from 1. nil is all of the sound.
+
+```lua
+local bass = host.track("Bass")
+bass:device("split")
+local echo = bass:device("delay")
+echo.part = 2
+```
+
+### `effect.kind`
+
+What it is, as track:device takes it.
+
+```lua
+print(host.track("Master"):device("limiter").kind)
+```
+
+### `effect.name`
+
+What it's called in Prismo.
+
+```lua
+print(host.track("Master"):device("limiter").name)
+```
+
+### `effect:device(kind)`
+
+Adds another effect to the same track, so you can write them in a row.
+
+```lua
+host.track("Pad"):device("chorus"):device("reverb")
+```
+
+### `effect:remove()`
+
+Takes it off, and what's in it if it's a split.
+
+```lua
+for i, effect in ipairs(host.track("Bass"):devices("reverb")) do effect:remove() end
+```
+
+## A clip
+
+What you can do with a clip from track:find or track:clips. A recording can be moved, silenced and removed, and has no notes to read.
+
+### `clip.notes = notes`
+
+Its notes, each with a key, start, len and vel, and a chance or flam if it has one. What you read is a copy: change it, then put it back. It takes steps in quotes as well.
+
+```lua
+local bass = host.track("Bass")
+bass:clip(64, 4, "a1 ~ c2 e2", "Answer")
+local clip = bass:find("Answer")
+local notes = clip.notes
+for i, n in ipairs(notes) do n.key = n.key + 12 end
+clip.notes = notes
+```
+
+### `clip.name = name`
+
+What it's called.
+
+```lua
+for i, clip in ipairs(host.track("Bass"):clips()) do clip.name = "Bass line " .. i end
+```
+
+### `clip.start = beat`
+
+Where it starts, in beats from the start of the song.
+
+```lua
+for i, clip in ipairs(host.track("Bass"):clips()) do clip.start = clip.start + 4 end
+```
+
+### `clip.mute = true`
+
+Silences it.
+
+```lua
+for i, clip in ipairs(host.track("Bass"):clips()) do clip.mute = i > 1 end
+```
+
+### `clip.length`
+
+How long it is, in beats.
+
+```lua
+for i, clip in ipairs(host.track("Bass"):clips()) do print(clip.length) end
+```
+
+### `clip.kind`
+
+"notes" or "recording".
+
+```lua
+for i, clip in ipairs(host.track("Bass"):clips()) do print(clip.kind) end
+```
+
+### `clip:remove()`
+
+Takes it out of the song.
+
+```lua
+for i, clip in ipairs(host.track("Bass"):clips()) do clip:remove() end
 ```
 
 ## A MIDI controller

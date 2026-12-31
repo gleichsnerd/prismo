@@ -46,7 +46,7 @@ pub enum Real {
 }
 
 impl Real {
-    fn at(self, x: f32) -> f32 {
+    pub fn at(self, x: f32) -> f32 {
         match self {
             Real::Lin(a, b) => a + (b - a) * x,
             Real::Log(a, b) => a * (b / a).powf(x),
@@ -145,6 +145,24 @@ impl ParamSpec {
     }
     pub fn stepped(&self) -> bool {
         !self.choices.is_empty()
+    }
+    /// A value as it's said: in its unit, or which of its choices it is.
+    pub fn said(&self, v: f32) -> f32 {
+        let said = match self.real {
+            _ if self.stepped() => return self.choice(v) as f32,
+            Some(r) => r.at(v),
+            None => v,
+        };
+        // (Working it out leaves crumbs a long way after the point.)
+        format!("{said:.5e}").parse().unwrap_or(said)
+    }
+    /// And the value for what's been said.
+    pub fn meant(&self, said: f32) -> f32 {
+        match self.real {
+            _ if self.stepped() => self.choice_value((said.max(0.0).round() as usize).min(self.choices.len() - 1)),
+            Some(r) => r.of(said).clamp(self.min, self.max),
+            None => said.clamp(self.min, self.max),
+        }
     }
     /// 0..1 for a value, along the way the control moves.
     pub fn to_norm(&self, v: f32) -> f32 {

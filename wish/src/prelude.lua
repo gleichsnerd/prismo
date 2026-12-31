@@ -667,7 +667,7 @@ patch = module("patch", own_patch)
 
 local own_host, on_track, Track = {}, {}, {}
 local readable = {name = true, kind = true, instrument = true, volume = true, pan = true, mute = true, solo = true, shift = true}
-local settable = {"instrument", "mute", "pan", "patch", "shift", "solo", "volume"}
+local settable = {"instrument", "mute", "name", "pan", "patch", "shift", "solo", "volume"}
 
 -- an instrument by its name, said if there isn't one
 local function instrument(name)
@@ -697,7 +697,18 @@ Track.__index = function(self, k)
 end
 Track.__newindex = function(self, k, v)
   local name = track_there(self)
-  if k == "patch" then
+  if k == "name" then
+    v = name_of(v, "A track's name", 'host.track("Bass").name = "Low end"')
+    if v == name or not __kind(name) then return end
+    if __kind(name) == "master" or name == "Master" then __fail("The Master keeps its name") end
+    if v == "" then __fail("A track's name can't be empty") end
+    for _, n in ipairs(__track_names(false)) do
+      if n == v then __fail("There's a track called " .. v .. " already", "Two with one name can't be told apart here") end
+    end
+    __call("rename", name, v)
+    rawset(self, "__track", v)
+    return
+  elseif k == "patch" then
     a_patch(v, "A track's patch", 'host.track("Bass").patch = patch.load("Reese")')
     if __kind(name) then __call("patch", name, rawget(v, "__base"), v:values()) end
     return
@@ -711,12 +722,13 @@ Track.__newindex = function(self, k, v)
   if __kind(name) then __call(k, name, v) end
 end
 
--- a clip of notes: {{key, start, length, velocity}, ...} or a pattern string over `length`
-function on_track:clip(start, length, notes, name)
-  local example = 'track:clip(0, 4, "c3 ~ e3 g3")'
-  local on = player(self)
-  start = number(start, "Where a clip starts", example)
-  length = above(length, 0, "How long a clip is", example)
+-- ---- what's in a track: its clips ----
+
+local on_clip, Clip = {}, {}
+
+-- notes from a script: steps over `length`, or a list, where each is {key, start, length, velocity} or has
+-- those by name
+local function notes_from(notes, length, example)
   if type(notes) == "string" then
     local list = {}
     local function go(steps, at, span)
@@ -738,14 +750,112 @@ function on_track:clip(start, length, notes, name)
     end
     local function part(v, what, otherwise) return v == nil and otherwise or number(v, what, '{"c3", 0, 1, 0.8}') end
     flat[#flat + 1] = {
-      key(n[1] or n.key),
-      part(n[2] or n.start, "Where a note starts", 0),
-      part(n[3] or n.len, "How long a note is", 0.25),
-      part(n[4] or n.vel, "How hard a note's played", 0.8),
+      key = key(n[1] or n.key),
+      start = part(n[2] or n.start, "Where a note starts", 0),
+      len = part(n[3] or n.len, "How long a note is", 0.25),
+      vel = math.max(0, math.min(1, part(n[4] or n.vel, "How hard a note's played", 0.8))),
+      chance = math.max(0, math.min(1, part(n.chance, "The chance of a note", 1))),
+      flam = n.flam and true or false,
+      touch = n.touch,
     }
   end
-  if __kind(on) == "instrument" then __call("clip", on, start, length, flat, name and tostring(name) or "") end
+  return flat
+end
+
+local function a_clip(id) return setmetatable({__clip = id}, Clip) end
+
+-- a clip as it is now
+local function clip_there(self)
+  return __clip(rawget(self, "__clip")) or __fail("That clip isn't in the song any more")
+end
+
+local clip_has = {"kind", "length", "mute", "name", "notes", "remove", "start"}
+
+Clip.__index = function(self, k)
+  if on_clip[k] then return on_clip[k] end
+  local c = clip_there(self)
+  if k == "notes" then
+    if c.kind == "recording" then __fail(c.name .. " is a recording, so it has no notes", "clip.kind says which it is") end
+    return __notes(rawget(self, "__clip"))
+  end
+  if c[k] ~= nil and k ~= "track" then return c[k] end
+  __fail("A clip has nothing called " .. tostring(k), meant(k, clip_has, "It has " .. __listed(clip_has)))
+end
+Clip.__newindex = function(self, k, v)
+  local c, id = clip_there(self), rawget(self, "__clip")
+  if k == "name" then
+    __call("clip_name", id, name_of(v, "A clip's name", 'clip.name = "Verse"'))
+  elseif k == "start" then
+    v = number(v, "Where a clip starts", "clip.start = 16")
+    if v < 0 then __fail("A clip can't start before the song does", "The song starts at 0") end
+    __call("clip_start", id, v)
+  elseif k == "mute" then
+    __call("clip_mute", id, v)
+  elseif k == "notes" then
+    if c.kind == "recording" then __fail(c.name .. " is a recording, so it can't be given notes") end
+    if v == nil then __fail("A clip's notes are a list, and this is nothing (nil)", "clip.notes = {} takes them all out") end
+    __call("clip_notes", id, notes_from(v, c.length, 'clip.notes = "c3 ~ e3 g3"'))
+  elseif k == "length" or k == "kind" then
+    __fail("A clip's " .. k .. " can be read, but not set")
+  else
+    local can = {"mute", "name", "notes", "start"}
+    __fail("A clip has no " .. tostring(k) .. " to set", meant(k, can, "It has " .. __listed(can)))
+  end
+end
+
+function on_clip:remove()
+  clip_there(self)
+  __call("remove_clip", rawget(self, "__clip"))
+end
+
+methods("clip", on_clip, function(c) return type(c) == "table" and getmetatable(c) == Clip end)
+
+-- a clip of notes: {{key, start, length, velocity}, ...} or a pattern string over `length`
+function on_track:clip(start, length, notes, name)
+  local example = 'track:clip(0, 4, "c3 ~ e3 g3")'
+  local on = player(self)
+  start = number(start, "Where a clip starts", example)
+  length = above(length, 0, "How long a clip is", example)
+  local flat = notes_from(notes, length, example)
+  if __kind(on) == "instrument" then
+    __call("clip", on, start, length, flat, name and tostring(name) or "", __new_id(on))
+  end
   return self
+end
+
+function on_track:clips()
+  local o = {}
+  for i, id in ipairs(__clips(track_there(self))) do o[i] = a_clip(id) end
+  return o
+end
+
+-- the clip with a name, or the one there is at a beat
+function on_track:find(what)
+  local name = track_there(self)
+  local names = {}
+  for _, id in ipairs(__clips(name)) do
+    local c = __clip(id)
+    if type(what) == "number" then
+      if what >= c.start and what < c.start + c.length then return a_clip(id) end
+      names[#names + 1] = string.format("%s (from %g to %g)", c.name, c.start, c.start + c.length)
+    else
+      if c.name == what then return a_clip(id) end
+      names[#names + 1] = c.name
+    end
+  end
+  if type(what) == "number" then
+    __fail(string.format("%s has no clip at beat %g", name, what), #names > 0 and "There's " .. __listed(names) or name .. " has no clips yet")
+  end
+  what = name_of(what, "A clip's name", 'track:find("Verse")')
+  local near = __near(what, names)
+  __fail(name .. " has no clip called " .. what, #names == 0 and name .. " has no clips yet"
+    or (near and "Did you mean " .. shown(near) .. "? " or "") .. "There's " .. __listed(names))
+end
+
+function on_track:remove()
+  local name = track_there(self)
+  if name == "Master" then __fail("The Master can't be removed") end
+  if __kind(name) then __call("remove_track", name) end
 end
 
 function on_track:set(id, value)
@@ -755,15 +865,127 @@ function on_track:set(id, value)
   if __kind(name) then __call("param", name, id, value) end
   return self
 end
-function on_track:device(kind)
-  local name = track_there(self)
-  kind = name_of(kind, "An effect", 'track:device("reverb")')
+
+-- ---- and its effects ----
+
+local on_effect, Effect = {}, {}
+local effect_has = {name = true, kind = true, on = true, part = true, listens_to = true}
+
+local function an_effect(id) return setmetatable({__effect = id}, Effect) end
+
+-- an effect as it is now; nothing, if it was put on a track that isn't there (which has been said)
+local function effect_there(self)
+  local id = rawget(self, "__effect")
+  if id == 0 then return nil end
+  return __effect(id) or __fail("That effect isn't in the song any more"), id
+end
+
+local function effect_kind(kind, example)
+  kind = name_of(kind, "An effect", example)
   local near = __device(kind)
   if near then
     __fail("There's no effect called " .. kind, near ~= "" and "Did you mean " .. shown(near) .. "?" or "There's " .. __listed(__device_names()))
   end
-  if __kind(name) then __call("device", name, kind) end
-  return self
+  return kind
+end
+
+local function knob_there(e, id, k)
+  local knob, near = __knob(id, tostring(k))
+  if knob then return knob end
+  local all = __knobs(id)
+  __fail(e.name .. " has no knob called " .. tostring(k),
+    near and "Did you mean " .. near .. "?" or #all > 0 and "It has " .. __listed(all) or "It has no knobs")
+end
+
+Effect.__index = function(self, k)
+  if on_effect[k] then return on_effect[k] end
+  local e, id = effect_there(self)
+  if not e then return nil end
+  if effect_has[k] then return e[k] end
+  local knob = knob_there(e, id, k)
+  return knob.choices and knob.choices[math.floor(knob.value + 0.5) + 1] or knob.value
+end
+
+Effect.__newindex = function(self, k, v)
+  local e, id = effect_there(self)
+  if not e then return end
+  if k == "on" then
+    __call("effect_on", id, v)
+  elseif k == "part" then
+    if v ~= nil then
+      v = number(v, "The part of a split", "effect.part = 2")
+      if v < 1 or v > 255 or v ~= math.floor(v) then __fail("The parts of a split are 1, 2 and so on, and this is " .. shown(v)) end
+    end
+    __call("effect_part", id, v)
+  elseif k == "listens_to" then
+    __call("listens_to", id, v ~= nil and track_there(v) or nil)
+  elseif k == "kind" or k == "name" then
+    __fail("An effect's " .. k .. " can be read, but not set")
+  else
+    local knob = knob_there(e, id, k)
+    local choices = knob.choices
+    if choices then
+      if type(v) == "boolean" and #choices == 2 then v = v and 1 or 0 end
+      if type(v) == "string" then
+        local at
+        for i, c in ipairs(choices) do
+          if c:lower() == v:lower() then at = i - 1 end
+        end
+        v = at or __fail(k .. " has no choice called " .. v, meant(v, choices, "There's " .. __listed(choices)))
+      elseif type(v) ~= "number" then
+        __fail(k .. " is one of its choices, and this is " .. shown(v), "There's " .. __listed(choices))
+      end
+      v = math.floor(number(v, k) + 0.5)
+      knob.min, knob.max = 0, #choices - 1
+    elseif not tonumber(v) then
+      __fail(string.format("%s goes from %g to %g, and this is %s", k, knob.min, knob.max, shown(v)))
+    end
+    v = number(v, k)
+    __call("knob", id, k, math.max(math.min(knob.min, knob.max), math.min(math.max(knob.min, knob.max), v)))
+  end
+end
+
+-- the names of its knobs
+function on_effect:knobs()
+  local e, id = effect_there(self)
+  return e and __knobs(id) or {}
+end
+
+function on_effect:remove()
+  local e, id = effect_there(self)
+  if e then __call("remove_effect", id) end
+end
+
+-- another on the same track, so that they can be written in a row
+function on_effect:device(kind)
+  local e = effect_there(self)
+  kind = effect_kind(kind, 'track:device("reverb")')
+  if not e then return self end
+  local id = __new_id(e.track)
+  __call("device", e.track, kind, id)
+  return an_effect(id)
+end
+
+methods("effect", on_effect, function(e) return type(e) == "table" and getmetatable(e) == Effect end)
+
+function on_track:device(kind)
+  local name = track_there(self)
+  kind = effect_kind(kind, 'track:device("reverb")')
+  if not __kind(name) then return an_effect(0) end
+  local id = __new_id(name)
+  __call("device", name, kind, id)
+  return an_effect(id)
+end
+
+-- its effects, in order, or only those of a kind
+function on_track:devices(kind)
+  local name = track_there(self)
+  if kind ~= nil then kind = effect_kind(kind, 'track:devices("eq4")') end
+  local o = {}
+  for _, id in ipairs(__effects(name)) do
+    if kind == nil or __effect(id).kind == kind then o[#o + 1] = an_effect(id) end
+  end
+  return o
 end
 
 methods("track", on_track, function(t) return type(t) == "table" and getmetatable(t) == Track end)

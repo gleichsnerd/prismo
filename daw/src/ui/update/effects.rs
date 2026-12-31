@@ -165,12 +165,7 @@ impl App {
 
     fn remove_device(&mut self, id: u64) {
         let mut gone = vec![];
-        self.edit(|s| {
-            for t in s.tracks.iter_mut().chain(std::iter::once(&mut s.master)) {
-                gone.extend(edit::remove_effect(&mut t.devices, id));
-                t.automation.retain(|l| !matches!(l.target, Target::Device { device, .. } if gone.contains(&device)));
-            }
-        });
+        self.edit(|s| gone = edit::remove_device(s, id));
         self.status = if gone.len() > 1 {
             "Removed it and the effects in it. Undo brings them back".into()
         } else {
