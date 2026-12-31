@@ -37,20 +37,20 @@ JSON ([docs/patch-format.md](docs/patch-format.md)) and work everywhere.
 Each part builds on its own from its folder; the top-level Makefile calls into them.
 
 ```sh
-make            # everything that exists so far (the engine, the sampler, the kit, the instruments, the plugin and the DAW)
+make            # every part but the handheld app, which needs Pocketry (see pocket/README.md)
 make test       # every part's tests
 make engine     # one part
 ```
 
-The C parts need only a C11 compiler; the DAW needs Rust and a C++ compiler too (see [engine/README.md](engine/README.md),
+The C parts need only a C11 compiler; the DAW and Wish need Rust, and the DAW a C++ compiler too (see [engine/README.md](engine/README.md),
 [sampler/README.md](sampler/README.md), [kit/README.md](kit/README.md),
-[instruments/README.md](instruments/README.md), [plugin/README.md](plugin/README.md)
-and [daw/README.md](daw/README.md)).
+[instruments/README.md](instruments/README.md), [plugin/README.md](plugin/README.md),
+[daw/README.md](daw/README.md) and [wish/README.md](wish/README.md)).
 
 ## How the repo works
 
-- **One folder per part**, each with its own README, build, tests, changelog
-  and version. Releases are tagged per part: `engine-v1.0.0`, `wish-v0.1.0`.
+- **One folder per part**, each with its own README, build, tests and
+  version, and a changelog (all but Wish and the handheld app). Releases are tagged per part: `engine-v1.0.0`, `wish-v0.1.0`.
 - **The engine is the contract.** A change to parameters or the patch format
   lands in the engine first, with its tests, and the other parts follow in
   the same commit or the next.

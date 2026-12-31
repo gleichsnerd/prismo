@@ -20,7 +20,8 @@ chosen by their TYPE:
 
 - **WAVETABLE**: up to 256 single-cycle frames, kept at ten octave levels
   (each holding only the harmonics it can carry below Nyquist), so high notes
-  don't alias. POSITION scans the frames.
+  don't alias. POSITION scans the frames,
+  and MORPH goes from this table to a second one, if it's been given one.
 - **SAMPLE**: a sample map of up to 128 zones over keys and velocities, with
   loop (forward or bounce), start and key tracking. A stereo recording keeps
   its side and plays it back beside the middle.
@@ -50,19 +51,22 @@ release, each segment with a curve; RISE and FALL add slow swells.
 
 Sources: four envelopes, ten LFOs, eight macros, velocity, key, two per-note
 randoms, pressure, slide, pitch bend, the mod wheel, rise and fall, alternate
-(flips each note) and a constant one.
+(flips each note), a constant one, and the voice's own sound: OSC A, B and C,
+SUB, NOISE, FILTER 1 and FILTER 2.
 
 **LFOs** run FREE (one for all notes), per NOTE, or ONCE (one cycle a note,
 then held); shapes are sine, triangle, saws, square, stepped and smooth
 random, a drawn shape (`prismo_draw_lfo`), and the Lorenz and Rössler
-attractors for slow, never-repeating motion. Any LFO can sync to the tempo.
+attractors for slow, never-repeating motion. Any LFO can sync to the tempo. With FAST on, RATE goes 25 times higher, up to
+1000 Hz, unless the LFO is synced.
 
-**The matrix** has 64 routes. Each has a SOURCE, a DEST (any of 266 targets:
+**The matrix** has 64 routes. Each has a SOURCE, a DEST (any of 269 targets:
 oscillator, filter, envelope, LFO, effect knobs…), an AMOUNT (1 sweeps the
 whole range, logarithmically where the control is), an AUX source it is
 multiplied by (velocity-scaled LFO depth, macro-controlled amounts), a CURVE
 that bends the source, and BIPOLAR. Modulation is worked out every 32 samples
-per voice and smoothed. Routes into the effects follow the newest note.
+per voice and smoothed, or every 4 when the voice has a FAST LFO or its own
+sound as a source, which costs about three times as much. Routes into the effects follow the newest note.
 
 ## The rack
 

@@ -9,10 +9,11 @@ it.
 **Status: 0.3.0.** What's here (four of these are marked *early*: they work, but haven't been tried enough yet, so
 they're off until you switch them on in Setup, More settings, Early features):
 
-- **Five views of one set.** *Arrange* (tracks, clips, automation lanes),
+- **Six views of one set.** *Arrange* (tracks, clips, automation lanes),
+  *Clips* (a grid of them to start as you like), *Studio* (where sounds are made),
   *Mixer* (a strip per track, group, return and the master), *Stage* (the parts of
   the song to jump between, an X/Y pad, level rings, a Wish prompt), *Code* (the
-  song as a Wish document that builds it again), and a start screen with
+  song as a Wish document that builds it again). There's a start screen too, with
   templates, recent sets and the autosave.
 - **Transport and time**: play, record, loop, click, count-in, punch, tempo and
   time-signature changes (tempo slides too), swing; the parts of a song named, dragged,
@@ -177,7 +178,7 @@ libwayland-dev` on Debian and Ubuntu).
   from atomics; engines it lets go of come back over a second ring to be freed
   on the UI thread. Nothing on the audio thread allocates or locks.
 - **Engines: the C ones, built in.** `build.rs` compiles Prismo Engine, Prismo
-  Sampler and Prismo Kit from their folders; `src/ffi.rs` declares what's used.
+  Sampler, Prismo Kit and Prismo Instruments from their folders; `src/ffi.rs` declares what's used.
   The Sampler's Keys and Choir are made in code, as the plugin's are.
 
 [docs/the-code.md](docs/the-code.md) is the map: what's in each file, how a click becomes a change to the song, and

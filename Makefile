@@ -3,7 +3,7 @@
 #   make           build every part that exists
 #   make test      run every part's tests
 #   make clean
-#   make <part>    engine, sampler, kit, instruments, plugin, daw (wish once it exists)
+#   make <part>    engine, sampler, kit, instruments, plugin, daw, wish
 #   make pocket    the handheld app, which only builds with access to Pocketry: see pocket/README.md
 #   make brick     build the handheld app and put it on your Brick
 

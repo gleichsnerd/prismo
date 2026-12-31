@@ -5,10 +5,11 @@ and what to do to add something.
 
 ## The song
 
-A song is a `Set` (`src/model.rs`): tracks, clips, notes, effects. It's plain data. Nothing in it knows about sound cards
+A song is a `Set` (`src/model/`, a file for each kind of thing in it): tracks, clips, notes, effects. It's plain data. Nothing in it knows about sound cards
 or windows, so it can be saved, undone, compared and tested by itself.
 
-- `edit.rs` has the edits as plain functions on a `Set`: split, join, quantize, slice.
+- `edit/` has the edits as plain functions on a `Set`: split, join, quantize, slice. There's a file for clips, one for
+  notes, one for tracks and so on.
 - `bring.rs` puts another song's tracks in this one, with all that goes along with them.
 - `mend.rs` makes sure of a song as it's opened and saved: no number in it is one that can't be.
 - `time.rs` turns beats into seconds, through the song's changes of speed.
@@ -27,7 +28,8 @@ changes. **Nothing on that thread may allocate, free, lock or wait.** Whatever t
 - `rooms.rs` makes recordings of rooms ready for Convolution, and `ui/room.rs` has them chosen and shows them.
 - `alike.rs` listens to sound files to tell which sound like one another, and `ui/alike.rs` lists them in Browse and
   puts one in another's place.
-- `instrument.rs` runs a track's sound, and `devices.rs` its effects. Both call the C engines through `ffi.rs`, or a
+- `instrument.rs` runs a track's sound, and `devices.rs` its effects. The effects written for the DAW itself (the looper,
+  the amp, pitch correction) are in `effects/`. Both call the C engines through `ffi.rs`, or a
   plugin through `clap_host.rs`, `vst3_host.rs` or `au_host.rs`.
 - `audio/past.rs` remembers where the song was a moment ago, for sound that's been held back so that every track is
   heard together (`compensate` in `audio/player.rs` works out how long), or that's played early or late.
@@ -48,7 +50,8 @@ happened, and the view is drawn again from `App` after each one.
 | `top_bar.rs`, `footer.rs` | the bars along the top and the bottom |
 | `arrange.rs`, `timeline.rs` | the track headers, and the clips beside them |
 | `clips.rs` | the grid of clips to start as you like |
-| `mixer.rs`, `stage.rs`, `score.rs`, `studio.rs` | the other views |
+| `mixer.rs`, `stage.rs`, `score.rs` | the other views |
+| `studio/` | the Studio, a file for each of its pages; what its dials do to a sound is in `src/studio.rs` and `src/studio/` |
 | `panel/` | the bottom panel, a file for each of its pages; `panel/clip/` is the clip page |
 | `roll.rs`, `grid.rs`, `warp.rs` | the clip page's three editors: notes, drum squares, recordings |
 | `menus.rs` | what a right-click opens |

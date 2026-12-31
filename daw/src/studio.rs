@@ -1138,7 +1138,7 @@ mod tests {
     #[test]
     fn every_dial_goes_where_it_is_turned() {
         for inst in some() {
-            // (An effect's are as many as it has: effects.rs turns them all.)
+            // (An effect's are as many as it has: effects/ turns them all.)
             let there = |p: &&Page| of_its_own(&inst, **p) && **p != Page::Effects;
             for &page in pages(&inst).iter().filter(there) {
                 for i in 0..4 {

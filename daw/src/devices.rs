@@ -424,7 +424,7 @@ pub enum Running {
     Comp(Comp),
     Limiter(Limiter),
     Gate(Gate),
-    /// One of effects.rs
+    /// One of the DAW's own, from effects/
     Effect(Box<crate::effects::Effect>),
     /// A hosted plugin
     Plugin(Box<crate::clap_host::Processor>),
