@@ -2139,6 +2139,18 @@ class Tracks(unittest.TestCase):
             self.assertGreater(top, .02, d.voices[k].name)
             self.assertLess(top, 1.0)
 
+    def test_the_pages_go_along_with_the_test_song(self):
+        d, seen = self.d, set()
+        d.page = pt.GRID
+
+        def look(c):
+            if c.stage == "song" and c.said is not None:
+                self.assertEqual(d.part, c.said)
+                if (head := d.playhead(d.voices[d.col])) is not None:
+                    seen.add((d.part, d.row // pt.WINDOW, head // pt.WINDOW))
+        self.checked(look)
+        self.assertLessEqual({(p, w, w) for p in range(8) for w in range(2)}, seen)
+
     def test_stopping_the_test_song_keeps_what_it_has(self):
         def stop(c):
             if c.said == 2 and len(c.now.loads) > 5:
