@@ -180,3 +180,20 @@ fn slow_is_not_dead() {
     assert!(heard, "the note that was played meanwhile");
     assert_eq!(inst.pid(), Some(pid), "and it wasn't started again");
 }
+
+/// A control turned in a plugin's own window is told of once it's been let go of, from either side of a process.
+#[test]
+fn what_its_window_moved() {
+    let _alone = ALONE.lock();
+    let Some(path) = plugins::parts() else { return };
+    prismo_daw::sandbox::set_enabled(false);
+    let (inst, mut proc) = clap_host::load(&path, "test.parts", 48000.0, 512).unwrap();
+    let mut out = vec![0f32; 2 * 512];
+    proc.note_on(126, 1.0);
+    proc.process(None, &mut out, 512, false);
+    inst.idle();
+    assert!(inst.take_moves().is_empty(), "it may not be done yet");
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    assert_eq!(inst.take_moves(), [(7, 0.75)]);
+    assert!(inst.take_moves().is_empty(), "once is enough");
+}

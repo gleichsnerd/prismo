@@ -180,6 +180,7 @@ pub struct Instance {
     /// The state to give it back if it starts again.
     last_state: Mutex<Option<Vec<u8>>>,
     last_save: Mutex<Instant>,
+    last_moves: Mutex<Instant>,
     /// Times it has been started again since last asked.
     restarts: AtomicU32,
     /// The open window: inside this one of ours, or (None) its process's own.
@@ -270,6 +271,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
         gui: hello.gui.clone(),
         last_state: Mutex::new(None),
         last_save: Mutex::new(Instant::now()),
+        last_moves: Mutex::new(Instant::now()),
         restarts: AtomicU32::new(0),
         window: Mutex::new(None),
     };
@@ -317,6 +319,16 @@ impl Instance {
     }
     pub fn take_dirty(&self) -> bool {
         false
+    }
+    /// Controls moved in its window, once let go of. It's asked now and then, while there's a window.
+    pub fn take_moves(&self) -> Vec<(u32, f32)> {
+        let mut asked = self.last_moves.lock().unwrap();
+        if self.window.lock().unwrap().is_none() || asked.elapsed() < Duration::from_millis(250) {
+            return vec![];
+        }
+        *asked = Instant::now();
+        let a = self.ask("moves");
+        a.as_deref().and_then(|a| serde_json::from_str(a.strip_prefix("moves ")?).ok()).unwrap_or_default()
     }
     /// Its process's id, while it runs.
     pub fn pid(&self) -> Option<u32> {
@@ -866,6 +878,7 @@ impl Host {
                 let state = w.next().and_then(|b| STANDARD.decode(b).ok());
                 say(if state.is_some_and(|b| self.inst.load_state(&b)) { "ok" } else { "err" });
             }
+            "moves" => say(&format!("moves {}", serde_json::to_string(&self.inst.take_moves()).unwrap_or_default())),
             "gui" => {
                 let size = match w.next() {
                     Some("own") => self.open_own(),

@@ -13,6 +13,7 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector};
 use super::Message;
 use super::neon::*;
 use super::style::alpha;
+use super::widgets::dragged_to;
 
 /// What's asked of a sound's effects. They're known by their places in the engine, from 1.
 #[derive(Clone, Debug)]
@@ -115,8 +116,8 @@ impl canvas::Program<Message> for Chain {
                 g.held = Some((i, p, p));
                 Some(Action::publish(Message::StudioEffect(EffectDo::Of(self.all[i].n))).and_capture())
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                g.held.as_mut()?.2 = Point::new(position.x - bounds.x, position.y - bounds.y);
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                g.held.as_mut()?.2 = dragged_to(cursor, bounds)?;
                 Some(Action::request_redraw().and_capture())
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {

@@ -12,7 +12,7 @@
 //! ctrl or cmd+scroll zooms; plain scroll scrolls the tracks. Moves snap to the set's grid
 //! (hold alt to place freely). A drag is drawn as a ghost and becomes one edit when let go.
 
-use super::widgets::{Click, draw_box};
+use super::widgets::{Click, dragged_to, draw_box};
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke, Text};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme, alignment, keyboard};
@@ -254,9 +254,9 @@ impl canvas::Program<Message> for Ruler<'_> {
                 state.drag = Some((b, b));
                 Some(Action::request_redraw().and_capture())
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) if state.flag.is_some() => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if state.flag.is_some() => {
                 let (i, from, to) = state.flag.as_mut()?;
-                let x = position.x - bounds.x;
+                let x = dragged_to(cursor, bounds)?.x;
                 if to.is_some() || (x - *from).abs() >= SHAKE {
                     let was = self.set.markers.get(*i)?.beat;
                     let b = was + ((x - *from) / self.zoom) as f64;
@@ -277,9 +277,9 @@ impl canvas::Program<Message> for Ruler<'_> {
                 let was = std::mem::replace(&mut state.over, over);
                 (over || was).then(Action::request_redraw)
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let d = state.drag.as_mut()?;
-                d.1 = self.beat(position.x - bounds.x).max(0.0);
+                d.1 = self.beat(dragged_to(cursor, bounds)?.x).max(0.0);
                 Some(Action::request_redraw())
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {

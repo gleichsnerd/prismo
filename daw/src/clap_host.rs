@@ -45,7 +45,7 @@ use clap_sys::version::CLAP_VERSION;
 use crate::instrument::Expression;
 use crate::model::Ctl;
 use crate::params::ParamSpec;
-use crate::wire::{Now, Offers, Ports, Wire, named};
+use crate::wire::{Moves, Now, Offers, Ports, Wire, named};
 use clap_sys::fixedpoint::CLAP_BEATTIME_FACTOR;
 
 // ---- threads ---------------------------------------------------------------------------------
@@ -464,6 +464,9 @@ pub struct ClapInstance {
     pub info: Info,
     pub params: Vec<Param>,
     offers: Offers,
+    /// What the audio thread hears was moved in its window.
+    moved: Mutex<rtrb::Consumer<(u32, f64)>>,
+    moves: Moves,
 }
 
 /// The audio thread's end.
@@ -586,7 +589,15 @@ pub fn load_clap(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(
         .and_then(|l| l.get)
         .map(|g| unsafe { g(plugin) })
         .unwrap_or(0);
-    let inst = ClapInstance { shared: shared.clone(), info, params: Vec::new(), offers };
+    let (say_moved, moved) = rtrb::RingBuffer::new(1024);
+    let inst = ClapInstance {
+        shared: shared.clone(),
+        info,
+        params: Vec::new(),
+        offers,
+        moved: Mutex::new(moved),
+        moves: Moves::default(),
+    };
     let params = inst.read_params();
     let ids = params.iter().map(|p| p.id).collect::<Vec<_>>();
     let last = params.iter().map(|p| inst.value(p.id).unwrap_or(p.spec.def)).collect();
@@ -594,7 +605,7 @@ pub fn load_clap(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(
         shared,
         started: false,
         events: Vec::with_capacity(MAX_EVENTS),
-        wire: Wire::new(inst.offers.outs.len(), max_block),
+        wire: Wire { moved: Some(say_moved), ..Wire::new(inst.offers.outs.len(), max_block) },
         ins,
         outs,
         in_bufs,
@@ -692,8 +703,16 @@ impl ClapInstance {
         self.shared.host.req.dirty.swap(false, Ordering::Relaxed)
     }
 
+    /// Controls moved in its window, once let go of.
+    pub fn take_moves(&self) -> Vec<(u32, f32)> {
+        self.moves.take().into_iter().map(|(id, v)| (id, v as f32)).collect()
+    }
+
     /// Main-thread chores: the callback it asked for, its timers, its file descriptors.
     pub fn idle(&self) {
+        while let Ok((id, v)) = self.moved.lock().unwrap().pop() {
+            self.moves.put(id, v);
+        }
         let plugin = self.shared.plugin;
         let req = &self.shared.host.req;
         if req.callback.swap(false, Ordering::Relaxed) {
@@ -872,6 +891,12 @@ unsafe extern "C" fn out_push(list: *const clap_output_events, e: *const clap_ev
             CLAP_EVENT_MIDI => {
                 if let Some((on, key, v)) = crate::wire::midi((*(e as *const clap_event_midi)).data) {
                     wire.note(h.time, on, key, v);
+                }
+            }
+            CLAP_EVENT_PARAM_VALUE => {
+                let p = &*(e as *const clap_event_param_value);
+                if let Some(m) = &mut wire.moved {
+                    let _ = m.push((p.param_id, p.value));
                 }
             }
             _ => {}
@@ -1267,6 +1292,10 @@ impl Instance {
     }
     pub fn take_dirty(&self) -> bool {
         both!(&self.kind, i => i.take_dirty())
+    }
+    /// Controls moved in its own window, by their ids, once they've been let go of.
+    pub fn take_moves(&self) -> Vec<(u32, f32)> {
+        both!(&self.kind, i => i.take_moves())
     }
     pub fn idle(&self) {
         both!(&self.kind, i => i.idle())

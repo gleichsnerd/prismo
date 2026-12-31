@@ -4,6 +4,9 @@
 //! song is, the sound of its other outputs, and the notes it makes itself. The same for every
 //! format, and for one in a process of its own.
 
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use crate::notefx::Key as Event;
 
 /// The most outputs besides the first that are carried (each a stereo pair).
@@ -58,6 +61,8 @@ pub struct Wire {
     /// Stereo interleaved, a block long each.
     pub outs: Vec<Vec<f32>>,
     pub notes: Vec<Event>,
+    /// Where it says which of its controls were moved in its window, if that's how it does (CLAP).
+    pub moved: Option<rtrb::Producer<(u32, f64)>>,
 }
 
 impl Wire {
@@ -67,6 +72,7 @@ impl Wire {
             at: 0,
             outs: vec![vec![0.0; 2 * block]; outs.min(OUTS)],
             notes: Vec::with_capacity(NOTES),
+            moved: None,
         }
     }
 
@@ -96,6 +102,34 @@ impl Wire {
             }
         }
         self.at += n;
+    }
+}
+
+/// Controls moved in a plugin's own window, by their ids, kept until they've been let go of: the song
+/// takes each move as a whole, and never answers one that's still going on.
+#[derive(Default)]
+pub struct Moves(Mutex<(Vec<(u32, f64)>, Option<Instant>)>);
+
+/// How long a control rests before it's been let go of.
+const REST: Duration = Duration::from_millis(200);
+
+impl Moves {
+    pub fn put(&self, id: u32, v: f64) {
+        let mut m = self.0.lock().unwrap();
+        match m.0.iter_mut().find(|x| x.0 == id) {
+            Some(x) => x.1 = v,
+            None => m.0.push((id, v)),
+        }
+        m.1 = Some(Instant::now());
+    }
+    /// Those that have come to rest, where they did.
+    pub fn take(&self) -> Vec<(u32, f64)> {
+        let mut m = self.0.lock().unwrap();
+        if m.1.is_none_or(|t| t.elapsed() < REST) {
+            return vec![];
+        }
+        m.1 = None;
+        std::mem::take(&mut m.0)
     }
 }
 

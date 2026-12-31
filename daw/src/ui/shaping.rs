@@ -10,6 +10,7 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
 use super::Message;
 use super::neon::*;
 use super::style::alpha;
+use super::widgets::dragged_to;
 use crate::studio::shapes::POINTS;
 
 /// What's asked of the shape something moves in.
@@ -121,10 +122,10 @@ impl canvas::Program<Message> for Sheet {
                 pen.held = Some(Stroke { shape, was: self.shape.clone(), from, last: from });
                 redraw()
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let straight = self.straight != pen.shift;
                 let Stroke { shape, was, from, last } = pen.held.as_mut()?;
-                let now = Self::off(&r, Point::new(position.x - bounds.x, position.y - bounds.y));
+                let now = Self::off(&r, dragged_to(cursor, bounds)?);
                 if straight {
                     shape.clone_from(was);
                     self.lined(shape, *from, now);

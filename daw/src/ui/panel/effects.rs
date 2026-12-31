@@ -674,19 +674,22 @@ impl App {
             _ => spec.name.into(),
         };
         let mut head = self.effect_head(t, d, name);
-        if self.plugins.contains_key(&id) {
-            head = head.push(small("Window", false, MINT(), Message::PluginWindow(id))).push(self.preset_picker(id));
-        }
+        let plugin = self.plugins.contains_key(&id);
         let automated = moving(t, id);
         let visible: Vec<(usize, &ParamSpec)> =
             (spec.params.iter().enumerate()).filter(|(_, p)| !p.hidden && !needs_room(d, p)).collect();
         if !self.plugins.contains_key(&id) && !visible.is_empty() && d.kind != "looper" {
             head = head.push(self.fx_picker(of, Some(&d.kind), "Presets"));
         }
-        if comparable(d) && d.other.is_none() {
-            head = head.push(small("A/B", false, AMBER(), Message::Compare(id)));
+        let compare = (comparable(d) && d.other.is_none()).then(|| small("A/B", false, AMBER(), Message::Compare(id)));
+        let mut body = column![].spacing(6);
+        if plugin {
+            // A plugin's own things have a line to themselves, or there's no room for its name.
+            let own = row![small("Open its window", false, MINT(), Message::PluginWindow(id)), self.preset_picker(id)];
+            body = body.push(head).push(own.push(compare).spacing(6).align_y(Alignment::Center));
+        } else {
+            body = body.push(head.push(compare));
         }
-        let mut body = column![head].spacing(6);
         if d.other.is_some() {
             body = body.push(self.compare_row(d));
         }

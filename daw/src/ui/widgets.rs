@@ -45,6 +45,13 @@ pub fn soon(one: std::time::Instant, two: std::time::Instant) -> bool {
     two.saturating_duration_since(one) <= std::time::Duration::from_millis(500)
 }
 
+/// Where the pointer is while something's dragged, off what's dragged too. What's in a scrolled place has bounds
+/// where it would be if it weren't scrolled, and only the cursor is moved to match: what the event says is where
+/// the pointer is in the window, which is somewhere else.
+pub(super) fn dragged_to(cursor: Cursor, bounds: Rectangle) -> Option<Point> {
+    cursor.land().position_from(bounds.position())
+}
+
 /// A knob for a parameter: drag up and down, or right and left (shift for fine), double-click for its default,
 /// scroll to nudge.
 pub struct Knob<'a, M> {
@@ -164,10 +171,11 @@ impl<M: Clone> canvas::Program<M> for Knob<'_, M> {
                 state.drag = Some((p, self.spec.to_norm(self.value), false));
                 Some(Action::request_redraw().and_capture())
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let (from, n0, turned) = state.drag.as_mut()?;
+                let p = dragged_to(cursor, bounds)?;
                 // Some pull a knob up, and some to the right: either's more.
-                let by = (from.y - (position.y - bounds.y)) + ((position.x - bounds.x) - from.x);
+                let by = (from.y - p.y) + (p.x - from.x);
                 *turned |= by != 0.0;
                 // There and back again rounds it a little: a click isn't to change it.
                 if !*turned {

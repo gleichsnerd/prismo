@@ -10,6 +10,7 @@ mod from_the_end;
 mod making_way;
 mod news;
 mod note_copies;
+mod plugins;
 mod steps;
 mod stray;
 mod takes;

@@ -15,6 +15,7 @@ use super::Message;
 use super::neon::*;
 use super::studio::{TapeDo, ZoneDo};
 use super::style::alpha;
+use super::widgets::dragged_to;
 use crate::mine::Edge;
 use crate::model::{Instrument, Zone};
 use crate::selfplay::{Player, ROWS, Toy};
@@ -698,9 +699,9 @@ impl Picture {
                 let i = self.on_the_keys().iter().position(|z| Self::zone_box(s, z).contains(p))?;
                 Some(ask(ZoneDo::Choose(i)))
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let (i, edge) = g.edge?;
-                let p = Point::new(position.x - b.x, position.y - b.y);
+                let p = dragged_to(cursor, b)?;
                 let key = KEYS.0 + (p.x / s.width - 0.01) / 0.98 * (KEYS.1 - KEYS.0);
                 let floor = s.height - PIANO;
                 let hard = (floor - 6.0 - p.y) / (floor - 14.0) * 128.0;
@@ -1372,9 +1373,9 @@ impl Picture {
                 g.dots = Some((on, at));
                 Some(set(at, on))
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let (on, last) = g.dots?;
-                let at = dot(Point::new(position.x - bounds.x, position.y - bounds.y))?;
+                let at = dot(dragged_to(cursor, bounds)?)?;
                 if at == last {
                     return None;
                 }
@@ -1410,9 +1411,9 @@ impl Picture {
                 g.tape = Some((p.x, Instant::now(), 0.0));
                 Some(ask(TapeDo::Spin(Some(0.0))))
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let (x, when, far) = g.tape?;
-                let now = position.x - bounds.x;
+                let now = dragged_to(cursor, bounds)?.x;
                 let dt = when.elapsed().as_secs_f32().max(0.004);
                 let frames = (x - now) / (bounds.width * 0.98) * t.frames as f32;
                 g.tape = Some((now, Instant::now(), far + (now - x).abs()));
@@ -1462,9 +1463,9 @@ impl canvas::Program<Message> for Picture {
                 *held = Some(part);
                 Some(Action::publish(self.drag(p, s, part)).and_capture())
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let part = (*held)?;
-                let p = Point::new(position.x - bounds.x, position.y - bounds.y);
+                let p = dragged_to(cursor, bounds)?;
                 Some(Action::publish(self.drag(p, s, part)).and_capture())
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {

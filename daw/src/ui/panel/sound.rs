@@ -344,7 +344,7 @@ impl App {
         if self.plugins.contains_key(&id) {
             head = head.push(
                 row![
-                    small("Window", false, MINT(), Message::PluginWindow(id)),
+                    small("Open its window", false, MINT(), Message::PluginWindow(id)),
                     self.preset_picker(id),
                     self.outputs_picker(id),
                     self.plays_made(t),

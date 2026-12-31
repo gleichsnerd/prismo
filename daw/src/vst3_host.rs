@@ -32,7 +32,7 @@ use crate::clap_host::{Info, Param};
 use crate::instrument::Expression;
 use crate::model::Ctl;
 use crate::params::ParamSpec;
-use crate::wire::{Offers, Ports, Wire, named};
+use crate::wire::{Moves, Offers, Ports, Wire, named};
 
 // ---- modules -------------------------------------------------------------------------------
 
@@ -465,6 +465,7 @@ struct Handler {
     to_audio: Mutex<rtrb::Producer<(u32, f64)>>,
     restart: AtomicBool,
     dirty: AtomicBool,
+    moves: Moves,
 }
 impl Class for Handler {
     type Interfaces = (IComponentHandler,);
@@ -475,6 +476,7 @@ impl IComponentHandlerTrait for Handler {
     }
     unsafe fn performEdit(&self, id: ParamID, v: ParamValue) -> tresult {
         let _ = self.to_audio.lock().unwrap().push((id, v));
+        self.moves.put(id, v);
         self.dirty.store(true, Ordering::Relaxed);
         kResultOk
     }
@@ -832,6 +834,7 @@ pub fn load(path: &Path, id: &str, rate: f64, max_block: usize) -> Result<(Insta
             to_audio: Mutex::new(to_audio),
             restart: AtomicBool::new(false),
             dirty: AtomicBool::new(false),
+            moves: Moves::default(),
         });
         controller.setComponentHandler(handler.as_com_ref::<IComponentHandler>().unwrap().as_ptr());
 
@@ -1072,6 +1075,12 @@ impl Instance {
         self.shared.handler.dirty.swap(false, Ordering::Relaxed)
     }
 
+    /// Controls moved in its window, once let go of.
+    pub fn take_moves(&self) -> Vec<(u32, f32)> {
+        let steps = |id| self.steps.get(&id).copied().unwrap_or(0);
+        self.shared.handler.moves.take().into_iter().map(|(id, v)| (id, from_norm(steps(id), v))).collect()
+    }
+
     /// UI-thread chores: the DAW's moves shown in the controller, and the window's run loop.
     pub fn idle(&self) {
         if let Ok(mut q) = self.from_audio.try_lock() {
@@ -1289,12 +1298,10 @@ impl Processor {
             sh.processing.store(true, Ordering::Relaxed);
             self.started = true;
         }
-        // Moves made in the plugin's window.
+        // Moves made in the plugin's window. `last` stays what the song last said: the song hears of
+        // these once they're done, and till then what it has isn't to be taken for a move back.
         while let Ok((id, v)) = self.from_ui.pop() {
             self.changes.set(id, v);
-            if let Some(i) = self.ids.iter().position(|x| *x == id) {
-                self.last[i] = from_norm(self.steps[i], v);
-            }
         }
         self.outs.clear(n);
         for b in self.in_bufs.iter_mut().chain(&mut self.out_bufs) {

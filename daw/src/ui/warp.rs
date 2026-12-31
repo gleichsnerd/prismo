@@ -3,7 +3,7 @@
 //! A recording against the song's beats: its wave, where its hits are, and the moments pinned to
 //! beats. Double-click a moment to pin it, then drag the pin to the beat it belongs on.
 
-use super::widgets::Click;
+use super::widgets::{Click, dragged_to};
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, Path, Text};
 use iced::{Color, Point, Rectangle, Renderer, Size, Theme};
@@ -136,14 +136,14 @@ impl canvas::Program<Message> for Warp<'_> {
                 let p = cursor.position_in(bounds)?;
                 Some(Action::publish(Message::PinOut(self.pin_at(s, w, p.x)?)).and_capture())
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 if let Some((a, _)) = s.mark {
-                    s.mark = Some((a, self.line(s, w, position.x - bounds.x)));
+                    s.mark = Some((a, self.line(s, w, dragged_to(cursor, bounds)?.x)));
                     return Some(Action::request_redraw().and_capture());
                 }
                 let (i, _) = s.held?;
                 // A beat of the clip, onto a line when it's near one.
-                let mut b = self.beat(s, w, position.x - bounds.x);
+                let mut b = self.beat(s, w, dragged_to(cursor, bounds)?.x);
                 let g = self.grid(s, w);
                 let at = self.clip.start + b;
                 let line = (at / g).round() * g;

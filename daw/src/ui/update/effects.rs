@@ -57,7 +57,9 @@ impl App {
         let _ = std::fs::write(data_dir().join("sandbox"), if on { "on" } else { "off" });
         // The plugins load again, the new way, with their states.
         self.capture_states();
-        self.plugins.clear();
+        for owner in self.plugins.keys().copied().collect::<Vec<_>>() {
+            self.plugin_gone(owner);
+        }
         self.sent.retain(|_, i| !matches!(i, Instrument::Plugin { .. }));
         let plugin_devices: Vec<u64> = self
             .set
@@ -394,7 +396,9 @@ impl App {
             // On the chosen track, it's what that plays now.
             let on = self.track.and_then(|t| self.set.track(t)).filter(|t| t.kind == Kind::Instrument);
             let Some(on) = on.filter(|_| !as_instrument).map(|t| t.id) else {
-                return self.update(Message::AddTrack(Kind::Instrument, inst));
+                let added = self.update(Message::AddTrack(Kind::Instrument, inst));
+                let shown = self.track.map_or_else(Task::none, |t| self.show_plugin(t));
+                return Task::batch([added, shown]);
             };
             self.edit(|s| {
                 if let Some(t) = s.track_mut(on) {
@@ -403,14 +407,24 @@ impl App {
             });
             self.keeping = None;
             self.try_sound(on);
-            return Task::none();
+            return self.show_plugin(on);
         }
         let Some(t) = self.track else {
             self.status = "Select a track to put it on".into();
             return Task::none();
         };
         let kind = crate::devices::plugin_kind_of(&path, &info.id);
-        self.update(Message::AddDevice(t, kind))
+        let added = self.update(Message::AddDevice(t, kind));
+        let new = self.set.track(t).and_then(|t| t.devices.last()).map(|d| d.id);
+        Task::batch([added, new.map_or_else(Task::none, |d| self.show_plugin(d))])
+    }
+
+    /// The window of a plugin that's just been added, which is where whoever knows it looks for it.
+    fn show_plugin(&mut self, owner: u64) -> Task<Message> {
+        if self.plugins.get(&owner).is_some_and(|p| p.gui().is_some()) {
+            return self.open_plugin_window(owner);
+        }
+        Task::none()
     }
 
     fn embed_plugin_window(&mut self, owner: u64, id: iced::window::Id, handle: Option<usize>) -> Task<Message> {

@@ -382,6 +382,10 @@ fn a_plugins_outputs_and_notes() {
     let made = app.set.track(app.track.unwrap()).unwrap();
     assert!(made.hears.unwrap().made && app.set.tracks[1].id == made.id);
     shot(&app, "outputs-notes");
+    // As an effect, there's room for its name and for the way to its window.
+    let kind = prismo_daw::devices::plugin_kind_of(&path.to_string_lossy(), "test.parts");
+    let _ = app.update(Message::AddDevice(drums, kind));
+    shot(&app, "plugin-effect");
     #[cfg(debug_assertions)]
     assert!(prismo_daw::ui::tips::missing().is_empty(), "{:?}", prismo_daw::ui::tips::missing());
 }

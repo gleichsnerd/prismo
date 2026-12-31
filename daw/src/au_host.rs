@@ -21,7 +21,7 @@ use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::clap_host::{Info, Param};
 use crate::notefx::Key as Event;
@@ -360,7 +360,6 @@ mod sys {
 pub mod sys {
     //! A stand-in AudioToolbox: two units, enough to run the host against.
     use super::*;
-    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     static ON: AtomicBool = AtomicBool::new(false);
@@ -742,12 +741,16 @@ fn describe(id: &str) -> Option<AudioComponentDescription> {
 struct Shared {
     unit: AudioUnit,
     gui_open: std::sync::atomic::AtomicBool,
+    moves: crate::wire::Moves,
+    /// Tells `moves` what's moved in its window, while that's open.
+    listener: Mutex<Option<cocoa::Listener>>,
 }
 unsafe impl Send for Shared {}
 unsafe impl Sync for Shared {}
 
 impl Drop for Shared {
     fn drop(&mut self) {
+        *self.listener.get_mut().unwrap() = None;
         unsafe {
             AudioUnitUninitialize(self.unit);
             AudioComponentInstanceDispose(self.unit);
@@ -924,7 +927,12 @@ pub fn load(id: &str, rate: f64, max_block: usize) -> Result<(Instance, Processo
     if unsafe { AudioComponentInstanceNew(c, &mut unit) } != 0 || unit.is_null() {
         return Err("it wouldn't make the unit".into());
     }
-    let shared = Arc::new(Shared { unit, gui_open: Default::default() });
+    let shared = Arc::new(Shared {
+        unit,
+        gui_open: Default::default(),
+        moves: Default::default(),
+        listener: Default::default(),
+    });
     let effect = want.componentType != kAudioUnitType_MusicDevice;
     let fmt = stereo(rate);
     let set = |id: u32, scope: u32, data: *const c_void, size: usize| unsafe {
@@ -1144,6 +1152,11 @@ impl Instance {
         false
     }
 
+    /// Controls moved in its window, once let go of.
+    pub fn take_moves(&self) -> Vec<(u32, f32)> {
+        self.shared.moves.take().into_iter().map(|(id, v)| (id, v as f32)).collect()
+    }
+
     pub fn idle(&self) {}
 
     /// Its window: the Cocoa view the unit names, put inside one of ours.
@@ -1155,12 +1168,16 @@ impl Instance {
         let parent = parent.ok_or("it needs a window to live in")?;
         let size = cocoa::open_view(self.shared.unit, parent)?;
         self.shared.gui_open.store(true, std::sync::atomic::Ordering::Relaxed);
+        // (it's let go of before `moves` goes: see Drop)
+        let ids = self.params.iter().map(|p| p.id);
+        *self.shared.listener.lock().unwrap() = cocoa::Listener::new(self.shared.unit, ids, &self.shared.moves);
         Ok(size)
     }
 
     pub fn close_gui(&self) {
         // The view goes with the window it lives in.
         self.shared.gui_open.store(false, std::sync::atomic::Ordering::Relaxed);
+        *self.shared.listener.lock().unwrap() = None;
     }
 
     pub fn gui_requests(&self) -> (Option<(u32, u32)>, bool) {
@@ -1382,6 +1399,64 @@ mod cocoa {
         info(unit).is_some()
     }
 
+    #[repr(C)]
+    struct AudioUnitParameter {
+        unit: AudioUnit,
+        id: u32,
+        scope: u32,
+        element: u32,
+    }
+    type Heard = extern "C" fn(*mut c_void, *mut c_void, *const AudioUnitParameter, f32);
+
+    #[link(name = "AudioToolbox", kind = "framework")]
+    unsafe extern "C" {
+        fn AUListenerCreate(
+            heard: Heard,
+            data: *mut c_void,
+            run_loop: *mut c_void,
+            mode: *const c_void,
+            interval: f32,
+            out: *mut *mut c_void,
+        ) -> OSStatus;
+        fn AUListenerDispose(l: *mut c_void) -> OSStatus;
+        fn AUListenerAddParameter(l: *mut c_void, object: *mut c_void, p: *const AudioUnitParameter) -> OSStatus;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFRunLoopCommonModes: *const c_void;
+        fn CFRunLoopGetMain() -> *mut c_void;
+    }
+
+    /// Hears of controls moved in a unit's window (what the host sets isn't told to it).
+    pub struct Listener(*mut c_void);
+
+    impl Listener {
+        /// `to` has to outlive it.
+        pub fn new(unit: AudioUnit, ids: impl Iterator<Item = u32>, to: &crate::wire::Moves) -> Option<Listener> {
+            extern "C" fn heard(to: *mut c_void, _: *mut c_void, p: *const AudioUnitParameter, v: f32) {
+                unsafe { (*(to as *const crate::wire::Moves)).put((*p).id, v as f64) };
+            }
+            let data = to as *const _ as *mut c_void;
+            let mut l = ptr::null_mut();
+            unsafe {
+                if AUListenerCreate(heard, data, CFRunLoopGetMain(), kCFRunLoopCommonModes, 0.03, &mut l) != 0 {
+                    return None;
+                }
+                for id in ids {
+                    let p = AudioUnitParameter { unit, id, scope: kAudioUnitScope_Global, element: 0 };
+                    AUListenerAddParameter(l, ptr::null_mut(), &p);
+                }
+            }
+            Some(Listener(l))
+        }
+    }
+
+    impl Drop for Listener {
+        fn drop(&mut self) {
+            unsafe { AUListenerDispose(self.0) };
+        }
+    }
+
     /// The unit's view, made from its bundle's factory class and put in `parent` (an NSView).
     pub fn open_view(unit: AudioUnit, parent: usize) -> Result<(u32, u32), String> {
         let v = info(unit).ok_or("it has no window")?;
@@ -1429,6 +1504,12 @@ mod cocoa {
 #[cfg(not(target_os = "macos"))]
 mod cocoa {
     use super::*;
+    pub struct Listener;
+    impl Listener {
+        pub fn new(_: AudioUnit, _: impl Iterator<Item = u32>, _: &crate::wire::Moves) -> Option<Listener> {
+            None
+        }
+    }
     pub fn has_view(_: AudioUnit) -> bool {
         false
     }

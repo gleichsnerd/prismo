@@ -14,6 +14,7 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme, Vector};
 use super::Message;
 use super::neon::*;
 use super::style::alpha;
+use super::widgets::dragged_to;
 use crate::studio::recorded;
 use crate::waveform::{self, Change, MOST, PARTIALS, POINTS, Table};
 
@@ -237,8 +238,8 @@ impl canvas::Program<Message> for Editor {
                 hand.held = Held::Strip { i, from: p.x, now: p.x };
                 if i == self.index() { redraw() } else { ask(WaveDo::Select(i)) }
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                let p = *position - Vector::new(bounds.x, bounds.y);
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let p = dragged_to(cursor, bounds)?;
                 let straight = self.straight != hand.shift;
                 match &mut hand.held {
                     // What's under the pointer lights up.

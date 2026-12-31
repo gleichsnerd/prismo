@@ -920,3 +920,41 @@ fn a_room_in_convolution() {
     assert_eq!(prismo_daw::mine::locate(&mut s, &dir.join("elsewhere")), ["Stairwell"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Turned up, a knob goes up, however far along the effects have been scrolled.
+#[test]
+fn knobs_turn_where_theyre_scrolled_to() {
+    use iced::mouse::{Event::WheelScrolled, ScrollDelta};
+    let mut app = App::new(Set::demo(), None, false);
+    let bass = app.set.tracks[1].id;
+    let _ = app.update(Message::SelectTrack(bass));
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    for _ in 0..6 {
+        let _ = app.update(Message::AddDevice(bass, "chorus".into()));
+    }
+    for along in [0.0, 400.0, 1100.0] {
+        let set = app.set.clone();
+        let mut turned = 0;
+        for x in (40..1440).step_by(35) {
+            let p = Point::new(x as f32, PANEL_TOP + 95.0);
+            let to = Point::new(p.x, p.y - 15.0);
+            let said = drive(&mut app, |ui| {
+                ui.point_at(p);
+                let delta = ScrollDelta::Pixels { x: -along, y: 0.0 };
+                ui.simulate([iced::Event::Mouse(WheelScrolled { delta })]);
+                drag(ui, p, to);
+            });
+            for m in said {
+                if let Message::DeviceParam(d, i, v) = m {
+                    let was = set.device(d).unwrap().1.params[i];
+                    let most = prismo_daw::devices::spec("chorus").unwrap().params[i].max;
+                    assert!(v > was || was == most, "scrolled {along}, at {x}: {was} went to {v}");
+                    turned += 1;
+                }
+            }
+            app.set = set.clone();
+        }
+        assert!(turned > 10, "scrolled {along}: only {turned}");
+    }
+    shot(&app, "effects-scrolled");
+}

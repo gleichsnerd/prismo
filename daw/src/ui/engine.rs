@@ -191,6 +191,7 @@ impl App {
         let mut instruments = Vec::new();
         let mut values = Vec::new();
         let mut wanted = Vec::new();
+        let mut replaced = Vec::new();
         for t in self.set.all_tracks() {
             if t.kind != Kind::Instrument {
                 continue;
@@ -240,13 +241,13 @@ impl App {
                             instruments.push((t.id, r));
                             self.sent.insert(t.id, t.instrument.clone());
                             match ui {
-                                Some(ui) => {
-                                    self.plugins.insert(t.id, ui);
-                                }
-                                None => {
-                                    self.plugins.remove(&t.id);
-                                }
+                                Some(ui) => self.plugins.insert(t.id, ui),
+                                None => self.plugins.remove(&t.id),
                             }
+                            .inspect(|old| {
+                                old.close_gui();
+                                replaced.push(t.id);
+                            });
                         }
                         None => self.status = format!("Couldn't load {}", t.instrument.label()),
                     }
@@ -290,11 +291,6 @@ impl App {
                     && !self.set.track(*k).is_some_and(|t| matches!(t.instrument, Instrument::Plugin { .. }))
             })
             .collect();
-        for k in gone {
-            if let Some(p) = self.plugins.remove(&k) {
-                p.close_gui();
-            }
-        }
         self.sent.retain(|id, _| self.set.track(*id).is_some_and(|t| t.kind == Kind::Instrument));
         if let Some(s) = &self.script {
             let _ = s.tx.send(crate::script::ToScript::Set(Arc::new(self.set.clone())));
@@ -308,6 +304,12 @@ impl App {
             Command::Song { set: Arc::new(set), plan: Arc::new(self.plan.clone()), instruments, devices, values };
         if !player.send(song) {
             self.status = "The audio thread is behind".into();
+        }
+        for k in gone {
+            self.plugin_gone(k);
+        }
+        for owner in replaced {
+            self.leave_window(owner);
         }
         self.fetch_fonts(wanted);
     }
@@ -521,6 +523,7 @@ impl App {
         // Plugins' main-thread chores, and what their windows ask.
         let mut tasks = Vec::new();
         let mut restarted = vec![];
+        let mut moved = vec![];
         for (owner, p) in &self.plugins {
             p.idle();
             if p.take_restarts() > 0 {
@@ -528,6 +531,10 @@ impl App {
             }
             if p.take_dirty() {
                 self.dirty = true;
+            }
+            let m = p.take_moves();
+            if !m.is_empty() {
+                moved.push((*owner, m));
             }
             let (resize, closed) = p.gui_requests();
             if let Some(id) = self.windows.iter().find(|(_, o)| *o == owner).map(|(id, _)| *id) {
@@ -539,6 +546,12 @@ impl App {
                 }
             }
         }
+        for (owner, moves) in moved {
+            self.moved_in_window(owner, &moves);
+        }
+        for id in std::mem::take(&mut self.left_open) {
+            tasks.push(iced::window::close(id));
+        }
         if !restarted.is_empty() {
             self.status = format!("{} crashed and was started again", restarted.join(", "));
         }
@@ -547,6 +560,49 @@ impl App {
         self.heed_silence();
         tasks.push(led);
         Task::batch(tasks)
+    }
+
+    /// Controls moved in a plugin's own window: they're in the song from then on, as if they'd been
+    /// turned here.
+    pub(super) fn moved_in_window(&mut self, owner: u64, moves: &[(u32, f32)]) {
+        let Some(p) = self.plugins.get(&owner) else { return };
+        let moves: Vec<(usize, u32, f32)> =
+            moves.iter().filter_map(|(id, v)| Some((p.params.iter().position(|x| x.id == *id)?, *id, *v))).collect();
+        let mut set = self.set.clone();
+        if let Some(t) = set.track_mut(owner) {
+            if !matches!(t.instrument, Instrument::Plugin { .. }) {
+                return;
+            }
+            for (i, id, v) in moves {
+                let id = id.to_string();
+                if t.instrument.at(&id, p.params[i].spec.def) != v {
+                    t.instrument.set_value(&id, v);
+                }
+            }
+        } else if let Some(d) = set.device_mut(owner) {
+            for (i, _, v) in moves {
+                if let Some(x) = d.params.get_mut(i) {
+                    *x = v;
+                }
+            }
+        }
+        if set != self.set {
+            self.doing = super::said::step_name(&Message::DeviceParam(owner, 0, 0.0));
+            self.edit(|s| *s = set);
+        }
+    }
+
+    /// The plugin that was here has gone, and what was its window goes too.
+    pub(super) fn plugin_gone(&mut self, owner: u64) {
+        if let Some(p) = self.plugins.remove(&owner) {
+            p.close_gui();
+        }
+        self.leave_window(owner);
+    }
+
+    fn leave_window(&mut self, owner: u64) {
+        self.left_open.extend(self.windows.iter().filter(|(_, o)| **o == owner).map(|(id, _)| *id));
+        self.windows.retain(|_, o| *o != owner);
     }
 
     pub(super) fn tick_audio(&mut self) {

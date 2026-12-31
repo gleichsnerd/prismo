@@ -5,6 +5,13 @@
 - Prismo opens with its logo on a board of dots: light comes in, the prism splits it, and the colours leave the name
   behind. It takes three seconds and gives way to the start screen; a click or a key goes straight there, and a song
   opened from its file never waits for it. It's the one the Brick has.
+- Knobs work wherever they've been scrolled to. With the effects scrolled along, or the controls scrolled down,
+  dragging any knob either way took it to nothing. The same goes for whatever else is dragged in a place that scrolls.
+- A plugin's own window opens when you add it, and the button for it later says Open its window. An effect plugin's
+  name has room on its card.
+- What you turn in a plugin's own window stays turned, and Prismo's knobs follow it, with a step in Undo. A VST3
+  effect's used to be put straight back.
+- Putting another sound in a plugin's place closes the window it had, which used to stay, empty.
 
 ## 0.3.0
 

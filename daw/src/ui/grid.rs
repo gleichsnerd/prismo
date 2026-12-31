@@ -10,6 +10,7 @@ use iced::{Color, Point, Rectangle, Renderer, Size, Theme, keyboard};
 
 use super::Message;
 use super::style::*;
+use super::widgets::dragged_to;
 use crate::model::Clip;
 
 pub const NAMES: f32 = 110.0;
@@ -122,10 +123,10 @@ impl canvas::Program<Message> for Grid<'_> {
             let (from, to) = if a == b { (a / bar * bar, (a / bar + 1) * bar) } else { (a.min(b), a.max(b) + 1) };
             return Some(canvas::Action::publish(Message::LoopBeats(from as f64, to as f64)).and_capture());
         }
-        if let Event::Mouse(mouse::Event::CursorMoved { position }) = event
+        if let Event::Mouse(mouse::Event::CursorMoved { .. }) = event
             && let Some((a, was)) = state.count
         {
-            let b = self.number(bounds, position.x - bounds.x);
+            let b = self.number(bounds, dragged_to(cursor, bounds)?.x);
             state.count = Some((a, b));
             return (b != was).then(|| canvas::Action::request_redraw().and_capture());
         }
@@ -133,11 +134,11 @@ impl canvas::Program<Message> for Grid<'_> {
             state.paint.take()?;
             return Some(canvas::Action::publish(Message::Released));
         }
-        if let Event::Mouse(mouse::Event::CursorMoved { position }) = event
+        if let Event::Mouse(mouse::Event::CursorMoved { .. }) = event
             && let Some((key, on, last)) = state.paint
         {
             // Along its own row, however the hand wanders; and none's missed by a quick one.
-            let x = position.x - bounds.x - NAMES;
+            let x = dragged_to(cursor, bounds)?.x - NAMES;
             let s = ((x / self.cell(bounds).width).max(0.0) as usize).min(self.steps() - 1);
             state.over = Some((key, s));
             if s == last {

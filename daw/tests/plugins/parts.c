@@ -4,7 +4,7 @@
 // A plugin for the tests, with what few have: several outputs, notes of its own, and the time.
 // A key held is a steady level on one of its four outputs (key % 4: stereo, stereo, mono and
 // six channels), and makes the note an octave up. Key 127 makes the main output say the tempo
-// and the beat instead, a thousandth of each.
+// and the beat instead, a thousandth of each. Key 126 turns its one control, as its window would.
 #include <clap/clap.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +45,22 @@ static bool note_get(const clap_plugin_t *p, uint32_t i, bool in, clap_note_port
 }
 static const clap_plugin_note_ports_t notes = {note_count, note_get};
 
+static uint32_t control_count(const clap_plugin_t *p) { return 1; }
+static bool control_get(const clap_plugin_t *p, uint32_t i, clap_param_info_t *o) {
+    if (i) return false;
+    memset(o, 0, sizeof *o);
+    o->id = 7;
+    strcpy(o->name, "Bite");
+    o->max_value = 1;
+    o->default_value = 0.5;
+    return true;
+}
+static bool control_value(const clap_plugin_t *p, clap_id id, double *v) { *v = 0.5; return id == 7; }
+static bool control_text(const clap_plugin_t *p, clap_id id, double v, char *to, uint32_t n) { return false; }
+static bool control_read(const clap_plugin_t *p, clap_id id, const char *from, double *v) { return false; }
+static void control_flush(const clap_plugin_t *p, const clap_input_events_t *in, const clap_output_events_t *out) {}
+static const clap_plugin_params_t controls = {control_count, control_get, control_value, control_text, control_read, control_flush};
+
 static bool yes(const clap_plugin_t *p) { return true; }
 static void nothing(const clap_plugin_t *p) {}
 static void destroy(const clap_plugin_t *p) { free(p->plugin_data); }
@@ -60,6 +76,14 @@ static clap_process_status process(const clap_plugin_t *p, const clap_process_t 
         if (h->type != CLAP_EVENT_NOTE_ON && h->type != CLAP_EVENT_NOTE_OFF) continue;
         clap_event_note_t e = *(const clap_event_note_t *)h;
         if (e.key < 0 || e.key > 127) continue;
+        if (e.key == 126) {
+            if (h->type == CLAP_EVENT_NOTE_ON) {
+                clap_event_param_value_t v = {.param_id = 7, .note_id = -1, .port_index = -1, .channel = -1, .key = -1, .value = 0.75};
+                v.header = (clap_event_header_t){sizeof v, e.header.time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+                t->out_events->try_push(t->out_events, &v.header);
+            }
+            continue;
+        }
         x->held[e.key] = h->type == CLAP_EVENT_NOTE_ON;
         if (e.key + 12 < 127) {
             e.key += 12;
@@ -85,6 +109,7 @@ static clap_process_status process(const clap_plugin_t *p, const clap_process_t 
 static const void *extension(const clap_plugin_t *p, const char *id) {
     if (!strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &audio;
     if (!strcmp(id, CLAP_EXT_NOTE_PORTS)) return &notes;
+    if (!strcmp(id, CLAP_EXT_PARAMS)) return &controls;
     return NULL;
 }
 

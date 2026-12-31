@@ -16,6 +16,7 @@ use iced::{
 use super::Message;
 use super::say::{button, pick_list};
 use super::style::{LIGHT, MONO, SANS, alpha};
+use super::widgets::dragged_to;
 use crate::studio::{Dial, Page};
 
 pub const NIGHT: Color = color!(0x040508);
@@ -307,9 +308,9 @@ impl canvas::Program<Message> for Fader {
                 s.from = Some((p.x, at));
                 turn(at).or_else(|| Some(Action::request_redraw().and_capture()))
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let (x, at) = s.from?;
-                turn(at + (position.x - bounds.x - x) / bounds.width / if s.fine { 6.0 } else { 1.0 })
+                turn(at + (dragged_to(cursor, bounds)?.x - x) / bounds.width / if s.fine { 6.0 } else { 1.0 })
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
                 s.from.take()?;

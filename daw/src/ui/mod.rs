@@ -428,6 +428,8 @@ pub struct App {
     pub plugins: HashMap<u64, crate::clap_host::Instance>,
     pub found: Vec<crate::clap_host::Info>,
     windows: HashMap<iced::window::Id, u64>,
+    /// Windows whose plugin has gone, to be closed.
+    left_open: Vec<iced::window::Id>,
     pub main: Option<iced::window::Id>,
     script: Option<crate::script::Script>,
     pub editor: iced::widget::text_editor::Content,
@@ -715,6 +717,7 @@ impl App {
             plugins: HashMap::new(),
             found: Vec::new(),
             windows: HashMap::new(),
+            left_open: vec![],
             main: None,
             script: None,
             editor: iced::widget::text_editor::Content::new(),
