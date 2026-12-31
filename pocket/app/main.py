@@ -14,6 +14,7 @@ Studio and Prismo's drums behind them.
 """
 import logging
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -878,6 +879,9 @@ def Settings(d):
     def tempo(by):
         d.change("tempo", lambda: d.music.transport.bpm, d.music.set_bpm, min(180.0, max(60.0, d.music.transport.bpm + by)), ("tempo",))
 
+    def follow(_by):
+        d.follows = not d.follows
+
     def leave(fn):
         def go():
             app.pop()
@@ -943,6 +947,7 @@ def Settings(d):
             ("Undo", app.history.undo_label or "nothing", app.undo, None), ("Redo", app.history.redo_label or "nothing", app.redo, None),
             ("Key", NOTES[d.key], lambda: key(1), key), ("Scale", SCALES[d.scale][0], lambda: scale(1), scale),
             ("Tempo", f"{d.music.transport.bpm:.0f}", lambda: tempo(1), tempo),
+            ("Grid and Notes follow the music", "yes" if d.follows else "no", lambda: follow(1), follow),
             ("Save the song", app.project_name, lambda: app.push(TextEntry("Save as", app.project_name, app.save)), None),
             ("Open a song", "", lambda: app.push(Songs(d)), None), ("New song", "", new, None), ("The song it came with", "", demo, None),
             ("The test song", "plays, and notes what it costs", leave(test), None),
@@ -1043,6 +1048,8 @@ class Pad:
 
     def __call__(self, ev) -> bool:
         d, b, press = self.d, ev.button, ev.kind == "press"
+        if b not in ("START", "L1", "R1", "MENU"):        # (those don't change what's under the cursor)
+            d.busy_at = time.monotonic()
         if b == "SELECT":
             return self.select(ev)
         hands = d.select is None and ((d.page == SOUND and not d.voice.drums) or (d.hands and d.page in (GRID, CLOSE)))

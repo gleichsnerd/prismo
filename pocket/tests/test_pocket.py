@@ -2151,6 +2151,49 @@ class Tracks(unittest.TestCase):
         self.checked(look)
         self.assertLessEqual({(p, w, w) for p in range(8) for w in range(2)}, seen)
 
+    def test_the_grid_follows_the_music_if_its_asked_to(self):
+        d = self.d
+        check.write(d)
+        for e in d.seq.song:
+            e.repeats = 1
+        d.page, d.row = pt.GRID, 3
+        d.audio.backend.resume()
+
+        def on(seconds):
+            for _ in range(int(seconds * 48000 / 512)):
+                d.seq.advance()
+                self.engine.render_f32(BUF, 512)
+                self.frames(1)
+        d.play(True)
+        on(6)                                       # two seconds of each half of every part
+        self.assertEqual((d.part, d.row), (0, 3))       # it's as it was unless it's asked for
+        d.follows = True
+        self.assertTrue(self.app.settings["follow"])
+        on(.2)
+        self.assertEqual((d.part, d.row), (1, 19))      # the cursor's where it was among the steps shown
+        for what in ({"mark": 19}, {"hands": True}, {"busy_at": 1e12}, {"select": False}):
+            for k, x in what.items():
+                was = getattr(d, k)
+                setattr(d, k, x)
+                at = d.part, d.row
+                on(2.2)
+                self.assertEqual((d.part, d.row), at, k)
+                setattr(d, k, was)
+                on(.2)
+                self.assertNotEqual((d.part, d.row), at, k)
+        at = d.part, d.row
+        self.press("DOWN")                          # someone's working here
+        self.assertEqual((d.part, d.row), (at[0], at[1] + 1))
+        on(2.2)
+        self.assertEqual((d.part, d.row), (at[0], at[1] + 1))
+        with mock.patch.object(sys.modules[type(d).__module__], "BUSY", 0.0):
+            on(.2)
+        self.assertNotEqual((d.part, d.row), (at[0], at[1] + 1))
+        d.stop()
+        at = d.part, d.row
+        self.frames(3)
+        self.assertEqual((d.part, d.row), at)
+
     def test_stopping_the_test_song_keeps_what_it_has(self):
         def stop(c):
             if c.said == 2 and len(c.now.loads) > 5:

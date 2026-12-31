@@ -17,7 +17,6 @@ from pathlib import Path
 
 import pygame
 import tables
-from desk import WINDOW
 from starter import hits, n
 
 from pocketry.audio.sequencing.sequencer import SongEntry, Step
@@ -219,20 +218,8 @@ class Check:
         if at != self.said:
             self.said = at
             self._measure(f"{at + 1}  {PARTS[at]}")
-        self._follow(at)
+        d.go_along()              # (a page that hardly moves says little about what it takes to draw)
         self.now.frame()
-
-    def _follow(self, at: int) -> None:
-        """Show what's playing. The pages stay on the part that's being worked on, but one that hardly moves says little
-        about what they take to draw."""
-        d = self.d
-        if d.part != at:
-            d.part = at
-            d.sync()
-            d.version += 1
-        head = d.playhead(d.voices[min(d.col, 6)])
-        if head is not None and d.row // WINDOW != head // WINDOW:
-            d.row = head // WINDOW * WINDOW
 
     # -- a recording as a wave -----------------------------------------------------------------------------
     def _record_one(self) -> None:

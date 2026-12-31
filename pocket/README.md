@@ -35,6 +35,8 @@ firmware's ports folder. Either way, your sounds and songs there stay.
   Waves B and C have a page each on Sound, beside Wave, when they can be heard.
 - **Tables they morph to, LFOs drawn by hand and recordings** its waves play, or are made from as grains or a held tone,
   come with a synth sound from the DAW, play, and go back with it. A recording is held in memory, up to a minute of it.
+- **The Grid and Notes** stay on the part being worked on while a song plays. "Grid and Notes follow the music" in the
+  menu has them go along with it instead, but for a few seconds after a button, or while something's marked or held.
 - **The test song** (`app/check.py`, in the menu) plays a part for each of the synth's dearer tricks, then all of them,
   and then a recording as each kind of wave. It takes a minute and a half, and writes what each took to a file in
   `user/tests`: processor, late sound, frames, memory. START stops it. `user/perf.csv` has the same for ordinary playing,

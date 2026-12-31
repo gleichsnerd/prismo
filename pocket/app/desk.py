@@ -52,6 +52,7 @@ TAPE_VIEWS = (TAPE, TOUCH, PLAYER)         # what a recording has in their place
 CORNERS = ("Dark drone", "Glass keys", "Growling bass", "Voices")
 OLD = ("prismo-tracks", "prismo-pocket")     # the two apps this one was, whose things it takes in
 SYNTHS, PATTERNS, WINDOW = 6, 16, 16
+BUSY = 4.0                                  # seconds after a button that the pages stay put
 TINTS = ((0xff, 0xe6, 0x00), HUES[WAVE], HUES[SHAPE], HUES[MOTION], HUES[LIGHT], HUES[SPACE], (0xff, 0x4b, 0xe1))
 GROUPS = ("Yours", "Real", "Akai", "Bass", "Keys", "Pad", "Lead", "Pluck", "Effect",
           "Strings", "Wind", "Organ", "Struck", "Animals", "Drone", "Synth")
@@ -277,6 +278,7 @@ class Desk:
         self.pitch = 57
         self.dialset = {GRID: 0, CLOSE: 0, MIX: 0}
         self.mark = None              # where a selection began: a step
+        self.busy_at = -9.0           # when a button last did something to what's on screen
         self.clip = None              # what was copied: ("drums" or "notes", rows, [lane steps])
         self.hands = False            # the buttons play notes
         self.writing = False          # and what they play is written
@@ -820,6 +822,34 @@ class Desk:
     def now_part(self) -> int | None:
         """The part of the song being heard, as of this frame."""
         return self._now_part if self.whole else None
+
+    @property
+    def follows(self) -> bool:
+        """Whether the Grid and Notes go along with the music, rather than staying where the cursor is. (Kept for all songs.)"""
+        return bool(self.app.settings.get("follow"))
+
+    @follows.setter
+    def follows(self, on: bool) -> None:
+        self.app.settings["follow"] = bool(on)
+        self.version += 1
+
+    def _busy(self) -> bool:
+        """Something's being done here, that mustn't be moved from under the hands that do it."""
+        return bool(self.now - self.busy_at < BUSY or self.mark is not None or self.hands or self._turning or self.select is not None
+                    or self.app.input.held("A"))
+
+    def go_along(self) -> None:
+        """Show the part and the steps that are being heard. The cursor keeps its place among the steps it sees."""
+        if self.now_part is not None and self.part != self.now_part:
+            self.part = self.now_part
+            self.sync()
+            self._look()
+            self.version += 1
+        v = self.voices[min(self.col, 6)]
+        head = self.playhead(v)
+        if head is not None and self.row // WINDOW != head // WINDOW:
+            self.row = min(v.length - 1, head // WINDOW * WINDOW + self.row % WINDOW)
+            self.version += 1
 
     def _look(self) -> None:
         """Where everything is, asked once a frame for every picture to share."""
@@ -1875,6 +1905,8 @@ class Desk:
             self._load_at, self._load_said = self.now, self.audio.engine.load()
         self.sync()
         self._look()
+        if self.follows and self.page in (GRID, CLOSE) and self.music.playing and not self._busy():
+            self.go_along()
         self.level = max(min(1.0, max(self.outlet.peaks()) * 1.6), self.level * .88)
         v = self.voices[min(self.col, 6)]
         if not v.drums and not v.source:
