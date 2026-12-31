@@ -27,6 +27,7 @@ if str(HERE) not in sys.path:
 import pygame  # noqa: E402
 
 import akai  # noqa: E402
+import flags  # noqa: E402
 import caps  # noqa: E402
 import kits  # noqa: E402
 import models  # noqa: E402
@@ -627,14 +628,18 @@ def Foot(d):
     def keyed():
         return (d.page == SOUND and not d.voice.drums) or (d.hands and d.page in (GRID, CLOSE))
 
+    def busy():
+        """Whether to say how hard it's working: when it's near too much, or always if that's asked for."""
+        return d._load_said > .75 or flags.on(d.app, flags.LOAD)
+
     def watch():
         pos = int(d.music.transport.position() * 4) if d.music.playing else -1
-        return d.version, d.select is not None, pos, round(d._load_said, 2), d.watch.late, sounding()
+        return d.version, d.select is not None, pos, round(d._load_said, 2) if busy() else 0, d.watch.late, sounding()
 
     def painter(surf, r, states):
         small = t.font("xs")
         late = d.watch.late                      # blocks that came late in the last second: what's heard as a crackle
-        if late or d.select is None:             # (with SELECT held, what it does takes the whole line)
+        if late or (d.select is None and busy()):             # (with SELECT held, what it does takes the whole line)
             words(surf, small, f"{late} late" if late else f"{d._load_said * 100:.0f}%", r.right, r.bottom - 6,
                     WARN if late or d._load_said > .75 else dim(GREY, .8), -1)
         x, y = r.x, r.bottom - 6
@@ -803,6 +808,23 @@ def Guide():
     at, set_at = use_state(0)
     return Sheet(List(list(GUIDE), index=at, on_change=set_at, on_select=lambda i: app.pop()), title="What the buttons do", hints="A back",
                  on_button=lambda ev: ev.kind == "press" and ev.button in ("B", "MENU") and (app.pop(), True)[1])
+
+
+@component
+def Extras():
+    """What's off until it's switched on here (flags.py)."""
+    app = use_app()
+    at, set_at = use_state(0)
+    use_watch(lambda: [flags.on(app, f.key) for f in flags.FLAGS])
+
+    def on_button(ev):
+        if ev.kind != "press" or ev.button not in ("LEFT", "RIGHT", "B", "MENU"):
+            return False
+        app.pop() if ev.button in ("B", "MENU") else flags.switch(app, flags.FLAGS[at].key)
+        return True
+    return Sheet(List([(f.name, "on" if flags.on(app, f.key) else "off") for f in flags.FLAGS], index=at, on_change=set_at,
+                      on_select=lambda i: flags.switch(app, flags.FLAGS[i].key)),
+                 title="Early features and testing", under=flags.FLAGS[at].does, hints="A on or off   B back", on_button=on_button)
 
 
 def places(d) -> list:
@@ -1050,14 +1072,14 @@ def Settings(d):
                if not v.drums and not v.source else []),
              *([] if v.drums else [("A recording of yours", "WAV, FLAC, MP3 or OGG", sound(lambda: app.push(Files(d, "A recording", tapes.KINDS, d.bring))), None),
                                    ("Unfreeze it" if v.frozen else "Freeze it", "plays live again" if v.frozen else "for less work",
-                                    sound(leave(lambda: d.thaw(v) if v.frozen else d.freeze(v))), None),
-                                   ("An Akai effect", v.fx["name"] if v.fx else "none", sound(effects), None)]),
+                                    sound(leave(lambda: d.thaw(v) if v.frozen else d.freeze(v))), None)]),
+             *([("An Akai effect", v.fx["name"] if v.fx else "none", sound(effects), None)] if not v.drums and (v.fx or flags.on(app, flags.AKAI)) else []),
              ("Surprise me", "a new sound, by chance", sound(leave(d.surprise)), None),
              *([] if v.drums else [("Keep this sound", "", sound(lambda: app.push(TextEntry("Keep this sound", v.name if v.group == "Yours" else f"{v.name} 2", d.keep))), None)])]
     song = [("Key", NOTES[d.key], lambda: key(1), key), ("Scale", SCALES[d.scale][0], lambda: scale(1), scale),
             ("Tempo", f"{d.music.transport.bpm:.0f}", lambda: tempo(1), tempo),
             ("Undo", app.history.undo_label or "nothing", app.undo, None), ("Redo", app.history.redo_label or "nothing", app.redo, None),
-            ("The test song", "plays, and notes what it costs", leave(test), None)]
+            *([("The test song", "plays, and notes what it costs", leave(test), None)] if flags.on(app, flags.TEST_SONG) else [])]
     files = [("Save the song", app.project_name, lambda: app.push(TextEntry("Save as", app.project_name, app.save)), None),
              ("Open a song", "", lambda: app.push(Songs(d)), None), ("New song", "", new, None), ("The song it came with", "", demo, None),
              ("Make a WAV", "the whole song", leave(lambda: render(d)), None),
@@ -1065,7 +1087,8 @@ def Settings(d):
              ("Open a set from Prismo", "a .prismo", lambda: app.push(Files(d, "A set from Prismo", (".prismo",), opened)), None)]
     prismo = [("What the buttons do", "", lambda: app.push(Guide()), None),
               ("Grid and Notes follow the music", "yes" if d.follows else "no", lambda: follow(1), follow),
-              ("MIDI and the rest", "", app.open_menu, None), ("Quit", "", app.quit, None)]
+              ("MIDI and the rest", "", app.open_menu, None), ("Early features and testing", "", lambda: app.push(Extras()), None),
+              ("Quit", "", app.quit, None)]
     rows = (track, song, files, prismo)[tab]
     at = min(at, len(rows) - 1)
 
