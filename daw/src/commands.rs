@@ -22,6 +22,7 @@ prismo --bounce SONG.prismo OUT.wav|.flac|.mp3|.ogg [--lufs N]
 prismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]
 prismo --report SONG.prismo|SONG.wish [--bars 9-16] [--json] [--picture OUT.png [--track NAME]] [--against OLD.prismo]
 prismo --headless [SONG.prismo] [--silent]
+prismo --mcp SONG.prismo [--silent]
 prismo --library FOLDER
 prismo --write-demo OUT.prismo
 prismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo
@@ -35,6 +36,7 @@ pub fn run(args: &[String]) -> Option<Result<(), String>> {
         "--wish" => wish(rest),
         "--report" => report(rest),
         "--headless" => headless(rest),
+        "--mcp" => mcp(rest),
         "--library" => make_library(rest),
         "--write-demo" => {
             let out = rest.first().map_or("first-light.prismo", String::as_str);
@@ -160,24 +162,44 @@ fn say(what: &(impl serde::Serialize + std::fmt::Display), json: bool) -> Result
 
 /// Keep a song open with no window, and do what's asked for on standard input. An empty song, if none's named.
 fn headless(args: &[String]) -> Result<(), String> {
+    let (song, silent) = song_to_keep("--headless", args)?;
+    let out = prismo_daw::headless::only_answers().map_err(|e| format!("nowhere to answer: {e}"))?;
+    let app = kept_open(song, silent)?;
+    let from = std::io::BufReader::new(std::io::stdin());
+    // Whoever was asking has gone, if it can't be answered.
+    let _ = prismo_daw::headless::run(app, from, out);
+    Ok(())
+}
+
+/// A song for an agent that speaks MCP.
+fn mcp(args: &[String]) -> Result<(), String> {
+    let (song, silent) = song_to_keep("--mcp", args)?;
+    let out = prismo_daw::headless::only_answers().map_err(|e| format!("nowhere to answer: {e}"))?;
+    let app = kept_open(song, silent)?;
+    prismo_daw::mcp::on_a_song(app, out);
+    Ok(())
+}
+
+/// Which song, and whether it's to be silent.
+fn song_to_keep<'a>(command: &str, args: &'a [String]) -> Result<(Option<&'a String>, bool), String> {
     let mut song = None;
     let mut silent = false;
     for a in args {
         match a.as_str() {
             "--silent" => silent = true,
-            a if a.starts_with("--") => return Err(format!("--headless has no {a}")),
+            a if a.starts_with("--") => return Err(format!("{command} has no {a}")),
             _ if song.is_some() => return Err(format!("one song at a time: what's {a} for?")),
             _ => song = Some(a),
         }
     }
+    Ok((song, silent))
+}
+
+fn kept_open(song: Option<&String>, silent: bool) -> Result<App, String> {
     let set = song.map_or(Ok(Set::default()), |s| open(s))?;
     prismo_daw::ui::load_sandbox();
     clap_host::set_main_thread();
-    let app = App::headless(set, song.map(PathBuf::from), silent);
-    let from = std::io::BufReader::new(std::io::stdin());
-    // Whoever was asking has gone, if it can't be answered.
-    let _ = prismo_daw::headless::run(app, from, std::io::stdout());
-    Ok(())
+    Ok(App::headless(set, song.map(PathBuf::from), silent))
 }
 
 fn make_library(args: &[String]) -> Result<(), String> {

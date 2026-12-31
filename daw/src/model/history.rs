@@ -121,6 +121,10 @@ impl History {
         self.undo_files.push(self.redo_files.pop().flatten());
         Some(s)
     }
+    /// The song as it was before the last step.
+    pub fn before_last(&self) -> Option<&Set> {
+        self.undo.last().filter(|_| !self.undo_changes_song())
+    }
     /// Whether the next undo (or redo) puts another song in this one's place.
     pub fn undo_changes_song(&self) -> bool {
         self.undo_files.last().is_some_and(Option::is_some)

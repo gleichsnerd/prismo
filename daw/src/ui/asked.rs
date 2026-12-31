@@ -12,8 +12,9 @@ use serde_json::{Value, json};
 use wish::Call;
 
 use super::*;
-use crate::ask::{Answer, Ask, Wrong};
+use crate::ask::{Answer, Ask, Then, Wrong};
 use crate::changes::{self, num};
+use crate::report::against::Changes;
 use crate::report::{Bars, Listening};
 use crate::script::{self, FromScript, Made, ToScript, Whose};
 
@@ -37,6 +38,39 @@ pub(super) struct Agent {
     loops: Vec<String>,
     /// What its loops have said since the last answer.
     said: Vec<String>,
+    /// The song when it first asked for something.
+    began: Option<Set>,
+}
+
+/// What's to be listened to, ready to be taken to another thread.
+pub(super) struct ToHear {
+    song: crate::load::Song,
+    bars: Option<Bars>,
+    /// A picture as well: of a track, or of them all.
+    picture: Option<Option<String>>,
+    against: Option<Set>,
+}
+
+impl ToHear {
+    pub fn hear(self) -> Result<Value, Wrong> {
+        let was = self.against.map(|set| crate::load::Song { set, pool: self.song.pool.clone(), lost: vec![] });
+        let listen = |song| Listening::to(song, self.bars).map_err(|e| Wrong::new(e, None));
+        let heard = listen(self.song)?;
+        let report = heard.report();
+        let mut told = match was {
+            Some(was) => {
+                let changes = Changes::between(&report, &listen(was)?.report());
+                json!({"words": changes.to_string(), "changes": changes})
+            }
+            None => json!({"words": report.to_string(), "report": report}),
+        };
+        if let Some(track) = self.picture {
+            use base64::Engine;
+            let png = heard.picture(track.as_deref()).map_err(|e| Wrong::new(e, None))?;
+            told["picture"] = base64::engine::general_purpose::STANDARD.encode(png).into();
+        }
+        Ok(told)
+    }
 }
 
 impl Agent {
@@ -55,6 +89,10 @@ impl App {
     /// Do what's asked, all of it or none, and say how it went.
     pub fn request(&mut self, what: Ask) -> Answer {
         let said = std::mem::take(&mut self.agent.said);
+        if self.agent.began.is_none() {
+            self.capture_states();
+            self.agent.began = Some(self.kept());
+        }
         let a = match self.answer(what) {
             Ok(a) => Answer { ok: true, ..a },
             Err(w) => Answer::wrong(w),
@@ -78,9 +116,11 @@ impl App {
             return Err(Wrong::new("There's no song open", Some("Opening one is left to whoever's at the window")));
         }
         match &what {
-            Ask::Song => return told(self.song_told()),
-            Ask::Code => {
-                let parts = script::describe(&self.kept());
+            Ask::Song { tracks, bars } => {
+                return self.some(tracks.as_deref(), bars.as_deref()).map(|s| self.song_told(&s)).and_then(told);
+            }
+            Ask::Code { tracks, bars } => {
+                let parts = script::describe(&self.some(tracks.as_deref(), bars.as_deref())?);
                 return told(parts.into_iter().map(|p| p.1).collect::<Vec<_>>().join("\n").into());
             }
             Ask::Check { wish } => return self.try_out(wish),
@@ -96,7 +136,9 @@ impl App {
                 .collect();
                 return told(names.into());
             }
-            Ask::Report { bars } => return self.listen_to(bars.as_deref()).and_then(told),
+            Ask::Sounds { find } => return told(sounds(find.as_deref())),
+            Ask::Effects { kind } => return effects(kind.as_deref()).and_then(told),
+            Ask::Report { .. } => return self.to_hear(&what).and_then(ToHear::hear).and_then(told),
             _ => {}
         }
         // A take's a performance: nothing's to change under it.
@@ -423,6 +465,12 @@ impl App {
         }
     }
 
+    /// Another song's been put in this one's place: what an agent remembers was of the last.
+    pub(super) fn agent_forgets(&mut self) {
+        self.agent.made.clear();
+        self.agent.began = None;
+    }
+
     /// See through what something's set going, for where there's no window to: reading a file, say. Whatever's asked
     /// of a window comes to nothing.
     pub fn finish(&mut self, task: Task<Message>) {
@@ -474,23 +522,50 @@ impl App {
         Ok(Answer { said, changed: changes::between(&before, &song), ..Answer::default() })
     }
 
-    fn listen_to(&mut self, bars: Option<&str>) -> Result<Value, Wrong> {
-        let bars = match bars {
-            Some(b) => {
-                Some(Bars::read(b).ok_or_else(|| Wrong::new(format!("{b} isn't some bars"), Some("Say 9-16, or 9")))?)
-            }
+    /// What a report's asked for, ready to be listened to.
+    pub(super) fn to_hear(&mut self, what: &Ask) -> Result<ToHear, Wrong> {
+        let Ask::Report { bars, picture, track, against } = what else { unreachable!("it's a report") };
+        let bars = some_bars(bars.as_deref())?;
+        if let Some(t) = track.as_ref().filter(|t| !self.set.all_tracks().any(|x| x.name == **t)) {
+            return Err(Wrong::new(format!("There's no track called {t}"), None));
+        }
+        let against = match against {
+            Some(Then::Start) => self.agent.began.clone(),
+            Some(Then::LastChange) => match self.history.before_last() {
+                Some(s) => Some(s.clone()),
+                None => return Err(Wrong::new("Nothing's been changed yet", None)),
+            },
             None => None,
         };
         self.capture_states();
         let song = crate::load::Song { set: self.kept(), pool: self.pool.clone(), lost: self.lost.clone() };
-        let heard = Listening::to(song, bars).map_err(|e| Wrong::new(e, None))?;
-        let report = heard.report();
-        Ok(json!({"words": report.to_string(), "report": report}))
+        // Naming a track's asking for its picture: the words always have them all.
+        let picture = (*picture || track.is_some()).then(|| track.clone());
+        Ok(ToHear { song, bars, picture, against })
     }
 
-    fn song_told(&self) -> Value {
-        let set = self.kept();
-        let bar = |beat: f64| crate::time::bar_of(&set, beat + 1e-9).0 + 1;
+    /// The song with only some of its tracks, and only the clips that some bars have something of.
+    fn some(&self, tracks: Option<&[String]>, bars: Option<&str>) -> Result<Set, Wrong> {
+        let mut set = self.kept();
+        if let Some(names) = tracks {
+            if let Some(n) = names.iter().find(|n| !set.all_tracks().any(|t| t.name == **n)) {
+                return Err(Wrong::new(format!("There's no track called {n}"), None));
+            }
+            set.tracks.retain(|t| names.contains(&t.name));
+        }
+        if let Some(b) = some_bars(bars)? {
+            let (from, to) = (crate::time::bar_start(&set, b.from - 1), crate::time::bar_start(&set, b.to));
+            for t in &mut set.tracks {
+                t.clips.retain(|c| c.start < to - 1e-6 && c.start + c.length > from + 1e-6);
+            }
+        }
+        Ok(set)
+    }
+
+    fn song_told(&self, set: &Set) -> Value {
+        // (Some of its tracks may have been left out of `set`, and it's as long as ever.)
+        let all = &self.set;
+        let bar = |beat: f64| crate::time::bar_of(set, beat + 1e-9).0 + 1;
         let track = |t: &crate::model::Track| {
             let effects: Vec<Value> = t
                 .devices
@@ -529,7 +604,7 @@ impl App {
             "file": self.path.as_ref().map(|p| p.display().to_string()),
             "unsaved_changes": self.dirty,
             "tempo": set.tempo, "beats_in_a_bar": set.beats_per_bar, "key": self.song_key_name(),
-            "bars": if set.length() > 0.0 { bar(set.length() - 1e-6) } else { 0 }, "beats": set.length(),
+            "bars": if all.length() > 0.0 { bar(all.length() - 1e-6) } else { 0 }, "beats": all.length(),
             "repeats": set.looping.then(|| json!({"from": set.loop_start, "to": set.loop_end})),
             "parts": parts,
             "tracks": set.all_tracks().map(track).collect::<Vec<_>>(),
@@ -569,6 +644,46 @@ impl App {
         self.dirty = false;
         Ok(whole(&to))
     }
+}
+
+/// The sounds that have all of some words in their names, or how many there are of each kind and what they're like.
+fn sounds(find: Option<&str>) -> Value {
+    let all = choices();
+    let Some(find) = find.filter(|f| !f.trim().is_empty()) else {
+        let mut kinds: Vec<(&str, Vec<&str>)> = vec![];
+        for s in &all {
+            let kind = s.split(" · ").next().unwrap_or(s);
+            match kinds.iter_mut().find(|k| k.0 == kind) {
+                Some(k) => k.1.push(s),
+                None => kinds.push((kind, vec![s])),
+            }
+        }
+        let told =
+            |(kind, s): &(&str, Vec<&str>)| json!({"kind": kind, "sounds": s.len(), "such_as": s[..s.len().min(3)]});
+        return kinds.iter().map(told).collect();
+    };
+    let words: Vec<String> = find.to_lowercase().split_whitespace().map(Into::into).collect();
+    let has = |s: &&String| words.iter().all(|w| s.to_lowercase().contains(w));
+    all.iter().filter(has).cloned().collect()
+}
+
+fn effects(kind: Option<&str>) -> Result<Value, Wrong> {
+    let Some(kind) = kind else {
+        return Ok(crate::devices::all().iter().map(|d| json!({"kind": d.kind, "name": d.name})).collect());
+    };
+    let spec = crate::devices::spec(kind)
+        .ok_or_else(|| Wrong::new(format!("There's no effect called {kind}"), Some("Ask for effects with no kind")))?;
+    let knob = |k: wish::Knob| match k.choices.is_empty() {
+        true => json!({"knob": k.name, "from": k.min, "to": k.max, "unit": k.unit, "starts_at": k.value}),
+        false => json!({"knob": k.name, "choices": k.choices, "starts_at": k.choices.get(k.value as usize)}),
+    };
+    let knobs: Vec<Value> = script::knobs(spec, &spec.defaults()).into_iter().map(knob).collect();
+    Ok(json!({"kind": kind, "name": spec.name, "knobs": knobs}))
+}
+
+fn some_bars(said: Option<&str>) -> Result<Option<Bars>, Wrong> {
+    let read = |b| Bars::read(b).ok_or_else(|| Wrong::new(format!("{b} isn't some bars"), Some("Say 9-16, or 9")));
+    said.map(read).transpose()
 }
 
 fn rounded(x: f32) -> Value {

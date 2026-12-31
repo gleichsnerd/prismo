@@ -137,7 +137,7 @@ fn param_ids(i: &Instrument) -> Option<Arc<[String]>> {
 }
 
 /// An effect's knobs as scripts have them.
-fn knobs(spec: &DeviceSpec, values: &[f32]) -> Vec<Knob> {
+pub fn knobs(spec: &DeviceSpec, values: &[f32]) -> Vec<Knob> {
     let all = spec.params.iter().zip(spec.knob_names()).enumerate();
     all.filter_map(|(i, (p, name))| {
         Some(Knob {

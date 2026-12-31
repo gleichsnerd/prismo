@@ -267,6 +267,7 @@ impl App {
     pub(super) fn swap_song(&mut self, song: Set, file: Option<PathBuf>) {
         self.end_loop();
         self.ways.forget();
+        self.agent_forgets();
         let was = self.set.clone();
         // What's backed up is the last one's.
         (self.kept, self.backed) = (false, None);
@@ -282,6 +283,7 @@ impl App {
     pub(super) fn back_in_song(&mut self) -> Task<Message> {
         self.newer = None;
         self.came = None;
+        self.agent_forgets();
         self.shown.clear();
         self.pool.sounds.clear();
         self.pool.variants.clear();

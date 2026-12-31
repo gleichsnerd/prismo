@@ -15,6 +15,10 @@ fn wish(app: &mut App, src: &str) -> Answer {
     app.request(Ask::Wish { wish: src.into() })
 }
 
+fn song() -> Ask {
+    Ask::Song { tracks: None, bars: None }
+}
+
 fn command(name: &str) -> Ask {
     Ask::Command { name: name.into(), track: None }
 }
@@ -107,7 +111,7 @@ fn trying_some_out_changes_nothing() {
     let a = check(&mut app, "seq.loop('a', {}, function(t)\n t:play('Bass')\nend)");
     assert_eq!((a.wrong.clone().unwrap().line, a.wrong.unwrap().within.as_deref()), (Some(2), Some("a")));
     assert!(!check(&mut app, "host.command('Save')").ok);
-    assert!(app.set == before && !app.history.can_undo() && app.request(Ask::Song).loops.is_empty());
+    assert!(app.set == before && !app.history.can_undo() && app.request(song()).loops.is_empty());
 }
 
 #[test]
@@ -140,7 +144,7 @@ fn what_isnt_for_agents_is_refused() {
         // From a loop, whenever it comes round.
         app.agent_says(FromScript::Calls(Whose::Agent, vec![wish::Call::Command(name.into())]));
         app.hear_scripts();
-        let later = app.request(Ask::Song);
+        let later = app.request(song());
         assert!(later.said.iter().any(|s| s.contains("isn't for agents")), "{name}: {later:?}");
         assert!(app.set == before && !app.recording && app.export.is_none() && app.closing.is_none(), "{name}");
     }
@@ -214,11 +218,13 @@ fn commands_for_a_track_that_isnt_chosen() {
 #[test]
 fn whats_in_the_song_and_how_it_sounds() {
     let mut app = app();
-    let song = app.request(Ask::Song).answer.unwrap();
+    let song = app.request(song()).answer.unwrap();
     assert!(song["tracks"].as_array().unwrap().iter().any(|t| t["name"] == "Bass" && t["clips"][0]["notes"] != 0));
-    let code = app.request(Ask::Code).answer.unwrap();
+    let code = app.request(Ask::Code { tracks: None, bars: None }).answer.unwrap();
     assert!(code.as_str().unwrap().contains("host.add(\"Bass\""));
-    let report = |app: &mut App, bars: &str| app.request(Ask::Report { bars: Some(bars.into()) });
+    let report = |app: &mut App, bars: &str| {
+        app.request(Ask::Report { bars: Some(bars.into()), picture: false, track: None, against: None })
+    };
     let heard = report(&mut app, "1-2").answer.unwrap();
     assert!(heard["words"].as_str().unwrap().contains("Bass") && heard["report"].is_object());
     assert!(!report(&mut app, "900").ok && !report(&mut app, "soon").ok);
@@ -238,7 +244,7 @@ fn it_plays_in_silence() {
     for _ in 0..100 {
         std::thread::sleep(Duration::from_millis(20));
         let _ = app.update(Message::Tick);
-        said.extend(app.request(Ask::Song).said);
+        said.extend(app.request(song()).said);
         if said.len() >= 2 && app.playhead > 0.5 {
             break;
         }

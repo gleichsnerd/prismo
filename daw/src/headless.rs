@@ -9,7 +9,7 @@
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -23,7 +23,7 @@ const TICK: Duration = Duration::from_millis(16);
 const LONGEST: u64 = 16 << 20;
 
 /// Answer what's asked, until it's told to quit or whoever's asking has gone.
-pub fn run(mut app: App, from: impl BufRead + Send + 'static, mut to: impl Write) -> std::io::Result<()> {
+pub fn run(app: App, from: impl BufRead + Send + 'static, mut to: impl Write) -> std::io::Result<()> {
     // Reading waits, and the song doesn't.
     let (lines, came) = channel();
     std::thread::spawn(move || {
@@ -36,18 +36,29 @@ pub fn run(mut app: App, from: impl BufRead + Send + 'static, mut to: impl Write
             }
         }
     });
+    keep(app, &came, |app, line: Vec<u8>| {
+        let line = String::from_utf8_lossy(&line);
+        if line.trim().is_empty() {
+            return Ok(true);
+        }
+        let (answer, quit) = answer(app, line.trim());
+        writeln!(to, "{answer}")?;
+        to.flush()?;
+        Ok(!quit)
+    })
+}
+
+/// Keep a song going, and see to what comes, until there's no more to come or `see_to` says it's done.
+pub fn keep<T>(
+    mut app: App,
+    came: &Receiver<T>,
+    mut see_to: impl FnMut(&mut App, T) -> std::io::Result<bool>,
+) -> std::io::Result<()> {
     let mut next = Instant::now();
     loop {
         match came.recv_timeout(next.saturating_duration_since(Instant::now())) {
-            Ok(line) => {
-                let line = String::from_utf8_lossy(&line);
-                if line.trim().is_empty() {
-                    continue;
-                }
-                let (answer, quit) = answer(&mut app, line.trim());
-                writeln!(to, "{answer}")?;
-                to.flush()?;
-                if quit {
+            Ok(what) => {
+                if !see_to(&mut app, what)? {
                     return Ok(());
                 }
             }
@@ -61,8 +72,28 @@ pub fn run(mut app: App, from: impl BufRead + Send + 'static, mut to: impl Write
     }
 }
 
+/// Standard output, kept for answers alone: whatever else is written there from now on, by a plugin say, goes with
+/// the errors.
+pub fn only_answers() -> std::io::Result<std::fs::File> {
+    // SAFETY: 1 and 2 are the standard output and errors, and the copy that's made is nobody else's.
+    unsafe {
+        let ours = libc::dup(1);
+        if ours < 0 || libc::dup2(2, 1) < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        #[cfg(unix)]
+        {
+            // Nor is it for what's started from here to have.
+            libc::fcntl(ours, libc::F_SETFD, libc::FD_CLOEXEC);
+            Ok(std::os::fd::FromRawFd::from_raw_fd(ours))
+        }
+        #[cfg(windows)]
+        Ok(std::os::windows::io::FromRawHandle::from_raw_handle(libc::get_osfhandle(ours) as _))
+    }
+}
+
 /// The answer to a line, and whether it was the last.
-fn answer(app: &mut App, line: &str) -> (Value, bool) {
+pub fn answer(app: &mut App, line: &str) -> (Value, bool) {
     // Where the playhead is, and what the loops have asked for, as of now.
     let task = app.update(Message::Tick);
     app.finish(task);

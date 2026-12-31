@@ -6,6 +6,7 @@
 // six channels), and makes the note an octave up. Key 127 makes the main output say the tempo
 // and the beat instead, a thousandth of each. Key 126 turns its one control, as its window would.
 #include <clap/clap.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -122,7 +123,13 @@ static const clap_plugin_t *create(const clap_plugin_factory_t *f, const clap_ho
     return &x->p;
 }
 static const clap_plugin_factory_t factory = {count, describe, create};
-static bool init(const char *path) { return true; }
+// (Some do say things, and where they say them is where Prismo's own answers go.)
+static bool init(const char *path)
+{
+    printf("parts: loaded from %s\n", path);
+    fflush(stdout);
+    return true;
+}
 static void deinit(void) {}
 static const void *get(const char *id) { return strcmp(id, CLAP_PLUGIN_FACTORY_ID) ? NULL : &factory; }
 CLAP_EXPORT const clap_plugin_entry_t clap_entry = {CLAP_VERSION_INIT, init, deinit, get};

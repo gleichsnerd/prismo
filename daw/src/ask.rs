@@ -11,10 +11,16 @@ use wish::Trouble;
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Ask {
-    /// What's in the song, and what it's doing.
-    Song,
-    /// The song as the Wish that would make it.
-    Code,
+    /// What's in the song, and what it's doing: all of it, or only some tracks and what's in some bars ("9-16").
+    Song {
+        tracks: Option<Vec<String>>,
+        bars: Option<String>,
+    },
+    /// The same, as the Wish that would make it.
+    Code {
+        tracks: Option<Vec<String>>,
+        bars: Option<String>,
+    },
     /// Try some Wish out, and change nothing.
     Check {
         wish: String,
@@ -31,6 +37,14 @@ pub enum Ask {
     Commands {
         find: Option<String>,
     },
+    /// The sounds a track can have: how many there are of each kind, or the names that have some words in them.
+    Sounds {
+        find: Option<String>,
+    },
+    /// The effects there are, or the knobs of one.
+    Effects {
+        kind: Option<String>,
+    },
     Play,
     Stop,
     /// To the start of a bar, from 1.
@@ -42,9 +56,24 @@ pub enum Ask {
     /// What it sounds like: all of it, or some bars ("9-16").
     Report {
         bars: Option<String>,
+        /// Draw it as well, or one track of it.
+        #[serde(default)]
+        picture: bool,
+        track: Option<String>,
+        /// Only what's different from how the song was then.
+        against: Option<Then>,
     },
     /// The loops that an agent's scripts have going.
     StopLoops,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Then {
+    /// When the agent first asked for something.
+    Start,
+    /// Before the last step that Undo would take back.
+    LastChange,
 }
 
 /// What went wrong, where in the script that was, and what to try.
