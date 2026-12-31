@@ -75,6 +75,9 @@ Every file in `app/` begins with a few lines on what it's for.
 | `set_reader.py`, `set_writer.py`, `prismo_set.py` | opening a `.prismo` set, making one, and what the two agree on |
 | `flags.py`, `check.py`, `starter.py` | what's off until it's switched on, the test song, and the song it comes with |
 
+Its tests are in `tests/`, a file for each subject. `playing.py` is what they begin from: the app with a song open, and
+the buttons to press.
+
 A screen is drawn from the desk again whenever something it watches changes, so a button changes the desk and nothing else.
 Changes to the song go through `song_edit`, `edit_steps` or `change`, which is what makes them one step to undo.
 
