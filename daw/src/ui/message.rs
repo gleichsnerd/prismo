@@ -790,6 +790,8 @@ pub enum Message {
     MidiPort(String),
     /// Setup with what few need, or without.
     MoreSetup(bool),
+    /// Switch an early feature on or off.
+    Early(super::early::Early, bool),
     /// The rarer kinds of track to add.
     MoreTracks(bool),
     /// Put a known controller to work, or leave it a plain one.

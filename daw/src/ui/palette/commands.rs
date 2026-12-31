@@ -6,6 +6,7 @@
 use super::big;
 use crate::model::{Instrument, Kind, Track};
 use crate::ui::alike::{AlikeDo, Of};
+use crate::ui::early::Early;
 use crate::ui::{self, App, Message, Tab, View};
 
 /// What it's called, and what it does.
@@ -149,15 +150,20 @@ fn scripts(app: &App, list: &mut List) {
     list.add_all([
         ("Wish: the project's script", Message::SetTab(Tab::Script)),
         ("Make the library's sounds: drums, loops, chords", Message::MakeLibrary),
-        ("Take a recording apart: drums, bass, vocals, rest", Message::SplitChosen),
-        ("Bring in a film to make music to", Message::FilmPick),
         ("Open a Wish script (.wish)", Message::WishOpen),
         ("Save the script as a file (.wish)", Message::SaveWish(app.editor.text())),
         ("Run the script", Message::ScriptRun),
         ("Stop the script's loops", Message::ScriptStop),
         ("Turn the script into clips", Message::ScriptBake),
         ("Show or hide the panel", Message::TogglePanel),
+        ("Early features: switch on what's still being tried", Message::MoreSetup(true)),
     ]);
+    if app.early.has(Early::Parts) {
+        list.add("Take a recording apart: drums, bass, vocals, rest", Message::SplitChosen);
+    }
+    if app.early.has(Early::Film) {
+        list.add("Bring in a film to make music to", Message::FilmPick);
+    }
 }
 
 fn project(app: &App, list: &mut List) {

@@ -122,6 +122,9 @@ fn a_film_beside_the_timeline() {
     let mut app = App::new(Set::demo(), Some(dir.join("song.prismo")), false);
     app.playhead = 4.0;
     let _ = app.update(Message::FileDropped(p.clone()));
+    assert!(app.set.film.is_none() && app.status.contains("early feature"), "{}", app.status);
+    let _ = app.update(Message::Early(prismo_daw::ui::early::Early::Film, true));
+    let _ = app.update(Message::FileDropped(p.clone()));
     let f = app.set.film.clone().unwrap();
     assert_eq!((f.path.as_str(), f.start), ("Scene.mp4", 4.0));
     // As it's done on a thread of its own.
@@ -155,6 +158,9 @@ fn a_film_beside_the_timeline() {
     assert!(app.set.film.is_none());
     let _ = app.update(Message::Undo);
     assert!(app.set.film.is_some());
+    // A song that has one shows it, whether or not films are switched on here.
+    let _ = app.update(Message::Early(prismo_daw::ui::early::Early::Film, false));
+    drive(&mut app, |ui| assert!(ui.find("Take it away").is_ok()));
     // One that's gone says so.
     app.set.film.as_mut().unwrap().path = "Gone.mp4".into();
     let _ = app.update(Message::FilmLook);

@@ -5,6 +5,7 @@
 use iced::widget::column;
 
 use super::*;
+use crate::ui::early::Early;
 
 /// Headphones on the song's own output: nothing's heard apart.
 pub const SAME: &str = "With the song";
@@ -112,6 +113,15 @@ impl App {
         v.into()
     }
 
+    /// What's still being tried, each to switch on.
+    fn early_list(&self) -> Element<'_, Message> {
+        let switch = |e: Early| {
+            let on = self.early.has(e);
+            line(e.name(), small(if on { "On" } else { "Off" }, on, MINT(), Message::Early(e, !on)), e.does())
+        };
+        column![dim("These work, but haven't been tried enough yet")].extend(Early::ALL.map(switch)).spacing(6).into()
+    }
+
     pub(super) fn setup_tab(&self) -> Element<'_, Message> {
         use crate::ui::keyboards::{ALL, NONE};
         let mut ports: Vec<String> = vec![ALL.into(), NONE.into()];
@@ -217,6 +227,8 @@ impl App {
                 "Restarting is safer and takes a little more of the computer",
             )),
             self.plugin_list(),
+            more.then(|| heading("Early features")),
+            more.then(|| self.early_list()),
             small(if more { "Show less" } else { "More settings" }, more, VIOLET(), Message::MoreSetup(!more)),
         ]
         .spacing(9);

@@ -22,6 +22,9 @@ fn find_knows_everyday_words() {
     let mut app = App::new(Set::demo(), None, false);
     let t = app.set.tracks[0].id;
     let _ = app.update(Message::SelectTrack(t));
+    for e in prismo_daw::ui::early::Early::ALL {
+        let _ = app.update(Message::Early(e, true));
+    }
     let mut lost = vec![];
     for (asked, want) in [
         ("mp3", "xport"),

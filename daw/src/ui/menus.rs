@@ -7,6 +7,7 @@ use iced::{Alignment, Element, Fill, Point, Theme};
 
 use super::alike::{AlikeDo, Of};
 use super::arrange::small;
+use super::early::Early;
 use super::say::{button, pick_list};
 use super::style::*;
 use super::tips::keys;
@@ -307,7 +308,9 @@ impl App {
             rows.item("Drums, from its beat", [Message::HearNotes(id, What::Beat)]);
             rows.item("Notes, from its tune", [Message::HearNotes(id, What::Tune)]);
             rows.item("Notes, from its chords", [Message::HearNotes(id, What::Chords)]);
-            rows.item("Its parts: drums, bass, voice, rest", [Message::SplitParts(id)]);
+            if self.early.has(Early::Parts) {
+                rows.item("Its parts: drums, bass, voice, rest", [Message::SplitParts(id)]);
+            }
             rows.item("A sound to play on the keys", [Message::KeysFromClip(id)]);
             rows.item("A feel, for other clips to play with", [Message::TakeFeel(Some(id))]);
             rows.item("One plain recording, edits and all", [Message::ToAudio(id)]);

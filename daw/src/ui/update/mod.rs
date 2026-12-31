@@ -573,7 +573,8 @@ fn area(message: &Message) -> Area {
         | M::BluetoothLook(..)
         | M::BluetoothJoin(..)
         | M::BluetoothLeave
-        | M::BluetoothWake => Area::Setup,
+        | M::BluetoothWake
+        | M::Early(..) => Area::Setup,
         M::ClipWish
         | M::ClipCode(..)
         | M::ClipRun(..)

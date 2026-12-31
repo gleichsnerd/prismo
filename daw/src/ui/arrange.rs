@@ -5,6 +5,7 @@
 use iced::widget::{Space, canvas, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Fill, Length};
 
+use super::early::Early;
 use super::panel::pick_sound;
 use super::say::{button, pick_list, slider, text_input};
 use super::style::*;
@@ -304,7 +305,7 @@ impl App {
                     row![
                         add("Group", Kind::Group, Instrument::kit()),
                         add("Shared effect", Kind::Return, Instrument::kit()),
-                        small("Film…", false, MINT(), Message::FilmPick),
+                        self.early.has(Early::Film).then(|| small("Film…", false, MINT(), Message::FilmPick)),
                         small("Fewer", false, BLUE(), Message::MoreTracks(false)),
                     ]
                 } else {

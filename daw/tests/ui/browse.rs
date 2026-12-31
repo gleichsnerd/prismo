@@ -179,6 +179,7 @@ fn others_sounds_are_recorded() {
     let t = app.set.add_track_of("Guest", Kind::Audio, Instrument::kit());
     let _ = app.update(Message::SetTab(Tab::Setup));
     let _ = app.update(Message::KeepTime(With::Link));
+    let _ = app.update(Message::Early(prismo_daw::ui::early::Early::Network, true));
     let _ = app.update(Message::Tick);
     let Some(theirs) = prismo_daw::together::Link::join(120.0).map(std::sync::Arc::new) else { return };
     prismo_daw::network::on(&theirs, true);

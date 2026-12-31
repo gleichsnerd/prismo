@@ -3,6 +3,7 @@
 //! Sound over the network, beside keeping time by Link: what's shared, what others share, and
 //! which of it the tracks record.
 
+use super::early::Early;
 use super::panel::line;
 use super::say::pick_list;
 use super::style::*;
@@ -81,10 +82,15 @@ impl App {
         self.net_tick(true);
     }
 
+    /// Whether sound goes over the network at all: it's asked for, or the song records some.
+    fn net_wanted(&self) -> bool {
+        self.early.has(Early::Network) || (0..self.set.network.len()).any(|i| self.uses_net(i))
+    }
+
     /// See what others share, and give the player what's wanted of it, and what's to be shared.
     pub(super) fn net_tick(&mut self, now: bool) {
         let link = match &self.lead {
-            Some(Lead::Link(l)) => Some(l.clone()),
+            Some(Lead::Link(l)) if self.net_wanted() => Some(l.clone()),
             _ => None,
         };
         let same = match (&link, &self.net.by) {
@@ -107,6 +113,9 @@ impl App {
                 }
             }
             self.net.there.clear();
+            if let Some(was) = &self.net.by {
+                network::on(was, false);
+            }
             if let Some(l) = &link {
                 network::on(l, true);
             }
@@ -154,7 +163,7 @@ impl App {
 
     /// What's shared, and what there is to take in.
     pub(super) fn net_view(&self) -> Option<Element<'_, Message>> {
-        matches!(self.lead, Some(Lead::Link(_))).then(|| {
+        (self.net_wanted() && matches!(self.lead, Some(Lead::Link(_)))).then(|| {
             let there = &self.net.there;
             let says = match &there[..] {
                 [] => "Nobody's sharing any sound yet. In Live, that's Link Audio".into(),

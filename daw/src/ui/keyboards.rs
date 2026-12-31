@@ -149,11 +149,16 @@ impl App {
     }
 
     /// What there is to play, listed with the other sounds.
-    fn look_for_gear(&mut self) {
+    pub(super) fn look_for_gear(&mut self) {
         let mut there = crate::gear::ports();
         there.retain(|p| !self.decks.not_gear(p));
         // A sound card with outputs to spare may be plugged into a modular.
-        there.extend(crate::volts::ports(self.out_channels).map(String::from));
+        let used = self.set.all_tracks().any(|t| {
+            matches!(&t.instrument, crate::model::Instrument::Gear { port, .. } if crate::volts::pair(port).is_some())
+        });
+        if used || self.early.has(super::early::Early::Modular) {
+            there.extend(crate::volts::ports(self.out_channels).map(String::from));
+        }
         if there != self.wires.gear {
             let plugged = |p: &&String| !self.wires.gear.contains(p) && crate::volts::pair(p).is_none();
             let new: Vec<&String> = there.iter().filter(plugged).collect();

@@ -9,6 +9,9 @@
   dark while it does nothing: it used to look half turned up. Dials with only a few places show them.
 - Open in Studio is beside a sound's name, the zoom buttons say Zoom, and the mixer's strips line up whatever their
   sounds are called.
+- Four things that work but haven't been tried enough are early features now, off until you switch them on in Setup,
+  More settings: films, taking a recording apart, sound over the network (Link Audio) and modular synths. A song that
+  has one still plays and shows it. Ableton Link itself isn't one of them.
 - One table can turn into another, on the Studio's Wave page: Morph to, over the picture, chooses a second one (ready
   made, or what another of the sound's waves has), and the Morph dial goes from the first to it. It can move by itself
   as any dial can, so a voice becomes a bell as a note goes on.

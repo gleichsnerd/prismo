@@ -15,6 +15,7 @@ pub mod chain;
 pub mod clips;
 pub mod decks;
 pub mod drone;
+pub mod early;
 mod engine;
 mod files;
 pub mod fonts;
@@ -205,6 +206,7 @@ pub struct App {
     pub wires: keyboards::Wires,
     pub decks: decks::Decks,
     pub more_setup: bool,
+    pub early: early::Flags,
     pub more_tracks: bool,
     /// Where sounds were that aren't there now, and whether that's being said.
     pub lost: Vec<String>,
@@ -610,6 +612,7 @@ impl App {
             wires: keyboards::Wires::load(),
             decks: decks::Decks::load(),
             more_setup: false,
+            early: early::Flags::load(with_audio),
             more_tracks: false,
             lost: vec![],
             shelf: crate::shelf::Shelf::read(&std::fs::read_to_string(data_dir().join("shelf")).unwrap_or_default()),
