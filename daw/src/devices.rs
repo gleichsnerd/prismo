@@ -659,6 +659,35 @@ impl Biquad {
         self.a1 = a1 / a0;
         self.a2 = a2 / a0;
     }
+    /// The first of the two filters in BS.1770: what a head does to the top. The standard gives it as numbers for
+    /// 48 kHz, and this gives those numbers, and the same curve at other rates. (Its shape isn't `set`'s shelf.)
+    fn k_shelf(rate: f32) -> Biquad {
+        let (k, q) = ((std::f64::consts::PI * 1681.974450955533 / rate as f64).tan(), 0.7071752369554196);
+        let vh = 10f64.powf(3.999843853973347 / 20.0);
+        let vb = vh.powf(0.4996667741545416);
+        let a0 = 1.0 + k / q + k * k;
+        Biquad {
+            b0: ((vh + vb * k / q + k * k) / a0) as f32,
+            b1: (2.0 * (k * k - vh) / a0) as f32,
+            b2: ((vh - vb * k / q + k * k) / a0) as f32,
+            a1: (2.0 * (k * k - 1.0) / a0) as f32,
+            a2: ((1.0 - k / q + k * k) / a0) as f32,
+            ..Biquad::default()
+        }
+    }
+    /// The second: less of the lowest.
+    fn k_low_cut(rate: f32) -> Biquad {
+        let (k, q) = ((std::f64::consts::PI * 38.13547087602444 / rate as f64).tan(), 0.5003270373238773);
+        let a0 = 1.0 + k / q + k * k;
+        Biquad {
+            b0: 1.0,
+            b1: -2.0,
+            b2: 1.0,
+            a1: (2.0 * (k * k - 1.0) / a0) as f32,
+            a2: ((1.0 - k / q + k * k) / a0) as f32,
+            ..Biquad::default()
+        }
+    }
     #[inline]
     pub fn run(&mut self, ch: usize, x: f32) -> f32 {
         let y = self.b0 * x + self.z1[ch];
@@ -912,10 +941,7 @@ const HIST_STEP: f32 = 0.1;
 
 impl Loudness {
     pub fn new(rate: f32) -> Loudness {
-        let mut pre = Biquad::default();
-        pre.set(2, 1681.97, 0.7072, 3.9998, rate);
-        let mut rlb = Biquad::default();
-        rlb.set(3, 38.135, 0.5003, 0.0, rate);
+        let (pre, rlb) = (Biquad::k_shelf(rate), Biquad::k_low_cut(rate));
         Loudness {
             rate,
             pre,
@@ -1063,11 +1089,18 @@ mod tests {
 
     #[test]
     fn loudness_of_a_reference_tone() {
-        // A 1 kHz sine at -18 dBFS in both channels reads about -18 LUFS + 3 (two channels).
-        let mut l = Loudness::new(48000.0);
-        let a = db(-18.0);
-        l.feed(&sine(1000.0, a * std::f32::consts::SQRT_2 / std::f32::consts::SQRT_2, 48000 * 4));
-        assert!((l.momentary - (-18.0 - 3.01 + 3.01)).abs() < 1.0, "{}", l.momentary);
-        assert!((l.integrated - l.momentary).abs() < 0.5);
+        // The standard's own: a sine of 997 Hz at -18 dB on both sides is -18 LUFS, whatever the rate.
+        for rate in [44100.0, 48000.0, 96000.0] {
+            let mut l = Loudness::new(rate);
+            let one = |i: usize| db(-18.0) * (2.0 * std::f64::consts::PI * 997.0 * i as f64 / rate as f64).sin() as f32;
+            let tone: Vec<f32> = (0..rate as usize * 4).flat_map(|i| [one(i); 2]).collect();
+            l.feed(&tone);
+            assert!((l.momentary + 18.0).abs() < 0.03 && (l.integrated + 18.0).abs() < 0.06, "{}", l.momentary);
+        }
+        // And its numbers for 48 kHz.
+        let (s, h) = (Biquad::k_shelf(48000.0), Biquad::k_low_cut(48000.0));
+        let ours = [s.b0, s.b1, s.b2, s.a1, s.a2, h.a1, h.a2];
+        let theirs = [1.5351249, -2.6916962, 1.1983928, -1.6906593, 0.7324808, -1.9900475, 0.9900723];
+        assert!(ours.iter().zip(theirs).all(|(a, b)| (a - b).abs() < 2e-6), "{ours:?}");
     }
 }

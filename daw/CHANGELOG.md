@@ -30,6 +30,8 @@
   written on the track. A script that hasn't says so, and what to write.
 - A script can only load plugins from the folders where plugins are kept, or ones the song has already. Before, it
   could load a file from anywhere, and a plugin is a program.
+- The loudness meter read about 0.2 dB low around 1 kHz, and now gives what the standard (BS.1770) does. A song exported
+  to a set loudness comes out very slightly quieter than before.
 - The Code view writes effects with their settings, the Master's too, and says at the end what of the song it can't
   write.
 
