@@ -282,7 +282,15 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        let keys = keyboard::listen().filter_map(shortcut);
+        let keys = match &self.splash {
+            Some(s) if !s.is_leaving() => keyboard::listen()
+                .filter_map(|e| matches!(e, keyboard::Event::KeyPressed { .. }).then_some(Message::SplashSkip)),
+            _ => keyboard::listen().filter_map(shortcut),
+        };
+        let keys = match self.splash {
+            Some(_) => Subscription::batch([keys, iced::window::frames().map(Message::SplashNext)]),
+            None => keys,
+        };
         let closes = Subscription::batch([
             iced::window::close_events().map(Message::WindowClosed),
             iced::event::listen_with(|e, _, _| match e {
@@ -352,7 +360,7 @@ impl App {
     /// What a window shows: the set in the main one; a plugin's own window draws the rest.
     pub fn view_window(&self, id: iced::window::Id) -> Element<'_, Message> {
         if Some(id) == self.main || self.main.is_none() {
-            return self.view();
+            return self.under_splash(self.view());
         }
         if Some(id) == self.screen.window {
             return self.film_picture();

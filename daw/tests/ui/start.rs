@@ -547,3 +547,57 @@ fn a_new_song_promises_only_what_it_can() {
     let _ = app.update(Message::Undo);
     assert_eq!(app.set.tracks.len(), 5);
 }
+
+/// The opening plays over the start screen, and nothing under it is pressed by the click that ends it.
+#[test]
+fn the_opening() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::ShowHome);
+    app.splash = Some(Default::default());
+    let window = iced::window::Id::unique();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/ui");
+    let _ = std::fs::create_dir_all(&dir);
+    let (mut now, mut pictures) = (std::time::Instant::now(), 0);
+    let mut go_on = |app: &mut App| {
+        now += std::time::Duration::from_millis(50);
+        let _ = app.update(Message::SplashNext(now));
+    };
+    while app.splash.is_some() {
+        go_on(&mut app);
+        pictures += 1;
+        assert!(pictures < 100, "it ends");
+        if pictures % 5 == 0 && app.splash.is_some() {
+            let mut ui = Simulator::with_size(settings(), SIZE, app.view_window(window));
+            let snap = ui.snapshot(&app.theme()).unwrap();
+            let name = format!("splash-{:02}", pictures / 5);
+            for e in std::fs::read_dir(&dir).unwrap().flatten() {
+                if e.file_name().to_string_lossy().starts_with(&name) {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+            assert!(snap.matches_image(dir.join(format!("{name}.png"))).unwrap());
+        }
+    }
+    assert!(app.home);
+
+    let press = |app: &mut App| {
+        let messages: Vec<Message> = {
+            let mut ui = Simulator::with_size(settings(), SIZE, app.view_window(window));
+            ui.click("Make your first beat").unwrap();
+            ui.into_messages().collect()
+        };
+        for m in messages {
+            let _ = app.update(m);
+        }
+    };
+    app.splash = Some(Default::default());
+    go_on(&mut app);
+    press(&mut app);
+    assert!(app.home && app.splash.as_ref().is_some_and(|s| s.is_leaving()), "the click only ends it");
+    press(&mut app);
+    assert!(!app.home, "what's under it can be pressed as it fades");
+
+    app.splash = Some(Default::default());
+    let _ = app.update(Message::OpenPath("no-such-song.prismo".into()));
+    assert!(app.splash.is_none(), "a song that's asked for doesn't wait");
+}

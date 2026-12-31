@@ -3576,6 +3576,7 @@ dependencies = [
  "midir",
  "mp3lame-encoder",
  "openh264",
+ "png",
  "quick-xml 0.37.5",
  "re_mp4",
  "rfd",

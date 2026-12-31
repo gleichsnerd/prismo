@@ -50,6 +50,7 @@ pub mod score;
 pub mod screen;
 pub mod shaping;
 mod shelves;
+pub mod splash;
 pub mod stage;
 pub mod studio;
 pub mod style;
@@ -353,6 +354,8 @@ pub struct App {
     gesture_name: String,
     /// The start screen, shown over the set.
     pub home: bool,
+    /// The opening, over that, till it's played.
+    pub splash: Option<splash::Splash>,
     /// The export dialog's settings, while it's open.
     pub export: Option<crate::export::Options>,
     tap: Vec<f32>,
@@ -669,6 +672,7 @@ impl App {
             doing: String::new(),
             gesture_name: String::new(),
             home: false,
+            splash: None,
             export: None,
             tap: Vec::new(),
             spectrum: Vec::new(),
@@ -861,6 +865,15 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        // Many times a second, and nothing to do with the song.
+        if let Message::SplashNext(now) = message {
+            self.splash = self.splash.take().and_then(|mut s| s.go_on(now).then_some(s));
+            return Task::none();
+        }
+        // A song that's asked for doesn't wait for it.
+        if matches!(message, Message::OpenPath(_) | Message::FileDropped(_)) {
+            self.splash = None;
+        }
         let name = self
             .steps
             .is_some()

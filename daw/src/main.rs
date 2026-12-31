@@ -92,6 +92,8 @@ impl Start {
         });
         app.main = Some(id);
         app.home = self.home;
+        // Only on the way to the start screen: a song that's asked for is there at once.
+        app.splash = (self.home && self.then.is_none()).then(Default::default);
         let boot = app.boot();
         let then = self.then.clone().map_or(iced::Task::none(), |p| iced::Task::done(Message::OpenPath(p)));
         (app, iced::Task::batch([open.discard(), boot, then]))

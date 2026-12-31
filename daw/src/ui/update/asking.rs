@@ -24,6 +24,11 @@ impl App {
             Message::MenuDo(what) => return self.run_from_menu(what),
             Message::CloseMenu => self.menu = None,
             Message::Dismiss => return self.dismiss(),
+            Message::SplashSkip => {
+                if let Some(s) = &mut self.splash {
+                    s.skip();
+                }
+            }
             Message::FirstSteps(on) => self.start_first_steps(on),
             Message::ShowMe => return self.show_me(),
             Message::NextStep(n) => return self.next_step(n),

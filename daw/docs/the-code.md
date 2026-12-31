@@ -58,6 +58,7 @@ happened, and the view is drawn again from `App` after each one.
 | `guide.rs`, `help.rs`, `palette/` | the first steps, the tour, and Find |
 | `tips.rs`, `say.rs` | what each control is and does, for tooltips and for screen readers |
 | `keys.rs` | every shortcut |
+| `splash.rs` | the opening, over the start screen; its logo is the Brick's, `pocket/app/splash.png` |
 | `early.rs` | early features: what's off until it's switched on in Setup, and how to release one |
 
 The rest are named for what they help with: `recording.rs`, `unfinished.rs` (a take's file, and getting back one that was cut off), `playing.rs`, `naming.rs`, `files.rs`.

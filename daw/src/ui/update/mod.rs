@@ -82,6 +82,8 @@ fn area(message: &Message) -> Area {
         | M::Answered(..)
         | M::Reader(..)
         | M::Front(..)
+        | M::SplashNext(..)
+        | M::SplashSkip
         | M::ReaderReady => Area::Asking,
         M::Resizing(..)
         | M::Resized(..)

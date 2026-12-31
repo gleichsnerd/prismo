@@ -711,6 +711,9 @@ pub enum Message {
     ReaderReady,
     Scale(f32),
     Front(bool),
+    /// The opening's next picture, and no more of it.
+    SplashNext(std::time::Instant),
+    SplashSkip,
     /// A recording taken apart: that of the chosen clip, or this one; what came of it; enough of it.
     SplitChosen,
     SplitParts(u64),

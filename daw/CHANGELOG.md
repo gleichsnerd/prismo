@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Prismo opens with its logo on a board of dots: light comes in, the prism splits it, and the colours leave the name
+  behind. It takes three seconds and gives way to the start screen; a click or a key goes straight there, and a song
+  opened from its file never waits for it. It's the one the Brick has.
+
 ## 0.3.0
 
 - Easier to find your way round. In the Studio, each page says what it's for under its name, and they're in three
