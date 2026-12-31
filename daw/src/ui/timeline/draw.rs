@@ -231,6 +231,10 @@ impl Lanes<'_> {
                     Size::new((x1 - x0).max(1.0), row.h - 6.0),
                     alpha(ROSE(), 0.25),
                 );
+                if let Some(n) = self.to_go {
+                    self.draw_to_go(f, x0, row, n);
+                    continue;
+                }
                 // What's heard, as it comes: a straight line is a microphone that hears nothing.
                 let Some((_, wave)) = self.waves.iter().find(|w| w.0 == row.track) else { continue };
                 let each = self.zoom as f64 * self.set.tempo / 60.0 / 50.0;
@@ -245,6 +249,23 @@ impl Lanes<'_> {
                 }
             }
         }
+    }
+
+    /// Where it'll record from, and how long till it does.
+    fn draw_to_go(&self, f: &mut Frame, x: f32, row: &Row, clicks: u32) {
+        f.fill_rectangle(Point::new(x - 1.0, row.y), Size::new(3.0, row.h), ROSE());
+        let words = format!("Recording starts here in {clicks}");
+        let tag = Size::new(words.chars().count() as f32 * 6.5 + 20.0, 26.0);
+        let at = Point::new(x + 8.0, row.y + (row.h - tag.height) / 2.0);
+        f.fill(&Path::rounded_rectangle(at, tag, 5.0.into()), ROSE());
+        f.fill_text(Text {
+            content: words,
+            position: Point::new(at.x + 10.0, at.y + 5.0),
+            color: BG(),
+            size: 14.0.into(),
+            font: SANS,
+            ..Text::default()
+        });
     }
 
     pub(super) fn draw_playhead(&self, f: &mut Frame, size: Size) {

@@ -106,7 +106,7 @@ pub const TOUR: &[(&str, &str, Option<View>)] = &[
         "Click the track you want, and press the red button. Press it again to stop.\n\n\
          An audio track records your voice, or anything you plug in. The others record what you play, on a music \
          keyboard or with the letters on this one. With nothing else to play along to, there are a few clicks \
-         first, and they go on while you play. From the middle of a song, you get a bar of it to come in on.\n\n\
+         first, and they go on while you play. Along with a song, four clicks come first, then the song.\n\n\
          Too high to sing? Open “Song” at the bottom, and “Lower” moves the whole song down to suit you. It's best \
          done before you sing.\n\n\
          A little out of time? Press “Tidy what I played” at the bottom when you've finished.\n\n\

@@ -26,6 +26,8 @@ pub(super) struct Job<'a> {
     pub(super) playing: bool,
     /// What's played or sung now is being recorded onto the timeline.
     pub(super) retaking: bool,
+    /// Counting in: the song's silent till it records.
+    pub(super) counting: bool,
     pub(super) watch: u64,
     pub(super) input: &'a [f32],
     pub(super) inputs: usize,
@@ -148,7 +150,7 @@ impl Job<'_> {
                 self.play_notes(strip, track, buf);
             }
             Kind::Audio => {
-                if self.playing {
+                if self.playing && !(self.counting && strip.on == On::Song) {
                     self.play_recordings(strip, track, buf);
                 }
                 self.monitor(strip, track, behind, buf);

@@ -108,7 +108,7 @@ fn grid_clips_follow_on() {
     assert_eq!(play_to(&mut p, 8.1), [0u8; 0], "one that doesn't repeat ends");
     assert_eq!(h.shared.grid(0).0, NOTHING);
     // What was played is said, for the timeline.
-    h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: true, tracks: Recorded::of(&s) });
+    h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::of(&s) });
     p.process(&mut [0f32; 128]);
     h.send(Command::Grid(Grid::Start { track, clip: b, now: false, stutter: false }));
     let run = p.run();

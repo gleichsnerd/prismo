@@ -101,12 +101,10 @@ pub enum Command {
     Catch(Option<Box<Catching>>),
     /// One note's expression, for the armed tracks.
     Expression(u8, crate::instrument::Expression, f32),
-    /// Play from `from - count_in` and record from `from`
+    /// Count `count_in` beats in with a click, the song silent, then play and record from `from`
     Record {
         from: f64,
         count_in: f64,
-        /// With a click till then (or it's only the song, to come in on).
-        clicks: bool,
         /// The audio tracks to record.
         tracks: Recorded,
     },
@@ -526,7 +524,6 @@ pub fn player_with_input(rate: f64, input: Option<(Consumer<f32>, usize)>) -> (P
         since: 0,
         playing: false,
         record: None,
-        counts: true,
         launch: None,
         click: false,
         pass: 0,

@@ -155,6 +155,8 @@ pub struct App {
     /// What it's put in clips that go round, as it was played.
     layers: layers::Layers,
     rec_from: Option<f64>,
+    /// Whether there was a count before that.
+    rec_led: bool,
     rec_audio_from: f64,
     pub meters: Vec<(f32, f32)>,
     pub lufs: (f32, f32, f32),
@@ -461,7 +463,7 @@ pub struct Heard {
 /// Said while Record waits for the input.
 /// What's said during a count, after how many.
 const THEN_PLAY: &str = "clicks, then play";
-const RUN_UP: &str = "The song comes in first. It records from where you were";
+const THEN_SING: &str = "clicks, then it records";
 
 /// While it records, and what comes in is silence.
 const NO_SOUND_IN: &str = "Can't hear anything yet";
@@ -540,6 +542,7 @@ impl App {
             rec_rounds: 0,
             layers: Default::default(),
             rec_from: None,
+            rec_led: false,
             rec_audio_from: 0.0,
             meters: vec![(0.0, 0.0); audio::MAX_SLOTS + 1],
             lufs: (-70.0, -70.0, -70.0),

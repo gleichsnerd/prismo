@@ -100,7 +100,7 @@ impl Player {
     /// Always during a count-in.
     pub(in crate::audio) fn play_click(&mut self, set: &Set, out: &mut [f32], block: Block) {
         let Block { b0, per_frame, n, .. } = block;
-        let counting = self.counts && self.record.is_some_and(|r| b0 < r);
+        let counting = self.counting_in();
         if !self.playing {
             return;
         }

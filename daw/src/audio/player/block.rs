@@ -104,6 +104,7 @@ impl Player {
             lead: self.lead,
             playing: self.playing,
             retaking: self.playing && self.recording_now(),
+            counting: self.counting_in(),
             watch: self.watch,
             input: &self.raw[..n * self.inputs],
             inputs: self.inputs,
@@ -342,6 +343,7 @@ impl Player {
 
     /// What's written in the clips a track's playing, for one block.
     pub(in crate::audio) fn schedule(&mut self, i: usize, set: &Set, block: Block) {
+        let counting = self.counting_in();
         let strip = &mut self.strips[i];
         let track = set.tracks.get(i).filter(|t| t.kind == Kind::Instrument);
         let Block { b0, b1, per_frame, .. } = block;
@@ -363,7 +365,9 @@ impl Player {
                 true
             }
         });
-        for (clip, start, length) in playing(set, track, strip.on, self.lead) {
+        // The song waits for the count, but what's going round in the grid goes on.
+        let silent = counting && strip.on == On::Song;
+        for (clip, start, length) in playing(set, track, strip.on, self.lead).filter(|_| !silent) {
             if start >= b1 + per_frame || start + length <= b0 - per_frame {
                 continue;
             }
@@ -435,6 +439,7 @@ impl Player {
         if !self.playing {
             self.pending.clear();
         }
+        let counting = self.counting_in();
         let set = &self.set;
         let round = (set.looping && set.loop_end > set.loop_start && !set.punch && b0 < set.loop_end)
             .then_some((set.loop_start, set.loop_end));
@@ -450,7 +455,7 @@ impl Player {
                 continue;
             }
             self.pending.swap_remove(k);
-            if b < b0 - 0.25 {
+            if b < b0 - 0.25 || counting && matches!(e, crate::script::Played::Note { .. }) {
                 continue;
             }
             match e {

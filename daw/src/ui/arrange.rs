@@ -199,6 +199,7 @@ impl App {
             track: self.track,
             recording: self.recording_span(),
             waves: self.recording_waves(),
+            to_go: self.clicks_to_go(),
             holding: self.holding.clone(),
         })
         .width(Fill)

@@ -148,7 +148,7 @@ fn the_click_and_what_is_played_to_it_wait_for_an_early_track() {
     let (mut p, mut h) = start(&s);
     let (mut tx, rx) = rtrb::RingBuffer::<[u8; 4]>::new(64);
     h.send(Command::Midi(Some(rx)));
-    h.send(Command::Record { from: 0.0, count_in: 0.0, clicks: false, tracks: Recorded::default() });
+    h.send(Command::Record { from: 0.0, count_in: 0.0, tracks: Recorded::default() });
     let mut out = vec![0f32; 2 * 240];
     let mut first = None;
     // A key's pressed as the second click's heard.
