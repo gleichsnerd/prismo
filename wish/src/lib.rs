@@ -8,7 +8,6 @@
 //! patches) and asks it, a window at a time, for what its loops play ([`Runtime::tick`]):
 //! notes and parameter moves at beats, which the host schedules to the frame. What scripts ask
 //! of the app comes back as [`Call`]s, for the host to carry out on its own thread.
-
 //!
 //! What goes wrong comes back as a [`Trouble`]: the line, what's the matter and what to try.
 
@@ -231,11 +230,7 @@ impl Runtime {
     }
 
     /// The primitives that say what's gone wrong, and those that find out.
-    fn bind_trouble(
-        lua: &Lua,
-        state: &Rc<RefCell<State>>,
-        until: &Rc<Cell<Option<Instant>>>,
-    ) -> mlua::Result<()> {
+    fn bind_trouble(lua: &Lua, state: &Rc<RefCell<State>>, until: &Rc<Cell<Option<Instant>>>) -> mlua::Result<()> {
         let g = lua.globals();
         // What it says, and what to try.
         type Words = (String, Option<String>);
@@ -340,9 +335,9 @@ impl Runtime {
             lua.create_function(move |_, (track, id): (String, String)| {
                 let s = s.borrow();
                 let known = s.tracks.iter().find(|t| t.name == track).and_then(|t| t.params.as_ref());
-                Ok(known.filter(|p| !p.contains(&id)).map(|p| {
-                    near(&id, p.iter().map(String::as_str)).unwrap_or_default().to_string()
-                }))
+                Ok(known
+                    .filter(|p| !p.contains(&id))
+                    .map(|p| near(&id, p.iter().map(String::as_str)).unwrap_or_default().to_string()))
             })?,
         )?;
         let wrong = |is: Option<fn(&str) -> bool>, all: &[String], name: &str| {
@@ -536,7 +531,10 @@ impl Runtime {
     /// modulator's table).
     pub fn table(&mut self, expr: &str, n: usize) -> Result<Vec<f32>, Trouble> {
         if expr.trim().is_empty() {
-            return Err(Trouble::new("There's no shape here yet", Some("For example: math.sin(x * 2 * math.pi)".into())));
+            return Err(Trouble::new(
+                "There's no shape here yet",
+                Some("For example: math.sin(x * 2 * math.pi)".into()),
+            ));
         }
         // By itself first, so that what's said of it is about what was written and no more.
         self.check(&format!("return {expr}"), "shape")?;
@@ -644,7 +642,8 @@ fn show(v: &Value) -> String {
         Value::Number(n) => format!("{n}"),
         Value::String(s) => s.to_string_lossy(),
         Value::Table(t) => {
-            let items: Vec<String> = t.clone().sequence_values::<Value>().filter_map(|x| x.ok()).map(|x| show(&x)).take(32).collect();
+            let items: Vec<String> =
+                t.clone().sequence_values::<Value>().filter_map(|x| x.ok()).map(|x| show(&x)).take(32).collect();
             if items.is_empty() { "{…}".into() } else { format!("{{{}}}", items.join(", ")) }
         }
         Value::Function(_) => "a function".into(),
@@ -702,7 +701,12 @@ fn to_call(a: &[Value]) -> Result<Call, String> {
             if let Value::Table(t) = get(4) {
                 for row in t.sequence_values::<Table>().flatten() {
                     let k: f64 = row.get(1).unwrap_or(60.0);
-                    notes.push((k.clamp(0.0, 127.0) as u8, row.get(2).unwrap_or(0.0), row.get(3).unwrap_or(0.25), row.get::<f64>(4).unwrap_or(0.8) as f32));
+                    notes.push((
+                        k.clamp(0.0, 127.0) as u8,
+                        row.get(2).unwrap_or(0.0),
+                        row.get(3).unwrap_or(0.25),
+                        row.get::<f64>(4).unwrap_or(0.8) as f32,
+                    ));
                 }
             }
             let name = match get(5) {
@@ -795,7 +799,11 @@ mod tests {
         // Put back to where it starts, it isn't where the sound it's made from had it.
         w.run(r#"p = patch.load("Low"); p.cut = 50; q = patch.new()"#, "a").unwrap();
         assert_eq!(w.eval("patch.morph(p, q, 0.5):values().cut").unwrap(), "50");
-        assert_eq!(w.eval(r#"patch.morph(q, patch.load("Low"), -9):values().cut"#).unwrap(), "100", "no further than it goes");
+        assert_eq!(
+            w.eval(r#"patch.morph(q, patch.load("Low"), -9):values().cut"#).unwrap(),
+            "100",
+            "no further than it goes"
+        );
     }
 
     fn seq_stop(w: &mut Runtime) {
@@ -832,7 +840,13 @@ mod tests {
         w.set_patches(
             vec![
                 ParamInfo { id: "f1_cutoff".into(), min: 20.0, max: 20000.0, def: 1000.0, choices: vec![] },
-                ParamInfo { id: "f1_type".into(), min: 0.0, max: 2.0, def: 0.0, choices: vec!["LOW".into(), "BAND".into(), "LADDER".into()] },
+                ParamInfo {
+                    id: "f1_type".into(),
+                    min: 0.0,
+                    max: 2.0,
+                    def: 0.0,
+                    choices: vec!["LOW".into(), "BAND".into(), "LADDER".into()],
+                },
                 ParamInfo { id: "a_unison".into(), min: 1.0, max: 16.0, def: 1.0, choices: vec![] },
                 ParamInfo { id: "fx2_type".into(), min: 0.0, max: 15.0, def: 0.0, choices: vec![] },
             ],
@@ -864,11 +878,19 @@ mod tests {
         assert!(calls.contains(&Call::Patch(
             "Bass".into(),
             Some("Reese".into()),
-            vec![("a_unison".into(), 7.0), ("f1_cutoff".into(), 20000.0), ("f1_type".into(), 2.0), ("fx2_type".into(), 3.0)]
+            vec![
+                ("a_unison".into(), 7.0),
+                ("f1_cutoff".into(), 20000.0),
+                ("f1_type".into(), 2.0),
+                ("fx2_type".into(), 3.0)
+            ]
         )));
         assert!(calls.contains(&Call::Volume("Bass".into(), -3.0)));
         assert!(calls.contains(&Call::Tempo(128.0)));
-        let clip = calls.iter().find_map(|c| if let Call::Clip(_, s, l, n, _) = c { Some((*s, *l, n.clone())) } else { None }).unwrap();
+        let clip = calls
+            .iter()
+            .find_map(|c| if let Call::Clip(_, s, l, n, _) = c { Some((*s, *l, n.clone())) } else { None })
+            .unwrap();
         assert_eq!(clip.2.len(), 3);
         assert_eq!(clip.2[1].1, 2.0);
         assert_eq!(w.take_log(), [Said::Words("done  2".into())]);
