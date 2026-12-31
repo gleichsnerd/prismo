@@ -43,9 +43,18 @@ pub(super) struct Sheet {
 
 #[derive(Default)]
 pub(super) struct Pen {
-    /// The shape so far, what it was, where the pointer started and where it last was.
-    held: Option<(Vec<f32>, Vec<f32>, (f32, f32), (f32, f32))>,
+    held: Option<Stroke>,
     shift: bool,
+}
+
+/// A line being drawn.
+struct Stroke {
+    shape: Vec<f32>,
+    /// What the shape was before it.
+    was: Vec<f32>,
+    /// Where the pointer started, and where it last was.
+    from: (f32, f32),
+    last: (f32, f32),
 }
 
 impl Sheet {
@@ -109,12 +118,12 @@ impl canvas::Program<Message> for Sheet {
                 let from = Self::off(&r, cursor.position_in(bounds)?);
                 let mut shape = self.shape.clone();
                 self.lined(&mut shape, from, from);
-                pen.held = Some((shape, self.shape.clone(), from, from));
+                pen.held = Some(Stroke { shape, was: self.shape.clone(), from, last: from });
                 redraw()
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 let straight = self.straight != pen.shift;
-                let (shape, was, from, last) = pen.held.as_mut()?;
+                let Stroke { shape, was, from, last } = pen.held.as_mut()?;
                 let now = Self::off(&r, Point::new(position.x - bounds.x, position.y - bounds.y));
                 if straight {
                     shape.clone_from(was);
@@ -126,7 +135,7 @@ impl canvas::Program<Message> for Sheet {
                 redraw()
             }
             Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
-                let (shape, ..) = pen.held.take()?;
+                let Stroke { shape, .. } = pen.held.take()?;
                 Some(Action::publish(Message::StudioShape(ShapeDo::Put(self.lfo, shape))).and_capture())
             }
             _ => None,
@@ -137,7 +146,7 @@ impl canvas::Program<Message> for Sheet {
         let mut frame = Frame::new(r, bounds.size());
         let f = &mut frame;
         let (r, c) = (Self::area(bounds.size()), self.hue);
-        let shape = pen.held.as_ref().map_or(&self.shape, |h| &h.0);
+        let shape = pen.held.as_ref().map_or(&self.shape, |h| &h.shape);
         let lines = if self.steps > 0 { self.steps } else { 8 };
         for k in 0..=lines {
             let x = k as f32 / lines as f32;

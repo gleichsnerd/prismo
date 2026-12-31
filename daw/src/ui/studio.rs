@@ -1610,7 +1610,8 @@ impl App {
         let now = match (age.is_finite(), once) {
             (true, true) => Some(round(age).min(1.0)),
             (true, false) => Some(round(age).rem_euclid(1.0)),
-            _ => Some(round(time).rem_euclid(1.0)).filter(|_| !once),
+            (false, false) => Some(round(time).rem_euclid(1.0)),
+            (false, true) => None,
         };
         let ends = match self.moving_to().filter(|_| self.page() != Some(Page::Motion)) {
             Some(to) => (format!("{} as far as it goes", to.name), format!("{} where its dial is", to.name)),
@@ -2193,7 +2194,7 @@ impl App {
     fn wave_sample(&self, t: &Track, narrow: bool) -> Element<'_, Message> {
         let ask = Message::StudioWave;
         let Some(g) = t.instrument.sample(self.osc()) else {
-            return word_in("Choose a recording…", WHITE, ask(WaveDo::PickSample)).into();
+            return word_in("Choose a recording…", WHITE, ask(WaveDo::PickSample));
         };
         let name = super::widgets::short(&super::drone::called(&g.path));
         let note = |k: u8| Choice(super::roll::key_name(k));

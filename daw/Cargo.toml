@@ -73,6 +73,8 @@ cc = "1"
 [lints.clippy]
 # The big ones are made once and stay where they are: a box would only be another thing to follow.
 large_enum_variant = "allow"
+# Sound goes by in frames of left and right, and chunks_exact(2) says so.
+chunks_exact_to_as_chunks = "allow"
 
 [profile.dev]
 opt-level = 1

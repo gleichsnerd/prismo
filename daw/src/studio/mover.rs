@@ -579,13 +579,13 @@ mod tests {
     use super::*;
 
     fn pressed(i: &Instrument, name: &str) -> Instrument {
-        let all = movers(i, wave(&i, 0)).into_iter().chain(ways(i, wave(&i, 0)));
+        let all = movers(i, wave(i, 0)).into_iter().chain(ways(i, wave(i, 0)));
         let (.., v) = all.into_iter().find(|w| w.0 == name).unwrap_or_else(|| panic!("no {name}"));
         instrument_with(i, v)
     }
 
     fn lit(i: &Instrument) -> Vec<&'static str> {
-        movers(i, wave(&i, 0)).into_iter().filter(|w| w.2).map(|w| w.0).collect()
+        movers(i, wave(i, 0)).into_iter().filter(|w| w.2).map(|w| w.0).collect()
     }
 
     /// How unlike two sounds are.

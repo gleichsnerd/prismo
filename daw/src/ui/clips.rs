@@ -853,7 +853,7 @@ impl App {
         if self.view != View::Clips || self.in_notes() || self.on_notes() {
             return None;
         }
-        let Some((track, row)) = self.launcher.at else { return None };
+        let (track, row) = self.launcher.at?;
         let clip = there(&self.set, track, row).cloned();
         match (m, clip) {
             (Message::DeleteSelected, Some(c)) => {
@@ -882,7 +882,7 @@ impl App {
                 return self.grid_instead(&Message::DeleteSelected);
             }
             (Message::Paste, _) => {
-                let Some((_, c)) = self.clipboard.first().cloned() else { return None };
+                let (_, c) = self.clipboard.first().cloned()?;
                 let audio = self.set.track(track).is_some_and(|t| t.kind == Kind::Audio);
                 if audio != c.audio.is_some() {
                     self.status = "Recordings go on audio tracks, and notes on the others".into();

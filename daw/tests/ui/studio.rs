@@ -487,7 +487,8 @@ fn a_wave_made_from_a_recording() {
     let bell = |hz: f32| -> std::sync::Arc<prismo_daw::pool::Audio> {
         let x = |i: usize| {
             let t = i as f32 / 48000.0;
-            (t * hz * 6.2832).sin() * (0.4 + 0.3 * (t * 9.0).sin()) + (t * hz * 3.0 * 6.2832).sin() * 0.2 * (-t).exp()
+            (t * hz * std::f32::consts::TAU).sin() * (0.4 + 0.3 * (t * 9.0).sin())
+                + (t * hz * 3.0 * std::f32::consts::TAU).sin() * 0.2 * (-t).exp()
         };
         std::sync::Arc::new(prismo_daw::pool::Audio::new((0..144000).flat_map(|i| [x(i); 2]).collect::<Vec<f32>>()))
     };

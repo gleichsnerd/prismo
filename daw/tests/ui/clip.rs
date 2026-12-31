@@ -466,8 +466,8 @@ fn the_songs_key_is_known() {
     let hint = "Click to add a note: the coloured rows go with your song. Double-click one to delete it. Drag a box to pick several.";
     drive(&mut app, |ui| assert!(ui.find(hint).is_ok()));
     // Up two, all but the tune: that's what it's to go with.
-    for t in 0..2 {
-        app.set.tracks[t].clips[0].notes.iter_mut().for_each(|n| n.key += 2);
+    for t in &mut app.set.tracks[..2] {
+        t.clips[0].notes.iter_mut().for_each(|n| n.key += 2);
     }
     assert_eq!(app.key_now(), Some((11, 1)));
     let _ = app.update(Message::Idea(prismo_daw::edit::Idea::Tune));

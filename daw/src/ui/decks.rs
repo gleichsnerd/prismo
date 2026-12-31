@@ -362,9 +362,9 @@ impl App {
             };
             let c = super::style::track_color(t.color);
             let own = [c.r, c.g, c.b].map(|x| (x * 255.0) as u8);
-            for row in 0..8 {
+            for (row, pads) in l.pads.iter_mut().enumerate() {
                 let at = d.at.1 + row;
-                l.pads[row][k] = match clips::there(&self.set, t.id, at) {
+                pads[k] = match clips::there(&self.set, t.id, at) {
                     _ if self.launcher.takes(t.id, at) => {
                         if blink {
                             [255, 0, 20]
@@ -386,10 +386,10 @@ impl App {
                 };
             }
         }
-        for row in 0..8 {
+        for (row, light) in l.scenes.iter_mut().enumerate() {
             let scene = self.set.scenes.get(d.at.1 + row).map(|s| s.id);
             let any = scene.is_some_and(|s| self.set.tracks.iter().any(|t| t.slots.iter().any(|x| x.scene == s)));
-            l.scenes[row] = if any { [0, 90, 20] } else { OFF };
+            *light = if any { [0, 90, 20] } else { OFF };
         }
         l
     }

@@ -254,10 +254,10 @@ fn link(t: &mut Track, now: &HashMap<u64, u64>) {
         From::Out(x, k) => to(x).map_or(From::Main, |x| From::Out(x, k)),
         f => f,
     };
-    t.from = from(t.from);
     if let Instrument::Gear { hear, .. } = &mut t.instrument {
         *hear = hear.map(from);
     }
+    t.from = from(t.from);
     t.sends.retain_mut(|s| to(s.to).map(|x| s.to = x).is_some());
     let stays = |g: &mut Target| match g {
         Target::Send { to: x } => to(*x).map(|n| *x = n).is_some(),
