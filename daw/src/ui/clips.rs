@@ -1042,7 +1042,7 @@ impl App {
                     .step(0.01_f32)
                     .width(140)
                     .on_release(Message::Released)
-                    .style(fader(VIOLET())),
+                    .style(either_way(VIOLET(), (self.set.crossfade + 1.0) / 2.0)),
                 text(on(1)).size(12).font(SANS).color(ROSE()),
             ]
             .spacing(8)

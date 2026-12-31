@@ -190,7 +190,7 @@ fn pitch_row<'a>(part: &AudioPart, color: iced::Color) -> Element<'a, Message> {
             .shows(|v| format!("{v:+.0} semitones"))
             .step(1.0_f32)
             .on_release(Message::Released)
-            .style(fader(color))
+            .style(either_way(color, (part.transpose + 24.0) / 48.0))
             .width(200);
         let now = match part.transpose.round() as i32 {
             0 => "As it was".into(),

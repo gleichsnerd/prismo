@@ -302,6 +302,8 @@ impl App {
         // Nor is one lot of them a choice, or a handful something to search.
         let choice = !few && !all && groups.len() > 1;
         let many = choice || !few && !all && specs.len() > 16;
+        // The way to all that can be done with it, beside its name.
+        let studio = self.view != View::Studio && !matches!(t.instrument, crate::model::Instrument::Plugin { .. });
         let head = row![
             container(Space::new()).width(10).height(10).style(fill(col)),
             text(&t.name).size(14).font(SANS).color(TEXT()),
@@ -310,6 +312,7 @@ impl App {
                 .text_size(12)
                 .padding([4, 7])
                 .style(picker),
+            studio.then(|| small("Open in Studio", false, BLUE(), Message::SetView(View::Studio))),
             choice.then(|| tip(
                 {
                     use crate::ui::tips::{Nth, plain_group};
@@ -450,7 +453,7 @@ impl App {
                             .shows(say::percent)
                             .step(0.01_f32)
                             .on_release(Message::Released)
-                            .style(fader(AMBER()))
+                            .style(either_way(AMBER(), (v + 1.0) / 2.0))
                             .width(90),
                     )
                     .push(text(say::percent(v)).size(11).font(MONO).width(38))
@@ -680,7 +683,6 @@ impl App {
             return r.into();
         }
         if self.view != View::Studio {
-            r = r.push(small("Open in Studio", false, VIOLET(), Message::SetView(View::Studio)));
             r = r.push(small("+ Layer", false, AMBER(), Message::AddLayer(id)));
         }
         r = r.push(small("Save this sound", false, MINT(), Message::KeepSound(Some(id))));

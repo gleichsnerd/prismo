@@ -168,6 +168,7 @@ impl App {
                 dim("Snap to"),
                 tip(snap, "What clips line up with as you move them. Hold Alt to move freely", "", Position::Bottom),
                 Space::new().width(Fill),
+                dim("Zoom"),
                 super::arrange::small("-", false, VIOLET(), Message::Zoom { factor: 0.8, anchor: self.scroll }),
                 super::arrange::small("+", false, VIOLET(), Message::Zoom { factor: 1.25, anchor: self.scroll }),
             ]
@@ -504,7 +505,7 @@ fn volume_and_pan<'a>(t: &Track) -> Element<'a, Message> {
         .shows(super::say::side)
         .step(0.01_f32)
         .on_release(Message::Released)
-        .style(fader(color))
+        .style(either_way(color, (t.pan + 1.0) / 2.0))
         .width(52);
     let set_to = if t.volume <= -60.0 { "Silent".into() } else { format!("{:+.1}", t.volume) };
     row![

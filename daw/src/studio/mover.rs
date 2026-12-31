@@ -368,18 +368,16 @@ pub fn dials(inst: &Instrument, to: To) -> Vec<Dial> {
         f if PITCH.contains(&to.dest) => format!("{:+.1} semitones", f * SEMITONES),
         f => format!("{:+.0}%", f * to.dial * 100.0),
     };
-    let mut v = vec![Dial {
-        name: "How far",
-        at: ((far / to.most + 1.0) / 2.0).clamp(0.0, 1.0),
-        says,
-        about: "How far it goes from where the dial is. Left of the middle, it goes the other way",
-    }];
+    let about = "How far it goes from where the dial is. Left of the middle, it goes the other way";
+    let at_far = ((far / to.most + 1.0) / 2.0).clamp(0.0, 1.0);
+    let mut v = vec![Dial { from: 0.5, ..Dial::new("How far", at_far, says, about) }];
     match mover(inst, to) {
         Mover::Round(l) => {
             let sync = at(inst, &format!("lfo{l}_sync"));
             let mut speed = speed_dial(inst, l, quick(to));
             if let Some(p) = spec(inst, &format!("lfo{l}_sync")).filter(|_| sync > 0.5) {
                 speed.at = (15.0 - sync) / 14.0;
+                speed.places = 15;
                 speed.says = format!("{} note", p.show(sync)).replace("BAR note", "bar").replace("bar note", "bar");
             }
             let mut rise = plain(inst, &format!("lfo{l}_rise"), "Creep in", "How long each note waits before it moves");

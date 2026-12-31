@@ -258,6 +258,26 @@ pub fn fader(accent: Color) -> impl Fn(&Theme, slider::Status) -> slider::Style 
     }
 }
 
+/// The same for what goes either way from its middle: lit from there to where it is. `at` is how far
+/// along it is, 0 .. 1.
+pub fn either_way(accent: Color, at: f32) -> impl Fn(&Theme, slider::Status) -> slider::Style {
+    move |theme, status| {
+        let mut s = fader(accent)(theme, status);
+        let rest = hair(0.16);
+        // Each side of the handle is a line of its own, and the middle's somewhere along one of them.
+        let side = |a: Color, b: Color, turn: f32| {
+            let line = iced::gradient::Linear::new(iced::Degrees(90.0)).add_stop(0.0, a).add_stop(turn, a);
+            Background::Gradient(line.add_stop((turn + 0.001).min(1.0), b).add_stop(1.0, b).into())
+        };
+        s.rail.backgrounds = match at - 0.5 {
+            d if d > 0.01 => (side(rest, accent, 0.5 / at), Background::Color(rest)),
+            d if d < -0.01 => (Background::Color(rest), side(accent, rest, -d / (1.0 - at))),
+            _ => (Background::Color(rest), Background::Color(rest)),
+        };
+        s
+    }
+}
+
 /// Small quiet words: what something's for, or what it's set to.
 pub fn dim<'a>(words: impl iced::widget::text::IntoFragment<'a>) -> iced::widget::Text<'a> {
     iced::widget::text(words).size(11).font(SANS).color(DIM())

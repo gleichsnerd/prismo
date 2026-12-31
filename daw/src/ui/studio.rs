@@ -29,6 +29,11 @@ use crate::studio::{self, Dial, Looped, Page, Tune, effects, mover, osc, recorde
 use crate::tape::{LAYERS, Layer, Tape};
 use crate::waveform::{self, Change, Table};
 
+/// As wide as a window has to be for all that a wave can be to go on one line.
+const WIDE: f32 = 1440.0;
+/// How many ways of going there and back there are: in a small window they're a list.
+const LISTED: usize = 5;
+
 /// A blend being made: the sounds in its corners, and where the light is.
 #[derive(Clone, Debug)]
 pub struct Blend {
@@ -1290,7 +1295,12 @@ impl App {
         };
         let c = hue(page);
         let mut pages = column![];
+        let mut part = 0;
         for p in studio::pages(&t.instrument) {
+            if p.part() != std::mem::replace(&mut part, p.part()) {
+                let line = container(Space::new()).width(Fill).height(1).style(fill(hair(0.12)));
+                pages = pages.push(container(line).padding([9, 15]));
+            }
             pages = pages.push(page_name(*p, *p == page, Message::StudioPage(*p)));
         }
         if self.studio.machine.going && page != Page::Tape {
@@ -1394,6 +1404,7 @@ impl App {
                     && shaping.is_none()
                     && self.studio.taking.is_none()
                     && matches!(t.instrument, Instrument::Prism { .. })
+                    && self.size.0 < WIDE
                     && recorded::from(&t.instrument, o) == recorded::From::Table =>
             {
                 column![row![Space::new().width(Fill), self.morph_to(t)], picture].into()
@@ -1416,11 +1427,7 @@ impl App {
             (Page::Motion, _) => self.also_moving(t),
             (_, Some(to)) => Some(self.mover(t, to, c)),
             (Page::Wave, None) if matches!(t.instrument, Instrument::Prism { .. }) => Some(
-                text("Nothing here can move while the recording's played as it is")
-                    .size(14)
-                    .font(SANS)
-                    .color(GREY)
-                    .into(),
+                container(label("Nothing here can move while the recording's played as it is")).padding([8, 0]).into(),
             ),
             _ => None,
         };
@@ -1431,7 +1438,7 @@ impl App {
                     .then(|| self.which_filter(t, c)),
             )
             .push((page == Page::Effects).then(|| self.which_effect(t, c)))
-            .push(text(self.about(t, page)).size(14).font(SANS).color(GREY))
+            .push(label(self.about(t, page)))
             .push(Space::new().width(Fill))
             .push(self.studio_kinds(t, page))
             .align_y(Alignment::Center);
@@ -1477,7 +1484,7 @@ impl App {
     fn which_wave(&self, t: &Track, c: Color) -> Element<'_, Message> {
         let ask = Message::StudioWave;
         let now = self.osc();
-        let mut r = row![text("Wave").size(14).font(SANS).color(GREY)].spacing(6).align_y(Alignment::Center);
+        let mut r = row![label("Wave")].spacing(6).align_y(Alignment::Center);
         for (o, name) in studio::waves::NAMES.iter().enumerate().filter(|x| studio::waves::there(&t.instrument, x.0)) {
             r = r.push(letter(name, o == now, c, ask(WaveDo::Of(o))));
         }
@@ -1487,7 +1494,7 @@ impl App {
                 .push(Space::new().width(2))
                 .push(more.then(|| word_in("Add another", WHITE, ask(WaveDo::Another))))
                 .push((more && now > 0).then(|| Space::new().width(4)))
-                .push((now > 0).then(|| word_in("Take it out", GREY, ask(WaveDo::TakeOut))));
+                .push((now > 0).then(|| word_in("Take it out", SOFT, ask(WaveDo::TakeOut))));
         }
         container(r).padding(iced::Padding::ZERO.right(20)).into()
     }
@@ -1510,7 +1517,7 @@ impl App {
         });
         let pick = pick.named("Morph to").text_size(14).padding([4, 6]).width(150).menu_height(320);
         row![
-            text("Morph to").size(14).font(SANS).color(GREY),
+            label("Morph to"),
             super::tips::tip(
                 pick.style(plain(WHITE)).menu_style(drop),
                 "Another table for its waves to turn into, as far as the Morph dial says",
@@ -1530,14 +1537,14 @@ impl App {
         if studio::two_filters(&t.instrument) {
             let (now, beside) = (self.part(Page::Light), studio::at(&t.instrument, "route") > 0.5);
             r = r
-                .push(text("Filter").size(14).font(SANS).color(GREY))
+                .push(label("Filter"))
                 .push(row![
                     letter("1", now == 0, c, ask(FilterDo::Of(0))),
                     letter("2", now == 1, c, ask(FilterDo::Of(1)))
                 ])
                 .push(word("In a row", !beside, c, ask(FilterDo::Beside(false))))
                 .push(word("Side by side", beside, c, ask(FilterDo::Beside(true))))
-                .push((now == 1).then(|| word_in("Take it out", GREY, ask(FilterDo::TakeOut))));
+                .push((now == 1).then(|| word_in("Take it out", SOFT, ask(FilterDo::TakeOut))));
         } else {
             r = r.push(word_in("Add another filter", WHITE, ask(FilterDo::Another)));
         }
@@ -1647,7 +1654,7 @@ impl App {
     /// Everything else that moves by itself, to go to.
     fn also_moving(&self, t: &Track) -> Option<Element<'_, Message>> {
         let i = &t.instrument;
-        let mut r = row![container(text("Also moving").size(14).font(SANS).color(GREY)).padding([7, 0])].spacing(20);
+        let mut r = row![container(label("Also moving")).padding([7, 0])].spacing(20);
         let mut any = false;
         let mut seen = vec![];
         for page in [Page::Wave, Page::Light, Page::Shape, Page::Space, Page::Effects] {
@@ -1691,21 +1698,23 @@ impl App {
             r
         };
         let says = if narrow { format!("{} moved by", to.name) } else { format!("What moves {}", to.name) };
-        let says = text(says).size(14).font(SANS).color(GREY);
+        let gap = if narrow { 10 } else { 24 };
+        let says = label(says);
         if waves && mover::only_one(&t.instrument, o) {
-            let why = text("nothing can: it needs another wave to go to").size(14).font(SANS).color(GREY);
+            let why = label("nothing can: it needs another wave to go to");
             return container(row![says, why].spacing(20)).padding([7, 0]).into();
         }
-        // In a small window there isn't room for all of it: the dial's own little wave says which.
-        let ways = mover::ways(&t.instrument, to);
-        let says = (!narrow || ways.is_empty()).then_some(says);
+        // In a small window there isn't room for all of them side by side: they're a list.
+        let mut ways = mover::ways(&t.instrument, to);
+        let listed = (narrow && ways.len() > LISTED).then(|| self.ways_list(ways.drain(..LISTED).collect()));
         let line = row![]
             .push(says)
             .push(words(mover::movers(&t.instrument, to)))
             .push(Space::new().width(Fill))
+            .push(listed)
             .push(words(ways))
             .push(mover::lfo(&t.instrument, to).map(|l| self.draw_it(t, l, c)))
-            .spacing(if narrow { 10 } else { 24 })
+            .spacing(gap)
             .align_y(Alignment::Center);
         // While they're drawn on in a small window, the waves need the room more.
         let mut dials = mover::dials(&t.instrument, to);
@@ -1725,6 +1734,20 @@ impl App {
         ]
         .push((fill > 0).then(|| Space::new().width(iced::Length::FillPortion(fill as u16))));
         column![line, dials].spacing(4).into()
+    }
+
+    /// The ways something goes there and back, as a list.
+    fn ways_list(&self, all: Vec<mover::Word>) -> Element<'_, Message> {
+        let now = all.iter().find(|w| w.2).map(|w| Choice(w.0.into()));
+        let names: Vec<Choice> = all.iter().map(|w| Choice(w.0.into())).collect();
+        let about = all.first().map_or("", |w| w.1);
+        let pick = pick_list(names, now, move |n: Choice| {
+            let way = all.iter().find(|w| w.0 == n.0).filter(|w| !w.2);
+            way.map_or(Message::Noop, |w| Message::StudioMover(w.1, w.3.clone()))
+        });
+        let pick = pick.named("How it goes").placeholder("Drawn").text_size(14).padding([4, 6]).width(108);
+        let pick = pick.style(plain(WHITE)).menu_style(drop);
+        super::tips::tip(pick, about, "", iced::widget::tooltip::Position::Top)
     }
 
     /// The word that has a way of moving drawn by hand.
@@ -1759,7 +1782,7 @@ impl App {
                 .menu_height(420)
                 .style(plain(WHITE))
                 .menu_style(drop),
-            text("on").size(14).font(SANS).color(GREY),
+            label("on"),
             pick_list(tracks, Some(Named(id, t.name.clone())), |n| Message::SelectTrack(n.0))
                 .named("Track")
                 .text_size(14)
@@ -1777,7 +1800,7 @@ impl App {
             .text_size(14)
             .padding([4, 0])
             .width(112)
-            .style(plain(GREY))
+            .style(plain(SOFT))
             .menu_style(drop),
         ]
         .spacing(12)
@@ -1800,7 +1823,7 @@ impl App {
             if s.zones.is_empty() {
                 r = r.push(super::tips::tip(
                     row![
-                        text("Its note").size(14).font(SANS).color(GREY),
+                        label("Its note"),
                         pick_list(notes, Some(now), move |n| {
                             let k = (24..=96).find(|k| super::roll::key_name(*k) == n).unwrap_or(60);
                             Message::SampleNote(id, k)
@@ -1821,8 +1844,8 @@ impl App {
             }
             r = r.push(word("Keep going while held", s.hold, hue(Page::Recording), Message::SampleHold(id)));
         }
-        r.push(as_it_came(t).map(|_| word("Put it back", false, GREY, Message::PutBack(id))))
-            .push(word("Surprise me", false, GREY, Message::Surprise(id)))
+        r.push(as_it_came(t).map(|_| word("Put it back", false, SOFT, Message::PutBack(id))))
+            .push(word("Surprise me", false, SOFT, Message::Surprise(id)))
             .push(word_in("Save this sound", WHITE, Message::KeepSound(Some(id))))
             .spacing(20)
             .into()
@@ -1845,6 +1868,8 @@ impl App {
             let from = recorded::from(&t.instrument, self.osc());
             if from.recorded() {
                 r = r.push(self.wave_sample(t, narrow));
+            } else if self.size.0 >= WIDE {
+                r = r.push(self.morph_to(t)).push(gap());
             }
             for (name, on, v) in recorded::ways(&t.instrument, self.osc()) {
                 r = r.push(word(name, on, c, Message::StudioSet(v)));
@@ -1855,8 +1880,11 @@ impl App {
         }
         for (i, (name, on, values)) in kinds(&t.instrument, page, self.part(page)).into_iter().enumerate() {
             // Motion's are two lots: what it moves, and how.
+            if page == Page::Motion && i == 0 {
+                r = r.push(label("It moves"));
+            }
             if page == Page::Motion && i == studio::MOVES.len() {
-                r = r.push(gap());
+                r = r.push(gap()).push(label("How"));
             }
             r = r.push(word(name, on, c, Message::StudioSet(values)));
         }
@@ -1865,6 +1893,7 @@ impl App {
                 let ask = Message::StudioEffect;
                 let (all, now) = (effects::chain(i), self.part(page));
                 let on = studio::at(i, &format!("fx{now}_place"));
+                r = r.push(label("On"));
                 for (name, x, _) in effects::PLACES {
                     r = r.push(word(name, on == x, c, ask(EffectDo::On(x))));
                 }
@@ -1875,7 +1904,7 @@ impl App {
                 if all.last() != Some(&now) {
                     r = r.push(word_in("Later", WHITE, ask(EffectDo::Later)));
                 }
-                r = r.push(word_in("Take it out", GREY, ask(EffectDo::TakeOut)));
+                r = r.push(word_in("Take it out", SOFT, ask(EffectDo::TakeOut)));
             }
             (Page::Motion, _) => r = r.push(self.draw_it(t, 1, c)),
             (Page::Wave, i @ Instrument::Prism { .. }) if !recorded::from(i, self.osc()).recorded() => {
@@ -2081,7 +2110,7 @@ impl App {
             let name: String = z.name.chars().take(22).collect();
             w = w.push(text(name).size(14).font(SANS).color(WHITE)).push(super::tips::tip(
                 row![
-                    text("Its note").size(14).font(SANS).color(GREY),
+                    label("Its note"),
                     pick_list(notes, Some(now), move |n| {
                         let k = (0..=127).find(|k| super::roll::key_name(*k) == n).unwrap_or(60);
                         Message::Zone(ZoneDo::Note(i, k))
@@ -2100,8 +2129,8 @@ impl App {
                 iced::widget::tooltip::Position::Bottom,
             ));
             if r.zones.len() > 1 {
-                w = w.push(word("Remove", false, GREY, Message::Zone(ZoneDo::Remove(i))));
-                w = w.push(word("Share out the keys", false, GREY, Message::Zone(ZoneDo::Spread)));
+                w = w.push(word("Remove", false, SOFT, Message::Zone(ZoneDo::Remove(i))));
+                w = w.push(word("Share out the keys", false, SOFT, Message::Zone(ZoneDo::Spread)));
             }
             // Only where two are on one note is there anything to say about it.
             let key = |z: &crate::model::Zone| z.note.round() as i32;
@@ -2239,10 +2268,10 @@ impl App {
             tunes = tunes.push(word(tune.name(), on, c, Message::StudioTune((!on).then_some(*tune))));
         }
         let says = if self.playing { "Your song's playing" } else { "Play for me" };
-        let tunes = column![text(says).size(13).font(SANS).color(GREY), tunes];
+        let tunes = column![label(says), tunes];
         row![]
             .push(self.neon_keys(c))
-            .push((!self.piano_on()).then(|| word("Show the keys", false, GREY, Message::TogglePiano)))
+            .push((!self.piano_on()).then(|| word("Show the keys", false, SOFT, Message::TogglePiano)))
             .push((!self.piano_on()).then(|| Space::new().width(Fill)))
             .push(tunes)
             .push(self.sampler_button())
@@ -2261,12 +2290,9 @@ impl App {
             _ => return studio::dials(&t.instrument, page, self.part(page)),
         }
         let share = studio::shares(self.studio.blend.as_ref().map_or((0.0, 0.0), |b| b.at));
-        [0, 1, 2, 3].map(|i| Dial {
-            name: ["Top left", "Top right", "Bottom left", "Bottom right"][i],
-            at: share[i],
-            says: format!("{:.0}%", share[i] * 100.0),
-            about: "How much of this corner's sound there is",
-        })
+        let corners = ["Top left", "Top right", "Bottom left", "Bottom right"];
+        let about = "How much of this corner's sound there is";
+        [0, 1, 2, 3].map(|i| Dial::new(corners[i], share[i], format!("{:.0}%", share[i] * 100.0), about))
     }
 
     fn tape_dials(&self) -> [Dial; 4] {
@@ -2279,7 +2305,7 @@ impl App {
             v if (v - 0.25).abs() < 0.003 => "Quarter".into(),
             v => format!("{v:.2} times"),
         };
-        let dial = |name, at, says, about| Dial { name, at, says, about };
+        let dial = Dial::new;
         [
             dial("Speed", ((m.speed.log2() + 2.0) / 3.0).clamp(0.0, 1.0), speed, "Slower is lower, faster is higher"),
             dial("Wobble", m.tape.wobble, share(m.tape.wobble), "A tired machine that can't keep its speed"),

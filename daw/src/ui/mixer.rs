@@ -53,7 +53,9 @@ impl App {
         let chosen = self.track == Some(id);
         let above = column![
             container(Space::new()).height(2).width(Fill).style(lit(color, chosen)),
-            column![self.name_plate(t), dim(kind_of(t)), self.goes_to(t)].spacing(3).align_x(Alignment::Center),
+            column![self.name_plate(t), dim(kind_of(t)).wrapping(Wrapping::None), self.goes_to(t)]
+                .spacing(3)
+                .align_x(Alignment::Center),
             dim("Effects"),
             self.effects_of(t),
             self.sends_of(t),
@@ -228,7 +230,7 @@ impl App {
             .shows(super::say::early_or_late)
             .step(1.0_f32)
             .on_release(Message::Released)
-            .style(fader(BLUE()));
+            .style(either_way(track_color(t.color), (t.shift / MOST_SHIFT + 1.0) / 2.0));
         let about = "Play this track a little earlier (left) or later (right). Double-click: as it's written";
         let now = text(super::say::early_or_late(t.shift)).size(11).font(MONO).color(DIM());
         let timing = super::tips::tip(timing, about, "", Position::Bottom);
@@ -256,7 +258,7 @@ impl App {
             .shows(super::say::side)
             .step(0.01_f32)
             .on_release(Message::Released)
-            .style(fader(color));
+            .style(either_way(color, (t.pan + 1.0) / 2.0));
         let volume = vertical_slider(-60.0..=6.0, t.volume, move |v| Message::Volume(id, v))
             .rests(t.usual_volume())
             .named("Volume")
@@ -301,7 +303,16 @@ impl App {
 
 fn kind_of(t: &Track) -> String {
     match t.kind {
-        Kind::Instrument => t.sound(),
+        // One line of it: "Growling bass" says enough without "Bass" before it.
+        Kind::Instrument => {
+            let sound = t.sound();
+            let name = sound.rsplit(" · ").next().unwrap_or(&sound);
+            if name.chars().count() <= 17 {
+                name.into()
+            } else {
+                format!("{}…", name.chars().take(16).collect::<String>().trim_end())
+            }
+        }
         Kind::Audio => "Audio".into(),
         Kind::Group => "Group".into(),
         Kind::Return => "Shared effect".into(),

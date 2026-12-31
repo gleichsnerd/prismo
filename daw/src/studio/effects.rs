@@ -90,7 +90,7 @@ pub fn dials(inst: &Instrument, n: usize) -> Vec<(usize, Dial)> {
         let p = &d.params[PARTS.iter().position(|p| *p == what).unwrap_or(2) - 1];
         let v = at(inst, &id);
         let says = devices::instead_inside(inst, &id).unwrap_or_else(|| p.show(v));
-        (number(k), Dial { name: p.label.as_str(), at: p.to_norm(v), says, about: about(&p.label) })
+        (number(k), Dial::new(p.label.as_str(), p.to_norm(v), says, about(&p.label)).of(p))
     };
     controls(d).into_iter().enumerate().map(dial).collect()
 }

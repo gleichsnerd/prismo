@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use iced::mouse::{self, Button, Cursor, Interaction};
 use iced::widget::canvas::{self, Action, Event, Frame, Geometry, LineCap, LineDash, LineJoin, Path, Stroke, Text};
-use iced::widget::{Space, container, row, text, tooltip};
+use iced::widget::{Space, column, container, row, text, tooltip};
 use iced::{
     Alignment, Background, Border, Color, Element, Point, Rectangle, Renderer, Shadow, Size, Theme, Vector, alignment,
     color,
@@ -21,6 +21,8 @@ use crate::studio::{Dial, Page};
 pub const NIGHT: Color = color!(0x040508);
 pub const WHITE: Color = color!(0xf3f6ff);
 pub const GREY: Color = color!(0x8d95aa);
+/// What can be pressed and isn't chosen: brighter than what's only there to be read.
+pub const SOFT: Color = color!(0xc4cad8);
 pub const RED: Color = color!(0xff3148);
 
 /// A page's colour.
@@ -130,12 +132,17 @@ pub fn say(f: &mut Frame, words: impl Into<String>, at: Point, color: Color, siz
 /// A word that does something: lit if it's what's chosen.
 pub fn word<'a>(label: impl text::IntoFragment<'a>, on: bool, c: Color, m: Message) -> Element<'a, Message> {
     let on = (on || super::tips::stays(&m)).then_some(on);
-    said(label, if on == Some(true) { c } else { GREY }, on, 0, m)
+    said(label, if on == Some(true) { c } else { SOFT }, on, 0, m)
+}
+
+/// What the words after it are about. It's only to be read, so it's smaller and dimmer than they are.
+pub fn label<'a>(words: impl text::IntoFragment<'a>) -> text::Text<'a> {
+    text(words).size(12).font(SANS).color(GREY)
 }
 
 /// A letter to press: with room round it, or there'd be nothing to hit.
 pub fn letter<'a>(label: &'a str, on: bool, c: Color, m: Message) -> Element<'a, Message> {
-    said(label, if on { c } else { GREY }, Some(on), 9, m)
+    said(label, if on { c } else { SOFT }, Some(on), 9, m)
 }
 
 /// The same in a colour of its own.
@@ -173,7 +180,7 @@ fn bare(c: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
 /// A page's name in the list down the side, with a light beside the one that's open.
 pub fn page_name<'a>(p: Page, on: bool, m: Message) -> Element<'a, Message> {
     let c = hue(p);
-    let light = container(Space::new()).width(2).height(20).style(move |_: &Theme| container::Style {
+    let light = container(Space::new()).width(2).height(30).style(move |_: &Theme| container::Style {
         background: on.then_some(Background::Color(c)),
         border: Border { radius: 1.0.into(), ..Border::default() },
         shadow: Shadow {
@@ -183,10 +190,11 @@ pub fn page_name<'a>(p: Page, on: bool, m: Message) -> Element<'a, Message> {
         },
         ..container::Style::default()
     });
-    let b = button(row![light, text(p.name()).size(16).font(SANS)].spacing(13).align_y(Alignment::Center))
-        .padding([8, 0])
+    let name = column![text(p.name()).size(16).font(SANS), text(p.what()).size(11).font(SANS).color(GREY)];
+    let b = button(row![light, name].spacing(13).align_y(Alignment::Center))
+        .padding([5, 0])
         .width(iced::Fill)
-        .style(bare(if on { WHITE } else { GREY }));
+        .style(bare(if on { WHITE } else { SOFT }));
     // The open page says what it's for already, over its picture.
     if on { b.on(true).on_press(m).into() } else { super::tips::explained(b, m, tooltip::Position::Right) }
 }
@@ -198,7 +206,7 @@ pub fn plain(c: Color) -> impl Fn(&Theme, pick_list::Status) -> pick_list::Style
         pick_list::Style {
             text_color: if over { WHITE } else { c },
             placeholder_color: if over { WHITE } else { c },
-            handle_color: GREY,
+            handle_color: SOFT,
             background: Background::Color(Color::TRANSPARENT),
             border: Border {
                 color: if over { hair(0.22) } else { Color::TRANSPARENT },
@@ -359,8 +367,18 @@ impl canvas::Program<Message> for Fader {
         });
         thin(&mut f, Point::new(0.0, y), Point::new(w, y), hair(if on { 0.3 } else { 0.16 }));
         let x = self.dial.at * w;
-        if x > 1.0 {
-            let p = Path::line(Point::new(1.0, y), Point::new(x, y));
+        // One with a few places shows them; one that goes either way from somewhere is lit from there.
+        let places = self.dial.places;
+        for k in 0..places {
+            let at = (k as f32 / (places - 1).max(1) as f32 * w).clamp(2.0, w - 2.0);
+            f.fill(&Path::circle(Point::new(at, y), 2.4), if on { GREY } else { alpha(GREY, 0.6) });
+        }
+        let from = self.dial.from * w;
+        if from > 1.0 && places == 0 {
+            thin(&mut f, Point::new(from, y - 5.0), Point::new(from, y + 5.0), hair(0.4));
+        }
+        if (x - from).abs() > 1.0 && places == 0 {
+            let p = Path::line(Point::new(from.max(1.0), y), Point::new(x.max(1.0), y));
             for (more, a) in [(13.0, 0.06), (8.0, 0.1), (4.0, 0.2)] {
                 f.stroke(&p, round(alpha(self.hue, a), 2.0 + more));
             }

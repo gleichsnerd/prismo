@@ -252,6 +252,7 @@ impl App {
                 .shows(say::percent)
                 .step(0.01_f32)
                 .on_release(Message::Released)
+                .style(either_way(AMBER(), (route.depth + 1.0) / 2.0))
                 .width(90);
             let line = row![
                 text(timeline::target_name(&self.set, track, &route.target))

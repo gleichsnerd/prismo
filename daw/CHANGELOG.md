@@ -2,6 +2,13 @@
 
 ## 0.3.0
 
+- Easier to find your way round. In the Studio, each page says what it's for under its name, and they're in three
+  lots: the sound, what's done to it, and ways to play with it. What can be pressed is brighter than what's only
+  there to be read, and a small window says what's moving a dial, where it left that out.
+- What goes either way from its middle (pan, a track's timing, Twist, Bias, How far) is lit from the middle, so it's
+  dark while it does nothing: it used to look half turned up. Dials with only a few places show them.
+- Open in Studio is beside a sound's name, the zoom buttons say Zoom, and the mixer's strips line up whatever their
+  sounds are called.
 - One table can turn into another, on the Studio's Wave page: Morph to, over the picture, chooses a second one (ready
   made, or what another of the sound's waves has), and the Morph dial goes from the first to it. It can move by itself
   as any dial can, so a voice becomes a bell as a note goes on.

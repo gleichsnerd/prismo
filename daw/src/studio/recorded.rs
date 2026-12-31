@@ -117,18 +117,13 @@ pub(super) fn dials(inst: &Instrument, o: usize) -> Option<Vec<Dial>> {
             let half = |what: &str| (at(inst, &id(what)) + 1.0) / 2.0;
             Some(vec![
                 share(inst, &id("position"), "Place", "Where in the recording the pieces come from"),
-                Dial {
-                    name: "Grain",
-                    at: half("warp"),
-                    says: format!("{ms:.0} ms"),
-                    about: "How long each piece is: short is grit, long is mist",
-                },
-                Dial {
-                    name: "Crowd",
-                    at: half("warp2"),
-                    says: format!("{many:.0} a second"),
-                    about: "How many pieces there are",
-                },
+                Dial::new(
+                    "Grain",
+                    half("warp"),
+                    format!("{ms:.0} ms"),
+                    "How long each piece is: short is grit, long is mist",
+                ),
+                Dial::new("Crowd", half("warp2"), format!("{many:.0} a second"), "How many pieces there are"),
                 Dial {
                     says: percent(at(inst, &id("blend"))),
                     ..plain(inst, &id("blend"), "Scatter", "How far from its place each piece may come")

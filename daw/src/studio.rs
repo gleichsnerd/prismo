@@ -64,6 +64,33 @@ impl Page {
             Page::Tape => "Tape",
         }
     }
+    /// What it is in a few words, under its name.
+    pub fn what(self) -> &'static str {
+        match self {
+            Page::Wave => "What it's made of",
+            Page::Recording => "What it's made of",
+            Page::Hit => "The drum itself",
+            Page::Light => "Bright or dark",
+            Page::Shape => "How a note goes",
+            Page::Motion => "Moves by itself",
+            Page::Space => "Echo and room",
+            Page::Effects => "All of them",
+            Page::Blend => "Between sounds",
+            Page::Body => "What rings",
+            Page::Tones => "Tones that bend",
+            Page::Keys => "A sound a key",
+            Page::Player => "Plays for you",
+            Page::Tape => "Loop and layer",
+        }
+    }
+    /// Which part of making a sound it belongs to: the sound, what's done to it, or playing with it.
+    pub fn part(self) -> usize {
+        match self {
+            Page::Space | Page::Effects => 1,
+            Page::Blend | Page::Player | Page::Tape => 2,
+            _ => 0,
+        }
+    }
     /// What it's for, said over its picture.
     pub fn about(self) -> &'static str {
         match self {
@@ -115,6 +142,20 @@ pub struct Dial {
     pub at: f32,
     pub says: String,
     pub about: &'static str,
+    /// Where nothing is: it's lit from there to where it's turned.
+    pub from: f32,
+    /// How many places it has, if it only goes to a few (0: anywhere).
+    pub places: usize,
+}
+
+impl Dial {
+    pub(crate) fn new(name: &'static str, at: f32, says: String, about: &'static str) -> Dial {
+        Dial { name, at, says, about, from: 0.0, places: 0 }
+    }
+    /// Of one of the engine's controls: it rests and stops where that does.
+    fn of(self, p: &crate::params::ParamSpec) -> Dial {
+        Dial { from: p.middle().unwrap_or(0.0), places: if p.stepped() { p.choices.len() } else { 0 }, ..self }
+    }
 }
 
 // What the engine's numbers mean (prismo_engine.h).
@@ -152,7 +193,7 @@ pub fn track_space(devices: &[crate::model::Device]) -> [Dial; 4] {
             return echo_time_dial(v);
         }
         let v = v.unwrap_or(0.0);
-        Dial { name: words[i].0, at: v, says: percent(v), about: words[i].1 }
+        Dial::new(words[i].0, v, percent(v), words[i].1)
     })
 }
 
@@ -181,11 +222,11 @@ fn one(id: impl Into<String>, v: f32) -> Values {
 
 /// A dial that's one of the engine's controls.
 fn plain(inst: &Instrument, id: &str, name: &'static str, about: &'static str) -> Dial {
-    let Some(p) = spec(inst, id) else { return Dial { name, at: 0.0, says: String::new(), about } };
+    let Some(p) = spec(inst, id) else { return Dial::new(name, 0.0, String::new(), about) };
     let v = at(inst, id);
     // A share of something reads as one.
     let says = if p.unit.is_empty() && p.min == 0.0 && p.max == 1.0 { percent(v) } else { p.show(v) };
-    Dial { name, at: p.to_norm(v), says, about }
+    Dial::new(name, p.to_norm(v), says, about).of(p)
 }
 
 fn percent(x: f32) -> String {
@@ -290,7 +331,7 @@ fn echo_of(v: f32) -> usize {
 fn echo_time_dial(v: Option<f32>) -> Dial {
     let i = v.map_or(2, echo_of);
     let says = if v.is_some() { ECHOES[i].2 } else { "No echo" };
-    Dial { name: TIME.0, at: i as f32 / 5.0, says: says.into(), about: TIME.1 }
+    Dial { places: ECHOES.len(), ..Dial::new(TIME.0, i as f32 / 5.0, says.into(), TIME.1) }
 }
 
 /// Beats between a sound's echoes (its own, or for what has none, its track's).
@@ -309,7 +350,7 @@ pub fn track_space_value(i: usize, x: f32) -> f32 {
 
 fn effect_dial(inst: &Instrument, kind: i32, name: &'static str, about: &'static str) -> Dial {
     let mix = effect(inst, kind).map_or(0.0, |n| at(inst, &format!("fx{n}_mix")));
-    Dial { name, at: mix, says: percent(mix), about }
+    Dial::new(name, mix, percent(mix), about)
 }
 
 /// Where a chopped recording's pieces start, in seconds.
@@ -412,7 +453,7 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
                 plain(inst, &f("cutoff"), "Brightness", "How much light gets through"),
                 plain(inst, &f("reso"), "Edge", "A ring at the edge of the light"),
                 plain(inst, &f("drive"), "Grit", "Rougher and fuller"),
-                Dial { name: "Pluck", at: pluck, says: percent(pluck), about: "How far each note opens it" },
+                Dial::new("Pluck", pluck, percent(pluck), "How far each note opens it"),
             ];
             if !filtering(inst, pad) {
                 (d[0].at, d[0].says) = (1.0, "All of it".into());
@@ -428,7 +469,7 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
             let far = moving(inst);
             [
                 speed,
-                Dial { name: "How far", at: far, says: percent(far), about: "How much it moves" },
+                Dial::new("How far", far, percent(far), "How much it moves"),
                 {
                     let mut d = plain(inst, "lfo1_rise", "Creep in", "How long each note waits before it moves");
                     d.at = d.at.sqrt();
@@ -439,7 +480,7 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
         }
         Page::Effects => {
             let mut four = effects::dials(inst, pad).into_iter().map(|d| d.1);
-            let none = || Dial { name: "", at: 0.0, says: String::new(), about: "" };
+            let none = || Dial::new("", 0.0, String::new(), "");
             std::array::from_fn(|_| four.next().unwrap_or_else(none))
         }
         Page::Space => {
@@ -457,19 +498,19 @@ pub fn dials(inst: &Instrument, page: Page, pad: usize) -> [Dial; 4] {
             let pieces = chops(inst).len();
             [
                 if pieces > 0 {
-                    Dial {
-                        name: "Pieces",
-                        at: (pieces - 1) as f32 / (crate::mine::PIECES - 1) as f32,
-                        says: if pieces == 1 { "1 piece".into() } else { format!("{pieces} pieces") },
-                        about: "How many it's chopped into, a piece a key",
-                    }
+                    Dial::new(
+                        "Pieces",
+                        (pieces - 1) as f32 / (crate::mine::PIECES - 1) as f32,
+                        if pieces == 1 { "1 piece".into() } else { format!("{pieces} pieces") },
+                        "How many it's chopped into, a piece a key",
+                    )
                 } else {
-                    Dial {
-                        name: "Start",
-                        at: (start / len).clamp(0.0, 1.0),
-                        says: format!("{:.2} s", start),
-                        about: "Where in the recording a note starts",
-                    }
+                    Dial::new(
+                        "Start",
+                        (start / len).clamp(0.0, 1.0),
+                        format!("{:.2} s", start),
+                        "Where in the recording a note starts",
+                    )
                 },
                 plain(inst, "tune", "Tune", "Higher or lower"),
                 plain(inst, "glide", "Glide", "Slides from one note to the next"),

@@ -846,3 +846,29 @@ fn a_modular_is_played_by_voltage() {
     assert_eq!(prismo_daw::volts::ports(2).count(), 0);
     assert_eq!(prismo_daw::volts::ports(6).last(), Some(prismo_daw::volts::PORTS[1]));
 }
+
+/// Every page says what it's for before it's opened, and a dial's movement says whose it is, however
+/// small the window.
+#[test]
+fn the_studio_explains_itself() {
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetView(View::Studio));
+    let small = Size::new(1100.0, 700.0);
+    for size in [SIZE, small] {
+        let _ = app.update(Message::Resized(size));
+        let mut ui = Simulator::with_size(settings(), size, app.view());
+        for p in prismo_daw::studio::pages(&app.set.tracks[0].instrument) {
+            let (name, what) = (ui.find(p.name()), ui.find(p.what()));
+            assert!(name.is_ok() && what.is_ok(), "{}", p.name());
+            let foot = what.unwrap().bounds();
+            assert!(foot.y + foot.height < size.height - 30.0, "{} is off the bottom", p.name());
+        }
+    }
+    drive(&mut app, |ui| {
+        ui.click("Back and forth").unwrap();
+    });
+    let mut ui = Simulator::with_size(settings(), small, app.view());
+    assert!(ui.find("Wave moved by").is_ok() && ui.find("In time").is_ok() && ui.find("Draw it").is_ok());
+}

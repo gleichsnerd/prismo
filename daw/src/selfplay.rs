@@ -293,7 +293,7 @@ impl Player {
 
     pub fn dials(&self) -> [Dial; 4] {
         let d = self.at();
-        let say = |i: usize, name, says: String, about| Dial { name, at: d[i], says, about };
+        let say = |i: usize, name, says: String, about| Dial::new(name, d[i], says, about);
         let share = |x: f32| if x < 0.005 { "Off".to_string() } else { format!("{:.0}%", x * 100.0) };
         let many =
             |what: &str| if self.count() == 1 { format!("1 {what}") } else { format!("{} {what}s", self.count()) };

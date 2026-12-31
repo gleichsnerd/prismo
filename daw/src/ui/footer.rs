@@ -50,9 +50,12 @@ impl App {
             page("Wish", Tab::Script),
             page("History", Tab::History),
             page("Setup", Tab::Setup),
+            // Not a page of its own: it's for whichever's there.
+            container(iced::widget::Space::new()).width(1).height(14).style(fill(LINE())),
             quiet_at(show, false, VIOLET(), Message::TogglePanel, Position::Top),
         ]
         .spacing(4)
+        .align_y(Alignment::Center)
         .into()
     }
 

@@ -83,12 +83,12 @@ fn pitch(inst: &Instrument, o: usize) -> f32 {
 
 pub(super) fn thick(inst: &Instrument, o: usize) -> Dial {
     let (voices, detune) = (at(inst, &osc(o, "unison")).round(), at(inst, &osc(o, "detune")));
-    Dial {
-        name: "Thick",
-        at: if voices < 2.0 { 0.0 } else { ((detune - 4.0) / 36.0).clamp(0.02, 1.0) },
-        says: if voices < 2.0 { "One voice".into() } else { format!("{voices:.0} voices") },
-        about: "More copies of it, further out of tune",
-    }
+    Dial::new(
+        "Thick",
+        if voices < 2.0 { 0.0 } else { ((detune - 4.0) / 36.0).clamp(0.02, 1.0) },
+        if voices < 2.0 { "One voice".into() } else { format!("{voices:.0} voices") },
+        "More copies of it, further out of tune",
+    )
 }
 
 /// The first wave's last dial is the note under it, the others' is how high they are.
@@ -97,17 +97,14 @@ fn last(inst: &Instrument, o: usize) -> Dial {
         plain(inst, "sub_level", "Deep", "Adds the note an octave down")
     } else {
         let p = pitch(inst, o);
-        Dial {
-            name: "Pitch",
-            at: ((p / FAR + 1.0) / 2.0).clamp(0.0, 1.0),
-            says: match p as i32 {
-                0 => "The same".into(),
-                12 => "An octave up".into(),
-                -12 => "An octave down".into(),
-                n => format!("{n:+}"),
-            },
-            about: "How far above or below the first wave it is, in semitones",
-        }
+        let says = match p as i32 {
+            0 => "The same".into(),
+            12 => "An octave up".into(),
+            -12 => "An octave down".into(),
+            n => format!("{n:+}"),
+        };
+        let about = "How far above or below the first wave it is, in semitones";
+        Dial { from: 0.5, ..Dial::new("Pitch", ((p / FAR + 1.0) / 2.0).clamp(0.0, 1.0), says, about) }
     }
 }
 
