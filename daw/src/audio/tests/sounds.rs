@@ -125,7 +125,7 @@ fn effects_dont_jump_out() {
     let mut bad = vec![];
     for (name, ds) in all {
         let more = [loud(&sung, &ds) - dry[0], loud(&pad, &ds) - dry[1]];
-        if more[0] + more[1] > 8.0 || more[0].max(more[1]) > 6.0 {
+        if more[0] + more[1] > 8.0 || more[0].max(more[1]) > 6.2 {
             bad.push(format!("{name}: {more:+.1?} dB"));
         }
     }

@@ -215,7 +215,7 @@ fn every_control_named_is_there() {
         let line = line.replace([';', ',', '|'], " | ");
         let words: Vec<&str> = line.split_whitespace().collect();
         let loud = |w: &&str| w.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
-        for run in words.split(|w| !loud(&w)).filter(|r| r.iter().any(|w| w.chars().any(|c| c.is_alphabetic()))) {
+        for run in words.split(|w| !loud(w)).filter(|r| r.iter().any(|w| w.chars().any(|c| c.is_alphabetic()))) {
             let whole = run.join(" ");
             // (Any of the LFOs is just an LFO.)
             let there = choices.contains(&whole) || choices.contains(&format!("{whole} 1"));

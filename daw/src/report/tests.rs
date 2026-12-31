@@ -90,7 +90,8 @@ fn a_song_is_as_its_written() {
     let r = report(&example("first-light.prismo"));
     assert_eq!((r.tempo, r.bars, r.key.as_deref()), ([112.0; 2], bars(1, 4), Some("A minor")));
     assert_eq!(names(&r), ["Pad", "Bass", "Drums", "Keys"]);
-    assert_eq!(r.tracks[3].plays, [bars(2, 4)]);
+    // (It begins right on bar 3, and the bar before isn't said to have it.)
+    assert_eq!(r.tracks[3].plays, [bars(3, 4)]);
     assert_eq!(r.parts[0].chords, ["A minor", "F major", "G major", "E minor"].map(|c| Some(c.to_string())));
     assert!(r.check.is_empty() && r.missing.is_empty(), "{:?}", r.check);
     // The same again, to the letter, in words and as data.

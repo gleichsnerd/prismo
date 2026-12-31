@@ -3,7 +3,7 @@
 //! The reference says what's so: it has everything there is, nothing there isn't, and its
 //! examples work.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use wish::reference::{self, SECTIONS};
 use wish::{Knob, Names, ParamInfo, Runtime, TrackInfo};

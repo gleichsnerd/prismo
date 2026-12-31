@@ -26,7 +26,8 @@ One folder for each part, and each has its own README, `Makefile` and tests. [RE
 ## Building and testing
 
 You need a C11 compiler, Rust and Python 3. The DAW also needs a C++ compiler, and on Linux some packages that
-[daw/README.md](daw/README.md) lists. The engine's tests need numpy.
+[daw/README.md](daw/README.md) lists. The engine's tests need numpy, and skip some without
+zstandard.
 
 ```sh
 make -C engine test       # one part, by its folder
