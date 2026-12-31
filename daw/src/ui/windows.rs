@@ -149,6 +149,9 @@ impl App {
             return t;
         }
         let Some(s) = keys::find(keys) else { return Task::none() };
+        if self.palette.is_some() && keys == "Tab" {
+            return self.show_picked();
+        }
         if let Some((q, i)) = self.palette.clone() {
             let last = palette::matches(self, &q).len().min(palette::SHOWN).saturating_sub(1);
             self.palette = match keys {
@@ -345,7 +348,13 @@ impl App {
         };
         // Whether there's sound or not.
         let backup = iced::time::every(Duration::from_secs(4)).map(|_| Message::BackUp);
-        let closes = Subscription::batch([closes, making, looking, film, backup]);
+        // What Find lit up stays lit where it is, though the page moves.
+        let lit = if self.ways.is_looking() {
+            iced::time::every(Duration::from_millis(60)).map(|_| Message::SpotLook)
+        } else {
+            Subscription::none()
+        };
+        let closes = Subscription::batch([closes, making, looking, film, backup, lit]);
         if self.player.is_some()
             || !self.plugins.is_empty()
             || !self.fonts_coming.is_empty()

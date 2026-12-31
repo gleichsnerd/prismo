@@ -140,7 +140,10 @@ impl App {
         menu: Option<Message>,
         on: impl Fn(f32) -> Message + 'a,
     ) -> Element<'a, Message> {
-        let knob = self.knob_bare(spec, value, col, automated, says, menu.clone(), on);
+        let mut knob = self.knob_bare(spec, value, col, automated, says, menu.clone(), on);
+        if let Some(Message::KnobMenu(track, target, ..)) = &menu {
+            knob = say::place(Place::Control(*track, target.clone()), knob);
+        }
         match menu {
             Some(m) => iced::widget::mouse_area(knob).on_right_press(m).into(),
             None => knob,

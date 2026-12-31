@@ -266,6 +266,7 @@ impl App {
     /// Put another song in this one's place. Undo leads back to this one, and to its file.
     pub(super) fn swap_song(&mut self, song: Set, file: Option<PathBuf>) {
         self.end_loop();
+        self.ways.forget();
         let was = self.set.clone();
         // What's backed up is the last one's.
         (self.kept, self.backed) = (false, None);

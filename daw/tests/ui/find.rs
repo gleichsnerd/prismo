@@ -38,12 +38,12 @@ fn find_knows_everyday_words() {
         ("microphone", "udio track"),
         ("sing", "udio track"),
         ("piano", "piano"),
-        ("drums", "drum"),
+        ("drums", "Drums: go to the track"),
         ("delete track", "Delete the track"),
         ("remove", "Delete"),
         ("louder", "turn Pad up"),
         ("quieter", "turn Pad down"),
-        ("volume", "turn Pad"),
+        ("volume", "Volume: how loud Pad is"),
         ("repeat", "oop"),
         ("copy", "Copy"),
         ("undo", "Undo"),
@@ -317,4 +317,41 @@ fn find_puts_a_voice_right() {
     assert!(app.set.master.devices.is_empty() && app.status.contains("The song sounds as it was"), "{}", app.status);
     let f = first(&app, "delete a section");
     assert!(f.0.starts_with("Take out"), "{}", f.0);
+}
+
+/// Tracks, clips, knobs, effects, settings and bars are found by name, beside what can be done.
+#[test]
+fn find_goes_to_places() {
+    use prismo_daw::ui::palette::matches;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+    let mut lost = vec![];
+    for (asked, want) in [
+        ("bass", "Bass: go to the track"),
+        ("drums", "Drums: go to the track"),
+        ("line", "Line: a clip on Bass"),
+        ("brightness", "Brightness: on Pad's sound"),
+        ("bass brightness", "Brightness: on Bass's sound"),
+        ("volume", "Volume: how loud Pad is"),
+        ("bass volume", "Volume: how loud Bass is"),
+        ("sample rate", "Sample rate: a setting"),
+        ("bar 3", "Go to bar 3"),
+        ("3", "Go to bar 3"),
+        // What's to be done still comes first where that's what was said.
+        ("record", "Record"),
+        ("mute bass", "Mute Bass"),
+        ("add reverb", "Add Reverb"),
+    ] {
+        let top: Vec<String> = matches(&app, asked).iter().take(3).map(|f| f.0.clone()).collect();
+        if !top[0].starts_with(want) {
+            lost.push(format!("{asked:?} wants {want:?}: {top:?}"));
+        }
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+    // How a knob is now is beside it.
+    let volume = matches(&app, "volume")[0].clone();
+    assert!(volume.1.ends_with(" dB"), "{volume:?}");
+    let _ = app.update(Message::OpenPalette);
+    let _ = app.update(Message::PaletteQuery("bright".into()));
+    shot(&app, "find-places");
 }

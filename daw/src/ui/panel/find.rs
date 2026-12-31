@@ -33,13 +33,21 @@ impl App {
                 .on_press(Message::PaletteRun(i)),
             );
         }
+        // What's offered to choose from is nowhere else to be shown.
+        let hint = (self.offer.is_none() && how != palette::How::Lost).then(|| {
+            row![
+                text("Enter does it, or goes there").size(11).font(SANS).color(DIM()).width(Fill),
+                small("Show me where it is (Tab)", false, VIOLET(), Message::PaletteWhere),
+            ]
+            .align_y(iced::Alignment::Center)
+        });
         container(
             column![
                 text_input(
                     if self.offer.is_some() {
                         "Search"
                     } else {
-                        "What do you want to do? Try “reverb”, “louder” or “export”"
+                        "What do you want to do, or where to? Try “reverb”, “drums”, “brightness” or “bar 9”"
                     },
                     &q,
                 )
@@ -51,6 +59,7 @@ impl App {
                 .size(15)
                 .padding([8, 10])
                 .style(field),
+                hint,
                 items,
             ]
             .spacing(8),

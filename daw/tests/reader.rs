@@ -1005,3 +1005,116 @@ fn the_drum_page_has_only_whats_for_drums() {
     assert_eq!(value(&app, "Grid").as_deref(), Some("Snap to 1/16"));
     assert_eq!(value(&app, "Strip under the notes").as_deref(), Some("How hard"));
 }
+
+/// What's been asked for in Find is looked for as the window does, till it's lit or given up on.
+fn settle(app: &mut App, sought: say::Sought) -> Option<say::Spotted> {
+    for _ in 0..10 {
+        let found = through(app, say::find(sought.clone()));
+        let _ = app.update(Message::Spotted(found.clone()));
+        if found.is_some() || app.ways.words().is_none() {
+            return found;
+        }
+    }
+    panic!("it's still looking");
+}
+
+/// Everywhere Find says it can go to is there once it's gone to.
+#[test]
+fn everywhere_to_go_is_there() {
+    use prismo_daw::ui::places::Place;
+    let mut app = App::new(Set::demo(), None, false);
+    let first = app.set.tracks[0].id;
+    for d in prismo_daw::devices::all() {
+        app.set.add_device(first, d.kind);
+    }
+    let bass = app.set.tracks.iter().find(|t| t.name == "Bass").unwrap().id;
+    for e in prismo_daw::notefx::Does::all() {
+        let _ = app.update(Message::AddNoteFx(bass, e));
+    }
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::kit()));
+    let _ = app.update(Message::GridFromSong);
+    let _ = app.update(Message::Tick);
+    let all = app.all_places(&[bass]);
+    assert!(all.len() > 200, "{}", all.len());
+    let (mut lost, mut names) = (vec![], std::collections::HashMap::<String, Place>::new());
+    let mut kinds = std::collections::HashMap::<String, usize>::new();
+    for (i, p) in all.iter().enumerate() {
+        let name = prismo_daw::ui::palette::called(&app, p).unwrap_or_else(|| panic!("{p:?} has no name"));
+        names.insert(name.clone(), p.clone());
+        // All of what there's one of, and a share of the hundreds of knobs.
+        let kind: String = format!("{p:?}").chars().take(24).collect();
+        let n = kinds.entry(kind).or_default();
+        *n += 1;
+        if *n > 12 && i % 9 != 0 {
+            continue;
+        }
+        let from = [View::Studio, View::Mixer, View::Score][i % 3];
+        let _ = app.update(Message::SetView(from));
+        let _ = app.update(Message::GoTo(p.clone()));
+        match settle(&mut app, say::Sought::Place(p.clone())) {
+            Some(_) => assert!(app.ways.words().is_some_and(|w| w.starts_with(&name)), "{name}"),
+            None => lost.push(name),
+        }
+    }
+    assert!(lost.is_empty(), "{} aren't there:\n{}", lost.len(), lost.join("\n"));
+}
+
+/// Back goes to where they were, as it was.
+#[test]
+fn back_from_where_find_went() {
+    let mut app = App::new(Set::demo(), None, false);
+    let (pad, bass) = (app.set.tracks[0].id, app.set.tracks.iter().find(|t| t.name == "Bass").unwrap().id);
+    let _ = app.update(Message::SelectTrack(pad));
+    let _ = app.update(Message::SetView(View::Mixer));
+    let _ = app.update(Message::SetTab(Tab::Song));
+    let was = app.set.clone();
+    let go = |app: &mut App, q: &str| {
+        let _ = app.update(Message::OpenPalette);
+        let _ = app.update(Message::PaletteQuery(q.into()));
+        let _ = app.update(Message::PaletteRun(0));
+    };
+    go(&mut app, "bass brightness");
+    assert_eq!((app.view, app.tab, app.track), (View::Mixer, Tab::Devices, Some(bass)));
+    go(&mut app, "bar 5");
+    assert_eq!((app.view, app.playhead), (View::Arrange, 16.0));
+    go(&mut app, "pad");
+    let _ = app.update(Message::GoBack);
+    let _ = app.update(Message::GoBack);
+    assert_eq!((app.view, app.tab, app.track), (View::Mixer, Tab::Devices, Some(bass)));
+    let _ = app.update(Message::GoBack);
+    assert_eq!((app.view, app.tab, app.track, app.playhead), (View::Mixer, Tab::Song, Some(pad), 0.0));
+    let _ = app.update(Message::GoBack);
+    assert!(app.status.starts_with("There's nowhere to go back to"), "{}", app.status);
+    // Going somewhere changes nothing in the song; and what's been gone to is offered again.
+    assert!(app.set == was);
+    let again: Vec<String> = prismo_daw::ui::palette::matches(&app, "").into_iter().take(3).map(|f| f.0).collect();
+    assert!(again[0].starts_with("Pad: go to") && again[1] == "Go to bar 5", "{again:?}");
+}
+
+/// Tab in Find shows the button a command has, on whatever page it is, and doesn't press it.
+#[test]
+fn find_shows_where_a_button_is() {
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SetTab(Tab::Browse));
+    let was = app.set.clone();
+    let show = |app: &mut App, q: &str| {
+        let _ = app.update(Message::OpenPalette);
+        let _ = app.update(Message::PaletteQuery(q.into()));
+        let does = format!("{:?}", prismo_daw::ui::palette::matches(app, q)[0].2);
+        let _ = app.update(Message::Key("Tab".into()));
+        assert!(app.palette.is_none(), "{q}");
+        settle(app, say::Sought::Press(does))
+    };
+    let lit = show(&mut app, "metronome").expect("the metronome's button");
+    assert!(lit.at.y < 46.0 && app.tab == Tab::Browse, "{lit:?}");
+    assert!(app.status.starts_with("Metronome") && app.status.ends_with(" · C"), "{}", app.status);
+    // One that's on another page.
+    assert!(show(&mut app, "export a midi file").is_some());
+    assert_eq!(app.tab, Tab::Setup);
+    let _ = app.update(Message::GoBack);
+    assert_eq!(app.tab, Tab::Browse);
+    // And one that's nowhere: everything's as it was.
+    assert!(show(&mut app, "take out the first bar").is_none());
+    assert!(app.tab == Tab::Browse && app.status.contains("no button"), "{}", app.status);
+    assert!(app.set == was);
+}

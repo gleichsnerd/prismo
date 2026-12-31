@@ -39,6 +39,7 @@ pub mod palette;
 pub mod panel;
 pub mod piano;
 pub mod pictures;
+pub mod places;
 mod playing;
 mod recording;
 pub mod roll;
@@ -202,6 +203,8 @@ pub struct App {
     pub palette: Option<(String, usize)>,
     /// What the finder's to list instead of commands: a list's name, and what's in it.
     pub offer: Option<(String, Vec<(String, Message)>)>,
+    /// Where Find has taken someone, and what it's lit up.
+    pub ways: places::Ways,
     /// Going round the window with keys, and what a screen reader's told.
     pub round: round::Round,
     pub wires: keyboards::Wires,
@@ -613,6 +616,7 @@ impl App {
             step: None,
             palette: None,
             offer: None,
+            ways: places::Ways::default(),
             round: Default::default(),
             wires: keyboards::Wires::load(),
             decks: decks::Decks::load(),

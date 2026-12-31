@@ -328,7 +328,7 @@ impl App {
                 chain = chain.push(card(layer_card(t, h, &from.name, self.makes_notes(from)), LAYER_W));
             }
             for f in &t.note_fx {
-                chain = chain.push(card(note_fx_card(t, f), NOTE_FX_W));
+                chain = chain.push(say::place(Place::NoteFx(t.id, f.id), card(note_fx_card(t, f), NOTE_FX_W)));
             }
             chain = chain.push(self.instrument_card(t));
         }
@@ -336,7 +336,8 @@ impl App {
             chain = chain.push(c);
         }
         for d in self.effects_shown(t) {
-            chain = chain.push(if d.kind == "split" { self.split_card(t, d) } else { self.device_card(t, d) });
+            let one = if d.kind == "split" { self.split_card(t, d) } else { self.device_card(t, d) };
+            chain = chain.push(say::place(Place::Effect(t.id, d.id), one));
         }
 
         chain = chain.push(self.effects_card(t));

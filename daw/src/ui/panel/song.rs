@@ -259,7 +259,7 @@ impl App {
 
 /// The top of a list: what's in it, and the button that adds to it.
 fn title<'a>(name: &'static str, add: Element<'a, Message>) -> Element<'a, Message> {
-    row![dim(name).width(Fill), add].align_y(Alignment::Center).into()
+    say::place(Place::Setting(Tab::Song, name), row![dim(name).width(Fill), add].align_y(Alignment::Center))
 }
 
 fn entry(line: iced::widget::Row<'_, Message>) -> Element<'_, Message> {
@@ -267,5 +267,6 @@ fn entry(line: iced::widget::Row<'_, Message>) -> Element<'_, Message> {
 }
 
 fn setting<'a>(name: &'static str, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    row![text(name).size(12).font(SANS).width(80), control.into()].spacing(8).align_y(Alignment::Center).into()
+    let line = row![text(name).size(12).font(SANS).width(80), control.into()];
+    say::place(Place::Setting(Tab::Song, name), line.spacing(8).align_y(Alignment::Center))
 }

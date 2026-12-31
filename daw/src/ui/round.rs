@@ -9,6 +9,7 @@ use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::widget::stack;
 use iced::{Element, Fill, Point, Rectangle, Renderer, Size, Task, Theme};
 
+use super::places::Place;
 use super::say::{Ask, Node, Role, Talk, ask, look};
 use super::style::*;
 use super::{App, Message};
@@ -189,7 +190,11 @@ impl App {
 
     /// The page, with a line round what's been come to.
     pub(super) fn ringed<'a>(&'a self, page: Element<'a, Message>) -> Element<'a, Message> {
-        let ring = self.round.now().filter(|_| self.round.on).map(|n| Ring { at: n.bounds, words: n.words() });
+        let ring =
+            self.round.now().filter(|_| self.round.on).map(|n| Ring { at: n.bounds, words: n.words(), lit: false });
+        // What Find has just come to is lit as well.
+        let lit = self.ways.lit().map(|(at, words)| Ring { at, words: words.into(), lit: true });
+        let ring = lit.or(ring);
         // Always a layer, so nothing under it forgets itself when it comes and goes.
         stack![page, iced::widget::canvas(ring.unwrap_or_default()).width(Fill).height(Fill)].into()
     }
@@ -213,6 +218,7 @@ impl App {
                 talk.value = format!("bar {} to {}", bar(c.start), bar(c.start + c.length));
                 talk.about = "Enter opens it".into();
                 talk.on = Some(self.selected.contains(&c.id));
+                talk.place = Some(Place::Clip(id));
                 let x = ((c.start - self.scroll) * self.zoom as f64) as f32;
                 out.push((
                     talk,
@@ -237,6 +243,7 @@ impl App {
                 talk.value = if scene.name.is_empty() { format!("row {}", r + 1) } else { scene.name.clone() };
                 talk.about = "Enter starts it".into();
                 talk.on = Some(self.launcher.at == Some((t.id, r)));
+                talk.place = Some(Place::Clip(id));
                 out.push((talk, super::clips::square(c, r)));
             }
         }
@@ -279,6 +286,7 @@ fn unfocus() -> Task<Message> {
 struct Ring {
     at: Rectangle,
     words: String,
+    lit: bool,
 }
 
 impl canvas::Program<Message> for Ring {
@@ -293,6 +301,9 @@ impl canvas::Program<Message> for Ring {
             Size::new(self.at.width + 6.0, self.at.height + 6.0),
             6.0.into(),
         );
+        if self.lit {
+            f.fill(&at, alpha(AMBER(), 0.12));
+        }
         f.stroke(&at, Stroke::default().with_width(6.0).with_color(alpha(AMBER(), 0.18)));
         f.stroke(&at, Stroke::default().with_width(2.0).with_color(AMBER()));
         // What it is, by it: its name may be only a sign or a picture.

@@ -69,6 +69,11 @@ fn area(message: &Message) -> Area {
         | M::PaletteQuery(..)
         | M::PaletteRun(..)
         | M::ClosePalette
+        | M::PaletteWhere
+        | M::GoTo(..)
+        | M::GoBack
+        | M::Spotted(..)
+        | M::SpotLook
         | M::Help(..)
         | M::Lesson(..)
         | M::FirstSteps(..)

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 River Gleichsner and the Prismo contributors
-"""tools/serum_convert.py: Serum 2 presets read and turned into Prism ones.
+"""tools/serum_convert.py and tools/serum/: Serum 2 presets read and turned into Prism ones.
 
 No real preset is shipped here: the tests write their own, with a small
 CBOR writer below, so they show the format as much as test the reader."""
@@ -15,7 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import serum_convert as sc
+import serum as sc
+import sounds
 
 try:
     import zstandard
@@ -106,15 +107,15 @@ def preset_doc(**over):
 class Cbor(unittest.TestCase):
     def test_what_serum_writes_reads_back(self):
         doc = {"a": [1, -5, 1.5, "x", True, None, {"n": 300}], "b": 70000, "c": b"\x01\x02"}
-        self.assertEqual(sc._cbor(cbor(doc)), doc)
+        self.assertEqual(sc.unpack_cbor(cbor(doc)), doc)
 
     def test_short_floats_and_indefinite_lengths(self):
         half = b"\xf9\x3c\x00"                      # 1.0 as a half float
         single = b"\xfa" + struct.pack(">f", 0.25)
-        self.assertEqual(sc._cbor(b"\x83" + half + single + b"\x01"), [1.0, 0.25, 1])
-        self.assertEqual(sc._cbor(b"\x9f\x01\x02\xff"), [1, 2])                         # [_ 1, 2]
-        self.assertEqual(sc._cbor(b"\xbf\x61k\x01\xff"), {"k": 1})                       # {_ "k": 1}
-        self.assertEqual(sc._cbor(b"\xc1\x1a\x00\x00\x00\x05"), 5)                        # a tag, read through
+        self.assertEqual(sc.unpack_cbor(b"\x83" + half + single + b"\x01"), [1.0, 0.25, 1])
+        self.assertEqual(sc.unpack_cbor(b"\x9f\x01\x02\xff"), [1, 2])                         # [_ 1, 2]
+        self.assertEqual(sc.unpack_cbor(b"\xbf\x61k\x01\xff"), {"k": 1})                       # {_ "k": 1}
+        self.assertEqual(sc.unpack_cbor(b"\xc1\x1a\x00\x00\x00\x05"), 5)                        # a tag, read through
 
 
 class Pieces(unittest.TestCase):
@@ -926,7 +927,7 @@ class Converting(unittest.TestCase):
         self.assertEqual(d["samples"]["c"][0]["root"], 60)              # Serum: middle C without a baseNote (t128)
         self.assertTrue((out / d["samples"]["b"][1]["path"]).is_file())
         # a multisample plays as if its loudest region peaked at full (t400): these peak at half
-        self.assertAlmostEqual(sc.sounds.load(out / d["samples"]["b"][0]["path"]).peak, 1.0, places=2)
+        self.assertAlmostEqual(sounds.load(out / d["samples"]["b"][0]["path"]).peak, 1.0, places=2)
         self.assertEqual(d["samples"]["c"][0]["path"], "samples/Strings.wav")   # a plain sample as it is
 
     def test_the_halls_dry_falls_as_serums(self):
@@ -1206,7 +1207,7 @@ class Converting(unittest.TestCase):
         self.assertEqual(set(doc["values"]), set(self.defaults))   # every control, so it loads clean
         self.assertEqual(doc["wavetables"], {"a": "tables/pad test one A Mine.wav", "b": "tables/SawRounded (stand-in).wav"})
         self.assertIn("table 'SawRounded' not found: a stand-in drawn from its name", notes)
-        self.assertEqual(sc.sounds.wav.read(out / doc["wavetables"]["a"]).cycle, 2048)
+        self.assertEqual(sounds.wav.read(out / doc["wavetables"]["a"]).cycle, 2048)
         loud = sc.loudness(doc["values"], doc, out)
         # evened out by LEVEL, and past LEVEL at full by OUTPUT (a velocity route squared, as Serum's)
         self.assertAlmostEqual(loud, sc.LOUDNESS, delta=sc.LOUDNESS * 0.15)

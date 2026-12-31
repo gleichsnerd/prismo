@@ -48,6 +48,11 @@ impl App {
             Message::PaletteQuery(q) => self.palette = Some((q, 0)),
             Message::PaletteRun(i) => return self.run_from_palette(i),
             Message::ClosePalette => self.palette = None,
+            Message::PaletteWhere => return self.show_picked(),
+            Message::GoTo(p) => return self.go_to(p),
+            Message::GoBack => return self.go_back(),
+            Message::Spotted(found) => return self.spotted(found),
+            Message::SpotLook => return self.follow_spot(),
             other => elsewhere(&other),
         }
         Task::none()
@@ -240,6 +245,19 @@ impl App {
         }
 
         Task::none()
+    }
+
+    /// Where the line that's come to in Find is, and not what it does.
+    pub(in crate::ui) fn show_picked(&mut self) -> Task<Message> {
+        let Some((q, i)) = self.palette.clone() else { return Task::none() };
+        // What's offered to choose from is nowhere else.
+        if self.offer.is_some() {
+            return Task::none();
+        }
+        let Some((name, _, m)) = palette::matches(self, &q).into_iter().nth(i) else { return Task::none() };
+        self.palette = None;
+        self.home = false;
+        self.show_where(name, m)
     }
 
     fn run_from_palette(&mut self, i: usize) -> Task<Message> {

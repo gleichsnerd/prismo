@@ -9,11 +9,12 @@ use iced::widget::{Column, Space, canvas, column, container, row, scrollable, te
 use iced::{Alignment, Element, Fill};
 
 use super::arrange::{color as hex, small};
-use super::say::{button, pick_list, slider, vertical_slider};
+use super::places::Place;
+use super::say::{button, pick_list, place, slider, vertical_slider};
 use super::style::*;
 use super::widgets::Meter;
 use super::{App, Message};
-use crate::model::{Kind, MOST_SHIFT, Track};
+use crate::model::{Kind, MOST_SHIFT, Target, Track};
 
 pub(super) const STRIP: f32 = 112.0;
 
@@ -21,7 +22,7 @@ impl App {
     pub fn mixer_view(&self) -> Element<'_, Message> {
         let mut strips = row![].spacing(2);
         for (i, t) in self.set.tracks.iter().enumerate() {
-            strips = strips.push(super::say::group(t.name.clone(), self.strip(t, i)));
+            strips = strips.push(super::say::group(t.name.clone(), place(Place::Track(t.id), self.strip(t, i))));
         }
         let master = self.plan.slots.len().saturating_sub(1);
         let cross = self.crossfader().map(|c| container(c).center_x(Fill).padding(4));
@@ -36,7 +37,10 @@ impl App {
                         .width(Fill)
                         .height(Fill)
                 ),
-                super::say::group(self.set.master.name.clone(), self.strip(&self.set.master, master)),
+                super::say::group(
+                    self.set.master.name.clone(),
+                    place(Place::Track(self.set.master.id), self.strip(&self.set.master, master))
+                ),
             ]
             .spacing(6),
         ])
@@ -289,8 +293,8 @@ impl App {
             (self.can_cue() && !master).then(|| small("Phones", t.cue, BLUE(), Message::Cue(id))),
         ];
         column![
-            row![dim("Pan"), pan].spacing(4).align_y(Alignment::Center),
-            row![meter, volume].spacing(6).height(Fill),
+            place(Place::Control(id, Target::Pan), row![dim("Pan"), pan].spacing(4).align_y(Alignment::Center)),
+            row![meter, place(Place::Control(id, Target::Volume), volume)].spacing(6).height(Fill),
             levels.align_x(Alignment::Center),
             buttons.spacing(3),
             // As tall on every strip, so the faders are.

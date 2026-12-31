@@ -125,6 +125,7 @@ pub const ALL: &[(&str, &[Short])] = &[
             once(&["F6"], "Go round everything with Tab and Enter", || Message::Noop),
             fit_held(&["Shift+Tab"], "Back, while going round", |_| None),
             fit(&["Enter"], "Open the clip, or press what you've gone round to", |a| a.enter_keys()),
+            once(&["Cmd+B"], "Back to where you were before Find", || Message::GoBack),
             once(&["Cmd+F"], "Find a sound", || Message::FindSound),
             fit_held(&["Cmd++"], "Zoom in", |a| Some(a.zoom_keys(1.25))),
             fit_held(&["Cmd+-"], "Zoom out", |a| Some(a.zoom_keys(0.8))),
@@ -149,7 +150,7 @@ pub const ALL: &[(&str, &[Short])] = &[
         "Help",
         &[
             once(&["F11"], "Full screen, or back to a window", || Message::FullScreen),
-            once(&["Cmd+K"], "Find any command", || Message::OpenPalette),
+            once(&["Cmd+K"], "Find any command, track, clip or knob", || Message::OpenPalette),
             once(&["?"], "These shortcuts", || Message::Help(Some(super::help::SHEET))),
             once(&["F1"], "The tour and Wish lessons", || Message::Help(Some(0))),
         ],
