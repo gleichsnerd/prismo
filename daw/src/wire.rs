@@ -108,7 +108,10 @@ impl Wire {
 /// Controls moved in a plugin's own window, by their ids, kept until they've been let go of: the song
 /// takes each move as a whole, and never answers one that's still going on.
 #[derive(Default)]
-pub struct Moves(Mutex<(Vec<(u32, f64)>, Option<Instant>)>);
+pub struct Moves(Mutex<Going>);
+
+/// What's been moved, and when last.
+type Going = (Vec<(u32, f64)>, Option<Instant>);
 
 /// How long a control rests before it's been let go of.
 const REST: Duration = Duration::from_millis(200);
