@@ -17,7 +17,7 @@ from pictures import GREY, WHITE, dim
 from studio import WAVES
 
 from pocketry.audio.host.mixer import fader_position
-from pocketry.core.ui import Draw, component, use_app, use_theme, use_watch
+from pocketry.core.ui import Column, Draw, component, use_app, use_theme, use_watch
 
 HAND = ("LEFT", "DOWN", "UP", "RIGHT", "Y", "B", "X", "A")      # lowest note first
 BENT = ("DOWN", "UP", "B", "X", "A")      # those that still play with SELECT held, for the sticks to bend
@@ -647,3 +647,10 @@ def Foot(d):
             hint = "^v<> move" if d.page == MIX and d.col == 7 else HINTS[d.page].format(sets[(d.dialset.get(d.page, 0) + 1) % len(sets)].lower())
         caps.hint(surf, small, hint, r.x + HINT_AT, r.bottom - 6, d.select is not None)
     return Draw(painter, watch=watch, height=42 if keyed() else 14)
+
+
+@component
+def Main(d, pad):
+    use_watch(lambda: (d.page, d.hands, d.col == 0))
+    return Column(Column(Top(d), Body(d), Dials(d), Foot(d), padding=[8, 10], gap="sm", flex=1), style="screen",
+                  width=512, height=384, on_button=pad)

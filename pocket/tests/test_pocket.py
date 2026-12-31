@@ -13,6 +13,7 @@ import random
 import struct
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import wave
@@ -80,7 +81,7 @@ class Tracks(unittest.TestCase):
         self.d.outlet.stand_aside(True)                    # these listen to the song as it's mixed
         self.d.patient = True                              # what's done beside is done when it's asked for
         self.engine = self.d.audio.engine
-        self.app.push(main.Main(self.d, buttons.Pad(self.d)))
+        self.app.push(pages.Main(self.d, buttons.Pad(self.d)))
         self.stick = {"left": (0.0, 0.0), "right": (0.0, 0.0)}
         self.app.input.stick = lambda side: self.stick[side]
 
@@ -2389,25 +2390,59 @@ class Tracks(unittest.TestCase):
         self.frames(3)
         self.assertEqual((d.part, d.row), at)
 
-    def test_the_opening_ends_by_itself(self):
-        screen = self.app.top
-        self.app.toast("Loaded Night bus", 2)
-        splash.show(self.app)
-        opening, now = self.app.top, time.monotonic()
-        self.assertIsNot(opening, screen)
-        for t, over in ((0, False), (1.4, False), (splash.LENGTH - .05, False), (splash.LENGTH + .05, True)):
-            with mock.patch.object(splash.time, "monotonic", lambda t=t: now + t):
-                self.app._draw(now)
-            self.assertIs(self.app.top, screen if over else opening, t)
-            self.assertEqual(self.app._toast[0], "Loaded Night bus" if over else "")
+    def opening(self, load, *events):
+        """Play the opening, with a frame a 20th of a second whatever the clock says: what it returned, and
+        how far in each frame was. `events` are the buttons of a frame each."""
+        seen, given = [], list(events)
+        paint = splash.Splash.paint
 
-    def test_any_button_skips_the_opening_and_does_nothing_else(self):
+        def painted(s, surf, t, waited=0.0):
+            seen.append((t, waited))
+            paint(s, surf, t, waited)
+        with mock.patch.object(splash.Splash, "paint", painted), \
+             mock.patch.object(splash.pygame.time, "Clock", lambda: mock.Mock(tick=lambda fps: time.sleep(.002) or 50)), \
+             mock.patch.object(self.app.input, "poll", lambda ev, now: given.pop(0) if given else []):
+            return splash.play(self.app, load), seen
+
+    def test_the_opening_is_up_before_anything_loads_and_plays_to_its_end(self):
+        shown = []
+
+        def load():
+            shown.append("load")
+            self.app.toast("Loaded Night bus", 2)
+            return "desk"
+        with mock.patch.object(self.app, "_present", lambda rects: shown.append("frame")):
+            made, seen = self.opening(load)
+        self.assertEqual((made, shown[0]), ("desk", "frame"))
+        self.assertGreaterEqual(seen[-1][0], splash.LENGTH - .051)
+        self.assertEqual(seen[-1][1], 0)                       # it never had to wait
+        self.assertEqual(self.app._toast[0], "Loaded Night bus")
+
+    def test_the_opening_stays_until_its_loaded(self):
+        hold = threading.Event()
+        threading.Timer(1.0, hold.set).start()
+        made, seen = self.opening(lambda: hold.wait(20) and "desk")
+        self.assertEqual(made, "desk")
+        self.assertIn(splash.STAY, [t for t, _w in seen])
+        self.assertGreater(seen[-1][1], 0)
+        self.assertGreaterEqual(seen[-1][0], splash.LENGTH - .051)
+
+    def test_a_button_skips_the_opening_once_its_loaded(self):
+        made, seen = self.opening(lambda: "desk", [], [InputEvent("A", "press")])
+        self.assertEqual(made, "desk")
+        self.assertLess(seen[-1][0], 1)
+        was = self.d.page, self.d.col, self.d.row, self.d.part, self.d.playing, self.app.history.can_undo
         for b in ("A", "B", "X", "Y", "START", "SELECT", "MENU", "L1", "R1", "UP", "LEFT"):
-            splash.show(self.app)
-            was = self.d.page, self.d.col, self.d.row, self.d.part, self.d.playing, self.app.history.can_undo
-            self.press(b)
-            self.assertEqual(len(self.app.screens), 1, b)
+            self.up(b)                                         # let go of in the app, but never pressed there
             self.assertEqual((self.d.page, self.d.col, self.d.row, self.d.part, self.d.playing, self.app.history.can_undo), was, b)
+            self.assertEqual(len(self.app.screens), 1, b)
+
+    def test_what_goes_wrong_while_loading_is_said(self):
+        def load():
+            raise RuntimeError("no engine")
+        with mock.patch.object(self.app, "shutdown") as shut, self.assertRaisesRegex(RuntimeError, "no engine"):
+            self.opening(load)
+        shut.assert_called_once()
 
     def test_stopping_the_test_song_keeps_what_it_has(self):
         def stop(c):

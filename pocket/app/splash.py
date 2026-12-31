@@ -1,23 +1,29 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 River Gleichsner and the Prismo contributors
 """The opening: Prismo's logo on a board of dots. Light comes in from the left, the prism lights up and splits it,
-and the colours roll out over the board and leave the name behind. Any button goes straight to the app.
+and the colours roll out over the board and leave the name behind. The app loads behind it; the logo stays, its
+sparkles glinting, for as long as that takes. Any button goes straight to the app once it's there.
 
 Everything's drawn on a surface with a pixel for each dot, then blown up and cut into dots, so a frame is a few
 small copies and no loop over the dots. The logo is splash.png, which `make splash` draws from brand/.
 """
+import logging
 import math
+import os
+import sys
+import threading
 import time
 from pathlib import Path
 
 import pygame
 
-from pocketry.core.ui import Column, Draw, component, use_frame, use_state
-
+log = logging.getLogger("pocketry")
 DOT = 4                                          # the screen's pixels to a dot, and the gap after it
 COLS, ROWS = 128, 96
 PARTS = ("mark", "name", "big", "small", "dot")  # down splash.png
 LENGTH = 3.0
+STAY = LENGTH - .3                               # it waits here, before the dots shrink away
+AGAIN = 1.8                                      # seconds between glints while it waits
 NIGHT, UNLIT = (3, 4, 9), (17, 19, 30)
 SPECTRUM = ((255, 92, 138), (255, 158, 100), (255, 226, 120), (120, 240, 176), (110, 200, 255), (170, 130, 255))
 HIT, OUT = (53, 34), (72, 34)                    # where light meets the prism, and where it leaves
@@ -35,6 +41,15 @@ def ease(t: float, start: float, length: float) -> float:
 def shade(c, k: float) -> tuple:
     k = min(1.0, max(0.0, k))
     return tuple(int(v * k) for v in c)
+
+
+def since_start() -> float:
+    """Seconds since this process started; 0 where that can't be told."""
+    try:
+        ticks = float(Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19])
+        return time.clock_gettime(time.CLOCK_BOOTTIME) - ticks / os.sysconf("SC_CLK_TCK")
+    except (OSError, AttributeError, ValueError, IndexError):
+        return 0.0
 
 
 class Splash:
@@ -74,8 +89,8 @@ class Splash:
             if r > 0:
                 pygame.draw.circle(self.light, shade(c, k) if c is not inside else c, HEART, r)
 
-    def paint(self, surf, t: float) -> None:
-        """The opening `t` seconds in, over all of `surf`."""
+    def paint(self, surf, t: float, waited: float = 0.0) -> None:
+        """The opening `t` seconds in, over all of `surf`, having `waited` at STAY for the app."""
         board = self.board
         board.fill(shade(UNLIT, .35 + .65 * ease(t, 0, .4)))
         front = REACH * 1.4 * min(1.0, max(0.0, (t - .95) / .95))
@@ -117,7 +132,8 @@ class Splash:
                 self.light.fill((0, 0, 0))
                 pygame.draw.circle(self.light, (255, 255, 255), (x, y), int(1 + 10 * open_))
                 self._add(name)
-                glint = 1 - ease(t, start + .1, .5)
+                since = (waited - (start - 1.62)) % AGAIN if waited > start - 1.62 else t - start - .1
+                glint = 1 - ease(since, 0, .5)
                 if glint > 0:
                     arm = int(12 * open_)
                     self.layer.fill((0, 0, 0))
@@ -125,7 +141,7 @@ class Splash:
                         pygame.draw.line(self.layer, shade((255, 244, 230), glint * .7), a, b)
                     board.blit(self.layer, (0, 0), special_flags=pygame.BLEND_ADD)
 
-        gone = max(0.0, (t - (LENGTH - .3)) / .3)          # the dots shrink away
+        gone = max(0.0, (t - STAY) / (LENGTH - STAY))          # the dots shrink away
         if gone > 0:
             board.fill(shade((255, 255, 255), 1 - gone), special_flags=pygame.BLEND_MULT)
         pygame.transform.scale(board, self.large.get_size(), self.large)
@@ -134,31 +150,50 @@ class Splash:
         surf.blit(self.large, (0, 0), special_flags=pygame.BLEND_MAX)
 
 
-@component
-def Opening(splash, done):
-    began, _ = use_state(time.monotonic)
+def play(app, load):
+    """Play the opening while `load()` runs beside it, and return what that made: None if the window was closed.
+    What the app had to say as it loaded is said once the opening's over."""
+    made, wrong, picture, clock = [], [], Splash(), pygame.time.Clock()
 
-    def button(ev):
-        if ev.kind == "press":
-            done()
-        return True
+    def work():
+        try:
+            made.append(load())
+        except BaseException as exc:  # it's raised below, where the app can end
+            wrong.append(exc)
+        made.append(time.monotonic())
 
-    use_frame(lambda: time.monotonic() - began >= LENGTH and done())
-    return Column(Draw(lambda surf, rect, states: splash.paint(surf, time.monotonic() - began), watch=time.monotonic, flex=1),
-                  width=COLS * DOT, height=ROWS * DOT, on_button=button)
-
-
-def show(app) -> None:
-    """Play the opening over the app. What the app had to say as it started is said once it's over."""
+    worker = threading.Thread(target=work, name="loading", daemon=True)
+    t = waited = 0.0
+    skip = closed = False
+    began = time.monotonic()
+    sys.setswitchinterval(0.001)       # the picture gets its turn promptly
+    while True:
+        picture.paint(app.canvas, t, waited)
+        app._present([app.canvas.get_rect()])
+        if worker.ident is None:       # only once there's something to look at
+            log.info("opening: on screen %.2f s after Python started", since_start())
+            worker.start()
+        # what holds a frame up makes the opening wait, not jump
+        dt = min(.05, clock.tick(60) / 1000)
+        events = pygame.event.get()
+        closed = closed or any(e.type == pygame.QUIT for e in events)
+        skip = skip or any(ev.kind == "press" for ev in app.input.poll(events, time.monotonic()))
+        loaded = not worker.is_alive()
+        if loaded and (skip or closed or wrong or t >= LENGTH):
+            break
+        if waited or t >= STAY and not loaded:
+            waited += dt
+        t = min(t + dt, LENGTH if loaded else STAY)
+    if wrong:
+        log.error("loading failed", exc_info=wrong[0])
+        app.shutdown()
+        raise wrong[0]
+    desk, at = made
+    log.info("opening: loaded in %.2f s, over in %.2f s", at - began, time.monotonic() - began)
+    if closed:
+        app.shutdown()
+        return None
     said, until = app._toast
-    left = until - time.monotonic()
-    app.toast("", 0)
-
-    def done():
-        if app.top is tree:
-            app.pop()
-            if said and left > 0 and not app._toast[0]:
-                app.toast(said, left)
-
-    app.push(Opening(Splash(), done))
-    tree = app.top
+    if said and until > at:
+        app.toast(said, until - at)
+    return desk
