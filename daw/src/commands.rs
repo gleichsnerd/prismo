@@ -3,19 +3,23 @@
 //! What `prismo` does without a window: `prismo --bounce SONG.prismo OUT.wav`, and the rest.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use prismo_daw::export::{self, Format, Options};
 use prismo_daw::model::Set;
-use prismo_daw::pool::{self, Pool};
-use prismo_daw::{als, audio, clap_host, dawproject, library, mine, sandbox, script};
+use prismo_daw::pool::Pool;
+use prismo_daw::report::against::Changes;
+use prismo_daw::report::{Bars, Listening};
+use prismo_daw::{als, audio, clap_host, dawproject, library, load, sandbox};
 
 const RATE: f64 = 48000.0;
+/// How long a script's loops are written out for, in beats.
+const BEATS: f64 = 32.0;
 
 const HELP: &str = "\
 prismo [SONG.prismo|SONG.wish|SET.als|SONG.dawproject|SOUND.wav|NOTES.mid]
 prismo --bounce SONG.prismo OUT.wav|.flac|.mp3|.ogg [--lufs N]
 prismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]
+prismo --report SONG.prismo|SONG.wish [--bars 9-16] [--json] [--picture OUT.png [--track NAME]] [--against OLD.prismo]
 prismo --library FOLDER
 prismo --write-demo OUT.prismo
 prismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo
@@ -27,6 +31,7 @@ pub fn run(args: &[String]) -> Option<Result<(), String>> {
     Some(match name.as_str() {
         "--bounce" => bounce(rest),
         "--wish" => wish(rest),
+        "--report" => report(rest),
         "--library" => make_library(rest),
         "--write-demo" => {
             let out = rest.first().map_or("first-light.prismo", String::as_str);
@@ -46,23 +51,8 @@ pub fn run(args: &[String]) -> Option<Result<(), String>> {
 /// Render a song to a file, in the format its name ends with. A `.wav` is 32-bit float.
 fn bounce(args: &[String]) -> Result<(), String> {
     let [input, output, ..] = args else { usage("--bounce") };
-    let mut set = open(input)?;
-    let folder = Path::new(input).parent().map(Path::to_path_buf).unwrap_or_default();
-    for name in mine::locate(&mut set, &folder) {
-        eprintln!("prismo: the recording {name} plays couldn't be found");
-    }
-    let mut pool = Pool { rate: RATE, ..Default::default() };
-    for sound in &set.sounds {
-        // One beside the project is written without its folder.
-        let path = folder.join(&sound.path);
-        match pool::load(&path, RATE) {
-            Ok(audio) => {
-                pool.sounds.insert(sound.id, Arc::new(audio));
-            }
-            Err(e) => eprintln!("prismo: {}: {e}", path.display()),
-        }
-    }
-    set.settle(|id| pool.sounds.get(&id).map(|a| a.frames as f64 / pool.rate));
+    let load::Song { set, pool, lost } = load::song(Path::new(input), RATE)?;
+    lost.iter().for_each(|l| eprintln!("prismo: {l}"));
     let format = match Path::new(output).extension().and_then(|e| e.to_str()) {
         Some("flac") => Format::Flac24,
         Some("mp3") => Format::Mp3(320),
@@ -80,13 +70,8 @@ fn bounce(args: &[String]) -> Result<(), String> {
 /// (32). Then render it, or save the song, or print it.
 fn wish(args: &[String]) -> Result<(), String> {
     let Some(input) = args.first() else { usage("--wish") };
-    let text = read(input)?;
-    let name = Path::new(input).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut set = Set { name, ..Set::default() };
-    let beats = option(args, "--beats").unwrap_or(32.0);
-    let log = script::bake(&mut set, &text, 0.0, beats).map_err(|e| format!("{input}: {e}"))?;
-    log.iter().for_each(|line| println!("{line}"));
-    set.script = text;
+    let (set, said) = load::script(Path::new(input), option(args, "--beats").unwrap_or(BEATS))?;
+    said.iter().for_each(|line| println!("{line}"));
     match args.get(1).filter(|a| !a.starts_with("--")) {
         Some(out) if out.ends_with(".prismo") || out.ends_with(".json") => {
             write(out, set.to_json())?;
@@ -99,6 +84,74 @@ fn wish(args: &[String]) -> Result<(), String> {
         }
         None => println!("{}", set.to_json()),
     }
+    Ok(())
+}
+
+/// Say what a song sounds like, or what's different in it from how it was. The words go to standard output, and
+/// whatever's to be said about making them to standard error.
+fn report(args: &[String]) -> Result<(), String> {
+    const TAKES: [&str; 5] = ["--bars", "--picture", "--track", "--against", "--beats"];
+    let mut input = None;
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--json" => {}
+            a if TAKES.contains(&a) => {
+                rest.next().filter(|v| !v.starts_with("--")).ok_or(format!("{a} needs something after it"))?;
+            }
+            a if a.starts_with("--") => return Err(format!("--report has no {a}")),
+            _ if input.is_some() => return Err(format!("one song at a time: what's {a} for?")),
+            _ => input = Some(a),
+        }
+    }
+    let Some(input) = input else { usage("--report") };
+    let bars = match word(args, "--bars") {
+        Some(said) => Some(Bars::read(said).ok_or(format!("--bars {said}: say it like 9-16, or 9"))?),
+        None => None,
+    };
+    let beats = match word(args, "--beats") {
+        Some(said) => said.parse().map_err(|_| format!("--beats {said}: it's to be a number"))?,
+        None => BEATS,
+    };
+    let (picture, track) = (word(args, "--picture"), word(args, "--track").map(String::as_str));
+    if picture.is_none() && track.is_some() {
+        return Err("--track is for a picture: say where that's to go, with --picture OUT.png".into());
+    }
+    // So that a slip can't write over the song.
+    if let Some(out) = picture.filter(|out| !out.to_lowercase().ends_with(".png")) {
+        return Err(format!("--picture {out}: its name has to end with .png"));
+    }
+    clap_host::set_main_thread();
+    let listen = |file: &String| {
+        let song = if file.ends_with(".wish") {
+            let (set, said) = load::script(Path::new(file), beats)?;
+            said.iter().for_each(|line| eprintln!("{line}"));
+            load::Song { set, pool: Pool { rate: RATE, ..Default::default() }, lost: vec![] }
+        } else {
+            load::song(Path::new(file), RATE)?
+        };
+        Listening::to(song, bars).map_err(|e| format!("{file}: {e}"))
+    };
+    let heard = listen(input)?;
+    if let Some(out) = picture {
+        write(out, heard.picture(track)?)?;
+        eprintln!("{out}: a picture of it");
+    }
+    let json = args.iter().any(|a| a == "--json");
+    let now = heard.report();
+    match word(args, "--against") {
+        Some(old) => {
+            let changes = Changes::between(&now, &listen(old)?.report());
+            say(&changes, json)
+        }
+        None => say(&now, json),
+    }
+}
+
+/// In words, or as data.
+fn say(what: &(impl serde::Serialize + std::fmt::Display), json: bool) -> Result<(), String> {
+    let all = if json { serde_json::to_string_pretty(what).map_err(|e| e.to_string())? } else { what.to_string() };
+    println!("{}", all.trim_end());
     Ok(())
 }
 
@@ -160,9 +213,14 @@ fn write(path: &str, what: impl AsRef<[u8]>) -> Result<(), String> {
     std::fs::write(path, what).map_err(|e| format!("{path}: {e}"))
 }
 
-/// The number after an option, if it's there.
+/// What comes after an option, if it's there.
+fn word<'a>(args: &'a [String], name: &str) -> Option<&'a String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1))
+}
+
+/// The same, if it's a number.
 fn option(args: &[String], name: &str) -> Option<f64> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok())
+    word(args, name).and_then(|v| v.parse().ok())
 }
 
 /// Say how a command's used, when it wasn't used like that.

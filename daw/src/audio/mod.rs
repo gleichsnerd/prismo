@@ -22,7 +22,7 @@ mod strip;
 mod tests;
 mod track;
 
-pub use self::bounce::{Engines, bounce, bounce_on, engines, fit, stems, wav};
+pub use self::bounce::{Engines, Listened, bounce, bounce_on, engines, fit, listen, stems, wav};
 pub use self::card::{AudioSetup, InputState, NEXT, Output, Resampler, channels, inputs, open, open_with, outputs};
 use self::clips::*;
 pub use self::clips::{fill_variants, wanted_variants};

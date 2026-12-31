@@ -30,6 +30,7 @@ pub mod groove;
 pub mod hear;
 pub mod instrument;
 pub mod library;
+pub mod load;
 pub mod lost;
 #[cfg(target_os = "macos")]
 mod mac_window;
@@ -50,6 +51,7 @@ pub mod presets;
 pub mod preview;
 pub mod reader;
 pub mod real;
+pub mod report;
 pub mod rooms;
 pub mod sandbox;
 pub mod script;

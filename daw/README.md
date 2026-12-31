@@ -150,10 +150,14 @@ cargo run --release -- my.prismo # a project (or a .wish, .als or .dawproject)
 # without a window:
 cargo run --release -- --bounce examples/first-light.prismo out.flac --lufs -14
 cargo run --release -- --wish ../wish/examples/night-drive.wish night.wav --beats 64
+cargo run --release -- --report my.prismo --picture my.png   # what it sounds like, in words and as a picture
+cargo run --release -- --report my.prismo --against older.prismo # what's different from how it was
 cargo run --release -- --convert my.prismo my.dawproject
 cargo run --release -- --convert "My set.als" my.prismo
 cargo run --release -- --plugins            # every CLAP and VST3 plugin found
 ```
+
+[What a song sounds like](docs/report.md) says what `--report` tells you, and what it can't.
 
 Trying it with somebody new, or for the first time on a Mac? [Trying it out](docs/trying-it.md) says what
 to look for.

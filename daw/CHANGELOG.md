@@ -1,5 +1,16 @@
 # Changelog
 
+## Not released yet
+
+- `prismo --report SONG.prismo` says in words what a song sounds like, without opening a window: its tempo, key, parts,
+  chords and loudness, each track by itself, and what might be worth a listen (two tracks in the same place, clipping,
+  clicks, too much bass, harshness, what's lost in mono, drums with no punch), with the bars and the tracks.
+  `--bars 9-16` is for some of it, and `--json` for programs.
+- With `--picture OUT.png` it draws the sound as well, low to high up the side and the bars along the bottom. Add
+  `--track Bass` for one track.
+- With `--against OLD.prismo` it says only what's different from another version of the song, leaving out what's too
+  small to hear.
+
 ## 0.4.0
 
 - Wish scripts can't open files or run programs, so somebody else's can't harm your computer. A script that did either

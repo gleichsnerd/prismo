@@ -140,8 +140,7 @@ impl App {
 
     /// The same, as it's said.
     pub fn song_key_name(&self) -> Option<String> {
-        let (root, minor) = self.song_mood()?;
-        Some(format!("{} {}", roll::NAMES[root as usize % 12], roll::SCALES[minor as usize].0.to_lowercase()))
+        Harmony::of(&self.set, 0.0).map(|h| h.key_name())
     }
 
     /// The first note of the song's key, and whether it's minor.

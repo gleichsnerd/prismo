@@ -160,7 +160,7 @@ impl Default for Harmony {
 }
 
 /// How much of each of the twelve notes there is between two beats, and how low each gets.
-fn heard(clips: &[&Clip], from: f64, to: f64) -> ([f64; 12], Option<u8>) {
+pub fn heard(clips: &[&Clip], from: f64, to: f64) -> ([f64; 12], Option<u8>) {
     let (mut much, mut low) = ([0.0; 12], None::<u8>);
     for c in clips {
         for pass in c.passes(from - c.start, to - c.start) {
@@ -259,6 +259,12 @@ impl Harmony {
     /// The first note of its key (0 is C).
     pub fn first(&self) -> u8 {
         if self.minor() { (self.scale + 9) % 12 } else { self.scale }
+    }
+
+    /// Its key, as it's said: "A minor".
+    pub fn key_name(&self) -> String {
+        use crate::ui::roll::{NAMES, SCALES};
+        format!("{} {}", NAMES[self.first() as usize % 12], SCALES[self.minor() as usize].0.to_lowercase())
     }
 
     /// The key so many steps of the scale above the first in an octave.

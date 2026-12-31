@@ -12,6 +12,7 @@ or windows, so it can be saved, undone, compared and tested by itself.
   notes, one for tracks and so on.
 - `bring.rs` puts another song's tracks in this one, with all that goes along with them.
 - `mend.rs` makes sure of a song as it's opened and saved: no number in it is one that can't be.
+- `load.rs` opens a song, or runs a script that makes one, for whatever has no window.
 - `time.rs` turns beats into seconds, through the song's changes of speed.
 - `patterns.rs`, `chords.rs` and `drums.rs` know about music; `library.rs`, `real.rs`, `models.rs` (Prismo Instruments) and `sounds.rs` about sounds.
 
@@ -34,6 +35,10 @@ changes. **Nothing on that thread may allocate, free, lock or wait.** Whatever t
 - `audio/past.rs` remembers where the song was a moment ago, for sound that's been held back so that every track is
   heard together (`compensate` in `audio/player/mod.rs` works out how long), or that's played early or late.
 - `cores.rs` shares the tracks among several cores.
+
+`report/` says what a song sounds like, for `prismo --report` ([what it says](report.md)). `audio/bounce.rs` plays the
+song once and hands on every track's sound, an `Ear` (`ear.rs`) keeps a little of each, and the rest is made from that:
+what might be wrong (`faults.rs`), sentences (`words.rs`), a picture (`picture.rs`) and what's changed (`against.rs`).
 
 What's finished with is sent back to be freed by the window's thread.
 
