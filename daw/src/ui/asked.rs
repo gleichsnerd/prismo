@@ -1,0 +1,606 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! What agents ask for ([`crate::ask`]), done: with no window too. And what any script asks of the app, in the order
+//! it was asked.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use iced::Task;
+use iced::futures::StreamExt;
+use serde_json::{Value, json};
+use wish::Call;
+
+use super::*;
+use crate::ask::{Answer, Ask, Wrong};
+use crate::changes::{self, num};
+use crate::report::{Bars, Listening};
+use crate::script::{self, FromScript, Made, ToScript, Whose};
+
+/// How long a script may take to answer. (It's stopped well before this.)
+const ANSWERS: Duration = Duration::from_secs(20);
+/// How long what a command sets going may take.
+const DONE: Duration = Duration::from_secs(600);
+/// How many beats of a script's loops are tried out when it's checked.
+const TRIED: f64 = 16.0;
+/// How much its loops may say between two answers.
+const MOST_SAID: usize = 50;
+
+/// What's to be remembered of an agent between requests.
+#[derive(Default)]
+pub(super) struct Agent {
+    /// The thread its scripts are on, if they've no player to share one with the song's.
+    script: Option<script::Script>,
+    /// What came from that thread while an answer was waited for.
+    waiting: VecDeque<FromScript>,
+    made: Made,
+    loops: Vec<String>,
+    /// What its loops have said since the last answer.
+    said: Vec<String>,
+}
+
+impl Agent {
+    fn hear(&mut self, said: impl IntoIterator<Item = String>) {
+        self.said.extend(said);
+        let over = self.said.len().saturating_sub(MOST_SAID);
+        self.said.drain(..over);
+    }
+}
+
+fn is_action(c: &Call) -> bool {
+    matches!(c, Call::Play | Call::Stop | Call::Command(_))
+}
+
+impl App {
+    /// Do what's asked, all of it or none, and say how it went.
+    pub fn request(&mut self, what: Ask) -> Answer {
+        let said = std::mem::take(&mut self.agent.said);
+        let a = match self.answer(what) {
+            Ok(a) => Answer { ok: true, ..a },
+            Err(w) => Answer::wrong(w),
+        };
+        self.as_it_is(a, said)
+    }
+
+    /// An answer, with how things are now and what's been said since the last one.
+    pub(crate) fn as_it_is(&self, mut a: Answer, said: Vec<String>) -> Answer {
+        a.said.splice(0..0, said);
+        a.loops.clone_from(&self.agent.loops);
+        a.playing = self.playing;
+        a.beat = (self.playhead * 1000.0).round() / 1000.0;
+        a.bar = crate::time::bar_of(&self.set, self.playhead).0 + 1;
+        a
+    }
+
+    fn answer(&mut self, what: Ask) -> Result<Answer, Wrong> {
+        let told = |v: Value| Ok(Answer { answer: Some(v), ..Answer::default() });
+        if self.home {
+            return Err(Wrong::new("There's no song open", Some("Opening one is left to whoever's at the window")));
+        }
+        match &what {
+            Ask::Song => return told(self.song_told()),
+            Ask::Code => {
+                let parts = script::describe(&self.kept());
+                return told(parts.into_iter().map(|p| p.1).collect::<Vec<_>>().join("\n").into());
+            }
+            Ask::Check { wish } => return self.try_out(wish),
+            Ask::Commands { find } => {
+                let all = palette::every(self).into_iter();
+                let names: Vec<String> = match find {
+                    Some(words) => palette::matches(self, words).into_iter().map(|f| (f.0, f.2)).collect(),
+                    None => all.collect::<Vec<_>>(),
+                }
+                .into_iter()
+                .filter(|(_, m)| limits::may(m) == Some(Ok(())))
+                .map(|c| c.0)
+                .collect();
+                return told(names.into());
+            }
+            Ask::Report { bars } => return self.listen_to(bars.as_deref()).and_then(told),
+            _ => {}
+        }
+        // A take's a performance: nothing's to change under it.
+        if self.recording {
+            return Err(Wrong::new("Something's being recorded", Some("Ask again once it's done")));
+        }
+        self.step_done();
+        match what {
+            Ask::Wish { wish } => self.run_asked(&wish),
+            Ask::Command { name, track } => self.command_asked(&name, track.as_deref()),
+            Ask::Play => {
+                if !self.playing {
+                    let task = self.update(Message::TogglePlay);
+                    self.finish(task);
+                }
+                match self.playing {
+                    true => Ok(Answer::default()),
+                    false => Err(Wrong::new(self.status.clone(), None)),
+                }
+            }
+            Ask::Stop => {
+                if self.playing {
+                    let _ = self.update(Message::Stop);
+                }
+                Ok(Answer::default())
+            }
+            Ask::GoTo { bar } => {
+                let last = crate::time::bar_of(&self.set, self.set.length()).0 + 1;
+                if !(1..=last).contains(&bar) {
+                    return Err(Wrong::new(format!("There's no bar {bar}: the song has {last}"), None));
+                }
+                let _ = self.update(Message::Seek(crate::time::bar_start(&self.set, bar - 1)));
+                Ok(Answer::default())
+            }
+            Ask::Undo | Ask::Redo => {
+                let undo = what == Ask::Undo;
+                let (can, another) = match undo {
+                    true => (self.history.can_undo(), self.history.undo_changes_song()),
+                    false => (self.history.can_redo(), self.history.redo_changes_song()),
+                };
+                if !can {
+                    return Err(Wrong::new(format!("There's nothing to {}", if undo { "undo" } else { "redo" }), None));
+                }
+                if another {
+                    let left = "Opening and closing songs is left to whoever's song it is";
+                    return Err(Wrong::new("That would bring back another song", Some(left)));
+                }
+                let before = self.kept();
+                let task = self.update(if undo { Message::Undo } else { Message::Redo });
+                self.finish(task);
+                Ok(Answer { changed: changes::between(&before, &self.kept()), ..Answer::default() })
+            }
+            Ask::StopLoops => {
+                if let Some(s) = self.agents_script() {
+                    let _ = s.tx.send(ToScript::Ask("seq.stop() midi.clear()".into()));
+                    self.wait_for_answer()?;
+                }
+                Ok(Answer::default())
+            }
+            _ => unreachable!("it's been answered"),
+        }
+    }
+
+    fn agents_script(&self) -> Option<&script::Script> {
+        self.script.as_ref().or(self.agent.script.as_ref())
+    }
+
+    /// Run some Wish. If any of it can't be done, none of it is.
+    fn run_asked(&mut self, src: &str) -> Result<Answer, Wrong> {
+        if self.agents_script().is_none() {
+            self.agent.script = Some(script::spawn(None, None, self.rate));
+        }
+        let song = Arc::new(self.set.clone());
+        if let Some(s) = self.agents_script() {
+            let _ = s.tx.send(ToScript::Set(song));
+            let _ = s.tx.send(ToScript::Ask(src.into()));
+        }
+        let loops = std::mem::take(&mut self.agent.loops);
+        let a = self.wait_for_answer()?;
+        let mut words = vec![];
+        let mut wrong = a.ran.err().map(Wrong::from);
+        for s in a.said {
+            match s {
+                // Something it was to do and didn't.
+                Said::Trouble(t) => {
+                    wrong.get_or_insert_with(|| t.into());
+                }
+                Said::Words(w) => words.push(w),
+            }
+        }
+        let done = match wrong {
+            Some(w) => Err(w),
+            None => self.as_one("Run an agent's code", |app| {
+                let mut tasks = vec![];
+                let problem = app.do_calls(&a.calls, Whose::Agent, true, &mut tasks).into_iter().next();
+                problem.map_or(Ok(()), |p| Err(Wrong::new(p, None)))
+            }),
+        };
+        let to_script = match &done {
+            Ok(_) => ToScript::Made(Whose::Agent, script::newly_made(&a.calls, &self.agent.made)),
+            Err(_) => {
+                self.agent.loops = loops;
+                ToScript::PutBack
+            }
+        };
+        if let Some(s) = self.agents_script() {
+            let _ = s.tx.send(to_script);
+        }
+        match done {
+            Ok(changed) => Ok(Answer { said: words, changed, ..Answer::default() }),
+            // What it printed may be what tells why.
+            Err(w) => Err(Wrong { hint: w.hint.or(printed(&words)), ..w }),
+        }
+    }
+
+    fn wait_for_answer(&mut self) -> Result<script::Answer, Wrong> {
+        let until = Instant::now() + ANSWERS;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match self.agents_script().map(|s| s.rx.recv_timeout(left)) {
+                Some(Ok(FromScript::Answer(a))) => {
+                    self.agent.loops.clone_from(&a.loops);
+                    return Ok(a);
+                }
+                Some(Ok(other)) => self.agent.waiting.push_back(other),
+                _ => return Err(Wrong::new("The script didn't finish", Some("Try it in smaller pieces"))),
+            }
+        }
+    }
+
+    /// Something in Find.
+    fn command_asked(&mut self, name: &str, track: Option<&str>) -> Result<Answer, Wrong> {
+        let chosen = self.track;
+        if let Some(t) = track {
+            let found = self.set.all_tracks().find(|x| x.name == t).map(|x| x.id);
+            let Some(id) = found else { return Err(Wrong::new(format!("There's no track called {t}"), None)) };
+            self.track = Some(id);
+        }
+        let mut said = String::new();
+        let done = self.as_one("", |app| {
+            app.do_command(name, Whose::Agent, &mut vec![]).map_err(|w| Wrong::new(w.0, w.1.as_deref()))?;
+            said.clone_from(&app.status);
+            Ok(())
+        });
+        // What was chosen still is, unless that's what it was for.
+        if track.is_some() && chosen.is_some_and(|c| self.set.track(c).is_some()) {
+            self.track = chosen;
+        }
+        let said = Some(said).filter(|s| !s.is_empty()).into_iter().collect();
+        Ok(Answer { changed: done?, said, ..Answer::default() })
+    }
+
+    /// Do something that's one step to undo, or if it goes wrong, no step at all: what's different after it.
+    /// Without a name, the step has that of the last thing done.
+    fn as_one(&mut self, name: &str, f: impl FnOnce(&mut App) -> Result<(), Wrong>) -> Result<Vec<String>, Wrong> {
+        self.step_done();
+        let (before, dirty, played) = (self.set.clone(), self.dirty, self.playing);
+        let kept = self.to_keep(before.clone());
+        // Kept out of the way, so that it's as it was if this comes to nothing.
+        let history = std::mem::take(&mut self.history);
+        let done = f(self);
+        self.step_done();
+        let last = self.history.names().next().map(str::to_string);
+        self.history = history;
+        if let Err(w) = done {
+            if self.set != before {
+                self.set = before;
+                self.dirty = dirty;
+                self.after_history();
+            }
+            if self.playing != played {
+                let _ = self.update(if played { Message::TogglePlay } else { Message::Stop });
+            }
+            return Err(w);
+        }
+        let now = self.kept();
+        if now != kept {
+            let name = if name.is_empty() { last.unwrap_or_default() } else { name.into() };
+            self.history.push_named(kept.clone(), name, crate::model::changed(&kept, &now));
+            self.dirty = true;
+        }
+        Ok(changes::between(&kept, &now))
+    }
+
+    /// What a script's asked of the app, in the order it was asked. What couldn't be done is said; if it's to be all
+    /// of it or nothing (`whole`), it's left at that.
+    fn do_calls(&mut self, calls: &[Call], whose: Whose, whole: bool, tasks: &mut Vec<Task<Message>>) -> Vec<String> {
+        let mut problems = vec![];
+        for part in calls.chunk_by(|a, b| is_action(a) == is_action(b)) {
+            if whole && !problems.is_empty() {
+                break;
+            }
+            if !is_action(&part[0]) {
+                let part: Vec<Call> = part.iter().filter(|c| self.may_load(c, whose, &mut problems)).cloned().collect();
+                let mut made = std::mem::take(self.made_by(whose));
+                self.edit(|s| problems.extend(script::apply(s, &part, &mut made)));
+                *self.made_by(whose) = made;
+                self.after_history();
+                continue;
+            }
+            for c in part {
+                match c {
+                    Call::Play if !self.playing => tasks.push(self.update(Message::TogglePlay)),
+                    Call::Stop if self.playing => tasks.push(self.update(Message::Stop)),
+                    Call::Command(name) => {
+                        if let Err((what, hint)) = self.do_command(name, whose, tasks) {
+                            problems.push(hint.map_or(what.clone(), |h| format!("{what}. {h}")));
+                        }
+                    }
+                    _ => {}
+                }
+                if whole && !problems.is_empty() {
+                    break;
+                }
+            }
+        }
+        problems
+    }
+
+    fn made_by(&mut self, whose: Whose) -> &mut Made {
+        match whose {
+            Whose::Own => &mut self.wish_made,
+            Whose::Agent => &mut self.agent.made,
+        }
+    }
+
+    /// A plugin's a program: an agent can have one that's been found here, or that the song has, and no other.
+    fn may_load(&self, c: &Call, whose: Whose, problems: &mut Vec<String>) -> bool {
+        let (Call::Add(_, label) | Call::Instrument(_, label)) = c else { return true };
+        let Some(Instrument::Plugin { path, .. }) = instrument_from(label) else { return true };
+        let known = self.found.iter().any(|p| p.path == Path::new(&path))
+            || self
+                .set
+                .tracks
+                .iter()
+                .any(|t| matches!(&t.instrument, Instrument::Plugin { path: p, .. } if *p == path));
+        let ok = whose == Whose::Own || known;
+        if !ok {
+            problems.push("That plugin isn't one that Prismo has found or the song has".into());
+        }
+        ok
+    }
+
+    /// Something in Find, by its name. What it sets going is for later if it's the song's own script that asks, and
+    /// seen through if it's an agent. What's wrong, and what to try, if it can't be.
+    fn do_command(
+        &mut self,
+        name: &str,
+        whose: Whose,
+        tasks: &mut Vec<Task<Message>>,
+    ) -> Result<(), (String, Option<String>)> {
+        let found = match whose {
+            Whose::Own => {
+                palette::matches(self, name).into_iter().find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.2)
+            }
+            Whose::Agent => palette::every(self).into_iter().find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.1),
+        };
+        let Some(m) = found else {
+            let near = palette::matches(self, name).into_iter().next();
+            return Err((
+                format!("Find has nothing called {name}"),
+                near.map(|(n, ..)| format!("Did you mean \"{n}\"?")),
+            ));
+        };
+        if whose == Whose::Agent {
+            let why = match limits::may(&m) {
+                Some(Ok(())) => None,
+                Some(Err(why)) => Some(why),
+                None => Some("It hasn't been said whether an agent may"),
+            };
+            if let Some(why) = why {
+                return Err((format!("“{name}” isn't for agents"), Some(why.into())));
+            }
+            let task = self.update(m);
+            self.finish(task);
+        } else {
+            tasks.push(self.update(m));
+        }
+        Ok(())
+    }
+
+    /// What the song's own script asked of it, as one edit.
+    pub(super) fn apply_calls(&mut self, calls: Vec<Call>) {
+        if calls.is_empty() {
+            return;
+        }
+        self.step_done();
+        let since = self.history.mark();
+        // What a command sets going has never been waited for here.
+        let problems = self.do_calls(&calls, Whose::Own, false, &mut vec![]);
+        self.history.as_one(since);
+        if let Some(s) = &self.script {
+            let new = script::newly_made(&calls, &self.wish_made);
+            if !new.is_empty() {
+                let _ = s.tx.send(ToScript::Made(Whose::Own, new));
+            }
+        }
+        self.script_log.extend(problems.into_iter().map(Said::Words));
+        self.after_history();
+    }
+
+    /// What an agent's loops asked of it, some time after the script was run. The same limits hold.
+    fn apply_agents_calls(&mut self, calls: &[Call]) {
+        if self.recording {
+            self.agent.hear(["Something's being recorded, so what the loops asked for was left".to_string()]);
+            return;
+        }
+        self.step_done();
+        let since = self.history.mark();
+        let problems = self.do_calls(calls, Whose::Agent, false, &mut vec![]);
+        self.history.as_one(since);
+        let new = script::newly_made(calls, &self.agent.made);
+        if let Some(s) = self.agents_script() {
+            let _ = s.tx.send(ToScript::Made(Whose::Agent, new));
+        }
+        self.agent.hear(problems);
+    }
+
+    /// What the script thread says.
+    pub(super) fn hear_scripts(&mut self) {
+        let mut all: Vec<FromScript> = self.agent.waiting.drain(..).collect();
+        if let Some(s) = self.agents_script() {
+            all.extend(s.rx.try_iter());
+        }
+        let (mut calls, mut asked, mut said) = (vec![], vec![], vec![]);
+        for m in all {
+            match m {
+                FromScript::Calls(Whose::Own, c) => calls.extend(c),
+                FromScript::Calls(Whose::Agent, c) => asked.extend(c),
+                FromScript::Log(Whose::Own, l) => said.extend(l),
+                FromScript::Log(Whose::Agent, l) => self.agent.hear(l.iter().map(Said::to_string)),
+                FromScript::Loops(Whose::Own, l) => self.loops = l,
+                FromScript::Loops(Whose::Agent, l) => self.agent.loops = l,
+                // One that was given up on.
+                FromScript::Answer(_) => {}
+            }
+        }
+        self.hear_script(said);
+        self.apply_calls(calls);
+        if !asked.is_empty() {
+            self.apply_agents_calls(&asked);
+        }
+    }
+
+    /// See through what something's set going, for where there's no window to: reading a file, say. Whatever's asked
+    /// of a window comes to nothing.
+    pub fn finish(&mut self, task: Task<Message>) {
+        let Some(mut all) = iced_runtime::task::into_stream(task) else { return };
+        let Ok(at) = tokio::runtime::Builder::new_current_thread().enable_time().build() else { return };
+        while let Ok(Some(next)) = at.block_on(async { tokio::time::timeout(DONE, all.next()).await }) {
+            if let iced_runtime::Action::Output(m) = next {
+                let then = self.update(m);
+                self.finish(then);
+            }
+        }
+    }
+
+    /// Run some Wish on a copy of the song: what it says and what it'd change.
+    fn try_out(&self, src: &str) -> Result<Answer, Wrong> {
+        let mut song = self.kept();
+        let before = song.clone();
+        let mut w = script::runtime();
+        script::show(&mut w, Arc::new(song.clone()));
+        w.run(src, "request").map_err(Wrong::from)?;
+        let (calls, mut made) = (w.take_calls(), Made::new());
+        let mut problems = vec![];
+        let calls: Vec<Call> = calls.into_iter().filter(|c| self.may_load(c, Whose::Agent, &mut problems)).collect();
+        for c in &calls {
+            // One that isn't found may be there once the rest's been done.
+            if let Call::Command(name) = c
+                && let Some((_, m)) = palette::every(self).into_iter().find(|f| f.0.eq_ignore_ascii_case(name))
+                && let Some(Err(why)) = limits::may(&m)
+            {
+                return Err(Wrong::new(format!("“{name}” isn't for agents"), Some(why)));
+            }
+        }
+        problems.extend(script::apply(&mut song, &calls, &mut made));
+        w.made(&script::newly_made(&calls, &made));
+        script::show(&mut w, Arc::new(song.clone()));
+        let plays = w.tick(0.0, TRIED).len();
+        let mut said = vec![];
+        for s in w.take_log() {
+            match s {
+                Said::Trouble(t) => return Err(t.into()),
+                Said::Words(w) => said.push(w),
+            }
+        }
+        if let Some(p) = problems.into_iter().next() {
+            return Err(Wrong::new(p, None));
+        }
+        if !w.loops().is_empty() {
+            said.push(format!("Its loops ({}) play {plays} notes and moves in {TRIED} beats", w.loops().join(", ")));
+        }
+        Ok(Answer { said, changed: changes::between(&before, &song), ..Answer::default() })
+    }
+
+    fn listen_to(&mut self, bars: Option<&str>) -> Result<Value, Wrong> {
+        let bars = match bars {
+            Some(b) => {
+                Some(Bars::read(b).ok_or_else(|| Wrong::new(format!("{b} isn't some bars"), Some("Say 9-16, or 9")))?)
+            }
+            None => None,
+        };
+        self.capture_states();
+        let song = crate::load::Song { set: self.kept(), pool: self.pool.clone(), lost: self.lost.clone() };
+        let heard = Listening::to(song, bars).map_err(|e| Wrong::new(e, None))?;
+        let report = heard.report();
+        Ok(json!({"words": report.to_string(), "report": report}))
+    }
+
+    fn song_told(&self) -> Value {
+        let set = self.kept();
+        let bar = |beat: f64| crate::time::bar_of(&set, beat + 1e-9).0 + 1;
+        let track = |t: &crate::model::Track| {
+            let effects: Vec<Value> = t
+                .devices
+                .iter()
+                .map(|d| {
+                    let name = crate::devices::spec(&d.kind).map_or(d.kind.as_str(), |s| s.name);
+                    json!({"name": name, "kind": d.kind, "on": d.on})
+                })
+                .collect();
+            let clips: Vec<Value> = t
+                .clips
+                .iter()
+                .map(|c| {
+                    let mut v = json!({"name": c.name, "bar": bar(c.start), "start": c.start, "length": c.length});
+                    match c.audio {
+                        Some(_) => v["recording"] = true.into(),
+                        None => v["notes"] = c.notes.len().into(),
+                    }
+                    if c.mute {
+                        v["mute"] = true.into();
+                    }
+                    v
+                })
+                .collect();
+            json!({
+                "name": t.name, "kind": format!("{:?}", t.kind).to_lowercase(),
+                "sound": (t.kind == Kind::Instrument).then(|| t.instrument.label()),
+                "volume": rounded(t.volume), "pan": rounded(t.pan), "mute": t.mute, "solo": t.solo,
+                "effects": effects, "clips": clips,
+            })
+        };
+        let parts: Vec<Value> =
+            set.markers.iter().map(|m| json!({"name": m.name, "bar": bar(m.beat), "start": m.beat})).collect();
+        json!({
+            "name": set.name,
+            "file": self.path.as_ref().map(|p| p.display().to_string()),
+            "unsaved_changes": self.dirty,
+            "tempo": set.tempo, "beats_in_a_bar": set.beats_per_bar, "key": self.song_key_name(),
+            "bars": if set.length() > 0.0 { bar(set.length() - 1e-6) } else { 0 }, "beats": set.length(),
+            "repeats": set.looping.then(|| json!({"from": set.loop_start, "to": set.loop_end})),
+            "parts": parts,
+            "tracks": set.all_tracks().map(track).collect::<Vec<_>>(),
+            "script": (!set.script.is_empty()).then_some(&set.script),
+            "missing": self.lost,
+            "last_done": self.history.names().next(),
+        })
+    }
+
+    /// Write the song to a new file, and never over one that's there. Where it goes.
+    pub fn save_new(&mut self, to: &Path) -> Result<PathBuf, Wrong> {
+        use std::io::Write;
+        let to = project_path(to.to_path_buf());
+        let whole = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+        self.capture_states();
+        let mut song = self.kept();
+        // A recording beside the song is written without its folder, and this may be another.
+        let from = self.path.as_deref().and_then(Path::parent).map(whole);
+        if let Some(from) = from.filter(|f| Some(f) != to.parent().map(whole).as_ref()) {
+            for s in &mut song.sounds {
+                s.path = resolve(&from, &s.path).to_string_lossy().into_owned();
+            }
+        }
+        let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(&to) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let hint = "Saving over a song is left to whoever's it is. Give another name";
+                return Err(Wrong::new(format!("There's a file at {} already", to.display()), Some(hint)));
+            }
+            Err(e) => return Err(Wrong::new(format!("Couldn't save {}: {e}", to.display()), None)),
+        };
+        if let Err(e) = file.write_all(song.to_json().as_bytes()).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(&to);
+            return Err(Wrong::new(format!("Couldn't save {}: {e}", to.display()), None));
+        }
+        self.dirty = false;
+        Ok(whole(&to))
+    }
+}
+
+fn rounded(x: f32) -> Value {
+    num(x as f64).parse::<f64>().unwrap_or(0.0).into()
+}
+
+fn printed(words: &[String]) -> Option<String> {
+    (!words.is_empty()).then(|| format!("It had printed: {}", words.join(" / ")))
+}
+
+#[cfg(test)]
+impl App {
+    pub(super) fn agent_says(&mut self, m: FromScript) {
+        self.agent.waiting.push_back(m);
+    }
+}

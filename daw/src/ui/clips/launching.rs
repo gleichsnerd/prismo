@@ -21,7 +21,7 @@ impl App {
         if self.playing {
             return true;
         }
-        if self.output.is_none() {
+        if self.output.is_none() && self.silence.is_none() {
             let _ = self.update(Message::TogglePlay);
             return false;
         }

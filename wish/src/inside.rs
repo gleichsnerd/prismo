@@ -183,6 +183,12 @@ impl State {
         }
     }
 
+    /// What's been made here isn't to be, and what's been changed is as it was.
+    pub(crate) fn forget_made(&mut self) {
+        self.seen.tracks.clear();
+        self.seen.waiting.clear();
+    }
+
     fn new_id(&mut self, track: &str) -> i64 {
         self.seen.made -= 1;
         self.seen.homes.insert(self.seen.made, track.to_string());

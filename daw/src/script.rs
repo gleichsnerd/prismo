@@ -37,21 +37,44 @@ impl Played {
     }
 }
 
+/// Whose script it is. Each has a runtime of its own, so that neither can change what the other's loops do, and
+/// what an agent's asks for is known to be an agent's, however much later it asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// The song's, or what's been typed under the console.
+    Own,
+    Agent,
+}
+
 pub enum ToScript {
     Run(String),
     Eval(String),
+    /// Run an agent's, and answer.
+    Ask(String),
+    /// What came of that isn't to be: have the agent's loops as they were.
+    PutBack,
     Stop,
     Set(Arc<Set>),
     /// The ids of what it's made, by the numbers it gave them.
-    Made(Vec<(i64, u64)>),
+    Made(Whose, Vec<(i64, u64)>),
     /// A message from a MIDI controller, for the script's handlers.
     Midi([u8; 3]),
 }
 
 pub enum FromScript {
-    Calls(Vec<Call>),
-    Log(Vec<Said>),
-    Loops(Vec<String>),
+    Calls(Whose, Vec<Call>),
+    Log(Whose, Vec<Said>),
+    Loops(Whose, Vec<String>),
+    Answer(Answer),
+}
+
+/// What came of an agent's script.
+#[derive(Debug)]
+pub struct Answer {
+    pub ran: Result<(), Trouble>,
+    pub said: Vec<Said>,
+    pub calls: Vec<Call>,
+    pub loops: Vec<String>,
 }
 
 /// The UI's end of the script thread.
@@ -327,6 +350,8 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
         .name("wish".into())
         .spawn(move || {
             let mut w = runtime();
+            // Made once there's an agent.
+            let mut agent: Option<Runtime> = None;
             let mut set = Arc::new(Set::default());
             let mut asked = Asked::default();
             let lookahead = 0.12; // seconds
@@ -337,24 +362,47 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                     match from_ui.try_recv() {
                         Ok(ToScript::Run(src)) => {
                             show(&mut w, set.clone());
-                            let _ = to_ui.send(FromScript::Log(vec![ran(&mut w, &src)]));
-                            let _ = to_ui.send(FromScript::Loops(w.loops()));
+                            let _ = to_ui.send(FromScript::Log(Whose::Own, vec![ran(&mut w, &src)]));
+                            let _ = to_ui.send(FromScript::Loops(Whose::Own, w.loops()));
                         }
                         Ok(ToScript::Eval(line)) => {
                             show(&mut w, set.clone());
-                            let _ = to_ui.send(FromScript::Log(typed(&mut w, &line)));
-                            let _ = to_ui.send(FromScript::Loops(w.loops()));
+                            let _ = to_ui.send(FromScript::Log(Whose::Own, typed(&mut w, &line)));
+                            let _ = to_ui.send(FromScript::Loops(Whose::Own, w.loops()));
+                        }
+                        Ok(ToScript::Ask(src)) => {
+                            let a = agent.get_or_insert_with(runtime);
+                            // What its loops had to say before this isn't about this.
+                            tell(&to_ui, Whose::Agent, a);
+                            show(a, set.clone());
+                            a.hold();
+                            let ran = a.run(&src, "request");
+                            let (said, calls, loops) = (a.take_log(), a.take_calls(), a.loops());
+                            let _ = to_ui.send(FromScript::Answer(Answer { ran, said, calls, loops }));
+                        }
+                        Ok(ToScript::PutBack) => {
+                            if let Some(a) = &mut agent {
+                                a.put_back();
+                                show(a, set.clone());
+                            }
                         }
                         Ok(ToScript::Stop) => {
                             w.stop();
-                            let _ = to_ui.send(FromScript::Loops(vec![]));
+                            agent.iter_mut().for_each(Runtime::stop);
+                            let _ = to_ui.send(FromScript::Loops(Whose::Own, vec![]));
+                            let _ = to_ui.send(FromScript::Loops(Whose::Agent, vec![]));
                         }
-                        Ok(ToScript::Midi(m)) => w.midi(m),
+                        Ok(ToScript::Midi(m)) => {
+                            w.midi(m);
+                            agent.iter_mut().for_each(|a| a.midi(m));
+                        }
                         Ok(ToScript::Set(s)) => {
                             set = s;
                             show(&mut w, set.clone());
+                            agent.iter_mut().for_each(|a| show(a, set.clone()));
                         }
-                        Ok(ToScript::Made(ids)) => w.made(&ids),
+                        Ok(ToScript::Made(Whose::Own, ids)) => w.made(&ids),
+                        Ok(ToScript::Made(Whose::Agent, ids)) => agent.iter_mut().for_each(|a| a.made(&ids)),
                         Err(std::sync::mpsc::TryRecvError::Empty) => break,
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
                     }
@@ -369,10 +417,16 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                         let round = (set.looping && set.loop_end > set.loop_start && !set.punch)
                             .then_some((set.loop_start, set.loop_end));
                         for piece in asked.next(beat, lookahead * per_second, 0.03 * per_second, round) {
-                            if piece.afresh {
-                                w.seek(piece.from);
+                            let mut events = vec![];
+                            for w in std::iter::once(&mut w).chain(&mut agent) {
+                                if piece.afresh {
+                                    w.seek(piece.from);
+                                }
+                                events.extend(w.tick(piece.from, piece.to));
                             }
-                            for e in w.tick(piece.from, piece.to) {
+                            // The player takes them in turn.
+                            events.sort_by(|a, b| a.beat().total_cmp(&b.beat()));
+                            for e in events {
                                 if let Some(p) = resolve(&set, &e) {
                                     let _ = out.push(p);
                                 }
@@ -380,19 +434,25 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                         }
                     }
                 }
-                let calls = w.take_calls();
-                if !calls.is_empty() {
-                    let _ = to_ui.send(FromScript::Calls(calls));
-                }
-                let log = w.take_log();
-                if !log.is_empty() {
-                    let _ = to_ui.send(FromScript::Log(log));
-                }
+                tell(&to_ui, Whose::Own, &mut w);
+                agent.iter_mut().for_each(|a| tell(&to_ui, Whose::Agent, a));
                 std::thread::sleep(Duration::from_millis(5));
             }
         })
         .expect("the script thread starts");
     Script { tx, rx }
+}
+
+/// Pass on what a script's asked for and said.
+fn tell(to_ui: &Sender<FromScript>, whose: Whose, w: &mut Runtime) {
+    let calls = w.take_calls();
+    if !calls.is_empty() {
+        let _ = to_ui.send(FromScript::Calls(whose, calls));
+    }
+    let log = w.take_log();
+    if !log.is_empty() {
+        let _ = to_ui.send(FromScript::Log(whose, log));
+    }
 }
 
 /// Run a song's script, and how that went.
@@ -1257,7 +1317,7 @@ mod tests {
         let (mut s, mut made) = (Set::demo(), Made::new());
         let script = spawn(None, None, 48000.0);
         let calls = || loop {
-            if let FromScript::Calls(c) = script.rx.recv_timeout(Duration::from_secs(10)).unwrap() {
+            if let FromScript::Calls(_, c) = script.rx.recv_timeout(Duration::from_secs(10)).unwrap() {
                 return c;
             }
         };
@@ -1267,7 +1327,7 @@ mod tests {
         let first = calls();
         assert!(apply(&mut s, &first, &mut made).is_empty());
         tell(ToScript::Set(Arc::new(s.clone())));
-        tell(ToScript::Made(newly_made(&first, &made)));
+        tell(ToScript::Made(Whose::Own, newly_made(&first, &made)));
         tell(ToScript::Eval("assert(lim.gain == 3) lim.gain = 5".into()));
         assert!(apply(&mut s, &calls(), &mut made).is_empty());
         let limiter = s.tracks.iter().find(|t| t.name == "Bass").unwrap().devices.last().unwrap();

@@ -517,6 +517,22 @@ function own_seq.__tick(from, to)
   end
 end
 
+-- how the loops are now, to go back to if what comes next isn't to be kept
+local held
+function own_seq.__hold()
+  held = {loops = {}, order = own_seq.loops()}
+  for name, l in pairs(loops) do
+    local was = {}
+    for k, v in pairs(l) do was[k] = v end
+    held.loops[name] = was
+  end
+end
+function own_seq.__put_back()
+  if not held then return end
+  loops, order, held = held.loops, held.order, nil
+  own_seq.__seek()
+end
+
 -- after a jump: every loop starts again from the next grid line at `beat`
 function own_seq.__seek()
   for _, l in pairs(loops) do l.next = nil end
@@ -893,6 +909,13 @@ local function knob_there(e, id, k)
   local knob, near = __knob(id, tostring(k))
   if knob then return knob end
   local all = __knobs(id)
+  -- track:device() used to give the track back, so older scripts go on to it from here
+  if on_track[k] or readable[k] or k == "patch" then
+    local on = "host.track(" .. shown(e.track) .. ")"
+    __fail(k .. " belongs to the track, and this is its " .. e.name,
+      "track:device(…) gives the effect now, not the track. Write it on the track, on a line of its own: "
+        .. on .. (on_track[k] and ":" .. k .. "(…)" or "." .. k))
+  end
   __fail(e.name .. " has no knob called " .. tostring(k),
     near and "Did you mean " .. near .. "?" or #all > 0 and "It has " .. __listed(all) or "It has no knobs")
 end
@@ -1042,6 +1065,16 @@ function own_midi.note(fn, channel)
 end
 function own_midi.on(fn)
   table.insert(own_midi.__any, func(fn, "What to do with it", "midi.on(function(status, a, b) … end)"))
+end
+-- how they are now, to go back to
+local held
+function own_midi.__hold()
+  held = {}
+  for _, k in ipairs({"__cc", "__notes", "__any"}) do held[k] = {table.unpack(own_midi[k])} end
+end
+function own_midi.__put_back()
+  for k, v in pairs(held or {}) do own_midi[k] = v end
+  held = nil
 end
 function own_midi.clear() own_midi.__cc, own_midi.__notes, own_midi.__any = {}, {}, {} end
 function own_midi.__dispatch(st, a, b)

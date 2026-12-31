@@ -159,3 +159,37 @@ fn whats_wrong_is_said_with_whats_near() {
     w.run("local e = host.track('Bas'):device('eq') e.gain = 3 e:remove()", "x").unwrap();
     assert!(w.take_calls().is_empty() && w.take_log().len() == 1);
 }
+
+/// Scripts from before an effect was given back went on to the track from it.
+#[test]
+fn an_older_script_is_told_what_to_write() {
+    let mut w = runtime();
+    for (line, words) in [
+        ("host.track('Bass'):device('eq'):set('f1_cutoff', 300)", "host.track(\"Bass\"):set(…)"),
+        ("host.track('Bass'):device('eq'):clip(0, 4, 'c3')", "host.track(\"Bass\"):clip(…)"),
+        ("host.track('Bass'):device('eq').volume = -3", "host.track(\"Bass\").volume"),
+    ] {
+        let t = w.run(&format!("seq.tempo(100)\n{line}"), "x").unwrap_err();
+        assert_eq!(t.line, Some(2));
+        assert!(t.to_string().contains(words) && t.to_string().contains("gives the effect now"), "{t}");
+    }
+}
+
+/// What a script did is taken back: its loops, and what it made.
+#[test]
+fn a_script_is_put_back() {
+    let mut w = runtime();
+    w.run("n = 0 seq.loop('a', {every = 1}, function(t) t:play('Bass', 60) end)", "x").unwrap();
+    assert_eq!(w.tick(0.0, 2.0).len(), 2);
+    w.hold();
+    let src = "seq.loop('a', {every = 1}, function(t) t:play('Bass', 72) end) seq.loop('b', {}, function() end)
+        midi.cc(1, function() end) host.track('Bass'):device('eq') host.track('Bass'):find('Verse'):remove()";
+    w.run(src, "x").unwrap();
+    assert!(w.loops().len() == 2 && w.wants_midi());
+    w.put_back();
+    assert!(w.take_calls().is_empty() && !w.wants_midi());
+    assert_eq!(w.loops(), ["a"]);
+    let e = w.tick(2.0, 4.0);
+    assert!(e.len() == 2 && e.iter().all(|e| matches!(e, wish::Event::Note { key: 60, .. })), "{e:?}");
+    w.run("assert(#host.track('Bass'):devices() == 1 and host.track('Bass'):find('Verse'))", "x").unwrap();
+}

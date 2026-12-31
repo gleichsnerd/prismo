@@ -84,8 +84,17 @@ Add the message to `message.rs`, and the compiler asks for its area. Then the te
 
 - what it does in a few words, in `about` in `tips.rs`;
 - if it can be undone, what that step's called, in `step_name` in `said.rs`;
-- if it should be found by name, a line in `palette/commands.rs`. (Knobs with a menu, and lines in Setup, are places Find
-  can go to: a new line in Setup or Song goes in the lists at the top of `places.rs` too.)
+- if it should be found by name, a line in `palette/commands.rs`, and whether agents may use it in `limits.rs`.
+  (Knobs with a menu, and lines in Setup, are places Find can go to: a new line in Setup or Song goes in the lists at
+  the top of `places.rs` too.)
+
+### Agents
+
+`ask.rs` has what an agent can ask of a song and what it's answered ([for whoever asks](agents.md)). `ui/asked.rs` does
+it, to the same `App` that a window shows: each request is all done or not at all, and is one step for Undo.
+`ui/limits.rs` says which commands agents may use, and `changes.rs` what's different afterwards. `headless.rs` takes the
+requests as lines of text and stands in for iced when there's no window. An agent's scripts have a Wish runtime of
+their own (`Whose` in `script.rs`), so what their loops ask for later is held to the same limits.
 
 ## The tests
 
@@ -97,6 +106,7 @@ Add the message to `message.rs`, and the compiler asks for its area. Then the te
 | `tests/reader.rs` | that everything has a name, and that no button or shortcut does nothing |
 | `tests/wander.rs` | a great many clicks at random |
 | `tests/sandbox.rs` | plugins in their own process, and what happens when one crashes |
+| `tests/headless.rs` | a song kept open with no window: what's asked and answered, and that nothing's left behind |
 | `tests/damage.rs` | that a damaged project opens or is turned down, and never stops Prismo |
 | `tests/backup.rs` | getting back what wasn't saved |
 | `tests/big.rs` | whether a song of a hundred tracks keeps up; slow, so it's only run when asked for |

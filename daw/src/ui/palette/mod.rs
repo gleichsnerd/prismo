@@ -55,6 +55,11 @@ pub fn names(app: &App) -> Vec<String> {
     commands::all(app, false).into_iter().map(|c| c.0).collect()
 }
 
+/// Every command there is for the song as it is, and what it does.
+pub(super) fn every(app: &App) -> Vec<(String, Message)> {
+    commands::all(app, true)
+}
+
 /// The commands that answer what was typed, the best first.
 pub fn matches(app: &App, query: &str) -> Vec<Found> {
     find(app, query).0

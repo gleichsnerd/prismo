@@ -544,6 +544,30 @@ impl Runtime {
         self.within(RUN, source, |lua| lua.load(source).set_name(format!("={name}")).exec())
     }
 
+    /// Remember how the loops and controllers are, for [`Runtime::put_back`].
+    pub fn hold(&mut self) {
+        self.each_module("__hold");
+    }
+
+    /// Have the loops and controllers as they were at [`Runtime::hold`], and forget what's been asked of the app
+    /// since. (The app has yet to say what its tracks are.)
+    pub fn put_back(&mut self) {
+        self.each_module("__put_back");
+        let mut s = self.state.borrow_mut();
+        s.calls.clear();
+        s.added.clear();
+        s.unsure = false;
+        s.forget_made();
+    }
+
+    fn each_module(&self, what: &str) {
+        for module in ["seq", "midi"] {
+            if let Ok(f) = self.lua.globals().get::<Table>(module).and_then(|m| m.get::<Function>(what)) {
+                let _ = f.call::<()>(());
+            }
+        }
+    }
+
     /// Whether some code can be read, without running it.
     pub fn check(&self, source: &str, name: &str) -> Result<(), Trouble> {
         self.within(RUN, source, |lua| lua.load(source).set_name(format!("={name}")).into_function().map(|_| ()))

@@ -47,6 +47,8 @@ pub struct History {
     /// For a step that put another song in this one's place, the file of the one on its other side.
     undo_files: Vec<Option<File>>,
     redo_files: Vec<Option<File>>,
+    /// How many of the oldest have been let go of.
+    dropped: usize,
 }
 
 /// Where a song's kept, if it's been saved.
@@ -69,6 +71,7 @@ impl History {
         self.undo_to.push(to);
         self.undo_files.push(None);
         if self.undo.len() > 500 {
+            self.dropped += 1;
             self.undo.remove(0);
             self.undo_names.remove(0);
             self.undo_to.remove(0);
@@ -117,6 +120,32 @@ impl History {
         self.undo_to.push(self.redo_to.pop().unwrap_or_default());
         self.undo_files.push(self.redo_files.pop().flatten());
         Some(s)
+    }
+    /// Whether the next undo (or redo) puts another song in this one's place.
+    pub fn undo_changes_song(&self) -> bool {
+        self.undo_files.last().is_some_and(Option::is_some)
+    }
+    pub fn redo_changes_song(&self) -> bool {
+        self.redo_files.last().is_some_and(Option::is_some)
+    }
+    /// Where it's got to, for [`History::as_one`].
+    pub fn mark(&self) -> usize {
+        self.dropped + self.undo.len()
+    }
+    /// Make one step of all there have been since then, unless one of them led to another song.
+    pub fn as_one(&mut self, since: usize) {
+        let first = since.saturating_sub(self.dropped);
+        if self.undo.len() <= first + 1 || self.undo_files[first..].iter().any(Option::is_some) {
+            return;
+        }
+        // What the last was called is what they were for.
+        let (name, to) = (self.undo_names.pop().unwrap_or_default(), self.undo_to.pop().unwrap_or_default());
+        self.undo.truncate(first + 1);
+        self.undo_files.truncate(first + 1);
+        self.undo_names.truncate(first);
+        self.undo_to.truncate(first);
+        self.undo_names.push(name);
+        self.undo_to.push(to);
     }
     /// What the steps did, the latest first.
     pub fn names(&self) -> impl Iterator<Item = &str> {

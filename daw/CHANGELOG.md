@@ -10,7 +10,14 @@
   `--track Bass` for one track.
 - With `--against OLD.prismo` it says only what's different from another version of the song, leaving out what's too
   small to hear.
-
+- `prismo --headless SONG.prismo` keeps a song open with no window, for an agent or a script to work on: a request a
+  line, and an answer a line. It can read the song, change it with Wish or anything in Find that Undo can take back,
+  play it, report on it, and save it as a new file. [What can be asked](docs/agents.md). It needs no screen and no
+  sound card, and a song that's open in a window as well keeps its backup.
+- Agents can't save over a song, open, close, export, record or change Setup, from a script's loop either. Your own
+  scripts can do all they could.
+- Commands in a script (`host.command`, `host.play`, `host.stop`) are done in the order they're written among its other
+  changes, and not before them. All a script does at once is one step in Undo, commands too.
 - Wish can change what's already in a song:
   - `track:device("eq4")` gives you the effect, to turn its knobs by the names they have here and in the units they
     show: `eq.band_1_gain = -3`. `track:devices()` has those it has already. They can be switched off, taken off, put
@@ -20,7 +27,7 @@
   - Tracks can be renamed and removed.
   - All of it's one step in Undo, in the reference, and in what's listed as you type.
 - `track:device` used to give back the track. Several in a row still work, but `:set` or `:clip` after one has to be
-  written on the track.
+  written on the track. A script that hasn't says so, and what to write.
 - The Code view writes effects with their settings, the Master's too, and says at the end what of the song it can't
   write.
 

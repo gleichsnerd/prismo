@@ -8,6 +8,7 @@
 pub mod alike;
 pub mod arrange;
 mod arranging;
+mod asked;
 mod bluetooth;
 mod bringing;
 mod bubble;
@@ -27,6 +28,7 @@ mod instruments;
 mod keyboards;
 pub mod keys;
 mod layers;
+mod limits;
 mod looping;
 pub mod menus;
 mod message;
@@ -122,6 +124,8 @@ pub struct App {
     pub path: Option<PathBuf>,
     dirty: bool,
     output: Option<Output>,
+    /// What keeps time when that's nothing.
+    silence: Option<audio::Silence>,
     player: Option<Handle>,
     pub rate: f64,
     pub pool: Pool,
@@ -447,6 +451,8 @@ pub struct App {
     pub loops: Vec<String>,
     /// What its effects and clips became here.
     wish_made: crate::script::Made,
+    /// Whoever's asked for things without a window's help.
+    agent: asked::Agent,
     /// What could be written next, while there's code being written.
     pub suggest: Option<writing::Suggest>,
 }
@@ -477,6 +483,17 @@ const NO_SOUND_IN: &str = "Can't hear anything yet";
 
 const OPENING: &str = "Getting the microphone. Allow it if you're asked, and recording starts";
 
+/// What a song's played through.
+#[derive(Clone, Copy, PartialEq)]
+enum Through {
+    /// Nothing, and it isn't played.
+    Nothing,
+    Card,
+    /// Nobody hears it, but it plays.
+    Air,
+    CardOrAir,
+}
+
 const OUTSIDE: &str = "Outside · ";
 const GIVEN: &str = "With recordings · ";
 const RECORDED: &str = "Recording · ";
@@ -506,20 +523,37 @@ pub const SCRIPTS: &[(&str, &str)] = &[
 impl App {
     /// The window, with audio if there's an output (the tests make one without).
     pub fn new(set: Set, path: Option<PathBuf>, with_audio: bool) -> App {
+        App::with(set, path, if with_audio { Through::Card } else { Through::Nothing })
+    }
+
+    /// For when there's no window. Without a sound card, or if it's to be silent, it keeps time all the same.
+    pub fn headless(set: Set, path: Option<PathBuf>, silent: bool) -> App {
+        let mut app = App::with(set, path, if silent { Through::Air } else { Through::CardOrAir });
+        let sounds = app.load_sounds();
+        app.finish(sounds);
+        app
+    }
+
+    fn with(set: Set, path: Option<PathBuf>, through: Through) -> App {
         let audio_setup: audio::AudioSetup = std::fs::read_to_string(data_dir().join("audio.json"))
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        let (output, player) = if with_audio {
-            match audio::open_with(&audio_setup) {
-                Ok((o, h)) => (Some(o), Some(h)),
-                Err(e) => {
-                    eprintln!("prismo: no audio: {e}");
-                    (None, None)
-                }
+        let card = matches!(through, Through::Card | Through::CardOrAir).then(|| audio::open_with(&audio_setup));
+        let (output, player) = match card {
+            Some(Ok((o, h))) => (Some(o), Some(h)),
+            Some(Err(e)) => {
+                eprintln!("prismo: no audio: {e}");
+                (None, None)
             }
-        } else {
-            (None, None)
+            None => (None, None),
+        };
+        let (silence, player) = match player {
+            None if matches!(through, Through::Air | Through::CardOrAir) => {
+                let (s, h) = audio::silence(48000.0);
+                (Some(s), Some(h))
+            }
+            p => (None, p),
         };
         let rate = player.as_ref().map(|h| h.rate).unwrap_or(48000.0);
         let mut app = App {
@@ -529,6 +563,7 @@ impl App {
             path,
             dirty: false,
             output,
+            silence,
             player,
             rate,
             pool: Pool { rate, ..Pool::default() },
@@ -629,7 +664,7 @@ impl App {
             wires: keyboards::Wires::load(),
             decks: decks::Decks::load(),
             more_setup: false,
-            early: early::Flags::load(with_audio),
+            early: early::Flags::load(through != Through::Nothing),
             more_tracks: false,
             lost: vec![],
             shelf: crate::shelf::Shelf::read(&std::fs::read_to_string(data_dir().join("shelf")).unwrap_or_default()),
@@ -740,6 +775,7 @@ impl App {
             clip_trouble: None,
             loops: Vec::new(),
             wish_made: Default::default(),
+            agent: Default::default(),
         };
         app.start_script();
         app.editor = iced::widget::text_editor::Content::with_text(if app.set.script.is_empty() {
@@ -1105,49 +1141,6 @@ impl App {
         }
         // A slider or knob let go of ends its gesture whatever comes next.
         self.carry_out(message)
-    }
-
-    /// What a script asked of the set, as one edit.
-    fn apply_calls(&mut self, calls: Vec<wish::Call>) {
-        if calls.is_empty() {
-            return;
-        }
-        let mut problems = vec![];
-        for c in &calls {
-            match c {
-                wish::Call::Play if !self.playing => {
-                    let _ = self.update(Message::TogglePlay);
-                }
-                wish::Call::Stop if self.playing => {
-                    let _ = self.update(Message::Stop);
-                }
-                wish::Call::Command(name) => {
-                    let list = palette::matches(self, name);
-                    match list.into_iter().find(|(n, ..)| n.eq_ignore_ascii_case(name)) {
-                        Some((_, _, m)) => {
-                            let _ = self.update(m);
-                        }
-                        None => {
-                            let near = palette::matches(self, name).into_iter().next();
-                            let near = near.map_or(String::new(), |(n, ..)| format!(". Did you mean \"{n}\"?"));
-                            problems.push(format!("Find has nothing called {name}{near}"));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        let mut made = std::mem::take(&mut self.wish_made);
-        self.edit(|s| problems.extend(crate::script::apply(s, &calls, &mut made)));
-        if let Some(s) = &self.script {
-            let new = crate::script::newly_made(&calls, &made);
-            if !new.is_empty() {
-                let _ = s.tx.send(crate::script::ToScript::Made(new));
-            }
-        }
-        self.wish_made = made;
-        self.script_log.extend(problems.into_iter().map(Said::Words));
-        self.after_history();
     }
 }
 

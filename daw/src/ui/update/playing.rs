@@ -69,7 +69,7 @@ impl App {
         if self.recording {
             return self.update(Message::Stop);
         }
-        if !self.playing && self.output.is_none() {
+        if !self.playing && self.output.is_none() && self.silence.is_none() {
             // Silence would look like a fault of the song's.
             self.tab = Tab::Setup;
             self.panel = true;

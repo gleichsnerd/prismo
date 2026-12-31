@@ -3569,6 +3569,7 @@ dependencies = [
  "futures",
  "hound",
  "iced",
+ "iced_runtime",
  "iced_test",
  "libc",
  "libloading",

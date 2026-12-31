@@ -653,22 +653,7 @@ impl App {
         {
             self.status = self.recording_line();
         }
-        // What the script thread says.
-        let mut calls = vec![];
-        let mut said = vec![];
-        if let Some(s) = &self.script {
-            while let Ok(m) = s.rx.try_recv() {
-                match m {
-                    crate::script::FromScript::Calls(c) => calls.extend(c),
-                    crate::script::FromScript::Log(l) => said.extend(l),
-                    crate::script::FromScript::Loops(l) => self.loops = l,
-                }
-            }
-        }
-        self.hear_script(said);
-        if !calls.is_empty() {
-            self.apply_calls(calls);
-        }
+        self.hear_scripts();
         let Some(p) = &mut self.player else { return };
         // Follow the playhead
         let visible = 1100.0 / self.zoom as f64;

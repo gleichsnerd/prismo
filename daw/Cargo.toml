@@ -17,6 +17,7 @@ path = "src/lib.rs"
 
 [dependencies]
 iced = { version = "0.14", features = ["canvas", "advanced", "tokio", "image-without-codecs"] }
+iced_runtime = "0.14"
 cpal = "0.18"
 rtrb = "0.4"
 serde = { version = "1", features = ["derive", "rc"] }

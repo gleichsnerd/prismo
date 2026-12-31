@@ -442,3 +442,40 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
     stream.play().map_err(|e| e.to_string())?;
     Ok((Output { _stream: stream, _cue: elsewhere, cue, input, output_name }, h))
 }
+
+/// A player that nobody hears, keeping time as a sound card would. It stops when this is dropped.
+pub struct Silence {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for Silence {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+pub fn silence(rate: f64) -> (Silence, Handle) {
+    const BLOCK: usize = 256;
+    let (mut p, h) = player_with_input(rate, None);
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopped = stop.clone();
+    std::thread::Builder::new()
+        .name("silence".into())
+        .spawn(move || {
+            let mut out = [0f32; BLOCK * 2];
+            let mut next = std::time::Instant::now();
+            let long = std::time::Duration::from_secs_f64(BLOCK as f64 / rate);
+            while !stopped.load(Ordering::Relaxed) {
+                p.process(&mut out);
+                next += long;
+                let now = std::time::Instant::now();
+                // Too slow to keep up, it's late from here on, and doesn't rush.
+                if next + std::time::Duration::from_millis(200) < now {
+                    next = now;
+                }
+                std::thread::sleep(next.saturating_duration_since(now));
+            }
+        })
+        .expect("a thread starts");
+    (Silence { stop }, h)
+}

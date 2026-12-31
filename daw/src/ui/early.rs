@@ -88,6 +88,11 @@ impl Flags {
         Flags { on, file }
     }
 
+    #[cfg(test)]
+    pub fn all() -> Flags {
+        Flags { on: [true; Early::ALL.len()], file: None }
+    }
+
     pub fn has(&self, e: Early) -> bool {
         self.on[e as usize]
     }
