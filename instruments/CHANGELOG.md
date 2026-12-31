@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - The drone's shimmer no longer runs away. With a long decay in a small room, or anything off centre in the
   sound, each octave up came back louder than it went in, for ever. The two presets that use it stay within

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.3.0)
+## 0.3.0
 
 - `prismo_fonts.h`: SoundFonts (.sf2, .sf3) and .sfz files read for the sampler, in `fonts/`. It was the DAW's own,
   in Rust; now the DAW and the Brick app read them with the same code.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - Modulation as fast as sound. OSC A, B and C, SUB, NOISE, FILTER 1 and FILTER 2 are sources in the matrix, and
   LFOs have FAST, which takes RATE 25 times higher, up to 1000 Hz (not while they're in time with the song). A

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Kicks and toms no longer click. What strikes them was a bare burst of noise; now it's a thud that gets
   harder as Snap goes up, and the drum takes two thousandths of a second to start.

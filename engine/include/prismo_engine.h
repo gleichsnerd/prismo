@@ -27,7 +27,7 @@ extern "C" {
 #endif
 
 #define PRISMO_VERSION_MAJOR 1
-#define PRISMO_VERSION_MINOR 3
+#define PRISMO_VERSION_MINOR 4
 #define PRISMO_VERSION_PATCH 0
 
 #if defined(_WIN32) && defined(PRISMO_SHARED)

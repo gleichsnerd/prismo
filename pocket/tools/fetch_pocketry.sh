@@ -24,7 +24,7 @@ mkdir -p "$TO"
 git -C "$TO" init -q
 if ! git -C "$TO" fetch -q --depth 1 "$REPO" "$REF"; then
   rm -rf "$TO"
-  echo "can't get Pocketry $REF from $REPO. It's a private repository for now: see pocket/README.md" >&2
+  echo "can't get Pocketry $REF from $REPO" >&2
   exit 1
 fi
 git -C "$TO" -c advice.detachedHead=false checkout -q FETCH_HEAD

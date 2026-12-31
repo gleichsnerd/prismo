@@ -84,7 +84,7 @@ static void test_lifetime_and_params(void) {
     }
     prismo_kit *k = prismo_kit_new(RATE, BLOCK);
     CHECK(k != NULL);
-    CHECK(strcmp(prismo_kit_version(), "0.1.0") == 0);
+    CHECK(strcmp(prismo_kit_version(), "0.2.0") == 0);
     for (int i = 0; i < prismo_kit_pad_param_count(); i++) {
         const prismo_kit_param *p = prismo_kit_pad_param_info(i);
         CHECK(p && p->id && p->label && p->unit && p->min <= p->def && p->def <= p->max);

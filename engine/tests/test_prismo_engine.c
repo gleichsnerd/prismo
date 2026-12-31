@@ -42,7 +42,7 @@ static void test_lifetime_and_params(void) {
     CHECK(prismo_new(RATE, 0) == NULL);
     prismo *p = prismo_new(RATE, 512);
     CHECK(p != NULL);
-    CHECK(strcmp(prismo_version(), "1.3.0") == 0);
+    CHECK(strcmp(prismo_version(), "1.4.0") == 0);
 
     int n = prismo_param_count();
     CHECK(n > 800);

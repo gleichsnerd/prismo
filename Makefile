@@ -4,7 +4,7 @@
 #   make test      run every part's tests
 #   make clean
 #   make <part>    engine, sampler, kit, instruments, plugin, daw, wish
-#   make pocket    the handheld app, which only builds with access to Pocketry: see pocket/README.md
+#   make pocket    the handheld app, which fetches Pocketry from GitHub: see pocket/README.md
 #   make brick     build the handheld app and put it on your Brick
 
 PARTS := $(filter-out pocket,$(patsubst %/Makefile,%,$(wildcard */Makefile)))

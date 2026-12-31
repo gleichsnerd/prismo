@@ -56,8 +56,7 @@ firmware's ports folder. Either way, your sounds and songs there stay.
 - **[Pocketry](https://github.com/gleichsnerd/pocketry)** gives it the screens, buttons, sequencer and sound card. It's
   fetched into `build/` at the version in `pocketry.ref`.
 
-Pocketry is a private repository for now, so this folder only builds for those who can read it. The top-level `make`
-and `make test` leave it out; `make pocket` builds it.
+The top-level `make` and `make test` leave this folder out, as it needs pygame and fetches Pocketry; `make pocket` builds it.
 
 ## Finding your way round the code
 

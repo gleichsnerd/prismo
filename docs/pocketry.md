@@ -13,7 +13,7 @@ Pocketry checkout:
 
 ```sh
 tools/sync_prismo_engine.sh                 # the newest main
-tools/sync_prismo_engine.sh engine-v1.1.0   # or a tag or commit
+tools/sync_prismo_engine.sh prismo-2026.12  # or a tag or commit
 ```
 
 The script copies `engine/` (less the preset converters) over `prismo-engine/` (deleting what's gone),

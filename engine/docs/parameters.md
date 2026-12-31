@@ -1,6 +1,6 @@
 # Prismo Engine parameters
 
-Generated from the engine by `make docs` (Prismo Engine 1.3.0, 856 parameters).
+Generated from the engine by `make docs` (Prismo Engine 1.4.0, 856 parameters).
 Set them by id: `prismo_set_by_id(p, "f1_cutoff", 800)` in C, `synth["f1_cutoff"] = 800` in Python.
 Stepped parameters list their choices; set those by name with `prismo_set_choice` / `synth.choose`.
 
