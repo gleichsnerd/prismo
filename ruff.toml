@@ -1,0 +1,17 @@
+# `ruff check` from the top, for every part's Python.
+line-length = 130
+extend-exclude = ["build", "target", "vendor", "third_party"]
+
+[lint]
+select = ["E", "F", "W", "B", "C4", "PIE", "RUF100"]
+ignore = [
+    "B023",    # what is made in a turn of a loop is used in that turn
+    "B905",    # zip stops at the shorter on purpose, in places
+    "B007",    # a row unpacked says what is in it
+    "C408",    # dict(name=...) reads better than quotes do
+    "E402",    # scripts run from the repo find their packages first
+    "E501",    # a table's row stays on its line
+    "E702",    # as short as they are side by side
+    "E731",    # a name for a line's worth of arithmetic
+    "E741",    # l is a lane, a layer or a length, as in the C beside it
+]

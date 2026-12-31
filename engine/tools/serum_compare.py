@@ -36,7 +36,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
-from prismo_engine import Synth  # noqa: E402
+from prismo_engine import Synth
 
 SR = 48000
 FRAME = 960   # 20 ms

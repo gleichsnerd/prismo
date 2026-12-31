@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import iona_convert as ic  # noqa: E402
+import iona_convert as ic
 
 
 def encode_block(data: bytes) -> str:

@@ -11,9 +11,9 @@ from pathlib import Path
 POCKET = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(POCKET / "tools"))
 sys.path.insert(1, str(POCKET / "build" / "pocketry"))
-import make_library  # noqa: E402
-import make_splash  # noqa: E402
-import pygame  # noqa: E402
+import make_library
+import make_splash
+import pygame
 
 
 class Shared(unittest.TestCase):

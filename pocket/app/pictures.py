@@ -152,7 +152,7 @@ def _wave(p, surf, r, c):
 
 def light(p, surf, r, font, c):
     floor, d = r.y + r.h * .9, p.dials()
-    x = lambda t: r.x + r.w * (.01 + .98 * t)      # noqa: E731
+    x = lambda t: r.x + r.w * (.01 + .98 * t)
     kept(surf, r, ("light", c, id(font), loud(p), d[2].at, tuple(p.sound.items())), lambda s, q: _light(p, s, q, font, c))
     hx, hy = x(d[0].at), r.y + r.h * (.86 - .42 * d[1].at)
     for _key, age, _held in p.heard():        # notes push it open
@@ -166,8 +166,8 @@ def light(p, surf, r, font, c):
 def _light(p, surf, r, font, c):
     """All of it but what the notes do."""
     floor, d = r.y + r.h * .9, p.dials()
-    x = lambda t: r.x + r.w * (.01 + .98 * t)      # noqa: E731
-    y = lambda v: floor - min(1.75, max(0, v)) * r.h * .47      # noqa: E731
+    x = lambda t: r.x + r.w * (.01 + .98 * t)
+    y = lambda v: floor - min(1.75, max(0, v)) * r.h * .47
     for hz, name in ((100, "100"), (1000, "1k"), (10000, "10k")):
         t = math.log10(hz / 20) / 3
         hair(surf, (x(t), r.y + 6), (x(t), floor), .09)
@@ -192,7 +192,7 @@ def _slope(p, r):
     shoulder = top + (.03 + d[1].at * .24) * w
     hold = shoulder + .14 * w
     end = hold + (.02 + d[3].at * .29) * w
-    y = lambda v: floor - v * high      # noqa: E731
+    y = lambda v: floor - v * high
 
     def bend(a, b, n):
         return [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * (1 - (1 - i / n) ** 3)) for i in range(n + 1)]
@@ -253,7 +253,7 @@ def motion(p, surf, r, font, c):
         t %= 1
         return (1 - 4 * abs(t - .5) if kind == 1 else 2 * t - 1 if kind == 2 else 1 - 2 * t if kind == 3 else
                 (1 if t < .5 else -1) if kind == 4 else math.sin(TAU * t))
-    tip = lambda a, k=1.0: (pivot[0] + math.sin(a) * long * k, pivot[1] + math.cos(a) * long * k)      # noqa: E731
+    tip = lambda a, k=1.0: (pivot[0] + math.sin(a) * long * k, pivot[1] + math.cos(a) * long * k)
     pygame.draw.aalines(surf, dim(WHITE, .14), False, [tip(1.1 * (i / 15 - 1)) for i in range(31)])
     if far > .01:
         trace(surf, [tip(far * (i / 15 - 1)) for i in range(31)], c, .6)
@@ -297,7 +297,7 @@ def space(p, surf, r, font, c):
 
 def _room(surf, r, c, room):
     mid, w, h, end = r.center, r.w * .49, r.h * .48, .8 - .66 * room
-    wall = lambda k: pygame.Rect(mid[0] - w * k, mid[1] - h * k, 2 * w * k, 2 * h * k)      # noqa: E731
+    wall = lambda k: pygame.Rect(mid[0] - w * k, mid[1] - h * k, 2 * w * k, 2 * h * k)
     n = 4 + int(room * 8)
     for i in range(n):
         pygame.draw.rect(surf, dim(WHITE, .09 + .12 * i / n), wall(1 / (1 + i / n * (1 / end - 1))), 1)
@@ -314,7 +314,7 @@ def blend(p, surf, r, font, c):
 
 def _blend(p, surf, r, font, c):
     b = r.inflate(-16, -46)
-    place = lambda x, y: (b.x + b.w * x, b.y + b.h * y)      # noqa: E731
+    place = lambda x, y: (b.x + b.w * x, b.y + b.h * y)
     at = place(*p.light)
     for i in range(25):
         for j in range(9):
@@ -340,7 +340,7 @@ def player(p, surf, r, font, c):
 
     def ago(key):
         return min((a for k, a, _h in heard if k == key), default=9.0)
-    across = lambda k, n: r.x + r.w * (.02 + .96 * (k + .5) / n)      # noqa: E731
+    across = lambda k, n: r.x + r.w * (.02 + .96 * (k + .5) / n)
 
     def name(key):
         return p.key_name(key)
@@ -366,8 +366,8 @@ def player(p, surf, r, font, c):
                     pygame.draw.circle(surf, WHITE if here else dim(GREY, .6), q, 1)
     elif toy.toy == ORBITS:
         mid, n, flat = (r.centerx, r.y + r.h * .53), toy.count(), (r.h * .43) / (r.w * .47)
-        far = lambda k: r.w * .47 * (.2 + .8 * (k + 1) / n)      # noqa: E731
-        at = lambda rad, t: (mid[0] + math.sin(TAU * t) * rad, mid[1] - math.cos(TAU * t) * rad * flat)      # noqa: E731
+        far = lambda k: r.w * .47 * (.2 + .8 * (k + 1) / n)
+        at = lambda rad, t: (mid[0] + math.sin(TAU * t) * rad, mid[1] - math.cos(TAU * t) * rad * flat)
         for k in range(n):
             pygame.draw.aalines(surf, dim(WHITE, .17), False, [at(far(k), i / 48) for i in range(49)])
         hair(surf, (mid[0], mid[1] - 6), (mid[0], at(far(n - 1), 0)[1] - 6), .5)
@@ -385,7 +385,7 @@ def player(p, surf, r, font, c):
     elif toy.toy == BOUNCE:
         n, floor, high = toy.count(), r.y + r.h * .86, r.h * .76
         hair(surf, (r.x + 6, floor), (r.right - 6, floor), .3)
-        y = lambda v: floor - 4 - v * high      # noqa: E731
+        y = lambda v: floor - 4 - v * high
         for k in range(n):
             x, (v, bounced) = across(k, n), toy.height(k, beat)
             key = keys[(keys.index(toy.plays(k)) + max(0, bounced - 1)) % ROWS]
@@ -415,7 +415,7 @@ def player(p, surf, r, font, c):
         hair(surf, pivot, (pivot[0], r.bottom), .3)
         for k in range(n):
             long, turn = r.h * (.92 - .62 * k / max(2, n)), beat / toy.swing(k) % 1
-            at = lambda a, L=long: (pivot[0] + math.sin(a) * L, pivot[1] + math.cos(a) * L)      # noqa: E731
+            at = lambda a, L=long: (pivot[0] + math.sin(a) * L, pivot[1] + math.cos(a) * L)
             pygame.draw.aalines(surf, dim(WHITE, .1), False, [at(1.05 * (i / 12 - 1)) for i in range(25)])
             q, since = at(1.05 * math.cos(TAU * turn)), (turn - .25) % .5 * toy.swing(k)
             pygame.draw.aaline(surf, dim(c, .45), pivot, q)
@@ -426,7 +426,7 @@ def player(p, surf, r, font, c):
             say(surf, font, name(toy.plays(k)), (at(0)[0] + 8, at(0)[1] - 7), c if hit > .2 else GREY, 1)
     else:
         floor = r.y + r.h * .82
-        at = lambda row: (across(row, ROWS), floor)      # noqa: E731
+        at = lambda row: (across(row, ROWS), floor)
         hair(surf, (r.x + 6, floor), (r.right - 6, floor), .16)
         for row, key in enumerate(keys):
             a = ago(key)

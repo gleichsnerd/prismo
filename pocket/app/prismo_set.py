@@ -153,7 +153,7 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name, shelve=str) 
         return {"kind": "font", "path": shelve(desk.app.resolve(s["path"])), "preset": s["preset"], "name": s["name"], "values": values}
 
     def track(tid, name, color, kind, instrument, strip, clips, automation=(), devices=()):
-        val = lambda what: prm[f"{strip}.{what}"].value              # noqa: E731
+        val = lambda what: prm[f"{strip}.{what}"].value
         eq = [val(w) for w in ("eq_low", "eq_mid", "eq_high")]
         chain = []
         if any(abs(x) > .05 for x in eq):       # the strip's bells and shelves aren't quite Prismo's
@@ -255,7 +255,7 @@ def build(desk, folder: str = "Recordings", place=lambda f: f.name, shelve=str) 
                         files.append(path)
                         g["path"] = f"{folder}/{place(path)}"
             tracks.append(track(tid, name, v.i, "instrument", instrument, strip, clips, auto, [] if v.drums else ducked(strip)))
-    ours = lambda kind: {"id": next(ids), "kind": kind, "on": True, "params": effects.device(desk, kind)}      # noqa: E731
+    ours = lambda kind: {"id": next(ids), "kind": kind, "on": True, "params": effects.device(desk, kind)}
     none = {"kind": "kit", "values": []}
     tracks.append(track(ECHO, "Echo", 5, "return", none, "echo_bus", [], devices=[ours(effects.DELAY)]))
     tracks.append(track(ROOM, "Room", 6, "return", none, "room_bus", [], devices=[ours(effects.HALL), *ducked("room_bus")]))
@@ -476,7 +476,7 @@ def read(desk, path) -> list:
     kit_from = None
     if not any(c.get("notes") for t in drums for c in t.get("clips") or []):
         # Then the first of those from a file are the drums here, on the pads; any others are on tracks of their own.
-        of = lambda t: (t["instrument"].get("path"), t["instrument"].get("preset"))      # noqa: E731
+        of = lambda t: (t["instrument"].get("path"), t["instrument"].get("preset"))
         kits_ = [t for t in play if _is_drums(t["instrument"]) and any(c.get("notes") for c in t.get("clips") or [])]
         kit_from = _font(desk, kits_[0]["instrument"], path.parent, lost) if kits_ else None
         if kit_from:
@@ -519,7 +519,7 @@ def read(desk, path) -> list:
         for v, from_ in [(desk.voices[0], drums)] + [(desk.voices[k + 1], [t]) for k, t in enumerate(synths)]:
             if not from_:
                 continue
-            for n, t in enumerate(from_):
+            for t in from_:
                 strips = v.strips if len(from_) == 1 else [v.strips[1] if t["name"] == "Kick" else v.strips[0]] if v.drums else v.strips
                 for s in strips:
                     prm.set(f"{s}.level", max(-70.0, min(6.0, float(t.get("volume", 0)))))

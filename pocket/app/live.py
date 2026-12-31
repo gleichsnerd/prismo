@@ -115,7 +115,7 @@ class Live:
                 seq.jump_to_part(found[0], at="part")
         if not (self.filling or self._ends):
             return
-        hit = lambda pad, vel, beat: self._hit(seq, pad, vel, beat)            # noqa: E731
+        hit = lambda pad, vel, beat: self._hit(seq, pad, vel, beat)
         if self._from is None:
             self._from = self._upto = math.ceil(max(to, t.position()) * 4 - 1e-9) / 4
         while self._upto < to:

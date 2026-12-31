@@ -12,13 +12,13 @@ import sys
 from pathlib import Path
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
-import pygame  # noqa: E402
+import pygame
 
 POCKET = Path(__file__).resolve().parent.parent
 PICTURE = POCKET / "app" / "splash.png"
 sys.path[:0] = [str(POCKET.parent / "brand"), str(POCKET / "app")]
-import make_brand as brand  # noqa: E402
-import splash  # noqa: E402
+import make_brand as brand
+import splash
 
 FINE = 8                          # drawn this much larger, then brought down
 MARK, NAME = (39.5, 7, .52), (12, 61, .39)       # where each goes, in dots, and dots to one of its units

@@ -24,29 +24,29 @@ if not (HERE / "pocketry").is_dir():  # running from the repo, not a packaged po
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import pygame  # noqa: E402
+import pygame
 
-import akai  # noqa: E402
-import flags  # noqa: E402
-import caps  # noqa: E402
-import kits  # noqa: E402
-import models  # noqa: E402
-import pictures  # noqa: E402
-import prismo_set  # noqa: E402
-import starter  # noqa: E402
-import tables  # noqa: E402
-import check  # noqa: E402
-import splash  # noqa: E402
-import tapes  # noqa: E402
-from desk import CLOSE, GRID, MIX, NOTES, PAGES, SONG, SOUND, WINDOW, Desk, letter  # noqa: E402
-from pictures import GREY, WHITE, dim  # noqa: E402
-from player import SCALES  # noqa: E402
-from studio import WAVES  # noqa: E402
+import akai
+import flags
+import caps
+import kits
+import models
+import pictures
+import prismo_set
+import starter
+import tables
+import check
+import splash
+import tapes
+from desk import CLOSE, GRID, MIX, NOTES, PAGES, SONG, SOUND, WINDOW, Desk, letter
+from pictures import GREY, WHITE, dim
+from player import SCALES
+from studio import WAVES
 
-from pocketry.audio.host.mixer import fader_position  # noqa: E402
-from pocketry.core import App  # noqa: E402
-from pocketry.prismo import instruments  # noqa: E402
-from pocketry.core.ui import (Column, Draw, List, Row, TextEntry, component, use_app, use_state, use_theme,  # noqa: E402
+from pocketry.audio.host.mixer import fader_position
+from pocketry.core import App
+from pocketry.prismo import instruments
+from pocketry.core.ui import (Column, Draw, List, Row, TextEntry, component, use_app, use_state, use_theme,
                               use_watch)
 
 log = logging.getLogger("pocketry")
@@ -380,7 +380,7 @@ def draw_pads(d, surf, r, t):
         pygame.draw.rect(surf, v.tint if on else (44, 48, 64), box, 2 if on else 1)
         words(surf, t.font("sm"), kits.PADS[n], box.x + 8, box.y + 12, WHITE if on else SOFT)
         # its shape: how fast it dies away, brighter with more tone
-        val = lambda k: v.sound.get(f"p{n + 1}_{k}", d.kit_specs[f"p{n + 1}_{k}"].default)      # noqa: E731
+        val = lambda k: v.sound.get(f"p{n + 1}_{k}", d.kit_specs[f"p{n + 1}_{k}"].default)
         long, high = min(1.0, .15 + val("decay") ** .5 * .6), (h - 34) * (.55 + .45 * (val("tune") + 24) / 48)
         pts = [(box.x + 8 + k / 20 * (w - 24), box.bottom - 6 - high * max(0.0, 1 - k / 20 / long) ** 2) for k in range(21)]
         pygame.draw.aalines(surf, dim(v.tint, .4 + .6 * max(hit, .4 * on)), False, pts)
@@ -1128,7 +1128,7 @@ def open_set(d, path) -> None:
     was, dirty = app._doc(), app.autosave.dirty
     try:
         lost = prismo_set.read(d, path)
-    except Exception as exc:  # noqa: BLE001 -- a set may be wrong in any way, and what's open mustn't suffer for it
+    except Exception as exc:  # a set may be wrong in any way, and what's open mustn't suffer for it
         log.warning("set: %s: %r", path.name, exc)
         with app.history.paused():
             for key, (_dump, load) in app._project_parts.items():

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
-from prismo_engine import Synth, Zone, factory_patches, factory_wavetables, library_path, wav  # noqa: E402
+from prismo_engine import Synth, Zone, factory_patches, factory_wavetables, library_path, wav
 
 try:
     library_path()
@@ -158,7 +158,7 @@ class SynthTest(unittest.TestCase):
         table = array("f", [math.sin(2 * math.pi * i / 256) * (1 - f / 4) + (i / 128 - 1) * f / 4
                             for f in range(4) for i in range(256)])
         sine = array("f", [0.5 * math.sin(2 * math.pi * 220 * i / 48000) for i in range(24000)])
-        b64 = lambda a: base64.b64encode(a.tobytes()).decode()  # noqa: E731 (little-endian hosts)
+        b64 = lambda a: base64.b64encode(a.tobytes()).decode()  # little-endian hosts
         patch = {"version": 1, "module": "prism", "values": {"b_type": 1, "b_level": 0.8},
                  "wavetables": {"a": {"frame_len": 256, "channels": 1, "rate": 44100, "frames": 1024,
                                       "f32": b64(table)}, "c": "Bell"},

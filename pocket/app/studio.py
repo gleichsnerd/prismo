@@ -18,7 +18,7 @@ HUES = {WAVE: (0x19, 0xe8, 0xff), LIGHT: (0xa6, 0x6b, 0xff), SHAPE: (0xff, 0x2d,
         SPACE: (0x5b, 0x8c, 0xff), BLEND: (0xff, 0x4b, 0xe1), PLAYER: (0xff, 0xe6, 0x00)}
 
 WAVES = (WAVE, "Wave B", "Wave C")           # a sound's second and third waves have a page each, when it has them
-HUES.update({page: HUES[WAVE] for page in WAVES[1:]})
+HUES.update(dict.fromkeys(WAVES[1:], HUES[WAVE]))
 
 ENV2, LFO1, CUTOFF = 2, 4, 17
 REVERB, DELAY, CHORUS = 1, 2, 3

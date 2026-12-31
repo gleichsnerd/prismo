@@ -84,7 +84,7 @@ def device(desk, kind: str) -> list:
     """One of them as a set's device has it: a limiter's own numbers, or MIX, the knobs and the cuts."""
     slot = SLOTS[kind]
     specs = desk.audio.engine.slot(slot).module.params
-    value = lambda what: desk.params[f"{slot}.{what}"].value                          # noqa: E731
+    value = lambda what: desk.params[f"{slot}.{what}"].value
     if kind == LIMITER:
         return [value(p.id) for p in specs]
     knobs = [_knob(p, value(p.id)) for p in specs if p.id not in ("mix", "lo_cut", "hi_cut")]

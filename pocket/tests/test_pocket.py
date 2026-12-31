@@ -32,25 +32,25 @@ sys.path[1:1] = SHARED
 spec = importlib.util.spec_from_file_location("prismo_main", APP / "main.py")
 pt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pt)
-import heard  # noqa: E402
-import check  # noqa: E402
-import flags  # noqa: E402
-import kits  # noqa: E402
-import models  # noqa: E402
-import pictures  # noqa: E402
-import player  # noqa: E402
-import splash  # noqa: E402
-import prismo_set  # noqa: E402
-import tables  # noqa: E402
+import heard
+import check
+import flags
+import kits
+import models
+import pictures
+import player
+import splash
+import prismo_set
+import tables
 for p in SHARED:
     if p in sys.path:
         sys.path.remove(p)
 
-import numpy as np  # noqa: E402
-import pygame  # noqa: E402
+import numpy as np
+import pygame
 
-from pocketry.core.input import InputEvent  # noqa: E402
-from pocketry.core.settings import Settings  # noqa: E402
+from pocketry.core.input import InputEvent
+from pocketry.core.settings import Settings
 
 BUF = (ctypes.c_float * 1024)()
 
@@ -442,7 +442,7 @@ class Tracks(unittest.TestCase):
             mine = [x for x in sent if x[0] == slot]
             self.assertGreater(len(mine), 3, toy)
             self.assertEqual(len(mine), len(set(mine)), toy)
-            self.assertTrue(set(k for _s, k, _w in mine) <= set(d.hand_keys()), toy)
+            self.assertTrue({k for _s, k, _w in mine} <= set(d.hand_keys()), toy)
             self.assertTrue(any(x[0] != slot for x in sent))    # the others play on
             self.assertTrue(d.heard())
             self.app._draw(time.monotonic())
@@ -963,7 +963,7 @@ class Tracks(unittest.TestCase):
     def test_a_wave_morphs_to_another_table(self):
         d, v = self.d, self.d.voices[1]
         sines = {h: tables.to_text(f"T{h}", [list(.9 * np.sin(np.arange(512) / 512 * 2 * np.pi * h))]) for h in (2, 3, 5)}
-        own = lambda h, to: tables.with_rest((sines[h], None, None), {"morphs": [{"n": 1, "table": sines[to]}]})      # noqa: E731
+        own = lambda h, to: tables.with_rest((sines[h], None, None), {"morphs": [{"n": 1, "table": sines[to]}]})
         d.become(v, {**self.BARE, "a_morph": 1.0}, "own", own=own(2, 3))
         self.assertEqual(self.strongest(self.plays("t1")), 3)
         d.become(v, {**self.BARE, "a_morph": 0.0}, "none of it")
@@ -1035,7 +1035,7 @@ class Tracks(unittest.TestCase):
         self.wav("Choir").rename(away / "Recordings" / "Choir.wav")
         path, _lost = prismo_set.save(d, away / "Song.prismo")
         doc = json.loads(path.read_text())
-        sound = lambda doc: next(t["instrument"] for t in doc["tracks"] if t["instrument"].get("others"))      # noqa: E731
+        sound = lambda doc: next(t["instrument"] for t in doc["tracks"] if t["instrument"].get("others"))
         sound(doc).update(self.daw_only())
         path.write_text(json.dumps(doc))
         self.assertEqual(prismo_set.read(d, path), [])
@@ -1293,7 +1293,7 @@ class Tracks(unittest.TestCase):
         """A set as the DAW writes one: (name, instrument, keys), a key a beat, over a bar."""
         out = Path(self.tmp.name) / "set" / "From there.prismo"
         out.parent.mkdir(exist_ok=True)
-        note = lambda i, k: {"key": k, "start": float(i % 4), "length": .9, "velocity": .8}          # noqa: E731
+        note = lambda i, k: {"key": k, "start": float(i % 4), "length": .9, "velocity": .8}
         out.write_text(json.dumps({"version": 3, "tempo": 120, "tracks": [
             {"id": n + 1, "name": name, "kind": "instrument", "instrument": i, "volume": -6.0,
              "clips": [{"id": 50 + n, "start": 0.0, "length": 4.0, "notes": [note(k, x) for k, x in enumerate(keys)]}]}
@@ -1306,7 +1306,7 @@ class Tracks(unittest.TestCase):
         home = Path(self.tmp.name) / "set"
         (home / "Samples").mkdir(parents=True)
         ti.font(home / "Samples" / "Box.sf2")
-        font = lambda preset, name, values=(): {"kind": "font", "path": "/Users/me/Box.sf2", "preset": preset, "name": name, "values": list(values)}  # noqa: E731
+        font = lambda preset, name, values=(): {"kind": "font", "path": "/Users/me/Box.sf2", "preset": preset, "name": name, "values": list(values)}
         path = self.daw_set(("Halves", font("0:0", "Two halves", [["amp_attack", .25], ["polyphony", 96.0]]), [60, 72]),
                             ("Beat", font("128:0", "Kit"), [36, 38, 57, 90]))
         self.assertEqual(prismo_set.read(d, path), ["some of Kit's drums"])
@@ -1465,7 +1465,7 @@ class Tracks(unittest.TestCase):
             t.edit(i, on=True, notes=notes, velocity=.8, gate=3.0)
         t.edit(12, comps={"bend": -5.0})
         t.edit(8, locks={"t2.f1_cutoff": 900.0, "t2_ch.send_a": .7})
-        level = lambda x: [sum(v * v for v in x[k:k + 1500]) ** .5 for k in range(0, len(x) - 1500, 1500)]      # noqa: E731
+        level = lambda x: [sum(v * v for v in x[k:k + 1500]) ** .5 for k in range(0, len(x) - 1500, 1500)]
         live = level(self.listen(("t2",), 4.0))
         d.freeze(d.voice)
         self.assertEqual(len(d.voice.ready), 4)
@@ -2087,7 +2087,7 @@ class Tracks(unittest.TestCase):
 
     def test_a_stutter_ends_when_the_menu_opens_or_the_page_turns(self):
         d = self.d
-        effect = lambda: d.params["punch.effect"].value                 # noqa: E731
+        effect = lambda: d.params["punch.effect"].value
         d.page = pt.SONG
         self.press("Y", "START")
         self.down("L2")

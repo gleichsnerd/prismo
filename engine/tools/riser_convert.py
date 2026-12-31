@@ -37,7 +37,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import serum_convert as sc  # noqa: E402  (Prism's sources, destinations, defaults and table writer)
+import serum_convert as sc  # Prism's sources, destinations, defaults and table writer
 
 # The controls in the order a .tfx (and the plugin's state) holds them, as the plugin names them.
 # Every one is 0..1; what that reads as is in the unit helpers below (taken from the plugin).

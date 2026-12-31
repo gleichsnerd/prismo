@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "python"))
-from prismo_engine import Synth  # noqa: E402
+from prismo_engine import Synth
 
 THREE = {"b_level": 0.5, "c_level": 0.5, "a_unison": 16, "b_unison": 16, "c_unison": 16}
 PATCHES = {

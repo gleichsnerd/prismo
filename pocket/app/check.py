@@ -45,7 +45,7 @@ def table(name: str, waves) -> str:
 
 def sounds() -> list:
     """[(name, values, tables)] for the six tracks: what each part's about."""
-    around = lambda at, wide: {h: math.exp(-((h - at) / wide) ** 2) + .25 / h for h in range(1, 25)}      # noqa: E731
+    around = lambda at, wide: {h: math.exp(-((h - at) / wide) ** 2) + .25 / h for h in range(1, 25)}
     voice = table("Voice", [around(2 + 1.2 * k, 1.5 + .2 * k) for k in range(8)])
     bell = table("Bell", [{1: .5, 3 + k: .8, 7 + k: .6, 12 + k: .4} for k in range(8)])
     saw = table("Saw", [{h: 1 / h for h in range(1, 4 * k + 5)} for k in range(8)])
@@ -176,7 +176,7 @@ class Check:
         if self.running:
             try:
                 getattr(self, "_" + self.stage)()
-            except Exception as exc:  # noqa: BLE001 -- what's been found so far is worth having whatever happens
+            except Exception as exc:  # what's been found so far is worth having whatever happens
                 log.warning("test song: %r", exc)
                 self._finish(f"It stopped: {exc!r}")
 
@@ -238,7 +238,7 @@ class Check:
                     for _ in range(20):
                         f.writeframes(one.tobytes())
                 self.made = True
-            except Exception as exc:  # noqa: BLE001 -- said in what's written
+            except Exception as exc:  # said in what's written
                 self.problem, self.made = repr(exc), False
         d._beside(go)
 

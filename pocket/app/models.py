@@ -80,7 +80,7 @@ def plays(values: dict, specs: dict, layer: int) -> int:
 
 def layer_for(values: dict, specs: dict, n: int) -> int | None:
     """The layer to play a new recording: one that's waiting for it, or the first that's silent."""
-    at = lambda pid: values.get(pid, specs[pid].default)                 # noqa: E731
+    at = lambda pid: values.get(pid, specs[pid].default)
     waiting = next((k for k in range(1, LAYERS + 1) if plays(values, specs, k) == n), None)
     return waiting or next((k for k in range(1, LAYERS + 1) if round(at(f"s{k}_type")) == 0 or at(f"s{k}_level") < .001), None)
 

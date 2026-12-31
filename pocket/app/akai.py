@@ -39,7 +39,7 @@ class Rack:
         was = self.found
         try:
             self.found = mpc.scan(self.places, self.cache)
-        except Exception:  # noqa: BLE001 -- whatever's in those folders, the app goes on
+        except Exception:  # whatever's in those folders, the app goes on
             log.exception("akai")
         self.known.set()
         return [p for u, p in self.found.items() if p.wrong and (u not in was or was[u].wrong != p.wrong)]

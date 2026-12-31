@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import serum_convert as sc  # noqa: E402
+import serum_convert as sc
 
 try:
     import zstandard
@@ -446,7 +446,7 @@ class Converting(unittest.TestCase):
     def test_envelopes_bend_as_serum_does(self):
         """Measured in Serum: every stage bends as (1 - e^-kx) / (1 - e^-k), straight at curve 50,
         k 2.1 at the default 66.6, +-5.4 at 75 and 25; Prism's converted curves give the same k."""
-        bend = lambda x, k: x if abs(k) < 1e-6 else (1 - math.exp(-k * x)) / (1 - math.exp(-k))   # noqa: E731
+        bend = lambda x, k: x if abs(k) < 1e-6 else (1 - math.exp(-k * x)) / (1 - math.exp(-k))
         for v, k in ((50.0, 0.0), (66.6, 2.12), (75.0, 5.4), (25.0, -5.4)):
             self.assertAlmostEqual(sc.Convert.bend(v), k, delta=0.15)
             c = sc.Convert.fall_curve(v)
