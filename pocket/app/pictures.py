@@ -8,6 +8,7 @@ a rectangle; nothing here changes anything.
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 
 import pygame
 
@@ -72,14 +73,46 @@ def rings(surf, at, t, c, flat, size=46):
             trace(surf, oval(at, 5 + u * size, flat), c, (1 - u / .8) ** 2)
 
 
+_layers: OrderedDict = OrderedDict()       # what's been drawn lately, by what it was drawn from
+LAYERS = 40                                 # as many as are kept: a few MB
+
+
+def kept(surf, r, key, paint) -> None:
+    """What `paint(surface, rectangle)` draws, drawn once for as long as `key` (all that it depends on) comes round
+    again. It fills its rectangle. A page is drawn thirty times a second, and most of it is as it was."""
+    key = (r.w, r.h, key)
+    layer = _layers.get(key)
+    if layer is None:
+        layer = pygame.Surface(r.size).convert(surf)
+        layer.fill(NIGHT)
+        paint(layer, layer.get_rect())
+        _layers[key] = layer
+        while len(_layers) > LAYERS:
+            _layers.popitem(last=False)
+    else:
+        _layers.move_to_end(key)
+    surf.blit(layer, r)
+
+
+def loud(p) -> float:
+    """How loud it all is, in steps finer than can be seen in a picture that swells with it."""
+    return round(p.level * 16) / 16
+
+
 # ---- the pages ----------------------------------------------------------------------------------
 def wave(p, surf, r, font, c):
     """Every wave the dial goes through, one behind another; where it is now, lit."""
     lines, now = p.waves.lines, p.waves.now
-    d, first = p.dials(), p.page == WAVE      # (the others have other dials)
     if not any(lines) or now is None:
         return
-    high, n = r.h * .19 * (1 + .25 * p.level), POINTS * 2
+    key = ("wave", p.page, c, p.waves.version, loud(p), *(x.at for x in p.dials()))
+    kept(surf, r, key, lambda s, q: _wave(p, s, q, c))
+
+
+def _wave(p, surf, r, c):
+    lines, now = p.waves.lines, p.waves.now
+    d, first = p.dials(), p.page == WAVE      # (the others have other dials)
+    high, n = r.h * .19 * (1 + .25 * loud(p)), POINTS * 2
 
     def place(z, w):
         near = z ** 1.15
@@ -120,6 +153,20 @@ def wave(p, surf, r, font, c):
 def light(p, surf, r, font, c):
     floor, d = r.y + r.h * .9, p.dials()
     x = lambda t: r.x + r.w * (.01 + .98 * t)      # noqa: E731
+    kept(surf, r, ("light", c, id(font), loud(p), d[2].at, tuple(p.sound.items())), lambda s, q: _light(p, s, q, font, c))
+    hx, hy = x(d[0].at), r.y + r.h * (.86 - .42 * d[1].at)
+    for _key, age, _held in p.heard():        # notes push it open
+        spread = math.exp(-age * 5) * d[3].at
+        if spread > .03:
+            spark(surf, (min(x(1), hx + spread * r.w * .3), hy), c, 3, spread)
+    hair(surf, (hx, floor), (hx, r.y + 6), .32)
+    grip(surf, (hx, hy), c)
+
+
+def _light(p, surf, r, font, c):
+    """All of it but what the notes do."""
+    floor, d = r.y + r.h * .9, p.dials()
+    x = lambda t: r.x + r.w * (.01 + .98 * t)      # noqa: E731
     y = lambda v: floor - min(1.75, max(0, v)) * r.h * .47      # noqa: E731
     for hz, name in ((100, "100"), (1000, "1k"), (10000, "10k")):
         t = math.log10(hz / 20) / 3
@@ -131,20 +178,14 @@ def light(p, surf, r, font, c):
         t = k / n
         v = p.studio.light(p.sound, 20 * 1000 ** t)
         top = y(v)
-        pygame.draw.line(surf, dim(c, .1 + .22 * min(1.4, v) + .4 * p.level * min(1, v)), (x(t), floor), (x(t), top))
+        pygame.draw.line(surf, dim(c, .1 + .22 * min(1.4, v) + .4 * loud(p) * min(1, v)), (x(t), floor), (x(t), top))
         rough = d[2].at * 4 * (1 if k % 2 else -1) * min(1, v)     # rougher, the more grit there is
         pts.append((x(t), top + rough))
     tube(surf, pts, c)
-    hx, hy = x(d[0].at), r.y + r.h * (.86 - .42 * d[1].at)
-    for _key, age, _held in p.heard():        # notes push it open
-        spread = math.exp(-age * 5) * d[3].at
-        if spread > .03:
-            spark(surf, (min(x(1), hx + spread * r.w * .3), hy), c, 3, spread)
-    hair(surf, (hx, floor), (hx, r.y + 6), .32)
-    grip(surf, (hx, hy), c)
 
 
-def shape(p, surf, r, font, c):
+def _slope(p, r):
+    """Where the shape's corners are, and how it falls between them."""
     d = p.dials()
     left, floor, high, w = r.x + r.w * .02, r.y + r.h * .87, r.h * .7, r.w * .96
     top = left + (.01 + d[0].at * .27) * w
@@ -156,20 +197,12 @@ def shape(p, surf, r, font, c):
     def bend(a, b, n):
         return [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * (1 - (1 - i / n) ** 3)) for i in range(n + 1)]
     a, b, s, e = (top, y(1)), (shoulder, y(d[2].at)), (hold, y(d[2].at)), (end, floor)
-    line = [(left, floor), *bend(a, b, 16), *bend(s, e, 20)]
-    seg = 0
-    for i in range(int((end - left) // 4)):       # as bright under it as it's loud
-        px = left + 2 + i * 4
-        while seg + 2 < len(line) and line[seg + 1][0] <= px:
-            seg += 1
-        (x0, y0), (x1, y1) = line[seg], line[seg + 1]
-        py = y0 + (y1 - y0) * min(1, max(0, (px - x0) / max(.01, x1 - x0)))
-        pygame.draw.line(surf, dim(c, .07 + .26 * (floor - py) / high), (px, floor), (px, py))
-    hair(surf, (left, floor), (r.right - 6, floor), .25)
-    hair(surf, (hold, y(1) - 6), (hold, floor), .3)
-    say(surf, font, "press", (left, floor + 10), side=1)
-    say(surf, font, "let go", (hold + 4, floor + 10), side=1)
-    tube(surf, line, c)
+    return left, floor, high, top, shoulder, hold, end, y, bend, a, b, s, e
+
+
+def shape(p, surf, r, font, c):
+    left, floor, _high, top, shoulder, hold, end, y, _bend, a, b, _s, e = _slope(p, r)
+    kept(surf, r, ("shape", c, id(font), *(x.at for x in p.dials())), lambda s, q: _shape(p, s, q, font, c))
     at = p.studio.at
     A, D, R = (at(p.sound, f"env_{k}") / 1000 for k in ("attack", "decay", "release"))
     for _key, age, held in p.heard():             # each note, on its way over
@@ -190,6 +223,25 @@ def shape(p, surf, r, font, c):
         spark(surf, q, c)
     for q in (a, b, e):
         grip(surf, q, c)
+
+
+def _shape(p, surf, r, font, c):
+    """All of it but the notes on their way over it."""
+    left, floor, high, _top, _shoulder, hold, end, y, bend, a, b, s, e = _slope(p, r)
+    line = [(left, floor), *bend(a, b, 16), *bend(s, e, 20)]
+    seg = 0
+    for i in range(int((end - left) // 4)):       # as bright under it as it's loud
+        px = left + 2 + i * 4
+        while seg + 2 < len(line) and line[seg + 1][0] <= px:
+            seg += 1
+        (x0, y0), (x1, y1) = line[seg], line[seg + 1]
+        py = y0 + (y1 - y0) * min(1, max(0, (px - x0) / max(.01, x1 - x0)))
+        pygame.draw.line(surf, dim(c, .07 + .26 * (floor - py) / high), (px, floor), (px, py))
+    hair(surf, (left, floor), (r.right - 6, floor), .25)
+    hair(surf, (hold, y(1) - 6), (hold, floor), .3)
+    say(surf, font, "press", (left, floor + 10), side=1)
+    say(surf, font, "let go", (hold + 4, floor + 10), side=1)
+    tube(surf, line, c)
 
 
 def motion(p, surf, r, font, c):
@@ -223,15 +275,8 @@ def motion(p, surf, r, font, c):
 
 def space(p, surf, r, font, c):
     echo, room, _t, swirl = (x.at for x in p.dials())
-    mid, w, h, end = r.center, r.w * .49, r.h * .48, .8 - .66 * room
-    wall = lambda k: pygame.Rect(mid[0] - w * k, mid[1] - h * k, 2 * w * k, 2 * h * k)      # noqa: E731
-    n = 4 + int(room * 8)
-    for i in range(n):
-        pygame.draw.rect(surf, dim(WHITE, .09 + .12 * i / n), wall(1 / (1 + i / n * (1 / end - 1))), 1)
-    for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-        hair(surf, (mid[0] + w * x, mid[1] + h * y), (mid[0] + w * x * end, mid[1] + h * y * end), .16)
-    pygame.draw.rect(surf, dim(c, .3), wall(end).inflate(4, 4), 3)
-    pygame.draw.rect(surf, c, wall(end), 1)
+    mid = r.center
+    kept(surf, r, ("space", c, room), lambda s, q: _room(s, q, c, room))
     gap = p.studio.echo_beats(p.sound) * 60 / p.transport.bpm
     notes = p.heard() or [(0, p.now % 3, .1)]
     for _key, age, _held in notes[-5:]:           # each note is a ring let go in it, and comes back fainter
@@ -250,7 +295,24 @@ def space(p, surf, r, font, c):
     spark(surf, mid, c, 3 + 4 * p.level)
 
 
+def _room(surf, r, c, room):
+    mid, w, h, end = r.center, r.w * .49, r.h * .48, .8 - .66 * room
+    wall = lambda k: pygame.Rect(mid[0] - w * k, mid[1] - h * k, 2 * w * k, 2 * h * k)      # noqa: E731
+    n = 4 + int(room * 8)
+    for i in range(n):
+        pygame.draw.rect(surf, dim(WHITE, .09 + .12 * i / n), wall(1 / (1 + i / n * (1 / end - 1))), 1)
+    for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        hair(surf, (mid[0] + w * x, mid[1] + h * y), (mid[0] + w * x * end, mid[1] + h * y * end), .16)
+    pygame.draw.rect(surf, dim(c, .3), wall(end).inflate(4, 4), 3)
+    pygame.draw.rect(surf, c, wall(end), 1)
+
+
 def blend(p, surf, r, font, c):
+    names = tuple(x[0] for x in p.corners)
+    kept(surf, r, ("blend", c, id(font), loud(p), tuple(p.light), p.corner, names), lambda s, q: _blend(p, s, q, font, c))
+
+
+def _blend(p, surf, r, font, c):
     b = r.inflate(-16, -34)
     place = lambda x, y: (b.x + b.w * x, b.y + b.h * y)      # noqa: E731
     at = place(*p.light)
@@ -259,7 +321,7 @@ def blend(p, surf, r, font, c):
             q = place(i / 24, j / 8)
             far = math.hypot(q[0] - at[0], q[1] - at[1]) / b.h
             near = max(0, 1 - far * 1.4)
-            live = p.level * near
+            live = loud(p) * near
             pygame.draw.circle(surf, dim(c if near else GREY, .3 + .7 * near), q, 1 + 1.5 * near * near + 2.5 * live)
     for i, s in enumerate(shares(p.light)):
         x, y = i % 2, i // 2
@@ -268,7 +330,7 @@ def blend(p, surf, r, font, c):
         spark(surf, q, c, 2 + 2.5 * s, .3 + .7 * s)
         name = ("> " if i == p.corner else "") + p.corners[i][0]
         say(surf, font, name, (q[0], q[1] + (12 if y else -12)), WHITE if i == p.corner else GREY, -1 if x else 1)
-    spark(surf, at, c, 5 + 3 * p.level)
+    spark(surf, at, c, 5 + 3 * loud(p))
     pygame.draw.circle(surf, c, at, 11, 1)
 
 
@@ -391,5 +453,5 @@ PICTURES = {**dict.fromkeys(WAVES, wave), LIGHT: light, SHAPE: shape, MOTION: mo
 
 
 def draw(p, surf, rect, font) -> None:
-    pygame.draw.rect(surf, NIGHT, rect)
+    """On NIGHT, which is what the theme's background is."""
     PICTURES[p.page](p, surf, rect, font, HUES[p.page])

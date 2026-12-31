@@ -36,6 +36,7 @@ import heard  # noqa: E402
 import check  # noqa: E402
 import kits  # noqa: E402
 import models  # noqa: E402
+import pictures  # noqa: E402
 import player  # noqa: E402
 import prismo_set  # noqa: E402
 import tables  # noqa: E402
@@ -2043,6 +2044,48 @@ class Tracks(unittest.TestCase):
             self.app.history.undo()
         self.app._draw(time.monotonic())
 
+
+    # -- the pictures ----------------------------------------------------------------
+    def test_a_picture_thats_kept_is_drawn_again_when_its_sound_changes(self):
+        """What's kept of each of the Studio's pictures is what would be drawn, and only that."""
+        d = self.d
+        d.col, d.page = 1, pt.SOUND
+        d.become(d.voices[1], {**self.BARE, "b_level": .5}, "two waves")
+        font, r = self.app.theme.font("xs"), pygame.Rect(3, 5, 400, 160)
+
+        def drawn():
+            for _ in range(40):
+                d.waves.step(d.sound, d.voice.tables, d.view if d.view in pictures.WAVES else pictures.WAVE)
+            surf = pygame.Surface((420, 180)).convert()
+            surf.fill(pictures.NIGHT)
+            pictures.draw(pt.StudioView(d), surf, r, font)
+            return pygame.surfarray.array3d(surf)
+        for view in ("Wave", "Wave B", "Light", "Shape", "Space", "Blend"):
+            self.assertIn(view, d.views())
+            d.view, d.level = view, .5
+            d.now, d.played = 100.0, []
+            before = drawn()
+            self.assertTrue((drawn() == before).all(), view)
+            for i in range(2):
+                d.turn(i, .15)
+                d.turn(i, .9)
+            if view == "Blend":
+                d.move_light(.2, .1)
+            after = drawn()
+            self.assertFalse((after == before).all(), view)
+            pictures._layers.clear()
+            self.assertTrue((drawn() == after).all(), view)
+        for k in range(100):
+            d.level = k / 100
+            drawn() if k % 9 == 0 else None
+        self.assertLessEqual(len(pictures._layers), pictures.LAYERS)
+
+    def test_a_wave_thats_only_moved_is_there(self):
+        there = self.d.studio.there
+        self.assertFalse(there({"b_level": 0.0, "mod3_dest": 8.0, "mod3_source": 5.0}, 1))
+        self.assertTrue(there({"b_level": 0.0, "mod3_dest": 8.0, "mod3_source": 5.0, "mod3_amount": .5}, 1))
+        self.assertFalse(there({"b_level": 0.0, "c_level": 0.0, "mod3_dest": 8.0, "mod3_source": 5.0, "mod3_amount": .5}, 2))
+        self.assertFalse(there({"b_level": 0.0, "fx1_type": 8.0}, 1))
 
     # -- the test song ----------------------------------------------------------------
     def checked(self, until=lambda c: False):

@@ -15,6 +15,7 @@ import time
 import wave
 from pathlib import Path
 
+import pygame
 import tables
 from starter import hits, n
 
@@ -128,7 +129,8 @@ class Measure:
     def __init__(self, d, name: str):
         self.d, self.name, self.loads, self.dear, self.peak, self.frames, self.hitch = d, name, [], {}, 0.0, 0, 0.0
         self.began = self.last = time.monotonic()
-        self.was = self._trouble()
+        self.was, self.spent = self._trouble(), list(d.app.spent)
+        self.pages = {}
 
     def _trouble(self) -> tuple:
         audio = self.d.audio
@@ -140,6 +142,8 @@ class Measure:
         if now - self.began > SETTLE:
             self.loads.append(e.load())
         self.frames += 1
+        page = self.d.view if self.d.page == "Sound" and not self.d.voice.drums else self.d.page
+        self.pages[page] = self.pages.get(page, 0) + 1
         if self.frames % 15 == 0 and now - self.began > SETTLE:
             for s in e.slots:
                 self.dear[s.key] = max(self.dear.get(s.key, 0.0), e.load(s.index))
@@ -149,9 +153,11 @@ class Measure:
         loads = self.loads or [0.0]
         late, gaps, dropped = (b - a for a, b in zip(self.was, self._trouble()))
         mine, free = memory()
+        think, draw, show = (1000 * (b - a) / max(1, self.frames) for a, b in zip(self.spent, self.d.app.spent))
+        page = max(self.pages, key=self.pages.get, default="")
         dear = "  ".join(f"{k} {100 * x:.0f}%" for k, x in sorted(self.dear.items(), key=lambda x: -x[1])[:4] if x >= .005)
         return (f"{self.name:46} {100 * sum(loads) / len(loads):4.0f}% {100 * max(loads):4.0f}% {100 * self.peak:5.0f}% {late:5} {gaps:4} {dropped:7} "
-                f"{self.frames / max(.001, self.last - self.began):4.0f} {1000 * self.hitch:5.0f} {mine:6.0f} {free:6.0f}  {dear}")
+                f"{self.frames / max(.001, self.last - self.began):4.0f} {1000 * self.hitch:5.0f} {think:6.1f} {draw:5.1f} {show:5.1f}  {page:7} {mine:6.0f} {free:6.0f}  {dear}")
 
 
 class Check:
@@ -320,10 +326,11 @@ class Check:
         text = [f"Prismo's test song, {time.strftime('%Y-%m-%d %H:%M:%S')}",
                 f"{os.uname().machine}, {os.cpu_count()} cores at {'/'.join(f'{float(c.read_text()) / 1000:.0f}' for c in clocks) or '?'} MHz, "
                 f"{_said('/proc/meminfo', 'MemTotal'):.0f} MB of memory; {audio.backend.name}, blocks of {getattr(audio.backend, 'period', audio.backend.block)} "
-                f"at {audio.sample_rate} Hz", "",
-                f"{'':46}  cpu  most block  late gaps dropped  fps  wait     MB   free  dearest", *self.lines, "", how or "It played to the end.",
+                f"at {audio.sample_rate} Hz; {pygame.display.get_driver()} at {'x'.join(map(str, d.app.display.get_size()))}", "",
+                f"{'':46}  cpu  most block  late gaps dropped  fps  wait  think  draw  show  page        MB   free  dearest", *self.lines, "", how or "It played to the end.",
                 "cpu: the share of real time it takes to make the sound, on average and at most; block: the worst block of it. late, gaps, dropped: "
                 "blocks that were, each heard as a crackle. fps, wait: the picture's frames a second, and the longest between two (ms). "
+                "think, draw, show: what a frame takes to work out, to draw and to put on the display (ms); page: what was on it. "
                 "MB, free: the memory it has, and what's left.", ""]
         path.write_text("\n".join(text))
 

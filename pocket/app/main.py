@@ -324,11 +324,12 @@ def draw_close(d, surf, r, t):
 
 def draw_pads(d, surf, r, t):
     """The kit: sixteen pads, lit as they're hit."""
-    v, w, h = d.voice, r.w / 4, r.h / 4
+    v = d.voice
     kick, kit = d.audio.engine.slot("kick").index, d.audio.engine.slot("kit").index
-    for n in range(16):
+
+    def pad(surf, r, n, hit):
+        w, h = r.w / 4, r.h / 4
         x, y = r.x + n % 4 * w, r.bottom - (n // 4 + 1) * h
-        hit = max(0.0, min(1.0, d.audio.engine.readout(kick if n == 0 else kit, n)))
         box, on = pygame.Rect(x + 3, y + 3, w - 6, h - 6), n == v.pad
         pygame.draw.rect(surf, dim(v.tint, .06 + .5 * hit), box)
         pygame.draw.rect(surf, v.tint if on else (44, 48, 64), box, 2 if on else 1)
@@ -338,6 +339,16 @@ def draw_pads(d, surf, r, t):
         long, high = min(1.0, .15 + val("decay") ** .5 * .6), (h - 34) * (.55 + .45 * (val("tune") + 24) / 48)
         pts = [(box.x + 8 + k / 20 * (w - 24), box.bottom - 6 - high * max(0.0, 1 - k / 20 / long) ** 2) for k in range(21)]
         pygame.draw.aalines(surf, dim(v.tint, .4 + .6 * max(hit, .4 * on)), False, pts)
+
+    def quiet(surf, r):
+        for n in range(16):
+            pad(surf, r, n, 0.0)
+    pictures.kept(surf, r, ("pads", v.pad, v.tint, id(t), tuple(v.sound.items())), quiet)
+    for n in range(16):
+        hit = max(0.0, min(1.0, d.audio.engine.readout(kick if n == 0 else kit, n)))
+        if hit > .004:
+            pygame.draw.rect(surf, pictures.NIGHT, pygame.Rect(r.x + n % 4 * r.w / 4 + 3, r.bottom - (n // 4 + 1) * r.h / 4 + 3, r.w / 4 - 6, r.h / 4 - 6))
+            pad(surf, r, n, hit)
 
 
 _shapes: dict = {}

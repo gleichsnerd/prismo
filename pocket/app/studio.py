@@ -179,9 +179,12 @@ class Studio:
     # -- the dials --------------------------------------------------------------------
     def there(self, sound: dict, o: int) -> bool:
         """Whether a wave (0: A, 1: B, 2: C) is part of the sound: A always is, and one that something turns up."""
-        return o == 0 or self.at(sound, f"{'abc'[o]}_level") > 0 or any(
-            self.at(sound, f"mod{n}_dest") == LEVEL[o] and self.at(sound, f"mod{n}_source") and self.at(sound, f"mod{n}_amount") > 0
-            for n in range(1, 65))
+        if o == 0 or self.at(sound, f"{'abc'[o]}_level") > 0:
+            return True
+        if LEVEL[o] not in sound.values():            # (asked every frame, and that's nearly always the end of it)
+            return False
+        mods = [k[:-5] for k, x in sound.items() if x == LEVEL[o] and k.endswith("_dest")]
+        return any(self.at(sound, f"{m}_source") and self.at(sound, f"{m}_amount") > 0 for m in mods)
 
     def _plain(self, sound, pid, name, middle=False) -> Dial:
         s, v = self.specs[pid], self.at(sound, pid)
