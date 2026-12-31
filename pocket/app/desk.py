@@ -297,6 +297,7 @@ class Desk:
         self.level, self.swing, self.now = 0.0, 0.0, time.monotonic()
         self.heads, self._now_part, self._sounding = [None] * len(self.voices), None, []
         self.bottom = 0               # the roll's lowest row on screen
+        self._looked = None           # and what it was last put there for
         self._shapes: dict = {}
         self.chord_at = None          # the step a chord is being put into, while its keys are down
         self._turning: dict = {}
@@ -380,6 +381,10 @@ class Desk:
     def tint(self) -> tuple:
         return self.voices[min(self.col, 6)].tint
 
+    def hue(self, view: str) -> tuple:
+        """A picture's own colour on Sound, or the track's if it hasn't one."""
+        return HUES.get(view, self.tint())
+
     def settle(self) -> None:
         """After moving to another page or track: a pitch and a pad that make sense there."""
         self.sync()
@@ -393,6 +398,17 @@ class Desk:
             if used and not st.on:
                 v.last = list(next(s.notes for s in v.lanes[0].steps[:v.length] if s.on))
         self.version += 1
+
+    def look_at_notes(self, rows: list, many: int) -> None:
+        """On coming to a pattern, the roll opens where its notes are, not where the last one's were."""
+        v = self.voice
+        at = (v.i, self.pattern_of(v))
+        if at == self._looked:
+            return
+        self._looked = at
+        used = [rows.index(n) for st in v.lanes[0].steps[:v.length] if st.on for n in st.notes if n in rows]
+        if used and not v.drums:
+            self.bottom = (min(used) + max(used) + 1 - many) // 2
 
     def shape(self, v: Voice, p: int) -> list:
         """A pattern as sixteen heights (0: nothing there), for the song page."""

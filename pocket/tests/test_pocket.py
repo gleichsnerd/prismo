@@ -1824,6 +1824,50 @@ class Tracks(unittest.TestCase):
             self.press(*buttons.split())
             self.assertEqual(self.app.project_name, name)
 
+    def test_every_hint_fits(self):
+        """Pictures of buttons are wider than their names: none of the lines may run off the screen, or into the load."""
+        font, room = self.app.theme.font("xs"), 492 - pt.HINT_AT
+        dials = max(("step", "moves", "colour", "pattern", "level", "tone"), key=lambda n: font.size(n)[0])
+        for line in pt.HINTS.values():
+            self.assertLessEqual(pt.caps.picture(font, line.format(dials), False).get_width(), room - 32, line)
+        for line in pt.MORE.values():
+            self.assertLessEqual(pt.caps.picture(font, line, True).get_width(), room, line)
+        self.assertEqual(pt.caps.pieces("A put   hold A ^v move   SELECT+<> track"), (
+            ("key", "A"), ("text", "put"), ("next", ""), ("text", "hold"), ("key", "A"), ("pad", "^v"), ("text", "move"),
+            ("next", ""), ("key", "SELECT"), ("text", "+"), ("pad", "<>"), ("text", "track")))
+
+    def test_names_are_cut_between_words(self):
+        font = self.app.theme.font("xs")
+        self.assertEqual(pt.fit(font, "Glass keys", 200), "Glass keys")
+        self.assertEqual(pt.fit(font, "Glass keys", font.size("Glass k")[0]), "Glass")
+        self.assertTrue(pt.fit(font, "Harpsichord", 30).endswith("."))
+        self.assertLessEqual(font.size(pt.fit(font, "Harpsichord", 30))[0], 30)
+
+    def test_the_menu_has_tabs(self):
+        self.app.push(pt.Settings(self.d))
+        self.app._draw(time.monotonic())
+        key = self.d.key
+        self.press("DOWN", "DOWN", "R1", "RIGHT")            # a new tab starts at its top: the song's key
+        self.assertEqual(self.d.key, (key + 1) % 12)
+        self.press("L1", "L1", "R1", "R1", "LEFT")           # and they go round
+        self.assertEqual(self.d.key, key)
+        self.press("B")
+        self.assertEqual(len(self.app.screens), 1)
+
+    def test_the_roll_opens_where_the_notes_are(self):
+        d, r = self.d, pygame.Rect(0, 0, 492, 250)
+        d.page, d.part, d.col = pt.CLOSE, 0, 3
+        d.settle()
+        surf = pygame.Surface(r.size)
+        pt.draw_close(d, surf, r, self.app.theme)
+        rows = pt.note_rows(d)
+        used = {rows.index(n) for st in d.voice.lanes[0].steps[:d.voice.length] if st.on for n in st.notes}
+        self.assertTrue(all(d.bottom <= i < d.bottom + 15 for i in used))
+        at = d.bottom
+        d.pitch = rows[at + 15]                              # from there it goes with the cursor
+        pt.draw_close(d, surf, r, self.app.theme)
+        self.assertEqual(d.bottom, at + 1)
+
     def test_every_list_moves(self):
         """A list told where its cursor is has to be told where it goes, or up and down do nothing."""
         source = Path(pt.__file__).read_text()
