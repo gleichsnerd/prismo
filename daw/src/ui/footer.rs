@@ -268,6 +268,11 @@ impl App {
         if self.set.punch {
             all.push(on("Records in the loop", ROSE(), Message::TogglePunch));
         }
+        match self.agents_here() {
+            0 => {}
+            1 => all.push(on("Agent connected ×", MINT(), Message::SendAgentsAway)),
+            _ => all.push(on("Agents connected ×", MINT(), Message::SendAgentsAway)),
+        }
         if self.auto_mode != AutoMode::Read {
             all.push(on("Records knobs", AMBER(), Message::AutoSet(AutoMode::Read)));
         }

@@ -33,6 +33,7 @@ pub mod headless;
 pub mod hear;
 pub mod instrument;
 pub mod library;
+pub mod link;
 pub mod load;
 pub mod lost;
 #[cfg(target_os = "macos")]

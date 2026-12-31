@@ -14,6 +14,10 @@
   line, and an answer a line. It can read the song, change it with Wish or anything in Find that Undo can take back,
   play it, report on it, and save it as a new file. [What can be asked](docs/agents.md). It needs no screen and no
   sound card, and a song that's open in a window as well keeps its backup.
+- `prismo --mcp` lets Claude and other agents that speak MCP work on a song. With a file it's that song, with no window.
+  Without one it's the song that's open: switch on **Let agents use Prismo** in Setup, and paste the line it shows into a
+  terminal. It's off until you do. You see when an agent's connected and can disconnect it, all it asks for is in the
+  console, and Undo takes back what it's done. [How to connect](docs/agents.md).
 - Agents can't save over a song, open, close, export, record or change Setup, from a script's loop either. Your own
   scripts can do all they could.
 - Commands in a script (`host.command`, `host.play`, `host.stop`) are done in the order they're written among its other

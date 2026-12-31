@@ -351,9 +351,7 @@ impl App {
     }
 
     fn stop_script(&mut self) {
-        if let Some(s) = &self.script {
-            let _ = s.tx.send(crate::script::ToScript::Stop);
-        }
+        self.tell_scripts(|| crate::script::ToScript::Stop);
         self.status = if self.loops.is_empty() { "No loops are playing" } else { "The loops have stopped" }.into();
         self.loops.clear();
     }

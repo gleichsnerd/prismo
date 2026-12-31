@@ -119,15 +119,20 @@ pub fn answer(app: &mut App, line: &str) -> (Value, bool) {
     });
     // What isn't for the song itself is answered from here, and says how the song is all the same.
     let answer = answer.unwrap_or_else(|w| app.as_it_is(Answer::wrong(w), vec![]));
+    (said(answer, id), quit)
+}
+
+/// An answer as it's sent, with what its request was known by.
+pub fn said(answer: Answer, id: Option<Value>) -> Value {
     let mut said = serde_json::to_value(answer).unwrap_or_default();
     if let Some(id) = id {
         said["id"] = id;
     }
-    (said, quit)
+    said
 }
 
 /// A request, and apart from it what it's known by to whoever asked.
-fn read(line: &str, id: &mut Option<Value>) -> Result<Value, Wrong> {
+pub fn read(line: &str, id: &mut Option<Value>) -> Result<Value, Wrong> {
     let example = Some(r#"For example: {"id": 1, "do": "song"}"#);
     let mut what: Value =
         serde_json::from_str(line).map_err(|e| Wrong::new(format!("That isn't a line of JSON: {e}"), example))?;

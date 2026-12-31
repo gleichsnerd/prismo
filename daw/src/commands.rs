@@ -22,7 +22,7 @@ prismo --bounce SONG.prismo OUT.wav|.flac|.mp3|.ogg [--lufs N]
 prismo --wish SONG.wish [OUT.wav|OUT.prismo] [--beats N]
 prismo --report SONG.prismo|SONG.wish [--bars 9-16] [--json] [--picture OUT.png [--track NAME]] [--against OLD.prismo]
 prismo --headless [SONG.prismo] [--silent]
-prismo --mcp SONG.prismo [--silent]
+prismo --mcp [SONG.prismo [--silent]]
 prismo --library FOLDER
 prismo --write-demo OUT.prismo
 prismo --convert IN.prismo|IN.als|IN.dawproject OUT.dawproject|OUT.prismo
@@ -171,10 +171,16 @@ fn headless(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// A song for an agent that speaks MCP.
+/// A song for an agent that speaks MCP: one of its own, or the one that's open in the window.
 fn mcp(args: &[String]) -> Result<(), String> {
     let (song, silent) = song_to_keep("--mcp", args)?;
     let out = prismo_daw::headless::only_answers().map_err(|e| format!("nowhere to answer: {e}"))?;
+    if song.is_none() {
+        if silent {
+            return Err("--silent is for a song of its own: say which".into());
+        }
+        return prismo_daw::mcp::on_the_open_one(out).map_err(|e| e.to_string());
+    }
     let app = kept_open(song, silent)?;
     prismo_daw::mcp::on_a_song(app, out);
     Ok(())

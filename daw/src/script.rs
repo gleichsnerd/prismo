@@ -56,7 +56,7 @@ pub enum ToScript {
     Stop,
     Set(Arc<Set>),
     /// The ids of what it's made, by the numbers it gave them.
-    Made(Whose, Vec<(i64, u64)>),
+    Made(Vec<(i64, u64)>),
     /// A message from a MIDI controller, for the script's handlers.
     Midi([u8; 3]),
 }
@@ -81,6 +81,8 @@ pub struct Answer {
 pub struct Script {
     pub tx: Sender<ToScript>,
     pub rx: Receiver<FromScript>,
+    /// What's to be played along with its loops, from another thread.
+    beside: Sender<Played>,
 }
 
 /// A runtime told about Prism's parameters and the factory patches.
@@ -343,72 +345,89 @@ impl Asked {
 
 /// Start the script thread: it follows `shared`'s playhead and sends what loops play to
 /// `out` (the player's script ring).
-pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rate: f64) -> Script {
+pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, _rate: f64) -> Script {
+    let (beside, more) = channel::<Played>();
+    let play = move |p: Option<Played>| {
+        let Some(out) = &mut out else { return };
+        // An agent's loops come this way as well: the ring has room for one to write in it.
+        for p in p.into_iter().chain(more.try_iter()) {
+            let _ = out.push(p);
+        }
+    };
+    start(Whose::Own, shared, play, beside)
+}
+
+/// And another beside it for an agent, so that however long its scripts take, the song's own loops are in time.
+pub fn spawn_beside(own: Option<&Script>, shared: Option<Arc<Shared>>) -> Script {
+    let (beside, _) = channel();
+    let to = own.map(|s| s.beside.clone());
+    let play = move |p: Option<Played>| {
+        if let (Some(to), Some(p)) = (&to, p) {
+            let _ = to.send(p);
+        }
+    };
+    start(Whose::Agent, shared, play, beside)
+}
+
+/// `play` is given each thing to be played, and is called with nothing now and then.
+fn start(
+    whose: Whose,
+    shared: Option<Arc<Shared>>,
+    mut play: impl FnMut(Option<Played>) + Send + 'static,
+    beside: Sender<Played>,
+) -> Script {
     let (tx, from_ui) = channel::<ToScript>();
     let (to_ui, rx) = channel::<FromScript>();
     std::thread::Builder::new()
         .name("wish".into())
         .spawn(move || {
             let mut w = runtime();
-            // Made once there's an agent.
-            let mut agent: Option<Runtime> = None;
             let mut set = Arc::new(Set::default());
             let mut asked = Asked::default();
             let lookahead = 0.12; // seconds
-            let _ = rate;
             loop {
                 // What the UI says.
                 loop {
                     match from_ui.try_recv() {
                         Ok(ToScript::Run(src)) => {
                             show(&mut w, set.clone());
-                            let _ = to_ui.send(FromScript::Log(Whose::Own, vec![ran(&mut w, &src)]));
-                            let _ = to_ui.send(FromScript::Loops(Whose::Own, w.loops()));
+                            let _ = to_ui.send(FromScript::Log(whose, vec![ran(&mut w, &src)]));
+                            let _ = to_ui.send(FromScript::Loops(whose, w.loops()));
                         }
                         Ok(ToScript::Eval(line)) => {
                             show(&mut w, set.clone());
-                            let _ = to_ui.send(FromScript::Log(Whose::Own, typed(&mut w, &line)));
-                            let _ = to_ui.send(FromScript::Loops(Whose::Own, w.loops()));
+                            let _ = to_ui.send(FromScript::Log(whose, typed(&mut w, &line)));
+                            let _ = to_ui.send(FromScript::Loops(whose, w.loops()));
                         }
                         Ok(ToScript::Ask(src)) => {
-                            let a = agent.get_or_insert_with(runtime);
                             // What its loops had to say before this isn't about this.
-                            tell(&to_ui, Whose::Agent, a);
-                            show(a, set.clone());
-                            a.hold();
-                            let ran = a.run(&src, "request");
-                            let (said, calls, loops) = (a.take_log(), a.take_calls(), a.loops());
+                            tell(&to_ui, whose, &mut w);
+                            show(&mut w, set.clone());
+                            w.hold();
+                            let ran = w.run(&src, "request");
+                            let (said, calls, loops) = (w.take_log(), w.take_calls(), w.loops());
                             let _ = to_ui.send(FromScript::Answer(Answer { ran, said, calls, loops }));
                         }
                         Ok(ToScript::PutBack) => {
-                            if let Some(a) = &mut agent {
-                                a.put_back();
-                                show(a, set.clone());
-                            }
+                            w.put_back();
+                            show(&mut w, set.clone());
                         }
                         Ok(ToScript::Stop) => {
                             w.stop();
-                            agent.iter_mut().for_each(Runtime::stop);
-                            let _ = to_ui.send(FromScript::Loops(Whose::Own, vec![]));
-                            let _ = to_ui.send(FromScript::Loops(Whose::Agent, vec![]));
+                            let _ = to_ui.send(FromScript::Loops(whose, vec![]));
                         }
-                        Ok(ToScript::Midi(m)) => {
-                            w.midi(m);
-                            agent.iter_mut().for_each(|a| a.midi(m));
-                        }
+                        Ok(ToScript::Midi(m)) => w.midi(m),
                         Ok(ToScript::Set(s)) => {
                             set = s;
                             show(&mut w, set.clone());
-                            agent.iter_mut().for_each(|a| show(a, set.clone()));
                         }
-                        Ok(ToScript::Made(Whose::Own, ids)) => w.made(&ids),
-                        Ok(ToScript::Made(Whose::Agent, ids)) => agent.iter_mut().for_each(|a| a.made(&ids)),
+                        Ok(ToScript::Made(ids)) => w.made(&ids),
                         Err(std::sync::mpsc::TryRecvError::Empty) => break,
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
                     }
                 }
                 // A window ahead of the playhead.
-                if let (Some(sh), Some(out)) = (&shared, &mut out) {
+                if let Some(sh) = &shared {
                     let beat = sh.beat();
                     if !sh.playing() {
                         asked.stopped(beat);
@@ -417,30 +436,24 @@ pub fn spawn(shared: Option<Arc<Shared>>, mut out: Option<Producer<Played>>, rat
                         let round = (set.looping && set.loop_end > set.loop_start && !set.punch)
                             .then_some((set.loop_start, set.loop_end));
                         for piece in asked.next(beat, lookahead * per_second, 0.03 * per_second, round) {
-                            let mut events = vec![];
-                            for w in std::iter::once(&mut w).chain(&mut agent) {
-                                if piece.afresh {
-                                    w.seek(piece.from);
-                                }
-                                events.extend(w.tick(piece.from, piece.to));
+                            if piece.afresh {
+                                w.seek(piece.from);
                             }
-                            // The player takes them in turn.
-                            events.sort_by(|a, b| a.beat().total_cmp(&b.beat()));
-                            for e in events {
+                            for e in w.tick(piece.from, piece.to) {
                                 if let Some(p) = resolve(&set, &e) {
-                                    let _ = out.push(p);
+                                    play(Some(p));
                                 }
                             }
                         }
                     }
                 }
-                tell(&to_ui, Whose::Own, &mut w);
-                agent.iter_mut().for_each(|a| tell(&to_ui, Whose::Agent, a));
+                play(None);
+                tell(&to_ui, whose, &mut w);
                 std::thread::sleep(Duration::from_millis(5));
             }
         })
         .expect("the script thread starts");
-    Script { tx, rx }
+    Script { tx, rx, beside }
 }
 
 /// Pass on what a script's asked for and said.
@@ -1338,7 +1351,7 @@ mod tests {
         let first = calls();
         assert!(apply(&mut s, &first, &mut made).is_empty());
         tell(ToScript::Set(Arc::new(s.clone())));
-        tell(ToScript::Made(Whose::Own, newly_made(&first, &made)));
+        tell(ToScript::Made(newly_made(&first, &made)));
         tell(ToScript::Eval("assert(lim.gain == 3) lim.gain = 5".into()));
         assert!(apply(&mut s, &calls(), &mut made).is_empty());
         let limiter = s.tracks.iter().find(|t| t.name == "Bass").unwrap().devices.last().unwrap();

@@ -28,6 +28,7 @@ mod instruments;
 mod keyboards;
 pub mod keys;
 mod layers;
+mod letting;
 mod limits;
 mod looping;
 pub mod menus;
@@ -453,6 +454,7 @@ pub struct App {
     wish_made: crate::script::Made,
     /// Whoever's asked for things without a window's help.
     agent: asked::Agent,
+    letting: letting::Letting,
     /// What could be written next, while there's code being written.
     pub suggest: Option<writing::Suggest>,
 }
@@ -776,6 +778,7 @@ impl App {
             loops: Vec::new(),
             wish_made: Default::default(),
             agent: Default::default(),
+            letting: Default::default(),
         };
         app.start_script();
         app.editor = iced::widget::text_editor::Content::with_text(if app.set.script.is_empty() {
@@ -792,6 +795,7 @@ impl App {
     pub fn boot(&mut self) -> Task<Message> {
         let mut tasks = vec![self.load_sounds()];
         if let Some(id) = self.main {
+            self.let_agents_as_before();
             tasks.push(iced::window::scale_factor(id).map(Message::Scale));
             tasks.push(iced::window::run(id, |w| crate::reader::attach(raw_handle(w))).map(|_| Message::ReaderReady));
         }
@@ -1136,7 +1140,15 @@ impl App {
             self.renaming = None;
             let _ = self.act(Message::Released);
         }
-        if !matches!(message, Message::Tick | Message::Released | Message::Noop | Message::BackUp | Message::ButtonUp) {
+        if !matches!(
+            message,
+            Message::Tick
+                | Message::Released
+                | Message::Noop
+                | Message::BackUp
+                | Message::ButtonUp
+                | Message::ButtonDown
+        ) {
             self.doing = step_name(&message);
         }
         // A slider or knob let go of ends its gesture whatever comes next.

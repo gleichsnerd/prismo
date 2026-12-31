@@ -48,6 +48,18 @@ pub fn on_a_song(app: App, out: std::fs::File) {
     });
 }
 
+/// Serve the song that's open in Prismo's window, if agents are let in to it.
+pub fn on_the_open_one(out: std::fs::File) -> std::io::Result<()> {
+    let mut way = crate::link::Way::to(crate::link::place())?;
+    let (to, asked) = channel::<Asked>();
+    std::thread::spawn(move || serve(to, out));
+    for a in asked {
+        let said = way.ask(&a.line);
+        let _ = a.answer.send(said);
+    }
+    Ok(())
+}
+
 /// Speak MCP on standard input and `out`, passing on what's asked.
 pub fn serve(to: Sender<Asked>, out: std::fs::File) {
     let Ok(at) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
@@ -135,7 +147,10 @@ fn in_words(tool: &str, mut a: Value) -> String {
         if let Some(hint) = w["try"].as_str() {
             out.push(format!("{}.", hint.trim_end_matches('.')));
         }
-        out.push("The song is as it was.".into());
+        // (Not from Prismo itself, if it can't be reached.)
+        if a["bar"].is_u64() {
+            out.push("The song is as it was.".into());
+        }
     }
     let changed = lines(&a["changed"]);
     if !changed.is_empty() {
@@ -163,8 +178,9 @@ fn in_words(tool: &str, mut a: Value) -> String {
     if !loops.is_empty() {
         out.push(format!("Your loops that are going: {}.", loops.join(", ")));
     }
-    let doing = if a["playing"] == true { "Playing" } else { "Stopped" };
-    out.push(format!("({doing}, at bar {}.)", a["bar"]));
+    if let Some(bar) = a["bar"].as_u64() {
+        out.push(format!("({}, at bar {bar}.)", if a["playing"] == true { "Playing" } else { "Stopped" }));
+    }
     out.join("\n")
 }
 

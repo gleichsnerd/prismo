@@ -289,9 +289,40 @@ impl Drop for Cores {
     }
 }
 
+thread_local! {
+    static GENTLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Cores worth using here: all of them, up to the most helpers (and the audio thread).
 pub fn available() -> usize {
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(MAX_HELPERS + 1)
+    let all = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(MAX_HELPERS + 1);
+    if GENTLY.get() { (all / 4).max(1) } else { all }
+}
+
+/// Do something long on a thread that's for nothing else, leaving room for the song that's playing: it goes after
+/// whatever else wants the computer, and has a quarter of its cores at most.
+pub fn gently<T>(f: impl FnOnce() -> T) -> T {
+    GENTLY.set(true);
+    // SAFETY: they're only about this thread, and it does no harm if they're refused.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+    }
+    #[cfg(target_os = "linux")]
+    unsafe {
+        // It has only what nobody else wants, and gives it up the moment they do.
+        let none: libc::sched_param = std::mem::zeroed();
+        if libc::sched_setscheduler(0, libc::SCHED_IDLE, &none) != 0 {
+            libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as _, 19);
+        }
+    }
+    #[cfg(windows)]
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), -2);
+    }
+    let done = f();
+    GENTLY.set(false);
+    done
 }
 
 // ---- the floating-point mode ----------------------------------------------------------------

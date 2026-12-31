@@ -215,6 +215,8 @@ impl App {
             (!self.wires.gear.is_empty()).then(|| self.gear_list()),
             (more || self.lead.is_some()).then(|| heading("In time with others")),
             (more || self.lead.is_some()).then(|| self.time_with()),
+            heading("Agents"),
+            self.agents_view(),
             heading("Plugins"),
             more.then(|| line(
                 "If one crashes",

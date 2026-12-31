@@ -121,6 +121,12 @@ impl History {
         self.undo_files.push(self.redo_files.pop().flatten());
         Some(s)
     }
+    /// Call the last step something else.
+    pub fn name_last(&mut self, name: String) {
+        if let Some(n) = self.undo_names.last_mut() {
+            *n = name;
+        }
+    }
     /// The song as it was before the last step.
     pub fn before_last(&self) -> Option<&Set> {
         self.undo.last().filter(|_| !self.undo_changes_song())

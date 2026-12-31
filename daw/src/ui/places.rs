@@ -38,7 +38,7 @@ pub enum Place {
 }
 
 /// What's in Setup, and whether it may be under More settings.
-const SETUP: [(&str, bool); 14] = [
+const SETUP: [(&str, bool); 15] = [
     ("Play through", false),
     ("Record from", false),
     ("Headphones", true),
@@ -52,6 +52,7 @@ const SETUP: [(&str, bool); 14] = [
     ("Play from", false),
     ("Knobs", true),
     ("Keep time with", true),
+    ("Let agents use Prismo", false),
     ("If one crashes", true),
 ];
 

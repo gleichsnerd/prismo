@@ -437,7 +437,8 @@ pub enum Message {
     TrackHold(u64),
     TrackOver(u64),
     TrackDrop,
-    /// The mouse's button has come up, wherever it is.
+    /// The mouse's button has gone down, and has come up, wherever it is.
+    ButtonDown,
     ButtonUp,
     /// Something in Browse is taken hold of, and let go of over the song: on a track (or under them
     /// all), at a beat.
@@ -795,6 +796,12 @@ pub enum Message {
     MoreSetup(bool),
     /// Switch an early feature on or off.
     Early(super::early::Early, bool),
+    /// Whether agents may use the song that's open.
+    LetAgents(bool),
+    /// Disconnect those that are.
+    SendAgentsAway,
+    /// What to paste for one to be told about Prismo.
+    CopyAgentLine,
     /// The rarer kinds of track to add.
     MoreTracks(bool),
     /// Put a known controller to work, or leave it a plain one.

@@ -55,6 +55,9 @@ impl App {
             Message::BluetoothLeave => self.bluetooth_leave(),
             Message::BluetoothWake => self.bluetooth_wake(),
             Message::Early(what, on) => self.switch_early(what, on),
+            m @ (Message::LetAgents(_) | Message::SendAgentsAway | Message::CopyAgentLine) => {
+                return self.letting_message(m);
+            }
             other => elsewhere(&other),
         }
         Task::none()

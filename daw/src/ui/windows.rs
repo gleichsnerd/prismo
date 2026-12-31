@@ -303,6 +303,9 @@ impl App {
                 iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
                     Some(Message::ButtonUp)
                 }
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+                    Some(Message::ButtonDown)
+                }
                 // A key let go of somewhere else is never heard about.
                 iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::PianoOff),
                 iced::Event::Window(iced::window::Event::Focused) => Some(Message::Front(true)),
@@ -359,6 +362,7 @@ impl App {
             || !self.plugins.is_empty()
             || !self.fonts_coming.is_empty()
             || self.air.radio.is_some()
+            || self.letting.door.is_some()
         {
             Subscription::batch([keys, closes, iced::time::every(Duration::from_millis(30)).map(|_| Message::Tick)])
         } else {

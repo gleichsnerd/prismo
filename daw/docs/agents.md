@@ -1,5 +1,61 @@
 # Prismo for agents
 
+Claude, or any other agent that speaks MCP, can read a song, change it, play it and hear what it sounds like.
+
+## Connecting Claude Code
+
+`prismo` here is wherever the program is: in the Mac app it's `Prismo.app/Contents/MacOS/prismo`, and built from
+source it's `daw/target/release/prismo`. Give the whole path to it.
+
+**To the song that's open in Prismo.** In Setup, under Agents, switch on **Let agents use Prismo**, then paste the line
+it shows into a terminal. It's this, with the path filled in, and once is enough:
+
+```sh
+claude mcp add prismo -- /path/to/prismo --mcp
+```
+
+**To a song in a file**, with no window:
+
+```sh
+claude mcp add my-song -- /path/to/prismo --mcp /path/to/my.prismo --silent
+```
+
+`--silent` is for no sound from the speakers. The file's never written to: what's been done is kept with
+`save_as_new`, or goes when the agent does.
+
+Then start `claude` and ask, for example, "What's in my song, and is anything too loud?". Other agents want the same
+command, in their own settings for MCP servers.
+
+What an agent reads of a song, such as its notes and how it sounds, goes to the company that runs the agent.
+
+## In the open window
+
+- It's off until you switch it on, and stays as you left it. While it's off, nothing's listening. It's only ever for
+  programs of yours on this computer: nothing's on the network.
+- While an agent's connected, the bar along the bottom says so. Press it to disconnect. One that's been disconnected
+  can't come back until it's started again.
+- Everything it asks for is in the console, in the Wish tab, and what it's changed is in History as an agent's.
+- A change waits until you've let go of what you're dragging.
+- A report on a big song takes a while, since the song that's playing comes first.
+- It can't save. That's yours.
+
+## The tools
+
+| Tool | |
+|---|---|
+| `read_song` | what's in the song, or as Wish with every note; some tracks or bars of it, if it's long |
+| `report` | what it sounds like ([what that says](report.md)), with a picture if it's wanted, or what's different from before |
+| `wish_reference`, `find_sounds`, `find_effects` | what can be written, and the names of sounds, effects and their knobs |
+| `check_wish`, `run_wish` | try some Wish on a copy, or run it |
+| `find_commands`, `do_command` | what's in Find |
+| `play`, `stop`, `go_to_bar`, `stop_loops` | |
+| `undo`, `redo` | one step |
+| `save_as_new` | to a file that isn't there yet, with no window open |
+
+[What an agent may do](#what-an-agent-may-do) is the same either way.
+
+## Without MCP
+
 `prismo --headless` keeps a song open with no window, for an agent, or any other program, to work on.
 
 ```sh
@@ -20,9 +76,11 @@ It ends when it's told to quit, or when its input is closed.
 
 | `do` | with | |
 |---|---|---|
-| `song` | | what's in the song: its tempo, key and parts, each track with its effects and clips, and its script |
-| `code` | | the song as the Wish that would make it, with every note and setting |
-| `report` | `bars`: `"9-16"`, or none for it all | what it sounds like ([what that says](report.md)), as `words` and as data |
+| `song` | `tracks`: some names, and `bars`: `"9-16"`, or neither for it all | what's in the song: its tempo, key and parts, each track with its effects and clips, and its script |
+| `code` | the same | the song as the Wish that would make it, with every note and setting |
+| `report` | `bars`; `picture`: `true`; `track`: one to draw; `against`: `"start"` or `"last_change"` | what it sounds like ([what that says](report.md)), as `words` and as data, or what's different |
+| `sounds` | `find`: some words | the names of sounds |
+| `effects` | `kind`: one of them, for its knobs | the effects there are |
 | `check` | `wish` | tries some Wish on a copy: what it'd say and change, and four bars of its loops |
 | `wish` | `wish` | runs some Wish ([what you can write](../../wish/docs/reference.md)) |
 | `commands` | `find`: some words, or none for them all | the names of what can be done from Find |
@@ -41,7 +99,7 @@ It ends when it's told to quit, or when its input is closed.
 - `wrong`: `what` went wrong and what to `try`, and in a script the `line` and the `loop`.
 - `changed`: what's different in the song, a line for each thing.
 - `said`: what a script printed, what a command had to say, and what your loops have said since the last answer.
-- `answer`: what was asked to be told, for `song`, `code`, `report`, `commands` and `save`.
+- `answer`: what was asked to be told, by all that only tell, and by `save`.
 - `loops`: those of yours that are going.
 - `playing`, `bar` and `beat`: what the song's doing now.
 - `id`: whatever the request had, if it had one.

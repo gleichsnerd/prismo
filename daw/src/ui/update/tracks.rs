@@ -46,10 +46,12 @@ impl App {
             Message::PutDown(h) => return self.let_go_of_held(h),
             Message::DropIn(track, row) => return self.drop_into_square(track, row),
             Message::DropOn(track, beat) => return self.drop_on_track(track, beat),
+            Message::ButtonDown => self.button_is_down(true),
             Message::ButtonUp if self.carry.is_some() || self.holding.is_some() => {
+                self.button_is_down(false);
                 return self.update(Message::TrackDrop);
             }
-            Message::ButtonUp => {}
+            Message::ButtonUp => self.button_is_down(false),
             Message::TrackDrop => self.drop_track(),
             Message::MoveTrack(id, by) => self.move_track(id, by),
             Message::AddSend(id, label) => self.add_send(id, label),

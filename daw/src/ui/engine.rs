@@ -76,6 +76,7 @@ impl App {
             std::fs::write(data_dir().join("audio.json"), serde_json::to_string(&self.audio_setup).unwrap_or_default());
         self.capture_states();
         self.script = None;
+        self.agent_stops();
         self.player = None;
         self.output = None;
         self.out_channels = audio::channels(self.audio_setup.device.as_deref());
@@ -292,8 +293,10 @@ impl App {
             })
             .collect();
         self.sent.retain(|id, _| self.set.track(*id).is_some_and(|t| t.kind == Kind::Instrument));
-        if let Some(s) = &self.script {
-            let _ = s.tx.send(crate::script::ToScript::Set(Arc::new(self.set.clone())));
+        let mut scripts = self.script.iter().chain(&self.agent.script).peekable();
+        if scripts.peek().is_some() {
+            let song = Arc::new(self.set.clone());
+            scripts.for_each(|s| _ = s.tx.send(crate::script::ToScript::Set(song.clone())));
         }
         let mut set = self.set.clone();
         if self.lead.is_some() {
@@ -432,9 +435,7 @@ impl App {
         if m[0] < 0xf0 {
             self.touched = Some(std::time::Instant::now());
         }
-        if let Some(s) = &self.script {
-            let _ = s.tx.send(crate::script::ToScript::Midi(m));
-        }
+        self.tell_scripts(|| crate::script::ToScript::Midi(m));
         if m[0] & 0xf0 == 0x90
             && m[2] > 0
             && let Some(why) = self.keys_unheard()
@@ -505,6 +506,7 @@ impl App {
         self.decks_tick();
         self.trips();
         self.hear_bluetooth(&mut incoming);
+        self.see_to_agents();
         self.grid_tick();
         if !incoming.is_empty() {
             for m in incoming {

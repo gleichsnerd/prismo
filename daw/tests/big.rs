@@ -22,7 +22,7 @@ const BARS: usize = 96;
 
 fn big() -> (Set, Pool) {
     let mut s = Set { looping: false, ..Set::default() };
-    let mut pool = Pool::default();
+    let mut pool = Pool { rate: RATE, ..Pool::default() };
     let sounds: Vec<u64> = (0..10)
         .map(|k| {
             let id = s.new_id();
@@ -203,4 +203,83 @@ fn for_hours() {
     println!("memory: {first:.0} MB near the start, {:.0} MB at the end", memory());
     assert_eq!(bad, 0);
     assert!(memory() < first * 1.1 + 20.0);
+}
+
+/// It plays, a block at a time as a sound card asks for them, while an agent has the open window
+/// read it, change it and listen to it. Are more blocks late than with no agent there?
+#[test]
+#[ignore]
+fn an_agent_meanwhile() {
+    let (s, pool) = big();
+    let cores = prismo_daw::cores::available();
+    let play = |until: Arc<std::sync::atomic::AtomicBool>, least: usize| {
+        let (s, pool) = (s.clone(), pool.clone());
+        std::thread::spawn(move || {
+            let (mut p, mut h) = audio::player(RATE);
+            p.use_cores(cores, true);
+            let (instruments, devices) = audio::engines(&s, RATE);
+            h.send(Command::Pool(Arc::new(pool)));
+            let plan = Arc::new(prismo_daw::plan::plan(&s));
+            h.send(Command::Song { set: Arc::new(s), plan, instruments, devices, values: vec![] });
+            h.send(Command::Play);
+            let mut out = vec![0f32; 1024];
+            // The first blocks set everything up.
+            (0..50).for_each(|_| p.process(&mut out));
+            let block = Duration::from_secs_f64(512.0 / RATE);
+            let mut took = vec![];
+            while took.len() < least || !until.load(std::sync::atomic::Ordering::Relaxed) {
+                let t = Instant::now();
+                p.process(&mut out);
+                took.push(t.elapsed().as_secs_f64() * 1000.0);
+                std::thread::sleep(block.saturating_sub(t.elapsed()));
+            }
+            took.sort_by(f64::total_cmp);
+            let late = took.iter().filter(|t| **t > block.as_secs_f64() * 1000.0).count();
+            let n = took.len();
+            println!(
+                "{n} blocks: usually {:.2} ms, 99 in 100 under {:.2}, worst {:.2}, {late} late",
+                took[n / 2],
+                took[n * 99 / 100],
+                took[n - 1]
+            );
+        })
+    };
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    println!("alone");
+    play(done.clone(), 1500).join().unwrap();
+
+    done.store(false, std::sync::atomic::Ordering::Relaxed);
+    let mut app = App::new(s.clone(), None, false);
+    app.pool = pool.clone();
+    let _ = app.update(Message::LetAgents(true));
+    let at = std::env::temp_dir().join(format!("prismo-agents-{}", std::process::id())).join("socket");
+    let mut way = prismo_daw::link::Way::to(at).unwrap();
+    println!("with an agent");
+    let playing = play(done.clone(), 1500);
+    let agent = std::thread::spawn(move || {
+        for ask in [
+            r#"{"do": "song"}"#,
+            r#"{"do": "wish", "wish": "host.track(\"Drums 0\").volume = -20"}"#,
+            r#"{"do": "report", "bars": "1-24"}"#,
+        ] {
+            let t = Instant::now();
+            let said = way.ask(ask);
+            println!("{:.1} s for {ask}: {}", t.elapsed().as_secs_f64(), said.chars().take(60).collect::<String>());
+        }
+    });
+    let mut longest = Duration::ZERO;
+    while !agent.is_finished() {
+        let t = Instant::now();
+        let _ = app.update(Message::Tick);
+        longest = longest.max(t.elapsed());
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    playing.join().unwrap();
+    println!("the window was held up for {:.0} ms at most", ms_of(longest));
+    let _ = app.update(Message::LetAgents(false));
+}
+
+fn ms_of(d: Duration) -> f64 {
+    d.as_secs_f64() * 1000.0
 }

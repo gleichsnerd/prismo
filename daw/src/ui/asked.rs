@@ -30,8 +30,8 @@ const MOST_SAID: usize = 50;
 /// What's to be remembered of an agent between requests.
 #[derive(Default)]
 pub(super) struct Agent {
-    /// The thread its scripts are on, if they've no player to share one with the song's.
-    script: Option<script::Script>,
+    /// The thread its scripts are on, once it's run one.
+    pub(super) script: Option<script::Script>,
     /// What came from that thread while an answer was waited for.
     waiting: VecDeque<FromScript>,
     made: Made,
@@ -89,10 +89,7 @@ impl App {
     /// Do what's asked, all of it or none, and say how it went.
     pub fn request(&mut self, what: Ask) -> Answer {
         let said = std::mem::take(&mut self.agent.said);
-        if self.agent.began.is_none() {
-            self.capture_states();
-            self.agent.began = Some(self.kept());
-        }
+        self.starts();
         let a = match self.answer(what) {
             Ok(a) => Answer { ok: true, ..a },
             Err(w) => Answer::wrong(w),
@@ -110,10 +107,24 @@ impl App {
         a
     }
 
+    /// The same for a report, up to the listening.
+    pub(super) fn ready_to_hear(&mut self, what: &Ask) -> Result<ToHear, Wrong> {
+        self.starts();
+        if self.home { Err(no_song()) } else { self.to_hear(what) }
+    }
+
+    /// An agent's first request: how the song is now is how it was when it started.
+    fn starts(&mut self) {
+        if self.agent.began.is_none() {
+            self.capture_states();
+            self.agent.began = Some(self.kept());
+        }
+    }
+
     fn answer(&mut self, what: Ask) -> Result<Answer, Wrong> {
         let told = |v: Value| Ok(Answer { answer: Some(v), ..Answer::default() });
         if self.home {
-            return Err(Wrong::new("There's no song open", Some("Opening one is left to whoever's at the window")));
+            return Err(no_song());
         }
         match &what {
             Ask::Song { tracks, bars } => {
@@ -203,13 +214,28 @@ impl App {
     }
 
     fn agents_script(&self) -> Option<&script::Script> {
-        self.script.as_ref().or(self.agent.script.as_ref())
+        self.agent.script.as_ref()
+    }
+
+    /// Have every script know something.
+    pub(super) fn tell_scripts(&self, what: impl Fn() -> ToScript) {
+        for s in self.script.iter().chain(&self.agent.script) {
+            let _ = s.tx.send(what());
+        }
+    }
+
+    /// The player's gone, and the thread that fed it goes too.
+    pub(super) fn agent_stops(&mut self) {
+        self.agent.script = None;
+        self.agent.waiting.clear();
+        self.agent.loops.clear();
     }
 
     /// Run some Wish. If any of it can't be done, none of it is.
     fn run_asked(&mut self, src: &str) -> Result<Answer, Wrong> {
         if self.agents_script().is_none() {
-            self.agent.script = Some(script::spawn(None, None, self.rate));
+            let shared = self.player.as_ref().map(|p| p.shared.clone());
+            self.agent.script = Some(script::spawn_beside(self.script.as_ref(), shared));
         }
         let song = Arc::new(self.set.clone());
         if let Some(s) = self.agents_script() {
@@ -238,7 +264,7 @@ impl App {
             }),
         };
         let to_script = match &done {
-            Ok(_) => ToScript::Made(Whose::Agent, script::newly_made(&a.calls, &self.agent.made)),
+            Ok(_) => ToScript::Made(script::newly_made(&a.calls, &self.agent.made)),
             Err(_) => {
                 self.agent.loops = loops;
                 ToScript::PutBack
@@ -283,6 +309,9 @@ impl App {
             said.clone_from(&app.status);
             Ok(())
         });
+        if done.as_ref().is_ok_and(|c| !c.is_empty()) {
+            self.history.name_last(format!("{name} (an agent)"));
+        }
         // What was chosen still is, unless that's what it was for.
         if track.is_some() && chosen.is_some_and(|c| self.set.track(c).is_some()) {
             self.track = chosen;
@@ -415,7 +444,7 @@ impl App {
         if let Some(s) = &self.script {
             let new = script::newly_made(&calls, &self.wish_made);
             if !new.is_empty() {
-                let _ = s.tx.send(ToScript::Made(Whose::Own, new));
+                let _ = s.tx.send(ToScript::Made(new));
             }
         }
         self.script_log.extend(problems.into_iter().map(Said::Words));
@@ -432,9 +461,12 @@ impl App {
         let since = self.history.mark();
         let problems = self.do_calls(calls, Whose::Agent, false, &mut vec![]);
         self.history.as_one(since);
+        if self.history.mark() > since {
+            self.history.name_last("Run an agent's loop".into());
+        }
         let new = script::newly_made(calls, &self.agent.made);
         if let Some(s) = self.agents_script() {
-            let _ = s.tx.send(ToScript::Made(Whose::Agent, new));
+            let _ = s.tx.send(ToScript::Made(new));
         }
         self.agent.hear(problems);
     }
@@ -442,7 +474,7 @@ impl App {
     /// What the script thread says.
     pub(super) fn hear_scripts(&mut self) {
         let mut all: Vec<FromScript> = self.agent.waiting.drain(..).collect();
-        if let Some(s) = self.agents_script() {
+        for s in self.script.iter().chain(&self.agent.script) {
             all.extend(s.rx.try_iter());
         }
         let (mut calls, mut asked, mut said) = (vec![], vec![], vec![]);
@@ -679,6 +711,10 @@ fn effects(kind: Option<&str>) -> Result<Value, Wrong> {
     };
     let knobs: Vec<Value> = script::knobs(spec, &spec.defaults()).into_iter().map(knob).collect();
     Ok(json!({"kind": kind, "name": spec.name, "knobs": knobs}))
+}
+
+fn no_song() -> Wrong {
+    Wrong::new("There's no song open", Some("Opening one is left to whoever's at the window"))
 }
 
 fn some_bars(said: Option<&str>) -> Result<Option<Bars>, Wrong> {

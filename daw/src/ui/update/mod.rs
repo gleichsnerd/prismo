@@ -222,6 +222,7 @@ fn area(message: &Message) -> Area {
         | M::PutDown(..)
         | M::DropIn(..)
         | M::DropOn(..)
+        | M::ButtonDown
         | M::ButtonUp
         | M::TrackDrop
         | M::MoveTrack(..)
@@ -581,7 +582,10 @@ fn area(message: &Message) -> Area {
         | M::BluetoothJoin(..)
         | M::BluetoothLeave
         | M::BluetoothWake
-        | M::Early(..) => Area::Setup,
+        | M::Early(..)
+        | M::LetAgents(..)
+        | M::SendAgentsAway
+        | M::CopyAgentLine => Area::Setup,
         M::ClipWish
         | M::ClipCode(..)
         | M::ClipRun(..)

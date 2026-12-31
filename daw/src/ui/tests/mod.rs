@@ -8,6 +8,7 @@ mod asked;
 mod copies;
 mod files;
 mod from_the_end;
+mod letting;
 mod making_way;
 mod news;
 mod note_copies;

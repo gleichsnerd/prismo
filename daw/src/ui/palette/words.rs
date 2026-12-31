@@ -125,6 +125,7 @@ pub(super) const ALSO: &[(&str, &str)] = &[
     ("colours:", "theme dark light colors"),
     ("size:", "text font zoom"),
     ("computer:", "cpu cores"),
+    ("let agents use prismo:", "ai claude mcp assistant bot connect"),
     ("if one crashes:", "plugin sandbox"),
     ("go back to where", "previous return last"),
 ];

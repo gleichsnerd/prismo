@@ -93,8 +93,12 @@ Add the message to `message.rs`, and the compiler asks for its area. Then the te
 `ask.rs` has what an agent can ask of a song and what it's answered ([for whoever asks](agents.md)). `ui/asked.rs` does
 it, to the same `App` that a window shows: each request is all done or not at all, and is one step for Undo.
 `ui/limits.rs` says which commands agents may use, and `changes.rs` what's different afterwards. `headless.rs` takes the
-requests as lines of text and stands in for iced when there's no window. An agent's scripts have a Wish runtime of
-their own (`Whose` in `script.rs`), so what their loops ask for later is held to the same limits.
+requests as lines of text and stands in for iced when there's no window. `mcp.rs` puts those same requests as MCP tools.
+For the song in the open window, `link.rs` is the way in from another program of the same person's, and
+`ui/letting.rs` is the switch, who's here, and when what they ask is done. Listening for a report has a thread that gives
+way to the song (`cores::gently`). An agent's scripts have a thread
+of their own (`Whose` in `script.rs`): what their loops ask for later is held to the same limits, and one that takes
+long doesn't hold up the song's loops.
 
 ## The tests
 
@@ -107,8 +111,9 @@ their own (`Whose` in `script.rs`), so what their loops ask for later is held to
 | `tests/wander.rs` | a great many clicks at random |
 | `tests/sandbox.rs` | plugins in their own process, and what happens when one crashes |
 | `tests/headless.rs` | a song kept open with no window: what's asked and answered, and that nothing's left behind |
+| `tests/mcp.rs` | every MCP tool, on a file and on the open song, and that nothing but MCP is said |
 | `tests/damage.rs` | that a damaged project opens or is turned down, and never stops Prismo |
 | `tests/backup.rs` | getting back what wasn't saved |
-| `tests/big.rs` | whether a song of a hundred tracks keeps up; slow, so it's only run when asked for |
+| `tests/big.rs` | whether a song of a hundred tracks keeps up, and with an agent listening to it; slow, so it's only run when asked for |
 
 `make test` runs all but the last.

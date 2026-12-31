@@ -217,3 +217,45 @@ fn a_big_song_with_a_noisy_plugin() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = plugin.map(std::fs::remove_file);
 }
+
+/// With no song named it's for the one in Prismo's window, once whoever's there lets it in.
+#[cfg(unix)]
+#[test]
+fn the_song_that_is_open() {
+    use prismo_daw::ui::{App, Message};
+    let dir = folder("open");
+    let mut a = Agent::start(&dir, &[]);
+    let said = a.refused("read_song", json!({}));
+    assert!(said.contains("Setup") && said.contains("Let agents use Prismo"), "{said}");
+
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::LetAgents(true));
+    // (A test's window has its door out of the way. This is where the real one's is.)
+    let at = std::env::temp_dir().join(format!("prismo-agents-{}", std::process::id())).join("socket");
+    let place = std::fs::read_dir(dir.join("data")).ok().and_then(|mut d| d.next()).map(|d| d.unwrap().path());
+    let place = place.unwrap_or(dir.join("data/prismo")).join("agents.d");
+    std::fs::create_dir_all(&place).unwrap();
+    std::os::unix::fs::symlink(&at, place.join("socket")).unwrap();
+    let agent = std::thread::spawn(move || {
+        let song = a.done("read_song", json!({}));
+        let did = a.done("run_wish", json!({"wish": "host.track('Bass').volume = -30"}));
+        let heard = a.done("report", json!({"bars": "1-2"}));
+        let kept = a.refused("save_as_new", json!({"to": "/tmp/no.prismo"}));
+        (a, song, did, heard, kept)
+    });
+    while !agent.is_finished() {
+        let _ = app.update(Message::Tick);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (mut a, song, did, heard, _) = agent.join().unwrap();
+    assert!(song.contains("\"Bass\"") && did.contains("Bass: volume -30 dB") && heard.contains("LUFS"));
+    assert_eq!(app.set.tracks.iter().find(|t| t.name == "Bass").unwrap().volume, -30.0);
+    let _ = app.update(Message::Undo);
+    assert_ne!(app.set.tracks.iter().find(|t| t.name == "Bass").unwrap().volume, -30.0);
+
+    // Shut again, it's told.
+    let _ = app.update(Message::LetAgents(false));
+    assert!(a.refused("play", json!({})).contains("agents"));
+    a.ends();
+    let _ = std::fs::remove_dir_all(&dir);
+}

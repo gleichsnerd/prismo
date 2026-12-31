@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 River Gleichsner and the Prismo contributors
+//! An agent on the song that's open in the window.
+
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::link::Way;
+
+struct Agent {
+    to: std::sync::mpsc::Sender<String>,
+    from: Receiver<Value>,
+}
+
+/// A window that lets agents in, and one that has something to ask.
+fn both(name: &str) -> (App, Agent) {
+    let mut app = App::new(Set::demo(), None, false);
+    let dir = std::env::temp_dir().join(format!("prismo-letting-{name}-{}", std::process::id()));
+    app.let_agents(Some(dir.join("socket")));
+    let mut way = Way::to(dir.join("socket")).unwrap();
+    let ((to, asked), (say, from)) = (channel::<String>(), channel());
+    std::thread::spawn(move || {
+        for line in asked {
+            let _ = say.send(serde_json::from_str(&way.ask(&line)).unwrap());
+        }
+    });
+    (app, Agent { to, from })
+}
+
+/// The window goes on for this long, or until there's an answer.
+fn wait(app: &mut App, agent: &Agent, ms: u64) -> Option<Value> {
+    let until = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < until {
+        let _ = app.update(Message::Tick);
+        if let Ok(v) = agent.from.recv_timeout(Duration::from_millis(3)) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn ask(app: &mut App, agent: &Agent, what: Value) -> Value {
+    agent.to.send(what.to_string()).unwrap();
+    wait(app, agent, 20_000).expect("an answer")
+}
+
+fn volume(app: &App) -> f32 {
+    app.set.tracks.iter().find(|t| t.name == "Bass").unwrap().volume
+}
+
+#[test]
+fn it_works_on_the_song_thats_open() {
+    let (mut app, agent) = both("works");
+    let was = app.set.clone();
+    let a = ask(&mut app, &agent, json!({"do": "wish", "wish": "host.track('Bass').volume = -20"}));
+    assert!(a["ok"] == true && volume(&app) == -20.0, "{a}");
+    assert_eq!(app.history.names().next(), Some("Run an agent's code"));
+    assert!(app.script_log.last().unwrap().to_string().starts_with("An agent ran: host.track"));
+    let a = ask(&mut app, &agent, json!({"do": "command", "name": "Delete the track", "track": "Bass"}));
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(app.history.names().next(), Some("Delete the track (an agent)"));
+
+    // Listening's done elsewhere, and the window goes on.
+    agent.to.send(json!({"id": 5, "do": "report", "bars": "1-8", "against": "start"}).to_string()).unwrap();
+    let heard = wait(&mut app, &agent, 60_000).unwrap();
+    assert!(heard["id"] == 5 && heard["answer"]["words"].as_str().unwrap().contains("Bass"), "{heard}");
+
+    for (what, why) in [
+        (json!({"do": "save", "to": "/tmp/x.prismo"}), "left to whoever"),
+        (json!({"do": "command", "name": "Save"}), "isn't for agents"),
+        (json!({"do": "report", "bars": "900"}), "no bar 900"),
+        (json!({"do": "dance"}), "can't be asked"),
+    ] {
+        let a = ask(&mut app, &agent, what);
+        assert!(a["ok"] == false && a["wrong"]["what"].as_str().unwrap().contains(why), "{a}");
+    }
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::Undo);
+    assert_eq!(app.set.tracks, was.tracks);
+}
+
+/// What it asks waits for the mouse to be let go of, so what's dragged is one step and what it did is another.
+#[test]
+fn it_waits_for_a_drag_to_end() {
+    let (mut app, agent) = both("drag");
+    let bass = app.set.tracks.iter().find(|t| t.name == "Bass").unwrap().id;
+    let was = volume(&app);
+    let _ = app.update(Message::ButtonDown);
+    let _ = app.update(Message::Volume(bass, -10.0));
+    agent.to.send(json!({"do": "wish", "wish": "host.track('Bass').volume = -30"}).to_string()).unwrap();
+    assert!(wait(&mut app, &agent, 150).is_none());
+    let _ = app.update(Message::Volume(bass, -12.0));
+    assert_eq!(volume(&app), -12.0);
+    let _ = app.update(Message::Released);
+    let _ = app.update(Message::ButtonUp);
+    assert_eq!(wait(&mut app, &agent, 20_000).unwrap()["ok"], true);
+    assert_eq!(volume(&app), -30.0);
+    let _ = app.update(Message::Undo);
+    assert_eq!(volume(&app), -12.0);
+    let _ = app.update(Message::Undo);
+    assert_eq!(volume(&app), was);
+}
+
+#[test]
+fn it_can_be_sent_away() {
+    let (mut app, agent) = both("away");
+    let what = json!({"do": "wish", "wish": "seq.loop('l', {every = 1}, function(t) end)"});
+    assert_eq!(ask(&mut app, &agent, what)["loops"], json!(["l"]));
+    assert_eq!(app.agents_here(), 1);
+    let _ = app.update(Message::SendAgentsAway);
+    let a = ask(&mut app, &agent, json!({"do": "song"}));
+    assert!(a["wrong"]["what"].as_str().unwrap().contains("disconnected"), "{a}");
+    assert!(app.agents_here() == 0 && app.agent.script.is_none());
+}
+
+#[test]
+fn what_to_paste() {
+    let paste = |p: &str| crate::ui::letting::to_paste(std::path::Path::new(p));
+    assert_eq!(paste("/usr/bin/prismo"), "claude mcp add prismo -- /usr/bin/prismo --mcp");
+    assert_eq!(paste("/My Apps/prismo"), "claude mcp add prismo -- \"/My Apps/prismo\" --mcp");
+}
