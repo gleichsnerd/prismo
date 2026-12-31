@@ -15,8 +15,16 @@ loudness, given a stretch to go round if it's held, and packed as Ogg Vorbis.
 ffmpeg with libvorbis.
 """
 
-import io, json, os, re, shutil, subprocess, sys, tempfile, zipfile
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 from scipy.signal import butter, sosfilt, fftconvolve
 
@@ -237,7 +245,7 @@ def midi(n):
 
 def chosen():
     out = {}
-    for name, (d, soft, hard, secs, held, stereo, most) in INST.items():
+    for name, (d, soft, hard, _secs, _held, _stereo, most) in INST.items():
         ls = []
         for rx in (soft, hard):
             if not rx:
@@ -409,14 +417,12 @@ def enc(x, name, q):
     )
 
 
-slug = lambda s: re.sub(r"[^a-z0-9]+", "-", s.lower())
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", s.lower())
 
 
 def inst(name, ls):
-    d, soft, hard, secs, held, stereo, _ = INST[name]
-    zones = []
-    two = len(ls) == 2
-    keys = list(ls[0])
+    held, stereo = INST[name][4:6]
     rows = {}
     for li, l in enumerate(ls):
         for k, p in l.items():
@@ -428,12 +434,12 @@ def inst(name, ls):
     for (li, k), x in rows.items():
         b = f0(x, k)
         det[li, k] = b
-        o = max(b, key=lambda t: t[1] / (1 + 0 * abs(t[0])))[0]
+        o = max(b, key=lambda t: t[1])[0]
         votes[o] = votes.get(o, 0) + 1
     return rows, det, votes
 
 
-if __name__ == "__main__" and sys.argv[1] == "look":
+def look():
     c = chosen()
     with ThreadPoolExecutor(2) as ex:
         for name, (rows, det, votes) in zip(c, ex.map(lambda n: inst(n, c[n]), c)):
@@ -455,6 +461,8 @@ if __name__ == "__main__" and sys.argv[1] == "look":
                 "   secs",
                 " ".join(f"{len(x)/R:.1f}" for (li, k), x in rows.items() if li == len(c[name]) - 1),
             )
+
+
 VALS = {
     "Grand piano": dict(amp_release=0.35, vel_amp=0.6),
     "Upright piano": dict(amp_release=0.3, vel_amp=0.6),
@@ -583,7 +591,7 @@ def kit(name):
     return dict(name=name, pads=pads)
 
 
-if __name__ == "__main__" and sys.argv[1] == "make":
+def make():
     c = chosen()
     idx = dict(instruments=[], kits=[], hits=[])
     with ThreadPoolExecutor(2) as ex:
@@ -619,11 +627,18 @@ if __name__ == "__main__" and sys.argv[1] == "make":
             z.writestr(zi, open(OUT + f, "rb").read())
     print(len(files), os.path.getsize(PACK) / 1e6, "MB")
 
-if __name__ == "__main__" and sys.argv[1] == "need":
+
+def need():
     c = chosen()
-    need = [p for ls in c.values() for l in ls for p in l.values()]
-    need += [p for ps in KITS.values() for _, ly, _ in ps for l in ly for p in l] + [
+    files = [p for ls in c.values() for l in ls for p in l.values()]
+    files += [p for ps in KITS.values() for _, ly, _ in ps for l in ly for p in l] + [
         p for p in HITS.values() if p
     ]
-    print("\n".join(dict.fromkeys(need)))
-shutil.rmtree(OUT)
+    print("\n".join(dict.fromkeys(files)))
+
+
+if __name__ == "__main__":
+    try:
+        {"need": need, "look": look, "make": make}[sys.argv[1]]()
+    finally:
+        shutil.rmtree(OUT)
