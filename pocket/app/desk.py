@@ -24,6 +24,7 @@ from pathlib import Path
 
 import akai
 import effects
+import flags
 import freeze
 import kits
 import models
@@ -38,7 +39,6 @@ from waves import Waves
 from pocketry.audio import Audio, Music
 from pocketry.audio.host import profile
 from pocketry.audio.host.mixer import fader_db, fader_position
-from pocketry.audio.host.watch import Watch
 from pocketry.audio.sequencing.sequencer import PATTERN_NAMES, SongEntry, Step
 from pocketry.prismo import Prismo, load_layers, load_zones
 
@@ -312,7 +312,7 @@ class Desk:
         app.history.clear()
         self.take_in()
         self.look()
-        self.watch = Watch(app, audio, lambda: (f"{'song' if self.seq.song_mode else 'part'} {(self._now_part or 0) + 1}" if self.music.playing else "")
+        self.watch = flags.Log(app, audio, lambda: (f"{'song' if self.seq.song_mode else 'part'} {(self._now_part or 0) + 1}" if self.music.playing else "")
                            + f" {self.page} frozen {sum(bool(v.ready) for v in self.voices)}")
         app.project_part("desk", self.to_dict, self.load)
         app.on_frame(self.frame)
@@ -930,7 +930,7 @@ class Desk:
         yours = [("Yours", p.name, p) for p in self.audio.presets.list("prism") if not p.factory]
         yours += [("Yours", f.stem, f) for f in sorted(self.tape_dir.glob("*.json"))]
         real = [("Real", n, {"source": {"kind": "real", "name": n}}) for n in self.tapes.real]
-        real += [("Akai", p.name, {"source": {"kind": "akai", "uid": p.uid, "name": p.name, "program": 0}}) for p in self.rack.all(False)]
+        real += [("Akai", p.name, {"source": {"kind": "akai", "uid": p.uid, "name": p.name, "program": 0}}) for p in self.rack.all(False) if flags.on(self.app, flags.AKAI)]
         real += [e for f, got in self.tapes.shelf for e in self.from_file(f, got, False)]
         return yours + real + sorted(self.sounds, key=lambda s: GROUPS.index(s[0]))
 
@@ -952,7 +952,7 @@ class Desk:
         def go():
             self.tapes.look(self.shelf_dir, [self.app.resolve(p) for p in self.app.settings.get("instruments") or []])
             bad = self.rack.look()
-            for p in bad[:2]:
+            for p in bad[:2] if flags.on(self.app, flags.AKAI) else ():
                 self.app.toast(f"{p.name} can't be used: {p.wrong}", 6)
             self.version += 1
         self._beside(go)

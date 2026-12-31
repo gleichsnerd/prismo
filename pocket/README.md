@@ -37,10 +37,13 @@ firmware's ports folder. Either way, your sounds and songs there stay.
   come with a synth sound from the DAW, play, and go back with it. A recording is held in memory, up to a minute of it.
 - **The Grid and Notes** stay on the part being worked on while a song plays. "Grid and Notes follow the music" in the
   menu has them go along with it instead, but for a few seconds after a button, or while something's marked or held.
-- **The test song** (`app/check.py`, in the menu) plays a part for each of the synth's dearer tricks, then all of them,
+- **Early features and testing** (`app/flags.py`, in the menu's Prismo tab) has what's off until you switch it on: Akai
+  plugins, the test song, the log and the processor figure. A song that has an Akai plugin plays it either way. To release
+  one for everyone, or put another there, change the list in `app/flags.py`.
+- **The test song** (`app/check.py`; switch it on first) plays a part for each of the synth's dearer tricks, then all of them,
   and then a recording as each kind of wave. It takes a minute and a half, and writes what each took to a file in
   `user/tests`: processor, late sound, frames, memory. START stops it. `user/perf.csv` has the same for ordinary playing,
-  a line a second.
+  a line a second, while Keep a log is on.
 - **The opening** (`app/splash.py`) is the logo on a board of dots, three seconds of it; any button skips it.
   `make splash` draws its dots from `../brand/make_brand.py`, and a test fails until it's done.
 - **What the buttons do** is along the bottom of every page, with the buttons drawn (`app/caps.py`). A hint is a line of

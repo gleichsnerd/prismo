@@ -34,6 +34,7 @@ pt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pt)
 import heard  # noqa: E402
 import check  # noqa: E402
+import flags  # noqa: E402
 import kits  # noqa: E402
 import models  # noqa: E402
 import pictures  # noqa: E402
@@ -1395,6 +1396,7 @@ class Tracks(unittest.TestCase):
         ti.Plugins.setUpClass()
         self.addCleanup(ti.Plugins.tearDownClass)
         d.rack.places = [ti.Plugins.dir / "VST2 Plugins"]
+        flags.switch(self.app, flags.AKAI)
         d.look()
         v = d.voices[2]
         d.col, d.page = 2, pt.SOUND
@@ -1853,6 +1855,49 @@ class Tracks(unittest.TestCase):
         self.assertEqual(self.d.key, key)
         self.press("B")
         self.assertEqual(len(self.app.screens), 1)
+
+    def shown(self, *buttons):
+        """The words on screen after these buttons, in the menu."""
+        said, real = [], pt.List
+        with mock.patch.object(pt, "List", lambda rows, **kw: (said.append(rows), real(rows, **kw))[1]):
+            self.app.push(pt.Settings(self.d))
+            self.app._draw(time.monotonic())
+            self.press(*buttons)
+            self.app._draw(time.monotonic())
+        while len(self.app.screens) > 1:
+            self.app.pop()
+        return dict(said[-1])
+
+    def test_whats_for_testing_is_off_until_its_switched_on(self):
+        self.assertFalse(any(flags.on(self.app, f.key) for f in flags.FLAGS))
+        self.assertNotIn("An Akai effect", self.shown())
+        self.assertNotIn("The test song", self.shown("R1"))
+        there = ("L1", "UP", "UP", "A")                      # Prismo, the last tab, and the row before Quit
+        self.assertEqual(self.shown(*there), {f.name: "off" for f in flags.FLAGS})
+        self.assertEqual(set(self.shown(*there, "A", "DOWN", "RIGHT", "DOWN", "A", "A").values()), {"on", "off"})
+        self.assertEqual([flags.on(self.app, k) for k in (flags.AKAI, flags.TEST_SONG, flags.LOG)], [True, True, False])
+        self.assertIn("An Akai effect", self.shown())
+        self.assertIn("The test song", self.shown("R1"))
+        self.assertEqual(self.app.settings["flags"], {flags.AKAI: True, flags.TEST_SONG: True})
+        flags.switch(self.app, flags.AKAI)
+        self.assertEqual(self.app.settings["flags"], {flags.TEST_SONG: True})
+        self.assertNotIn("An Akai effect", self.shown())
+        self.d.voice.fx = {"uid": "x", "name": "Gone", "program": 0, "values": {}}      # (one a song has can be taken off)
+        self.assertEqual(self.shown()["An Akai effect"], "Gone")
+
+    def test_the_log_is_kept_only_while_its_asked_for(self):
+        log = self.d.watch
+        def second():
+            before = log.path.read_text() if log.path.exists() else ""
+            log.at -= 2
+            with mock.patch.object(self.engine, "load", return_value=.5):
+                log.frame()
+            return (log.path.read_text() if log.path.exists() else "")[len(before):]
+        self.assertEqual(second(), "")
+        flags.switch(self.app, flags.LOG)
+        self.assertIn(",0.500,", second())
+        flags.switch(self.app, flags.LOG)
+        self.assertEqual(second(), "")
 
     def test_the_roll_opens_where_the_notes_are(self):
         d, r = self.d, pygame.Rect(0, 0, 492, 250)
