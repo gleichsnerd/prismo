@@ -15,7 +15,8 @@ import kits
 import models
 import tables
 import tapes
-from desk import PATTERNS, PUMP, SYNTHS
+from band import PATTERNS, SYNTHS
+from dials import PUMP
 from player import SCALES
 from prismo_set import DUCK_BY, DUCK_FROM, RECORDINGS, SHELF, SILENT, VERSION
 from studio import WAVE, library

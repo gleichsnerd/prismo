@@ -56,6 +56,26 @@ firmware's ports folder. Either way, your sounds and songs there stay.
 Pocketry is a private repository for now, so this folder only builds for those who can read it. The top-level `make`
 and `make test` leave it out; `make pocket` builds it.
 
+## Finding your way round the code
+
+Every file in `app/` begins with a few lines on what it's for.
+
+| Where | What |
+|---|---|
+| `main.py` | starting it |
+| `desk.py` | `Desk`: the song that's open, where you are in it, and everything that can be done to it. `steps.py`, `sounds.py` and `dials.py` are parts of the same class, for notes, sounds and what the sticks turn |
+| `band.py` | a track of the song, and the names of the pages |
+| `pages.py`, `buttons.py`, `menu.py` | what's on the screen, what each button does there, and MENU |
+| `caps.py`, `pictures.py`, `splash.py` | drawing: the buttons in the hints, the Studio's pictures, the opening |
+| `studio.py`, `player.py`, `live.py` | the Studio's dials, what plays by itself, and playing a song live |
+| `models.py`, `kits.py`, `tapes.py`, `tables.py`, `akai.py`, `waves.py` | the kinds of sound a track can have, and the engine they're drawn and measured with |
+| `effects.py`, `heard.py`, `freeze.py` | the mixer's effects, how loud it all comes out, and tracks made beforehand |
+| `set_reader.py`, `set_writer.py`, `prismo_set.py` | opening a `.prismo` set, making one, and what the two agree on |
+| `flags.py`, `check.py`, `starter.py` | what's off until it's switched on, the test song, and the song it comes with |
+
+A screen is drawn from the desk again whenever something it watches changes, so a button changes the desk and nothing else.
+Changes to the song go through `song_edit`, `edit_steps` or `change`, which is what makes them one step to undo.
+
 ## Moving up to a newer Pocketry
 
 1. Read "Moving up" in Pocketry's `CHANGELOG.md`.
