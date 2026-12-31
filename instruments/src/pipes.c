@@ -83,6 +83,8 @@ static void pipes_start(pipes *m, int i, int fresh) {
         m->strike = 1.f;
     }
 }
+/* The two bores below follow the Synthesis ToolKit's: its licence is in STK-LICENSE.txt. */
+
 /* a conical double reed (STK Saxofony), one sample */
 static inline float pp_cone(pp_reed *r, float len, float press, float slope, float c) {
     const float pos = 0.2f;

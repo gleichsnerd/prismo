@@ -38,7 +38,7 @@ static inline void pi_wline_in(pi_wline *l, float x) {
 }
 
 /* a reed's reflection: open (1) at rest, shutting as the pressure across it
- * grows. `offset` and `slope` are the reed's stiffness (STK's reed table). */
+ * grows. `offset` and `slope` are the reed's stiffness (STK's reed table: STK-LICENSE.txt). */
 static inline float pi_reed(float diff, float offset, float slope) {
     return clampf(offset + slope * diff, -1.f, 1.f);
 }

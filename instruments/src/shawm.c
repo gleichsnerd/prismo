@@ -21,8 +21,9 @@
  * (0: breathed in softly). Slurred notes in LEGATO are not tongued.
  *
  * The conical bore is STK's Saxofony arrangement (two delay lines either
- * side of the reed), the cylinder STK's Clarinet; the drift and vibrato
- * are wave.h's player. The cone also loses its top on every trip, at a
+ * side of the reed), the cylinder STK's Clarinet (STK is the Synthesis
+ * ToolKit: STK-LICENSE.txt); the drift and vibrato are wave.h's player.
+ * The cone also loses its top on every trip, at a
  * multiple of the note, or the reed overblows: the octave takes over and
  * the note turns shrill.
  *

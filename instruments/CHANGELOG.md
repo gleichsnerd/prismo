@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The Synthesis ToolKit (STK) licence goes with the shawm and the pipes, whose reeds follow it.
+
 ## 0.2.0
 
 - The drone's shimmer no longer runs away. With a long decay in a small room, or anything off centre in the

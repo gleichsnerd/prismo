@@ -74,4 +74,6 @@ does most of that for a polyphonic one), add it to the list in
 | `src/dsp.h`, `wave.h` | filters and noise; reeds, lips and bores |
 | `presets/` | factory sounds |
 
-License: GPL-3.0-or-later, as the rest of Prismo.
+License: GPL-3.0-or-later, as the rest of Prismo. The reeds of the shawm and the
+pipes follow the Synthesis ToolKit (STK) by Perry R. Cook and Gary P. Scavone,
+whose licence is in [src/STK-LICENSE.txt](src/STK-LICENSE.txt).

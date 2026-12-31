@@ -56,7 +56,9 @@ def main():
     root = DAW.parent
     for name, f in [("Ableton Link", DAW / "vendor/link/LICENSE.md"), ("Asio", DAW / "vendor/asio/LICENSE_1_0.txt"),
                     ("Space Grotesk", root / "plugin/third_party/fonts/SpaceGrotesk-OFL.txt"),
-                    ("JetBrains Mono", root / "plugin/third_party/fonts/JetBrainsMono-OFL.txt")]:
+                    ("JetBrains Mono", root / "plugin/third_party/fonts/JetBrainsMono-OFL.txt"),
+                    ("The reeds of the shawm and the pipes, after the Synthesis ToolKit (STK)",
+                     root / "instruments/src/STK-LICENSE.txt")]:
         print(f"  {name}")
         used.setdefault(f.read_text(errors="replace").strip(), []).append(name)
     print("  The recordings of real instruments, from the Versilian Community Sample Library: CC0")
