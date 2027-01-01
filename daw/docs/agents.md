@@ -55,6 +55,8 @@ Other agents want the same command, in their own settings for MCP servers.
 - It can save, as your Save and Save as do: to the song's own file, or to a new one. Each save is a version
   in the song's file, and History says which were an agent's, so you can go back. It can't write over any other song,
   nor over its own file once nothing that was in that is left, such as after a clean slate. It's told to use a new name.
+- It can read what's in the Wish tab, write there and run it, and you see it do so. Undo brings back what you'd written.
+  What it runs there is held to its limits until you press Run yourself.
 - It can list the song's versions, say what's different in one, and go back to it. That's a step in Undo, and the file
   stays as it is until somebody saves. Naming versions and compressing the history are yours.
 
@@ -66,6 +68,7 @@ Other agents want the same command, in their own settings for MCP servers.
 | `report` | what it sounds like ([what that says](report.md)), with a picture if it's wanted, or what's different from before |
 | `wish_reference`, `find_sounds`, `find_effects` | what can be written, and the names of sounds, effects and their knobs |
 | `check_wish`, `run_wish` | try some Wish on a copy, or run it |
+| `read_script`, `write_script`, `run_script` | what's in the Wish tab |
 | `find_commands`, `do_command` | what's in Find |
 | `play`, `stop`, `go_to_bar`, `stop_loops` | |
 | `undo`, `redo` | one step |
@@ -103,6 +106,9 @@ It ends when it's told to quit, or when its input is closed.
 | `effects` | `kind`: one of them, for its knobs | the effects there are |
 | `check` | `wish` | tries some Wish on a copy: what it'd say and change, and four bars of its loops |
 | `wish` | `wish` | runs some Wish ([what you can write](../../wish/docs/reference.md)) |
+| `script` | | what's in the Wish tab, its mistakes, and which of its loops are going |
+| `write_script` | `script`: all of it, or `replace` and `with`: a piece that's there once; `run`: `true` | writes in the Wish tab, and runs it. If it can't be run, it isn't written |
+| `run_script` | | runs what's in the Wish tab |
 | `commands` | `find`: some words, or none for them all | the names of what can be done from Find |
 | `command` | `name`, and `track` if it's about one | does one of those |
 | `play`, `stop` | | |
@@ -145,10 +151,10 @@ These are left to whoever's song it is:
 - recording. While something's being recorded, nothing can be changed or played;
 - Setup, and how Prismo looks;
 - whatever opens a window to choose a file, or waits for somebody to go on with it;
-- running the song's own script, which may do more. Send its code as a request, and it's held to these;
 - what's been copied, for pasting;
 - plugins that aren't in the computer's folders for plugins, unless the song has them. (Nobody's scripts can load
   those.)
 
-The same goes for `host.command` in a script, and in a loop however much later it comes round. In what's refused,
+The same goes for `host.command` in a script, and in a loop however much later it comes round, also when it's the song's
+own script that an agent runs. In what's refused,
 `try` says why. Scripts that people run themselves, in the Wish tab, aren't limited.

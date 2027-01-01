@@ -265,3 +265,53 @@ fn it_goes_back_to_a_version() {
     assert!(a["ok"] == true && app.versions.list().len() == 4, "{a}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// It writes in the Wish tab where it's seen, runs that within its limits, and Undo has what was there before.
+#[test]
+fn it_writes_in_the_wish_tab() {
+    let (mut app, agent) = both("tab");
+    let no = |a: &Value, why: &str| {
+        assert!(a["ok"] == false && a["wrong"].to_string().contains(why), "{a}");
+    };
+    let text = |app: &App| app.editor.text().trim_end().to_string();
+    let example = text(&app);
+    app.tab = Tab::Setup;
+    let a = ask(&mut app, &agent, json!({"do": "script"}));
+    assert!(a["answer"]["only_an_example"] == true && a["answer"]["mistakes"] == json!([]), "{a}");
+    no(&ask(&mut app, &agent, json!({"do": "run_script"})), "only the example");
+
+    // Written and not run, with a mistake to put right.
+    let a = ask(&mut app, &agent, json!({"do": "write_script", "script": "-- one\nhost.track('Bas').volume = -20"}));
+    assert!(a["ok"] == true && a["answer"]["mistakes"][0]["line"] == 2, "{a}");
+    assert!(text(&app).starts_with("-- one") && app.panel && app.tab == Tab::Script && volume(&app) != -20.0);
+    no(&ask(&mut app, &agent, json!({"do": "run_script"})), "Bas");
+    no(&ask(&mut app, &agent, json!({"do": "write_script", "replace": "nothing", "with": "x"})), "isn't in");
+    no(&ask(&mut app, &agent, json!({"do": "write_script"})), "whole script");
+    let a = ask(&mut app, &agent, json!({"do": "write_script", "replace": "'Bas'", "with": "'Bass'", "run": true}));
+    assert!(a["ok"] == true && volume(&app) == -20.0, "{a}");
+    assert!(text(&app) == "-- one\nhost.track('Bass').volume = -20" && app.set.script == text(&app));
+
+    // What can't be run isn't written.
+    for (script, why) in [("nonsense()", "nonsense"), ("host.command('Save')", "isn't for agents")] {
+        no(&ask(&mut app, &agent, json!({"do": "write_script", "script": script, "run": true})), why);
+        assert!(text(&app).starts_with("-- one") && app.loops.is_empty());
+    }
+
+    // Its loops are the song's own, and held to an agent's limits until somebody there runs it.
+    let code = "seq.loop('beat', {every = 1}, function(t) end)";
+    let a = ask(&mut app, &agent, json!({"do": "write_script", "script": code, "run": true}));
+    assert!(a["answer"]["playing_loops"] == json!(["beat"]) && app.loops == ["beat"] && a["loops"].is_null(), "{a}");
+    app.apply_calls(vec![wish::Call::Command("New project".into())]);
+    assert!(!app.set.tracks.is_empty() && app.wish_by_agent);
+
+    // Each was a step, back to there being nothing but the example.
+    for now in ["-- one\nhost.track('Bass')", "-- one\nhost.track('Bas')", &example] {
+        let _ = app.update(Message::Undo);
+        assert!(text(&app).starts_with(now), "{}", text(&app));
+    }
+    assert!(text(&app) == example && app.set.script.is_empty());
+    let _ = app.update(Message::Redo);
+    assert!(text(&app).starts_with("-- one"));
+    let _ = app.update(Message::ScriptRun);
+    assert!(!app.wish_by_agent);
+}

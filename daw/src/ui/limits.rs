@@ -130,9 +130,7 @@ pub(super) fn may(message: &Message) -> Option<Result<(), &'static str>> {
         | M::Room(..)
         | M::Font(..) => Err("This opens a window to choose a file in, and there may be nobody there to choose"),
         M::Record | M::TogglePunch | M::AutoWrite | M::KeepPlayed => Err("Recording is left to whoever's song it is"),
-        M::ScriptRun => {
-            Err("The song's own script may do more than you may. Send its code as a request, and it's yours")
-        }
+        M::ScriptRun => Err("Running what's in the Wish tab is a request of its own, run_script"),
         M::Copy | M::Cut => {
             Err("What's been copied is left as it is. Duplicate makes another, and Delete takes one out")
         }

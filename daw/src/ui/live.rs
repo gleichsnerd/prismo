@@ -435,6 +435,11 @@ impl App {
         }
     }
 
+    /// Whether the script's been changed since it was run.
+    pub(super) fn script_differs(&self) -> bool {
+        self.live.ran.trim_end() != self.editor.text().trim_end()
+    }
+
     /// From where in the history what a script's asked for is one step with the number that was turned, if that's what
     /// ran it and nothing else has been done since.
     pub(super) fn turned_since(&self) -> Option<usize> {

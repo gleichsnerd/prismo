@@ -446,7 +446,7 @@ fn start(
                             tell(&to_ui, whose, &mut w);
                             show(&mut w, set.clone());
                             w.hold();
-                            let ran = w.run(&src, "request");
+                            let ran = w.run(&src, if whose == Whose::Own { "script" } else { "request" });
                             let (said, calls, loops) = (w.take_log(), w.take_calls(), w.loops());
                             let _ = to_ui.send(FromScript::Answer(Answer { ran, said, calls, loops }));
                         }

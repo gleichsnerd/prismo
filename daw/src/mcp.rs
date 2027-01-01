@@ -158,7 +158,9 @@ fn in_words(tool: &str, mut a: Value) -> String {
     if !changed.is_empty() {
         out.push(format!("{}:", if tool == "check_wish" { "It would change" } else { "Changed" }));
         out.extend(changed.into_iter().map(|c| format!("- {c}")));
-    } else if a["ok"] == true && matches!(tool, "run_wish" | "check_wish" | "do_command" | "go_back_to_version") {
+    } else if a["ok"] == true
+        && matches!(tool, "run_wish" | "check_wish" | "do_command" | "go_back_to_version" | "run_script")
+    {
         out.push(
             if tool == "check_wish" {
                 "It would run, and change nothing in the song."
@@ -277,8 +279,39 @@ const TOOLS: &[Kind] = &[
     Kind {
         name: "run_wish",
         does: "wish",
-        about: "Run some Wish on the song. It's all done or none of it is, and it's one step in Undo.",
+        about: "Run some Wish on the song. It's all done or none of it is, and it's one step in Undo. The code itself \
+                isn't shown to them: for a script they'll see and work on, it's write_script.",
         takes: &[("wish", "string!", "The code.")],
+        reads: false,
+    },
+    Kind {
+        name: "read_script",
+        does: "script",
+        about: "The script in Prismo's Wish tab, the code editor in the window that they write in too: what's in it, its \
+                mistakes, and which of its loops are playing.",
+        takes: &[],
+        reads: true,
+    },
+    Kind {
+        name: "write_script",
+        does: "write_script",
+        about: "Write in the Wish tab, where they see it and can go on with it. Read it first, as it may be theirs. Give \
+                the whole of the new script, or only a piece to replace and what with. With run it's run as well, and if \
+                it can't be, it isn't written. It's one step in Undo.",
+        takes: &[
+            ("script", "string", "All of the script, in place of what's there."),
+            ("replace", "string", "Or a piece of what's there, just as it's written and only there once."),
+            ("with", "string", "What goes in its place. Left out: nothing."),
+            ("run", "boolean", "Run it too."),
+        ],
+        reads: false,
+    },
+    Kind {
+        name: "run_script",
+        does: "run_script",
+        about: "Run what's in the Wish tab, as their Run does. Its loops play once the song does. The command \
+                \"Stop the script's loops\" stops them.",
+        takes: &[],
         reads: false,
     },
     Kind {

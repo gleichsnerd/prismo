@@ -155,6 +155,13 @@ fn an_agent_uses_every_tool() {
     assert!(!a.done("stop_loops", json!({})).contains("going"));
     assert!(a.done("stop", json!({})).contains("Stopped"));
 
+    // It writes where whoever's there would see it.
+    assert!(a.done("read_script", json!({})).contains("only_an_example"));
+    let wrote = a.done("write_script", json!({"script": "seq.loop('tab', {every = 1}, function(t) end)", "run": true}));
+    assert!(wrote.contains("script changed") && wrote.contains("\"tab\""), "{wrote}");
+    assert!(a.done("run_script", json!({})).contains("\"tab\""));
+    a.done("undo", json!({}));
+
     // It listens.
     let (ok, heard) = a.call("report", json!({"bars": "1-4", "picture": true}));
     assert!(ok && heard[0]["text"].as_str().unwrap().contains("LUFS"), "{}", heard[0]);

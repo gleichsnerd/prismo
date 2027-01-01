@@ -53,6 +53,18 @@ pub enum Ask {
     },
     Undo,
     Redo,
+    /// The script in the Wish tab, what's wrong with it and what of it's playing.
+    Script,
+    /// Write it, or put something in place of a piece of it that's there once. Then run it, if that's wanted: if it
+    /// can't be run, it isn't written.
+    WriteScript {
+        script: Option<String>,
+        replace: Option<String>,
+        with: Option<String>,
+        #[serde(default)]
+        run: bool,
+    },
+    RunScript,
     /// The song's saves, or what going back to one would change.
     Versions {
         version: Option<usize>,
