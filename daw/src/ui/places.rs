@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! Places: whatever Find can take you to (a track, a clip, a knob, an effect, a setting, a bar), going
-//! there with it lit up, and going back. And where a command's own button is, for someone who'd like to
+//! Places: whatever Find can take you to (a track, a clip, a knob, one of the Studio's dials, an effect, a
+//! setting, a bar), going there with it lit up, and going back. And where a command's own button is, for someone who'd like to
 //! know next time.
 //!
 //! What's on screen says which place it is by being wrapped in [`say::place`]; buttons are known by what
@@ -14,9 +14,11 @@ use iced::{Rectangle, Task};
 
 use super::early::Early;
 use super::say::{self, Sought, Spotted};
+use super::studio::Bench;
 use super::{App, Message, Tab, View, arrange, tips};
 use crate::model::{Kind, Target, Track};
 use crate::params::{MAIN, ParamSpec};
+use crate::studio::Page;
 use crate::{devices, params, time};
 
 /// Somewhere to go.
@@ -27,6 +29,9 @@ pub enum Place {
     Clip(u64),
     /// One of a track's controls: its fader, a knob of its sound's or of an effect's.
     Control(u64, Target),
+    /// One of the Studio's dials: whose sound, on which page, for which of its waves (or filters, effects,
+    /// drums), and its number.
+    Dial(u64, Page, usize, usize),
     /// An effect on a track.
     Effect(u64, u64),
     /// What's done to a track's notes before its sound has them.
@@ -90,6 +95,7 @@ struct Stood {
     playhead: f64,
     scroll: f64,
     lanes_y: f32,
+    bench: Bench,
 }
 
 /// What's lit up, or being looked for so that it can be.
@@ -138,7 +144,7 @@ impl Place {
     /// The track it's on, if it's a part of one.
     pub(super) fn part_of(&self) -> Option<u64> {
         match self {
-            Place::Control(t, _) | Place::Effect(t, _) | Place::NoteFx(t, _) => Some(*t),
+            Place::Control(t, _) | Place::Dial(t, ..) | Place::Effect(t, _) | Place::NoteFx(t, _) => Some(*t),
             _ => None,
         }
     }
@@ -176,6 +182,11 @@ impl App {
         for t in &self.set.tracks {
             all.extend(t.clips.iter().chain(t.slots.iter().map(|s| &s.clip)).map(|c| Place::Clip(c.id)));
         }
+        // The Studio's, for the sounds it may be about. In there, they come before the knobs.
+        let chosen = |t: &&Track| t.kind == Kind::Instrument && (self.track == Some(t.id) || named.contains(&t.id));
+        let dials: Vec<Place> = self.set.tracks.iter().filter(chosen).flat_map(|t| self.studio_places(t)).collect();
+        let (first, last) = if self.view == View::Studio { (dials, vec![]) } else { (vec![], dials) };
+        all.extend(first);
         for t in tracks() {
             all.extend([Target::Volume, Target::Pan].map(|g| Place::Control(t.id, g)));
             if t.kind == Kind::Instrument {
@@ -192,6 +203,7 @@ impl App {
                 all.extend(shown.map(|(param, _)| Place::Control(t.id, Target::Device { device: d.id, param })));
             }
         }
+        all.extend(last);
         all.extend(SETUP.iter().map(|s| Place::Setting(Tab::Setup, s.0)));
         all.extend(Early::ALL.map(|e| Place::Setting(Tab::Setup, e.name())));
         all.extend(SONG.map(|s| Place::Setting(Tab::Song, s)));
@@ -235,6 +247,7 @@ impl App {
                     _ => return None,
                 }
             }
+            Place::Dial(t, page, part, i) => self.dial_name(self.set.track(*t)?, *page, *part, *i)?,
             Place::Effect(t, d) => {
                 let t = self.set.track(*t)?;
                 let d = t.devices.iter().find(|x| x.id == *d)?;
@@ -288,6 +301,7 @@ impl App {
                         _ => return None,
                     }
                 }
+                Place::Dial(t, page, part, i) => self.dial_now(self.set.track(*t)?, *page, *part, *i)?,
                 Place::Effect(t, d) => {
                     let on = self.set.track(*t)?.devices.iter().find(|x| x.id == *d)?.on;
                     if on { "On" } else { "Off" }.into()
@@ -320,6 +334,7 @@ impl App {
             playhead: self.playhead,
             scroll: self.scroll,
             lanes_y: self.lanes_y,
+            bench: self.at_bench(),
         }
     }
 
@@ -389,6 +404,7 @@ impl App {
                 }
                 there
             }
+            Place::Dial(t, page, part, i) => self.have_dial(*t, *page, *part, *i),
             Place::Effect(t, d) => {
                 self.show_part_of(*t, *d);
                 self.have_sound(*t)
@@ -460,6 +476,9 @@ impl App {
     }
 
     fn stand(&mut self, was: Stood) -> Task<Message> {
+        if self.view != View::Studio {
+            self.studio.page = was.bench.page;
+        }
         let there = self.have_view(&[was.view]);
         // It may have gone since.
         let clip = |c: &u64| self.set.clip(*c).is_some();
@@ -472,6 +491,7 @@ impl App {
         self.track = was.track.filter(|t| self.set.track(*t).is_some());
         (self.tab, self.panel, self.more_setup) = (was.tab, was.panel, was.more_setup);
         self.inst_group = was.group;
+        self.back_at_bench(was.bench);
         // While it plays, it goes on from where it is.
         if !self.playing && self.playhead != was.playhead {
             let _ = self.update(Message::Seek(was.playhead));

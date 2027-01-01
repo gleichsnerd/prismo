@@ -123,7 +123,7 @@ impl App {
         if self.studio.machine.going && page != Page::Tape {
             pages = pages.push(word_in("Stop the tape", RED, Message::StudioTape(TapeDo::Go(false))));
         }
-        let dials = self.studio_dials(t, page);
+        let dials = self.studio_dials(t, page, self.part(page));
         let notes = self.showing();
         let time = self.studio.began.elapsed().as_secs_f32();
         let (wave, o) = (page == Page::Wave, self.osc());
@@ -284,15 +284,19 @@ impl App {
                 heard: mover::heard(t, to, self.set.tempo, &notes, time),
                 reach: mover::reach(t, to),
             });
-            r = r.push(
-                container(crate::ui::tips::tip(
-                    iced::widget::canvas(Fader { i, dial, hue: c, moves }).width(Fill).height(56),
-                    about,
-                    "",
-                    iced::widget::tooltip::Position::Top,
-                ))
-                .width(Fill),
-            );
+            let place = self.dial_place(page, i).filter(|_| own && page != Page::Blend);
+            let fader: Element<_> = container(crate::ui::tips::tip(
+                iced::widget::canvas(Fader { i, dial, hue: c, moves }).width(Fill).height(56),
+                about,
+                "",
+                iced::widget::tooltip::Position::Top,
+            ))
+            .width(Fill)
+            .into();
+            r = r.push(match place {
+                Some(p) => crate::ui::say::place(p, fader),
+                None => fader,
+            });
         }
         r.into()
     }
@@ -478,13 +482,13 @@ impl App {
         r.into()
     }
 
-    fn studio_dials(&self, t: &Track, page: Page) -> [Dial; 4] {
+    pub(super) fn studio_dials(&self, t: &Track, page: Page, part: usize) -> [Dial; 4] {
         match page {
             Page::Blend => {}
             Page::Player => return self.studio.player.dials(),
             Page::Tape => return self.tape_dials(),
             Page::Space if !matches!(t.instrument, Instrument::Prism { .. }) => return studio::track_space(&t.devices),
-            _ => return studio::dials(&t.instrument, page, self.part(page)),
+            _ => return studio::dials(&t.instrument, page, part),
         }
         let share = studio::shares(self.studio.blend.as_ref().map_or((0.0, 0.0), |b| b.at));
         let corners = ["Top left", "Top right", "Bottom left", "Bottom right"];

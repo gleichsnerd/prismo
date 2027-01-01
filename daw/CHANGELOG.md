@@ -15,6 +15,8 @@
 - Turn into clips, or a double-click on what the loops play, keeps just what you see, from the start of the song and for
   16 bars at the least. The loops stop, as they'd have been heard twice, and clips, tracks and effects the script had
   made aren't made again.
+- Find (Cmd+K) goes to the Studio's dials as well: type "twist" and press Enter, and the Studio opens at the right page
+  and wave with that dial lit up. Cmd+B goes back. In the Studio its own dials are found first.
 - `prismo --report SONG.prismo` says in words what a song sounds like, without opening a window: its tempo, key, parts,
   chords and loudness, each track by itself, and what might be worth a listen (two tracks in the same place, clipping,
   clicks, too much bass, harshness, what's lost in mono, drums with no punch), with the bars and the tracks.

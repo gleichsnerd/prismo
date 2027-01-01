@@ -7,7 +7,7 @@ use super::How;
 use super::commands::Command;
 use super::words::{ALSO, ASKED};
 use crate::ui::places::Place;
-use crate::ui::{App, Message};
+use crate::ui::{App, Message, View};
 
 /// What's only there to make a sentence of it, if there's more.
 const SMALL: &str = "how do i the a an my to can it this is there with of in on for me and or at some please want need \
@@ -21,6 +21,8 @@ pub(super) struct Query {
     words: Vec<String>,
     /// The tracks it's likely about: the chosen one, and any it names.
     pub tracks: Vec<u64>,
+    /// It's asked in the Studio.
+    studio: bool,
 }
 
 impl Query {
@@ -29,10 +31,11 @@ impl Query {
         let words: Vec<String> = typed.split_whitespace().map(String::from).collect();
         let small = |w: &String| SMALL.split_whitespace().any(|s| s == w);
         let telling: Vec<String> = words.iter().filter(|w| !small(w)).cloned().collect();
-        Query { words: if telling.is_empty() { words } else { telling }, typed, tracks: vec![] }
+        Query { words: if telling.is_empty() { words } else { telling }, typed, tracks: vec![], studio: false }
     }
 
     pub fn of_tracks(&mut self, app: &App) {
+        self.studio = app.view == View::Studio;
         let named = |name: &str| {
             let name = name.to_lowercase();
             self.words.iter().any(|w| w.chars().count() > 2 && parts(&name).any(|x| x.starts_with(w)))
@@ -50,10 +53,15 @@ impl Query {
     }
 
     /// Whether it's a track, a clip or a knob, and its whole name was typed. (An effect's name is as likely
-    /// to be for adding another.)
+    /// to be for adding another; and one of the Studio's dials is a word like "speed" or "room", which means
+    /// something else anywhere but there.)
     fn is_named(&self, name: &str, m: &Message) -> bool {
-        matches!(m, Message::GoTo(Place::Track(_) | Place::Clip(_) | Place::Control(..)))
-            && before_colon(name) == self.typed.trim()
+        let whole = match m {
+            Message::GoTo(Place::Track(_) | Place::Clip(_) | Place::Control(..)) => true,
+            Message::GoTo(Place::Dial(..)) => self.studio,
+            _ => false,
+        };
+        whole && before_colon(name) == self.typed.trim()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -74,7 +82,9 @@ impl Query {
             let unnamed = self.words.len() - self.words_named(&name, how);
             let inexact = self.words.len() - self.words.iter().filter(|w| parts(&name).any(|x| x == *w)).count();
             let called = self.is_called(&name) || self.is_named(&name, does);
-            (self.is_far(&name, does, how), !called, *misses, unnamed, inexact)
+            // Somewhere else than the Studio, its dials are after what's nearer.
+            let aside = !self.studio && matches!(does, Message::GoTo(Place::Dial(..)));
+            (self.is_far(&name, does, how), !called, aside, *misses, unnamed, inexact)
         });
         // What was meant, if it's known, before what the words alone would find.
         let mut found = self.meant(all);

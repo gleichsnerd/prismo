@@ -67,7 +67,7 @@ happened, and the view is drawn again from `App` after each one.
 | `roll.rs`, `grid.rs`, `warp.rs` | the clip page's three editors: notes, drum squares, recordings |
 | `menus.rs` | what a right-click opens |
 | `guide.rs`, `help.rs`, `palette/` | the first steps, the tour, and Find |
-| `places.rs` | what Find can take you to (tracks, clips, knobs, settings), going there with it lit up, and going back |
+| `places.rs` | what Find can take you to (tracks, clips, knobs, the Studio's dials, settings), going there with it lit up, and going back |
 | `writing.rs` | where Wish is written: its colours, and the list of what could come next (which `wish/src/suggest.rs` works out) |
 | `live.rs`, `marks.rs` | that code as it's used: looking it over for mistakes, what lights up as it plays and numbers that are turned; and how those are drawn in it |
 | `tips.rs`, `say.rs` | what each control is and does, for tooltips and for screen readers |

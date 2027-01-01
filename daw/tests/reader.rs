@@ -1158,3 +1158,39 @@ fn what_moves_a_dial_has_its_room() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// A dial in the Studio is come to with its page and its wave open, and Back leaves the Studio as it was.
+#[test]
+fn find_goes_to_the_studios_dials() {
+    use prismo_daw::studio::Page;
+    use prismo_daw::ui::places::Place;
+    let mut app = App::new(Set::demo(), None, false);
+    let pad = app.set.tracks[0].id;
+    let _ = app.update(Message::SelectTrack(pad));
+    let was = app.set.clone();
+    let go = |app: &mut App, q: &str, want: Place| {
+        let _ = app.update(Message::OpenPalette);
+        let _ = app.update(Message::PaletteQuery(q.into()));
+        let first = prismo_daw::ui::palette::matches(app, q)[0].clone();
+        assert!(matches!(&first.2, Message::GoTo(p) if *p == want), "{q}: {first:?}");
+        let _ = app.update(Message::PaletteRun(0));
+        let lit = settle(app, say::Sought::Place(want)).unwrap_or_else(|| panic!("{q} isn't there"));
+        assert!(lit.seen.is_some_and(|b| b.width > 100.0), "{q}: {lit:?}");
+    };
+    go(&mut app, "twist", Place::Dial(pad, Page::Wave, 0, 1));
+    assert!(app.view == View::Studio && app.status.starts_with("Twist: Wave A"), "{}", app.status);
+    // From one page to another, and to another of its waves.
+    go(&mut app, "room", Place::Dial(pad, Page::Space, 0, 1));
+    go(&mut app, "twist wave b", Place::Dial(pad, Page::Wave, 1, 1));
+    // The Player starts as it's come to, and stops if Back leaves it.
+    go(&mut app, "skips", Place::Dial(pad, Page::Player, 0, 2));
+    assert!(app.studio.tune.is_some());
+    let _ = app.update(Message::GoBack);
+    assert!(app.studio.tune.is_none() && app.studio.page == Page::Wave && app.status == "Back where you were");
+    let b = say::Sought::Place(Place::Dial(pad, Page::Wave, 1, 1));
+    assert!(through(&app, say::find(b)).is_some());
+    for _ in 0..3 {
+        let _ = app.update(Message::GoBack);
+    }
+    assert!(app.view == View::Arrange && app.set == was);
+}

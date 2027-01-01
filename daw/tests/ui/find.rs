@@ -341,6 +341,11 @@ fn find_goes_to_places() {
         ("record", "Record"),
         ("mute bass", "Mute Bass"),
         ("add reverb", "Add Reverb"),
+        // The Studio's dials.
+        ("twist", "Twist: Wave A in the Studio, on Pad"),
+        ("bass twist", "Twist: Wave A in the Studio, on Bass"),
+        ("hold shape", "Hold: Shape in the Studio, on Pad"),
+        ("tape wobble", "Wobble: Tape in the Studio"),
     ] {
         let top: Vec<String> = matches(&app, asked).iter().take(3).map(|f| f.0.clone()).collect();
         if !top[0].starts_with(want) {
@@ -354,4 +359,20 @@ fn find_goes_to_places() {
     let _ = app.update(Message::OpenPalette);
     let _ = app.update(Message::PaletteQuery("bright".into()));
     shot(&app, "find-places");
+}
+
+/// In the Studio, its dials are what's meant first, and the one that's gone to is lit.
+#[test]
+fn find_has_the_studios_dials_first_there() {
+    use prismo_daw::ui::palette::matches;
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::SelectTrack(app.set.tracks[0].id));
+    let _ = app.update(Message::SetView(View::Studio));
+    for (asked, want) in [("brightness", "Brightness: Light"), ("room", "Room: Space"), ("speed", "Speed: Motion")] {
+        let first = matches(&app, asked)[0].0.clone();
+        assert!(first.starts_with(want), "{asked}: {first}");
+    }
+    let _ = app.update(Message::OpenPalette);
+    let _ = app.update(Message::PaletteQuery("twist".into()));
+    shot(&app, "find-dial");
 }

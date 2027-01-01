@@ -7,6 +7,7 @@
 //! the pictures are in pictures.rs, and how it all looks in neon.rs.
 
 mod effects;
+mod finding;
 mod moving;
 mod player;
 mod sampling;
@@ -16,6 +17,7 @@ mod waves;
 mod zones;
 
 pub use effects::FilterDo;
+pub(super) use finding::Bench;
 pub use tape::TapeDo;
 pub use zones::ZoneDo;
 
