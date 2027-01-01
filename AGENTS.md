@@ -1,6 +1,6 @@
 # Working on Prismo
 
-For coding agents, and anyone new here. To make music with Prismo and not change it, see [skills/](skills) and
+For coding agents, and anyone new here. To make music with Prismo and not change it, see [claude/](claude) and
 [daw/docs/agents.md](daw/docs/agents.md).
 
 ## What's here
@@ -59,7 +59,7 @@ them after changing how something looks. To hear a change without ears, `prismo 
 - **Never block the audio thread**: nothing on it locks, allocates or reads a file.
 - **Old songs and patches still open**, and sound the same. Add to a format, and don't change what's there means.
 - **Some pages are written by a program.** They say so at the top. Change what they come from, then run `make docs` in
-  that part, or `make skills` here for what's in `skills/`. Tests fail while they're out of date.
+  that part, or `make skills` here for what's in `claude/skills/`. Tests fail while they're out of date.
 - **Scripts can't open files or run programs.** `wish/tests/kept_in.rs` holds Wish to that, since people share them.
 - **Agents can do what Undo can take back**, and no more. `daw/src/ui/limits.rs` has a line for every command.
 - A file begins with its licence and what it's for. `ruff.toml` here is for every part's Python.

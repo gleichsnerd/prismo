@@ -1,5 +1,5 @@
 ---
-name: prismo-song
+name: song
 description: Write or change a song in Prismo with Wish, its music language. Use for making a beat, loop, song or arrangement in Prismo, for .wish and .prismo files, or for fixing a Prismo song's mix.
 ---
 
@@ -16,7 +16,7 @@ Wish is Lua with music added. A script adds tracks, puts notes on them and sets 
 **With its MCP tools** (`run_wish`, `report` and so on) you're working on a real song, maybe one that's open in front of
 its owner. Start with `read_song`.
 
-**With only the program**, write a `.wish` file. If `prismo` isn't found, ask where it is.
+**With only the program**, write a `.wish` file. If `prismo` isn't found, it says what to do.
 
 ```sh
 prismo --wish song.wish song.prismo --beats 64            # a project they can open; --beats is how long loops go on for
@@ -89,7 +89,7 @@ host.marker("Chorus", 16)
   recordings they aren't there. Get it from the sound (an envelope or an LFO), or from how hard the notes are, or have a
   second brighter track come in.
 - **Names of sounds** are whole, as in sounds.md: `"Pad · Warm pad"`. For a sound of its own, use `patch.load`:
-  `patch.params()` has the names of the controls, and the prismo-sound skill says what they do.
+  `patch.params()` has the names of the controls, and the sound skill says what they do.
 
 What makes it a song and not a loop:
 

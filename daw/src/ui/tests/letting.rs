@@ -122,3 +122,30 @@ fn what_to_paste() {
     assert_eq!(paste("/usr/bin/prismo"), "claude mcp add prismo -- /usr/bin/prismo --mcp");
     assert_eq!(paste("/My Apps/prismo"), "claude mcp add prismo -- \"/My Apps/prismo\" --mcp");
 }
+
+/// The plugin's own `prismo` is the program that was opened last, or whichever it's told.
+#[cfg(unix)]
+#[test]
+fn the_plugin_finds_prismo() {
+    use std::process::Command;
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../claude/bin/prismo");
+    let dir = std::env::temp_dir().join(format!("prismo-plugin it's {}", std::process::id()));
+    let run = |path: &str, prismo: Option<&std::path::Path>| {
+        let mut c = Command::new(&script);
+        c.arg("--list").env_clear().env("HOME", &dir).env("PATH", format!("{path}/usr/bin:/bin"));
+        c.envs(prismo.map(|p| ("PRISMO", p)));
+        let out = c.output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned())
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    // Nowhere: it says so, and doesn't go round and round by way of itself.
+    let (code, said) = run(&format!("{}:", script.parent().unwrap().display()), None);
+    assert!(code == Some(127) && said.contains("Open it once"), "{said}");
+    // This program is the one that's open, and it lists its tests.
+    crate::ui::letting::note_where(&dir.join(".local/share/prismo"));
+    let (code, said) = run("", None);
+    assert!(code == Some(0) && said.contains("the_plugin_finds_prismo"), "{said}");
+    let (code, said) = run("", Some(&dir.join("gone")));
+    assert!(code == Some(127) && said.contains("isn't there"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

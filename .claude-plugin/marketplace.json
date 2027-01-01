@@ -1,0 +1,12 @@
+{
+  "name": "prismo",
+  "description": "Prismo's plugin for Claude Code",
+  "owner": { "name": "River Gleichsner", "url": "https://github.com/gleichsnerd" },
+  "plugins": [
+    {
+      "name": "prismo",
+      "source": "./claude",
+      "description": "Write songs and design sounds in Prismo, in the song that's open or in a file"
+    }
+  ]
+}

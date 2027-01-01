@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! The skills that teach Claude to use Prismo (`skills/`) say what's so: their lists are of what there is, every
+//! The skills that teach Claude to use Prismo (`claude/skills/`) say what's so: their lists are of what there is, every
 //! control they name exists, and their examples play.
 //!
 //! `make skills`, at the top of the repository, writes the lists again.
@@ -16,10 +16,10 @@ use prismo_daw::report::Listening;
 use prismo_daw::{devices, params, script, ui};
 
 const RATE: f64 = 48000.0;
-const SKILLS: [&str; 2] = ["prismo-song", "prismo-sound"];
+const SKILLS: [&str; 2] = ["song", "sound"];
 
 fn skills() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../skills")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../claude/skills")
 }
 
 const MADE: &str = "<!-- Written by `make skills`, from what's in Prismo. -->\n\n";
@@ -115,10 +115,10 @@ fn controls() -> String {
 #[test]
 fn the_lists_are_up_to_date() {
     let pages = [
-        ("prismo-song/sounds.md", sounds()),
-        ("prismo-song/wish.md", wish::reference::page()),
-        ("prismo-sound/sounds.md", sounds()),
-        ("prismo-sound/controls.md", controls()),
+        ("song/sounds.md", sounds()),
+        ("song/wish.md", wish::reference::page()),
+        ("sound/sounds.md", sounds()),
+        ("sound/controls.md", controls()),
     ];
     for (file, page) in pages {
         let at = skills().join(file);
@@ -193,7 +193,7 @@ fn the_code_in_them_runs() {
 /// Every name in backticks that looks like a control's is one, and so is every kind of effect and choice.
 #[test]
 fn every_control_named_is_there() {
-    let text = std::fs::read_to_string(skills().join("prismo-sound/SKILL.md")).unwrap();
+    let text = std::fs::read_to_string(skills().join("sound/SKILL.md")).unwrap();
     let ids: BTreeSet<&str> = params::prism().iter().map(|p| p.id.as_str()).collect();
     let choices: BTreeSet<String> = params::prism().iter().flat_map(|p| &p.choices).map(|c| c.to_uppercase()).collect();
     let effects: BTreeSet<&str> = devices::all().iter().map(|d| d.kind).collect();

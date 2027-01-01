@@ -4,11 +4,29 @@ Claude, or any other agent that speaks MCP, can read a song, change it, play it 
 
 ## Connecting Claude Code
 
-`prismo` here is wherever the program is: in the Mac app it's `Prismo.app/Contents/MacOS/prismo`, and built from
-source it's `daw/target/release/prismo`. Give the whole path to it.
+Install [Prismo's plugin](../../claude/README.md). It connects Claude to the song that's open, and teaches it to write
+songs and make sounds.
 
-**To the song that's open in Prismo.** In Setup, under Agents, switch on **Let agents use Prismo**, then paste the line
-it shows into a terminal. It's this, with the path filled in, and once is enough:
+1. Open Prismo. In Setup, under Agents, switch on **Let agents use Prismo**.
+2. Paste the line it shows into a terminal. Once is enough:
+
+   ```sh
+   claude plugin marketplace add gleichsnerd/prismo --sparse .claude-plugin claude && claude plugin install prismo@prismo
+   ```
+
+   If you'd connected Prismo by hand before, `claude mcp remove prismo` takes that out, so that it isn't there twice.
+
+3. Start `claude` and ask, for example, "What's in my song, and is anything too loud?".
+
+What an agent reads of a song, such as its notes and how it sounds, goes to the company that runs the agent.
+
+## Without the plugin
+
+For a song in a file, for other agents, and on Windows. `prismo` here is wherever the program is: in the Mac app
+it's `Prismo.app/Contents/MacOS/prismo`, and built from source it's `daw/target/release/prismo`. Give the whole path to
+it.
+
+**To the song that's open in Prismo**, with the switch in Setup on:
 
 ```sh
 claude mcp add prismo -- /path/to/prismo --mcp
@@ -23,10 +41,7 @@ claude mcp add my-song -- /path/to/prismo --mcp /path/to/my.prismo --silent
 `--silent` is for no sound from the speakers. The file's never written to: what's been done is kept with
 `save_as_new`, or goes when the agent does.
 
-Then start `claude` and ask, for example, "What's in my song, and is anything too loud?". Other agents want the same
-command, in their own settings for MCP servers.
-
-What an agent reads of a song, such as its notes and how it sounds, goes to the company that runs the agent.
+Other agents want the same command, in their own settings for MCP servers.
 
 ## In the open window
 

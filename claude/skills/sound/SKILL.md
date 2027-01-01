@@ -1,5 +1,5 @@
 ---
-name: prismo-sound
+name: sound
 description: Make or change a synth sound in Prismo from a description, such as "a warm pad that breathes" or "a nastier bass". Use for sound design, patches and presets in Prismo or Wish.
 ---
 

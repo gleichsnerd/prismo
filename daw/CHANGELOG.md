@@ -41,7 +41,8 @@
 - A script that's made into clips says so if its loops move controls with `t:set` or `t:ramp`, which clips can't have in
   them. A control that a new track's sound doesn't have is said too.
 - The closed hat is `e1`, and the reference and the examples now say so. They had it as `f#1`, which is a tom.
-- Two [skills for Claude](../skills/README.md): one writes songs in Wish, and one makes sounds from a description.
+- A [plugin for Claude Code](../claude/README.md) has all of it at once: the connection to the song that's open, and two
+  skills, one that writes songs in Wish and one that makes sounds from a description. It finds Prismo by itself.
 - The Code view writes effects with their settings, the Master's too, and says at the end what of the song it can't
   write.
 

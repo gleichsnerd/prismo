@@ -40,7 +40,7 @@ fn kept_at() -> PathBuf {
     data_dir().join("agents")
 }
 
-/// What to give Claude Code, to have it know about Prismo.
+/// What to give Claude Code to have it know about Prismo, without the plugin.
 pub(super) fn to_paste(exe: &Path) -> String {
     let exe = exe.display().to_string();
     let plain = |c: char| c.is_alphanumeric() || "/._-:\\".contains(c);
@@ -48,8 +48,21 @@ pub(super) fn to_paste(exe: &Path) -> String {
     format!("claude mcp add prismo -- {exe} --mcp")
 }
 
+/// The plugin that's in `claude/`, which finds this program by what `note_where` leaves.
+const PLUGIN: &str = "claude plugin marketplace add gleichsnerd/prismo --sparse .claude-plugin claude && \
+                      claude plugin install prismo@prismo";
+
 fn ours() -> String {
-    to_paste(&std::env::current_exe().unwrap_or("prismo".into()))
+    // (What finds Prismo for the plugin is a shell script.)
+    if cfg!(windows) { to_paste(&std::env::current_exe().unwrap_or("prismo".into())) } else { PLUGIN.into() }
+}
+
+/// Write down where this program is, for the plugin: an app can be anywhere.
+pub(super) fn note_where(folder: &Path) {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::fs::create_dir_all(folder);
+        let _ = std::fs::write(folder.join("program"), exe.as_os_str().as_encoded_bytes());
+    }
 }
 
 impl App {
@@ -86,6 +99,7 @@ impl App {
 
     /// As it was left last time.
     pub(super) fn let_agents_as_before(&mut self) {
+        note_where(&data_dir());
         if std::fs::read_to_string(kept_at()).is_ok_and(|s| s.trim() == "on") {
             self.let_agents(Some(link::place()));
         }
@@ -202,7 +216,7 @@ impl App {
                 small("Copy", false, VIOLET(), Message::CopyAgentLine),
             ];
             let here = match self.agents_here() {
-                0 => "Nobody's connected. Paste this in a terminal to tell Claude Code about Prismo, once:".to_string(),
+                0 => "Nobody's connected. Paste this in a terminal, once, for Claude Code to have Prismo:".to_string(),
                 1 => "An agent's connected.".into(),
                 n => format!("{n} agents are connected."),
             };

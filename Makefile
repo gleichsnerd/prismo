@@ -25,7 +25,7 @@ test:
 clean:
 	@for p in $(PARTS) pocket; do $(MAKE) -C $$p clean; done
 
-# What the skills for Claude have in them of Wish, the sounds and the controls (see skills/README.md).
+# What the skills for Claude have in them of Wish, the sounds and the controls (see claude/README.md).
 skills:
 	$(MAKE) -C wish docs
 	cd daw && PRISMO_WRITE_SKILLS=1 cargo test --test skills the_lists

@@ -1,0 +1,10 @@
+{
+  "name": "prismo",
+  "displayName": "Prismo",
+  "description": "Write songs and design sounds in Prismo, in the song that's open or in a file",
+  "author": { "name": "River Gleichsner", "url": "https://github.com/gleichsnerd" },
+  "homepage": "https://github.com/gleichsnerd/prismo/blob/main/daw/docs/agents.md",
+  "repository": "https://github.com/gleichsnerd/prismo",
+  "license": "GPL-3.0-or-later",
+  "keywords": ["music", "daw", "synthesizer", "wish"]
+}

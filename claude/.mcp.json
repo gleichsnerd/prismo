@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "prismo": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/prismo",
+      "args": ["--mcp"]
+    }
+  }
+}
