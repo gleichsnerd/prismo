@@ -628,6 +628,12 @@ class Desk(DeskSteps, DeskSounds, DeskDials):
         return f"{NOTES[key % 12]}{key // 12 - 1}"
 
     # -- songs ------------------------------------------------------------------------------------------------------------------------
+    def tidy(self) -> None:
+        """Delete what's kept of sets' histories that no song needs, once it's quiet after the opening."""
+        t = threading.Timer(30, past.tidy, (self.past_dir, self.app.user_dir, self.app.projects_dir))
+        t.daemon = True
+        t.start()
+
     def fresh(self) -> None:
         """An empty song, with a band ready."""
         self.past: str | None = None        # what came before, if it's from a set that had some: see past.py

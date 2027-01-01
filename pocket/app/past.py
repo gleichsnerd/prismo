@@ -12,9 +12,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import threading
+import time
+import zipfile
 from pathlib import Path
 
 log = logging.getLogger("prismo")
@@ -25,6 +28,8 @@ LUMP = 1 << 20
 BIG = 100_000_000                    # bytes of a song there's memory for here, without what came before it
 SOON = 20 << 20                      # bytes that are copied before you'd notice. More is done beside the song
 _copying: dict = {}                  # {name: the thread that's copying it}
+_used: set = set()                   # names there's been a song open with since Prismo was. They're never tidied away
+_lock = threading.Lock()             # held to say one's used, and to delete one that isn't
 
 
 def split(path: Path) -> tuple:
@@ -82,6 +87,7 @@ def _copy(folder: Path, name: str, path: Path, at: int) -> None:
 def put_by(folder: Path, path: Path, at: int) -> str:
     """Keep what's in a file from there on, and say by what name."""
     name = _name(path, at)
+    _use(name)
     if _file(folder, name).exists() or name in _copying and _copying[name].is_alive():
         return name
     if path.stat().st_size - at <= SOON:
@@ -98,8 +104,14 @@ def put_by_read(folder: Path, history: dict) -> str:
     here = folder / "read.part"
     here.write_text(json.dumps(history) + "\n}")
     name = _name(here, 0)
+    _use(name)
     here.replace(_file(folder, name))
     return name
+
+
+def _use(name: str) -> None:
+    with _lock:
+        _used.add(name)
 
 
 def clean(name) -> str | None:
@@ -133,6 +145,8 @@ def resume(folder: Path, name: str | None, source: str | None) -> None:
         at = _still(name, source)
         if at is not None:
             _copy(folder, name, Path(source), at)
+    if name:
+        _use(name)
     if name and source and not _file(folder, name).exists() and name not in _copying:
         _copying[name] = threading.Thread(target=work, name="prismo-past", daemon=True)
         _copying[name].start()
@@ -151,3 +165,71 @@ def add(out, path: Path, at: int) -> None:
     with path.open("rb") as f:
         f.seek(at)
         shutil.copyfileobj(f, out, LUMP)
+
+
+def tidy(folder: Path, *homes: Path) -> list:
+    """Delete the copies nobody needs, and say which. One goes only if no song kept in `homes` mentions it, nor one
+    that's been open since Prismo was, and there's a set there that has all of it, byte for byte. If anything can't be
+    read, or there's any doubt, they all stay."""
+    gone = []
+    try:
+        kept = {f: f.stem for f in folder.iterdir() if f.suffix in (".past", ".part") and clean(f.stem)}
+        if not kept:
+            return gone
+        files = {f for home in homes for f in _under(home) if folder not in f.parents}
+        mentioned = set().union(*map(_mentions, files))
+        kept = {f: name for f, name in kept.items() if name not in mentioned and name not in _used}
+        for path in sorted(f for f in files if f.suffix.lower() == ".prismo") if kept else ():
+            was = _stamp(path)
+            try:
+                at = split(path)[1]
+            except ValueError:
+                continue
+            name = None if at is None else _name(path, at)
+            for f in [f for f, n in kept.items() if n == name]:
+                if not _has_all(path, at, f):
+                    continue
+                with _lock:
+                    if name in _used or _stamp(path) != was:
+                        continue
+                    f.unlink()
+                gone.append(f.name)
+                del kept[f]
+    except (OSError, ValueError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
+        log.warning("history: not tidied: %s", exc)
+    return gone
+
+
+def _under(home: Path) -> list:
+    def stop(exc):
+        raise exc
+    return [Path(at) / name for at, _dirs, names in os.walk(home, onerror=stop) for name in names]
+
+
+def _stamp(path: Path) -> tuple:
+    s = path.stat()
+    return s.st_size, s.st_mtime_ns
+
+
+def _mentions(path: Path) -> set:
+    """What could be names of copies in a song, or in a song with its files. (Deleted and half-written ones too.)"""
+    texts = []
+    if path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(path) as z:
+            texts = [z.read(n) for n in z.namelist() if ".json" in n.lower()]
+    elif ".json" in path.name.lower():
+        texts = [path.read_bytes()]
+    return {m.decode() for t in texts for m in re.findall(rb"(?<![0-9a-f])[0-9a-f]{24}(?![0-9a-f])", t)}
+
+
+def _has_all(path: Path, at: int, copy: Path) -> bool:
+    """Whether a file has, from there on, all that's in a copy. One that was never finished is only the start of it."""
+    if copy.suffix == ".past" and copy.stat().st_size != path.stat().st_size - at:
+        return False
+    with path.open("rb") as a, copy.open("rb") as b:
+        a.seek(at)
+        while lump := b.read(LUMP):
+            if a.read(len(lump)) != lump:
+                return False
+            time.sleep(.005)             # the card's for the song that's playing first
+    return True

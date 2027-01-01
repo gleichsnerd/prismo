@@ -9,7 +9,9 @@ import math
 import time
 import tracemalloc
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 from playing import ROOT, Playing, render   # it says where the app is, so it comes first
 
@@ -113,6 +115,50 @@ class Daw(Playing):
         path.write_text(json.dumps({"version": doc.pop("version"), "history": {"saved": "eJw="}, **doc}, indent=2))
         self.assertEqual(set_reader.read(d, path), [])
         self.assertEqual(json.loads(set_writer.save(d, path)[0].read_text())["history"], {"saved": "eJw="})
+
+    def test_histories_nobody_needs_are_tidied_away(self):
+        d, home = self.d, Path(self.tmp.name)
+        tidy = lambda: past.tidy(d.past_dir, home, home)
+        later = mock.patch.object(past, "_used", set())          # as if Prismo had been closed and opened
+        path, _lost = set_writer.save(d, home / "a.prismo")
+        song = json.dumps(json.loads(path.read_text()), indent=2)
+        whole = song[:-2] + ',\n  "history": {\n    "saved": "' + "eJw=" * 1_000_000 + '"\n  }\n}'
+        path.write_text(whole)
+        set_reader.read(d, path)
+        copy = d.past_dir / f"{d.past}.past"
+        self.assertEqual(tidy(), [])                             # it's open
+        with later:
+            # A song has it: kept, deleted but in the trash, or in a bundle.
+            kept = home / "song.json"
+            kept.write_text(json.dumps(d.to_dict()))
+            self.assertEqual(tidy(), [])
+            (home / ".trash").mkdir()
+            kept = kept.rename(home / ".trash" / "1_song.json")
+            self.assertEqual(tidy(), [])
+            with zipfile.ZipFile(home / "b.zip", "w", zipfile.ZIP_DEFLATED) as z:
+                z.write(kept, "project.json")
+            kept.unlink()
+            self.assertEqual(tidy(), [])
+            (home / "b.zip").write_bytes(b"cut short")           # there's no telling
+            self.assertEqual(tidy(), [])
+            (home / "b.zip").unlink()
+            # Its set is gone, or isn't the same in the middle, where its name doesn't tell.
+            path.unlink()
+            self.assertEqual(tidy(), [])
+            middle = len(whole) - 2_000_000
+            path.write_text(whole[:middle] + "x" + whole[middle + 1:])
+            self.assertEqual(past._name(path, past.split(path)[1]), d.past)
+            self.assertEqual(tidy(), [])
+            self.assertTrue(copy.exists())
+            # It's all in the set, and no song's: this and what was left of another try can go.
+            path.write_text(whole)
+            copy.with_suffix(".part").write_bytes(copy.read_bytes()[:5000])
+            self.assertEqual(sorted(tidy()), [f"{d.past}.part", f"{d.past}.past"])
+            self.assertEqual(path.read_text(), whole)
+            # Opened again, it's copied again.
+            set_reader.read(d, path)
+            self.assertTrue(copy.exists())
+            self.assertEqual(tidy(), [])
 
     def test_the_effects_go_to_the_daw_and_back_as_they_are(self):
         d = self.d

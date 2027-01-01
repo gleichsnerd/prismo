@@ -54,6 +54,7 @@ def main() -> None:
     def ready():
         desk = load(app)
         app.reopen_last_project()
+        desk.tidy()
         import buttons  # noqa: F401 - so there's nothing left to wait for
         import pages  # noqa: F401
         return desk
