@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! Writing Wish: the list by the caret, its keys, and its colours.
+//! Writing Wish: the list by the caret, its keys, its colours and what's marked in it, and numbers that are dragged.
 
 use super::*;
 use iced::keyboard::key::Named;
-use iced::widget::text_editor::{Action, Content, Edit, Motion};
+use iced::widget::text_editor::{Action, Edit, Motion};
+use prismo_daw::ui::marks::Code;
 use prismo_daw::ui::writing::Pick;
 
 const SCRIPT: &str = "-- a bass line, and hats that come and go\nlocal bass = host.track(\"Bass\")\nseq.tempo(118)\n\n\
@@ -15,7 +16,7 @@ fn writing(words: &str) -> App {
     let mut app = App::new(Set::demo(), None, false);
     let _ = app.update(Message::SetTab(Tab::Script));
     app.panel = true;
-    app.editor = Content::with_text(SCRIPT);
+    app.editor = Code::with_text(SCRIPT);
     for _ in 0..7 {
         app.editor.perform(Action::Move(Motion::Down));
     }
@@ -108,5 +109,70 @@ fn how_it_looks() {
     picture(&app, "wish-suggests-sound");
     let _ = app.update(Message::Paper(true));
     picture(&app, "wish-suggests-paper");
+    let _ = app.update(Message::Paper(false));
+}
+
+/// Where a letter of the script is on the screen.
+fn letter(app: &App, line: usize, column: usize) -> Point {
+    let mut ui = Simulator::with_size(settings(), SIZE, app.view());
+    let page = ui.find(iced_test::selector::id("script")).expect("the script's there").bounds();
+    Point::new(page.x + 10.0 + (column as f32 + 0.5) * 7.8, page.y + 10.0 + (line as f32 + 0.5) * 16.9)
+}
+
+#[test]
+fn a_numbers_dragged() {
+    let mut app = writing("");
+    let there = letter(&app, 2, 11);
+    let by = |x: f32| Point::new(there.x + x, there.y);
+    // Two steps to the right, and then back past where it was.
+    let _ = drive(&mut app, |ui| drag(ui, there, by(24.0)));
+    assert!(app.editor.text().contains("seq.tempo(126)"), "{}", app.editor.text());
+    let _ = drive(&mut app, |ui| drag(ui, there, by(-24.0)));
+    assert!(app.editor.text().contains("seq.tempo(118)"), "{}", app.editor.text());
+    assert!(app.editor.selection().is_none());
+    // A press that goes nowhere puts the caret there, and beside a number it selects, as ever.
+    let made = drive(&mut app, |ui| click(ui, there));
+    assert!(!made.iter().any(|m| matches!(m, Message::TurnNumber(_))), "{made:?}");
+    assert_eq!(app.editor.cursor().position.line, 2);
+    let _ = drive(&mut app, |ui| drag(ui, letter_of(there, -9.0), by(0.0)));
+    assert!(app.editor.selection().is_some() && app.editor.text().contains("seq.tempo(118)"));
+    // Escape puts it back.
+    let _ = drive(&mut app, |ui| {
+        press(ui, there);
+        for p in [by(12.0), by(30.0)] {
+            ui.point_at(p);
+            ui.simulate([iced::Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+        }
+        let _ = ui.tap_key(Named::Escape);
+        release(ui, by(60.0));
+    });
+    assert!(app.editor.text().contains("seq.tempo(118)"), "{}", app.editor.text());
+}
+
+fn letter_of(p: Point, by: f32) -> Point {
+    Point::new(p.x + by * 7.8, p.y)
+}
+
+#[test]
+fn what_it_marks() {
+    let mut app = writing("t:ply(bass, \"c3\")");
+    let _ = app.update(Message::Suggest(Pick::Close));
+    app.look_over_here(false);
+    // As the thread that plays it would say.
+    let mut w = prismo_daw::script::runtime();
+    w.follow();
+    w.set_tracks(prismo_daw::script::tracks(&app.set));
+    w.run(&app.editor.text(), "script").unwrap();
+    let lit = w.tick(0.0, 4.0).into_iter().filter_map(|e| match e {
+        wish::Event::Note { beat, length, from: Some(place), .. } => {
+            Some(prismo_daw::script::Lit { from: beat, to: beat + length, place })
+        }
+        _ => None,
+    });
+    app.script_lights(lit.collect());
+    (app.playing, app.playhead) = (true, 3.1);
+    picture(&app, "wish-live");
+    let _ = app.update(Message::Paper(true));
+    picture(&app, "wish-live-paper");
     let _ = app.update(Message::Paper(false));
 }

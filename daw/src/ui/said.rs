@@ -49,6 +49,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "SetInstrument" | "NextSound" => "Change a track's sound",
         "ScriptBake" => "Turn code into clips",
         "ScriptRun" => "Run the code",
+        "TurnNumber" | "LookedOver" => "Turn a number in the code",
         "DeleteSelected" => "Delete what was chosen",
         "RemoveTrack" => "Delete a track",
         "AddTrack" => "Add a track",

@@ -51,8 +51,19 @@ note goes. Up and Down choose, and play a sound or a note as you come to it;
 Enter or Tab writes it, and Escape puts the list away. Ctrl+Space brings it up
 anywhere.
 
+Once you pause, a mistake is underlined and said under the code, with what to try.
+The script's run on a copy of the song to find them, so nothing happens to yours. A
+mistake in something that only happens now and then may not be met until it does.
+
+While the song plays, each note lights up where it's written. Drag a number from
+side to side to turn it, with Shift for finer steps, or hold Alt (Option on a Mac)
+and press Up or Down. If the script was running as it was, you hear it as it turns. One
+that adds clips, tracks or effects waits for Run, or it'd add them again each time.
+
 `src/code.rs` tells a line's words, numbers and text apart, and `src/suggest.rs`
-works out what fits, from the reference and from what the app says it has. Neither
+works out what fits, from the reference and from what the app says it has. `src/places.rs`
+finds where a note or a mistake is written, and `src/numbers.rs` says how far a
+number goes and in what steps. None of them
 runs any of the script or knows about Prismo's window, so another editor could
 use them.
 

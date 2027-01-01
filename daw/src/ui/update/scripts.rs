@@ -33,18 +33,42 @@ impl Next {
     }
 }
 
+/// Put a number in another's place in a line. False if there isn't one there any more.
+pub(in crate::ui) fn replaced(code: &mut marks::Code, line: usize, at: std::ops::Range<usize>, to: &str) -> bool {
+    use iced::widget::text_editor::{Action, Cursor, Edit, Position};
+    let there = code.line(line).is_some_and(|l| l.text.get(at.clone()).is_some_and(|n| n.parse::<f64>().is_ok()));
+    if there {
+        let place = |column| Position { line, column };
+        code.move_to(Cursor { position: place(at.end), selection: Some(place(at.start)) });
+        code.perform(Action::Edit(Edit::Paste(Arc::new(to.to_string()))));
+    }
+    there
+}
+
 impl App {
     pub(super) fn scripts_message(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::ClipWish => self.write_clip_as_wish(),
+            Message::ClipWish => {
+                self.write_clip_as_wish();
+                // (Which finds where its notes are in it, too.)
+                if self.clip_wish {
+                    return self.look_now(true);
+                }
+            }
             Message::ClipCode(a) => {
                 let how = Next::after(&a);
+                let edit = a.is_edit();
                 self.clip_code.perform(a);
                 self.suggest_next(true, how);
+                if edit {
+                    return self.code_changed(true);
+                }
             }
             Message::ClipRun(again) => {
                 self.suggest = None;
+                self.turning_forgotten();
                 self.run_clip_script(again);
+                return self.look_now(true);
             }
             Message::SaveWish(src) => return self.save_script(src),
             Message::UseScript(src) => self.use_script(src),
@@ -52,14 +76,22 @@ impl App {
             Message::WishFile(p) => self.open_script(p),
             Message::ScriptEdit(action) => {
                 let how = Next::after(&action);
+                let edit = action.is_edit();
                 self.edit_script(action);
                 self.suggest_next(false, how);
+                if edit {
+                    return self.code_changed(false);
+                }
             }
             Message::Suggest(pick) => return self.pick_suggestion(pick),
             Message::ScriptRun => {
                 self.suggest = None;
                 self.run_script();
+                return self.look_now(false);
             }
+            Message::LookOver(clip, changes) => return self.look_over(clip, changes),
+            Message::LookedOver(clip, looked) => return self.looked_over(clip, looked),
+            Message::TurnNumber(turn) => return self.turn_number(turn),
             Message::ScriptStop => self.stop_script(),
             Message::ScriptBake => self.bake_script(),
             Message::CodeLine(clip, line) => return self.go_to_line(clip, line),
@@ -181,9 +213,10 @@ impl App {
             self.set.script = self.editor.text();
             self.dirty = true;
         }
+        let look = self.code_changed(s.clip);
         // What goes in its brackets is next.
         self.look_for_next(s.clip, false);
-        if s.heard { self.update(Message::Hear(None)) } else { Task::none() }
+        if s.heard { Task::batch([look, self.update(Message::Hear(None))]) } else { look }
     }
 
     fn write_clip_as_wish(&mut self) {
@@ -197,15 +230,16 @@ impl App {
                 "-- `here` is this clip's track; t its cursor\nt:steps(here, \"c3 ~ e3 g3 ~ c4 ~ g3\")\nif t:chance(0.5) then t:at(3):play(here, \"b3\", {len = 0.5}) end".into()
             }
         });
-        self.clip_code = iced::widget::text_editor::Content::with_text(&code);
+        self.clip_code = marks::Code::with_text(&code);
+        self.code_replaced(true);
     }
 
     fn run_clip_script(&mut self, again: bool) {
         let Some((t, c)) = self.open_clip().map(|(t, c)| (t.id, c.clone())) else { return };
         self.clip_round = if again { self.clip_round + 1 } else { 0 };
         let code = self.clip_code.text();
-        match crate::script::clip_notes(&self.set, t, &code, c.extent(), self.clip_round) {
-            Ok((notes, amiss)) => {
+        match crate::script::write_clip(&self.set, t, &code, c.extent(), self.clip_round) {
+            Ok(crate::script::Written { notes, amiss, .. }) => {
                 let n = notes.len();
                 self.edit(|s| {
                     if let Some(cl) = s.clip_mut(c.id) {
@@ -214,7 +248,7 @@ impl App {
                     }
                 });
                 self.notes.clear();
-                self.clip_trouble = amiss;
+                self.clip_trouble = amiss.into_iter().next();
                 self.status = if n == 1 { "Wish wrote 1 note".into() } else { format!("Wish wrote {n} notes") };
             }
             Err(e) => {
@@ -238,7 +272,8 @@ impl App {
 
     fn use_script(&mut self, src: String) {
         self.edit(|s| s.script = src.clone());
-        self.editor = iced::widget::text_editor::Content::with_text(&src);
+        self.editor = marks::Code::with_text(&src);
+        self.code_replaced(false);
         self.script_trouble = None;
         self.tab = Tab::Script;
     }
@@ -300,7 +335,13 @@ impl App {
             });
             self.status = "It plays Drums and Bass, so they've been added. Press Play".into();
         }
-        let src = self.set.script.clone();
+        self.turning_forgotten();
+        self.send_script(self.set.script.clone());
+    }
+
+    /// Have it run, by the thread its loops play from.
+    pub(in crate::ui) fn send_script(&mut self, src: String) {
+        self.script_is(src.clone());
         match &self.script {
             Some(s) => {
                 let _ = s.tx.send(crate::script::ToScript::Set(Arc::new(self.set.clone())));
@@ -323,6 +364,11 @@ impl App {
 
     /// What a script's said, in the console. The first thing that's wrong is put by the code, too.
     pub(in crate::ui) fn hear_script(&mut self, said: Vec<Said>) {
+        let mut said = said;
+        if self.by_turning().is_some() {
+            // It's run many times over.
+            said.retain(|s| !matches!(s, Said::Words(w) if w.starts_with("Ran it")));
+        }
         for s in &said {
             if let Said::Trouble(t) = s
                 && t.line.is_some()
@@ -354,6 +400,7 @@ impl App {
         self.tell_scripts(|| crate::script::ToScript::Stop);
         self.status = if self.loops.is_empty() { "No loops are playing" } else { "The loops have stopped" }.into();
         self.loops.clear();
+        self.script_is(String::new());
     }
 
     fn bake_script(&mut self) {

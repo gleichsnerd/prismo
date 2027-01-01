@@ -254,6 +254,9 @@ end
 
 local own_pattern = {}
 
+-- what each list of steps was read from, and where in it each step is
+local written = setmetatable({}, {__mode = "k"})
+
 local function list_of(t, fn)
   if type(t) == "string" then __fail(fn .. " works on a list, and this is text", "pattern.parse turns it into one") end
   if type(t) ~= "table" then __fail(fn .. " works on a list, and this is " .. shown(t)) end
@@ -296,7 +299,8 @@ function own_pattern.parse(s)
   if type(s) ~= "string" then __fail("Steps are text, and this is " .. shown(s), 'For example: "c3 ~ e3 g3"') end
   local pos = 1
   local function list(close)
-    local out = {}
+    local out, at = {}, {}
+    written[out] = {text = s, at = at}
     while true do
       local _, e = s:find("^%s*", pos); pos = e + 1
       local c = s:sub(pos, pos)
@@ -312,6 +316,7 @@ function own_pattern.parse(s)
         out[#out + 1] = list(true)
       else
         local tok = s:match("^[^%s%[%]]+", pos)
+        at[#out + 1] = pos - 1
         pos = pos + #tok
         if tok == "~" or tok == "." then out[#out + 1] = false
         elseif tok:match("^[-_xX*]+$") then
@@ -339,7 +344,7 @@ function cursor:play(track, k, opts)
     if type(x) == "table" then
       for _, y in ipairs(x) do go(y) end
     else
-      __note(name, self.pos + (opts.at or 0), key(x), opts.vel or 0.8, opts.len or 0.25)
+      __note(name, self.pos + (opts.at or 0), key(x), opts.vel or 0.8, opts.len or 0.25, 0, x)
     end
   end
   go(k)
@@ -393,11 +398,12 @@ function cursor:steps(track, pat, opts)
   opts = options(opts, "t:steps", {"len", "vel", "over"})
   local function go(list, start, span)
     local step = span / #list
+    local from = written[list]
     for i, x in ipairs(list) do
       local at = start + (i - 1) * step
       if type(x) == "table" then go(x, at, step)
       elseif x then
-        __note(name, at, key(x), opts.vel or 0.8, (opts.len or 0.9) * step)
+        __note(name, at, key(x), opts.vel or 0.8, (opts.len or 0.9) * step, 1, from and from.text or x, from and from.at[i])
       end
     end
   end
@@ -406,13 +412,13 @@ function cursor:steps(track, pat, opts)
 end
 -- a euclidean rhythm on one key across the period
 function cursor:euclid(track, k, hits, steps, opts)
-  local name = player(track)
+  local name, note = player(track), k
   k = key(k)
   opts = options(opts, "t:euclid", {"rotate", "len", "vel", "over"})
   local p = pattern.euclid(hits, steps, opts.rotate)
   local step = (opts.over or self.period) / steps
   for i, on in ipairs(p) do
-    if on then __note(name, self.pos + (i - 1) * step, k, opts.vel or 0.8, (opts.len or 0.5) * step) end
+    if on then __note(name, self.pos + (i - 1) * step, k, opts.vel or 0.8, (opts.len or 0.5) * step, 2, note) end
   end
   return self
 end
@@ -450,7 +456,7 @@ function own_seq.loop(name, opts, fn)
   if l.next and (l.every ~= every or l.offset ~= offset) then
     l.next = math.ceil((l.next - offset) / every - 1e-9) * every + offset
   end
-  l.fn, l.every, l.offset = fn, every, offset
+  l.fn, l.every, l.offset, l.source = fn, every, offset, __source()
   if not old then
     order[#order + 1] = name
     l.next = nil -- placed on the grid at the next tick
@@ -485,25 +491,25 @@ function own_seq.__tick(from, to)
       if l.next == nil or l.next < from - l.every then
         l.next = math.ceil((from - l.offset) / l.every - 1e-9) * l.every + l.offset
       end
-      local function turn(fn)
-        __begin()
+      local function turn(fn, source)
+        __begin(source)
         return caught(fn, __caught, setmetatable({start = l.next, pos = l.next, period = l.every, n = l.n, name = name}, Cursor))
       end
       local guard = 0
       -- (it may stop itself, or start again under its own name)
       while loops[name] == l and l.next < to and guard < 4096 do
         local so_far = __mark()
-        local ok, err = turn(l.fn)
+        local ok, err = turn(l.fn, l.source)
         if ok then
-          l.good = l.fn
+          l.good, l.good_source = l.fn, l.source
         else
           local before = l.good ~= l.fn and l.good or nil
           local endless = __tell(err, name, before ~= nil)
           -- keep playing the last good version
           if before then
             __rewind(so_far)
-            l.fn = before
-            turn(before)
+            l.fn, l.source = before, l.good_source
+            turn(before, l.source)
           elseif endless then
             own_seq.stop(name)
             break
@@ -1390,6 +1396,15 @@ function own_host.command(name) __call("command", name_of(name, "A command", 'ho
 function own_host.marker(name, beat)
   local example = 'host.marker("Drop", 16)'
   __call("marker", name_of(name, "A part's name", example), number(beat, "Where a part starts", example))
+end
+function own_host.remove_marker(name)
+  __call("remove_marker", name_of(name, "A part's name", 'host.remove_marker("Drop")'))
+end
+
+-- the song as if it were new, and no loops going
+function own_host.clear()
+  own_seq.stop()
+  __call("clear")
 end
 function own_host.tempo(bpm) __call("tempo", above(bpm, 0, "The tempo", "host.tempo(120)")) end
 

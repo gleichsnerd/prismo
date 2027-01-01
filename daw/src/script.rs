@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use rtrb::Producer;
 use wish::{
-    Call, ClipInfo, EffectInfo, Event, Inside, Kept, Knob, LookIn, Names, NoteInfo, ParamInfo, Runtime, Said,
+    Call, ClipInfo, EffectInfo, Event, Inside, Kept, Knob, LookIn, Names, NoteInfo, ParamInfo, Place, Runtime, Said,
     TrackInfo, Trouble,
 };
 
@@ -68,6 +68,16 @@ pub enum FromScript {
     Log(Whose, Vec<Said>),
     Loops(Whose, Vec<String>),
     Answer(Answer),
+    /// What's about to be played, for the code to show. (Only for the song's own.)
+    Lit(Vec<Lit>),
+}
+
+/// A note that's played from a place in a script, and when.
+#[derive(Clone, Debug)]
+pub struct Lit {
+    pub from: f64,
+    pub to: f64,
+    pub place: Place,
 }
 
 /// What came of an agent's script.
@@ -250,7 +260,7 @@ fn player<'a>(set: &'a Set, name: &str) -> Option<&'a crate::model::Track> {
 fn resolve(set: &Set, e: &Event) -> Option<Played> {
     let find = |name: &str| set.tracks.iter().find(|t| t.name == name);
     match e {
-        Event::Note { track, beat, key, velocity, length } => Some(Played::Note {
+        Event::Note { track, beat, key, velocity, length, .. } => Some(Played::Note {
             track: player(set, track)?.id,
             beat: *beat,
             key: *key,
@@ -385,6 +395,9 @@ fn start(
         .name("wish".into())
         .spawn(move || {
             let mut w = runtime();
+            if whose == Whose::Own {
+                w.follow();
+            }
             let mut set = Arc::new(Set::default());
             let mut asked = Asked::default();
             let lookahead = 0.12; // seconds
@@ -438,15 +451,21 @@ fn start(
                         let per_second = crate::time::tempo_at(&set, beat) / 60.0;
                         let round = (set.looping && set.loop_end > set.loop_start && !set.punch)
                             .then_some((set.loop_start, set.loop_end));
+                        let mut lit = vec![];
                         for piece in asked.next(beat, lookahead * per_second, 0.03 * per_second, round) {
                             if piece.afresh {
                                 w.seek(piece.from);
                             }
                             for e in w.tick(piece.from, piece.to) {
-                                if let Some(p) = resolve(&set, &e) {
-                                    play(Some(p));
+                                let Some(p) = resolve(&set, &e) else { continue };
+                                play(Some(p));
+                                if let Event::Note { beat, length, from: Some(place), .. } = e {
+                                    lit.push(Lit { from: beat, to: beat + length, place });
                                 }
                             }
+                        }
+                        if !lit.is_empty() {
+                            let _ = to_ui.send(FromScript::Lit(lit));
                         }
                     }
                 }
@@ -1004,7 +1023,17 @@ pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
                 }
                 _ => problems.push(format!("{kind} can't be put on {n}")),
             },
+            Call::Clear => crate::edit::clean_slate(set),
+            Call::RemoveMarker(n) => {
+                let were = set.markers.len();
+                set.markers.retain(|m| m.name != *n);
+                if set.markers.len() == were {
+                    problems.push(format!("There's no part called {n}"));
+                }
+            }
             Call::Marker(n, b) => {
+                // One that's there already is given the name: two in one place can't be told apart.
+                set.markers.retain(|m| (m.beat - b).abs() > 1e-6);
                 set.markers.push(Marker { beat: *b, name: n.clone() });
                 set.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
             }
@@ -1015,24 +1044,29 @@ pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
     problems
 }
 
+/// What a clip written as Wish came to.
+#[derive(Clone, Debug, Default)]
+pub struct Written {
+    pub notes: Vec<Note>,
+    /// Where in the code each of them is, beside `notes`.
+    pub places: Vec<Option<Place>>,
+    /// Whatever's wrong that didn't stop it.
+    pub amiss: Vec<Trouble>,
+}
+
 /// A clip written as Wish: `code` is the body of a loop as long as the clip, `t` its cursor;
 /// what it plays on `track` becomes the clip's notes. `round` picks which time round (each one
-/// rolls its chances again). With the notes, whatever's amiss that didn't stop them.
-pub fn clip_notes(
-    set: &Set,
-    track: u64,
-    code: &str,
-    length: f64,
-    round: u32,
-) -> Result<(Vec<Note>, Option<Trouble>), Trouble> {
+/// rolls its chances again).
+pub fn write_clip(set: &Set, track: u64, code: &str, length: f64, round: u32) -> Result<Written, Trouble> {
     let mut w = runtime();
+    w.follow();
     show(&mut w, Arc::new(set.clone()));
     let here = set.track(track).map(|t| t.name.clone()).unwrap_or_default();
     // By itself first, so that what's said of it is about what was written and no more. And then
     // what's put round it is on its first line, so that the lines are counted as they're seen.
     w.check(code, "clip")?;
-    let src = format!("local here = {here:?} seq.loop(\"clip\", {{every = {length}}}, function(t) {code}\nend)");
-    w.run(&src, "clip")?;
+    let before = format!("local here = {here:?} seq.loop(\"clip\", {{every = {length}}}, function(t) ");
+    w.run(&format!("{before}{code}\nend)"), "clip")?;
     let _ = w.take_calls();
     w.seek(0.0);
     let from = round as f64 * length;
@@ -1040,20 +1074,99 @@ pub fn clip_notes(
         let _ = w.tick(0.0, from);
     }
     let events = w.tick(from, from + length);
-    let said = w.take_log().into_iter().find_map(|s| if let Said::Trouble(t) = s { Some(t) } else { None });
-    if said.as_ref().is_some_and(|t| t.within.is_some()) {
-        return Err(said.map(|t| Trouble { within: None, ..t }).unwrap_or_default());
+    let mut amiss: Vec<Trouble> = troubles(w.take_log());
+    if let Some(i) = amiss.iter().position(|t| t.within.is_some()) {
+        return Err(Trouble { within: None, ..amiss.swap_remove(i) });
     }
-    let mut notes = vec![];
+    let source: Arc<str> = code.into();
+    // (What's put before it isn't there to be seen.)
+    let seen = |p: &Place| {
+        let cut = if p.line == 0 { before.len() } else { 0 };
+        let at = p.at.start.checked_sub(cut)?..p.at.end - cut;
+        Some(Place { source: source.clone(), line: p.line, at })
+    };
+    let mut all = Written { amiss, ..Written::default() };
     for e in &events {
         if let Some(Played::Note { track: t, beat, key, velocity, length: len }) = resolve(set, e)
             && t == track
             && beat - from < length
         {
-            notes.push(Note { key, start: beat - from, length: len, velocity, ..Default::default() });
+            all.notes.push(Note { key, start: beat - from, length: len, velocity, ..Default::default() });
+            all.places.push(if let Event::Note { from: Some(p), .. } = e { seen(p) } else { None });
         }
     }
-    Ok((notes, said))
+    Ok(all)
+}
+
+fn troubles(said: Vec<Said>) -> Vec<Trouble> {
+    said.into_iter().filter_map(|s| if let Said::Trouble(t) = s { Some(t) } else { None }).collect()
+}
+
+/// What running a script would come to, without running it on the song.
+#[derive(Clone, Debug, Default)]
+pub struct LookedOver {
+    pub amiss: Vec<Trouble>,
+    /// It can be run over and over, as a number in it is turned: all it asks for is that things be set, and to the
+    /// same each time.
+    pub again: bool,
+}
+
+/// Look a script over as it's written: on a copy of the song, for long enough to have been through what its loops
+/// do now and then. `running` are the song's loops, which a script may stop without having started them.
+pub fn look_over(set: &Set, source: &str, running: &[String]) -> LookedOver {
+    /// How far its loops are followed, a bit at a time, and for how long at the most.
+    const BEATS: usize = 64;
+    const LONG: Duration = Duration::from_millis(500);
+    let mut w = runtime();
+    let mut song = set.clone();
+    show(&mut w, Arc::new(song.clone()));
+    let ran = w.run(source, "script");
+    let (calls, mut made) = (w.take_calls(), Made::new());
+    let mut again = ran.is_ok();
+    if ran.is_ok() {
+        apply(&mut song, &calls, &mut made);
+        w.made(&newly_made(&calls, &made));
+        show(&mut w, Arc::new(song));
+        w.seek(0.0);
+        let began = std::time::Instant::now();
+        for beat in (0..BEATS).step_by(4) {
+            w.tick(beat as f64, beat as f64 + 4.0);
+            if began.elapsed() > LONG {
+                break;
+            }
+        }
+    }
+    let mut amiss = troubles(w.take_log());
+    amiss.extend(ran.err());
+    let stops = |t: &Trouble| running.iter().any(|l| t.what == format!("There's no loop called {l} to stop"));
+    amiss.retain(|t| !stops(t));
+    if again && !calls.is_empty() {
+        let _ = w.take_calls();
+        again = calls.iter().all(only_sets) && w.run(source, "script").is_ok() && w.take_calls() == calls;
+    }
+    LookedOver { again: again && amiss.is_empty(), amiss }
+}
+
+/// Whether it's the same done twice as done once.
+fn only_sets(c: &Call) -> bool {
+    use Call as C;
+    matches!(
+        c,
+        C::Tempo(..)
+            | C::Volume(..)
+            | C::Pan(..)
+            | C::Shift(..)
+            | C::Mute(..)
+            | C::Solo(..)
+            | C::Instrument(..)
+            | C::Patch(..)
+            | C::Param(..)
+            | C::Knob(..)
+            | C::EffectOn(..)
+            | C::Automate(..)
+            | C::Send(..)
+            | C::MotionKnob(..)
+    )
 }
 
 /// Run a script against a set and write what its loops play from `from` to `to` into clips
@@ -1193,6 +1306,10 @@ mod tests {
         }
         assert!(heard > 0.01, "the loop's kick plays: {heard}");
         let _ = t;
+        // And the window's told what's being played, for the code to show.
+        let lit = script.rx.try_iter().find_map(|m| if let FromScript::Lit(l) = m { Some(l) } else { None });
+        let place = &lit.expect("it's been said")[0].place;
+        assert_eq!((place.line, &place.source[place.at.clone()]), (0, "36"));
     }
 
     #[test]

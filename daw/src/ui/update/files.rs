@@ -190,12 +190,9 @@ impl App {
     }
 
     fn use_opened(&mut self, path: PathBuf, text: &str) -> Task<Message> {
-        match crate::model::open(text) {
-            Ok((s, mut past)) => {
+        match song_and_past(&path, text) {
+            Ok((s, past)) => {
                 remember(&path);
-                if past.versions.list().is_empty() {
-                    past.versions = versions_beside(&path);
-                }
                 let (had, more) = (self.dirty, !past.undo.is_empty());
                 let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
                 let backup = backup_of(&path);
@@ -265,8 +262,16 @@ impl App {
                 return Task::none();
             }
         };
-        // A saved version opens as the set it belongs to.
+        // A version from beside a song opens as the song it belongs to, gone back to then.
         if let Some(of) = version_owner(&p) {
+            let song = std::fs::read_to_string(&of).ok().filter(|t| Set::from_json(t).is_ok());
+            if let (Some(song), Ok(then)) = (song, Set::from_json(&text)) {
+                let task = self.update(Message::Opened(Some((of, song))));
+                let was = self.set.sounds.clone();
+                self.edit(|s| *s = then);
+                self.after_history();
+                return Task::batch([task, self.sounds_since(&was)]);
+            }
             return self.update(Message::Opened(Some((of, text))));
         }
         // A damaged song opens as it was at the last save that can be read.
@@ -496,9 +501,11 @@ impl App {
         self.capture_all_compared();
         if let Some(s) = self.history.undo(&self.to_keep(self.set.clone())) {
             let seen = self.notes_seen();
+            let code = self.clip_script();
             let was = std::mem::replace(&mut self.set, s).sounds;
             self.dirty = true;
             self.after_history();
+            self.clip_code_follows(code);
             self.follow_notes(seen);
             if self.history.undid_to(&mut self.path, &mut self.versions) {
                 return self.back_in_song();
@@ -523,9 +530,11 @@ impl App {
         self.capture_all_compared();
         if let Some(s) = self.history.redo(&self.to_keep(self.set.clone())) {
             let seen = self.notes_seen();
+            let code = self.clip_script();
             let was = std::mem::replace(&mut self.set, s).sounds;
             self.dirty = true;
             self.after_history();
+            self.clip_code_follows(code);
             self.follow_notes(seen);
             if self.history.redid_to(&mut self.path, &mut self.versions) {
                 return self.back_in_song();

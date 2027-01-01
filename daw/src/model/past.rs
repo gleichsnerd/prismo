@@ -274,3 +274,36 @@ pub fn written(song: &Set, versions: &Versions, (undo, redo): &(Vec<Line>, Vec<L
     }
     out + "\n  }\n}"
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_let_go_of_but_for_those_with_names() {
+        let (mut v, mut s) = (Versions::default(), Set::demo());
+        for i in 0..MOST as u64 * 2 {
+            s.tempo = 60.0 + i as f64;
+            s.tracks[i as usize % 3].volume = -(i as f32) / 10.0;
+            v.add(&s, i, i % 2 == 1);
+            v.add(&s, i + 1000, false);
+            if i % 10 == 3 {
+                v.name(v.list().len() - 1, " Kept ");
+            }
+        }
+        let bare = v.list().iter().filter(|x| x.name.is_empty()).count();
+        assert!((MOST - 1..=MOST).contains(&bare) && v.list().len() == bare + 10, "{bare}");
+        let text = written(&s, &v, &Default::default());
+        let (again, past) = open(&text).unwrap();
+        assert!(again == s && past.versions.list() == v.list());
+        for (i, x) in v.list().iter().enumerate() {
+            assert_eq!(past.versions.song(i).unwrap().tempo, 60.0 + x.when as f64);
+            assert_eq!((x.agent, x.when % 10 == 3), (x.when % 2 == 1, x.name == "Kept"));
+        }
+        // A version's a line, and a short one.
+        let long = text.lines().filter(|l| l.contains("\"when\"")).map(str::len).max().unwrap();
+        assert!(long < 400, "{long}");
+        assert!(text.len() < s.to_json().len() * 2);
+        assert_eq!(salvage(&text).unwrap(), (s, MOST as u64 * 2 - 1));
+    }
+}

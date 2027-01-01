@@ -331,3 +331,33 @@ fn it_plays_in_silence() {
     let _ = app.request(Ask::Stop);
     assert!(!app.playing);
 }
+
+/// A clean slate leaves nothing of the song but its name and its script, and is one step back.
+#[test]
+fn a_clean_slate() {
+    let mut app = app();
+    let a = wish(
+        &mut app,
+        "host.marker('Drop', 8) host.marker('Out', 16) host.time_signature('3/4', 3)
+         host.track('Master'):device('limiter') host.track('Master').volume = -3",
+    );
+    assert!(a.ok, "{a:?}");
+    app.set.script = "-- mine".into();
+    app.set.swing = 0.5;
+    let before = app.set.clone();
+    let steps = app.history.names().count();
+    let a = wish(&mut app, "host.clear() host.tempo(90) host.marker('New', 0) host.add('Bass', 'Kit')");
+    assert!(a.ok, "{a:?}");
+    let s = &app.set;
+    assert_eq!((s.tracks.len(), s.markers.len(), s.meters.len(), s.tempo, s.swing), (1, 1, 0, 90.0, 0.0));
+    assert!(s.master.devices.is_empty() && s.master.volume == 0.0);
+    assert!(s.name == before.name && s.script == "-- mine");
+    assert!(before.track(s.tracks[0].id).is_none());
+    assert_eq!(app.history.names().count(), steps + 1);
+    assert!(app.request(Ask::Undo).ok);
+    assert_eq!(app.set, before);
+    // One marker by itself, and one given another name.
+    assert!(wish(&mut app, "host.remove_marker('Drop') host.marker('End', 16)").ok);
+    assert_eq!(app.set.markers.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["End"]);
+    assert!(why(&wish(&mut app, "host.remove_marker('Drop')")).contains("no part called Drop"));
+}

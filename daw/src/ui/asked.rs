@@ -436,8 +436,9 @@ impl App {
         if calls.is_empty() {
             return;
         }
+        let turned = self.turned_since();
         self.step_done();
-        let since = self.history.mark();
+        let since = turned.unwrap_or(self.history.mark());
         // What a command sets going has never been waited for here.
         let problems = self.do_calls(&calls, Whose::Own, false, &mut vec![]);
         self.history.as_one(since);
@@ -486,6 +487,7 @@ impl App {
                 FromScript::Log(Whose::Agent, l) => self.agent.hear(l.iter().map(Said::to_string)),
                 FromScript::Loops(Whose::Own, l) => self.loops = l,
                 FromScript::Loops(Whose::Agent, l) => self.agent.loops = l,
+                FromScript::Lit(l) => self.script_lights(l),
                 // One that was given up on.
                 FromScript::Answer(_) => {}
             }
@@ -648,6 +650,66 @@ impl App {
             "missing": self.lost,
             "last_done": self.history.names().next(),
         })
+    }
+
+    /// Save the song that's open in the window for an agent, as Save and Save as do: to its own file, or to a new one
+    /// that's its own from then on. Never over another song, and it's kept as a version. Where it went.
+    pub(super) fn save_for_agent(&mut self, to: Option<&str>) -> Result<PathBuf, Wrong> {
+        if self.recording {
+            return Err(Wrong::new("Something's being recorded", Some("Save once it's finished")));
+        }
+        let own = self.path.clone();
+        let beside = own.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        let to = match to {
+            None => own.clone().ok_or_else(|| {
+                Wrong::new(
+                    "It's a new song, with no file yet",
+                    Some("Say where to, as a whole path. Ask them if you don't know"),
+                )
+            })?,
+            Some(to) => {
+                let home = to.strip_prefix("~/").and_then(|p| Some(PathBuf::from(std::env::var_os("HOME")?).join(p)));
+                let to = project_path(home.unwrap_or_else(|| to.into()));
+                match &beside {
+                    _ if to.is_absolute() => to,
+                    Some(dir) => dir.join(to),
+                    None => {
+                        let hint = "Start from / or ~/. The song has no folder yet for it to go in";
+                        return Err(Wrong::new("That isn't a whole path", Some(hint)));
+                    }
+                }
+            }
+        };
+        if own.as_ref() == Some(&to) {
+            let there = std::fs::read_to_string(&to).ok();
+            if there.as_deref().and_then(|t| Set::from_json(t).ok()).is_some_and(|was| self.is_another(&was)) {
+                let hint = "Save it to a new file, with a name for the new song. If the old one isn't wanted, they can press \
+                            Save themselves";
+                return Err(Wrong::new(
+                    "This would write over another song: nothing that's in the file is left",
+                    Some(hint),
+                ));
+            }
+        } else if to.exists() {
+            let hint = "Give it another name. Only the song's own file can be written over";
+            return Err(Wrong::new(format!("There's a file at {} already", to.display()), Some(hint)));
+        } else if let Some(from) = beside.filter(|d| Some(d.as_path()) != to.parent()) {
+            // A recording beside the song is written without its folder, and this is another.
+            self.quietly(|s| {
+                for s in &mut s.sounds {
+                    s.path = resolve(&from, &s.path).to_string_lossy().into_owned();
+                }
+            });
+        }
+        self.dirty = true;
+        self.write_by(to.clone(), true);
+        // (If it couldn't be, that's what it says.)
+        if self.dirty { Err(Wrong::new(self.status.clone(), None)) } else { Ok(to) }
+    }
+
+    /// Whether nothing of a song is left in this one.
+    fn is_another(&self, was: &Set) -> bool {
+        !was.tracks.is_empty() && !was.tracks.iter().any(|t| self.set.track(t.id).is_some())
     }
 
     /// Write the song to a new file, and never over one that's there. Where it goes.

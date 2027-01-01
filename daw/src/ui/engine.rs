@@ -497,6 +497,7 @@ impl App {
         self.trips();
         self.hear_bluetooth(&mut incoming);
         self.see_to_agents();
+        self.lights_tick();
         self.grid_tick();
         if !incoming.is_empty() {
             for m in incoming {

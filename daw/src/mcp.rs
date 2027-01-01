@@ -28,8 +28,9 @@ const ABOUT: &str = "Prismo is a music program, and one song is open in it. To m
 tools and not the prismo command, which only makes files. Read the song before changing it. Change it \
 by running Wish, a small language for music based on Lua: read wish_reference first, and try code with check_wish. \
 Each change is one step in Undo, and one that goes wrong changes nothing. report says what the song sounds like, by \
-measuring it: whoever's song it is has the last word on whether it's any good. Saving over a song, opening, exporting \
-and recording are left to them.";
+measuring it: whoever's song it is has the last word on whether it's any good. For a clean slate run \
+host.clear(), and don't remove the tracks one by one. Save when they ask you to. Opening, exporting and recording are \
+left to them.";
 
 /// A request, and where its answer's to go.
 pub struct Asked {
@@ -341,11 +342,16 @@ const TOOLS: &[Kind] = &[
         reads: true,
     },
     Kind {
-        name: "save_as_new",
+        name: "save",
         does: "save",
-        about: "Save the song to a new file. It never writes over one that's there, and it can't be done while the song \
-                is open in Prismo's window: whoever's song it is saves it there.",
-        takes: &[("to", "string!", "Where to, ending in .prismo.")],
+        about: "Save the song, when they've asked for it to be saved. With no `to` it goes to its own file, as their Save \
+                does. With `to` it goes to a new file, which is the song's own from then on; it never writes over another \
+                song. After a clean slate it needs a new file. A song that was opened with no window always needs `to`.",
+        takes: &[(
+            "to",
+            "string",
+            "A new file, ending in .prismo: a whole path, or a name to go beside the song's file.",
+        )],
         reads: false,
     },
 ];

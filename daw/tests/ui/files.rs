@@ -83,7 +83,7 @@ fn projects_and_scripts_have_files_of_their_own() {
     let mut names: Vec<_> =
         std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     names.sort();
-    assert_eq!(names, ["Tune no. 2.prismo", "Tune no. 2.prismo.versions", "old.json", "old.json.versions"]);
+    assert_eq!(names, ["Tune no. 2.prismo", "old.json"], "and nothing beside them");
     // Both open, however they come.
     for p in [made, dir.join("old.json")] {
         let mut app = App::new(Set::default(), None, false);
@@ -521,5 +521,122 @@ fn tracks_from_another_song() {
     std::fs::write(&file, "nonsense").unwrap();
     wait(&mut app, Message::BringFrom(file));
     assert!(app.bringing.is_none() && app.status.starts_with("Couldn't read it"), "{}", app.status);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Its saves and what there is to undo are in a song's own file, and go where it goes.
+#[test]
+fn a_song_keeps_its_history() {
+    let dir = std::env::temp_dir().join(format!("prismo-history-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (first, moved) = (dir.join("song.prismo"), dir.join("moved.prismo"));
+    let louder = |app: &mut App, db: f32| {
+        let _ = app.update(Message::Volume(app.set.tracks[0].id, db));
+        let _ = app.update(Message::Released);
+    };
+    let volume = |app: &App| app.set.tracks[0].volume;
+    let mut app = App::new(Set::demo(), None, false);
+    let began = volume(&app);
+    louder(&mut app, -20.0);
+    let _ = app.update(Message::Saved(Some(first.clone())));
+    let _ = app.update(Message::Save);
+    louder(&mut app, -30.0);
+    louder(&mut app, -40.0);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::Save);
+    let _ = app.update(Message::SetTab(Tab::History));
+    drive(&mut app, |ui| assert!(ui.find("Name it").is_ok() && ui.find("Go back").is_ok()));
+    let _ = app.update(Message::NameVersion(0, "The quiet one".into()));
+    assert!(app.status.starts_with("Named"));
+    let _ = app.update(Message::Save);
+    std::fs::rename(&first, &moved).unwrap();
+
+    // Opened anywhere, there's all there was to undo, and to redo.
+    let open = |p: &std::path::Path| {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::OpenPath(p.to_path_buf()));
+        app
+    };
+    let mut app = open(&moved);
+    assert_eq!(volume(&app), -30.0);
+    let _ = app.update(Message::Redo);
+    assert_eq!(volume(&app), -40.0);
+    let names = app.history_names();
+    for was in [-30.0, -20.0, began] {
+        let _ = app.update(Message::Undo);
+        assert_eq!(volume(&app), was, "{names:?}: {}", app.status);
+    }
+    // Under that's what was open before it.
+    let _ = app.update(Message::Undo);
+    assert!(app.set.tracks.is_empty() && app.path.is_none());
+    for _ in 0..4 {
+        let _ = app.update(Message::Redo);
+    }
+    assert_eq!((volume(&app), app.path.as_deref()), (-40.0, Some(moved.as_path())));
+    // So it is for a song that's started with, and after another save.
+    let _ = app.update(Message::Save);
+    let set = Set::from_json(&std::fs::read_to_string(&moved).unwrap()).unwrap();
+    let mut app = App::new(set, Some(moved.clone()), false);
+    let _ = app.update(Message::SetTab(Tab::History));
+    shot(&app, "history");
+    drive(&mut app, |ui| assert!(ui.find("The quiet one").is_ok()));
+    let _ = app.update(Message::BackToVersion(0));
+    assert_eq!(volume(&app), -20.0);
+    for was in [-40.0, -30.0, -20.0, began] {
+        let _ = app.update(Message::Undo);
+        assert_eq!(volume(&app), was);
+    }
+
+    // A copy without it has the song and no more, and the song's own file won't lose its own.
+    let bare = dir.join("bare.prismo");
+    let _ = app.update(Message::SavedBare(Some(moved.clone())));
+    assert!(app.status.contains("own file"), "{}", app.status);
+    let _ = app.update(Message::SavedBare(Some(bare.clone())));
+    assert_eq!(app.path.as_deref(), Some(moved.as_path()));
+    let text = std::fs::read_to_string(&bare).unwrap();
+    assert!(!text.contains("\"history\"") && !text.contains("quiet one"));
+    assert_eq!(text, app.set.to_json());
+
+    // Changed by something else, that's a step, and how it was is there still.
+    let text = std::fs::read_to_string(&moved).unwrap();
+    std::fs::write(&moved, text.replacen("\"tempo\": 112.0", "\"tempo\": 99.0", 1)).unwrap();
+    let mut app = open(&moved);
+    assert_eq!((app.set.tempo, app.history_names()[0].as_str()), (99.0, "Changed outside Prismo"));
+    let _ = app.update(Message::Undo);
+    assert_eq!((app.set.tempo, volume(&app)), (112.0, -40.0));
+    let _ = app.update(Message::Undo);
+    assert_eq!(volume(&app), -30.0);
+
+    // Damaged in the song itself, the last save's still to be had.
+    std::fs::write(&moved, text.replacen("\"tempo\"", "<<<<<<< ours \"tempo\"", 1)).unwrap();
+    let app = open(&moved);
+    assert!(app.status.starts_with("The file was damaged") && volume(&app) == -40.0, "{}", app.status);
+    // And in what came before, the song is.
+    std::fs::write(&moved, text.replacen("\"saved\": \"", "\"saved\": \"x", 1)).unwrap();
+    let mut app = open(&moved);
+    assert_eq!((volume(&app), app.status.as_str()), (-40.0, "Opened"));
+    let _ = app.update(Message::Undo);
+    assert!(app.set.tracks.is_empty());
+
+    // The versions an older Prismo put beside a song come into it.
+    let (old, beside) = (dir.join("old.prismo"), dir.join("old.prismo.versions"));
+    std::fs::create_dir_all(&beside).unwrap();
+    let mut s = Set::demo();
+    for (when, tempo) in [(1000, 90.0), (2000, 95.0), (3000, 100.0)] {
+        s.tempo = tempo;
+        std::fs::write(beside.join(format!("{when}.prismo")), s.to_json()).unwrap();
+    }
+    std::fs::write(&old, s.to_json()).unwrap();
+    let mut app = open(&old);
+    let _ = app.update(Message::BackToVersion(0));
+    assert_eq!(app.set.tempo, 90.0);
+    let _ = app.update(Message::Save);
+    std::fs::remove_dir_all(&beside).unwrap();
+    let mut app = open(&old);
+    for (i, tempo) in [90.0, 95.0, 100.0, 90.0].into_iter().enumerate() {
+        let _ = app.update(Message::BackToVersion(i));
+        assert_eq!(app.set.tempo, tempo);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

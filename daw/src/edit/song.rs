@@ -6,6 +6,21 @@ use super::{cut_line, split};
 use crate::model::{Clip, Kind, MeterChange, Note, Point, Set, TempoChange, along};
 use crate::time;
 
+/// Empty a song, to start again in it. Its name and its script stay, and how it's worked on (the grid, the click).
+pub fn clean_slate(set: &mut Set) {
+    *set = Set {
+        name: std::mem::take(&mut set.name),
+        script: std::mem::take(&mut set.script),
+        snap: set.snap,
+        metronome: set.metronome,
+        count_in: set.count_in,
+        wait: set.wait,
+        // Nothing new is to be taken for something that was there.
+        next_id: set.next_id,
+        ..Set::default()
+    };
+}
+
 /// The parts of a song, by its markers: where each begins and ends, and what it's called.
 pub fn parts(set: &Set) -> Vec<(f64, f64, String)> {
     let mut m: Vec<_> = set.markers.iter().map(|m| (m.beat, m.name.clone())).collect();

@@ -168,9 +168,9 @@ fn an_agent_uses_every_tool() {
     a.done("undo", json!({}));
     a.done("undo", json!({}));
     a.refused("undo", json!({}));
-    assert!(a.refused("save_as_new", json!({"to": song})).contains("already"));
+    assert!(a.refused("save", json!({"to": song})).contains("already"));
     let new = dir.join("new.prismo");
-    assert!(a.done("save_as_new", json!({"to": new})).contains("new.prismo"));
+    assert!(a.done("save", json!({"to": new})).contains("new.prismo"));
     assert!(a.left.is_empty(), "nothing here uses {:?}", a.left);
     a.ends();
     assert_eq!(std::fs::read_to_string(&song).unwrap(), was);
@@ -240,7 +240,7 @@ fn the_song_that_is_open() {
         let song = a.done("read_song", json!({}));
         let did = a.done("run_wish", json!({"wish": "host.track('Bass').volume = -30"}));
         let heard = a.done("report", json!({"bars": "1-2"}));
-        let kept = a.refused("save_as_new", json!({"to": "/tmp/no.prismo"}));
+        let kept = a.refused("save", json!({}));
         (a, song, did, heard, kept)
     });
     while !agent.is_finished() {

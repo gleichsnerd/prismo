@@ -603,6 +603,9 @@ fn area(message: &Message) -> Area {
         | M::ScriptBake
         | M::CodeLine(..)
         | M::Suggest(..)
+        | M::LookOver(..)
+        | M::LookedOver(..)
+        | M::TurnNumber(..)
         | M::ReplInput(..)
         | M::ReplRun => Area::Scripts,
     }

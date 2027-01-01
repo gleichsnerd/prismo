@@ -65,6 +65,19 @@ pub fn versions(p: &Path) -> Vec<(PathBuf, u64)> {
     v
 }
 
+/// A song from what its file holds, with what came before it: in the file, or from before that was kept there. What's
+/// in the file is the last version, whatever it was that saved it.
+pub(super) fn song_and_past(p: &Path, text: &str) -> Result<(Set, Past), String> {
+    let (song, mut past) = crate::model::open(text)?;
+    if past.versions.list().is_empty() {
+        past.versions = versions_beside(p);
+    }
+    let when = std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let when = when.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or_else(now_secs, |d| d.as_secs());
+    past.versions.add(&song, when, false);
+    Ok((song, past))
+}
+
 /// What a file's called, without where it is.
 pub(super) fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
@@ -425,11 +438,30 @@ impl App {
         song
     }
 
+    /// The song was given with its file, and not opened by way of it: what came before is in there.
+    pub(super) fn look_back(&mut self) {
+        let Some(p) = self.path.as_ref().filter(|_| self.versions.list().is_empty()) else { return };
+        let there = std::fs::read_to_string(p).ok().and_then(|t| song_and_past(p, &t).ok());
+        if let Some((song, past)) = there {
+            self.versions = past.versions;
+            if song == self.set && !self.history.can_undo() && !self.history.can_redo() {
+                self.history.take_up(past.undo, past.redo, false);
+            }
+        }
+    }
+
     pub(super) fn write(&mut self, p: PathBuf) {
+        self.write_by(p, false);
+    }
+
+    /// `agent`: it's one that's saving it.
+    pub(super) fn write_by(&mut self, p: PathBuf, agent: bool) {
         self.capture_states();
         let song = self.kept();
+        // What's in the file now isn't lost, though it never was saved from here.
+        self.look_back();
         let mut versions = self.versions.clone();
-        versions.add(&song, now_secs(), false);
+        versions.add(&song, now_secs(), agent);
         let steps = self.history.packed(&song);
         match write_whole(&p, &crate::model::written(&song, &versions, &steps)) {
             Ok(()) => {

@@ -69,7 +69,6 @@ fn it_works_on_the_song_thats_open() {
     assert!(heard["id"] == 5 && heard["answer"]["words"].as_str().unwrap().contains("Bass"), "{heard}");
 
     for (what, why) in [
-        (json!({"do": "save", "to": "/tmp/x.prismo"}), "left to whoever"),
         (json!({"do": "command", "name": "Save"}), "isn't for agents"),
         (json!({"do": "report", "bars": "900"}), "no bar 900"),
         (json!({"do": "dance"}), "can't be asked"),
@@ -160,5 +159,55 @@ fn the_plugin_finds_prismo() {
     assert!(code == Some(0) && said == "the open one --list\n", "{said}");
     let (code, said) = run("", Some(&dir.join("gone")));
     assert!(code == Some(127) && said.contains("isn't there"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// It saves as whoever's there would, and never so that a song's lost.
+#[test]
+fn it_saves_the_song() {
+    let (mut app, agent) = both("saves");
+    let dir = std::env::temp_dir().join(format!("prismo-agent-saves-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (song, new) = (dir.join("song.prismo"), dir.join("new.prismo"));
+    let on_disk = |p: &Path| Set::from_json(&std::fs::read_to_string(p).unwrap()).unwrap();
+    let save = |app: &mut App, to: Option<&str>| {
+        let a = ask(app, &agent, json!({"do": "save", "to": to}));
+        let w = &a["wrong"];
+        if a["ok"] == true { a["answer"]["file"].to_string() } else { format!("no: {} {}", w["what"], w["try"]) }
+    };
+    // A new song has no file, and nowhere for a name alone to go.
+    assert!(save(&mut app, None).contains("no file yet"));
+    assert!(save(&mut app, Some("song")).contains("whole path"));
+    // One that was there before, and was never saved from here.
+    std::fs::write(&song, app.set.to_json()).unwrap();
+    assert!(save(&mut app, song.to_str()).contains("already"));
+    app.path = Some(song.clone());
+    let quieter = |app: &mut App| {
+        let id = app.set.tracks[1].id;
+        app.edit(|s| s.track_mut(id).unwrap().volume = -33.0);
+    };
+    quieter(&mut app);
+    assert!(save(&mut app, None).contains("song.prismo") && !app.dirty);
+    assert_eq!(on_disk(&song).tracks[1].volume, -33.0);
+    // What it was before is kept.
+    let kept = app.versions.list();
+    assert!(kept.len() == 2 && app.versions.song(0).unwrap().tracks[1].volume != -33.0);
+    assert!(!kept[0].agent && kept[1].agent, "and who saved it");
+
+    // After a clean slate it's another song, until there's something of the old one again.
+    let a = ask(&mut app, &agent, json!({"do": "wish", "wish": "host.clear() host.add('Bass', 'Kit')"}));
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(save(&mut app, None).contains("new file") && save(&mut app, song.to_str()).contains("new file"));
+    assert_eq!(on_disk(&song).tracks[1].volume, -33.0);
+    assert!(save(&mut app, Some("new")).contains("new.prismo"));
+    assert!(app.path.as_ref() == Some(&new) && on_disk(&new).tracks.len() == 1);
+    assert!(save(&mut app, None).contains("new.prismo"));
+
+    // Nor can it in the middle of a recording, or by way of a script.
+    app.recording = true;
+    assert!(save(&mut app, None).contains("recorded"));
+    app.recording = false;
+    assert_eq!(ask(&mut app, &agent, json!({"do": "wish", "wish": "host.command('Save')"}))["ok"], false);
     let _ = std::fs::remove_dir_all(&dir);
 }

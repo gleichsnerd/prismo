@@ -158,3 +158,17 @@ fn mistakes_say_what_to_do() {
         assert!(said.contains(what), "{line}\n{said}");
     }
 }
+
+/// A clean slate, which the script goes on from: nothing's there that was.
+#[test]
+fn a_clean_slate() {
+    let src = "host.time_signature('3/4', 5)\nseq.loop('l', {every = 1}, function(t) end)\nhost.clear()
+        assert(#host.tracks() == 0 and #seq.loops() == 0 and #host.time_signatures() == 1)
+        assert(#host.track('Master'):devices() == 0)
+        local bass = host.add('Bass', 'Prism · Pluck')
+        assert(#bass:clips() == 0 and #bass:devices() == 0)
+        host.remove_marker('Drop')";
+    let calls = run(src);
+    assert!(calls.contains(&Call::Clear) && calls.last() == Some(&Call::RemoveMarker("Drop".into())), "{calls:?}");
+    assert!(wrong("host.clear() host.track('Bass').volume = 1").contains("Bass"));
+}

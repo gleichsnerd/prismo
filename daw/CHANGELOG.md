@@ -2,6 +2,13 @@
 
 ## Not released yet
 
+- The Wish editor is live, in the Wish tab and in a clip's code:
+  - Notes light up in the code as they play.
+  - Drag a number from side to side to change it, and hear it as it goes if the script's running. Shift is finer,
+    Escape puts it back, and Alt+Up and Alt+Down (Option on a Mac) do the same from the keys. A whole drag is one step
+    in Undo. A script that adds clips, tracks or effects waits for Run, so that it doesn't add them over and over.
+  - Mistakes are underlined when you pause, with what's wrong and what to try under the code. Nothing's done to the
+    song to find them.
 - `prismo --report SONG.prismo` says in words what a song sounds like, without opening a window: its tempo, key, parts,
   chords and loudness, each track by itself, and what might be worth a listen (two tracks in the same place, clipping,
   clicks, too much bass, harshness, what's lost in mono, drums with no punch), with the bars and the tracks.
@@ -18,7 +25,8 @@
   Without one it's the song that's open: switch on **Let agents use Prismo** in Setup, and paste the line it shows into a
   terminal. It's off until you do. You see when an agent's connected and can disconnect it, all it asks for is in the
   console, and Undo takes back what it's done. [How to connect](docs/agents.md).
-- Agents can't save over a song, open, close, export, record or change Setup, from a script's loop either. Your own
+- Agents can save the song that's open, to its own file or a new one, and the last 20 saves are kept beside it. They
+  can't write over another song, or over the old one after a clean slate. They can't open, close, export, record or change Setup, from a script's loop either. Your own
   scripts can do all they could.
 - Commands in a script (`host.command`, `host.play`, `host.stop`) are done in the order they're written among its other
   changes, and not before them. All a script does at once is one step in Undo, commands too.
@@ -30,6 +38,9 @@
     move, rename, silence or remove the clip. What else a note has (its chance, a flam, its bends) stays with it.
   - Tracks can be renamed and removed.
   - All of it's one step in Undo, in the reference, and in what's listed as you type.
+- `host.clear()` in Wish empties the song for a clean slate: tracks, parts, tempo, time signatures, the Master's effects
+  and the rest. One Undo brings it all back. `host.remove_marker("Drop")` takes one part's name off, and naming a part
+  where there's one already renames it.
 - And Wish can do more of what the mixer and the arrangement do, so agents can too:
   - Draw a line for a control to follow: `track:automate("volume", {{0, -20}, {16, -6}})`. It can be the volume, the
     pan, a send, a control of the sound or an effect's knob, in the units it shows.
