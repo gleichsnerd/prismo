@@ -323,7 +323,7 @@ impl App {
         column![
             row![col(&[0, 1]), col(&[2, 4]), col(&[3, 5])].spacing(22),
             dim(
-                "Letters work when you aren't typing in a box. With notes picked in the Clip tab, the arrows move them. In Browse, once you've heard a sound, Up and Down play the next. While you write Wish, Ctrl+Space shows what could come next."
+                "Letters work when you aren't typing in a box. With notes picked in the Clip tab, the arrows move them. In Browse, once you've heard a sound, Up and Down play the next. While you write Wish, Ctrl+Space shows what could come next, and Alt+Up and Alt+Down turn the number by the caret."
             ),
         ]
         .spacing(14)

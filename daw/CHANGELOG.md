@@ -2,6 +2,13 @@
 
 ## Not released yet
 
+- The Wish editor is live, in the Wish tab and in a clip's code:
+  - Notes light up in the code as they play.
+  - Drag a number from side to side to change it, and hear it as it goes if the script's running. Shift is finer,
+    Escape puts it back, and Alt+Up and Alt+Down (Option on a Mac) do the same from the keys. A whole drag is one step
+    in Undo. A script that adds clips, tracks or effects waits for Run, so that it doesn't add them over and over.
+  - Mistakes are underlined when you pause, with what's wrong and what to try under the code. Nothing's done to the
+    song to find them.
 - `prismo --report SONG.prismo` says in words what a song sounds like, without opening a window: its tempo, key, parts,
   chords and loudness, each track by itself, and what might be worth a listen (two tracks in the same place, clipping,
   clicks, too much bass, harshness, what's lost in mono, drums with no punch), with the bars and the tracks.

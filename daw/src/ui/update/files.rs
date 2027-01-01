@@ -436,9 +436,11 @@ impl App {
         self.capture_all_compared();
         if let Some(s) = self.history.undo(&self.to_keep(self.set.clone())) {
             let seen = self.notes_seen();
+            let code = self.clip_script();
             self.set = s;
             self.dirty = true;
             self.after_history();
+            self.clip_code_follows(code);
             self.follow_notes(seen);
             if self.history.undid_to(&mut self.path) {
                 return self.back_in_song();
@@ -459,9 +461,11 @@ impl App {
         self.capture_all_compared();
         if let Some(s) = self.history.redo(&self.to_keep(self.set.clone())) {
             let seen = self.notes_seen();
+            let code = self.clip_script();
             self.set = s;
             self.dirty = true;
             self.after_history();
+            self.clip_code_follows(code);
             self.follow_notes(seen);
             if self.history.redid_to(&mut self.path) {
                 return self.back_in_song();

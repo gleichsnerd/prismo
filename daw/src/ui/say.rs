@@ -1081,7 +1081,7 @@ impl<'a> From<TextField<'a>> for Element<'a, Message> {
 /// A page of words that's written in.
 pub fn page<'a>(
     name: &'static str,
-    words: &'a w::text_editor::Content,
+    words: &'a super::marks::Code,
     inner: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     says(inner, move |_| Talk { value: words.text(), ..Talk::new(Role::Editor, name) })
