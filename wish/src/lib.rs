@@ -17,6 +17,7 @@ pub mod numbers;
 mod places;
 pub mod reference;
 mod routing;
+mod song;
 pub mod suggest;
 mod trouble;
 
@@ -31,7 +32,8 @@ use mlua::{AnyUserData, Error, Function, HookTriggers, Lua, LuaOptions, StdLib, 
 pub use inside::{ClipInfo, EffectInfo, Inside, Kept, Knob, LookIn, NoteInfo};
 pub use places::Place;
 use places::{Source, Written};
-pub use routing::{Control, Line, Meter, MotionInfo, Point, SendInfo, put_meter};
+pub use routing::{Control, Line, MotionInfo, Point, SendInfo};
+pub use song::{Meter, SongInfo, Tempo, Tuning, put_meter, put_tempo, same_beat};
 pub use trouble::Trouble;
 use trouble::{line_now, listed, near};
 
@@ -68,7 +70,14 @@ impl Event {
 /// What a script asks of the app.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
-    Tempo(f64),
+    /// From a beat on. The song begins with the one at 0.
+    Tempo(Tempo),
+    /// The change of tempo at a beat.
+    RemoveTempo(f64),
+    /// How late the off-beat sixteenths are, from 0 to 1.
+    Swing(f32),
+    /// None: twelve equal steps.
+    Tuning(Option<Tuning>),
     Volume(String, f32),
     Pan(String, f32),
     /// milliseconds later (or earlier, below 0)
@@ -192,6 +201,8 @@ pub struct Names {
     pub knobs: Option<fn(&str) -> Vec<Knob>>,
     /// Each kind of motion there is, as it's added.
     pub motions: Vec<MotionInfo>,
+    /// The tunings there are, each built up from C.
+    pub tunings: Vec<Tuning>,
 }
 
 /// A parameter scripts can set on a patch.
@@ -228,7 +239,7 @@ struct State {
     turns: HashMap<(usize, String), usize>,
     /// What's in the tracks that have been looked in.
     seen: inside::Seen,
-    meters: Vec<Meter>,
+    song: SongInfo,
 }
 
 impl State {
@@ -294,15 +305,12 @@ impl Runtime {
         // Only what can't reach files or programs. (Of `os`, the prelude keeps the clock and the date.)
         let libs = StdLib::COROUTINE | StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH | StdLib::OS;
         let lua = Lua::new_with(libs, LuaOptions::default()).expect("Lua starts");
-        let state = Rc::new(RefCell::new(State {
-            seed: 0x2545F491,
-            meters: vec![Meter { bar: 1, num: 4, den: 4 }],
-            ..State::default()
-        }));
+        let state = Rc::new(RefCell::new(State { seed: 0x2545F491, ..State::default() }));
         let until = Rc::new(Cell::new(None));
         Self::bind(&lua, &state).expect("Wish's primitives bind");
         inside::bind(&lua, &state).expect("Wish's primitives bind");
         routing::bind(&lua, &state).expect("Wish's primitives bind");
+        song::bind(&lua, &state).expect("Wish's primitives bind");
         Self::bind_trouble(&lua, &state, &until).expect("Wish's primitives bind");
         lua.load(include_str!("prelude.lua")).set_name("=prelude").exec().expect("Wish's prelude loads");
         // What never ends is stopped.
@@ -834,7 +842,10 @@ fn control(v: &Value) -> Result<Control, String> {
 fn to_call(a: &[Value]) -> Result<Call, String> {
     let get = |i: usize| a.get(i).cloned().unwrap_or(Value::Nil);
     Ok(match s(&get(0))?.as_str() {
-        "tempo" => Call::Tempo(n(&get(1))?),
+        "tempo" => Call::Tempo(Tempo { bpm: n(&get(1))?, beat: n(&get(2))?, smooth: b(&get(3)) }),
+        "remove_tempo" => Call::RemoveTempo(n(&get(1))?),
+        "swing" => Call::Swing(n(&get(1))? as f32),
+        "tuning" => Call::Tuning(song::tuning_of(&get(1))?),
         "volume" => Call::Volume(s(&get(1))?, n(&get(2))? as f32),
         "pan" => Call::Pan(s(&get(1))?, n(&get(2))? as f32),
         "shift" => Call::Shift(s(&get(1))?, n(&get(2))? as f32),
@@ -1068,7 +1079,7 @@ mod tests {
             ]
         )));
         assert!(calls.contains(&Call::Volume("Bass".into(), -3.0)));
-        assert!(calls.contains(&Call::Tempo(128.0)));
+        assert!(calls.contains(&Call::Tempo(Tempo { beat: 0.0, bpm: 128.0, smooth: false })));
         let clip = calls
             .iter()
             .find_map(|c| if let Call::Clip(_, s, l, n, ..) = c { Some((*s, *l, n.clone())) } else { None })

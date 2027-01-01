@@ -438,7 +438,42 @@ end
 local own_seq = {}
 local loops, order = {}, {}
 
-function own_seq.tempo(bpm) __call("tempo", above(bpm, 0, "The tempo", "seq.tempo(120)")) end
+-- a beat of the song, to put something at
+local function a_beat(beat, what, example)
+  beat = number(beat, what, example)
+  if beat < 0 then __fail(what .. " is counted from 0, and this is " .. shown(beat), "For example: " .. example) end
+  return beat
+end
+
+-- how fast it goes, from a beat on: at once, or getting there little by little from the one before
+local function go_at(fn, bpm, from, opts)
+  local example = fn .. "(90, 32, {smooth = true})"
+  bpm = above(bpm, 0, "The tempo", fn .. "(120)")
+  from = a_beat(from == nil and 0 or from, "Where a tempo starts", example)
+  if opts ~= nil and type(opts) ~= "table" then
+    __fail("The options of " .. fn .. " go in braces, and this is " .. shown(opts), "For example: {smooth = true}")
+  end
+  for k in pairs(opts or {}) do
+    if k ~= "smooth" then __warn(fn .. " has no option called " .. tostring(k), "It has smooth") end
+  end
+  local smooth = opts and opts.smooth
+  if smooth and from == 0 then
+    __fail("The tempo the song begins with has none before it to come from", "Say where it gets there: " .. example)
+  end
+  __call("tempo", math.max(20, math.min(400, bpm)), from, smooth)
+end
+function own_seq.tempo(bpm, from, opts) go_at("seq.tempo", bpm, from, opts) end
+
+-- how late the sixteenths between the eighths are, or how late they've been set to be
+function own_seq.swing(amount)
+  if amount == nil then return __swing() end
+  local example = "seq.swing(0.5)"
+  amount = number(amount, "The swing", example)
+  if amount < 0 or amount > 1 then
+    __fail("The swing goes from 0 to 1, and this is " .. shown(amount), "0 is straight and 1 is a triplet. For example: " .. example)
+  end
+  __call("swing", amount)
+end
 
 -- a named loop, called each period with a cursor; redefining it takes over at its next period
 function own_seq.loop(name, opts, fn)
@@ -1406,7 +1441,80 @@ function own_host.clear()
   own_seq.stop()
   __call("clear")
 end
-function own_host.tempo(bpm) __call("tempo", above(bpm, 0, "The tempo", "host.tempo(120)")) end
+function own_host.tempo(bpm, from, opts) go_at("host.tempo", bpm, from, opts) end
+
+-- the tempo the song begins with, and each change
+function own_host.tempos()
+  local o = {}
+  for i, t in ipairs(__tempos()) do o[i] = {beat = math.tointeger(t.beat) or t.beat, bpm = math.tointeger(t.bpm) or t.bpm, smooth = t.smooth} end
+  return o
+end
+function own_host.remove_tempo(beat)
+  beat = a_beat(beat, "Where the tempo changes", "host.remove_tempo(32)")
+  if beat == 0 then __fail("The song has to begin with some tempo", "Set another: host.tempo(120)") end
+  local at = {}
+  for _, t in ipairs(own_host.tempos()) do
+    if math.abs(t.beat - beat) < 1e-6 then return __call("remove_tempo", beat) end
+    if t.beat > 0 then at[#at + 1] = tostring(t.beat) end
+  end
+  __fail("The tempo doesn't change at beat " .. shown(beat), #at > 0 and "It does at " .. __listed(at) or "It's the same all through")
+end
+
+-- ---- what the keys are tuned to
+local root_names = {[0] = "c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b"}
+-- a step above the first: in cents, or how many times as fast, such as "3/2"
+local function a_step(x)
+  local over, under = (type(x) == "string" and x or ""):match("^%s*(%d+)%s*/%s*(%d+)%s*$")
+  over, under = tonumber(over), tonumber(under)
+  if over and over > 0 and under > 0 then return 1200 * math.log(over / under, 2) end
+  return number(x, "A step of a tuning", 'host.tuning({"9/8", "5/4", "3/2", 1200})')
+end
+local function steps_of(list)
+  local o = {}
+  for i, x in ipairs(list) do o[i] = a_step(x) end
+  if #o < 1 or #o > 127 then
+    __fail("A tuning has from 1 to 127 steps, and this has " .. #o, 'Each in cents or as a ratio, and the octave last: {"9/8", "5/4", "3/2", 1200}')
+  end
+  if o[#o] <= 0 then
+    __fail("The last step of a tuning is where it begins again, so it's above 0", "It's 1200 for an octave")
+  end
+  return o
+end
+local function tuning_called(name)
+  local word, names = name:lower(), {"equal"}
+  for _, t in ipairs(__tunings()) do
+    -- (What's after the colon says what it's for.)
+    local short = t.name:lower():match("^[^:,]+")
+    if word == short or word == t.name:lower() then return t end
+    names[#names + 1] = short
+  end
+  __fail("There's no tuning called " .. name, meant(word, names, "There's " .. __listed(names)))
+end
+
+-- one by name, or its steps, built up from a note. Or what it is now: nil is the usual, twelve equal steps.
+function own_host.tuning(what, root)
+  if what == nil then
+    local t = __tuning()
+    if t then t.root = root_names[t.root] end
+    return t
+  end
+  local example = 'host.tuning("just", "g")'
+  local t
+  if type(what) == "table" then
+    t = {name = name_of(what.name or "Of your own", "A tuning's name", example), cents = steps_of(what.cents or what)}
+    if root == nil then root = what.root end
+  elseif name_of(what, "A tuning", example):lower() == "equal" then
+    return __call("tuning")
+  else
+    t = tuning_called(what)
+  end
+  root = name_of(root == nil and "c" or root, "The note a tuning's built up from", example)
+  if not root:lower():match("^[a-g][#b]?$") then
+    __fail(shown(root) .. " isn't a note to build a tuning up from", "It's a letter from a to g, with # or b if it needs one: " .. example)
+  end
+  t.root = key(root .. "3") % 12
+  __call("tuning", t)
+end
 
 -- a bar, counted from 1
 local function a_bar(n, example)

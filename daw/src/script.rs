@@ -23,6 +23,7 @@ use crate::devices::DeviceSpec;
 use crate::model::{Clip, Device, Instrument, Kind, MOST_SHIFT, Marker, Note, Set, Touch, Track};
 
 pub(crate) mod routing;
+pub(crate) mod song;
 
 /// What the script thread sends the player: notes and parameter moves at beats.
 #[derive(Clone, Copy, Debug)]
@@ -122,6 +123,7 @@ pub fn runtime() -> Runtime {
         effect_name: Some(|kind| crate::devices::spec(kind).map(|s| s.name.to_string())),
         knobs: Some(|kind| crate::devices::spec(kind).map(|s| knobs(s, &s.defaults())).unwrap_or_default()),
         motions: routing::kinds(),
+        tunings: song::tunings(),
     });
     w
 }
@@ -228,7 +230,7 @@ fn look_in(set: Arc<Set>) -> LookIn {
 /// Tell a script what's in the song.
 pub fn show(w: &mut Runtime, set: Arc<Set>) {
     w.set_tracks(tracks(&set));
-    w.set_meters(routing::meters(&set));
+    w.set_song(song::info(&set));
     w.set_look_in(look_in(set));
 }
 
@@ -541,8 +543,8 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
     let (effect, motion) = (free("effect"), free("motion"));
     // The set
     let (beats, of) = crate::time::meter_at_bar(set, 0);
-    let mut head = format!("-- {} · {:.0} BPM · {beats}/{of}\nseq.tempo({})\n", set.name, set.tempo, num(set.tempo));
-    head.push_str(&routing::meters_written(set));
+    let mut head = format!("-- {} · {:.0} BPM · {beats}/{of}\n", set.name, set.tempo);
+    head.push_str(&song::written(set));
     for t in &set.tracks {
         let what = match t.kind {
             Kind::Instrument => crate::ui::written(&t.instrument),
@@ -717,12 +719,6 @@ fn left_out(set: &Set) -> Vec<String> {
             all.push(format!("{of}: {}", has.join(", ")));
         }
     };
-    let song = [
-        (!set.tempo_changes.is_empty(), "changes of tempo"),
-        (set.swing != 0.0, "swing"),
-        (set.tuning.is_some(), "tuning"),
-    ];
-    line("The song", &song);
     for t in set.all_tracks() {
         let in_clips = |f: &dyn Fn(&Clip) -> bool| t.clips.iter().any(f);
         let has = [
@@ -854,7 +850,9 @@ pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
             Call::Add(n, label) | Call::Instrument(n, label) if !may_load(set, label) => problems.push(format!(
                 "{n} can't have that plugin: a script can only load those in the folders where plugins are kept"
             )),
-            Call::Tempo(b) => set.tempo = b.clamp(20.0, 400.0),
+            Call::Tempo(_) | Call::RemoveTempo(_) | Call::Meter(_) | Call::Swing(_) | Call::Tuning(_) => {
+                problems.extend(song::apply(set, c).err());
+            }
             Call::Volume(n, v) | Call::Pan(n, v) => match id_of(set, n).or(master(n)) {
                 Some(id) => {
                     let t = set.track_mut(id).unwrap();
@@ -1153,6 +1151,8 @@ fn only_sets(c: &Call) -> bool {
     matches!(
         c,
         C::Tempo(..)
+            | C::Swing(..)
+            | C::Tuning(..)
             | C::Volume(..)
             | C::Pan(..)
             | C::Shift(..)
@@ -1471,9 +1471,9 @@ mod tests {
         assert!(back.tracks.iter().any(|t| t.name == "Bass" && t.solo));
         // And what can't be is said, in a comment.
         assert!(!src.contains("This isn't all"), "{src}");
-        s.swing = 0.5;
+        s.tracks[0].clips[0].groove = Some("Shuffle".into());
         let src = written(&s);
-        assert!(src.contains("--   The song: swing"), "{src}");
+        assert!(src.contains(&format!("--   {}: the feel of its clips", s.tracks[0].name)), "{src}");
     }
 
     #[test]

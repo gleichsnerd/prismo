@@ -89,7 +89,11 @@ host.marker("Chorus", 16)
 - **Clips on a track shouldn't overlap**, and nothing stops you. Put all that a drum kit plays in a bar into one clip.
 - **c3 is middle C**, so a3 is 440 Hz. Bass is about e1 to g2, chords about c3 to c5, and tunes above them. A drum kit is c1 (kick) to
   d#2: wish.md says which is which.
-- **The tempo** is `seq.tempo(100)`.
+- **The tempo** is `seq.tempo(100)`. To change it from beat 32 on, `seq.tempo(120, 32)`. To get there little by little,
+  say where it sets off and where it arrives: `seq.tempo(100, 24)`, then `seq.tempo(120, 32, {smooth = true})`.
+- **Swing** is `seq.swing(0.4)`: every other sixteenth is late, 0 not at all and 1 a triplet. Notes have to be on
+  sixteenths for it, so don't write them late yourself as well.
+- **Tuning** is best left alone unless they ask. `host.tuning("just", "g")` has chords in G ring pure, and others sour.
 - **It's in 4/4** unless you say: `host.time_signature("6/8")` before anything else, or `("3/4", 9)` from bar 9. A beat is
   always a quarter note, so a bar of 6/8 is 3 beats and a bar of 7/8 is 3.5. `host.bar(9)` is the beat bar 9 begins on:
   use it and you needn't count.

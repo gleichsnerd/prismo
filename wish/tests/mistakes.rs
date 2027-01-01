@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use wish::{Call, Names, ParamInfo, Runtime, Said, TrackInfo, Trouble};
+use wish::{Call, Names, ParamInfo, Runtime, Said, Tempo, TrackInfo, Trouble};
 
 fn runtime() -> Runtime {
     let mut w = Runtime::new();
@@ -115,7 +115,7 @@ fn a_dot_for_a_colon_and_the_like() {
     let mut w = runtime();
     assert!(w.run("seq.tempo = 120", "script").is_err());
     w.run("seq.tempo(120)", "script").unwrap();
-    assert_eq!(w.take_calls(), [Call::Tempo(120.0)]);
+    assert_eq!(w.take_calls(), [Call::Tempo(Tempo { beat: 0.0, bpm: 120.0, smooth: false })]);
     // Something of one's own can be added.
     w.run("function pattern.mine() return 3 end", "script").unwrap();
     assert_eq!(w.eval("pattern.mine()").unwrap(), "3");

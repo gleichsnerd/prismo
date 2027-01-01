@@ -64,7 +64,20 @@ pub const SECTIONS: &[Section] = &[
             ),
             e("seq.stop(name)", "Stops a loop. With no name, stops them all.", "seq.stop(\"hats\")"),
             e("seq.loops()", "The names of the loops that are running.", "print(#seq.loops())"),
-            e("seq.tempo(bpm)", "Sets how fast the song goes, in beats a minute.", "seq.tempo(118)"),
+            e(
+                "seq.tempo(bpm, from, {smooth = true})",
+                "Sets how fast the song goes, in beats a minute, from that beat on, or from the start if you don't say \
+                 which. Changes after that stay as they are. Smooth, it gets there little by little, from the \
+                 change before.",
+                "seq.tempo(118)\nseq.tempo(118, 32)\nseq.tempo(140, 48, {smooth = true})",
+            ),
+            e(
+                "seq.swing(amount)",
+                "Plays every other sixteenth late, in clips that haven't a feel of their own: 0 is straight and 1 is a \
+                 triplet. Loops play as they're written until they're made into clips. With nothing in it, it's how \
+                 much there is now.",
+                "seq.swing(0.4)\nprint(seq.swing())",
+            ),
         ],
     },
     Section {
@@ -287,12 +300,30 @@ pub const SECTIONS: &[Section] = &[
             ),
             e(
                 "host.clear()",
-                "Empties the song, to start again: its tracks, parts, tempo and time signatures, what's on the Master, and \
+                "Empties the song, to start again: its tracks, parts, tempo, time signatures and tuning, what's on the Master, and \
                  the rest. Only its name, its file and what's written in the Wish tab stay. It stops your loops too. One \
                  Undo brings it all back.",
                 "host.clear()\nhost.tempo(96)",
             ),
-            e("host.tempo(bpm)", "The same as seq.tempo.", "host.tempo(96)"),
+            e("host.tempo(bpm, from, {smooth = true})", "The same as seq.tempo.", "host.tempo(96)"),
+            e(
+                "host.tempos()",
+                "The tempo the song begins with, and each change, with its beat, its bpm and whether it's smooth.",
+                "for i, t in ipairs(host.tempos()) do print(t.beat, t.bpm) end",
+            ),
+            e(
+                "host.remove_tempo(beat)",
+                "Takes out the change of tempo at that beat.",
+                "host.tempo(140, 32)\nhost.remove_tempo(32)",
+            ),
+            e(
+                "host.tuning(tuning, root)",
+                "What the song's keys are tuned to, and the note it's built up from (c): \"just\", \"pythagorean\", \
+                 \"meantone\", \"werckmeister\", \"quarter tones\", \"five equal steps\", or \"equal\" for the usual \
+                 twelve. Or a list of your own steps above that note, in cents or as ratios, with the last where it \
+                 begins again. With nothing in it, it's the name, cents and root there are now.",
+                "host.tuning(\"just\", \"g\")\nhost.tuning({\"9/8\", \"5/4\", \"3/2\", \"5/3\", 1200})\nhost.tuning(\"equal\")",
+            ),
             e("host.command(name)", "Does anything that Find can, by its name there.", "host.command(\"Undo\")"),
             e("host.play()", "Plays the song.", "host.play()"),
             e("host.stop()", "Stops it.", "host.stop()"),

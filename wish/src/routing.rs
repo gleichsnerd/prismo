@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! Where a track's sound goes and what moves its controls, as scripts see them: its group, what it sends to shared
-//! effects, its lines of automation and its motion. And the song's time signatures. Like what's in `inside`, it's the
+//! effects, its lines of automation and its motion. Like what's in `inside`, it's the
 //! app's until a script changes it, and then it's what the script left.
 
 use std::cell::RefCell;
@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value};
 
-use crate::{Call, Knob, Runtime, State};
+use crate::{Call, Knob, State};
 
 /// Something that can be moved by a line or by motion, on the track it's said of.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,24 +69,6 @@ pub struct MotionInfo {
     pub shape: String,
     /// What it moves, and how far each way.
     pub moves: Vec<(Control, f32)>,
-}
-
-/// A time signature, from a bar on. Bars are counted from 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Meter {
-    pub bar: u32,
-    pub num: u32,
-    pub den: u32,
-}
-
-/// Put a time signature among the others. One that's as it was before it isn't a change, so that takes one out.
-pub fn put_meter(all: &mut Vec<Meter>, new: Meter) {
-    all.retain(|m| m.bar != new.bar);
-    let before = all.iter().rfind(|m| m.bar < new.bar).map(|m| (m.num, m.den));
-    if before != Some((new.num, new.den)) {
-        let at = all.partition_point(|m| m.bar < new.bar);
-        all.insert(at, new);
-    }
 }
 
 impl State {
@@ -162,7 +144,6 @@ impl State {
     /// Make a call's change here as well, if it's one of these.
     pub(crate) fn follow_routing(&mut self, c: &Call) {
         match c {
-            Call::Meter(m) => put_meter(&mut self.meters, *m),
             Call::Group(track, group) => self.inside(track).group.clone_from(group),
             Call::Send(track, to, level, pre) => {
                 let (i, new) = (self.inside(track), SendInfo { to: to.clone(), level: *level, pre: *pre });
@@ -225,13 +206,6 @@ impl State {
     fn line(&mut self, track: &str, control: &Control) -> Option<usize> {
         let all: Vec<Control> = self.inside(track).lines.iter().map(|l| l.control.clone()).collect();
         all.iter().position(|c| self.same(c, control))
-    }
-}
-
-impl Runtime {
-    /// The song's time signatures: the one it begins with, and each change.
-    pub fn set_meters(&mut self, meters: Vec<Meter>) {
-        self.state.borrow_mut().meters = meters;
     }
 }
 
@@ -375,20 +349,6 @@ pub(crate) fn bind(lua: &Lua, state: &Rc<RefCell<State>>) -> mlua::Result<()> {
             let mut s = s.borrow_mut();
             let knob = s.motion(id).and_then(|(_, m)| m.knobs.iter().find(|k| k.name == name));
             knob.map(|k| crate::inside::knob_table(lua, k)).transpose()
-        })?,
-    )?;
-    let s = state.clone();
-    g.set(
-        "__meters",
-        lua.create_function(move |lua, ()| {
-            let one = |m: &Meter| {
-                let t = lua.create_table()?;
-                t.set("bar", m.bar)?;
-                t.set("num", m.num)?;
-                t.set("den", m.den)?;
-                Ok(t)
-            };
-            s.borrow().meters.iter().map(one).collect::<mlua::Result<Vec<_>>>()
         })?,
     )?;
     Ok(())

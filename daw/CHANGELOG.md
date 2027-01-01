@@ -63,6 +63,9 @@
   - Put tracks in groups: `bass.group = "Rhythm"`.
   - Set the time signature, from any bar on: `host.time_signature("6/8", 9)`. `host.bar(9)` gives the beat that bar
     begins on.
+  - Change the tempo along the song, at once or little by little: `seq.tempo(140, 32, {smooth = true})`.
+  - Set the swing, `seq.swing(0.4)`, and what the song's tuned to, `host.tuning("just", "g")`. A tuning can be a list of
+    your own steps too, in cents or as ratios.
   - What's there already can be read, changed and taken off, and the Code view writes it all.
 - A track's volume, pan and other settings are read back as a script has just set them, and not as they were before it.
 - An instrument's control goes back to where it's set when Undo takes away what moved it, or when its line's deleted. It

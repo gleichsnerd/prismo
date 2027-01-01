@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use wish::reference::{self, SECTIONS};
-use wish::{Knob, MotionInfo, Names, ParamInfo, Runtime, TrackInfo};
+use wish::{Knob, MotionInfo, Names, ParamInfo, Runtime, TrackInfo, Tuning};
 
 fn runtime() -> Runtime {
     let mut w = Runtime::new();
@@ -37,7 +37,8 @@ fn runtime() -> Runtime {
         ..MotionInfo::default()
     };
     let motions = ["lfo", "envelope", "follower", "steps", "shape", "knob"].map(motion).to_vec();
-    w.set_names(Names { knobs: Some(knobs), motions, ..Names::default() });
+    let tunings = vec![Tuning { name: "Just: pure".into(), cents: vec![702.0, 1200.0], root: 0 }];
+    w.set_names(Names { knobs: Some(knobs), motions, tunings, ..Names::default() });
     w.set_tracks(["Bass", "Drums", "Keys", "Pad", "Master"].map(track).to_vec());
     w
 }
