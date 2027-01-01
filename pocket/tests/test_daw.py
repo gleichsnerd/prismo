@@ -7,6 +7,7 @@ import ctypes
 import json
 import math
 import time
+import tracemalloc
 import unittest
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import band
 import kits
 import menu
 import models
+import past
 import player
 import set_reader
 import set_writer
@@ -66,13 +68,51 @@ class Daw(Playing):
         self.app.load(self.app.projects_dir / "Carried on.json")
         again = json.loads(set_writer.save(d, home / "y.prismo")[0].read_text())
         self.assertEqual(again["history"], before, "it's with the song, however that's opened")
-        with path.open("wb") as f:
-            f.truncate(set_reader.BIG + 1)
-        with self.assertRaisesRegex(ValueError, "too big for here"):
-            set_reader.read(d, path)
         for f in d.past_dir.iterdir():
             f.unlink()
         self.assertIn("its history", set_writer.save(d, home / "y.prismo")[1])
+
+    def test_a_long_history_isnt_read(self):
+        """Only the song is, however much there is after it; and that's copied beside it, and goes back as it was."""
+        d, home = self.d, Path(self.tmp.name)
+        path, _lost = set_writer.save(d, home / "long.prismo")
+        song = json.dumps(json.loads(path.read_text()), indent=2)
+        line = '      {"did":"Turn it","to":"","patch":{"is":"%s"}}' % ("x" * 1_000_000)
+        tail = '{\n    "saved": "eJw=",\n    "undo": [\n' + ",\n".join([line] * 30) + "\n    ]\n  }\n}"
+        path.write_text(song[:-2] + ',\n  "history": ' + tail)
+        self.assertGreater(len(tail), past.SOON)
+        tracemalloc.start()
+        self.assertEqual(set_reader.read(d, path), [])
+        most = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        self.assertLess(most, 12_000_000)
+        # Over the file it came from, as good as over another.
+        again, lost = set_writer.save(d, path)
+        self.assertEqual(lost, [])
+        self.assertTrue(again.read_text().endswith(tail))
+        self.assertEqual(json.loads(again.read_text())["history"], json.loads(tail[:-2]))
+        # Closed before it was copied, it's taken from where it was.
+        for f in d.past_dir.iterdir():
+            f.unlink()
+        self.assertTrue(set_writer.save(d, home / "z.prismo")[0].read_text().endswith(tail))
+        d.load(d.to_dict())
+        for _ in range(100):
+            if list(d.past_dir.glob("*.past")):
+                break
+            time.sleep(.05)
+        path.unlink()
+        self.assertEqual(set_writer.save(d, home / "z.prismo")[1], [])
+        # Cut short, or with its parts in another order, it's read as any other.
+        path.write_text(song[:-2] + ',\n  "history": ' + tail[:5000])
+        self.assertRaises(ValueError, set_reader.read, d, path)
+        with path.open("r+b") as f:
+            f.truncate(past.BIG + 1)
+        with self.assertRaisesRegex(ValueError, "too big for here"):
+            set_reader.read(d, path)
+        doc = json.loads(song)
+        path.write_text(json.dumps({"version": doc.pop("version"), "history": {"saved": "eJw="}, **doc}, indent=2))
+        self.assertEqual(set_reader.read(d, path), [])
+        self.assertEqual(json.loads(set_writer.save(d, path)[0].read_text())["history"], {"saved": "eJw="})
 
     def test_the_effects_go_to_the_daw_and_back_as_they_are(self):
         d = self.d

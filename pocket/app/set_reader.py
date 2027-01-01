@@ -25,7 +25,6 @@ from studio import WAVE, library
 from pocketry.audio.sequencing.sequencer import SongEntry, Step
 from pocketry.prismo.instruments import GM_PADS
 
-BIG = 100_000_000                    # bytes of a file there's memory for here
 STEP, LONG = .25, 64                 # a step's beats, and the most a pattern has
 # Which pad plays a key of General MIDI's drums that none has: the nearest thing to it
 NEAR = {41: 45, 43: 45, 48: 47, 52: 49, 53: 51, 54: 70, 55: 49, 57: 49, 59: 51, 69: 70, 82: 70}
@@ -483,18 +482,24 @@ def _held(values: dict, specs: dict) -> dict:
 def read(desk, path) -> list:
     """Open a set here. Returns what couldn't come."""
     path = Path(path)
-    if path.stat().st_size > BIG:
-        raise ValueError("its history is too big for here. Compress it in Prismo on a computer")
-    doc = json.loads(path.read_text())
+    text, at = past.split(path)
+    doc = json.loads(text)
+    if at is not None and isinstance(doc, dict) and "tracks" not in doc:       # somebody's put it in another order
+        if path.stat().st_size > past.BIG:
+            raise ValueError("it's too big for here")
+        at, doc = None, json.loads(path.read_text())
     if isinstance(doc, dict) and doc.get("version", 0) > VERSION:
         raise ValueError("it's from a newer Prismo")
     if not isinstance(doc, dict) or not isinstance(doc.get("tracks"), list):
         raise ValueError("it isn't a set")
     r = Reader(desk, doc, path.parent)
     r.open()
+    history, desk.past, desk.past_from = doc.get("history"), None, None
     try:
-        desk.past = past.put_by(desk.past_dir, doc.get("history"))
+        if at is not None:
+            desk.past, desk.past_from = past.put_by(desk.past_dir, path, at), str(path.resolve())
+        elif isinstance(history, dict) and history:
+            desk.past = past.put_by_read(desk.past_dir, history)
     except OSError:                       # no room for it: the song's here all the same
-        desk.past = None
         r.lost.add("its history")
     return sorted(r.lost)

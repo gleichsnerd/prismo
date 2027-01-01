@@ -2,6 +2,7 @@
 # Copyright (C) 2026 River Gleichsner and the Prismo contributors
 """MENU and what opens from it: sounds, songs, files, and how to do things."""
 import logging
+import threading
 from pathlib import Path
 
 import pygame
@@ -10,6 +11,7 @@ import caps
 import check
 import flags
 import models
+import past
 import set_reader
 import set_writer
 import starter
@@ -561,9 +563,28 @@ def render(d) -> None:
 def to_prismo(d) -> None:
     folder = d.app.user_dir / "prismo"
     folder.mkdir(parents=True, exist_ok=True)
+    write = None
+
+    def done() -> None:
+        try:
+            path, lost = write()
+        except OSError as exc:
+            d.app.toast(f"It couldn't be written: {exc}", 5)
+            return
+        finally:
+            d.writing = None
+        d.app.toast(f"Made {path.name} in user/prismo" + (f" (without {', '.join(lost)})" if lost else ""), 6)
+    if d.writing:
+        d.app.toast("It's still making the last one", 3)
+        return
     try:
-        path, lost = set_writer.save(d, folder / f"{d.app.project_name}.prismo")
+        write = set_writer.ready(d, folder / f"{d.app.project_name}.prismo")
     except OSError as exc:
         d.app.toast(f"It couldn't be written: {exc}", 5)
         return
-    d.app.toast(f"Made {path.name} in user/prismo" + (f" (without {', '.join(lost)})" if lost else ""), 6)
+    if past.size(d.past_dir, d.past, d.past_from) <= past.SOON:
+        done()
+        return
+    d.app.toast("Making it. It has a long history, so this takes a while...", 60)
+    d.writing = threading.Thread(target=done, name="prismo-set", daemon=True)
+    d.writing.start()
