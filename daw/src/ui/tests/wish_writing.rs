@@ -2,13 +2,14 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! What's suggested as code's written: from this song, heard, and written in its place.
 
+use super::marks::Code;
 use super::writing::Pick;
 use super::*;
-use iced::widget::text_editor::{Action, Content, Edit, Motion};
+use iced::widget::text_editor::{Action, Edit, Motion};
 
 fn with(src: &str) -> App {
     let mut app = App::new(Set::demo(), None, false);
-    app.editor = Content::with_text(src);
+    app.editor = Code::with_text(src);
     app.editor.perform(Action::Move(Motion::DocumentEnd));
     app
 }
@@ -83,7 +84,7 @@ fn going_down_the_list() {
     write(&mut app, "s");
     assert!(app.suggest.is_some());
     // Other code brought in, what's in the list isn't about it.
-    app.editor = Content::with_text("x");
+    app.editor = Code::with_text("x");
     let _ = app.update(Message::Suggest(Pick::Take(0)));
     assert_eq!(app.editor.text(), "x");
 }
@@ -95,7 +96,7 @@ fn a_clips_code_has_its_track() {
     let clip = kit.clips[0].id;
     let _ = app.update(Message::OpenClip(clip));
     let _ = app.update(Message::ClipWish);
-    app.clip_code = Content::with_text("");
+    app.clip_code = Code::with_text("");
     for c in "t:play(here, ".chars() {
         let _ = app.update(Message::ClipCode(Action::Edit(Edit::Insert(c))));
     }

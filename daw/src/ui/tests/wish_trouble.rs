@@ -53,7 +53,7 @@ fn a_clips_code() {
     let _ = app.update(Message::OpenClip(clip));
     let _ = app.update(Message::ClipWish);
     let mut run = |code: &str| {
-        app.clip_code = iced::widget::text_editor::Content::with_text(code);
+        app.clip_code = super::marks::Code::with_text(code);
         let notes = app.set.clip(clip).unwrap().1.notes.clone();
         let _ = app.update(Message::ClipRun(false));
         let now = &app.set.clip(clip).unwrap().1.notes;

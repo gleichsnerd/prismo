@@ -198,8 +198,11 @@ impl App {
             ]
             .spacing(4),
         ];
-        let trouble = self.clip_trouble.as_ref().map(|t| script::trouble(t, true));
-        container(iced::widget::column![line.spacing(8), trouble].spacing(6)).padding([0, 10]).into()
+        let trouble = match &self.clip_trouble {
+            Some(t) => script::trouble(t, true),
+            None => self.mistakes(true),
+        };
+        container(iced::widget::column![line.spacing(8), trouble].spacing(4)).padding([0, 10]).into()
     }
 
     // ---- the strip under the notes
@@ -230,7 +233,7 @@ impl App {
     // ---- the notes
 
     /// Where the song is in a clip, if it's in it.
-    fn playhead_in(&self, clip: &Clip) -> Option<f64> {
+    pub(in crate::ui) fn playhead_in(&self, clip: &Clip) -> Option<f64> {
         let at = self.playhead - clip.start;
         (at >= 0.0 && at < clip.length).then(|| clip.content_at(at))
     }

@@ -13,6 +13,8 @@
 
 pub mod code;
 mod inside;
+pub mod numbers;
+mod places;
 pub mod reference;
 mod routing;
 pub mod suggest;
@@ -24,9 +26,11 @@ use std::fmt;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use mlua::{Error, Function, HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
+use mlua::{AnyUserData, Error, Function, HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
 
 pub use inside::{ClipInfo, EffectInfo, Inside, Kept, Knob, LookIn, NoteInfo};
+pub use places::Place;
+use places::{Source, Written};
 pub use routing::{Control, Line, Meter, MotionInfo, Point, SendInfo, put_meter};
 pub use trouble::Trouble;
 use trouble::{line_now, listed, near};
@@ -36,8 +40,21 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// What a loop plays.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    Note { track: String, beat: f64, key: u8, velocity: f32, length: f64 },
-    Param { track: String, id: String, value: f32, beat: f64 },
+    Note {
+        track: String,
+        beat: f64,
+        key: u8,
+        velocity: f32,
+        length: f64,
+        /// Where it's written, if that's asked for with [`Runtime::follow`].
+        from: Option<Place>,
+    },
+    Param {
+        track: String,
+        id: String,
+        value: f32,
+        beat: f64,
+    },
 }
 
 impl Event {
@@ -200,6 +217,12 @@ struct State {
     params: Vec<ParamInfo>,
     factory: HashMap<String, Vec<(String, f32)>>,
     seed: u32,
+    /// Whether each note's to say where it's written, and then the script it's in: the one that was run last, or
+    /// the one whose loop is playing.
+    follow: bool,
+    source: Option<Rc<Source>>,
+    /// How often each thing's been played in this turn.
+    turns: HashMap<(usize, String), usize>,
     /// What's in the tracks that have been looked in.
     seen: inside::Seen,
     meters: Vec<Meter>,
@@ -227,6 +250,20 @@ impl State {
         }
     }
 
+    /// Where what's being played is in the script.
+    fn written(&mut self, lua: &Lua, call: u8, written: Value, step: Option<usize>) -> Option<Place> {
+        let source = self.source.clone()?;
+        let what = match (&written, step) {
+            (Value::String(s), Some(at)) => Written::Step(s.to_string_lossy(), at),
+            (Value::String(s), None) => Written::Name(s.to_string_lossy()),
+            (Value::Integer(_) | Value::Number(_), _) => Written::Number(n(&written).ok()?),
+            // Nothing that's written anywhere: it's the call that's shown.
+            _ => Written::Number(f64::NAN),
+        };
+        let call = ["play", "steps", "euclid"].get(call as usize)?;
+        source.place(line_now(lua)?, call, &what, &mut self.turns)
+    }
+
     fn play(&mut self, e: Event) -> mlua::Result<()> {
         if self.events.len() >= MOST {
             let hint = "Is something being played over and over?";
@@ -237,6 +274,10 @@ impl State {
         Ok(())
     }
 }
+
+/// What the prelude gives for each note: its track, beat, key, how hard and how long, then which of `t:play`, `t:steps`
+/// and `t:euclid` played it, what was written there, and where in that if it was steps.
+type NoteArgs = (String, f64, i64, f32, f64, u8, Value, Option<usize>);
 
 pub struct Runtime {
     lua: Lua,
@@ -343,12 +384,23 @@ impl Runtime {
                 Ok(endless)
             })?,
         )?;
-        let end = until.clone();
+        let (end, s) = (until.clone(), state.clone());
         g.set(
             "__begin",
-            lua.create_function(move |_, ()| {
+            lua.create_function(move |_, from: Option<AnyUserData>| {
                 end.set(Some(Instant::now() + TURN));
+                let mut s = s.borrow_mut();
+                s.turns.clear();
+                s.source = from.and_then(|f| f.borrow::<Rc<Source>>().ok().map(|f| f.clone()));
                 Ok(())
+            })?,
+        )?;
+        // The script that's running, for its loops to keep.
+        let s = state.clone();
+        g.set(
+            "__source",
+            lua.create_function(move |lua, ()| {
+                s.borrow().source.clone().map(|f| lua.create_any_userdata(f)).transpose()
             })?,
         )?;
         let end = until.clone();
@@ -431,13 +483,17 @@ impl Runtime {
         let s = state.clone();
         g.set(
             "__note",
-            lua.create_function(move |_, (track, beat, key, vel, len): (String, f64, i64, f32, f64)| {
-                s.borrow_mut().play(Event::Note {
+            lua.create_function(move |lua, args: NoteArgs| {
+                let (track, beat, key, vel, len, call, written, step) = args;
+                let mut s = s.borrow_mut();
+                let from = s.follow.then(|| s.written(lua, call, written, step)).flatten();
+                s.play(Event::Note {
                     track,
                     beat,
                     key: key.clamp(0, 127) as u8,
                     velocity: vel.clamp(0.0, 1.0),
                     length: len.max(1.0 / 128.0),
+                    from,
                 })
             })?,
         )?;
@@ -571,7 +627,16 @@ impl Runtime {
     /// changes nothing it hadn't done before the error.
     pub fn run(&mut self, source: &str, name: &str) -> Result<(), Trouble> {
         self.asked();
+        {
+            let mut s = self.state.borrow_mut();
+            s.source = s.follow.then(|| Rc::new(Source::new(source)));
+        }
         self.within(RUN, source, |lua| lua.load(source).set_name(format!("={name}")).exec())
+    }
+
+    /// Have each note say where in its script it's written, from the next one that's run.
+    pub fn follow(&mut self) {
+        self.state.borrow_mut().follow = true;
     }
 
     /// Remember how the loops and controllers are, for [`Runtime::put_back`].
@@ -644,6 +709,7 @@ impl Runtime {
     /// Evaluate an expression or statement (the REPL): its value, printed.
     pub fn eval(&mut self, line: &str) -> Result<String, Trouble> {
         self.asked();
+        self.state.borrow_mut().source = None;
         // Something with a value, if it can be read as that.
         let value = format!("return {line}");
         let source = if self.check(&value, "repl").is_ok() { &value } else { line };

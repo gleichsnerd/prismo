@@ -436,8 +436,9 @@ impl App {
         if calls.is_empty() {
             return;
         }
+        let turned = self.turned_since();
         self.step_done();
-        let since = self.history.mark();
+        let since = turned.unwrap_or(self.history.mark());
         // What a command sets going has never been waited for here.
         let problems = self.do_calls(&calls, Whose::Own, false, &mut vec![]);
         self.history.as_one(since);
@@ -486,6 +487,7 @@ impl App {
                 FromScript::Log(Whose::Agent, l) => self.agent.hear(l.iter().map(Said::to_string)),
                 FromScript::Loops(Whose::Own, l) => self.loops = l,
                 FromScript::Loops(Whose::Agent, l) => self.agent.loops = l,
+                FromScript::Lit(l) => self.script_lights(l),
                 // One that was given up on.
                 FromScript::Answer(_) => {}
             }

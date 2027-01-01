@@ -30,7 +30,9 @@ pub mod keys;
 mod layers;
 mod letting;
 mod limits;
+pub mod live;
 mod looping;
+pub mod marks;
 pub mod menus;
 mod message;
 pub mod mixer;
@@ -280,7 +282,7 @@ pub struct App {
     pub clip_wish: bool,
     /// How many ideas have been asked for: each is another.
     ideas: u64,
-    pub clip_code: iced::widget::text_editor::Content,
+    pub clip_code: marks::Code,
     clip_round: u32,
     /// The help, and its page.
     pub help: Option<usize>,
@@ -443,7 +445,7 @@ pub struct App {
     left_open: Vec<iced::window::Id>,
     pub main: Option<iced::window::Id>,
     script: Option<crate::script::Script>,
-    pub editor: iced::widget::text_editor::Content,
+    pub editor: marks::Code,
     pub repl: String,
     pub script_log: Vec<Said>,
     /// What's wrong with the script, since it was last run; and with the open clip's.
@@ -457,6 +459,8 @@ pub struct App {
     letting: letting::Letting,
     /// What could be written next, while there's code being written.
     pub suggest: Option<writing::Suggest>,
+    /// What's wrong in the code, what's playing from it, and the number that's being turned.
+    live: live::Live,
 }
 
 /// Where the pointer last was in the window, for menus that open under it.
@@ -708,7 +712,7 @@ impl App {
             mpe: false,
             clip_wish: false,
             ideas: 0,
-            clip_code: iced::widget::text_editor::Content::new(),
+            clip_code: marks::Code::new(),
             clip_round: 0,
             help: None,
             audio_setup,
@@ -769,11 +773,12 @@ impl App {
             left_open: vec![],
             main: None,
             script: None,
-            editor: iced::widget::text_editor::Content::new(),
+            editor: marks::Code::new(),
             repl: String::new(),
             script_log: Vec::new(),
             script_trouble: None,
             suggest: None,
+            live: live::Live::default(),
             clip_trouble: None,
             loops: Vec::new(),
             wish_made: Default::default(),
@@ -781,11 +786,7 @@ impl App {
             letting: Default::default(),
         };
         app.start_script();
-        app.editor = iced::widget::text_editor::Content::with_text(if app.set.script.is_empty() {
-            EXAMPLE
-        } else {
-            &app.set.script
-        });
+        app.editor = marks::Code::with_text(if app.set.script.is_empty() { EXAMPLE } else { &app.set.script });
         app.track = app.set.tracks.first().map(|t| t.id);
         app.sync();
         app
@@ -916,7 +917,8 @@ impl App {
         }
         self.tempo = format!("{:.1}", self.set.tempo);
         if !self.set.script.is_empty() && self.editor.text().trim_end() != self.set.script.trim_end() {
-            self.editor = iced::widget::text_editor::Content::with_text(&self.set.script);
+            self.editor = marks::Code::with_text(&self.set.script);
+            self.code_replaced(false);
         }
         self.sync();
     }

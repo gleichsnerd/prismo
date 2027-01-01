@@ -950,6 +950,11 @@ pub enum Message {
     CodeLine(bool, usize),
     /// The list of what could be written next.
     Suggest(super::writing::Pick),
+    /// The code hasn't been written in since it had been changed this many times: see if it's right.
+    LookOver(bool, u64),
+    LookedOver(bool, Option<Box<super::live::Looked>>),
+    /// A number in the code's being turned.
+    TurnNumber(super::live::Turn),
     ReplInput(String),
     ReplRun,
 }

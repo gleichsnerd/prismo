@@ -819,7 +819,7 @@ fn wish_says_whats_wrong() {
     let c = app.set.tracks[0].clips[0].id;
     let _ = app.update(Message::OpenClip(c));
     let _ = app.update(Message::ClipWish);
-    app.clip_code = iced::widget::text_editor::Content::with_text("t:steps(here, \"c3 ~ e3 h3\")");
+    app.clip_code = prismo_daw::ui::marks::Code::with_text("t:steps(here, \"c3 ~ e3 h3\")");
     let _ = app.update(Message::ClipRun(false));
     assert!(app.clip_trouble.is_some());
     shot(&app, "trouble-clip");

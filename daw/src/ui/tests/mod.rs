@@ -17,5 +17,6 @@ mod steps;
 mod stray;
 mod takes;
 mod wish_inside;
+mod wish_live;
 mod wish_trouble;
 mod wish_writing;

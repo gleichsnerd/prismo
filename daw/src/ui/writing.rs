@@ -2,19 +2,23 @@
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
 //! Where Wish is written: the code in its colours, and what could come next in a list by the caret,
 //! each with what it does and an example. What's in the list is up to `wish::suggest`; this is
-//! what the song has for it, and how it's shown.
+//! what the song has for it, and how it's shown. What's marked in the code is in [`super::marks`], and a number in it is
+//! turned by dragging it from side to side.
 
 use iced::advanced::text::highlighter::{Format, Highlighter};
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, InputMethod, Layout, Shell, Widget, layout, mouse, overlay, renderer};
-use iced::keyboard::{Key, key::Named as K};
+use iced::keyboard::{self, Key, Modifiers, key::Named as K};
 use iced::widget::text_editor::{self, Binding, KeyPress};
 use iced::widget::{Space, column, container, mouse_area, rich_text, row, span, text};
 use iced::{Alignment, Color, Element, Event, Fill, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
 use wish::code::{self, Kind, Within};
+use wish::numbers::{self, Number};
 use wish::suggest::{Known, Named, Sort, Suggestions};
 
 use super::arrange::{color, small};
+use super::live::Turn;
+use super::marks::{Code, Mark, Onlooker, Why};
 use super::say::{self, button};
 use super::style::*;
 use super::{App, Message, PRISM_PATCHES, choices, update};
@@ -286,6 +290,10 @@ fn keys(press: KeyPress, clip: bool, list: Option<usize>) -> Option<Binding<Mess
             K::Escape => return does(Pick::Close),
             _ => {}
         },
+        (Key::Named(key @ (K::ArrowUp | K::ArrowDown)), _) if m == Modifiers::ALT => {
+            let by = if *key == K::ArrowUp { 1 } else { -1 };
+            return Some(Binding::Custom(Message::TurnNumber(Turn::Nudge(clip, by))));
+        }
         _ => {}
     }
     Binding::from_key_press(press)
@@ -350,7 +358,8 @@ impl App {
         let shown = list.is_some();
         let list = list.map_or_else(|| Space::new().into(), |s| self.suggestions(s));
         let name = if clip { "This clip's notes as Wish" } else { "The song's Wish script" };
-        say::page(name, content, Element::new(ByCaret { page: editor.into(), list, shown, back }))
+        let marks = self.marks(clip);
+        say::page(name, content, Element::new(ByCaret { page: editor.into(), content, clip, marks, list, shown, back }))
     }
 
     fn suggestions<'a>(&'a self, s: &'a Suggest) -> Element<'a, Message> {
@@ -420,9 +429,18 @@ fn button_style(on: bool) -> iced::widget::button::Style {
     }
 }
 
-/// A page that's written in, with a list by its caret.
+/// The number at a place in some code, if there's one to turn.
+pub(super) fn number_in(code: &Code, line: usize, column: usize) -> Option<Number> {
+    let within = code.lines().take(line).fold(Within::Nothing, |within, l| code::line(&l.text, within).1);
+    numbers::number_at(&code.line(line)?.text, within, column)
+}
+
+/// A page that's written in, with what's marked in it, and a list by its caret.
 struct ByCaret<'a> {
-    page: Element<'a, Message>,
+    page: Element<'a, Message, Theme, Onlooker>,
+    content: &'a Code,
+    clip: bool,
+    marks: Vec<Mark>,
     list: Element<'a, Message>,
     shown: bool,
     back: f32,
@@ -434,6 +452,122 @@ struct Caret {
     at: Option<Rectangle>,
     /// How much of a row a trackpad has rolled the list.
     rolled: f32,
+    /// The number the pointer's on: its line, and where it is there.
+    over: Option<(usize, std::ops::Range<usize>)>,
+    held: Option<Held>,
+    /// The mouse is down, and it's not a number that's held.
+    selecting: bool,
+    keys: Modifiers,
+}
+
+/// A number that's been pressed, and may be turned.
+struct Held {
+    line: usize,
+    number: Number,
+    /// As it was written, and as it is now.
+    was: String,
+    now: String,
+    x: f32,
+    turning: bool,
+}
+
+/// How far the pointer goes for each step of a number, and before it's taken to be turning one.
+const STEP: f32 = 3.0;
+
+impl ByCaret<'_> {
+    /// Where everything on the page is.
+    fn look(&self, tree: &Tree, layout: Layout<'_>) -> Onlooker {
+        let mut seen = Onlooker::default();
+        // (The colours it's in don't matter here.)
+        let style = renderer::Style { text_color: Color::BLACK };
+        let all = layout.bounds();
+        let (theme, away) = (Theme::Dark, mouse::Cursor::Unavailable);
+        self.page.as_widget().draw(&tree.children[0], &mut seen, &theme, &style, layout, away, &all);
+        seen
+    }
+
+    fn number_under(&self, tree: &Tree, layout: Layout<'_>, cursor: mouse::Cursor) -> Option<(usize, Number)> {
+        let p = cursor.position_over(layout.bounds())?;
+        let (line, column) = self.look(tree, layout).letter_at(p)?;
+        // (A letter's own place, so that what's just after a number isn't on it.)
+        let n = number_in(self.content, line, column).filter(|n| n.at.contains(&column))?;
+        Some((line, n))
+    }
+
+    /// See to a number being turned. True if that's all that what's happened is for.
+    fn turn(
+        &self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        shell: &mut Shell<'_, Message>,
+    ) -> bool {
+        let to = |h: &mut Held, s: String, shell: &mut Shell<'_, Message>| {
+            if s != h.now {
+                let at = h.number.at.start..h.number.at.start + h.now.len();
+                h.now.clone_from(&s);
+                shell.publish(Message::TurnNumber(Turn::To(self.clip, h.line, at, s)));
+            }
+        };
+        match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => tree.state.downcast_mut::<Caret>().keys = *m,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let under = self.number_under(tree, layout, cursor).zip(cursor.position());
+                let s = tree.state.downcast_mut::<Caret>();
+                // (With Shift it's the end of what's selected.)
+                s.held = under.filter(|_| !s.keys.shift()).map(|((line, number), p)| {
+                    let text = self.content.line(line).map(|l| l.text.into_owned()).unwrap_or_default();
+                    let was = text[number.at.clone()].to_string();
+                    Held { line, number, now: was.clone(), was, x: p.x, turning: false }
+                });
+                s.selecting = s.held.is_none();
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let s = tree.state.downcast_mut::<Caret>();
+                let fine = s.keys.shift();
+                if let Some(h) = &mut s.held {
+                    let by = cursor.land().position().map_or(0.0, |p| p.x - h.x) / STEP;
+                    h.turning |= by.abs() >= 1.0;
+                    if h.turning {
+                        let now = if by as i32 == 0 { h.was.clone() } else { h.number.turned(by as i32, fine) };
+                        to(h, now, shell);
+                    }
+                    // The page would take it for selecting.
+                    return true;
+                }
+                if s.selecting {
+                    return false;
+                }
+                let over = self.number_under(tree, layout, cursor).map(|(line, n)| (line, n.at));
+                let s = tree.state.downcast_mut::<Caret>();
+                if s.over != over {
+                    s.over = over;
+                    shell.request_redraw();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                let s = tree.state.downcast_mut::<Caret>();
+                s.selecting = false;
+                if s.held.take().is_some_and(|h| h.turning) {
+                    shell.publish(Message::TurnNumber(Turn::Done(self.clip)));
+                }
+            }
+            // As it was.
+            Event::Keyboard(keyboard::Event::KeyPressed { key: Key::Named(K::Escape), .. }) => {
+                let s = tree.state.downcast_mut::<Caret>();
+                if let Some(mut h) = s.held.take_if(|h| h.turning) {
+                    let was = h.was.clone();
+                    to(&mut h, was, shell);
+                    shell.publish(Message::TurnNumber(Turn::Done(self.clip)));
+                    shell.capture_event();
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        false
+    }
 }
 
 impl Widget<Message, Theme, Renderer> for ByCaret<'_> {
@@ -447,7 +581,8 @@ impl Widget<Message, Theme, Renderer> for ByCaret<'_> {
         vec![Tree::new(&self.page), Tree::new(&self.list)]
     }
     fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(&[self.page.as_widget(), self.list.as_widget()]);
+        tree.children[0].diff(&self.page);
+        tree.children[1].diff(&self.list);
     }
     fn size(&self) -> Size<Length> {
         self.page.as_widget().size()
@@ -455,8 +590,8 @@ impl Widget<Message, Theme, Renderer> for ByCaret<'_> {
     fn size_hint(&self) -> Size<Length> {
         self.page.as_widget().size_hint()
     }
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
-        self.page.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    fn layout(&mut self, tree: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        self.page.as_widget_mut().layout(&mut tree.children[0], &Onlooker::default(), limits)
     }
     fn update(
         &mut self,
@@ -464,13 +599,16 @@ impl Widget<Message, Theme, Renderer> for ByCaret<'_> {
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        renderer: &Renderer,
+        _: &Renderer,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let page = self.page.as_widget_mut();
-        page.update(&mut tree.children[0], event, layout, cursor, renderer, clipboard, shell, viewport);
+        if self.turn(tree, event, layout, cursor, shell) {
+            return;
+        }
+        let (page, seen) = (self.page.as_widget_mut(), Onlooker::default());
+        page.update(&mut tree.children[0], event, layout, cursor, &seen, clipboard, shell, viewport);
         // The page tells the system where its caret is, for the lists that some languages are
         // written with. This one goes in the same place.
         if let Event::Window(window::Event::RedrawRequested(_)) = event {
@@ -494,9 +632,14 @@ impl Widget<Message, Theme, Renderer> for ByCaret<'_> {
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         viewport: &Rectangle,
-        renderer: &Renderer,
+        _: &Renderer,
     ) -> mouse::Interaction {
-        self.page.as_widget().mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+        let s = tree.state.downcast_ref::<Caret>();
+        if s.held.as_ref().is_some_and(|h| h.turning) || s.over.is_some() && cursor.is_over(layout.bounds()) {
+            return mouse::Interaction::ResizingHorizontally;
+        }
+        let seen = Onlooker::default();
+        self.page.as_widget().mouse_interaction(&tree.children[0], layout, cursor, viewport, &seen)
     }
     fn draw(
         &self,
@@ -508,10 +651,17 @@ impl Widget<Message, Theme, Renderer> for ByCaret<'_> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.page.as_widget().draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        let mut seen = Onlooker::default();
+        self.page.as_widget().draw(&tree.children[0], &mut seen, theme, style, layout, cursor, viewport);
+        let s = tree.state.downcast_ref::<Caret>();
+        let held = s.held.as_ref().map(|h| (h.line, h.number.at.start..h.number.at.start + h.now.len()));
+        let under = held.or(s.over.clone().filter(|_| cursor.is_over(layout.bounds())));
+        let turns = under.map(|(line, at)| Mark { line, at, why: Why::Turns });
+        let marks: Vec<Mark> = self.marks.iter().cloned().chain(turns).collect();
+        seen.pass_on(renderer, &marks);
     }
-    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
-        self.page.as_widget_mut().operate(&mut tree.children[0], layout, renderer, operation);
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, _: &Renderer, operation: &mut dyn Operation) {
+        self.page.as_widget_mut().operate(&mut tree.children[0], layout, &Onlooker::default(), operation);
     }
     fn overlay<'b>(
         &'b mut self,
@@ -521,7 +671,7 @@ impl Widget<Message, Theme, Renderer> for ByCaret<'_> {
         _: &Rectangle,
         by: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        let Caret { at, rolled } = tree.state.downcast_mut::<Caret>();
+        let Caret { at, rolled, .. } = tree.state.downcast_mut::<Caret>();
         let caret = at.filter(|_| self.shown)?;
         let beside = Rectangle { x: caret.x - self.back, ..caret } + by;
         let tree = &mut tree.children[1];

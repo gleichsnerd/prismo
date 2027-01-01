@@ -24,6 +24,27 @@ pub(super) fn trouble(t: &Trouble, clip: bool) -> Element<'_, Message> {
 }
 
 impl App {
+    /// Under the code, what's wrong on the line that's being written, or else the first thing that is. There's always
+    /// room for it, so that nothing moves as it's written.
+    pub(super) fn mistakes(&self, clip: bool) -> Element<'_, Message> {
+        let wrong = self.wrong(clip);
+        let caret = if clip { &self.clip_code } else { &self.editor }.cursor().position.line;
+        let here = wrong.iter().find(|w| w.1 == caret);
+        let line = here.or(wrong.first()).map(|(t, line, _)| {
+            let hint = t.hint.as_ref().map(|h| format!(" {h}")).unwrap_or_default();
+            let words = text(format!("{}.{hint}", t.what)).size(12).font(SANS).color(ROSE());
+            let more = (wrong.len() > 1).then(|| dim(format!("{} mistakes", wrong.len())));
+            let go = here.is_none().then(|| {
+                let line = line + 1;
+                small(format!("Go to line {line}"), false, ROSE(), Message::CodeLine(clip, line))
+            });
+            row![container(words.wrapping(text::Wrapping::None)).width(Fill).clip(true), more, go]
+                .spacing(8)
+                .align_y(Alignment::Center)
+        });
+        container(line).center_y(if clip { 20 } else { 24 }).width(Fill).into()
+    }
+
     pub(super) fn script_tab(&self) -> Element<'_, Message> {
         let tools = row![
             text("Wish").size(11).font(SANS).color(VIOLET()),
@@ -71,7 +92,10 @@ impl App {
         ]
         .spacing(6)
         .width(Length::FillPortion(2));
-        let trouble = self.script_trouble.as_ref().map(|t| trouble(t, false));
+        let trouble = match &self.script_trouble {
+            Some(t) => trouble(t, false),
+            None => self.mistakes(false),
+        };
         container(row![column![tools, editor, trouble].spacing(8).width(Length::FillPortion(3)), console].spacing(10))
             .padding(10)
             .into()
