@@ -53,8 +53,10 @@ Other agents want the same command, in their own settings for MCP servers.
 - A change waits until you've let go of what you're dragging.
 - A report on a big song takes a while, since the song that's playing comes first.
 - It can save, as your Save and Save as do: to the song's own file, or to a new one. Each save is a version
-  in the song's file, and History says which were an agent's, so you can go back. It can't write over any other song, nor over its own file once nothing that was in
-  that is left, such as after a clean slate. It's told to use a new name.
+  in the song's file, and History says which were an agent's, so you can go back. It can't write over any other song,
+  nor over its own file once nothing that was in that is left, such as after a clean slate. It's told to use a new name.
+- It can list the song's versions, say what's different in one, and go back to it. That's a step in Undo, and the file
+  stays as it is until somebody saves. Naming versions and compressing the history are yours.
 
 ## The tools
 
@@ -67,6 +69,7 @@ Other agents want the same command, in their own settings for MCP servers.
 | `find_commands`, `do_command` | what's in Find |
 | `play`, `stop`, `go_to_bar`, `stop_loops` | |
 | `undo`, `redo` | one step |
+| `list_versions`, `go_back_to_version` | the song's saves, what's different in one, and having the song as it was then |
 | `save` | the song to its own file, or to a new one; with no window open, only to a new one |
 
 [What an agent may do](#what-an-agent-may-do) is the same either way.
@@ -105,6 +108,8 @@ It ends when it's told to quit, or when its input is closed.
 | `play`, `stop` | | |
 | `go_to` | `bar`, from 1 | |
 | `undo`, `redo` | | one step |
+| `versions` | `version`: one's number, or none for them all | the song's saves, the latest first, or what going back to one would change |
+| `go_back` | `version` | has the song as it was at that save, which is one step for `undo` |
 | `stop_loops` | | stops the loops that your scripts have going |
 | `save` | `to`: a file that isn't there yet | writes the song to a new file |
 | `quit` | | |
@@ -116,7 +121,7 @@ It ends when it's told to quit, or when its input is closed.
 - `wrong`: `what` went wrong and what to `try`, and in a script the `line` and the `loop`.
 - `changed`: what's different in the song, a line for each thing.
 - `said`: what a script printed, what a command had to say, and what your loops have said since the last answer.
-- `answer`: what was asked to be told, by all that only tell, and by `save`.
+- `answer`: what was asked to be told, by all that only tell, and by `save` and `go_back`.
 - `loops`: those of yours that are going.
 - `playing`, `bar` and `beat`: what the song's doing now.
 - `id`: whatever the request had, if it had one.
@@ -135,6 +140,7 @@ a new one. A script can't: saving is a request of its own.
 These are left to whoever's song it is:
 
 - opening, starting and closing songs, and an undo that'd bring another one back;
+- naming the song's versions, and compressing its history;
 - exporting, and what else writes files (freezing a track, taking a recording apart);
 - recording. While something's being recorded, nothing can be changed or played;
 - Setup, and how Prismo looks;

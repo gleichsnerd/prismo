@@ -53,6 +53,14 @@ pub enum Ask {
     },
     Undo,
     Redo,
+    /// The song's saves, or what going back to one would change.
+    Versions {
+        version: Option<usize>,
+    },
+    /// Have the song as it was at one of its saves, by its number.
+    GoBack {
+        version: usize,
+    },
     /// What it sounds like: all of it, or some bars ("9-16").
     Report {
         bars: Option<String>,

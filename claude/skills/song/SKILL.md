@@ -166,6 +166,18 @@ It's still the old song's file. If they ask you to save, give the new song a new
 Save when they ask, with the `save` tool: with no `to` for the song's own file, or with `to` for a new one. Say where it
 went. You don't save after every change: it's their song.
 
+## An earlier version
+
+Every save is kept in the song's file. When they want the song as it was ("yesterday's", "before the new chorus"):
+
+1. `list_versions` has each one's number, when it was saved and its name. If it isn't plain which they mean, ask for it
+   with its number to see what going back would change, and offer them the one or two that fit.
+2. `go_back_to_version` has the song as it was then, all of it. To get back only a part, such as one track's clips, go
+   back, read that with `as_wish`, `undo`, and write it into the song as it is now.
+3. Say which one it is. `undo` brings back what they had. It isn't saved until they ask.
+
+For what you've only just done, `undo` is enough.
+
 ## A song that's already there
 
 1. Read it first, all of it: `read_song`, then `as_wish` for the tracks you'll touch.

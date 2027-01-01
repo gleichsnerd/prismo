@@ -158,7 +158,7 @@ fn in_words(tool: &str, mut a: Value) -> String {
     if !changed.is_empty() {
         out.push(format!("{}:", if tool == "check_wish" { "It would change" } else { "Changed" }));
         out.extend(changed.into_iter().map(|c| format!("- {c}")));
-    } else if a["ok"] == true && matches!(tool, "run_wish" | "check_wish" | "do_command") {
+    } else if a["ok"] == true && matches!(tool, "run_wish" | "check_wish" | "do_command" | "go_back_to_version") {
         out.push(
             if tool == "check_wish" {
                 "It would run, and change nothing in the song."
@@ -340,6 +340,22 @@ const TOOLS: &[Kind] = &[
             ("against", "start|last_change", "Say what's different: from when you started, or before the last change."),
         ],
         reads: true,
+    },
+    Kind {
+        name: "list_versions",
+        does: "versions",
+        about: "The song's saved versions, the latest first: each one's number, when it was saved, and its name if it \
+                has one. With a version it says what going back to that one would change, and changes nothing.",
+        takes: &[("version", "integer", "One of them, by its number.")],
+        reads: true,
+    },
+    Kind {
+        name: "go_back_to_version",
+        does: "go_back",
+        about: "Have the song as it was at one of its saves, when they've asked for it. It's one step, and undo brings \
+                back what was there, unsaved changes too. The file isn't written: save does that, if they want to keep it.",
+        takes: &[("version", "integer!", "Which, by the number list_versions gives.")],
+        reads: false,
     },
     Kind {
         name: "save",

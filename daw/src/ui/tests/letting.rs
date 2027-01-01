@@ -112,6 +112,11 @@ fn it_can_be_sent_away() {
     let _ = app.update(Message::SendAgentsAway);
     let a = ask(&mut app, &agent, json!({"do": "song"}));
     assert!(a["wrong"]["what"].as_str().unwrap().contains("disconnected"), "{a}");
+    // (It's told a moment before it's counted out.)
+    let until = Instant::now() + Duration::from_secs(5);
+    while app.agents_here() > 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(2));
+    }
     assert!(app.agents_here() == 0 && app.agent.script.is_none());
 }
 
@@ -209,5 +214,54 @@ fn it_saves_the_song() {
     assert!(save(&mut app, None).contains("recorded"));
     app.recording = false;
     assert_eq!(ask(&mut app, &agent, json!({"do": "wish", "wish": "host.command('Save')"}))["ok"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// It finds its way about the song's saves, and goes back to one.
+#[test]
+fn it_goes_back_to_a_version() {
+    let (mut app, agent) = both("versions");
+    let dir = std::env::temp_dir().join(format!("prismo-agent-versions-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let song = dir.join("song.prismo");
+    let refused = |a: &Value, why: &str| a["ok"] == false && a["wrong"]["what"].as_str().unwrap().contains(why);
+    assert!(refused(&ask(&mut app, &agent, json!({"do": "go_back", "version": 1})), "no saved versions"));
+
+    let bass = |v: i32| json!({"do": "wish", "wish": format!("host.track('Bass').volume = {v}")});
+    app.write(song.clone());
+    ask(&mut app, &agent, bass(-20));
+    assert_eq!(ask(&mut app, &agent, json!({"do": "save"}))["ok"], true);
+    app.write(song.clone());
+    ask(&mut app, &agent, bass(-30));
+    assert!(app.versions.name(0, "First"));
+    let a = ask(&mut app, &agent, json!({"do": "versions"}))["answer"].take();
+    assert!(a["unsaved_changes"] == true && a["versions"].as_array().unwrap().len() == 2, "{a}");
+    assert!(a["versions"][0]["version"] == 2 && a["versions"][0]["by_an_agent"] == true, "{a}");
+    assert!(a["versions"][1]["name"] == "First" && a["versions"][1]["saved"] == "just now", "{a}");
+
+    // What it'd change is said, and nothing's changed.
+    let was = app.set.clone();
+    let a = ask(&mut app, &agent, json!({"do": "versions", "version": 2}));
+    let would = a["answer"]["going_back_would_change"].to_string();
+    assert!(would.contains("volume -20 dB, from -30 dB") && app.set == was, "{a}");
+    for n in [0, 3] {
+        assert!(refused(&ask(&mut app, &agent, json!({"do": "go_back", "version": n})), "from 1 to 2"));
+    }
+
+    let on_disk = std::fs::read_to_string(&song).unwrap();
+    let a = ask(&mut app, &agent, json!({"do": "go_back", "version": 2}));
+    assert!(a["ok"] == true && a["changed"].to_string().contains("Bass") && volume(&app) == -20.0, "{a}");
+    assert!(app.dirty);
+    assert_eq!(std::fs::read_to_string(&song).unwrap(), on_disk);
+    assert_eq!(ask(&mut app, &agent, json!({"do": "undo"}))["ok"], true);
+    assert!(volume(&app) == -30.0 && app.set.tracks == was.tracks);
+
+    // A new song saved over it has nothing of the first. It can go back to that all the same, and keep it.
+    ask(&mut app, &agent, json!({"do": "wish", "wish": "host.clear() host.add('New', 'Kit')"}));
+    app.write(song.clone());
+    assert_eq!(ask(&mut app, &agent, json!({"do": "go_back", "version": 1}))["ok"], true);
+    let a = ask(&mut app, &agent, json!({"do": "save"}));
+    assert!(a["ok"] == true && app.versions.list().len() == 4, "{a}");
     let _ = std::fs::remove_dir_all(&dir);
 }

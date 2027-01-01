@@ -22,6 +22,8 @@ use crate::script::{self, FromScript, Made, ToScript, Whose};
 const ANSWERS: Duration = Duration::from_secs(20);
 /// How long what a command sets going may take.
 const DONE: Duration = Duration::from_secs(600);
+/// How many of a song's saves are listed, but for those with names.
+const LATEST: usize = 40;
 /// How many beats of a script's loops are tried out when it's checked.
 const TRIED: f64 = 16.0;
 /// How much its loops may say between two answers.
@@ -149,6 +151,12 @@ impl App {
             }
             Ask::Sounds { find } => return told(sounds(find.as_deref())),
             Ask::Effects { kind } => return effects(kind.as_deref()).and_then(told),
+            Ask::Versions { version: None } => return told(self.versions_told()),
+            Ask::Versions { version: Some(n) } => {
+                let then = self.saved_as(*n)?;
+                let would = changes::between(&self.kept(), &then);
+                return told(json!({"version": self.version_told(*n - 1), "going_back_would_change": would}));
+            }
             Ask::Report { .. } => return self.what_to_hear(&what).and_then(ToHear::hear).and_then(told),
             _ => {}
         }
@@ -202,6 +210,15 @@ impl App {
                 self.finish(task);
                 Ok(Answer { changed: changes::between(&before, &self.kept()), ..Answer::default() })
             }
+            Ask::GoBack { version } => {
+                self.saved_as(version)?;
+                let went = self.version_told(version - 1);
+                let before = self.kept();
+                let task = self.update(Message::BackToVersion(version - 1));
+                self.finish(task);
+                let changed = changes::between(&before, &self.kept());
+                Ok(Answer { changed, answer: Some(json!({"version": went})), ..Answer::default() })
+            }
             Ask::StopLoops => {
                 if let Some(s) = self.agents_script() {
                     let _ = s.tx.send(ToScript::Ask("seq.stop() midi.clear()".into()));
@@ -211,6 +228,48 @@ impl App {
             }
             _ => unreachable!("it's been answered"),
         }
+    }
+
+    /// The song as it was at a save. They're counted from 1, the oldest.
+    fn saved_as(&self, n: usize) -> Result<Set, Wrong> {
+        let all = self.versions.list().len();
+        if !(1..=all).contains(&n) {
+            let what = match all {
+                0 => "The song has no saved versions yet".into(),
+                _ => format!("There's no version {n}: they go from 1 to {all}"),
+            };
+            return Err(Wrong::new(what, None));
+        }
+        self.versions.song(n - 1).ok_or_else(|| Wrong::new("That version can't be read", Some("Try another")))
+    }
+
+    fn version_told(&self, i: usize) -> Value {
+        let all = self.versions.list();
+        let v = &all[i];
+        let mut told = json!({"version": i + 1, "saved": panel::ago(now_secs().saturating_sub(v.when))});
+        if !v.name.is_empty() {
+            told["name"] = v.name.as_str().into();
+        }
+        if v.agent {
+            told["by_an_agent"] = true.into();
+        }
+        if i + 1 == all.len() {
+            told["last_save"] = true.into();
+        }
+        told
+    }
+
+    /// The song's saves, the latest first. Of the older ones, only those with names.
+    fn versions_told(&self) -> Value {
+        let all = self.versions.list();
+        let shown = |i: &usize| all.len() - i <= LATEST || !all[*i].name.is_empty();
+        let told: Vec<Value> = (0..all.len()).rev().filter(shown).map(|i| self.version_told(i)).collect();
+        let more = all.len() - told.len();
+        let mut told = json!({"versions": told, "unsaved_changes": self.dirty});
+        if more > 0 {
+            told["older_without_names"] = more.into();
+        }
+        told
     }
 
     fn agents_script(&self) -> Option<&script::Script> {
@@ -709,7 +768,11 @@ impl App {
 
     /// Whether nothing of a song is left in this one.
     fn is_another(&self, was: &Set) -> bool {
-        !was.tracks.is_empty() && !was.tracks.iter().any(|t| self.set.track(t.id).is_some())
+        let shares = |s: &Set| s.tracks.iter().any(|t| self.set.track(t.id).is_some());
+        // (It may have gone back to an earlier save, that the last has nothing of.)
+        !was.tracks.is_empty()
+            && !shares(was)
+            && !(0..self.versions.list().len()).rev().any(|i| self.versions.song(i).is_some_and(|s| shares(&s)))
     }
 
     /// Write the song to a new file, and never over one that's there. Where it goes.

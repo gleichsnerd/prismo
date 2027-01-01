@@ -162,6 +162,12 @@ fn an_agent_uses_every_tool() {
     let changes = a.done("report", json!({"bars": "1-4", "against": "start"}));
     assert!(changes.contains("Bass") && changes.contains("quieter"), "{changes}");
 
+    // The file's how it was last saved, and there's going back to that.
+    assert!(a.done("list_versions", json!({})).contains("\"last_save\":true"));
+    assert!(a.done("list_versions", json!({"version": 1})).contains("going_back_would_change"));
+    assert!(a.done("go_back_to_version", json!({"version": 1})).contains("New"));
+    a.done("undo", json!({}));
+
     // And lets it go.
     assert!(a.done("undo", json!({})).contains("New"));
     a.done("redo", json!({}));

@@ -262,6 +262,8 @@ fn in_words(what: &Ask) -> String {
         Ask::Play => "pressed play".into(),
         Ask::Stop => "pressed stop".into(),
         Ask::GoTo { bar } => format!("went to bar {bar}"),
+        Ask::Versions { .. } => "looked at the saved versions".into(),
+        Ask::GoBack { version } => format!("went back to version {version}"),
         Ask::Undo => "pressed undo".into(),
         Ask::Redo => "pressed redo".into(),
         Ask::Report { .. } => "listened to the song".into(),
