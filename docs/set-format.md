@@ -164,6 +164,8 @@ sees that the song isn't the last save, and makes that a step to undo. The handh
 - `undo` and `redo` are steps, the next one last. `did` is what it did, and `to` what to. The last one's `patch` makes
   the song on its other side out of `saved`, and each of the others out of the one after it.
 - Each version and each step is a line of its own.
+- There can be any number of them, and with a plugin whose state is big they can come to hundreds of megabytes. They're
+  let go of only when whoever's song it is says so (Compress, in History).
 
 A patch is one of these:
 

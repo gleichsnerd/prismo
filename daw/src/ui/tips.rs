@@ -527,6 +527,10 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
             ("Three notes, to hear whether sound comes out, and where. The song's mutes and faders don't touch it", "")
         }
         AudioLook => ("Look again for sound cards", ""),
+        Earlier => ("Show what was done before these", ""),
+        AskCompress(true) => ("Make the song's file smaller: choose how much of its history to let go of", ""),
+        AskCompress(false) => ("Leave the history as it is", ""),
+        Compress(_) => ("Let go of the rest. This can't be undone once you've saved", ""),
         BackToVersion(_) => ("Have the song as it was then. Undo brings back what you have now", ""),
         UndoTo(_) => ("Go back to before this", ""),
         RedoTo(_) => ("Go forward to after this", ""),

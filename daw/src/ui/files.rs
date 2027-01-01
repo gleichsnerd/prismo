@@ -30,6 +30,18 @@ pub(super) fn versions_dir(p: &Path) -> Option<PathBuf> {
     Some(p.with_file_name(format!("{name}.versions")))
 }
 
+/// A history this many bytes long is worth saying something about: saving and opening begin to wait for it.
+const HEAVY: usize = 100_000_000;
+
+/// How much room that is, in words.
+pub(super) fn megabytes(bytes: usize) -> String {
+    match bytes as f64 / 1e6 {
+        mb if mb < 0.1 => "less than 0.1 MB".into(),
+        mb if mb < 10.0 => format!("about {mb:.1} MB"),
+        mb => format!("about {mb:.0} MB"),
+    }
+}
+
 /// Seconds since 1970.
 pub(super) fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -290,6 +302,7 @@ impl App {
         self.ways.forget();
         self.agent_forgets();
         let was = self.set.clone();
+        (self.earlier, self.compressing, self.said_big) = (1, false, 0);
         // What's backed up is the last one's.
         (self.kept, self.backed) = (false, None);
         self.edit(|s| *s = song);
@@ -439,6 +452,11 @@ impl App {
         song
     }
 
+    /// About how much of the song's file is what came before.
+    pub(super) fn history_size(&self) -> usize {
+        self.versions.size() + self.history.beyond(0).1
+    }
+
     /// The song was given with its file, and not opened by way of it: what came before is in there.
     pub(super) fn look_back(&mut self) {
         let Some(p) = self.path.as_ref().filter(|_| self.versions.list().is_empty()) else { return };
@@ -469,6 +487,11 @@ impl App {
                 remember(&p);
                 self.versions = versions;
                 self.status = format!("Saved {}", file_name(&p));
+                let big = self.history_size();
+                if big > HEAVY && big > self.said_big * 2 {
+                    self.said_big = big;
+                    self.status += &format!(". Its history takes {} by now: History can compress it", megabytes(big));
+                }
                 // Once it's saved, a backup would only confuse. One of another song, that was lost, is let be.
                 match self.path {
                     Some(_) => drop_backup(&backup_of(&p)),

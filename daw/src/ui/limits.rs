@@ -108,6 +108,9 @@ pub(super) fn may(message: &Message) -> Option<Result<(), &'static str>> {
         | M::FindSound
         | M::FindRecording => Ok(()),
         M::Undo | M::Redo => Err("Undo and redo are requests of their own, and not for a script"),
+        M::AskCompress(..) | M::Compress(..) => {
+            Err("Letting go of a song's history is left to whoever's song it is, since Undo can't bring it back")
+        }
         M::Save | M::SaveAs | M::SaveBare | M::Collect | M::SaveWish(..) | M::KeepSound(..) => {
             Err("Saving is a request of its own, save, and not for a script")
         }

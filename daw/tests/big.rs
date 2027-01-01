@@ -303,3 +303,79 @@ fn an_agent_meanwhile() {
 fn ms_of(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
+
+/// What a very long history costs: thousands of steps, and a plugin whose state is big and new each time.
+#[test]
+#[ignore]
+fn a_long_history() {
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let memory = || {
+        let all = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let kb = all.lines().find_map(|l| l.strip_prefix("VmRSS:")?.trim().split(' ').next()?.parse::<usize>().ok());
+        kb.unwrap_or(0) / 1024
+    };
+    let file = std::env::temp_dir().join(format!("prismo-long-{}.prismo", std::process::id()));
+    for (what, song, steps, states) in [
+        ("a small song", Set::demo(), 20_000, 0),
+        ("a big plugin", Set::demo(), 2_000, 300),
+        ("a hundred tracks", big().0, 2_000, 0),
+    ] {
+        let mut app = App::new(song, None, false);
+        let owner = app.set.tracks[0].id;
+        if states > 0 {
+            let _ = app.update(Message::AddDevice(owner, "eq4".into()));
+        }
+        let mut seed = 1u64;
+        let (began, mut slowest) = (Instant::now(), 0f64);
+        for i in 0..steps {
+            if states > 0 && i % (steps / states) == 0 {
+                // A megabyte that can't be packed any smaller, as base64.
+                let state: String = (0..1_000_000)
+                    .map(|_| {
+                        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"[(seed >> 58) as usize]
+                            as char
+                    })
+                    .collect();
+                app.set.tracks[0].devices[0].state = Some(state);
+            }
+            let t = Instant::now();
+            let id = app.set.tracks[i % app.set.tracks.len()].id;
+            let _ = app.update(Message::Volume(id, -((i % 400) as f32) / 10.0));
+            let _ = app.update(Message::Released);
+            slowest = slowest.max(ms(t));
+            if i % 4 == 0 {
+                let _ = app.update(Message::BackUp);
+            }
+        }
+        println!(
+            "{what}, {steps} steps: {:.1} ms each, {slowest:.0} at the worst, {} MB in use",
+            ms(began) / steps as f64,
+            memory()
+        );
+        for name in ["saving it", "and again"] {
+            let t = Instant::now();
+            let _ = app.update(Message::Saved(Some(file.clone())));
+            println!("  {name}: {:.0} ms. {}", ms(t), app.status);
+            let _ = app.update(Message::Volume(owner, -33.0));
+            let _ = app.update(Message::Released);
+        }
+        println!("  its file is {} MB", std::fs::metadata(&file).unwrap().len() / 1_000_000);
+        drop(app);
+        let mut app = App::new(Set::default(), None, false);
+        let t = Instant::now();
+        let _ = app.update(Message::OpenPath(file.clone()));
+        println!("  opening it: {:.0} ms, {} MB in use", ms(t), memory());
+        let t = Instant::now();
+        (0..50).for_each(|_| drop(app.update(Message::Undo)));
+        println!("  an undo: {:.1} ms", ms(t) / 50.0);
+        let _ = app.update(Message::SetTab(prismo_daw::ui::Tab::History));
+        let t = Instant::now();
+        let _ = app.view();
+        println!("  the History page: {:.1} ms", ms(t));
+        let t = Instant::now();
+        let _ = app.update(Message::Compress(50));
+        println!("  compressing it: {:.0} ms", ms(t));
+    }
+    let _ = std::fs::remove_file(&file);
+}

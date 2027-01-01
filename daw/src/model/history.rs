@@ -9,10 +9,9 @@ use super::past::{Json, Line, Versions, between_songs, plain};
 use super::patch::{apply, between};
 use super::{Clip, Set, Track};
 
-/// The most steps there are to undo.
-const MOST: usize = 500;
-/// And the most letters of them a file has.
-const MOST_STEPS: usize = 8 << 20;
+/// How many of the nearest steps are kept as whole songs. The rest are only what's different, so that there can be as
+/// many as there are.
+const NEAR: usize = 100;
 
 /// What's different between a song and how it was, as you'd say it: a clip that's been added and the track it's on,
 /// or the tracks that have changed. Nothing, if it's the song itself or most of what's in it.
@@ -48,8 +47,6 @@ pub fn changed(was: &Set, is: &Set) -> String {
 pub struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
-    /// How many of the oldest have been let go of.
-    dropped: usize,
     /// How many there have been, to tell them apart.
     made: u64,
 }
@@ -69,8 +66,8 @@ pub struct Step {
 /// A song as a step has it.
 pub(super) enum State {
     Whole(Box<Set>),
-    /// From a file, and not unpacked until it's gone back to: what makes it of the one after it. The one that's next
-    /// has that one too.
+    /// From a file, or a long way back, and not unpacked until it's gone back to: what makes it of the one after it. If
+    /// that isn't the step above, it's here too.
     Packed {
         patch: Arc<str>,
         after: Option<Json>,
@@ -95,7 +92,10 @@ fn swap(step: Option<&mut Step>, file: &mut Option<std::path::PathBuf>, versions
 fn pop(steps: &mut Vec<Step>) -> Option<(Set, Step)> {
     let mut step = steps.pop()?;
     let (patch, after) = match std::mem::replace(&mut step.song, State::Whole(Box::default())) {
-        State::Whole(s) => return Some((*s, step)),
+        State::Whole(s) => {
+            next_is_after(steps, || Json::Song(s.clone()));
+            return Some((*s, step));
+        }
         State::Packed { patch, after } => (patch, after),
     };
     let read = || {
@@ -110,26 +110,74 @@ fn pop(steps: &mut Vec<Step>) -> Option<(Set, Step)> {
         }
         return None;
     };
-    if let Some(Step { song: State::Packed { after: after @ None, .. }, .. }) = steps.last_mut() {
-        *after = Some(Json::Open(v));
-    }
+    next_is_after(steps, || Json::Open(v));
     Some((set, step))
 }
 
-/// These as a file has them, the oldest first, up to where there was another song or there's no more room.
+/// The step that's next, if it's packed, is made of this.
+fn next_is_after(steps: &mut [Step], song: impl FnOnce() -> Json) {
+    if let Some(Step { song: State::Packed { after: after @ None, .. }, .. }) = steps.last_mut() {
+        *after = Some(song());
+    }
+}
+
+/// What makes a step's song of the one after it, if they're both whole. It's worked out once.
+fn patch_of(steps: &mut [Step], i: usize) -> Option<Arc<str>> {
+    let (before, after) = steps.split_at_mut(i + 1);
+    let (step, after) = (before.last_mut()?, after.first()?);
+    let (State::Whole(b), State::Whole(a)) = (&step.song, &after.song) else { return None };
+    if step.patch.as_ref().is_none_or(|p| p.0 != after.id) {
+        step.patch = Some((after.id, between_songs(a, b).to_string().into()));
+    }
+    step.patch.as_ref().map(|p| p.1.clone())
+}
+
+/// One more's a long way back: what's different is all that's kept of it. (Not of another song's last step.)
+fn pack(steps: &mut [Step]) {
+    let whole = |s: &&Step| matches!(s.song, State::Whole(_));
+    let near = steps.iter().rev().take_while(whole).count();
+    let first = steps.len() - near;
+    if near > NEAR
+        && let Some(i) = (first..steps.len() - 1).find(|i| steps[*i].home.is_none())
+        && (i == first || steps[i - 1].home.is_some())
+        && let Some(patch) = patch_of(steps, i)
+    {
+        // The one below is to be of this one, and not of a song it has to itself.
+        let (below, this) = steps.split_at_mut(i);
+        if let (Some(below), State::Whole(song)) = (below.last_mut(), &this[0].song)
+            && let State::Packed { patch, after: after @ Some(_) } = &mut below.song
+            && let Some(p) = after.as_ref().and_then(|a| made_of(song, patch, a))
+        {
+            (*patch, *after) = (p, None);
+        }
+        steps[i].song = State::Packed { patch, after: None };
+    }
+}
+
+/// A patch that was for `after`, as one for this song. They're mostly the same, but this may have been gone on with.
+fn made_of(song: &Set, patch: &Arc<str>, after: &Json) -> Option<Arc<str>> {
+    let (mut v, now) = (after.open()?, plain(song));
+    if v == now {
+        return Some(patch.clone());
+    }
+    apply(&mut v, &serde_json::from_str(patch).ok()?)?;
+    Some(between(&now, &v).to_string().into())
+}
+
+/// These as a file has them, the oldest first, up to where there was another song.
 fn packed(steps: &mut [Step], now: &Set) -> Vec<Line> {
     enum After<'a> {
         Song(&'a Set, Option<u64>),
         Packed,
     }
     let mut after = After::Song(now, None);
-    let (mut out, mut room) = (vec![], MOST_STEPS);
+    let mut out = vec![];
     for step in steps.iter_mut().rev() {
         if step.home.is_some() {
             break;
         }
         let patch = match (&after, &step.song) {
-            (After::Packed, State::Packed { patch, .. }) => patch.clone(),
+            (_, State::Packed { patch, after: None }) => patch.clone(),
             (After::Song(s, id), State::Whole(b)) => match &step.patch {
                 Some((of, patch)) if Some(*of) == *id => patch.clone(),
                 _ => {
@@ -138,25 +186,13 @@ fn packed(steps: &mut [Step], now: &Set) -> Vec<Line> {
                     patch
                 }
             },
-            // The song it was read from may have been gone on with since.
-            (After::Song(s, _), State::Packed { patch, after: Some(was) }) => {
-                let (Some(mut v), now) = (was.open(), plain(s)) else { break };
-                if v == now {
-                    patch.clone()
-                } else {
-                    let patch = serde_json::from_str(patch).ok();
-                    if patch.and_then(|p| apply(&mut v, &p)).is_none() {
-                        break;
-                    }
-                    between(&now, &v).to_string().into()
-                }
-            }
+            (After::Song(s, _), State::Packed { patch, after: Some(was) }) => match made_of(s, patch, was) {
+                Some(patch) => patch,
+                None => break,
+            },
             _ => break,
         };
-        let line = Line { did: step.name.clone(), to: step.to.clone(), patch };
-        let Some(left) = room.checked_sub(line.size()) else { break };
-        room = left;
-        out.push(line);
+        out.push(Line { did: step.name.clone(), to: step.to.clone(), patch });
         after = match &step.song {
             State::Whole(s) => After::Song(s, Some(step.id)),
             State::Packed { .. } => After::Packed,
@@ -178,15 +214,12 @@ impl History {
     pub fn push_named(&mut self, before: Set, name: String, to: String) {
         let step = self.step(before, name, to, None);
         self.undo.push(step);
-        if self.undo.len() > MOST {
-            self.dropped += 1;
-            self.undo.remove(0);
-        }
+        pack(&mut self.undo);
         self.redo.clear();
     }
     /// The last step's been put back by hand: it's no step any more.
     pub fn forget_last(&mut self) {
-        self.undo.pop();
+        pop(&mut self.undo);
     }
     /// The last step put another song in place of the one kept there.
     pub fn was_in(&mut self, home: Home) {
@@ -205,9 +238,6 @@ impl History {
             s.id = self.made;
             self.undo.push(s);
         }
-        let over = self.undo.len().saturating_sub(MOST);
-        self.dropped += over;
-        self.undo.drain(..over);
         self.redo = redo;
     }
     /// The steps as the song's file keeps them: what there is to undo, and to redo.
@@ -217,16 +247,33 @@ impl History {
     /// Work out ahead some of what saving will want, for so long: for hundreds of steps in a big song it takes seconds.
     pub fn get_ready(&mut self, long: Duration) {
         let began = Instant::now();
-        for i in (1..self.undo.len()).rev() {
-            let (before, after) = self.undo.split_at_mut(i);
-            let (Some(step), after) = (before.last_mut(), &after[0]) else { return };
-            let (State::Whole(b), State::Whole(a)) = (&step.song, &after.song) else { return };
-            if step.home.is_some() || after.home.is_some() || began.elapsed() > long {
+        for i in (0..self.undo.len().saturating_sub(1)).rev() {
+            let another = self.undo[i].home.is_some() || self.undo[i + 1].home.is_some();
+            if another || began.elapsed() > long || patch_of(&mut self.undo, i).is_none() {
                 return;
             }
-            if step.patch.as_ref().is_none_or(|p| p.0 != after.id) {
-                step.patch = Some((after.id, between_songs(a, b).to_string().into()));
-            }
+        }
+    }
+    /// How many steps of this song there are to undo and redo beyond the nearest `keep` of each, and about how many
+    /// bytes they take in its file.
+    pub fn beyond(&self, keep: usize) -> (usize, usize) {
+        let size = |s: &Step| {
+            let patch = match &s.song {
+                State::Packed { patch, .. } => patch.len(),
+                State::Whole(_) => s.patch.as_ref().map_or(0, |p| p.1.len()),
+            };
+            s.name.len() + s.to.len() + patch
+        };
+        let all = [&self.undo, &self.redo];
+        let far = all.into_iter().flat_map(|l| l.iter().rev().take_while(|s| s.home.is_none()).skip(keep));
+        far.fold((0, 0), |(n, all), s| (n + 1, all + size(s)))
+    }
+    /// Let go of all but the nearest `keep`. The way back to a song that was open before stays.
+    pub fn compress(&mut self, keep: usize) {
+        for steps in [&mut self.undo, &mut self.redo] {
+            let own = steps.iter().rev().take_while(|s| s.home.is_none()).count();
+            let first = steps.len() - own;
+            steps.drain(first..first + own.saturating_sub(keep));
         }
     }
     /// After an undo, whether it led back to another song: `file` and `versions` are then that one's.
@@ -241,12 +288,14 @@ impl History {
         let (song, s) = pop(&mut self.undo)?;
         let back = self.step(now.clone(), s.name, s.to, s.home);
         self.redo.push(back);
+        pack(&mut self.redo);
         Some(song)
     }
     pub fn redo(&mut self, now: &Set) -> Option<Set> {
         let (song, s) = pop(&mut self.redo)?;
         let back = self.step(now.clone(), s.name, s.to, s.home);
         self.undo.push(back);
+        pack(&mut self.undo);
         Some(song)
     }
     /// Call the last step something else.
@@ -276,20 +325,24 @@ impl History {
     }
     /// Where it's got to, for [`History::as_one`].
     pub fn mark(&self) -> usize {
-        self.dropped + self.undo.len()
+        self.undo.len()
     }
     /// Make one step of all there have been since then, unless one of them led to another song.
     pub fn as_one(&mut self, since: usize) {
-        let first = since.saturating_sub(self.dropped);
-        if self.undo.len() <= first + 1 || self.undo[first..].iter().any(|s| s.home.is_some()) {
+        if self.undo.len() <= since + 1 || self.undo[since..].iter().any(|s| s.home.is_some()) {
             return;
         }
         // What the last was called is what they were for.
-        if let Some(last) = self.undo.pop() {
-            self.undo.truncate(first + 1);
-            (self.undo[first].name, self.undo[first].to) = (last.name, last.to);
-            self.undo[first].patch = None;
+        let Some((mut song, last)) = pop(&mut self.undo) else { return };
+        if matches!(self.undo[since].song, State::Whole(_)) {
+            self.undo.truncate(since + 1);
         }
+        while self.undo.len() > since {
+            let Some((before, _)) = pop(&mut self.undo) else { break };
+            song = before;
+        }
+        let one = self.step(song, last.name, last.to, None);
+        self.undo.push(one);
     }
     /// What the steps did, the latest first.
     pub fn names(&self) -> impl Iterator<Item = &str> {

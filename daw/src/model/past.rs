@@ -6,11 +6,14 @@
 //! Only the last save is there whole, and packed. All else is how it differs from the one after it, a line each, and
 //! so the song above can be changed by something that knows nothing of this, and what came before still be read.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use super::history::{Step, from_file};
@@ -19,10 +22,6 @@ use super::{Instrument, Set, Track};
 
 /// Its name in the file.
 const KEY: &str = "history";
-/// The most versions there are without names. One with a name stays.
-const MOST: usize = 50;
-/// And the most letters there are of all those together.
-const MOST_LETTERS: usize = 16 << 20;
 /// The longest a song is once it's unpacked, in bytes.
 const LONGEST: u64 = 1 << 30;
 
@@ -30,6 +29,7 @@ const LONGEST: u64 = 1 << 30;
 pub(super) enum Json {
     Zipped(Arc<str>),
     Open(Value),
+    Song(Box<Set>),
 }
 
 impl Json {
@@ -37,6 +37,7 @@ impl Json {
         match self {
             Json::Zipped(z) => unzip(z),
             Json::Open(v) => Some(v.clone()),
+            Json::Song(s) => Some(plain(s)),
         }
     }
 }
@@ -95,15 +96,6 @@ pub struct Line {
 }
 
 impl Line {
-    pub(super) fn size(&self) -> usize {
-        self.did.len() + self.to.len() + self.patch.len()
-    }
-
-    fn read(v: &Value) -> Option<Line> {
-        let words = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-        Some(Line { did: words("did"), to: words("to"), patch: v.get("patch")?.to_string().into() })
-    }
-
     fn written(&self) -> String {
         format!(r#"{{"did":{},"to":{},"patch":{}}}"#, json!(self.did), json!(self.to), self.patch)
     }
@@ -147,25 +139,35 @@ impl Versions {
         }
         self.last = Some(zip(&now));
         self.list.push(Version { when, name: String::new(), agent, patch: "null".into() });
-        self.let_go();
     }
 
-    /// Let go of the oldest there's no room for.
-    fn let_go(&mut self) {
-        loop {
-            let last = self.list.len().saturating_sub(1);
-            let bare = || self.list[..last].iter().filter(|v| v.name.is_empty());
-            if bare().count() < MOST && bare().map(|v| v.patch.len()).sum::<usize>() < MOST_LETTERS {
-                return;
+    /// How many have no name, but for the last, and about how many bytes those take.
+    pub fn bare(&self) -> (usize, usize) {
+        let before = self.list.split_last().map_or(&[][..], |x| x.1);
+        before.iter().filter(|v| v.name.is_empty()).fold((0, 0), |(n, all), v| (n + 1, all + v.patch.len()))
+    }
+
+    /// About how many bytes they all take.
+    pub fn size(&self) -> usize {
+        self.last.as_ref().map_or(0, |z| z.len())
+            + self.list.iter().map(|v| v.name.len() + v.patch.len()).sum::<usize>()
+    }
+
+    /// Let go of those without names, but for the last. Nothing's done if one can't be read.
+    pub fn compress(&mut self) -> Option<()> {
+        let mut v = unzip(self.last.as_ref()?)?;
+        let (last, before) = self.list.split_last()?;
+        let (mut after, mut kept) = (v.clone(), vec![last.clone()]);
+        for x in before.iter().rev() {
+            apply(&mut v, &serde_json::from_str(&x.patch).ok()?)?;
+            if !x.name.is_empty() {
+                kept.push(Version { patch: between(&after, &v).to_string().into(), ..x.clone() });
+                after.clone_from(&v);
             }
-            let Some(i) = self.list[..last].iter().position(|v| v.name.is_empty()) else { return };
-            // The one before it is to be made of the one after it.
-            if i > 0 {
-                let (Some(before), Some(after)) = (self.json(i - 1), self.json(i + 1)) else { return };
-                self.list[i - 1].patch = between(&after, &before).to_string().into();
-            }
-            self.list.remove(i);
         }
+        kept.reverse();
+        self.list = kept;
+        Some(())
     }
 
     fn json(&self, i: usize) -> Option<Value> {
@@ -187,20 +189,39 @@ impl Versions {
         v.name = name.trim().into();
         true
     }
+}
 
-    fn read(v: &Value) -> Option<Versions> {
-        let one = |v: &Value| {
-            Some(Version {
-                when: v.get("when")?.as_u64()?,
-                name: v.get("name").and_then(Value::as_str).unwrap_or_default().into(),
-                agent: v.get("by").and_then(Value::as_str) == Some("agent"),
-                patch: v.get("patch").unwrap_or(&Value::Null).to_string().into(),
-            })
-        };
-        let list: Vec<Version> = v.get("versions")?.as_array()?.iter().map(one).collect::<Option<_>>()?;
-        let last = v.get("saved")?.as_str()?.into();
-        (!list.is_empty()).then_some(Versions { list, last: Some(last) })
-    }
+/// What came before, as it's written. What's different is left as it is until it's wanted: there can be a lot of it.
+#[derive(Deserialize)]
+struct Written<'a> {
+    saved: String,
+    #[serde(borrow)]
+    versions: Vec<WrittenVersion<'a>>,
+    #[serde(borrow, default)]
+    undo: Vec<WrittenStep<'a>>,
+    #[serde(borrow, default)]
+    redo: Vec<WrittenStep<'a>>,
+}
+
+#[derive(Deserialize)]
+struct WrittenVersion<'a> {
+    when: u64,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    by: String,
+    #[serde(borrow)]
+    patch: &'a RawValue,
+}
+
+#[derive(Deserialize)]
+struct WrittenStep<'a> {
+    #[serde(default)]
+    did: String,
+    #[serde(default)]
+    to: String,
+    #[serde(borrow)]
+    patch: &'a RawValue,
 }
 
 /// What came before a song, from its file.
@@ -211,23 +232,42 @@ pub struct Past {
     pub redo: Vec<Step>,
 }
 
+/// What's in a song's file: the song, and what came before it, which isn't read.
+fn halves(text: &str) -> Result<(Value, Option<&RawValue>), String> {
+    let mut all: BTreeMap<String, &RawValue> = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let before = all.remove(KEY);
+    let song: Result<_, String> =
+        all.into_iter().map(|(k, v)| Ok((k, serde_json::from_str(v.get()).map_err(|e| e.to_string())?))).collect();
+    Ok((Value::Object(song?), before))
+}
+
+/// The song in a file, and nothing of what came before.
+pub(super) fn only_song(text: &str) -> Result<Value, String> {
+    Ok(halves(text)?.0)
+}
+
 /// A song from its file, and what came before it. If that can't be read there's none of it, and the song's still there.
 pub fn open(text: &str) -> Result<(Set, Past), String> {
-    let mut v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let before = v.as_object_mut().and_then(|o| o.remove(KEY));
+    let (v, before) = halves(text)?;
     let song = Set::from_value(&v)?;
-    let past = before.and_then(|b| read(&b, &v, &song)).unwrap_or_default();
+    let past = before.and_then(|b| read(b.get(), &v, &song)).unwrap_or_default();
     Ok((song, past))
 }
 
-fn read(before: &Value, v: &Value, song: &Set) -> Option<Past> {
-    let versions = Versions::read(before)?;
-    let z = versions.last.clone()?;
+fn read(before: &str, v: &Value, song: &Set) -> Option<Past> {
+    let before: Written = serde_json::from_str(before).ok()?;
+    let z: Arc<str> = before.saved.into();
     let was = unzip(&z)?;
-    let lines = |k: &str| -> Vec<Line> {
-        before.get(k).and_then(Value::as_array).map(|l| l.iter().map_while(Line::read).collect()).unwrap_or_default()
+    let version =
+        |v: WrittenVersion| Version { when: v.when, name: v.name, agent: v.by == "agent", patch: v.patch.get().into() };
+    let list: Vec<Version> = before.versions.into_iter().map(version).collect();
+    if list.is_empty() {
+        return None;
+    }
+    let lines = |l: Vec<WrittenStep>| -> Vec<Line> {
+        l.into_iter().map(|s| Line { did: s.did, to: s.to, patch: s.patch.get().into() }).collect()
     };
-    let (mut undo, mut redo) = (lines("undo"), lines("redo"));
+    let (mut undo, mut redo) = (lines(before.undo), lines(before.redo));
     // Changed since by something else, a handheld or by hand: that's a step too, and there's nothing to redo.
     if was != *v && Set::from_value(&was).ok()? != *song {
         undo.push(Line { did: "Changed outside Prismo".into(), to: String::new(), patch: "null".into() });
@@ -238,7 +278,7 @@ fn read(before: &Value, v: &Value, song: &Set) -> Option<Past> {
         let after = |i| (i == next).then(|| Json::Zipped(z.clone()));
         lines.into_iter().enumerate().map(|(i, l)| from_file(l, after(i))).collect()
     };
-    Some(Past { undo: steps(undo), redo: steps(redo), versions })
+    Some(Past { undo: steps(undo), redo: steps(redo), versions: Versions { list, last: Some(z.clone()) } })
 }
 
 /// The last save, from a file that's damaged somewhere else. (It's all on one line.)
@@ -277,12 +317,13 @@ pub fn written(song: &Set, versions: &Versions, (undo, redo): &(Vec<Line>, Vec<L
 
 #[cfg(test)]
 mod tests {
+    use super::super::History;
     use super::*;
 
     #[test]
-    fn versions_are_let_go_of_but_for_those_with_names() {
+    fn every_version_stays_until_its_compressed() {
         let (mut v, mut s) = (Versions::default(), Set::demo());
-        for i in 0..MOST as u64 * 2 {
+        for i in 0..200 {
             s.tempo = 60.0 + i as f64;
             s.tracks[i as usize % 3].volume = -(i as f32) / 10.0;
             v.add(&s, i, i % 2 == 1);
@@ -291,19 +332,73 @@ mod tests {
                 v.name(v.list().len() - 1, " Kept ");
             }
         }
-        let bare = v.list().iter().filter(|x| x.name.is_empty()).count();
-        assert!((MOST - 1..=MOST).contains(&bare) && v.list().len() == bare + 10, "{bare}");
-        let text = written(&s, &v, &Default::default());
-        let (again, past) = open(&text).unwrap();
-        assert!(again == s && past.versions.list() == v.list());
-        for (i, x) in v.list().iter().enumerate() {
-            assert_eq!(past.versions.song(i).unwrap().tempo, 60.0 + x.when as f64);
-            assert_eq!((x.agent, x.when % 10 == 3), (x.when % 2 == 1, x.name == "Kept"));
+        assert_eq!((v.list().len(), v.bare().0), (200, 179));
+        for left in [200, 21] {
+            let text = written(&s, &v, &Default::default());
+            let (again, past) = open(&text).unwrap();
+            assert!(again == s && past.versions.list() == v.list() && v.list().len() == left);
+            for (i, x) in v.list().iter().enumerate() {
+                assert_eq!(past.versions.song(i).unwrap().tempo, 60.0 + x.when as f64);
+                assert_eq!((x.agent, x.when % 10 == 3), (x.when % 2 == 1, x.name == "Kept"));
+            }
+            // A version's a line, and a short one.
+            let long = text.lines().filter(|l| l.contains("\"when\"")).map(str::len).max().unwrap();
+            assert!(long < 500, "{long}");
+            assert_eq!(salvage(&text).unwrap(), (s.clone(), 199));
+            v.compress().unwrap();
         }
-        // A version's a line, and a short one.
-        let long = text.lines().filter(|l| l.contains("\"when\"")).map(str::len).max().unwrap();
-        assert!(long < 400, "{long}");
-        assert!(text.len() < s.to_json().len() * 2);
-        assert_eq!(salvage(&text).unwrap(), (s, MOST as u64 * 2 - 1));
+        assert_eq!(v.bare(), (0, 0));
+    }
+
+    /// Thousands of steps, most of them packed away: each is there to go back to, in the song and from its file.
+    #[test]
+    fn as_many_steps_as_there_are() {
+        let (mut h, mut s) = (History::default(), Set::demo());
+        let step = |h: &mut History, s: &mut Set, i: usize| {
+            h.push_named(s.clone(), format!("{i}"), String::new());
+            s.tempo = 60.0 + i as f64 / 10.0;
+            s.tracks[i % 4].volume = -(i as f32 % 50.0);
+        };
+        let mut all = vec![];
+        for i in 0..2000 {
+            all.push(s.clone());
+            step(&mut h, &mut s, i);
+        }
+        // A good many at once can be one, however far they go back.
+        let mark = h.mark();
+        let was = s.clone();
+        (0..300).for_each(|i| step(&mut h, &mut s, i));
+        h.as_one(mark);
+        assert_eq!((h.mark(), h.names().next()), (mark + 1, Some("299")));
+        s = h.undo(&s).unwrap();
+        assert!(s == was);
+        for i in (500..2000).rev() {
+            s = h.undo(&s).unwrap();
+            assert!(s == all[i], "{i}");
+        }
+        for x in &all[501..1000] {
+            s = h.redo(&s).unwrap();
+            assert!(s == *x);
+        }
+        let mut v = Versions::default();
+        v.add(&s, 1, false);
+        let text = written(&s, &v, &h.packed(&s));
+        let past = open(&text).unwrap().1;
+        assert_eq!((past.undo.len(), past.redo.len()), (999, 1002));
+        let mut again = History::default();
+        again.take_up(past.undo, past.redo, false);
+        let mut t = s.clone();
+        for i in (900..999).rev() {
+            (s, t) = (h.undo(&s).unwrap(), again.undo(&t).unwrap());
+            assert!(s == all[i] && t == s, "{i}");
+        }
+        assert_eq!(h.beyond(40).0, 860 + 1061);
+        h.compress(40);
+        assert_eq!((h.mark(), h.beyond(0).0, h.beyond(40)), (40, 80, (0, 0)));
+        for i in (860..900).rev() {
+            s = h.undo(&s).unwrap();
+            assert!(s == all[i]);
+        }
+        assert!(h.undo(&s).is_none());
     }
 }

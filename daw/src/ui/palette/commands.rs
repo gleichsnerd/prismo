@@ -177,6 +177,7 @@ fn project(app: &App, list: &mut List) {
         ("Save", Message::Save),
         ("Rename the song", Message::NameSong),
         ("Save as", Message::SaveAs),
+        ("Make the song's history smaller", Message::AskCompress(true)),
         ("Save a copy without its history", Message::SaveBare),
         ("Close Prismo", Message::Close(ui::Close::Ask)),
         ("Swing, count-in and tuning", Message::SetTab(Tab::Song)),

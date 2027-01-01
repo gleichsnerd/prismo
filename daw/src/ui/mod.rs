@@ -127,6 +127,11 @@ pub struct App {
     pub path: Option<PathBuf>,
     /// Its saves, each to go back to.
     versions: Versions,
+    /// How many pages of its history are shown, and whether it's being asked what to let go of.
+    earlier: usize,
+    compressing: bool,
+    /// How big the history was when it was last said to be.
+    said_big: usize,
     dirty: bool,
     output: Option<Output>,
     /// What keeps time when that's nothing.
@@ -569,6 +574,9 @@ impl App {
             set,
             history: History::default(),
             versions: Versions::default(),
+            earlier: 1,
+            compressing: false,
+            said_big: 0,
             path,
             dirty: false,
             output,

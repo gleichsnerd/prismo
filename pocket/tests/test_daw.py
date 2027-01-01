@@ -66,6 +66,10 @@ class Daw(Playing):
         self.app.load(self.app.projects_dir / "Carried on.json")
         again = json.loads(set_writer.save(d, home / "y.prismo")[0].read_text())
         self.assertEqual(again["history"], before, "it's with the song, however that's opened")
+        with path.open("wb") as f:
+            f.truncate(set_reader.BIG + 1)
+        with self.assertRaisesRegex(ValueError, "too big for here"):
+            set_reader.read(d, path)
         for f in d.past_dir.iterdir():
             f.unlink()
         self.assertIn("its history", set_writer.save(d, home / "y.prismo")[1])

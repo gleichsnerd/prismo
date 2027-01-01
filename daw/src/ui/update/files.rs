@@ -42,6 +42,14 @@ impl App {
                     self.status = "Named. Save to keep the name".into();
                 }
             }
+            Message::Earlier => self.earlier += 1,
+            Message::AskCompress(ask) => {
+                self.compressing = ask;
+                if ask {
+                    (self.tab, self.panel) = (Tab::History, true);
+                }
+            }
+            Message::Compress(keep) => self.compress_history(keep),
             Message::SaveBare => return self.save_bare(),
             Message::SavedBare(None) => {}
             Message::SavedBare(Some(p)) => self.write_bare(project_path(p)),
@@ -465,6 +473,18 @@ impl App {
             tips::keys("Cmd+Z")
         );
         self.sounds_since(&was)
+    }
+
+    fn compress_history(&mut self, keep: usize) {
+        self.step_done();
+        self.compressing = false;
+        if self.versions.list().len() > 1 && self.versions.compress().is_none() {
+            self.status = "Its versions can't all be read, so its history was left as it is".into();
+            return;
+        }
+        self.history.compress(keep);
+        (self.dirty, self.earlier, self.said_big) = (true, 1, 0);
+        self.status = "The history's compressed. Save to make the file smaller".into();
     }
 
     fn save_bare(&mut self) -> Task<Message> {

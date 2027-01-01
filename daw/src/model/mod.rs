@@ -663,7 +663,7 @@ impl Set {
     /// A set from JSON: newer sets than this build reads are refused, not misread; older ones
     /// come up to date.
     pub fn from_json(text: &str) -> Result<Set, String> {
-        Set::from_value(&serde_json::from_str(text).map_err(|e| e.to_string())?)
+        Set::from_value(&past::only_song(text)?)
     }
 
     /// One from JSON that's been read.

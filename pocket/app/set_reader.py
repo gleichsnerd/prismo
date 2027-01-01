@@ -25,6 +25,7 @@ from studio import WAVE, library
 from pocketry.audio.sequencing.sequencer import SongEntry, Step
 from pocketry.prismo.instruments import GM_PADS
 
+BIG = 100_000_000                    # bytes of a file there's memory for here
 STEP, LONG = .25, 64                 # a step's beats, and the most a pattern has
 # Which pad plays a key of General MIDI's drums that none has: the nearest thing to it
 NEAR = {41: 45, 43: 45, 48: 47, 52: 49, 53: 51, 54: 70, 55: 49, 57: 49, 59: 51, 69: 70, 82: 70}
@@ -482,6 +483,8 @@ def _held(values: dict, specs: dict) -> dict:
 def read(desk, path) -> list:
     """Open a set here. Returns what couldn't come."""
     path = Path(path)
+    if path.stat().st_size > BIG:
+        raise ValueError("its history is too big for here. Compress it in Prismo on a computer")
     doc = json.loads(path.read_text())
     if isinstance(doc, dict) and doc.get("version", 0) > VERSION:
         raise ValueError("it's from a newer Prismo")

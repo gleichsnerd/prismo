@@ -640,3 +640,70 @@ fn a_song_keeps_its_history() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// There's no end to what's kept, until whoever's song it is says to let go of some.
+#[test]
+fn history_is_compressed_when_you_say() {
+    let dir = std::env::temp_dir().join(format!("prismo-compress-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("song.prismo");
+    let mut app = App::new(Set::demo(), None, false);
+    let _ = app.update(Message::Saved(Some(file.clone())));
+    for i in 0..620 {
+        let _ = app.update(Message::Volume(app.set.tracks[i % 4].id, -(i as f32) / 20.0));
+        let _ = app.update(Message::Released);
+        if i % 10 == 0 {
+            let _ = app.update(Message::Save);
+        }
+    }
+    let _ = app.update(Message::NameVersion(30, "Chorus".into()));
+    let _ = app.update(Message::Save);
+    let open = || {
+        let mut app = App::new(Set::default(), None, false);
+        let _ = app.update(Message::OpenPath(file.clone()));
+        app
+    };
+    let size = || std::fs::metadata(&file).unwrap().len();
+    let was = size();
+    let mut app = open();
+    assert_eq!(app.history_names().len(), 621, "and the one that opened it");
+    let _ = app.update(Message::SetTab(Tab::History));
+    drive(&mut app, |ui| {
+        assert!(ui.find("Show earlier").is_ok());
+        ui.click("Compress…").unwrap();
+    });
+    shot(&app, "compress");
+    drive(&mut app, |ui| {
+        ui.click("Don't compress").unwrap();
+    });
+    drive(&mut app, |ui| {
+        ui.click("Compress…").unwrap();
+    });
+    drive(&mut app, |ui| {
+        ui.click("Keep the last 50 steps").unwrap();
+    });
+    // Nothing's gone from the file until it's saved.
+    assert!(app.status.starts_with("The history's compressed") && size() == was, "{}", app.status);
+    assert_eq!(open().history_names().len(), 621);
+    let _ = app.update(Message::Save);
+    assert!(size() < was, "{} of {was}", size());
+    let mut app = open();
+    assert_eq!(app.history_names().len(), 51);
+    let _ = app.update(Message::SetTab(Tab::History));
+    drive(&mut app, |ui| assert!(ui.find("Chorus").is_ok()));
+    let now = app.set.clone();
+    let _ = app.update(Message::BackToVersion(0));
+    assert!(app.set != now && app.set.tracks.len() == 4);
+    let _ = app.update(Message::Undo);
+    let _ = app.update(Message::Compress(0));
+    let _ = app.update(Message::Save);
+    let mut app = open();
+    assert_eq!(app.history_names().len(), 1);
+    assert!(app.set == now);
+    // The way back to what was open before isn't part of it.
+    let _ = app.update(Message::Compress(0));
+    let _ = app.update(Message::Undo);
+    assert!(app.set.tracks.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

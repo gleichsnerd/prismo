@@ -29,10 +29,12 @@
   write over another song, or over the old one after a clean slate. They can't open, close, export, record or change
   Setup, from a script's loop either. Your own scripts can do all they could.
 - A song's history is in its own file, and goes where it goes:
-  - Each save is a version. Give one a name in History to keep it for good; of the others, the last 50 are kept, or
-    fewer if they're very big. Go back has the song as it was then, and Undo brings back what you had. It says which an
-    agent saved.
+  - Each save is a version, and you can give it a name in History. Go back has the song as it was then, and Undo brings
+    back what you had. It says which an agent saved.
   - What you've done is there too: open a song another day, and Undo and Redo go on from where they were.
+  - There's no limit to either, and Prismo never lets go of any by itself. Undo used to stop at 500 steps. History says
+    how much room it all takes, and Compress makes it smaller when you choose: versions with names stay, and the last 50
+    steps if you like. When a history gets so big that saving slows down, Prismo says so, once.
   - Save a copy without history, in History and Setup, is for sending a song to somebody without your old drafts.
   - Only what's different is kept, so files stay about the size they were. Recordings are where they always were.
   - The versions older songs have beside them, in `<song>.versions`, go into the song at its next save. Prismo leaves

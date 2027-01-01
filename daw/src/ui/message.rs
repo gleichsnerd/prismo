@@ -282,6 +282,12 @@ pub enum Message {
     /// The song as it was at one of its saves, and what that's called.
     BackToVersion(usize),
     NameVersion(usize, String),
+    /// More of the steps and versions there are in History.
+    Earlier,
+    /// Ask what of the history is to be let go of, or don't.
+    AskCompress(bool),
+    /// Let go of what hasn't a name, but for so many of the last steps.
+    Compress(usize),
     /// Open a set from its file (a recent one, a saved version).
     OpenPath(PathBuf),
     /// A set to start from: "demo", "beat", "band", "live".

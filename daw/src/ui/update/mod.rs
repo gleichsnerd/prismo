@@ -509,6 +509,9 @@ fn area(message: &Message) -> Area {
         | M::RedoTo(..)
         | M::BackToVersion(..)
         | M::NameVersion(..)
+        | M::Earlier
+        | M::AskCompress(..)
+        | M::Compress(..)
         | M::SaveBare
         | M::SavedBare(..)
         | M::Undo
