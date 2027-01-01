@@ -368,3 +368,26 @@ fn loops_are_seen_as_they_play() {
     }
     assert!(app.looped().is_empty(), "{:?}", app.loops_sounds().collect::<Vec<_>>());
 }
+
+/// An agent's loops are seen as well, whether it writes them in the Wish tab or not.
+#[test]
+fn an_agents_loops_are_seen() {
+    for asked in ["wish", "write_script"] {
+        let mut app = App::headless(Set::demo(), None, true);
+        let code = "seq.loop('x', {every = 1}, function(t) t:play('Bass', 'c2') end)";
+        let what = match asked {
+            "wish" => serde_json::json!({"do": "wish", "wish": code}),
+            _ => serde_json::json!({"do": "write_script", "script": code, "run": true}),
+        };
+        let a = app.request(serde_json::from_value(what).unwrap());
+        assert!(a.ok && seen(&app, "Bass").is_some_and(|s| s.2 == s.1 as usize), "{asked}: {a:?}");
+        // Put in place of the last, and not beside it.
+        let again = serde_json::json!({"do": "wish", "wish": code.replace("every = 1", "every = 2")});
+        if asked == "wish" {
+            assert!(app.request(serde_json::from_value(again).unwrap()).ok);
+            assert!(seen(&app, "Bass").is_some_and(|s| s.2 == s.1 as usize / 2));
+        }
+        let _ = app.update(Message::ScriptBake);
+        assert!(app.looped().is_empty());
+    }
+}

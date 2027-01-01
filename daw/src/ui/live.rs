@@ -232,6 +232,20 @@ impl App {
         self.live.lit.extend(lit.into_iter().map(|lit| Lights { waits: now - lit.from > 0.5, lit }));
     }
 
+    /// See what the loops that an agent's just run will play, there and then: it's waiting for its answer anyway.
+    pub(super) fn look_ahead(&mut self, whose: Whose, source: &str) {
+        let loops = self.loops_of(whose).clone();
+        self.loops_are(whose, &loops);
+        if loops.is_empty() {
+            return;
+        }
+        let new = script::look_over(&self.set, source, &loops).sounds;
+        let all = &mut self.live.sounds[whose as usize];
+        // It may have written only some of them, and the rest go on.
+        all.retain(|s| !new.iter().any(|n| n.track == s.track));
+        all.extend(new);
+    }
+
     /// What the loops really play, in place of what it was thought they would: it's up to chance, in some.
     pub(super) fn loops_sound(&mut self, whose: Whose, stretches: Vec<Stretch>) {
         let all = &mut self.live.sounds[whose as usize];

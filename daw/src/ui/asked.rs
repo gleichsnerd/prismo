@@ -376,7 +376,7 @@ impl App {
         }
     }
 
-    fn loops_of(&mut self, whose: Whose) -> &mut Vec<String> {
+    pub(super) fn loops_of(&mut self, whose: Whose) -> &mut Vec<String> {
         match whose {
             Whose::Own => &mut self.loops,
             Whose::Agent => &mut self.agent.loops,
@@ -441,6 +441,9 @@ impl App {
             self.script_is(self.editor.text());
             self.script_trouble = None;
             self.hear_script(words.iter().cloned().map(Said::Words).collect());
+        }
+        if done.is_ok() {
+            self.look_ahead(whose, src);
         }
         match done {
             Ok(changed) => {
