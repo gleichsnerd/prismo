@@ -461,6 +461,8 @@ pub struct App {
     pub loops: Vec<String>,
     /// What its effects and clips became here.
     wish_made: crate::script::Made,
+    /// It was an agent that last had the song's script run, so what that asks for is held to an agent's limits.
+    wish_by_agent: bool,
     /// Whoever's asked for things without a window's help.
     agent: asked::Agent,
     letting: letting::Letting,
@@ -793,6 +795,7 @@ impl App {
             clip_trouble: None,
             loops: Vec::new(),
             wish_made: Default::default(),
+            wish_by_agent: false,
             agent: Default::default(),
             letting: Default::default(),
         };
@@ -928,8 +931,11 @@ impl App {
             self.track = self.set.tracks.first().map(|t| t.id);
         }
         self.tempo = format!("{:.1}", self.set.tempo);
-        if !self.set.script.is_empty() && self.editor.text().trim_end() != self.set.script.trim_end() {
-            self.editor = marks::Code::with_text(&self.set.script);
+        // (A song with no script has the one to try, unless that's been rubbed out.)
+        let there = self.editor.text();
+        let code = if self.set.script.is_empty() && !there.trim().is_empty() { EXAMPLE } else { &self.set.script };
+        if there.trim_end() != code.trim_end() {
+            self.editor = marks::Code::with_text(code);
             self.code_replaced(false);
         }
         self.sync();

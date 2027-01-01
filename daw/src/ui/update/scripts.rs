@@ -336,6 +336,7 @@ impl App {
             self.status = "It plays Drums and Bass, so they've been added. Press Play".into();
         }
         self.turning_forgotten();
+        self.wish_by_agent = false;
         self.send_script(self.set.script.clone());
     }
 

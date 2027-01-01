@@ -151,6 +151,7 @@ impl App {
             }
             Ask::Sounds { find } => return told(sounds(find.as_deref())),
             Ask::Effects { kind } => return effects(kind.as_deref()).and_then(told),
+            Ask::Script => return told(self.script_told()),
             Ask::Versions { version: None } => return told(self.versions_told()),
             Ask::Versions { version: Some(n) } => {
                 let then = self.saved_as(*n)?;
@@ -166,7 +167,37 @@ impl App {
         }
         self.step_done();
         match what {
-            Ask::Wish { wish } => self.run_asked(&wish),
+            Ask::Wish { wish } => self.run_asked(&wish, Whose::Agent, false),
+            Ask::WriteScript { script, replace, with, run } => {
+                let code = self.rewritten(script, replace, with)?;
+                // It's to be seen where it's written.
+                let show = |app: &mut App| (app.panel, app.tab, app.suggest) = (true, Tab::Script, None);
+                if run {
+                    let done = self.run_asked(&code, Whose::Own, true)?;
+                    show(self);
+                    return Ok(done);
+                }
+                let changed = self.as_one("An agent wrote in the Wish tab", |app| {
+                    app.edit(|s| s.script = code);
+                    Ok(())
+                })?;
+                self.after_history();
+                self.script_trouble = None;
+                show(self);
+                // (It knows what it wrote.)
+                let mut told = self.script_told();
+                told.as_object_mut().map(|t| t.remove("script"));
+                Ok(Answer { changed, answer: Some(told), ..Answer::default() })
+            }
+            Ask::RunScript => {
+                if self.only_example() {
+                    return Err(Wrong::new(
+                        "There's only the example in the Wish tab",
+                        Some("Write a script there first"),
+                    ));
+                }
+                self.run_asked(&self.editor.text(), Whose::Own, true)
+            }
             Ask::Command { name, track } => self.command_asked(&name, track.as_deref()),
             Ask::Play => {
                 if !self.playing {
@@ -222,11 +253,58 @@ impl App {
             Ask::StopLoops => {
                 if let Some(s) = self.agents_script() {
                     let _ = s.tx.send(ToScript::Ask("seq.stop() midi.clear()".into()));
-                    self.wait_for_answer()?;
+                    self.wait_for_answer(Whose::Agent)?;
                 }
                 Ok(Answer::default())
             }
             _ => unreachable!("it's been answered"),
+        }
+    }
+
+    /// Nobody's written in the Wish tab: what's there is something to try.
+    fn only_example(&self) -> bool {
+        self.set.script.is_empty() && self.editor.text().trim() == EXAMPLE.trim()
+    }
+
+    /// What's in the Wish tab, looked over as it is now.
+    fn script_told(&mut self) -> Value {
+        self.look_over_here(false);
+        let wrong = self.wrong(false).into_iter();
+        let wrong: Vec<Value> =
+            wrong.map(|(t, line, _)| json!({"line": line + 1, "what": t.what, "try": t.hint})).collect();
+        let mut told = json!({"script": self.editor.text().trim_end(), "mistakes": wrong, "playing_loops": self.loops});
+        if self.only_example() {
+            told["only_an_example"] = true.into();
+        }
+        if !self.loops.is_empty() && self.script_differs() {
+            told["changed_since_it_ran"] = true.into();
+        }
+        told
+    }
+
+    /// The script in the Wish tab as an agent would have it: all of it, or with one piece changed.
+    fn rewritten(
+        &self,
+        script: Option<String>,
+        replace: Option<String>,
+        with: Option<String>,
+    ) -> Result<String, Wrong> {
+        let there = self.editor.text();
+        match (script, replace) {
+            (Some(all), None) if with.is_none() => Ok(all),
+            (None, Some(piece)) => match there.matches(piece.as_str()).count() {
+                _ if piece.is_empty() => Err(Wrong::new("There's nothing to replace", None)),
+                1 => Ok(there.replacen(&piece, &with.unwrap_or_default(), 1)),
+                0 => Err(Wrong::new(
+                    "What's to be replaced isn't in the Wish tab",
+                    Some("Read it again: it may have changed"),
+                )),
+                n => Err(Wrong::new(
+                    format!("What's to be replaced is there {n} times"),
+                    Some("Give more of what's round it"),
+                )),
+            },
+            _ => Err(Wrong::new("Give the whole script, or what to replace and what with", None)),
         }
     }
 
@@ -290,19 +368,40 @@ impl App {
         self.agent.loops.clear();
     }
 
-    /// Run some Wish. If any of it can't be done, none of it is.
-    fn run_asked(&mut self, src: &str) -> Result<Answer, Wrong> {
-        if self.agents_script().is_none() {
+    fn script_of(&self, whose: Whose) -> Option<&script::Script> {
+        match whose {
+            Whose::Own => self.script.as_ref(),
+            Whose::Agent => self.agents_script(),
+        }
+    }
+
+    fn loops_of(&mut self, whose: Whose) -> &mut Vec<String> {
+        match whose {
+            Whose::Own => &mut self.loops,
+            Whose::Agent => &mut self.agent.loops,
+        }
+    }
+
+    /// Run some Wish for an agent, as its own or as the song's. If any of it can't be done, none of it is. `keep`: it's
+    /// what the song's script is from now on.
+    fn run_asked(&mut self, src: &str, whose: Whose, keep: bool) -> Result<Answer, Wrong> {
+        if self.script_of(whose).is_none() {
             let shared = self.player.as_ref().map(|p| p.shared.clone());
-            self.agent.script = Some(script::spawn_beside(self.script.as_ref(), shared));
+            match whose {
+                Whose::Own => self.script = Some(script::spawn(shared, None, self.rate)),
+                Whose::Agent => self.agent.script = Some(script::spawn_beside(self.script.as_ref(), shared)),
+            }
         }
         let song = Arc::new(self.set.clone());
-        if let Some(s) = self.agents_script() {
+        if let Some(s) = self.script_of(whose) {
             let _ = s.tx.send(ToScript::Set(song));
             let _ = s.tx.send(ToScript::Ask(src.into()));
         }
-        let loops = std::mem::take(&mut self.agent.loops);
-        let a = self.wait_for_answer()?;
+        let loops = std::mem::take(self.loops_of(whose));
+        let a = self.wait_for_answer(whose)?;
+        // From here on, by whatever its loops ask for too, it's an agent's.
+        let was_agents = self.wish_by_agent;
+        self.wish_by_agent |= whose == Whose::Own;
         let mut words = vec![];
         let mut wrong = a.ran.err().map(Wrong::from);
         for s in a.said {
@@ -317,35 +416,48 @@ impl App {
         let done = match wrong {
             Some(w) => Err(w),
             None => self.as_one("Run an agent's code", |app| {
+                if keep {
+                    app.edit(|s| s.script = src.into());
+                }
                 let mut tasks = vec![];
-                let problem = app.do_calls(&a.calls, Whose::Agent, true, &mut tasks).into_iter().next();
+                let problem = app.do_calls(&a.calls, whose, true, &mut tasks).into_iter().next();
                 problem.map_or(Ok(()), |p| Err(Wrong::new(p, None)))
             }),
         };
         let to_script = match &done {
-            Ok(_) => ToScript::Made(script::newly_made(&a.calls, &self.agent.made)),
+            Ok(_) => ToScript::Made(script::newly_made(&a.calls, self.made_by(whose))),
             Err(_) => {
-                self.agent.loops = loops;
+                *self.loops_of(whose) = loops;
+                self.wish_by_agent = was_agents;
                 ToScript::PutBack
             }
         };
-        if let Some(s) = self.agents_script() {
+        if let Some(s) = self.script_of(whose) {
             let _ = s.tx.send(to_script);
         }
+        if keep && done.is_ok() {
+            self.after_history();
+            self.script_is(self.editor.text());
+            self.script_trouble = None;
+            self.hear_script(words.iter().cloned().map(Said::Words).collect());
+        }
         match done {
-            Ok(changed) => Ok(Answer { said: words, changed, ..Answer::default() }),
+            Ok(changed) => {
+                let answer = keep.then(|| json!({"playing_loops": self.loops}));
+                Ok(Answer { said: words, changed, answer, ..Answer::default() })
+            }
             // What it printed may be what tells why.
             Err(w) => Err(Wrong { hint: w.hint.or(printed(&words)), ..w }),
         }
     }
 
-    fn wait_for_answer(&mut self) -> Result<script::Answer, Wrong> {
+    fn wait_for_answer(&mut self, whose: Whose) -> Result<script::Answer, Wrong> {
         let until = Instant::now() + ANSWERS;
         loop {
             let left = until.saturating_duration_since(Instant::now());
-            match self.agents_script().map(|s| s.rx.recv_timeout(left)) {
+            match self.script_of(whose).map(|s| s.rx.recv_timeout(left)) {
                 Some(Ok(FromScript::Answer(a))) => {
-                    self.agent.loops.clone_from(&a.loops);
+                    self.loops_of(whose).clone_from(&a.loops);
                     return Ok(a);
                 }
                 Some(Ok(other)) => self.agent.waiting.push_back(other),
@@ -460,11 +572,10 @@ impl App {
         whose: Whose,
         tasks: &mut Vec<Task<Message>>,
     ) -> Result<(), (String, Option<String>)> {
-        let found = match whose {
-            Whose::Own => {
-                palette::matches(self, name).into_iter().find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.2)
-            }
-            Whose::Agent => palette::every(self).into_iter().find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.1),
+        let agents = whose == Whose::Agent || self.wish_by_agent;
+        let found = match agents {
+            false => palette::matches(self, name).into_iter().find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.2),
+            true => palette::every(self).into_iter().find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.1),
         };
         let Some(m) = found else {
             let near = palette::matches(self, name).into_iter().next();
@@ -473,7 +584,7 @@ impl App {
                 near.map(|(n, ..)| format!("Did you mean \"{n}\"?")),
             ));
         };
-        if whose == Whose::Agent {
+        if agents {
             let why = match limits::may(&m) {
                 Some(Ok(())) => None,
                 Some(Err(why)) => Some(why),

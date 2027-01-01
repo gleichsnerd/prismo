@@ -47,6 +47,20 @@ prismo --headless theirs.prismo --silent <<'END'
 END
 ```
 
+### The Wish tab
+
+The window has a code editor, the Wish tab, with a script of the song's own. They may call it the Wish window or editor.
+`run_wish` doesn't show there. Write in it when they ask for that, when they're working on a script, or when what you're
+making is loops for them to play with:
+
+1. `read_script` first. What's there may be theirs: change a piece of it with `replace` and `with`, and only write a whole
+   new one over theirs if that's what they asked for.
+2. `write_script` with `run`, or without if they want to run it themselves. Then `play`, if they want to hear it.
+
+A script there is run again and again, so it has to be fine the second time. Loops are: one with the same name takes over
+from the last. One that's no longer in the script goes on, unless there's a `seq.stop()` at the top. Clips aren't: each run
+would add them once more, so make those with `run_wish`, or take the old ones out first.
+
 ## Go round this
 
 1. **Write** one part: the drums, then the bass, then what goes on top.

@@ -26,7 +26,8 @@
   terminal. It's off until you do. You see when an agent's connected and can disconnect it, all it asks for is in the
   console, and Undo takes back what it's done. [How to connect](docs/agents.md).
 - Agents can save the song that's open, to its own file or a new one, and each save is a version in History. They can't
-  write over another song, or over the old one after a clean slate. They can list the
+  write over another song, or over the old one after a clean slate. They can read
+  the Wish tab, write there and run it, with Undo to bring back what you'd written. They can list the
   versions and go back to one, and Undo brings back what you had. They can't open, close, export, record or change
   Setup, from a script's loop either. Your own scripts can do all they could.
 - A song's history is in its own file, and goes where it goes:
