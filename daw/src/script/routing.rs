@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! A script's groups, sends, lines of automation, motion and time signatures: told to it, made into changes of the
+//! A script's groups, sends, lines of automation and motion: told to it, made into changes of the
 //! set, and written as Wish.
 
 use serde_json::{Value, json};
-use wish::{Call, Control, Inside, Knob, Line, Meter, MotionInfo, SendInfo};
+use wish::{Call, Control, Inside, Knob, Line, MotionInfo, SendInfo};
 
 use super::{Made, num, quoted, written_points};
-use crate::model::{Kind, Lane, MeterChange, Modulator, Point, Route, Send, Set, Source, Target, Track, Wave};
+use crate::model::{Kind, Lane, Modulator, Point, Route, Send, Set, Source, Target, Track, Wave};
 use crate::params::ParamSpec;
 
 /// The kinds of motion, as scripts call them.
@@ -158,36 +158,12 @@ pub(super) fn inside(set: &Set, t: &Track) -> Inside {
     }
 }
 
-/// The song's time signatures as scripts have them: the one it begins with is always there.
-pub(crate) fn meters(set: &Set) -> Vec<Meter> {
-    let (num, den) = crate::time::meter_at_bar(set, 0);
-    let mut all = vec![Meter { bar: 1, num, den }];
-    let mut later: Vec<&MeterChange> = set.meters.iter().filter(|m| m.bar > 0).collect();
-    later.sort_by_key(|m| m.bar);
-    all.extend(later.iter().map(|m| Meter { bar: m.bar + 1, num: m.num, den: m.den }));
-    all
-}
-
-fn set_meter(set: &mut Set, new: Meter) {
-    let mut all = meters(set);
-    wish::put_meter(&mut all, new);
-    let first = all[0];
-    // Those the song's own number of beats can say are said by that, as the Song page does.
-    let plain = first.den == 4 && first.num <= 16;
-    if plain {
-        set.beats_per_bar = first.num;
-    }
-    let rest = all.iter().skip(plain as usize);
-    set.meters = rest.map(|m| MeterChange { bar: m.bar - 1, num: m.num, den: m.den }).collect();
-}
-
 /// Do one of these calls. What couldn't be done is the error.
 pub(super) fn apply(set: &mut Set, c: &Call, made: &mut Made) -> Result<(), String> {
     let named = |set: &Set, n: &str| set.all_tracks().find(|t| t.name == n).map(|t| t.id);
     let track = |set: &Set, n: &str| named(set, n).ok_or_else(|| format!("There's no track called {n}"));
     let real = |id: i64| super::real(id, made);
     match c {
-        Call::Meter(m) => set_meter(set, *m),
         Call::Group(n, to) => {
             let id = track(set, n)?;
             let to = to.as_ref().map(|g| track(set, g)).transpose()?;
@@ -395,10 +371,6 @@ pub(crate) fn told(set: &Set, t: &Track) -> Vec<(&'static str, Value)> {
     out
 }
 
-pub(crate) fn meters_told(set: &Set) -> Value {
-    meters(set).iter().map(|m| json!({"bar": m.bar, "signature": format!("{}/{}", m.num, m.den)})).collect()
-}
-
 fn short(v: f32) -> f64 {
     (v as f64 * 1000.0).round() / 1000.0
 }
@@ -462,17 +434,6 @@ pub(crate) fn between(was: &Track, is: &Track, before: &Set, now: &Set) -> Vec<S
 }
 
 // ---- written as Wish ---------------------------------------------------------------------------
-
-/// The song's time signatures, if it's not in 4/4 all through.
-pub(super) fn meters_written(set: &Set) -> String {
-    let all = meters(set);
-    let plain = |m: &&Meter| !(m.bar == 1 && (m.num, m.den) == (4, 4));
-    let one = |m: &Meter| match m.bar {
-        1 => format!("host.time_signature(\"{}/{}\")\n", m.num, m.den),
-        bar => format!("host.time_signature(\"{}/{}\", {bar})\n", m.num, m.den),
-    };
-    all.iter().filter(plain).map(one).collect()
-}
 
 /// What a track sends, draws and moves, once every track's there. `track` is how it's written, and `motion` a name
 /// for its motion that no track has.
@@ -540,7 +501,7 @@ pub(super) fn written(set: &Set, t: &Track, track: &str, motion: &str) -> String
 
 #[cfg(test)]
 mod tests {
-    use super::super::{bake, describe};
+    use super::super::{bake, describe, song};
     use super::*;
 
     fn run(s: &mut Set, src: &str) {
@@ -606,7 +567,7 @@ mod tests {
         assert!(src.contains("{{0, \"Ping-pong\"}, {8, \"Mono\"}}"), "{src}");
         let mut back = Set { name: s.name.clone(), ..Set::default() };
         run(&mut back, &src);
-        assert_eq!(meters(&back), meters(&s));
+        assert_eq!(song::info(&back), song::info(&s));
         for t in s.all_tracks() {
             let (mut a, mut b) = (inside(&s, t), inside(&back, by_name(&back, &t.name)));
             assert_eq!((&a.group, &a.sends, a.lines.len()), (&b.group, &b.sends, b.lines.len()), "{}\n{src}", t.name);

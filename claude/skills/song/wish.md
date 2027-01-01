@@ -49,12 +49,23 @@ The names of the loops that are running.
 print(#seq.loops())
 ```
 
-### `seq.tempo(bpm)`
+### `seq.tempo(bpm, from, {smooth = true})`
 
-Sets how fast the song goes, in beats a minute.
+Sets how fast the song goes, in beats a minute, from that beat on, or from the start if you don't say which. Changes after that stay as they are. Smooth, it gets there little by little, from the change before.
 
 ```lua
 seq.tempo(118)
+seq.tempo(118, 32)
+seq.tempo(140, 48, {smooth = true})
+```
+
+### `seq.swing(amount)`
+
+Plays every other sixteenth late, in clips that haven't a feel of their own: 0 is straight and 1 is a triplet. Loops play as they're written until they're made into clips. With nothing in it, it's how much there is now.
+
+```lua
+seq.swing(0.4)
+print(seq.swing())
 ```
 
 ## In a loop
@@ -427,19 +438,46 @@ host.remove_marker("Drop")
 
 ### `host.clear()`
 
-Empties the song, to start again: its tracks, parts, tempo and time signatures, what's on the Master, and the rest. Only its name, its file and what's written in the Wish tab stay. It stops your loops too. One Undo brings it all back.
+Empties the song, to start again: its tracks, parts, tempo, time signatures and tuning, what's on the Master, and the rest. Only its name, its file and what's written in the Wish tab stay. It stops your loops too. One Undo brings it all back.
 
 ```lua
 host.clear()
 host.tempo(96)
 ```
 
-### `host.tempo(bpm)`
+### `host.tempo(bpm, from, {smooth = true})`
 
 The same as seq.tempo.
 
 ```lua
 host.tempo(96)
+```
+
+### `host.tempos()`
+
+The tempo the song begins with, and each change, with its beat, its bpm and whether it's smooth.
+
+```lua
+for i, t in ipairs(host.tempos()) do print(t.beat, t.bpm) end
+```
+
+### `host.remove_tempo(beat)`
+
+Takes out the change of tempo at that beat.
+
+```lua
+host.tempo(140, 32)
+host.remove_tempo(32)
+```
+
+### `host.tuning(tuning, root)`
+
+What the song's keys are tuned to, and the note it's built up from (c): "just", "pythagorean", "meantone", "werckmeister", "quarter tones", "five equal steps", or "equal" for the usual twelve. Or a list of your own steps above that note, in cents or as ratios, with the last where it begins again. With nothing in it, it's the name, cents and root there are now.
+
+```lua
+host.tuning("just", "g")
+host.tuning({"9/8", "5/4", "3/2", "5/3", 1200})
+host.tuning("equal")
 ```
 
 ### `host.command(name)`

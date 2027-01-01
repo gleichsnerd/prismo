@@ -15,22 +15,7 @@ pub fn between(was: &Set, is: &Set) -> Vec<String> {
     if was.name != is.name {
         all.push(format!("The song is called {}, not {}", is.name, was.name));
     }
-    if was.tempo != is.tempo {
-        all.push(format!("The tempo is {}, from {}", num(is.tempo), num(was.tempo)));
-    }
-    if was.beats_per_bar != is.beats_per_bar || was.meters != is.meters {
-        let all_of = |s: &Set| {
-            let one = |m: &wish::Meter| match m.bar {
-                1 => format!("{}/{}", m.num, m.den),
-                bar => format!("{}/{} from bar {bar}", m.num, m.den),
-            };
-            crate::script::routing::meters(s).iter().map(one).collect::<Vec<_>>().join(", ")
-        };
-        all.push(format!("The time signature is {}, from {}", all_of(is), all_of(was)));
-    }
-    if was.tempo_changes != is.tempo_changes {
-        all.push("The changes of tempo along the song changed".into());
-    }
+    all.extend(crate::script::song::between(was, is));
     if (was.looping, was.loop_start, was.loop_end) != (is.looping, is.loop_start, is.loop_end) {
         all.push(match is.looping {
             true => format!("It repeats from {} to {}", at(is, is.loop_start), at(is, is.loop_end)),

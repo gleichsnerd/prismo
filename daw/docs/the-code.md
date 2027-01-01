@@ -16,7 +16,8 @@ or windows, so it can be saved, undone, compared and tested by itself.
   them, and `model/history.rs` is Undo.
 - `load.rs` opens a song, or runs a script that makes one, for whatever has no window.
 - `script.rs` does what a Wish script asks for to a `Set`, and writes a song as Wish for the Code view.
-  `script/routing.rs` has the groups, sends, lines, motion and time signatures. What the language itself has is in
+  `script/routing.rs` has the groups, sends, lines and motion, and `script/song.rs` the tempo, time signatures, swing
+  and tuning. What the language itself has is in
   `../wish` (`src/prelude.lua`, and `src/reference.rs` for its reference).
 - `time.rs` turns beats into seconds, through the song's changes of speed.
 - `patterns.rs`, `chords.rs` and `drums.rs` know about music; `library.rs`, `real.rs`, `models.rs` (Prismo Instruments) and `sounds.rs` about sounds.

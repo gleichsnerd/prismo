@@ -172,6 +172,17 @@ const MOTION: &[(&str, &str)] = &[
     ("knob", "One knob that turns several things."),
 ];
 
+/// What a song can be tuned to, for host.tuning.
+const TUNING: &[(&str, &str)] = &[
+    ("equal", "The usual twelve equal steps."),
+    ("just", "Chords ring pure."),
+    ("pythagorean", "Pure fifths."),
+    ("meantone", "As old organs are."),
+    ("werckmeister", "As it was in Bach's day."),
+    ("quarter tones", "24 steps to an octave."),
+    ("five equal steps", "Near a slendro."),
+];
+
 const fn e(how: &'static str, what: &'static str, example: &'static str) -> Entry {
     Entry { how, what, options: &[], example }
 }
@@ -216,7 +227,8 @@ fn args(e: &'static Entry) -> Vec<&'static str> {
 
 /// Those that are often left out.
 fn spare(arg: &str) -> bool {
-    arg.starts_with('{') || matches!(arg, "channel" | "offset" | "rotate" | "group" | "settings" | "bar")
+    arg.starts_with('{')
+        || matches!(arg, "channel" | "offset" | "rotate" | "group" | "settings" | "bar" | "from" | "root")
 }
 
 // ---- what's written so far -------------------------------------------------------------------
@@ -651,6 +663,7 @@ fn quoted(r: &Reader) -> Option<Quoted> {
         }
         ("track:device" | "track:devices" | "effect:device", _) => one(named(Sort::Effect, known.effects())),
         ("track:motion", "kind") => one(MOTION.iter().map(|(k, what)| plain(Sort::Choice, *k, *what)).collect()),
+        ("host.tuning", "tuning") => one(TUNING.iter().map(|(k, what)| plain(Sort::Choice, *k, *what)).collect()),
         ("track:automate" | "track:automation" | "motion:move", "control") => {
             let track = if let Is::Motion(t) = &call.of { t.clone() } else { track() };
             let mixer = [("volume", "How loud it is, in dB."), ("pan", "Where it is, from -1 to 1.")];
@@ -1058,9 +1071,9 @@ mod tests {
     #[test]
     fn functions_as_theyre_begun() {
         assert_eq!(names("se|")[0], "seq");
-        assert_eq!(names("seq.|"), ["seq.loop", "seq.stop", "seq.loops", "seq.tempo"]);
+        assert_eq!(names("seq.|"), ["seq.loop", "seq.stop", "seq.loops", "seq.tempo", "seq.swing"]);
         assert_eq!(names("seq.te|"), ["seq.tempo"]);
-        assert_eq!(names("tem|"), ["seq.tempo", "host.tempo"]);
+        assert_eq!(names("tem|"), ["seq.tempo", "host.tempo", "host.tempos"]);
         assert_eq!(taken("seq.te|", "seq.tempo"), "seq.tempo(|)");
         assert_eq!(taken("seq.te|(120)", "seq.tempo"), "seq.tempo|(120)");
         assert_eq!(taken("seq.lo|", "seq.loop"), "seq.loop(\"|\", {every = 4}, function(t)\n  \nend)");
@@ -1110,6 +1123,7 @@ mod tests {
         assert_eq!(names(&format!("{bass}b:motion(\"en|")), ["envelope"]);
         assert_eq!(names(&format!("{bass}local m = b:motion(\"lfo\")\nm.be|")), ["motion.beats"]);
         assert_eq!(names(&format!("{bass}local m = b:motion(\"lfo\")\nm.wave = \"sq|")), ["square"]);
+        assert_eq!(names("host.tuning(\"ju|"), ["just"]);
         // It goes by the track it's on, and so does what comes after.
         assert_eq!(names("host.track(\"Drums\"):motion(\"lfo\"):move(\"ki|"), ["kick_tune"]);
         assert_eq!(names("for i, m in ipairs(host.track(\"Drums\"):motions()) do m:move(\"ki|"), ["kick_tune"]);

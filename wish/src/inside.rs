@@ -305,13 +305,16 @@ impl State {
                 self.seen.waiting.clear();
                 // (With something said to be in it, the app isn't asked what was.)
                 self.seen.tracks = self.tracks.iter().map(|t| (t.name.clone(), Inside::default())).collect();
-                self.meters = vec![crate::Meter { bar: 1, num: 4, den: 4 }];
+                self.song = crate::SongInfo::default();
             }
             Call::Volume(t, v) => self.told(t).for_each(|t| t.volume = *v),
             Call::Pan(t, v) => self.told(t).for_each(|t| t.pan = *v),
             Call::Shift(t, v) => self.told(t).for_each(|t| t.shift = *v),
             Call::Mute(t, v) => self.told(t).for_each(|t| t.mute = *v),
             Call::Solo(t, v) => self.told(t).for_each(|t| t.solo = *v),
+            Call::Tempo(_) | Call::RemoveTempo(_) | Call::Meter(_) | Call::Swing(_) | Call::Tuning(_) => {
+                self.song.follow(c);
+            }
             c => self.follow_routing(c),
         }
     }

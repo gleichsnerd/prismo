@@ -696,11 +696,11 @@ impl App {
         };
         let parts: Vec<Value> =
             set.markers.iter().map(|m| json!({"name": m.name, "bar": bar(m.beat), "start": m.beat})).collect();
-        json!({
+        let mut told = json!({
             "name": set.name,
             "file": self.path.as_ref().map(|p| p.display().to_string()),
             "unsaved_changes": self.dirty,
-            "tempo": set.tempo, "time_signatures": script::routing::meters_told(set), "key": self.song_key_name(),
+            "tempo": set.tempo, "key": self.song_key_name(),
             "bars": if all.length() > 0.0 { bar(all.length() - 1e-6) } else { 0 }, "beats": all.length(),
             "repeats": set.looping.then(|| json!({"from": set.loop_start, "to": set.loop_end})),
             "parts": parts,
@@ -708,7 +708,11 @@ impl App {
             "script": (!set.script.is_empty()).then_some(&set.script),
             "missing": self.lost,
             "last_done": self.history.names().next(),
-        })
+        });
+        for (what, is) in script::song::told(set) {
+            told[what] = is;
+        }
+        told
     }
 
     /// Save the song that's open in the window for an agent, as Save and Save as do: to its own file, or to a new one

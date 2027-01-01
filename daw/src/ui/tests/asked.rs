@@ -267,6 +267,29 @@ fn how_its_mixed_and_moved() {
     assert_eq!(app.set.tracks, before.tracks);
 }
 
+/// Its tempo along the way, its swing and its tuning: the same.
+#[test]
+fn how_fast_it_goes_and_what_its_tuned_to() {
+    let mut app = app();
+    let (before, steps) = (app.set.clone(), app.history.names().count());
+    let src = "seq.tempo(100) seq.tempo(100, 8) seq.tempo(140, 16, {smooth = true})
+        seq.swing(0.5) host.tuning('just', 'a')";
+    let a = wish(&mut app, src);
+    for said in [
+        "The tempo is 100",
+        "the tempo is 100 at beat 8, gets to 140 at beat 16",
+        "The swing is 0.5",
+        "tuned to Just: chords ring pure, built up from a",
+    ] {
+        assert!(a.changed.iter().any(|c| c.contains(said)), "{said}: {:#?}", a.changed);
+    }
+    let all = app.request(song()).answer.unwrap();
+    assert!(all["tempo"] == 100.0 && all["swing"] == 0.5 && all["tuning"]["root"] == "a", "{all}");
+    assert_eq!(all["tempo_changes"][1], serde_json::json!({"beat": 16.0, "tempo": 140.0, "smooth": true}));
+    assert_eq!(app.history.names().count(), steps + 1);
+    assert!(app.request(Ask::Undo).ok && app.set == before);
+}
+
 /// A control of an instrument that motion moved goes back to where it's set once the motion's gone, also by Undo, and
 /// while it plays.
 #[test]

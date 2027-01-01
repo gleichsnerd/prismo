@@ -98,7 +98,8 @@ fn reach(before: &[Piece], text: &str) -> (f64, f64, bool) {
             "(" if deep == 0 => {
                 return match (if i > 0 { word(i - 1) } else { "" }, nth) {
                     ("chance", _) => (0.0, 1.0, false),
-                    ("tempo", _) => (20.0, 400.0, false),
+                    ("tempo", 0) => (20.0, 400.0, false),
+                    ("swing", _) => (0.0, 1.0, false),
                     ("euclid", 2) | ("euclid", 0) => (0.0, 64.0, true),
                     ("euclid", 3) | ("euclid", 1) => (1.0, 64.0, true),
                     ("every", 0) => (1.0, MOST, true),
