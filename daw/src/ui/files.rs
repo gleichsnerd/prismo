@@ -39,6 +39,17 @@ pub(super) fn keep_version(p: &Path, json: &str) {
     }
 }
 
+/// Keep what's in a set's file as a version, if none has been: it was never saved here.
+pub(super) fn keep_first_version(p: &Path, json: &str) {
+    let Some(dir) = versions_dir(p).filter(|_| versions(p).is_empty()) else { return };
+    let when = std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let when = when.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_secs());
+    // (A version goes by its second, and the one that's coming has this one.)
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join(format!("{}.prismo", when.min(now.saturating_sub(1)))), json);
+}
+
 pub(super) fn versions_dir(p: &Path) -> Option<PathBuf> {
     let name = p.file_name()?.to_string_lossy().into_owned();
     Some(p.with_file_name(format!("{name}.versions")))

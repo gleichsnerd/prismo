@@ -417,6 +417,23 @@ Names a part of the song, from that beat on.
 host.marker("Drop", 16)
 ```
 
+### `host.remove_marker(name)`
+
+Takes a part's name off the song. What's in that part stays.
+
+```lua
+host.remove_marker("Drop")
+```
+
+### `host.clear()`
+
+Empties the song, to start again: its tracks, parts, tempo and time signatures, what's on the Master, and the rest. Only its name, its file and what's written in the Wish tab stay. It stops your loops too. One Undo brings it all back.
+
+```lua
+host.clear()
+host.tempo(96)
+```
+
 ### `host.tempo(bpm)`
 
 The same as seq.tempo.

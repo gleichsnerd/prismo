@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! What an agent may do of what's in Find: whatever Undo can take back, and playing. Saving, opening, closing,
-//! exporting, recording and Setup are left to whoever's song it is, and so is anything that waits for an answer in
+//! What an agent may do of what's in Find: whatever Undo can take back, and playing. Saving the song is a request of
+//! its own, which looks after what was in the file (`save_for_agent`). Opening, closing, exporting, recording and Setup are left to whoever's song it is, and so is anything that waits for an answer in
 //! the window, since there may be nobody there to give one.
 //!
 //! A command has to be put on one side or the other here: a test fails for one that isn't, and until it is, agents
@@ -108,7 +108,7 @@ pub(super) fn may(message: &Message) -> Option<Result<(), &'static str>> {
         | M::FindRecording => Ok(()),
         M::Undo | M::Redo => Err("Undo and redo are requests of their own, and not for a script"),
         M::Save | M::SaveAs | M::Collect | M::SaveWish(..) | M::KeepSound(..) => {
-            Err("Saving is left to whoever's song it is. With no window, the request save writes a new file")
+            Err("Saving is a request of its own, save, and not for a script")
         }
         M::New | M::Open | M::WishOpen | M::ShowHome | M::Close(..) => {
             Err("Opening and closing songs is left to whoever's song it is")

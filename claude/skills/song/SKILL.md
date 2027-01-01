@@ -153,6 +153,19 @@ would have it" by 6 dB is a track to turn up by about 6. Then:
   matters when one of the two is a tune, a bass or a kick that should be picked out.
 - Little fixes. 3 dB is a lot.
 
+## A clean slate
+
+To start again in the song that's open, it's `host.clear()` at the top of your script. It takes out everything: tracks,
+the parts' names, time signatures, what's on the Master. Taking the tracks out one by one leaves the rest behind. One
+Undo brings it all back. Only do it when they've said to start over, not when they ask for another part.
+
+It's still the old song's file. If they ask you to save, give the new song a new name.
+
+## Saving
+
+Save when they ask, with the `save` tool: with no `to` for the song's own file, or with `to` for a new one. Say where it
+went. You don't save after every change: it's their song.
+
 ## A song that's already there
 
 1. Read it first, all of it: `read_song`, then `as_wish` for the tracks you'll touch.

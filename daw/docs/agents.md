@@ -39,7 +39,7 @@ claude mcp add my-song -- /path/to/prismo --mcp /path/to/my.prismo --silent
 ```
 
 `--silent` is for no sound from the speakers. The file's never written to: what's been done is kept with
-`save_as_new`, or goes when the agent does.
+`save`, or goes when the agent does.
 
 Other agents want the same command, in their own settings for MCP servers.
 
@@ -52,7 +52,9 @@ Other agents want the same command, in their own settings for MCP servers.
 - Everything it asks for is in the console, in the Wish tab, and what it's changed is in History as an agent's.
 - A change waits until you've let go of what you're dragging.
 - A report on a big song takes a while, since the song that's playing comes first.
-- It can't save. That's yours.
+- It can save, as your Save and Save as do: to the song's own file, or to a new one. The last 20 saves are kept beside
+  the song, in `<song>.versions/`. It can't write over any other song, nor over its own file once nothing that was in
+  that is left, such as after a clean slate. It's told to use a new name.
 
 ## The tools
 
@@ -65,7 +67,7 @@ Other agents want the same command, in their own settings for MCP servers.
 | `find_commands`, `do_command` | what's in Find |
 | `play`, `stop`, `go_to_bar`, `stop_loops` | |
 | `undo`, `redo` | one step |
-| `save_as_new` | to a file that isn't there yet, with no window open |
+| `save` | the song to its own file, or to a new one; with no window open, only to a new one |
 
 [What an agent may do](#what-an-agent-may-do) is the same either way.
 
@@ -127,9 +129,11 @@ there in the next. Your scripts are kept apart from the song's own: neither can 
 
 Anything that Undo can take back, and playing, stopping and reporting. It needs no permission for those.
 
+It can save the song that's open in the window too, to its own file or a new one. With no window open, it's only ever to
+a new one. A script can't: saving is a request of its own.
+
 These are left to whoever's song it is:
 
-- saving, except to a new file with no window open. Nothing writes over a file that's there;
 - opening, starting and closing songs, and an undo that'd bring another one back;
 - exporting, and what else writes files (freezing a track, taking a recording apart);
 - recording. While something's being recorded, nothing can be changed or played;

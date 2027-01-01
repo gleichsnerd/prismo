@@ -1004,7 +1004,17 @@ pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
                 }
                 _ => problems.push(format!("{kind} can't be put on {n}")),
             },
+            Call::Clear => crate::edit::clean_slate(set),
+            Call::RemoveMarker(n) => {
+                let were = set.markers.len();
+                set.markers.retain(|m| m.name != *n);
+                if set.markers.len() == were {
+                    problems.push(format!("There's no part called {n}"));
+                }
+            }
             Call::Marker(n, b) => {
+                // One that's there already is given the name: two in one place can't be told apart.
+                set.markers.retain(|m| (m.beat - b).abs() > 1e-6);
                 set.markers.push(Marker { beat: *b, name: n.clone() });
                 set.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
             }

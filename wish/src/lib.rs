@@ -104,6 +104,9 @@ pub enum Call {
     RemoveMotion(i64),
     Command(String),
     Marker(String, f64),
+    RemoveMarker(String),
+    /// all that's in the song, out of it
+    Clear,
     Play,
     Stop,
 }
@@ -830,6 +833,8 @@ fn to_call(a: &[Value]) -> Result<Call, String> {
         "remove_motion" => Call::RemoveMotion(id(&get(1))?),
         "command" => Call::Command(s(&get(1))?),
         "marker" => Call::Marker(s(&get(1))?, n(&get(2))?),
+        "remove_marker" => Call::RemoveMarker(s(&get(1))?),
+        "clear" => Call::Clear,
         "play" => Call::Play,
         "stop" => Call::Stop,
         other => return Err(format!("the host has no {other}")),

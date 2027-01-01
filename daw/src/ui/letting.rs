@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use iced::widget::{column, row, text};
 use iced::{Alignment, Element, Task};
+use serde_json::json;
 
 use super::arrange::small;
 use super::asked::ToHear;
@@ -141,16 +142,26 @@ impl App {
     fn see_to(&mut self, a: Asked) {
         let mut id = None;
         let what = read(&a.line, &mut id).and_then(|v| match v["do"].as_str() {
-            Some("save") => Err(Wrong::new(
-                "Saving is left to whoever's song it is",
-                Some("It's open in Prismo's window: ask them to save it there"),
-            )),
-            _ => serde_json::from_value::<Ask>(v).map_err(|e| Wrong::new(format!("That can't be asked: {e}"), None)),
+            Some("save") => {
+                let saved = self.save_for_agent(v["to"].as_str().filter(|t| !t.is_empty()));
+                self.console(match &saved {
+                    Ok(to) => format!("An agent saved the song to {}", to.display()),
+                    Err(w) => format!("An agent asked to save the song. It wasn't done: {}", w.what),
+                });
+                saved.map(|to| (None, json!({"file": to})))
+            }
+            _ => serde_json::from_value::<Ask>(v)
+                .map(|ask| (Some(ask), json!(null)))
+                .map_err(|e| Wrong::new(format!("That can't be asked: {e}"), None)),
         });
         let what = match what {
-            Ok(what) => what,
-            Err(w) => {
-                let now = self.as_it_is(Answer::wrong(w), vec![]);
+            Ok((Some(what), _)) => what,
+            other => {
+                let answer = match other {
+                    Ok((_, saved)) => Answer { ok: true, answer: Some(saved), ..Answer::default() },
+                    Err(w) => Answer::wrong(w),
+                };
+                let now = self.as_it_is(answer, vec![]);
                 let _ = a.answer.send(said(now, id).to_string());
                 return;
             }
@@ -205,7 +216,7 @@ impl App {
             small("Off", !on, VIOLET(), Message::LetAgents(false)),
             small("On", on, MINT(), Message::LetAgents(true)),
         ];
-        let says = "Claude and others can change this song and play it. Undo takes back whatever they do";
+        let says = "Claude and others can change this song, play it and save it. Undo takes back their changes";
         let mut all = column![line("Let agents use Prismo", switch.spacing(6).into(), says)].spacing(6);
         if let Some(t) = &self.letting.trouble {
             all = all.push(text(t.clone()).size(11).font(SANS).color(AMBER()));

@@ -18,7 +18,8 @@
   Without one it's the song that's open: switch on **Let agents use Prismo** in Setup, and paste the line it shows into a
   terminal. It's off until you do. You see when an agent's connected and can disconnect it, all it asks for is in the
   console, and Undo takes back what it's done. [How to connect](docs/agents.md).
-- Agents can't save over a song, open, close, export, record or change Setup, from a script's loop either. Your own
+- Agents can save the song that's open, to its own file or a new one, and the last 20 saves are kept beside it. They
+  can't write over another song, or over the old one after a clean slate. They can't open, close, export, record or change Setup, from a script's loop either. Your own
   scripts can do all they could.
 - Commands in a script (`host.command`, `host.play`, `host.stop`) are done in the order they're written among its other
   changes, and not before them. All a script does at once is one step in Undo, commands too.
@@ -30,6 +31,9 @@
     move, rename, silence or remove the clip. What else a note has (its chance, a flam, its bends) stays with it.
   - Tracks can be renamed and removed.
   - All of it's one step in Undo, in the reference, and in what's listed as you type.
+- `host.clear()` in Wish empties the song for a clean slate: tracks, parts, tempo, time signatures, the Master's effects
+  and the rest. One Undo brings it all back. `host.remove_marker("Drop")` takes one part's name off, and naming a part
+  where there's one already renames it.
 - And Wish can do more of what the mixer and the arrangement do, so agents can too:
   - Draw a line for a control to follow: `track:automate("volume", {{0, -20}, {16, -6}})`. It can be the volume, the
     pan, a send, a control of the sound or an effect's knob, in the units it shows.

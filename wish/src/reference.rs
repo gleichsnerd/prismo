@@ -280,6 +280,18 @@ pub const SECTIONS: &[Section] = &[
                 "host.marker(\"Chorus\", host.bar(17))",
             ),
             e("host.marker(name, beat)", "Names a part of the song, from that beat on.", "host.marker(\"Drop\", 16)"),
+            e(
+                "host.remove_marker(name)",
+                "Takes a part's name off the song. What's in that part stays.",
+                "host.remove_marker(\"Drop\")",
+            ),
+            e(
+                "host.clear()",
+                "Empties the song, to start again: its tracks, parts, tempo and time signatures, what's on the Master, and \
+                 the rest. Only its name, its file and what's written in the Wish tab stay. It stops your loops too. One \
+                 Undo brings it all back.",
+                "host.clear()\nhost.tempo(96)",
+            ),
             e("host.tempo(bpm)", "The same as seq.tempo.", "host.tempo(96)"),
             e("host.command(name)", "Does anything that Find can, by its name there.", "host.command(\"Undo\")"),
             e("host.play()", "Plays the song.", "host.play()"),

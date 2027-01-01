@@ -650,6 +650,69 @@ impl App {
         })
     }
 
+    /// Save the song that's open in the window for an agent, as Save and Save as do: to its own file, or to a new one
+    /// that's its own from then on. Never over another song, and the last saves are kept beside it. Where it went.
+    pub(super) fn save_for_agent(&mut self, to: Option<&str>) -> Result<PathBuf, Wrong> {
+        if self.recording {
+            return Err(Wrong::new("Something's being recorded", Some("Save once it's finished")));
+        }
+        let own = self.path.clone();
+        let beside = own.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        let to = match to {
+            None => own.clone().ok_or_else(|| {
+                Wrong::new(
+                    "It's a new song, with no file yet",
+                    Some("Say where to, as a whole path. Ask them if you don't know"),
+                )
+            })?,
+            Some(to) => {
+                let home = to.strip_prefix("~/").and_then(|p| Some(PathBuf::from(std::env::var_os("HOME")?).join(p)));
+                let to = project_path(home.unwrap_or_else(|| to.into()));
+                match &beside {
+                    _ if to.is_absolute() => to,
+                    Some(dir) => dir.join(to),
+                    None => {
+                        let hint = "Start from / or ~/. The song has no folder yet for it to go in";
+                        return Err(Wrong::new("That isn't a whole path", Some(hint)));
+                    }
+                }
+            }
+        };
+        if own.as_ref() == Some(&to) {
+            let there = std::fs::read_to_string(&to).ok();
+            if there.as_deref().and_then(|t| Set::from_json(t).ok()).is_some_and(|was| self.is_another(&was)) {
+                let hint = "Save it to a new file, with a name for the new song. If the old one isn't wanted, they can press \
+                            Save themselves";
+                return Err(Wrong::new(
+                    "This would write over another song: nothing that's in the file is left",
+                    Some(hint),
+                ));
+            }
+            if let Some(there) = there {
+                keep_first_version(&to, &there);
+            }
+        } else if to.exists() {
+            let hint = "Give it another name. Only the song's own file can be written over";
+            return Err(Wrong::new(format!("There's a file at {} already", to.display()), Some(hint)));
+        } else if let Some(from) = beside.filter(|d| Some(d.as_path()) != to.parent()) {
+            // A recording beside the song is written without its folder, and this is another.
+            self.quietly(|s| {
+                for s in &mut s.sounds {
+                    s.path = resolve(&from, &s.path).to_string_lossy().into_owned();
+                }
+            });
+        }
+        self.dirty = true;
+        self.write(to.clone());
+        // (If it couldn't be, that's what it says.)
+        if self.dirty { Err(Wrong::new(self.status.clone(), None)) } else { Ok(to) }
+    }
+
+    /// Whether nothing of a song is left in this one.
+    fn is_another(&self, was: &Set) -> bool {
+        !was.tracks.is_empty() && !was.tracks.iter().any(|t| self.set.track(t.id).is_some())
+    }
+
     /// Write the song to a new file, and never over one that's there. Where it goes.
     pub fn save_new(&mut self, to: &Path) -> Result<PathBuf, Wrong> {
         use std::io::Write;

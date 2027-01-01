@@ -296,6 +296,17 @@ impl State {
                     None => self.added.retain(|t| t.0 != *name),
                 }
             }
+            Call::Clear => {
+                self.tracks.retain(|t| t.kind() == "master");
+                for t in &mut self.tracks {
+                    (t.volume, t.pan, t.mute, t.solo) = (0.0, 0.0, false, false);
+                }
+                self.added.clear();
+                self.seen.waiting.clear();
+                // (With something said to be in it, the app isn't asked what was.)
+                self.seen.tracks = self.tracks.iter().map(|t| (t.name.clone(), Inside::default())).collect();
+                self.meters = vec![crate::Meter { bar: 1, num: 4, den: 4 }];
+            }
             Call::Volume(t, v) => self.told(t).for_each(|t| t.volume = *v),
             Call::Pan(t, v) => self.told(t).for_each(|t| t.pan = *v),
             Call::Shift(t, v) => self.told(t).for_each(|t| t.shift = *v),

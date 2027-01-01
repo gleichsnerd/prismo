@@ -2,7 +2,7 @@
 
 It gives Claude three things at once:
 
-- **The song that's open in Prismo**, to read, change, play and hear, by Prismo's MCP server.
+- **The song that's open in Prismo**, to read, change, play, hear and save, by Prismo's MCP server.
 - **`/prismo:song`** ([skill](skills/song/SKILL.md)): writes a song in Wish, or changes one that's there.
 - **`/prismo:sound`** ([skill](skills/sound/SKILL.md)): makes a synth sound from what you say it's like.
 

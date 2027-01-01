@@ -1391,6 +1391,15 @@ function own_host.marker(name, beat)
   local example = 'host.marker("Drop", 16)'
   __call("marker", name_of(name, "A part's name", example), number(beat, "Where a part starts", example))
 end
+function own_host.remove_marker(name)
+  __call("remove_marker", name_of(name, "A part's name", 'host.remove_marker("Drop")'))
+end
+
+-- the song as if it were new, and no loops going
+function own_host.clear()
+  own_seq.stop()
+  __call("clear")
+end
 function own_host.tempo(bpm) __call("tempo", above(bpm, 0, "The tempo", "host.tempo(120)")) end
 
 -- a bar, counted from 1
