@@ -1,6 +1,6 @@
 ---
 name: song
-description: Write or change a song in Prismo with Wish, its music language. Use for making a beat, loop, song or arrangement in Prismo, for .wish and .prismo files, or for fixing a Prismo song's mix.
+description: Write or change the song that's open in Prismo, or one in a file, with Wish, its music language. Use for making a beat, loop, song or arrangement in Prismo, for .wish and .prismo files, or for fixing a Prismo song's mix.
 ---
 
 # A song in Wish
@@ -13,10 +13,17 @@ Wish is Lua with music added. A script adds tracks, puts notes on them and sets 
 
 ## How to reach Prismo
 
-**With its MCP tools** (`run_wish`, `report` and so on) you're working on a real song, maybe one that's open in front of
-its owner. Start with `read_song`.
+**In the window they have open. Always try this first**, unless they asked for a file or named one. It's with Prismo's
+MCP tools: `read_song`, `run_wish`, `report` and the rest. With the plugin their whole names begin
+`mcp__plugin_prismo_prismo__`, and they may have to be looked up with your tool search before you can call them. Call
+`read_song`, and work in the song that's there: what you run, they see and hear.
 
-**With only the program**, write a `.wish` file. If `prismo` isn't found, it says what to do.
+- If it answers that Prismo isn't open or doesn't let agents in, tell them what it says to do, and wait.
+- If there are no such tools, the connection didn't start. Tell them so, and that `/mcp` shows why.
+- Either way, **don't make a file instead without asking**. They'd be looking at a window where nothing happens.
+
+**In a file**, when that's what they want: write a `.wish`, and use the `prismo` program. It never touches the window.
+If it isn't found, it says what to do.
 
 ```sh
 prismo --wish song.wish song.prismo --beats 64            # a project they can open; --beats is how long loops go on for
@@ -43,7 +50,7 @@ END
 ## Go round this
 
 1. **Write** one part: the drums, then the bass, then what goes on top.
-2. **Check** it: `check_wish`, or `prismo --wish song.wish` into a new file. A mistake comes with its line and what to
+2. **Check** it: `check_wish`, or for a file `prismo --wish song.wish` into a new one. A mistake comes with its line and what to
    try.
 3. **Run** it.
 4. **Read the report.** Is each part there, in the bars it should be? What's under "Worth a listen"?

@@ -3,8 +3,9 @@
 # Copyright (C) 2026 River Gleichsner and the Prismo contributors
 #
 # Prismo itself, wherever it is: for the plugin's MCP server, and for Claude to run as `prismo`.
-# PRISMO=/path/to/prismo says which. Otherwise it's the one that was opened last, which writes down
-# where it is (`note_where` in daw/src/ui/letting.rs), then one in the usual places.
+# PRISMO=/path/to/prismo says which. Otherwise it's the one that's open, then the one that was opened
+# last, which writes down where it is (`note_where` in daw/src/ui/letting.rs), then one in the usual
+# places.
 
 me="$(cd "$(dirname "$0")" && pwd -P)"
 
@@ -22,6 +23,10 @@ if [ -n "${PRISMO:-}" ]; then
   exit 127
 fi
 
+# The one that's open. (A Mac's `ps` gives the whole path. Linux's gives only the name, so it's passed over.)
+open="$(ps -xwwo comm= 2>/dev/null | grep '^/.*/prismo$' | head -n 1)"
+[ -z "$open" ] || go "$open" "$@"
+
 noted="${XDG_DATA_HOME:-$HOME/.local/share}/prismo/program"
 [ ! -f "$noted" ] || go "$(cat "$noted")" "$@"
 
@@ -34,6 +39,10 @@ IFS=:
 for dir in $PATH; do
   [ -n "$dir" ] && [ "$(cd "$dir" 2>/dev/null && pwd -P)" != "$me" ] && go "$dir/prismo" "$@"
 done
+
+# Anywhere else on a Mac that Spotlight knows of.
+app="$(mdfind "kMDItemCFBundleIdentifier == 'tech.normalvector.prismo.daw'" 2>/dev/null | head -n 1)"
+[ -z "$app" ] || go "$app/Contents/MacOS/prismo" "$@"
 
 echo "Prismo wasn't found. Open it once and this will know where it is, or set PRISMO to where the program is." >&2
 exit 127

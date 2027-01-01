@@ -10,6 +10,16 @@ description: Make or change a synth sound in Prismo from a description, such as 
   and don't guess one.**
 - [examples/](examples): sounds that work, from descriptions.
 
+## Where
+
+**In the window they have open, unless they asked for a file.** Use Prismo's MCP tools (`read_song`, `run_wish`,
+`report`). With the plugin their whole names begin `mcp__plugin_prismo_prismo__`, and they may have to be looked up with
+your tool search first. `run_wish` puts the sound on a track of the song that's open, and `report` has `picture`, `track`
+and `against`. Add a track for trying things on, and don't change one that's theirs unless that's what they asked.
+
+If a tool says Prismo isn't open or doesn't let agents in, tell them what it says to do. If there are no such tools, say
+that the connection didn't start, and that `/mcp` shows why. Don't make a file instead without asking.
+
 ## How
 
 1. **Pick out what matters** in what was said: which kind (bass, pad, bell), how it begins and ends, bright or dark,
@@ -35,6 +45,9 @@ try:clip(0, 8, {{"c2", 0, 5}})
 try:clip(8, 8, {{"c5", 0, 5}})
 ```
 
+In the window, run that with `run_wish` and read `report` for its track. For a file it's these, which never touch the
+window:
+
 ```sh
 prismo --report try.wish --bars 1-2                    # the low note
 prismo --report try.wish --bars 3-4 --picture high.png # the high one
@@ -51,8 +64,6 @@ local p = patch.load("Bass · Round bass")
 for name, value in pairs(p:values()) do print(name, value) end
 ```
 
-With Prismo connected, `run_wish` puts it on a track of the song that's open, and `report` has `picture`, `track` and
-`against`. Add a track for trying things on, and don't change one that's theirs unless that's what they asked.
 `track:set("f1_cutoff", 900)` turns one control of whatever a track plays. `p = patch.load(…)` can be read as well,
 which a track's sound can't.
 

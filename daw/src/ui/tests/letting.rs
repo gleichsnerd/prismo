@@ -145,6 +145,19 @@ fn the_plugin_finds_prismo() {
     crate::ui::letting::note_where(&dir.join(".local/share/prismo"));
     let (code, said) = run("", None);
     assert!(code == Some(0) && said.contains("the_plugin_finds_prismo"), "{said}");
+    // One that's open comes before it: here `ps` says what a Mac's would.
+    let (bin, opened) = (dir.join("bin"), dir.join("My Apps/prismo"));
+    for (at, says) in [
+        (bin.join("ps"), format!("echo /bin/zsh; echo prismo; echo \"{}\"", opened.display())),
+        (opened, "echo the open one $1".into()),
+    ] {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, format!("#!/bin/sh\n{says}\n")).unwrap();
+        std::fs::set_permissions(&at, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let (code, said) = run(&format!("{}:", bin.display()), None);
+    assert!(code == Some(0) && said == "the open one --list\n", "{said}");
     let (code, said) = run("", Some(&dir.join("gone")));
     assert!(code == Some(127) && said.contains("isn't there"), "{said}");
     let _ = std::fs::remove_dir_all(&dir);

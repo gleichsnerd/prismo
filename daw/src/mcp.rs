@@ -24,7 +24,8 @@ use crate::ui::App;
 const MOST: usize = 40_000;
 const REFERENCE: &str = "prismo://wish-reference";
 
-const ABOUT: &str = "Prismo is a music program, and one song is open in it. Read the song before changing it. Change it \
+const ABOUT: &str = "Prismo is a music program, and one song is open in it. To make or change music or sounds in Prismo, use these \
+tools and not the prismo command, which only makes files. Read the song before changing it. Change it \
 by running Wish, a small language for music based on Lua: read wish_reference first, and try code with check_wish. \
 Each change is one step in Undo, and one that goes wrong changes nothing. report says what the song sounds like, by \
 measuring it: whoever's song it is has the last word on whether it's any good. Saving over a song, opening, exporting \

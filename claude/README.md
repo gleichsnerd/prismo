@@ -25,8 +25,15 @@ It's for macOS and Linux. On Windows, connect Prismo [without the plugin](../daw
 
 ## If Claude can't find Prismo
 
-[bin/prismo](bin/prismo) looks for the Prismo that was opened last, then in Applications, `~/.local/bin` and your `PATH`.
+[bin/prismo](bin/prismo) looks for the Prismo that's open, then the one that was opened last, then in Applications, `~/.local/bin` and your `PATH`.
 To say which it is, set `PRISMO` to the whole path of the program before you start `claude`.
+
+## If nothing happens in the window
+
+Type `/mcp` in Claude Code. `plugin:prismo:prismo` should be connected.
+
+- If it failed or isn't there, open Prismo, then start `claude` again.
+- If it's connected, ask Claude to "read the song that's open in Prismo". It says so if the switch in Setup is off.
 
 ## Changing it
 
