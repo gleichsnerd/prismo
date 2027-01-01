@@ -25,9 +25,19 @@
   Without one it's the song that's open: switch on **Let agents use Prismo** in Setup, and paste the line it shows into a
   terminal. It's off until you do. You see when an agent's connected and can disconnect it, all it asks for is in the
   console, and Undo takes back what it's done. [How to connect](docs/agents.md).
-- Agents can save the song that's open, to its own file or a new one, and the last 20 saves are kept beside it. They
-  can't write over another song, or over the old one after a clean slate. They can't open, close, export, record or change Setup, from a script's loop either. Your own
-  scripts can do all they could.
+- Agents can save the song that's open, to its own file or a new one, and each save is a version in History. They can't
+  write over another song, or over the old one after a clean slate. They can't open, close, export, record or change
+  Setup, from a script's loop either. Your own scripts can do all they could.
+- A song's history is in its own file, and goes where it goes:
+  - Each save is a version. Give one a name in History to keep it for good; of the others, the last 50 are kept, or
+    fewer if they're very big. Go back has the song as it was then, and Undo brings back what you had. It says which an
+    agent saved.
+  - What you've done is there too: open a song another day, and Undo and Redo go on from where they were.
+  - Save a copy without history, in History and Setup, is for sending a song to somebody without your old drafts.
+  - Only what's different is kept, so files stay about the size they were. Recordings are where they always were.
+  - The versions older songs have beside them, in `<song>.versions`, go into the song at its next save. Prismo leaves
+    that folder alone, and you can delete it then. An older Prismo opens a song with a history, but saves it without.
+  - A song that's been changed on the handheld or by hand has that as a step to undo.
 - Commands in a script (`host.command`, `host.play`, `host.stop`) are done in the order they're written among its other
   changes, and not before them. All a script does at once is one step in Undo, commands too.
 - Wish can change what's already in a song:

@@ -159,9 +159,8 @@ fn cuts(a: &[Value], b: &[Value]) -> Vec<(usize, usize, Vec<Value>)> {
             continue;
         }
         // The nearest they're the same again. If it isn't near, one's in the other's place.
-        let near = (1..=NEAR).find_map(|d| {
-            (0..=d).map(|x| (i + x, j + d - x)).find(|&(x, y)| x < a.len() && y < b.len() && same(x, y))
-        });
+        let near = (1..=NEAR)
+            .find_map(|d| (0..=d).map(|x| (i + x, j + d - x)).find(|&(x, y)| x < a.len() && y < b.len() && same(x, y)));
         (i, j) = near.unwrap_or((i + 1, j + 1));
     }
     if from_i < a.len() || from_j < b.len() {
@@ -207,7 +206,9 @@ mod tests {
                 assert_eq!(apply(&mut v, &p), Some(()), "{a} to {b}: {p}");
                 assert_eq!(&v, b, "{p}");
                 // One that isn't for it may do anything but stop the program.
-                all.iter().for_each(|c| drop(apply(&mut c.clone(), &p)));
+                all.iter().for_each(|c| {
+                    let _ = apply(&mut c.clone(), &p);
+                });
             }
         }
         assert!(between(&json!(notes), &json!(fewer)).to_string().len() < 300, "only what's different");

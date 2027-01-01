@@ -3,6 +3,7 @@
 //! Undo: the sets there were before, and what's different between two.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use super::past::{Json, Line, Versions, between_songs, plain};
 use super::patch::{apply, between};
@@ -70,7 +71,10 @@ pub(super) enum State {
     Whole(Box<Set>),
     /// From a file, and not unpacked until it's gone back to: what makes it of the one after it. The one that's next
     /// has that one too.
-    Packed { patch: Arc<str>, after: Option<Json> },
+    Packed {
+        patch: Arc<str>,
+        after: Option<Json>,
+    },
 }
 
 /// Where a song's kept, if it's been saved, and the versions in its file.
@@ -209,6 +213,21 @@ impl History {
     /// The steps as the song's file keeps them: what there is to undo, and to redo.
     pub fn packed(&mut self, now: &Set) -> (Vec<Line>, Vec<Line>) {
         (packed(&mut self.undo, now), packed(&mut self.redo, now))
+    }
+    /// Work out ahead some of what saving will want, for so long: for hundreds of steps in a big song it takes seconds.
+    pub fn get_ready(&mut self, long: Duration) {
+        let began = Instant::now();
+        for i in (1..self.undo.len()).rev() {
+            let (before, after) = self.undo.split_at_mut(i);
+            let (Some(step), after) = (before.last_mut(), &after[0]) else { return };
+            let (State::Whole(b), State::Whole(a)) = (&step.song, &after.song) else { return };
+            if step.home.is_some() || after.home.is_some() || began.elapsed() > long {
+                return;
+            }
+            if step.patch.as_ref().is_none_or(|p| p.0 != after.id) {
+                step.patch = Some((after.id, between_songs(a, b).to_string().into()));
+            }
+        }
     }
     /// After an undo, whether it led back to another song: `file` and `versions` are then that one's.
     pub fn undid_to(&mut self, file: &mut Option<std::path::PathBuf>, versions: &mut Versions) -> bool {

@@ -12,6 +12,8 @@ or windows, so it can be saved, undone, compared and tested by itself.
   notes, one for tracks and so on.
 - `bring.rs` puts another song's tracks in this one, with all that goes along with them.
 - `mend.rs` makes sure of a song as it's opened and saved: no number in it is one that can't be.
+- `model/past.rs` keeps a song's versions and undo steps in its file, as `model/patch.rs` has what's different between
+  them, and `model/history.rs` is Undo.
 - `load.rs` opens a song, or runs a script that makes one, for whatever has no window.
 - `script.rs` does what a Wish script asks for to a `Set`, and writes a song as Wish for the Code view.
   `script/routing.rs` has the groups, sends, lines, motion and time signatures. What the language itself has is in

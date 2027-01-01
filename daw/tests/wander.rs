@@ -268,7 +268,7 @@ fn a_wanderer_breaks_nothing() {
     let steps: usize = std::env::var("STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(150);
     let seeds: u64 = std::env::var("SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
     let first: u64 = std::env::var("FIRST").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
-    let (mut changed, mut songs) = (0, 0);
+    let (mut changed, mut songs, mut gone_back) = (0, 0, 0);
     for seed in first..first + seeds {
         let _ = std::fs::remove_dir_all(&own);
         let mut r = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -378,9 +378,42 @@ fn a_wanderer_breaks_nothing() {
                 panic!("seed {seed}: not the same once saved: {d:#?}\n  {last}");
             }
         }
+        // Saved and opened again, Undo and Redo go where they did.
+        let file = own.join("wandered.prismo");
+        for _ in 0..3 {
+            let _ = app.update(Message::Undo);
+        }
+        std::fs::create_dir_all(&own).unwrap();
+        let _ = app.update(Message::Saved(Some(file.clone())));
+        assert!(app.status.starts_with("Saved"), "seed {seed}: {}", app.status);
+        let mut again = App::new(Set::default(), None, false);
+        let _ = again.update(Message::OpenPath(file));
+        let same = |a: &App, b: &App, at: &str| {
+            let (a, b) = (a.kept(), b.kept());
+            assert!(a == b || a.to_json() == b.to_json(), "seed {seed}: not the same, {at}");
+        };
+        same(&app, &again, "opened");
+        for way in [Message::Redo, Message::Undo] {
+            for i in 0..40 {
+                let more = if matches!(way, Message::Undo) { app.can_undo() } else { app.can_redo() };
+                if !more || app.path.is_none() {
+                    break;
+                }
+                for a in [&mut app, &mut again] {
+                    let _ = a.update(way.clone());
+                }
+                if app.path.is_none() {
+                    break;
+                }
+                same(&app, &again, &format!("{i} {way:?}"));
+                gone_back += 1;
+            }
+        }
     }
     let _ = std::fs::remove_dir_all(&own);
-    println!("{changed} changes to the song, {songs} loops made into songs");
+    println!(
+        "{changed} changes to the song, {songs} loops made into songs, {gone_back} steps gone back to from a file"
+    );
     assert!(songs as u64 >= seeds * steps as u64 / 2000, "{songs}");
     assert!(changed as u64 > seeds * steps as u64 / 20, "{changed}");
 }

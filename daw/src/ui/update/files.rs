@@ -460,8 +460,10 @@ impl App {
         let was = self.set.sounds.clone();
         self.edit(|x| *x = s);
         self.after_history();
-        self.status =
-            format!("This is how it was then. Undo ({}) brings back what you had, and Save keeps this", tips::keys("Cmd+Z"));
+        self.status = format!(
+            "This is how it was then. Undo ({}) brings back what you had, and Save keeps this",
+            tips::keys("Cmd+Z")
+        );
         self.sounds_since(&was)
     }
 
@@ -480,7 +482,8 @@ impl App {
     fn write_bare(&mut self, p: PathBuf) {
         let whole = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         if self.path.as_ref().is_some_and(|own| whole(own) == whole(&p)) {
-            self.status = "That's this song's own file, and it would lose its history. Give the copy another name".into();
+            self.status =
+                "That's this song's own file, and it would lose its history. Give the copy another name".into();
             return;
         }
         self.capture_states();

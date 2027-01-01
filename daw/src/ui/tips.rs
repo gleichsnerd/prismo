@@ -78,10 +78,9 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Undo => ("Undo", ""),
         Redo => ("Redo", ""),
         Save => ("Save the project", ""),
-        SaveBare => (
-            "A copy to send to someone: only the song as it is now, without its versions or anything to undo",
-            "",
-        ),
+        SaveBare => {
+            ("A copy to send to someone: only the song as it is now, without its versions or anything to undo", "")
+        }
         SaveAs => ("Save a copy under another name", ""),
         Collect => ("Save, and copy every sound the project uses in beside it, so it can move to another computer", ""),
         Bounce | ExportOpen => ("Turn the song into an audio file: WAV, FLAC, MP3 or Ogg", ""),

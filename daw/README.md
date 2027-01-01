@@ -117,7 +117,7 @@ they're off until you switch them on in Setup, More settings, Early features):
 - **Modular synths** (*early*), by the spare outputs of a DC-coupled sound card: a volt an
   octave on the left, and on the right held, struck, how hard, or a shape.
 - **Files**: `.prismo` projects (plain text: JSON inside, so they diff and
-  merge) with autosave and saved versions; `.wish` scripts. The Mac app and
+  merge) with autosave, and with their saved versions and Undo history in them; `.wish` scripts. The Mac app and
   `tools/linux-install.sh` have both open with a double click; MIDI
   import and export; stems; export to WAV, FLAC, MP3 or Ogg at a loudness
   target; DAWproject import and export for Bitwig, Studio One and Cubase.

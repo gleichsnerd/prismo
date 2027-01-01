@@ -91,6 +91,26 @@ fn a_hundred_tracks() {
     time("writing it", 5, &mut || drop(s.to_json()));
     time("reading it", 5, &mut || assert_eq!(Set::from_json(&json).unwrap().tracks.len(), 100));
     time("a copy of it (each undo step)", 20, &mut || drop(s.clone()));
+    // Saved with five hundred steps to undo, opened again, and gone back in.
+    {
+        let file = std::env::temp_dir().join(format!("prismo-big-{}.prismo", std::process::id()));
+        let mut app = prismo_daw::ui::App::new(s.clone(), None, false);
+        for i in 0..500 {
+            let _ = app.update(Message::Volume(s.tracks[i % 100].id, -(i as f32) / 20.0));
+            let _ = app.update(Message::Released);
+            // As it does every few seconds.
+            if i % 2 == 0 {
+                let _ = app.update(Message::BackUp);
+            }
+        }
+        time("saving it, 500 steps done", 1, &mut || drop(app.update(Message::Saved(Some(file.clone())))));
+        let _ = app.update(Message::Volume(s.tracks[0].id, -33.0));
+        time("saving it again", 1, &mut || drop(app.update(Message::Save)));
+        println!("its file is {} KB", std::fs::metadata(&file).unwrap().len() / 1024);
+        time("opening it", 1, &mut || drop(app.update(Message::OpenPath(file.clone()))));
+        time("undoing what was done before", 10, &mut || drop(app.update(Message::Undo)));
+        let _ = std::fs::remove_file(&file);
+    }
 
     // Playing, in blocks of 512 (10.7 ms each).
     for cores in [1, prismo_daw::cores::available()] {

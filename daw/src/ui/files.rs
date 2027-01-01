@@ -399,6 +399,7 @@ impl App {
         if !self.dirty || self.gesture.is_some() || self.leaving.is_some() || self.backed.as_ref() == Some(&self.set) {
             return;
         }
+        self.history.get_ready(Duration::from_millis(15));
         let (p, set) = (self.backup(), self.set.clone());
         self.backed = Some(set.clone());
         let song = self.to_keep(set);

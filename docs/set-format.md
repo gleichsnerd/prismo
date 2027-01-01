@@ -137,3 +137,40 @@ On a note: `chance` (0..1, default 1) and `flam` (default false).
 The DAW's own sounds were made as loud as each other. A Prism `patch` in a
 version 3 set is turned up or down by `LEVEL` in `daw/src/sounds.rs`, unless
 `values` has an `out_gain`; in an older set it's as loud as it was.
+
+## What came before
+
+After the song, a file can have its `"history"`: its saves, and what there is to undo and redo. It's optional, and a
+program that doesn't know of it can leave it out. One that changes the song should write it back just as it was: the DAW
+sees that the song isn't the last save, and makes that a step to undo. The handheld app does so.
+
+```json
+  "history": {
+    "saved": "eJy9Wl1v2zYU...",
+    "versions": [
+      {"when":1798770000,"name":"Before the drop","patch":{"in":{"tempo":{"is":112.0}}}},
+      {"by":"agent","when":1798773600,"patch":null}
+    ],
+    "undo": [
+      {"did":"Change the tempo","to":"","patch":{"in":{"tempo":{"is":112.0}}}}
+    ]
+  }
+```
+
+- `saved` is the song as it was last saved, whole: its JSON, compressed with zlib, in base64. Nothing else here depends
+  on the song above, so that can be changed by hand, or merged, and what came before can still be read.
+- `versions` are its saves, the oldest first, with `when` each was (seconds since 1970), its `name` if it has one, and
+  `"by": "agent"` if an agent saved it. The last is `saved`. Each `patch` makes that version out of the one after it.
+- `undo` and `redo` are steps, the next one last. `did` is what it did, and `to` what to. The last one's `patch` makes
+  the song on its other side out of `saved`, and each of the others out of the one after it.
+- Each version and each step is a line of its own.
+
+A patch is one of these:
+
+| | |
+|---|---|
+| `null` | it's the same |
+| `{"is": VALUE}` | this, in its place |
+| `{"in": {KEY: PATCH, ...}, "out": [KEY, ...]}` | for an object: what changes in it or is new, and what goes |
+| `{"of": {ID: PATCH, ...}, "ids": [ID, ...]}` | for a list of things that have an `id`: what changes in them or is new, and which there are, in order (left out: as it was) |
+| `{"cut": [[AT, COUNT, PUT], ...]}` | for any other list, or long text: from there, so many go, and these are put there. Each `AT` is where it was before any of them, in bytes for text (UTF-8) |
