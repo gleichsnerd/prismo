@@ -40,6 +40,7 @@ fn runtime() -> Runtime {
             ClipInfo { notes: vec![note(60, 0.0), bent], ..clip(8, "Verse", 0.0) },
             ClipInfo { recording: true, ..clip(9, "Take", 4.0) },
         ],
+        ..Inside::default()
     };
     let track = |id, name: &str| TrackInfo { id, name: name.into(), ..TrackInfo::default() };
     w.set_tracks(vec![track(1, "Bass"), track(2, "Keys")]);
@@ -79,7 +80,7 @@ fn what_was_set_is_read_back() {
     w.run("assert(new.gain == 2)", "x").unwrap();
     w.made(&[(*id, 40)]);
     let there = EffectInfo { id: 40, kind: "eq".into(), knobs: knobs("eq"), ..Default::default() };
-    w.set_look_in(Rc::new(move |_| Inside { effects: vec![there.clone()], clips: vec![] }));
+    w.set_look_in(Rc::new(move |_| Inside { effects: vec![there.clone()], ..Inside::default() }));
     w.set_tracks(tracks("Piano"));
     w.run("assert(new.gain == 0 and #host.track('Piano'):devices() == 1) new.gain = 1 new:remove()", "x").unwrap();
     assert!(w.run("print(new.gain)", "x").unwrap_err().to_string().contains("isn't in the song any more"));

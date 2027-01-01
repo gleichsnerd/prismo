@@ -622,12 +622,16 @@ impl App {
                     v
                 })
                 .collect();
-            json!({
+            let mut told = json!({
                 "name": t.name, "kind": format!("{:?}", t.kind).to_lowercase(),
                 "sound": (t.kind == Kind::Instrument).then(|| t.instrument.label()),
                 "volume": rounded(t.volume), "pan": rounded(t.pan), "mute": t.mute, "solo": t.solo,
                 "effects": effects, "clips": clips,
-            })
+            });
+            for (what, is) in script::routing::told(all, t) {
+                told[what] = is;
+            }
+            told
         };
         let parts: Vec<Value> =
             set.markers.iter().map(|m| json!({"name": m.name, "bar": bar(m.beat), "start": m.beat})).collect();
@@ -635,7 +639,7 @@ impl App {
             "name": set.name,
             "file": self.path.as_ref().map(|p| p.display().to_string()),
             "unsaved_changes": self.dirty,
-            "tempo": set.tempo, "beats_in_a_bar": set.beats_per_bar, "key": self.song_key_name(),
+            "tempo": set.tempo, "time_signatures": script::routing::meters_told(set), "key": self.song_key_name(),
             "bars": if all.length() > 0.0 { bar(all.length() - 1e-6) } else { 0 }, "beats": all.length(),
             "repeats": set.looping.then(|| json!({"from": set.loop_start, "to": set.loop_end})),
             "parts": parts,

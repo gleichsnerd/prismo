@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use wish::reference::{self, SECTIONS};
-use wish::{Knob, Names, ParamInfo, Runtime, TrackInfo};
+use wish::{Knob, MotionInfo, Names, ParamInfo, Runtime, TrackInfo};
 
 fn runtime() -> Runtime {
     let mut w = Runtime::new();
@@ -28,7 +28,16 @@ fn runtime() -> Runtime {
         let knob = |name: &str| Knob { name: name.into(), min: -24.0, max: 20000.0, ..Knob::default() };
         vec![shape, knob("band_1_freq"), knob("band_1_gain")]
     };
-    w.set_names(Names { knobs: Some(knobs), ..Names::default() });
+    let setting = |name: &str| Knob { name: name.into(), max: 64.0, ..Knob::default() };
+    let wave = Knob { choices: ["Sine", "Triangle", "Square"].map(String::from).to_vec(), ..setting("wave") };
+    let numbers = ["beats", "phase", "attack", "decay", "sustain", "release", "gain", "value"].map(setting);
+    let motion = |kind: &str| MotionInfo {
+        kind: kind.into(),
+        knobs: numbers.iter().chain([&wave]).cloned().collect(),
+        ..MotionInfo::default()
+    };
+    let motions = ["lfo", "envelope", "follower", "steps", "shape", "knob"].map(motion).to_vec();
+    w.set_names(Names { knobs: Some(knobs), motions, ..Names::default() });
     w.set_tracks(["Bass", "Drums", "Keys", "Pad", "Master"].map(track).to_vec());
     w
 }
@@ -66,6 +75,7 @@ fn everything_is_in_it() {
             ("on_track:", "track:"),
             ("on_effect:", "effect:"),
             ("on_clip:", "clip:"),
+            ("on_motion:", "motion:"),
             ("Patch:", "p:"),
         ] {
             if let Some(rest) = name.strip_prefix(own).filter(|r| !r.contains("__")) {

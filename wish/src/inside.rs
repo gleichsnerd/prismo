@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 River Gleichsner and the Prismo contributors
-//! What's in a track, as scripts see it: its effects with their knobs, and its clips with their notes. The app's
+//! What's in a track, as scripts see it: its effects with their knobs, and its clips with their notes (`routing` has
+//! the rest). The app's
 //! asked for a track's only once a script looks in it. What a script changes is changed here at once, so that it
 //! reads back what it set, and comes to the app as [`Call`]s.
 //!
@@ -16,7 +17,8 @@ use std::sync::Arc;
 
 use mlua::{Lua, Table, UserData, Value};
 
-use crate::{Call, Runtime, State, near};
+use crate::routing::{Control, Line, MotionInfo, SendInfo, plain};
+use crate::{Call, Runtime, State, TrackInfo, near};
 
 /// An effect's knob, in the units it's read in. One with choices is at one of them, counted from 0.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -91,6 +93,12 @@ pub struct ClipInfo {
 pub struct Inside {
     pub effects: Vec<EffectInfo>,
     pub clips: Vec<ClipInfo>,
+    /// The group it's in.
+    pub group: Option<String>,
+    pub sends: Vec<SendInfo>,
+    /// Its lines of automation.
+    pub lines: Vec<Line>,
+    pub motions: Vec<MotionInfo>,
 }
 
 impl Inside {
@@ -120,7 +128,7 @@ pub(crate) struct Seen {
 }
 
 impl State {
-    fn inside(&mut self, track: &str) -> &mut Inside {
+    pub(crate) fn inside(&mut self, track: &str) -> &mut Inside {
         if !self.seen.tracks.contains_key(track) {
             let id = self.tracks.iter().find(|t| t.name == track).map(|t| t.id);
             let mut all = match (&self.seen.look, id) {
@@ -130,8 +138,10 @@ impl State {
             if let Some(more) = self.seen.waiting.remove(track) {
                 all.effects.extend(more.effects);
                 all.clips.extend(more.clips);
+                all.motions.extend(more.motions);
             }
             let ids = all.effects.iter().map(|e| e.id).chain(all.clips.iter().map(|c| c.id));
+            let ids = ids.chain(all.motions.iter().map(|m| m.id));
             ids.for_each(|id| {
                 self.seen.homes.insert(id, track.to_string());
             });
@@ -140,12 +150,12 @@ impl State {
         self.seen.tracks.get_mut(track).expect("it was just put there")
     }
 
-    fn real(&self, id: i64) -> i64 {
+    pub(crate) fn real(&self, id: i64) -> i64 {
         self.seen.real.get(&id).copied().unwrap_or(id)
     }
 
     /// The track that something's in, if it still is.
-    fn home(&mut self, id: i64, has: impl Fn(&Inside) -> bool) -> Option<String> {
+    pub(crate) fn home(&mut self, id: i64, has: impl Fn(&Inside) -> bool) -> Option<String> {
         if let Some(t) = self.seen.homes.get(&id).cloned()
             && has(self.inside(&t))
         {
@@ -175,10 +185,12 @@ impl State {
         for (track, i) in std::mem::take(&mut self.seen.tracks) {
             let effects: Vec<_> = i.effects.into_iter().filter(|e| e.id < 0).collect();
             let clips: Vec<_> = i.clips.into_iter().filter(|c| c.id < 0).collect();
-            if !effects.is_empty() || !clips.is_empty() {
+            let motions: Vec<_> = i.motions.into_iter().filter(|m| m.id < 0).collect();
+            if !effects.is_empty() || !clips.is_empty() || !motions.is_empty() {
                 let w = self.seen.waiting.entry(track).or_default();
                 w.effects.extend(effects);
                 w.clips.extend(clips);
+                w.motions.extend(motions);
             }
         }
     }
@@ -187,6 +199,11 @@ impl State {
     pub(crate) fn forget_made(&mut self) {
         self.seen.tracks.clear();
         self.seen.waiting.clear();
+    }
+
+    /// What the app's said of a track, if it has: the first of that name, as it's the one that's read and changed.
+    fn told(&mut self, name: &str) -> impl Iterator<Item = &mut TrackInfo> {
+        self.tracks.iter_mut().filter(move |t| t.name == name).take(1)
     }
 
     fn new_id(&mut self, track: &str) -> i64 {
@@ -224,6 +241,12 @@ impl State {
                 let real = self.real(*id);
                 if let Some(track) = self.effect(*id).map(|e| e.0) {
                     self.inside(&track).remove_effect(real);
+                    let left: Vec<i64> = self.inside(&track).effects.iter().map(|e| e.id).collect();
+                    let real = self.seen.real.clone();
+                    self.let_go(&track, |c| {
+                        let Control::Effect(e, _) = c else { return false };
+                        !left.contains(real.get(e).unwrap_or(e))
+                    });
                 }
             }
             Call::Clip(track, start, length, notes, name, id) => {
@@ -251,6 +274,7 @@ impl State {
                 }
             }
             Call::Rename(from, to) => {
+                self.renamed(from, to);
                 let all = self.inside(from).clone();
                 self.seen.tracks.remove(from);
                 self.seen.homes.values_mut().filter(|t| *t == from).for_each(|t| *t = to.clone());
@@ -262,6 +286,7 @@ impl State {
                 }
             }
             Call::RemoveTrack(name) => {
+                self.without(name);
                 self.seen.tracks.remove(name);
                 self.seen.waiting.remove(name);
                 match self.tracks.iter().position(|t| t.name == *name) {
@@ -271,7 +296,12 @@ impl State {
                     None => self.added.retain(|t| t.0 != *name),
                 }
             }
-            _ => {}
+            Call::Volume(t, v) => self.told(t).for_each(|t| t.volume = *v),
+            Call::Pan(t, v) => self.told(t).for_each(|t| t.pan = *v),
+            Call::Shift(t, v) => self.told(t).for_each(|t| t.shift = *v),
+            Call::Mute(t, v) => self.told(t).for_each(|t| t.mute = *v),
+            Call::Solo(t, v) => self.told(t).for_each(|t| t.solo = *v),
+            c => self.follow_routing(c),
         }
     }
 }
@@ -298,14 +328,17 @@ impl Runtime {
             for i in seen.tracks.values_mut().chain(seen.waiting.values_mut()) {
                 i.effects.iter_mut().filter(|e| e.id == *here).for_each(|e| e.id = there);
                 i.clips.iter_mut().filter(|c| c.id == *here).for_each(|c| c.id = there);
+                i.motions.iter_mut().filter(|m| m.id == *here).for_each(|m| m.id = there);
                 i.effects.retain(|e| e.id != 0);
                 i.clips.retain(|c| c.id != 0);
+                i.motions.retain(|m| m.id != 0);
             }
         }
         // Those the app has are for it to tell of.
         for i in seen.waiting.values_mut() {
             i.effects.retain(|e| e.id < 0);
             i.clips.retain(|c| c.id < 0);
+            i.motions.retain(|m| m.id < 0);
         }
     }
 }
@@ -316,9 +349,9 @@ fn note_table(lua: &Lua, n: &NoteInfo) -> mlua::Result<Table> {
     t.set("start", n.start)?;
     t.set("len", n.length)?;
     // As it was written, and not as near as a smaller number comes to it.
-    t.set("vel", n.velocity.to_string().parse::<f64>().unwrap_or(n.velocity as f64))?;
+    t.set("vel", plain(n.velocity))?;
     if n.chance < 1.0 {
-        t.set("chance", n.chance.to_string().parse::<f64>().unwrap_or(n.chance as f64))?;
+        t.set("chance", plain(n.chance))?;
     }
     if n.flam {
         t.set("flam", true)?;
@@ -345,6 +378,18 @@ pub(crate) fn notes_of(v: &Value) -> Vec<NoteInfo> {
         },
     };
     t.clone().sequence_values::<Table>().flatten().map(note).collect()
+}
+
+pub(crate) fn knob_table(lua: &Lua, k: &Knob) -> mlua::Result<Table> {
+    let t = lua.create_table()?;
+    t.set("min", k.min)?;
+    t.set("max", k.max)?;
+    t.set("unit", k.unit.clone())?;
+    t.set("value", plain(k.value))?;
+    if !k.choices.is_empty() {
+        t.set("choices", k.choices.clone())?;
+    }
+    Ok(t)
 }
 
 pub(crate) fn bind(lua: &Lua, state: &Rc<RefCell<State>>) -> mlua::Result<()> {
@@ -392,15 +437,7 @@ pub(crate) fn bind(lua: &Lua, state: &Rc<RefCell<State>>) -> mlua::Result<()> {
             let Some(k) = e.knobs.iter().find(|k| k.name == name) else {
                 return Ok((None, near(&name, e.knobs.iter().map(|k| k.name.as_str())).map(str::to_string)));
             };
-            let t = lua.create_table()?;
-            t.set("min", k.min)?;
-            t.set("max", k.max)?;
-            t.set("unit", k.unit.clone())?;
-            t.set("value", k.value.to_string().parse::<f64>().unwrap_or(k.value as f64))?;
-            if !k.choices.is_empty() {
-                t.set("choices", k.choices.clone())?;
-            }
-            Ok((Some(t), None))
+            Ok((Some(knob_table(lua, k)?), None))
         })?,
     )?;
     let s = state.clone();

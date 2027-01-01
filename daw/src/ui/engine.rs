@@ -135,7 +135,7 @@ impl App {
     /// devices it hasn't got.
     pub(super) fn sync(&mut self) {
         self.stale = true;
-        self.plan = plan::plan(&self.set);
+        let was = std::mem::replace(&mut self.plan, plan::plan(&self.set));
         self.load_compared();
         // An audio track armed: now there's a use for the input.
         let comes_back = |t: &crate::model::Track| {
@@ -187,10 +187,10 @@ impl App {
             self.fetch_fonts(wanted);
             return;
         }
+        let mut values = self.not_moved(&was);
         let Some(player) = &mut self.player else { return };
         player.collect();
         let mut instruments = Vec::new();
-        let mut values = Vec::new();
         let mut wanted = Vec::new();
         let mut replaced = Vec::new();
         for t in self.set.all_tracks() {
@@ -317,6 +317,23 @@ impl App {
         self.fetch_fonts(wanted);
     }
 
+    /// The instruments' controls that fewer things move than did, by the plan there was: each goes back to where it's
+    /// set, and whatever's left goes on from there.
+    fn not_moved(&self, was: &plan::Plan) -> Vec<(u64, usize, f32)> {
+        let mut back = vec![];
+        for old in was.slots.iter().filter(|s| s.kind == Kind::Instrument) {
+            let Some(t) = self.set.track(old.id) else { continue };
+            let now = self.plan.slots.iter().find(|s| s.id == old.id);
+            for (i, p) in crate::params::instrument(&t.instrument).iter().enumerate() {
+                let had = old.movers(i);
+                if had > 0 && now.is_none_or(|s| s.movers(i) < had) {
+                    back.push((t.id, i, t.instrument.at(&p.id, p.def)));
+                }
+            }
+        }
+        back
+    }
+
     /// Plugins whose other settings (A or B) are to be heard now are given them, whether it was a
     /// button that said so or Undo.
     fn load_compared(&mut self) {
@@ -338,33 +355,6 @@ impl App {
     /// than it shows.
     pub(super) fn is_same(&self, d: &crate::model::Device) -> bool {
         !self.plugins.contains_key(&d.id) && d.other.as_ref().is_some_and(|o| o.params == d.params && o.room == d.room)
-    }
-
-    /// Put a track's instrument controls a modulator moved back where they rest (after it stops
-    /// moving them).
-    pub(super) fn settle(&mut self, track: u64, ids: Vec<String>) {
-        let Some(t) = self.set.track(track) else { return };
-        let mut out = Vec::new();
-        for id in ids {
-            if let Some(i) = crate::params::index_of(&t.instrument, &id) {
-                let def = crate::params::instrument(&t.instrument)[i].def;
-                out.push(Command::Value { track, index: i, value: t.instrument.at(&id, def) });
-            }
-        }
-        for c in out {
-            self.send(c);
-        }
-    }
-
-    /// The instrument controls a modulator moves.
-    pub(super) fn mod_inst_ids(&self, track: u64, m: u64, only: Option<usize>) -> Vec<String> {
-        let Some(x) = self.set.track(track).and_then(|t| t.mods.iter().find(|x| x.id == m)) else { return vec![] };
-        x.routes
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| only.is_none_or(|o| o == *i))
-            .filter_map(|(_, r)| if let Target::Instrument { id } = &r.target { Some(id.clone()) } else { None })
-            .collect()
     }
 
     pub(super) fn send(&mut self, c: Command) {

@@ -57,6 +57,9 @@ impl Player {
                 strip.held.clear();
                 strip.auto.clear();
             }
+            // What a line last said is forgotten if something else moves the control now, or stopped: it's said again.
+            let was = self.plan.slots.iter().find(|s| s.id == slot.id);
+            strip.auto.retain(|(i, _)| was.is_some_and(|w| w.movers(*i) == slot.movers(*i)));
             // The chain, in the set's order: devices it had, then new ones.
             let want: &[crate::model::Device] = set.track(slot.id).map(|t| t.devices.as_slice()).unwrap_or(&[]);
             let mut old = std::mem::replace(&mut strip.devs, Vec::with_capacity(MAX_DEVICES));

@@ -11,6 +11,7 @@ This is in Prismo as well: press **?**, then **Wish reference**. What's in brack
 - [Your song](#your-song)
 - [A track](#a-track)
 - [An effect](#an-effect)
+- [Motion](#motion)
 - [A clip](#a-clip)
 - [A MIDI controller](#a-midi-controller)
 - [Wish itself](#wish-itself)
@@ -376,11 +377,36 @@ for i, name in ipairs(host.tracks()) do print(name) end
 
 ### `host.add(name, sound)`
 
-Adds a track, if there isn't one with that name. The sound is as it's called in Prismo, or a patch, or "Audio".
+Adds a track, if there isn't one with that name. The sound is as it's called in Prismo, or a patch, or "Audio", "Group" or "Return" (a shared effect).
 
 ```lua
 host.add("Lead", "Prism · Pluck")
 host.add("More drums", "Kit")
+```
+
+### `host.time_signature(signature, bar)`
+
+How many beats are in a bar, from that bar on, or from the start if you don't say which. Beats are always quarter notes here, so a bar of 6/8 is 3 long. Giving a bar what the one before it has takes a change out.
+
+```lua
+host.time_signature("3/4")
+host.time_signature("6/8", 17)
+```
+
+### `host.time_signatures()`
+
+The one the song begins with, and each change, with its bar and signature.
+
+```lua
+for i, t in ipairs(host.time_signatures()) do print(t.bar, t.signature) end
+```
+
+### `host.bar(number)`
+
+The beat that a bar starts on, whatever the time signatures before it. The first bar is 1.
+
+```lua
+host.marker("Chorus", host.bar(17))
 ```
 
 ### `host.marker(name, beat)`
@@ -561,6 +587,94 @@ bass:find("Answer").mute = true
 print(bass:find(65).name)
 ```
 
+### `track.group = track`
+
+The group it's in: a track that others go through, which host.add makes. nil takes it out.
+
+```lua
+host.add("Band", "Group").volume = -3
+host.track("Bass").group = "Band"
+host.track("Keys").group = "Band"
+```
+
+### `track:send(track, dB, {…})`
+
+Sends some of it to a shared effect as well, which is a "Return" that host.add makes. Send there again to change how much, from -60 (none) to 6.
+
+- `pre`: true to send as much even when the track's turned down (false)
+
+```lua
+local room = host.add("Room", "Return")
+room:device("reverb")
+host.track("Keys"):send("Room", -12)
+host.track("Pad"):send("Room", -6, {pre = true})
+```
+
+### `track:sends()`
+
+What it sends: a list, each with the track it's to, its level in dB, and whether it's pre.
+
+```lua
+for i, s in ipairs(host.track("Bass"):sends()) do print(s.to, s.level, s.pre) end
+```
+
+### `track:unsend(track)`
+
+Stops sending to a shared effect.
+
+```lua
+host.add("Room", "Return")
+host.track("Keys"):send("Room", -12)
+host.track("Keys"):unsend("Room")
+```
+
+### `track:automate(control, points)`
+
+Has a control follow a line along the song. The control is "volume", "pan", "send to Room", or one of its sound's. Each point is its beat from the start of the song, and a value: the line goes straight from each to the next. A third number bends it: below 0 it's quick at first, above 0 quick at the end, as far as -1 and 1. Two points on one beat are a jump. This is in place of any line it had, and {} takes that away.
+
+```lua
+local bass = host.track("Bass")
+bass:automate("volume", {{0, -30}, {16, -6}})
+bass:automate("f1_cutoff", {{0, 300}, {16, 4000, 0.5}, {32, 300}})
+```
+
+### `track:automation(control)`
+
+A control's line, or nil: a list of points with a beat and a value, and a bend if it has one. What you read is a copy. Change it, then put it back with automate. Its on is false if it's switched off.
+
+```lua
+local bass = host.track("Bass")
+bass:automate("volume", {{0, -30}, {16, -6}})
+local line = bass:automation("volume")
+line[#line + 1] = {beat = 32, value = -60}
+bass:automate("volume", line)
+```
+
+### `track:automated()`
+
+The names of its controls that follow a line. An effect's are the effect's own.
+
+```lua
+for i, control in ipairs(host.track("Bass"):automated()) do print(control) end
+```
+
+### `track:motion(kind, settings)`
+
+Adds something that moves its controls by itself: "lfo" (over and over, in time), "envelope" (on each note), "follower" (by how loud a track is), "steps", "shape" (a sum of your own) or "knob" (one knob for several things). Then say what it moves.
+
+```lua
+local wobble = host.track("Bass"):motion("lfo", {beats = 1, wave = "triangle"})
+wobble:move("f1_cutoff", 0.2)
+```
+
+### `track:motions()`
+
+All the motion it has.
+
+```lua
+for i, motion in ipairs(host.track("Bass"):motions()) do print(motion.name, motion.kind) end
+```
+
 ### `track:remove()`
 
 Takes it out of the song, with all that's in it.
@@ -646,12 +760,185 @@ Adds another effect to the same track, so you can write them in a row.
 host.track("Pad"):device("chorus"):device("reverb")
 ```
 
+### `effect:automate(knob, points)`
+
+Has a knob follow a line along the song, as track:automate does for the track's own controls. One with choices takes their names.
+
+```lua
+local eq = host.track("Master"):device("eq4")
+eq:automate("band_1_gain", {{0, -12}, {16, 0}})
+```
+
+### `effect:automation(knob)`
+
+A knob's line, or nil, as track:automation gives it.
+
+```lua
+local eq = host.track("Master"):device("eq4")
+print(eq:automation("band_1_gain") == nil)
+```
+
+### `effect:automated()`
+
+The names of its knobs that follow a line.
+
+```lua
+for i, effect in ipairs(host.track("Bass"):devices()) do print(#effect:automated()) end
+```
+
 ### `effect:remove()`
 
 Takes it off, and what's in it if it's a split.
 
 ```lua
 for i, effect in ipairs(host.track("Bass"):devices("reverb")) do effect:remove() end
+```
+
+## Motion
+
+What you can do with what track:motion and track:motions give you. It moves controls on its own track, each round where it's set to.
+
+### `motion:move(control, depth)`
+
+Moves one of the track's controls, or an effect's knob if you give the effect first. How far is a share of all that it turns, each way: 0.25 is a quarter, and below 0 is upside down. 0 lets go of it.
+
+```lua
+local bass = host.track("Bass")
+local eq = bass:device("eq4")
+local slow = bass:motion("lfo", {beats = 16})
+slow:move("pan", 0.3)
+slow:move(eq, "band_1_gain", -0.1)
+```
+
+### `motion:moved()`
+
+What it moves: a list, each with its control and depth, and its effect if it's a knob on one.
+
+```lua
+for i, motion in ipairs(host.track("Bass"):motions()) do
+  for k, x in ipairs(motion:moved()) do print(x.control, x.depth) end
+end
+```
+
+### `motion.beats = beats`
+
+How long it takes to go round, from 0.0625 to 64. For steps, how long each one is.
+
+```lua
+host.track("Bass"):motion("lfo").beats = 8
+```
+
+### `motion.wave = wave`
+
+An lfo's: "sine", "triangle", "saw", "square" or "random".
+
+```lua
+host.track("Bass"):motion("lfo").wave = "square"
+```
+
+### `motion.phase = part`
+
+How far round an lfo starts, from 0 to 1.
+
+```lua
+host.track("Bass"):motion("lfo").phase = 0.5
+```
+
+### `motion.attack = seconds`
+
+How long an envelope or a follower takes to rise. motion.release is how long it takes to fall, and an envelope has a decay, and a sustain from 0 to 1, between them.
+
+```lua
+local pluck = host.track("Bass"):motion("envelope", {attack = 0.005, decay = 0.2, sustain = 0})
+pluck:move("f1_cutoff", 0.3)
+```
+
+### `motion.follows = track`
+
+The track a follower goes by, in place of its own. nil puts that back. motion.gain is how much it makes of it, in dB.
+
+```lua
+local duck = host.track("Pad"):motion("follower", {gain = 6})
+duck.follows = "Drums"
+duck:move("volume", -0.15)
+```
+
+### `motion.steps = list`
+
+Where each step is, from -1 to 1, up to 32 of them.
+
+```lua
+local gate = host.track("Pad"):motion("steps", {beats = 0.5})
+gate.steps = {0, -1, 0, 0, -1, 0, -1, 0}
+gate:move("volume", 0.3)
+```
+
+### `motion.shape = sum`
+
+A shape's, in quotes: a sum of x, which goes from 0 to 1 each time round, that comes to -1 to 1.
+
+```lua
+host.track("Bass"):motion("shape").shape = "math.sin(x * 2 * math.pi) ^ 3"
+```
+
+### `motion.value = value`
+
+Where a knob's turned to, from 0 to 1.
+
+```lua
+local more = host.track("Bass"):motion("knob")
+more:move("f1_cutoff", 0.4)
+more.value = 0.5
+```
+
+### `motion:automate(points)`
+
+Has a knob follow a line along the song, from 0 to 1, as track:automate does. Other kinds go by themselves.
+
+```lua
+local more = host.track("Bass"):motion("knob")
+more:move("f1_cutoff", 0.4)
+more:automate({{0, 0}, {32, 1}})
+```
+
+### `motion:automation()`
+
+A knob's line, or nil.
+
+```lua
+print(host.track("Bass"):motion("knob"):automation() == nil)
+```
+
+### `motion.on = true`
+
+Whether it's on.
+
+```lua
+host.track("Bass"):motion("lfo").on = false
+```
+
+### `motion.name = name`
+
+What it's called.
+
+```lua
+host.track("Bass"):motion("lfo").name = "Wobble"
+```
+
+### `motion.kind`
+
+What it is, as track:motion takes it.
+
+```lua
+for i, motion in ipairs(host.track("Bass"):motions()) do print(motion.kind) end
+```
+
+### `motion:remove()`
+
+Takes it out. What it moved stays where it's set to.
+
+```lua
+for i, motion in ipairs(host.track("Bass"):motions()) do motion:remove() end
 ```
 
 ## A clip

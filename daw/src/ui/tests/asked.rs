@@ -231,6 +231,80 @@ fn whats_in_the_song_and_how_it_sounds() {
     assert!(app.request(Ask::GoTo { bar: 2 }).bar == 2 && !app.request(Ask::GoTo { bar: 900 }).ok);
 }
 
+/// Groups, sends, lines, motion and time signatures: told when asked, said when they change, and all one step.
+#[test]
+fn how_its_mixed_and_moved() {
+    let mut app = app();
+    let (before, steps) = (app.set.clone(), app.history.names().count());
+    let src = "host.time_signature('6/8', 5)
+        host.add('Room', 'Return'):device('reverb')
+        host.add('Low', 'Group')
+        local bass = host.track('Bass')
+        bass.group = 'Low'
+        bass:send('Room', -12):automate('volume', {{0, -20}, {16, -6}})
+        bass:motion('lfo', {beats = 2}):move('f1_cutoff', 0.25)";
+    let a = wish(&mut app, src);
+    assert!(a.ok, "{a:?}");
+    for said in [
+        "in the group Low",
+        "sends -12 dB to Room",
+        "volume follows a line of 2 points",
+        "added motion, Motion 1 (lfo), that moves f1_cutoff",
+        "6/8",
+    ] {
+        assert!(a.changed.iter().any(|c| c.contains(said)), "{said}: {:#?}", a.changed);
+    }
+    let all = app.request(song()).answer.unwrap();
+    assert_eq!(all["time_signatures"][1], serde_json::json!({"bar": 5, "signature": "6/8"}));
+    let bass = all["tracks"].as_array().unwrap().iter().find(|t| t["name"] == "Bass").unwrap();
+    assert!(bass["group"] == "Low" && bass["sends"][0]["to"] == "Room" && bass["automation"][0]["to"] == 16.0);
+    assert_eq!(bass["motion"][0]["moves"][0]["control"], "f1_cutoff");
+    assert_eq!(app.history.names().count(), steps + 1);
+    assert!(app.request(Ask::Undo).ok);
+    assert_eq!((&app.set.tracks, &app.set.meters), (&before.tracks, &before.meters));
+    let a = wish(&mut app, &format!("{src}\nbass:motion('lfo'):move('f1_cutof', 1)"));
+    assert!(!a.ok && a.wrong.as_ref().unwrap().line == Some(8) && why(&a).contains("f1_cutoff"), "{a:?}");
+    assert_eq!(app.set.tracks, before.tracks);
+}
+
+/// A control of an instrument that motion moved goes back to where it's set once the motion's gone, also by Undo, and
+/// while it plays.
+#[test]
+fn what_moved_goes_back() {
+    let mut app = App::new(Set::default(), None, false);
+    assert!(wish(&mut app, "host.add('A', 'Lead · Wide lead'):set('f1_cutoff', 12000):clip(0, 64, 'c2')").ok);
+    let (mut player, handle) = audio::player_with_input(app.rate, None);
+    app.player = Some(handle);
+    app.sync();
+    app.send(Command::Play);
+    // How much of it is high up, once it's settled.
+    let mut bright = |app: &mut App| {
+        let mut out = vec![0.0; 9600];
+        for _ in 0..4 {
+            player.process(&mut out);
+        }
+        let _ = app.update(Message::Tick);
+        let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+        let power = |x: f32| x * x;
+        left.windows(2).map(|w| power(w[1] - w[0])).sum::<f32>() / left.iter().map(|x| power(*x)).sum::<f32>()
+    };
+    let open = bright(&mut app);
+    for (how, back) in [
+        ("host.track('A'):motion('knob', {value = 1}):move('f1_cutoff', -1)", "host.track('A'):motions()[1]:remove()"),
+        ("host.track('A'):automate('f1_cutoff', {{0, 60}})", "host.track('A'):automate('f1_cutoff', {})"),
+    ] {
+        assert!(wish(&mut app, how).ok);
+        let shut = bright(&mut app);
+        assert!(shut < open / 4.0, "{shut} {open}: {how}");
+        assert!(app.request(Ask::Undo).ok);
+        assert!(bright(&mut app) > open / 2.0, "undone: {how}");
+        assert!(app.request(Ask::Redo).ok);
+        assert!(bright(&mut app) < open / 4.0, "done again: {how}");
+        assert!(wish(&mut app, back).ok);
+        assert!(bright(&mut app) > open / 2.0, "{back}");
+    }
+}
+
 /// It plays with nobody to hear it, loops and all, and what a loop asks for later is held to the same limits.
 #[test]
 fn it_plays_in_silence() {

@@ -30,6 +30,19 @@
     move, rename, silence or remove the clip. What else a note has (its chance, a flam, its bends) stays with it.
   - Tracks can be renamed and removed.
   - All of it's one step in Undo, in the reference, and in what's listed as you type.
+- And Wish can do more of what the mixer and the arrangement do, so agents can too:
+  - Draw a line for a control to follow: `track:automate("volume", {{0, -20}, {16, -6}})`. It can be the volume, the
+    pan, a send, a control of the sound or an effect's knob, in the units it shows.
+  - Send to a return: `bass:send("Room", -12)`, and `{pre = true}` for whatever its own volume.
+  - Add motion and say what it moves: `bass:motion("lfo", {beats = 2}):move("f1_cutoff", 0.25)`. There are LFOs,
+    envelopes, followers, steps, shapes and knobs.
+  - Put tracks in groups: `bass.group = "Rhythm"`.
+  - Set the time signature, from any bar on: `host.time_signature("6/8", 9)`. `host.bar(9)` gives the beat that bar
+    begins on.
+  - What's there already can be read, changed and taken off, and the Code view writes it all.
+- A track's volume, pan and other settings are read back as a script has just set them, and not as they were before it.
+- An instrument's control goes back to where it's set when Undo takes away what moved it, or when its line's deleted. It
+  used to stay where it was last moved to until the song was played again or the knob was turned.
 - `track:device` used to give back the track. Several in a row still work, but `:set` or `:clip` after one has to be
   written on the track. A script that hasn't says so, and what to write.
 - A script can only load plugins from the folders where plugins are kept, or ones the song has already. Before, it

@@ -162,6 +162,16 @@ const WAYS: &[(&str, &str, &str)] = &[
     ("local name = value", "local ‸ = ", "Gives something a name, to use again."),
 ];
 
+/// The kinds of motion, for track:motion.
+const MOTION: &[(&str, &str)] = &[
+    ("lfo", "Over and over, in time with the song."),
+    ("envelope", "Each time a note plays."),
+    ("follower", "By how loud a track is."),
+    ("steps", "From one place to the next, in time."),
+    ("shape", "A shape of your own, from a sum."),
+    ("knob", "One knob that turns several things."),
+];
+
 const fn e(how: &'static str, what: &'static str, example: &'static str) -> Entry {
     Entry { how, what, options: &[], example }
 }
@@ -206,7 +216,7 @@ fn args(e: &'static Entry) -> Vec<&'static str> {
 
 /// Those that are often left out.
 fn spare(arg: &str) -> bool {
-    arg.starts_with('{') || matches!(arg, "channel" | "offset" | "rotate" | "group")
+    arg.starts_with('{') || matches!(arg, "channel" | "offset" | "rotate" | "group" | "settings" | "bar")
 }
 
 // ---- what's written so far -------------------------------------------------------------------
@@ -229,6 +239,8 @@ enum Is {
     /// An effect, of this kind.
     Effect(Option<String>),
     Clip,
+    /// Some motion, and the track it's on.
+    Motion(Option<String>),
     /// A list of them.
     Many(Box<Is>),
     Patch,
@@ -436,10 +448,13 @@ impl<'a> Reader<'a> {
             _ => Is::Unknown,
         });
         let mut i = at + 1;
+        // What the last name's of.
+        let mut of = Is::Unknown;
         while i < to {
             match self.text(i) {
                 sign @ ("." | ":") if self.named(i + 1) && i + 1 < to => {
-                    is = part(&is, sign, self.words[i + 1].text);
+                    of = std::mem::replace(&mut is, Is::Unknown);
+                    is = part(&of, sign, self.words[i + 1].text);
                     i += 2;
                 }
                 open @ ("(" | "[") => {
@@ -454,7 +469,7 @@ impl<'a> Reader<'a> {
                     });
                     let Some(close) = close else { return (is, i) };
                     is = match (open, &is) {
-                        ("(", Is::Function(f)) => came_to(f, || self.follow(i + 1, close).0),
+                        ("(", Is::Function(f)) => came_to(f, &of, || self.follow(i + 1, close).0),
                         ("[", Is::Many(one)) => (**one).clone(),
                         ("[", Is::Group(g)) if close == i + 2 => Is::Group(format!("{g}{}", self.text(i + 1))),
                         _ => Is::Unknown,
@@ -476,6 +491,7 @@ fn part(of: &Is, sign: &str, name: &str) -> Is {
         Is::Track(_) => format!("track{sign}{name}"),
         Is::Effect(_) => format!("effect{sign}{name}"),
         Is::Clip => format!("clip{sign}{name}"),
+        Is::Motion(_) => format!("motion{sign}{name}"),
         Is::Patch if sign == ":" => format!("p:{name}"),
         Is::Patch => return Is::Group(name.into()),
         Is::Group(g) => return Is::Group(format!("{g}_{name}")),
@@ -485,8 +501,13 @@ fn part(of: &Is, sign: &str, name: &str) -> Is {
 }
 
 /// What a function gives.
-fn came_to(function: &str, first: impl Fn() -> Is) -> Is {
+fn came_to(function: &str, of: &Is, first: impl Fn() -> Is) -> Is {
+    let track = || if let Is::Track(name) = of { name.clone() } else { None };
     match function {
+        "track:motion" => Is::Motion(track()),
+        "track:motions" => Is::Many(Box::new(Is::Motion(track()))),
+        "track:send" | "track:unsend" | "track:automate" => Is::Track(track()),
+        "effect:automate" | "motion:move" | "motion:automate" => of.clone(),
         "host.track" | "host.add" => Is::Track(if let Is::Text(name) = first() { Some(name) } else { None }),
         "track:clip" | "track:set" => Is::Track(None),
         "track:device" | "effect:device" => Is::Effect(if let Is::Text(kind) = first() { Some(kind) } else { None }),
@@ -577,6 +598,11 @@ fn quoted(r: &Reader) -> Option<Quoted> {
             (Is::Track(_), _) if name == "kind" => {
                 one(["instrument", "audio", "group", "return"].map(|k| plain(Sort::Choice, k, "")).to_vec())
             }
+            (Is::Track(_), _) if name == "group" => one(named(Sort::Track, r.known.tracks())),
+            (Is::Motion(_), _) if name == "follows" => one(named(Sort::Track, r.known.tracks())),
+            (Is::Motion(_), _) if name == "wave" => {
+                one(["sine", "triangle", "saw", "square", "random"].map(|w| plain(Sort::Choice, w, "")).to_vec())
+            }
             (Is::Effect(_), _) if name == "listens_to" => one(named(Sort::Track, r.known.tracks())),
             (Is::Effect(kind), _) => {
                 let all = r.known.knob_choices(kind.as_deref(), name).into_iter();
@@ -624,9 +650,21 @@ fn quoted(r: &Reader) -> Option<Quoted> {
             of_track(all, track)
         }
         ("track:device" | "track:devices" | "effect:device", _) => one(named(Sort::Effect, known.effects())),
+        ("track:motion", "kind") => one(MOTION.iter().map(|(k, what)| plain(Sort::Choice, *k, *what)).collect()),
+        ("track:automate" | "track:automation" | "motion:move", "control") => {
+            let track = if let Is::Motion(t) = &call.of { t.clone() } else { track() };
+            let mixer = [("volume", "How loud it is, in dB."), ("pan", "Where it is, from -1 to 1.")];
+            let mixer = mixer.map(|(n, what)| plain(Sort::Control, n, what));
+            let sound = named(Sort::Control, known.controls(track.as_deref()));
+            of_track(mixer.into_iter().chain(sound).collect(), track)
+        }
         (_, "control") => {
             let track = track();
             of_track(named(Sort::Control, known.controls(track.as_deref())), track)
+        }
+        ("effect:automate" | "effect:automation", "knob") => {
+            let Is::Effect(kind) = &call.of else { return None };
+            of_track(named(Sort::Control, known.knobs(kind.as_deref())), None)
         }
         ("p:mutate", "group") => {
             one(groups(&known.controls(None), "").into_iter().map(|g| plain(Sort::Control, g.name, g.what)).collect())
@@ -767,6 +805,7 @@ fn parts(r: &Reader, is: &Is, sign: &str) -> Vec<Suggestion> {
         Is::Track(_) => "track",
         Is::Effect(_) => "effect",
         Is::Clip => "clip",
+        Is::Motion(_) => "motion",
         Is::Patch => "p",
         Is::Group(g) if sign == "." => {
             return groups(&r.known.controls(None), &format!("{g}_")).into_iter().map(control).collect();
@@ -860,6 +899,7 @@ fn anything(r: &Reader, word: &str) -> Vec<Suggestion> {
             Is::Patch => "A sound, in this script.".into(),
             Is::Effect(_) => "An effect, in this script.".into(),
             Is::Clip => "A clip, in this script.".into(),
+            Is::Motion(_) => "Some motion, in this script.".into(),
             Is::Cursor => "Where the loop has got to.".into(),
             _ => "A name in this script.".into(),
         };
@@ -877,7 +917,7 @@ fn anything(r: &Reader, word: &str) -> Vec<Suggestion> {
     let whole = entries().filter(|e| {
         let n = e.name();
         // Those of a track or a patch need one to be of.
-        !["track", "effect", "clip", "p:"].iter().any(|of| n.starts_with(of))
+        !["track", "effect", "clip", "motion", "p:"].iter().any(|of| n.starts_with(of))
             && (in_loop || !n.starts_with("t:") && !n.starts_with("t."))
     });
     // Lua's own aren't what's most often meant by a letter.
@@ -1060,6 +1100,23 @@ mod tests {
     }
 
     #[test]
+    fn what_moves_and_where_it_goes() {
+        let bass = "local b = host.track(\"Bass\")\n";
+        assert_eq!(names(&format!("{bass}b:automate(\"cut|")), ["f1_cutoff"]);
+        assert_eq!(names(&format!("{bass}b:automate(\"vol|")), ["volume"]);
+        assert_eq!(names(&format!("{bass}b:device(\"reverb\"):automate(\"de|")), ["decay"]);
+        assert_eq!(names(&format!("{bass}b:send(\"dr|")), ["Drums"]);
+        assert_eq!(names(&format!("{bass}b.group = \"dr|")), ["Drums"]);
+        assert_eq!(names(&format!("{bass}b:motion(\"en|")), ["envelope"]);
+        assert_eq!(names(&format!("{bass}local m = b:motion(\"lfo\")\nm.be|")), ["motion.beats"]);
+        assert_eq!(names(&format!("{bass}local m = b:motion(\"lfo\")\nm.wave = \"sq|")), ["square"]);
+        // It goes by the track it's on, and so does what comes after.
+        assert_eq!(names("host.track(\"Drums\"):motion(\"lfo\"):move(\"ki|"), ["kick_tune"]);
+        assert_eq!(names("for i, m in ipairs(host.track(\"Drums\"):motions()) do m:move(\"ki|"), ["kick_tune"]);
+        assert_eq!(names("host.track(\"Drums\"):send(\"Bass\", 1):automate(\"ki|"), ["kick_tune"]);
+    }
+
+    #[test]
     fn names_from_the_song() {
         assert_eq!(names("host.track(\"ba|"), ["Bass"]);
         assert_eq!(taken("t:play(\"|\")", "Bass"), "t:play(\"Bass\", |)");
@@ -1153,7 +1210,7 @@ mod tests {
         let mut w = crate::Runtime::new();
         for e in entries() {
             let there = match e.name().split_once(['.', ':']) {
-                Some(("t" | "track" | "effect" | "clip" | "p", _)) => continue,
+                Some(("t" | "track" | "effect" | "clip" | "motion" | "p", _)) => continue,
                 Some((m, _)) => format!("assert({m} and {})", e.name()),
                 None => format!("assert({})", e.name()),
             };

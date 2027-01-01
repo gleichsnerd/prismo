@@ -682,8 +682,8 @@ patch = module("patch", own_patch)
 -- ---- host: the app -------------------------------------------------------------------------
 
 local own_host, on_track, Track = {}, {}, {}
-local readable = {name = true, kind = true, instrument = true, volume = true, pan = true, mute = true, solo = true, shift = true}
-local settable = {"instrument", "mute", "name", "pan", "patch", "shift", "solo", "volume"}
+local readable = {name = true, kind = true, instrument = true, volume = true, pan = true, mute = true, solo = true, shift = true, group = true}
+local settable = {"group", "instrument", "mute", "name", "pan", "patch", "shift", "solo", "volume"}
 
 -- an instrument by its name, said if there isn't one
 local function instrument(name)
@@ -693,6 +693,22 @@ local function instrument(name)
     __warn("There's no sound called " .. name, near ~= "" and "Did you mean " .. shown(near) .. "?" or 'They\'re named as in Prismo: "Prism · Pluck" or "Kit"')
   end
   return name
+end
+
+-- the group that a track's to be in
+local function group_for(name, group)
+  if __kind(name) == "master" or name == "Master" then __fail("The Master can't be in a group") end
+  group = track_there(group)
+  local kind = __kind(group)
+  if kind and kind ~= "group" then
+    __fail(group .. " isn't a group", 'host.add("Band", "Group") adds one, and then any track can be in it')
+  end
+  local at, steps = group, 0
+  while at and steps < 64 do
+    if at == name then __fail(name .. " can't be in " .. group .. (at == group and ", as that's itself" or ", which is in it already")) end
+    at, steps = __group(at), steps + 1
+  end
+  return group
 end
 
 Track.__index = function(self, k)
@@ -706,6 +722,7 @@ Track.__index = function(self, k)
   end
   local name = track_there(self)
   if k == "name" then return name end
+  if k == "group" then return __group(name) end
   for _, t in ipairs(__tracks()) do
     if t.name == name then return t[k] end
   end
@@ -732,6 +749,8 @@ Track.__newindex = function(self, k, v)
     v = number(v, "A track's " .. k, 'host.track("Bass").' .. k .. " = " .. (k == "pan" and "0.3" or k == "shift" and "10" or "-6"))
   elseif k == "instrument" then
     v = instrument(v)
+  elseif k == "group" then
+    v = v ~= nil and group_for(name, v) or nil
   elseif k ~= "mute" and k ~= "solo" then
     __fail("A track has no " .. tostring(k) .. " to set", meant(k, settable, "It has " .. __listed(settable)))
   end
@@ -897,6 +916,28 @@ local function effect_there(self)
   return __effect(id) or __fail("That effect isn't in the song any more"), id
 end
 
+-- what to turn a knob to, from a choice's name or a number, within what it goes to
+local function turned(knob, k, v)
+  local choices = knob.choices
+  if choices then
+    if type(v) == "boolean" and #choices == 2 then v = v and 1 or 0 end
+    if type(v) == "string" then
+      local at
+      for i, c in ipairs(choices) do
+        if c:lower() == v:lower() then at = i - 1 end
+      end
+      v = at or __fail(k .. " has no choice called " .. v, meant(v, choices, "There's " .. __listed(choices)))
+    elseif type(v) ~= "number" then
+      __fail(k .. " is one of its choices, and this is " .. shown(v), "There's " .. __listed(choices))
+    end
+    return math.max(0, math.min(#choices - 1, math.floor(number(v, k) + 0.5)))
+  end
+  if not tonumber(v) then
+    __fail(string.format("%s goes from %g to %g, and this is %s", k, knob.min, knob.max, shown(v)))
+  end
+  return math.max(math.min(knob.min, knob.max), math.min(math.max(knob.min, knob.max), number(v, k)))
+end
+
 local function effect_kind(kind, example)
   kind = name_of(kind, "An effect", example)
   local near = __device(kind)
@@ -946,26 +987,7 @@ Effect.__newindex = function(self, k, v)
   elseif k == "kind" or k == "name" then
     __fail("An effect's " .. k .. " can be read, but not set")
   else
-    local knob = knob_there(e, id, k)
-    local choices = knob.choices
-    if choices then
-      if type(v) == "boolean" and #choices == 2 then v = v and 1 or 0 end
-      if type(v) == "string" then
-        local at
-        for i, c in ipairs(choices) do
-          if c:lower() == v:lower() then at = i - 1 end
-        end
-        v = at or __fail(k .. " has no choice called " .. v, meant(v, choices, "There's " .. __listed(choices)))
-      elseif type(v) ~= "number" then
-        __fail(k .. " is one of its choices, and this is " .. shown(v), "There's " .. __listed(choices))
-      end
-      v = math.floor(number(v, k) + 0.5)
-      knob.min, knob.max = 0, #choices - 1
-    elseif not tonumber(v) then
-      __fail(string.format("%s goes from %g to %g, and this is %s", k, knob.min, knob.max, shown(v)))
-    end
-    v = number(v, k)
-    __call("knob", id, k, math.max(math.min(knob.min, knob.max), math.min(math.max(knob.min, knob.max), v)))
+    __call("knob", id, k, turned(knob_there(e, id, k), k, v))
   end
 end
 
@@ -988,6 +1010,331 @@ function on_effect:device(kind)
   local id = __new_id(e.track)
   __call("device", e.track, kind, id)
   return an_effect(id)
+end
+
+-- ---- where a track's sound goes ----
+
+-- a shared effect to send to, by its track
+local function shared(to)
+  to = track_there(to)
+  local kind = __kind(to)
+  if kind and kind ~= "return" then
+    __fail(to .. " isn't a shared effect", 'host.add("Room", "Return"):device("reverb") adds one')
+  end
+  return to, kind
+end
+
+-- send some of it to a shared effect, this many dB of it, in place of what it sent there
+function on_track:send(to, level, opts)
+  local example = 'track:send("Room", -12)'
+  local name = track_there(self)
+  local there
+  to, there = shared(to)
+  level = math.max(-60, math.min(6, number(level, "How much to send", example)))
+  if opts ~= nil and type(opts) ~= "table" then
+    __fail("The options of track:send go in braces, and this is " .. shown(opts), "For example: {pre = true}")
+  end
+  for k in pairs(opts or {}) do
+    if k ~= "pre" then __warn("track:send has no option called " .. tostring(k), "It has pre") end
+  end
+  local kind = __kind(name)
+  if kind == "return" or kind == "master" then
+    __fail(name .. " can't send to " .. to, "Instruments, recordings and groups can")
+  end
+  if kind and there then __call("send", name, to, level, opts and opts.pre) end
+  return self
+end
+
+-- and stop
+function on_track:unsend(to)
+  local name = track_there(self)
+  to = shared(to)
+  for _, s in ipairs(__kind(name) and __sends(name) or {}) do
+    if s.to == to then __call("unsend", name, to) end
+  end
+  return self
+end
+
+function on_track:sends()
+  return __sends(track_there(self))
+end
+
+-- ---- lines: what a control does along the song ----
+
+-- one of a track's own controls by name, and what fits it
+local function track_control(name, c, example)
+  c = name_of(c, "A control", example)
+  local low = c:lower()
+  if low == "volume" then return {what = low}, {min = -60, max = 6} end
+  if low == "pan" then return {what = low}, {min = -1, max = 1} end
+  local to = c:match("^[Ss]end to (.+)$")
+  if to then
+    for _, s in ipairs(__sends(name)) do
+      if s.to == to then return {what = "send", name = to}, {min = -60, max = 6} end
+    end
+    __fail(name .. " doesn't send to " .. to, "track:send(" .. shown(to) .. ", -12) has it do that")
+  end
+  local near = __control(name, c)
+  if near or __kind(name) ~= "instrument" then
+    __fail(name .. " has no control called " .. c,
+      near and near ~= "" and "Did you mean " .. near .. "?"
+        or "It has volume, pan, \"send to …\" and what its sound has. An effect's knobs are the effect's: track:devices()[1]:automate(…)")
+  end
+  return {what = "sound", name = c}
+end
+
+local function called(c)
+  return c.what == "send" and "send to " .. c.name or c.what == "motion" and "value" or c.name or c.what
+end
+
+-- a line's points, in order, each {beat, value, bend} or with those by name
+local function points_from(points, knob, c, example)
+  if type(points) ~= "table" then
+    __fail("A line is a list of points, and this is " .. shown(points), "For example: " .. example .. ". {} takes it away")
+  end
+  local what, all = called(c), {}
+  for i, p in ipairs(points) do
+    if type(p) ~= "table" then
+      __fail("Each point of a line is a list of its own, and this is " .. shown(p), "For example: " .. example)
+    end
+    local beat = number(p[1] or p.beat, "The beat of a point", example)
+    if beat < 0 then __fail("A point can't be before the song starts", "The song starts at 0") end
+    local v = p[2]
+    if v == nil then v = p.value end
+    if knob then
+      v = turned(knob, what, v)
+    else
+      -- a synth's choices by name
+      local has = info()[c.name]
+      v = type(v) == "string" and has and has.choices and fit(c.name, v) or number(v, what, example)
+    end
+    local bend = p[3] or p.bend or 0
+    all[i] = {beat = beat, value = v, bend = math.max(-1, math.min(1, number(bend, "How a line bends", "{0, -20, 0.5}"))), i = i}
+  end
+  if #all == 0 and next(points) ~= nil and points.on == nil then
+    __fail("There are no points in this line", "For example: " .. example .. ". {} takes it away")
+  end
+  table.sort(all, function(a, b) return a.beat < b.beat or a.beat == b.beat and a.i < b.i end)
+  return all, points.on ~= false
+end
+
+local function draw(track, c, knob, points, example)
+  __call("automate", track, c, points_from(points, knob, c, example))
+end
+
+-- have a control follow a line along the song, in place of any it had
+function on_track:automate(control, points)
+  local example = 'track:automate("volume", {{0, -20}, {16, -6}})'
+  local name = track_there(self)
+  if not __kind(name) then return self end
+  local c, range = track_control(name, control, example)
+  draw(name, c, range, points, example)
+  return self
+end
+
+-- a control's line, or nothing
+function on_track:automation(control)
+  local name = track_there(self)
+  return __line(name, (track_control(name, control, 'track:automation("volume")')))
+end
+
+-- the controls that have one
+function on_track:automated()
+  local o = {}
+  for _, c in ipairs(__lines(track_there(self))) do
+    if c.what ~= "effect" and c.what ~= "motion" then o[#o + 1] = called(c) end
+  end
+  return o
+end
+
+function on_effect:automate(knob, points)
+  local example = 'eq:automate("band_1_gain", {{0, -12}, {16, 0}})'
+  local e, id = effect_there(self)
+  knob = name_of(knob, "A knob", example)
+  if e then draw(e.track, {what = "effect", of = id, name = knob}, knob_there(e, id, knob), points, example) end
+  return self
+end
+
+-- (one with choices has them by name, as they're read)
+function on_effect:automation(knob)
+  local e, id = effect_there(self)
+  knob = name_of(knob, "A knob", 'eq:automation("band_1_gain")')
+  if not e then return nil end
+  local choices = knob_there(e, id, knob).choices
+  local line = __line(e.track, {what = "effect", of = id, name = knob})
+  for _, p in ipairs(choices and line or {}) do p.value = choices[math.floor(p.value + 0.5) + 1] end
+  return line
+end
+
+function on_effect:automated()
+  local e, id = effect_there(self)
+  local o = {}
+  for _, k in ipairs(e and __knobs(id) or {}) do
+    if __line(e.track, {what = "effect", of = id, name = k}) then o[#o + 1] = k end
+  end
+  return o
+end
+
+-- ---- motion: what moves controls over and over, or as notes play ----
+
+local on_motion, Motion = {}, {}
+
+local function a_motion(id) return setmetatable({__motion = id}, Motion) end
+
+local function motion_there(self)
+  local id = rawget(self, "__motion")
+  if id == 0 then return nil end
+  return __motion(id) or __fail("That motion isn't in the song any more"), id
+end
+
+-- what there is to set of one, by its kind
+local own_settings = {follower = "follows", steps = "steps", shape = "shape"}
+local function settings(m)
+  local all = {"name", "on", own_settings[m.kind]}
+  for _, k in ipairs(m.knobs) do all[#all + 1] = k end
+  table.sort(all)
+  return all
+end
+
+local function no_setting(m, k)
+  local all = settings(m)
+  __fail("Motion that's " .. shown(m.kind) .. " has no " .. tostring(k), meant(k, all, "It has " .. __listed(all)))
+end
+
+Motion.__index = function(self, k)
+  if on_motion[k] then return on_motion[k] end
+  local m, id = motion_there(self)
+  if not m then return nil end
+  if k == "kind" or k == "name" or k == "on" or k == own_settings[m.kind] then return m[k] end
+  local knob = __motion_knob(id, tostring(k)) or no_setting(m, k)
+  return knob.choices and knob.choices[math.floor(knob.value + 0.5) + 1] or knob.value
+end
+
+Motion.__newindex = function(self, k, v)
+  local m, id = motion_there(self)
+  if not m then return end
+  if k == "on" then
+    __call("motion_on", id, v)
+  elseif k == "name" then
+    __call("motion_name", id, name_of(v, "The name of some motion", 'motion.name = "Wobble"'))
+  elseif k == "kind" then
+    __fail("What kind some motion is can be read, but not set", 'track:motion("lfo") adds another')
+  elseif k == "follows" and m.kind == "follower" then
+    __call("motion_follows", id, v ~= nil and track_there(v) or nil)
+  elseif k == "steps" and m.kind == "steps" then
+    if type(v) ~= "table" or #v == 0 or #v > 32 then
+      __fail("Steps are a list of 1 to 32 numbers, and this is " .. (type(v) == "table" and "one of " .. #v or shown(v)), "For example: {1, 0, -1, 0}")
+    end
+    local all = {}
+    for i, x in ipairs(v) do all[i] = math.max(-1, math.min(1, number(x, "A step", "{1, 0, -1, 0}"))) end
+    __call("motion_steps", id, all)
+  elseif k == "shape" and m.kind == "shape" then
+    local example = '"math.sin(x * 2 * math.pi)"'
+    v = name_of(v, "A shape", example)
+    local f, why = read("local x = ... return (" .. v .. "\n)", "=shape", "t")
+    local ok, came = pcall(f or function() error(why, 0) end, 0.25)
+    if not ok or type(came) ~= "number" then
+      __fail("This shape doesn't come to a number: " .. v, "It's a sum of x, which goes from 0 to 1. For example: " .. example)
+    end
+    __call("motion_shape", id, v)
+  else
+    __call("motion_knob", id, k, turned(__motion_knob(id, tostring(k)) or no_setting(m, k), k, v))
+  end
+end
+
+-- what it's to move: one of its track's controls, or an effect and its knob
+local function movable(m, what, knob, example)
+  if type(what) == "table" and getmetatable(what) == Effect then
+    local e, id = effect_there(what)
+    if not e then return nil end
+    if e.track ~= m.track then
+      __fail("Motion moves what's on its own track, and this " .. e.name .. " is on " .. e.track,
+        "host.track(" .. shown(e.track) .. "):motion(" .. shown(m.kind) .. ") adds some there")
+    end
+    knob = name_of(knob, "A knob", 'motion:move(eq, "band_1_gain", 0.3)')
+    knob_there(e, id, knob)
+    return {what = "effect", of = id, name = knob}
+  end
+  return (track_control(m.track, what, example))
+end
+
+-- move a control this far each way, as a share of all it goes to. 0 lets it go
+function on_motion:move(what, ...)
+  local example = 'motion:move("f1_cutoff", 0.25)'
+  local m = motion_there(self)
+  local of_effect = type(what) == "table"
+  local far = select(of_effect and 2 or 1, ...)
+  far = number(far, "How far to move it", of_effect and 'motion:move(eq, "band_1_gain", 0.3)' or example)
+  if far < -1 or far > 1 then
+    __fail("How far motion moves something goes from -1 to 1, and this is " .. shown(far), "0.25 is a quarter of all that it turns")
+  end
+  local c = m and movable(m, what, (...), example)
+  if c then __call("move", rawget(self, "__motion"), c, far) end
+  return self
+end
+
+function on_motion:moved()
+  local m = motion_there(self)
+  local o = {}
+  for i, c in ipairs(m and m.moves or {}) do
+    o[i] = {control = called(c), effect = c.what == "effect" and an_effect(c.of) or nil, depth = c.far}
+  end
+  return o
+end
+
+-- a knob of one's own can follow a line, and the rest go by themselves
+local function by_hand(m)
+  if m.kind ~= "knob" then
+    __fail("Only motion that's a knob can follow a line, and this is " .. shown(m.kind), 'track:motion("knob") adds one')
+  end
+end
+
+function on_motion:automate(points)
+  local example = "knob:automate({{0, 0}, {16, 1}})"
+  local m, id = motion_there(self)
+  if m then
+    by_hand(m)
+    draw(m.track, {what = "motion", of = id}, {min = 0, max = 1}, points, example)
+  end
+  return self
+end
+
+function on_motion:automation()
+  local m, id = motion_there(self)
+  if not m then return nil end
+  by_hand(m)
+  return __line(m.track, {what = "motion", of = id})
+end
+
+function on_motion:remove()
+  local m, id = motion_there(self)
+  if m then __call("remove_motion", id) end
+end
+
+methods("motion", on_motion, function(m) return type(m) == "table" and getmetatable(m) == Motion end)
+
+function on_track:motion(kind, opts)
+  local example = 'track:motion("lfo", {beats = 2})'
+  local name = track_there(self)
+  kind = name_of(kind, "A kind of motion", example):lower()
+  local kinds, is = __motion_kinds(), false
+  for _, k in ipairs(kinds) do is = is or k == kind end
+  if not is then __fail("There's no motion called " .. kind, meant(kind, kinds, "There's " .. __listed(kinds))) end
+  if opts ~= nil and type(opts) ~= "table" then
+    __fail("The settings of some motion go in braces, and this is " .. shown(opts), "For example: " .. example)
+  end
+  if not __kind(name) then return a_motion(0) end
+  local id = __new_id(name)
+  __call("motion", name, kind, id)
+  local m = a_motion(id)
+  for k, v in pairs(opts or {}) do m[k] = v end
+  return m
+end
+
+function on_track:motions()
+  local o = {}
+  for i, id in ipairs(__motions(track_there(self))) do o[i] = a_motion(id) end
+  return o
 end
 
 methods("effect", on_effect, function(e) return type(e) == "table" and getmetatable(e) == Effect end)
@@ -1045,6 +1392,48 @@ function own_host.marker(name, beat)
   __call("marker", name_of(name, "A part's name", example), number(beat, "Where a part starts", example))
 end
 function own_host.tempo(bpm) __call("tempo", above(bpm, 0, "The tempo", "host.tempo(120)")) end
+
+-- a bar, counted from 1
+local function a_bar(n, example)
+  n = number(n, "A bar", example)
+  if n < 1 or n ~= math.floor(n) then __fail("Bars are counted 1, 2 and so on, and this is " .. shown(n), "For example: " .. example) end
+  return math.floor(n)
+end
+
+-- how many beats are in a bar, from a bar on
+function own_host.time_signature(signature, bar)
+  local example = 'host.time_signature("6/8", 17)'
+  local num, den = name_of(signature, "A time signature", example):match("^%s*(%d+)%s*/%s*(%d+)%s*$")
+  num, den = tonumber(num), tonumber(den)
+  if not num then __fail(shown(signature) .. " isn't a time signature", "For example: " .. example) end
+  if num < 1 or num > 32 then __fail("A bar has from 1 to 32 beats, and this has " .. num) end
+  if not (den == 1 or den == 2 or den == 4 or den == 8 or den == 16) then
+    __fail("The second number of a time signature is 1, 2, 4, 8 or 16, and this is " .. den)
+  end
+  __call("meter", a_bar(bar == nil and 1 or bar, example), num, den)
+end
+
+-- the one the song begins with, and each change
+function own_host.time_signatures()
+  local o = {}
+  for i, m in ipairs(__meters()) do o[i] = {bar = m.bar, signature = m.num .. "/" .. m.den} end
+  return o
+end
+
+-- the beat that a bar starts on
+function own_host.bar(n)
+  n = a_bar(n, "host.bar(17)")
+  local beat, at, long = 0, 1, 4
+  for _, m in ipairs(__meters()) do
+    if m.bar >= n then
+      if m.bar == 1 then long = m.num * 4 / m.den end
+      break
+    end
+    beat, at, long = beat + (m.bar - at) * long, m.bar, m.num * 4 / m.den
+  end
+  beat = beat + (n - at) * long
+  return math.tointeger(beat) or beat
+end
 function own_host.play() __call("play") end
 function own_host.stop() __call("stop") end
 function own_host.has(what) return own_host[what] ~= nil end

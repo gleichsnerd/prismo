@@ -259,8 +259,25 @@ pub const SECTIONS: &[Section] = &[
             e(
                 "host.add(name, sound)",
                 "Adds a track, if there isn't one with that name. The sound is as it's called in Prismo, or a patch, or \
-                 \"Audio\".",
+                 \"Audio\", \"Group\" or \"Return\" (a shared effect).",
                 "host.add(\"Lead\", \"Prism · Pluck\")\nhost.add(\"More drums\", \"Kit\")",
+            ),
+            e(
+                "host.time_signature(signature, bar)",
+                "How many beats are in a bar, from that bar on, or from the start if you don't say which. Beats are \
+                 always quarter notes here, so a bar of 6/8 is 3 long. Giving a bar what the one before it has takes \
+                 a change out.",
+                "host.time_signature(\"3/4\")\nhost.time_signature(\"6/8\", 17)",
+            ),
+            e(
+                "host.time_signatures()",
+                "The one the song begins with, and each change, with its bar and signature.",
+                "for i, t in ipairs(host.time_signatures()) do print(t.bar, t.signature) end",
+            ),
+            e(
+                "host.bar(number)",
+                "The beat that a bar starts on, whatever the time signatures before it. The first bar is 1.",
+                "host.marker(\"Chorus\", host.bar(17))",
             ),
             e("host.marker(name, beat)", "Names a part of the song, from that beat on.", "host.marker(\"Drop\", 16)"),
             e("host.tempo(bpm)", "The same as seq.tempo.", "host.tempo(96)"),
@@ -341,6 +358,59 @@ pub const SECTIONS: &[Section] = &[
                 "The clip with that name. Give it a beat instead for the clip that's there.",
                 "local bass = host.track(\"Bass\")\nbass:clip(64, 4, \"a1 ~ c2 e2\", \"Answer\")\nbass:find(\"Answer\").mute = true\nprint(bass:find(65).name)",
             ),
+            e(
+                "track.group = track",
+                "The group it's in: a track that others go through, which host.add makes. nil takes it out.",
+                "host.add(\"Band\", \"Group\").volume = -3\nhost.track(\"Bass\").group = \"Band\"\nhost.track(\"Keys\").group = \"Band\"",
+            ),
+            with(
+                "track:send(track, dB, {…})",
+                "Sends some of it to a shared effect as well, which is a \"Return\" that host.add makes. Send there again \
+                 to change how much, from -60 (none) to 6.",
+                &[("pre", "true to send as much even when the track's turned down (false)")],
+                "local room = host.add(\"Room\", \"Return\")\nroom:device(\"reverb\")\nhost.track(\"Keys\"):send(\"Room\", -12)\nhost.track(\"Pad\"):send(\"Room\", -6, {pre = true})",
+            ),
+            e(
+                "track:sends()",
+                "What it sends: a list, each with the track it's to, its level in dB, and whether it's pre.",
+                "for i, s in ipairs(host.track(\"Bass\"):sends()) do print(s.to, s.level, s.pre) end",
+            ),
+            e(
+                "track:unsend(track)",
+                "Stops sending to a shared effect.",
+                "host.add(\"Room\", \"Return\")\nhost.track(\"Keys\"):send(\"Room\", -12)\nhost.track(\"Keys\"):unsend(\"Room\")",
+            ),
+            e(
+                "track:automate(control, points)",
+                "Has a control follow a line along the song. The control is \"volume\", \"pan\", \"send to Room\", or one of \
+                 its sound's. Each point is its beat from the start of the song, and a value: the line goes straight \
+                 from each to the next. A third number bends it: below 0 it's quick at first, above 0 quick at the end, as far as \
+                 -1 and 1. Two points on one beat are a jump. This is in place of any line it had, and {} takes that away.",
+                "local bass = host.track(\"Bass\")\nbass:automate(\"volume\", {{0, -30}, {16, -6}})\nbass:automate(\"f1_cutoff\", {{0, 300}, {16, 4000, 0.5}, {32, 300}})",
+            ),
+            e(
+                "track:automation(control)",
+                "A control's line, or nil: a list of points with a beat and a value, and a bend if it has one. What you \
+                 read is a copy. Change it, then put it back with automate. Its on is false if it's switched off.",
+                "local bass = host.track(\"Bass\")\nbass:automate(\"volume\", {{0, -30}, {16, -6}})\nlocal line = bass:automation(\"volume\")\nline[#line + 1] = {beat = 32, value = -60}\nbass:automate(\"volume\", line)",
+            ),
+            e(
+                "track:automated()",
+                "The names of its controls that follow a line. An effect's are the effect's own.",
+                "for i, control in ipairs(host.track(\"Bass\"):automated()) do print(control) end",
+            ),
+            e(
+                "track:motion(kind, settings)",
+                "Adds something that moves its controls by itself: \"lfo\" (over and over, in time), \"envelope\" (on each \
+                 note), \"follower\" (by how loud a track is), \"steps\", \"shape\" (a sum of your own) or \"knob\" (one knob \
+                 for several things). Then say what it moves.",
+                "local wobble = host.track(\"Bass\"):motion(\"lfo\", {beats = 1, wave = \"triangle\"})\nwobble:move(\"f1_cutoff\", 0.2)",
+            ),
+            e(
+                "track:motions()",
+                "All the motion it has.",
+                "for i, motion in ipairs(host.track(\"Bass\"):motions()) do print(motion.name, motion.kind) end",
+            ),
             e("track:remove()", "Takes it out of the song, with all that's in it.", "host.track(\"Keys\"):remove()"),
         ],
     },
@@ -387,9 +457,107 @@ pub const SECTIONS: &[Section] = &[
                 "host.track(\"Pad\"):device(\"chorus\"):device(\"reverb\")",
             ),
             e(
+                "effect:automate(knob, points)",
+                "Has a knob follow a line along the song, as track:automate does for the track's own controls. One with \
+                 choices takes their names.",
+                "local eq = host.track(\"Master\"):device(\"eq4\")\neq:automate(\"band_1_gain\", {{0, -12}, {16, 0}})",
+            ),
+            e(
+                "effect:automation(knob)",
+                "A knob's line, or nil, as track:automation gives it.",
+                "local eq = host.track(\"Master\"):device(\"eq4\")\nprint(eq:automation(\"band_1_gain\") == nil)",
+            ),
+            e(
+                "effect:automated()",
+                "The names of its knobs that follow a line.",
+                "for i, effect in ipairs(host.track(\"Bass\"):devices()) do print(#effect:automated()) end",
+            ),
+            e(
                 "effect:remove()",
                 "Takes it off, and what's in it if it's a split.",
                 "for i, effect in ipairs(host.track(\"Bass\"):devices(\"reverb\")) do effect:remove() end",
+            ),
+        ],
+    },
+    Section {
+        title: "Motion",
+        about: "What you can do with what track:motion and track:motions give you. It moves controls on its own track, \
+                each round where it's set to.",
+        entries: &[
+            e(
+                "motion:move(control, depth)",
+                "Moves one of the track's controls, or an effect's knob if you give the effect first. How far is a share \
+                 of all that it turns, each way: 0.25 is a quarter, and below 0 is upside down. 0 lets go of it.",
+                "local bass = host.track(\"Bass\")\nlocal eq = bass:device(\"eq4\")\nlocal slow = bass:motion(\"lfo\", {beats = 16})\nslow:move(\"pan\", 0.3)\nslow:move(eq, \"band_1_gain\", -0.1)",
+            ),
+            e(
+                "motion:moved()",
+                "What it moves: a list, each with its control and depth, and its effect if it's a knob on one.",
+                "for i, motion in ipairs(host.track(\"Bass\"):motions()) do\n  for k, x in ipairs(motion:moved()) do print(x.control, x.depth) end\nend",
+            ),
+            e(
+                "motion.beats = beats",
+                "How long it takes to go round, from 0.0625 to 64. For steps, how long each one is.",
+                "host.track(\"Bass\"):motion(\"lfo\").beats = 8",
+            ),
+            e(
+                "motion.wave = wave",
+                "An lfo's: \"sine\", \"triangle\", \"saw\", \"square\" or \"random\".",
+                "host.track(\"Bass\"):motion(\"lfo\").wave = \"square\"",
+            ),
+            e(
+                "motion.phase = part",
+                "How far round an lfo starts, from 0 to 1.",
+                "host.track(\"Bass\"):motion(\"lfo\").phase = 0.5",
+            ),
+            e(
+                "motion.attack = seconds",
+                "How long an envelope or a follower takes to rise. motion.release is how long it takes to fall, and an \
+                 envelope has a decay, and a sustain from 0 to 1, between them.",
+                "local pluck = host.track(\"Bass\"):motion(\"envelope\", {attack = 0.005, decay = 0.2, sustain = 0})\npluck:move(\"f1_cutoff\", 0.3)",
+            ),
+            e(
+                "motion.follows = track",
+                "The track a follower goes by, in place of its own. nil puts that back. motion.gain is how much it makes \
+                 of it, in dB.",
+                "local duck = host.track(\"Pad\"):motion(\"follower\", {gain = 6})\nduck.follows = \"Drums\"\nduck:move(\"volume\", -0.15)",
+            ),
+            e(
+                "motion.steps = list",
+                "Where each step is, from -1 to 1, up to 32 of them.",
+                "local gate = host.track(\"Pad\"):motion(\"steps\", {beats = 0.5})\ngate.steps = {0, -1, 0, 0, -1, 0, -1, 0}\ngate:move(\"volume\", 0.3)",
+            ),
+            e(
+                "motion.shape = sum",
+                "A shape's, in quotes: a sum of x, which goes from 0 to 1 each time round, that comes to -1 to 1.",
+                "host.track(\"Bass\"):motion(\"shape\").shape = \"math.sin(x * 2 * math.pi) ^ 3\"",
+            ),
+            e(
+                "motion.value = value",
+                "Where a knob's turned to, from 0 to 1.",
+                "local more = host.track(\"Bass\"):motion(\"knob\")\nmore:move(\"f1_cutoff\", 0.4)\nmore.value = 0.5",
+            ),
+            e(
+                "motion:automate(points)",
+                "Has a knob follow a line along the song, from 0 to 1, as track:automate does. Other kinds go by themselves.",
+                "local more = host.track(\"Bass\"):motion(\"knob\")\nmore:move(\"f1_cutoff\", 0.4)\nmore:automate({{0, 0}, {32, 1}})",
+            ),
+            e(
+                "motion:automation()",
+                "A knob's line, or nil.",
+                "print(host.track(\"Bass\"):motion(\"knob\"):automation() == nil)",
+            ),
+            e("motion.on = true", "Whether it's on.", "host.track(\"Bass\"):motion(\"lfo\").on = false"),
+            e("motion.name = name", "What it's called.", "host.track(\"Bass\"):motion(\"lfo\").name = \"Wobble\""),
+            e(
+                "motion.kind",
+                "What it is, as track:motion takes it.",
+                "for i, motion in ipairs(host.track(\"Bass\"):motions()) do print(motion.kind) end",
+            ),
+            e(
+                "motion:remove()",
+                "Takes it out. What it moved stays where it's set to.",
+                "for i, motion in ipairs(host.track(\"Bass\"):motions()) do motion:remove() end",
             ),
         ],
     },

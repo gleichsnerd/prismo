@@ -89,12 +89,13 @@ host.marker("Chorus", 16)
 - **Clips on a track shouldn't overlap**, and nothing stops you. Put all that a drum kit plays in a bar into one clip.
 - **c3 is middle C**, so a3 is 440 Hz. Bass is about e1 to g2, chords about c3 to c5, and tunes above them. A drum kit is c1 (kick) to
   d#2: wish.md says which is which.
-- **The tempo** is `seq.tempo(100)`. It's always in 4/4 from here. For three or six in a bar, count your own beats and
-  tell them so: the report's bars and chords will be out of step with yours.
+- **The tempo** is `seq.tempo(100)`.
+- **It's in 4/4** unless you say: `host.time_signature("6/8")` before anything else, or `("3/4", 9)` from bar 9. A beat is
+  always a quarter note, so a bar of 6/8 is 3 beats and a bar of 7/8 is 3.5. `host.bar(9)` is the beat bar 9 begins on:
+  use it and you needn't count.
 - **Other kits** have the same drum, or the nearest they've got, on each note. Report on a bar of each if you're not sure.
-- **Moving a control over time**: `t:ramp` and `t:set` are only for loops that are playing live. In clips and
-  recordings they aren't there. Get it from the sound (an envelope or an LFO), or from how hard the notes are, or have a
-  second brighter track come in.
+- **Moving a control over time** is the next part. `t:ramp` and `t:set` are only for loops that are playing live, and
+  aren't in clips or recordings.
 - **Names of sounds** are whole, as in sounds.md: `"Pad · Warm pad"`. For a sound of its own, use `patch.load`:
   `patch.params()` has the names of the controls, and the sound skill says what they do.
 
@@ -108,6 +109,30 @@ What makes it a song and not a loop:
 - Keep the bass and the kick out of each other's way: other beats, or `compressor` on the bass with
   `listens_to = "Drums"`.
 
+## Making it move
+
+```lua
+seq.tempo(100)
+local pad = host.add("Pad", "Pad · Warm pad")
+pad:clip(0, 32, {{"a2", 0, 32}, {"c3", 0, 32}, {"e3", 0, 32}}, "Chord")
+-- It opens over eight bars, and falls away in the last one.
+pad:automate("f1_cutoff", {{0, 300}, {32, 4000}})
+pad:automate("volume", {{0, -12}, {28, -12}, {32, -60}})
+-- And goes slowly from side to side: once in eight beats, a third of the way each way.
+pad:motion("lfo", {beats = 8}):move("pan", 0.3)
+```
+
+- **A line** (`track:automate`) is for what happens once: a build, a fade, a filter that opens into the chorus. Beats
+  count from the start of the song, and values are in the control's own units. It stays at its last point from there on,
+  so bring it back if it should come back.
+- **It's the line that says**, wherever there is one: `track.volume = -9` isn't heard under a line for the volume. Before
+  you draw one, look for what's there with `track:automated()`, because a new line takes the old one's place.
+- **Motion** (`track:motion`) is for what goes round and round, or answers something: an `lfo`, `steps` in time, an
+  `envelope` for each note, or a `follower` that hears another track. `move` says how far, from -1 to 1 of all the way,
+  and 0.1 to 0.3 is usually plenty.
+- **An effect's knob**: `effect:automate("mix", …)` and `motion:move(effect, "mix", 0.3)`.
+- One or two things moving at once can be heard. Five can't be told apart.
+
 ## The mix
 
 Sounds aren't equally loud, so set each `volume` by what the report says of it, not by habit. It can go up to 6. "Quieter than Balance
@@ -117,6 +142,11 @@ would have it" by 6 dB is a track to turn up by about 6. Then:
 - The whole song at about -14 to -18 LUFS, with its peak under -1 dB, is loud enough.
 - Two tracks in one place: move one by an octave, play them at different times, or cut a few dB from one with `eq4`. Pan
   them apart if they're both high.
+- One reverb for everything sits better than one each. Put it on a track of its own with its `mix` at 1, and send to it:
+  `host.add("Room", "Return"):device("reverb").mix = 1`, then `pad:send("Room", -12)`. Leave the bass and the kick out of
+  it.
+- Tracks that are one thing, such as all the drums, can go in a group: `host.add("Rhythm", "Group")`, then
+  `drums.group = "Rhythm"`. The group has a volume and effects for all of them.
 - Too loud, or over 0 dB: turn the tracks down until it isn't. Only then put a `limiter` last on the Master: with one
   there the peak always looks right.
 - Tracks that are meant to blend, such as layers of a pad, will always be said to be in one place. Leave those. It

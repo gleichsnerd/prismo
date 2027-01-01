@@ -14,6 +14,7 @@
 pub mod code;
 mod inside;
 pub mod reference;
+mod routing;
 pub mod suggest;
 mod trouble;
 
@@ -26,6 +27,7 @@ use std::time::{Duration, Instant};
 use mlua::{Error, Function, HookTriggers, Lua, LuaOptions, StdLib, Table, Value, VmState};
 
 pub use inside::{ClipInfo, EffectInfo, Inside, Kept, Knob, LookIn, NoteInfo};
+pub use routing::{Control, Line, Meter, MotionInfo, Point, SendInfo, put_meter};
 pub use trouble::Trouble;
 use trouble::{line_now, listed, near};
 
@@ -80,6 +82,26 @@ pub enum Call {
     /// the track it listens to
     ListensTo(i64, Option<String>),
     RemoveEffect(i64),
+    /// a time signature, from a bar on
+    Meter(Meter),
+    /// the group a track's in, or none
+    Group(String, Option<String>),
+    /// how much of a track goes to a shared effect, in dB, and whether that's before its own volume
+    Send(String, String, f32, bool),
+    Unsend(String, String),
+    /// a control's line along the song, in place of any it had; with no points, it has none
+    Automate(String, Line),
+    /// something that moves controls: its track, kind and the number it goes by
+    Motion(String, String, i64),
+    MotionKnob(i64, String, f32),
+    MotionName(i64, String),
+    MotionOn(i64, bool),
+    MotionFollows(i64, Option<String>),
+    MotionSteps(i64, Vec<f32>),
+    MotionShape(i64, String),
+    /// have it move a control so far each way, or not at all (0)
+    Move(i64, Control, f32),
+    RemoveMotion(i64),
     Command(String),
     Marker(String, f64),
     Play,
@@ -148,6 +170,8 @@ pub struct Names {
     /// What a device is called, and its knobs as they are when it's added.
     pub effect_name: Option<fn(&str) -> Option<String>>,
     pub knobs: Option<fn(&str) -> Vec<Knob>>,
+    /// Each kind of motion there is, as it's added.
+    pub motions: Vec<MotionInfo>,
 }
 
 /// A parameter scripts can set on a patch.
@@ -178,6 +202,7 @@ struct State {
     seed: u32,
     /// What's in the tracks that have been looked in.
     seen: inside::Seen,
+    meters: Vec<Meter>,
 }
 
 impl State {
@@ -225,10 +250,15 @@ impl Runtime {
         // Only what can't reach files or programs. (Of `os`, the prelude keeps the clock and the date.)
         let libs = StdLib::COROUTINE | StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH | StdLib::OS;
         let lua = Lua::new_with(libs, LuaOptions::default()).expect("Lua starts");
-        let state = Rc::new(RefCell::new(State { seed: 0x2545F491, ..State::default() }));
+        let state = Rc::new(RefCell::new(State {
+            seed: 0x2545F491,
+            meters: vec![Meter { bar: 1, num: 4, den: 4 }],
+            ..State::default()
+        }));
         let until = Rc::new(Cell::new(None));
         Self::bind(&lua, &state).expect("Wish's primitives bind");
         inside::bind(&lua, &state).expect("Wish's primitives bind");
+        routing::bind(&lua, &state).expect("Wish's primitives bind");
         Self::bind_trouble(&lua, &state, &until).expect("Wish's primitives bind");
         lua.load(include_str!("prelude.lua")).set_name("=prelude").exec().expect("Wish's prelude loads");
         // What never ends is stopped.
@@ -727,6 +757,11 @@ fn b(v: &Value) -> bool {
     !matches!(v, Value::Nil | Value::Boolean(false))
 }
 
+fn control(v: &Value) -> Result<Control, String> {
+    let Value::Table(t) = v else { return Err("expected a control".into()) };
+    routing::control_of(t).map_err(|e| e.to_string())
+}
+
 fn to_call(a: &[Value]) -> Result<Call, String> {
     let get = |i: usize| a.get(i).cloned().unwrap_or(Value::Nil);
     Ok(match s(&get(0))?.as_str() {
@@ -773,6 +808,26 @@ fn to_call(a: &[Value]) -> Result<Call, String> {
         "effect_part" => Call::EffectPart(id(&get(1))?, n(&get(2)).ok().map(|p| p as u8)),
         "listens_to" => Call::ListensTo(id(&get(1))?, s(&get(2)).ok()),
         "remove_effect" => Call::RemoveEffect(id(&get(1))?),
+        "meter" => Call::Meter(Meter { bar: n(&get(1))? as u32, num: n(&get(2))? as u32, den: n(&get(3))? as u32 }),
+        "group" => Call::Group(s(&get(1))?, s(&get(2)).ok()),
+        "send" => Call::Send(s(&get(1))?, s(&get(2))?, n(&get(3))? as f32, b(&get(4))),
+        "unsend" => Call::Unsend(s(&get(1))?, s(&get(2))?),
+        "automate" => {
+            let line = Line { control: control(&get(2))?, points: routing::points_of(&get(3)), on: b(&get(4)) };
+            Call::Automate(s(&get(1))?, line)
+        }
+        "motion" => Call::Motion(s(&get(1))?, s(&get(2))?, id(&get(3))?),
+        "motion_knob" => Call::MotionKnob(id(&get(1))?, s(&get(2))?, n(&get(3))? as f32),
+        "motion_name" => Call::MotionName(id(&get(1))?, s(&get(2))?),
+        "motion_on" => Call::MotionOn(id(&get(1))?, b(&get(2))),
+        "motion_follows" => Call::MotionFollows(id(&get(1))?, s(&get(2)).ok()),
+        "motion_steps" => {
+            let Value::Table(t) = get(2) else { return Err("expected a list".into()) };
+            Call::MotionSteps(id(&get(1))?, t.sequence_values::<f32>().flatten().collect())
+        }
+        "motion_shape" => Call::MotionShape(id(&get(1))?, s(&get(2))?),
+        "move" => Call::Move(id(&get(1))?, control(&get(2))?, n(&get(3))? as f32),
+        "remove_motion" => Call::RemoveMotion(id(&get(1))?),
         "command" => Call::Command(s(&get(1))?),
         "marker" => Call::Marker(s(&get(1))?, n(&get(2))?),
         "play" => Call::Play,

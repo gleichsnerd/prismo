@@ -120,6 +120,15 @@ pub struct Slot {
     pub audible: bool,
 }
 
+impl Slot {
+    /// How many things move a control of its instrument.
+    pub fn movers(&self, index: usize) -> usize {
+        let lanes = self.lanes.iter().map(|(_, m)| m);
+        let all = lanes.chain(self.carries.iter().map(|c| &c.moves)).chain(self.mods.iter().map(|r| &r.moves));
+        all.filter(|m| **m == Moves::Instrument(index)).count()
+    }
+}
+
 /// One thing a bus adds in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pull {

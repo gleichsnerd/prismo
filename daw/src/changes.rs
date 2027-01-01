@@ -19,7 +19,14 @@ pub fn between(was: &Set, is: &Set) -> Vec<String> {
         all.push(format!("The tempo is {}, from {}", num(is.tempo), num(was.tempo)));
     }
     if was.beats_per_bar != is.beats_per_bar || was.meters != is.meters {
-        all.push("The time signature changed".into());
+        let all_of = |s: &Set| {
+            let one = |m: &wish::Meter| match m.bar {
+                1 => format!("{}/{}", m.num, m.den),
+                bar => format!("{}/{} from bar {bar}", m.num, m.den),
+            };
+            crate::script::routing::meters(s).iter().map(one).collect::<Vec<_>>().join(", ")
+        };
+        all.push(format!("The time signature is {}, from {}", all_of(is), all_of(was)));
     }
     if was.tempo_changes != is.tempo_changes {
         all.push("The changes of tempo along the song changed".into());
@@ -128,12 +135,9 @@ fn track(was: &Track, is: &Track, before: &Set, now: &Set, all: &mut Vec<String>
     for c in was.clips.iter().filter(|c| is.clips.iter().all(|x| x.id != c.id)) {
         say(format!("removed the clip {} at {}", c.name, at(before, c.start)));
     }
+    crate::script::routing::between(was, is, before, now).into_iter().for_each(&mut say);
     for (same, what) in [
-        (was.sends == is.sends, "what it sends to shared effects changed"),
-        (was.automation == is.automation, "its automation changed"),
-        (was.mods == is.mods, "what moves its knobs changed"),
         (was.note_fx == is.note_fx, "what its notes go through changed"),
-        (was.output == is.output, "it goes through another track"),
         (was.slots == is.slots, "its clips in the grid changed"),
     ] {
         if !same {

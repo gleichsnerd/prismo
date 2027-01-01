@@ -22,6 +22,8 @@ use crate::audio::Shared;
 use crate::devices::DeviceSpec;
 use crate::model::{Clip, Device, Instrument, Kind, MOST_SHIFT, Marker, Note, Set, Touch, Track};
 
+pub(crate) mod routing;
+
 /// What the script thread sends the player: notes and parameter moves at beats.
 #[derive(Clone, Copy, Debug)]
 pub enum Played {
@@ -109,6 +111,7 @@ pub fn runtime() -> Runtime {
         devices: crate::devices::all().iter().map(|d| d.kind.to_string()).collect(),
         effect_name: Some(|kind| crate::devices::spec(kind).map(|s| s.name.to_string())),
         knobs: Some(|kind| crate::devices::spec(kind).map(|s| knobs(s, &s.defaults())).unwrap_or_default()),
+        motions: routing::kinds(),
     });
     w
 }
@@ -207,6 +210,7 @@ fn look_in(set: Arc<Set>) -> LookIn {
         Inside {
             effects: t.devices.iter().map(|d| effect_info(&set, d)).collect(),
             clips: t.clips.iter().map(clip_info).collect(),
+            ..routing::inside(&set, t)
         }
     })
 }
@@ -214,6 +218,7 @@ fn look_in(set: Arc<Set>) -> LookIn {
 /// Tell a script what's in the song.
 pub fn show(w: &mut Runtime, set: Arc<Set>) {
     w.set_tracks(tracks(&set));
+    w.set_meters(routing::meters(&set));
     w.set_look_in(look_in(set));
 }
 
@@ -505,19 +510,20 @@ pub fn note_key(name: &str) -> Option<u8> {
 /// written as Wish, so they're named in comments.
 pub fn describe(set: &Set) -> Vec<(String, String)> {
     let mut parts: Vec<(String, String)> = Vec::new();
-    let q = |s: &str| format!("{s:?}");
-    let num = |x: f64| {
-        let s = format!("{x:.4}");
-        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    let q = quoted;
+    // One name for each effect in turn, that no track has. And for what moves them.
+    let free = |name: &str| {
+        let mut name = name.to_string();
+        while set.tracks.iter().any(|t| ident(&t.name) == name) {
+            name.push('_');
+        }
+        name
     };
-    // One name for each effect in turn, that no track has.
-    let mut effect = "effect".to_string();
-    while set.tracks.iter().any(|t| ident(&t.name) == effect) {
-        effect.push('_');
-    }
+    let (effect, motion) = (free("effect"), free("motion"));
     // The set
-    let mut head =
-        format!("-- {} · {:.0} BPM · {}/4\nseq.tempo({})\n", set.name, set.tempo, set.beats_per_bar, num(set.tempo));
+    let (beats, of) = crate::time::meter_at_bar(set, 0);
+    let mut head = format!("-- {} · {:.0} BPM · {beats}/{of}\nseq.tempo({})\n", set.name, set.tempo, num(set.tempo));
+    head.push_str(&routing::meters_written(set));
     for t in &set.tracks {
         let what = match t.kind {
             Kind::Instrument => crate::ui::written(&t.instrument),
@@ -535,6 +541,10 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
             head.push_str(&format!("\n{}.shift = {}", ident(&t.name), num(t.shift as f64)));
         }
         head.push('\n');
+        // (A group's before what's in it.)
+        if let Some(g) = t.output.and_then(|g| set.track(g)) {
+            head.push_str(&format!("{}.group = {}\n", ident(&t.name), q(&g.name)));
+        }
         if t.kind == Kind::Instrument && !matches!(t.instrument, Instrument::Plugin { .. }) {
             for (id, v) in t.instrument.values() {
                 head.push_str(&format!("{}:set({}, {})\n", ident(&t.name), q(id), num(*v as f64)));
@@ -563,6 +573,11 @@ pub fn describe(set: &Set) -> Vec<(String, String)> {
                 head.push_str(&format!("host.track({of}):devices()[{}].listens_to = {}\n", i + 1, q(&to.name)));
             }
         }
+    }
+    // And what goes to them, and moves.
+    for t in set.all_tracks() {
+        let of = if t.kind == Kind::Master { "host.track(\"Master\")".into() } else { ident(&t.name) };
+        head.push_str(&routing::written(set, t, &of, &motion));
     }
     for m in &set.markers {
         head.push_str(&format!("host.marker({}, {})\n", q(&m.name), num(m.beat)));
@@ -685,7 +700,6 @@ fn left_out(set: &Set) -> Vec<String> {
     };
     let song = [
         (!set.tempo_changes.is_empty(), "changes of tempo"),
-        (!set.meters.is_empty(), "changes of time signature"),
         (set.swing != 0.0, "swing"),
         (set.tuning.is_some(), "tuning"),
     ];
@@ -693,10 +707,6 @@ fn left_out(set: &Set) -> Vec<String> {
     for t in set.all_tracks() {
         let in_clips = |f: &dyn Fn(&Clip) -> bool| t.clips.iter().any(f);
         let has = [
-            (!t.sends.is_empty(), "sends"),
-            (!t.automation.is_empty(), "automation"),
-            (!t.mods.is_empty(), "motion"),
-            (t.output.is_some(), "the group it's in"),
             (t.hears.is_some(), "the track it plays along with"),
             (!t.note_fx.is_empty(), "what its notes go through"),
             (!t.slots.is_empty(), "clips in the grid"),
@@ -721,6 +731,35 @@ fn left_out(set: &Set) -> Vec<String> {
     all
 }
 
+/// Some text in quotes, as Lua reads it.
+fn quoted(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r"))
+}
+
+fn num(x: f64) -> String {
+    let s = format!("{x:.4}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// A line's points as a list, a few to a row if there are many. `choices`: what its control can be, if it's one of
+/// several things.
+fn written_points(l: &wish::Line, choices: &[String]) -> String {
+    let point = |p: &wish::Point| {
+        let value = choices.get(p.value as usize).map_or(p.value.to_string(), |c| quoted(c));
+        match p.bend {
+            0.0 => format!("{{{}, {value}}}", num(p.beat)),
+            bend => format!("{{{}, {value}, {bend}}}", num(p.beat)),
+        }
+    };
+    let off = if l.on { "" } else { "on = false, " };
+    let all: Vec<String> = l.points.iter().map(point).collect();
+    if all.len() <= 8 {
+        return format!("{{{off}{}}}", all.join(", "));
+    }
+    let rows: Vec<String> = all.chunks(8).map(|r| format!("  {},", r.join(", "))).collect();
+    format!("{{{off}\n{}\n}}", rows.join("\n"))
+}
+
 /// A track's name as a Lua variable.
 fn ident(name: &str) -> String {
     let mut s: String = name.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
@@ -740,10 +779,17 @@ pub type Made = HashMap<i64, u64>;
 /// Those of what these calls asked for. (0: it couldn't be made.)
 pub fn newly_made(calls: &[Call], made: &Made) -> Vec<(i64, u64)> {
     let id = |c: &Call| match c {
-        Call::Device(_, _, id) | Call::Clip(.., id) => Some((*id, made.get(id).copied().unwrap_or(0))),
+        Call::Device(_, _, id) | Call::Clip(.., id) | Call::Motion(_, _, id) => {
+            Some((*id, made.get(id).copied().unwrap_or(0)))
+        }
         _ => None,
     };
     calls.iter().filter_map(id).collect()
+}
+
+/// The app's number for something a script has one for.
+fn real(id: i64, made: &Made) -> u64 {
+    u64::try_from(id).ok().or(made.get(&id).copied()).unwrap_or(0)
 }
 
 /// Turn a knob, as a script says it.
@@ -783,7 +829,6 @@ fn may_load(set: &Set, label: &str) -> bool {
 pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
     let mut problems = Vec::new();
     let id_of = |set: &Set, name: &str| set.tracks.iter().find(|t| t.name == name).map(|t| t.id);
-    let real = |id: i64, made: &Made| u64::try_from(id).ok().or(made.get(&id).copied()).unwrap_or(0);
     let master = |n: &str| (n == "Master").then_some(crate::model::MASTER);
     for c in calls {
         match c {
@@ -964,6 +1009,7 @@ pub fn apply(set: &mut Set, calls: &[Call], made: &mut Made) -> Vec<String> {
                 set.markers.sort_by(|a, b| a.beat.total_cmp(&b.beat));
             }
             Call::Command(_) | Call::Play | Call::Stop => {}
+            c => problems.extend(routing::apply(set, c, made).err()),
         }
     }
     problems
@@ -1027,7 +1073,8 @@ pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<Said>
     log.extend(w.take_log());
     let moved = |e: &wish::Event| matches!(e, wish::Event::Param { .. });
     if events.iter().any(moved) {
-        let why = "What t:set and t:ramp do is only heard while a loop's playing. It isn't in the clips made of it";
+        let why = "What t:set and t:ramp do is only heard while a loop's playing. It isn't in the clips made of it. \
+                   track:automate is for what's to stay in the song";
         log.push(Said::Words(why.into()));
     }
     let mut by_track: HashMap<u64, Vec<Note>> = HashMap::new();
@@ -1307,15 +1354,9 @@ mod tests {
         assert!(back.tracks.iter().any(|t| t.name == "Bass" && t.solo));
         // And what can't be is said, in a comment.
         assert!(!src.contains("This isn't all"), "{src}");
-        s.tracks[0].automation.push(crate::model::Lane {
-            target: crate::model::Target::Volume,
-            points: vec![],
-            on: true,
-        });
         s.swing = 0.5;
         let src = written(&s);
-        assert!(src.contains(&format!("--   {}: automation", s.tracks[0].name)), "{src}");
-        assert!(src.contains("--   The song: swing"));
+        assert!(src.contains("--   The song: swing"), "{src}");
     }
 
     #[test]

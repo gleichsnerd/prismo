@@ -358,7 +358,6 @@ impl App {
     }
 
     fn unroute_modulator(&mut self, track: u64, m: u64, i: usize) {
-        let ids = self.mod_inst_ids(track, m, Some(i));
         self.edit(|s| {
             if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m))
                 && i < x.routes.len()
@@ -366,28 +365,23 @@ impl App {
                 x.routes.remove(i);
             }
         });
-        self.settle(track, ids);
     }
 
     fn toggle_modulator(&mut self, track: u64, m: u64) {
-        let ids = self.mod_inst_ids(track, m, None);
         self.edit(|s| {
             if let Some(x) = s.track_mut(track).and_then(|t| t.mods.iter_mut().find(|x| x.id == m)) {
                 x.on = !x.on;
             }
         });
-        self.settle(track, ids);
     }
 
     fn remove_modulator(&mut self, track: u64, m: u64) {
-        let ids = self.mod_inst_ids(track, m, None);
         self.edit(|s| {
             if let Some(t) = s.track_mut(track) {
                 t.mods.retain(|x| x.id != m);
                 t.automation.retain(|l| l.target != Target::Knob { knob: m });
             }
         });
-        self.settle(track, ids);
     }
 
     fn show_lane(&mut self, id: u64, label: String) -> Task<Message> {
