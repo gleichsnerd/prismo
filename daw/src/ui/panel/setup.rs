@@ -136,6 +136,7 @@ impl App {
             small("New", false, VIOLET(), Message::New),
             small("Open…", false, VIOLET(), Message::Open),
             small("Save as…", false, VIOLET(), Message::SaveAs),
+            small("Save a copy without history…", false, VIOLET(), Message::SaveBare),
             small("Save with all its sounds", false, VIOLET(), Message::Collect),
         ]
         .spacing(6);

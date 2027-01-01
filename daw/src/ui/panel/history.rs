@@ -52,25 +52,33 @@ impl App {
             );
         }
         let mut vers = column![dim("Saved versions")].spacing(3);
-        match &self.path {
-            None => vers = vers.push(dim("Save the project, and each save is kept here.")),
-            Some(p) => {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                for (f, t) in versions(p) {
-                    vers = vers.push(
-                        row![
-                            small("Open", false, VIOLET(), Message::OpenPath(f.clone())),
-                            text(ago(now.saturating_sub(t))).size(11).font(SANS),
-                        ]
-                        .spacing(6)
-                        .align_y(Alignment::Center),
-                    );
-                }
-            }
+        let saved = self.versions.list();
+        if saved.is_empty() {
+            vers = vers.push(dim("Each save is kept here, in the song's own file, to go back to."));
         }
-        row![section(steps).width(Fill), section(vers).width(320),].spacing(4).into()
+        let now = now_secs();
+        for (i, v) in saved.iter().enumerate().rev() {
+            let name = self
+                .written_or(format!("version {}", v.when), "Name this version", "Name it", &v.name, move |n| {
+                    Message::NameVersion(i, n)
+                })
+                .size(11)
+                .width(Fill)
+                .padding([2, 4]);
+            let when = ago(now.saturating_sub(v.when));
+            vers = vers.push(
+                row![
+                    small("Go back", false, VIOLET(), Message::BackToVersion(i)),
+                    name,
+                    dim(if v.agent { format!("{when}, by an agent") } else { when }),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+        }
+        if !saved.is_empty() {
+            vers = vers.push(row![small("Save a copy without history…", false, MINT(), Message::SaveBare)]);
+        }
+        row![section(steps).width(Fill), section(vers).width(360),].spacing(4).into()
     }
 }

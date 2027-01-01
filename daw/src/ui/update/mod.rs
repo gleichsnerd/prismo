@@ -507,6 +507,10 @@ fn area(message: &Message) -> Area {
         | M::FilmGone => Area::Films,
         M::UndoTo(..)
         | M::RedoTo(..)
+        | M::BackToVersion(..)
+        | M::NameVersion(..)
+        | M::SaveBare
+        | M::SavedBare(..)
         | M::Undo
         | M::Redo
         | M::OpenPath(..)

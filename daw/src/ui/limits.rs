@@ -107,7 +107,7 @@ pub(super) fn may(message: &Message) -> Option<Result<(), &'static str>> {
         | M::FindSound
         | M::FindRecording => Ok(()),
         M::Undo | M::Redo => Err("Undo and redo are requests of their own, and not for a script"),
-        M::Save | M::SaveAs | M::Collect | M::SaveWish(..) | M::KeepSound(..) => {
+        M::Save | M::SaveAs | M::SaveBare | M::Collect | M::SaveWish(..) | M::KeepSound(..) => {
             Err("Saving is left to whoever's song it is. With no window, the request save writes a new file")
         }
         M::New | M::Open | M::WishOpen | M::ShowHome | M::Close(..) => {

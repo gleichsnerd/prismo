@@ -214,6 +214,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "TogglePunch" | "PunchSet" => "Change where recording happens",
         "Tuning" | "TuningRead" | "TuningRoot" => "Change the tuning",
         "UseScript" | "UseWish" | "Lesson" | "WishFile" | "ReplRun" => "Bring in some code",
+        "BackToVersion" => "Go back to a version",
         "Undo" | "UndoTo" => "Undo",
         "UseFx" | "PresetLoad" => "Use a saved effect",
         "UseInstrument" => "Change a track's sound",

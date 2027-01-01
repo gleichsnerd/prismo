@@ -15,6 +15,7 @@ from pathlib import Path
 import effects
 import kits
 import models
+import past
 import tables
 import tapes
 from prismo_set import DUCK_BY, DUCK_FROM, ECHO, RECORDINGS, ROOM, SHELF, SILENT, VERSION
@@ -317,5 +318,10 @@ def save(desk, path) -> tuple:
         except (FileNotFoundError, ValueError):  # it's gone, or damaged: the set says where it was
             return str(f)
     doc, lost, _files = build(desk, RECORDINGS, lambda f: tapes.bring(f, path.parent / RECORDINGS).name, shelve)
+    history = past.of(desk.past_dir, desk.past)
+    if history:
+        doc["history"] = history
+    elif desk.past:
+        lost = [*lost, "its history"]
     path.write_text(json.dumps(doc))
     return path, lost

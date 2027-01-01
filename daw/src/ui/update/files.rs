@@ -34,6 +34,17 @@ impl App {
             Message::ExportTo(None) => {}
             Message::ExportTo(Some(p)) => return self.export_to(p),
             Message::ShowSong => self.show_song_file(),
+            Message::BackToVersion(i) => return self.back_to_version(i),
+            Message::NameVersion(i, name) => {
+                // It's in the file once that's saved.
+                if self.versions.name(i, &name) {
+                    self.dirty = true;
+                    self.status = "Named. Save to keep the name".into();
+                }
+            }
+            Message::SaveBare => return self.save_bare(),
+            Message::SavedBare(None) => {}
+            Message::SavedBare(Some(p)) => self.write_bare(project_path(p)),
             Message::Undo => return self.undo_step(),
             Message::Redo => return self.redo_step(),
             Message::New => self.new_song(),
@@ -179,22 +190,27 @@ impl App {
     }
 
     fn use_opened(&mut self, path: PathBuf, text: &str) -> Task<Message> {
-        match Set::from_json(text) {
-            Ok(s) => {
+        match crate::model::open(text) {
+            Ok((s, mut past)) => {
                 remember(&path);
-                let had = self.dirty;
+                if past.versions.list().is_empty() {
+                    past.versions = versions_beside(&path);
+                }
+                let (had, more) = (self.dirty, !past.undo.is_empty());
                 let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
                 let backup = backup_of(&path);
                 self.newer = (when(&backup) > when(&path)).then_some(backup);
                 self.home = false;
-                self.swap_song(s, Some(path));
+                self.swap_song_and_past(s, Some(path), past);
                 self.dirty = false;
                 self.shown.clear();
                 self.pool.sounds.clear();
                 self.pool.variants.clear();
                 self.after_history();
                 self.show_start();
-                self.status = if had {
+                self.status = if had && more {
+                    "Opened. What you had before is in History, under what was done to this one".into()
+                } else if had {
                     format!("Opened. Undo ({}) brings back what you had", tips::keys("Cmd+Z"))
                 } else {
                     "Opened".into()
@@ -255,13 +271,14 @@ impl App {
         }
         // A damaged song opens as it was at the last save that can be read.
         if Set::from_json(&text).is_err_and(|e| !e.contains("newer than")) {
-            let good = versions(&p).into_iter().find_map(|(v, at)| {
-                std::fs::read_to_string(v).ok().filter(|t| Set::from_json(t).is_ok()).map(|t| (t, at))
+            let good = crate::model::salvage(&text).map(|(s, at)| (s.to_json(), at)).or_else(|| {
+                versions(&p).into_iter().find_map(|(v, at)| {
+                    std::fs::read_to_string(v).ok().filter(|t| Set::from_json(t).is_ok()).map(|t| (t, at))
+                })
             });
             if let Some((t, at)) = good {
                 let task = self.update(Message::Opened(Some((p, t))));
-                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-                let ago = panel::ago(now.map(|d| d.as_secs()).unwrap_or(at).saturating_sub(at));
+                let ago = panel::ago(now_secs().saturating_sub(at));
                 self.status = format!("The file was damaged, so this is the last good save ({ago}). Save to keep it");
                 self.dirty = true;
                 return task;
@@ -425,6 +442,49 @@ impl App {
         }
     }
 
+    /// The song as it was at one of its saves, which is a step like any other.
+    fn back_to_version(&mut self, i: usize) -> Task<Message> {
+        let Some(mut s) = self.versions.song(i) else {
+            self.status = "That version can't be read".into();
+            return Task::none();
+        };
+        // Nothing that's made from here on has a number that's been used.
+        s.next_id = s.next_id.max(self.set.next_id);
+        self.end_loop();
+        self.capture_states();
+        let was = self.set.sounds.clone();
+        self.edit(|x| *x = s);
+        self.after_history();
+        self.status =
+            format!("This is how it was then. Undo ({}) brings back what you had, and Save keeps this", tips::keys("Cmd+Z"));
+        self.sounds_since(&was)
+    }
+
+    fn save_bare(&mut self) -> Task<Message> {
+        let name = format!("{} copy.prismo", file_safe(&self.set.name));
+        Task::perform(
+            async move {
+                let f = rfd::AsyncFileDialog::new().set_file_name(name).add_filter("Prismo project", &["prismo"]);
+                f.save_file().await.map(|f| f.path().to_path_buf())
+            },
+            Message::SavedBare,
+        )
+    }
+
+    /// A copy to send to somebody, with nothing of what came before. This one's still the one that's open.
+    fn write_bare(&mut self, p: PathBuf) {
+        let whole = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        if self.path.as_ref().is_some_and(|own| whole(own) == whole(&p)) {
+            self.status = "That's this song's own file, and it would lose its history. Give the copy another name".into();
+            return;
+        }
+        self.capture_states();
+        match write_whole(&p, &self.song_for(&p).to_json()) {
+            Ok(()) => self.made_file("Saved a copy without its history", p),
+            Err(e) => self.status = format!("Couldn't save it: {e}"),
+        }
+    }
+
     fn undo_step(&mut self) -> Task<Message> {
         self.step_done();
         let what = with(self.history.names().next(), self.history.done_to().next());
@@ -436,13 +496,17 @@ impl App {
         self.capture_all_compared();
         if let Some(s) = self.history.undo(&self.to_keep(self.set.clone())) {
             let seen = self.notes_seen();
-            self.set = s;
+            let was = std::mem::replace(&mut self.set, s).sounds;
             self.dirty = true;
             self.after_history();
             self.follow_notes(seen);
-            if self.history.undid_to(&mut self.path) {
+            if self.history.undid_to(&mut self.path, &mut self.versions) {
                 return self.back_in_song();
             }
+            return self.sounds_since(&was);
+        }
+        if what.is_some() {
+            self.status = "What came before that can't be read from the file, so it stops here".into();
         }
 
         Task::none()
@@ -459,13 +523,17 @@ impl App {
         self.capture_all_compared();
         if let Some(s) = self.history.redo(&self.to_keep(self.set.clone())) {
             let seen = self.notes_seen();
-            self.set = s;
+            let was = std::mem::replace(&mut self.set, s).sounds;
             self.dirty = true;
             self.after_history();
             self.follow_notes(seen);
-            if self.history.redid_to(&mut self.path) {
+            if self.history.redid_to(&mut self.path, &mut self.versions) {
                 return self.back_in_song();
             }
+            return self.sounds_since(&was);
+        }
+        if what.is_some() {
+            self.status = "What came before that can't be read from the file, so it stops here".into();
         }
 
         Task::none()

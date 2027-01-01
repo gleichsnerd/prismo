@@ -279,6 +279,9 @@ pub enum Message {
     /// Undo this many steps.
     UndoTo(usize),
     RedoTo(usize),
+    /// The song as it was at one of its saves, and what that's called.
+    BackToVersion(usize),
+    NameVersion(usize, String),
     /// Open a set from its file (a recent one, a saved version).
     OpenPath(PathBuf),
     /// A set to start from: "demo", "beat", "band", "live".
@@ -670,6 +673,9 @@ pub enum Message {
     Opened(Option<(PathBuf, String)>),
     Save,
     SaveAs,
+    /// A copy without what came before, and where it goes.
+    SaveBare,
+    SavedBare(Option<PathBuf>),
     Saved(Option<PathBuf>),
     Bounce,
     /// Where to, and whether it was too loud to fit.

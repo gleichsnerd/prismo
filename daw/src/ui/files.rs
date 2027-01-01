@@ -25,26 +25,29 @@ pub(super) fn remember(p: &Path) {
     let _ = std::fs::write(data_dir().join("recent.json"), serde_json::to_string(&list).unwrap_or_default());
 }
 
-/// Each save also kept as a version beside the set (the last 20), in "<set>.versions/".
-pub(super) fn keep_version(p: &Path, json: &str) {
-    let Some(dir) = versions_dir(p) else { return };
-    let _ = std::fs::create_dir_all(&dir);
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let _ = std::fs::write(dir.join(format!("{stamp}.prismo")), json);
-    let mut all = versions(p);
-    while all.len() > 20 {
-        if let Some((old, _)) = all.pop() {
-            let _ = std::fs::remove_file(old);
-        }
-    }
-}
-
 pub(super) fn versions_dir(p: &Path) -> Option<PathBuf> {
     let name = p.file_name()?.to_string_lossy().into_owned();
     Some(p.with_file_name(format!("{name}.versions")))
 }
 
-/// A set's saved versions, the latest first, with when (seconds since 1970).
+/// Seconds since 1970.
+pub(super) fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// The versions an older Prismo kept beside a song, to be kept in it from now on.
+pub(super) fn versions_beside(p: &Path) -> Versions {
+    let mut all = Versions::default();
+    for (v, when) in versions(p).into_iter().rev() {
+        if let Some(s) = std::fs::read_to_string(v).ok().and_then(|t| Set::from_json(&t).ok()) {
+            all.add(&s, when, false);
+        }
+    }
+    all
+}
+
+/// The versions an older Prismo kept beside a set, in "<set>.versions/", the latest first, with when (seconds since
+/// 1970).
 pub fn versions(p: &Path) -> Vec<(PathBuf, u64)> {
     let Some(dir) = versions_dir(p) else { return vec![] };
     let mut v: Vec<(PathBuf, u64)> = std::fs::read_dir(dir)
@@ -265,6 +268,11 @@ pub(crate) fn library_dir() -> PathBuf {
 impl App {
     /// Put another song in this one's place. Undo leads back to this one, and to its file.
     pub(super) fn swap_song(&mut self, song: Set, file: Option<PathBuf>) {
+        self.swap_song_and_past(song, file, Past::default());
+    }
+
+    /// The same, with what came before it: that's undone first, and then there's the way back to this one.
+    pub(super) fn swap_song_and_past(&mut self, song: Set, file: Option<PathBuf>, past: Past) {
         self.end_loop();
         self.ways.forget();
         self.agent_forgets();
@@ -272,10 +280,15 @@ impl App {
         // What's backed up is the last one's.
         (self.kept, self.backed) = (false, None);
         self.edit(|s| *s = song);
-        let from = std::mem::replace(&mut self.path, file);
-        if self.set != was {
+        let from = Home {
+            file: std::mem::replace(&mut self.path, file),
+            versions: std::mem::replace(&mut self.versions, past.versions),
+        };
+        let stepped = self.set != was;
+        if stepped {
             self.history.was_in(from);
         }
+        self.history.take_up(past.undo, past.redo, stepped);
     }
 
     /// Undo or redo led to another song: its sounds are to be loaded again, and what was said
@@ -288,6 +301,19 @@ impl App {
         self.pool.sounds.clear();
         self.pool.variants.clear();
         self.load_sounds()
+    }
+
+    /// Undo, redo or an earlier version may have sounds this one hadn't, or others by the same numbers.
+    pub(super) fn sounds_since(&mut self, was: &[Sound]) -> Task<Message> {
+        let other = |id: &u64| {
+            let path = |all: &[Sound]| all.iter().find(|s| s.id == *id).map(|s| s.path.clone());
+            path(was).zip(path(&self.set.sounds)).is_some_and(|(a, b)| a != b)
+        };
+        let others: Vec<u64> = self.pool.sounds.keys().filter(|id| other(id)).copied().collect();
+        self.pool.sounds.retain(|id, _| !others.contains(id));
+        self.pool.variants.retain(|v, _| !others.contains(&v.sound));
+        let new = |s: &Sound| !self.pool.sounds.contains_key(&s.id) && !was.contains(s);
+        if self.set.sounds.iter().any(new) { self.load_sounds() } else { Task::none() }
     }
 
     /// Every plugin's state into the set (as saved, not as an edit).
@@ -386,13 +412,29 @@ impl App {
         Some((p.clone(), age(&p)?, false))
     }
 
+    /// The song, for a file that may be in another folder: a recording beside this one is written without its folder.
+    pub(super) fn song_for(&self, to: &Path) -> Set {
+        let whole = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+        let mut song = self.kept();
+        let from = self.path.as_deref().and_then(Path::parent).map(whole);
+        if let Some(from) = from.filter(|f| Some(f) != to.parent().map(whole).as_ref()) {
+            for s in &mut song.sounds {
+                s.path = resolve(&from, &s.path).to_string_lossy().into_owned();
+            }
+        }
+        song
+    }
+
     pub(super) fn write(&mut self, p: PathBuf) {
         self.capture_states();
-        let song = self.to_keep(self.set.clone()).to_json();
-        match write_whole(&p, &song) {
+        let song = self.kept();
+        let mut versions = self.versions.clone();
+        versions.add(&song, now_secs(), false);
+        let steps = self.history.packed(&song);
+        match write_whole(&p, &crate::model::written(&song, &versions, &steps)) {
             Ok(()) => {
                 remember(&p);
-                keep_version(&p, &song);
+                self.versions = versions;
                 self.status = format!("Saved {}", file_name(&p));
                 // Once it's saved, a backup would only confuse. One of another song, that was lost, is let be.
                 match self.path {
@@ -559,8 +601,20 @@ impl App {
         now: &str,
         done: impl Fn(String) -> Message,
     ) -> say::TextField<'a> {
+        self.written_or(which, name, "", now, done)
+    }
+
+    /// The same, with what it says while there's nothing in it.
+    pub(super) fn written_or<'a>(
+        &self,
+        which: String,
+        name: &str,
+        hint: &str,
+        now: &str,
+        done: impl Fn(String) -> Message,
+    ) -> say::TextField<'a> {
         let draft = self.draft.as_ref().filter(|d| d.0 == which).map(|d| d.1.clone());
-        let field = say::text_input("", draft.as_deref().unwrap_or(now)).named(name);
+        let field = say::text_input(hint, draft.as_deref().unwrap_or(now)).named(name);
         let field = field.on_input(move |t| Message::Draft(which.clone(), t));
         match draft {
             Some(t) => {

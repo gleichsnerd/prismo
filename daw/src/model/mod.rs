@@ -12,6 +12,8 @@ mod instrument;
 mod launch;
 mod moving;
 mod notes;
+mod past;
+mod patch;
 #[cfg(test)]
 mod tests;
 mod track;
@@ -23,6 +25,7 @@ pub use instrument::*;
 pub use launch::*;
 pub use moving::*;
 pub use notes::*;
+pub use past::*;
 pub use track::*;
 
 use serde::{Deserialize, Serialize};
@@ -660,12 +663,16 @@ impl Set {
     /// A set from JSON: newer sets than this build reads are refused, not misread; older ones
     /// come up to date.
     pub fn from_json(text: &str) -> Result<Set, String> {
-        let v: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        Set::from_value(&serde_json::from_str(text).map_err(|e| e.to_string())?)
+    }
+
+    /// One from JSON that's been read.
+    pub fn from_value(v: &serde_json::Value) -> Result<Set, String> {
         let version = v.get("version").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
         if version > FORMAT_VERSION {
             return Err(format!("this set is format {version}, newer than this Prismo reads ({FORMAT_VERSION})"));
         }
-        let mut set: Set = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        let mut set = Set::deserialize(v).map_err(|e| e.to_string())?;
         if version < 3 {
             // The built-in sounds were made as loud as each other: a song from before keeps its own.
             set.tracks.iter_mut().for_each(|t| crate::sounds::as_loud_as_before(&mut t.instrument));

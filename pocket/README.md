@@ -73,6 +73,7 @@ Every file in `app/` begins with a few lines on what it's for.
 | `models.py`, `kits.py`, `tapes.py`, `tables.py`, `akai.py`, `waves.py` | the kinds of sound a track can have, and the engine they're drawn and measured with |
 | `effects.py`, `heard.py`, `freeze.py` | the mixer's effects, how loud it all comes out, and tracks made beforehand |
 | `set_reader.py`, `set_writer.py`, `prismo_set.py` | opening a `.prismo` set, making one, and what the two agree on |
+| `past.py` | keeping a set's versions and history, which are for the DAW, until it's made a set again |
 | `flags.py`, `check.py`, `starter.py` | what's off until it's switched on, the test song, and the song it comes with |
 
 Its tests are in `tests/`, a file for each subject. `playing.py` is what they begin from: the app with a song open, and

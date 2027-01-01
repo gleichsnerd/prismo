@@ -13,6 +13,7 @@ from pathlib import Path
 import effects
 import kits
 import models
+import past
 import tables
 import tapes
 from band import PATTERNS, SYNTHS
@@ -488,4 +489,9 @@ def read(desk, path) -> list:
         raise ValueError("it isn't a set")
     r = Reader(desk, doc, path.parent)
     r.open()
+    try:
+        desk.past = past.put_by(desk.past_dir, doc.get("history"))
+    except OSError:                       # no room for it: the song's here all the same
+        desk.past = None
+        r.lost.add("its history")
     return sorted(r.lost)

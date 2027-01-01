@@ -45,6 +45,31 @@ class Daw(Playing):
             for c in t["clips"]:
                 self.assertTrue(all(0 <= n["start"] < c["length"] and n["length"] > 0 for n in c["notes"]))
 
+    def test_what_came_before_goes_along(self):
+        """A set's versions and steps aren't for here, but they're in the file again when it's made a set again."""
+        d, home = self.d, Path(self.tmp.name)
+        path, _lost = set_writer.save(d, home / "x.prismo")
+        doc = json.loads(path.read_text())
+        self.assertNotIn("history", doc)
+        before = {"saved": "eJw=", "versions": [{"when": 5, "name": "Before the é", "patch": None}], "undo": []}
+        path.write_text(json.dumps({**doc, "history": before}))
+        self.assertEqual(set_reader.read(d, path), [])
+        self.app.save("Carried on")
+        path.unlink()                                                    # the set it was needn't be there any more
+        set_reader.read(d, set_writer.save(d, home / "other.prismo")[0])
+        again = json.loads(set_writer.save(d, home / "y.prismo")[0].read_text())
+        self.assertEqual(again["history"], before)
+        bare = home / "bare.prismo"
+        bare.write_text(json.dumps(doc))
+        set_reader.read(d, bare)
+        self.assertNotIn("history", json.loads(set_writer.save(d, home / "z.prismo")[0].read_text()), "nor is it another song's")
+        self.app.load(self.app.projects_dir / "Carried on.json")
+        again = json.loads(set_writer.save(d, home / "y.prismo")[0].read_text())
+        self.assertEqual(again["history"], before, "it's with the song, however that's opened")
+        for f in d.past_dir.iterdir():
+            f.unlink()
+        self.assertIn("its history", set_writer.save(d, home / "y.prismo")[1])
+
     def test_the_effects_go_to_the_daw_and_back_as_they_are(self):
         d = self.d
         d.page, d.col = band.MIX, 7

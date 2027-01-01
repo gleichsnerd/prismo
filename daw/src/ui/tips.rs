@@ -78,6 +78,10 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         Undo => ("Undo", ""),
         Redo => ("Redo", ""),
         Save => ("Save the project", ""),
+        SaveBare => (
+            "A copy to send to someone: only the song as it is now, without its versions or anything to undo",
+            "",
+        ),
         SaveAs => ("Save a copy under another name", ""),
         Collect => ("Save, and copy every sound the project uses in beside it, so it can move to another computer", ""),
         Bounce | ExportOpen => ("Turn the song into an audio file: WAV, FLAC, MP3 or Ogg", ""),
@@ -524,6 +528,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
             ("Three notes, to hear whether sound comes out, and where. The song's mutes and faders don't touch it", "")
         }
         AudioLook => ("Look again for sound cards", ""),
+        BackToVersion(_) => ("Have the song as it was then. Undo brings back what you have now", ""),
         UndoTo(_) => ("Go back to before this", ""),
         RedoTo(_) => ("Go forward to after this", ""),
         New => ("A new project", ""),

@@ -564,7 +564,7 @@ impl App {
         let against = match against {
             Some(Then::Start) => self.agent.began.clone(),
             Some(Then::LastChange) => match self.history.before_last() {
-                Some(s) => Some(s.clone()),
+                Some(s) => Some(s),
                 None => return Err(Wrong::new("Nothing's been changed yet", None)),
             },
             None => None,
@@ -656,14 +656,7 @@ impl App {
         let to = project_path(to.to_path_buf());
         let whole = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
         self.capture_states();
-        let mut song = self.kept();
-        // A recording beside the song is written without its folder, and this may be another.
-        let from = self.path.as_deref().and_then(Path::parent).map(whole);
-        if let Some(from) = from.filter(|f| Some(f) != to.parent().map(whole).as_ref()) {
-            for s in &mut song.sounds {
-                s.path = resolve(&from, &s.path).to_string_lossy().into_owned();
-            }
-        }
+        let song = self.song_for(&to);
         let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(&to) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {

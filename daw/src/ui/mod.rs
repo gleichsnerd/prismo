@@ -100,8 +100,8 @@ use crate::devices::Loudness;
 use crate::edit;
 use crate::instrument::{PRISM_PATCHES, Running, SAMPLER_INSTRUMENTS};
 use crate::model::{
-    AudioPart, Clip, History, Instrument, Kind, Marker, MeterChange, Modulator, Note, Point, Route, Send, Set, Sound,
-    Source, Target, TempoChange,
+    AudioPart, Clip, History, Home, Instrument, Kind, Marker, MeterChange, Modulator, Note, Past, Point, Route, Send,
+    Set, Sound, Source, Target, TempoChange, Versions,
 };
 use crate::patterns::Harmony;
 use crate::plan::{self, Plan};
@@ -123,6 +123,8 @@ pub struct App {
     pub set: Set,
     history: History,
     pub path: Option<PathBuf>,
+    /// Its saves, each to go back to.
+    versions: Versions,
     dirty: bool,
     output: Option<Output>,
     /// What keeps time when that's nothing.
@@ -562,6 +564,7 @@ impl App {
             tempo: format!("{:.1}", set.tempo),
             set,
             history: History::default(),
+            versions: Versions::default(),
             path,
             dirty: false,
             output,
