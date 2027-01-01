@@ -40,7 +40,8 @@
   - Only what's different is kept, so files stay about the size they were. Recordings are where they always were.
   - The versions older songs have beside them, in `<song>.versions`, go into the song at its next save. Prismo leaves
     that folder alone, and you can delete it then. An older Prismo opens a song with a history, but saves it without.
-  - A song that's been changed on the handheld or by hand has that as a step to undo.
+  - A song that's been changed on the handheld or by hand has that as a step to undo. The handheld reads only the song,
+    so one with a long history opens there as fast as any, and it has all its history when it comes back.
 - Commands in a script (`host.command`, `host.play`, `host.stop`) are done in the order they're written among its other
   changes, and not before them. All a script does at once is one step in Undo, commands too.
 - Wish can change what's already in a song:

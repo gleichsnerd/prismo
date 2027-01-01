@@ -310,6 +310,12 @@ def build(desk, folder: str = RECORDINGS, place=lambda f: f.name, shelve=str) ->
 
 def save(desk, path) -> tuple:
     """Put the song in a file, with its recordings beside it: (where, [what it couldn't carry])."""
+    return ready(desk, path)()
+
+
+def ready(desk, path):
+    """The same in two halves, for when it's long: this takes the song as it is now, and what it gives back writes it,
+    which can be on another thread."""
     path = Path(path)
 
     def shelve(f):
@@ -318,10 +324,21 @@ def save(desk, path) -> tuple:
         except (FileNotFoundError, ValueError):  # it's gone, or damaged: the set says where it was
             return str(f)
     doc, lost, _files = build(desk, RECORDINGS, lambda f: tapes.bring(f, path.parent / RECORDINGS).name, shelve)
-    history = past.of(desk.past_dir, desk.past)
-    if history:
-        doc["history"] = history
-    elif desk.past:
-        lost = [*lost, "its history"]
-    path.write_text(json.dumps(doc))
-    return path, lost
+    came = desk.past_dir, desk.past, desk.past_from
+
+    def write() -> tuple:
+        before = past.find(*came)
+        part = path.with_name(f".{path.name}.part")      # what came before may be in the very file this goes over
+        try:
+            with part.open("wb") as out:
+                text = json.dumps(doc).encode()
+                if before:
+                    out.write(text[:-1] + past.MARK[:-1])
+                    past.add(out, *before)
+                else:
+                    out.write(text)
+            part.replace(path)
+        finally:
+            part.unlink(missing_ok=True)
+        return path, [*lost, "its history"] if came[1] and not before else lost
+    return write

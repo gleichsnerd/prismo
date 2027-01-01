@@ -176,6 +176,7 @@ class Desk(DeskSteps, DeskSounds, DeskDials):
         self.watch = flags.Log(app, audio, lambda: (f"{'song' if self.seq.song_mode else 'part'} {(self._now_part or 0) + 1}" if self.music.playing else "")
                            + f" {self.page} frozen {sum(bool(v.ready) for v in self.voices)}")
         self.past_dir = app.user_dir / "history"
+        self.writing = None                       # the thread that's making a set, if it's long about it
         app.project_part("desk", self.to_dict, self.load)
         app.on_frame(self.frame)
         app.on_frame(lambda: self.check and self.check.frame())
@@ -627,9 +628,16 @@ class Desk(DeskSteps, DeskSounds, DeskDials):
         return f"{NOTES[key % 12]}{key // 12 - 1}"
 
     # -- songs ------------------------------------------------------------------------------------------------------------------------
+    def tidy(self) -> None:
+        """Delete what's kept of sets' histories that no song needs, once it's quiet after the opening."""
+        t = threading.Timer(30, past.tidy, (self.past_dir, self.app.user_dir, self.app.projects_dir))
+        t.daemon = True
+        t.start()
+
     def fresh(self) -> None:
         """An empty song, with a band ready."""
         self.past: str | None = None        # what came before, if it's from a set that had some: see past.py
+        self.past_from: str | None = None   # and the set's file
         self.stop()
         with self.app.history.paused(), self.seq._lock:
             for t in self.seq.tracks:
@@ -667,7 +675,7 @@ class Desk(DeskSteps, DeskSounds, DeskDials):
         return {"voices": [{"sound": dict(v.sound), "name": v.name, "group": v.group, "edited": v.edited, "octave": v.octave, "source": v.source, "frozen": v.frozen, "fx": v.fx,
                             "toy": v.toy.to_dict(), **({"tables": list(v.tables)} if v.tables != tables.NONE else {})}
                            for v in self.voices], "key": self.key, "scale": self.scale, "pump": self.pump, "part": self.part,
-                "song": [e.to_dict() for e in self.seq.song], **({"past": self.past} if self.past else {}), "light": list(self.light), "corners": [[n, x, *([list(own)] if own != tables.NONE else [])] for n, x, own in self.corners],
+                "song": [e.to_dict() for e in self.seq.song], **({"past": self.past, "past_from": self.past_from} if self.past else {}), "light": list(self.light), "corners": [[n, x, *([list(own)] if own != tables.NONE else [])] for n, x, own in self.corners],
                 "effects": "prismo"}
 
     def load(self, d: dict) -> None:
@@ -696,7 +704,8 @@ class Desk(DeskSteps, DeskSounds, DeskDials):
         self.light = (min(1.0, max(0.0, float(light[0]))), min(1.0, max(0.0, float(light[1]))))
         self.key, self.scale = int(d.get("key", 9)) % 12, min(len(SCALES) - 1, max(0, int(d.get("scale", 5))))
         self.pump = min(1.0, max(0.0, float(d.get("pump", .55))))
-        self.past = past.clean(d.get("past"))
+        self.past, self.past_from = past.clean(d.get("past")), d.get("past_from")
+        past.resume(self.past_dir, self.past, self.past_from)
         if d.get("song"):
             self.seq.song = [SongEntry.from_dict(e) for e in d["song"]]
         self.part, self.row, self.mark = max(0, int(d.get("part", 0))), 0, None

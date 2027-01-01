@@ -142,7 +142,7 @@ version 3 set is turned up or down by `LEVEL` in `daw/src/sounds.rs`, unless
 
 After the song, a file can have its `"history"`: its saves, and what there is to undo and redo. It's optional, and a
 program that doesn't know of it can leave it out. One that changes the song should write it back just as it was: the DAW
-sees that the song isn't the last save, and makes that a step to undo. The handheld app does so.
+sees that the song isn't the last save, and makes that a step to undo.
 
 ```json
   "history": {
@@ -164,6 +164,9 @@ sees that the song isn't the last save, and makes that a step to undo. The handh
 - `undo` and `redo` are steps, the next one last. `did` is what it did, and `to` what to. The last one's `patch` makes
   the song on its other side out of `saved`, and each of the others out of the one after it.
 - Each version and each step is a line of its own.
+- It's the last thing in the file, and begins with a line that's `  "history": {` and nothing else. No other line can be
+  that, so a program with little memory can stop reading there, put a `}` in place of the comma before it, and have the
+  song. To write it back, it can copy the rest of the file as it is. The handheld app does both.
 - There can be any number of them, and with a plugin whose state is big they can come to hundreds of megabytes. They're
   let go of only when whoever's song it is says so (Compress, in History).
 

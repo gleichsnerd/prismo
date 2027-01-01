@@ -335,6 +335,9 @@ mod tests {
         assert_eq!((v.list().len(), v.bare().0), (200, 179));
         for left in [200, 21] {
             let text = written(&s, &v, &Default::default());
+            // The handheld reads as far as this, and copies the rest: see docs/set-format.md.
+            let (song, rest) = text.split_once(",\n  \"history\": {\n").unwrap();
+            assert!(Set::from_json(&format!("{song}\n}}")).unwrap() == s && rest.ends_with("\n  }\n}"));
             let (again, past) = open(&text).unwrap();
             assert!(again == s && past.versions.list() == v.list() && v.list().len() == left);
             for (i, x) in v.list().iter().enumerate() {
