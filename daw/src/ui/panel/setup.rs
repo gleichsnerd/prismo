@@ -139,7 +139,8 @@ impl App {
             small("Save a copy without history…", false, VIOLET(), Message::SaveBare),
             small("Save with all its sounds", false, VIOLET(), Message::Collect),
         ]
-        .spacing(6);
+        .spacing(6)
+        .wrap();
         let other = row![
             small("Bring in a sound…", false, MINT(), Message::ImportAudio),
             small("Bring in MIDI…", false, MINT(), Message::ImportMidi),
