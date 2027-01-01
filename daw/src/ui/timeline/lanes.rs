@@ -15,6 +15,7 @@ pub struct Lanes<'a> {
     pub scroll: f64,
     pub playhead: f64,
     pub selected: &'a [u64],
+    pub looped: Vec<Looped<'a>>,
     pub track: Option<u64>,
     pub recording: Option<(f64, f64)>,
     /// How loud what's being recorded has been, by track, a fiftieth of a second each, up to now.
@@ -79,6 +80,10 @@ impl Lanes<'_> {
         ((beat - self.scroll) * self.zoom as f64) as f32
     }
 
+    pub(super) fn looped(&self, track: u64) -> Option<&Looped<'_>> {
+        self.looped.iter().find(|l| l.track == track)
+    }
+
     /// The buttons on an instrument track with nothing on it: an empty clip, and one already filled.
     pub(super) fn add_buttons(&self, row: &Row) -> Option<[Rectangle; 2]> {
         let t = self.set.track(row.track)?;
@@ -86,6 +91,7 @@ impl Lanes<'_> {
             && t.kind == Kind::Instrument
             && t.hears.is_none()
             && t.clips.is_empty()
+            && self.looped(t.id).is_none()
             && self.recording.is_none())
         .then(|| {
             let at = |x, w| Rectangle::new(Point::new(x, row.y + row.h / 2.0 - 13.0), Size::new(w, 26.0));
@@ -319,6 +325,10 @@ impl Lanes<'_> {
         }
         if double {
             let t = self.set.track(row.track)?;
+            if self.looped(t.id).is_some_and(|l| (l.from..l.to).contains(&self.beat(p.x))) {
+                state.drag = None;
+                return Some(Action::publish(Message::ScriptBake).and_capture());
+            }
             if t.kind == Kind::Instrument {
                 let (_, start, _) = time::bar_of(self.set, self.beat(p.x).max(0.0));
                 return Some(Action::publish(Message::CreateClip { track: row.track, start }).and_capture());
@@ -561,6 +571,9 @@ impl canvas::Program<Message> for Lanes<'_> {
                 self.draw_who_shares(f, row, track);
             }
             self.draw_how_to_fill(f, row, track);
+            if let Some(l) = self.looped(track.id) {
+                self.draw_looped(f, row, track, l);
+            }
             self.draw_clips(f, state, row, track, size.width);
         }
         if let Some((by, rows, _)) = state.moving() {

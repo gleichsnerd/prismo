@@ -25,7 +25,7 @@ use super::neon::mix;
 use super::style::*;
 use super::widgets::{Click, dragged_to, draw_box};
 use crate::edit;
-use crate::model::{Clip, Kind, Set, Target, Track};
+use crate::model::{Clip, Kind, Note, Set, Target, Track};
 use crate::pool::Pool;
 use crate::preview::Hear;
 use crate::time;
@@ -55,6 +55,14 @@ pub struct Row {
     pub lane: Option<Target>,
     pub y: f32,
     pub h: f32,
+}
+
+/// What a script's loops play on a track. It isn't in the song, and can't be moved about until it's made into a clip.
+pub struct Looped<'a> {
+    pub track: u64,
+    pub from: f64,
+    pub to: f64,
+    pub notes: Vec<&'a Note>,
 }
 
 /// Where the rows go, top to bottom: every track not folded away, each followed by the lanes it

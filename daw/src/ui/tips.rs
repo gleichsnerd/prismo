@@ -415,7 +415,7 @@ pub fn about(m: &Message) -> Option<(&'static str, &'static str)> {
         ScriptStop => ("Stop the script's loops", ""),
         Suggest(_) => ("Hear what this sounds like before you choose it", ""),
         CodeLine(..) => ("Go to the line that's gone wrong", ""),
-        ScriptBake => ("Write what the script plays into clips you can edit", ""),
+        ScriptBake => ("Make what the loops play into clips you can edit. The loops stop", ""),
         SaveWish(_) => ("Save this script as a file", ""),
         UseScript(_) => ("Copy it into the Wish tab, ready to run", ""),
         Lesson(_) => ("Open it in the Wish tab and run it", ""),

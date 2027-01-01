@@ -196,6 +196,7 @@ impl App {
             scroll: self.scroll,
             playhead: self.playhead,
             selected: &self.selected,
+            looped: self.looped(),
             track: self.track,
             recording: self.recording_span(),
             waves: self.recording_waves(),

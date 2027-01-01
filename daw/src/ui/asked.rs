@@ -288,6 +288,7 @@ impl App {
         self.agent.script = None;
         self.agent.waiting.clear();
         self.agent.loops.clear();
+        self.loops_are(Whose::Agent, &[]);
     }
 
     /// Run some Wish. If any of it can't be done, none of it is.
@@ -421,8 +422,10 @@ impl App {
             }
             if !is_action(&part[0]) {
                 let mut made = std::mem::take(self.made_by(whose));
+                let drawn = self.drawn_lanes();
                 self.edit(|s| problems.extend(script::apply(s, part, &mut made)));
                 *self.made_by(whose) = made;
+                self.show_drawn(&drawn);
                 self.after_history();
                 continue;
             }
@@ -544,9 +547,15 @@ impl App {
                 FromScript::Calls(Whose::Agent, c) => asked.extend(c),
                 FromScript::Log(Whose::Own, l) => said.extend(l),
                 FromScript::Log(Whose::Agent, l) => self.agent.hear(l.iter().map(Said::to_string)),
-                FromScript::Loops(Whose::Own, l) => self.loops = l,
-                FromScript::Loops(Whose::Agent, l) => self.agent.loops = l,
+                FromScript::Loops(whose, l) => {
+                    self.loops_are(whose, &l);
+                    match whose {
+                        Whose::Own => self.loops = l,
+                        Whose::Agent => self.agent.loops = l,
+                    }
+                }
                 FromScript::Lit(l) => self.script_lights(l),
+                FromScript::Sounds(whose, l) => self.loops_sound(whose, l),
                 // One that was given up on.
                 FromScript::Answer(_) => {}
             }
@@ -562,6 +571,8 @@ impl App {
     pub(super) fn agent_forgets(&mut self) {
         self.agent.made.clear();
         self.agent.began = None;
+        self.loops_are(Whose::Own, &[]);
+        self.loops_are(Whose::Agent, &[]);
     }
 
     /// See through what something's set going, for where there's no window to: reading a file, say. Whatever's asked

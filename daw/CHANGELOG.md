@@ -9,6 +9,12 @@
     in Undo. A script that adds clips, tracks or effects waits for Run, so that it doesn't add them over and over.
   - Mistakes are underlined when you pause, with what's wrong and what to try under the code. Nothing's done to the
     song to find them.
+- What a Wish script's loops play is there to see in the arrangement, on the tracks it's for, with a broken edge. Where
+  it's up to chance, it shows what was really played once it has been. Automation a script writes opens up under its
+  track.
+- Turn into clips, or a double-click on what the loops play, keeps just what you see, from the start of the song and for
+  16 bars at the least. The loops stop, as they'd have been heard twice, and clips, tracks and effects the script had
+  made aren't made again.
 - `prismo --report SONG.prismo` says in words what a song sounds like, without opening a window: its tempo, key, parts,
   chords and loudness, each track by itself, and what might be worth a listen (two tracks in the same place, clipping,
   clicks, too much bass, harshness, what's lost in mono, drums with no punch), with the bars and the tracks.

@@ -77,6 +77,25 @@ impl App {
         self.put_point(track, target, value);
     }
 
+    /// Every line there is that something follows.
+    pub(super) fn drawn_lanes(&self) -> Vec<(u64, crate::model::Lane)> {
+        let lanes = |t: &crate::model::Track| t.automation.iter().map(|l| (t.id, l.clone())).collect::<Vec<_>>();
+        self.set.all_tracks().flat_map(lanes).filter(|(_, l)| !l.points.is_empty()).collect()
+    }
+
+    /// Open up the lines that weren't there before, or were different, so that what's been written can be seen.
+    pub(super) fn show_drawn(&mut self, before: &[(u64, crate::model::Lane)]) {
+        for (track, lane) in self.drawn_lanes() {
+            if before.iter().any(|(t, l)| *t == track && l.target == lane.target && l.points == lane.points) {
+                continue;
+            }
+            let list = self.shown.entry(track).or_default();
+            if !list.contains(&lane.target) {
+                list.push(lane.target);
+            }
+        }
+    }
+
     pub(super) fn put_point(&mut self, track: u64, target: Target, value: f32) {
         let at = self.playhead;
         if let Some(t) = self.set.track_mut(track) {

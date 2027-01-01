@@ -403,24 +403,45 @@ impl App {
         self.script_is(String::new());
     }
 
+    /// What the loops play becomes clips, and they stop, or all of it would be played twice.
     fn bake_script(&mut self) {
-        let src = self.editor.text();
-        let (from, to) = if self.set.looping {
-            (self.set.loop_start, self.set.loop_end)
-        } else {
-            (self.playhead, self.playhead + 16.0)
-        };
-        let mut log = vec![];
+        let sounds: Vec<_> = self.loops_sounds().cloned().collect();
+        let (mut log, mut made) = (vec![], vec![]);
         let mut failed = None;
-        self.edit(|s| match crate::script::bake(s, &src, from, to) {
-            Ok(l) => log = l,
-            Err(e) => failed = Some(e),
-        });
+        if sounds.is_empty() {
+            // It isn't playing, so there's all it does to the song to do as well.
+            let (src, end) = (self.editor.text(), crate::script::reach(&self.set));
+            let drawn = self.drawn_lanes();
+            self.edit(|s| {
+                let clips = |s: &Set| s.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id).collect::<Vec<_>>();
+                let before = clips(s);
+                match crate::script::bake(s, &src, 0.0, end) {
+                    Ok(l) => log = l,
+                    Err(e) => failed = Some(e),
+                }
+                made = clips(s).into_iter().filter(|c| !before.contains(c)).collect();
+            });
+            self.show_drawn(&drawn);
+        } else {
+            // What's seen is what's kept, and not what it'd come to another time.
+            self.edit(|s| made = crate::script::keep(s, &sounds));
+        }
         self.script_trouble = None;
-        log.push(match failed {
-            Some(e) => Said::Trouble(e),
-            None => Said::Words(format!("What it played is in clips now, from beat {from} to {to}")),
-        });
+        if let Some(e) = failed {
+            log.push(Said::Trouble(e));
+        } else if made.is_empty() {
+            let why = "There's nothing to turn into clips: no loop plays a note on a track that's there";
+            self.status = why.into();
+            log.push(Said::Words(why.into()));
+        } else {
+            self.stop_script();
+            let what = if made.len() == 1 { "1 clip".into() } else { format!("{} clips", made.len()) };
+            self.status = format!("It's {what} now, and the loops have stopped. Double-click one to change its notes");
+            log.push(Said::Words(format!(
+                "What the loops played is {what} now, and they've stopped. Run starts them again"
+            )));
+            self.selected = made;
+        }
         self.hear_script(log);
     }
 

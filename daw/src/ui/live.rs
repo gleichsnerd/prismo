@@ -11,7 +11,7 @@ use wish::Place;
 use super::marks::{Mark, Why};
 use super::update::scripts::replaced;
 use super::*;
-use crate::script::{self, Lit, LookedOver, Written};
+use crate::script::{self, Lit, LookedOver, Sound, Stretch, Whose, Written};
 
 /// How long nothing's written for before it's looked over.
 const PAUSE: Duration = Duration::from_millis(450);
@@ -26,6 +26,8 @@ pub struct Live {
     clip: Vec<(Note, Place)>,
     /// The script whose loops are playing, or nothing.
     ran: String,
+    /// What the loops play, or will when it gets there: the song's own, and an agent's.
+    sounds: [Vec<Sound>; 2],
     turning: Option<Turning>,
     /// How much there was to undo before a number was turned in the script. All that comes of it is one step.
     since: Option<(usize, std::time::Instant)>,
@@ -158,7 +160,7 @@ impl App {
                 Err(t) => (Written::default(), vec![t]),
             };
             let again = !written.notes.is_empty() || amiss.is_empty();
-            Looked { source, clip: Some(id), found: LookedOver { amiss, again }, written }
+            Looked { source, clip: Some(id), found: LookedOver { amiss, again, sounds: vec![] }, written }
         }
     }
 
@@ -167,11 +169,18 @@ impl App {
         page.looking = false;
         let again = std::mem::take(&mut page.again);
         let now = self.code(clip).text();
+        let ahead = looked.as_ref().filter(|_| !clip).map(|l| (l.source.clone(), l.found.sounds.clone()));
         if let Some(l) = looked
             && *l.source == *now
             && l.clip == self.open.filter(|_| clip)
         {
             self.found_out(clip, *l);
+        }
+        // What's playing may be what was there before the last few letters.
+        if let Some((source, sounds)) = ahead
+            && *source == *self.live.ran
+        {
+            self.live.sounds[Whose::Own as usize] = sounds;
         }
         // (What's turned is heard as it goes, so what's seen along the way was worth having.)
         if again { self.look_now(clip) } else { Task::none() }
@@ -221,6 +230,45 @@ impl App {
     pub fn script_lights(&mut self, lit: Vec<Lit>) {
         let now = self.playhead;
         self.live.lit.extend(lit.into_iter().map(|lit| Lights { waits: now - lit.from > 0.5, lit }));
+    }
+
+    /// What the loops really play, in place of what it was thought they would: it's up to chance, in some.
+    pub(super) fn loops_sound(&mut self, whose: Whose, stretches: Vec<Stretch>) {
+        let all = &mut self.live.sounds[whose as usize];
+        for s in stretches {
+            all.retain(|x| !(s.from..s.to).contains(&x.note.start));
+            all.extend(s.sounds);
+        }
+    }
+
+    /// Which loops there are now. With none, nothing's to come.
+    pub(super) fn loops_are(&mut self, whose: Whose, loops: &[String]) {
+        if loops.is_empty() {
+            self.live.sounds[whose as usize].clear();
+        }
+    }
+
+    pub(super) fn loops_sounds(&self) -> impl Iterator<Item = &Sound> {
+        self.live.sounds.iter().flatten()
+    }
+
+    /// The same for the arrangement: what there is on each track, and the bars it's in.
+    pub(super) fn looped(&self) -> Vec<timeline::Looped<'_>> {
+        let mut all: Vec<timeline::Looped> = vec![];
+        for s in self.loops_sounds() {
+            let Some(track) = script::player(&self.set, &s.track).map(|t| t.id) else { continue };
+            match all.iter_mut().find(|l| l.track == track) {
+                Some(l) => l.notes.push(&s.note),
+                None => all.push(timeline::Looped { track, from: 0.0, to: 0.0, notes: vec![&s.note] }),
+            }
+        }
+        for l in &mut all {
+            let starts = || l.notes.iter().map(|n| n.start);
+            l.from = time::bar_of(&self.set, starts().fold(f64::MAX, f64::min) + 1e-6).1;
+            let (_, bar, long) = time::bar_of(&self.set, starts().fold(0.0, f64::max) + 1e-6);
+            l.to = bar + long;
+        }
+        all
     }
 
     /// Let go of what's been played.
@@ -383,6 +431,7 @@ impl App {
         self.live.ran = source;
         if self.live.ran.is_empty() {
             self.live.lit.clear();
+            self.live.sounds = Default::default();
         }
     }
 

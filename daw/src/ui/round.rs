@@ -226,6 +226,21 @@ impl App {
                 ));
             }
         }
+        // And what a script's loops play, which can be made into clips.
+        let rows = self.rows();
+        for l in self.looped() {
+            let row = rows.iter().find(|r| r.lane.is_none() && r.track == l.track);
+            let (Some(r), Some(t)) = (row, self.set.track(l.track)) else { continue };
+            let ask = asked.filter(|a| a.0 == out.len()).map(|a| a.1);
+            let bar = |b: f64| crate::time::position(&self.set, b).0;
+            let mut talk = Talk::new(Role::Item, format!("Loops from Wish on {}", t.name))
+                .pressed(ask, || Some(Message::ScriptBake));
+            talk.value = format!("bar {} to {}", bar(l.from), bar(l.to));
+            talk.about = "Enter turns them into clips".into();
+            let x = ((l.from - self.scroll) * self.zoom as f64) as f32;
+            let size = Size::new(((l.to - l.from) * self.zoom as f64) as f32, r.h);
+            out.push((talk, Rectangle::new(Point::new(x, r.y), size)));
+        }
         out
     }
 

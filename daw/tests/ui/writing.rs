@@ -176,3 +176,35 @@ fn what_it_marks() {
     picture(&app, "wish-live-paper");
     let _ = app.update(Message::Paper(false));
 }
+
+/// What a script's loops play is there in the arrangement, and then as clips.
+#[test]
+fn loops_in_the_arrangement() {
+    let mut app = App::new(Set::default(), None, false);
+    let song = include_str!("../../../wish/examples/night-drive.wish");
+    let _ = app.update(Message::UseScript(song.into()));
+    let _ = app.update(Message::ScriptRun);
+    app.look_over_here(false);
+    app.zoom = 18.0;
+    shot(&app, "wish-loops");
+    // And then they're clips.
+    let _ = app.update(Message::ScriptBake);
+    assert_eq!(app.set.tracks.iter().filter(|t| t.clips.len() == 1).count(), 4);
+    shot(&app, "wish-loops-clips");
+    let clip = app.set.tracks.iter().find(|t| t.name == "Pad").unwrap().clips[0].id;
+    let _ = app.update(Message::OpenClip(clip));
+    shot(&app, "wish-loops-roll");
+    // And all else a script can do.
+    let mut app = App::new(Set::default(), None, false);
+    let all = "host.add(\"Room\", \"Return\"):device(\"reverb\")\nlocal p = host.add(\"Pad\", \"Pad · Warm pad\")\n\
+        p:clip(0, 16, {{\"a2\", 0, 16}, {\"c3\", 4, 8}}, \"Chord\")\np:device(\"chorus\")\np:send(\"Room\", -9)\n\
+        p:automate(\"f1_cutoff\", {{0, 300}, {16, 4000}})\np:automate(\"volume\", {{0, -12}, {16, -3}})\n\
+        p:motion(\"lfo\", {beats = 8}):move(\"pan\", 0.3)\np.volume = -6\nhost.marker(\"Chorus\", 16)";
+    let _ = app.update(Message::UseScript(all.into()));
+    let _ = app.update(Message::ScriptRun);
+    app.track = app.set.tracks.iter().find(|t| t.name == "Pad").map(|t| t.id);
+    let _ = app.update(Message::SetTab(Tab::Devices));
+    shot(&app, "wish-all");
+    let _ = app.update(Message::SetView(View::Mixer));
+    shot(&app, "wish-all-mixer");
+}

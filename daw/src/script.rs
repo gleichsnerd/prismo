@@ -71,6 +71,8 @@ pub enum FromScript {
     Answer(Answer),
     /// What's about to be played, for the code to show. (Only for the song's own.)
     Lit(Vec<Lit>),
+    /// And for the arrangement to: all that the loops play in these stretches.
+    Sounds(Whose, Vec<Stretch>),
 }
 
 /// A note that's played from a place in a script, and when.
@@ -79,6 +81,28 @@ pub struct Lit {
     pub from: f64,
     pub to: f64,
     pub place: Place,
+}
+
+/// A note that a loop plays, or is going to: the track's name, and the note, from the start of the song.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sound {
+    pub track: String,
+    pub note: Note,
+}
+
+impl Sound {
+    fn of(e: Event) -> Option<Sound> {
+        let Event::Note { track, beat, key, velocity, length, .. } = e else { return None };
+        Some(Sound { track, note: Note { key, start: beat, length, velocity, ..Default::default() } })
+    }
+}
+
+/// Some of the song, and all there is from loops in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stretch {
+    pub from: f64,
+    pub to: f64,
+    pub sounds: Vec<Sound>,
 }
 
 /// What came of an agent's script.
@@ -254,7 +278,7 @@ pub fn tracks(set: &Set) -> Vec<TrackInfo> {
 }
 
 /// The track of this name that plays notes (a recording's, or a group, may be called the same).
-fn player<'a>(set: &'a Set, name: &str) -> Option<&'a crate::model::Track> {
+pub fn player<'a>(set: &'a Set, name: &str) -> Option<&'a crate::model::Track> {
     set.tracks.iter().find(|t| t.name == name && t.kind == Kind::Instrument)
 }
 
@@ -453,21 +477,27 @@ fn start(
                         let per_second = crate::time::tempo_at(&set, beat) / 60.0;
                         let round = (set.looping && set.loop_end > set.loop_start && !set.punch)
                             .then_some((set.loop_start, set.loop_end));
-                        let mut lit = vec![];
+                        let (mut lit, mut stretches) = (vec![], vec![]);
                         for piece in asked.next(beat, lookahead * per_second, 0.03 * per_second, round) {
                             if piece.afresh {
                                 w.seek(piece.from);
                             }
+                            let mut sounds = vec![];
                             for e in w.tick(piece.from, piece.to) {
                                 let Some(p) = resolve(&set, &e) else { continue };
                                 play(Some(p));
-                                if let Event::Note { beat, length, from: Some(place), .. } = e {
-                                    lit.push(Lit { from: beat, to: beat + length, place });
+                                if let Event::Note { beat, length, from: Some(place), .. } = &e {
+                                    lit.push(Lit { from: *beat, to: beat + length, place: place.clone() });
                                 }
+                                sounds.extend(Sound::of(e));
                             }
+                            stretches.push(Stretch { from: piece.from, to: piece.to, sounds });
                         }
                         if !lit.is_empty() {
                             let _ = to_ui.send(FromScript::Lit(lit));
+                        }
+                        if !stretches.is_empty() {
+                            let _ = to_ui.send(FromScript::Sounds(whose, stretches));
                         }
                     }
                 }
@@ -1107,31 +1137,44 @@ pub struct LookedOver {
     /// It can be run over and over, as a number in it is turned: all it asks for is that things be set, and to the
     /// same each time.
     pub again: bool,
+    /// What its loops would play.
+    pub sounds: Vec<Sound>,
+}
+
+/// How far loops are followed when they're to be seen or made into clips, as they go on for ever: to the end of the
+/// song, and for sixteen bars at the least.
+pub fn reach(set: &Set) -> f64 {
+    let clips = set.tracks.iter().flat_map(|t| &t.clips).map(|c| c.start + c.length);
+    // (A part that's only a marker so far has some room as well.)
+    let parts = set.markers.iter().map(|m| m.beat + 32.0);
+    let end = clips.chain(parts).chain([set.loop_end, 64.0]).fold(0.0, f64::max);
+    let (_, bar, long) = crate::time::bar_of(set, end);
+    if end - bar < 1e-6 { bar } else { bar + long }
 }
 
 /// Look a script over as it's written: on a copy of the song, for long enough to have been through what its loops
 /// do now and then. `running` are the song's loops, which a script may stop without having started them.
 pub fn look_over(set: &Set, source: &str, running: &[String]) -> LookedOver {
-    /// How far its loops are followed, a bit at a time, and for how long at the most.
-    const BEATS: usize = 64;
+    /// For how long its loops are followed at the most.
     const LONG: Duration = Duration::from_millis(500);
     let mut w = runtime();
     let mut song = set.clone();
     show(&mut w, Arc::new(song.clone()));
     let ran = w.run(source, "script");
     let (calls, mut made) = (w.take_calls(), Made::new());
-    let mut again = ran.is_ok();
+    let (mut again, mut sounds) = (ran.is_ok(), vec![]);
     if ran.is_ok() {
         apply(&mut song, &calls, &mut made);
         w.made(&newly_made(&calls, &made));
+        let end = reach(&song);
         show(&mut w, Arc::new(song));
         w.seek(0.0);
         let began = std::time::Instant::now();
-        for beat in (0..BEATS).step_by(4) {
-            w.tick(beat as f64, beat as f64 + 4.0);
-            if began.elapsed() > LONG {
-                break;
-            }
+        let mut beat = 0.0;
+        while beat < end && began.elapsed() < LONG {
+            let to = (beat + 4.0).min(end);
+            sounds.extend(w.tick(beat, to).into_iter().filter_map(Sound::of));
+            beat = to;
         }
     }
     let mut amiss = troubles(w.take_log());
@@ -1142,7 +1185,7 @@ pub fn look_over(set: &Set, source: &str, running: &[String]) -> LookedOver {
         let _ = w.take_calls();
         again = calls.iter().all(only_sets) && w.run(source, "script").is_ok() && w.take_calls() == calls;
     }
-    LookedOver { again: again && amiss.is_empty(), amiss }
+    LookedOver { again: again && amiss.is_empty(), amiss, sounds }
 }
 
 /// Whether it's the same done twice as done once.
@@ -1212,6 +1255,30 @@ pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<Said>
         }
     }
     Ok(log)
+}
+
+/// Write what loops have been seen to play into clips, one for each track. The clips.
+pub fn keep(set: &mut Set, sounds: &[Sound]) -> Vec<u64> {
+    let last = sounds.iter().map(|s| s.note.start).fold(0.0, f64::max);
+    let (_, bar, long) = crate::time::bar_of(set, last);
+    let end = reach(set).max(bar + long);
+    let mut by_track: Vec<(u64, Vec<Note>)> = vec![];
+    for s in sounds {
+        let Some(id) = player(set, &s.track).map(|t| t.id) else { continue };
+        match by_track.iter_mut().find(|t| t.0 == id) {
+            Some(t) => t.1.push(s.note.clone()),
+            None => by_track.push((id, vec![s.note.clone()])),
+        }
+    }
+    let mut made = vec![];
+    for (track, notes) in by_track {
+        let Some(id) = set.add_clip(track, 0.0, end) else { continue };
+        if let Some(c) = set.clip_mut(id) {
+            (c.name, c.notes) = ("Wish".into(), notes);
+        }
+        made.push(id);
+    }
+    made
 }
 
 #[cfg(test)]

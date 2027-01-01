@@ -133,6 +133,52 @@ impl Lanes<'_> {
         }
     }
 
+    /// What a script's loops play here: like a clip, but with a broken edge, as it's not one yet.
+    pub(super) fn draw_looped(&self, f: &mut Frame, row: &Row, t: &Track, l: &Looped) {
+        let color = if t.mute { DIM() } else { track_color(t.color) };
+        let wide = f.width();
+        // (Only what's in sight: a broken line along a whole song is thousands of pieces.)
+        let (x0, x1) = (self.x(l.from).max(-8.0), self.x(l.to).min(wide + 8.0));
+        if x1 <= x0 {
+            return;
+        }
+        let r = Rectangle::new(Point::new(x0, row.y + 3.0), Size::new(x1 - x0, row.h - 6.0));
+        let body = Path::rounded_rectangle(r.position(), r.size(), 3.0.into());
+        f.fill(&body, alpha(BG(), 0.8));
+        f.fill(&body, alpha(color, 0.04));
+        let broken = canvas::LineDash { segments: &[5.0, 4.0], offset: 0 };
+        f.stroke(
+            &body,
+            Stroke { line_dash: broken, ..Stroke::default().with_width(1.0).with_color(alpha(color, 0.6)) },
+        );
+        let words = ["From Wish · double-click to turn into clips", "From Wish", "Wish"];
+        if let Some(words) = words.into_iter().find(|w| w.chars().count() as f32 * 6.0 + 10.0 < r.width) {
+            f.fill_text(Text {
+                content: words.into(),
+                position: Point::new(r.x.max(0.0) + 5.0, r.y + 1.5),
+                color,
+                size: 10.5.into(),
+                font: SANS,
+                ..Text::default()
+            });
+        }
+        let (top, height) = (r.y + 18.0, r.height - 21.0);
+        let keys = || l.notes.iter().map(|n| n.key as f32);
+        let (lo, hi) = (keys().fold(127.0, f32::min), keys().fold(0.0, f32::max));
+        let span = (hi - lo).max(11.0);
+        let tall = (height / (span + 1.0)).clamp(2.0, 5.0);
+        for n in &l.notes {
+            let x = self.x(n.start);
+            let long = ((n.length * self.zoom as f64) as f32 - 1.0).max(1.5);
+            if x + long < 0.0 || x > wide {
+                continue;
+            }
+            let y = top + (hi + (span - (hi - lo)) / 2.0 - n.key as f32) / span * (height - tall);
+            let shade = alpha(mix(color, TEXT(), 0.15), 0.55 + 0.45 * n.velocity);
+            f.fill_rectangle(Point::new(x, y), Size::new(long, tall), shade);
+        }
+    }
+
     pub(super) fn draw_clips(&self, f: &mut Frame, state: &LaneState, row: &Row, t: &Track, w: f32) {
         let color = track_color(t.color);
         let moving = state.moving();

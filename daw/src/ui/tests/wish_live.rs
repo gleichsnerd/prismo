@@ -271,3 +271,100 @@ fn its_looked_over_after_a_pause() {
     app.finish(task);
     assert_eq!(wrong(&app), ["1:lop"]);
 }
+
+const TWO: &str = "host.add(\"Beat\", \"Kit\")\nhost.add(\"Low\", \"Prism · Reese\")\n\
+    seq.loop(\"b\", {every = 4}, function(t) t:steps(\"Beat\", \"c1 d1 c1 d1\") end)\n\
+    seq.loop(\"l\", {every = 2, offset = 1}, function(t) if t.n > 3 then t:play(\"Low\", t:pick({\"c2\", \"e2\", \"g2\"})) end end)";
+
+fn ran(src: &str) -> App {
+    let mut app = with(src);
+    let _ = app.update(Message::ScriptRun);
+    app.look_over_here(false);
+    app
+}
+
+/// What's seen of the loops on a track: the bars they're in, and how many notes.
+fn seen(app: &App, track: &str) -> Option<(f64, f64, usize)> {
+    let id = app.set.tracks.iter().find(|t| t.name == track)?.id;
+    app.looped().into_iter().find(|l| l.track == id).map(|l| (l.from, l.to, l.notes.len()))
+}
+
+#[test]
+fn loops_are_seen_in_the_arrangement() {
+    let mut app = with(TWO);
+    // Looked over, it isn't playing yet.
+    app.look_over_here(false);
+    assert!(app.looped().is_empty());
+    let mut app = ran(TWO);
+    let end = crate::script::reach(&app.set);
+    assert_eq!(seen(&app, "Beat"), Some((0.0, end, end as usize)));
+    assert_eq!(seen(&app, "Low"), Some((8.0, end, (end as usize - 8) / 2)));
+    // It isn't in the song, and goes when the loops do.
+    assert!(app.set.tracks.iter().filter(|t| t.name == "Beat").all(|t| t.clips.is_empty()));
+    let _ = app.update(Message::ScriptStop);
+    assert!(app.looped().is_empty());
+}
+
+/// What's played takes the place of what was thought would be, and that's what's kept.
+#[test]
+fn whats_seen_is_what_becomes_clips() {
+    use crate::script::{Sound, Stretch, Whose};
+    let mut app = ran(TWO);
+    let note = Note { key: 99, start: 8.0, length: 1.0, velocity: 0.5, ..Default::default() };
+    let sounds = vec![Sound { track: "Low".into(), note: note.clone() }];
+    app.loops_sound(Whose::Own, vec![Stretch { from: 8.0, to: 10.0, sounds }]);
+    let (_, end, n) = seen(&app, "Low").unwrap();
+    let steps = app.history.mark();
+    let _ = app.update(Message::ScriptBake);
+    let low = app.set.tracks.iter().find(|t| t.name == "Low").unwrap();
+    let c = &low.clips[0];
+    assert!(low.clips.len() == 1 && c.notes.len() == n && c.notes.contains(&note), "{:?}", c.notes);
+    assert_eq!((c.start, c.length), (0.0, end));
+    // They'd be played twice if they went on.
+    assert!(app.loops.is_empty() && app.looped().is_empty() && app.selected.len() == 2);
+    assert_eq!(app.history.mark(), steps + 1);
+}
+
+/// A clip that a script's written isn't written again when its loops become clips.
+#[test]
+fn clips_arent_written_twice() {
+    let mut app = ran(&format!("{TWO}\nhost.track(\"Low\"):clip(0, 4, \"c2 c2 c2 c2\", \"Mine\")"));
+    let _ = app.update(Message::ScriptBake);
+    let low = app.set.tracks.iter().find(|t| t.name == "Low").unwrap();
+    assert_eq!(low.clips.iter().filter(|c| c.name == "Mine").count(), 1);
+}
+
+/// A line a script draws is opened up under its track.
+#[test]
+fn automation_is_seen() {
+    let app = ran("local t = host.add(\"Low\", \"Prism · Reese\")\nt:automate(\"volume\", {{0, -20}, {16, 0}})");
+    let id = app.set.tracks.iter().find(|t| t.name == "Low").unwrap().id;
+    assert_eq!(app.shown.get(&id).map(Vec::as_slice), Some(&[Target::Volume][..]));
+}
+
+/// What's really played is seen, though nothing was known of it before.
+#[test]
+fn loops_are_seen_as_they_play() {
+    let mut app = App::headless(Set::demo(), None, true);
+    let line = "seq.loop('x', {every = 0.5}, function(t) t:play('Bass', 'c2', {len = 0.25}) end)";
+    let _ = app.update(Message::ReplInput(line.into()));
+    let _ = app.update(Message::ReplRun);
+    let _ = app.update(Message::TogglePlay);
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let _ = app.update(Message::Tick);
+        if app.playhead > 1.6 {
+            break;
+        }
+    }
+    let starts: Vec<f64> = app.loops_sounds().map(|s| s.note.start).collect();
+    assert!(app.playhead > 1.6 && starts.starts_with(&[0.0, 0.5, 1.0, 1.5]), "{} {starts:?}", app.playhead);
+    let _ = app.update(Message::ScriptBake);
+    assert!(app.looped().is_empty());
+    // Nor does one that was on its way bring them back.
+    for _ in 0..5 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let _ = app.update(Message::Tick);
+    }
+    assert!(app.looped().is_empty(), "{:?}", app.loops_sounds().collect::<Vec<_>>());
+}
