@@ -594,6 +594,15 @@ impl Set {
         Some(id)
     }
 
+    /// The song without what's only being looked at: to play, save or export.
+    pub fn real(&self) -> Set {
+        let mut s = self.clone();
+        for t in &mut s.tracks {
+            t.clips.retain(|c| !c.live);
+        }
+        s
+    }
+
     pub fn add_clip(&mut self, track: u64, start: f64, length: f64) -> Option<u64> {
         let id = self.new_id();
         let n = self.track(track)?.clips.len() + 1;
@@ -613,6 +622,8 @@ impl Set {
             mute: false,
             takes: Vec::new(),
             script: None,
+            from_wish: false,
+            live: false,
         });
         Some(id)
     }

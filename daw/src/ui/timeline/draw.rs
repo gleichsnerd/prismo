@@ -19,6 +19,14 @@ impl Lanes<'_> {
                 LANE_ALT()
             };
             f.fill_rectangle(Point::new(0.0, row.y), Size::new(w, row.h), shade);
+            // One that a script plays has its own colour behind it, faintly.
+            if row.lane.is_none()
+                && self.looped(row.track).is_some()
+                && let Some(t) = self.set.track(row.track)
+            {
+                let tint = alpha(track_color(t.color), WISHS);
+                f.fill_rectangle(Point::new(0.0, row.y), Size::new(w, row.h), tint);
+            }
             f.fill_rectangle(Point::new(0.0, row.y + row.h - 1.0), Size::new(w, 1.0), LINE());
         }
         let (la, lb) = (self.x(self.set.loop_start), self.x(self.set.loop_end));
@@ -144,14 +152,13 @@ impl Lanes<'_> {
         }
         let r = Rectangle::new(Point::new(x0, row.y + 3.0), Size::new(x1 - x0, row.h - 6.0));
         let body = Path::rounded_rectangle(r.position(), r.size(), 3.0.into());
-        f.fill(&body, alpha(BG(), 0.8));
-        f.fill(&body, alpha(color, 0.04));
+        f.fill(&body, alpha(BG(), 0.45));
         let broken = canvas::LineDash { segments: &[5.0, 4.0], offset: 0 };
         f.stroke(
             &body,
             Stroke { line_dash: broken, ..Stroke::default().with_width(1.0).with_color(alpha(color, 0.6)) },
         );
-        let words = ["From Wish · double-click to turn into clips", "From Wish", "Wish"];
+        let words = ["Wish · double-click to change it", "Wish"];
         if let Some(words) = words.into_iter().find(|w| w.chars().count() as f32 * 6.0 + 10.0 < r.width) {
             f.fill_text(Text {
                 content: words.into(),
@@ -182,7 +189,7 @@ impl Lanes<'_> {
     pub(super) fn draw_clips(&self, f: &mut Frame, state: &LaneState, row: &Row, t: &Track, w: f32) {
         let color = track_color(t.color);
         let moving = state.moving();
-        for c in &t.clips {
+        for c in t.clips.iter().filter(|c| !c.live) {
             let sel = self.selected.contains(&c.id);
             let (mut start, mut length) = (c.start, c.length);
             if let Some(Drag::Trim { clip, start: s, length: l, .. }) = state.drag
@@ -217,7 +224,7 @@ impl Lanes<'_> {
         for t in &self.set.tracks {
             let Some(from) = track_rows.iter().position(|r| r.track == t.id) else { continue };
             let to = (from as i32 + rows).clamp(0, track_rows.len() as i32 - 1) as usize;
-            for c in t.clips.iter().filter(|c| self.selected.contains(&c.id)) {
+            for c in t.clips.iter().filter(|c| !c.live && self.selected.contains(&c.id)) {
                 let r = self.clip_rect(track_rows[to], c.start + by, c.length);
                 draw_clip(f, self, r, c, t.kind, track_color(t.color), true, 0.9, false);
             }

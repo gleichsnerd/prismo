@@ -744,6 +744,8 @@ fn blank() -> Clip {
         mute: false,
         takes: vec![],
         script: None,
+        from_wish: false,
+        live: false,
     }
 }
 

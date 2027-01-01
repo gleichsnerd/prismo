@@ -73,11 +73,12 @@ impl App {
             .height(iced::Length::FillPortion(2));
         let body = column![above, self.faders(t, slot).height(iced::Length::FillPortion(3))];
         let carried = self.carry.is_some_and(|c| c.1 && c.0 == id);
+        let wishs = self.is_wishs(t);
         let strip = container(body.spacing(5).align_x(Alignment::Center))
             .padding(6)
             .width(STRIP)
             .height(Fill)
-            .style(move |_| strip_look(color, chosen, carried));
+            .style(move |_| strip_look(color, chosen, carried, wishs));
         let area = iced::widget::mouse_area(strip).on_right_press(Message::TrackMenu(id));
         if self.carry.is_none() {
             return area.into();
@@ -332,14 +333,15 @@ fn take_off<'a>(name: String, does: Message) -> Element<'a, Message> {
     super::tips::tip(x, about, "", Position::Bottom)
 }
 
-fn strip_look(color: iced::Color, chosen: bool, carried: bool) -> container::Style {
+fn strip_look(color: iced::Color, chosen: bool, carried: bool, wishs: bool) -> container::Style {
+    let back = if chosen { hex(0x0d111a) } else { PANEL() };
     let edge = match (carried, chosen) {
         (true, _) => TEXT(),
         (_, true) => alpha(color, 0.7),
         _ => LINE(),
     };
     container::Style {
-        background: Some(iced::Background::Color(if chosen { hex(0x0d111a) } else { PANEL() })),
+        background: Some(iced::Background::Color(if wishs { super::neon::mix(back, color, WISHS) } else { back })),
         border: iced::Border { color: edge, width: if carried { 1.5 } else { 1.0 }, radius: 3.0.into() },
         ..Default::default()
     }

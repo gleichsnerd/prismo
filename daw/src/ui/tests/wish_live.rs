@@ -320,8 +320,8 @@ fn whats_seen_is_what_becomes_clips() {
     let c = &low.clips[0];
     assert!(low.clips.len() == 1 && c.notes.len() == n && c.notes.contains(&note), "{:?}", c.notes);
     assert_eq!((c.start, c.length), (0.0, end));
-    // They'd be played twice if they went on.
-    assert!(app.loops.is_empty() && app.looped().is_empty() && app.selected.len() == 2);
+    // They'd be played twice if the script didn't leave them alone.
+    assert!(app.looped().is_empty() && app.selected.len() == 2 && low.by_hand && c.from_wish);
     assert_eq!(app.history.mark(), steps + 1);
 }
 
@@ -359,8 +359,7 @@ fn loops_are_seen_as_they_play() {
     }
     let starts: Vec<f64> = app.loops_sounds().map(|s| s.note.start).collect();
     assert!(app.playhead > 1.6 && starts.starts_with(&[0.0, 0.5, 1.0, 1.5]), "{} {starts:?}", app.playhead);
-    let _ = app.update(Message::ScriptBake);
-    assert!(app.looped().is_empty());
+    let _ = app.update(Message::ScriptStop);
     // Nor does one that was on its way bring them back.
     for _ in 0..5 {
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -390,4 +389,104 @@ fn an_agents_loops_are_seen() {
         let _ = app.update(Message::ScriptBake);
         assert!(app.looped().is_empty());
     }
+}
+
+fn track<'a>(app: &'a App, name: &str) -> &'a crate::model::Track {
+    app.set.tracks.iter().find(|t| t.name == name).unwrap()
+}
+
+/// A loop's notes are open to look at, and nothing's different for it till one's changed. Then it's a clip.
+#[test]
+fn a_loop_is_yours_once_its_changed() {
+    let mut app = ran(TWO);
+    let (low, before, steps) = (track(&app, "Low").id, app.set.clone(), app.history.mark());
+    let notes = seen(&app, "Low").unwrap().2;
+    let _ = app.update(Message::OpenLoops(low));
+    let id = app.open.unwrap();
+    assert_eq!(app.open_clip().unwrap().1.notes.len(), notes);
+    // It's neither in what's played nor in what's saved.
+    assert!(app.set.real().tracks == before.tracks && app.kept().tracks == before.tracks);
+    assert!(app.history.mark() == steps && seen(&app, "Low").is_some());
+    // What's done to another track has nothing to do with it.
+    let _ = app.update(Message::Mute(track(&app, "Beat").id));
+    assert!(app.open_clip().unwrap().1.live && !track(&app, "Low").by_hand);
+    let _ = app.update(Message::Undo);
+    assert!(app.open_clip().is_some_and(|(_, c)| c.live && c.id == id));
+    // Closed, it's as if nothing had been.
+    let _ = app.update(Message::CloseEditor);
+    assert!(app.set.tracks == before.tracks);
+
+    let _ = app.update(Message::OpenLoops(low));
+    let _ = app.update(Message::SelectNotes(vec![0]));
+    let _ = app.update(Message::Transpose(12));
+    let t = track(&app, "Low");
+    assert!(t.by_hand && t.clips.len() == 1 && t.clips[0].from_wish && !t.clips[0].live, "{}", app.status);
+    assert!(app.kept().tracks.iter().any(|t| t.by_hand && t.clips.len() == 1));
+    // The other's still the script's, and running it again changes nothing of this one.
+    let yours = t.clips.clone();
+    let _ = app.update(Message::ScriptRun);
+    app.look_over_here(false);
+    assert!(seen(&app, "Low").is_none() && seen(&app, "Beat").is_some() && track(&app, "Low").clips == yours);
+
+    // One Undo and it's the script's, with its notes still open. And Redo.
+    let _ = app.update(Message::Undo);
+    assert!(!track(&app, "Low").by_hand && seen(&app, "Low").is_some());
+    assert!(app.open_clip().is_some_and(|(t, c)| c.live && t.id == low));
+    let _ = app.update(Message::Redo);
+    assert!(track(&app, "Low").clips == yours && track(&app, "Low").by_hand);
+    // Or it's given back, and Undo has it yours again.
+    let _ = app.update(Message::GiveBack(low));
+    assert!(track(&app, "Low").clips.iter().all(|c| c.live) && seen(&app, "Low").is_some(), "{}", app.status);
+    let _ = app.update(Message::Undo);
+    assert_eq!(track(&app, "Low").clips, yours);
+}
+
+/// A note that's turned little by little is one step, with the part's being yours.
+#[test]
+fn a_loops_note_is_dragged() {
+    let mut app = ran(TWO);
+    let low = track(&app, "Low").id;
+    let steps = app.history.mark();
+    let _ = app.update(Message::OpenLoops(low));
+    for name in ["A", "AB"] {
+        let _ = app.update(Message::RenameClip(name.into()));
+    }
+    let _ = app.update(Message::Released);
+    assert!(track(&app, "Low").by_hand && app.history.mark() == steps + 1);
+    let _ = app.update(Message::Undo);
+    assert!(!track(&app, "Low").by_hand);
+    // A copy's a clip of its own, and the loop goes on.
+    let _ = app.update(Message::OpenLoops(low));
+    let _ = app.update(Message::Duplicate);
+    assert!(track(&app, "Low").clips.iter().filter(|c| !c.live).count() == 1 && seen(&app, "Low").is_some());
+    // When the loops stop, there's nothing to look at.
+    let _ = app.update(Message::OpenLoops(low));
+    let _ = app.update(Message::ScriptStop);
+    assert!(app.open.is_none() && track(&app, "Low").clips.iter().all(|c| !c.live));
+}
+
+/// What's been changed by hand isn't played by the script as well.
+#[test]
+fn the_script_leaves_yours_alone() {
+    let mut app = App::headless(Set::demo(), None, true);
+    let code = "seq.loop('x', {every = 0.5}, function(t) t:play('Bass', 'c2') t:play('Pad', 'c4') end)";
+    let _ = app.update(Message::UseScript(code.into()));
+    app.set.tracks.iter_mut().find(|t| t.name == "Bass").unwrap().by_hand = true;
+    let _ = app.update(Message::ScriptRun);
+    let (tx, rx) = (app.script.as_ref().unwrap().tx.clone(), app.player.is_some());
+    assert!(rx && tx.send(crate::script::ToScript::Set(Arc::new(app.set.clone()))).is_ok());
+    let _ = app.update(Message::TogglePlay);
+    let mut lit = 0;
+    for _ in 0..150 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let _ = app.update(Message::Tick);
+        lit = lit.max(app.marks(false).iter().filter(|m| matches!(m.why, Why::Played(_))).count());
+        if app.playhead > 1.2 && lit > 0 {
+            break;
+        }
+    }
+    assert_eq!(lit, 1);
+    // (Its lights are for what's played. What it would have played is still known, for when it's given back.)
+    assert!(app.loops_sounds().any(|s| s.track == "Bass") && seen(&app, "Bass").is_none());
+    assert!(seen(&app, "Pad").is_some());
 }

@@ -204,7 +204,7 @@ impl App {
         let mut out = vec![];
         for r in self.rows().iter().filter(|r| r.lane.is_none()) {
             let Some(t) = self.set.track(r.track) else { continue };
-            for c in &t.clips {
+            for c in t.clips.iter().filter(|c| !c.live) {
                 let ask = asked.filter(|a| a.0 == out.len()).map(|a| a.1);
                 let what = match (&c.audio, c.name.as_str()) {
                     (_, n) if !n.is_empty() => n.to_string(),
@@ -234,9 +234,9 @@ impl App {
             let ask = asked.filter(|a| a.0 == out.len()).map(|a| a.1);
             let bar = |b: f64| crate::time::position(&self.set, b).0;
             let mut talk = Talk::new(Role::Item, format!("Loops from Wish on {}", t.name))
-                .pressed(ask, || Some(Message::ScriptBake));
+                .pressed(ask, || Some(Message::OpenLoops(t.id)));
             talk.value = format!("bar {} to {}", bar(l.from), bar(l.to));
-            talk.about = "Enter turns them into clips".into();
+            talk.about = "Enter opens them".into();
             let x = ((l.from - self.scroll) * self.zoom as f64) as f32;
             let size = Size::new(((l.to - l.from) * self.zoom as f64) as f32, r.h);
             out.push((talk, Rectangle::new(Point::new(x, r.y), size)));

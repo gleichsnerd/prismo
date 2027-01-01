@@ -216,7 +216,7 @@ impl App {
             return Task::none();
         }
         let name = format!("{} (frozen)", t.name);
-        let mut solo = self.set.clone();
+        let mut solo = self.set.real();
         for x in &mut solo.tracks {
             x.solo = x.id == id;
             x.sends.clear();

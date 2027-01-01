@@ -41,7 +41,8 @@ pub(super) fn may(message: &Message) -> Option<Result<(), &'static str>> {
         | M::FitScale
         | M::SelectAll
         | M::Transpose(..)
-        | M::ScriptBake => Ok(()),
+        | M::ScriptBake
+        | M::GiveBack(..) => Ok(()),
         // To the song
         M::MakeSong
         | M::Balance
@@ -100,6 +101,7 @@ pub(super) fn may(message: &Message) -> Option<Result<(), &'static str>> {
         | M::ZoomAll
         | M::TogglePanel
         | M::OpenClip(..)
+        | M::OpenLoops(..)
         | M::HowHard
         | M::ShowLane(..)
         | M::ShowShift(..)

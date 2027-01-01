@@ -446,11 +446,16 @@ pub fn open_with(setup: &AudioSetup) -> Result<(Output, Handle), String> {
 /// A player that nobody hears, keeping time as a sound card would. It stops when this is dropped.
 pub struct Silence {
     stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Drop for Silence {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        // It has the instruments to put away, which can't be while Prismo's closing under it.
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
     }
 }
 
@@ -459,7 +464,7 @@ pub fn silence(rate: f64) -> (Silence, Handle) {
     let (mut p, h) = player_with_input(rate, None);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stopped = stop.clone();
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("silence".into())
         .spawn(move || {
             let mut out = [0f32; BLOCK * 2];
@@ -477,5 +482,5 @@ pub fn silence(rate: f64) -> (Silence, Handle) {
             }
         })
         .expect("a thread starts");
-    (Silence { stop }, h)
+    (Silence { stop, thread: Some(thread) }, h)
 }

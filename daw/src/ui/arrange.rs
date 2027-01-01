@@ -214,7 +214,9 @@ impl App {
             }
             heads = heads.push(match &r.lane {
                 None => say::group(
-                    self.set.track(r.track).map_or(String::new(), |t| format!("Track {}", t.name)),
+                    self.set.track(r.track).map_or(String::new(), |t| {
+                        format!("Track {}{}", t.name, if self.is_wishs(t) { ", played by Wish" } else { "" })
+                    }),
                     say::place(Place::Track(r.track), self.track_header(r.track)),
                 ),
                 Some(t) => {
@@ -357,9 +359,11 @@ impl App {
         ];
         // Dragged, it goes up or down among the others.
         let carried = self.carry.is_some_and(|c| c.0 == id && c.1);
+        let back = if chosen { self::color(0x10141f) } else { PANEL() };
+        let back = if self.is_wishs(t) { super::neon::mix(back, color, WISHS) } else { back };
         let header =
             container(header).height(if master { LAST } else { ROW }).width(Fill).style(move |_| container::Style {
-                background: Some(iced::Background::Color(if chosen { self::color(0x10141f) } else { PANEL() })),
+                background: Some(iced::Background::Color(back)),
                 border: iced::Border {
                     color: if carried { TEXT() } else { LINE() },
                     width: if carried { 1.5 } else { 1.0 },

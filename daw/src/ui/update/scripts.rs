@@ -94,6 +94,8 @@ impl App {
             Message::TurnNumber(turn) => return self.turn_number(turn),
             Message::ScriptStop => self.stop_script(),
             Message::ScriptBake => self.bake_script(),
+            Message::OpenLoops(track) => return self.open_loops(track),
+            Message::GiveBack(track) => self.give_back(track),
             Message::CodeLine(clip, line) => return self.go_to_line(clip, line),
             Message::ReplInput(s) => self.repl = s,
             Message::ReplRun => self.run_typed_line(),
@@ -345,13 +347,13 @@ impl App {
         self.script_is(src.clone());
         match &self.script {
             Some(s) => {
-                let _ = s.tx.send(crate::script::ToScript::Set(Arc::new(self.set.clone())));
+                let _ = s.tx.send(crate::script::ToScript::Set(Arc::new(self.set.real())));
                 let _ = s.tx.send(crate::script::ToScript::Run(src));
             }
             None => {
                 // No audio: run it here for what it does to the set.
                 let mut w = crate::script::runtime();
-                crate::script::show(&mut w, Arc::new(self.set.clone()));
+                crate::script::show(&mut w, Arc::new(self.set.real()));
                 let how = crate::script::ran(&mut w, &src);
                 let mut said = w.take_log();
                 said.push(how);
@@ -404,8 +406,9 @@ impl App {
         self.script_is(String::new());
     }
 
-    /// What the loops play becomes clips, and they stop, or all of it would be played twice.
+    /// What the loops play becomes clips, all of it at once, and the script leaves those tracks alone.
     fn bake_script(&mut self) {
+        self.stop_looking();
         let sounds: Vec<_> = self.loops_sounds().cloned().collect();
         let (mut log, mut made) = (vec![], vec![]);
         let mut failed = None;
@@ -420,12 +423,20 @@ impl App {
                     Ok(l) => log = l,
                     Err(e) => failed = Some(e),
                 }
-                made = clips(s).into_iter().filter(|c| !before.contains(c)).collect();
+                // (Clips it wrote itself are the song's already.)
+                let new =
+                    s.tracks.iter().flat_map(|t| &t.clips).filter(|c| c.name == "Wish" && !before.contains(&c.id));
+                made = new.map(|c| c.id).collect();
+                crate::script::taken(s, &made);
             });
             self.show_drawn(&drawn);
         } else {
             // What's seen is what's kept, and not what it'd come to another time.
-            self.edit(|s| made = crate::script::keep(s, &sounds));
+            let tracks: Vec<u64> = self.looped().iter().map(|l| l.track).collect();
+            self.edit(|s| {
+                made = tracks.iter().filter_map(|t| crate::script::clip_of(s, *t, &sounds)).collect();
+                crate::script::taken(s, &made);
+            });
         }
         self.script_trouble = None;
         if let Some(e) = failed {
@@ -435,12 +446,8 @@ impl App {
             self.status = why.into();
             log.push(Said::Words(why.into()));
         } else {
-            self.stop_script();
             let what = if made.len() == 1 { "1 clip".into() } else { format!("{} clips", made.len()) };
-            self.status = format!("It's {what} now, and the loops have stopped. Double-click one to change its notes");
-            log.push(Said::Words(format!(
-                "What the loops played is {what} now, and they've stopped. Run starts them again"
-            )));
+            self.status = format!("It's {what} of yours now, and the script leaves them alone");
             self.selected = made;
         }
         self.hear_script(log);
@@ -457,7 +464,7 @@ impl App {
             }
             None => {
                 let mut w = crate::script::runtime();
-                crate::script::show(&mut w, Arc::new(self.set.clone()));
+                crate::script::show(&mut w, Arc::new(self.set.real()));
                 self.hear_script(crate::script::typed(&mut w, &line));
                 let calls = w.take_calls();
                 self.apply_calls(calls);

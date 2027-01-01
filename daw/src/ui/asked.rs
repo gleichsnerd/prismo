@@ -393,7 +393,7 @@ impl App {
                 Whose::Agent => self.agent.script = Some(script::spawn_beside(self.script.as_ref(), shared)),
             }
         }
-        let song = Arc::new(self.set.clone());
+        let song = Arc::new(self.set.real());
         if let Some(s) = self.script_of(whose) {
             let _ = s.tx.send(ToScript::Set(song));
             let _ = s.tx.send(ToScript::Ask(src.into()));

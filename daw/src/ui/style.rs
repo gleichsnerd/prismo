@@ -283,6 +283,9 @@ pub fn dim<'a>(words: impl iced::widget::text::IntoFragment<'a>) -> iced::widget
     iced::widget::text(words).size(11).font(SANS).color(DIM())
 }
 
+/// How much of its colour is behind a track that a script plays.
+pub const WISHS: f32 = 0.16;
+
 #[cfg(test)]
 mod legible {
     use super::*;

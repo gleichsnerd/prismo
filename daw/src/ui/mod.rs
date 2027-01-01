@@ -851,7 +851,9 @@ impl App {
         // What came before it goes before it.
         self.step_done();
         let before = self.set.clone();
+        let live = self.live_clip();
         f(&mut self.set);
+        self.mind_what_changed(live);
         // A loop round the whole song goes on being round the whole of it as it grows: what's
         // just been added would never be heard otherwise.
         let (was, is) = (before.length(), self.set.length());
@@ -901,7 +903,9 @@ impl App {
             self.gesture = Some(self.set.clone());
             self.gesture_name = self.doing.clone();
         }
+        let live = self.live_clip();
         f(&mut self.set);
+        self.mind_what_changed(live);
         self.dirty = true;
         self.sync();
     }
@@ -917,6 +921,7 @@ impl App {
 
     fn after_history(&mut self) {
         self.compared = None;
+        self.look_again();
         self.selected.retain(|c| self.set.clip(*c).is_some());
         if self.open.is_some_and(|c| self.set.clip(c).is_none()) {
             self.open = None;
@@ -970,6 +975,7 @@ impl App {
         self.within -= 1;
         let spoke = self.within == 0 && !stays && !self.status.is_empty();
         if self.within == 0 {
+            self.follow_loop();
             self.keep_looping();
         }
         // What was said before stands till something else is, or till the song's been changed since.

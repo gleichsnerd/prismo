@@ -29,6 +29,23 @@ impl std::fmt::Display for Shown {
     }
 }
 
+/// Whose the notes are, if a script's loops had to do with them.
+fn wishs_line<'a>(track: &Track, clip: &Clip) -> Option<Element<'a, Message>> {
+    let line = if clip.live {
+        row![dim("Wish is playing this. Change anything here and the part is yours")]
+    } else if clip.from_wish && track.by_hand {
+        let back = small("Give it back to Wish", false, VIOLET(), Message::GiveBack(track.id));
+        row![dim("Yours now: the script leaves it alone"), back]
+    } else {
+        return None;
+    };
+    Some(
+        container(line.spacing(10).align_y(Alignment::Center))
+            .padding(iced::Padding::ZERO.horizontal(10).bottom(6))
+            .into(),
+    )
+}
+
 impl App {
     pub(super) fn notes_page<'a>(&'a self, track: &'a Track, clip: &'a Clip) -> Element<'a, Message> {
         let is_kit = matches!(track.instrument, Instrument::Kit { .. });
@@ -59,6 +76,7 @@ impl App {
             container(tools).padding([6, 10]),
             under.map(|u| container(u).padding(iced::Padding::ZERO.horizontal(10).bottom(6))),
             self.launch_line(clip.id),
+            wishs_line(track, clip),
             self.takes_row(clip).map(|takes| container(takes).padding([0, 10])),
             self.clip_wish.then(|| self.code_box()),
         ];

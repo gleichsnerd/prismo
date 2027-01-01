@@ -483,6 +483,7 @@ impl App {
     /// An empty stretch of a track.
     fn lane_menu(&self, rows: &mut Rows, track: &Track, beat: f64) {
         let id = track.id;
+        self.wishs(rows, track);
         if track.kind == Kind::Instrument {
             let (_, start, _) = time::bar_of(&self.set, beat);
             rows.keyed("Add a clip here", "Double-click", [Message::CreateClip { track: id, start }]);
@@ -494,6 +495,15 @@ impl App {
         rows.keyed("Bring in a sound file\u{2026}", "Cmd+I", [go, Message::ImportAudio]);
         rows.item("Name a part from here", [Message::AddMarker(time::nearest_bar(&self.set, beat))]);
         rows.item("Track options\u{2026}", [Message::TrackMenu(id)]);
+    }
+
+    /// What there is to do about a script's loops on a track.
+    fn wishs(&self, rows: &mut Rows, track: &Track) {
+        if track.by_hand {
+            rows.item("Give it back to Wish", [Message::GiveBack(track.id)]);
+        } else if self.is_wishs(track) {
+            rows.keyed("Open what Wish plays", "Double-click", [Message::OpenLoops(track.id)]);
+        }
     }
 
     /// A part's flag on the ruler: what's done to the part, not to the bar it begins with.
@@ -574,6 +584,7 @@ impl App {
     fn track_menu<'a>(&'a self, rows: &mut Rows<'a>, track: &'a Track) {
         let id = track.id;
         let plays_notes = track.kind == Kind::Instrument;
+        self.wishs(rows, track);
         rows.item("Sound & effects", [Message::SelectTrack(id), Message::SetTab(Tab::Devices)]);
         if plays_notes {
             let (_, start, _) = time::bar_of(&self.set, self.playhead.max(0.0));

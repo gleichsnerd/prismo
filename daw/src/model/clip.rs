@@ -246,6 +246,12 @@ pub struct Clip {
     /// Wish that writes its notes (the body of a loop as long as the clip, `t` its cursor).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
+    /// It's what a loop of the song's script played, until somebody changed it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_wish: bool,
+    /// Only a look at what a loop's playing. It isn't in the song: it's not played from here, or saved.
+    #[serde(skip)]
+    pub live: bool,
 }
 
 /// One time round: what a clip held, kept to choose from later.

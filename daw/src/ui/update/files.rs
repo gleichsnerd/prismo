@@ -174,7 +174,7 @@ impl App {
     fn export_stems_to(&mut self, dir: PathBuf) -> Task<Message> {
         self.export = None;
         self.capture_states();
-        let set = self.set.clone();
+        let set = self.set.real();
         let pool = self.pool.clone();
         self.status = "Exporting each track…".into();
         Task::perform(
@@ -235,7 +235,7 @@ impl App {
         let Some(o) = self.export.take() else { return Task::none() };
         let path = of_kind(p, o.format.extension());
         self.capture_states();
-        let set = self.set.clone();
+        let set = self.set.real();
         let pool = self.pool.clone();
         self.status = "Exporting…".into();
         Task::perform(
@@ -526,6 +526,7 @@ impl App {
             let seen = self.notes_seen();
             let code = self.clip_script();
             let was = std::mem::replace(&mut self.set, s).sounds;
+            self.loop_was();
             self.dirty = true;
             self.after_history();
             self.clip_code_follows(code);
@@ -555,6 +556,7 @@ impl App {
             let seen = self.notes_seen();
             let code = self.clip_script();
             let was = std::mem::replace(&mut self.set, s).sounds;
+            self.loop_was();
             self.dirty = true;
             self.after_history();
             self.clip_code_follows(code);
@@ -614,7 +616,7 @@ impl App {
 
     fn bounce_wav(&mut self) -> Task<Message> {
         self.capture_states();
-        let set = self.set.clone();
+        let set = self.set.real();
         let pool = self.pool.clone();
         let name = format!("{}.wav", file_safe(&self.set.name));
         Task::perform(
@@ -685,7 +687,7 @@ impl App {
 
     fn export_project(&mut self) -> Task<Message> {
         self.capture_states();
-        let set = self.set.clone();
+        let set = self.set.real();
         let base = self.path.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
         let name = format!("{}.dawproject", file_safe(&self.set.name));
         Task::perform(

@@ -94,6 +94,9 @@ pub struct Track {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<u64>,
     pub clips: Vec<Clip>,
+    /// Its notes were a script's, and somebody's changed them: the script's loops leave it alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand: bool,
     /// Clips in the grid, to launch: one for a scene at most.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<Slot>,
@@ -166,6 +169,7 @@ impl Track {
             sends: Vec::new(),
             output: None,
             clips: Vec::new(),
+            by_hand: false,
             slots: Vec::new(),
             automation: Vec::new(),
             mods: Vec::new(),

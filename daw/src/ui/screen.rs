@@ -148,7 +148,7 @@ impl App {
         let (Some(film), Some(s)) = (self.film_file(), &self.screen.show) else { return Task::none() };
         let seconds = s.about.seconds;
         let from = self.set.seconds(self.set.film.as_ref().map_or(0.0, |f| f.start));
-        let (set, pool, rate) = (self.set.clone(), self.pool.clone(), self.rate as u32);
+        let (set, pool, rate) = (self.set.real(), self.pool.clone(), self.rate as u32);
         let kind = if has_ext(&film, "mp4") || has_ext(&film, "m4v") { "mp4" } else { "mov" };
         let name = format!("{} with music.{kind}", super::file_safe(&self.set.name));
         self.screen.writing = true;

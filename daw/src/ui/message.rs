@@ -958,6 +958,10 @@ pub enum Message {
     ScriptRun,
     ScriptStop,
     ScriptBake,
+    /// Look at what a script's loops play on a track, and change it.
+    OpenLoops(u64),
+    /// Have them play a track again that's been changed by hand.
+    GiveBack(u64),
     /// To a line of the script, or of the open clip's (true): the one something's wrong with.
     CodeLine(bool, usize),
     /// The list of what could be written next.

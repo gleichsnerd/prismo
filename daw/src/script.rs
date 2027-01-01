@@ -485,6 +485,11 @@ fn start(
                             let mut sounds = vec![];
                             for e in w.tick(piece.from, piece.to) {
                                 let Some(p) = resolve(&set, &e) else { continue };
+                                // What's been changed by hand plays from its clip.
+                                if matches!(p, Played::Note { track, .. } if set.track(track).is_some_and(|t| t.by_hand)) {
+                                    sounds.extend(Sound::of(e));
+                                    continue;
+                                }
                                 play(Some(p));
                                 if let Event::Note { beat, length, from: Some(place), .. } = &e {
                                     lit.push(Lit { from: *beat, to: beat + length, place: place.clone() });
@@ -1257,28 +1262,29 @@ pub fn bake(set: &mut Set, source: &str, from: f64, to: f64) -> Result<Vec<Said>
     Ok(log)
 }
 
-/// Write what loops have been seen to play into clips, one for each track. The clips.
-pub fn keep(set: &mut Set, sounds: &[Sound]) -> Vec<u64> {
-    let last = sounds.iter().map(|s| s.note.start).fold(0.0, f64::max);
-    let (_, bar, long) = crate::time::bar_of(set, last);
+/// A clip of what loops have been seen to play on a track, from the start of the song.
+pub fn clip_of(set: &mut Set, track: u64, sounds: &[Sound]) -> Option<u64> {
+    let notes: Vec<Note> = sounds
+        .iter()
+        .filter(|s| player(set, &s.track).is_some_and(|t| t.id == track))
+        .map(|s| s.note.clone())
+        .collect();
+    let last = notes.iter().map(|n| n.start).fold(0.0, f64::max);
+    let (_, bar, long) = crate::time::bar_of(set, last + 1e-6);
     let end = reach(set).max(bar + long);
-    let mut by_track: Vec<(u64, Vec<Note>)> = vec![];
-    for s in sounds {
-        let Some(id) = player(set, &s.track).map(|t| t.id) else { continue };
-        match by_track.iter_mut().find(|t| t.0 == id) {
-            Some(t) => t.1.push(s.note.clone()),
-            None => by_track.push((id, vec![s.note.clone()])),
+    let id = set.add_clip(track, 0.0, end)?;
+    let c = set.clip_mut(id)?;
+    (c.name, c.notes) = ("Wish".into(), notes);
+    Some(id)
+}
+
+/// Have some clips be what a script played, and its loops leave their tracks alone from here on.
+pub fn taken(set: &mut Set, clips: &[u64]) {
+    for t in &mut set.tracks {
+        for c in t.clips.iter_mut().filter(|c| clips.contains(&c.id)) {
+            (c.from_wish, c.live, t.by_hand) = (true, false, true);
         }
     }
-    let mut made = vec![];
-    for (track, notes) in by_track {
-        let Some(id) = set.add_clip(track, 0.0, end) else { continue };
-        if let Some(c) = set.clip_mut(id) {
-            (c.name, c.notes) = ("Wish".into(), notes);
-        }
-        made.push(id);
-    }
-    made
 }
 
 #[cfg(test)]

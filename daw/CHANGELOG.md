@@ -12,11 +12,15 @@
 - What a Wish script's loops play is there to see in the arrangement, on the tracks it's for, with a broken edge. Where
   it's up to chance, it shows what was really played once it has been. Automation a script writes opens up under its
   track.
-- Turn into clips, or a double-click on what the loops play, keeps just what you see, from the start of the song and for
-  16 bars at the least. The loops stop, as they'd have been heard twice, and clips, tracks and effects the script had
-  made aren't made again.
 - Find (Cmd+K) goes to the Studio's dials as well: type "twist" and press Enter, and the Studio opens at the right page
   and wave with that dial lit up. Cmd+B goes back. In the Studio its own dials are found first.
+- What a loop plays can be changed by hand. Double-click it for its notes, which go on following the script until you
+  change one. From then on that track's part is a clip of yours and the script leaves the track alone, however often it's
+  run, while its other tracks play on. Undo takes it back, and so does **Give it back to Wish**, above the notes and in
+  the track's menu. "Turn the script into clips", in Find, does every track at once.
+- A track that Wish is playing has its own colour, faded, behind it, in the arrangement and the mixer. Your own clips on
+  it have a whole edge, and what the script plays has a broken one.
+- Undo and Redo take the song's own loop with them while a clip's going round. It used to stay as it was last.
 - `prismo --report SONG.prismo` says in words what a song sounds like, without opening a window: its tempo, key, parts,
   chords and loudness, each track by itself, and what might be worth a listen (two tracks in the same place, clipping,
   clicks, too much bass, harshness, what's lost in mono, drums with no punch), with the bars and the tracks.

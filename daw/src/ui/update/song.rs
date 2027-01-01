@@ -157,7 +157,7 @@ impl App {
 
     fn balance_tracks(&mut self) -> Task<Message> {
         self.capture_states();
-        let (set, pool, rate) = (self.set.clone(), self.pool.clone(), self.rate as u32);
+        let (set, pool, rate) = (self.set.real(), self.pool.clone(), self.rate as u32);
         self.status = "Listening to each track…".into();
         Task::perform(
             async move {

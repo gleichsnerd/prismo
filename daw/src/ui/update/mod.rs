@@ -604,6 +604,8 @@ fn area(message: &Message) -> Area {
         | M::ScriptRun
         | M::ScriptStop
         | M::ScriptBake
+        | M::OpenLoops(..)
+        | M::GiveBack(..)
         | M::CodeLine(..)
         | M::Suggest(..)
         | M::LookOver(..)

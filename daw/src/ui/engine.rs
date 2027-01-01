@@ -295,10 +295,10 @@ impl App {
         self.sent.retain(|id, _| self.set.track(*id).is_some_and(|t| t.kind == Kind::Instrument));
         let mut scripts = self.script.iter().chain(&self.agent.script).peekable();
         if scripts.peek().is_some() {
-            let song = Arc::new(self.set.clone());
+            let song = Arc::new(self.set.real());
             scripts.for_each(|s| _ = s.tx.send(crate::script::ToScript::Set(song.clone())));
         }
-        let mut set = self.set.clone();
+        let mut set = self.set.real();
         if self.lead.is_some() {
             // Whoever's followed says how fast: the song's own changes wait till it's alone.
             set.tempo_changes.clear();

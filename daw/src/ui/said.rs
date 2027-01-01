@@ -48,6 +48,7 @@ pub(super) fn step_name(m: &Message) -> String {
         "InstParam" | "DeviceParam" => "Turn a knob",
         "SetInstrument" | "NextSound" => "Change a track's sound",
         "ScriptBake" => "Turn code into clips",
+        "GiveBack" => "Give a track back to Wish",
         "ScriptRun" => "Run the code",
         "TurnNumber" | "LookedOver" => "Turn a number in the code",
         "DeleteSelected" => "Delete what was chosen",

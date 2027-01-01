@@ -61,6 +61,9 @@ A script there is run again and again, so it has to be fine the second time. Loo
 from the last. One that's no longer in the script goes on, unless there's a `seq.stop()` at the top. Clips aren't: each run
 would add them once more, so make those with `run_wish`, or take the old ones out first.
 
+Once they've changed a loop's notes by hand, that track's part is their own clip, and no script's loop is heard on that
+track until they give it back with "Give it back to Wish" in the track's menu. If a loop's silent, that may be why.
+
 ## Go round this
 
 1. **Write** one part: the drums, then the bass, then what goes on top.

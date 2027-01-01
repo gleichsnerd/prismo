@@ -11,6 +11,7 @@ use wish::Place;
 use super::marks::{Mark, Why};
 use super::update::scripts::replaced;
 use super::*;
+use crate::model::Track;
 use crate::script::{self, Lit, LookedOver, Sound, Stretch, Whose, Written};
 
 /// How long nothing's written for before it's looked over.
@@ -28,6 +29,8 @@ pub struct Live {
     ran: String,
     /// What the loops play, or will when it gets there: the song's own, and an agent's.
     sounds: [Vec<Sound>; 2],
+    /// The track whose loops are open to look at, and the clip they're shown as.
+    looking: Option<(u64, u64)>,
     turning: Option<Turning>,
     /// How much there was to undo before a number was turned in the script. All that comes of it is one step.
     since: Option<(usize, std::time::Instant)>,
@@ -147,7 +150,7 @@ impl App {
 
     pub(super) fn looking(&self, clip: bool) -> impl FnOnce() -> Looked + std::marker::Send + 'static {
         let source: Arc<str> = self.code(clip).text().into();
-        let (set, loops, round) = (self.set.clone(), self.loops.clone(), self.clip_round);
+        let (set, loops, round) = (self.set.real(), self.loops.clone(), self.clip_round);
         let open = self.open_clip().filter(|_| clip).map(|(t, c)| (t.id, c.id, c.extent()));
         move || {
             let Some((track, id, length)) = open else {
@@ -266,11 +269,132 @@ impl App {
         self.live.sounds.iter().flatten()
     }
 
+    /// Whether what a track plays is up to a script's loops. (It may have clips of its own as well.)
+    pub(super) fn is_wishs(&self, t: &Track) -> bool {
+        let there = || self.loops_sounds().any(|s| s.track == t.name);
+        t.kind == Kind::Instrument
+            && !t.by_hand
+            && there()
+            && script::player(&self.set, &t.name).is_some_and(|p| p.id == t.id)
+    }
+
+    // ---- a loop that's open, to look at and to change
+
+    /// Open what the loops play on a track, as a clip that follows them till it's changed.
+    pub(super) fn open_loops(&mut self, track: u64) -> Task<Message> {
+        if !self.set.track(track).is_some_and(|t| self.is_wishs(t)) {
+            return Task::none();
+        }
+        if self.live.looking.is_none_or(|l| l.0 != track || self.open != Some(l.1)) {
+            self.stop_looking();
+            let sounds: Vec<Sound> = self.loops_sounds().cloned().collect();
+            let Some(id) = script::clip_of(&mut self.set, track, &sounds) else { return Task::none() };
+            if let Some(c) = self.set.clip_mut(id) {
+                c.live = true;
+            }
+            self.live.looking = Some((track, id));
+        }
+        self.live.looking.map_or(Task::none(), |(_, id)| self.update(Message::OpenClip(id)))
+    }
+
+    /// The clip that's only a look at what the loops play, as it is now.
+    pub(super) fn live_clip(&self) -> Option<Clip> {
+        self.set.clip(self.live.looking?.1).map(|(_, c)| c).filter(|c| c.live).cloned()
+    }
+
+    /// Something's been done to the song. If it was to that clip, it's a real one from now on, and the script leaves
+    /// its track alone.
+    pub(super) fn mind_what_changed(&mut self, was: Option<Clip>) {
+        let Some(was) = was else { return };
+        let Some((track, id)) = self.live.looking else { return };
+        // (A copy of it is real as well, and nobody's business but theirs who made it.)
+        for c in self.set.tracks.iter_mut().flat_map(|t| &mut t.clips).filter(|c| c.id != id) {
+            c.live = false;
+        }
+        let now = self.set.clip(id).map(|(_, c)| c);
+        if now == Some(&was) {
+            return;
+        }
+        let gone = now.is_none();
+        script::taken(&mut self.set, &[id]);
+        let Some(t) = self.set.track_mut(track) else { return };
+        if gone {
+            t.by_hand = true;
+        }
+        self.status = format!("{} is yours now, and the script leaves it alone", t.name);
+    }
+
+    /// Give a track back to the script: what was changed of its part goes.
+    pub(super) fn give_back(&mut self, track: u64) {
+        self.edit(|s| {
+            if let Some(t) = s.track_mut(track) {
+                t.by_hand = false;
+                t.clips.retain(|c| !c.from_wish);
+            }
+        });
+        self.after_history();
+        let Some(t) = self.set.track(track) else { return };
+        self.status = if self.is_wishs(t) {
+            format!("{} plays what the script says again", t.name)
+        } else {
+            format!("{} is the script's again. Run plays it", t.name)
+        };
+    }
+
+    /// As the loops change, so does what's seen of them, unless something's being done to it.
+    pub(super) fn follow_loop(&mut self) {
+        let Some((track, id)) = self.live.looking else { return };
+        if self.open != Some(id) {
+            return self.stop_looking();
+        }
+        let Some(was) = self.live_clip() else { return };
+        if !self.set.track(track).is_some_and(|t| self.is_wishs(t)) {
+            self.open = None;
+            self.notes.clear();
+            return self.stop_looking();
+        }
+        if self.gesture.is_some() || !self.notes.is_empty() {
+            return;
+        }
+        let name = self.set.track(track).map(|t| t.name.clone()).unwrap_or_default();
+        let sounds = || self.loops_sounds().filter(|s| s.track == name).map(|s| &s.note);
+        if sounds().count() == was.notes.len() && sounds().all(|n| was.notes.contains(n)) {
+            return;
+        }
+        let notes = sounds().cloned().collect();
+        if let Some(c) = self.set.clip_mut(id) {
+            c.notes = notes;
+        }
+    }
+
+    pub(super) fn stop_looking(&mut self) {
+        let Some((track, id)) = self.live.looking.take() else { return };
+        if let Some(t) = self.set.track_mut(track) {
+            t.clips.retain(|c| !(c.id == id && c.live));
+        }
+        self.selected.retain(|c| self.set.clip(*c).is_some());
+    }
+
+    /// The song's as it was before something, or after: what was being looked at isn't in it, so it's put there again.
+    pub(super) fn look_again(&mut self) {
+        let Some((track, id)) = self.live.looking.filter(|l| self.open == Some(l.1)) else { return };
+        if self.set.clip(id).is_some() || !self.set.track(track).is_some_and(|t| self.is_wishs(t)) {
+            return;
+        }
+        let sounds: Vec<Sound> = self.loops_sounds().cloned().collect();
+        let Some(new) = script::clip_of(&mut self.set, track, &sounds) else { return };
+        if let Some(c) = self.set.clip_mut(new) {
+            (c.id, c.live) = (id, true);
+        }
+    }
+
     /// The same for the arrangement: what there is on each track, and the bars it's in.
     pub(super) fn looped(&self) -> Vec<timeline::Looped<'_>> {
         let mut all: Vec<timeline::Looped> = vec![];
         for s in self.loops_sounds() {
-            let Some(track) = script::player(&self.set, &s.track).map(|t| t.id) else { continue };
+            let Some(track) = script::player(&self.set, &s.track).filter(|t| !t.by_hand).map(|t| t.id) else {
+                continue;
+            };
             match all.iter_mut().find(|l| l.track == track) {
                 Some(l) => l.notes.push(&s.note),
                 None => all.push(timeline::Looped { track, from: 0.0, to: 0.0, notes: vec![&s.note] }),

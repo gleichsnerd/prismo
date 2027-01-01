@@ -55,6 +55,9 @@ impl App {
         if let Some(l) = &self.looping {
             l.put_back(&mut s);
         }
+        for t in &mut s.tracks {
+            t.clips.retain(|c| !c.live);
+        }
         s
     }
 
@@ -217,6 +220,18 @@ impl App {
         beat
     }
 
+    /// The song's just been put back as it was, or on again: so its own loop, and who was solo, are that one's.
+    pub(super) fn loop_was(&mut self) {
+        let s = &self.set;
+        if let Some(l) = &mut self.looping {
+            l.was = (s.loop_start, s.loop_end, s.looping);
+            l.whole = s.loop_start < 1e-6 && s.loop_end >= s.length() - 1e-6;
+            if let Some(was) = &mut l.alone {
+                *was = s.tracks.iter().map(|t| (t.id, t.solo)).collect();
+            }
+        }
+    }
+
     /// The song's own loop, and who's heard, as they were.
     pub(super) fn end_loop(&mut self) {
         if let Some(l) = self.looping.take() {
@@ -272,6 +287,26 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Undo takes the song's own loop back too, while a clip goes round.
+    #[test]
+    fn undo_has_the_songs_loop() {
+        let mut app = App::new(Set::demo(), None, false);
+        let (track, clip) = (app.set.tracks[0].id, app.set.tracks[0].clips[0].id);
+        (app.set.loop_start, app.set.loop_end) = (0.0, app.set.length());
+        let before = app.kept();
+        let _ = app.update(Message::OpenClip(clip));
+        let _ = app.update(Message::LoopClip);
+        let _ = app.update(Message::CreateClip { track, start: before.length() + 8.0 });
+        let _ = app.update(Message::OpenClip(clip));
+        assert!(app.clip_loops().is_some() && app.kept().loop_end > before.loop_end);
+        let _ = app.update(Message::Undo);
+        assert!(app.clip_loops().is_some());
+        assert_eq!(app.kept().loop_end, before.loop_end);
+        // And what's done after leaves it alone.
+        let _ = app.update(Message::Split);
+        assert_eq!(app.kept().loop_end, before.loop_end);
+    }
 
     /// A clip that goes round in silence says why, with the rest and alone.
     #[test]

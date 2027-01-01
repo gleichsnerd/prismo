@@ -90,7 +90,7 @@ impl Lanes<'_> {
         (row.lane.is_none()
             && t.kind == Kind::Instrument
             && t.hears.is_none()
-            && t.clips.is_empty()
+            && t.clips.iter().all(|c| c.live)
             && self.looped(t.id).is_none()
             && self.recording.is_none())
         .then(|| {
@@ -118,7 +118,7 @@ impl Lanes<'_> {
             return None;
         }
         let t = self.set.track(row.track)?;
-        t.clips.iter().rev().find_map(|c| {
+        t.clips.iter().filter(|c| !c.live).rev().find_map(|c| {
             let r = self.clip_rect(row, c.start, c.length);
             r.contains(p).then(|| {
                 let edge = if p.x > r.x + r.width - edge(r.width) {
@@ -327,7 +327,7 @@ impl Lanes<'_> {
             let t = self.set.track(row.track)?;
             if self.looped(t.id).is_some_and(|l| (l.from..l.to).contains(&self.beat(p.x))) {
                 state.drag = None;
-                return Some(Action::publish(Message::ScriptBake).and_capture());
+                return Some(Action::publish(Message::OpenLoops(t.id)).and_capture());
             }
             if t.kind == Kind::Instrument {
                 let (_, start, _) = time::bar_of(self.set, self.beat(p.x).max(0.0));
@@ -375,7 +375,9 @@ impl Lanes<'_> {
                     .iter()
                     .filter(|r| r.lane.is_none() && r.y + r.h > y0 && r.y < y1)
                     .filter_map(|r| self.set.track(r.track))
-                    .flat_map(|t| t.clips.iter().filter(|c| c.start < b1 && c.start + c.length > b0).map(|c| c.id))
+                    .flat_map(|t| {
+                        t.clips.iter().filter(|c| !c.live && c.start < b1 && c.start + c.length > b0).map(|c| c.id)
+                    })
                     .collect();
                 Message::SelectClips(ids)
             }

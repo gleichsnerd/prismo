@@ -50,7 +50,6 @@ impl App {
             text("Wish").size(11).font(SANS).color(VIOLET()),
             small("Run", false, MINT(), Message::ScriptRun),
             small("Stop loops", false, ROSE(), Message::ScriptStop),
-            small("Turn into clips", false, AMBER(), Message::ScriptBake),
             dim(if self.loops.is_empty() {
                 "Nothing's playing from it".to_string()
             } else {

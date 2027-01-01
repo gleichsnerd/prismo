@@ -134,6 +134,7 @@ impl App {
         }
         let Some(s) = self.history.undo(&self.to_keep(self.set.clone())) else { return false };
         self.set = s;
+        self.loop_was();
         self.dirty = true;
         self.after_history();
         self.keep_looping();

@@ -147,5 +147,7 @@ fn blank(name: &str, length: f64) -> Clip {
         mute: false,
         takes: vec![],
         script: None,
+        from_wish: false,
+        live: false,
     }
 }

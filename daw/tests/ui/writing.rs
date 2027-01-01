@@ -187,13 +187,33 @@ fn loops_in_the_arrangement() {
     app.look_over_here(false);
     app.zoom = 18.0;
     shot(&app, "wish-loops");
-    // And then they're clips.
+    let id = |app: &App, name: &str| app.set.tracks.iter().find(|t| t.name == name).unwrap().id;
+    // One's changed, so it's a clip; one has a clip of its own beside the loop's; and one's nothing to do with Wish.
+    let _ = app.update(Message::OpenLoops(id(&app, "Keys")));
+    shot(&app, "wish-loops-open");
+    let _ = app.update(Message::SelectNotes(vec![0]));
+    let _ = app.update(Message::Transpose(12));
+    shot(&app, "wish-loops-yours");
+    let _ = app.update(Message::CreateClip { track: id(&app, "Pad"), start: 20.0 });
+    let _ = app.update(Message::AddTrack(Kind::Instrument, Instrument::prism(Some("Pluck"))));
+    let mine = app.track.unwrap();
+    let _ = app.update(Message::ReadyMade(mine));
+    let _ = app.update(Message::CloseEditor);
+    let _ = app.update(Message::SetTab(Tab::Script));
+    for (track, name) in [(mine, "wish-tracks"), (id(&app, "Bass"), "wish-tracks-chosen")] {
+        let _ = app.update(Message::SelectTrack(track));
+        let _ = app.update(Message::SetTab(Tab::Script));
+        shot(&app, name);
+    }
+    let _ = app.update(Message::Paper(true));
+    shot(&app, "wish-tracks-paper");
+    let _ = app.update(Message::Paper(false));
+    let _ = app.update(Message::SetView(View::Mixer));
+    shot(&app, "wish-tracks-mixer");
+    // Or they're all made into clips at once.
+    let _ = app.update(Message::SetView(View::Arrange));
     let _ = app.update(Message::ScriptBake);
-    assert_eq!(app.set.tracks.iter().filter(|t| t.clips.len() == 1).count(), 4);
-    shot(&app, "wish-loops-clips");
-    let clip = app.set.tracks.iter().find(|t| t.name == "Pad").unwrap().clips[0].id;
-    let _ = app.update(Message::OpenClip(clip));
-    shot(&app, "wish-loops-roll");
+    assert!(["Drums", "Bass", "Pad"].iter().all(|n| app.set.track(id(&app, n)).unwrap().by_hand));
     // And all else a script can do.
     let mut app = App::new(Set::default(), None, false);
     let all = "host.add(\"Room\", \"Return\"):device(\"reverb\")\nlocal p = host.add(\"Pad\", \"Pad · Warm pad\")\n\

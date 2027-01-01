@@ -506,6 +506,8 @@ fn played_notes_are_put_in_time() {
         mute: false,
         takes: vec![],
         script: None,
+        from_wish: false,
+        live: false,
     };
     let sway = [0.06, -0.05, 0.04, 0.07, -0.04, -0.06, 0.05, 0.03, -0.07];
     let rhythms: [&[f64]; 6] = [

@@ -105,6 +105,8 @@ On a track:
 
 - `kind`: `instrument`, `audio`, `group`, `return` or `master`; `output`: the
   group it plays into (else the master); `arm`, `folded`.
+- `by_hand`: what the script's loops play here has been changed by hand, so they aren't
+  heard on this track (default false).
 - `devices` `[{id, kind, params: [...], on, sidechain: TRACK or null, state:
   BASE64 or null, room: FILE, other: {a, params, state, room}}]`: `room` is the recording of a room `convolve`
   plays through (left out: it's a plain reverb), and `kind` names a built-in device (`eq4`, `compressor`,
@@ -129,6 +131,8 @@ On a clip:
   fade_out (beats), reverse, warp (the sound's own BPM, or null), transpose}`.
 - `color`, `mute`; `takes` `[{name, notes, audio}]` recorded round the loop;
   `script`: Wish that writes its notes.
+- `from_wish`: what a loop of the script's played, until it was changed by hand. It goes
+  when the track's given back to the script (default false).
 
 On a note: `chance` (0..1, default 1) and `flam` (default false).
 
